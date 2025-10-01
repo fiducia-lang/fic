@@ -15,8 +15,7 @@ Following the definition of [seL4's page sizes](https://github.com/seL4/microkit
 Small ::= 0x1000 //4KiB
 Large ::= 0x200000 //2MiB
 PageSize ::= Small | Large // pagesize ::= ^\d+\s*(KiB|MiB)$
-MSize ::= ^0x[1-9a-fA-F]*000$ | ^0x[0-9a-fA-F]*[02468aceACE]00000$ // aligns with Small and Large pagesize respectively
-MAddress ::= ^0x[0-9a-fA-F]+$
+MAddress ::= ^0x[1-9a-fA-F]*000$ | ^0x[0-9a-fA-F]*[02468aceACE]00000$ // aligns with Small and Large pagesize respectively
 ```
 
 ### Microkit's system definition types
@@ -32,16 +31,17 @@ SecLabel ::= High | Low
 Following [the definition from microkit](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L100-L111)
 ```
 Type MemoryRegion{
-    size: MSize
-    ?page_size: PageSize //page_count = size / page_size
+    page_count: u64 
+    ?page_size: PageSize // by default Small
     ?phys_addr: MAddress
 }
 ```
 
 Grammar for declaring a memory region as
 ```
-MemoryRegion"{"SecLabel"}" vid "=" MemoryRegion"("MSize, PageSize, MAddress")"
+(MemoryRegion"{"SecLabel"}" | MemoryRegion) vid "=" MemoryRegion"("MSize, PageSize, MAddress")" 
 ```
+where if it is not labeled, it is by default `Low`.
 
 Examples:
 ```

@@ -1,0 +1,17 @@
+//import microkit.h
+
+MemoryRegion{Low} eth_outer_input = MemoryRegion(1, 0x200_000);
+MemoryRegion{Low} eth_outer_output = MemoryRegion(1, 0x200_000);
+
+MemoryRegion{High} eth_inner_input = MemoryRegion(1, 0x200_000);
+MemoryRegion{High} eth_inner_output = MemoryRegion(1, 0x200_000);
+
+MemoryRegion{High} ring_buffer_inner = MemoryRegion(1);
+MemoryRegion ring_buffer_outer = MemoryRegion(1);
+
+MemoryRegion{High} packet_buffer_inner = MemoryRegion(1, 0x200_000);
+MemoryRegion packet_buffer_outer = MemoryRegion(1, 0x200_000);
+
+MemoryRegion eth0 = MemoryRegion(10, ,0x5b040000);
+MemoryRegion eth1 = MemoryRegion(10, ,0x5b050000);
+

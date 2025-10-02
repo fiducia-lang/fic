@@ -12,7 +12,7 @@ MemoryRegion ring_buffer_outer = new MemoryRegion(1);
 High MemoryRegion packet_buffer_inner = new MemoryRegion(1, 0x200_000);
 MemoryRegion packet_buffer_outer = new MemoryRegion(1, 0x200_000);
 
-MemoryRegion eth0 = new MemoryRegion(10, ,0x5b040000); // device registers: MR with fixed physical address
+MemoryRegion eth0 = new MemoryRegion(10, ,0x5b040000); 
 MemoryRegion eth1 = new MemoryRegion(10, ,0x5b050000);
 MemoryRegion eth_clk = new MemoryRegion(1, 0x5b200000);
 
@@ -22,11 +22,23 @@ Module Eth_outer {
     Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_outer, "rw", false);
     Mapping * packet_buffer_vaddr = eth.map(&packet_buffer_outer, "rw")
 
-    eth.map(eth0, "rw", false);
-    eth.map(eth_clk, "rw", false); 
+    eth.map(&eth0, "rw", false);
+    eth.map(&eth_clk, "rw", false); 
 
     Low Mapping * output_buffer_vaddr = eth_outer.map(&eth_outer_output, "rw");
     Low Mapping * input_buffer_vaddr = eth_outer.map(&eth_outer_input, "rw"); 
-//assume virtual address (`vaddr`) is allocated at initialisation time and mapped memory size (`setvar_size`) defaults to the mapped memory region's size
+
+    eth.irq(159); 
+
+    uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_outer); //replacing setvar
+    uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_outer); 
 }
+
+Modile DataDiode {
+    ProtectionDomain dd = new ProtectionDomain(100, "ddiode.elf");
+
+    Mapping * eth_outer_output = dd.map(&eth_outer_output, "rw");
+    Mapping * eth_inner_input = dd.map(&eth_inner_input, "rw");
+}
+
 

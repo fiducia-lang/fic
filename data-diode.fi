@@ -1,17 +1,32 @@
 //import microkit.h
 
-MemoryRegion{Low} eth_outer_input = MemoryRegion(1, 0x200_000);
-MemoryRegion{Low} eth_outer_output = MemoryRegion(1, 0x200_000);
+Low MemoryRegion eth_outer_input = new MemoryRegion(1, 0x200_000);
+Low MemoryRegion eth_outer_output = new MemoryRegion(1, 0x200_000);
 
-MemoryRegion{High} eth_inner_input = MemoryRegion(1, 0x200_000);
-MemoryRegion{High} eth_inner_output = MemoryRegion(1, 0x200_000);
+High MemoryRegion eth_inner_input = new MemoryRegion(1, 0x200_000);
+High MemoryRegion eth_inner_output = new MemoryRegion(1, 0x200_000);
 
-MemoryRegion{High} ring_buffer_inner = MemoryRegion(1);
-MemoryRegion ring_buffer_outer = MemoryRegion(1);
+High MemoryRegion ring_buffer_inner = new MemoryRegion(1);
+MemoryRegion ring_buffer_outer = new MemoryRegion(1);
 
-MemoryRegion{High} packet_buffer_inner = MemoryRegion(1, 0x200_000);
-MemoryRegion packet_buffer_outer = MemoryRegion(1, 0x200_000);
+High MemoryRegion packet_buffer_inner = new MemoryRegion(1, 0x200_000);
+MemoryRegion packet_buffer_outer = new MemoryRegion(1, 0x200_000);
 
-MemoryRegion eth0 = MemoryRegion(10, ,0x5b040000);
-MemoryRegion eth1 = MemoryRegion(10, ,0x5b050000);
+MemoryRegion eth0 = new MemoryRegion(10, ,0x5b040000); // device registers: MR with fixed physical address
+MemoryRegion eth1 = new MemoryRegion(10, ,0x5b050000);
+MemoryRegion eth_clk = new MemoryRegion(1, 0x5b200000);
+
+Module Eth_outer {
+    ProtectionDomain eth = new ProtectionDomain(99, "eth.elf", 1000, 100_000);
+
+    Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_outer, "rw", false);
+    Mapping * packet_buffer_vaddr = eth.map(&packet_buffer_outer, "rw")
+
+    eth.map(eth0, "rw", false);
+    eth.map(eth_clk, "rw", false); 
+
+    Low Mapping * output_buffer_vaddr = eth_outer.map(&eth_outer_output, "rw");
+    Low Mapping * input_buffer_vaddr = eth_outer.map(&eth_outer_input, "rw"); 
+//assume virtual address (`vaddr`) is allocated at initialisation time and mapped memory size (`setvar_size`) defaults to the mapped memory region's size
+}
 

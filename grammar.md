@@ -15,7 +15,7 @@ Following the definition of [seL4's page sizes](https://github.com/seL4/microkit
 Small ::= 0x1000 //4KiB
 Large ::= 0x200000 //2MiB
 PageSize ::= Small | Large // pagesize ::= ^\d+\s*(KiB|MiB)$
-MAddress ::= ^0x[1-9a-fA-F]*000$ | ^0x[0-9a-fA-F]*[02468aceACE]00000$ // aligns with Small and Large pagesize respectively
+MAddress ::= ^0x[1-9a-fA-F]*000$ | ^0x[0-9a-fA-F]*[02468aceACE]00000$ // must align with the memory region's pagesize
 ```
 
 ### Microkit's system definition types
@@ -24,33 +24,34 @@ MAddress ::= ^0x[1-9a-fA-F]*000$ | ^0x[0-9a-fA-F]*[02468aceACE]00000$ // aligns 
 
     Shall we extend the security label with richer information like [Jif's labeled types](https://www.cs.cornell.edu/jif/doc/jif-3.3.0/manual.html)? Which would be more fine grained.
 ```
-SecLabel ::= High | Low
+SecLabel ::= High | Low | ""
 ```
 
 #### Memory Region
 Following [the definition from microkit](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L100-L111)
 ```
-Type MemoryRegion{
+typedef struct {
+    name: String
     page_count: u64 
     ?page_size: PageSize // by default Small
     ?phys_addr: MAddress
-}
+} MemoryRegion
 ```
 
 Grammar for declaring a memory region as
 ```
-(MemoryRegion"{"SecLabel"}" | MemoryRegion) vid "=" MemoryRegion"("MSize, PageSize, MAddress")" 
+SecLabel MemoryRegion vid "=" new MemoryRegion"("MSize, PageSize, MAddress")" 
 ```
 where if it is not labeled, it is by default `Low`.
 
 Examples:
 ```
-MemoryRegion{} eth0;
-eth0 = MemoryRegion(10, , 0x5b040000);
+Low MemoryRegion eth0;
+eth0 = new MemoryRegion(10, , 0x5b040000);
 ```
 or 
 ```
-MemoryRegion eth0 = MemoryRegion(10, , 0x5b040000);
+Low MemoryRegion eth0 = new MemoryRegion(10, , 0x5b040000);
 ```
 
 >`pagesize` is parametric to the processor architectture underlying. `Page` is an abstraction in the capability system of seL4 (`Page Capability`) over the **Frame Object** in the hardwares (refer to Chapter 7 in [seL4 manual](https://sel4.systems/Info/Docs/seL4-manual-13.0.0.pdf) for more details.). For each architecture, there could be multiple page size supported (refer to Chapter 7.2 in [microkit manual](https://docs.sel4.systems/projects/microkit/manual/latest/microkit_user_manual.pdf) for more details.), for example, 
@@ -60,26 +61,34 @@ MemoryRegion eth0 = MemoryRegion(10, , 0x5b040000);
 #### Protection Domain
 Referencing from [protection domain definition](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L170-L194) from Microkit source code.
 
+##### Mappings to Memory Regions
 - Mapping Permissions
 ```
 Permission ::= r | w | x
 ```
 
-- Memory Region Mapping
+- Mappings to Memory Region
 [SourceCode in MicroKit](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L82-L90)
 ```
-Type Mapping{
-    MemoryRegion{SecLabel}* mr
-    Permission perm
-    Bool cache
-}
+typedef struct {
+    base: uint_ptr // stores the physical address to the mapped memory region
+    perm: Permission
+    ?size: MAddress// size = pagecount * pagesize from the memory region mapped to.
+    ?symbol: String
+} Mapping
 ```
 
-Syntax rules for mappings are:
+**Syntax rules for mappings**
 ```
-Mapping"{"SecLabel"}" vid "=" Mapping"(" ")" 
+SecLabel "Mapping *" vid "=" vid".map(" "&" vid, Permission, Bool")"
 ```
-The difference with the SDF definition is: we removed the custmisable virtual address field and assume it will be allocated at initialisation time. 
+The difference with the SDF definition is: we removed the custmisable virtual address field and allocate it at build time. 
+
+**Example**
+```
+Low Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_outer, "rw", false);
+```
+
 
 ```
 Type ProtectionDomain{

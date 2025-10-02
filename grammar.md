@@ -51,16 +51,13 @@ Note that,
 
         AArch64: 0x1000 (4KiB) | 0x200000 (2MiB)
 
-## Protection Domain
-Referencing from [protection domain definition](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L170-L194) from Microkit source code.
-
-### Mappings to Memory Regions
-- Mapping Permissions
+## Mappings to Memory Regions
+### Mapping Permissions
 ```
 Permission ::= "r" | "rw" | "rwx' | "rx" | "x"
 ```
 
-- Mappings to Memory Region
+### Mappings to Memory Region
 [SourceCode in MicroKit](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L82-L90)
 ```
 typedef struct {
@@ -73,18 +70,20 @@ typedef struct {
 //assume virtual address (`vaddr`) is allocated at initialisation stage
 ```
 
-**Syntax rules for mappings**
+### Syntax rules for mappings
 ```
 SecLabel "Mapping *" vid "=" vid"."map( "&" vid, Permission, Bool)
 ```
 The difference with the SDF definition is: we removed the custmisable virtual address field and allocate it at build time. 
 
-**Example**
+### Example
 ```
 Low Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_outer, "rw", false);
 eth.map(eth0, "rw", false); // usually maps to device registers
 ```
 
+## Protection Domain
+Referencing from [protection domain definition](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L170-L194) from Microkit source code.
 ```
 typedef struct {
     priority: u8 // 0 - 254
@@ -110,21 +109,21 @@ impl ProtectionDomain{
         irqs.push(159);
     }
 
-    void setvars(uint_ptr &p, MemoryRegion * mr){
+    void setvars(MemoryRegion * mr){
         Mapping v = new Mapping(&mr, "w"); // Review: ask in channel
         setvar.push(&v); // what do we do with the symbol, similar problem with mappings' setvar
 
-        *p = mr->phys_addr;
+        return mr->phys_addr;
     }
 }
 ```
 
-**Syntax**
+### Syntax
 ```
 ProtectionDomain vid = "new" ProtectionDomain"("u8, FilePath, ?u64, ?u64 ")"
 ```
 
-**Example**
+### Example
 Refer to data-diode.fi
 
 TODO: deal with the rest of the PD's attributes, i.e. 
@@ -136,3 +135,17 @@ TODO: deal with the rest of the PD's attributes, i.e.
 - parent: u8 // 0-62
 
 ## Channel
+```
+typedef Chan = u8 // 0~62
+```
+
+### Syntax
+```
+"Chan" vid "=" ProtectionDomain "<->" ProtectionDomain
+"Sync Chan" vid "=" ProtectionDomain "-->" ProtectionDomain // The left has lower priority than the right
+```
+
+### Example
+```
+Chan ch1 = Eth_inner.eth <-> DataDiode.dd
+```

@@ -34,7 +34,7 @@ Module Eth_outer {
     uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_outer); 
 }
 
-Modile DataDiode {
+Module DataDiode {
     ProtectionDomain dd = new ProtectionDomain(100, "ddiode.elf");
 
     Mapping * eth_outer_output = dd.map(&eth_outer_output, "rw");
@@ -58,3 +58,8 @@ Module Eth_inner {
     uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_inner);
     uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_inner); 
 }
+
+System =  Eth_outer ||| DataDiode ||| Eth_inner;
+Chan ch1 = Eth_outer.eth <-> DataDiode.dd
+Chan ch2 = Eth_inner.eth <-> DataDiode.dd
+

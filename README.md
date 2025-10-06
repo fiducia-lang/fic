@@ -20,14 +20,23 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
 
 ### Setup
 
-1. **Install ANTLR 4:**
+1. **Setup Python Virtual Environment and Install Required Packages**
+
    ```bash
-   pip3 install antlr4-tools
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
    ```
 
-2. **Install ANTLR Python Runtime:**
+2. **Check ANTLR 4 Install**
    ```bash
-   pip3 install antlr4-python3-runtime
+   antlr4
+   ```
+
+If this gives you and error downloading antlr, you may want to update your Python SSL certificates:
+
+   ```bash
+   /Applications/Python\ 3.13/Install\ Certificates.command
    ```
 
 3. **Generate Parser:**

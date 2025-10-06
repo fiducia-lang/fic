@@ -16,14 +16,24 @@ from FiduciaLexer import FiduciaLexer
 from FiduciaParser import FiduciaParser
 from FiduciaListener import FiduciaListener
 
-VALID_PAGE_SIZES = {0x1000, 0x200000}
+VALID_PAGE_SIZES = {
+    0x1000,      # 4096 bytes (4KiB)
+    0x200000     # 2097152 bytes (2MiB)
+}
 
 class FiduciaSemanticValidator(FiduciaListener):
     def __init__(self):
         self.errors = []
 
     def exitMemoryRegionDecl(self, ctx):
-        """Validate pageSize in memory region declarations"""
+        """Validate memory region declarations"""
+        self._validate_page_size(ctx)
+        # Add more validation methods here as needed
+        # self._validate_page_count(ctx)
+        self._validate_phys_addr(ctx)
+
+    def _validate_page_size(self, ctx):
+        """Validate pageSize must be supported paga sizes"""
         # Check if pageSize is present
         if ctx.pageSize:
             page_size_text = ctx.pageSize.text
@@ -51,6 +61,39 @@ class FiduciaSemanticValidator(FiduciaListener):
                     f"Line {line}:{col} - Invalid hex number format: '{page_size_text}'"
                 )
 
+    def _validate_phys_addr(self, ctx):
+        """Validate physAddr must be aligned to pageSize"""
+                    # Skip validation if either is empty (skipped with ,,)
+        if not ctx.physAddr:
+            return
+        
+        if ctx.pageSize:
+            page_size_text = ctx.pageSize.text
+            clean_hex = page_size_text.replace('0x', '').replace('_', '')
+            page_size = int(clean_hex, 16)
+        else:
+            page_size_text = " 0x1000 (default)"
+            page_size = 4096 # default page size is the smallest page supported    
+
+        try:
+            phys_addr_text = ctx.physAddr.text
+            clean_phys = phys_addr_text.replace('0x', '').replace('_', '')
+            phys_addr = int(clean_phys, 16)
+
+            if phys_addr % page_size != 0:
+                line = ctx.physAddr.line
+                col = ctx.physAddr.column
+                self.errors.append(
+                    f"Line {line}:{col} - physAddr '{phys_addr_text}' is not aligned to "
+                    f"pageSize '{page_size_text}'"
+                )
+        except ValueError:
+            line = ctx.physAddr.line
+            col = ctx.physAddr.column
+            self.errors.append(
+                f"Line {line}:{col} - Invalid hex number format: '{phys_addr_text}' or '{page_size_text}'"
+            )
+    
     def has_errors(self):
         return len(self.errors) > 0
 

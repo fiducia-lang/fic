@@ -1,0 +1,65 @@
+//import microkit.h
+
+Low MemoryRegion eth_outer_input = new MemoryRegion(1, 0x200_000);
+Low MemoryRegion eth_outer_output = new MemoryRegion(1, 0x200_000);
+
+High MemoryRegion eth_inner_input = new MemoryRegion(1, 0x200_000);
+High MemoryRegion eth_inner_output = new MemoryRegion(1, 0x200_000);
+
+High MemoryRegion ring_buffer_inner = new MemoryRegion(1);
+MemoryRegion ring_buffer_outer = new MemoryRegion(1);
+
+High MemoryRegion packet_buffer_inner = new MemoryRegion(1, 0x200_000);
+MemoryRegion packet_buffer_outer = new MemoryRegion(1, 0x200_000);
+
+MemoryRegion eth0 = new MemoryRegion(10, ,0x5b040000); 
+MemoryRegion eth1 = new MemoryRegion(10, ,0x5b050000);
+MemoryRegion eth_clk = new MemoryRegion(1, ,0x5b200000);
+
+Module Eth_outer {
+    ProtectionDomain eth_outer = new ProtectionDomain(99, "eth.elf", 1000, 100_000);
+
+    Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_outer, "rw", false);
+    Mapping * packet_buffer_vaddr = eth.map(&packet_buffer_outer, "rw")
+
+    eth.map(&eth0, "rw", false);
+    eth.map(&eth_clk, "rw", false); 
+
+    Low Mapping * output_buffer_vaddr = eth_outer.map(&eth_outer_output, "rw");
+    Low Mapping * input_buffer_vaddr = eth_outer.map(&eth_outer_input, "rw"); 
+
+    eth.irq(159); 
+
+    Low uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_outer); //replacing setvar
+    Low uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_outer); 
+}
+
+Module DataDiode {
+    ProtectionDomain dd = new ProtectionDomain(100, "ddiode.elf");
+
+    Mapping * eth_outer_output = dd.map(&eth_outer_output, "rw");
+    Mapping * eth_inner_input = dd.map(&eth_inner_input, "rw");
+}
+
+Module Eth_inner {
+    ProtectionDomain eth_inner = new ProtectionDomain(199, "eth.elf");
+
+    High Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_inner, "rw", false);
+    High Mapping * packet_buffer_vaddr = eth.map(&packet_buffer_inner, "rw")
+
+    eth.map(&eth1, "rw", false);
+    eth.map(&eth_clk, "rw", false); 
+
+    Mapping * output_buffer_vaddr = eth_inner.map(&eth_inner_output, "rw");
+    Mapping * input_buffer_vaddr = eth_inner.map(&eth_inner_input, "rw"); 
+
+    eth.irq(155); 
+
+    uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_inner);
+    uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_inner); 
+}
+
+System =  Eth_outer ||| DataDiode ||| Eth_inner;
+Chan ch1 = Eth_outer.eth <-> DataDiode.dd
+Chan ch2 = Eth_inner.eth <-> DataDiode.dd
+

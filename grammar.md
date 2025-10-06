@@ -1,99 +1,151 @@
+# Fiducia v0.0
 Version 0.0 for fiducia language design that focuses on the static feature of an application: 
 - Declerations: `memory region`, `protection domain` and `channels` with security levels
 - Orchestration of communication: `mapped memory regions` and connected `endpoints`
 
-## Declerations
-### Memory specific types:
+## Basics
+name conversion such as variable (i.e., object) names `vid`
+```
+vid ::= ^[a-zA-Z_][a-zA-Z0-9_]*$
+```
+
+## Security Labels: Extension to SDF
+```
+SecLabel ::= High | Low | ""
+```
+
+## Memory specific types:
 Following the definition of [seL4's page sizes](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sel4.rs#L307): 
 ```
 Small ::= 0x1000 //4KiB
 Large ::= 0x200000 //2MiB
 PageSize ::= Small | Large // pagesize ::= ^\d+\s*(KiB|MiB)$
-MSize ::= ^0x[1-9a-fA-F]*000$ | ^0x[0-9a-fA-F]*[02468aceACE]00000$ // aligns with Small and Large pagesize respectively
-MAddress ::= ^0x[0-9a-fA-F]+$
+MAddress ::= ^0x[1-9a-fA-F]*000$ | ^0x[0-9a-fA-F]*[02468aceACE]00000$ // must align with the memory region's pagesize
 ```
 
-### Microkit's system definition types
-- Memory Region
-
-    Following [the definition from microkit](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L100-L111)
+## Memory Region
+Following [the definition from microkit](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L100-L111)
 ```
-Type MemoryRegion{
-size: MSize
-page_size: PageSize //page_count = size / page_size
-phys_addr: MAddress
-}
+typedef struct {
+    page_count: u64 
+    page_size: PageSize // by default: Small
+    phys_addr: MAddress 
+} MemoryRegion
 ```
 
-- Mapped 
-- Protection Domain
-    
-    Referencing from [protection domain definition](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L170-L194) from Microkit source code.
+**Syntax**
 ```
-Type ProtectionDomain{
-    priority: u8 // 0 - 255
-    budget: u64
-    period: u64
-    // program_image: FilePath // TODO: elf images could be possibly replaced by a DSL or others, to be decided.
-    mapping: Vector<MemoryRegion{SecLabel} *>
-    irqs: Vector<u64> // 0 - ?
-    setvars: Vector<SetVar> //SetVar is alias for mapped memory, multiple SetVar can point to the same mapped memory
-    // child_pds: Vector<ProtectionDomain>
-    // parent: u8 // 0-62
-}
+SecLabel MemoryRegion vid "=" new MemoryRegion"("MSize, ?PageSize, ?MAddress")" 
+```
+where if it is not labeled, it is by default `Low`.
+
+**Examples**
+```
+Low MemoryRegion eth0 = new MemoryRegion(10, , 0x5b040000); //specify physical address usually for device registers
+
+High MemoryRegion ring_buffer_inner = new MemoryRegion(1);
 ```
 
-### name conversion
-- variable (i.e., object) name `vid`
-```
-vid ::= ^[a-zA-Z_][a-zA-Z0-9_]*$
-```
-
-### security labels
-Shall we extend the security label with richer information like [Jif's labeled types](https://www.cs.cornell.edu/jif/doc/jif-3.3.0/manual.html)?: 
-```
-SecLabel ::= High | Low
-```
-
-### (Shared) Memory regions:
-
-
-Grammar for declaring a memory region as
-```
-MemoryRegion"{"SecLabel"}" vid "=" MemoryRegion"("MSize, PageSize, MAddress")"
-```
-
-Examples:
-```
-MemoryRegion{} eth0;
-eth0 = MemoryRegion(0x10000, 0x10000, 0x5b040000);
-```
-or 
-```
-MemoryRegion eth_outer = MemoryRegion(0x10000, 0x10000, 0x5b040000);
-```
+Note that,
 >`pagesize` is parametric to the processor architectture underlying. `Page` is an abstraction in the capability system of seL4 (`Page Capability`) over the **Frame Object** in the hardwares (refer to Chapter 7 in [seL4 manual](https://sel4.systems/Info/Docs/seL4-manual-13.0.0.pdf) for more details.). For each architecture, there could be multiple page size supported (refer to Chapter 7.2 in [microkit manual](https://docs.sel4.systems/projects/microkit/manual/latest/microkit_user_manual.pdf) for more details.), for example, 
 
         AArch64: 0x1000 (4KiB) | 0x200000 (2MiB)
 
-### Mapped Memory Region Permissions
+## Mappings to Memory Regions
+### Mapping Permissions
 ```
-Permission ::= r | w | x
-```
-
-### Security Level
-```
-Security ::= High | Low
+Permission ::= "r" | "rw" | "rwx' | "rx" | "x"
 ```
 
-### Protection Domain
+### Mappings to Memory Region
+[SourceCode in MicroKit](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L82-L90)
 ```
-struct ProtectionDomain{
+typedef struct {
+    base: uint_ptr // stores the physical address to the mapped memory region
+    perm: Permission
+    cached: Bool //mostly for mapped device memory
+    vaddr: String // symbol in the image references to this mapping
+    size: MAddress// by default pagecount * pagesize from the memory region mapped to; it can be a size within than the mapped memory region 
+} Mapping
+//assume virtual address (`vaddr`) is allocated at initialisation stage
+```
 
+### Syntax rules for mappings
+```
+SecLabel "Mapping *" vid "=" vid"."map( "&" vid, Permission, Bool)
+```
+The difference with the SDF definition is: we removed the custmisable virtual address field and allocate it at build time. 
+
+### Example
+```
+Low Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_outer, "rw", false);
+eth.map(eth0, "rw", false); // usually maps to device registers
+```
+
+## Protection Domain
+Referencing from [protection domain definition](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L170-L194) from Microkit source code.
+```
+typedef struct {
+    priority: u8 // 0 - 254
+    img: FilePath
+    budget: u64 //default 1000
+    period: u64 // period >= budget
+    map: Vector<Mapping *>
+    irqs: Vector<u64> // 0 - ?
+    setvars: Vector<Mapping *> //?
+}ProtectionDomain
+
+impl ProtectionDomain{
+    void map(Mapping* mp, MemoryRegion* mr, Permission perm, ?Bool cached, ?MAddress size){
+        mp->base = &(mr->phys_addr);
+        mp->perm = perm;
+        mp->caches = cached | true;
+        mp->size = size | mr->page_count * mr->page_size
+
+        map.push(&mp)
+    }
+
+    void irq(u64 id){
+        irqs.push(159);
+    }
+
+    void setvars(MemoryRegion * mr){
+        Mapping v = new Mapping(&mr, "w"); // Review: ask in channel
+        setvar.push(&v); // what do we do with the symbol, similar problem with mappings' setvar
+
+        return mr->phys_addr;
+    }
 }
 ```
 
+### Syntax
+```
+ProtectionDomain vid = "new" ProtectionDomain"("u8, FilePath, ?u64, ?u64 ")"
+```
 
-## Execution - TODO.
-### Initialisation Phase:
-- Potential implementation logic: https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/monitor/src/main.c#L103
+### Example
+Refer to data-diode.fi
+
+TODO: deal with the rest of the PD's attributes, i.e. 
+- passive: bool //default to false, 
+- stack_size: u64 // between 4KiB - 16MiBm and 4K page aligned and defaults to 4KiB
+- smc: bool // only on ARM, defaults to false 
+- child_pds: Vector<ProtectionDomain *>
+- virtual_machine: VM //Child VM
+- parent: u8 // 0-62
+
+## Channel
+```
+typedef Chan = u8 // 0~62
+```
+
+### Syntax
+```
+"Chan" vid "=" ProtectionDomain "<->" ProtectionDomain
+"Sync Chan" vid "=" ProtectionDomain "-->" ProtectionDomain // The left has lower priority than the right
+```
+
+### Example
+```
+Chan ch1 = Eth_inner.eth <-> DataDiode.dd
+```

@@ -1,8 +1,71 @@
 # fiducia-lang
-This repo hosts the sources to the fiducia language: the design, parser, compiler and examples.
+This repo hosts the sources to the Fiducia language: the design, parser, compiler and examples.
 
-## Design goals
+## Design Goals
 - We will treat (shared) `memory region`s and `mapped memory regions` in `protection domains` (short as `PD`) as objects for capability resources where security levels, i.e. `High` and `Low` are labeled.
 - Default security policies are enforced via type checking over (shared) `memory region` and their mappings pointers (a.k.a. `mapped memory regions`) in each `protection domain`.
-- `Channel`s are the orchetration of communications among `protection domains` where system level (inter-PD) of **information flow** is implemented, assuming isolation of memories among PDs is enforced by seL4 kernel.
+- `Channel`s are the orchestration of communications among `protection domains` where system level (inter-PD) of **information flow** is implemented, assuming isolation of memories among PDs is enforced by seL4 kernel.
 - Information flow within a PD, where we would call it, **local information flow** should be potentially revealed by code-level taint analysis which is not in the scope of Fiducia language design for now.
+
+## Language Specification
+
+See [grammar.md](grammar.md) for the up-to-date language specification.
+
+## Installation
+
+### Prerequisites
+
+- Python 3.6 or higher
+- ANTLR 4, please follow the instructoins on [ANTLR4](https://www.antlr.org) main page.
+
+### Setup
+
+1. **Install ANTLR 4:**
+   ```bash
+   pip3 install antlr4-tools
+   ```
+
+2. **Install ANTLR Python Runtime:**
+   ```bash
+   pip3 install antlr4-python3-runtime
+   ```
+
+3. **Generate Parser:**
+   ```bash
+   make build
+   ```
+
+## Usage
+
+To see all available commands and options:
+```bash
+make help
+```
+
+Common commands:
+```bash
+make parse data-diode.fi
+make validate data-diode.fi
+make compile data-diode.fi
+```
+
+## Project Structure
+
+```
+.
+├── Fiducia.g4          # ANTLR grammar definition
+├── fiducia.py          # Main compiler implementation
+├── validate.py         # Semantic validator
+├── Makefile            # Build automation and commands
+├── grammar.md          # Language specification
+├── README.md           # This file
+├── data-diode.fi       # Example Fiducia program
+└── build/              # Generated parser files (not in git)
+    ├── FiduciaLexer.py
+    ├── FiduciaParser.py
+    └── FiduciaListener.py
+```
+
+## Examples
+
+See `data-diode.fi` for a complete example of a data diode system specification.

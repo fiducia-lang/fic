@@ -1,0 +1,29 @@
+# Build directory with ANTLR generated files
+build/
+
+# ANTLR generated files (if generated in root)
+FiduciaLexer.py
+FiduciaParser.py
+FiduciaListener.py
+FiduciaBaseListener.py
+Fiducia*.java
+Fiducia*.class
+Fiducia*.interp
+Fiducia*.tokens
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db

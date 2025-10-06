@@ -14,7 +14,7 @@ MemoryRegion packet_buffer_outer = new MemoryRegion(1, 0x200_000);
 
 MemoryRegion eth0 = new MemoryRegion(10, ,0x5b040000); 
 MemoryRegion eth1 = new MemoryRegion(10, ,0x5b050000);
-MemoryRegion eth_clk = new MemoryRegion(1, 0x5b200000);
+MemoryRegion eth_clk = new MemoryRegion(1, ,0x5b200000);
 
 Module Eth_outer {
     ProtectionDomain eth_outer = new ProtectionDomain(99, "eth.elf", 1000, 100_000);
@@ -30,8 +30,8 @@ Module Eth_outer {
 
     eth.irq(159); 
 
-    uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_outer); //replacing setvar
-    uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_outer); 
+    Low uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_outer); //replacing setvar
+    Low uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_outer); 
 }
 
 Module DataDiode {
@@ -44,14 +44,14 @@ Module DataDiode {
 Module Eth_inner {
     ProtectionDomain eth_inner = new ProtectionDomain(199, "eth.elf");
 
-    Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_inner, "rw", false);
-    Mapping * packet_buffer_vaddr = eth.map(&packet_buffer_inner, "rw")
+    High Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_inner, "rw", false);
+    High Mapping * packet_buffer_vaddr = eth.map(&packet_buffer_inner, "rw")
 
     eth.map(&eth1, "rw", false);
     eth.map(&eth_clk, "rw", false); 
 
-    Low Mapping * output_buffer_vaddr = eth_inner.map(&eth_inner_output, "rw");
-    Low Mapping * input_buffer_vaddr = eth_inner.map(&eth_inner_input, "rw"); 
+    Mapping * output_buffer_vaddr = eth_inner.map(&eth_inner_output, "rw");
+    Mapping * input_buffer_vaddr = eth_inner.map(&eth_inner_input, "rw"); 
 
     eth.irq(155); 
 

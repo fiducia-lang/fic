@@ -94,6 +94,25 @@ class FiduciaSemanticValidator(FiduciaListener):
                 f"Line {line}:{col} - Invalid hex number format: '{phys_addr_text}' or '{page_size_text}'"
             )
     
+    def exitMappingDecl(self, ctx):
+        """Validate mapping declarations"""
+        self._validate_permission(ctx)
+
+    def _validate_permission(self, ctx):
+        """Validate permission must be one of the allowed values"""
+        allowed_permissions = {"r", "x", "rw", "rx", "wx", "rwx"} # A standalone `write` permission is problematic
+
+        if ctx.permission:
+            # Remove quotes from STRING token
+            permission = ctx.permission.text.strip('"')
+            if permission not in allowed_permissions:
+                line = ctx.permission.line
+                col = ctx.permission.column
+                self.errors.append(
+                    f"Line {line}:{col} - Invalid permission '{permission}'. "
+                    f"Must be one of {', '.join(allowed_permissions)}"
+                )
+    
     def has_errors(self):
         return len(self.errors) > 0
 

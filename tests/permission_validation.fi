@@ -1,0 +1,15 @@
+// Test file: Permission validation
+// Expected: 2 errors
+
+Module TestModule {
+    ProtectionDomain pd = new ProtectionDomain(1, "test.elf");
+
+    // Valid permissions - should pass
+    Mapping * valid1 = pd.map(&mem1, "r");
+    Mapping * valid2 = pd.map(&mem2, "rw");
+    Mapping * valid3 = pd.map(&mem3, "rx");
+
+    // Invalid permissions - should fail
+    Mapping * invalid1 = pd.map(&mem4, "w");
+    Mapping * invalid2 = pd.map(&mem5, "invalid");
+}

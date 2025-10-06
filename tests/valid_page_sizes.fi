@@ -1,6 +1,0 @@
-// Test file: Valid page sizes
-// Expected: No errors
-
-MemoryRegion test1 = new MemoryRegion(1, 0x1000);
-MemoryRegion test2 = new MemoryRegion(1, 0x200000);
-MemoryRegion test3 = new MemoryRegion(1, 0x200_000);

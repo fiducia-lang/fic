@@ -1,0 +1,16 @@
+// Test file: Page size validation
+// Expected: 2 errors
+
+// Valid page sizes
+MemoryRegion valid1 = new MemoryRegion(1, 0x1000);
+MemoryRegion valid2 = new MemoryRegion(1, 0x200000);
+MemoryRegion valid3 = new MemoryRegion(1, 0x200_000);
+
+// Invalid page sizes
+MemoryRegion invalid1 = new MemoryRegion(1, 0x2000);
+MemoryRegion invalid2 = new MemoryRegion(1, 0x4000);
+
+// Skipped page sizes
+
+MemoryRegion test1 = new MemoryRegion(10, , 0x5b040000);
+MemoryRegion test2 = new MemoryRegion(10, , 0x5b050000);

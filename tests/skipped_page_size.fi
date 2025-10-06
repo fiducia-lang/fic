@@ -1,5 +1,0 @@
-// Test file: Skipped page sizes
-// Expected: No errors
-
-MemoryRegion test1 = new MemoryRegion(10, , 0x5b040000);
-MemoryRegion test2 = new MemoryRegion(10, , 0x5b050000);

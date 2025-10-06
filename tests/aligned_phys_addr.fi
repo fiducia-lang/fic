@@ -1,0 +1,6 @@
+// Test file: Aligned physical addresses
+// Expected: No errors
+
+MemoryRegion test1 = new MemoryRegion(1, 0x1000, 0x5000);
+MemoryRegion test2 = new MemoryRegion(1, 0x200000, 0x5b000000);
+MemoryRegion test3 = new MemoryRegion(10, , 0x5b040000);

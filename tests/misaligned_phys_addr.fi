@@ -1,0 +1,5 @@
+// Test file: Misaligned physical addresses
+// Expected: 2 errors
+
+MemoryRegion test1 = new MemoryRegion(1, 0x1000, 0x5001);
+MemoryRegion test2 = new MemoryRegion(1, , 0x5b000001);

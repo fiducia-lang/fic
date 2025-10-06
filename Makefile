@@ -1,4 +1,4 @@
-.PHONY: build clean help
+.PHONY: build clean test help
 
 # Default target
 all: build
@@ -25,6 +25,10 @@ compile:
 %:
 	@:
 
+# Run tests
+test:
+	@python3 tests/run_tests.py
+
 # Clean generated files
 clean:
 	@echo "Cleaning build directory..."
@@ -40,6 +44,7 @@ help:
 	@echo "  make parse <file>     - Parse a Fiducia file"
 	@echo "  make validate <file>  - Run semantic validation"
 	@echo "  make compile <file>   - Parse and validate a file"
+	@echo "  make test             - Run validation tests"
 	@echo "  make clean            - Remove generated parser files"
 	@echo "  make help             - Show this help message"
 	@echo ""

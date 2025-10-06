@@ -35,7 +35,7 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
    make build
    ```
 
-## Usage
+## For Users
 
 To see all available commands and options:
 ```bash
@@ -49,7 +49,12 @@ make validate data-diode.fi
 make compile data-diode.fi
 ```
 
-## Project Structure
+## Examples
+
+See `data-diode.fi` for a complete example of a data diode system specification.
+
+## For Developers
+### Project Structure
 
 ```
 .
@@ -67,6 +72,15 @@ make compile data-diode.fi
     └── FiduciaListener.py
 ```
 
-## Examples
+### Development Workflow
 
-See `data-diode.fi` for a complete example of a data diode system specification.
+**Developping new language features:**
+1. Edit `Fiducia.g4` and update `grammar.md`
+2. Rebuild: `make clean && make build`
+3. Test: `make compule <file>`
+
+**Adding validation rules:**
+1. Add `_validate_*` method in `src/validate.py`
+2. Call it from appropriate `exit*` method
+3. Create test `.fi` file in `tests/` with `// Expected: N errors` or `// Expected: No errors`
+4. Verify: `make test`

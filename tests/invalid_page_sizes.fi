@@ -1,0 +1,5 @@
+// Test file: Invalid page sizes
+// Expected: 2 errors
+
+MemoryRegion test1 = new MemoryRegion(1, 0x2000);
+MemoryRegion test2 = new MemoryRegion(1, 0x4000);

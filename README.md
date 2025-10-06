@@ -54,12 +54,13 @@ make compile data-diode.fi
 ```
 .
 ├── Fiducia.g4          # ANTLR grammar definition
-├── fiducia.py          # Main compiler implementation
-├── validate.py         # Semantic validator
 ├── Makefile            # Build automation and commands
 ├── grammar.md          # Language specification
 ├── README.md           # This file
 ├── data-diode.fi       # Example Fiducia program
+├── src/                # Source files
+│   ├── fiducia.py      # Main compiler implementation
+│   └── validate.py     # Semantic validator
 └── build/              # Generated parser files (not in git)
     ├── FiduciaLexer.py
     ├── FiduciaParser.py

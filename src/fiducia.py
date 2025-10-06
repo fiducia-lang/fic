@@ -9,7 +9,8 @@ import os
 import subprocess
 
 # Add build directory to path for generated parser files
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'build'))
+# Go up one level from src/ to project root, then into build/
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
 
 from antlr4 import *
 from FiduciaLexer import FiduciaLexer

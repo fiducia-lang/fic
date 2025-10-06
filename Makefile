@@ -11,15 +11,15 @@ build:
 
 # Parse a file (usage: make parse data-diode.fi)
 parse:
-	@python3 fiducia.py parse $(filter-out $@,$(MAKECMDGOALS))
+	@python3 src/fiducia.py parse $(filter-out $@,$(MAKECMDGOALS))
 
 # Validate a file (usage: make validate data-diode.fi)
 validate:
-	@python3 fiducia.py validate $(filter-out $@,$(MAKECMDGOALS))
+	@python3 src/fiducia.py validate $(filter-out $@,$(MAKECMDGOALS))
 
 # Compile a file (usage: make compile data-diode.fi)
 compile:
-	@python3 fiducia.py compile $(filter-out $@,$(MAKECMDGOALS))
+	@python3 src/fiducia.py compile $(filter-out $@,$(MAKECMDGOALS))
 
 # Catch-all target to prevent "No rule to make target" errors for filenames
 %:
@@ -50,6 +50,8 @@ help:
 	@echo "  make compile data-diode.fi"
 	@echo ""
 	@echo "Advanced Features:"
-	@echo "  For advanced parsing options (e.g., -tree, -gui), use antlr4 commands directly:"
+	@echo "  For advanced parsing options (e.g., -tree, -gui), use Python directly:"
+	@echo "  python3 src/fiducia.py parse data-diode.fi -tree"
+	@echo "  Or use antlr4 commands:"
 	@echo "  antlr4-parse Fiducia.g4 program data-diode.fi -tree"
 	@echo "  antlr4-parse Fiducia.g4 program data-diode.fi -gui"

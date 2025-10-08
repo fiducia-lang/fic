@@ -58,7 +58,7 @@ irqStatement
 
 // Setvar Statement
 setvarStatement
-    : secLabel? 'uint_ptr' ID '=' pdRef=ID '.' 'setvar' '(' '&' memRegionRef=ID ')' ';'
+    : secLabel? 'uint_ptr' ID '=' pdRef=ID '.' 'setvar' '(' '&' memRegionRef=ID ',' value=STRING ')' ';'
     ;
 
 // System Declaration

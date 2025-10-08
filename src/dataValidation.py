@@ -113,6 +113,25 @@ class FiduciaSemanticValidator(FiduciaListener):
                     f"Must be one of {', '.join(allowed_permissions)}"
                 )
     
+    def exitsetvarsDecl(self, ctx):
+        """Validate setvars declarations"""
+        self._validate_setvar_value(ctx)        
+   
+    def _validate_setvar_value(self, ctx):
+        """Validate setvar value must be one of the allowed values"""
+        allowed_values = {"vaddr", "paddr", "size"}
+
+        if ctx.value:
+            # Remove quotes from STRING token
+            value = ctx.value.text.strip('"')
+            if value not in allowed_values:
+                line = ctx.value.line
+                col = ctx.value.column
+                self.errors.append(
+                    f"Line {line}:{col} - Invalid setvar value '{value}'. "
+                    f"Must be one of {', '.join(allowed_values)}"
+                )   
+    
     def has_errors(self):
         return len(self.errors) > 0
 

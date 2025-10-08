@@ -132,7 +132,34 @@ class FiduciaSemanticValidator(FiduciaListener):
                     f"Must be one of {', '.join(allowed_values)}"
                 )   
     
-    # def exitprotectionDomainDecl(self, ctx):
+    def exitProtectionDomainDecl(self, ctx):
+        """Validate protection domain declarations"""
+        self._validate_budget_period(ctx)
+
+    def _validate_budget_period(self, ctx):
+        """Validate budget <= period"""
+        if not ctx.budget and not ctx.period:
+            return
+        elif not ctx.budget and ctx.period:
+            # budget defaults to 1000
+            period = int(ctx.period.text.replace('_', ''))
+            if period < 1000:
+                line = ctx.period.line
+                col = ctx.period.column
+                self.errors.append(
+                    f"Line {line}:{col} - period ({period}) must be >= default budget (1000)"
+                )
+        elif ctx.budget and ctx.period:
+            budget = int(ctx.budget.text.replace('_', ''))
+            period = int(ctx.period.text.replace('_', ''))
+
+            if period < budget:
+                line = ctx.period.line
+                col = ctx.period.column
+                self.errors.append(
+                    f"Line {line}:{col} - period ({period}) must be >= budget ({budget})"
+                )
+
     def has_errors(self):
         return len(self.errors) > 0
 

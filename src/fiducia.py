@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
 from antlr4 import *
 from FiduciaLexer import FiduciaLexer
 from FiduciaParser import FiduciaParser
-from validate import FiduciaSemanticValidator
+from dataValidation import FiduciaSemanticValidator
 
 
 def parse_file(input_file, show_tree=False, show_gui=False):

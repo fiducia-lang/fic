@@ -30,8 +30,8 @@ Module Eth_outer {
 
     eth.irq(159); 
 
-    Low uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_outer); //replacing setvar
-    Low uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_outer); 
+    Low uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_outer, "paddr"); 
+    Low uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_outer, "paddr"); 
 }
 
 Module DataDiode {
@@ -55,8 +55,8 @@ Module Eth_inner {
 
     eth.irq(155); 
 
-    uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_inner);
-    uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_inner); 
+    uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_inner, "paddr");
+    uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_inner, "paddr"); 
 }
 
 System =  Eth_outer ||| DataDiode ||| Eth_inner;

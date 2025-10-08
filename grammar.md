@@ -61,14 +61,15 @@ Permission ::= "r" | "rw" | "rwx' | "rx" | "x"
 [SourceCode in MicroKit](https://github.com/seL4/microkit/blob/d7da977bab18d206ed071fa4bf8fcd35162f5934/tool/microkit/src/sdf.rs#L82-L90)
 ```
 typedef struct {
-    base: uint_ptr // stores the physical address to the mapped memory region
+    mr: String // name of the mapped memory region
+    vaddr: MAddress // symbol in the image references to this mapping
     perm: Permission
     cached: Bool //mostly for mapped device memory
-    vaddr: String // symbol in the image references to this mapping
-    size: MAddress// by default pagecount * pagesize from the memory region mapped to; it can be a size within than the mapped memory region 
+    size: MAddress// by default pagecount * pagesize from the memory region mapped to; it can be a size within than the mapped memory region; Has to align with page size
 } Mapping
 //assume virtual address (`vaddr`) is allocated at initialisation stage
 ```
+Note that, compared with the SDF's definition, there is no `size` originally. We have one with the intention to implement the mapping as a fat pointer which at runtime, bound checking is enforced, though prices-and-gains needs to evaluated later.
 
 ### Syntax rules for mappings
 ```
@@ -90,30 +91,37 @@ typedef struct {
     img: FilePath
     budget: u64 //default 1000
     period: u64 // period >= budget
-    map: Vector<Mapping *>
+    maps: Vector<Mapping *>
     irqs: Vector<u64> // 0 - ?
-    setvars: Vector<Mapping *> //?
+    setvars: Hashmap<String, MAddress>  // We won't need this in the Fiducia way that we should use the correspoding variables to program application logic directly. We keep it for now to be consistent with SDF.
 }ProtectionDomain
 
 impl ProtectionDomain{
     void map(Mapping* mp, MemoryRegion* mr, Permission perm, ?Bool cached, ?MAddress size){
-        mp->base = &(mr->phys_addr);
+        MAddress vaddr = sys.allocateVaddr(&mp, &mr)    
+
+        mp->mr = mr.toString();
+        mp->vaddr = vaddr;
         mp->perm = perm;
         mp->caches = cached | true;
         mp->size = size | mr->page_count * mr->page_size
 
-        map.push(&mp)
+        maps.push(&mp)
+        setvars.insert(mp.toString(), vaddr.conact(size))
     }
 
     void irq(u64 id){
         irqs.push(159);
     }
 
-    void setvars(MemoryRegion * mr){
-        Mapping v = new Mapping(&mr, "w"); // Review: ask in channel
-        setvar.push(&v); // what do we do with the symbol, similar problem with mappings' setvar
+    void setvars(uint_ptr &var, MemoryRegion * mr, String valuetype){
+        MAddress v = 
+            match value with
+                "vaddr" -> maps.map(|m| m.mr = mr.toString()).unwrap().vaddr
+                "paddr" -> mr -> phys_addr
+                "size"  -> mr->pageCount  * mr->pageSize
 
-        return mr->phys_addr;
+        setvars.insert(var.toString(), v)
     }
 }
 ```

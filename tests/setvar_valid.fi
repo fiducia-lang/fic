@@ -1,0 +1,23 @@
+// Test file: Valid setvar statements
+// Expected: 3 errors
+
+MemoryRegion test_mem1 = new MemoryRegion(1, 0x1000, 0x5b040000);
+MemoryRegion test_mem2 = new MemoryRegion(2, 0x200000, 0x5b200000);
+
+Module TestModule {
+    ProtectionDomain pd = new ProtectionDomain(1, "test.elf");
+
+    // All valid valuetypes
+    uint_ptr paddr1 = pd.setvar(&test_mem1, "paddr");
+    uint_ptr vaddr1 = pd.setvar(&test_mem1, "vaddr");
+    uint_ptr size1 = pd.setvar(&test_mem1, "size");
+
+    // With security labels
+    Low uint_ptr paddr2 = pd.setvar(&test_mem2, "paddr");
+    High uint_ptr vaddr2 = pd.setvar(&test_mem2, "vaddr");
+
+    // Invalid valuetypes - should fail
+    uint_ptr invalid1 = pd.setvar(&test_mem, "addr");
+    uint_ptr invalid2 = pd.setvar(&test_mem, "physical");
+    uint_ptr invalid3 = pd.setvar(&test_mem, "invalid");
+}

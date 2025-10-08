@@ -113,25 +113,26 @@ class FiduciaSemanticValidator(FiduciaListener):
                     f"Must be one of {', '.join(allowed_permissions)}"
                 )
     
-    def exitsetvarsDecl(self, ctx):
-        """Validate setvars declarations"""
-        self._validate_setvar_value(ctx)        
-   
+    def exitSetvarStatement(self, ctx):
+        """Validate setvar statements"""
+        self._validate_setvar_value(ctx)
+
     def _validate_setvar_value(self, ctx):
-        """Validate setvar value must be one of the allowed values"""
+        """Validate setvar valuetype must be one of the allowed values"""
         allowed_values = {"vaddr", "paddr", "size"}
 
-        if ctx.value:
+        if ctx.valuetype:
             # Remove quotes from STRING token
-            value = ctx.value.text.strip('"')
-            if value not in allowed_values:
-                line = ctx.value.line
-                col = ctx.value.column
+            valuetype = ctx.valuetype.text.strip('"')
+            if valuetype not in allowed_values:
+                line = ctx.valuetype.line
+                col = ctx.valuetype.column
                 self.errors.append(
-                    f"Line {line}:{col} - Invalid setvar value '{value}'. "
+                    f"Line {line}:{col} - Invalid setvar valuetype '{valuetype}'. "
                     f"Must be one of {', '.join(allowed_values)}"
                 )   
     
+    # def exitprotectionDomainDecl(self, ctx):
     def has_errors(self):
         return len(self.errors) > 0
 

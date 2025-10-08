@@ -30,7 +30,7 @@ Module Eth_outer {
 
     eth.irq(159); 
 
-    Low uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_outer, "addr"); 
+    Low uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_outer, "paddr"); 
     Low uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_outer, "paddr"); 
 }
 

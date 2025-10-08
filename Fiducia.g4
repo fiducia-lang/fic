@@ -37,7 +37,7 @@ moduleDecl
 // Protection Domain Declaration
 protectionDomainDecl
     : secLabel? 'ProtectionDomain' ID '=' 'new' 'ProtectionDomain'
-      '(' priority=NUMBER ',' programPath=STRING (',' budget=NUMBER)? (',' period=NUMBER)? ')' ';'
+      '(' priority=NUMBER ',' programPath=STRING (',' budget=NUMBER?)? (',' period=NUMBER)? ')' ';'
     ;
 
 // Mapping Declaration

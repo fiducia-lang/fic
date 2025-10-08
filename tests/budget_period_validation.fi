@@ -3,13 +3,13 @@
 
 Module TestModule {
     // Valid cases - should pass
-    ProtectionDomainDecl pd1 = new ProtectionDomain(1, "test.elf", 1000, 1000);  // budget == period (OK)
-    ProtectionDomainDecl pd2 = new ProtectionDomain(2, "test.elf", 500, 1000);   // budget < period (OK)
-    ProtectionDomainDecl pd3 = new ProtectionDomain(3, "test.elf");              // defaults (OK)
-    ProtectionDomainDecl pd4 = new ProtectionDomain(4, "test.elf", 2000);        // explicit budget, default period (OK)
+    ProtectionDomain pd1 = new ProtectionDomain(1, "test.elf", 1000, 1000);  // budget == period (OK)
+    ProtectionDomain pd2 = new ProtectionDomain(2, "test.elf", 500, 1000);   // budget < period (OK)
+    ProtectionDomain pd3 = new ProtectionDomain(3, "test.elf");              // defaults (OK)
+    ProtectionDomain pd4 = new ProtectionDomain(4, "test.elf", 2000);        // explicit budget, default period (OK)
 
     // Invalid cases - should fail
-    ProtectionDomainDecl pd5 = new ProtectionDomain(5, "test.elf", 2000, 1500);  // period < budget (FAIL)
-    ProtectionDomainDecl pd6 = new ProtectionDomain(6, "test.elf", 1000, 999);   // period < budget (FAIL)
-    ProtectionDomainDecl pd7 = new ProtectionDomain(7, "test.elf", , 500);       // period < default budget 1000 (FAIL)
+    ProtectionDomain pd5 = new ProtectionDomain(5, "test.elf", 2000, 1500);  // period < budget (FAIL)
+    ProtectionDomain pd6 = new ProtectionDomain(6, "test.elf", 1000, 999);   // period < budget (FAIL)
+    ProtectionDomain pd7 = new ProtectionDomain(7, "test.elf", , 500);       // period < default budget 1000 (FAIL)
 }

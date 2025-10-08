@@ -114,7 +114,7 @@ impl ProtectionDomain{
         irqs.push(159);
     }
 
-    void setvars(uint_ptr &var, MemoryRegion * mr, String value){
+    void setvars(uint_ptr &var, MemoryRegion * mr, String valuetype){
         MAddress v = 
             match value with
                 "vaddr" -> maps.map(|m| m.mr = mr.toString()).unwrap().vaddr

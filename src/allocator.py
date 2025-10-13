@@ -120,6 +120,61 @@ class VAddrAllocator:
         }
 
 
+class ChannelIdAllocator:
+    """Manages channel ID allocation for protection domains"""
+
+    # Maximum channel ID per PD (0-62)
+    MAX_CHANNEL_ID = 62
+
+    def __init__(self):
+        """Initialize channel ID allocator"""
+        self.pd_channel_ids = {}  # pd_name -> next available channel ID
+
+    def allocate_for_pd(self, pd_name: str) -> Optional[int]:
+        """
+        Allocate a channel ID for a protection domain.
+
+        Args:
+            pd_name: Protection domain name
+
+        Returns:
+            Channel ID (0-62), or None if allocation fails
+        """
+        if pd_name not in self.pd_channel_ids:
+            self.pd_channel_ids[pd_name] = 0
+
+        channel_id = self.pd_channel_ids[pd_name]
+
+        if channel_id > self.MAX_CHANNEL_ID:
+            return None
+
+        self.pd_channel_ids[pd_name] += 1
+        return channel_id
+
+    def get_pd_usage(self, pd_name: str) -> dict:
+        """Get channel ID usage statistics for a protection domain"""
+        if pd_name not in self.pd_channel_ids:
+            return {
+                'allocated': 0,
+                'available': self.MAX_CHANNEL_ID + 1,
+                'max': self.MAX_CHANNEL_ID
+            }
+
+        allocated = self.pd_channel_ids[pd_name]
+        return {
+            'allocated': allocated,
+            'available': self.MAX_CHANNEL_ID + 1 - allocated,
+            'max': self.MAX_CHANNEL_ID
+        }
+
+    def get_system_usage(self) -> dict:
+        """Get channel ID usage statistics for all protection domains"""
+        return {
+            pd_name: self.get_pd_usage(pd_name)
+            for pd_name in self.pd_channel_ids.keys()
+        }
+
+
 class SystemVAddrAllocator:
     """Manages virtual address allocation for all protection domains"""
 

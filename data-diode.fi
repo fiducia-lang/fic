@@ -19,47 +19,61 @@ MemoryRegion eth_clk = new MemoryRegion(1, ,0x5b200000);
 Module Eth_outer {
     ProtectionDomain eth_outer = new ProtectionDomain(99, "eth.elf", 1000, 100_000);
 
-    Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_outer, "rw", false);
-    Mapping * packet_buffer_vaddr = eth.map(&packet_buffer_outer, "rw")
+    Mapping ring_buffer = eth_outer.map(&ring_buffer_outer, "rw", false);
+    Mapping packet_buffer = eth_outer.map(&packet_buffer_outer, "rw")
 
-    eth.map(&eth0, "rw", false);
-    eth.map(&eth_clk, "rw", false); 
+    eth_outer.map(&eth0, "rw", false);
+    eth_outer.map(&eth_clk, "rw", false); 
 
-    Low Mapping * output_buffer_vaddr = eth_outer.map(&eth_outer_output, "rw");
-    Low Mapping * input_buffer_vaddr = eth_outer.map(&eth_outer_input, "rw"); 
+    Low Mapping output_buffer = eth_outer.map(&eth_outer_output, "rw");
+    Low Mapping input_buffer = eth_outer.map(&eth_outer_input, "rw"); 
 
     eth.irq(159); 
 
-    Low uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_outer, "paddr"); 
-    Low uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_outer, "paddr"); 
+    // These should be deprecated in future when we allow application code to reference the mapping directly.
+    Low uint_ptr ring_buffer_vaddr = ring_buffer.vaddr;
+    Low uint_ptr ring_buffer_paddr = ring_buffer_outer.phys_addr;
+
+    Low uint_ptr packet_buffer_vaddr = packet_buffer.vaddr;
+    Low uint_ptr packet_buffer_paddr = packet_buffer_outer.phys_addr;
+
+    uint_ptr output_buffer_vaddr = output_buffer.vaddr;
+    uint_ptr input_buffer_vaddr = input_buffer.vaddr;
 }
 
 Module DataDiode {
     ProtectionDomain dd = new ProtectionDomain(100, "ddiode.elf");
 
-    Mapping * eth_outer_output = dd.map(&eth_outer_output, "rw");
-    Mapping * eth_inner_input = dd.map(&eth_inner_input, "rw");
+    Mapping eth_outer_output = dd.map(&eth_outer_output, "rw");
+    Mapping eth_inner_input = dd.map(&eth_inner_input, "rw");
 }
 
 Module Eth_inner {
     ProtectionDomain eth_inner = new ProtectionDomain(199, "eth.elf");
 
-    High Mapping * ring_buffer_vaddr = eth.map(&ring_buffer_inner, "rw", false);
-    High Mapping * packet_buffer_vaddr = eth.map(&packet_buffer_inner, "rw")
+    High Mapping ring_buffer = eth_inner.map(&ring_buffer_inner, "rw", false);
+    High Mapping packet_buffer = eth_inner.map(&packet_buffer_inner, "rw")
 
-    eth.map(&eth1, "rw", false);
-    eth.map(&eth_clk, "rw", false); 
+    eth_inner.map(&eth1, "rw", false);
+    eth_inner.map(&eth_clk, "rw", false); 
 
-    Mapping * output_buffer_vaddr = eth_inner.map(&eth_inner_output, "rw");
-    Mapping * input_buffer_vaddr = eth_inner.map(&eth_inner_input, "rw"); 
+    High Mapping output_buffer = eth_inner.map(&eth_inner_output, "rw");
+    Mapping input_buffer = eth_inner.map(&eth_inner_input, "rw"); 
 
     eth.irq(155); 
 
-    uint_ptr ring_buffer_paddr = eth.setvar(&ring_buffer_inner, "paddr");
-    uint_ptr packet_buffer_paddr = eth.setvar(&packet_buffer_inner, "paddr"); 
+    // These should be deprecated in future when we allow application code to reference the mapping directly.
+    High uint_ptr ring_buffer_vaddr = ring_buffer.vaddr;
+    High uint_ptr ring_buffer_paddr = ring_buffer_outer.phys_addr;
+
+    High uint_ptr packet_buffer_vaddr = packet_buffer.vaddr;
+    High uint_ptr packet_buffer_paddr = packet_buffer_outer.phys_addr; 
+
+    uint_ptr output_buffer_vaddr = output_buffer.vaddr; // type inference or confliction?
+    uint_ptr input_buffer_vaddr = input_buffer.vaddr;
 }
 
-System =  Eth_outer ||| DataDiode ||| Eth_inner;
+// System =  Eth_outer ||| DataDiode ||| Eth_inner;
 Chan ch1 = Eth_outer.eth <-> DataDiode.dd
 Chan ch2 = Eth_inner.eth <-> DataDiode.dd
 

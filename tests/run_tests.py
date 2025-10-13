@@ -12,7 +12,7 @@ import subprocess
 # Add src and build directories to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from dataValidation import validate_file
+from validate import validate_file
 
 
 def parse_expected_errors(filepath):

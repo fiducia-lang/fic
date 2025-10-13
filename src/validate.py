@@ -139,28 +139,6 @@ class FiduciaSemanticValidator(FiduciaListener):
         """Validate protection domain declarations"""
         self._validate_budget_period(ctx)
 
-    def exitAsyncChannelDecl(self, ctx):
-        """Validate async channel declarations"""
-        self._validate_channel_ids(ctx)
-
-    def exitSyncChannelDecl(self, ctx):
-        """Validate sync channel declarations"""
-        self._validate_channel_ids(ctx)
-
-    def _validate_channel_ids(self, ctx):
-        """Validate that we don't exceed max channel IDs (0-62)"""
-        # Each channel uses 2 IDs (one for each endpoint)
-        self.channel_count += 2
-
-        # Check if we've exceeded the max channel ID (62)
-        if self.channel_count > 63:  # 0-62 = 63 total IDs
-            line = ctx.start.line
-            col = ctx.start.column
-            self.errors.append(
-                f"Line {line}:{col} - Too many channels. Maximum channel ID is 62 "
-                f"(current allocation would reach {self.channel_count - 1})"
-            )
-
     def _validate_budget_period(self, ctx):
         """Validate budget <= period"""
         if not ctx.budget and not ctx.period:
@@ -193,17 +171,16 @@ class FiduciaSemanticValidator(FiduciaListener):
             print(f"Semantic Error: {error}", file=sys.stderr)
 
 
-def validate_file(input_file):
-    """Validate a Fiducia file and return True if valid, False otherwise"""
-    # Create lexer and parser
-    input_stream = FileStream(input_file)
-    lexer = FiduciaLexer(input_stream)
-    stream = CommonTokenStream(lexer)
-    parser = FiduciaParser(stream)
+def validate_ast(tree):
+    """
+    Validate a Fiducia AST.
 
-    # Parse the input
-    tree = parser.program()
+    Args:
+        tree: Parse tree from parse_to_ast()
 
+    Returns:
+        True if valid, False otherwise
+    """
     # Run semantic validation
     validator = FiduciaSemanticValidator()
     walker = ParseTreeWalker()
@@ -214,8 +191,23 @@ def validate_file(input_file):
         validator.print_errors()
         return False
     else:
-        print("✓ Semantic validation passed!")
         return True
+
+
+def validate_file(input_file):
+    """Validate a Fiducia file and return True if valid, False otherwise"""
+    from parse import parse_to_ast
+
+    # Parse the input
+    tree = parse_to_ast(input_file)
+
+    # Validate
+    result = validate_ast(tree)
+
+    if result:
+        print("✓ Semantic validation passed!")
+
+    return result
 
 
 if __name__ == '__main__':

@@ -264,14 +264,3 @@ class System:
             root.append(channel.to_xml())
 
         return root
-
-    def to_xml_string(self, pretty: bool = True) -> str:
-        """Generate XML string from System"""
-        root = self.to_xml()
-
-        if pretty:
-            rough_string = ET.tostring(root, encoding='unicode')
-            reparsed = minidom.parseString(rough_string)
-            return reparsed.toprettyxml(indent="  ")
-        else:
-            return ET.tostring(root, encoding='unicode')

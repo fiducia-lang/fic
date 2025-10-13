@@ -16,6 +16,7 @@ from antlr4 import *
 from FiduciaLexer import FiduciaLexer
 from FiduciaParser import FiduciaParser
 from dataValidation import FiduciaSemanticValidator
+from lower import lower_to_system
 
 
 def parse_file(input_file, show_tree=False, show_gui=False):
@@ -92,6 +93,55 @@ def compile_file(input_file):
     return True
 
 
+def fi2sdf(input_file, output_file=None):
+    """
+    Convert Fiducia file to SDF XML.
+    """
+    try:
+        # Determine output file name
+        if output_file is None:
+            # Default: replace .fi extension with .xml
+            if input_file.endswith('.fi'):
+                output_file = input_file[:-3] + '.xml'
+            else:
+                # TODO: report an error as wrong input file provided.
+
+        print(f"Converting {input_file} to SDF XML...")
+
+        # Lower Fiducia to System
+        system = lower_to_system(input_file)
+
+        # Validate the system
+        errors = system.validate()
+        if errors:
+            print("Validation errors:", file=sys.stderr)
+            for error in errors:
+                print(f"  - {error}", file=sys.stderr)
+            return False
+
+        # Write XML to file
+        xml_string = system.to_xml_string(pretty=True)
+        with open(output_file, 'w') as f:
+            f.write(xml_string)
+
+        print(f"✓ Generated SDF XML: {output_file}")
+
+        # Print statistics
+        stats = system.get_statistics()
+        print(f"  - {stats['memory_regions']} memory regions")
+        print(f"  - {stats['protection_domains']} protection domains")
+        print(f"  - {stats['channels']} channels")
+        print(f"  - {stats['total_mappings']} mappings")
+
+        return True
+
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        return False
+
+
 def print_usage():
     """Print usage information"""
     print("Usage: python3 fiducia.py <command> <file> [options]", file=sys.stderr)
@@ -101,11 +151,14 @@ def print_usage():
     print("  parse <file> -gui    Parse and show graphical parse tree", file=sys.stderr)
     print("  validate <file>      Run semantic validation", file=sys.stderr)
     print("  compile <file>       Parse and validate (full compilation)", file=sys.stderr)
+    print("  fi2sdf <file> [output]  Convert Fiducia to SDF XML", file=sys.stderr)
     print("\nExamples:", file=sys.stderr)
     print("  python3 fiducia.py parse data-diode.fi", file=sys.stderr)
     print("  python3 fiducia.py parse data-diode.fi -tree", file=sys.stderr)
     print("  python3 fiducia.py validate data-diode.fi", file=sys.stderr)
     print("  python3 fiducia.py compile data-diode.fi", file=sys.stderr)
+    print("  python3 fiducia.py fi2sdf data-diode.fi", file=sys.stderr)
+    print("  python3 fiducia.py fi2sdf data-diode.fi output.xml", file=sys.stderr)
 
 
 def main():
@@ -130,6 +183,9 @@ def main():
         success = validate_file(input_file)
     elif command == 'compile':
         success = compile_file(input_file)
+    elif command == 'fi2sdf':
+        output_file = sys.argv[3] if len(sys.argv) > 3 else None
+        success = fi2sdf(input_file, output_file)
     else:
         print(f"Unknown command: {command}", file=sys.stderr)
         print_usage()

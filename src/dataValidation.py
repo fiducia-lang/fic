@@ -24,6 +24,9 @@ VALID_PAGE_SIZES = {
 class FiduciaSemanticValidator(FiduciaListener):
     def __init__(self):
         self.errors = []
+        self.channel_count = 0  # Track total channel count
+        self.current_module = None
+        self.pd_channel_counts = {}  # pd_name -> channel count
 
     def exitMemoryRegionDecl(self, ctx):
         """Validate memory region declarations"""
@@ -135,6 +138,28 @@ class FiduciaSemanticValidator(FiduciaListener):
     def exitProtectionDomainDecl(self, ctx):
         """Validate protection domain declarations"""
         self._validate_budget_period(ctx)
+
+    def exitAsyncChannelDecl(self, ctx):
+        """Validate async channel declarations"""
+        self._validate_channel_ids(ctx)
+
+    def exitSyncChannelDecl(self, ctx):
+        """Validate sync channel declarations"""
+        self._validate_channel_ids(ctx)
+
+    def _validate_channel_ids(self, ctx):
+        """Validate that we don't exceed max channel IDs (0-62)"""
+        # Each channel uses 2 IDs (one for each endpoint)
+        self.channel_count += 2
+
+        # Check if we've exceeded the max channel ID (62)
+        if self.channel_count > 63:  # 0-62 = 63 total IDs
+            line = ctx.start.line
+            col = ctx.start.column
+            self.errors.append(
+                f"Line {line}:{col} - Too many channels. Maximum channel ID is 62 "
+                f"(current allocation would reach {self.channel_count - 1})"
+            )
 
     def _validate_budget_period(self, ctx):
         """Validate budget <= period"""

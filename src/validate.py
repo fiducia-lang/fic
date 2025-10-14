@@ -7,10 +7,14 @@ Validates constraints that cannot be expressed in the grammar.
 import sys
 import os
 
+# Add build directory to path for generated parser files
+# Go up one level from src/ to project root, then into build/
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
+
 from antlr4 import *
-from parser.FiduciaLexer import FiduciaLexer
-from parser.FiduciaParser import FiduciaParser
-from parser.FiduciaListener import FiduciaListener
+from FiduciaLexer import FiduciaLexer
+from FiduciaParser import FiduciaParser
+from FiduciaListener import FiduciaListener
 
 VALID_PAGE_SIZES = {
     0x1000,      # 4096 bytes (4KiB)
@@ -165,45 +169,6 @@ class FiduciaSemanticValidator(FiduciaListener):
     def print_errors(self):
         for error in self.errors:
             print(f"Semantic Error: {error}", file=sys.stderr)
-
-
-def validate_ast(tree):
-    """
-    Validate a Fiducia AST.
-
-    Args:
-        tree: Parse tree from parse_to_ast()
-
-    Returns:
-        True if valid, False otherwise
-    """
-    # Run semantic validation
-    validator = FiduciaSemanticValidator()
-    walker = ParseTreeWalker()
-    walker.walk(validator, tree)
-
-    # Report results
-    if validator.has_errors():
-        validator.print_errors()
-        return False
-    else:
-        return True
-
-
-def validate_file(input_file):
-    """Validate a Fiducia file and return True if valid, False otherwise"""
-    from parse import parse_to_ast
-
-    # Parse the input
-    tree = parse_to_ast(input_file)
-
-    # Validate
-    result = validate_ast(tree)
-
-    if result:
-        print("✓ Semantic validation passed!")
-
-    return result
 
 
 if __name__ == '__main__':

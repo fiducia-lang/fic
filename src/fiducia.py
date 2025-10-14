@@ -13,10 +13,34 @@ __version__ = "0.1.0"
 from antlr4 import *
 from parser.FiduciaLexer import FiduciaLexer
 from parser.FiduciaParser import FiduciaParser
-from parse import parse_to_ast
-from validate import FiduciaSemanticValidator, validate_ast
+from validate import FiduciaSemanticValidator
 from lower import lower_ast_to_system
 
+def _parse_to_ast(input_file):
+    """
+    Parse a Fiducia file to AST.
+
+    Args:
+        input_file: Path to .fi file
+
+    Returns:
+        Parse tree (AST) that can be walked by listeners
+    """
+    try:
+        # Create lexer and parser
+        input_stream = FileStream(input_file)
+        lexer = FiduciaLexer(input_stream)
+        stream = CommonTokenStream(lexer)
+        parser = FiduciaParser(stream)
+
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return False
+
+    # Parse the input
+    tree = parser.program()
+
+    return tree
 
 def parse(input_file, show_tree=False, show_gui=False):
     """
@@ -43,17 +67,27 @@ def parse(input_file, show_tree=False, show_gui=False):
 
     return result.returncode == 0
 
+def _validate_ast(tree):
+     # Run semantic validation
+    validator = FiduciaSemanticValidator()
+    walker = ParseTreeWalker()
+    walker.walk(validator, tree)
+
+    # Report results
+    if validator.has_errors():
+        validator.print_errors()
+        return False
+    return True
 
 def validate(input_file):
     """
     Run semantic validation on a Fiducia file.
     """
     # Parse once
-    tree = parse_to_ast(input_file)
+    tree = _parse_to_ast(input_file)
     print(f"✓ Parse successful: {input_file}")
 
-    # Validate AST
-    if not validate_ast(tree):
+    if not _validate_ast(tree):
         return False
     
     print(f"✓ Semantic validation passed: {input_file}")
@@ -61,16 +95,16 @@ def validate(input_file):
 
 def compile(input_file):
     """
-    Full compilation: parse + validate.
+    Full compilation: parse + validate + lowering.
     """
     print(f"Compiling {input_file}...")
 
     # Parse once
-    tree = parse_to_ast(input_file)
+    tree = _parse_to_ast(input_file)
     print(f"✓ Parse successful: {input_file}")
 
     # Validate AST
-    if not validate_ast(tree):
+    if not _validate_ast(tree):
         return False
     print(f"✓ Semantic validation passed: {input_file}")
     
@@ -99,17 +133,17 @@ def fi2xml(input_file, output_file=None):
         print(f"Converting {input_file} to SDF XML...")
 
         # Parse once
-        tree = parse_to_ast(input_file)
+        tree = _parse_to_ast(input_file)
 
         # Validate AST
-        if not validate_ast(tree):
+        if not _validate_ast(tree):
             return False
 
         # Lower AST to System
         system = lower_ast_to_system(tree)
 
         # Generate and write XML
-        write_xml(system, output_file)
+        _write_xml(system, output_file)
 
         print(f"✓ Generated SDF XML: {output_file}")
 
@@ -129,7 +163,7 @@ def fi2xml(input_file, output_file=None):
         return False
 
 
-def write_xml(system, output_file):
+def _write_xml(system, output_file):
     """
     Write System to XML file with pretty printing.
 

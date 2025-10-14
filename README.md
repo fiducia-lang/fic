@@ -19,7 +19,7 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
    pip install dist/fiducia-0.1.0-py3-none-any.whl
    ```
 
-- Use the fiducia tools to compile or transoile your fiducia program
+- Use the fiducia tools to compile or transpile your fiducia program
    ```bash
    # See all available commands
    fiducia help
@@ -37,14 +37,13 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
 
 See `data-diode.fi` for a complete example of a data diode system specification.
 
-## For developers
+## For Developers
 
 ### Prerequisites
 
 - Python 3.12 or higher 
 - ANTLR 4, please follow the instructions on [ANTLR4](https://www.antlr.org) main page.
 
-## For Developers
 ### Project Structure
 
    ```
@@ -70,9 +69,9 @@ If changes are made to the language, you will need to:
 2. Rebuild: `make parser`
 
 While any other changes would require build the package again:
-`make build` buils the parser and distributable package, needs to be uploaded to git.
+`make build` builds the parser and distributable package, needs to be uploaded to git.
 
-You can use `make install` to intsall the new tool or activate your virtual envrionment and `pip install` it.
+You can use `make install` to install the new tool or activate your virtual environment and `pip install` it.
 
 Though, `make all` does everything for you.
 
@@ -80,41 +79,3 @@ Though, `make all` does everything for you.
 The directory `tests` contains the test scripts and test cases.
 
 `make test` runs all the tests
-
-### Version Management
-
-**Setup (one-time):**
-
-1. **Enable GitHub Actions write permissions:**
-   - Go to your repo on GitHub
-   - Settings → Actions → General
-   - Scroll to "Workflow permissions"
-   - Select "Read and write permissions"
-   - Check "Allow GitHub Actions to create and approve pull requests"
-   - Click "Save"
-
-2. **Protect main branch (recommended):**
-   - Settings → Branches → Branch protection rules
-   - Add rule for `main`
-   - Enable "Require a pull request before merging"
-   - This ensures version bumps only happen on PR merges
-
-**Automatic (on PR merge):**
-When a PR is merged to `main`, the version is automatically bumped based on the PR title:
-- `[major]` in title → bumps major version (0.1.0 → 1.0.0)
-- `[minor]` in title → bumps minor version (0.1.0 → 0.2.0)
-- Default → bumps patch version (0.1.0 → 0.1.1)
-
-Example PR titles:
-- `"Add new feature"` → patch bump (0.1.0 → 0.1.1)
-- `"[minor] Add channel validation"` → minor bump (0.1.0 → 0.2.0)
-- `"[major] Breaking API change"` → major bump (0.1.0 → 1.0.0)
-
-**Manual:**
-```bash
-make version-patch  # 0.1.0 -> 0.1.1
-make version-minor  # 0.1.0 -> 0.2.0
-make version-major  # 0.1.0 -> 1.0.0
-```
-
-This updates the version in both `pyproject.toml` and `src/fiducia.py`, creates a git commit and tag.

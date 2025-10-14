@@ -20,18 +20,18 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
    ```
 
 - Use the fiducia tools to compile or transoile your fiducia program
-```bash
-# See all available commands
-fiducia help
+   ```bash
+   # See all available commands
+   fiducia help
 
-# Common commands
-fiducia compile data-diode.fi
-fiducia fi2xml data-diode.fi
+   # Common commands
+   fiducia compile data-diode.fi
+   fiducia fi2xml data-diode.fi
 
-# Or use make commands (which auto-activate venv)
-make compile data-diode.fi
-make fi2xml data-diode.fi
-```
+   # Or use make commands (which auto-activate venv)
+   make compile data-diode.fi
+   make fi2xml data-diode.fi
+   ```
 
 ## Examples
 
@@ -47,21 +47,21 @@ See `data-diode.fi` for a complete example of a data diode system specification.
 ## For Developers
 ### Project Structure
 
-```
-.
-├── Fiducia.g4          # ANTLR grammar definition
-├── Makefile            # Build automation and commands
-├── grammar.md          # Language specification
-├── README.md           # This file
-├── data-diode.fi       # Example Fiducia program
-└── src/                # Source files
-    ├── fiducia.py      # Main compiler implementation
-    ├── validate.py     # Semantic validator
-    └── parser/         # Generated parser files (not in git)
-        ├── FiduciaLexer.py
-        ├── FiduciaParser.py
-        └── FiduciaListener.py
-```
+   ```
+   .
+   ├── Fiducia.g4          # ANTLR grammar definition
+   ├── Makefile            # Build automation and commands
+   ├── grammar.md          # Language specification
+   ├── README.md           # This file
+   ├── data-diode.fi       # Example Fiducia program
+   └── src/                # Source files
+      ├── fiducia.py      # Main compiler implementation
+      ├── validate.py     # Semantic validator
+      └── parser/         # Generated parser files (not in git)
+         ├── FiduciaLexer.py
+         ├── FiduciaParser.py
+         └── FiduciaListener.py
+   ```
 
 ### Developing
 
@@ -73,6 +73,8 @@ While any other changes would require build the package again:
 `make build` buils the parser and distributable package, needs to be uploaded to git.
 
 You can use `make install` to intsall the new tool or activate your virtual envrionment and `pip install` it.
+
+Though, `make all` does everything for you.
 
 ### Testing
 The directory `tests` contains the test scripts and test cases.

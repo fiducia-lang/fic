@@ -63,20 +63,35 @@ class MemoryRegion:
 
         return elem
 
+class VarKind(Enum):
+    """Kind of variable for setvar"""
+    VADDR = "vaddr"
+    SIZE = "size"
+    PADDR = "paddr"
+
+@dataclass
+class SetVar:
+    """Represents a setvar entry"""
+    symbol: str       # Symbol name in ELF (e.g., "output_buffer_vaddr")
+    mr: str           # Memory region or mapping name (e.g., "output_buffer")
+    kind: VarKind     # Type of setvar (VADDR, SIZE, or PADDR)
+
 @dataclass
 class Mapping:
     """SDF Map (memory mapping within a protection domain)"""
-    mr: MemoryRegion  
+    mr: MemoryRegion
     vaddr: int  # Virtual address
     perms: Permission
     cached: bool = True
     security_level: SecurityLabel = SecurityLabel.LOW
-    # TODO: Delete. Only keep for XML generation, setvar has a copy of these symbols as well.
-    setvar_vaddr: Optional[str] = None
-    setvar_size: Optional[str] = None
 
-    def to_xml(self) -> ET.Element:
-        """Generate <map> XML element"""
+    def to_xml(self, setvar_vaddr: Optional[str] = None, setvar_size: Optional[str] = None) -> ET.Element:
+        """Generate <map> XML element
+
+        Args:
+            setvar_vaddr: Optional symbol name for vaddr setvar
+            setvar_size: Optional symbol name for size setvar
+        """
         elem = ET.Element("map")
 
         # Get the memory region name
@@ -88,14 +103,13 @@ class Mapping:
         elem.set("cached", 'true' if self.cached else 'false')
 
         # Add setvar attributes if present
-        if self.setvar_vaddr:
-            elem.set("setvar_vaddr", self.setvar_vaddr)
-        if self.setvar_size:
-            elem.set("setvar_size", self.setvar_size)
+        if setvar_vaddr:
+            elem.set("setvar_vaddr", setvar_vaddr)
+        if setvar_size:
+            elem.set("setvar_size", setvar_size)
 
         return elem
 
-@dataclass
 class IrqTrigger(Enum):
     """IRQ trigger type"""
     EDGE = "edge"
@@ -174,9 +188,7 @@ class ProtectionDomain:
     # smc: bool = False
     maps: List[Mapping] = field(default_factory=list)
     irqs: List[Irq] = field(default_factory=list)
-    setvars: Dict[str, int] = field(default_factory=dict)  # symbol_name -> value
-    # TODO: Delete. Only keep for XML generation, setvar has a copy of these symbols as well.
-    setvars_paddr: Optional[Dict[str, str]] = field(default_factory=dict)  # symbol_name -> memory region name
+    setvars: List[SetVar] = field(default_factory=list)
     # child_pds: List['ProtectionDomain'] = field(default_factory=list)
 
     def max_vaddr(self, user_top: int) -> int:
@@ -220,20 +232,35 @@ class ProtectionDomain:
         program_elem = ET.SubElement(elem, "program_image")
         program_elem.set("path", self.program_image)
 
-        # Add map children
+        # Build setvar lookup by mr and kind
+        vars_by_mr = {}  # mr -> {kind -> symbol}
+        for var in self.setvars:
+            if var.mr not in vars_by_mr:
+                vars_by_mr[var.mr] = {}
+            vars_by_mr[var.mr][var.kind] = var.symbol
+
+        # Add map children with setvar attributes
         for mapping in self.maps:
-            elem.append(mapping.to_xml())
+            # Look up setvar_vaddr and setvar_size for this mapping
+            mr_name = mapping.mr.name if isinstance(mapping.mr, MemoryRegion) else str(mapping.mr)
+            setvar_vaddr = None
+            setvar_size = None
+            if mr_name in vars_by_mr:
+                setvar_vaddr = vars_by_mr[mr_name].get(VarKind.VADDR)
+                setvar_size = vars_by_mr[mr_name].get(VarKind.SIZE)
+
+            elem.append(mapping.to_xml(setvar_vaddr=setvar_vaddr, setvar_size=setvar_size))
 
         # Add irq children
         for irq in self.irqs:
             elem.append(irq.to_xml())
 
-        if self.setvars_paddr:
-            # Add setvar children
-            for symbol, mr in self.setvars_paddr.items():
+        # Add setvar children (only for PADDR kind)
+        for var in self.setvars:
+            if var.kind == VarKind.PADDR:
                 setvar_elem = ET.SubElement(elem, "setvar")
-                setvar_elem.set("name", symbol)
-                setvar_elem.set("region_p", mr)
+                setvar_elem.set("symbol", var.symbol)
+                setvar_elem.set("region_paddr", var.mr)
 
         return elem
 

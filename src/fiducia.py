@@ -90,7 +90,7 @@ def validate(input_file):
 
     if not _validate_ast(tree):
         return False
-    
+
     print(f"✓ Semantic validation passed: {input_file}")
     return True
 
@@ -108,7 +108,7 @@ def compile(input_file):
     if not _validate_ast(tree):
         return False
     print(f"✓ Semantic validation passed: {input_file}")
-    
+
     # lowering to system
     system = lower_ast_to_system(tree)
     print(f"✓ Lowed to System Structures: {input_file}")
@@ -126,7 +126,7 @@ def fi2xml(input_file, output_file=None):
         if output_file is None:
             # Default: replace .fi extension with .xml
             if input_file.endswith('.fi'):
-                output_file = input_file[:-3] + '.xml'
+                output_file = input_file[:-3] + '.system'
             else:
                 # TODO: report an error as wrong input file provided.
                 pass

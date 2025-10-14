@@ -60,14 +60,14 @@ Module Eth_inner {
     High Mapping output_buffer = eth_inner.map(&eth_inner_output, "rw");
     Mapping input_buffer = eth_inner.map(&eth_inner_input, "rw"); 
 
-    eth_outer.irq(155); 
+    eth_inner.irq(155);
 
     // These should be deprecated in future when we allow application code to reference the mapping directly.
     High uint_ptr ring_buffer_vaddr = ring_buffer.vaddr;
-    High uint_ptr ring_buffer_paddr = ring_buffer_outer.phys_addr;
+    High uint_ptr ring_buffer_paddr = ring_buffer_inner.phys_addr;
 
     High uint_ptr packet_buffer_vaddr = packet_buffer.vaddr;
-    High uint_ptr packet_buffer_paddr = packet_buffer_outer.phys_addr; 
+    High uint_ptr packet_buffer_paddr = packet_buffer_inner.phys_addr; 
 
     uint_ptr output_buffer_vaddr = output_buffer.vaddr; // type inference or confliction?
     uint_ptr input_buffer_vaddr = input_buffer.vaddr;

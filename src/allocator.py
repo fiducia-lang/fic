@@ -183,11 +183,12 @@ class SystemVAddrAllocator:
 
     # Default address space layout for different PD priorities
     # All PDs share the same user_top, but start at different base addresses
-    # Using small base addresses (4KB aligned) to match seL4 Microkit convention
+    # ELF is loaded at 0x200000, so we start allocations after it
+    # Leaving 1MB for ELF image (0x200000..0x300000)
     PRIORITY_BASE_ADDRS = {
-        'high': 0x200000,      # 2MB - for high priority PDs (>= 200)
-        'medium': 0x200000,    # 2MB - for medium priority PDs (100-199)
-        'low': 0x200000,       # 2MB - for low priority PDs (< 100)
+        'high': 0x300000,      # 3MB - for high priority PDs (>= 200)
+        'medium': 0x300000,    # 3MB - for medium priority PDs (100-199)
+        'low': 0x300000,       # 3MB - for low priority PDs (< 100)
     }
 
     def __init__(self, arch: str = "aarch64"):

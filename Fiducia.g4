@@ -20,7 +20,7 @@ statement
     | mappingDecl
     | mapStatement
     | irqStatement
-    | setvarStatement
+    | fieldAccessStatement
     ;
 
 // Memory Region Declaration
@@ -42,7 +42,7 @@ protectionDomainDecl
 
 // Mapping Declaration
 mappingDecl
-    : secLabel? 'Mapping' '*' ID '=' ID '.' 'map'
+    : secLabel? 'Mapping' ID '=' ID '.' 'map'
       '(' '&' memRegionRef=ID ',' permission=STRING (',' cached=bools)? ')' ';'?
     ;
 
@@ -56,9 +56,9 @@ irqStatement
     : ID '.' 'irq' '(' irqNum=NUMBER ')' ';'
     ;
 
-// Setvar Statement
-setvarStatement
-    : secLabel? 'uint_ptr' ID '=' pdRef=ID '.' 'setvar' '(' '&' memRegionRef=ID ',' valuetype=STRING ')' ';'
+// Field Access Statement (for mapping.vaddr, mr.phys_addr)
+fieldAccessStatement
+    : secLabel? 'uint_ptr' ID '=' objRef=ID '.' fieldName=ID ';'
     ;
 
 // System Declaration

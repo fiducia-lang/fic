@@ -8,17 +8,42 @@ import sys
 import os
 import subprocess
 
-# Add build directory to path for generated parser files
-# Go up one level from src/ to project root, then into build/
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
+__version__ = "0.2.1"
 
 from antlr4 import *
-from FiduciaLexer import FiduciaLexer
-from FiduciaParser import FiduciaParser
-from dataValidation import FiduciaSemanticValidator
+from parser.FiduciaLexer import FiduciaLexer
+from parser.FiduciaParser import FiduciaParser
+from parser.FiduciaListener import FiduciaListener
+from validate import FiduciaSemanticValidator
+from lower import lower_ast_to_system
 
+def _parse_to_ast(input_file):
+    """
+    Parse a Fiducia file to AST.
 
-def parse_file(input_file, show_tree=False, show_gui=False):
+    Args:
+        input_file: Path to .fi file
+
+    Returns:
+        Parse tree (AST) that can be walked by listeners
+    """
+    try:
+        # Create lexer and parser
+        input_stream = FileStream(input_file)
+        lexer = FiduciaLexer(input_stream)
+        stream = CommonTokenStream(lexer)
+        parser = FiduciaParser(stream)
+
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return False
+
+    # Parse the input
+    tree = parser.program()
+
+    return tree
+
+def parse(input_file, show_tree=False, show_gui=False):
     """
     Parse a Fiducia file using antlr4-parse.
     Optionally show parse tree or GUI.
@@ -43,93 +68,192 @@ def parse_file(input_file, show_tree=False, show_gui=False):
 
     return result.returncode == 0
 
+def _validate_ast(tree):
+     # Run semantic validation
+    validator = FiduciaSemanticValidator()
+    walker = ParseTreeWalker()
+    walker.walk(validator, tree)
 
-def validate_file(input_file):
+    # Report results
+    if validator.has_errors():
+        validator.print_errors()
+        return False
+    return True
+
+def validate(input_file):
     """
     Run semantic validation on a Fiducia file.
     """
-    try:
-        input_stream = FileStream(input_file)
-        lexer = FiduciaLexer(input_stream)
-        stream = CommonTokenStream(lexer)
-        parser = FiduciaParser(stream)
+    # Parse once
+    tree = _parse_to_ast(input_file)
+    print(f"✓ Parse successful: {input_file}")
 
-        # Parse the input
-        tree = parser.program()
-
-        # Run semantic validation
-        validator = FiduciaSemanticValidator()
-        walker = ParseTreeWalker()
-        walker.walk(validator, tree)
-
-        if validator.has_errors():
-            validator.print_errors()
-            return False
-        else:
-            print(f"✓ Semantic validation passed: {input_file}")
-            return True
-
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
+    if not _validate_ast(tree):
         return False
 
+    print(f"✓ Semantic validation passed: {input_file}")
+    return True
 
-def compile_file(input_file):
+def compile(input_file):
     """
-    Full compilation: parse + validate.
+    Full compilation: parse + validate + lowering.
     """
     print(f"Compiling {input_file}...")
 
-    # First parse
-    if not parse_file(input_file):
-        return False
+    # Parse once
+    tree = _parse_to_ast(input_file)
+    print(f"✓ Parse successful: {input_file}")
 
-    # Then validate
-    if not validate_file(input_file):
+    # Validate AST
+    if not _validate_ast(tree):
         return False
+    print(f"✓ Semantic validation passed: {input_file}")
+
+    # lowering to system
+    system = lower_ast_to_system(tree)
+    print(f"✓ Lowed to System Structures: {input_file}")
 
     print(f"✓ Compilation successful: {input_file}")
     return True
 
 
+def fi2xml(input_file, output_file=None):
+    """
+    Convert Fiducia file to SDF XML.
+    """
+    try:
+        # Determine output file name
+        if output_file is None:
+            # Default: replace .fi extension with .xml
+            if input_file.endswith('.fi'):
+                output_file = input_file[:-3] + '.system'
+            else:
+                # TODO: report an error as wrong input file provided.
+                pass
+
+        print(f"Converting {input_file} to SDF XML...")
+
+        # Parse once
+        tree = _parse_to_ast(input_file)
+
+        # Validate AST
+        if not _validate_ast(tree):
+            return False
+
+        # Lower AST to System
+        system = lower_ast_to_system(tree)
+
+        # Generate and write XML
+        _write_xml(system, output_file)
+
+        print(f"✓ Generated SDF XML: {output_file}")
+
+        # Print statistics
+        print(f"  - {len(system.memory_regions)} memory regions")
+        print(f"  - {len(system.protection_domains)} protection domains")
+        print(f"  - {len(system.channels)} channels")
+        total_mappings = sum(len(pd.maps) for pd in system.protection_domains)
+        print(f"  - {total_mappings} mappings")
+
+        return True
+
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        return False
+
+
+def _write_xml(system, output_file):
+    """
+    Write System to XML file with pretty printing.
+
+    Args:
+        system: System data structure
+        output_file: Output file path
+    """
+    import xml.etree.ElementTree as ET
+    from xml.dom import minidom
+
+    # Generate XML element tree
+    root = system.to_xml()
+
+    # Pretty print
+    rough_string = ET.tostring(root, encoding='unicode')
+    reparsed = minidom.parseString(rough_string)
+    pretty_xml = reparsed.toprettyxml(indent="  ")
+
+    # Add newline before each protection_domain for better readability
+    lines = pretty_xml.split('\n')
+    formatted_lines = []
+    for line in lines:
+        if '<protection_domain' in line:
+            formatted_lines.append('')  # Add blank line before protection_domain
+        formatted_lines.append(line)
+
+    pretty_xml = '\n'.join(formatted_lines)
+
+    # Write to file
+    with open(output_file, 'w') as f:
+        f.write(pretty_xml)
+
+
 def print_usage():
     """Print usage information"""
-    print("Usage: python3 fiducia.py <command> <file> [options]", file=sys.stderr)
+    print("Usage: fiducia <command> <file> [options]", file=sys.stderr)
     print("\nCommands:", file=sys.stderr)
+    print("  help                 Show this help message", file=sys.stderr)
+    print("  version              Show version information", file=sys.stderr)
     print("  parse <file>         Parse the file and check for syntax errors", file=sys.stderr)
     print("  parse <file> -tree   Parse and show the parse tree", file=sys.stderr)
     print("  parse <file> -gui    Parse and show graphical parse tree", file=sys.stderr)
     print("  validate <file>      Run semantic validation", file=sys.stderr)
     print("  compile <file>       Parse and validate (full compilation)", file=sys.stderr)
+    print("  fi2xml <file> [output]  Convert Fiducia to SDF XML", file=sys.stderr)
     print("\nExamples:", file=sys.stderr)
-    print("  python3 fiducia.py parse data-diode.fi", file=sys.stderr)
-    print("  python3 fiducia.py parse data-diode.fi -tree", file=sys.stderr)
-    print("  python3 fiducia.py validate data-diode.fi", file=sys.stderr)
-    print("  python3 fiducia.py compile data-diode.fi", file=sys.stderr)
+    print("  fiducia help", file=sys.stderr)
+    print("  fiducia version", file=sys.stderr)
+    print("  fiducia parse data-diode.fi", file=sys.stderr)
+    print("  fiducia parse data-diode.fi -tree", file=sys.stderr)
+    print("  fiducia validate data-diode.fi", file=sys.stderr)
+    print("  fiducia compile data-diode.fi", file=sys.stderr)
+    print("  fiducia fi2xml data-diode.fi", file=sys.stderr)
+    print("  fiducia fi2xml data-diode.fi output.xml", file=sys.stderr)
 
 
 def main():
     """Main entry point"""
-    # Check for help flag
-    if len(sys.argv) < 2 or sys.argv[1] in ['-h', '--help', 'help']:
-        print_usage()
-        sys.exit(0 if len(sys.argv) > 1 else 1)
+    command = sys.argv[1] if len(sys.argv) > 1 else None
 
+    # Handle help command
+    if not command or command in ['-h', '--help', 'help']:
+        print_usage()
+        sys.exit(0 if command else 1)
+
+    # Handle version command (doesn't need a file)
+    if command in ['version', '--version', '-v']:
+        print(f"Fiducia {__version__}")
+        print("A language compiler for seL4 Microkit systems")
+        sys.exit(0)
+
+    # All other commands need a file argument
     if len(sys.argv) < 3:
         print_usage()
         sys.exit(1)
 
-    command = sys.argv[1]
     input_file = sys.argv[2]
 
     if command == 'parse':
         show_tree = '-tree' in sys.argv
         show_gui = '-gui' in sys.argv
-        success = parse_file(input_file, show_tree, show_gui)
+        success = parse(input_file, show_tree, show_gui)
     elif command == 'validate':
-        success = validate_file(input_file)
+        success = validate(input_file)
     elif command == 'compile':
-        success = compile_file(input_file)
+        success = compile(input_file)
+    elif command == 'fi2xml':
+        output_file = sys.argv[3] if len(sys.argv) > 3 else None
+        success = fi2xml(input_file, output_file)
     else:
         print(f"Unknown command: {command}", file=sys.stderr)
         print_usage()

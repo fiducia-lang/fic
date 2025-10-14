@@ -5,16 +5,9 @@ Validates constraints that cannot be expressed in the grammar.
 """
 
 import sys
-import os
-
-# Add build directory to path for generated parser files
-# Go up one level from src/ to project root, then into build/
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
 
 from antlr4 import *
-from FiduciaLexer import FiduciaLexer
-from FiduciaParser import FiduciaParser
-from FiduciaListener import FiduciaListener
+from parser.FiduciaListener import FiduciaListener
 
 VALID_PAGE_SIZES = {
     0x1000,      # 4096 bytes (4KiB)
@@ -24,6 +17,9 @@ VALID_PAGE_SIZES = {
 class FiduciaSemanticValidator(FiduciaListener):
     def __init__(self):
         self.errors = []
+        self.channel_count = 0  # Track total channel count
+        self.current_module = None
+        self.pd_channel_counts = {}  # pd_name -> channel count
 
     def exitMemoryRegionDecl(self, ctx):
         """Validate memory region declarations"""
@@ -168,39 +164,5 @@ class FiduciaSemanticValidator(FiduciaListener):
             print(f"Semantic Error: {error}", file=sys.stderr)
 
 
-def validate_file(input_file):
-    """Validate a Fiducia file and return True if valid, False otherwise"""
-    # Create lexer and parser
-    input_stream = FileStream(input_file)
-    lexer = FiduciaLexer(input_stream)
-    stream = CommonTokenStream(lexer)
-    parser = FiduciaParser(stream)
-
-    # Parse the input
-    tree = parser.program()
-
-    # Run semantic validation
-    validator = FiduciaSemanticValidator()
-    walker = ParseTreeWalker()
-    walker.walk(validator, tree)
-
-    # Report results
-    if validator.has_errors():
-        validator.print_errors()
-        return False
-    else:
-        print("✓ Semantic validation passed!")
-        return True
-
-
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        print("Usage: python3 validate.py <input-file>", file=sys.stderr)
-        sys.exit(1)
-
-    input_file = sys.argv[1]
-
-    if validate_file(input_file):
-        sys.exit(0)
-    else:
-        sys.exit(1)
+    sys.exit(1)  # This file is not meant to be run directly

@@ -11,85 +11,73 @@ This repo hosts the sources to the Fiducia language: the design, parser, compile
 
 See [grammar.md](grammar.md) for the up-to-date language specification.
 
-## Installation
-
-### Prerequisites
-
-- Python 3.6 or higher
-- ANTLR 4, please follow the instructoins on [ANTLR4](https://www.antlr.org) main page.
-
-### Setup
-
-1. **Setup Python Virtual Environment and Install Required Packages**
-
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-
-2. **Check ANTLR 4 Install**
-   ```bash
-   antlr4
-   ```
-
-If this gives you and error downloading antlr, you may want to update your Python SSL certificates:
-
-   ```bash
-   /Applications/Python\ 3.13/Install\ Certificates.command
-   ```
-
-3. **Generate Parser:**
-   ```bash
-   make build
-   ```
-
 ## For Users
+- Install the fiducia package from the dist directory, recommended to install in a python virtual envrionment.
 
-To see all available commands and options:
-```bash
-make help
-```
+   ```bash
+   source venv/bin/activate
+   pip install dist/fiducia-0.1.0-py3-none-any.whl
+   ```
 
-Common commands:
-```bash
-make parse data-diode.fi
-make validate data-diode.fi
-make compile data-diode.fi
-```
+- Use the fiducia tools to compile or transpile your fiducia program
+   ```bash
+   # See all available commands
+   fiducia help
+
+   # Common commands
+   fiducia compile data-diode.fi
+   fiducia fi2xml data-diode.fi
+
+   # Or use make commands (which auto-activate venv)
+   make compile data-diode.fi
+   make fi2xml data-diode.fi
+   ```
 
 ## Examples
 
 See `data-diode.fi` for a complete example of a data diode system specification.
 
 ## For Developers
+
+### Prerequisites
+
+- Python 3.12 or higher 
+- ANTLR 4, please follow the instructions on [ANTLR4](https://www.antlr.org) main page.
+- ```make parser```
+
 ### Project Structure
 
-```
-.
-├── Fiducia.g4          # ANTLR grammar definition
-├── Makefile            # Build automation and commands
-├── grammar.md          # Language specification
-├── README.md           # This file
-├── data-diode.fi       # Example Fiducia program
-├── src/                # Source files
-│   ├── fiducia.py      # Main compiler implementation
-│   └── validate.py     # Semantic validator
-└── build/              # Generated parser files (not in git)
-    ├── FiduciaLexer.py
-    ├── FiduciaParser.py
-    └── FiduciaListener.py
-```
+   ```
+   .
+   ├── Fiducia.g4          # ANTLR grammar definition
+   ├── Makefile            # Build automation and commands
+   ├── README.md           # This file
+   ├── pyproject.toml      # Python package configuration
+   ├── grammar.md          # Language specification
+   ├── data-diode.fi       # Example Fiducia program
+   ├── tests/              # Test files and scripts
+   └── src/                # Source files
+       ├── fiducia.py      # Main compiler implementation
+       ├── allocator.py    # Address and channel ID allocation
+       ├── lower.py        # AST lowering to system structures
+       ├── structure.py    # Data structures for system representation
+       └── validate.py     # Semantic validator
+   ```
 
-### Development Workflow
+### Developing
 
-**Developping new language features:**
+If changes are made to the language, you will need to:
 1. Edit `Fiducia.g4` and update `grammar.md`
-2. Rebuild: `make clean && make build`
-3. Test: `make compule <file>`
+2. Rebuild: `make parser`
 
-**Adding validation rules:**
-1. Add `_validate_*` method in `src/validate.py`
-2. Call it from appropriate `exit*` method
-3. Create test `.fi` file in `tests/` with `// Expected: N errors` or `// Expected: No errors`
-4. Verify: `make test`
+While any other changes would require build the package again:
+`make build` builds the parser and distributable package, needs to be uploaded to git.
+
+You can use `make install` to install the new tool or activate your virtual environment and `pip install` it.
+
+Though, `make all` does everything for you.
+
+### Testing
+The directory `tests` contains the test scripts and test cases.
+
+`make test` runs all the tests

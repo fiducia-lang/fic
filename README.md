@@ -43,6 +43,7 @@ See `data-diode.fi` for a complete example of a data diode system specification.
 
 - Python 3.12 or higher 
 - ANTLR 4, please follow the instructions on [ANTLR4](https://www.antlr.org) main page.
+- ```make parser```
 
 ### Project Structure
 
@@ -50,16 +51,17 @@ See `data-diode.fi` for a complete example of a data diode system specification.
    .
    ├── Fiducia.g4          # ANTLR grammar definition
    ├── Makefile            # Build automation and commands
-   ├── grammar.md          # Language specification
    ├── README.md           # This file
+   ├── pyproject.toml      # Python package configuration
+   ├── grammar.md          # Language specification
    ├── data-diode.fi       # Example Fiducia program
+   ├── tests/              # Test files and scripts
    └── src/                # Source files
-      ├── fiducia.py      # Main compiler implementation
-      ├── validate.py     # Semantic validator
-      └── parser/         # Generated parser files (not in git)
-         ├── FiduciaLexer.py
-         ├── FiduciaParser.py
-         └── FiduciaListener.py
+       ├── fiducia.py      # Main compiler implementation
+       ├── allocator.py    # Address and channel ID allocation
+       ├── lower.py        # AST lowering to system structures
+       ├── structure.py    # Data structures for system representation
+       └── validate.py     # Semantic validator
    ```
 
 ### Developing

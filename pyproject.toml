@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=45", "setuptools-scm[toml]>=6.2", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fiducia"
+version = "0.1.0"
+description = "Fiducia language compiler for seL4 Microkit systems"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [
+    {name = "Fiducia Team"}
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+    "antlr4-python3-runtime==4.13.2",
+    "antlr4-tools==0.2.2",
+    "certifi==2025.10.5",
+    "install-jdk==1.1.0",
+]
+
+[project.scripts]
+fiducia = "fiducia:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["fiducia", "allocator", "lower", "parse", "structure", "validate"]
+packages = ["parser"]

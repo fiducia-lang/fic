@@ -10,13 +10,9 @@ import subprocess
 
 __version__ = "0.1.0"
 
-# Add build directory to path for generated parser files
-# Go up one level from src/ to project root, then into build/
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
-
 from antlr4 import *
-from FiduciaLexer import FiduciaLexer
-from FiduciaParser import FiduciaParser
+from parser.FiduciaLexer import FiduciaLexer
+from parser.FiduciaParser import FiduciaParser
 from parse import parse_to_ast
 from validate import FiduciaSemanticValidator, validate_ast
 from lower import lower_ast_to_system
@@ -57,12 +53,11 @@ def validate(input_file):
     print(f"✓ Parse successful: {input_file}")
 
     # Validate AST
-    if validate_ast(tree):
-        print(f"✓ Semantic validation passed: {input_file}")
-        return True
-    else:
+    if not validate_ast(tree):
         return False
-
+    
+    print(f"✓ Semantic validation passed: {input_file}")
+    return True
 
 def compile(input_file):
     """

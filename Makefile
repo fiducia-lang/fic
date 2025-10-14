@@ -1,7 +1,7 @@
-.PHONY: build clean test help install
+.PHONY: parser clean test help install dist
 
 # Default target
-all: build
+all: parser
 
 # Install dependencies and setup virtual environment
 install:
@@ -12,9 +12,7 @@ install:
 	else \
 		echo "✓ Virtual environment already exists"; \
 	fi
-	@echo "Installing dependencies..."
-	@. venv/bin/activate && pip install -r requirements.txt
-	@echo "Installing fiducia command..."
+	@echo "Installing fiducia and dependencies..."
 	@. venv/bin/activate && pip install -e .
 	@echo "✓ Fiducia installed in development mode"
 	@echo ""
@@ -28,10 +26,11 @@ install:
 	@echo "  fiducia fi2xml data-diode.fi"
 
 # Generate parser from grammar
-build:
+parser:
 	@echo "Generating parser from Fiducia.g4..."
-	antlr4 -Dlanguage=Python3 Fiducia.g4 -o build
-	@echo "✓ Parser generated successfully in build/ directory"
+	@mkdir -p src/parser
+	antlr4 -Dlanguage=Python3 Fiducia.g4 -o src/parser
+	@echo "✓ Parser generated successfully in src/parser/ directory"
 
 # Parse a file (usage: make parse data-diode.fi)
 parse:
@@ -73,11 +72,25 @@ fi2xml:
 test:
 	@python3 tests/run_tests.py
 
+# Build distributable wheel
+dist:
+	@echo "Building wheel distribution..."
+	@if [ -d "venv" ]; then \
+		. venv/bin/activate && pip install --upgrade build && python -m build; \
+	else \
+		echo "Error: Virtual environment not found. Run 'make install' first."; \
+		exit 1; \
+	fi
+	@echo "✓ Wheel built in dist/ directory"
+	@ls -lh dist/
+
 # Clean generated files
 clean:
-	@echo "Cleaning build directory..."
-	rm -rf build/
-	@echo "✓ Build directory removed"
+	@echo "Cleaning parser directory..."
+	rm -rf src/parser/
+	@echo "Cleaning distribution artifacts..."
+	rm -rf dist/ *.egg-info/
+	@echo "✓ Build artifacts removed"
 
 # Show help
 help:
@@ -87,18 +100,19 @@ help:
 	@echo "  make install          - Create venv and install dependencies"
 	@echo ""
 	@echo "Targets:"
-	@echo "  make build            - Generate parser from Fiducia.g4"
+	@echo "  make parser           - Generate parser from Fiducia.g4"
 	@echo "  make parse <file>     - Parse a Fiducia file"
 	@echo "  make validate <file>  - Run semantic validation"
 	@echo "  make compile <file>   - Parse and validate a file"
 	@echo "  make test             - Run validation tests"
-	@echo "  make clean            - Remove generated parser files"
+	@echo "  make dist             - Build distributable wheel"
+	@echo "  make clean            - Remove generated files and artifacts"
 	@echo "  make help             - Show this help message"
 	@echo ""
 	@echo "Examples:"
 	@echo "  make install"
 	@echo "  source venv/bin/activate"
-	@echo "  make build"
+	@echo "  make parser"
 	@echo "  make parse data-diode.fi"
 	@echo "  make validate data-diode.fi"
 	@echo "  make compile data-diode.fi"

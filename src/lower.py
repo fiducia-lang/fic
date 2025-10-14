@@ -7,13 +7,10 @@ Walks the Fiducia AST and lowers it to System data structure.
 import sys
 import os
 
-# Add build directory to path for generated parser files
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
-
 from antlr4 import *
-from FiduciaLexer import FiduciaLexer
-from FiduciaParser import FiduciaParser
-from FiduciaListener import FiduciaListener
+from parser.FiduciaLexer import FiduciaLexer
+from parser.FiduciaParser import FiduciaParser
+from parser.FiduciaListener import FiduciaListener
 from structure import (
     System, ProtectionDomain, MemoryRegion, Mapping, Channel,
     ChannelEnd, Irq, PageSize, Permission, SecurityLabel, SetVar, VarKind

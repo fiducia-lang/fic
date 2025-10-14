@@ -7,12 +7,9 @@ Provides shared parsing functionality for all compiler passes.
 import sys
 import os
 
-# Add build directory to path for generated parser files
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
-
 from antlr4 import *
-from FiduciaLexer import FiduciaLexer
-from FiduciaParser import FiduciaParser
+from parser.FiduciaLexer import FiduciaLexer
+from parser.FiduciaParser import FiduciaParser
 
 
 def parse_to_ast(input_file):

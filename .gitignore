@@ -1,5 +1,5 @@
-# Build directory with ANTLR generated files
-build/
+# Parser directory with ANTLR generated files
+src/parser/
 
 # ANTLR generated files (if generated in root)
 FiduciaLexer.py
@@ -22,6 +22,10 @@ venv/
 venv312/
 .venv/
 env/
+
+# Python package build artifacts
+*.egg-info/
+dist/
 
 # IDE files
 .vscode/

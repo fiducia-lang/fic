@@ -25,11 +25,11 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
    brew install python@3.12
    ```
 
-2. **Install Dependencies:**
+2. **Install Fiducia:**
    ```bash
    make install
    ```
-   This will create a virtual environment and install all required packages.
+   This will create a virtual environment and install Fiducia with all dependencies (defined in `pyproject.toml`).
 
 3. **Activate Virtual Environment:**
    ```bash
@@ -48,7 +48,7 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
 
 5. **Generate Parser:**
    ```bash
-   make build
+   make parser
    ```
 
 ## For Users
@@ -86,21 +86,21 @@ See `data-diode.fi` for a complete example of a data diode system specification.
 ├── grammar.md          # Language specification
 ├── README.md           # This file
 ├── data-diode.fi       # Example Fiducia program
-├── src/                # Source files
-│   ├── fiducia.py      # Main compiler implementation
-│   └── validate.py     # Semantic validator
-└── build/              # Generated parser files (not in git)
-    ├── FiduciaLexer.py
-    ├── FiduciaParser.py
-    └── FiduciaListener.py
+└── src/                # Source files
+    ├── fiducia.py      # Main compiler implementation
+    ├── validate.py     # Semantic validator
+    └── parser/         # Generated parser files (not in git)
+        ├── FiduciaLexer.py
+        ├── FiduciaParser.py
+        └── FiduciaListener.py
 ```
 
 ### Development Workflow
 
 **Developping new language features:**
 1. Edit `Fiducia.g4` and update `grammar.md`
-2. Rebuild: `make clean && make build`
-3. Test: `make compule <file>`
+2. Rebuild: `make clean && make parser`
+3. Test: `make compile <file>`
 
 **Adding validation rules:**
 1. Add `_validate_*` method in `src/validate.py`

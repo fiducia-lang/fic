@@ -13,6 +13,7 @@ __version__ = "0.1.0"
 from antlr4 import *
 from parser.FiduciaLexer import FiduciaLexer
 from parser.FiduciaParser import FiduciaParser
+from parser.FiduciaListener import FiduciaListener
 from validate import FiduciaSemanticValidator
 from lower import lower_ast_to_system
 

@@ -1,7 +1,7 @@
-.PHONY: parser clean test help install dist
+.PHONY: parser build clean test help install dist
 
 # Default target
-all: parser
+all: clean build install
 
 # Install dependencies and setup virtual environment
 install:
@@ -31,6 +31,9 @@ parser:
 	@mkdir -p src/parser
 	antlr4 -Dlanguage=Python3 Fiducia.g4 -o src/parser
 	@echo "✓ Parser generated successfully in src/parser/ directory"
+
+# Build parser and distributable wheel
+build: parser dist
 
 # Parse a file (usage: make parse data-diode.fi)
 parse:
@@ -84,13 +87,15 @@ dist:
 	@echo "✓ Wheel built in dist/ directory"
 	@ls -lh dist/
 
-# Clean generated files
+# Clean generated files (keeps venv/)
 clean:
-	@echo "Cleaning parser directory..."
-	rm -rf src/parser/
-	@echo "Cleaning distribution artifacts..."
-	rm -rf dist/ *.egg-info/
-	@echo "✓ Build artifacts removed"
+	@echo "Cleaning generated files..."
+	@rm -rf src/parser/
+	@rm -rf dist/
+	@rm -rf src/*.egg-info/
+	@find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+	@find . -type f -name "*.pyc" -exec rm -f {} + 2>/dev/null || true
+	@echo "✓ Build artifacts removed (venv/ preserved)"
 
 # Show help
 help:
@@ -101,12 +106,13 @@ help:
 	@echo ""
 	@echo "Targets:"
 	@echo "  make parser           - Generate parser from Fiducia.g4"
+	@echo "  make build            - Build parser and distributable wheel"
 	@echo "  make parse <file>     - Parse a Fiducia file"
 	@echo "  make validate <file>  - Run semantic validation"
 	@echo "  make compile <file>   - Parse and validate a file"
 	@echo "  make test             - Run validation tests"
 	@echo "  make dist             - Build distributable wheel"
-	@echo "  make clean            - Remove generated files and artifacts"
+	@echo "  make clean            - Remove build artifacts (preserves venv/)"
 	@echo "  make help             - Show this help message"
 	@echo ""
 	@echo "Examples:"

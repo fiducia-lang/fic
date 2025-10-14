@@ -12,9 +12,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
 
 from antlr4 import *
-from FiduciaLexer import FiduciaLexer
-from FiduciaParser import FiduciaParser
-from FiduciaListener import FiduciaListener
+from parser.FiduciaListener import FiduciaListener
 
 VALID_PAGE_SIZES = {
     0x1000,      # 4096 bytes (4KiB)

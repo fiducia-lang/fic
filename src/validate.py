@@ -5,11 +5,6 @@ Validates constraints that cannot be expressed in the grammar.
 """
 
 import sys
-import os
-
-# Add build directory to path for generated parser files
-# Go up one level from src/ to project root, then into build/
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
 
 from antlr4 import *
 from parser.FiduciaListener import FiduciaListener

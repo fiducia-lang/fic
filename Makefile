@@ -1,4 +1,4 @@
-.PHONY: parser build clean test help install dist
+.PHONY: parser build clean test help install dist version-patch version-minor version-major
 
 # Default target
 all: clean build install
@@ -97,6 +97,28 @@ clean:
 	@find . -type f -name "*.pyc" -exec rm -f {} + 2>/dev/null || true
 	@echo "✓ Build artifacts removed (venv/ preserved)"
 
+# Version bumping (manual)
+version-patch:
+	@if [ -d "venv" ]; then \
+		. venv/bin/activate && pip install bump2version && bump2version patch; \
+	else \
+		pip install bump2version && bump2version patch; \
+	fi
+
+version-minor:
+	@if [ -d "venv" ]; then \
+		. venv/bin/activate && pip install bump2version && bump2version minor; \
+	else \
+		pip install bump2version && bump2version minor; \
+	fi
+
+version-major:
+	@if [ -d "venv" ]; then \
+		. venv/bin/activate && pip install bump2version && bump2version major; \
+	else \
+		pip install bump2version && bump2version major; \
+	fi
+
 # Show help
 help:
 	@echo "Fiducia Language Makefile"
@@ -113,6 +135,9 @@ help:
 	@echo "  make test             - Run validation tests"
 	@echo "  make dist             - Build distributable wheel"
 	@echo "  make clean            - Remove build artifacts (preserves venv/)"
+	@echo "  make version-patch    - Bump patch version (0.1.0 -> 0.1.1)"
+	@echo "  make version-minor    - Bump minor version (0.1.0 -> 0.2.0)"
+	@echo "  make version-major    - Bump major version (0.1.0 -> 1.0.0)"
 	@echo "  make help             - Show this help message"
 	@echo ""
 	@echo "Examples:"

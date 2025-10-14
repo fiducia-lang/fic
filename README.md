@@ -12,7 +12,7 @@ This repo hosts the sources to the Fiducia language: the design, parser, compile
 See [grammar.md](grammar.md) for the up-to-date language specification.
 
 ## For Users
-- Install the fiducia package from the dist directory, recommended to install in a python virtual machine.
+- Install the fiducia package from the dist directory, recommended to install in a python virtual envrionment.
 
    ```bash
    source venv/bin/activate
@@ -80,3 +80,41 @@ Though, `make all` does everything for you.
 The directory `tests` contains the test scripts and test cases.
 
 `make test` runs all the tests
+
+### Version Management
+
+**Setup (one-time):**
+
+1. **Enable GitHub Actions write permissions:**
+   - Go to your repo on GitHub
+   - Settings → Actions → General
+   - Scroll to "Workflow permissions"
+   - Select "Read and write permissions"
+   - Check "Allow GitHub Actions to create and approve pull requests"
+   - Click "Save"
+
+2. **Protect main branch (recommended):**
+   - Settings → Branches → Branch protection rules
+   - Add rule for `main`
+   - Enable "Require a pull request before merging"
+   - This ensures version bumps only happen on PR merges
+
+**Automatic (on PR merge):**
+When a PR is merged to `main`, the version is automatically bumped based on the PR title:
+- `[major]` in title → bumps major version (0.1.0 → 1.0.0)
+- `[minor]` in title → bumps minor version (0.1.0 → 0.2.0)
+- Default → bumps patch version (0.1.0 → 0.1.1)
+
+Example PR titles:
+- `"Add new feature"` → patch bump (0.1.0 → 0.1.1)
+- `"[minor] Add channel validation"` → minor bump (0.1.0 → 0.2.0)
+- `"[major] Breaking API change"` → major bump (0.1.0 → 1.0.0)
+
+**Manual:**
+```bash
+make version-patch  # 0.1.0 -> 0.1.1
+make version-minor  # 0.1.0 -> 0.2.0
+make version-major  # 0.1.0 -> 1.0.0
+```
+
+This updates the version in both `pyproject.toml` and `src/fiducia.py`, creates a git commit and tag.

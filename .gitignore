@@ -19,13 +19,11 @@ __pycache__/
 
 # Virtual environments
 venv/
-venv312/
 .venv/
 env/
 
 # Python package build artifacts
 *.egg-info/
-dist/
 
 # IDE files
 .vscode/

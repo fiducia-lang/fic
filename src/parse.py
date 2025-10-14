@@ -43,11 +43,4 @@ def parse_to_ast(input_file):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        print("Usage: python3 parse.py <input-file>", file=sys.stderr)
-        sys.exit(1)
-
-    input_file = sys.argv[1]
-    tree = parse_to_ast(input_file)
-    print(f"✓ Parsed {input_file} successfully")
-    print(f"  AST root: {tree}")
+    sys.exit(1)  # This file is not meant to be run directly

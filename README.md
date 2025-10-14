@@ -15,47 +15,61 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
 
 ### Prerequisites
 
-- Python 3.6 or higher
-- ANTLR 4, please follow the instructoins on [ANTLR4](https://www.antlr.org) main page.
+- Python 3.12 or higher (required for match statements)
+- ANTLR 4, please follow the instructions on [ANTLR4](https://www.antlr.org) main page.
 
 ### Setup
 
-1. **Setup Python Virtual Environment and Install Required Packages**
-
+1. **Install Python 3.12** (if not already installed):
    ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
+   brew install python@3.12
    ```
 
-2. **Check ANTLR 4 Install**
+2. **Install Dependencies:**
+   ```bash
+   make install
+   ```
+   This will create a virtual environment and install all required packages.
+
+3. **Activate Virtual Environment:**
+   ```bash
+   source venv/bin/activate
+   ```
+
+4. **Check ANTLR 4 Install:**
    ```bash
    antlr4
    ```
 
-If this gives you and error downloading antlr, you may want to update your Python SSL certificates:
-
+   If this gives you an error downloading antlr, you may want to update your Python SSL certificates:
    ```bash
    /Applications/Python\ 3.13/Install\ Certificates.command
    ```
 
-3. **Generate Parser:**
+5. **Generate Parser:**
    ```bash
    make build
    ```
 
 ## For Users
 
-To see all available commands and options:
-```bash
-make help
-```
+After activating the virtual environment (`source venv/bin/activate`), you can use the `fiducia` command:
 
-Common commands:
 ```bash
+# See all available commands
+fiducia --help
+
+# Common commands
+fiducia parse data-diode.fi
+fiducia validate data-diode.fi
+fiducia compile data-diode.fi
+fiducia fi2xml data-diode.fi
+
+# Or use make commands (which auto-activate venv)
 make parse data-diode.fi
 make validate data-diode.fi
 make compile data-diode.fi
+make fi2xml data-diode.fi
 ```
 
 ## Examples

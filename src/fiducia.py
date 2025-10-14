@@ -8,6 +8,8 @@ import sys
 import os
 import subprocess
 
+__version__ = "0.1.0"
+
 # Add build directory to path for generated parser files
 # Go up one level from src/ to project root, then into build/
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
@@ -17,7 +19,7 @@ from FiduciaLexer import FiduciaLexer
 from FiduciaParser import FiduciaParser
 from parse import parse_to_ast
 from validate import FiduciaSemanticValidator, validate_ast
-from lower import lower_ast_to_system, lower_to_system
+from lower import lower_ast_to_system
 
 
 def parse(input_file, show_tree=False, show_gui=False):
@@ -168,8 +170,10 @@ def write_xml(system, output_file):
 
 def print_usage():
     """Print usage information"""
-    print("Usage: python3 fiducia.py <command> <file> [options]", file=sys.stderr)
+    print("Usage: fiducia <command> <file> [options]", file=sys.stderr)
     print("\nCommands:", file=sys.stderr)
+    print("  help                 Show this help message", file=sys.stderr)
+    print("  version              Show version information", file=sys.stderr)
     print("  parse <file>         Parse the file and check for syntax errors", file=sys.stderr)
     print("  parse <file> -tree   Parse and show the parse tree", file=sys.stderr)
     print("  parse <file> -gui    Parse and show graphical parse tree", file=sys.stderr)
@@ -177,26 +181,36 @@ def print_usage():
     print("  compile <file>       Parse and validate (full compilation)", file=sys.stderr)
     print("  fi2xml <file> [output]  Convert Fiducia to SDF XML", file=sys.stderr)
     print("\nExamples:", file=sys.stderr)
-    print("  python3 fiducia.py parse data-diode.fi", file=sys.stderr)
-    print("  python3 fiducia.py parse data-diode.fi -tree", file=sys.stderr)
-    print("  python3 fiducia.py validate data-diode.fi", file=sys.stderr)
-    print("  python3 fiducia.py compile data-diode.fi", file=sys.stderr)
-    print("  python3 fiducia.py fi2xml data-diode.fi", file=sys.stderr)
-    print("  python3 fiducia.py fi2xml data-diode.fi output.xml", file=sys.stderr)
+    print("  fiducia help", file=sys.stderr)
+    print("  fiducia version", file=sys.stderr)
+    print("  fiducia parse data-diode.fi", file=sys.stderr)
+    print("  fiducia parse data-diode.fi -tree", file=sys.stderr)
+    print("  fiducia validate data-diode.fi", file=sys.stderr)
+    print("  fiducia compile data-diode.fi", file=sys.stderr)
+    print("  fiducia fi2xml data-diode.fi", file=sys.stderr)
+    print("  fiducia fi2xml data-diode.fi output.xml", file=sys.stderr)
 
 
 def main():
     """Main entry point"""
-    # Check for help flag
-    if len(sys.argv) < 2 or sys.argv[1] in ['-h', '--help', 'help']:
-        print_usage()
-        sys.exit(0 if len(sys.argv) > 1 else 1)
+    command = sys.argv[1] if len(sys.argv) > 1 else None
 
+    # Handle help command
+    if not command or command in ['-h', '--help', 'help']:
+        print_usage()
+        sys.exit(0 if command else 1)
+
+    # Handle version command (doesn't need a file)
+    if command in ['version', '--version', '-v']:
+        print(f"Fiducia {__version__}")
+        print("A language compiler for seL4 Microkit systems")
+        sys.exit(0)
+
+    # All other commands need a file argument
     if len(sys.argv) < 3:
         print_usage()
         sys.exit(1)
 
-    command = sys.argv[1]
     input_file = sys.argv[2]
 
     if command == 'parse':

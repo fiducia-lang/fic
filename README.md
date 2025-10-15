@@ -12,11 +12,11 @@ This repo hosts the sources to the Fiducia language: the design, parser, compile
 See [grammar.md](grammar.md) for the up-to-date language specification.
 
 ## For Users
-- Install the fiducia package from the dist directory, recommended to install in a python virtual envrionment.
+- Install the fiducia package from the dist directory, recommended to install in a python virtual environment.
 
    ```bash
    source venv/bin/activate
-   pip install dist/fiducia-0.1.0-py3-none-any.whl
+   pip install dist/fiducia-0.2.1-py3-none-any.whl
    ```
 
 - Use the fiducia tools to compile or transpile your fiducia program
@@ -35,7 +35,7 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
 
 ## Examples
 
-See `data-diode.fi` for a complete example of a data diode system specification.
+See `datadiode.fi` for a complete example of a data diode system specification.
 
 ## For Developers
 
@@ -54,7 +54,7 @@ See `data-diode.fi` for a complete example of a data diode system specification.
    ├── README.md           # This file
    ├── pyproject.toml      # Python package configuration
    ├── grammar.md          # Language specification
-   ├── data-diode.fi       # Example Fiducia program
+   ├── datadiode.fi        # Example Fiducia program
    ├── tests/              # Test files and scripts
    └── src/                # Source files
        ├── fiducia.py      # Main compiler implementation
@@ -65,13 +65,19 @@ See `data-diode.fi` for a complete example of a data diode system specification.
    ```
 
 ### Developing
-
-If changes are made to the language, you will need to:
+If changes are only made to the language, you will need to:
 1. Edit `Fiducia.g4` and update `grammar.md`
 2. Rebuild: `make parser`
+3. Debug: use ANTLR tools to explore the parser, e.g., 
 
-While any other changes would require build the package again:
-`make build` builds the parser and distributable package, needs to be uploaded to git.
+   ```bash
+   antlr4-parse Fiducia.g4 program <filename>.fi
+   ```
+
+If changes are made to the tools, you might rebuild the tool by `make dist`
+
+Before you submit a PR, it is recommended a clean rebuild via
+`make build`. The distributable package needs to be uploaded to git.
 
 You can use `make install` to install the new tool or activate your virtual environment and `pip install` it.
 

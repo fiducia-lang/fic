@@ -1,10 +1,11 @@
+**Disclaimer: Use with caution, Fiducia is under active development, we will later release a language reference document in a later stage.**
 # Fiducia v0.0
-Version 0.0 for fiducia language design that focuses on the static feature of an application: 
-- Declerations: `memory region`, `protection domain` and `channels` with security levels
+Version 0.0 for fiducia language design that focuses on the static feature of an application:
+- Declarations: `memory region`, `protection domain` and `channels` with security levels
 - Orchestration of communication: `mapped memory regions` and connected `endpoints`
 
 ## Basics
-name conversion such as variable (i.e., object) names `vid`
+name convention such as variable (i.e., object) names `vid`
 ```
 vid ::= ^[a-zA-Z_][a-zA-Z0-9_]*$
 ```
@@ -47,14 +48,14 @@ High MemoryRegion ring_buffer_inner = new MemoryRegion(1);
 ```
 
 Note that,
->`pagesize` is parametric to the processor architectture underlying. `Page` is an abstraction in the capability system of seL4 (`Page Capability`) over the **Frame Object** in the hardwares (refer to Chapter 7 in [seL4 manual](https://sel4.systems/Info/Docs/seL4-manual-13.0.0.pdf) for more details.). For each architecture, there could be multiple page size supported (refer to Chapter 7.2 in [microkit manual](https://docs.sel4.systems/projects/microkit/manual/latest/microkit_user_manual.pdf) for more details.), for example, 
+>`pagesize` is parametric to the processor architecture underlying. `Page` is an abstraction in the capability system of seL4 (`Page Capability`) over the **Frame Object** in the hardwares (refer to Chapter 7 in [seL4 manual](https://sel4.systems/Info/Docs/seL4-manual-13.0.0.pdf) for more details.). For each architecture, there could be multiple page size supported (refer to Chapter 7.2 in [microkit manual](https://docs.sel4.systems/projects/microkit/manual/latest/microkit_user_manual.pdf) for more details.), for example, 
 
         AArch64: 0x1000 (4KiB) | 0x200000 (2MiB)
 
 ## Mappings to Memory Regions
 ### Mapping Permissions
 ```
-Permission ::= "r" | "rw" | "rwx' | "rx" | "x"
+Permission ::= "r" | "rw" | "rwx" | "rx" | "x"
 ```
 
 ### Mappings to Memory Region
@@ -75,7 +76,7 @@ Note that, compared with the SDF's definition, there is no `size` originally. We
 ```
 SecLabel "Mapping *" vid "=" vid"."map( "&" vid, Permission, Bool)
 ```
-The difference with the SDF definition is: we removed the custmisable virtual address field and allocate it at build time. 
+The difference with the SDF definition is: we removed the customizable virtual address field and allocate it at build time. 
 
 ### Example
 ```
@@ -107,7 +108,7 @@ impl ProtectionDomain{
         mp->size = size | mr->page_count * mr->page_size
 
         maps.push(&mp)
-        setvars.insert(mp.toString(), vaddr.conact(size))
+        setvars.insert(mp.toString(), vaddr.concat(size))
     }
 
     void irq(u64 id){
@@ -132,11 +133,11 @@ ProtectionDomain vid = "new" ProtectionDomain"("u8, FilePath, ?u64, ?u64 ")"
 ```
 
 ### Example
-Refer to data-diode.fi
+Refer to datadiode.fi
 
-TODO: deal with the rest of the PD's attributes, i.e. 
-- passive: bool //default to false, 
-- stack_size: u64 // between 4KiB - 16MiBm and 4K page aligned and defaults to 4KiB
+TODO: deal with the rest of the PD's attributes, i.e.
+- passive: bool //default to false,
+- stack_size: u64 // between 4KiB - 16MiB and 4K page aligned and defaults to 4KiB
 - smc: bool // only on ARM, defaults to false 
 - child_pds: Vector<ProtectionDomain *>
 - virtual_machine: VM //Child VM

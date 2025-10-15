@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.scripts]
-fiducia = "fiducia:main"
+fic = "fiducia:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

@@ -19,18 +19,20 @@ See [grammar.md](grammar.md) for the up-to-date language specification.
    pip install dist/fiducia-0.2.1-py3-none-any.whl
    ```
 
-- Use the fiducia tools to compile or transpile your fiducia program
+- Use the `fic` compiler to compile your Fiducia program
    ```bash
-   # See all available commands
-   fiducia help
+   # Compile and validate
+   fic datadiode.fi
 
-   # Common commands
-   fiducia compile data-diode.fi
-   fiducia fi2xml data-diode.fi
+   # Generate SDF
+   fic datadiode.fi --emit=sdf
+
+   # Generate SDF with custom output
+   fic datadiode.fi --emit=sdf -o output.system
 
    # Or use make commands (which auto-activate venv)
-   make compile data-diode.fi
-   make fi2xml data-diode.fi
+   make compile datadiode.fi
+   make sdf datadiode.fi
    ```
 
 ## Examples

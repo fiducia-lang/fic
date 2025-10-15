@@ -373,23 +373,5 @@ class FiduciaLowering(FiduciaListener):
 
         self.system.channels.append(channel)
 
-
-def lower_ast_to_system(tree):
-    """
-    Lower a Fiducia AST to System data structure.
-
-    Args:
-        tree: Parse tree from parse_to_ast()
-
-    Returns:
-        System data structure
-    """
-    # Walk the tree and lower to System
-    lowering = FiduciaLowering()
-    walker = ParseTreeWalker()
-    walker.walk(lowering, tree)
-
-    return lowering.system
-
 if __name__ == '__main__':
     sys.exit(1) # This file is not meant to be run directly

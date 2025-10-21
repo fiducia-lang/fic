@@ -8,7 +8,7 @@ import sys
 import os
 import subprocess
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 from antlr4 import *
 from parser.FiduciaLexer import FiduciaLexer

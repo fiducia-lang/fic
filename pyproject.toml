@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fiducia"
-version = "0.2.1"
+version = "0.3.0"
 description = "Fiducia language compiler for seL4 Microkit systems"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,9 +24,9 @@ dependencies = [
 ]
 
 [project.scripts]
-fiducia = "fiducia:main"
+fic = "fiducia:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["fiducia", "allocator", "lower", "parse", "structure", "validate"]
+py-modules = ["fiducia", "allocator", "lower", "structure", "validate", "typecheck"]
 packages = ["parser"]

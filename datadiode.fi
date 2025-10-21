@@ -44,8 +44,8 @@ Module Eth_outer {
 Module DataDiode {
     ProtectionDomain dd = new ProtectionDomain(100, "ddiode.elf");
 
-    Mapping eth_outer_output = dd.map(&eth_outer_output, "rw");
-    Mapping eth_inner_input = dd.map(&eth_inner_input, "rw");
+    Mapping outer_output = dd.map(&eth_outer_output, "rw");
+    Mapping inner_input = dd.map(&eth_inner_input, "rw");
 }
 
 Module Eth_inner {

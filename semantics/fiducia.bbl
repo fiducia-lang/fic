@@ -1,0 +1,13 @@
+\begin{thebibliography}{1}
+
+\bibitem{Runge23}
+Tobias Runge, Marco Servetto, Alex Potanin, and Ina Schaefer.
+\newblock Immutability and encapsulation for sound oo information flow control.
+\newblock {\em ACM Trans. Program. Lang. Syst.}, 45(1), March 2023.
+
+\bibitem{weibel24}
+Trudy Weibel, Zoltan~A Kocsis, Mathieu Paturel, Robert Sison, Isitha
+  Subasinghe, and Gernot Heiser.
+\newblock Verifying the {seL4} {Microkit}.
+
+\end{thebibliography}

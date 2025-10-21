@@ -1,0 +1,143 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{hyperref}
+\usepackage{setspace}
+\usepackage{fancyhdr}
+\usepackage{simplebnf}
+
+\title{Fiducia: Formalisation}
+%\author{Your Name}
+\date{\today}
+
+%\pagestyle{fancy}
+%\fancyhf{}
+%\rhead{\thepage}
+%\lhead{SDF with Sensitivity}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+With aim to bring inherent information flow security to seL4 Microkit applications, we design a new programming language Fiducia, which extends the descriptive language, System Description File (SDF) \cite{weibel24} with security lables. The purpose is to implement information flow control, proposed in \cite{Runge23} for systems built on seL4 where non-interference is guaranteed.
+\end{abstract}
+
+%\tableofcontents
+%\newpage
+\section{Fiducia Language Specification}
+\begin{bnf}
+$\Phi$ ::= skip | var := exp | $\Phi$ ; $\Phi$ | memcpy(dest, src, size) | init() | notify(ch) | protected(ch, msg) | fault(child\_pd, msg, remsg)
+\end{bnf}
+
+\section{Semantics}
+\subsection{Security Label}
+
+\section{Background Definitions of SDF}
+\paragraph{Page size} $k$: $k \in \mathbb{N}^+$ (i.e. $k$ is a natural number $> 0$); 
+assume $k$ fixed for the purpose of the definitions below.
+
+\paragraph{Valid protection domain identifier} $v$: $v \in \{0, \ldots, 62\}$;\footnote{In actual implementations, one bit (the 64th element) of this bit-vector is used for separate information, namely whether a notification or a PPC has occurred.}
+
+$\mathcal{V}$ denotes the set thereof.
+
+\paragraph{Channel identifier} $c$: $c \in \{0, \ldots, 62\}$;
+
+$\mathcal{C}$ denotes the set thereof.
+
+\paragraph{Endpoint} $e$: $(v,c) \in \mathcal{V} \times \mathcal{C}$.
+
+$\mathcal{E}$ denotes the set thereof.
+
+\paragraph{Channel} $(e_1, e_2)$: a channel is an unordered pair consisting of two \textbf{endpoints} 
+
+$\mathcal{CH}$ denotes the set thereof.
+
+\paragraph{Interupts identifier $\mathcal{i}$}: $ i \in \mathcal{I} \subseteq \mathbb{N}$ and $\mathcal{I}$ is finite.
+
+\paragraph{Interupts (IRQs)} $(i,e) \in \mathcal{I} \times \mathcal{E}$, i.e. an IRQ is mapped to an \textbf{endpoint}.
+
+$\mathcal{IRQ}$ denotes the set thereof.
+
+\paragraph{Memory address} $a$: $a \in k\mathbb{N}$ (i.e. $a \in \{0, k, 2*k, 3*k, \ldots\}$);
+
+$\mathcal{A}$ denotes the set thereof.
+
+\paragraph{Permission} $w$: $w \subseteq \{W,X,C\}$, with $W$, $X$ and $C$ all distinct symbols (for write, execute, cached);
+
+$\mathcal{W}$ denotes the set thereof.
+
+\paragraph{Priority} $p$ : $p \in \{0, \ldots, 254\}$;
+
+$\mathcal{P}$ denotes the set thereof.
+
+\paragraph{Budget period} $(x, y)$: $(x,y) \in \mathbb{N}^+ \times \mathbb{N}^+$ and $x \leq y < 2^{64}$; 
+
+$\mathcal{B}$ denotes the set thereof.
+
+%\paragraph{Information Flow Security} $s$: $s \in \{H, L\}$, with $H$ stands for high sensitivity and $L$ for low sensitivity;
+
+$\mathcal{S}$ denotes the set thereof.
+
+\paragraph{Memory region} $m$: $m = (a_p, n, s)$ with:
+\begin{itemize} 
+    \item a \textbf{physical address} $a_p$: $a_p \in \mathcal{A}$
+    \item a \textbf{size} $n$: $n \in k\mathbb{N}^+$ where $\forall j \in k\mathbb{N}^+$ with $j < n$: $a_p + j \in \mathcal{A}$
+    %\item a \textbf{security} $s$: $s \in \mathcal{S}$.
+\end{itemize}
+
+$\mathcal{M}$ denotes the set thereof.
+
+\paragraph{mapped memory range} $x$: $(v, m, a_v, w)$ with:
+\begin{itemize}
+    \item a \textbf{base PD} v: $v \in \mathcal{V}$
+    \item a \textbf{memory region} $m$: $m \in \mathcal{M}$
+    \item a \textbf{virtual address} $a_v$: $a_v \in \mathcal{A}$ where $a_v$ mod $k = 0$ and $\forall j \in k\mathbb{N}^+$ with $j < m.n$: $a_v + j \in \mathcal{A}$
+    \item a \textbf{permission} $w$: $w \in \mathcal{W}$.
+\end{itemize} 
+
+$\mathcal{X}$ denotes the set thereof.
+
+
+\paragraph{Protection domain} $pd$: $(v, p, b, s, irq, \mathcal{X}_c)$ with:
+\begin{itemize}
+    \item a \textbf{valid protection domain identifier} $v$: $v \in \mathcal{V}$
+    \item a \textbf{priority} $p$: $p \in \mathcal{P}$
+    \item a \textbf{budget period} $b$: $b \in \mathcal{B}$
+   % \item a \textbf{sensitivity} $s$: $s \in \mathcal{S}$
+    \item a \textbf{IRQ mapping} $irq$: $(i, e) \in \mathcal{IRQ}$ where $e.v == v$
+    \item a set of \textbf{mapped memory ranges} $\mathcal{X}_v$: $\mathcal{X}_v \subseteq \mathcal{X}$ 
+\end{itemize}
+$\mathcal{PD}$ denotes the set thereof.
+
+\subsection{Abstract System}
+It comprises the following data:
+\begin{itemize}
+    \item a set of identifiers of \textbf{PDs} $\mathcal{V}_a$: $\mathcal{V}_a \subseteq \mathcal{V}$
+    \item a set of identifiers of \textbf{PDs} with protected procedure call \footnote{TODO:we need a model for this} $\mathcal{V}_p$: $\mathcal{V}_p \subseteq \mathcal{V}_a$
+    \item a set of \textbf{channels} $\mathcal{CH}_a$: $\mathcal{CH}_a \subseteq \mathcal{CH}$ where $\forall ch \in \mathcal{CH}_a, ch.v \in \mathcal{V}_a$
+    \item a set of \textbf{IRQ mappings} $\mathcal{IRQ}_a$: $\mathcal{IRQ}_a \subseteq \mathcal{IRQ}$ where $\forall irq \in \mathcal{IRQ}_a, irq.e.v \in \mathcal{V}_a$
+    \item a finite set of \textbf{mapped memory ranges} $\mathcal{X}_a$: $\mathcal{X}_a \subseteq \mathcal{X}$ where $\forall x \in \mathcal{X}_a, x.v \in \mathcal{V}_a$
+    \item a priority map $p_a$: $\mathcal{V}_a \rightarrow \mathcal{P}$;
+    \item a budget period map $b_a$: $\mathcal{V}_a \rightarrow \mathcal{B}$;
+    %\item a sensitivity map $s_a$: $\mathcal{V}_a \rightarrow \mathcal{S}$;
+    %\{\{(v_1, c_1), (v_2, c_2)\} | v_1, v_2 \in \mathcal{V} \land v_1 \neq v_2 \land c_1, c_2 \in \mathcal{C}\}$.
+\end{itemize}
+
+\subsection{Properties}
+The abstract system must satisfy the following properties:
+\begin{itemize}
+    \item(i) \textbf{All channels must disjoint}, i.e., if $ch_1, ch_2 \in \mathcal{CH}_a$, then either $ch_1 = ch_2$ or $ch_1 \cap ch_2 = \emptyset$ (a.k.a. channels do not share endpoints);
+    \item(ii) \textbf{All IRQ mappings must disjoint}, i.e., if $irq_1, irq_2 \in \mathcal{I}_a$, then either $irq_1 = irq_2$ or $irq_1.i \neq irq_2.i$ $\wedge$ $irq_1.e.v \neq irq_2.e.v$ (a.k.a., there should be one IRQ for each PD \footnote{is it valid?});
+    \item(iii) \textbf{IRQs and channels do not share endpoints}, i.e., if $irq \in \mathcal{IRQ}_a$ and $ch \in \mathcal{CH}_a$, then $irq.e \notin \{ch.e_1, ch.e_2\}$;
+    \item(iv) \textbf{All mapped memory ranges must disjoint}, i.e., if $x_1, x_2 \in \mathcal{X}_a$, and $x_1 \neq x_2$, then $x_1.v \neq x_2.v$ $\vee$ $x_1.a_v + x_1.m.n \leq x_2.a_v$ $\vee$ $x_2.a_v + x_2.m.n \leq x_1.a_v$ (a.k.a., two mapped memory ranges of the same PD do not overlap in virtual address space);
+    \end{itemize}
+
+\bibliographystyle{plain}
+\bibliography{reference}
+
+\end{document}

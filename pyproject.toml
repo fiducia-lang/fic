@@ -28,5 +28,5 @@ fic = "fiducia:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["fiducia", "allocator", "lower", "parse", "structure", "validate"]
+py-modules = ["fiducia", "allocator", "lower", "structure", "validate", "typecheck"]
 packages = ["parser"]

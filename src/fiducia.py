@@ -13,22 +13,9 @@ __version__ = "0.2.1"
 from antlr4 import *
 from parser.FiduciaLexer import FiduciaLexer
 from parser.FiduciaParser import FiduciaParser
-from parser.FiduciaListener import FiduciaListener
 from validate import FiduciaSemanticValidator
 from lower import FiduciaLowering
-
-def _validate_ast(tree):
-     # Run semantic validation
-    validator = FiduciaSemanticValidator()
-    walker = ParseTreeWalker()
-    walker.walk(validator, tree)
-
-    # Report results
-    if validator.has_errors():
-        validator.print_errors()
-        return False
-    return True
-
+from typecheck import FiduciaTypeChecker
 
 def _compile(input_file):
     """
@@ -59,10 +46,19 @@ def _compile(input_file):
 
         print(f"✓ Semantic validation passed: {input_file}")
 
+        # AST -> type checking (information flow)
+        type_checker = FiduciaTypeChecker()
+        walker.walk(type_checker, tree)
+        if type_checker.has_errors():
+            type_checker.print_errors()
+            return None
+
+        print(f"✓ Type checking passed: {input_file}")
+
         # AST -> lowering to system
         lowering = FiduciaLowering()
         walker.walk(lowering, tree)
-        print(f"✓ Lowed to System Structures: {input_file}")
+        print(f"✓ Lowered to System Structures: {input_file}")
 
         print(f"✓ Compilation successful: {input_file}")
         return lowering.system
@@ -166,7 +162,6 @@ def print_usage():
     print("  fic datadiode.fi                    # Compile and validate", file=sys.stderr)
     print("  fic datadiode.fi --emit=sdf         # Generate *.system", file=sys.stderr)
     print("  fic datadiode.fi --emit=sdf -o output.system", file=sys.stderr)
-
 
 def main():
     """Main entry point"""

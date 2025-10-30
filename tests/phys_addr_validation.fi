@@ -1,0 +1,11 @@
+// Test file: Physical address alignment validation
+// Expected: 2 errors
+
+// Valid aligned addresses
+MemoryRegion valid1 = new MemoryRegion(1, 0x1000, 0x5000);
+MemoryRegion valid2 = new MemoryRegion(1, 0x200000, 0x5b000000);
+MemoryRegion valid3 = new MemoryRegion(10, , 0x5b040000);
+
+// Misaligned addresses
+MemoryRegion invalid1 = new MemoryRegion(1, 0x1000, 0x5001);
+MemoryRegion invalid2 = new MemoryRegion(1, , 0x5b000001);

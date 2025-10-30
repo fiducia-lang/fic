@@ -30,8 +30,85 @@ With aim to bring inherent information flow security to seL4 Microkit applicatio
 %\tableofcontents
 %\newpage
 \section{Fiducia Language Specification}
+\subsection{Fiducia syntax}
+
+The Fiducia language extends the seL4 Microkit System Description File (SDF) with security labels for memory regions and enforces information flow security through type checking.
+
+\subsubsection{Fiducia Types}
 \begin{bnf}
-$\Phi$ ::= skip | var := exp | $\Phi$ ; $\Phi$ | memcpy(dest, src, size) | init() | notify(ch) | protected(ch, msg) | fault(child\_pd, msg, remsg)
+$\tau^\phi$ ::= MemoryRegion
+    | ProtectionDomain 
+    | Mapping
+   % | Chan : channel type
+    | uint\_ptr 
+\end{bnf}
+\newline
+\begin{bnf}
+$s$ ::= $\mathcal{H}$ | $\mathcal{L}$
+\end{bnf}
+\newline
+Fiducia type context: 
+\begin{bnf}
+$\tau^\phi_s$ ::= s $\tau^\phi$
+\end{bnf}
+\newline
+A secure type $\tau^\phi_s$ pairs a base type $\tau^\phi$ with a security label $s$. For example, MemoryRegion$^{\text{High}}$ denotes a memory region with high security level.
+
+\subsection{Abstract Syntax}
+
+\subsubsection{Types}
+\begin{bnf}
+$\tau$ ::= int : integer type
+    | bool : boolean type
+    | void : void type
+    | $\tau$* : pointer type
+    | channel : channel identifier type
+    | pd\_id : protection domain identifier type
+    | msg\_info : message info type
+\end{bnf}
+
+\subsubsection{Expressions}
+\begin{bnf}
+$e$ ::= $n$ : integer constant
+    | true | false : boolean constants
+    | $x$ : variable
+    | $e_1 \oplus e_2$ : binary operation
+    | *$e$ : pointer dereference
+    | \&$x$ : address-of
+    | $e_1$($e_2$, \ldots, $e_n$) : function call
+    | ($\tau$)$e$ : cast
+\end{bnf}
+
+\subsubsection{Commands}
+\begin{bnf}
+$C$ ::= skip : no-op
+    | $x$ \:= $e$ : assignment
+    | *$e_1$ \:= $e_2$ : pointer assignment
+    | $C_1$ ; $C_2$ : sequence
+    | if $e$ then $C_1$ else $C_2$ : conditional
+    | while $e$ do $C$ : loop
+    | return $e$ : return from function
+    | memcpy(dest, src, size) : memory copy
+    | init() : initialization entry point
+    | notify(ch) : send notification on channel
+    | protected(ch, msg) : protected procedure call
+    | fault(child\_pd, msg, remsg) : fault handler
+\end{bnf}
+
+\subsubsection{Binary Operators}
+\begin{bnf}
+$\oplus$ ::= + | - | * | / | < | > | = | \&\& | ||
+\end{bnf}
+
+\subsubsection{Declarations}
+\begin{bnf}
+$d$ ::= $\tau$ $x$ : variable declaration
+    | $\tau$ $f$($\tau_1$ $x_1$, \ldots, $\tau_n$ $x_n$) \{ $C$ \} : function declaration
+\end{bnf}
+
+\subsubsection{Programs}
+\begin{bnf}
+$P$ ::= $d_1$ \ldots $d_n$ $C$ : declarations followed by main command
 \end{bnf}
 
 \section{Semantics}

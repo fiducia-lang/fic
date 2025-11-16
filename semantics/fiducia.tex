@@ -54,6 +54,138 @@ $\tau^\phi_s$ ::= s $\tau^\phi$
 \newline
 A secure type $\tau^\phi_s$ pairs a base type $\tau^\phi$ with a security label $s$. For example, MemoryRegion$^{\text{High}}$ denotes a memory region with high security level.
 
+\subsubsection{Operations}
+\begin{bnf}
+$\Phi$ ::= $x$ \:= $e$ : assignment
+    | $x$.irq(n) : IRQ mapping where $x$ is a protection domain
+    | $ch$ : channel declaration
+\end{bnf}
+
+where 
+
+\begin{bnf}
+$e$ ::= $o$  : declaration of an object, i.e., memory region or protection domain
+    | $x$.map($x$) : maps a memory region to a protection domain
+    | $x$.$f$ : rewrites a symbol with a field value $f$ from a mapping $x$
+\end{bnf}
+
+\begin{bnf}
+$ch$ ::= $x$ ($\leftarrow$ | $\leftrightarrow$) $x$ : $x$ is a protection domain
+\end{bnf}
+
+Where $x$ is an identifier, $e$ is an expression, $o$ is an object of memory region or protection domain, and $f$ is a field of an memory region object (e.g., vaddr, size, phys\_addr).
+\subsubsection{Security Lattice}
+
+Following Denning's lattice model \cite{denning76}, security levels form a lattice structure where information flows upward:
+
+\[
+\mathcal{L} \sqsubseteq \mathcal{H}
+\]
+
+The flow relation $\sqsubseteq$ (``can flow to'') is defined as:
+\begin{itemize}
+    \item $\mathcal{L} \sqsubseteq \mathcal{L}$ (Low information can flow to Low)
+    \item $\mathcal{L} \sqsubseteq \mathcal{H}$ (Low information can flow to High)
+    \item $\mathcal{H} \sqsubseteq \mathcal{H}$ (High information can flow to High)
+    \item $\mathcal{H} \not\sqsubseteq \mathcal{L}$ (High information \textbf{cannot} flow to Low)
+\end{itemize}
+
+This policy prevents confidentiality breaches (secrets leaking to public channels) and integrity violations (untrusted data corrupting trusted state).
+
+\subsubsection{Type Judgments}
+
+A type judgment has the form:
+\[
+\Gamma \vdash e : \tau_s^\phi
+\]
+
+where $\Gamma$ is the typing context mapping identifiers to secure Fiducia types, $e$ is an expression or declaration, and $\tau_s^\phi$ is a secure type with security label $s$.
+
+\subsubsection{Typing Rules for Fiducia}
+
+\paragraph{Assignment Rule}
+
+\[
+\frac{
+\Gamma \vdash e : \tau_{s_1}^\phi \quad
+\Gamma \vdash x : \tau_{s_2}^\phi \quad
+s_1 \sqsubseteq s_2
+}{
+\Gamma \vdash x := e : \text{OK}
+}
+\text{ [T-Assign]}
+\]
+
+An assignment is well-typed if the security label of the expression flows to the security label of the variable.
+
+\textbf{Examples}:
+\begin{itemize}
+    \item $\checkmark$ $\mathcal{L}$ MemoryRegion $x$ := $\mathcal{L}$ expr $\rightarrow$ OK ($\mathcal{L} \sqsubseteq \mathcal{L}$)
+    \item $\checkmark$ $\mathcal{H}$ MemoryRegion $x$ := $\mathcal{L}$ expr $\rightarrow$ OK ($\mathcal{L} \sqsubseteq \mathcal{H}$)
+    \item $\checkmark$ $\mathcal{H}$ MemoryRegion $x$ := $\mathcal{H}$ expr $\rightarrow$ OK ($\mathcal{H} \sqsubseteq \mathcal{H}$)
+    \item $\times$ $\mathcal{L}$ MemoryRegion $x$ := $\mathcal{H}$ expr $\rightarrow$ \textbf{TYPE ERROR} ($\mathcal{H} \not\sqsubseteq \mathcal{L}$)
+\end{itemize}
+
+\paragraph{Mapping Rule}
+
+When mapping a memory region to a protection domain:
+
+\[
+\frac{
+\Gamma \vdash mr : \text{MemoryRegion}_{s_1}^\phi \quad
+\Gamma \vdash pd : \text{ProtectionDomain}_{s_2}^\phi \quad
+s_1 \sqsubseteq s_2
+}{
+\Gamma \vdash \text{Mapping}(pd, mr) : \text{Mapping}_{s_2}^\phi
+}
+\text{ [T-Mapping]}
+\]
+
+A mapping inherits the security label of the protection domain, provided the memory region's label can flow to it.
+
+\paragraph{Field Access Rule}
+
+Accessing fields of a mapping preserves the security label:
+
+\[
+\frac{
+\Gamma \vdash m : \text{Mapping}_s^\phi
+}{
+\Gamma \vdash m.\text{vaddr} : \text{uint\_ptr}_s^\phi
+}
+\text{ [T-Field-Vaddr]}
+\]
+
+\[
+\frac{
+\Gamma \vdash m : \text{Mapping}_s^\phi
+}{
+\Gamma \vdash m.\text{size} : \text{uint\_ptr}_s^\phi
+}
+\text{ [T-Field-Size]}
+\]
+
+\paragraph{Physical Address Rule}
+
+Physical addresses are always considered high security, regardless of the memory region's label:
+
+\[
+\frac{
+\Gamma \vdash mr : \text{MemoryRegion}_s^\phi
+}{
+\Gamma \vdash mr.\text{phys\_addr} : \text{uint\_ptr}_\mathcal{H}^\phi
+}
+\text{ [T-Phys-Addr]}
+\]
+
+This reflects that physical addresses represent sensitive system information that should not leak to low-security contexts.
+
+\subsubsection{Soundness}
+
+A sound information flow type system guarantees \cite{volpano96}:
+
+\textbf{Theorem (Non-interference)}: If $\Gamma \vdash P : \text{OK}$ for a Fiducia program $P$, then $P$ satisfies non-interference. That is, high-security inputs do not affect low-security outputs.
+
 \subsection{Abstract Syntax}
 
 \subsubsection{Types}
@@ -112,7 +244,6 @@ $P$ ::= $d_1$ \ldots $d_n$ $C$ : declarations followed by main command
 \end{bnf}
 
 \section{Semantics}
-\subsection{Security Label}
 
 \section{Background Definitions of SDF}
 \paragraph{Page size} $k$: $k \in \mathbb{N}^+$ (i.e. $k$ is a natural number $> 0$); 

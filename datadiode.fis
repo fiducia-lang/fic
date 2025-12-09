@@ -1,0 +1,77 @@
+import "eth_outer.fi" as eth_outer
+//import "eth_inner.fi" as eth_inner
+//import "dd.fi" as dd
+
+import "dd.m"
+
+// The channel both allow to send a singal and write to buffer
+// Channel is declared between two PDs, it is allows to make arbitrary channel instances. For now, restricted to 1 instance to match with Microkit
+Chan ch1 = eth_outer <-> dd
+ch1.setbuffers(outer_output); // check Microkit_notify() if overflow happens?
+
+Chan ch2 = eth_inner <-> dd
+ch2.setbuffers(inner_input);
+
+Eth_outer():
+    eth_outer.init -> Notified();
+
+Notified(): 
+        eth_outer.irq? -> Handle_eth()
+    //[ ] ch1? -> Forward_pkt() //this has to be with foward from input buffer
+    [ ] otherwise -> dump_reg.c -> Skip;
+    
+    Notified();
+
+Handle_eth():
+    uint32 eir;
+    eth_outer.handle_irq(eir) -> Skip;
+
+        [eir & (1 << 25)] Handle_rx()
+    [ ] [eir & (1 << 27)] Skip
+    [ ] [otherwise] Skip; 
+    //maybe we could remove the guard to make it a default branch
+    
+    eth_outer.irq! -> Skip;
+
+Handle_rx():
+    uint16 flags;
+    uint16 pkt_len;
+    int r;
+
+    get_flags(flags, pkt_len) -> 
+            [flags & (1 << 15)] Restart() 
+        [ ] [pkt_len == 0 || r != 0] Hang()
+        [ ] [otherwise] ProcessPkt();
+
+Restart():
+    eth_outer.restart -> Skip;
+
+Hang():
+    eth_outer.hang -> Hang();
+
+ProcessPkt():
+    bool forward;
+    int pkt_type;
+
+    process_header(forward, pkt_type) -> [!forward] Reply(pkt_type) [] [forward] Forward();
+
+    reset_buffer -> Handle_rx(); 
+    // process next packet
+
+Reply():
+    [pkt_type == ARP] handle_arp_request -> Skip;
+[ ] [pkt_type == IPV4] handle_ping -> SKip;
+
+Forward():
+    bool full;
+    get_bd_flags(full) -> 
+        [full] drop_pkt -> Skip
+    [ ] [!full] get_pkt(pkt) -> ch1!pkt -> Skip;
+
+    
+    
+
+
+
+
+

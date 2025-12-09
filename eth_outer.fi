@@ -1,0 +1,44 @@
+import "eth.c" as eth
+import "dd.m"
+
+Module Eth_outer(99, 1000, 100_000) {
+    Mapping ring_buffer = mmap(&ring_buffer_outer, "rw", false);
+    Mapping packet_buffer = mmap(&packet_buffer_outer, "rw")
+
+    Mapping eth_reg = mmap(&eth0, "rw", false);
+    //mmap(&eth_clk, "rw", false); 
+
+    irq(159); 
+
+    Event init:
+        eth.init(eth_reg.vaddr,
+                 ring_buffer.vaddr, 
+                 packet_buffer.vaddr, 
+                 ring_buffer.phys_addr, 
+                 packet_buffer.phys_addr)
+
+    Event handle_irq(eir):
+        eir = eth.handle_irq();
+
+    Event get_flags(flags, pkt_len):
+        flags = eth.get_rbd_flags();
+        pkt_len = eth.get_packet_length()
+
+    Event restart:
+        eth.restart_engine()
+
+    Event hang:
+        eth.hang()
+
+    Event process_header:
+        forward = eth.isforward();
+        pkt_type = eth.get_pkt_type()
+
+    Event reset_buffer:
+        eth.make_buffer_available()
+
+    //ch1!pkt = ch1.send(pkt)
+    Event ch1!pkt:
+        eth.send_frame(ch1.buffer, pkt) 
+        // ch1! = \buffer msg -> send buffer msg where buffer = ch1.buffer 
+}

@@ -1,0 +1,9 @@
+import "datadiode.fi"
+import "datadiode/ddiode.c" as datadiode;
+
+Module DataDiode {
+    ProtectionDomain dd = new ProtectionDomain(100, "ddiode.elf");
+
+    Mapping outer_output = dd.map(&eth_outer_output, "rw");
+    Mapping inner_input = dd.map(&eth_inner_input, "rw");
+}

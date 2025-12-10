@@ -28,6 +28,80 @@ static uint8_t temp_packet[PACKET_BUFFER_SIZE] __attribute__((aligned(64)));
 static unsigned output_index = 0;
 static unsigned input_index = 0;
 
+static void set_eth(struct regs eth){
+    get_mac_addr(eth, mac);
+    microkit_dbg_puts("   MAC: ");
+    dump_mac(mac);
+    microkit_dbg_puts("\n");
+
+    get_ip_addr(my_ip);
+    microkit_dbg_puts("   IP: ");
+    dump_ip(my_ip);
+    microkit_dbg_puts("\n");
+
+    eth->eir = eth->eir;      /* Ethernet Interrupt Event Register - clear pending interrupts */
+    eth->eimr = 0xffffffffUL; /* Ethernet Interrupt Mask Register - disable all interrupts */
+
+    /* Set RDSR */
+    // get_mac_addr(eth, mac);
+    microkit_dbg_puts("   RING BUFFER ADDR=: ");
+    puthex64((uintptr_t)ring_buffer_paddr);
+    microkit_dbg_puts("\n");
+
+    eth->erdsr = ring_buffer_paddr;                                    /* Ethernet Receive Descriptor Start Register */
+    eth->etdsr = ring_buffer_paddr + (sizeof(struct rbd) * RBD_COUNT); /* Ethernet Transmit Descriptor */
+    eth->emrbr = 1536;                                                 /* Ethernet Maximum Receive Buffer Register */
+
+    eth->ecr |= (1 << 8) | (1 << 5);  /* Ethernet Control Register */
+    eth->rcr = 0x05f20064 | (1 << 3); /* Receive Control Register - promiscuous mode */
+    eth->tcr = (1 << 2);              /* Transmit Control Register - full-duplex */
+
+    /* Set Enable  in ECR */
+    eth->ecr |= 2; /* Ethernet Control Register - enable controller */
+    dump_reg("     rcr", eth->rcr);
+    dump_reg("     ecr", eth->ecr);
+
+    eth->rdar = (1 << 24); /* Receive Descriptor Active Register - activate receive engine */
+}
+
+static void set_rbd(struct rbd rbd, uintptr_t packet_buffer_paddr){
+    for (unsigned i = 0; i < RBD_COUNT; i++)
+    {
+        rbd[i].data_length = 0;
+        rbd[i].flags = (1UL << 15);
+        rbd[i].addr = packet_buffer_paddr + (i * PACKET_BUFFER_SIZE);
+#if 0
+        microkit_dbg_puts("ETH: ");
+        microkit_dbg_puts(microkit_name);
+        microkit_dbg_puts("  rbd[i].addr ");
+        puthex32(rbd[i].addr);
+        microkit_dbg_puts("\n");
+#endif
+    }
+
+    rbd[RBD_COUNT - 1].flags |= (1UL << 13);
+}
+
+staic void set_tbd(struct tbd tbd, uintptr_t packet_buffer_paddr){
+    for (unsigned i = 0; i < TBD_COUNT; i++)
+    {
+        tbd[i].data_length = 0;
+        tbd[i].flags = 0;
+        tbd[i].addr = packet_buffer_paddr + ((RBD_COUNT + i) * PACKET_BUFFER_SIZE);
+#if 0
+        microkit_dbg_puts("ETH: ");
+        microkit_dbg_puts(microkit_name);
+        microkit_dbg_puts("  tbd[i].addr ");                                
+        puthex32(rbd[i].addr);
+        microkit_dbg_puts("\n");
+#endif
+    }
+    tbd[TBD_COUNT - 1].flags |= (1UL << 13);
+
+    microkit_dbg_puts(microkit_name);
+    microkit_dbg_puts(": init complete -- waiting for interrupt\n");
+}
+
 static inline uint64_t get_sys_counter(void)
 {
     uint64_t r;
@@ -103,85 +177,6 @@ static void send_frame(uint8_t *d, unsigned int length) {
     eth->tdar = (1 << 24); /* Transmit Descriptor Active Register - trigger transmission */
 
     advance_buffer_index(&tbd_index, TBD_COUNT);
-}
-
-static void eth_setup(uintptr_t eth,
-                      uintptr_t ring_buffer_vaddr,
-                      uintptr_t packet_buffer_vaddr,
-                      uintptr_t ring_buffer_phys_addr,
-                      uintptr_t packet_buffer_phys_addr){
-    get_mac_addr(eth, mac);
-    microkit_dbg_puts("   MAC: ");
-    dump_mac(mac);
-    microkit_dbg_puts("\n");
-
-    get_ip_addr(my_ip);
-    microkit_dbg_puts("   IP: ");
-    dump_ip(my_ip);
-    microkit_dbg_puts("\n");
-
-    eth = (void *)(uintptr_t)eth_vaddr; /* setup ether interrupt register*/
-
-    rbd = (void *)ring_buffer_vaddr;                                      /* Set up receive buffer descriptors */
-    tbd = (void *)(ring_buffer_vaddr + (sizeof(struct rbd) * RBD_COUNT)); /* Set up transmit buffer descriptors */
-
-    for (unsigned i = 0; i < RBD_COUNT; i++)
-    {
-        rbd[i].data_length = 0;
-        rbd[i].flags = (1UL << 15);
-        rbd[i].addr = packet_buffer_paddr + (i * PACKET_BUFFER_SIZE);
-#if 0
-        microkit_dbg_puts("ETH: ");
-        microkit_dbg_puts(microkit_name);
-        microkit_dbg_puts("  rbd[i].addr ");
-        puthex32(rbd[i].addr);
-        microkit_dbg_puts("\n");
-#endif
-    }
-
-    for (unsigned i = 0; i < TBD_COUNT; i++)
-    {
-        tbd[i].data_length = 0;
-        tbd[i].flags = 0;
-        tbd[i].addr = packet_buffer_paddr + ((RBD_COUNT + i) * PACKET_BUFFER_SIZE);
-#if 0
-        microkit_dbg_puts("ETH: ");
-        microkit_dbg_puts(microkit_name);
-        microkit_dbg_puts("  tbd[i].addr ");
-        puthex32(rbd[i].addr);
-        microkit_dbg_puts("\n");
-#endif
-    }
-
-    rbd[RBD_COUNT - 1].flags |= (1UL << 13);
-    tbd[TBD_COUNT - 1].flags |= (1UL << 13);
-
-    eth->eir = eth->eir;      /* Ethernet Interrupt Event Register - clear pending interrupts */
-    eth->eimr = 0xffffffffUL; /* Ethernet Interrupt Mask Register - disable all interrupts */
-
-    /* Set RDSR */
-    // get_mac_addr(eth, mac);
-    microkit_dbg_puts("   RING BUFFER ADDR=: ");
-    puthex64((uintptr_t)ring_buffer_paddr);
-    microkit_dbg_puts("\n");
-
-    eth->erdsr = ring_buffer_paddr;                                    /* Ethernet Receive Descriptor Start Register */
-    eth->etdsr = ring_buffer_paddr + (sizeof(struct rbd) * RBD_COUNT); /* Ethernet Transmit Descriptor */
-    eth->emrbr = 1536;                                                 /* Ethernet Maximum Receive Buffer Register */
-
-    eth->ecr |= (1 << 8) | (1 << 5);  /* Ethernet Control Register */
-    eth->rcr = 0x05f20064 | (1 << 3); /* Receive Control Register - promiscuous mode */
-    eth->tcr = (1 << 2);              /* Transmit Control Register - full-duplex */
-
-    /* Set Enable  in ECR */
-    eth->ecr |= 2; /* Ethernet Control Register - enable controller */
-    dump_reg("     rcr", eth->rcr);
-    dump_reg("     ecr", eth->ecr);
-
-    eth->rdar = (1 << 24); /* Receive Descriptor Active Register - activate receive engine */
-
-    microkit_dbg_puts(microkit_name);
-    microkit_dbg_puts(": init complete -- waiting for interrupt\n");
 }
 
 /* Mark current buffer as available for hardware to reuse */
@@ -434,19 +429,5 @@ static uint32_t handle_irq()
     uint32_t eir = eth->eir; /* Read Ethernet Interrupt Event Register */
     eth->eir = eir;          /* Clear interrupt flags by writing back (write-1-to-clear) */
     return eir;
-}
-
-void init(uintptr_t ring_buffer_vaddr,
-          uintptr_t packet_buffer_vaddr,
-          uintptr_t ring_buffer_phys_addr,
-          uintptr_t packet_buffer_phys_addr)
-{
-    microkit_dbg_puts(microkit_name);
-    microkit_dbg_puts(": init function running\n");
-
-    eth_setup(ring_buffer_vaddr,
-              packet_buffer_vaddr,
-              ring_buffer_phys_addr,
-              packet_buffer_phys_addr);
 }
 

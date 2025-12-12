@@ -1,5 +1,5 @@
 import "eth.c" as eth
-import "dd.m"
+import "datadiode.fis"
 
 Module Eth_outer(99, 1000, 100_000) {
     Mapping ring_buffer = mmap(&ring_buffer_outer, "rw", false);

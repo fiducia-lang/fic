@@ -10,25 +10,13 @@
 #include <ethtype.h>
 #include <microkit.h>
 
-volatile struct regs *eth;
-
-volatile struct rbd *rbd; /* Receive Buffer Descriptor array - manages incoming packets */
-volatile struct tbd *tbd; /* Transmit Buffer Descriptor array - manages outgoing packets */
-
-static unsigned rbd_index = 0; /* Current index in receive descriptor ring buffer */
-static unsigned tbd_index = 0; /* Current index in transmit descriptor ring buffer */
-
 static uint8_t mac[6];
 
 static uint8_t broadcast_mac[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 static uint8_t my_ip[4];
+//static unsigned input_index = 0;
 
-static uint8_t temp_packet[PACKET_BUFFER_SIZE] __attribute__((aligned(64)));
-
-static unsigned output_index = 0;
-static unsigned input_index = 0;
-
-static void set_eth(struct regs eth){
+static void set_eth(struct regs eth, uintptr_t ring_buffer_paddr){
     get_mac_addr(eth, mac);
     microkit_dbg_puts("   MAC: ");
     dump_mac(mac);
@@ -180,7 +168,7 @@ static void send_frame(uint8_t *d, unsigned int length) {
 }
 
 /* Mark current buffer as available for hardware to reuse */
-static void make_buffer_available(void)
+static void make_buffer_available(struct rbd rbd, unsigned rbd_index)
 {
     uint16_t flags = (1 << 15); /* Set empty/ready bit */
     if (rbd_index == RBD_COUNT - 1)
@@ -193,7 +181,10 @@ static void make_buffer_available(void)
     advance_buffer_index(&rbd_index, RBD_COUNT); /* Wrap around to beginning */
 }
 
-static void hang(void)
+static int get_r(void * packet, uint16_t pkt_len){
+    return seL4_ARM_VSpace_Invalidate_Data(3, (uintptr_t)packet, ((uintptr_t)packet) + pkt_len)
+}
+static void hang(struct rbd rbd, unsigned rbd_index)
 {
 #if 0
     /* Validate packet - zero length indicates error condition */
@@ -217,20 +208,10 @@ static void hang(void)
     for (;;)
     {
     } /* Hang (infinite loop) on error - comment out to allow recovery for debugging */
-    make_buffer_available(); /* Skip bad packet and continue - only reached if above is disabled */
+    make_buffer_available(struct rbd rbd, unsigned rbd_index); /* Skip bad packet and continue - only reached if above is disabled */
 }
 
-static uint16_t get_rbd_flags(void)
-{
-    return rbd[rbd_index].flags; /* Get buffer status flags */
-}
-
-static uint16_t get_packet_length(void)
-{
-    return rbd[rbd_index].data_length; /* Get packet size */
-}
-
-static void *get_packet(void){
+static void *get_packet(uintptr_t packet_buffer_vaddr, unsigned rbd_index){
     return (void *)(packet_buffer_vaddr + (rbd_index * PACKET_BUFFER_SIZE));
 }
 
@@ -242,21 +223,18 @@ static int validate_cache(void)
     return seL4_ARM_VSpace_Invalidate_Data(3, (uintptr_t)packet, ((uintptr_t)packet) + packet_length);
 }
 
-static bool isfoward(hdr){
-    void *packet = get_packet();
-    struct eth_header *hdr = packet;
+static bool isfoward(struct eth_header *hdr){
     /* Check if packet is addressed to us (our MAC or broadcast) */
     return !(mac_match(hdr->dest_mac, mac) || mac_match(hdr->dest_mac, broadcast_mac))
 }
 
-static int get_pkt_type(void){
+static int get_pkt_type(struct eth_header *hdr){
     return swap16(hdr->ethertype) 
 }
 
 /* Handle ARP packets */
-static void handle_arp(void)
+static void handle_arp(void *packet, struct rbd rbd, unsigned rbd_index, uint8_t *temp_packet)
 {
-    void *packet = get_packet();
     struct eth_header *hdr = packet;
 
     struct arp *a = (struct arp *)&hdr->payload[0];
@@ -306,14 +284,11 @@ static void handle_arp(void)
 
         set_mac(snd_a->tha, a->sha); /* Original sender as target */
         set_ip(snd_a->tpa, a->spa);  /* Original sender IP as target */
-
-        send_frame(temp_packet, rbd[rbd_index].data_length);
     }
 }
 /* Handle IPv4 packets */
-static void handle_ping(void)
+static void handle_ping(void *packet, struct rbd rbd, unsigned rbd_index, uint8_t *temp_packet)
 {
-    void *packet = get_packet();
     struct eth_header *hdr = packet;
 
     struct ip *i = (struct ip *)&hdr->payload[0];
@@ -387,17 +362,15 @@ static void handle_ping(void)
                                 puthex16(snd_icmp->checksum);
                                 microkit_dbg_puts("\n");
 #endif
-            send_frame(temp_packet, rbd[rbd_index].data_length);
         }
     }
 }
 
-static void forward_pkt(uintptr_t OUTPUT_BUFFER)
+static void send(uintptr_t output_buffer_vaddr, void *packet, uint16_t data_length, unsigned output_index)
 {
-    void * packet = get_packet();
     /* Try to copy packet to output buffer for forwarding */
-    volatile struct buffer_descriptor *bd = (void *)(uintptr_t)(OUTPUT_BUFFER + (BUFFER_SIZE * output_index));
-    volatile void *output_packet = (void *)(uintptr_t)(OUTPUT_BUFFER + (BUFFER_SIZE * output_index) + DATA_OFFSET);
+    volatile struct buffer_descriptor *bd = (void *)(uintptr_t)(output_buffer_vaddr + (BUFFER_SIZE * output_index));
+    volatile void *output_packet = (void *)(uintptr_t)(output_buffer_vaddr + (BUFFER_SIZE * output_index) + DATA_OFFSET);
     if (bd->flags == 1)
     {
         /* Output buffer full - drop packet */
@@ -407,15 +380,16 @@ static void forward_pkt(uintptr_t OUTPUT_BUFFER)
     else
     {
         /* Copy packet to output buffer and notify next component */
-        bd->data_length = rbd[rbd_index].data_length - 4; /* Subtract frame check sequence */
+        //bd->data_length = rbd[rbd_index].data_length - 4; /* Subtract frame check sequence */
+        bd->data_length = data_length;
         mycpy((void *)output_packet, packet, bd->data_length);
         bd->flags = 1;                                   /* Mark buffer as ready */
         advance_buffer_index(&output_index, BUFFER_MAX); /* Advance to next buffer */
-        microkit_notify(OUTPUT_CH);                      /* Signal packet available */
+        //microkit_notify(OUTPUT_CH);                      /* Signal packet available */
     }
 }
 
-static void restart_engine()
+static void restart_engine(struct regs eth)
 {
     /* Restart receive engine to continue processing packets */
     eth->rdar = (1 << 24); /* Receive Descriptor Active Register - restart receive engine */
@@ -424,10 +398,9 @@ static void restart_engine()
 #endif
 }
 
-static uint32_t handle_irq()
+static uint32_t handle_irq(struct regs eth)
 {
     uint32_t eir = eth->eir; /* Read Ethernet Interrupt Event Register */
     eth->eir = eir;          /* Clear interrupt flags by writing back (write-1-to-clear) */
     return eir;
 }
-

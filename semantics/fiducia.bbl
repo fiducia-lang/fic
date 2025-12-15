@@ -1,9 +1,19 @@
 \begin{thebibliography}{1}
 
+\bibitem{denning76}
+Dorothy~E. Denning.
+\newblock A lattice model of secure information flow.
+\newblock {\em Communications of the ACM}, 19(5):236--243, May 1976.
+
 \bibitem{Runge23}
 Tobias Runge, Marco Servetto, Alex Potanin, and Ina Schaefer.
 \newblock Immutability and encapsulation for sound oo information flow control.
 \newblock {\em ACM Trans. Program. Lang. Syst.}, 45(1), March 2023.
+
+\bibitem{volpano96}
+Dennis Volpano, Cynthia Irvine, and Geoffrey Smith.
+\newblock A sound type system for secure flow analysis.
+\newblock {\em Journal of Computer Security}, 4(2-3):167--187, 1996.
 
 \bibitem{weibel24}
 Trudy Weibel, Zoltan~A Kocsis, Mathieu Paturel, Robert Sison, Isitha

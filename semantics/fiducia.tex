@@ -5,6 +5,7 @@
 \geometry{margin=1in}
 \usepackage{graphicx}
 \usepackage{amsmath, amssymb}
+\usepackage{cspsymb}
 \usepackage{hyperref}
 \usepackage{setspace}
 \usepackage{fancyhdr}
@@ -24,56 +25,202 @@
 \maketitle
 
 \begin{abstract}
-With aim to bring inherent information flow security to seL4 Microkit applications, we design a new programming language Fiducia, which extends the descriptive language, System Description File (SDF) \cite{weibel24} with security lables. The purpose is to implement information flow control, proposed in \cite{Runge23} for systems built on seL4 where non-interference is guaranteed.
+With aim to bring inherent information flow security to applications built on seL4 microkenel, we design a new programming language, Fiducia. In the language we provide security labeling for memory regions, a process algebra alike syntax for orchestrating computations in the application and an interface specification linking logical steps in Fiducia to actual implementation (C code or Pancake). Built on our previous work, \cite{Runge23}, we further design a security type system for Fiducia and the linked code such that with minimal annotation from the develop, security properties such as free of information leak or non-interference of information flow can be statically guaranteed at compile time.
+
+The type-checked Fiducia program will generate the System Description File (SDF) \cite{weibel24} and code in the developer's chosen program language (now C is supported) where they can be compiled and built to an executable application on seL4 microkernel, further advancing the progress of end-to-end verification vision.
+
+Our vision for Fiducia is program once and get your application 
+\begin{itemize}
+    \item{$\surd$} information flow security guaranteed
+    \item{$\surd$} application logic formally verified
+    \item{$\surd$} executable code generated
+\end{itemize}
+
 \end{abstract}
 
 %\tableofcontents
 %\newpage
-\section{Fiducia Language Specification}
-\subsection{Fiducia syntax}
+\section{Introduction}
 
-The Fiducia language extends the seL4 Microkit System Description File (SDF) with security labels for memory regions and enforces information flow security through type checking.
+\section{Fiducia Abstract Syntax}
+Fiducia language is designed to orchestrate computations for application built on seL4 microkernel. 
+It contains two parts the $fis$ file, declaring system resources and system compositions and 
+%properties will be specified in $fis$ file too. The property language is not ready yet.
+the $fi$ file defining execution logic and communication in protection domains.
 
-\subsubsection{Fiducia Types}
-\begin{bnf}
-$\tau^\phi$ ::= MemoryRegion
-    | ProtectionDomain 
-    | Mapping
-   % | Chan : channel type
-    | uint\_ptr 
-\end{bnf}
-\newline
-\begin{bnf}
-$s$ ::= $\mathcal{H}$ | $\mathcal{L}$
-\end{bnf}
-\newline
-Fiducia type context: 
-\begin{bnf}
-$\tau^\phi_s$ ::= s $\tau^\phi$
-\end{bnf}
-\newline
-A secure type $\tau^\phi_s$ pairs a base type $\tau^\phi$ with a security label $s$. For example, MemoryRegion$^{\text{High}}$ denotes a memory region with high security level.
+\subsection{Fiducia System}
+In the $fis$ file, we declare system resources a.k.a., objects, in the system with regard to memory regions, communication channels and system compositions.
+\paragraph{Fiducia Objects} We define three types of objects in Fiducia: memory regions, protection domains and channels.
 
-\subsubsection{Operations}
+\bigskip
+\noindent
 \begin{bnf}
-$\Phi$ ::= $x$ \:= $e$ : assignment
-    | $x$.irq(n) : IRQ mapping where $x$ is a protection domain
-    | $ch$ : channel declaration
+Object $o$ ::= $m$ : Memory Region
+      | $pd$ : Protection Domain    
+      | $ch$ : Channel
 \end{bnf}
 
-where 
-
+\bigskip
+\noindent
 \begin{bnf}
-$e$ ::= $o$  : declaration of an object, i.e., memory region or protection domain
-    | $x$.map($x$) : maps a memory region to a protection domain
-    | $x$.$f$ : rewrites a symbol with a field value $f$ from a mapping $x$
+$m$ ::= ($a_v$, $n$, $a_p$) : virtual address, size, physical address
 \end{bnf}
 
+\bigskip
+We ommitted pagesize in the abstract model since it is a fixed, board-specific system parameter. 
+Furthermore, when physical address is not set at decalration, the OS will allocate it at runtime. But, every memory region must have a physical address that is managed by MMU component in OS kernel. However, access memory via physical address will likely be rejected by MMU in seL4 kernels.
+
+\bigskip
+\noindent
 \begin{bnf}
-$ch$ ::= $x$ ($\leftarrow$ | $\leftrightarrow$) $x$ : $x$ is a protection domain
+$pd$ ::= ($P$, $x$, $b$, $\delta$) : priority, executable, budget period, period
 \end{bnf}
 
-Where $x$ is an identifier, $e$ is an expression, $o$ is an object of memory region or protection domain, and $f$ is a field of an memory region object (e.g., vaddr, size, phys\_addr).
+\bigskip
+\noindent
+\begin{bnf}
+$ch$ ::= $pd$ $\to_m$ $pd$: non-blocking SPSC - Single-producer-single-consumer
+       | $pd$ $\leftrightarrow_m$ $pd$: non-blocking mutual chanel, both sides can send and receive
+       | $pd_1$ $\rightarrowtail$ $pd_2$: protected procedure call where $pd_1.P < pd_2.P$. i.e., blocking SPSC
+       | $pd_1$ $\Rrightarrow_m$: non-blocking broadcast channel, SPMC
+\end{bnf}
+
+\bigskip
+where $m$ is the memory region used as the channel buffer.
+
+\noindent
+\paragraph{System Composition}Finally, a system is defined as a composition of protection domains.
+
+\bigskip
+\noindent
+\begin{bnf}
+$System$ $C$ ::= $pd_1()$ $\parallel_{\alpha}$ $pd_2()$ : Parallel Composition on alphabet $\alpha$
+               | $pd_1()$ $\interleave$ $pd_2()$ : Interleave Composition
+\end{bnf}
+
+\bigskip
+where $pd_i()$ represents the Process defined in the $fi$ file for the protection domain $pd_i$.
+
+\subsection{Fiducia Processes}
+In the $fi$ file, we define the execution logic as an orchestration of functions implemented in low-level programming languages such as C or Pancake and the communication between protection domains via channels.
+
+\bigskip
+\noindent
+\begin{bnf}
+$\Phi$ ::= $Mapping$ | $IRQ$ | $Assignments$ | $Event$ | $Process$
+\end{bnf}
+
+\paragraph{Mappings}
+
+\bigskip
+\noindent
+\begin{bnf}
+$Mapping$ $mp$ ::= $(pd, m, \omega, cached)$ 
+\end{bnf}
+
+\bigskip
+where $\omega$ is the access permission set, $\omega \subseteq \{R, W, X\}$.
+
+\paragraph{IRQs}
+
+\bigskip
+\noindent
+\begin{bnf}
+$IRQ$ $irq$ ::= $(pd, i)$ : hardware interrupt signal $i$ for $pd$
+\end{bnf}
+
+\bigskip
+This is used for device drivers only.
+
+\paragraph{Assignments}
+
+\bigskip
+\noindent
+\begin{bnf}
+$Assignment$ $a$ ::=  $x$ = $e$ : assign expression e to variable x
+\end{bnf}
+
+\bigskip
+\noindent
+\begin{bnf}
+$Expression$ $e$ ::= $n$ : integer constant
+    | true | false : boolean constants
+    | $x$ : variable
+    | $mp$.$f$ : access field f of a mapping
+    | $x \to f$ : assign to field f of a struct
+    | call($g$, $e_1$, $\ldots$, $e_n$) : function call
+    | $e_1 \oplus e_2$ : binary operation
+    | *$x$ : pointer dereference
+    | $\&x$ : address-of
+    | ($\tau$)$e$ : cast
+\end{bnf}
+
+\bigskip
+where   
+$\oplus~::=~  + ~|~ - ~|~ * ~|~~ / ~~|~ < ~|~ > ~|~ == ~|~~ \&\& ~~|~~ \| ~~|~ \gg ~|~ \ll $
+
+\paragraph{Events} Events are used to model atomic actions in a process. In Fiducia, events are either computation or communication. In the case of computation, an event block would have access to global variables, process local variables and event local variables and call functions implemented in low-level programming languages such as C or Pancake. The functions being called are only allowed to access memory regions and use variabled granted by the event and constants defined in the implementation file. 
+
+\bigskip
+\noindent
+\begin{bnf}
+$Event$ $blk$ ::= $a$ : assignment of local and global varaibles
+                | call($g$, $e_1$, $\ldots$, $e_n$) : function call
+\end{bnf}
+
+\bigskip
+\noindent
+\begin{bnf}
+$evt$ ::= $blk$ : event name referencing the event block
+        | $irq?n$ : interrupt reception
+        | $irq!n$ : interrupt acknowledgement
+        | $ch!e$ : channel send
+        | $ch?e$ : channel receive
+\end{bnf}
+
+\paragraph{Processes} Process is defined using a process algebra alike syntax to orchestrate events in a protection domain.
+
+\bigskip
+\noindent
+\begin{bnf}
+$Process$ $\rho$ ::= Skip : successful termination of a process
+                   | $evt \then \rho$
+                   | $[cond]$ $\rho$ : guarded process with $cond$ as boolean expression
+                   | $\rho_1$ $\extchoice$ $\rho_2$ : external choice
+                   | $otherwise$ $\rightarrow$ $\rho$ : default branch in external choice
+                   | $\rho_1$ ; $\rho_2$ : sequential composition
+\end{bnf}
+
+\bigskip
+Note that the init event and the Notified() process are mandatory for each protection domain, conforming to the underlying MicroKit abstractions.
+
+\section{Fiducia's Security Type System}
+Fiducia's type system is designed to enforce information flow security policies at compile time. It extends traditional type systems with a dataflow type and security labels to track the sensitivity of information flows within the program.
+
+\bigskip
+\noindent
+\begin{bnf}
+$\tau$ ::= Int 
+         | Boolean 
+ %        | Struct $\{\tau_1, \ldots, \tau_n\}$ : Struct type with fields
+         | Mapping : Fat pointer $\{m, \omega\}$ to MemoryRegion
+         | $\tau \rightarrow \tau$ : Data flow from left to right
+         | $\tau @ \tau$ : Dependency flow- right depend on left
+\end{bnf}
+
+\subsection{Security Labels}
+Security labels in Fiducia are used to decoreate types and objects for information flow reasoning.
+
+\bigskip
+\noindent
+\begin{bnf}
+$l$ ::= $\mathcal{H}$ | $\mathcal{L}$
+\end{bnf}
+
+\bigskip
+\noindent
+where $\mathcal{H}$ represents high sensitivity (secret) and $\mathcal{L}$ represents low sensitivity (public).
+
 \subsubsection{Security Lattice}
 
 Following Denning's lattice model \cite{denning76}, security levels form a lattice structure where information flows upward:
@@ -184,68 +331,12 @@ This reflects that physical addresses represent sensitive system information tha
 
 A sound information flow type system guarantees \cite{volpano96}:
 
-\textbf{Theorem (Non-interference)}: If $\Gamma \vdash P : \text{OK}$ for a Fiducia program $P$, then $P$ satisfies non-interference. That is, high-security inputs do not affect low-security outputs.
-
-\subsection{Abstract Syntax}
-
-\subsubsection{Types}
-\begin{bnf}
-$\tau$ ::= int : integer type
-    | bool : boolean type
-    | void : void type
-    | $\tau$* : pointer type
-    | channel : channel identifier type
-    | pd\_id : protection domain identifier type
-    | msg\_info : message info type
-\end{bnf}
-
-\subsubsection{Expressions}
-\begin{bnf}
-$e$ ::= $n$ : integer constant
-    | true | false : boolean constants
-    | $x$ : variable
-    | $e_1 \oplus e_2$ : binary operation
-    | *$e$ : pointer dereference
-    | \&$x$ : address-of
-    | $e_1$($e_2$, \ldots, $e_n$) : function call
-    | ($\tau$)$e$ : cast
-\end{bnf}
-
-\subsubsection{Commands}
-\begin{bnf}
-$C$ ::= skip : no-op
-    | $x$ \:= $e$ : assignment
-    | *$e_1$ \:= $e_2$ : pointer assignment
-    | $C_1$ ; $C_2$ : sequence
-    | if $e$ then $C_1$ else $C_2$ : conditional
-    | while $e$ do $C$ : loop
-    | return $e$ : return from function
-    | memcpy(dest, src, size) : memory copy
-    | init() : initialization entry point
-    | notify(ch) : send notification on channel
-    | protected(ch, msg) : protected procedure call
-    | fault(child\_pd, msg, remsg) : fault handler
-\end{bnf}
-
-\subsubsection{Binary Operators}
-\begin{bnf}
-$\oplus$ ::= + | - | * | / | < | > | = | \&\& | ||
-\end{bnf}
-
-\subsubsection{Declarations}
-\begin{bnf}
-$d$ ::= $\tau$ $x$ : variable declaration
-    | $\tau$ $f$($\tau_1$ $x_1$, \ldots, $\tau_n$ $x_n$) \{ $C$ \} : function declaration
-\end{bnf}
-
-\subsubsection{Programs}
-\begin{bnf}
-$P$ ::= $d_1$ \ldots $d_n$ $C$ : declarations followed by main command
-\end{bnf}
+%\textbf{Theorem (Non-interference)}: If $\Gamma \vdash P : \text{OK}$ for a Fiducia program $P$, then $P$ satisfies non-interference. That is, high-security inputs do not affect low-security outputs.
 
 \section{Semantics}
 
-\section{Background Definitions of SDF}
+\appendix
+\section{Formalisation of System Description File(SDF) in Microkit}
 \paragraph{Page size} $k$: $k \in \mathbb{N}^+$ (i.e. $k$ is a natural number $> 0$); 
 assume $k$ fixed for the purpose of the definitions below.
 

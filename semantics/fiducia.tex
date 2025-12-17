@@ -165,7 +165,7 @@ $Expression$ $e$ ::= $n$ : integer constant
     | $x$ : variable
     | $mp$.$f$ : access field f of a mapping
     | $x \to f$ : assign to field f of a struct
-    | call($g$, $e_1$, $\ldots$, $e_n$) : function call
+    | call($g$, $\bar{e}$) : function call
     | $e_1 \oplus e_2$ : binary operation
     | *$x$ : pointer dereference
     | $\&x$ : address-of
@@ -182,7 +182,7 @@ $\oplus~::=~  + ~|~ - ~|~ * ~|~~ / ~~|~ < ~|~ > ~|~ == ~|~~ \&\& ~~|~~ \| ~~|~ \
 \noindent
 \begin{bnf}
 $Event$ $blk$ ::= $a$ : assignment of local and global varaibles
-                | call($g$, $e_1$, $\ldots$, $e_n$) : function call
+                | call($g$, $\bar{e}$) : function call
 \end{bnf}
 
 \bigskip
@@ -224,7 +224,7 @@ $\tau$ ::= Int
          | Boolean 
          | FPtr : memory regions 
          | Address : Hex value representing memory address
-         | Struct $\{\tau_1, \ldots, \tau_n\}$ : Struct type with fields
+         | Struct $\{\bar{\tau}\}$ : Struct type with fields
  % should a mapping unifies with the fat pointers?
          | Mapping : Fat pointer $\{m, \omega\}$ to MemoryRegion
 \end{bnf}

@@ -55,7 +55,11 @@ sdf:
 
 # Run tests
 test:
-	@python3 tests/run_tests.py
+	@if [ -d "venv" ]; then \
+		. venv/bin/activate && python3 tests/run_tests.py; \
+	else \
+		python3.12 tests/run_tests.py; \
+	fi
 
 # Build distributable wheel
 dist:

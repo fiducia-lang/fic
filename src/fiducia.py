@@ -17,13 +17,16 @@ from validate import FiduciaSemanticValidator
 from lower import FiduciaLowering
 from typecheck import FiduciaTypeChecker
 
-def _compile(input_file):
+def _parse(input_file):
     """
-    Full compilation: parse + validate + lowering.
-    """
-    print(f"Compiling {input_file}...")
+    Parse Fiducia file into AST.
 
-    # fi -> AST
+    Args:
+        input_file: Path to Fiducia source file
+
+    Returns:
+        Parse tree (AST) or None on failure
+    """
     try:
         # Create lexer and parser
         input_stream = FileStream(input_file)
@@ -32,35 +35,66 @@ def _compile(input_file):
         parser = FiduciaParser(stream)
 
         tree = parser.program()
-        print(f"✓ Parse successful")
+        print(f"✓ Parse successful!")
+        return tree
 
-        # walk the AST
-        walker = ParseTreeWalker()
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        return None
+    
+def _validate(walker, tree):
+    """
+    Validate Fiducia file semantically.
+    """
 
-        # AST -> data validation
+    try:
         validator = FiduciaSemanticValidator()
         walker.walk(validator, tree)
         if validator.has_errors():
             validator.print_errors()
-            return None
+            return False
 
-        print(f"✓ Semantic validation passed: {input_file}")
+        print(f"✓ Semantic validation passed!")
+        return True
 
-        # AST -> type checking (information flow)
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        return False   
+
+def _type_check(walker, tree):
+    """
+    Type check Fiducia file for information flow.
+    """
+
+    try:
         type_checker = FiduciaTypeChecker()
         walker.walk(type_checker, tree)
         if type_checker.has_errors():
             type_checker.print_errors()
-            return None
+            return False
 
-        print(f"✓ Type checking passed: {input_file}")
+        print(f"✓ Type checking passed!")
+        return True
 
-        # AST -> lowering to system
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        return False 
+
+def _lower(walker, tree):
+    """
+    Lower Fiducia AST to system data structures.
+    """
+
+    try:
         lowering = FiduciaLowering()
         walker.walk(lowering, tree)
-        print(f"✓ Lowered to System Structures: {input_file}")
-
-        print(f"✓ Compilation successful: {input_file}")
+        print(f"✓ Lowering to system structures completed!")
         return lowering.system
 
     except Exception as e:
@@ -68,13 +102,36 @@ def _compile(input_file):
         import traceback
         traceback.print_exc()
         return None
-
+    
 def compile(input_file):
     """
-    Compile Fiducia file: parse + validate + lowering.
+    Full compilation: parse + validate + lowering.
     """
-    system = _compile(input_file)
-    return system is not None
+    print(f"Compiling {input_file}...")
+
+    # fi -> AST
+    tree = _parse(input_file)
+    if tree is None:
+        return None # Parse failed  
+    walker = ParseTreeWalker()
+    
+    # AST -> data validation
+    validated = _validate(walker, tree)
+    if not validated:
+        return None # Validation failed
+
+     # AST -> type checking (information flow)
+    type_checked = _type_check(walker, tree)
+    if not type_checked:
+        return None # Type checking failed
+    
+    # AST -> lowering to system descriptions
+    sdf = _lower(walker, tree)
+    if sdf is None:
+        return None # Lowering failed
+
+    print(f"✓ Compilation successful!")
+    return sdf
 
 def fi2sdf(input_file, output_file=None):
     """
@@ -93,7 +150,7 @@ def fi2sdf(input_file, output_file=None):
         print(f"Converting {input_file} to System Description File (SDF)...")
 
         # fi -> system
-        system = _compile(input_file)
+        system = compile(input_file)
         if system is None:
             return False
 

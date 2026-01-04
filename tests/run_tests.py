@@ -12,7 +12,8 @@ import subprocess
 # Add src and build directories to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from validate import validate_file
+from fiducia import _parse, _validate
+from antlr4 import ParseTreeWalker
 
 
 def parse_expected_errors(filepath):
@@ -50,7 +51,15 @@ def run_test(filepath):
     stderr_capture = io.StringIO()
 
     with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
-        result = validate_file(filepath)
+        # Parse the file first
+        tree = _parse(filepath)
+        if tree is None:
+            # Parse failed
+            result = False
+        else:
+            # Validate with walker and tree
+            walker = ParseTreeWalker()
+            result = _validate(walker, tree)
 
     # Count actual errors from stderr
     stderr_content = stderr_capture.getvalue()

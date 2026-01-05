@@ -25,18 +25,20 @@ jobs:
           cache: 'pip' # Enable caching for pip dependencies
 
       - name: Create virtual environment
-        run: python3.12 -m venv venv
+        run: |
+          python3.12 -m venv venv
+          . venv/bin/activate
 
       - name: Install ANTLR4 (Ubuntu)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y antlr4
+          pip install antlr4-tools
+          pip install antlr4-python3-runtime
 
       - name: Install ANTLR4  (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install openjdk antlr
           pip install antlr4-tools
           pip install antlr4-python3-runtime
           

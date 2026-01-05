@@ -24,6 +24,9 @@ jobs:
           python-version: '3.12'
           cache: 'pip' # Enable caching for pip dependencies
 
+      - name: Create virtual environment
+        run: python3.12 -m venv venv
+
       - name: Install ANTLR4 (Ubuntu)
         if: runner.os == 'Linux'
         run: |
@@ -37,11 +40,11 @@ jobs:
           echo "$(brew --prefix antlr)/bin" >> $GITHUB_PATH
           pip install antlr4-python3-runtime
           
-      - name: Install Dependencies
-        run: make install
-
       - name: Build Fiducia
         run: make build
+
+      - name: Install Dependencies
+        run: make install
 
       - name: Run validation tests
         run: make test

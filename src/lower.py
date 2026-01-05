@@ -170,7 +170,7 @@ class FiduciaLowering(FiduciaListener):
 
         # Create map
         map_entry = Mapping(
-            mr=mr_name,
+            mr=mr,
             vaddr=vaddr,
             perms=perm,
             cached=cached,
@@ -219,7 +219,7 @@ class FiduciaLowering(FiduciaListener):
 
         # Create map
         map_entry = Mapping(
-            mr=mr_name,
+            mr=mr,
             vaddr=vaddr,
             perms=perm,
             cached=cached

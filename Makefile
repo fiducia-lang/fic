@@ -13,7 +13,7 @@ install:
 		echo "✓ Virtual environment already exists"; \
 	fi
 	@echo "Installing fiducia and dependencies..."
-	@. venv/bin/activate && pip install -e .
+	@. venv/bin/activate && pip install -e ".[test]"
 	@echo "✓ Fiducia installed in development mode"
 	@echo ""
 	@echo "To activate the virtual environment, run:"
@@ -56,9 +56,9 @@ sdf:
 # Run tests
 test:
 	@if [ -d "venv" ]; then \
-		. venv/bin/activate && python3 tests/run_tests.py; \
+		. venv/bin/activate && pytest -v; \
 	else \
-		python3.12 tests/run_tests.py; \
+		pytest -v; \
 	fi
 
 # Build distributable wheel
@@ -117,7 +117,7 @@ help:
 	@echo "  make build            - Build parser and distributable wheel"
 	@echo "  make compile <file>   - Compile and validate a Fiducia file"
 	@echo "  make sdf <file>       - Generate SDF from Fiducia file"
-	@echo "  make test             - Run validation tests"
+	@echo "  make test             - Run tests with pytest"
 	@echo "  make dist             - Build distributable wheel"
 	@echo "  make clean            - Remove build artifacts (preserves venv/)"
 	@echo "  make version-patch    - Bump patch version (0.2.1 -> 0.2.2)"

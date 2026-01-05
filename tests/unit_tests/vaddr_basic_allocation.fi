@@ -1,0 +1,14 @@
+// Test basic virtual address allocation
+// Expected: First allocation at base address, second allocation sequential
+
+MemoryRegion mr1 = new MemoryRegion(1);
+
+Module TestBasicAllocation {
+    ProtectionDomain test_pd = new ProtectionDomain(100, "test.elf");
+
+    // First allocation - should be at base address
+    Mapping m1 = test_pd.map(&mr1, "rw");
+
+    // Second allocation - should be sequential
+    Mapping m2 = test_pd.map(&mr1, "rw");
+}

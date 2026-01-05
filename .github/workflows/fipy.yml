@@ -33,13 +33,13 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           brew install antlr
-          echo "$(brew --prefix antlr)/bin" >> $GITHUB_PATH
+          pip install antlr4-python3-runtime
 
-      - name: Build Fiducia
-        run: make build
-      
       - name: Install Dependencies
         run: make install
+
+      - name: Build Fiducia
+        run: make build 
 
       - name: Run validation tests
         run: make test

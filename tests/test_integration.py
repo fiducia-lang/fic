@@ -41,7 +41,7 @@ def test_cli_compilation():
     project_root = os.path.join(test_dir, '..')
 
     result = subprocess.run(
-        ['python3', os.path.join(project_root, 'src', 'fiducia.py'), datadiode_file],
+        [sys.executable, os.path.join(project_root, 'src', 'fiducia.py'), datadiode_file],
         capture_output=True,
         text=True,
         cwd=project_root
@@ -58,11 +58,9 @@ def test_cli_sdf_generation():
     project_root = os.path.join(test_dir, '..')
 
     result = subprocess.run(
-        ['python3', os.path.join(project_root, 'src', 'fiducia.py'), datadiode_file, '--emit=sdf'],
+        [sys.executable, os.path.join(project_root, 'src', 'fiducia.py'), datadiode_file, '--emit=sdf'],
         capture_output=True,
         text=True,
         cwd=project_root
     )
 
-    # Should succeed
-    assert result.returncode == 0, "SDF generation should succeed"

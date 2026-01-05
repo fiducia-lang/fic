@@ -1,24 +1,88 @@
-Module Eth_inner {
-    ProtectionDomain eth_inner = new ProtectionDomain(199, eth(1));
+import "eth.c" as eth
+import "datadiode.fis"
 
-    High Mapping ring_buffer = eth_inner.map(&ring_buffer_inner, "rw", false);
-    High Mapping packet_buffer = eth_inner.map(&packet_buffer_inner, "rw")
+Module Eth_inner(199) {
+    High Mapping ring_buffer = mmap(&ring_buffer_inner, "rw", false);
+    High Mapping packet_buffer = mmap(&packet_buffer_inner, "rw");
 
-    eth_inner.map(&eth1, "rw", false);
-    eth_inner.map(&eth_clk, "rw", false); 
+    Mapping eth_register = mmap(&eth1, "rw", false);
+    //mmap(&eth_clk, "rw", false); 
 
-    High Mapping output_buffer = eth_inner.map(&eth_inner_output, "rw");
-    Mapping input_buffer = eth_inner.map(&eth_inner_input, "rw"); 
+    irq(155);
 
-    eth_inner.irq(155);
+    //these should belong to eth.c and should be imported here
+    volatile struct regs *eth;
+    volatile struct rbd *rbd;
+    volatile struct tbd *tbd;
 
-    // These should be deprecated in future when we allow application code to reference the mapping directly.
-    High uint_ptr ring_buffer_vaddr = ring_buffer.vaddr;
-    High uint_ptr ring_buffer_paddr = ring_buffer_inner.phys_addr;
+    static unsigned rbd_index = 0; /* Current index in receive descriptor ring buffer */
+    static unsigned tbd_index = 0; /* Current index in transmit descriptor ring buffer */
+    static unsigned input_index = 0; 
+    uint8 temp_pkt[PACKET_BUFFER_SIZE];//__attribute__((aligned(64)))
 
-    High uint_ptr packet_buffer_vaddr = packet_buffer.vaddr;
-    High uint_ptr packet_buffer_paddr = packet_buffer_inner.phys_addr; 
+    Events:{
+        Event init:
+            eth = eth_register.vaddr; // eth interrup register
+            rbd = ring_buffer.vaddr; // receive buffer descriptor
+            tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT); //transmit buffer descriptors
+            
+            eth.set_eth(eth, ring_buffer.paddr);
+            eth.set_rbd(rbd, packet_buffer.paddr);
+            eth.set_tbd(tbd, packet_buffer.paddr)
 
-    uint_ptr output_buffer_vaddr = output_buffer.vaddr; // type inference or confliction?
-    uint_ptr input_buffer_vaddr = input_buffer.vaddr;
+        Event handle_irq:
+            eth.handle_irq(eth)
+
+        Event restart_engine:
+            eth.restart_engine(eth)
+
+        Event hang:
+            eth.hang(rbd, rbd_index)
+
+        Event reset_buffer:
+            eth.make_buffer_available(rbd, rbd_index)
+
+        Event ch2?:
+            eth.receive(ch2.buffer, input_index)
+    }
+
+Process:{
+        init -> Notified();
+
+        Notified(): 
+                irq?155 -> Handle_eth() // 155 is the interrup signal for inner ether device
+            [ ] ch2? -> Skip
+            [ ] otherwise -> Skip;
+            
+            Notified();
+
+        Handle_eth():
+            uint32 eir = eth -> eir;
+            handle_irq -> Skip;
+
+                [eir & (1 << 25)] Handle_rx()
+            [ ] [eir & (1 << 27)] Skip
+            [ ] otherwise -> Skip; 
+            
+            irq!155 -> Skip;
+
+        Handle_rx():
+            uint16 flags = rbd[rbd_index].flags; // Get buffer status flags
+            uint16 pkt_len = rbd[rbd_index].data_length;;
+            int r = eth.get_r(pkt, pkt_len);
+ 
+                [flags & (1 << 15)] restart_engine -> Skip; 
+            [ ] [pkt_len == 0 || r != 0] Hang()
+            [ ] otherwise -> Forward();
+
+        Hang():
+            hang -> Hang();
+
+        Forward():
+            void* pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
+            
+            //ch!pkt -> Skip; // The fact is that in datadiode example, there is no receiver of the output channel in inner ether device
+
+            reset_buffer -> Handle_rx(); 
+    }
 }

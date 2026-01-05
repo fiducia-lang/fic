@@ -37,6 +37,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           brew install openjdk antlr
+          pip install antlr4-tools
           pip install antlr4-python3-runtime
           
       - name: Build Fiducia

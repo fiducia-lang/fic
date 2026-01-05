@@ -33,11 +33,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y antlr4
 
-      - name: Install ANTLR4 and add to PATH (macOS)
+      - name: Install ANTLR4  (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install antlr
-          echo "$(brew --prefix antlr)/bin" >> $GITHUB_PATH
+          brew install openjdk antlr
           pip install antlr4-python3-runtime
           
       - name: Build Fiducia

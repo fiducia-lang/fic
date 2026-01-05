@@ -22,9 +22,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
-      - name: Initiate virtual environment
-        run: python3.12 -m venv venv
+          cache: 'pip' # Enable caching for pip dependencies
 
       - name: Install ANTLR4 (Ubuntu)
         if: runner.os == 'Linux'
@@ -36,12 +34,14 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           brew install antlr
+          echo "$(brew --prefix antlr)/bin" >> $GITHUB_PATH
           pip install antlr4-python3-runtime
           
+      - name: Install Dependencies
+        run: make install
+
       - name: Build Fiducia
-        run: |
-          make build 
-          make install
+        run: make build
 
       - name: Run validation tests
         run: make test

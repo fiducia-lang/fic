@@ -101,7 +101,7 @@ static inline uint64_t get_sys_counter(void)
     return r;
 }
 
-static void send_frame(uint8_t *d, unsigned int length) {
+static void send_frame(uint8_t *d, uint16_t data_length, volatile struct tbd *tbd, unsigned tbd_index, uintptr_t packet_buffer_vaddr, volatile struct regs *eth) {
     uint16_t flags;
     void *packet;
 
@@ -126,8 +126,8 @@ static void send_frame(uint8_t *d, unsigned int length) {
 #endif
 
     packet = (void *)(uintptr_t)(packet_buffer_vaddr + ((RBD_COUNT + tbd_index) * PACKET_BUFFER_SIZE));
-    mycpy(packet, d, length);
-    seL4_ARM_VSpace_CleanInvalidate_Data(3, (uintptr_t)packet, ((uintptr_t)packet) + length);
+    mycpy(packet, d, data_length);
+    seL4_ARM_VSpace_CleanInvalidate_Data(3, (uintptr_t)packet, ((uintptr_t)packet) + data_length);
 
     flags = ((1 << 15) | /* ready */
              (1 << 11) | /* last in frame */
@@ -138,7 +138,7 @@ static void send_frame(uint8_t *d, unsigned int length) {
         flags |= (1 << 13) /* wrap */;
     }
 
-    tbd[tbd_index].data_length = length;
+    tbd[tbd_index].data_length = data_length;
     tbd[tbd_index].flags = flags;
 
     /* read back flags */
@@ -211,8 +211,8 @@ static void hang(struct rbd rbd, unsigned rbd_index)
     make_buffer_available(struct rbd rbd, unsigned rbd_index); /* Skip bad packet and continue - only reached if above is disabled */
 }
 
-static void *get_packet(uintptr_t packet_buffer_vaddr, unsigned rbd_index){
-    return (void *)(packet_buffer_vaddr + (rbd_index * PACKET_BUFFER_SIZE));
+uintptr_t get_packet(uintptr_t packet_buffer_vaddr, unsigned rbd_index){
+    return (packet_buffer_vaddr + (rbd_index * PACKET_BUFFER_SIZE));
 }
 
 static int validate_cache(void)
@@ -233,7 +233,7 @@ static int get_pkt_type(struct eth_header *hdr){
 }
 
 /* Handle ARP packets */
-static void handle_arp(void *packet, struct rbd rbd, unsigned rbd_index, uint8_t *temp_packet)
+static void handle_arp(void *packet, uint16_t data_length, uint8_t *temp_packet)
 {
     struct eth_header *hdr = packet;
 
@@ -271,7 +271,7 @@ static void handle_arp(void *packet, struct rbd rbd, unsigned rbd_index, uint8_t
                             microkit_dbg_puts("HELP: ARP packet we should reply to\n");
 #endif
         /* Build ARP reply packet */
-        mycpy(temp_packet, packet, rbd[rbd_index].data_length);
+        mycpy(temp_packet, packet, data_length);
 
         struct eth_header *snd_hdr = (struct eth_header *)&temp_packet;
         /* Set the MAC addresses - reply to sender */
@@ -287,7 +287,7 @@ static void handle_arp(void *packet, struct rbd rbd, unsigned rbd_index, uint8_t
     }
 }
 /* Handle IPv4 packets */
-static void handle_ping(void *packet, struct rbd rbd, unsigned rbd_index, uint8_t *temp_packet)
+static void handle_ping(void *packet, uint16_t data_length, uint8_t *temp_packet)
 {
     struct eth_header *hdr = packet;
 
@@ -336,7 +336,7 @@ static void handle_ping(void *packet, struct rbd rbd, unsigned rbd_index, uint8_
                                 microkit_dbg_puts("ICMP ECHO REQUEST\n");
 #endif
             /* Build ping reply packet */
-            mycpy(temp_packet, packet, rbd[rbd_index].data_length);
+            mycpy(temp_packet, packet, uint16_t data_length);
             struct eth_header *eth_hdr = (struct eth_header *)temp_packet;
             struct ip *ip_hdr = (struct ip *)eth_hdr->payload;
             uint8_t ip_header_len = (ip_hdr->ver_ihl & 0xf) * 4;
@@ -389,19 +389,21 @@ static void send(uintptr_t output_buffer_vaddr, void *packet, uint16_t data_leng
     }
 }
 
-static void receive(uintptr_t input_buffer_vaddr, static unsigned input_index){
-    /* Try to copy packet to output buffer for forwarding */
-    volatile struct buffer_descriptor *bd = (void *)(uintptr_t)(input_buffer_vaddr + (BUFFER_SIZE * input_index));
-    volatile void *input_packet = (void *)(uintptr_t)(input_buffer_vaddr + (BUFFER_SIZE * input_index) + DATA_OFFSET);
-    if (bd->flags == 0)
-    {
-        /* Input buffer empty - no more packets */
-        microkit_dbg_puts(microkit_name);
-        microkit_dbg_puts("channel buffer emptied, no more packets\n");
+static void receive(uintptr_t input_buffer_vaddr, static unsigned input_index, volatile struct tbd *tbd, unsigned tbd_index, uintptr_t packet_buffer_vaddr, volatile struct regs *eth){
+    for(;;){
+        /* Try to copy packet to output buffer for forwarding */
+        volatile struct buffer_descriptor *bd = (void *)(uintptr_t)(input_buffer_vaddr + (BUFFER_SIZE * input_index));
+        volatile void *input_packet = (void *)(uintptr_t)(input_buffer_vaddr + (BUFFER_SIZE * input_index) + DATA_OFFSET);
+        if (bd->flags == 0)
+        {
+            /* Input buffer empty - no more packets */
+            microkit_dbg_puts(microkit_name);
+            microkit_dbg_puts("channel buffer emptied, no more packets\n");
+        }
+        send_frame((void *)input_packet, bd->data_length, tbd, tbd_index, packet_buffer_vaddr, eth);
+        bd->flags = 0;                                   /* Mark buffer as ready */
+        advance_buffer_index(&input_index, BUFFER_MAX); /* Advance to next buffer */
     }
-    send_frame((void *)input_packet, bd->data_length);
-    bd->flags = 0;                                   /* Mark buffer as ready */
-    advance_buffer_index(&input_index, BUFFER_MAX); /* Advance to next buffer */
 }
 
 static void restart_engine(struct regs eth)

@@ -18,8 +18,7 @@ Module Eth_inner(199) {
     static unsigned rbd_index = 0; /* Current index in receive descriptor ring buffer */
     static unsigned tbd_index = 0; /* Current index in transmit descriptor ring buffer */
     static unsigned input_index = 0; 
-    uint8 temp_pkt[PACKET_BUFFER_SIZE];//__attribute__((aligned(64)))
-
+    
     Events:{
         Event init:
             eth = eth_register.vaddr; // eth interrup register

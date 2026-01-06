@@ -3,12 +3,10 @@ import "datadiode.fis"
 
 Module Eth_outer(99, 1000, 100_000) {
     Mapping ring_buffer = mmap(&ring_buffer_outer, "rw", false);
-    Mapping packet_buffer = mmap(&packet_buffer_outer, "rw")
+    Mapping packet_buffer = mmap(&packet_buffer_outer, "rw");
 
     Mapping eth_register = mmap(&eth0, "rw", false);
     //mmap(&eth_clk, "rw", false); 
-
-    // We assume 
 
     irq(159); 
 
@@ -44,23 +42,23 @@ Module Eth_outer(99, 1000, 100_000) {
             eth.make_buffer_available(rbd, rbd_index)
 
         Event handle_arp_request:
-            eth.handle_arp(pkt, rbd, rbd_index, temp_pkt)
+            eth.handle_arp(pkt, len, temp_pkt)
 
         Event handle_ping:
-            eth.handle_ping(pkt, rbd, rbd_index, temp_pkt)
+            eth.handle_ping(pkt, len, temp_pkt)
 
         Event send_frame:
-            eth.send_frame(temp_pkt, rbd[rbd_index].data_length, tbd, tbd_index, packet_buffer.vaddr)
+            eth.send_frame(temp_pkt, len, tbd, tbd_index, packet_buffer.vaddr, eth)
 
         Event ch1!pkt: //supply channel send; this should be one part of fiducia, say ch1!(pkt, data_length)
-            eth.send(ch1.buffer, pkt, rbd[rbd_index - 4], output_index) 
+            eth.send(ch1.buffer, pkt, len - 4, output_index) 
     }
     
     Process:{
-        eth_outer.init -> Notified();
+        init -> Notified();
 
         Notified(): 
-                irq?159 -> Handle_eth() // 159 is the irq number for eth_outer, should sync with hardware process, I assume it is immediate interrup?
+                irq?159 -> Handle_eth() // 159 is the irq number for outer ether device, I assume it is instant
             [ ] otherwise -> Skip;
             
             Notified();
@@ -77,29 +75,29 @@ Module Eth_outer(99, 1000, 100_000) {
 
         Handle_rx():
             uint16 flags = rbd[rbd_index].flags; // Get buffer status flags
-            uint16 pkt_len = rbd[rbd_index].data_length;;
-            void* pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
+            uint16 len = rbd[rbd_index].data_length;;
+            uintptr_t pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
             int r = eth.get_r(pkt, pkt_len);
  
                 [flags & (1 << 15)] restart_engine -> Skip; 
-            [ ] [pkt_len == 0 || r != 0] Hang()
-            [ ] otherwise -> ProcessPkt(pkt);
+            [ ] [len == 0 || r != 0] Hang()
+            [ ] otherwise -> ProcessPkt(pkt, len);
 
         Hang():
             hang -> Hang();
 
-        ProcessPkt(pkt):
-            struct eth_header *hdr = pkt;
+        ProcessPkt(pkt, len):
+            struct eth_header *hdr = *pkt;
             bool passthrough = eth.isforward(hdr);
             int pkt_type = eth.get_pkt_type(hdr);
             
-               [!passthrough] Reply(pkt_type, pkt) 
-            [] [passthrough] ch1!pkt -> Skip;
+               [!passthrough] Reply(pkt_type, pkt, len) 
+            [] [passthrough] ch1!(pkt, len) -> Skip;
 
             reset_buffer -> Handle_rx(); 
             // process next packet
 
-        Reply(pkt_type, pkt):
+        Reply(pkt_type, pkt, len):
             [pkt_type == ETHERTYPE_ARP] handle_arp_request -> send_frame -> Skip;
         [ ] [pkt_type == ETHERTYPE_IPV4] handle_ping -> send_frame -> SKip;
     }

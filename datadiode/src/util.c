@@ -146,3 +146,11 @@ static void dump_hex(const uint8_t *d, unsigned int length) {
         microkit_dbg_putc('\n');
     }
 }
+
+void advance_buffer_index(unsigned *index, unsigned max_count)
+{
+    (*index)++;
+    if (*index >= max_count) {
+        *index = 0;
+    }
+}

@@ -42,7 +42,7 @@ Module Eth_inner(199) {
             eth.make_buffer_available(rbd, rbd_index)
 
         Event ch2?:
-            eth.receive(ch2.buffer, input_index)
+            eth.receive(ch2.buffer, input_index, tbd, tbd_index, packet_buffer.vaddr, eth)
     }
 
 Process:{
@@ -50,10 +50,7 @@ Process:{
 
         Notified(): 
                 irq?155 -> Handle_eth() // 155 is the interrup signal for inner ether device
-            [ ] ch2? -> Skip
-            [ ] otherwise -> Skip;
-            
-            Notified();
+            [ ] ch2? -> Skip; Notified();
 
         Handle_eth():
             uint32 eir = eth -> eir;
@@ -70,18 +67,16 @@ Process:{
             uint16 pkt_len = rbd[rbd_index].data_length;;
             int r = eth.get_r(pkt, pkt_len);
  
-                [flags & (1 << 15)] restart_engine -> Skip; 
+                [flags & (1 << 15)] restart_engine -> Skip 
             [ ] [pkt_len == 0 || r != 0] Hang()
-            [ ] otherwise -> Forward();
+            [ ] otherwise -> Forward(); Handle_rx()
 
         Hang():
             hang -> Hang();
 
         Forward():
             void* pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
-            
-            //ch!pkt -> Skip; // The fact is that in datadiode example, there is no receiver of the output channel in inner ether device
 
-            reset_buffer -> Handle_rx(); 
+            reset_buffer -> Skip;
     }
 }

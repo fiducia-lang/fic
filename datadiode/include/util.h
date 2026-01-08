@@ -27,6 +27,7 @@ void mycpy(volatile void *dst, volatile void *src, unsigned int length);
 int mycmp(char *a, char *b);
 unsigned int slen(const char *c);
 static void dump_hex(const uint8_t *d, unsigned int length);
+void advance_buffer_index(unsigned *index, unsigned max_count);
 
 #ifdef __cplusplus
 }

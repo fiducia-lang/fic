@@ -207,14 +207,6 @@ void fill_test_data(uint8_t *data, uint16_t len, uint8_t pattern_base)
     }
 }
 
-void advance_buffer_index(unsigned *index, unsigned max_count)
-{
-    (*index)++;
-    if (*index >= max_count) {
-        *index = 0;
-    }
-}
-
 void setup_eth_header(struct eth_header *eth, const uint8_t *dest_mac, const uint8_t *src_mac)
 {
     set_mac(eth->dest_mac, dest_mac);

@@ -1,9 +1,31 @@
-import "datadiode.fi"
-import "datadiode/ddiode.c" as datadiode;
+import "datadiode.fis"
+import "ddiode.c" as dd
 
-Module DataDiode {
-    ProtectionDomain dd = new ProtectionDomain(100, "ddiode.elf");
+Module DataDiode(100) {
 
-    Mapping outer_output = dd.map(&eth_outer_output, "rw");
-    Mapping inner_input = dd.map(&eth_inner_input, "rw");
+static unsigned outer_output_index = 0; 
+static unsigned inner_input_index = 0;
+
+Events:{
+    Event init:
+        dd.init()
+    
+    Event ch1?(pkt, len):
+        dd.receive(ch1.buffer, outer_output_index, pkt, len)
+
+    Event ch2!(pkt, len):
+        dd.send(ch2.buffer, inner_input_index, pkt, len)
+}
+
+Process:{
+    init -> Notified();
+
+    Notified():
+        ch1?(volatile void *pkt, uint16 len) -> ch2!(pkt, len) -> Notified();
+
+    
+}
+    
+
+
 }

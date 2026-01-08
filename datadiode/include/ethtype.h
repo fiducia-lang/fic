@@ -232,7 +232,6 @@ uint16_t cksum(uint8_t *data, size_t len);
 
 // Utility functions
 void fill_test_data(uint8_t *data, uint16_t len, uint8_t pattern_base);
-void advance_buffer_index(unsigned *index, unsigned max_count);
 
 // Packet construction functions
 void setup_eth_header(struct eth_header *eth, const uint8_t *dest_mac, const uint8_t *src_mac);

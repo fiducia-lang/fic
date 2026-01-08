@@ -101,7 +101,7 @@ static inline uint64_t get_sys_counter(void)
     return r;
 }
 
-static void send_frame(uint8_t *d, uint16_t data_length, volatile struct tbd *tbd, unsigned tbd_index, uintptr_t packet_buffer_vaddr, volatile struct regs *eth) {
+static bool send_frame(uint8_t *d, uint16_t data_length, volatile struct tbd *tbd, unsigned tbd_index, uintptr_t packet_buffer_vaddr, volatile struct regs *eth) {
     uint16_t flags;
     void *packet;
 
@@ -111,7 +111,7 @@ static void send_frame(uint8_t *d, uint16_t data_length, volatile struct tbd *tb
     {
         microkit_dbg_puts(microkit_name);
         microkit_dbg_puts(": ran out of tx buffers!!\n");
-        return;
+        return false;
     }
 
 #if 0
@@ -165,6 +165,7 @@ static void send_frame(uint8_t *d, uint16_t data_length, volatile struct tbd *tb
     eth->tdar = (1 << 24); /* Transmit Descriptor Active Register - trigger transmission */
 
     advance_buffer_index(&tbd_index, TBD_COUNT);
+    return true;
 }
 
 /* Mark current buffer as available for hardware to reuse */
@@ -399,6 +400,8 @@ static void receive(uintptr_t input_buffer_vaddr, static unsigned input_index, v
             /* Input buffer empty - no more packets */
             microkit_dbg_puts(microkit_name);
             microkit_dbg_puts("channel buffer emptied, no more packets\n");
+            break;
+            // This should call microkit to clear the channel signal
         }
         send_frame((void *)input_packet, bd->data_length, tbd, tbd_index, packet_buffer_vaddr, eth);
         bd->flags = 0;                                   /* Mark buffer as ready */

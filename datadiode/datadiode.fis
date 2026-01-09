@@ -13,11 +13,11 @@ MemoryRegion packet_buffer_outer = new MemoryRegion(1, 0x200_000);
 MemoryRegion eth0 = new MemoryRegion(10, ,0x5b040000); 
 High MemoryRegion eth1 = new MemoryRegion(10, ,0x5b050000);
 
-Chan ch1 = eth_outer <-> dd
-ch1.setbuffers(eth_outer_output);
+Chan outer2dd = eth_outer -> dd
+outer2dd.setbuffers(eth_outer_output);
 
-Chan ch2 = eth_inner <-> dd
-ch2.setbuffers(eth_inner_input);
+Chan dd2inner = dd -> eth_inner
+dd2inner.set_buffer(eth_inner_input);
     
 System = Eth_outer ||| Eth_inner ||| DataDiode 
 // each subsystem needs to match the module name, linking of code is automatic

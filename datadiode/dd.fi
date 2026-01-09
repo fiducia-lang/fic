@@ -2,30 +2,29 @@ import "datadiode.fis"
 import "ddiode.c" as dd
 
 Module DataDiode(100) {
+    Events:{
+        Event init:
+            dd.init()
 
-static unsigned outer_output_index = 0; 
-static unsigned inner_input_index = 0;
+        Event next_msg:
+            o2d.read_next()
+    }
 
-Events:{
-    Event init:
-        dd.init()
-    
-    Event ch1?(pkt, len):
-        dd.receive(ch1.buffer, outer_output_index, pkt, len)
+    Process:{
+        init -> Notified();
 
-    Event ch2!(pkt, len):
-        dd.send(ch2.buffer, inner_input_index, pkt, len)
-}
+        Notified():
+            Receive(); Notified();
 
-Process:{
-    init -> Notified();
+        Receive():
+            [o2d.has_msg()]o2d?pkt -> Send();
+        [ ] [otherwise] Skip;
 
-    Notified():
-        ch1?(volatile void *pkt, uint16 len) -> ch2!(pkt, len) -> Notified();
+        Send():
+            [!d2i.has_msg()]d2i!pkt -> NextMessage()
+        [ ] [otherwise] Skip;
 
-    
-}
-    
-
-
+        NextMessage():
+            next_msg -> Receive();
+    }
 }

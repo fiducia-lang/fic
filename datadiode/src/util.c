@@ -23,6 +23,11 @@ char hexchar(unsigned int v) {
     return v < 10 ? '0' + v : ('a' - 10) + v;
 }
 
+uint16_t swap16(uint16_t v)
+{
+    return ((v & 0xff) << 8) | (v >> 8);
+}
+
 void puthex16(uint16_t x) {
     char buffer[7];
     buffer[0] = '0';
@@ -145,6 +150,11 @@ static void dump_hex(const uint8_t *d, unsigned int length) {
     if (i % 16) {
         microkit_dbg_putc('\n');
     }
+}
+
+void pack(uint16_t len, void *packet, void *msg) {
+    *((uint16_t *)msg) = len;
+    mycpy((uint8_t *)msg + 2, packet, len);
 }
 
 void advance_buffer_index(unsigned *index, unsigned max_count)

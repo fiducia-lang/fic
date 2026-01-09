@@ -1,4 +1,5 @@
 // Test file for information flow type checking
+// Expected: 3 errors
 
 // Memory regions with different security labels
 MemoryRegion mr_low = new MemoryRegion(1);

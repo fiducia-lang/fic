@@ -1,0 +1,15 @@
+// Test that allocations within a PD don't overlap
+// Expected: Sequential allocations with no overlaps
+
+MemoryRegion mr1 = new MemoryRegion(1);    // 4KB
+MemoryRegion mr2 = new MemoryRegion(1, 0x200000);  // 2MB
+MemoryRegion mr3 = new MemoryRegion(1); //4KB
+
+Module TestNoOverlap {
+    ProtectionDomain test_pd = new ProtectionDomain(100, "test.elf");
+
+    // Allocate multiple regions - should not overlap
+    Mapping m1 = test_pd.map(&mr1, "rw");  // First 4KB
+    Mapping m2 = test_pd.map(&mr2, "rw");  // Then 2MB
+    Mapping m3 = test_pd.map(&mr3, "rw");  // Then 4KB
+}

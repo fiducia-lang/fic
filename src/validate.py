@@ -71,11 +71,11 @@ class FiduciaSemanticValidator(FiduciaListener):
             page_size_text = " 0x1000 (default)"
             page_size = 4096 # default page size is the smallest page supported    
 
-        try:
-            phys_addr_text = ctx.physAddr.text
-            clean_phys = phys_addr_text.replace('0x', '').replace('_', '')
-            phys_addr = int(clean_phys, 16)
+        phys_addr_text = ctx.physAddr.text
+        clean_phys = phys_addr_text.replace('0x', '').replace('_', '')
+        phys_addr = int(clean_phys, 16)
 
+        try:
             if phys_addr % page_size != 0:
                 line = ctx.physAddr.line
                 col = ctx.physAddr.column

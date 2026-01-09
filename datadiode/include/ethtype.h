@@ -11,9 +11,6 @@
 #define RBD_COUNT 128
 #define TBD_COUNT 128
 
-/* Make the minimum frame buffer 2k. This is a bit of a waste of memory, but ensure alignment */
-#define PACKET_BUFFER_SIZE (2 * 1024)
-
 /* A small selection of ehtertype that we might see
  * by no means exhaustive, but probably only ever
  * going to see IPv4 and ARP anyway!
@@ -213,7 +210,7 @@ _Static_assert((RBD_COUNT + TBD_COUNT) * PACKET_BUFFER_SIZE <= 0x200000, "Expect
 
 // Function declarations
 char *ethertype_to_str(uint16_t ethertype);
-uint16_t swap16(uint16_t v);
+//uint16_t swap16(uint16_t v);
 
 int mac_match(uint8_t *a, uint8_t *b);
 void set_mac(uint8_t *dst, const uint8_t *src);

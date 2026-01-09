@@ -44,11 +44,6 @@ void dump_eth(const char *name, unsigned int x)
     dump_reg(name, eth_raw[x / 4]);
 }
 
-uint16_t swap16(uint16_t v)
-{
-    return ((v & 0xff) << 8) | (v >> 8);
-}
-
 bool ip_match(uint8_t *a, uint8_t *b)
 {
     return (

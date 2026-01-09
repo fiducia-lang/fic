@@ -367,48 +367,6 @@ static void handle_ping(void *packet, uint16_t data_length, uint8_t *temp_packet
     }
 }
 
-static void send(uintptr_t output_buffer_vaddr, void *packet, uint16_t data_length, unsigned output_index)
-{
-    /* Try to copy packet to output buffer for forwarding */
-    volatile struct buffer_descriptor *bd = (void *)(uintptr_t)(output_buffer_vaddr + (BUFFER_SIZE * output_index));
-    volatile void *output_packet = (void *)(uintptr_t)(output_buffer_vaddr + (BUFFER_SIZE * output_index) + DATA_OFFSET);
-    if (bd->flags == 1)
-    {
-        /* Output buffer full - drop packet */
-        microkit_dbg_puts(microkit_name);
-        microkit_dbg_puts("dropping packet, no space in channel buffer\n");
-    }
-    else
-    {
-        /* Copy packet to output buffer and notify next component */
-        //bd->data_length = rbd[rbd_index].data_length - 4; /* Subtract frame check sequence */
-        bd->data_length = data_length;
-        mycpy((void *)output_packet, packet, bd->data_length);
-        bd->flags = 1;                                   /* Mark buffer as ready */
-        advance_buffer_index(&output_index, BUFFER_MAX); /* Advance to next buffer */
-        //microkit_notify(OUTPUT_CH);                      /* Signal packet available */
-    }
-}
-
-static void receive(uintptr_t input_buffer_vaddr, static unsigned input_index, volatile struct tbd *tbd, unsigned tbd_index, uintptr_t packet_buffer_vaddr, volatile struct regs *eth){
-    for(;;){
-        /* Try to copy packet to output buffer for forwarding */
-        volatile struct buffer_descriptor *bd = (void *)(uintptr_t)(input_buffer_vaddr + (BUFFER_SIZE * input_index));
-        volatile void *input_packet = (void *)(uintptr_t)(input_buffer_vaddr + (BUFFER_SIZE * input_index) + DATA_OFFSET);
-        if (bd->flags == 0)
-        {
-            /* Input buffer empty - no more packets */
-            microkit_dbg_puts(microkit_name);
-            microkit_dbg_puts("channel buffer emptied, no more packets\n");
-            break;
-            // This should call microkit to clear the channel signal
-        }
-        send_frame((void *)input_packet, bd->data_length, tbd, tbd_index, packet_buffer_vaddr, eth);
-        bd->flags = 0;                                   /* Mark buffer as ready */
-        advance_buffer_index(&input_index, BUFFER_MAX); /* Advance to next buffer */
-    }
-}
-
 static void restart_engine(struct regs eth)
 {
     /* Restart receive engine to continue processing packets */

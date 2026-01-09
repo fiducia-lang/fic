@@ -6,7 +6,6 @@ Module Eth_outer(99, 1000, 100_000) {
     Mapping packet_buffer = mmap(&packet_buffer_outer, "rw");
 
     Mapping eth_register = mmap(&eth0, "rw", false);
-    //mmap(&eth_clk, "rw", false); 
 
     irq(159); 
 
@@ -16,7 +15,6 @@ Module Eth_outer(99, 1000, 100_000) {
 
     static unsigned rbd_index = 0; /* Current index in receive descriptor ring buffer */
     static unsigned tbd_index = 0; /* Current index in transmit descriptor ring buffer */
-    static unsigned output_index = 0; 
     uint8 temp_pkt[PACKET_BUFFER_SIZE];//__attribute__((aligned(64)));
 
     Events:{
@@ -49,17 +47,14 @@ Module Eth_outer(99, 1000, 100_000) {
 
         Event send_frame:
             eth.send_frame(temp_pkt, len, tbd, tbd_index, packet_buffer.vaddr, eth)
-
-        Event ch1!pkt: //supply channel send; this should be one part of fiducia, say ch1!(pkt, data_length)
-            eth.send(ch1.buffer, pkt, len - 4, output_index) 
-    }
+    
     
     Process:{
         init -> Notified();
 
         Notified(): 
                 irq?159 -> Handle_eth() // 159 is the irq number for outer ether device, I assume it is instant
-            [ ] otherwise -> Skip;
+            [ ] otherwise -> Skip; 
             
             Notified();
 
@@ -92,7 +87,7 @@ Module Eth_outer(99, 1000, 100_000) {
             int pkt_type = eth.get_pkt_type(hdr);
             
                [!passthrough] Reply(pkt_type, pkt, len) 
-            [] [passthrough] ch1!(pkt, len) -> Skip;
+            [] [passthrough] o2d!pack(len, pkt) -> Skip;
 
             reset_buffer -> Handle_rx(); 
             // process next packet

@@ -18,11 +18,10 @@ Module DataDiode(100) {
 
         Receive():
             [o2d.has_msg()]o2d?pkt -> Send();
-        [ ] [otherwise] Skip;
 
         Send():
             [!d2i.has_msg()]d2i!pkt -> NextMessage()
-        [ ] [otherwise] Skip;
+        [ ] [otherwise] -> Skip;
 
         NextMessage():
             next_msg -> Receive();

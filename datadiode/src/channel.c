@@ -21,7 +21,7 @@ static void set_buffer(uintptr_t vaddr) {
 
 static bool has_msg() {
     current_slot = (void *)(uintptr_t)(buffer_vaddr + (SLOT_SIZE * index));
-    return current_slot->msg.flags == 0;
+    return !current_slot->msg.flags == 0;
 }
 
 static void send(void *packet)

@@ -5,8 +5,7 @@ Module Eth_inner(199) {
     High Mapping ring_buffer = mmap(&ring_buffer_inner, "rw", false);
     High Mapping packet_buffer = mmap(&packet_buffer_inner, "rw");
 
-    Mapping eth_register = mmap(&eth1, "rw", false);
-    //mmap(&eth_clk, "rw", false); 
+    Mapping eth_register = mmap(&eth1, "rw", false); 
 
     irq(155);
 
@@ -17,7 +16,6 @@ Module Eth_inner(199) {
 
     static unsigned rbd_index = 0; /* Current index in receive descriptor ring buffer */
     static unsigned tbd_index = 0; /* Current index in transmit descriptor ring buffer */
-    static unsigned input_index = 0; 
     
     Events:{
         Event init:
@@ -41,8 +39,14 @@ Module Eth_inner(199) {
         Event reset_buffer:
             eth.make_buffer_available(rbd, rbd_index)
 
-        Event ch2?:
-            eth.receive(ch2.buffer, input_index, tbd, tbd_index, packet_buffer.vaddr, eth)
+        Event send_frame(m):
+            void * pkt;
+            uint16_t len;
+            get_message(m, pkt, len);
+            eth.send_frame(pkt, len, tbd, tbd_index, packet_buffer.vaddr, eth)
+
+        Event next_msg:
+            d2i.read_next()
     }
 
 Process:{
@@ -50,7 +54,15 @@ Process:{
 
         Notified(): 
                 irq?155 -> Handle_eth() // 155 is the interrup signal for inner ether device
-            [ ] ch2? -> Skip; Notified();
+            [ ] Receive();
+
+            Notified();
+        
+        Receive(): 
+            [d2i.has_msg()]d2i?m -> send_frame(m) -> next_msg -> Receive(); 
+        [ ] [otherwise] Skip;
+
+            // msg can get lost if tbd is full
 
         Handle_eth():
             uint32 eir = eth -> eir;

@@ -47,14 +47,14 @@ Module Eth_outer(99, 1000, 100_000) {
 
         Event send_frame:
             eth.send_frame(temp_pkt, len, tbd, tbd_index, packet_buffer.vaddr, eth)
+    }
     
     
     Process:{
         init -> Notified();
 
         Notified(): 
-                irq?159 -> Handle_eth() // 159 is the irq number for outer ether device, I assume it is instant
-            [ ] otherwise -> Skip; 
+            irq?159 -> Handle_eth()
             
             Notified();
 
@@ -66,7 +66,7 @@ Module Eth_outer(99, 1000, 100_000) {
             [ ] [eir & (1 << 27)] Skip
             [ ] otherwise -> Skip; 
             
-            irq!159 -> Skip;
+            irq!Ack(159) -> Skip;
 
         Handle_rx():
             uint16 flags = rbd[rbd_index].flags; // Get buffer status flags

@@ -23,6 +23,12 @@ dependencies = [
     "install-jdk==1.1.0",
 ]
 
+[project.optional-dependencies]
+test = [
+    "pytest>=7.0.0",
+    "pytest-xdist>=3.0.0",
+]
+
 [project.scripts]
 fic = "fiducia:main"
 
@@ -30,3 +36,15 @@ fic = "fiducia:main"
 package-dir = {"" = "src"}
 py-modules = ["fiducia", "allocator", "lower", "structure", "validate", "typecheck"]
 packages = ["parser"]
+
+[tool.pytest.ini_options]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+testpaths = ["tests"]
+addopts = "--tb=short --strict-markers"
+markers = [
+    "validation: Fiducia validation tests",
+    "typecheck: Type checking tests",
+    "unit: Python unit tests",
+]

@@ -17,13 +17,16 @@ from validate import FiduciaSemanticValidator
 from lower import FiduciaLowering
 from typecheck import FiduciaTypeChecker
 
-def _compile(input_file):
+def _parse(input_file):
     """
-    Full compilation: parse + validate + lowering.
-    """
-    print(f"Compiling {input_file}...")
+    Parse Fiducia file into AST.
 
-    # fi -> AST
+    Args:
+        input_file: Path to Fiducia source file
+
+    Returns:
+        Parse tree (AST) or None on failure
+    """
     try:
         # Create lexer and parser
         input_stream = FileStream(input_file)
@@ -32,82 +35,25 @@ def _compile(input_file):
         parser = FiduciaParser(stream)
 
         tree = parser.program()
-        print(f"✓ Parse successful")
-
-        # walk the AST
-        walker = ParseTreeWalker()
-
-        # AST -> data validation
-        validator = FiduciaSemanticValidator()
-        walker.walk(validator, tree)
-        if validator.has_errors():
-            validator.print_errors()
-            return None
-
-        print(f"✓ Semantic validation passed: {input_file}")
-
-        # AST -> type checking (information flow)
-        type_checker = FiduciaTypeChecker()
-        walker.walk(type_checker, tree)
-        if type_checker.has_errors():
-            type_checker.print_errors()
-            return None
-
-        print(f"✓ Type checking passed: {input_file}")
-
-        # AST -> lowering to system
-        lowering = FiduciaLowering()
-        walker.walk(lowering, tree)
-        print(f"✓ Lowered to System Structures: {input_file}")
-
-        print(f"✓ Compilation successful: {input_file}")
-        return lowering.system
+        return tree
 
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
         import traceback
         traceback.print_exc()
         return None
+    
+def _validate(walker, tree):
+    """
+    Validate Fiducia file semantically.
+    """
 
-def compile(input_file):
-    """
-    Compile Fiducia file: parse + validate + lowering.
-    """
-    system = _compile(input_file)
-    return system is not None
-
-def fi2sdf(input_file, output_file=None):
-    """
-    Convert Fiducia file to SDF/XML.
-    """
     try:
-        # Determine output file name
-        if output_file is None:
-            # Default: replace .fi extension with .system
-            if input_file.endswith('.fi'):
-                output_file = input_file[:-3] + '.system'
-            else:
-                print(f"error: Input file must be a fiducia program ending with .fi", file=sys.stderr)
-                return False
-
-        print(f"Converting {input_file} to System Description File (SDF)...")
-
-        # fi -> system
-        system = _compile(input_file)
-        if system is None:
+        validator = FiduciaSemanticValidator()
+        walker.walk(validator, tree)
+        if validator.has_errors():
+            validator.print_errors()
             return False
-
-        # system -> sdf/xml
-        _write_xml(system, output_file)
-
-        print(f"✓ Generated SDF: {output_file}")
-
-        # Print statistics
-        print(f"  - {len(system.memory_regions)} memory regions")
-        print(f"  - {len(system.protection_domains)} protection domains")
-        print(f"  - {len(system.channels)} channels")
-        total_mappings = sum(len(pd.maps) for pd in system.protection_domains)
-        print(f"  - {total_mappings} mappings")
 
         return True
 
@@ -115,7 +61,80 @@ def fi2sdf(input_file, output_file=None):
         print(f"Error: {e}", file=sys.stderr)
         import traceback
         traceback.print_exc()
-        return False
+        return False   
+
+def _type_check(walker, tree):
+    """
+    Type check Fiducia file for information flow.
+    """
+
+    try:
+        type_checker = FiduciaTypeChecker()
+        walker.walk(type_checker, tree)
+        if type_checker.has_errors():
+            type_checker.print_errors()
+            return False
+
+        return True
+
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        return False 
+
+def _lower(walker, tree):
+    """
+    Lower Fiducia AST to system data structures.
+    """
+
+    try:
+        lowering = FiduciaLowering()
+        walker.walk(lowering, tree)
+        return lowering.system
+
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        return None
+    
+def _compile(input_file):
+
+    # fi -> AST
+    tree = _parse(input_file)
+    if tree is None:
+        return None # Parse failed 
+
+    walker = ParseTreeWalker()
+    
+    # AST -> data validation
+    validated = _validate(walker, tree)
+    if not validated:
+        return None # Validation failed
+
+     # AST -> type checking (information flow)
+    type_checked = _type_check(walker, tree)
+    if not type_checked:
+        return None # Type checking failed
+    
+    # AST -> lowering to system descriptions
+    sdf = _lower(walker, tree)
+    if sdf is None:
+        return None # Lowering failed
+    
+    return sdf
+
+def compile(input_file):
+    """
+    Full compilation: parse + validate + lowering.
+    """
+    print(f"Compiling {input_file}...")
+
+    system = _compile(input_file)
+
+    print(f"✓ Compilation successful!")
+    return system
 
 def _write_xml(system, output_file):
     """
@@ -149,6 +168,45 @@ def _write_xml(system, output_file):
     # Write to file
     with open(output_file, 'w') as f:
         f.write(pretty_xml)
+
+def fi2sdf(input_file, output_file=None):
+    """
+    Convert Fiducia file to SDF/XML.
+    """
+    try:
+        # Determine output file name
+        if output_file is None:
+            # Default: replace .fi extension with .system
+            if input_file.endswith('.fi'):
+                output_file = input_file[:-3] + '.system'
+            else:
+                print(f"error: Input file must be a fiducia program ending with .fi", file=sys.stderr)
+                return False
+
+        print(f"Converting {input_file} to System Description File (SDF)...")
+
+        # fi -> system
+        system = _compile(input_file)
+
+        # system -> sdf/xml
+        _write_xml(system, output_file)
+
+        print(f"✓ Generated SDF: {output_file}")
+
+        # Print statistics
+        print(f"  - {len(system.memory_regions)} memory regions")
+        print(f"  - {len(system.protection_domains)} protection domains")
+        print(f"  - {len(system.channels)} channels")
+        total_mappings = sum(len(pd.maps) for pd in system.protection_domains)
+        print(f"  - {total_mappings} mappings")
+
+        return True
+
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        return False
 
 def print_usage():
     """Print usage information"""

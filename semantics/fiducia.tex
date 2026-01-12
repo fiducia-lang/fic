@@ -26,7 +26,7 @@
 \maketitle
 
 \begin{abstract}
-With aim to bring inherent information flow security to applications built on seL4 microkenel, we design a new programming language, Fiducia. In the language we provide security labeling for memory regions, a process algebra alike syntax for orchestrating computations in the application and an interface specification linking logical steps in Fiducia to actual implementation (C code or Pancake). Built on our previous work, \cite{Runge23}, we further design a security type system for Fiducia and the linked code such that with minimal annotation from the develop, security properties such as free of information leak or non-interference of information flow can be statically guaranteed at compile time.
+With aim to bring inherent information flow security to applications built on seL4 microkenel, we design a new programming language, Fiducia. In the language we provide security labeling for memory regions, a process algebra alike syntax for orchestrating computations in the application and an interface specification linking logical steps in Fiducia to actual implementation (C code or Pancake). Built on our previous work, \cite{Melicher2017ACM}, we further design a security type system for Fiducia and the linked code such that with minimal annotation from the develop, security properties such as free of information leak or non-interference of information flow can be statically guaranteed at compile time.
 
 The type-checked Fiducia program will generate the System Description File (SDF) \cite{weibel24} and code in the developer's chosen program language (now C is supported) where they can be compiled and built to an executable application on seL4 microkernel, further advancing the progress of end-to-end verification vision.
 
@@ -98,8 +98,8 @@ $pd$ ::= ($P$, $x$, $b$, $\delta$) : priority, executable, budget period, period
 \noindent
 \begin{bnf}
 $ch$ ::= $pd$ $\to_m$ $pd$: non-blocking SPSC - Single-producer-single-consumer
-       | $pd$ $\leftrightarrow_m$ $pd$: non-blocking mutual chanel, both sides can send and receive
-       | $pd_1$ $\rightarrowtail$ $pd_2$: protected procedure call where $pd_1.P < pd_2.P$. i.e., blocking SPSC
+       | $pd$ $\leftrightarrow_m$ $pd$: non-blocking mutual channel
+       | $pd_1$ $\rightarrowtail$ $pd_2$: blocking SPSC when $pd_1.P < pd_2.P$. 
        | $pd_1$ $\Rrightarrow_m$: non-blocking broadcast channel, SPMC
 \end{bnf}
 
@@ -215,14 +215,15 @@ $Process$ $\rho$ ::= $Skip$ : successful termination of a process
                    | $[e \colon B]$ $?$ $\rho_1$ $\colon$ $\rho_2$ : conditional process with $e$ as boolean expression
                    | $\rho_1$ $\extchoice$ $\rho_2$ : external choice
                    | $\rho_1$ ; $\rho_2$ : sequential composition
-                   | $\rho_1$ $\parallel$ $\rho_2$ : parallel composition on intersection
+                   | $\rho_1$ $\parallel_{\alpha}$ $\rho_2$ : parallel composition on intersection $\alpha$
                    | $\rho_1$ $\interleave$ $\rho_2$ : interleaved composition
                    | $\mu$ $X.$ \: $\rho$ : recursion with process variable $X$
 \end{bnf}
 
+% rethink about the recursion process definition
 \bigskip
 The conditional process is an extension of the traditional guarded process and a syntax suger of merging two guarded processes. With this syntax, we conform to the if-then-else style widely used in programming languages.
-In parallel composition, $\rho_1$ and $\rho_2$ needs to synchronize on the event $evt$ $\in$ $\mathcal{A}_{\rho_1}$ $\cap$ $\mathcal{A}_{\rho_2}$. Furthermore, the init event and the Notified() process are mandatory for each protection domain, conforming to the underlying MicroKit abstractions.
+In parallel composition, $\rho_1$ and $\rho_2$ needs to synchronize on sets of events in $\alpha$ = \{$\varepsilon$ $|$ $\varepsilon$ $\in$ $\mathcal{A}_{\rho_1}$ $\cap$ $\mathcal{A}_{\rho_2}$\}. Furthermore, the init event and the Notified() process are mandatory for each protection domain, conforming to the underlying MicroKit abstractions.
 
 \section{Fiducia's Security Type System}
 Fiducia's type system is designed to enforce information flow security policies at compile time. It extends traditional type systems with a dataflow type and security labels to track the sensitivity of information flows within the program.

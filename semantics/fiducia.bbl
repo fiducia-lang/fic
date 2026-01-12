@@ -1,23 +1,21 @@
 \begin{thebibliography}{1}
 
-\bibitem{denning76}
-Dorothy~E. Denning.
-\newblock A lattice model of secure information flow.
-\newblock {\em Communications of the ACM}, 19(5):236--243, May 1976.
+\bibitem{uppaal}
+Gerd Behrmann, Alexandre David, Kim~Guldstrand Larsen, Paul Pettersson, and
+  Wang Yi.
+\newblock Developing uppaal over 15 years.
+\newblock {\em Software, practice \& experience}, 41(2):133--142, 2011.
 
-\bibitem{Runge23}
-Tobias Runge, Marco Servetto, Alex Potanin, and Ina Schaefer.
-\newblock Immutability and encapsulation for sound oo information flow control.
-\newblock {\em ACM Trans. Program. Lang. Syst.}, 45(1), March 2023.
-
-\bibitem{volpano96}
-Dennis Volpano, Cynthia Irvine, and Geoffrey Smith.
-\newblock A sound type system for secure flow analysis.
-\newblock {\em Journal of Computer Security}, 4(2-3):167--187, 1996.
+\bibitem{Melicher2017ACM}
+Darya Melicher, Yangqingwei Shi, Alex Potanin, and Jonathan Aldrich.
+\newblock A capability-based module system for authority control (artifact).
+\newblock {\em Dagstuhl Artifacts Ser.}, 3:02:1--02:2, 2017.
 
 \bibitem{weibel24}
-Trudy Weibel, Zoltan~A Kocsis, Mathieu Paturel, Robert Sison, Isitha
-  Subasinghe, and Gernot Heiser.
-\newblock Verifying the {seL4} {Microkit}.
+Junming Zhao, Miki Tanaka, Johannes Åman Pohjola, Alessandro Legnani,
+  Tiana~Tsang Ung, H.~Truong, Tsun~Wang Sau, Thomas Sewell, Rob Sison, Hira
+  Syeda, Magnus Myreen, Michael Norrish, and Gernot Heiser.
+\newblock Verifying device drivers with pancake.
+\newblock 2025.
 
 \end{thebibliography}

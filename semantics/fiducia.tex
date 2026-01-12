@@ -119,7 +119,7 @@ $System$ $C$ ::= $pd_1()$ $\parallel_{\alpha}$ $pd_2()$ : Parallel Composition o
 \bigskip
 where $pd_i()$ represents the Process defined in the $fi$ file for the protection domain $pd_i$.
 
-\subsection{Fiducia Processes}
+\subsection{Fiducia Process}
 In the $fi$ file, we define the execution logic as an orchestration of functions implemented in low-level programming languages such as C or Pancake and the communication between protection domains via channels.
 
 \bigskip
@@ -183,7 +183,7 @@ $\oplus~::=~  + ~|~ - ~|~ * ~|~~ / ~~|~ < ~|~ > ~|~ == ~|~~ \&\& ~~|~~ \| ~~|~ \
 \bigskip
 \noindent
 \begin{bnf}
-$Event$ $\varepsilon$ ::= $a$ : assignment of local and global varaibles
+$Event$ $evnt$ ::= $a$ : assignment of local and global varaibles
         | call($g$, $\bar{e}$) : function call
 \end{bnf}
 
@@ -194,7 +194,7 @@ $Event$ $\varepsilon$ ::= $a$ : assignment of local and global varaibles
 \bigskip
 \noindent
 \begin{bnf}
- $Events$ $evt$::= $\varepsilon$ : a named event block
+ $Events$ $\varepsilon$::= $evnt$ : a named event block
         | $irq?n$ : interrupt reception
         | $irq!n$ : interrupt acknowledgement
         | $ch!v$ : channel send
@@ -211,7 +211,7 @@ where $B$ is the Boolean type. $\mathbb{A}$ is the set of all events.
 % rethink about the recursion process definition
 \begin{bnf}
 $Process$ $\rho$ ::= $Skip$ : successful termination of a process
-                   | $evt \then \rho$ : event prefixing
+                   | $\varepsilon \then \rho$ : event prefixing
                    | $[e \colon B]$ $?$ $\rho_1$ $\colon$ $\rho_2$ : conditional process with $e$ as boolean expression
                    | $\rho_1$ $\extchoice$ $\rho_2$ : external choice
                    | $\rho_1$ ; $\rho_2$ : sequential composition
@@ -222,7 +222,7 @@ $Process$ $\rho$ ::= $Skip$ : successful termination of a process
 
 \bigskip
 The conditional process is an extension of the traditional guarded process and a syntax suger of merging two guarded processes. With this syntax, we conform to the if-then-else style widely used in programming languages.
-In parallel composition, $\rho_1$ and $\rho_2$ needs to synchronize on the event $evt$ $\in$ $\mathbb{A}_{\rho_1}$ $\cap$ $\mathbb{A}_{\rho_2}$. Furthermore, the init event and the Notified() process are mandatory for each protection domain, conforming to the underlying MicroKit abstractions.
+In parallel composition, $\rho_1$ and $\rho_2$ needs to synchronize on the event $evt$ $\in$ $\mathcal{A}_{\rho_1}$ $\cap$ $\mathcal{A}_{\rho_2}$. Furthermore, the init event and the Notified() process are mandatory for each protection domain, conforming to the underlying MicroKit abstractions.
 
 \section{Fiducia's Security Type System}
 Fiducia's type system is designed to enforce information flow security policies at compile time. It extends traditional type systems with a dataflow type and security labels to track the sensitivity of information flows within the program.
@@ -233,7 +233,7 @@ Fiducia's type system is designed to enforce information flow security policies 
 \bigskip
 \noindent
 \begin{bnf}
-$\tau$ ::= INT : Integer
+$\tau$ ::= INT : INT $\subseteq$ $\mathbb{Z}$
          | B : Boolean {true, false} 
          | M : memory regions as a subset of a Mapping $mp$
          | Address : Hex value representing memory address
@@ -242,7 +242,8 @@ $\tau$ ::= INT : Integer
 
 \bigskip
 \noindent
-where $INT$ is a family of integer types such as int8, int16, int32, int64, uint8, uint16, uint32, uint64. 
+where INT is a family of integer types such as int8, int16, int32, int64, uint8, uint16, uint32, uint64, interger. 
+
 \textcolor{red}{TODO: Do we need an address type or simply represent it with an integer type?}
 
 \paragraph{Dataflow Types} representing information flow direction and information dependency among variables and function arguments/return values.
@@ -382,6 +383,9 @@ This reflects that physical addresses represent sensitive system information tha
 A sound information flow type system guarantees \cite{volpano96}:
 
 %\textbf{Theorem (Non-interference)}: If $\Gamma \vdash P : \text{OK}$ for a Fiducia program $P$, then $P$ satisfies non-interference. That is, high-security inputs do not affect low-security outputs.
+
+\subsection{Type Evaluation Rules}
+This section listing out the evaluation rules of Fiducia language constructs.
 
 \section{Operational Semantics}
 

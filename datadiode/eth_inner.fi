@@ -42,7 +42,7 @@ Module Eth_inner(199) {
         Event send_frame(m):
             void * pkt;
             uint16_t len;
-            get_message(m, pkt, len);
+            eth.get_message(m, pkt, len);
             eth.send_frame(pkt, len, tbd, tbd_index, packet_buffer.vaddr, eth)
 
         Event next_msg:
@@ -59,9 +59,7 @@ Process:{
             Notified();
         
         Receive(): 
-            [d2i.has_msg()]d2i?m -> send_frame(m) -> next_msg -> Receive(); 
-        [ ] [otherwise] Skip;
-
+            [d2i.has_msg()]d2i?m -> send_frame(m) -> next_msg -> Receive() : Skip;
             // msg can get lost if tbd is full
 
         Handle_eth():
@@ -82,6 +80,8 @@ Process:{
                 [flags & (1 << 15)] restart_engine -> Skip 
             [ ] [pkt_len == 0 || r != 0] Hang()
             [ ] otherwise -> Forward(); Handle_rx()
+
+            //TODO; rewrite this one with conditional process?
 
         Hang():
             hang -> Hang();

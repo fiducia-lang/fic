@@ -1,0 +1,23 @@
+Low MemoryRegion eth_outer_input = new MemoryRegion(1, 0x200_000);
+Low MemoryRegion eth_outer_output = new MemoryRegion(1, 0x200_000);
+
+High MemoryRegion eth_inner_input = new MemoryRegion(1, 0x200_000);
+High MemoryRegion eth_inner_output = new MemoryRegion(1, 0x200_000);
+
+High MemoryRegion ring_buffer_inner = new MemoryRegion(1);
+MemoryRegion ring_buffer_outer = new MemoryRegion(1);
+
+High MemoryRegion packet_buffer_inner = new MemoryRegion(1, 0x200_000);
+MemoryRegion packet_buffer_outer = new MemoryRegion(1, 0x200_000);
+
+MemoryRegion eth0 = new MemoryRegion(10, ,0x5b040000); 
+High MemoryRegion eth1 = new MemoryRegion(10, ,0x5b050000);
+
+Chan o2d = eth_outer -> dd
+o2d.set_buffer(eth_outer_output);
+
+Chan d2i = dd -> eth_inner
+o2d.set_buffer(eth_inner_input);
+    
+System = Eth_outer ||| Eth_inner ||| DataDiode 
+// each subsystem needs to match the module name, linking of code is automatic

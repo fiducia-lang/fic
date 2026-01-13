@@ -1,0 +1,1839 @@
+// Generated from grammar/Fiducia.g4 by ANTLR 4.13.2
+#![allow(dead_code)]
+#![allow(non_snake_case)]
+#![allow(non_upper_case_globals)]
+#![allow(nonstandard_style)]
+#![allow(unused_imports)]
+#![allow(unused_mut)]
+#![allow(unused_braces)]
+use antlr4rust::PredictionContextCache;
+use antlr4rust::parser::{Parser, BaseParser, ParserRecog, ParserNodeType};
+use antlr4rust::token_stream::TokenStream;
+use antlr4rust::TokenSource;
+use antlr4rust::parser_atn_simulator::ParserATNSimulator;
+use antlr4rust::errors::*;
+use antlr4rust::rule_context::{BaseRuleContext, CustomRuleContext, RuleContext};
+use antlr4rust::recognizer::{Recognizer,Actions};
+use antlr4rust::atn_deserializer::ATNDeserializer;
+use antlr4rust::dfa::DFA;
+use antlr4rust::atn::{ATN, INVALID_ALT};
+use antlr4rust::error_strategy::{ErrorStrategy, DefaultErrorStrategy};
+use antlr4rust::parser_rule_context::{BaseParserRuleContext, ParserRuleContext,cast,cast_mut};
+use antlr4rust::tree::*;
+use antlr4rust::token::{TOKEN_EOF,OwningToken,Token};
+use antlr4rust::int_stream::EOF;
+use antlr4rust::vocabulary::{Vocabulary,VocabularyImpl};
+use antlr4rust::token_factory::{CommonTokenFactory,TokenFactory, TokenAware};
+use super::fiducialistener::*;
+use antlr4rust::lazy_static;
+use antlr4rust::{TidAble,TidExt};
+
+use std::marker::PhantomData;
+use std::sync::Arc;
+use std::rc::Rc;
+use std::convert::TryFrom;
+use std::cell::RefCell;
+use std::ops::{DerefMut, Deref};
+use std::borrow::{Borrow,BorrowMut};
+use std::any::{Any,TypeId};
+
+		pub const Fiducia_SYSTEM:i32=1; 
+		pub const Fiducia_CHAN:i32=2; 
+		pub const Fiducia_SYNC:i32=3; 
+		pub const Fiducia_ASYNC:i32=4; 
+		pub const Fiducia_HIGH:i32=5; 
+		pub const Fiducia_LOW:i32=6; 
+		pub const Fiducia_NEW:i32=7; 
+		pub const Fiducia_MEMORY_REGION:i32=8; 
+		pub const Fiducia_PROTECTION_DOMAIN:i32=9; 
+		pub const Fiducia_TRUE:i32=10; 
+		pub const Fiducia_FALSE:i32=11; 
+		pub const Fiducia_BI_CHAN:i32=12; 
+		pub const Fiducia_UNI_CHAN:i32=13; 
+		pub const Fiducia_INTERLEAVE:i32=14; 
+		pub const Fiducia_AMPERSAND:i32=15; 
+		pub const Fiducia_ASTERISK:i32=16; 
+		pub const Fiducia_DOT:i32=17; 
+		pub const Fiducia_COMMA:i32=18; 
+		pub const Fiducia_SEMICOLON:i32=19; 
+		pub const Fiducia_EQUALS:i32=20; 
+		pub const Fiducia_LPAREN:i32=21; 
+		pub const Fiducia_RPAREN:i32=22; 
+		pub const Fiducia_LBRACE:i32=23; 
+		pub const Fiducia_RBRACE:i32=24; 
+		pub const Fiducia_ID:i32=25; 
+		pub const Fiducia_HEX_NUMBER:i32=26; 
+		pub const Fiducia_NUMBER:i32=27; 
+		pub const Fiducia_STRING:i32=28; 
+		pub const Fiducia_LINE_COMMENT:i32=29; 
+		pub const Fiducia_BLOCK_COMMENT:i32=30; 
+		pub const Fiducia_WS:i32=31;
+	pub const Fiducia_EOF:i32=EOF;
+	pub const RULE_program:usize = 0; 
+	pub const RULE_declaration:usize = 1; 
+	pub const RULE_memoryRegionDecl:usize = 2; 
+	pub const RULE_protectionDomainDecl:usize = 3; 
+	pub const RULE_systemDecl:usize = 4; 
+	pub const RULE_channelDecl:usize = 5; 
+	pub const RULE_syncChannelDecl:usize = 6; 
+	pub const RULE_asyncChannelDecl:usize = 7; 
+	pub const RULE_secLabel:usize = 8; 
+	pub const RULE_bools:usize = 9;
+	pub const ruleNames: [&'static str; 10] =  [
+		"program", "declaration", "memoryRegionDecl", "protectionDomainDecl", 
+		"systemDecl", "channelDecl", "syncChannelDecl", "asyncChannelDecl", "secLabel", 
+		"bools"
+	];
+
+
+	pub const _LITERAL_NAMES: [Option<&'static str>;25] = [
+		None, Some("'System'"), Some("'Chan'"), Some("'Sync'"), Some("'Async'"), 
+		Some("'High'"), Some("'Low'"), Some("'new'"), Some("'MemoryRegion'"), 
+		Some("'ProtectionDomain'"), Some("'true'"), Some("'false'"), Some("'<->'"), 
+		Some("'-->'"), Some("'|||'"), Some("'&'"), Some("'*'"), Some("'.'"), Some("','"), 
+		Some("';'"), Some("'='"), Some("'('"), Some("')'"), Some("'{'"), Some("'}'")
+	];
+	pub const _SYMBOLIC_NAMES: [Option<&'static str>;32]  = [
+		None, Some("SYSTEM"), Some("CHAN"), Some("SYNC"), Some("ASYNC"), Some("HIGH"), 
+		Some("LOW"), Some("NEW"), Some("MEMORY_REGION"), Some("PROTECTION_DOMAIN"), 
+		Some("TRUE"), Some("FALSE"), Some("BI_CHAN"), Some("UNI_CHAN"), Some("INTERLEAVE"), 
+		Some("AMPERSAND"), Some("ASTERISK"), Some("DOT"), Some("COMMA"), Some("SEMICOLON"), 
+		Some("EQUALS"), Some("LPAREN"), Some("RPAREN"), Some("LBRACE"), Some("RBRACE"), 
+		Some("ID"), Some("HEX_NUMBER"), Some("NUMBER"), Some("STRING"), Some("LINE_COMMENT"), 
+		Some("BLOCK_COMMENT"), Some("WS")
+	];
+	lazy_static!{
+	    static ref _shared_context_cache: Arc<PredictionContextCache> = Arc::new(PredictionContextCache::new());
+		static ref VOCABULARY: Box<dyn Vocabulary> = Box::new(VocabularyImpl::new(_LITERAL_NAMES.iter(), _SYMBOLIC_NAMES.iter(), None));
+	}
+
+
+type BaseParserType<'input, I> =
+	BaseParser<'input,FiduciaParserExt<'input>, I, FiduciaParserContextType , dyn FiduciaListener<'input> + 'input >;
+
+type TokenType<'input> = <LocalTokenFactory<'input> as TokenFactory<'input>>::Tok;
+pub type LocalTokenFactory<'input> = CommonTokenFactory;
+
+pub type FiduciaTreeWalker<'input,'a> =
+	ParseTreeWalker<'input, 'a, FiduciaParserContextType , dyn FiduciaListener<'input> + 'a>;
+
+/// Parser for Fiducia grammar
+pub struct FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	base:BaseParserType<'input,I>,
+	interpreter:Arc<ParserATNSimulator>,
+	_shared_context_cache: Box<PredictionContextCache>,
+    pub err_handler: Box<dyn ErrorStrategy<'input,BaseParserType<'input,I> > >,
+}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+    pub fn set_error_strategy(&mut self, strategy: Box<dyn ErrorStrategy<'input,BaseParserType<'input,I> > >) {
+        self.err_handler = strategy
+    }
+
+    pub fn with_strategy(input: I, strategy: Box<dyn ErrorStrategy<'input,BaseParserType<'input,I> > >) -> Self {
+		antlr4rust::recognizer::check_version("0","5");
+		let interpreter = Arc::new(ParserATNSimulator::new(
+			_ATN.clone(),
+			_decision_to_DFA.clone(),
+			_shared_context_cache.clone(),
+		));
+		Self {
+			base: BaseParser::new_base_parser(
+				input,
+				Arc::clone(&interpreter),
+				FiduciaParserExt{
+					_pd: Default::default(),
+				}
+			),
+			interpreter,
+            _shared_context_cache: Box::new(PredictionContextCache::new()),
+            err_handler: strategy,
+        }
+    }
+
+}
+
+type DynStrategy<'input,I> = Box<dyn ErrorStrategy<'input,BaseParserType<'input,I>> + 'input>;
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+    pub fn with_dyn_strategy(input: I) -> Self{
+    	Self::with_strategy(input,Box::new(DefaultErrorStrategy::new()))
+    }
+}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+    pub fn new(input: I) -> Self{
+    	Self::with_strategy(input,Box::new(DefaultErrorStrategy::new()))
+    }
+}
+
+/// Trait for monomorphized trait object that corresponds to the nodes of parse tree generated for FiduciaParser
+pub trait FiduciaParserContext<'input>:
+	for<'x> Listenable<dyn FiduciaListener<'input> + 'x > + 
+	ParserRuleContext<'input, TF=LocalTokenFactory<'input>, Ctx=FiduciaParserContextType>
+{}
+
+antlr4rust::coerce_from!{ 'input : FiduciaParserContext<'input> }
+
+impl<'input> FiduciaParserContext<'input> for TerminalNode<'input,FiduciaParserContextType> {}
+impl<'input> FiduciaParserContext<'input> for ErrorNode<'input,FiduciaParserContextType> {}
+
+antlr4rust::tid! { impl<'input> TidAble<'input> for dyn FiduciaParserContext<'input> + 'input }
+
+antlr4rust::tid! { impl<'input> TidAble<'input> for dyn FiduciaListener<'input> + 'input }
+
+pub struct FiduciaParserContextType;
+antlr4rust::tid!{FiduciaParserContextType}
+
+impl<'input> ParserNodeType<'input> for FiduciaParserContextType{
+	type TF = LocalTokenFactory<'input>;
+	type Type = dyn FiduciaParserContext<'input> + 'input;
+}
+
+impl<'input, I> Deref for FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+    type Target = BaseParserType<'input,I>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.base
+    }
+}
+
+impl<'input, I> DerefMut for FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.base
+    }
+}
+
+pub struct FiduciaParserExt<'input>{
+	_pd: PhantomData<&'input str>,
+}
+
+impl<'input> FiduciaParserExt<'input>{
+}
+antlr4rust::tid! { FiduciaParserExt<'a> }
+
+impl<'input> TokenAware<'input> for FiduciaParserExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+}
+
+impl<'input,I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>> ParserRecog<'input, BaseParserType<'input,I>> for FiduciaParserExt<'input>{}
+
+impl<'input,I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>> Actions<'input, BaseParserType<'input,I>> for FiduciaParserExt<'input>{
+	fn get_grammar_file_name(&self) -> & str{ "Fiducia.g4"}
+
+   	fn get_rule_names(&self) -> &[& str] {&ruleNames}
+
+   	fn get_vocabulary(&self) -> &dyn Vocabulary { &**VOCABULARY }
+}
+//------------------- program ----------------
+pub type ProgramContextAll<'input> = ProgramContext<'input>;
+
+
+pub type ProgramContext<'input> = BaseParserRuleContext<'input,ProgramContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct ProgramContextExt<'input>{
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for ProgramContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for ProgramContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_program(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_program(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for ProgramContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_program }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_program }
+}
+antlr4rust::tid!{ProgramContextExt<'a>}
+
+impl<'input> ProgramContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<ProgramContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,ProgramContextExt{
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait ProgramContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<ProgramContextExt<'input>>{
+
+/// Retrieves first TerminalNode corresponding to token EOF
+/// Returns `None` if there is no child corresponding to token EOF
+fn EOF(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_EOF, 0)
+}
+fn declaration_all(&self) ->  Vec<Rc<DeclarationContextAll<'input>>> where Self:Sized{
+	self.children_of_type()
+}
+fn declaration(&self, i: usize) -> Option<Rc<DeclarationContextAll<'input>>> where Self:Sized{
+	self.child_of_type(i)
+}
+
+}
+
+impl<'input> ProgramContextAttrs<'input> for ProgramContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn program(&mut self,)
+	-> Result<Rc<ProgramContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = ProgramContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 0, RULE_program);
+        let mut _localctx: Rc<ProgramContextAll> = _localctx;
+		let mut _la: i32 = -1;
+		let result: Result<(), ANTLRError> = (|| {
+
+			//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+			recog.base.enter_outer_alt(None, 1)?;
+			{
+			recog.base.set_state(23);
+			recog.err_handler.sync(&mut recog.base)?;
+			_la = recog.base.input.la(1);
+			while (((_la) & !0x3f) == 0 && ((1usize << _la) & 894) != 0) {
+				{
+				{
+				/*InvokeRule declaration*/
+				recog.base.set_state(20);
+				recog.declaration()?;
+
+				}
+				}
+				recog.base.set_state(25);
+				recog.err_handler.sync(&mut recog.base)?;
+				_la = recog.base.input.la(1);
+			}
+			recog.base.set_state(26);
+			recog.base.match_token(Fiducia_EOF,&mut recog.err_handler)?;
+
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+//------------------- declaration ----------------
+pub type DeclarationContextAll<'input> = DeclarationContext<'input>;
+
+
+pub type DeclarationContext<'input> = BaseParserRuleContext<'input,DeclarationContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct DeclarationContextExt<'input>{
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for DeclarationContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for DeclarationContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_declaration(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_declaration(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for DeclarationContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_declaration }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_declaration }
+}
+antlr4rust::tid!{DeclarationContextExt<'a>}
+
+impl<'input> DeclarationContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<DeclarationContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,DeclarationContextExt{
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait DeclarationContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<DeclarationContextExt<'input>>{
+
+fn memoryRegionDecl(&self) -> Option<Rc<MemoryRegionDeclContextAll<'input>>> where Self:Sized{
+	self.child_of_type(0)
+}
+fn protectionDomainDecl(&self) -> Option<Rc<ProtectionDomainDeclContextAll<'input>>> where Self:Sized{
+	self.child_of_type(0)
+}
+fn channelDecl(&self) -> Option<Rc<ChannelDeclContextAll<'input>>> where Self:Sized{
+	self.child_of_type(0)
+}
+fn systemDecl(&self) -> Option<Rc<SystemDeclContextAll<'input>>> where Self:Sized{
+	self.child_of_type(0)
+}
+
+}
+
+impl<'input> DeclarationContextAttrs<'input> for DeclarationContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn declaration(&mut self,)
+	-> Result<Rc<DeclarationContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = DeclarationContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 2, RULE_declaration);
+        let mut _localctx: Rc<DeclarationContextAll> = _localctx;
+		let result: Result<(), ANTLRError> = (|| {
+
+			recog.base.set_state(32);
+			recog.err_handler.sync(&mut recog.base)?;
+			match recog.base.input.la(1) {
+			Fiducia_HIGH |Fiducia_LOW |Fiducia_MEMORY_REGION 
+				=> {
+					//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+					recog.base.enter_outer_alt(None, 1)?;
+					{
+					/*InvokeRule memoryRegionDecl*/
+					recog.base.set_state(28);
+					recog.memoryRegionDecl()?;
+
+					}
+				}
+
+			Fiducia_PROTECTION_DOMAIN 
+				=> {
+					//recog.base.enter_outer_alt(_localctx.clone(), 2)?;
+					recog.base.enter_outer_alt(None, 2)?;
+					{
+					/*InvokeRule protectionDomainDecl*/
+					recog.base.set_state(29);
+					recog.protectionDomainDecl()?;
+
+					}
+				}
+
+			Fiducia_CHAN |Fiducia_SYNC |Fiducia_ASYNC 
+				=> {
+					//recog.base.enter_outer_alt(_localctx.clone(), 3)?;
+					recog.base.enter_outer_alt(None, 3)?;
+					{
+					/*InvokeRule channelDecl*/
+					recog.base.set_state(30);
+					recog.channelDecl()?;
+
+					}
+				}
+
+			Fiducia_SYSTEM 
+				=> {
+					//recog.base.enter_outer_alt(_localctx.clone(), 4)?;
+					recog.base.enter_outer_alt(None, 4)?;
+					{
+					/*InvokeRule systemDecl*/
+					recog.base.set_state(31);
+					recog.systemDecl()?;
+
+					}
+				}
+
+				_ => Err(ANTLRError::NoAltError(NoViableAltError::new(&mut recog.base)))?
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+//------------------- memoryRegionDecl ----------------
+pub type MemoryRegionDeclContextAll<'input> = MemoryRegionDeclContext<'input>;
+
+
+pub type MemoryRegionDeclContext<'input> = BaseParserRuleContext<'input,MemoryRegionDeclContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct MemoryRegionDeclContextExt<'input>{
+	pub pageCount: Option<TokenType<'input>>,
+	pub pageSize: Option<TokenType<'input>>,
+	pub physAddr: Option<TokenType<'input>>,
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for MemoryRegionDeclContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for MemoryRegionDeclContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_memoryRegionDecl(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_memoryRegionDecl(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for MemoryRegionDeclContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_memoryRegionDecl }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_memoryRegionDecl }
+}
+antlr4rust::tid!{MemoryRegionDeclContextExt<'a>}
+
+impl<'input> MemoryRegionDeclContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<MemoryRegionDeclContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,MemoryRegionDeclContextExt{
+				pageCount: None, pageSize: None, physAddr: None, 
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait MemoryRegionDeclContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<MemoryRegionDeclContextExt<'input>>{
+
+/// Retrieves all `TerminalNode`s corresponding to token MEMORY_REGION in current rule
+fn MEMORY_REGION_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token MEMORY_REGION, starting from 0.
+/// Returns `None` if number of children corresponding to token MEMORY_REGION is less or equal than `i`.
+fn MEMORY_REGION(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_MEMORY_REGION, i)
+}
+/// Retrieves first TerminalNode corresponding to token ID
+/// Returns `None` if there is no child corresponding to token ID
+fn ID(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_ID, 0)
+}
+/// Retrieves first TerminalNode corresponding to token EQUALS
+/// Returns `None` if there is no child corresponding to token EQUALS
+fn EQUALS(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_EQUALS, 0)
+}
+/// Retrieves first TerminalNode corresponding to token NEW
+/// Returns `None` if there is no child corresponding to token NEW
+fn NEW(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_NEW, 0)
+}
+/// Retrieves first TerminalNode corresponding to token LPAREN
+/// Returns `None` if there is no child corresponding to token LPAREN
+fn LPAREN(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_LPAREN, 0)
+}
+/// Retrieves first TerminalNode corresponding to token RPAREN
+/// Returns `None` if there is no child corresponding to token RPAREN
+fn RPAREN(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_RPAREN, 0)
+}
+/// Retrieves first TerminalNode corresponding to token SEMICOLON
+/// Returns `None` if there is no child corresponding to token SEMICOLON
+fn SEMICOLON(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_SEMICOLON, 0)
+}
+/// Retrieves first TerminalNode corresponding to token NUMBER
+/// Returns `None` if there is no child corresponding to token NUMBER
+fn NUMBER(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_NUMBER, 0)
+}
+fn secLabel(&self) -> Option<Rc<SecLabelContextAll<'input>>> where Self:Sized{
+	self.child_of_type(0)
+}
+/// Retrieves all `TerminalNode`s corresponding to token COMMA in current rule
+fn COMMA_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token COMMA, starting from 0.
+/// Returns `None` if number of children corresponding to token COMMA is less or equal than `i`.
+fn COMMA(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_COMMA, i)
+}
+/// Retrieves all `TerminalNode`s corresponding to token HEX_NUMBER in current rule
+fn HEX_NUMBER_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token HEX_NUMBER, starting from 0.
+/// Returns `None` if number of children corresponding to token HEX_NUMBER is less or equal than `i`.
+fn HEX_NUMBER(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_HEX_NUMBER, i)
+}
+
+}
+
+impl<'input> MemoryRegionDeclContextAttrs<'input> for MemoryRegionDeclContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn memoryRegionDecl(&mut self,)
+	-> Result<Rc<MemoryRegionDeclContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = MemoryRegionDeclContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 4, RULE_memoryRegionDecl);
+        let mut _localctx: Rc<MemoryRegionDeclContextAll> = _localctx;
+		let mut _la: i32 = -1;
+		let result: Result<(), ANTLRError> = (|| {
+
+			//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+			recog.base.enter_outer_alt(None, 1)?;
+			{
+			recog.base.set_state(35);
+			recog.err_handler.sync(&mut recog.base)?;
+			_la = recog.base.input.la(1);
+			if _la==Fiducia_HIGH || _la==Fiducia_LOW {
+				{
+				/*InvokeRule secLabel*/
+				recog.base.set_state(34);
+				recog.secLabel()?;
+
+				}
+			}
+
+			recog.base.set_state(37);
+			recog.base.match_token(Fiducia_MEMORY_REGION,&mut recog.err_handler)?;
+
+			recog.base.set_state(38);
+			recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+
+			recog.base.set_state(39);
+			recog.base.match_token(Fiducia_EQUALS,&mut recog.err_handler)?;
+
+			recog.base.set_state(40);
+			recog.base.match_token(Fiducia_NEW,&mut recog.err_handler)?;
+
+			recog.base.set_state(41);
+			recog.base.match_token(Fiducia_MEMORY_REGION,&mut recog.err_handler)?;
+
+			recog.base.set_state(42);
+			recog.base.match_token(Fiducia_LPAREN,&mut recog.err_handler)?;
+
+			recog.base.set_state(43);
+			let tmp = recog.base.match_token(Fiducia_NUMBER,&mut recog.err_handler)?;
+			 cast_mut::<_,MemoryRegionDeclContext >(&mut _localctx).pageCount = Some(tmp.clone());
+			  
+
+			recog.base.set_state(48);
+			recog.err_handler.sync(&mut recog.base)?;
+			match  recog.interpreter.adaptive_predict(4,&mut recog.base)? {
+				x if x == 1=>{
+					{
+					recog.base.set_state(44);
+					recog.base.match_token(Fiducia_COMMA,&mut recog.err_handler)?;
+
+					recog.base.set_state(46);
+					recog.err_handler.sync(&mut recog.base)?;
+					_la = recog.base.input.la(1);
+					if _la==Fiducia_HEX_NUMBER {
+						{
+						recog.base.set_state(45);
+						let tmp = recog.base.match_token(Fiducia_HEX_NUMBER,&mut recog.err_handler)?;
+						 cast_mut::<_,MemoryRegionDeclContext >(&mut _localctx).pageSize = Some(tmp.clone());
+						  
+
+						}
+					}
+
+					}
+				}
+
+				_ => {}
+			}
+			recog.base.set_state(54);
+			recog.err_handler.sync(&mut recog.base)?;
+			_la = recog.base.input.la(1);
+			if _la==Fiducia_COMMA {
+				{
+				recog.base.set_state(50);
+				recog.base.match_token(Fiducia_COMMA,&mut recog.err_handler)?;
+
+				recog.base.set_state(52);
+				recog.err_handler.sync(&mut recog.base)?;
+				_la = recog.base.input.la(1);
+				if _la==Fiducia_HEX_NUMBER {
+					{
+					recog.base.set_state(51);
+					let tmp = recog.base.match_token(Fiducia_HEX_NUMBER,&mut recog.err_handler)?;
+					 cast_mut::<_,MemoryRegionDeclContext >(&mut _localctx).physAddr = Some(tmp.clone());
+					  
+
+					}
+				}
+
+				}
+			}
+
+			recog.base.set_state(56);
+			recog.base.match_token(Fiducia_RPAREN,&mut recog.err_handler)?;
+
+			recog.base.set_state(57);
+			recog.base.match_token(Fiducia_SEMICOLON,&mut recog.err_handler)?;
+
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+//------------------- protectionDomainDecl ----------------
+pub type ProtectionDomainDeclContextAll<'input> = ProtectionDomainDeclContext<'input>;
+
+
+pub type ProtectionDomainDeclContext<'input> = BaseParserRuleContext<'input,ProtectionDomainDeclContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct ProtectionDomainDeclContextExt<'input>{
+	pub priority: Option<TokenType<'input>>,
+	pub budget: Option<TokenType<'input>>,
+	pub period: Option<TokenType<'input>>,
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for ProtectionDomainDeclContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for ProtectionDomainDeclContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_protectionDomainDecl(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_protectionDomainDecl(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for ProtectionDomainDeclContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_protectionDomainDecl }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_protectionDomainDecl }
+}
+antlr4rust::tid!{ProtectionDomainDeclContextExt<'a>}
+
+impl<'input> ProtectionDomainDeclContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<ProtectionDomainDeclContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,ProtectionDomainDeclContextExt{
+				priority: None, budget: None, period: None, 
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait ProtectionDomainDeclContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<ProtectionDomainDeclContextExt<'input>>{
+
+/// Retrieves all `TerminalNode`s corresponding to token PROTECTION_DOMAIN in current rule
+fn PROTECTION_DOMAIN_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token PROTECTION_DOMAIN, starting from 0.
+/// Returns `None` if number of children corresponding to token PROTECTION_DOMAIN is less or equal than `i`.
+fn PROTECTION_DOMAIN(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_PROTECTION_DOMAIN, i)
+}
+/// Retrieves first TerminalNode corresponding to token ID
+/// Returns `None` if there is no child corresponding to token ID
+fn ID(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_ID, 0)
+}
+/// Retrieves first TerminalNode corresponding to token EQUALS
+/// Returns `None` if there is no child corresponding to token EQUALS
+fn EQUALS(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_EQUALS, 0)
+}
+/// Retrieves first TerminalNode corresponding to token NEW
+/// Returns `None` if there is no child corresponding to token NEW
+fn NEW(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_NEW, 0)
+}
+/// Retrieves first TerminalNode corresponding to token LPAREN
+/// Returns `None` if there is no child corresponding to token LPAREN
+fn LPAREN(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_LPAREN, 0)
+}
+/// Retrieves first TerminalNode corresponding to token RPAREN
+/// Returns `None` if there is no child corresponding to token RPAREN
+fn RPAREN(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_RPAREN, 0)
+}
+/// Retrieves first TerminalNode corresponding to token SEMICOLON
+/// Returns `None` if there is no child corresponding to token SEMICOLON
+fn SEMICOLON(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_SEMICOLON, 0)
+}
+/// Retrieves all `TerminalNode`s corresponding to token NUMBER in current rule
+fn NUMBER_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token NUMBER, starting from 0.
+/// Returns `None` if number of children corresponding to token NUMBER is less or equal than `i`.
+fn NUMBER(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_NUMBER, i)
+}
+/// Retrieves all `TerminalNode`s corresponding to token COMMA in current rule
+fn COMMA_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token COMMA, starting from 0.
+/// Returns `None` if number of children corresponding to token COMMA is less or equal than `i`.
+fn COMMA(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_COMMA, i)
+}
+
+}
+
+impl<'input> ProtectionDomainDeclContextAttrs<'input> for ProtectionDomainDeclContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn protectionDomainDecl(&mut self,)
+	-> Result<Rc<ProtectionDomainDeclContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = ProtectionDomainDeclContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 6, RULE_protectionDomainDecl);
+        let mut _localctx: Rc<ProtectionDomainDeclContextAll> = _localctx;
+		let mut _la: i32 = -1;
+		let result: Result<(), ANTLRError> = (|| {
+
+			//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+			recog.base.enter_outer_alt(None, 1)?;
+			{
+			recog.base.set_state(59);
+			recog.base.match_token(Fiducia_PROTECTION_DOMAIN,&mut recog.err_handler)?;
+
+			recog.base.set_state(60);
+			recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+
+			recog.base.set_state(61);
+			recog.base.match_token(Fiducia_EQUALS,&mut recog.err_handler)?;
+
+			recog.base.set_state(62);
+			recog.base.match_token(Fiducia_NEW,&mut recog.err_handler)?;
+
+			recog.base.set_state(63);
+			recog.base.match_token(Fiducia_PROTECTION_DOMAIN,&mut recog.err_handler)?;
+
+			recog.base.set_state(64);
+			recog.base.match_token(Fiducia_LPAREN,&mut recog.err_handler)?;
+
+			recog.base.set_state(65);
+			let tmp = recog.base.match_token(Fiducia_NUMBER,&mut recog.err_handler)?;
+			 cast_mut::<_,ProtectionDomainDeclContext >(&mut _localctx).priority = Some(tmp.clone());
+			  
+
+			recog.base.set_state(70);
+			recog.err_handler.sync(&mut recog.base)?;
+			match  recog.interpreter.adaptive_predict(8,&mut recog.base)? {
+				x if x == 1=>{
+					{
+					recog.base.set_state(66);
+					recog.base.match_token(Fiducia_COMMA,&mut recog.err_handler)?;
+
+					recog.base.set_state(68);
+					recog.err_handler.sync(&mut recog.base)?;
+					_la = recog.base.input.la(1);
+					if _la==Fiducia_NUMBER {
+						{
+						recog.base.set_state(67);
+						let tmp = recog.base.match_token(Fiducia_NUMBER,&mut recog.err_handler)?;
+						 cast_mut::<_,ProtectionDomainDeclContext >(&mut _localctx).budget = Some(tmp.clone());
+						  
+
+						}
+					}
+
+					}
+				}
+
+				_ => {}
+			}
+			recog.base.set_state(74);
+			recog.err_handler.sync(&mut recog.base)?;
+			_la = recog.base.input.la(1);
+			if _la==Fiducia_COMMA {
+				{
+				recog.base.set_state(72);
+				recog.base.match_token(Fiducia_COMMA,&mut recog.err_handler)?;
+
+				recog.base.set_state(73);
+				let tmp = recog.base.match_token(Fiducia_NUMBER,&mut recog.err_handler)?;
+				 cast_mut::<_,ProtectionDomainDeclContext >(&mut _localctx).period = Some(tmp.clone());
+				  
+
+				}
+			}
+
+			recog.base.set_state(76);
+			recog.base.match_token(Fiducia_RPAREN,&mut recog.err_handler)?;
+
+			recog.base.set_state(77);
+			recog.base.match_token(Fiducia_SEMICOLON,&mut recog.err_handler)?;
+
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+//------------------- systemDecl ----------------
+pub type SystemDeclContextAll<'input> = SystemDeclContext<'input>;
+
+
+pub type SystemDeclContext<'input> = BaseParserRuleContext<'input,SystemDeclContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct SystemDeclContextExt<'input>{
+	pub pdId: Option<TokenType<'input>>,
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for SystemDeclContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for SystemDeclContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_systemDecl(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_systemDecl(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for SystemDeclContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_systemDecl }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_systemDecl }
+}
+antlr4rust::tid!{SystemDeclContextExt<'a>}
+
+impl<'input> SystemDeclContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<SystemDeclContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,SystemDeclContextExt{
+				pdId: None, 
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait SystemDeclContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<SystemDeclContextExt<'input>>{
+
+/// Retrieves first TerminalNode corresponding to token SYSTEM
+/// Returns `None` if there is no child corresponding to token SYSTEM
+fn SYSTEM(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_SYSTEM, 0)
+}
+/// Retrieves first TerminalNode corresponding to token EQUALS
+/// Returns `None` if there is no child corresponding to token EQUALS
+fn EQUALS(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_EQUALS, 0)
+}
+/// Retrieves first TerminalNode corresponding to token SEMICOLON
+/// Returns `None` if there is no child corresponding to token SEMICOLON
+fn SEMICOLON(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_SEMICOLON, 0)
+}
+/// Retrieves all `TerminalNode`s corresponding to token ID in current rule
+fn ID_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token ID, starting from 0.
+/// Returns `None` if number of children corresponding to token ID is less or equal than `i`.
+fn ID(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_ID, i)
+}
+/// Retrieves all `TerminalNode`s corresponding to token INTERLEAVE in current rule
+fn INTERLEAVE_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token INTERLEAVE, starting from 0.
+/// Returns `None` if number of children corresponding to token INTERLEAVE is less or equal than `i`.
+fn INTERLEAVE(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_INTERLEAVE, i)
+}
+
+}
+
+impl<'input> SystemDeclContextAttrs<'input> for SystemDeclContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn systemDecl(&mut self,)
+	-> Result<Rc<SystemDeclContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = SystemDeclContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 8, RULE_systemDecl);
+        let mut _localctx: Rc<SystemDeclContextAll> = _localctx;
+		let mut _la: i32 = -1;
+		let result: Result<(), ANTLRError> = (|| {
+
+			//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+			recog.base.enter_outer_alt(None, 1)?;
+			{
+			recog.base.set_state(79);
+			recog.base.match_token(Fiducia_SYSTEM,&mut recog.err_handler)?;
+
+			recog.base.set_state(80);
+			recog.base.match_token(Fiducia_EQUALS,&mut recog.err_handler)?;
+
+			recog.base.set_state(81);
+			let tmp = recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+			 cast_mut::<_,SystemDeclContext >(&mut _localctx).pdId = Some(tmp.clone());
+			  
+
+			recog.base.set_state(86);
+			recog.err_handler.sync(&mut recog.base)?;
+			_la = recog.base.input.la(1);
+			while _la==Fiducia_INTERLEAVE {
+				{
+				{
+				recog.base.set_state(82);
+				recog.base.match_token(Fiducia_INTERLEAVE,&mut recog.err_handler)?;
+
+				recog.base.set_state(83);
+				let tmp = recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+				 cast_mut::<_,SystemDeclContext >(&mut _localctx).pdId = Some(tmp.clone());
+				  
+
+				}
+				}
+				recog.base.set_state(88);
+				recog.err_handler.sync(&mut recog.base)?;
+				_la = recog.base.input.la(1);
+			}
+			recog.base.set_state(89);
+			recog.base.match_token(Fiducia_SEMICOLON,&mut recog.err_handler)?;
+
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+//------------------- channelDecl ----------------
+pub type ChannelDeclContextAll<'input> = ChannelDeclContext<'input>;
+
+
+pub type ChannelDeclContext<'input> = BaseParserRuleContext<'input,ChannelDeclContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct ChannelDeclContextExt<'input>{
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for ChannelDeclContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for ChannelDeclContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_channelDecl(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_channelDecl(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for ChannelDeclContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_channelDecl }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_channelDecl }
+}
+antlr4rust::tid!{ChannelDeclContextExt<'a>}
+
+impl<'input> ChannelDeclContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<ChannelDeclContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,ChannelDeclContextExt{
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait ChannelDeclContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<ChannelDeclContextExt<'input>>{
+
+fn syncChannelDecl(&self) -> Option<Rc<SyncChannelDeclContextAll<'input>>> where Self:Sized{
+	self.child_of_type(0)
+}
+fn asyncChannelDecl(&self) -> Option<Rc<AsyncChannelDeclContextAll<'input>>> where Self:Sized{
+	self.child_of_type(0)
+}
+
+}
+
+impl<'input> ChannelDeclContextAttrs<'input> for ChannelDeclContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn channelDecl(&mut self,)
+	-> Result<Rc<ChannelDeclContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = ChannelDeclContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 10, RULE_channelDecl);
+        let mut _localctx: Rc<ChannelDeclContextAll> = _localctx;
+		let result: Result<(), ANTLRError> = (|| {
+
+			recog.base.set_state(93);
+			recog.err_handler.sync(&mut recog.base)?;
+			match recog.base.input.la(1) {
+			Fiducia_SYNC 
+				=> {
+					//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+					recog.base.enter_outer_alt(None, 1)?;
+					{
+					/*InvokeRule syncChannelDecl*/
+					recog.base.set_state(91);
+					recog.syncChannelDecl()?;
+
+					}
+				}
+
+			Fiducia_CHAN |Fiducia_ASYNC 
+				=> {
+					//recog.base.enter_outer_alt(_localctx.clone(), 2)?;
+					recog.base.enter_outer_alt(None, 2)?;
+					{
+					/*InvokeRule asyncChannelDecl*/
+					recog.base.set_state(92);
+					recog.asyncChannelDecl()?;
+
+					}
+				}
+
+				_ => Err(ANTLRError::NoAltError(NoViableAltError::new(&mut recog.base)))?
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+//------------------- syncChannelDecl ----------------
+pub type SyncChannelDeclContextAll<'input> = SyncChannelDeclContext<'input>;
+
+
+pub type SyncChannelDeclContext<'input> = BaseParserRuleContext<'input,SyncChannelDeclContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct SyncChannelDeclContextExt<'input>{
+	pub pdId: Option<TokenType<'input>>,
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for SyncChannelDeclContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for SyncChannelDeclContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_syncChannelDecl(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_syncChannelDecl(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for SyncChannelDeclContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_syncChannelDecl }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_syncChannelDecl }
+}
+antlr4rust::tid!{SyncChannelDeclContextExt<'a>}
+
+impl<'input> SyncChannelDeclContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<SyncChannelDeclContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,SyncChannelDeclContextExt{
+				pdId: None, 
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait SyncChannelDeclContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<SyncChannelDeclContextExt<'input>>{
+
+/// Retrieves first TerminalNode corresponding to token SYNC
+/// Returns `None` if there is no child corresponding to token SYNC
+fn SYNC(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_SYNC, 0)
+}
+/// Retrieves first TerminalNode corresponding to token CHAN
+/// Returns `None` if there is no child corresponding to token CHAN
+fn CHAN(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_CHAN, 0)
+}
+/// Retrieves all `TerminalNode`s corresponding to token ID in current rule
+fn ID_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token ID, starting from 0.
+/// Returns `None` if number of children corresponding to token ID is less or equal than `i`.
+fn ID(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_ID, i)
+}
+/// Retrieves first TerminalNode corresponding to token EQUALS
+/// Returns `None` if there is no child corresponding to token EQUALS
+fn EQUALS(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_EQUALS, 0)
+}
+/// Retrieves first TerminalNode corresponding to token UNI_CHAN
+/// Returns `None` if there is no child corresponding to token UNI_CHAN
+fn UNI_CHAN(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_UNI_CHAN, 0)
+}
+/// Retrieves first TerminalNode corresponding to token SEMICOLON
+/// Returns `None` if there is no child corresponding to token SEMICOLON
+fn SEMICOLON(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_SEMICOLON, 0)
+}
+
+}
+
+impl<'input> SyncChannelDeclContextAttrs<'input> for SyncChannelDeclContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn syncChannelDecl(&mut self,)
+	-> Result<Rc<SyncChannelDeclContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = SyncChannelDeclContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 12, RULE_syncChannelDecl);
+        let mut _localctx: Rc<SyncChannelDeclContextAll> = _localctx;
+		let mut _la: i32 = -1;
+		let result: Result<(), ANTLRError> = (|| {
+
+			//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+			recog.base.enter_outer_alt(None, 1)?;
+			{
+			recog.base.set_state(95);
+			recog.base.match_token(Fiducia_SYNC,&mut recog.err_handler)?;
+
+			recog.base.set_state(96);
+			recog.base.match_token(Fiducia_CHAN,&mut recog.err_handler)?;
+
+			recog.base.set_state(97);
+			recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+
+			recog.base.set_state(98);
+			recog.base.match_token(Fiducia_EQUALS,&mut recog.err_handler)?;
+
+			recog.base.set_state(99);
+			let tmp = recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+			 cast_mut::<_,SyncChannelDeclContext >(&mut _localctx).pdId = Some(tmp.clone());
+			  
+
+			recog.base.set_state(100);
+			recog.base.match_token(Fiducia_UNI_CHAN,&mut recog.err_handler)?;
+
+			recog.base.set_state(101);
+			let tmp = recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+			 cast_mut::<_,SyncChannelDeclContext >(&mut _localctx).pdId = Some(tmp.clone());
+			  
+
+			recog.base.set_state(103);
+			recog.err_handler.sync(&mut recog.base)?;
+			_la = recog.base.input.la(1);
+			if _la==Fiducia_SEMICOLON {
+				{
+				recog.base.set_state(102);
+				recog.base.match_token(Fiducia_SEMICOLON,&mut recog.err_handler)?;
+
+				}
+			}
+
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+//------------------- asyncChannelDecl ----------------
+pub type AsyncChannelDeclContextAll<'input> = AsyncChannelDeclContext<'input>;
+
+
+pub type AsyncChannelDeclContext<'input> = BaseParserRuleContext<'input,AsyncChannelDeclContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct AsyncChannelDeclContextExt<'input>{
+	pub pdId: Option<TokenType<'input>>,
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for AsyncChannelDeclContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for AsyncChannelDeclContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_asyncChannelDecl(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_asyncChannelDecl(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for AsyncChannelDeclContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_asyncChannelDecl }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_asyncChannelDecl }
+}
+antlr4rust::tid!{AsyncChannelDeclContextExt<'a>}
+
+impl<'input> AsyncChannelDeclContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<AsyncChannelDeclContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,AsyncChannelDeclContextExt{
+				pdId: None, 
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait AsyncChannelDeclContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<AsyncChannelDeclContextExt<'input>>{
+
+/// Retrieves first TerminalNode corresponding to token CHAN
+/// Returns `None` if there is no child corresponding to token CHAN
+fn CHAN(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_CHAN, 0)
+}
+/// Retrieves all `TerminalNode`s corresponding to token ID in current rule
+fn ID_all(&self) -> Vec<Rc<TerminalNode<'input,FiduciaParserContextType>>>  where Self:Sized{
+	self.children_of_type()
+}
+/// Retrieves 'i's TerminalNode corresponding to token ID, starting from 0.
+/// Returns `None` if number of children corresponding to token ID is less or equal than `i`.
+fn ID(&self, i: usize) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_ID, i)
+}
+/// Retrieves first TerminalNode corresponding to token EQUALS
+/// Returns `None` if there is no child corresponding to token EQUALS
+fn EQUALS(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_EQUALS, 0)
+}
+/// Retrieves first TerminalNode corresponding to token BI_CHAN
+/// Returns `None` if there is no child corresponding to token BI_CHAN
+fn BI_CHAN(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_BI_CHAN, 0)
+}
+/// Retrieves first TerminalNode corresponding to token ASYNC
+/// Returns `None` if there is no child corresponding to token ASYNC
+fn ASYNC(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_ASYNC, 0)
+}
+/// Retrieves first TerminalNode corresponding to token SEMICOLON
+/// Returns `None` if there is no child corresponding to token SEMICOLON
+fn SEMICOLON(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_SEMICOLON, 0)
+}
+
+}
+
+impl<'input> AsyncChannelDeclContextAttrs<'input> for AsyncChannelDeclContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn asyncChannelDecl(&mut self,)
+	-> Result<Rc<AsyncChannelDeclContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = AsyncChannelDeclContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 14, RULE_asyncChannelDecl);
+        let mut _localctx: Rc<AsyncChannelDeclContextAll> = _localctx;
+		let mut _la: i32 = -1;
+		let result: Result<(), ANTLRError> = (|| {
+
+			//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+			recog.base.enter_outer_alt(None, 1)?;
+			{
+			recog.base.set_state(106);
+			recog.err_handler.sync(&mut recog.base)?;
+			_la = recog.base.input.la(1);
+			if _la==Fiducia_ASYNC {
+				{
+				recog.base.set_state(105);
+				recog.base.match_token(Fiducia_ASYNC,&mut recog.err_handler)?;
+
+				}
+			}
+
+			recog.base.set_state(108);
+			recog.base.match_token(Fiducia_CHAN,&mut recog.err_handler)?;
+
+			recog.base.set_state(109);
+			recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+
+			recog.base.set_state(110);
+			recog.base.match_token(Fiducia_EQUALS,&mut recog.err_handler)?;
+
+			recog.base.set_state(111);
+			let tmp = recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+			 cast_mut::<_,AsyncChannelDeclContext >(&mut _localctx).pdId = Some(tmp.clone());
+			  
+
+			recog.base.set_state(112);
+			recog.base.match_token(Fiducia_BI_CHAN,&mut recog.err_handler)?;
+
+			recog.base.set_state(113);
+			let tmp = recog.base.match_token(Fiducia_ID,&mut recog.err_handler)?;
+			 cast_mut::<_,AsyncChannelDeclContext >(&mut _localctx).pdId = Some(tmp.clone());
+			  
+
+			recog.base.set_state(115);
+			recog.err_handler.sync(&mut recog.base)?;
+			_la = recog.base.input.la(1);
+			if _la==Fiducia_SEMICOLON {
+				{
+				recog.base.set_state(114);
+				recog.base.match_token(Fiducia_SEMICOLON,&mut recog.err_handler)?;
+
+				}
+			}
+
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+//------------------- secLabel ----------------
+pub type SecLabelContextAll<'input> = SecLabelContext<'input>;
+
+
+pub type SecLabelContext<'input> = BaseParserRuleContext<'input,SecLabelContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct SecLabelContextExt<'input>{
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for SecLabelContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for SecLabelContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_secLabel(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_secLabel(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for SecLabelContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_secLabel }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_secLabel }
+}
+antlr4rust::tid!{SecLabelContextExt<'a>}
+
+impl<'input> SecLabelContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<SecLabelContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,SecLabelContextExt{
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait SecLabelContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<SecLabelContextExt<'input>>{
+
+/// Retrieves first TerminalNode corresponding to token HIGH
+/// Returns `None` if there is no child corresponding to token HIGH
+fn HIGH(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_HIGH, 0)
+}
+/// Retrieves first TerminalNode corresponding to token LOW
+/// Returns `None` if there is no child corresponding to token LOW
+fn LOW(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_LOW, 0)
+}
+
+}
+
+impl<'input> SecLabelContextAttrs<'input> for SecLabelContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn secLabel(&mut self,)
+	-> Result<Rc<SecLabelContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = SecLabelContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 16, RULE_secLabel);
+        let mut _localctx: Rc<SecLabelContextAll> = _localctx;
+		let mut _la: i32 = -1;
+		let result: Result<(), ANTLRError> = (|| {
+
+			//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+			recog.base.enter_outer_alt(None, 1)?;
+			{
+			recog.base.set_state(117);
+			_la = recog.base.input.la(1);
+			if { !(_la==Fiducia_HIGH || _la==Fiducia_LOW) } {
+				recog.err_handler.recover_inline(&mut recog.base)?;
+
+			}
+			else {
+				if  recog.base.input.la(1)==TOKEN_EOF { recog.base.matched_eof = true };
+				recog.err_handler.report_match(&mut recog.base);
+				recog.base.consume(&mut recog.err_handler);
+			}
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+//------------------- bools ----------------
+pub type BoolsContextAll<'input> = BoolsContext<'input>;
+
+
+pub type BoolsContext<'input> = BaseParserRuleContext<'input,BoolsContextExt<'input>>;
+
+#[derive(Clone)]
+pub struct BoolsContextExt<'input>{
+ph:PhantomData<&'input str>
+}
+
+impl<'input> FiduciaParserContext<'input> for BoolsContext<'input>{}
+
+impl<'input,'a> Listenable<dyn FiduciaListener<'input> + 'a> for BoolsContext<'input>{
+		fn enter(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.enter_every_rule(self)?;
+			listener.enter_bools(self);
+			Ok(())
+		}fn exit(&self,listener: &mut (dyn FiduciaListener<'input> + 'a)) -> Result<(), ANTLRError> {
+			listener.exit_bools(self);
+			listener.exit_every_rule(self)?;
+			Ok(())
+		}
+}
+
+impl<'input> CustomRuleContext<'input> for BoolsContextExt<'input>{
+	type TF = LocalTokenFactory<'input>;
+	type Ctx = FiduciaParserContextType;
+	fn get_rule_index(&self) -> usize { RULE_bools }
+	//fn type_rule_index() -> usize where Self: Sized { RULE_bools }
+}
+antlr4rust::tid!{BoolsContextExt<'a>}
+
+impl<'input> BoolsContextExt<'input>{
+	fn new(parent: Option<Rc<dyn FiduciaParserContext<'input> + 'input > >, invoking_state: i32) -> Rc<BoolsContextAll<'input>> {
+		Rc::new(
+			BaseParserRuleContext::new_parser_ctx(parent, invoking_state,BoolsContextExt{
+
+				ph:PhantomData
+			}),
+		)
+	}
+}
+
+pub trait BoolsContextAttrs<'input>: FiduciaParserContext<'input> + BorrowMut<BoolsContextExt<'input>>{
+
+/// Retrieves first TerminalNode corresponding to token TRUE
+/// Returns `None` if there is no child corresponding to token TRUE
+fn TRUE(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_TRUE, 0)
+}
+/// Retrieves first TerminalNode corresponding to token FALSE
+/// Returns `None` if there is no child corresponding to token FALSE
+fn FALSE(&self) -> Option<Rc<TerminalNode<'input,FiduciaParserContextType>>> where Self:Sized{
+	self.get_token(Fiducia_FALSE, 0)
+}
+
+}
+
+impl<'input> BoolsContextAttrs<'input> for BoolsContext<'input>{}
+
+impl<'input, I> FiduciaParser<'input, I>
+where
+    I: TokenStream<'input, TF = LocalTokenFactory<'input> > + TidAble<'input>,
+{
+	pub fn bools(&mut self,)
+	-> Result<Rc<BoolsContextAll<'input>>,ANTLRError> {
+		let mut recog = self;
+		let _parentctx = recog.ctx.take();
+		let mut _localctx = BoolsContextExt::new(_parentctx.clone(), recog.base.get_state());
+        recog.base.enter_rule(_localctx.clone(), 18, RULE_bools);
+        let mut _localctx: Rc<BoolsContextAll> = _localctx;
+		let mut _la: i32 = -1;
+		let result: Result<(), ANTLRError> = (|| {
+
+			//recog.base.enter_outer_alt(_localctx.clone(), 1)?;
+			recog.base.enter_outer_alt(None, 1)?;
+			{
+			recog.base.set_state(119);
+			_la = recog.base.input.la(1);
+			if { !(_la==Fiducia_TRUE || _la==Fiducia_FALSE) } {
+				recog.err_handler.recover_inline(&mut recog.base)?;
+
+			}
+			else {
+				if  recog.base.input.la(1)==TOKEN_EOF { recog.base.matched_eof = true };
+				recog.err_handler.report_match(&mut recog.base);
+				recog.base.consume(&mut recog.err_handler);
+			}
+			}
+			Ok(())
+		})();
+		match result {
+		Ok(_)=>{},
+        Err(e @ ANTLRError::FallThrough(_)) => return Err(e),
+		Err(ref re) => {
+				//_localctx.exception = re;
+				recog.err_handler.report_error(&mut recog.base, re);
+				recog.err_handler.recover(&mut recog.base, re)?;
+			}
+		}
+		recog.base.exit_rule()?;
+
+		Ok(_localctx)
+	}
+}
+	lazy_static!{
+    static ref _ATN: Arc<ATN> =
+        Arc::new(ATNDeserializer::new(None).deserialize(&mut _serializedATN.iter()));
+    static ref _decision_to_DFA: Arc<Vec<antlr4rust::RwLock<DFA>>> = {
+        let mut dfa = Vec::new();
+        let size = _ATN.decision_to_state.len() as i32;
+        for i in 0..size {
+            dfa.push(DFA::new(
+                _ATN.clone(),
+                _ATN.get_decision_state(i),
+                i,
+            ).into())
+        }
+        Arc::new(dfa)
+    };
+	static ref _serializedATN: Vec<i32> = vec![
+		4, 1, 31, 122, 2, 0, 7, 0, 2, 1, 7, 1, 2, 2, 7, 2, 2, 3, 7, 3, 2, 4, 7, 
+		4, 2, 5, 7, 5, 2, 6, 7, 6, 2, 7, 7, 7, 2, 8, 7, 8, 2, 9, 7, 9, 1, 0, 5, 
+		0, 22, 8, 0, 10, 0, 12, 0, 25, 9, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 
+		1, 3, 1, 33, 8, 1, 1, 2, 3, 2, 36, 8, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 
+		1, 2, 1, 2, 1, 2, 1, 2, 3, 2, 47, 8, 2, 3, 2, 49, 8, 2, 1, 2, 1, 2, 3, 
+		2, 53, 8, 2, 3, 2, 55, 8, 2, 1, 2, 1, 2, 1, 2, 1, 3, 1, 3, 1, 3, 1, 3, 
+		1, 3, 1, 3, 1, 3, 1, 3, 1, 3, 3, 3, 69, 8, 3, 3, 3, 71, 8, 3, 1, 3, 1, 
+		3, 3, 3, 75, 8, 3, 1, 3, 1, 3, 1, 3, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 5, 
+		4, 85, 8, 4, 10, 4, 12, 4, 88, 9, 4, 1, 4, 1, 4, 1, 5, 1, 5, 3, 5, 94, 
+		8, 5, 1, 6, 1, 6, 1, 6, 1, 6, 1, 6, 1, 6, 1, 6, 1, 6, 3, 6, 104, 8, 6, 
+		1, 7, 3, 7, 107, 8, 7, 1, 7, 1, 7, 1, 7, 1, 7, 1, 7, 1, 7, 1, 7, 3, 7, 
+		116, 8, 7, 1, 8, 1, 8, 1, 9, 1, 9, 1, 9, 0, 0, 10, 0, 2, 4, 6, 8, 10, 
+		12, 14, 16, 18, 0, 2, 1, 0, 5, 6, 1, 0, 10, 11, 128, 0, 23, 1, 0, 0, 0, 
+		2, 32, 1, 0, 0, 0, 4, 35, 1, 0, 0, 0, 6, 59, 1, 0, 0, 0, 8, 79, 1, 0, 
+		0, 0, 10, 93, 1, 0, 0, 0, 12, 95, 1, 0, 0, 0, 14, 106, 1, 0, 0, 0, 16, 
+		117, 1, 0, 0, 0, 18, 119, 1, 0, 0, 0, 20, 22, 3, 2, 1, 0, 21, 20, 1, 0, 
+		0, 0, 22, 25, 1, 0, 0, 0, 23, 21, 1, 0, 0, 0, 23, 24, 1, 0, 0, 0, 24, 
+		26, 1, 0, 0, 0, 25, 23, 1, 0, 0, 0, 26, 27, 5, 0, 0, 1, 27, 1, 1, 0, 0, 
+		0, 28, 33, 3, 4, 2, 0, 29, 33, 3, 6, 3, 0, 30, 33, 3, 10, 5, 0, 31, 33, 
+		3, 8, 4, 0, 32, 28, 1, 0, 0, 0, 32, 29, 1, 0, 0, 0, 32, 30, 1, 0, 0, 0, 
+		32, 31, 1, 0, 0, 0, 33, 3, 1, 0, 0, 0, 34, 36, 3, 16, 8, 0, 35, 34, 1, 
+		0, 0, 0, 35, 36, 1, 0, 0, 0, 36, 37, 1, 0, 0, 0, 37, 38, 5, 8, 0, 0, 38, 
+		39, 5, 25, 0, 0, 39, 40, 5, 20, 0, 0, 40, 41, 5, 7, 0, 0, 41, 42, 5, 8, 
+		0, 0, 42, 43, 5, 21, 0, 0, 43, 48, 5, 27, 0, 0, 44, 46, 5, 18, 0, 0, 45, 
+		47, 5, 26, 0, 0, 46, 45, 1, 0, 0, 0, 46, 47, 1, 0, 0, 0, 47, 49, 1, 0, 
+		0, 0, 48, 44, 1, 0, 0, 0, 48, 49, 1, 0, 0, 0, 49, 54, 1, 0, 0, 0, 50, 
+		52, 5, 18, 0, 0, 51, 53, 5, 26, 0, 0, 52, 51, 1, 0, 0, 0, 52, 53, 1, 0, 
+		0, 0, 53, 55, 1, 0, 0, 0, 54, 50, 1, 0, 0, 0, 54, 55, 1, 0, 0, 0, 55, 
+		56, 1, 0, 0, 0, 56, 57, 5, 22, 0, 0, 57, 58, 5, 19, 0, 0, 58, 5, 1, 0, 
+		0, 0, 59, 60, 5, 9, 0, 0, 60, 61, 5, 25, 0, 0, 61, 62, 5, 20, 0, 0, 62, 
+		63, 5, 7, 0, 0, 63, 64, 5, 9, 0, 0, 64, 65, 5, 21, 0, 0, 65, 70, 5, 27, 
+		0, 0, 66, 68, 5, 18, 0, 0, 67, 69, 5, 27, 0, 0, 68, 67, 1, 0, 0, 0, 68, 
+		69, 1, 0, 0, 0, 69, 71, 1, 0, 0, 0, 70, 66, 1, 0, 0, 0, 70, 71, 1, 0, 
+		0, 0, 71, 74, 1, 0, 0, 0, 72, 73, 5, 18, 0, 0, 73, 75, 5, 27, 0, 0, 74, 
+		72, 1, 0, 0, 0, 74, 75, 1, 0, 0, 0, 75, 76, 1, 0, 0, 0, 76, 77, 5, 22, 
+		0, 0, 77, 78, 5, 19, 0, 0, 78, 7, 1, 0, 0, 0, 79, 80, 5, 1, 0, 0, 80, 
+		81, 5, 20, 0, 0, 81, 86, 5, 25, 0, 0, 82, 83, 5, 14, 0, 0, 83, 85, 5, 
+		25, 0, 0, 84, 82, 1, 0, 0, 0, 85, 88, 1, 0, 0, 0, 86, 84, 1, 0, 0, 0, 
+		86, 87, 1, 0, 0, 0, 87, 89, 1, 0, 0, 0, 88, 86, 1, 0, 0, 0, 89, 90, 5, 
+		19, 0, 0, 90, 9, 1, 0, 0, 0, 91, 94, 3, 12, 6, 0, 92, 94, 3, 14, 7, 0, 
+		93, 91, 1, 0, 0, 0, 93, 92, 1, 0, 0, 0, 94, 11, 1, 0, 0, 0, 95, 96, 5, 
+		3, 0, 0, 96, 97, 5, 2, 0, 0, 97, 98, 5, 25, 0, 0, 98, 99, 5, 20, 0, 0, 
+		99, 100, 5, 25, 0, 0, 100, 101, 5, 13, 0, 0, 101, 103, 5, 25, 0, 0, 102, 
+		104, 5, 19, 0, 0, 103, 102, 1, 0, 0, 0, 103, 104, 1, 0, 0, 0, 104, 13, 
+		1, 0, 0, 0, 105, 107, 5, 4, 0, 0, 106, 105, 1, 0, 0, 0, 106, 107, 1, 0, 
+		0, 0, 107, 108, 1, 0, 0, 0, 108, 109, 5, 2, 0, 0, 109, 110, 5, 25, 0, 
+		0, 110, 111, 5, 20, 0, 0, 111, 112, 5, 25, 0, 0, 112, 113, 5, 12, 0, 0, 
+		113, 115, 5, 25, 0, 0, 114, 116, 5, 19, 0, 0, 115, 114, 1, 0, 0, 0, 115, 
+		116, 1, 0, 0, 0, 116, 15, 1, 0, 0, 0, 117, 118, 7, 0, 0, 0, 118, 17, 1, 
+		0, 0, 0, 119, 120, 7, 1, 0, 0, 120, 19, 1, 0, 0, 0, 15, 23, 32, 35, 46, 
+		48, 52, 54, 68, 70, 74, 86, 93, 103, 106, 115
+	];
+}

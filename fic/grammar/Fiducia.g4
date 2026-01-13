@@ -5,22 +5,14 @@ grammar Fiducia;
 // ========================================
 
 program
-    : (declaration | statement)* EOF
+    : (declaration)* EOF
     ;
 
 declaration
     : memoryRegionDecl
-    | moduleDecl
-    | systemDecl
+    | protectionDomainDecl
     | channelDecl
-    ;
-
-statement
-    : protectionDomainDecl
-    | mappingDecl
-    | mapStatement
-    | irqStatement
-    | fieldAccessStatement
+    | systemDecl
     ;
 
 // Memory Region Declaration
@@ -29,45 +21,15 @@ memoryRegionDecl
       '(' pageCount=NUMBER (',' pageSize=HEX_NUMBER?)? (',' physAddr=HEX_NUMBER?)? ')' ';'
     ;
 
-// Module Declaration
-moduleDecl
-    : 'Module' ID '{' statement* '}'
-    ;
-
 // Protection Domain Declaration
 protectionDomainDecl
-    : secLabel? 'ProtectionDomain' ID '=' 'new' 'ProtectionDomain'
-      '(' priority=NUMBER ',' programPath=STRING (',' budget=NUMBER?)? (',' period=NUMBER)? ')' ';'
-    ;
-
-// Mapping Declaration
-mappingDecl
-    : secLabel? 'Mapping' ID '=' ID '.' 'map'
-      '(' '&' memRegionRef=ID ',' permission=STRING (',' cached=bools)? ')' ';'?
-    ;
-
-// Map Statement (without assigning to variable)
-mapStatement
-    : ID '.' 'map' '(' '&' memRegionRef=ID ',' permission=STRING (',' cached=bools)? ')' ';'
-    ;
-
-// IRQ Statement
-irqStatement
-    : ID '.' 'irq' '(' irqNum=NUMBER ')' ';'
-    ;
-
-// Field Access Statement (for mapping.vaddr, mr.phys_addr)
-fieldAccessStatement
-    : secLabel? 'uint_ptr' ID '=' objRef=ID '.' fieldName=ID ';'
+    : 'ProtectionDomain' ID '=' 'new' 'ProtectionDomain'
+      '(' priority=NUMBER (',' budget=NUMBER?)? (',' period=NUMBER)? ')' ';'
     ;
 
 // System Declaration
 systemDecl
-    : 'System' '=' moduleRef ('|||' moduleRef)* ';'
-    ;
-
-moduleRef
-    : ID
+    : 'System' '=' pdId=ID ('|||' pdId=ID)* ';'
     ;
 
 // Channel Declaration
@@ -77,15 +39,11 @@ channelDecl
     ;
 
 syncChannelDecl
-    : 'Sync' 'Chan' ID '=' pdEndpoint '-->' pdEndpoint ';'?
+    : 'Sync' 'Chan' ID '=' pdId=ID '-->' pdId=ID ';'?
     ;
 
 asyncChannelDecl
-    : 'Chan' ID '=' pdEndpoint '<->' pdEndpoint ';'?
-    ;
-
-pdEndpoint
-    : moduleId=ID '.' pdId=ID
+    : 'Async'? 'Chan' ID '=' pdId=ID '<->' pdId=ID ';'?
     ;
 
 // ========================================
@@ -107,24 +65,22 @@ bools
 // ========================================
 
 // Keywords
-MODULE      : 'Module' ;
 SYSTEM      : 'System' ;
 CHAN        : 'Chan' ;
-SYNC_CHAN   : 'Sync' 'Chan' ;
+SYNC        : 'Sync' ;
+ASYNC       : 'Async';     
 HIGH        : 'High' ;
 LOW         : 'Low' ;
 NEW         : 'new' ;
 MEMORY_REGION : 'MemoryRegion' ;
 PROTECTION_DOMAIN : 'ProtectionDomain' ;
-MAPPING     : 'Mapping' ;
-UINT_PTR    : 'uint_ptr' ;
 TRUE        : 'true' ;
 FALSE       : 'false' ;
 
 // Operators
-ARROW_LEFT_RIGHT : '<->' ;
-ARROW_RIGHT      : '-->' ;
-PARALLEL         : '|||' ;
+BI_CHAN          : '<->' ;
+UNI_CHAN         : '-->' ;
+INTERLEAVE         : '|||' ;
 AMPERSAND        : '&' ;
 ASTERISK         : '*' ;
 DOT              : '.' ;

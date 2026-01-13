@@ -1,12 +1,12 @@
 // Generated from grammar/Fiducia.g4 by ANTLR 4.13.2
 
-use super::fiduciaparser::*;
+use super::fiducia::*;
 use antlr4rust::tree::ParseTreeListener;
 
-// A complete Visitor for a parse tree produced by FiduciaParser.
+// A complete Visitor for a parse tree produced by Fiducia.
 
 pub trait FiduciaBaseListener<'input>:
-    ParseTreeListener<'input, FiduciaParserContextType> {
+    ParseTreeListener<'input, FiduciaContextType> {
 
     /**
      * Enter a parse tree produced by \{@link FiduciaBaseParser#s}.
@@ -114,18 +114,6 @@ pub trait FiduciaBaseListener<'input>:
      * @param ctx the parse tree
      */
     fn exit_seclabel(&mut self, _ctx: &SecLabelContext<'input>) {}
-
-
-    /**
-     * Enter a parse tree produced by \{@link FiduciaBaseParser#s}.
-     * @param ctx the parse tree
-     */
-    fn enter_bools(&mut self, _ctx: &BoolsContext<'input>) {}
-    /**
-     * Exit a parse tree produced by \{@link  FiduciaBaseParser#s}.
-     * @param ctx the parse tree
-     */
-    fn exit_bools(&mut self, _ctx: &BoolsContext<'input>) {}
 
 
 }

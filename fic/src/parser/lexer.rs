@@ -1,4 +1,4 @@
-// Generated from grammar/Fiducia.g4 by ANTLR 4.13.2
+// Generated from grammar/Lexer.g4 by ANTLR 4.13.2
 #![allow(dead_code)]
 #![allow(nonstandard_style)]
 #![allow(unused_imports)]
@@ -7,7 +7,7 @@ use antlr4rust::atn::ATN;
 use antlr4rust::char_stream::CharStream;
 use antlr4rust::int_stream::IntStream;
 use antlr4rust::tree::ParseTree;
-use antlr4rust::lexer::{BaseLexer, Lexer, LexerRecog};
+use antlr4rust::lexer::{BaseLexer, Lexer as LexerTrait, LexerRecog};
 use antlr4rust::atn_deserializer::ATNDeserializer;
 use antlr4rust::dfa::DFA;
 use antlr4rust::lexer_atn_simulator::{LexerATNSimulator, ILexerATNSimulator};
@@ -105,28 +105,28 @@ pub type LocalTokenFactory<'input> = CommonTokenFactory;
 
 type From<'a> = <LocalTokenFactory<'a> as TokenFactory<'a> >::From;
 
-pub struct FiduciaLexer<'input, Input:CharStream<From<'input> >> {
-	base: BaseLexer<'input,FiduciaLexerActions,Input,LocalTokenFactory<'input>>,
+pub struct Lexer<'input, Input:CharStream<From<'input> >> {
+	base: BaseLexer<'input,LexerActions,Input,LocalTokenFactory<'input>>,
 }
 
-antlr4rust::tid! { impl<'input,Input> TidAble<'input> for FiduciaLexer<'input,Input> where Input:CharStream<From<'input> > }
+antlr4rust::tid! { impl<'input,Input> TidAble<'input> for Lexer<'input,Input> where Input:CharStream<From<'input> > }
 
-impl<'input, Input:CharStream<From<'input> >> Deref for FiduciaLexer<'input,Input>{
-	type Target = BaseLexer<'input,FiduciaLexerActions,Input,LocalTokenFactory<'input>>;
+impl<'input, Input:CharStream<From<'input> >> Deref for Lexer<'input,Input>{
+	type Target = BaseLexer<'input,LexerActions,Input,LocalTokenFactory<'input>>;
 
 	fn deref(&self) -> &Self::Target {
 		&self.base
 	}
 }
 
-impl<'input, Input:CharStream<From<'input> >> DerefMut for FiduciaLexer<'input,Input>{
+impl<'input, Input:CharStream<From<'input> >> DerefMut for Lexer<'input,Input>{
 	fn deref_mut(&mut self) -> &mut Self::Target {
 		&mut self.base
 	}
 }
 
 
-impl<'input, Input:CharStream<From<'input> >> FiduciaLexer<'input,Input>{
+impl<'input, Input:CharStream<From<'input> >> Lexer<'input,Input>{
     fn get_rule_names(&self) -> &'static [&'static str] {
         &ruleNames
     }
@@ -139,7 +139,7 @@ impl<'input, Input:CharStream<From<'input> >> FiduciaLexer<'input,Input>{
     }
 
     fn get_grammar_file_name(&self) -> &'static str {
-        "FiduciaLexer.g4"
+        "Lexer.g4"
     }
 
 	pub fn new_with_token_factory(input: Input, tf: &'input LocalTokenFactory<'input>) -> Self {
@@ -152,39 +152,39 @@ impl<'input, Input:CharStream<From<'input> >> FiduciaLexer<'input,Input>{
 					_decision_to_DFA.clone(),
 					_shared_context_cache.clone(),
 				),
-				FiduciaLexerActions{},
+				LexerActions{},
 				tf
 			)
 	    }
 	}
 }
 
-impl<'input, Input:CharStream<From<'input> >> FiduciaLexer<'input,Input> where &'input LocalTokenFactory<'input>:Default{
+impl<'input, Input:CharStream<From<'input> >> Lexer<'input,Input> where &'input LocalTokenFactory<'input>:Default{
 	pub fn new(input: Input) -> Self{
-		FiduciaLexer::new_with_token_factory(input, <&LocalTokenFactory<'input> as Default>::default())
+		Lexer::new_with_token_factory(input, <&LocalTokenFactory<'input> as Default>::default())
 	}
 }
 
-pub struct FiduciaLexerActions {
+pub struct LexerActions {
 }
 
-impl FiduciaLexerActions{
+impl LexerActions{
 }
 
-impl<'input, Input:CharStream<From<'input> >> Actions<'input,BaseLexer<'input,FiduciaLexerActions,Input,LocalTokenFactory<'input>>> for FiduciaLexerActions{
+impl<'input, Input:CharStream<From<'input> >> Actions<'input,BaseLexer<'input,LexerActions,Input,LocalTokenFactory<'input>>> for LexerActions{
 	}
 
-	impl<'input, Input:CharStream<From<'input> >> FiduciaLexer<'input,Input>{
+	impl<'input, Input:CharStream<From<'input> >> Lexer<'input,Input>{
 
 }
 
-impl<'input, Input:CharStream<From<'input> >> LexerRecog<'input,BaseLexer<'input,FiduciaLexerActions,Input,LocalTokenFactory<'input>>> for FiduciaLexerActions{
+impl<'input, Input:CharStream<From<'input> >> LexerRecog<'input,BaseLexer<'input,LexerActions,Input,LocalTokenFactory<'input>>> for LexerActions{
 }
-impl<'input> TokenAware<'input> for FiduciaLexerActions{
+impl<'input> TokenAware<'input> for LexerActions{
 	type TF = LocalTokenFactory<'input>;
 }
 
-impl<'input, Input:CharStream<From<'input> >> TokenSource<'input> for FiduciaLexer<'input,Input>{
+impl<'input, Input:CharStream<From<'input> >> TokenSource<'input> for Lexer<'input,Input>{
 	type TF = LocalTokenFactory<'input>;
 
     fn next_token(&mut self) -> <Self::TF as TokenFactory<'input>>::Tok {

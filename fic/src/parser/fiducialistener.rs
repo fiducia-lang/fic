@@ -1,109 +1,99 @@
 #![allow(nonstandard_style)]
 // Generated from grammar/Fiducia.g4 by ANTLR 4.13.2
 use antlr4rust::tree::ParseTreeListener;
-use super::fiduciaparser::*;
+use super::fiducia::*;
 
-pub trait FiduciaListener<'input> : ParseTreeListener<'input,FiduciaParserContextType>{
+pub trait FiduciaListener<'input> : ParseTreeListener<'input,FiduciaContextType>{
 /**
- * Enter a parse tree produced by {@link FiduciaParser#program}.
+ * Enter a parse tree produced by {@link Fiducia#program}.
  * @param ctx the parse tree
  */
 fn enter_program(&mut self, _ctx: &ProgramContext<'input>) { }
 /**
- * Exit a parse tree produced by {@link FiduciaParser#program}.
+ * Exit a parse tree produced by {@link Fiducia#program}.
  * @param ctx the parse tree
  */
 fn exit_program(&mut self, _ctx: &ProgramContext<'input>) { }
 /**
- * Enter a parse tree produced by {@link FiduciaParser#declaration}.
+ * Enter a parse tree produced by {@link Fiducia#declaration}.
  * @param ctx the parse tree
  */
 fn enter_declaration(&mut self, _ctx: &DeclarationContext<'input>) { }
 /**
- * Exit a parse tree produced by {@link FiduciaParser#declaration}.
+ * Exit a parse tree produced by {@link Fiducia#declaration}.
  * @param ctx the parse tree
  */
 fn exit_declaration(&mut self, _ctx: &DeclarationContext<'input>) { }
 /**
- * Enter a parse tree produced by {@link FiduciaParser#memoryRegionDecl}.
+ * Enter a parse tree produced by {@link Fiducia#memoryRegionDecl}.
  * @param ctx the parse tree
  */
 fn enter_memoryRegionDecl(&mut self, _ctx: &MemoryRegionDeclContext<'input>) { }
 /**
- * Exit a parse tree produced by {@link FiduciaParser#memoryRegionDecl}.
+ * Exit a parse tree produced by {@link Fiducia#memoryRegionDecl}.
  * @param ctx the parse tree
  */
 fn exit_memoryRegionDecl(&mut self, _ctx: &MemoryRegionDeclContext<'input>) { }
 /**
- * Enter a parse tree produced by {@link FiduciaParser#protectionDomainDecl}.
+ * Enter a parse tree produced by {@link Fiducia#protectionDomainDecl}.
  * @param ctx the parse tree
  */
 fn enter_protectionDomainDecl(&mut self, _ctx: &ProtectionDomainDeclContext<'input>) { }
 /**
- * Exit a parse tree produced by {@link FiduciaParser#protectionDomainDecl}.
+ * Exit a parse tree produced by {@link Fiducia#protectionDomainDecl}.
  * @param ctx the parse tree
  */
 fn exit_protectionDomainDecl(&mut self, _ctx: &ProtectionDomainDeclContext<'input>) { }
 /**
- * Enter a parse tree produced by {@link FiduciaParser#systemDecl}.
+ * Enter a parse tree produced by {@link Fiducia#systemDecl}.
  * @param ctx the parse tree
  */
 fn enter_systemDecl(&mut self, _ctx: &SystemDeclContext<'input>) { }
 /**
- * Exit a parse tree produced by {@link FiduciaParser#systemDecl}.
+ * Exit a parse tree produced by {@link Fiducia#systemDecl}.
  * @param ctx the parse tree
  */
 fn exit_systemDecl(&mut self, _ctx: &SystemDeclContext<'input>) { }
 /**
- * Enter a parse tree produced by {@link FiduciaParser#channelDecl}.
+ * Enter a parse tree produced by {@link Fiducia#channelDecl}.
  * @param ctx the parse tree
  */
 fn enter_channelDecl(&mut self, _ctx: &ChannelDeclContext<'input>) { }
 /**
- * Exit a parse tree produced by {@link FiduciaParser#channelDecl}.
+ * Exit a parse tree produced by {@link Fiducia#channelDecl}.
  * @param ctx the parse tree
  */
 fn exit_channelDecl(&mut self, _ctx: &ChannelDeclContext<'input>) { }
 /**
- * Enter a parse tree produced by {@link FiduciaParser#syncChannelDecl}.
+ * Enter a parse tree produced by {@link Fiducia#syncChannelDecl}.
  * @param ctx the parse tree
  */
 fn enter_syncChannelDecl(&mut self, _ctx: &SyncChannelDeclContext<'input>) { }
 /**
- * Exit a parse tree produced by {@link FiduciaParser#syncChannelDecl}.
+ * Exit a parse tree produced by {@link Fiducia#syncChannelDecl}.
  * @param ctx the parse tree
  */
 fn exit_syncChannelDecl(&mut self, _ctx: &SyncChannelDeclContext<'input>) { }
 /**
- * Enter a parse tree produced by {@link FiduciaParser#asyncChannelDecl}.
+ * Enter a parse tree produced by {@link Fiducia#asyncChannelDecl}.
  * @param ctx the parse tree
  */
 fn enter_asyncChannelDecl(&mut self, _ctx: &AsyncChannelDeclContext<'input>) { }
 /**
- * Exit a parse tree produced by {@link FiduciaParser#asyncChannelDecl}.
+ * Exit a parse tree produced by {@link Fiducia#asyncChannelDecl}.
  * @param ctx the parse tree
  */
 fn exit_asyncChannelDecl(&mut self, _ctx: &AsyncChannelDeclContext<'input>) { }
 /**
- * Enter a parse tree produced by {@link FiduciaParser#secLabel}.
+ * Enter a parse tree produced by {@link Fiducia#secLabel}.
  * @param ctx the parse tree
  */
 fn enter_secLabel(&mut self, _ctx: &SecLabelContext<'input>) { }
 /**
- * Exit a parse tree produced by {@link FiduciaParser#secLabel}.
+ * Exit a parse tree produced by {@link Fiducia#secLabel}.
  * @param ctx the parse tree
  */
 fn exit_secLabel(&mut self, _ctx: &SecLabelContext<'input>) { }
-/**
- * Enter a parse tree produced by {@link FiduciaParser#bools}.
- * @param ctx the parse tree
- */
-fn enter_bools(&mut self, _ctx: &BoolsContext<'input>) { }
-/**
- * Exit a parse tree produced by {@link FiduciaParser#bools}.
- * @param ctx the parse tree
- */
-fn exit_bools(&mut self, _ctx: &BoolsContext<'input>) { }
 
 }
 

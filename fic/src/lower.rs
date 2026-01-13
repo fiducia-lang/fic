@@ -41,7 +41,7 @@ impl Default for LoweringPass {
     }
 }
 
-impl<'input> ParseTreeListener<'input, FiduciaParserContextType> for LoweringPass {}
+impl<'input> ParseTreeListener<'input, FiduciaContextType> for LoweringPass {}
 
 impl<'input> FiduciaListener<'input> for LoweringPass {
     fn exit_memoryRegionDecl(&mut self, ctx: &MemoryRegionDeclContext<'input>) {
@@ -226,7 +226,7 @@ mod tests {
         let tree = parser.program().unwrap();
         let lowering = LoweringPass::new();
 
-        let lowering = ParseTreeWalker::<FiduciaParserContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
+        let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
 
         assert_eq!(lowering.system.memory_regions.len(), 1);
         assert_eq!(lowering.system.memory_regions[0].name, "mr1");
@@ -246,7 +246,7 @@ mod tests {
         let tree = parser.program().unwrap();
         let lowering = LoweringPass::new();
 
-        let lowering = ParseTreeWalker::<FiduciaParserContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
+        let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
 
         assert_eq!(lowering.system.protection_domains.len(), 1);
         assert_eq!(lowering.system.protection_domains[0].name, "pd1");
@@ -271,7 +271,7 @@ Chan ch1 = pd1 <-> pd2;
         let tree = parser.program().unwrap();
         let lowering = LoweringPass::new();
 
-        let lowering = ParseTreeWalker::<FiduciaParserContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
+        let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
 
         assert_eq!(lowering.system.protection_domains.len(), 2);
         assert_eq!(lowering.system.channels.len(), 1);

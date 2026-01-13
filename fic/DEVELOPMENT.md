@@ -293,27 +293,46 @@ git commit -m "feat: add new feature"
 
 ### Grammar Changes
 
-If you modify `grammar/Fiducia.g4`:
+If you modify the grammar files (`grammar/Lexer.g4` or `grammar/Fiducia.g4`), you need to regenerate the parser.
 
-1. **Download ANTLR tool**:
+**IMPORTANT**: The standard ANTLR 4.13.2 does NOT support Rust. You must build the ANTLR tool from antlr4rust.
+
+1. **Install prerequisites**:
    ```bash
-   wget https://github.com/antlr4rust/antlr4/releases/download/v0.5.0/antlr4-4.13.3-SNAPSHOT-complete.jar
+   # Java and Maven
+   # macOS
+   brew install openjdk maven
+
+   # Ubuntu/Debian
+   sudo apt install default-jdk maven
    ```
 
-2. **Regenerate parser**:
+2. **Build ANTLR tool** (only needed once):
    ```bash
-   java -jar antlr4-4.13.3-SNAPSHOT-complete.jar \
-     -Dlanguage=Rust \
-     grammar/Fiducia.g4 \
-     -o src/parser \
-     -visitor \
-     -listener
+   # Clone and build antlr4rust
+   cd /tmp
+   git clone https://github.com/antlr4rust/antlr4.git
+   cd antlr4
+   git checkout v0.5.0
+   mvn clean package -DskipTests
+
+   # Copy jar to project
+   cp tool/target/antlr4-*-complete.jar <path to fiducia compiler>/fic/antlr4-rust.jar
    ```
 
-3. **Rebuild project**:
+3. **Regenerate parser automatically**:
+   ```bash
+   cd <path to fiducia compiler>/fic
+   FORCE_ANTLR_REGEN=1 cargo build
+   ```
+
+   The `build.rs` script will detect the jar and regenerate parser files.
+
+4. **Verify changes**:
    ```bash
    cargo clean
-   cargo build
+   cargo build --release
+   cargo test
    ```
 
 ### Testing Grammar Changes

@@ -6,7 +6,7 @@ use antlr4rust::input_stream::InputStream;
 use antlr4rust::tree::ParseTreeWalker;
 use clap::Parser as ClapParser;
 use fic::lower::LoweringPass;
-use fic::parser::{FiduciaLexer, FiduciaParser, FiduciaParserContextType};
+use fic::parser::{FiduciaLexer, FiduciaParser, FiduciaContextType};
 use fic::xml::write_system_xml;
 use std::fs;
 use std::path::PathBuf;
@@ -47,7 +47,7 @@ fn compile(input_file: &PathBuf) -> Result<()> {
 
     // Lower to System IR
     let lowering = LoweringPass::new();
-    let lowering = ParseTreeWalker::<FiduciaParserContextType, _>::walk(Box::new(lowering), &*tree)?;
+    let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree)?;
 
     println!("✓ Compilation successful!");
     println!("  - {} memory regions", lowering.system.memory_regions.len());
@@ -89,7 +89,7 @@ fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
 
     // Lower to System IR
     let lowering = LoweringPass::new();
-    let lowering = ParseTreeWalker::<FiduciaParserContextType, _>::walk(Box::new(lowering), &*tree)?;
+    let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree)?;
 
     // Generate XML
     write_system_xml(

@@ -1,0 +1,6 @@
+// Test: Async unidirectional channel
+// Expect: 2 ProtectionDomains, 1 Channel (AsyncUni)
+
+ProtectionDomain pd1 = new ProtectionDomain(100);
+ProtectionDomain pd2 = new ProtectionDomain(200);
+Chan ch2 = pd1 --> pd2;

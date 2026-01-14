@@ -1,12 +1,9 @@
 //! Fiducia Compiler CLI
 
-use antlr4rust::common_token_stream::CommonTokenStream;
-use antlr4rust::input_stream::InputStream;
-use antlr4rust::tree::ParseTreeWalker;
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
-use fic::lower::LoweringPass;
-use fic::parser::{FiduciaContextType, FiduciaLexer, FiduciaParser};
+use fic::fis::parse;
+use fic::lower::lower;
 use fic::xml::write_system_xml;
 use std::fs;
 use std::path::PathBuf;
@@ -31,34 +28,20 @@ struct Cli {
 fn compile(input_file: &PathBuf) -> Result<()> {
     println!("Compiling {:?}...", input_file);
 
-    // Read input file
+    // Read and parse
     let content = fs::read_to_string(input_file)
         .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
 
-    // Parse
-    let input_stream = InputStream::new(content.as_str());
-    let lexer = FiduciaLexer::new(input_stream);
-    let token_stream = CommonTokenStream::new(lexer);
-    let mut parser = FiduciaParser::new(token_stream);
-
-    let tree = parser
-        .program()
-        .map_err(|e| anyhow::anyhow!("Parse error: {:?}", e))?;
+    let program = parse(&content)
+        .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
 
     // Lower to System IR
-    let lowering = LoweringPass::new();
-    let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree)?;
+    let system = lower(&program);
 
     println!("✓ Compilation successful!");
-    println!(
-        "  - {} memory regions",
-        lowering.system.memory_regions.len()
-    );
-    println!(
-        "  - {} protection domains",
-        lowering.system.protection_domains.len()
-    );
-    println!("  - {} channels", lowering.system.channels.len());
+    println!("  - {} memory regions", system.memory_regions.len());
+    println!("  - {} protection domains", system.protection_domains.len());
+    println!("  - {} channels", system.channels.len());
 
     Ok(())
 }
@@ -79,40 +62,23 @@ fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
         }
     };
 
-    // Read input file
+    // Read and parse
     let content = fs::read_to_string(input_file)
         .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
 
-    // Parse
-    let input_stream = InputStream::new(content.as_str());
-    let lexer = FiduciaLexer::new(input_stream);
-    let token_stream = CommonTokenStream::new(lexer);
-    let mut parser = FiduciaParser::new(token_stream);
-
-    let tree = parser
-        .program()
-        .map_err(|e| anyhow::anyhow!("Parse error: {:?}", e))?;
+    let program = parse(&content)
+        .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
 
     // Lower to System IR
-    let lowering = LoweringPass::new();
-    let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree)?;
+    let system = lower(&program);
 
     // Generate XML
-    write_system_xml(
-        &lowering.system,
-        output.to_str().context("Invalid output path")?,
-    )?;
+    write_system_xml(&system, output.to_str().context("Invalid output path")?)?;
 
     println!("✓ Generated SDF: {:?}", output);
-    println!(
-        "  - {} memory regions",
-        lowering.system.memory_regions.len()
-    );
-    println!(
-        "  - {} protection domains",
-        lowering.system.protection_domains.len()
-    );
-    println!("  - {} channels", lowering.system.channels.len());
+    println!("  - {} memory regions", system.memory_regions.len());
+    println!("  - {} protection domains", system.protection_domains.len());
+    println!("  - {} channels", system.channels.len());
 
     Ok(())
 }

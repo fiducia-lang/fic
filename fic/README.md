@@ -140,14 +140,18 @@ fic/
 ├── src/
 │   ├── main.rs             # CLI entry point
 │   ├── lib.rs              # Library root
-│   ├── fis.rs              # Winnow-based parser for .fis files
+│   ├── parser/             # Winnow-based parsers (modular structure)
+│   │   ├── mod.rs          # Parser module entry point
+│   │   ├── ast.rs          # AST type definitions
+│   │   ├── lexer.rs        # Shared lexer (keywords, tokens, comments)
+│   │   └── parser_fis.rs   # Grammar rules for .fis files
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
 │   ├── lower.rs            # Lowering pass (AST → System IR)
 │   ├── allocator.rs        # Virtual address and channel ID allocators
 │   └── xml.rs              # SDF XML generation
 ├── tests/
 │   ├── fis_test.rs         # Parser integration tests
-│   └── fixtures/           # Test fixture files (.fis)
+│   └── ui/                 # Test fixture files (.fis)
 └── target/                 # Build artifacts (gitignored)
     ├── debug/              # Debug builds
     └── release/            # Release builds

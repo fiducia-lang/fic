@@ -1,7 +1,7 @@
 //! Lowering pass - converts parsed AST to System IR
 
 use crate::allocator::ChannelIdAllocator;
-use crate::fis::{ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, Program, ProtectionDomainDecl};
+use crate::parser::{ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, Program, ProtectionDomainDecl};
 use crate::sdf::*;
 
 /// Lowers a parsed Program to the System IR
@@ -91,7 +91,7 @@ fn lower_channel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fis::parse;
+    use crate::parser::parse;
 
     #[test]
     fn test_lower_memory_region() {

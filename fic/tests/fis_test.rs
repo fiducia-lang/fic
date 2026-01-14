@@ -2,7 +2,7 @@
 //!
 //! Tests are loaded from fixture files in tests/ui/
 
-use fic::fis::{parse, ChannelKind, Declaration};
+use fic::parser::{parse, ChannelKind, Declaration};
 use fic::sdf::SecurityLabel;
 use std::fs;
 use std::path::Path;
@@ -17,7 +17,7 @@ fn load_fixture(name: &str) -> String {
 }
 
 /// Helper to parse a fixture file
-fn parse_fixture(name: &str) -> fic::fis::Program {
+fn parse_test_file(name: &str) -> fic::parser::Program {
     let content = load_fixture(name);
     parse(&content).unwrap_or_else(|e| panic!("Failed to parse fixture {}: {}", name, e))
 }
@@ -28,7 +28,7 @@ fn parse_fixture(name: &str) -> fic::fis::Program {
 
 #[test]
 fn test_memory_region_basic() {
-    let program = parse_fixture("memory_region_basic.fis");
+    let program = parse_test_file("memory_region_basic.fis");
     assert_eq!(program.declarations.len(), 1);
 
     if let Declaration::MemoryRegion(mr) = &program.declarations[0] {
@@ -43,7 +43,7 @@ fn test_memory_region_basic() {
 
 #[test]
 fn test_memory_region_high() {
-    let program = parse_fixture("memory_region_high.fis");
+    let program = parse_test_file("memory_region_high.fis");
 
     if let Declaration::MemoryRegion(mr) = &program.declarations[0] {
         assert_eq!(mr.name, "mr2");
@@ -56,7 +56,7 @@ fn test_memory_region_high() {
 
 #[test]
 fn test_memory_region_no_label() {
-    let program = parse_fixture("memory_region_no_label.fis");
+    let program = parse_test_file("memory_region_no_label.fis");
 
     if let Declaration::MemoryRegion(mr) = &program.declarations[0] {
         assert_eq!(mr.name, "mr3");
@@ -69,7 +69,7 @@ fn test_memory_region_no_label() {
 
 #[test]
 fn test_memory_region_with_phys_addr() {
-    let program = parse_fixture("memory_region_with_phys_addr.fis");
+    let program = parse_test_file("memory_region_with_phys_addr.fis");
 
     if let Declaration::MemoryRegion(mr) = &program.declarations[0] {
         assert_eq!(mr.phys_addr, Some(0x40000000));
@@ -84,7 +84,7 @@ fn test_memory_region_with_phys_addr() {
 
 #[test]
 fn test_protection_domain_basic() {
-    let program = parse_fixture("protection_domain_basic.fis");
+    let program = parse_test_file("protection_domain_basic.fis");
 
     if let Declaration::ProtectionDomain(pd) = &program.declarations[0] {
         assert_eq!(pd.name, "pd1");
@@ -98,7 +98,7 @@ fn test_protection_domain_basic() {
 
 #[test]
 fn test_protection_domain_full() {
-    let program = parse_fixture("protection_domain_full.fis");
+    let program = parse_test_file("protection_domain_full.fis");
 
     if let Declaration::ProtectionDomain(pd) = &program.declarations[0] {
         assert_eq!(pd.name, "pd2");
@@ -116,7 +116,7 @@ fn test_protection_domain_full() {
 
 #[test]
 fn test_channel_async_bi() {
-    let program = parse_fixture("channel_async_bi.fis");
+    let program = parse_test_file("channel_async_bi.fis");
 
     assert_eq!(program.declarations.len(), 3);
 
@@ -132,7 +132,7 @@ fn test_channel_async_bi() {
 
 #[test]
 fn test_channel_async_uni() {
-    let program = parse_fixture("channel_async_uni.fis");
+    let program = parse_test_file("channel_async_uni.fis");
 
     if let Declaration::Channel(ch) = &program.declarations[2] {
         assert_eq!(ch.kind, ChannelKind::AsyncUni);
@@ -144,7 +144,7 @@ fn test_channel_async_uni() {
 
 #[test]
 fn test_channel_sync() {
-    let program = parse_fixture("channel_sync.fis");
+    let program = parse_test_file("channel_sync.fis");
 
     if let Declaration::Channel(ch) = &program.declarations[2] {
         assert_eq!(ch.kind, ChannelKind::SyncUni);
@@ -160,7 +160,7 @@ fn test_channel_sync() {
 
 #[test]
 fn test_system_decl() {
-    let program = parse_fixture("system_decl.fis");
+    let program = parse_test_file("system_decl.fis");
 
     assert_eq!(program.declarations.len(), 4);
 
@@ -177,7 +177,7 @@ fn test_system_decl() {
 
 #[test]
 fn test_comments() {
-    let program = parse_fixture("comments.fis");
+    let program = parse_test_file("comments.fis");
     // Should have 3 protection domains (comments ignored)
     assert_eq!(program.declarations.len(), 3);
 
@@ -195,7 +195,7 @@ fn test_comments() {
 
 #[test]
 fn test_numbers() {
-    let program = parse_fixture("numbers.fis");
+    let program = parse_test_file("numbers.fis");
 
     if let Declaration::MemoryRegion(mr) = &program.declarations[0] {
         assert_eq!(mr.page_count, 12345);
@@ -211,7 +211,7 @@ fn test_numbers() {
 
 #[test]
 fn test_full_program() {
-    let program = parse_fixture("full_program.fis");
+    let program = parse_test_file("full_program.fis");
 
     // Count by type
     let mr_count = program

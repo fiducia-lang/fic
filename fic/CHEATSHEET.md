@@ -88,18 +88,6 @@ cargo clean && cargo build --release && cargo test && fic test_simple.fis --emit
 cargo install --path . --force
 ```
 
-## File Locations
-
-| Item | Location |
-|------|----------|
-| Source code | `src/` |
-| Parser | `src/fis.rs` |
-| Tests | `tests/` |
-| Test fixtures | `tests/fixtures/` |
-| Debug binary | `target/debug/fic` |
-| Release binary | `target/release/fic` |
-| Installed binary | `~/.cargo/bin/fic` |
-
 ## Testing Patterns
 
 ```bash
@@ -179,7 +167,7 @@ cargo build --release && cargo test
 cargo build --release --timings
 
 # Runtime timing
-time ./target/release/fic test_simple.fis
+time ./target/release/fic ./tests/ui/test_simple.fis
 ```
 
 ## Distribution

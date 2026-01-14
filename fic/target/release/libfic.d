@@ -1,1 +1,0 @@
-/Users/yan/Development/fiducia-lang/fic/target/release/libfic.rlib: /Users/yan/Development/fiducia-lang/fic/src/allocator.rs /Users/yan/Development/fiducia-lang/fic/src/fis.rs /Users/yan/Development/fiducia-lang/fic/src/lib.rs /Users/yan/Development/fiducia-lang/fic/src/lower.rs /Users/yan/Development/fiducia-lang/fic/src/sdf.rs /Users/yan/Development/fiducia-lang/fic/src/xml.rs

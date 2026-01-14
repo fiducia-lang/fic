@@ -1,6 +1,6 @@
 # Rust
-/target/
-!/target/release/
+fic/target/
+!fic/target/release/
 **/*.rs.bk
 *.pdb
 Cargo.lock

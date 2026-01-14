@@ -100,14 +100,6 @@ git submodule update --init --recursive
 cd antlt4
 mvn clean package -DskipTests
 
-# create a shortcut to the parser generator
-nano ~/.zshrc
-alias antlr4rs='java -jar <path-to-fic>/antlr4/tool/target/antlr4-4.13.3-SNAPSHOT-complete.jar'
-source ~/.zshrc
-
-# test the command
-antlr4rs
-
 # clean up the old generated files
 setopt extendedglob
 rm -f src/parser/^(*.g4|mod.rs)
@@ -117,7 +109,12 @@ export ANTLR4RS_JAR_PATH="<path-to-fic>/antlr4/tool/target/antlr4-4.13.3-SNAPSHO
 cargo build
 
 # Or manually regenerate
-antlr4rs 
+# create a shortcut to the parser generator
+nano ~/.zshrc
+alias antlr4rs='java -jar <path-to-fic>/antlr4/tool/target/antlr4-4.13.3-SNAPSHOT-complete.jar'
+source ~/.zshrc
+
+antlr4rs -Dlanguage=Rust -visitor -listener Lexer.g4 Fiducia.g4
 ```
 
 ### Run the Compiler 

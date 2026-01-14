@@ -209,6 +209,23 @@ When contributing to the project:
 5. Run `cargo test` before committing
 6. Keep PRs focused on a single feature or fix
 
+### Versioning
+
+This project uses [Semantic Versioning](https://semver.org/). Version bumps are automated based on PR title tags:
+
+| Tag | Bump | When to use |
+|-----|------|-------------|
+| `[major]` | `0.x.x` → `1.0.0` | Breaking changes, major milestones, API redesign |
+| `[minor]` | `0.1.x` → `0.2.0` | New features, backward compatible additions |
+| *(default)* | `0.1.0` → `0.1.1` | Bug fixes, small improvements, documentation |
+
+**Examples:**
+- `[major] Redesign parser API` → bumps major version
+- `[minor] Add support for new channel types` → bumps minor version
+- `Fix memory region allocation bug` → bumps patch version
+
+The version bump happens automatically when a PR is merged to `main`.
+
 ### Performance
 
 The Rust implementation is significantly faster than the Python version:

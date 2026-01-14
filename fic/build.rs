@@ -61,56 +61,15 @@ fn main() {
         panic!("Cannot build without parser files or Java");
     }
 
-    // Find ANTLR jar
-    let antlr_jar = find_antlr_jar();
-    if antlr_jar.is_none() {
-        if all_exist {
-            println!("cargo:warning=ANTLR jar not found, using existing parser files.");
-            return;
-        }
-        eprintln!("\n!!! ERROR: ANTLR jar with Rust support not found !!!");
-        eprintln!("\nThe ANTLR jar is required to generate parser files.");
-        eprintln!("NOTE: The standard ANTLR 4.13.2 does NOT support Rust.");
-        eprintln!("      You need a custom-built version from antlr4rust.");
-        eprintln!("\nTo build the ANTLR jar:");
-        eprintln!("  1. Clone antlr4rust: git clone https://github.com/antlr4rust/antlr4.git");
-        eprintln!("  2. Checkout v0.5.0: cd antlr4 && git checkout v0.5.0");
-        eprintln!("  3. Build tool: mvn clean package -DskipTests");
-        eprintln!("  4. Copy jar to project: cp tool/target/antlr4-*-complete.jar <fic>/antlr4-rust.jar\n");
-        panic!("Cannot build without ANTLR jar or existing parser files");
-    }
-
-    let antlr_jar = antlr_jar.unwrap();
-    println!("cargo:warning=Using ANTLR jar: {}", antlr_jar.display());
-
-    // Clean all old generated parser files before regeneration
-    println!("cargo:warning=Cleaning old parser files");
-    let parser_dir = Path::new("src/parser");
-    if parser_dir.exists() {
-        // Remove all .rs files except .g4 grammar files
-        if let Ok(entries) = fs::read_dir(parser_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if let Some(ext) = path.extension() {
-                    if ext == "rs" || ext == "tokens" || ext == "interp" {
-                        fs::remove_file(&path).ok();
-                    }
-                }
-            }
-        }
-    }
+    let antlr_jar = env::var("ANTLR4RS_JAR_PATH").expect("Fail to find antlr4rs jar file");
 
     // Generate both Lexer and Parser together (required for tokenVocab to work)
     println!("cargo:warning=Generating Lexer and Parser from *.g4 files");
-
-    // Get absolute path to ANTLR jar since we're changing directories
-    let jar_path = std::env::current_dir().unwrap().join(&antlr_jar);
-
     let status = Command::new("java")
         .current_dir("src/parser") // Run from src/parser directory
         .args(&[
             "-jar",
-            jar_path.to_str().unwrap(),
+            antlr_jar.as_str(),
             "-Dlanguage=Rust",
             "-visitor",
             "-listener",
@@ -189,35 +148,4 @@ fn check_java() -> bool {
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)
-}
-
-fn find_antlr_jar() -> Option<PathBuf> {
-    // Check for common jar names in project root
-    let jar_names = [
-        "antlr4-rust.jar",
-        "antlr4-4.13.2-complete.jar",
-        "antlr4-complete.jar",
-    ];
-
-    for jar_name in &jar_names {
-        let jar_path = Path::new(jar_name);
-        if jar_path.exists() {
-            return Some(jar_path.to_path_buf());
-        }
-    }
-
-    // Check for any antlr*.jar file
-    if let Ok(entries) = fs::read_dir(".") {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if name.starts_with("antlr") && name.ends_with(".jar") {
-                    println!("cargo:warning=Found ANTLR jar: {}", path.display());
-                    return Some(path);
-                }
-            }
-        }
-    }
-
-    None
 }

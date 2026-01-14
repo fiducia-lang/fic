@@ -19,8 +19,8 @@ pub mod fiduciavisitor;
 
 // Re-export commonly used types
 // Export lexer types with renamed Lexer to avoid conflict
+pub use lexer::Lexer as FiduciaLexer;
 pub use fiducia::Fiducia as FiduciaParser;
 pub use fiducia::*;
 pub use fiducialistener::*;
 pub use fiduciavisitor::*;
-pub use lexer::Lexer as FiduciaLexer;

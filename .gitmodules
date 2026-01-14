@@ -1,0 +1,4 @@
+[submodule "fic/antlr4"]
+	path = fic/antlr4
+	url = https://github.com/antlr4rust/antlr4.git
+	branch = rust-target

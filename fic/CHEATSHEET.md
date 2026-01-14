@@ -93,8 +93,9 @@ cargo install --path . --force
 | Item | Location |
 |------|----------|
 | Source code | `src/` |
+| Parser | `src/fis.rs` |
 | Tests | `tests/` |
-| Grammar | `grammar/Fiducia.g4` |
+| Test fixtures | `tests/fixtures/` |
 | Debug binary | `target/debug/fic` |
 | Release binary | `target/release/fic` |
 | Installed binary | `~/.cargo/bin/fic` |
@@ -102,14 +103,17 @@ cargo install --path . --force
 ## Testing Patterns
 
 ```bash
-# Quick test
-cargo test parser_test
+# Parser tests
+cargo test fis_test
 
-# Specific module
-cargo test structures::tests
+# Lowering tests
+cargo test lower::tests
+
+# SDF tests
+cargo test sdf::tests
 
 # Single test
-cargo test test_page_size_validation
+cargo test test_memory_region_basic
 
 # With output
 cargo test -- --nocapture
@@ -188,5 +192,5 @@ cargo build --release
 ls -lh target/release/fic
 
 # Create package
-tar -czf fic-0.3.0.tar.gz -C target/release fic
+tar -czf fic-0.4.0.tar.gz -C target/release fic
 ```

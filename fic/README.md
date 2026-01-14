@@ -1,152 +1,121 @@
-# Fiducia Compiler (Rust Implementation)
+# Fiducia Compiler (fic)
 
-A Rust implementation of the Fiducia language compiler for embeded applications on seL4 Microkit systems. 
+A Rust implementation of the Fiducia language compiler for embedded applications on seL4 Microkit systems.
 
 ## For Users
 
 ### Installation
+
+Download the pre-built binary from the `dist/` folder:
+
 ```bash
-# Install from Source (Recommended) to `~/.cargo/bin/fic`
-cd <path to fiducia compiler>/fic
-cargo install --path .
-```
+# Download and extract
+tar -xzf dist/fic-0.4.0.tar.gz
 
-This installs the `fic` binary to `~/.cargo/bin/fic`, which should be in your PATH.
+# Move to a directory in your PATH
+sudo mv fic /usr/local/bin/
+# Or for user-local installation
+mv fic ~/.local/bin/
 
-Or the compiled binary is located at:
+# Verify installation
+fic --version
 ```
-<path to fiducia compiler>/fic/target/release/fic
-```
-
-You can copy it to a directory in your PATH or run it directly.
 
 ### Usage
 
 ```bash
-# codegen from FIducia program to sdf file
+# Compile and validate a Fiducia program
+fic test_simple.fis
+
+# Generate SDF (System Description File) XML
 fic test_simple.fis --emit=sdf -o app.system
 
-# help manual for fic compiler
+# Help manual
 fic -h
 ```
+
 ---
 
 ## For Developers
 
 ### Prerequisites
-Install `rust` (refer to following [Installing Rust](https://rust-lang.org/tools/install/)), `java`, `maven` 
-### macos 
+
+Install Rust (refer to [Installing Rust](https://rust-lang.org/tools/install)):
+
 ```bash
-# Install rust and its tools 
+# Install Rust and its tools
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# The following needed if you are working on Fiducia grammar
-# Install java via brew
-brew install openjdk
-java -version
-
-# Install maven via brew
-brew install mvn
-mvn -v
-```
-
-### Ubuntu/Debian
-```bash
-sudo apt install default-jdk
-sudo apt install maven
 ```
 
 ### Development Workflow
+
 1. **Make changes** to source code
 2. **Format code**: `cargo fmt`
 3. **Check compilation**: `cargo check` (faster than full build)
 4. **Run tests**: `cargo test`
 5. **Run lints**: `cargo clippy`
 6. **Build release**: `cargo build --release`
-7. **Test manually**: `./target/release/fic test_simple.fis`
+7. **Build the distribution package**: `tar -czf ../dist/fic-<version>.tar.gz -C target/release fic`
 
-### Build the compiler
-
-**If there is no change to the grammar:**
+### Build the Compiler
 
 ```bash
 cd <path-to-fiducia-lang>/fic
 
-# clean previous build, removes target/
+# Clean previous build
 cargo clean
 
-# build the binary
-cargo build # binanry at `target/debug/fic`
-cargo build --release # binanry at `target/release/fic`
+# Build the binary
+cargo build           # Debug build at target/debug/fic
+cargo build --release # Release build at target/release/fic
 
-# run tests
+# Run tests
 cargo test
 
-# install fic system-wide
+# Install fic system-wide
 cargo install --path .
 
-# Update Dependencies
+# Create distribution tarball
+tar -czf ../dist/fic-<version>.tar.gz -C target/release fic
+
+# Update dependencies
 cargo update
 ```
 
-**If there is update to the grammar:**
-**Note**: The standard ANTLR 4.13.2 **does not support Rust**. You need to build the `antlr4rust` tool from the source.
+### Run the Compiler
 
 ```bash
-# check out the submodule antlr4rust 
-git submodule update --init --recursive
-
-# build antlr4rust with maven
-cd antlt4
-mvn clean package -DskipTests
-
-# clean up the old generated files
-setopt extendedglob
-rm -f src/parser/^(*.g4|mod.rs)
-
-# regenerate parser using build.rs
-export ANTLR4RS_JAR_PATH="<path-to-fic>/antlr4/tool/target/antlr4-4.13.3-SNAPSHOT-complete.jar"
-cargo build
-
-# Or manually regenerate
-# create a shortcut to the parser generator
-nano ~/.zshrc
-alias antlr4rs='java -jar <path-to-fic>/antlr4/tool/target/antlr4-4.13.3-SNAPSHOT-complete.jar'
-source ~/.zshrc
-
-antlr4rs -Dlanguage=Rust -visitor -listener Lexer.g4 Fiducia.g4
-```
-
-### Run the Compiler 
-
-```bash
-# Use `cargo run`
+# Use cargo run
 cargo run -- test_simple.fis
 cargo run -- test_simple.fis --emit=sdf
 
-# Or use `fic`
+# Or use fic after installing
 cargo install --path .
 fic test_simple.fis --emit=sdf
 ```
 
 ### Testing
+
 ```bash
 # Run all tests
 cargo test
+
 # Show println! output from tests
 cargo test -- --nocapture
+
 # Show test names as they run
 cargo test -- --test-threads=1 --nocapture
 
-# Run Specific Test Modules
-cargo test parser_test
+# Run specific test modules
+cargo test fis_test
 cargo test lower::tests
-cargo test structures::tests
+cargo test sdf::tests
 ```
 
 ### Code Quality
+
 ```bash
-# Check Code Formatting
+# Check code formatting
 cargo fmt --check
 
 # Automatically format all code
@@ -168,35 +137,21 @@ cargo doc --open
 fic/
 ├── Cargo.toml              # Project configuration and dependencies
 ├── Cargo.lock              # Locked dependency versions
-├── build.rs                # Build script for parser generation
-├── .gitmodules             # Git submodules configuration
-├── antlr4/                 # ANTLR4 with Rust support (submodule)
-├── antlr4-*.jar            # Built ANTLR4 jar (generated from antlr4/ submodule)
 ├── src/
 │   ├── main.rs             # CLI entry point
 │   ├── lib.rs              # Library root
-│   ├── parser/
-│   │   ├── Lexer.g4        # ANTLR4 lexer grammar
-│   │   ├── Fiducia.g4      # ANTLR4 parser grammar
-│   │   ├── mod.rs          # Parser module exports (auto-generated)
-│   │   ├── lexer.rs        # Generated lexer (auto-generated)
-│   │   ├── fiducia.rs      # Generated parser (auto-generated)
-│   │   ├── fiducialistener.rs  # Listener trait (auto-generated)
-│   │   ├── fiduciavisitor.rs   # Visitor trait (auto-generated)
-│   │   ├── *.tokens        # ANTLR token files (auto-generated)
-│   │   └── *.interp        # ANTLR interpreter files (auto-generated)
+│   ├── fis.rs              # Winnow-based parser for .fis files
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
+│   ├── lower.rs            # Lowering pass (AST → System IR)
 │   ├── allocator.rs        # Virtual address and channel ID allocators
-│   ├── xml.rs              # SDF XML generation
-│   └── lower.rs            # Lowering pass (parse tree → System IR)
+│   └── xml.rs              # SDF XML generation
 ├── tests/
-│   └── parser_test.rs      # Integration tests for parser
+│   ├── fis_test.rs         # Parser integration tests
+│   └── fixtures/           # Test fixture files (.fis)
 └── target/                 # Build artifacts (gitignored)
     ├── debug/              # Debug builds
     └── release/            # Release builds
 ```
-
-**Note**: The `fiduciabaselistener.rs` and `fiduciabasevisitor.rs` files are generated by ANTLR but automatically removed by `build.rs` because they contain bugs (incorrect lowercase method names).
 
 ### Contributing
 
@@ -235,5 +190,6 @@ The Rust implementation is significantly faster than the Python version:
 
 ### Version History
 
+- **v0.4.0** - Migrated to winnow parser (removed ANTLR4 dependency)
 - **v0.3.0** - Full `.fis` file support with parser, lowering, and SDF XML generation
 - Earlier versions focused on data structures and XML generation only

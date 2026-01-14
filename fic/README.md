@@ -15,7 +15,7 @@ This installs the `fic` binary to `~/.cargo/bin/fic`, which should be in your PA
 
 Or the compiled binary is located at:
 ```
-<path to fiducia compiler>/rust/target/release/fic
+<path to fiducia compiler>/fic/target/release/fic
 ```
 
 You can copy it to a directory in your PATH or run it directly.

@@ -17,31 +17,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Set up Rust
         uses: dtolnay/rust-action@stable
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Set up Maven
-        uses: stCarolas/setup-maven@v5
-        with:
-          maven-version: '3.9.6'
-
-      - name: Build ANTLR4 with Rust support
-        working-directory: fic/antlr4
-        run: mvn clean package -DskipTests
-
       - name: Build
         working-directory: fic
-        env:
-          ANTLR4RS_JAR_PATH: ${{ github.workspace }}/fic/antlr4/tool/target/antlr4-4.13.3-SNAPSHOT-complete.jar
         run: cargo build --release
 
       - name: Run tests

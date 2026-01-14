@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-changed=grammar/Lexer.g4");
-    println!("cargo:rerun-if-changed=grammar/Fiducia.g4");
+    println!("cargo:rerun-if-changed=src/parser/Lexer.g4");
+    println!("cargo:rerun-if-changed=src/parser/Fiducia.g4");
 
     // Check if parser files already exist
     let parser_dir = Path::new("src/parser");
@@ -22,23 +22,26 @@ fn main() {
         "lexer.rs",
         "fiducia.rs",
         "fiducialistener.rs",
-        "fiduciabaselistener.rs",
+        "fiduciavisitor.rs",
     ];
 
-    let all_exist = parser_files
-        .iter()
-        .all(|f| parser_dir.join(f).exists());
+    let all_exist = parser_files.iter().all(|f| parser_dir.join(f).exists());
 
-    // If parser files exist and regeneration is not forced, skip
-    if all_exist && env::var("FORCE_ANTLR_REGEN").is_err() {
+    // Only regenerate if files are missing or explicitly forced
+    // cargo:rerun-if-changed already detects when .g4 files change
+    let force_regen = env::var("FORCE_ANTLR_REGEN").is_ok();
+
+    if all_exist && !force_regen {
         println!("cargo:warning=Using existing parser files from src/parser/");
         return;
     }
 
-    // Only attempt generation if forced or files missing
+    // Regeneration needed
     if !all_exist {
         println!("cargo:warning=Parser files not found in src/parser/");
         println!("cargo:warning=Attempting to regenerate...");
+    } else if force_regen {
+        println!("cargo:warning=Forced regeneration (FORCE_ANTLR_REGEN=1)");
     }
 
     // Check if Java is available
@@ -80,41 +83,45 @@ fn main() {
     let antlr_jar = antlr_jar.unwrap();
     println!("cargo:warning=Using ANTLR jar: {}", antlr_jar.display());
 
-    // Create output directory
-    fs::create_dir_all("src/parser").expect("Failed to create src/parser directory");
-    fs::create_dir_all("grammar").expect("Failed to create grammar directory");
+    // Clean all old generated parser files before regeneration
+    println!("cargo:warning=Cleaning old parser files");
+    let parser_dir = Path::new("src/parser");
+    if parser_dir.exists() {
+        // Remove all .rs files except .g4 grammar files
+        if let Ok(entries) = fs::read_dir(parser_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if let Some(ext) = path.extension() {
+                    if ext == "rs" || ext == "tokens" || ext == "interp" {
+                        fs::remove_file(&path).ok();
+                    }
+                }
+            }
+        }
+    }
 
     // Generate both Lexer and Parser together (required for tokenVocab to work)
-    println!("cargo:warning=Generating Lexer and Parser from grammar files");
+    println!("cargo:warning=Generating Lexer and Parser from *.g4 files");
+
+    // Get absolute path to ANTLR jar since we're changing directories
+    let jar_path = std::env::current_dir().unwrap().join(&antlr_jar);
+
     let status = Command::new("java")
+        .current_dir("src/parser") // Run from src/parser directory
         .args(&[
             "-jar",
-            antlr_jar.to_str().unwrap(),
+            jar_path.to_str().unwrap(),
             "-Dlanguage=Rust",
             "-visitor",
             "-listener",
-            "grammar/Lexer.g4",
-            "grammar/Fiducia.g4",
+            "Lexer.g4", // Now relative to src/parser
+            "Fiducia.g4",
         ])
         .status()
         .expect("Failed to execute ANTLR");
 
     if !status.success() {
         panic!("ANTLR failed to generate parser");
-    }
-
-    // Move generated files from grammar/ to src/parser/
-    println!("cargo:warning=Moving generated files to src/parser/");
-    for entry in fs::read_dir("grammar").unwrap() {
-        let entry = entry.unwrap();
-        let path = entry.path();
-        if let Some(ext) = path.extension() {
-            if ext == "rs" || ext == "interp" || ext == "tokens" {
-                let file_name = path.file_name().unwrap();
-                let dest = Path::new("src/parser").join(file_name);
-                fs::copy(&path, &dest).expect(&format!("Failed to move {:?}", path));
-            }
-        }
     }
 
     // Fix the Lexer trait naming conflict in lexer.rs
@@ -128,10 +135,23 @@ fn main() {
         fs::write(lexer_path, fixed_content).expect("Failed to fix lexer.rs");
     }
 
-    // Create mod.rs if it doesn't exist
+    // Remove buggy base files (have incorrect lowercase method names)
+    // Keep the main listener and visitor traits which have correct method names
+    println!("cargo:warning=Removing buggy baselistener and basevisitor files");
+    let buggy_files = [
+        "src/parser/fiduciabaselistener.rs",
+        "src/parser/fiduciabasevisitor.rs",
+    ];
+    for file in &buggy_files {
+        let path = Path::new(file);
+        if path.exists() {
+            fs::remove_file(path).ok();
+        }
+    }
+
+    // Create or update mod.rs
     let mod_path = Path::new("src/parser/mod.rs");
-    if !mod_path.exists() {
-        let mod_content = r#"// Generated parser modules from ANTLR4
+    let mod_content = r#"// Generated parser modules from ANTLR4
 // Do not edit these files directly - they are auto-generated from grammar files
 
 #[allow(nonstandard_style)]
@@ -148,15 +168,7 @@ pub mod fiducialistener;
 
 #[allow(nonstandard_style)]
 #[allow(unused)]
-pub mod fiduciabaselistener;
-
-#[allow(nonstandard_style)]
-#[allow(unused)]
 pub mod fiduciavisitor;
-
-#[allow(nonstandard_style)]
-#[allow(unused)]
-pub mod fiduciabasevisitor;
 
 // Re-export commonly used types
 // Export lexer types with renamed Lexer to avoid conflict
@@ -164,12 +176,9 @@ pub use lexer::Lexer as FiduciaLexer;
 pub use fiducia::Fiducia as FiduciaParser;
 pub use fiducia::*;
 pub use fiducialistener::*;
-pub use fiduciabaselistener::*;
 pub use fiduciavisitor::*;
-pub use fiduciabasevisitor::*;
 "#;
-        fs::write(mod_path, mod_content).expect("Failed to create mod.rs");
-    }
+    fs::write(mod_path, mod_content).expect("Failed to create mod.rs");
 
     println!("cargo:warning=Parser generation complete!");
 }

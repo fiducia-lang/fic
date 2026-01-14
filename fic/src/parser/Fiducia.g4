@@ -35,16 +35,22 @@ systemDecl
 // Channel Declaration
 channelDecl
     : syncChannelDecl
-    | asyncChannelDecl
+    | asyncUniChannelDecl
+    | asyncBiChannelDecl
     ;
 
 syncChannelDecl
     : 'Sync' 'Chan' ID '=' pdId=ID '-->' pdId=ID ';'?
     ;
 
-asyncChannelDecl
+asyncUniChannelDecl
+    : 'Async'? 'Chan' ID '=' pdId=ID '-->' pdId=ID ';'?
+    ;
+
+asyncBiChannelDecl
     : 'Async'? 'Chan' ID '=' pdId=ID '<->' pdId=ID ';'?
     ;
+
 
 // ========================================
 // Security Labels

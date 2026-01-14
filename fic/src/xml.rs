@@ -256,7 +256,11 @@ pub fn write_system_xml(system: &System, output_path: &str) -> Result<()> {
 
     // Write XML declaration
     writer
-        .write_event(Event::Decl(quick_xml::events::BytesDecl::new("1.0", Some("UTF-8"), None)))
+        .write_event(Event::Decl(quick_xml::events::BytesDecl::new(
+            "1.0",
+            Some("UTF-8"),
+            None,
+        )))
         .context("Failed to write XML declaration")?;
 
     system.to_xml(&mut writer)?;

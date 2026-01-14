@@ -343,13 +343,7 @@ mod tests {
 
     #[test]
     fn test_protection_domain_max_vaddr() {
-        let pd = ProtectionDomain::new(
-            "test".to_string(),
-            100,
-            "test.elf".to_string(),
-            1000,
-            1000,
-        );
+        let pd = ProtectionDomain::new("test".to_string(), 100, "test.elf".to_string(), 1000, 1000);
         const USER_TOP: u64 = 0x80000000;
         assert_eq!(pd.max_vaddr(USER_TOP), USER_TOP - 4096);
     }

@@ -1,12 +1,12 @@
 //! Fiducia Compiler CLI
 
-use anyhow::{Context, Result};
 use antlr4rust::common_token_stream::CommonTokenStream;
 use antlr4rust::input_stream::InputStream;
 use antlr4rust::tree::ParseTreeWalker;
+use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::LoweringPass;
-use fic::parser::{FiduciaLexer, FiduciaParser, FiduciaContextType};
+use fic::parser::{FiduciaContextType, FiduciaLexer, FiduciaParser};
 use fic::xml::write_system_xml;
 use std::fs;
 use std::path::PathBuf;
@@ -50,7 +50,10 @@ fn compile(input_file: &PathBuf) -> Result<()> {
     let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree)?;
 
     println!("✓ Compilation successful!");
-    println!("  - {} memory regions", lowering.system.memory_regions.len());
+    println!(
+        "  - {} memory regions",
+        lowering.system.memory_regions.len()
+    );
     println!(
         "  - {} protection domains",
         lowering.system.protection_domains.len()
@@ -61,7 +64,10 @@ fn compile(input_file: &PathBuf) -> Result<()> {
 }
 
 fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
-    println!("Converting {:?} to System Description File (SDF)...", input_file);
+    println!(
+        "Converting {:?} to System Description File (SDF)...",
+        input_file
+    );
 
     // Determine output file
     let output = match output_file {
@@ -98,7 +104,10 @@ fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
     )?;
 
     println!("✓ Generated SDF: {:?}", output);
-    println!("  - {} memory regions", lowering.system.memory_regions.len());
+    println!(
+        "  - {} memory regions",
+        lowering.system.memory_regions.len()
+    );
     println!(
         "  - {} protection domains",
         lowering.system.protection_domains.len()

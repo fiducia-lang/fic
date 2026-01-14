@@ -12,7 +12,10 @@ fn test_parse_simple_memory_region() {
     let mut parser = FiduciaParser::new(token_stream);
 
     let result = parser.program();
-    assert!(result.is_ok(), "Parser should successfully parse memory region declaration");
+    assert!(
+        result.is_ok(),
+        "Parser should successfully parse memory region declaration"
+    );
 }
 
 #[test]
@@ -25,7 +28,10 @@ fn test_parse_protection_domain() {
     let mut parser = FiduciaParser::new(token_stream);
 
     let result = parser.program();
-    assert!(result.is_ok(), "Parser should successfully parse protection domain declaration");
+    assert!(
+        result.is_ok(),
+        "Parser should successfully parse protection domain declaration"
+    );
 }
 
 #[test]
@@ -38,7 +44,10 @@ fn test_parse_channel() {
     let mut parser = FiduciaParser::new(token_stream);
 
     let result = parser.program();
-    assert!(result.is_ok(), "Parser should successfully parse channel declaration");
+    assert!(
+        result.is_ok(),
+        "Parser should successfully parse channel declaration"
+    );
 }
 
 #[test]
@@ -51,7 +60,10 @@ fn test_parse_system() {
     let mut parser = FiduciaParser::new(token_stream);
 
     let result = parser.program();
-    assert!(result.is_ok(), "Parser should successfully parse system declaration");
+    assert!(
+        result.is_ok(),
+        "Parser should successfully parse system declaration"
+    );
 }
 
 #[test]
@@ -74,5 +86,8 @@ System = pd1 ||| pd2;
     let mut parser = FiduciaParser::new(token_stream);
 
     let result = parser.program();
-    assert!(result.is_ok(), "Parser should successfully parse complete program");
+    assert!(
+        result.is_ok(),
+        "Parser should successfully parse complete program"
+    );
 }

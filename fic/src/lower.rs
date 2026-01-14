@@ -5,12 +5,12 @@ use crate::parser::*;
 use crate::sdf::*;
 use antlr4rust::token::Token;
 use antlr4rust::tree::{ParseTree, ParseTreeListener};
-use std::ops::Deref;
 use std::collections::HashMap;
+use std::ops::Deref;
 
 pub struct LoweringPass {
     pub system: System,
-    memory_regions: HashMap<String, usize>,     // name -> index in system.memory_regions
+    memory_regions: HashMap<String, usize>, // name -> index in system.memory_regions
     protection_domains: HashMap<String, usize>, // name -> index in system.protection_domains
     channel_id_allocator: ChannelIdAllocator,
 }
@@ -130,11 +130,23 @@ impl<'input> FiduciaListener<'input> for LoweringPass {
         self.protection_domains.insert(name, idx);
     }
 
-    fn exit_asyncChannelDecl(&mut self, ctx: &AsyncChannelDeclContext<'input>) {
+    fn exit_asyncBiChannelDecl(&mut self, ctx: &AsyncBiChannelDeclContext<'input>) {
         // Get IDs: channel name (0), PD A (1), PD B (2)
-        let chan_name = ctx.ID(0).map(|id| id.get_text()).unwrap_or_default();
-        let pd_a_name = ctx.ID(1).map(|id| id.get_text()).unwrap_or_default();
-        let pd_b_name = ctx.ID(2).map(|id| id.get_text()).unwrap_or_default();
+        let chan_name = ctx
+            .ID_all()
+            .get(0)
+            .map(|id| id.get_text())
+            .unwrap_or_default();
+        let pd_a_name = ctx
+            .ID_all()
+            .get(1)
+            .map(|id| id.get_text())
+            .unwrap_or_default();
+        let pd_b_name = ctx
+            .ID_all()
+            .get(2)
+            .map(|id| id.get_text())
+            .unwrap_or_default();
 
         if chan_name.is_empty() || pd_a_name.is_empty() || pd_b_name.is_empty() {
             eprintln!("Warning: Channel declaration is incomplete");
@@ -151,7 +163,57 @@ impl<'input> FiduciaListener<'input> for LoweringPass {
             .allocate_for_pd(&pd_b_name)
             .unwrap_or(0);
 
-        // Create channel
+        // Create bidirectional async channel
+        let channel = Channel {
+            end_a: ChannelEnd {
+                pd: pd_a_name,
+                id: id_a,
+                pp: false,
+            },
+            end_b: ChannelEnd {
+                pd: pd_b_name,
+                id: id_b,
+                pp: false,
+            },
+        };
+
+        self.system.channels.push(channel);
+    }
+
+    fn exit_asyncUniChannelDecl(&mut self, ctx: &AsyncUniChannelDeclContext<'input>) {
+        // Get IDs: channel name (0), PD A (1), PD B (2)
+        let chan_name = ctx
+            .ID_all()
+            .get(0)
+            .map(|id| id.get_text())
+            .unwrap_or_default();
+        let pd_a_name = ctx
+            .ID_all()
+            .get(1)
+            .map(|id| id.get_text())
+            .unwrap_or_default();
+        let pd_b_name = ctx
+            .ID_all()
+            .get(2)
+            .map(|id| id.get_text())
+            .unwrap_or_default();
+
+        if chan_name.is_empty() || pd_a_name.is_empty() || pd_b_name.is_empty() {
+            eprintln!("Warning: Channel declaration is incomplete");
+            return;
+        }
+
+        // Allocate channel IDs for both PDs
+        let id_a = self
+            .channel_id_allocator
+            .allocate_for_pd(&pd_a_name)
+            .unwrap_or(0);
+        let id_b = self
+            .channel_id_allocator
+            .allocate_for_pd(&pd_b_name)
+            .unwrap_or(0);
+
+        // Create unidirectional async channel
         let channel = Channel {
             end_a: ChannelEnd {
                 pd: pd_a_name,
@@ -170,9 +232,21 @@ impl<'input> FiduciaListener<'input> for LoweringPass {
 
     fn exit_syncChannelDecl(&mut self, ctx: &SyncChannelDeclContext<'input>) {
         // Get IDs: channel name (0), PD A (1), PD B (2)
-        let chan_name = ctx.ID(0).map(|id| id.get_text()).unwrap_or_default();
-        let pd_a_name = ctx.ID(1).map(|id| id.get_text()).unwrap_or_default();
-        let pd_b_name = ctx.ID(2).map(|id| id.get_text()).unwrap_or_default();
+        let chan_name = ctx
+            .ID_all()
+            .get(0)
+            .map(|id| id.get_text())
+            .unwrap_or_default();
+        let pd_a_name = ctx
+            .ID_all()
+            .get(1)
+            .map(|id| id.get_text())
+            .unwrap_or_default();
+        let pd_b_name = ctx
+            .ID_all()
+            .get(2)
+            .map(|id| id.get_text())
+            .unwrap_or_default();
 
         if chan_name.is_empty() || pd_a_name.is_empty() || pd_b_name.is_empty() {
             eprintln!("Warning: Channel declaration is incomplete");
@@ -226,12 +300,16 @@ mod tests {
         let tree = parser.program().unwrap();
         let lowering = LoweringPass::new();
 
-        let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
+        let lowering =
+            ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
 
         assert_eq!(lowering.system.memory_regions.len(), 1);
         assert_eq!(lowering.system.memory_regions[0].name, "mr1");
         assert_eq!(lowering.system.memory_regions[0].page_count, 10);
-        assert_eq!(lowering.system.memory_regions[0].security_level, SecurityLabel::Low);
+        assert_eq!(
+            lowering.system.memory_regions[0].security_level,
+            SecurityLabel::Low
+        );
     }
 
     #[test]
@@ -246,7 +324,8 @@ mod tests {
         let tree = parser.program().unwrap();
         let lowering = LoweringPass::new();
 
-        let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
+        let lowering =
+            ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
 
         assert_eq!(lowering.system.protection_domains.len(), 1);
         assert_eq!(lowering.system.protection_domains[0].name, "pd1");
@@ -271,7 +350,8 @@ Chan ch1 = pd1 <-> pd2;
         let tree = parser.program().unwrap();
         let lowering = LoweringPass::new();
 
-        let lowering = ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
+        let lowering =
+            ParseTreeWalker::<FiduciaContextType, _>::walk(Box::new(lowering), &*tree).unwrap();
 
         assert_eq!(lowering.system.protection_domains.len(), 2);
         assert_eq!(lowering.system.channels.len(), 1);

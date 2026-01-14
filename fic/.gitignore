@@ -1,5 +1,6 @@
 # Rust
 /target/
+!/target/release/
 **/*.rs.bk
 *.pdb
 Cargo.lock

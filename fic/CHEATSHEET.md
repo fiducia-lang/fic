@@ -3,7 +3,7 @@
 ## Installation
 
 ```bash
-cd <path to fiducia compiler>/rust
+cd <path to fiducia compiler>/fic
 cargo install --path .
 ```
 

@@ -1,9 +1,7 @@
 # Rust
-fic/target/
-!fic/target/release/
+**/target/
 **/*.rs.bk
 *.pdb
-Cargo.lock
 
 # IDE
 .idea/
@@ -11,8 +9,6 @@ Cargo.lock
 *.swp
 *.swo
 *~
-
-# Generated files
 
 # OS
 .DS_Store

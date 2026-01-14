@@ -1,9 +1,0 @@
-cargo:rerun-if-changed=grammars/VisitorBasic.g4
-cargo:rerun-if-changed=grammars/VisitorCalc.g4
-cargo:rerun-if-changed=grammars/CSV.g4
-cargo:rerun-if-changed=grammars/ReferenceToATN.g4
-cargo:rerun-if-changed=grammars/XMLLexer.g4
-cargo:rerun-if-changed=grammars/SimpleLR.g4
-cargo:rerun-if-changed=grammars/Labels.g4
-cargo:rerun-if-changed=build.rs
-cargo:rerun-if-changed=../../../tool/target/antlr4-4.13.3-SNAPSHOT-complete.jar

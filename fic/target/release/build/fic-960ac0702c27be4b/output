@@ -1,3 +1,0 @@
-cargo:rerun-if-changed=src/parser/Lexer.g4
-cargo:rerun-if-changed=src/parser/Fiducia.g4
-cargo:warning=Using existing parser files from src/parser/

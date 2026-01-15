@@ -9,7 +9,7 @@ use winnow::prelude::*;
 
 use super::datatypes::{Address, PageSize};
 use super::infoflow::SecurityLabel;
-use super::error::ParseError;
+//caruse super::error::ParseError;
 
 use super::ast::{
     ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl,

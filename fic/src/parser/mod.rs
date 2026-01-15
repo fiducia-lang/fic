@@ -11,7 +11,7 @@
 //! - `system`: Grammar rules for .fis files
 //! - `program`: Grammar rules for .fi files
 
-pub mod error;
+//pub mod error;
 pub mod ast;
 pub mod datatypes;
 pub mod infoflow;

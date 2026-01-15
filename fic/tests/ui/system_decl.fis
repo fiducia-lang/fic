@@ -1,7 +1,7 @@
 // Test: System declaration
 // Expect: 3 ProtectionDomains, 1 System with ["pd1", "pd2", "pd3"]
 
-ProtectionDomain pd1 = new ProtectionDomain(100);
-ProtectionDomain pd2 = new ProtectionDomain(150);
-ProtectionDomain pd3 = new ProtectionDomain(200);
+ProtectionDomain pd1(100);
+ProtectionDomain pd2(150);
+ProtectionDomain pd3(200);
 System = pd1 ||| pd2 ||| pd3;

@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn test_lower_memory_region() {
-        let input = "Low MemoryRegion mr1 = new MemoryRegion(10, 0x1000);";
+        let input = "Low MemoryRegion mr1(10, 0x1000);";
         let program = parse(input).unwrap();
         let system = lower(&program);
 
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn test_lower_protection_domain() {
-        let input = "ProtectionDomain pd1 = new ProtectionDomain(100, 1000, 100000);";
+        let input = "ProtectionDomain pd1(100, 1000, 100000);";
         let program = parse(input).unwrap();
         let system = lower(&program);
 
@@ -121,8 +121,8 @@ mod tests {
     #[test]
     fn test_lower_channel() {
         let input = r#"
-ProtectionDomain pd1 = new ProtectionDomain(100);
-ProtectionDomain pd2 = new ProtectionDomain(200);
+ProtectionDomain pd1(100);
+ProtectionDomain pd2(200);
 Chan ch1 = pd1 <-> pd2;
 "#;
         let program = parse(input).unwrap();
@@ -137,8 +137,8 @@ Chan ch1 = pd1 <-> pd2;
     #[test]
     fn test_lower_sync_channel() {
         let input = r#"
-ProtectionDomain pd1 = new ProtectionDomain(100);
-ProtectionDomain pd2 = new ProtectionDomain(200);
+ProtectionDomain pd1(100);
+ProtectionDomain pd2(200);
 Sync Chan ch1 = pd1 --> pd2;
 "#;
         let program = parse(input).unwrap();

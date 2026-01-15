@@ -1,6 +1,6 @@
 // Test: Sync channel (protected procedure)
 // Expect: 2 ProtectionDomains, 1 Channel (SyncUni)
 
-ProtectionDomain pd1 = new ProtectionDomain(100);
-ProtectionDomain pd2 = new ProtectionDomain(200);
+ProtectionDomain pd1(100);
+ProtectionDomain pd2(200);
 Sync Chan ch3 = pd1 --> pd2;

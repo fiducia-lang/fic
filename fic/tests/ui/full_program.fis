@@ -2,16 +2,16 @@
 // Expect: 4 MemoryRegions, 3 ProtectionDomains, 2 Channels, 1 System
 
 // Memory regions with security labels
-Low MemoryRegion eth_outer_input = new MemoryRegion(1, 0x200000);
-Low MemoryRegion eth_outer_output = new MemoryRegion(1, 0x200000);
+Low MemoryRegion eth_outer_input(1, 0x200000);
+Low MemoryRegion eth_outer_output(1, 0x200000);
 
-High MemoryRegion eth_inner_input = new MemoryRegion(1, 0x200000);
-High MemoryRegion eth_inner_output = new MemoryRegion(1, 0x200000);
+High MemoryRegion eth_inner_input(1, 0x200000);
+High MemoryRegion eth_inner_output(1, 0x200000);
 
 // Protection domains with different priorities
-ProtectionDomain eth_outer = new ProtectionDomain(100);
-ProtectionDomain dd = new ProtectionDomain(150);
-ProtectionDomain eth_inner = new ProtectionDomain(199);
+ProtectionDomain eth_outer(100);
+ProtectionDomain dd(150);
+ProtectionDomain eth_inner(199);
 
 // Bidirectional channels
 Chan o2d = eth_outer <-> dd;

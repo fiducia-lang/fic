@@ -19,15 +19,17 @@ pub type PResult<T> = ModalResult<T, ContextError>;
 
 /// Keywords shared across Fiducia parsers
 pub mod keywords {
+    // Shared keywords
+    pub const HIGH: &str = "High";
+    pub const LOW: &str = "Low";
+
+    // .fis keywords
     pub const MEMORY_REGION: &str = "MemoryRegion";
     pub const PROTECTION_DOMAIN: &str = "ProtectionDomain";
     pub const SYSTEM: &str = "System";
     pub const CHAN: &str = "Chan";
     pub const SYNC: &str = "Sync";
     pub const ASYNC: &str = "Async";
-    pub const NEW: &str = "new";
-    pub const HIGH: &str = "High";
-    pub const LOW: &str = "Low";
 }
 
 // ============================================================================

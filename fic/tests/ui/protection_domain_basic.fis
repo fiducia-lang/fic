@@ -1,4 +1,4 @@
 // Test: Basic protection domain
 // Expect: 1 ProtectionDomain named "pd1" with priority=100
 
-ProtectionDomain pd1 = new ProtectionDomain(100);
+ProtectionDomain pd1(100);

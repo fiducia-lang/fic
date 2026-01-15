@@ -23,7 +23,7 @@ use super::lexer::{
 // ============================================================================
 
 /// Parse a memory region declaration
-/// secLabel? 'MemoryRegion' ID '=' 'new' 'MemoryRegion' '(' pageCount (',' pageSize?)? (',' physAddr?)? ')' ';'
+/// secLabel? 'MemoryRegion' ID '(' pageCount (',' pageSize?)? (',' physAddr?)? ')' ';'
 fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
     let sec_label = opt(terminated(
         security_label,
@@ -36,9 +36,6 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
     let name = identifier.parse_next(input)?;
     ws.parse_next(input)?;
 
-    sym("=").parse_next(input)?;
-    kw(keywords::NEW).parse_next(input)?;
-    kw(keywords::MEMORY_REGION).parse_next(input)?;
     sym("(").parse_next(input)?;
 
     let page_count = number.parse_next(input)?;
@@ -67,15 +64,12 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
 }
 
 /// Parse a protection domain declaration
-/// 'ProtectionDomain' ID '=' 'new' 'ProtectionDomain' '(' priority (',' budget?)? (',' period)? ')' ';'
+/// 'ProtectionDomain' ID '(' priority (',' budget?)? (',' period)? ')' ';'
 fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDecl> {
     kw(keywords::PROTECTION_DOMAIN).parse_next(input)?;
     let name = identifier.parse_next(input)?;
     ws.parse_next(input)?;
 
-    sym("=").parse_next(input)?;
-    kw(keywords::NEW).parse_next(input)?;
-    kw(keywords::PROTECTION_DOMAIN).parse_next(input)?;
     sym("(").parse_next(input)?;
 
     let priority = number.map(|n| n as u32).parse_next(input)?;

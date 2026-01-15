@@ -14,8 +14,8 @@ MemoryRegion eth0(10, ,0x5b040000);
 High MemoryRegion eth1(10, ,0x5b050000);
 
 // each PD needs to match the name of a *.fi file.
-ProtectionDomain eth_outer(99, 1000, 100_000);
-ProtectionDomain eth_inner(199);
+ProtectionDomain eth_outer(99, 159, 1000, 100_000);
+ProtectionDomain eth_inner(199, 155);
 ProtectionDomain dd(100);
 
 Chan o2d = eth_outer -> dd

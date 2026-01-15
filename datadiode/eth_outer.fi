@@ -1,12 +1,10 @@
 import "eth.c" as eth
 import "datadiode.fis"
 
-Mapping ring_buffer(&ring_buffer_outer, "rw", false);
-Mapping packet_buffer(&packet_buffer_outer, "rw");
+Mapping ring_buffer(ring_buffer_outer, "rw", false);
+Mapping packet_buffer(packet_buffer_outer, "rw");
 
-Mapping eth_register(&eth0, "rw", false);
-
-irq(159); 
+Mapping eth_register(eth0, "rw", false);
 
 externstruct regs *eth;
 struct rbd *rbd;
@@ -65,7 +63,7 @@ Process:{
         [ ] [eir & (1 << 27)] Skip
         [ ] otherwise -> Skip; 
         
-        irq!Ack(159) -> Skip;
+        irq!159 -> Skip;
 
     Handle_rx():
         uint16 flags = rbd[rbd_index].flags; // Get buffer status flags

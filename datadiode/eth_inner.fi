@@ -1,12 +1,10 @@
 import "eth.c" as eth
 import "datadiode.fis"
 
-High Mapping ring_buffer(&ring_buffer_inner, "rw", false);
-High Mapping packet_buffer(&packet_buffer_inner, "rw");
+High Mapping ring_buffer(ring_buffer_inner, "rw", false);
+High Mapping packet_buffer(packet_buffer_inner, "rw");
 
-Mapping eth_register(&eth1, "rw", false); 
-
-irq(155);
+Mapping eth_register(eth1, "rw", false); 
 
 //these should belong to eth.c and should be imported here
 struct regs *eth;

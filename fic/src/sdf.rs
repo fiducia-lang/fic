@@ -2,9 +2,7 @@
 //!
 //! This module defines the internal representation (IR) of Fiducia systems,
 //! mirroring the seL4 Microkit system description format.
-
 use serde::{Deserialize, Serialize};
-use std::fmt;
 
 /// Page sizes supported by seL4
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,41 +67,6 @@ impl Permission {
     }
 }
 
-/// Security labels for information flow control
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum SecurityLabel {
-    Low,
-    High,
-}
-
-impl SecurityLabel {
-    /// Check if information can flow from self to target
-    /// Low → Low: OK, Low → High: OK (upward flow is safe)
-    /// High → High: OK, High → Low: ERROR (information leak)
-    pub fn flows_to(&self, target: &SecurityLabel) -> bool {
-        match (self, target) {
-            (SecurityLabel::Low, _) => true,
-            (SecurityLabel::High, SecurityLabel::High) => true,
-            (SecurityLabel::High, SecurityLabel::Low) => false,
-        }
-    }
-}
-
-impl Default for SecurityLabel {
-    fn default() -> Self {
-        SecurityLabel::Low
-    }
-}
-
-impl fmt::Display for SecurityLabel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SecurityLabel::Low => write!(f, "Low"),
-            SecurityLabel::High => write!(f, "High"),
-        }
-    }
-}
-
 /// IRQ trigger type
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IrqTrigger {
@@ -151,7 +114,7 @@ pub struct MemoryRegion {
     pub page_count: u64,
     pub page_size: PageSize,
     pub phys_addr: Option<u64>,
-    pub security_level: SecurityLabel,
+    //pub security_level: SecurityLabel,
 }
 
 impl MemoryRegion {
@@ -160,14 +123,14 @@ impl MemoryRegion {
         page_count: u64,
         page_size: PageSize,
         phys_addr: Option<u64>,
-        security_level: SecurityLabel,
+        //security_level: SecurityLabel,
     ) -> Self {
         Self {
             name,
             page_count,
             page_size,
             phys_addr,
-            security_level,
+            //security_level,
         }
     }
 
@@ -184,7 +147,7 @@ pub struct Mapping {
     pub vaddr: u64,
     pub perms: Permission,
     pub cached: bool,
-    pub security_level: Option<SecurityLabel>,
+    //pub security_level: Option<SecurityLabel>,
 }
 
 /// IRQ
@@ -259,15 +222,15 @@ impl ProtectionDomain {
     }
 }
 
-/// System (top-level structure)
+/// System Description File (SDF) (top-level structure)
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct System {
+pub struct SDF {
     pub memory_regions: Vec<MemoryRegion>,
     pub protection_domains: Vec<ProtectionDomain>,
     pub channels: Vec<Channel>,
 }
 
-impl System {
+impl SDF {
     pub fn new() -> Self {
         Self {
             memory_regions: Vec::new(),
@@ -277,7 +240,7 @@ impl System {
     }
 }
 
-impl Default for System {
+impl Default for SDF {
     fn default() -> Self {
         Self::new()
     }
@@ -309,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn test_security_label_flows_to() {
+/*     fn test_security_label_flows_to() {
         // Low → Low: OK
         assert!(SecurityLabel::Low.flows_to(&SecurityLabel::Low));
         // Low → High: OK (upward flow)
@@ -318,7 +281,7 @@ mod tests {
         assert!(SecurityLabel::High.flows_to(&SecurityLabel::High));
         // High → Low: ERROR (information leak)
         assert!(!SecurityLabel::High.flows_to(&SecurityLabel::Low));
-    }
+    } */
 
     #[test]
     fn test_memory_region_size() {
@@ -327,7 +290,7 @@ mod tests {
             10,
             PageSize::Small,
             None,
-            SecurityLabel::Low,
+            //SecurityLabel::Low,
         );
         assert_eq!(mr.size(), 10 * 0x1000);
 
@@ -336,7 +299,7 @@ mod tests {
             5,
             PageSize::Large,
             None,
-            SecurityLabel::High,
+            //SecurityLabel::High,
         );
         assert_eq!(mr_large.size(), 5 * 0x200000);
     }

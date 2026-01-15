@@ -2,24 +2,23 @@
 //!
 //! Tests are loaded from fixture files in tests/ui/
 
-use fic::parser::{parse, ChannelKind, Declaration};
-use fic::sdf::SecurityLabel;
+use fic::parser::{parse, ChannelKind, Declaration, SecurityLabel};
 use std::fs;
 use std::path::Path;
 
 /// Helper to load a fixture file
-fn load_fixture(name: &str) -> String {
+fn load_tests(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("ui")
         .join(name);
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("Failed to load fixture {}: {}", name, e))
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("Failed to load test {}: {}", name, e))
 }
 
 /// Helper to parse a fixture file
-fn parse_test_file(name: &str) -> fic::parser::Program {
-    let content = load_fixture(name);
-    parse(&content).unwrap_or_else(|e| panic!("Failed to parse fixture {}: {}", name, e))
+fn parse_test_file(name: &str) -> fic::parser::System {
+    let content = load_tests(name);
+    parse(&content).unwrap_or_else(|e| panic!("Failed to parse ftest {}: {}", name, e))
 }
 
 // ============================================================================
@@ -28,10 +27,10 @@ fn parse_test_file(name: &str) -> fic::parser::Program {
 
 #[test]
 fn test_memory_region_basic() {
-    let program = parse_test_file("memory_region_basic.fis");
-    assert_eq!(program.declarations.len(), 1);
+    let system = parse_test_file("memory_region_basic.fis");
+    assert_eq!(system.declarations.len(), 1);
 
-    if let Declaration::MemoryRegion(mr) = &program.declarations[0] {
+    if let Declaration::MemoryRegion(mr) = &system.declarations[0] {
         assert_eq!(mr.name, "mr1");
         assert_eq!(mr.page_count, 10);
         assert_eq!(mr.page_size, Some(0x1000));
@@ -43,9 +42,9 @@ fn test_memory_region_basic() {
 
 #[test]
 fn test_memory_region_high() {
-    let program = parse_test_file("memory_region_high.fis");
+    let system = parse_test_file("memory_region_high.fis");
 
-    if let Declaration::MemoryRegion(mr) = &program.declarations[0] {
+    if let Declaration::MemoryRegion(mr) = &system.declarations[0] {
         assert_eq!(mr.name, "mr2");
         assert_eq!(mr.security_label, SecurityLabel::High);
         assert_eq!(mr.page_size, Some(0x200000));

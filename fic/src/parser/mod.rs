@@ -11,14 +11,17 @@
 //! - `parser_fis`: Grammar rules for .fis files
 
 pub mod ast;
+pub mod types;
+pub mod infoflow;
 pub mod lexer;
-pub mod parser_fis;
+pub mod system;
 
 // Re-export commonly used types
 pub use ast::{
-    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, Program, ProtectionDomainDecl,
-    SystemDecl,
+    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl,
+    SystemDecl, Program,
 };
-
+// Re-export SecurityLabel type
+pub use infoflow::SecurityLabel;
 // Re-export parse functions
-pub use parser_fis::parse;
+pub use system::parse;

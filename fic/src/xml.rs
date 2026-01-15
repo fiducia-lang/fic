@@ -209,7 +209,7 @@ impl ToXml for ProtectionDomain {
     }
 }
 
-impl ToXml for System {
+impl ToXml for SDF {
     fn to_xml<W: IoWrite>(&self, writer: &mut Writer<W>) -> Result<()> {
         let elem = BytesStart::new("system");
         writer
@@ -246,8 +246,8 @@ impl ToXml for System {
     }
 }
 
-/// Write System to XML file
-pub fn write_system_xml(system: &System, output_path: &str) -> Result<()> {
+/// Write SDF to XML file
+pub fn write_system_xml(sdf: &SDF, output_path: &str) -> Result<()> {
     let file = File::create(output_path)
         .with_context(|| format!("Failed to create output file: {}", output_path))?;
 
@@ -263,7 +263,7 @@ pub fn write_system_xml(system: &System, output_path: &str) -> Result<()> {
         )))
         .context("Failed to write XML declaration")?;
 
-    system.to_xml(&mut writer)?;
+    sdf.to_xml(&mut writer)?;
 
     Ok(())
 }
@@ -280,7 +280,7 @@ mod tests {
             10,
             PageSize::Small,
             Some(0x5b040000),
-            SecurityLabel::Low,
+            //SecurityLabel::Low,
         );
 
         let mut buffer = Vec::new();
@@ -314,16 +314,16 @@ mod tests {
     }
 
     #[test]
-    fn test_system_xml() {
-        let mut system = System::new();
-        system.memory_regions.push(MemoryRegion::new(
+    fn test_sdf_xml() {
+        let mut sdf = SDF::new();
+        sdf.memory_regions.push(MemoryRegion::new(
             "mr1".to_string(),
             1,
             PageSize::Small,
             None,
-            SecurityLabel::Low,
+            //SecurityLabel::Low,
         ));
-        system.protection_domains.push(ProtectionDomain::new(
+        sdf.protection_domains.push(ProtectionDomain::new(
             "pd1".to_string(),
             100,
             "pd1.elf".to_string(),
@@ -333,7 +333,7 @@ mod tests {
 
         let mut buffer = Vec::new();
         let mut writer = Writer::new_with_indent(Cursor::new(&mut buffer), b' ', 2);
-        system.to_xml(&mut writer).unwrap();
+        sdf.to_xml(&mut writer).unwrap();
 
         let xml = String::from_utf8(buffer).unwrap();
         assert!(xml.contains("<system>"));

@@ -2,7 +2,7 @@
 //!
 //! This module defines the Abstract Syntax Tree nodes produced by the parsers.
 
-use crate::sdf::SecurityLabel;
+use super::infoflow::SecurityLabel;
 
 // ============================================================================
 // FIS AST Types (System Description)
@@ -10,7 +10,7 @@ use crate::sdf::SecurityLabel;
 
 /// Parsed FIS program - a collection of declarations
 #[derive(Debug, Clone)]
-pub struct Program {
+pub struct System {
     pub declarations: Vec<Declaration>,
 }
 
@@ -62,4 +62,51 @@ pub enum ChannelKind {
 #[derive(Debug, Clone)]
 pub struct SystemDecl {
     pub pds: Vec<String>,
+}
+
+// ============================================================================
+// FI AST Types (Protection Domain Implementation)
+// ============================================================================
+
+/// Parsed FI module - a protection domain implementation
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub imports: Vec<Import>,
+    pub mappings: Vec<MappingDecl>,
+    pub irqs: Vec<IrqDecl>,
+    pub extern_vars: Vec<ExternVarDecl>,
+    // TODO Phase 2: events and process blocks
+}
+
+/// Import declaration
+#[derive(Debug, Clone)]
+pub enum Import {
+    /// Import a C file with alias: import "eth.c" as eth
+    CFile { path: String, alias: String },
+    /// Import a FIS file: import "datadiode.fis"
+    FisFile { path: String },
+}
+
+/// Mapping declaration: [High|Low] Mapping name(&mem_region, "perms", cached?);
+#[derive(Debug, Clone)]
+pub struct MappingDecl {
+    pub security_label: SecurityLabel,
+    pub name: String,
+    pub mem_region_ref: String,
+    pub perms: String,
+    pub cached: Option<bool>,
+}
+
+/// IRQ declaration: irq(number);
+#[derive(Debug, Clone)]
+pub struct IrqDecl {
+    pub number: u64,
+}
+
+/// External struct variable: [High|Low] extern struct TypeName varname;
+#[derive(Debug, Clone)]
+pub struct ExternVarDecl {
+    pub security_label: SecurityLabel,
+    pub type_name: String,
+    pub var_name: String,
 }

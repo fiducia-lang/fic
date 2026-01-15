@@ -9,6 +9,7 @@ license = "MIT"
 repository = "https://github.com/fiducia-lang/fiducia-lang"
 homepage = "https://github.com/fiducia-lang/fiducia-lang"
 documentation = "https://docs.rs/fic"
+publish = false
 
 [[bin]]
 name = "fic"

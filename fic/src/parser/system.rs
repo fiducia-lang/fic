@@ -6,8 +6,9 @@
 
 use winnow::combinator::{alt, opt, preceded, repeat, terminated};
 use winnow::prelude::*;
-use winnow::token::take_while;
+use serde::{Deserialize, Serialize};
 
+use super::datatypes::Address;
 use super::infoflow::SecurityLabel;
 
 use super::ast::{
@@ -15,22 +16,85 @@ use super::ast::{
     SystemDecl,
 };
 use super::lexer::{
-    hex_number, identifier, kw, number, sym, ws, security_label, PResult,
+    hex_number, identifier, kw, number, sym, ws, PResult,
     keyword, symbol,
 };
+
+use super::infoflow::security_label;
+
+/// Page sizes supported by seL4
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PageSize {
+    Small = 0x1000,   // 4KiB
+    Large = 0x200000, // 2MiB
+}
+
+impl PageSize {
+    pub fn from_hex(value: u64) -> Result<Self, String> {
+        match value {
+            0x1000 => Ok(PageSize::Small),
+            0x200000 => Ok(PageSize::Large),
+            _ => Err(format!("Invalid page size: {:#x}", value)),
+        }
+    }
+
+    pub fn value(&self) -> u64 {
+        *self as u64
+    }
+}
+
+impl Default for PageSize {
+    fn default() -> Self {
+        PageSize::Small
+    }
+}
+
+
+/// Memory access permissions
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Permission {
+    R,
+    RW,
+    RX,
+    RWX,
+    X,
+    WX,
+}
+
+impl Permission {
+    pub fn from_str(s: &str) -> Result<Self, String> {
+        match s.to_lowercase().as_str() {
+            "r" => Ok(Permission::R),
+            "rw" => Ok(Permission::RW),
+            "rx" => Ok(Permission::RX),
+            "rwx" => Ok(Permission::RWX),
+            "x" => Ok(Permission::X),
+            "wx" => Ok(Permission::WX),
+            _ => Err(format!("Invalid permission: {}", s)),
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Permission::R => "r",
+            Permission::RW => "rw",
+            Permission::RX => "rx",
+            Permission::RWX => "rwx",
+            Permission::X => "x",
+            Permission::WX => "wx",
+        }
+    }
+}
 
 // ============================================================================
 // Declaration Parsers
 // ============================================================================
 /// Parse a memory region declaration
-/// secLabel? 'MemoryRegion' ID '(' pageCount (',' pageSize?)? (',' physAddr?)? ')' ';'
+/// secLabel? 'MemoryRegion' ID '(' (pageSize ',')? size (',' physAddr)? ')' ';'
 fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
-    let sec_label = opt(terminated(
-        security_label,
-        take_while(1.., |c: char| c.is_ascii_whitespace()),
-    ))
-    .map(|o| o.unwrap_or(SecurityLabel::Low))
-    .parse_next(input)?;
+    let sec_label = opt(security_label)
+        .map(|o| o.unwrap_or(SecurityLabel::Low))
+        .parse_next(input)?;
 
     kw(keyword::MEMORY_REGION).parse_next(input)?;
     let name = identifier.parse_next(input)?;
@@ -38,17 +102,18 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
 
     sym(symbol::LPAREN).parse_next(input)?;
 
-    let page_count = number.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    // Optional page_size
-    let page_size = opt(preceded(sym(symbol::COMMA), opt(hex_number)))
-        .map(|o| o.flatten())
+    // Optional page_size followed by comma, converted to PageSize enum
+    let page_size = opt(terminated(hex_number, sym(symbol::COMMA)))
+        .map(|o| o.and_then(|n| PageSize::from_hex(n).ok()))
         .parse_next(input)?;
 
-    // Optional phys_addr
-    let phys_addr = opt(preceded(sym(symbol::COMMA), opt(hex_number)))
-        .map(|o| o.flatten())
+    // Size (required), converted to Address
+    let size = hex_number.map(Address::from).parse_next(input)?;
+    ws.parse_next(input)?;
+
+    // Optional phys_addr, converted to Address
+    let phys_addr = opt(preceded(sym(symbol::COMMA), hex_number))
+        .map(|o| o.map(Address::from))
         .parse_next(input)?;
 
     sym(symbol::RPAREN).parse_next(input)?;
@@ -57,8 +122,8 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
     Ok(MemoryRegionDecl {
         security_label: sec_label,
         name,
-        page_count,
         page_size,
+        size,
         phys_addr,
     })
 }
@@ -71,11 +136,11 @@ fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDe
     ws.parse_next(input)?;
 
     sym(symbol::LPAREN).parse_next(input)?;
-    let priority = number.map(|n| n as u32).parse_next(input)?;
+    let priority = number.map(|n| n as u8).parse_next(input)?;
     ws.parse_next(input)?;
 
     // Optional irq (default 0 = no IRQ)
-    let irq = opt(preceded(sym(symbol::COMMA), number.map(|n| n as u32)))
+    let irq = opt(preceded(sym(symbol::COMMA), number.map(|n| n as u8)))
         .map(|o| o.unwrap_or(0))
         .parse_next(input)?;
 

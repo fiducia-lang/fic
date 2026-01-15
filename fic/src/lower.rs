@@ -2,8 +2,9 @@
 
 use crate::allocator::ChannelIdAllocator;
 use crate::parser::{ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl};
+use crate::parser::system::PageSize;
 use crate::sdf::{
-    Channel, ChannelEnd, MemoryRegion, PageSize, ProtectionDomain, SDF,
+    Channel, ChannelEnd, MemoryRegion, ProtectionDomain, SDF,
 };
 /// Lowers a parsed System to the SDF IR
 pub fn lower(system: &System) -> SDF {
@@ -31,16 +32,17 @@ pub fn lower(system: &System) -> SDF {
 }
 
 fn lower_memory_region(sdf: &mut SDF, decl: &MemoryRegionDecl) {
-    let page_size = decl
-        .page_size
-        .and_then(|ps| PageSize::from_hex(ps).ok())
-        .unwrap_or(PageSize::Small);
+    let page_size = decl.page_size.unwrap_or(PageSize::Small);
+
+    // Calculate page_count from size / page_size
+    let size_bytes = decl.size.value();
+    let page_count = size_bytes / page_size.value();
 
     let mr = MemoryRegion::new(
         decl.name.clone(),
-        decl.page_count,
+        page_count,
         page_size,
-        decl.phys_addr,
+        decl.phys_addr.map(|a| a.value()),
         //decl.security_label,
     );
 
@@ -54,7 +56,7 @@ fn lower_protection_domain(sdf: &mut SDF, decl: &ProtectionDomainDecl) {
 
     let pd = ProtectionDomain::new(
         decl.name.clone(),
-        decl.priority,
+        decl.priority as u32,
         program_image,
         budget,
         period,
@@ -96,7 +98,9 @@ mod tests {
 
     #[test]
     fn test_lower_memory_region() {
-        let input = "Low MemoryRegion mr1(10, 0x1000);";
+        // Format: secLabel? MemoryRegion name((pageSize,)? size(, physAddr)?);
+        // Size 0xa000 with default page_size (0x1000) = 10 pages
+        let input = "Low MemoryRegion mr1(0xa000);";
         let program = parse(input).unwrap();
         let system = lower(&program);
 

@@ -8,8 +8,6 @@ use winnow::error::{ContextError, ErrMode, ModalResult};
 use winnow::prelude::*;
 use winnow::token::{literal, take_till, take_while};
 
-use super::infoflow::SecurityLabel;
-
 /// Result type alias for parser functions
 pub type PResult<T> = ModalResult<T, ContextError>;
 
@@ -255,17 +253,4 @@ fn symbol<'i>(sym: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str>
 /// Parse a symbol with surrounding whitespace
 pub fn sym<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
     move |input: &mut &'i str| delimited(ws, symbol(s), ws).parse_next(input)
-}
-
-// ============================================================================
-// Security Labels
-// ============================================================================
-
-/// Parse a security label (High or Low)
-pub fn security_label<'i>(input: &mut &'i str) -> PResult<SecurityLabel> {
-    alt((
-        keyword(keyword::HIGH).value(SecurityLabel::High),
-        keyword(keyword::LOW).value(SecurityLabel::Low),
-    ))
-    .parse_next(input)
 }

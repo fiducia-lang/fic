@@ -1,4 +1,4 @@
-// Test: Memory region without security label (defaults to Low)
+// Test: Memory region without security label (defaults to Low) and no page_size
 // Expect: 1 MemoryRegion named "mr3" with security=Low, no page_size
 
-MemoryRegion mr3(1);
+MemoryRegion mr3(0x1000);

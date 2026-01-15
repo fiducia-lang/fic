@@ -12,7 +12,7 @@
 //! - `program`: Grammar rules for .fi files
 
 pub mod ast;
-pub mod types;
+pub mod datatypes;
 pub mod infoflow;
 pub mod lexer;
 pub mod system;
@@ -23,6 +23,8 @@ pub use ast::{
     ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl,
     SystemDecl, Program, Import, MappingDecl,
 };
+// Re-export data types
+pub use datatypes::Address;
 // Re-export SecurityLabel type
 pub use infoflow::SecurityLabel;
 // Re-export parse functions

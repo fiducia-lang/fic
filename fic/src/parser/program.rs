@@ -4,14 +4,14 @@
 //! which define protection domain implementations including imports,
 //! memory mappings, events, and process definitions.
 
-use winnow::combinator::{alt, opt, preceded, repeat, terminated};
+use winnow::combinator::{alt, opt, preceded, repeat};
 use winnow::prelude::*;
-use winnow::token::take_while;
 
 use super::ast::{Import, MappingDecl, Program};
-use super::infoflow::SecurityLabel;
-use super::lexer::{identifier, kw, security_label, string_literal, sym, ws, PResult};
+use super::infoflow::{security_label, SecurityLabel};
+use super::lexer::{identifier, kw, string_literal, sym, ws, PResult};
 use super::lexer::{keyword, symbol};
+use super::system::Permission;
 
 // ============================================================================
 // Import Parsers
@@ -68,15 +68,12 @@ fn bool_literal<'i>(input: &mut &'i str) -> PResult<bool> {
 }
 
 /// Parse a mapping declaration
-/// [High|Low]? 'Mapping' ID '(' memRegionRef ',' STRING (',' BOOL)? ')' ';'
+/// [High|Low]? 'Mapping' ID '(' memRegion ',' STRING (',' BOOL)? ')' ';'
 fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
     // Optional security label
-    let sec_label = opt(terminated(
-        security_label,
-        take_while(1.., |c: char| c.is_ascii_whitespace()),
-    ))
-    .map(|o| o.unwrap_or(SecurityLabel::Low))
-    .parse_next(input)?;
+    let sec_label = opt(security_label)
+        .map(|o| o.unwrap_or(SecurityLabel::Low))
+        .parse_next(input)?;
 
     kw(keyword::MAPPING).parse_next(input)?;
     let name = identifier.parse_next(input)?;
@@ -84,14 +81,16 @@ fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
 
     sym(symbol::LPAREN).parse_next(input)?;
 
-    // Parse mem_region_ref
-    let mem_region_ref = identifier.parse_next(input)?;
+    // Parse mem_region
+    let mem_region = identifier.parse_next(input)?;
     ws.parse_next(input)?;
 
     sym(symbol::COMMA).parse_next(input)?;
 
-    // Parse permissions string
-    let perms = string_literal.parse_next(input)?;
+    // Parse permissions string and convert to Permission
+    let perms_str = string_literal.parse_next(input)?;
+    let perms = Permission::from_str(&perms_str)
+        .map_err(|_| winnow::error::ErrMode::Backtrack(winnow::error::ContextError::new()))?;
     ws.parse_next(input)?;
 
     // Optional cached parameter
@@ -103,7 +102,7 @@ fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
     Ok(MappingDecl {
         security_label: sec_label,
         name,
-        mem_region_ref,
+        mem_region,
         perms,
         cached,
     })
@@ -151,8 +150,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
     Ok(Program {
         imports,
         mappings,
-        irqs: Vec::new(),        // Deprecated - IRQs now in .fis ProtectionDomain
-        extern_vars: Vec::new(), // Not implemented yet
+        vars: Vec::new(), // TODO: implement variable declarations
     })
 }
 
@@ -205,8 +203,8 @@ mod tests {
         let mut input = input;
         let result = mapping_decl(&mut input).unwrap();
         assert_eq!(result.name, "ring_buffer");
-        assert_eq!(result.mem_region_ref, "ring_buffer_outer");
-        assert_eq!(result.perms, "rw");
+        assert_eq!(result.mem_region, "ring_buffer_outer");
+        assert_eq!(result.perms, Permission::RW);
         assert_eq!(result.cached, Some(false));
         assert_eq!(result.security_label, SecurityLabel::Low);
     }
@@ -217,8 +215,8 @@ mod tests {
         let mut input = input;
         let result = mapping_decl(&mut input).unwrap();
         assert_eq!(result.name, "packet_buffer");
-        assert_eq!(result.mem_region_ref, "packet_buffer_outer");
-        assert_eq!(result.perms, "rw");
+        assert_eq!(result.mem_region, "packet_buffer_outer");
+        assert_eq!(result.perms, Permission::RW);
         assert_eq!(result.cached, None);
     }
 
@@ -297,12 +295,11 @@ import "gpio.c" as gpio
         // Test different permission strings
         let inputs = [
             r#"Mapping m1(region, "r");"#,
-            r#"Mapping m2(region, "w");"#,
-            r#"Mapping m3(region, "rw");"#,
-            r#"Mapping m4(region, "rx");"#,
-            r#"Mapping m5(region, "rwx");"#,
+            r#"Mapping m2(region, "rw");"#,
+            r#"Mapping m3(region, "rx");"#,
+            r#"Mapping m4(region, "rwx");"#,
         ];
-        let expected_perms = ["r", "w", "rw", "rx", "rwx"];
+        let expected_perms = [Permission::R, Permission::RW, Permission::RX, Permission::RWX];
 
         for (input, expected) in inputs.iter().zip(expected_perms.iter()) {
             let mut inp = *input;
@@ -364,6 +361,6 @@ Mapping m2(r2, "r");
         let mut input = input;
         let result = mapping_decl(&mut input).unwrap();
         assert_eq!(result.name, "ring_buffer_outer");
-        assert_eq!(result.mem_region_ref, "memory_region_1");
+        assert_eq!(result.mem_region, "memory_region_1");
     }
 }

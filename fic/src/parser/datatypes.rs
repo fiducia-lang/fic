@@ -1,11 +1,47 @@
 use std::fmt;
-//use num_bigint::BigUint;
-//use num_bigint::BigInt;
+use serde::{Deserialize, Serialize};
 
 /// Type system for the Fiducia language
 ///
 /// This module defines the core type representations used throughout the parser,
-/// including primitive types, pointer types, and composite types.
+/// including primitive types, pointer types, and address types.
+
+// ============================================================================
+// Address Type
+// ============================================================================
+
+/// Address type for pointers and memory addresses
+/// Parsed from hex literals (e.g., 0x1000)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Address(u64);
+
+impl Address {
+    pub fn new(value: u64) -> Self {
+        Address(value)
+    }
+
+    pub fn value(&self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:#x}", self.0)
+    }
+}
+
+impl From<u64> for Address {
+    fn from(value: u64) -> Self {
+        Address(value)
+    }
+}
+
+impl From<Address> for u64 {
+    fn from(addr: Address) -> Self {
+        addr.0
+    }
+}
 
 // ============================================================================
 // Data Types
@@ -31,8 +67,7 @@ pub enum PrimitiveType {
 
     // Pointer types
     Void,
-    Ptr,
-    
+    //Ptr,
 }
 
 impl PrimitiveType {
@@ -45,7 +80,7 @@ impl PrimitiveType {
             PrimitiveType::Int64 | PrimitiveType::UInt64 => Some(8),
             PrimitiveType::Int | PrimitiveType::UInt => None, // arbitrary size
             PrimitiveType::Bool => Some(1),
-            PrimitiveType::Ptr => Some(std::mem::size_of::<usize>()),
+            //PrimitiveType::Ptr => Some(std::mem::size_of::<usize>()),
             PrimitiveType::Void => None,
         }
     }
@@ -71,7 +106,6 @@ impl fmt::Display for PrimitiveType {
             PrimitiveType::UInt64 => write!(f, "uint64"),
             PrimitiveType::Void => write!(f, "void"),
             PrimitiveType::Bool => write!(f, "bool"),
-            PrimitiveType::Ptr => write!(f, "ptr"),
         }
     }
 }
@@ -108,4 +142,3 @@ impl fmt::Display for Type {
         }
     }
 }
-

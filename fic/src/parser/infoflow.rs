@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+use super::lexer::{keyword, kw, PResult};
+use winnow::{Parser, combinator::alt};
+
 // ============================================================================
 // Security Labels
 // ============================================================================
@@ -36,4 +39,17 @@ impl fmt::Display for SecurityLabel {
             SecurityLabel::High => write!(f, "High"),
         }
     }
+}
+
+// ============================================================================
+// Security Labels Parser
+// ============================================================================
+
+/// Parse a security label (High or Low)
+pub fn security_label<'i>(input: &mut &'i str) -> PResult<SecurityLabel> {
+    alt((
+        kw(keyword::HIGH).value(SecurityLabel::High),
+        kw(keyword::LOW).value(SecurityLabel::Low),
+    ))
+    .parse_next(input)
 }

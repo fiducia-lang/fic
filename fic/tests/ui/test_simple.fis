@@ -1,8 +1,8 @@
-Low MemoryRegion eth_outer_input(1, 0x200000);
-Low MemoryRegion eth_outer_output(1, 0x200000);
+Low MemoryRegion eth_outer_input(0x200000, 0x200000);
+Low MemoryRegion eth_outer_output(0x200000, 0x200000);
 
-High MemoryRegion eth_inner_input(1, 0x200000);
-High MemoryRegion eth_inner_output(1, 0x200000);
+High MemoryRegion eth_inner_input(0x200000, 0x200000);
+High MemoryRegion eth_inner_output(0x200000, 0x200000);
 
 ProtectionDomain eth_outer(100);
 ProtectionDomain dd(150);

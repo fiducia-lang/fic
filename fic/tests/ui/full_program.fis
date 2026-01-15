@@ -2,11 +2,11 @@
 // Expect: 4 MemoryRegions, 3 ProtectionDomains, 2 Channels, 1 System
 
 // Memory regions with security labels
-Low MemoryRegion eth_outer_input(1, 0x200000);
-Low MemoryRegion eth_outer_output(1, 0x200000);
+Low MemoryRegion eth_outer_input(0x200000, 0x200000);
+Low MemoryRegion eth_outer_output(0x200000, 0x200000);
 
-High MemoryRegion eth_inner_input(1, 0x200000);
-High MemoryRegion eth_inner_output(1, 0x200000);
+High MemoryRegion eth_inner_input(0x200000, 0x200000);
+High MemoryRegion eth_inner_output(0x200000, 0x200000);
 
 // Protection domains with different priorities
 ProtectionDomain eth_outer(100);

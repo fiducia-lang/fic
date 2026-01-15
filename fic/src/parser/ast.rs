@@ -2,7 +2,9 @@
 //!
 //! This module defines the Abstract Syntax Tree nodes produced by the parsers.
 
+use super::system::{PageSize, Permission};
 use super::infoflow::SecurityLabel;
+use super::datatypes::{Address, Type};
 
 // ============================================================================
 // FIS AST Types (System Description)
@@ -28,17 +30,17 @@ pub enum Declaration {
 pub struct MemoryRegionDecl {
     pub security_label: SecurityLabel,
     pub name: String,
-    pub page_count: u64,
-    pub page_size: Option<u64>,
-    pub phys_addr: Option<u64>,
+    pub size: Address,
+    pub page_size: Option<PageSize>,
+    pub phys_addr: Option<Address>,
 }
 
 /// Protection domain declaration
 #[derive(Debug, Clone)]
 pub struct ProtectionDomainDecl {
     pub name: String,
-    pub priority: u32,
-    pub irq: u32,
+    pub priority: u8,
+    pub irq: u8,
     pub budget: Option<u32>,
     pub period: Option<u32>,
 }
@@ -74,8 +76,7 @@ pub struct SystemDecl {
 pub struct Program {
     pub imports: Vec<Import>,
     pub mappings: Vec<MappingDecl>,
-    pub irqs: Vec<IrqDecl>,
-    pub extern_vars: Vec<ExternVarDecl>,
+    pub vars: Vec<VarDecl>,
     // TODO Phase 2: events and process blocks
 }
 
@@ -88,26 +89,19 @@ pub enum Import {
     FisFile { path: String },
 }
 
-/// Mapping declaration: [High|Low] Mapping name(&mem_region, "perms", cached?);
+/// Mapping declaration: [High|Low] Mapping name(mem_region, "perms", cached?);
 #[derive(Debug, Clone)]
 pub struct MappingDecl {
     pub security_label: SecurityLabel,
     pub name: String,
-    pub mem_region_ref: String,
-    pub perms: String,
+    pub mem_region: String,
+    pub perms: Permission,
     pub cached: Option<bool>,
 }
 
-/// IRQ declaration: irq(number);
+/// Global variable: TypeName varname;
 #[derive(Debug, Clone)]
-pub struct IrqDecl {
-    pub number: u64,
-}
-
-/// External struct variable: [High|Low] extern struct TypeName varname;
-#[derive(Debug, Clone)]
-pub struct ExternVarDecl {
-    pub security_label: SecurityLabel,
-    pub type_name: String,
+pub struct VarDecl {
+    pub type_name: Type,
     pub var_name: String,
 }

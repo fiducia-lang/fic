@@ -3,6 +3,7 @@
 //! Tests are loaded from fixture files in tests/ui/
 
 use fic::parser::{parse_program, Import, SecurityLabel};
+use fic::parser::system::Permission;
 use std::fs;
 use std::path::Path;
 
@@ -77,8 +78,8 @@ fn test_mapping_basic() {
     assert_eq!(program.mappings.len(), 3);
 
     assert_eq!(program.mappings[0].name, "ring_buffer");
-    assert_eq!(program.mappings[0].mem_region_ref, "ring_buffer_region");
-    assert_eq!(program.mappings[0].perms, "rw");
+    assert_eq!(program.mappings[0].mem_region, "ring_buffer_region");
+    assert_eq!(program.mappings[0].perms, Permission::RW);
     assert_eq!(program.mappings[0].cached, None);
 
     assert_eq!(program.mappings[1].name, "packet_buffer");
@@ -108,11 +109,11 @@ fn test_mapping_permissions() {
     let program = parse_test_file("mapping_permissions.fi");
     assert_eq!(program.mappings.len(), 5);
 
-    assert_eq!(program.mappings[0].perms, "r");
-    assert_eq!(program.mappings[1].perms, "w");
-    assert_eq!(program.mappings[2].perms, "rw");
-    assert_eq!(program.mappings[3].perms, "rx");
-    assert_eq!(program.mappings[4].perms, "rwx");
+    assert_eq!(program.mappings[0].perms, Permission::R);
+    assert_eq!(program.mappings[1].perms, Permission::RW);
+    assert_eq!(program.mappings[2].perms, Permission::RW);
+    assert_eq!(program.mappings[3].perms, Permission::RX);
+    assert_eq!(program.mappings[4].perms, Permission::RWX);
 }
 
 // ============================================================================

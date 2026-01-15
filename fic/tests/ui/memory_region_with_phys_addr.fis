@@ -1,4 +1,4 @@
 // Test: Memory region with physical address
 // Expect: 1 MemoryRegion with phys_addr=0x40000000
 
-MemoryRegion mr4(1, 0x1000, 0x40000000);
+MemoryRegion mr4(0x1000, 0x1000, 0x40000000);

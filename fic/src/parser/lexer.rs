@@ -40,7 +40,7 @@ pub mod keyword {
     pub const IMPORT: &str = "import";
     pub const AS: &str = "as";
     pub const MAPPING: &str = "Mapping";
-    pub const IRQ: &str = "irq"; // TODO: declare it with Protection domain?
+    pub const IRQ: &str = "irq";  // a special channel, hardware interrupt request
     // pub const EXTERN: &str = "extern";
     pub const STRUCT: &str = "struct";
     pub const EVENTS: &str = "Events";
@@ -228,7 +228,7 @@ pub fn string_literal<'i>(input: &mut &'i str) -> PResult<String> {
 // ============================================================================
 
 /// Parse a keyword, ensuring it's not followed by alphanumeric chars
-pub fn keyword<'i>(kw: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
+fn keyword<'i>(kw: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
     move |input: &mut &'i str| {
         let result = literal(kw).parse_next(input)?;
         // Ensure not followed by alphanumeric or underscore
@@ -249,17 +249,9 @@ pub fn kw<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
 // ============================================================================
 // Symbol Utilities
 // ============================================================================
-pub fn symbol<'i>(sym: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
-    move |input: &mut &'i str| {
-        let result = literal(sym).parse_next(input)?;
-        // Ensure not followed by alphanumeric or underscore
-        if let Some(c) = input.chars().next() {
-            if c.is_ascii_alphanumeric() || c == '_' {
-                return Err(ErrMode::Backtrack(ContextError::new()));
-            }
-        }
-        Ok(result)
-    }
+/// Parse a symbol (punctuation) - no check for following characters
+fn symbol<'i>(sym: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
+    move |input: &mut &'i str| literal(sym).parse_next(input)
 }
 
 /// Parse a symbol with surrounding whitespace

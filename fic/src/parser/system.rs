@@ -15,7 +15,8 @@ use super::ast::{
     SystemDecl,
 };
 use super::lexer::{
-    hex_number, identifier, keyword, symbol, kw, number, sym, ws, security_label, PResult,
+    hex_number, identifier, kw, number, sym, ws, security_label, PResult,
+    keyword, symbol,
 };
 
 // ============================================================================
@@ -63,7 +64,7 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
 }
 
 /// Parse a protection domain declaration
-/// 'ProtectionDomain' ID '(' priority (',' budget?)? (',' period)? ')' ';'
+/// 'ProtectionDomain' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
 fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDecl> {
     kw(keyword::PROTECTION_DOMAIN).parse_next(input)?;
     let name = identifier.parse_next(input)?;
@@ -73,10 +74,13 @@ fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDe
     let priority = number.map(|n| n as u32).parse_next(input)?;
     ws.parse_next(input)?;
 
-    // Optional budget
-    let budget = opt(preceded(sym(symbol::COMMA), opt(number.map(|n| n as u32))))
-        .map(|o| o.flatten())
+    // Optional irq (default 0 = no IRQ)
+    let irq = opt(preceded(sym(symbol::COMMA), number.map(|n| n as u32)))
+        .map(|o| o.unwrap_or(0))
         .parse_next(input)?;
+
+    // Optional budget
+    let budget = opt(preceded(sym(symbol::COMMA), number.map(|n| n as u32))).parse_next(input)?;
 
     // Optional period
     let period = opt(preceded(sym(symbol::COMMA), number.map(|n| n as u32))).parse_next(input)?;
@@ -87,6 +91,7 @@ fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDe
     Ok(ProtectionDomainDecl {
         name,
         priority,
+        irq,
         budget,
         period,
     })

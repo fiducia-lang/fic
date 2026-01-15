@@ -2,26 +2,29 @@
 //!
 //! This module provides parsers for Fiducia language files:
 //! - `.fis` files: System description (memory regions, protection domains, channels)
-//! - `.fi` files: Program implementation (to be implemented)
+//! - `.fi` files: Program implementation (imports, mappings, IRQs)
 //!
 //! # Module Organization
 //!
 //! - `ast`: Abstract Syntax Tree type definitions
 //! - `lexer`: Shared lexer primitives (keywords, tokens, identifiers, comments)
-//! - `parser_fis`: Grammar rules for .fis files
+//! - `system`: Grammar rules for .fis files
+//! - `program`: Grammar rules for .fi files
 
 pub mod ast;
 pub mod types;
 pub mod infoflow;
 pub mod lexer;
 pub mod system;
+pub mod program;
 
 // Re-export commonly used types
 pub use ast::{
     ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl,
-    SystemDecl, Program,
+    SystemDecl, Program, Import, MappingDecl,
 };
 // Re-export SecurityLabel type
 pub use infoflow::SecurityLabel;
 // Re-export parse functions
 pub use system::parse;
+pub use program::parse as parse_program;

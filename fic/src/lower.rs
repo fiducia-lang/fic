@@ -108,7 +108,8 @@ mod tests {
 
     #[test]
     fn test_lower_protection_domain() {
-        let input = "ProtectionDomain pd1(100, 1000, 100000);";
+        // Format: ProtectionDomain name(priority, irq, budget, period);
+        let input = "ProtectionDomain pd1(100, 159, 1000, 100000);";
         let program = parse(input).unwrap();
         let system = lower(&program);
 

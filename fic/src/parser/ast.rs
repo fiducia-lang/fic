@@ -38,6 +38,7 @@ pub struct MemoryRegionDecl {
 pub struct ProtectionDomainDecl {
     pub name: String,
     pub priority: u32,
+    pub irq: u32,
     pub budget: Option<u32>,
     pub period: Option<u32>,
 }

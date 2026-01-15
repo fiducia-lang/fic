@@ -2,18 +2,16 @@
 //!
 //! This module implements the grammar rules for parsing .fi files,
 //! which define protection domain implementations including imports,
-//! memory mappings, IRQs, events, and process definitions.
+//! memory mappings, events, and process definitions.
 
 use winnow::combinator::{alt, opt, preceded, repeat, terminated};
 use winnow::prelude::*;
-use winnow::token::{literal, take_while};
+use winnow::token::take_while;
 
-use super::ast::{Import, IrqDecl, MappingDecl, Program};
+use super::ast::{Import, MappingDecl, Program};
 use super::infoflow::SecurityLabel;
-use super::lexer::{
-    hex_number, identifier, keyword, kw, number, security_label, string_literal, sym, ws, PResult,
-};
-use super::lexer::{keyword as kwd, symbol};
+use super::lexer::{identifier, kw, security_label, string_literal, sym, ws, PResult};
+use super::lexer::{keyword, symbol};
 
 // ============================================================================
 // Import Parsers
@@ -22,10 +20,10 @@ use super::lexer::{keyword as kwd, symbol};
 /// Parse a C file import with alias
 /// 'import' STRING 'as' ID
 fn import_c_file<'i>(input: &mut &'i str) -> PResult<Import> {
-    kw(kwd::IMPORT).parse_next(input)?;
+    kw(keyword::IMPORT).parse_next(input)?;
     let path = string_literal.parse_next(input)?;
     ws.parse_next(input)?;
-    kw(kwd::AS).parse_next(input)?;
+    kw(keyword::AS).parse_next(input)?;
     let alias = identifier.parse_next(input)?;
     ws.parse_next(input)?;
 
@@ -35,7 +33,7 @@ fn import_c_file<'i>(input: &mut &'i str) -> PResult<Import> {
 /// Parse a FIS file import (no alias)
 /// 'import' STRING (ending with .fis)
 fn import_fis_file<'i>(input: &mut &'i str) -> PResult<Import> {
-    kw(kwd::IMPORT).parse_next(input)?;
+    kw(keyword::IMPORT).parse_next(input)?;
     let path = string_literal.parse_next(input)?;
     ws.parse_next(input)?;
 
@@ -63,14 +61,14 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
 /// Parse a boolean literal (true/false)
 fn bool_literal<'i>(input: &mut &'i str) -> PResult<bool> {
     alt((
-        keyword(kwd::TRUE).value(true),
-        keyword(kwd::FALSE).value(false),
+        kw(keyword::TRUE).value(true),
+        kw(keyword::FALSE).value(false),
     ))
     .parse_next(input)
 }
 
 /// Parse a mapping declaration
-/// [High|Low]? 'Mapping' ID '(' '&' memRegionRef ',' STRING (',' BOOL)? ')' ';'
+/// [High|Low]? 'Mapping' ID '(' memRegionRef ',' STRING (',' BOOL)? ')' ';'
 fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
     // Optional security label
     let sec_label = opt(terminated(
@@ -80,14 +78,13 @@ fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
     .map(|o| o.unwrap_or(SecurityLabel::Low))
     .parse_next(input)?;
 
-    kw(kwd::MAPPING).parse_next(input)?;
+    kw(keyword::MAPPING).parse_next(input)?;
     let name = identifier.parse_next(input)?;
     ws.parse_next(input)?;
 
     sym(symbol::LPAREN).parse_next(input)?;
 
-    // Parse &mem_region_ref
-    sym(symbol::ADDRESS_OF).parse_next(input)?;
+    // Parse mem_region_ref
     let mem_region_ref = identifier.parse_next(input)?;
     ws.parse_next(input)?;
 
@@ -113,23 +110,6 @@ fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
 }
 
 // ============================================================================
-// IRQ Parser
-// ============================================================================
-
-/// Parse an IRQ declaration
-/// 'irq' '(' NUMBER ')' ';'
-fn irq_decl<'i>(input: &mut &'i str) -> PResult<IrqDecl> {
-    kw(kwd::IRQ).parse_next(input)?;
-    sym(symbol::LPAREN).parse_next(input)?;
-    let num = number.parse_next(input)?;
-    ws.parse_next(input)?;
-    sym(symbol::RPAREN).parse_next(input)?;
-    sym(symbol::SEMICOLON).parse_next(input)?;
-
-    Ok(IrqDecl { number: num })
-}
-
-// ============================================================================
 // Program Item Parser
 // ============================================================================
 
@@ -137,7 +117,6 @@ fn irq_decl<'i>(input: &mut &'i str) -> PResult<IrqDecl> {
 enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
-    Irq(IrqDecl),
 }
 
 /// Parse a single program item
@@ -146,7 +125,6 @@ fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
     alt((
         import_decl.map(ProgramItem::Import),
         mapping_decl.map(ProgramItem::Mapping),
-        irq_decl.map(ProgramItem::Irq),
     ))
     .parse_next(input)
 }
@@ -162,20 +140,18 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
 
     let mut imports = Vec::new();
     let mut mappings = Vec::new();
-    let mut irqs = Vec::new();
 
     for item in items {
         match item {
             ProgramItem::Import(i) => imports.push(i),
             ProgramItem::Mapping(m) => mappings.push(m),
-            ProgramItem::Irq(irq) => irqs.push(irq),
         }
     }
 
     Ok(Program {
         imports,
         mappings,
-        irqs,
+        irqs: Vec::new(),        // Deprecated - IRQs now in .fis ProtectionDomain
         extern_vars: Vec::new(), // Not implemented yet
     })
 }
@@ -225,7 +201,7 @@ mod tests {
 
     #[test]
     fn test_parse_mapping_with_cached() {
-        let input = r#"Mapping ring_buffer(&ring_buffer_outer, "rw", false);"#;
+        let input = r#"Mapping ring_buffer(ring_buffer_outer, "rw", false);"#;
         let mut input = input;
         let result = mapping_decl(&mut input).unwrap();
         assert_eq!(result.name, "ring_buffer");
@@ -237,7 +213,7 @@ mod tests {
 
     #[test]
     fn test_parse_mapping_without_cached() {
-        let input = r#"Mapping packet_buffer(&packet_buffer_outer, "rw");"#;
+        let input = r#"Mapping packet_buffer(packet_buffer_outer, "rw");"#;
         let mut input = input;
         let result = mapping_decl(&mut input).unwrap();
         assert_eq!(result.name, "packet_buffer");
@@ -248,19 +224,11 @@ mod tests {
 
     #[test]
     fn test_parse_mapping_with_security_label() {
-        let input = r#"High Mapping secret_buffer(&secret_region, "r");"#;
+        let input = r#"High Mapping secret_buffer(secret_region, "r");"#;
         let mut input = input;
         let result = mapping_decl(&mut input).unwrap();
         assert_eq!(result.name, "secret_buffer");
         assert_eq!(result.security_label, SecurityLabel::High);
-    }
-
-    #[test]
-    fn test_parse_irq() {
-        let input = "irq(159);";
-        let mut input = input;
-        let result = irq_decl(&mut input).unwrap();
-        assert_eq!(result.number, 159);
     }
 
     #[test]
@@ -269,14 +237,11 @@ mod tests {
 import "eth.c" as eth
 import "datadiode.fis"
 
-Mapping ring_buffer(&ring_buffer_outer, "rw", false);
-Mapping packet_buffer(&packet_buffer_outer, "rw");
-
-irq(159);
+Mapping ring_buffer(ring_buffer_outer, "rw", false);
+Mapping packet_buffer(packet_buffer_outer, "rw");
 "#;
         let result = parse(input).unwrap();
         assert_eq!(result.imports.len(), 2);
         assert_eq!(result.mappings.len(), 2);
-        assert_eq!(result.irqs.len(), 1);
     }
 }

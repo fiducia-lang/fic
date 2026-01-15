@@ -3,7 +3,7 @@
 //! This module defines the internal representation (IR) of Fiducia systems,
 //! mirroring the seL4 Microkit system description format.
 use serde::{Deserialize, Serialize};
-use crate::parser::system::{PageSize, Permission};
+use crate::parser::datatypes::{PageSize, Permission};
 
 /// IRQ trigger type
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

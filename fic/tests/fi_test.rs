@@ -2,8 +2,7 @@
 //!
 //! Tests are loaded from fixture files in tests/ui/
 
-use fic::parser::{parse_program, Import, SecurityLabel};
-use fic::parser::system::Permission;
+use fic::parser::{parse_program, Import, Permission, SecurityLabel};
 use std::fs;
 use std::path::Path;
 
@@ -80,13 +79,13 @@ fn test_mapping_basic() {
     assert_eq!(program.mappings[0].name, "ring_buffer");
     assert_eq!(program.mappings[0].mem_region, "ring_buffer_region");
     assert_eq!(program.mappings[0].perms, Permission::RW);
-    assert_eq!(program.mappings[0].cached, None);
+    assert_eq!(program.mappings[0].cached, false); // default
 
     assert_eq!(program.mappings[1].name, "packet_buffer");
-    assert_eq!(program.mappings[1].cached, Some(false));
+    assert_eq!(program.mappings[1].cached, false);
 
     assert_eq!(program.mappings[2].name, "eth_register");
-    assert_eq!(program.mappings[2].cached, Some(true));
+    assert_eq!(program.mappings[2].cached, true);
 }
 
 #[test]

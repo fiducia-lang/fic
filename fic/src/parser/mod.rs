@@ -11,6 +11,7 @@
 //! - `system`: Grammar rules for .fis files
 //! - `program`: Grammar rules for .fi files
 
+pub mod error;
 pub mod ast;
 pub mod datatypes;
 pub mod infoflow;
@@ -24,7 +25,7 @@ pub use ast::{
     SystemDecl, Program, Import, MappingDecl,
 };
 // Re-export data types
-pub use datatypes::Address;
+pub use datatypes::{Address, PageSize, Permission};
 // Re-export SecurityLabel type
 pub use infoflow::SecurityLabel;
 // Re-export parse functions

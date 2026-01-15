@@ -1,7 +1,7 @@
 //! XML generation for System Description Format (SDF)
 
 use crate::sdf::*;
-use crate::parser::system::PageSize;
+use crate::parser::datatypes::PageSize;
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::Writer;

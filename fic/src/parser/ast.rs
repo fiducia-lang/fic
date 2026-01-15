@@ -2,9 +2,8 @@
 //!
 //! This module defines the Abstract Syntax Tree nodes produced by the parsers.
 
-use super::system::{PageSize, Permission};
+use super::datatypes::{Address, PageSize, Permission, Type};
 use super::infoflow::SecurityLabel;
-use super::datatypes::{Address, Type};
 
 // ============================================================================
 // FIS AST Types (System Description)
@@ -31,7 +30,7 @@ pub struct MemoryRegionDecl {
     pub security_label: SecurityLabel,
     pub name: String,
     pub size: Address,
-    pub page_size: Option<PageSize>,
+    pub page_size: PageSize,
     pub phys_addr: Option<Address>,
 }
 
@@ -96,7 +95,7 @@ pub struct MappingDecl {
     pub name: String,
     pub mem_region: String,
     pub perms: Permission,
-    pub cached: Option<bool>,
+    pub cached: bool,
 }
 
 /// Global variable: TypeName varname;

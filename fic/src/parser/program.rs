@@ -8,10 +8,10 @@ use winnow::combinator::{alt, opt, preceded, repeat};
 use winnow::prelude::*;
 
 use super::ast::{Import, MappingDecl, Program};
+use super::datatypes::Permission;
 use super::infoflow::{security_label, SecurityLabel};
 use super::lexer::{identifier, kw, string_literal, sym, ws, PResult};
 use super::lexer::{keyword, symbol};
-use super::system::Permission;
 
 // ============================================================================
 // Import Parsers
@@ -93,8 +93,10 @@ fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
         .map_err(|_| winnow::error::ErrMode::Backtrack(winnow::error::ContextError::new()))?;
     ws.parse_next(input)?;
 
-    // Optional cached parameter
-    let cached = opt(preceded(sym(symbol::COMMA), bool_literal)).parse_next(input)?;
+    // Optional cached parameter (defaults to false)
+    let cached = opt(preceded(sym(symbol::COMMA), bool_literal))
+        .map(|o| o.unwrap_or(false))
+        .parse_next(input)?;
 
     sym(symbol::RPAREN).parse_next(input)?;
     sym(symbol::SEMICOLON).parse_next(input)?;
@@ -205,7 +207,7 @@ mod tests {
         assert_eq!(result.name, "ring_buffer");
         assert_eq!(result.mem_region, "ring_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
-        assert_eq!(result.cached, Some(false));
+        assert_eq!(result.cached, false);
         assert_eq!(result.security_label, SecurityLabel::Low);
     }
 
@@ -217,7 +219,7 @@ mod tests {
         assert_eq!(result.name, "packet_buffer");
         assert_eq!(result.mem_region, "packet_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
-        assert_eq!(result.cached, None);
+        assert_eq!(result.cached, false);
     }
 
     #[test]
@@ -313,7 +315,7 @@ import "gpio.c" as gpio
         let input = r#"Mapping buffer(region, "rw", true);"#;
         let mut input = input;
         let result = mapping_decl(&mut input).unwrap();
-        assert_eq!(result.cached, Some(true));
+        assert_eq!(result.cached, true);
     }
 
     #[test]

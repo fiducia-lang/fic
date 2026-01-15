@@ -6,10 +6,10 @@
 
 use winnow::combinator::{alt, opt, preceded, repeat, terminated};
 use winnow::prelude::*;
-use serde::{Deserialize, Serialize};
 
-use super::datatypes::Address;
+use super::datatypes::{Address, PageSize};
 use super::infoflow::SecurityLabel;
+use super::error::ParseError;
 
 use super::ast::{
     ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl,
@@ -21,70 +21,6 @@ use super::lexer::{
 };
 
 use super::infoflow::security_label;
-
-/// Page sizes supported by seL4
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PageSize {
-    Small = 0x1000,   // 4KiB
-    Large = 0x200000, // 2MiB
-}
-
-impl PageSize {
-    pub fn from_hex(value: u64) -> Result<Self, String> {
-        match value {
-            0x1000 => Ok(PageSize::Small),
-            0x200000 => Ok(PageSize::Large),
-            _ => Err(format!("Invalid page size: {:#x}", value)),
-        }
-    }
-
-    pub fn value(&self) -> u64 {
-        *self as u64
-    }
-}
-
-impl Default for PageSize {
-    fn default() -> Self {
-        PageSize::Small
-    }
-}
-
-
-/// Memory access permissions
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Permission {
-    R,
-    RW,
-    RX,
-    RWX,
-    X,
-    WX,
-}
-
-impl Permission {
-    pub fn from_str(s: &str) -> Result<Self, String> {
-        match s.to_lowercase().as_str() {
-            "r" => Ok(Permission::R),
-            "rw" => Ok(Permission::RW),
-            "rx" => Ok(Permission::RX),
-            "rwx" => Ok(Permission::RWX),
-            "x" => Ok(Permission::X),
-            "wx" => Ok(Permission::WX),
-            _ => Err(format!("Invalid permission: {}", s)),
-        }
-    }
-
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Permission::R => "r",
-            Permission::RW => "rw",
-            Permission::RX => "rx",
-            Permission::RWX => "rwx",
-            Permission::X => "x",
-            Permission::WX => "wx",
-        }
-    }
-}
 
 // ============================================================================
 // Declaration Parsers
@@ -104,7 +40,7 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
 
     // Optional page_size followed by comma, converted to PageSize enum
     let page_size = opt(terminated(hex_number, sym(symbol::COMMA)))
-        .map(|o| o.and_then(|n| PageSize::from_hex(n).ok()))
+        .map(|o| o.and_then(|n| PageSize::from_hex(n).ok()).unwrap_or(PageSize::Small))
         .parse_next(input)?;
 
     // Size (required), converted to Address

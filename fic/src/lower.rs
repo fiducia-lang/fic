@@ -2,7 +2,6 @@
 
 use crate::allocator::ChannelIdAllocator;
 use crate::parser::{ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl};
-use crate::parser::system::PageSize;
 use crate::sdf::{
     Channel, ChannelEnd, MemoryRegion, ProtectionDomain, SDF,
 };
@@ -32,7 +31,7 @@ pub fn lower(system: &System) -> SDF {
 }
 
 fn lower_memory_region(sdf: &mut SDF, decl: &MemoryRegionDecl) {
-    let page_size = decl.page_size.unwrap_or(PageSize::Small);
+    let page_size = decl.page_size;
 
     // Calculate page_count from size / page_size
     let size_bytes = decl.size.value();

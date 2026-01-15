@@ -2,8 +2,7 @@
 //!
 //! Tests are loaded from fixture files in tests/ui/
 
-use fic::parser::{parse, Address, ChannelKind, Declaration, SecurityLabel};
-use fic::parser::system::PageSize;
+use fic::parser::{parse, Address, ChannelKind, Declaration, PageSize, SecurityLabel};
 use std::fs;
 use std::path::Path;
 
@@ -34,7 +33,7 @@ fn test_memory_region_basic() {
     if let Declaration::MemoryRegion(mr) = &system.declarations[0] {
         assert_eq!(mr.name, "mr1");
         assert_eq!(mr.size, Address::from(0xa000));
-        assert_eq!(mr.page_size, Some(PageSize::Small));
+        assert_eq!(mr.page_size, PageSize::Small);
         assert_eq!(mr.security_label, SecurityLabel::Low);
     } else {
         panic!("Expected MemoryRegion declaration");
@@ -48,7 +47,7 @@ fn test_memory_region_high() {
     if let Declaration::MemoryRegion(mr) = &system.declarations[0] {
         assert_eq!(mr.name, "mr2");
         assert_eq!(mr.security_label, SecurityLabel::High);
-        assert_eq!(mr.page_size, Some(PageSize::Large));
+        assert_eq!(mr.page_size, PageSize::Large);
     } else {
         panic!("Expected MemoryRegion declaration");
     }
@@ -61,7 +60,7 @@ fn test_memory_region_no_label() {
     if let Declaration::MemoryRegion(mr) = &program.declarations[0] {
         assert_eq!(mr.name, "mr3");
         assert_eq!(mr.security_label, SecurityLabel::Low);
-        assert_eq!(mr.page_size, None);
+        assert_eq!(mr.page_size, PageSize::Small); // default
     } else {
         panic!("Expected MemoryRegion declaration");
     }
@@ -200,7 +199,7 @@ fn test_numbers() {
 
     if let Declaration::MemoryRegion(mr) = &program.declarations[0] {
         assert_eq!(mr.size, Address::from(0x12000));
-        assert_eq!(mr.page_size, Some(PageSize::Small));
+        assert_eq!(mr.page_size, PageSize::Small);
     } else {
         panic!("Expected MemoryRegion declaration");
     }

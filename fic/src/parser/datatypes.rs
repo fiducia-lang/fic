@@ -23,6 +23,82 @@ impl Address {
     pub fn value(&self) -> u64 {
         self.0
     }
+
+    /// Check if the address is aligned to the given page size
+    pub fn is_aligned(&self, page_size: PageSize) -> bool {
+        self.0 % page_size.value() == 0
+    }
+}
+
+// ============================================================================
+// Page Size
+// ============================================================================
+
+/// Page sizes supported by seL4
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PageSize {
+    Small = 0x1000,   // 4KiB
+    Large = 0x200000, // 2MiB
+}
+
+impl PageSize {
+    pub fn from_hex(value: u64) -> Result<Self, String> {
+        match value {
+            0x1000 => Ok(PageSize::Small),
+            0x200000 => Ok(PageSize::Large),
+            _ => Err(format!("Invalid page size: {:#x}", value)),
+        }
+    }
+
+    pub fn value(&self) -> u64 {
+        *self as u64
+    }
+}
+
+impl Default for PageSize {
+    fn default() -> Self {
+        PageSize::Small
+    }
+}
+
+// ============================================================================
+// Permission
+// ============================================================================
+
+/// Memory access permissions
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Permission {
+    R,
+    RW,
+    RX,
+    RWX,
+    X,
+    WX,
+}
+
+impl Permission {
+    pub fn from_str(s: &str) -> Result<Self, String> {
+        match s.to_lowercase().as_str() {
+            "r" => Ok(Permission::R),
+            "rw" => Ok(Permission::RW),
+            "rx" => Ok(Permission::RX),
+            "rwx" => Ok(Permission::RWX),
+            "x" => Ok(Permission::X),
+            "wx" => Ok(Permission::WX),
+            _ => Err(format!("Invalid permission: {}", s)),
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Permission::R => "r",
+            Permission::RW => "rw",
+            Permission::RX => "rx",
+            Permission::RWX => "rwx",
+            Permission::X => "x",
+            Permission::WX => "wx",
+        }
+    }
 }
 
 impl fmt::Display for Address {

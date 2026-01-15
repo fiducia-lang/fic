@@ -1,0 +1,4 @@
+// Test: Mappings with security labels
+High Mapping secret_data(high_region, "rw");
+Low Mapping public_data(low_region, "r");
+Mapping default_data(other_region, "rw");

@@ -271,8 +271,8 @@ mod tests {
         assert!(Permission::from_str("invalid").is_err());
     }
 
-    #[test]
-/*     fn test_security_label_flows_to() {
+ /*    #[test]
+    fn test_security_label_flows_to() {
         // Low → Low: OK
         assert!(SecurityLabel::Low.flows_to(&SecurityLabel::Low));
         // Low → High: OK (upward flow)

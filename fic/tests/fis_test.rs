@@ -102,6 +102,7 @@ fn test_protection_domain_full() {
     if let Declaration::ProtectionDomain(pd) = &program.declarations[0] {
         assert_eq!(pd.name, "pd2");
         assert_eq!(pd.priority, 150);
+        assert_eq!(pd.irq, 0);
         assert_eq!(pd.budget, Some(1000));
         assert_eq!(pd.period, Some(100000));
     } else {

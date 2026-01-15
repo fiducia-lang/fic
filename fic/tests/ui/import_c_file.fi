@@ -1,0 +1,3 @@
+// Test: C file import with alias
+import "eth.c" as eth
+import "uart.c" as uart

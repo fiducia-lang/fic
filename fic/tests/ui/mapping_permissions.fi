@@ -1,0 +1,6 @@
+// Test: Various permission strings
+Mapping read_only(region1, "r");
+Mapping write_only(region2, "w");
+Mapping read_write(region3, "rw");
+Mapping read_exec(region4, "rx");
+Mapping full_access(region5, "rwx");

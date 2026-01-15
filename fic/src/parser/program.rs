@@ -244,4 +244,126 @@ Mapping packet_buffer(packet_buffer_outer, "rw");
         assert_eq!(result.imports.len(), 2);
         assert_eq!(result.mappings.len(), 2);
     }
+
+    #[test]
+    fn test_parse_empty_program() {
+        let input = "";
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 0);
+        assert_eq!(result.mappings.len(), 0);
+    }
+
+    #[test]
+    fn test_parse_program_with_comments() {
+        let input = r#"
+// This is a line comment
+import "eth.c" as eth
+
+/* This is a block comment */
+Mapping buffer(region, "rw");
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 1);
+        assert_eq!(result.mappings.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_multiple_c_imports() {
+        let input = r#"
+import "eth.c" as eth
+import "uart.c" as uart
+import "gpio.c" as gpio
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 3);
+        match &result.imports[0] {
+            Import::CFile { path, alias } => {
+                assert_eq!(path, "eth.c");
+                assert_eq!(alias, "eth");
+            }
+            _ => panic!("Expected CFile import"),
+        }
+        match &result.imports[2] {
+            Import::CFile { path, alias } => {
+                assert_eq!(path, "gpio.c");
+                assert_eq!(alias, "gpio");
+            }
+            _ => panic!("Expected CFile import"),
+        }
+    }
+
+    #[test]
+    fn test_parse_mapping_all_permissions() {
+        // Test different permission strings
+        let inputs = [
+            r#"Mapping m1(region, "r");"#,
+            r#"Mapping m2(region, "w");"#,
+            r#"Mapping m3(region, "rw");"#,
+            r#"Mapping m4(region, "rx");"#,
+            r#"Mapping m5(region, "rwx");"#,
+        ];
+        let expected_perms = ["r", "w", "rw", "rx", "rwx"];
+
+        for (input, expected) in inputs.iter().zip(expected_perms.iter()) {
+            let mut inp = *input;
+            let result = mapping_decl(&mut inp).unwrap();
+            assert_eq!(result.perms, *expected);
+        }
+    }
+
+    #[test]
+    fn test_parse_mapping_cached_true() {
+        let input = r#"Mapping buffer(region, "rw", true);"#;
+        let mut input = input;
+        let result = mapping_decl(&mut input).unwrap();
+        assert_eq!(result.cached, Some(true));
+    }
+
+    #[test]
+    fn test_parse_low_security_label() {
+        let input = r#"Low Mapping buffer(region, "rw");"#;
+        let mut input = input;
+        let result = mapping_decl(&mut input).unwrap();
+        assert_eq!(result.security_label, SecurityLabel::Low);
+    }
+
+    #[test]
+    fn test_parse_mixed_security_labels() {
+        let input = r#"
+High Mapping secret(high_region, "rw");
+Low Mapping public(low_region, "r");
+Mapping default(other_region, "rw");
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.mappings.len(), 3);
+        assert_eq!(result.mappings[0].security_label, SecurityLabel::High);
+        assert_eq!(result.mappings[0].name, "secret");
+        assert_eq!(result.mappings[1].security_label, SecurityLabel::Low);
+        assert_eq!(result.mappings[1].name, "public");
+        assert_eq!(result.mappings[2].security_label, SecurityLabel::Low); // default
+        assert_eq!(result.mappings[2].name, "default");
+    }
+
+    #[test]
+    fn test_parse_imports_and_mappings_interleaved() {
+        // Imports and mappings can be in any order
+        let input = r#"
+import "datadiode.fis"
+Mapping m1(r1, "rw");
+import "eth.c" as eth
+Mapping m2(r2, "r");
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 2);
+        assert_eq!(result.mappings.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_mapping_with_underscores() {
+        let input = r#"Mapping ring_buffer_outer(memory_region_1, "rw", false);"#;
+        let mut input = input;
+        let result = mapping_decl(&mut input).unwrap();
+        assert_eq!(result.name, "ring_buffer_outer");
+        assert_eq!(result.mem_region_ref, "memory_region_1");
+    }
 }

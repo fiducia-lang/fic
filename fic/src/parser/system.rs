@@ -126,8 +126,6 @@ fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
 /// Parse an async channel declaration (uni or bidirectional)
 /// 'Async'? 'Chan' ID '=' pdId ('<->' | '-->') pdId ';'?
 fn async_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
-    use winnow::token::literal;
-
     opt(kw(keyword::ASYNC)).parse_next(input)?;
     kw(keyword::CHAN).parse_next(input)?;
     let name = identifier.parse_next(input)?;

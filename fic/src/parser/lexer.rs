@@ -3,8 +3,6 @@
 //! This module provides shared tokenization utilities used by all Fiducia parsers.
 //! Includes keywords, identifiers, numbers, comments, and whitespace handling.
 
-use std::result;
-
 use winnow::combinator::{alt, delimited, preceded};
 use winnow::error::{ContextError, ErrMode, ModalResult};
 use winnow::prelude::*;

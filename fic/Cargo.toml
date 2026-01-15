@@ -6,6 +6,9 @@ rust-version = "1.75"
 authors = ["Fiducia Lang Contributors"]
 description = "Fiducia language compiler for seL4 Microkit systems"
 license = "MIT"
+repository = "https://github.com/fiducia-lang/fiducia-lang"
+homepage = "https://github.com/fiducia-lang/fiducia-lang"
+documentation = "https://docs.rs/fic"
 
 [[bin]]
 name = "fic"

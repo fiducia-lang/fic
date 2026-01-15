@@ -13,6 +13,7 @@ MemoryRegion packet_buffer_outer(1, 0x200_000);
 MemoryRegion eth0(10, ,0x5b040000); 
 High MemoryRegion eth1(10, ,0x5b050000);
 
+// each PD needs to match the name of a *.fi file.
 ProtectionDomain eth_outer(99, 1000, 100_000);
 ProtectionDomain eth_inner(199);
 ProtectionDomain dd(100);
@@ -24,4 +25,3 @@ Chan d2i = dd -> eth_inner
 o2d.set_buffer(eth_inner_input);
     
 System = Eth_outer ||| Eth_inner ||| DataDiode 
-// each subsystem needs to match the module name, linking of code is automatic

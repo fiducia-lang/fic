@@ -9,12 +9,12 @@ Mapping eth_register(&eth1, "rw", false);
 irq(155);
 
 //these should belong to eth.c and should be imported here
-volatile struct regs *eth;
-volatile struct rbd *rbd;
-volatile struct tbd *tbd;
+struct regs *eth;
+struct rbd *rbd;
+struct tbd *tbd;
 
-static unsigned rbd_index = 0; /* Current index in receive descriptor ring buffer */
-static unsigned tbd_index = 0; /* Current index in transmit descriptor ring buffer */
+uint rbd_index = 0; /* Current index in receive descriptor ring buffer */
+uint tbd_index = 0; /* Current index in transmit descriptor ring buffer */
 
 Events:{
     Event init:
@@ -40,7 +40,7 @@ Events:{
 
     Event send_frame(m):
         void * pkt;
-        uint16_t len;
+        uint16 len;
         eth.get_message(m, pkt, len);
         eth.send_frame(pkt, len, tbd, tbd_index, packet_buffer.vaddr, eth)
 

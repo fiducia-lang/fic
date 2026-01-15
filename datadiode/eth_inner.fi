@@ -1,94 +1,92 @@
 import "eth.c" as eth
 import "datadiode.fis"
 
-Module Eth_inner(199) {
-    High Mapping ring_buffer = mmap(&ring_buffer_inner, "rw", false);
-    High Mapping packet_buffer = mmap(&packet_buffer_inner, "rw");
+High Mapping ring_buffer = mmap(&ring_buffer_inner, "rw", false);
+High Mapping packet_buffer = mmap(&packet_buffer_inner, "rw");
 
-    Mapping eth_register = mmap(&eth1, "rw", false); 
+Mapping eth_register = mmap(&eth1, "rw", false); 
 
-    irq(155);
+irq(155);
 
-    //these should belong to eth.c and should be imported here
-    volatile struct regs *eth;
-    volatile struct rbd *rbd;
-    volatile struct tbd *tbd;
+//these should belong to eth.c and should be imported here
+volatile struct regs *eth;
+volatile struct rbd *rbd;
+volatile struct tbd *tbd;
 
-    static unsigned rbd_index = 0; /* Current index in receive descriptor ring buffer */
-    static unsigned tbd_index = 0; /* Current index in transmit descriptor ring buffer */
-    
-    Events:{
-        Event init:
-            eth = eth_register.vaddr; // eth interrup register
-            rbd = ring_buffer.vaddr; // receive buffer descriptor
-            tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT); //transmit buffer descriptors
-            
-            eth.set_eth(eth, ring_buffer.paddr);
-            eth.set_rbd(rbd, packet_buffer.paddr);
-            eth.set_tbd(tbd, packet_buffer.paddr)
+static unsigned rbd_index = 0; /* Current index in receive descriptor ring buffer */
+static unsigned tbd_index = 0; /* Current index in transmit descriptor ring buffer */
 
-        Event handle_irq:
-            eth.handle_irq(eth)
+Events:{
+    Event init:
+        eth = eth_register.vaddr; // eth interrup register
+        rbd = ring_buffer.vaddr; // receive buffer descriptor
+        tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT); //transmit buffer descriptors
+        
+        eth.set_eth(eth, ring_buffer.paddr);
+        eth.set_rbd(rbd, packet_buffer.paddr);
+        eth.set_tbd(tbd, packet_buffer.paddr)
 
-        Event restart_engine:
-            eth.restart_engine(eth)
+    Event handle_irq:
+        eth.handle_irq(eth)
 
-        Event hang:
-            eth.hang(rbd, rbd_index)
+    Event restart_engine:
+        eth.restart_engine(eth)
 
-        Event reset_buffer:
-            eth.make_buffer_available(rbd, rbd_index)
+    Event hang:
+        eth.hang(rbd, rbd_index)
 
-        Event send_frame(m):
-            void * pkt;
-            uint16_t len;
-            eth.get_message(m, pkt, len);
-            eth.send_frame(pkt, len, tbd, tbd_index, packet_buffer.vaddr, eth)
+    Event reset_buffer:
+        eth.make_buffer_available(rbd, rbd_index)
 
-        Event next_msg:
-            d2i.read_next()
-    }
+    Event send_frame(m):
+        void * pkt;
+        uint16_t len;
+        eth.get_message(m, pkt, len);
+        eth.send_frame(pkt, len, tbd, tbd_index, packet_buffer.vaddr, eth)
+
+    Event next_msg:
+        d2i.read_next()
+}
 
 Process:{
-        init -> Notified();
+    init -> Notified();
 
-        Notified(): 
-                irq?155 -> Handle_eth() // 155 is the interrup signal for inner ether device
-            [ ] Receive();
+    Notified(): 
+            irq?155 -> Handle_eth() // 155 is the interrup signal for inner ether device
+        [ ] Receive();
 
-            Notified();
+        Notified();
+    
+    Receive(): 
+        [d2i.has_msg()]d2i?m -> send_frame(m) -> next_msg -> Receive() : Skip;
+        // msg can get lost if tbd is full
+
+    Handle_eth():
+        uint32 eir = eth -> eir;
+        handle_irq -> Skip;
+
+            [eir & (1 << 25)] Handle_rx()
+        [ ] [eir & (1 << 27)] Skip
+        [ ] otherwise -> Skip; 
         
-        Receive(): 
-            [d2i.has_msg()]d2i?m -> send_frame(m) -> next_msg -> Receive() : Skip;
-            // msg can get lost if tbd is full
+        irq!155 -> Skip;
 
-        Handle_eth():
-            uint32 eir = eth -> eir;
-            handle_irq -> Skip;
+    Handle_rx():
+        uint16 flags = rbd[rbd_index].flags; // Get buffer status flags
+        uint16 pkt_len = rbd[rbd_index].data_length;;
+        int r = eth.get_r(pkt, pkt_len);
 
-                [eir & (1 << 25)] Handle_rx()
-            [ ] [eir & (1 << 27)] Skip
-            [ ] otherwise -> Skip; 
-            
-            irq!155 -> Skip;
+            [flags & (1 << 15)] restart_engine -> Skip 
+        [ ] [pkt_len == 0 || r != 0] Hang()
+        [ ] otherwise -> Forward(); Handle_rx()
 
-        Handle_rx():
-            uint16 flags = rbd[rbd_index].flags; // Get buffer status flags
-            uint16 pkt_len = rbd[rbd_index].data_length;;
-            int r = eth.get_r(pkt, pkt_len);
- 
-                [flags & (1 << 15)] restart_engine -> Skip 
-            [ ] [pkt_len == 0 || r != 0] Hang()
-            [ ] otherwise -> Forward(); Handle_rx()
+        //TODO; rewrite this one with conditional process?
 
-            //TODO; rewrite this one with conditional process?
+    Hang():
+        hang -> Hang();
 
-        Hang():
-            hang -> Hang();
+    Forward():
+        void* pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
 
-        Forward():
-            void* pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
-
-            reset_buffer -> Skip;
-    }
+        reset_buffer -> Skip;
 }

@@ -1,0 +1,195 @@
+# Fiducia Compiler (fic)
+
+A Rust implementation of the Fiducia language compiler for embedded applications on seL4 Microkit systems.
+
+## For Users
+
+### Installation
+
+Download the pre-built binary from the `dist/` folder:
+
+```bash
+# Download and extract
+tar -xzf dist/fic-0.4.0.tar.gz
+
+# Move to a directory in your PATH
+sudo mv fic /usr/local/bin/
+# Or for user-local installation
+mv fic ~/.local/bin/
+
+# Verify installation
+fic --version
+```
+
+### Usage
+
+```bash
+# Compile and validate a Fiducia program
+fic test_simple.fis
+
+# Generate SDF (System Description File) XML
+fic test_simple.fis --emit=sdf -o app.system
+
+# Help manual
+fic -h
+```
+
+---
+
+## For Developers
+
+### Prerequisites
+
+Install Rust (refer to [Installing Rust](https://rust-lang.org/tools/install)):
+
+```bash
+# Install Rust and its tools
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+### Development Workflow
+
+1. **Make changes** to source code
+2. **Format code**: `cargo fmt`
+3. **Check compilation**: `cargo check` (faster than full build)
+4. **Run tests**: `cargo test`
+5. **Run lints**: `cargo clippy`
+6. **Build release**: `cargo build --release`
+7. **Build the distribution package**: `tar -czf ../dist/fic-<version>.tar.gz -C target/release fic`
+
+### Build the Compiler
+
+```bash
+cd <path-to-fiducia-lang>/fic
+
+# Clean previous build
+cargo clean
+
+# Build the binary
+cargo build           # Debug build at target/debug/fic
+cargo build --release # Release build at target/release/fic
+
+# Run tests
+cargo test
+
+# Install fic system-wide
+cargo install --path .
+
+# Create distribution tarball
+tar -czf ../dist/fic-<version>.tar.gz -C target/release fic
+
+# Update dependencies
+cargo update
+```
+
+### Run the Compiler
+
+```bash
+# Use cargo run
+cargo run -- test_simple.fis
+cargo run -- test_simple.fis --emit=sdf
+
+# Or use fic after installing
+cargo install --path .
+fic test_simple.fis --emit=sdf
+```
+
+### Testing
+
+```bash
+# Run all tests
+cargo test
+
+# Show println! output from tests
+cargo test -- --nocapture
+
+# Show test names as they run
+cargo test -- --test-threads=1 --nocapture
+
+# Run specific test modules
+cargo test fis_test
+cargo test lower::tests
+cargo test sdf::tests
+```
+
+### Code Quality
+
+```bash
+# Check code formatting
+cargo fmt --check
+
+# Automatically format all code
+cargo fmt
+
+# Run clippy lints
+cargo clippy
+
+# Fail on any warnings
+cargo clippy -- -D warnings
+
+# Generate and open API documentation
+cargo doc --open
+```
+
+### Project Structure
+
+```
+fic/
+├── Cargo.toml              # Project configuration and dependencies
+├── Cargo.lock              # Locked dependency versions
+├── src/
+│   ├── main.rs             # CLI entry point
+│   ├── lib.rs              # Library root
+│   ├── fis.rs              # Winnow-based parser for .fis files
+│   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
+│   ├── lower.rs            # Lowering pass (AST → System IR)
+│   ├── allocator.rs        # Virtual address and channel ID allocators
+│   └── xml.rs              # SDF XML generation
+├── tests/
+│   ├── fis_test.rs         # Parser integration tests
+│   └── fixtures/           # Test fixture files (.fis)
+└── target/                 # Build artifacts (gitignored)
+    ├── debug/              # Debug builds
+    └── release/            # Release builds
+```
+
+### Contributing
+
+When contributing to the project:
+
+1. Follow Rust naming conventions (snake_case for functions/variables)
+2. Add tests for all new functionality
+3. Document public APIs with `///` doc comments
+4. Ensure `cargo fmt` and `cargo clippy` pass
+5. Run `cargo test` before committing
+6. Keep PRs focused on a single feature or fix
+
+### Versioning
+
+This project uses [Semantic Versioning](https://semver.org/). Version bumps are automated based on PR title tags:
+
+| Tag | Bump | When to use |
+|-----|------|-------------|
+| `[major]` | `0.x.x` → `1.0.0` | Breaking changes, major milestones, API redesign |
+| `[minor]` | `0.1.x` → `0.2.0` | New features, backward compatible additions |
+| *(default)* | `0.1.0` → `0.1.1` | Bug fixes, small improvements, documentation |
+
+**Examples:**
+- `[major] Redesign parser API` → bumps major version
+- `[minor] Add support for new channel types` → bumps minor version
+- `Fix memory region allocation bug` → bumps patch version
+
+The version bump happens automatically when a PR is merged to `main`.
+
+### Performance
+
+The Rust implementation is significantly faster than the Python version:
+- Compilation time: ~5-10x faster
+- Memory usage: Lower and more predictable
+- Binary size: ~2-3 MB (release build with optimizations)
+
+### Version History
+
+- **v0.4.0** - Migrated to winnow parser (removed ANTLR4 dependency)
+- **v0.3.0** - Full `.fis` file support with parser, lowering, and SDF XML generation
+- Earlier versions focused on data structures and XML generation only

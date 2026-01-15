@@ -43,6 +43,7 @@ jobs:
           fi
 
       - name: Bump version
+        working-directory: fic
         run: |
           bump2version ${{ steps.bump-type.outputs.type }} --allow-dirty
 

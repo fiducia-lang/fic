@@ -1,0 +1,120 @@
+//! Fiducia Compiler CLI
+
+use anyhow::{Context, Result};
+use clap::Parser as ClapParser;
+use fic::fis::parse;
+use fic::lower::lower;
+use fic::xml::write_system_xml;
+use std::fs;
+use std::path::PathBuf;
+
+#[derive(ClapParser)]
+#[command(name = "fic")]
+#[command(version = "0.3.0")]
+#[command(about = "Fiducia language compiler for seL4 Microkit systems", long_about = None)]
+struct Cli {
+    /// Input Fiducia file (.fis)
+    input: Option<PathBuf>,
+
+    /// Output file (default: <input>.system)
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+
+    /// Emit type (sdf for XML output)
+    #[arg(long)]
+    emit: Option<String>,
+}
+
+fn compile(input_file: &PathBuf) -> Result<()> {
+    println!("Compiling {:?}...", input_file);
+
+    // Read and parse
+    let content = fs::read_to_string(input_file)
+        .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
+
+    let program = parse(&content)
+        .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
+
+    // Lower to System IR
+    let system = lower(&program);
+
+    println!("✓ Compilation successful!");
+    println!("  - {} memory regions", system.memory_regions.len());
+    println!("  - {} protection domains", system.protection_domains.len());
+    println!("  - {} channels", system.channels.len());
+
+    Ok(())
+}
+
+fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
+    println!(
+        "Converting {:?} to System Description File (SDF)...",
+        input_file
+    );
+
+    // Determine output file
+    let output = match output_file {
+        Some(path) => path.clone(),
+        None => {
+            let mut out = input_file.clone();
+            out.set_extension("system");
+            out
+        }
+    };
+
+    // Read and parse
+    let content = fs::read_to_string(input_file)
+        .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
+
+    let program = parse(&content)
+        .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
+
+    // Lower to System IR
+    let system = lower(&program);
+
+    // Generate XML
+    write_system_xml(&system, output.to_str().context("Invalid output path")?)?;
+
+    println!("✓ Generated SDF: {:?}", output);
+    println!("  - {} memory regions", system.memory_regions.len());
+    println!("  - {} protection domains", system.protection_domains.len());
+    println!("  - {} channels", system.channels.len());
+
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+
+    // If no input file provided, show help
+    let input = match &cli.input {
+        Some(path) => path,
+        None => {
+            use clap::CommandFactory;
+            Cli::command().print_help()?;
+            std::process::exit(0);
+        }
+    };
+
+    // Validate input file extension
+    if !input
+        .extension()
+        .map_or(false, |ext| ext == "fis" || ext == "fi")
+    {
+        anyhow::bail!("Error: Input file must be a Fiducia program ending with .fis or .fi");
+    }
+
+    match cli.emit.as_deref() {
+        Some("sdf") => {
+            fi2sdf(input, cli.output.as_ref())?;
+        }
+        None => {
+            compile(input)?;
+        }
+        Some(other) => {
+            anyhow::bail!("Error: Unknown emit type '{}'", other);
+        }
+    }
+
+    Ok(())
+}

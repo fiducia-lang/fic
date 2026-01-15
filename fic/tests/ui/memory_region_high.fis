@@ -1,0 +1,4 @@
+// Test: High security memory region
+// Expect: 1 MemoryRegion named "mr2" with security=High, page_size=0x200000
+
+High MemoryRegion mr2 = new MemoryRegion(5, 0x200000);

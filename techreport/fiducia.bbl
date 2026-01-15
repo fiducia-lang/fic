@@ -1,0 +1,21 @@
+\begin{thebibliography}{1}
+
+\bibitem{uppaal}
+Gerd Behrmann, Alexandre David, Kim~Guldstrand Larsen, Paul Pettersson, and
+  Wang Yi.
+\newblock Developing uppaal over 15 years.
+\newblock {\em Software, practice \& experience}, 41(2):133--142, 2011.
+
+\bibitem{Melicher2017ACM}
+Darya Melicher, Yangqingwei Shi, Alex Potanin, and Jonathan Aldrich.
+\newblock A capability-based module system for authority control (artifact).
+\newblock {\em Dagstuhl Artifacts Ser.}, 3:02:1--02:2, 2017.
+
+\bibitem{weibel24}
+Junming Zhao, Miki Tanaka, Johannes Åman Pohjola, Alessandro Legnani,
+  Tiana~Tsang Ung, H.~Truong, Tsun~Wang Sau, Thomas Sewell, Rob Sison, Hira
+  Syeda, Magnus Myreen, Michael Norrish, and Gernot Heiser.
+\newblock Verifying device drivers with pancake.
+\newblock 2025.
+
+\end{thebibliography}

@@ -1,0 +1,9 @@
+// Test: Comments handling
+// Expect: 2 ProtectionDomains (comments should be ignored)
+
+// This is a line comment
+ProtectionDomain pd1 = new ProtectionDomain(100);
+/* This is a
+   block comment */
+ProtectionDomain pd2 = new ProtectionDomain(200);
+/* Inline block */ ProtectionDomain pd3 = new ProtectionDomain(300);

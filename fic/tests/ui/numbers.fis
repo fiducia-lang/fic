@@ -1,0 +1,4 @@
+// Test: Number formats (underscores in numbers)
+// Expect: 1 MemoryRegion with page_count=12345, page_size=0x1000
+
+MemoryRegion mr = new MemoryRegion(12_345, 0x1_000);

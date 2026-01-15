@@ -1,10 +1,10 @@
 import "eth.c" as eth
 import "datadiode.fis"
 
-Mapping ring_buffer = mmap(&ring_buffer_outer, "rw", false);
-Mapping packet_buffer = mmap(&packet_buffer_outer, "rw");
+Mapping ring_buffer(&ring_buffer_outer, "rw", false);
+Mapping packet_buffer(&packet_buffer_outer, "rw");
 
-Mapping eth_register = mmap(&eth0, "rw", false);
+Mapping eth_register(&eth0, "rw", false);
 
 irq(159); 
 

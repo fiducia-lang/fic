@@ -1,4 +1,0 @@
-// Test: High security memory region with large page size
-// Expect: 1 MemoryRegion named "mr2" with security=High, page_size=Large
-
-High MemoryRegion mr2(0x200000, 0xa00000);

@@ -1,4 +1,0 @@
-// Test: Basic mapping declarations
-Mapping ring_buffer(ring_buffer_region, "rw");
-Mapping packet_buffer(packet_buffer_region, "rw", false);
-Mapping eth_register(eth0, "rw", true);

@@ -1,3 +1,0 @@
-// Test: FIS file import (no alias needed)
-import "datadiode.fis"
-import "system.fis"

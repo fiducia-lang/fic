@@ -1,5 +1,0 @@
-// Test: Protection domain with irq, budget and period
-// Format: ProtectionDomain name(priority, irq, budget, period);
-// Expect: 1 ProtectionDomain with priority=150, irq=0, budget=1000, period=100000
-
-ProtectionDomain pd2(150, 0, 1000, 100000);

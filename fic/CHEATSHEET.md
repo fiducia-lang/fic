@@ -79,7 +79,7 @@ cargo check && cargo test && cargo fmt && cargo clippy
 ### Full Build & Test
 
 ```bash
-cargo clean && cargo build --release && cargo test && fic test_simple.fis --emit=sdf
+cargo clean && cargo build --release && cargo test && fic tests/system_1.fis --emit=sdf
 ```
 
 ### Install After Changes
@@ -91,8 +91,8 @@ cargo install --path . --force
 ## Testing Patterns
 
 ```bash
-# Parser tests
-cargo test fis_test
+# Integration tests
+cargo test --test integration
 
 # Lowering tests
 cargo test lower::tests
@@ -100,7 +100,10 @@ cargo test lower::tests
 # SDF tests
 cargo test sdf::tests
 
-# Single test
+# Parser tests
+cargo test parser::program::tests
+
+# Single test by name
 cargo test test_memory_region_basic
 
 # With output
@@ -167,7 +170,7 @@ cargo build --release && cargo test
 cargo build --release --timings
 
 # Runtime timing
-time ./target/release/fic ./tests/ui/test_simple.fis
+time ./target/release/fic tests/system_1.fis
 ```
 
 ## Distribution

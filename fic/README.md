@@ -24,11 +24,14 @@ fic --version
 ### Usage
 
 ```bash
-# Compile and validate a Fiducia program
-fic test_simple.fis
+# Compile and validate a Fiducia system specification (.fis)
+fic tests/system_1.fis
+
+# Compile and validate a Fiducia program implementation (.fi)
+fic tests/program_1.fi
 
 # Generate SDF (System Description File) XML
-fic test_simple.fis --emit=sdf -o app.system
+fic tests/system_1.fis --emit=sdf -o app.system
 
 # Help manual
 fic -h
@@ -86,12 +89,13 @@ cargo update
 
 ```bash
 # Use cargo run
-cargo run -- test_simple.fis
-cargo run -- test_simple.fis --emit=sdf
+cargo run -- tests/system_1.fis
+cargo run -- tests/system_1.fis --emit=sdf
+cargo run -- tests/program_1.fi
 
 # Or use fic after installing
 cargo install --path .
-fic test_simple.fis --emit=sdf
+fic tests/system_1.fis --emit=sdf
 ```
 
 ### Testing
@@ -107,9 +111,10 @@ cargo test -- --nocapture
 cargo test -- --test-threads=1 --nocapture
 
 # Run specific test modules
-cargo test fis_test
-cargo test lower::tests
-cargo test sdf::tests
+cargo test --test integration      # Integration tests
+cargo test lower::tests            # Lowering tests
+cargo test sdf::tests              # SDF tests
+cargo test parser::program::tests  # Parser unit tests
 ```
 
 ### Code Quality
@@ -144,14 +149,16 @@ fic/
 │   │   ├── mod.rs          # Parser module entry point
 │   │   ├── ast.rs          # AST type definitions
 │   │   ├── lexer.rs        # Shared lexer (keywords, tokens, comments)
-│   │   └── parser_fis.rs   # Grammar rules for .fis files
+│   │   ├── system.rs       # Grammar rules for .fis files
+│   │   └── program.rs      # Grammar rules for .fi files
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
 │   ├── lower.rs            # Lowering pass (AST → System IR)
 │   ├── allocator.rs        # Virtual address and channel ID allocators
 │   └── xml.rs              # SDF XML generation
 ├── tests/
-│   ├── fis_test.rs         # Parser integration tests
-│   └── ui/                 # Test fixture files (.fis)
+│   ├── integration.rs      # Parser integration tests
+│   ├── system_1.fis        # Test fixture for .fis parser
+│   └── program_1.fi        # Test fixture for .fi parser
 └── target/                 # Build artifacts (gitignored)
     ├── debug/              # Debug builds
     └── release/            # Release builds

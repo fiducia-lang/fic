@@ -1,4 +1,0 @@
-// Test: Number formats (underscores in numbers)
-// Expect: 1 MemoryRegion with size=0x12000, page_size=Small
-
-MemoryRegion mr(0x1_000, 0x1_2000);

@@ -6,4 +6,4 @@ ProtectionDomain pd1(100);
 /* This is a
    block comment */
 ProtectionDomain pd2(200);
-/* Inline block */ ProtectionDomain pd3(300);
+/* Inline block */ ProtectionDomain pd3(150);

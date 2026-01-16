@@ -78,6 +78,8 @@ Process:{
         [ ] [pkt_len == 0 || r != 0] Hang()
         [ ] otherwise -> Forward(); Handle_rx()
 
+        //non-determistic if not exclusive.
+
         //TODO; rewrite this one with conditional process?
 
     Hang():

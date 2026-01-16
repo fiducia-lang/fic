@@ -2,11 +2,12 @@
 //!
 //! This module provides shared tokenization utilities used by all Fiducia parsers.
 //! Includes keywords, identifiers, numbers, comments, and whitespace handling.
-
 use winnow::combinator::{alt, delimited, preceded};
 use winnow::error::{ContextError, ErrMode, ModalResult};
 use winnow::prelude::*;
 use winnow::token::{literal, take_till, take_while};
+
+use super::datatypes::Address;
 
 /// Result type alias for parser functions
 pub type PResult<T> = ModalResult<T, ContextError>;
@@ -44,6 +45,8 @@ pub mod keyword {
     pub const PROCESS: &str = "Process";
     pub const SKIP: &str = "Skip";
     pub const OTHERWISE: &str = "otherwise";
+    pub const INIT: &str = "init";
+    pub const NOTIFIED: &str = "Notified()";
 
     // Boolean literals
     pub const BOOL: &str = "bool";
@@ -185,6 +188,7 @@ pub fn identifier<'i>(input: &mut &'i str) -> PResult<String> {
         .parse_next(input)
 }
 
+/* We do not need this, won't allow decimal numbers with _. _ is only allowed in hex numbers, which will be handled by  
 /// Parse a decimal number: [0-9][0-9_]*
 pub fn number<'i>(input: &mut &'i str) -> PResult<u64> {
     take_while(1.., |c: char| c.is_ascii_digit() || c == '_')
@@ -193,17 +197,17 @@ pub fn number<'i>(input: &mut &'i str) -> PResult<u64> {
             clean.parse::<u64>()
         })
         .parse_next(input)
-}
+} */
 
 /// Parse a hex number: 0x[0-9a-fA-F_]+
-pub fn hex_number<'i>(input: &mut &'i str) -> PResult<u64> {
+pub fn address<'i>(input: &mut &'i str) -> PResult<Address> {
     preceded(
         literal("0x"),
         take_while(1.., |c: char| c.is_ascii_hexdigit() || c == '_'),
     )
     .try_map(|s: &str| {
         let clean: String = s.chars().filter(|&c| c != '_').collect();
-        u64::from_str_radix(&clean, 16)
+        u64::from_str_radix(&clean, 16).map(Address::from)
     })
     .parse_next(input)
 }
@@ -253,4 +257,13 @@ fn symbol<'i>(sym: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str>
 /// Parse a symbol with surrounding whitespace
 pub fn sym<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
     move |input: &mut &'i str| delimited(ws, symbol(s), ws).parse_next(input)
+}
+
+/// Parse a boolean literal (true/false)
+pub fn bool_literal<'i>(input: &mut &'i str) -> PResult<bool> {
+    alt((
+        kw(keyword::TRUE).value(true),
+        kw(keyword::FALSE).value(false),
+    ))
+    .parse_next(input)
 }

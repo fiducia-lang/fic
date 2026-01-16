@@ -39,7 +39,7 @@ pub struct MemoryRegionDecl {
 pub struct ProtectionDomainDecl {
     pub name: String,
     pub priority: u8,
-    pub irq: u8,
+    pub irq: Option<u8>,
     pub budget: Option<u32>,
     pub period: Option<u32>,
 }
@@ -94,6 +94,7 @@ pub struct MappingDecl {
     pub security_label: SecurityLabel,
     pub name: String,
     pub mem_region: String,
+    pub vaddr: Option<Address>,
     pub perms: Permission,
     pub cached: bool,
 }

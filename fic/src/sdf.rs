@@ -195,10 +195,11 @@ mod tests {
     }
 
     #[test]
-    fn test_page_size_from_hex() {
-        assert_eq!(PageSize::from_hex(0x1000).unwrap(), PageSize::Small);
-        assert_eq!(PageSize::from_hex(0x200000).unwrap(), PageSize::Large);
-        assert!(PageSize::from_hex(0x2000).is_err());
+    fn test_page_size_from_address() {
+        use crate::parser::datatypes::Address;
+        assert_eq!(PageSize::try_from(Address::new(0x1000)), Ok(PageSize::Small));
+        assert_eq!(PageSize::try_from(Address::new(0x200000)), Ok(PageSize::Large));
+        assert!(PageSize::try_from(Address::new(0x2000)).is_err());
     }
 
     #[test]

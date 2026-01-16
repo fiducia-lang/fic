@@ -4,13 +4,14 @@
 //! which define protection domain implementations including imports,
 //! memory mappings, events, and process definitions.
 
-use winnow::combinator::{alt, opt, preceded, repeat};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, terminated};
+use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use super::ast::{Import, MappingDecl, Program};
-use super::datatypes::Permission;
-use super::infoflow::{security_label, SecurityLabel};
-use super::lexer::{identifier, kw, string_literal, sym, ws, PResult};
+use super::datatypes::{Permission};
+use super::infoflow::{security_label};
+use super::lexer::{identifier, kw, address, string_literal, sym, ws, bool_literal, PResult};
 use super::lexer::{keyword, symbol};
 
 // ============================================================================
@@ -57,57 +58,52 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
 // ============================================================================
 // Mapping Parser
 // ============================================================================
-
-/// Parse a boolean literal (true/false)
-fn bool_literal<'i>(input: &mut &'i str) -> PResult<bool> {
-    alt((
-        kw(keyword::TRUE).value(true),
-        kw(keyword::FALSE).value(false),
-    ))
-    .parse_next(input)
-}
-
 /// Parse a mapping declaration
 /// [High|Low]? 'Mapping' ID '(' memRegion ',' STRING (',' BOOL)? ')' ';'
-fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
-    // Optional security label
-    let sec_label = opt(security_label)
-        .map(|o| o.unwrap_or(SecurityLabel::Low))
-        .parse_next(input)?;
+pub fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
+    (
+        // 1. Optional Security Label (Defaults to Low)
+        // preceded by 'ws' allows leading comments/newlines in the file
+        preceded(ws, opt(terminated(security_label, ws)))
+            .map(|o| o.unwrap_or_default()),
 
-    kw(keyword::MAPPING).parse_next(input)?;
-    let name = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
+        // 2. Keyword "Mapping" -> Identifier (the name of the mapping)
+        preceded((kw(keyword::MAPPING), ws), identifier),
 
-    sym(symbol::LPAREN).parse_next(input)?;
+        // 3. The Argument Block in Parentheses
+        delimited(
+            (sym(symbol::LPAREN), ws),
+            (
+                // Region Name
+                identifier.context(StrContext::Label("region name")),
+                
+                // Optional Address
+                opt(preceded((ws, sym(symbol::COMMA), ws), address)),
+                
+                // Permissions String
+                preceded((ws, sym(symbol::COMMA), ws), string_literal),
+                
+                // Optional Boolean (Cached)
+                opt(preceded((ws, sym(symbol::COMMA), ws), bool_literal)),
+            ),
+            (ws, sym(symbol::RPAREN))
+        ).context(StrContext::Label("mapping arguments")),
 
-    // Parse mem_region
-    let mem_region = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    sym(symbol::COMMA).parse_next(input)?;
-
-    // Parse permissions string and convert to Permission
-    let perms_str = string_literal.parse_next(input)?;
-    let perms = Permission::from_str(&perms_str)
-        .map_err(|_| winnow::error::ErrMode::Backtrack(winnow::error::ContextError::new()))?;
-    ws.parse_next(input)?;
-
-    // Optional cached parameter (defaults to false)
-    let cached = opt(preceded(sym(symbol::COMMA), bool_literal))
-        .map(|o| o.unwrap_or(false))
-        .parse_next(input)?;
-
-    sym(symbol::RPAREN).parse_next(input)?;
-    sym(symbol::SEMICOLON).parse_next(input)?;
-
-    Ok(MappingDecl {
-        security_label: sec_label,
-        name,
-        mem_region,
-        perms,
-        cached,
+        // 4. Required Semicolon
+        preceded(ws, cut_err(sym(symbol::SEMICOLON)))
+            .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
+    )
+    .map(|(sec_label, name, (region, addr, perms_str, cache), _semi)| {
+        MappingDecl {
+            security_label: sec_label,
+            name: name.to_string(),
+            mem_region: region.to_string(),
+            vaddr: addr,
+            perms: Permission::from_str(&perms_str).unwrap(),
+            cached: cache.unwrap_or_default(),
+        }
     })
+    .parse_next(input)
 }
 
 // ============================================================================
@@ -170,6 +166,8 @@ pub fn parse(input: &str) -> Result<Program, String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::parser::SecurityLabel;
+
     use super::*;
 
     #[test]

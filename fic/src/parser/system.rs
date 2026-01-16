@@ -4,6 +4,7 @@
 //! which define system-level declarations like memory regions,
 //! protection domains, channels, and system composition.
 
+use winnow::ascii::{digit1};
 use winnow::combinator::{alt, opt, preceded, repeat, terminated};
 use winnow::prelude::*;
 
@@ -16,7 +17,7 @@ use super::ast::{
     SystemDecl,
 };
 use super::lexer::{
-    hex_number, identifier, kw, number, sym, ws, PResult,
+    address, identifier, kw, sym, ws, PResult,
     keyword, symbol,
 };
 
@@ -39,16 +40,16 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
     sym(symbol::LPAREN).parse_next(input)?;
 
     // Optional page_size followed by comma, converted to PageSize enum
-    let page_size = opt(terminated(hex_number, sym(symbol::COMMA)))
-        .map(|o| o.and_then(|n| PageSize::from_hex(n).ok()).unwrap_or(PageSize::Small))
+    let page_size = opt(terminated(address, sym(symbol::COMMA)))
+        .map(|o| o.and_then(|n| PageSize::try_from(n).ok()).unwrap_or(PageSize::default()))
         .parse_next(input)?;
 
     // Size (required), converted to Address
-    let size = hex_number.map(Address::from).parse_next(input)?;
+    let size = address.map(Address::from).parse_next(input)?;
     ws.parse_next(input)?;
 
     // Optional phys_addr, converted to Address
-    let phys_addr = opt(preceded(sym(symbol::COMMA), hex_number))
+    let phys_addr = opt(preceded(sym(symbol::COMMA), address))
         .map(|o| o.map(Address::from))
         .parse_next(input)?;
 
@@ -68,23 +69,23 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
 /// 'ProtectionDomain' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
 fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDecl> {
     kw(keyword::PROTECTION_DOMAIN).parse_next(input)?;
+
     let name = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
 
     sym(symbol::LPAREN).parse_next(input)?;
-    let priority = number.map(|n| n as u8).parse_next(input)?;
+
+    let priority = digit1.map(|s: &str| s.parse::<u8>().unwrap_or(255)).verify(|&val| val < 255).parse_next(input)?;
     ws.parse_next(input)?;
 
-    // Optional irq (default 0 = no IRQ)
-    let irq = opt(preceded(sym(symbol::COMMA), number.map(|n| n as u8)))
-        .map(|o| o.unwrap_or(0))
+    // Optional irq (no IRQ or 0-63)
+    let irq = opt(preceded(sym(symbol::COMMA), digit1.try_map(|n:&str| n.parse::<u8>()).verify(|&val| val <= 63)))
         .parse_next(input)?;
 
     // Optional budget
-    let budget = opt(preceded(sym(symbol::COMMA), number.map(|n| n as u32))).parse_next(input)?;
+    let budget = opt(preceded(sym(symbol::COMMA), digit1.try_map(|n:&str| n.parse::<u32>()))).parse_next(input)?;
 
     // Optional period
-    let period = opt(preceded(sym(symbol::COMMA), number.map(|n| n as u32))).parse_next(input)?;
+    let period = opt(preceded(sym(symbol::COMMA), digit1.try_map(|n:&str| n.parse::<u32>()))).parse_next(input)?;
 
     sym(symbol::RPAREN).parse_next(input)?;
     sym(symbol::SEMICOLON).parse_next(input)?;

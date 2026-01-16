@@ -35,6 +35,7 @@ impl Address {
 // ============================================================================
 
 /// Page sizes supported by seL4
+#[repr(u64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PageSize {
     Small = 0x1000,   // 4KiB
@@ -42,14 +43,6 @@ pub enum PageSize {
 }
 
 impl PageSize {
-    pub fn from_hex(value: u64) -> Result<Self, String> {
-        match value {
-            0x1000 => Ok(PageSize::Small),
-            0x200000 => Ok(PageSize::Large),
-            _ => Err(format!("Invalid page size: {:#x}", value)),
-        }
-    }
-
     pub fn value(&self) -> u64 {
         *self as u64
     }
@@ -58,6 +51,54 @@ impl PageSize {
 impl Default for PageSize {
     fn default() -> Self {
         PageSize::Small
+    }
+}
+
+impl TryFrom<Address> for PageSize {
+    type Error = String;
+
+    fn try_from(value: Address) -> Result<Self, Self::Error> {
+        match value.0 {
+            0x1000 => Ok(PageSize::Small),
+            0x200000 => Ok(PageSize::Large),
+            _ => Err(format!("0x{:X} is not a valid PageSize", value.0)),
+        }
+    }
+}
+
+// Allows: page == 0x1000
+impl PartialEq<u64> for PageSize {
+    fn eq(&self, other: &u64) -> bool {
+        self.value() == *other
+    }
+}
+
+// Allows: 0x1000 == page
+impl PartialEq<PageSize> for u64 {
+    fn eq(&self, other: &PageSize) -> bool {
+        *self == other.value()
+    }
+}
+
+impl PartialEq<Address> for PageSize {
+    fn eq(&self, other: &Address) -> bool {
+        self.value() == other.0
+    }
+}
+
+// Optional: Implement the reverse so Address == PageSize also works
+impl PartialEq<PageSize> for Address {
+    fn eq(&self, other: &PageSize) -> bool {
+        self.0 == other.value()
+    }
+}
+
+impl fmt::Display for PageSize {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PageSize::Small => write!(f, "4KiB"),
+            PageSize::Large => write!(f, "2MiB"),
+        }
     }
 }
 

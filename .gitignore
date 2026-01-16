@@ -14,3 +14,18 @@ Cargo.lock
 # OS
 .DS_Store
 Thumbs.db
+
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.blg
+
+# Office
+*.pptx

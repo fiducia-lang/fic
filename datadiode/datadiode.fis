@@ -1,17 +1,22 @@
-Low MemoryRegion eth_outer_input = new MemoryRegion(1, 0x200_000);
-Low MemoryRegion eth_outer_output = new MemoryRegion(1, 0x200_000);
+Low MemoryRegion eth_outer_input(0x200_000, 0x200_000);
+Low MemoryRegion eth_outer_output(0x200_000, 0x200_000);
 
-High MemoryRegion eth_inner_input = new MemoryRegion(1, 0x200_000);
-High MemoryRegion eth_inner_output = new MemoryRegion(1, 0x200_000);
+High MemoryRegion eth_inner_input(0x200_000, 0x200_000);
+High MemoryRegion eth_inner_output(0x200_000, 0x200_000);
 
-High MemoryRegion ring_buffer_inner = new MemoryRegion(1);
-MemoryRegion ring_buffer_outer = new MemoryRegion(1);
+High MemoryRegion ring_buffer_inner(0x1_000);
+MemoryRegion ring_buffer_outer(0x1_000);
 
-High MemoryRegion packet_buffer_inner = new MemoryRegion(1, 0x200_000);
-MemoryRegion packet_buffer_outer = new MemoryRegion(1, 0x200_000);
+High MemoryRegion packet_buffer_inner(0x200_000, 0x200_000);
+MemoryRegion packet_buffer_outer(0x200_000, 0x200_000);
 
-MemoryRegion eth0 = new MemoryRegion(10, ,0x5b040000); 
-High MemoryRegion eth1 = new MemoryRegion(10, ,0x5b050000);
+MemoryRegion eth0(0x2_000_000, ,0x5b040000); 
+High MemoryRegion eth1(0x2_000_000, ,0x5b050000);
+
+// each PD needs to match the name of a *.fi file.
+ProtectionDomain eth_outer(99, 159, 1000, 100_000);
+ProtectionDomain eth_inner(199, 155);
+ProtectionDomain dd(100);
 
 Chan o2d = eth_outer -> dd
 o2d.set_buffer(eth_outer_output);
@@ -20,4 +25,3 @@ Chan d2i = dd -> eth_inner
 o2d.set_buffer(eth_inner_input);
     
 System = Eth_outer ||| Eth_inner ||| DataDiode 
-// each subsystem needs to match the module name, linking of code is automatic

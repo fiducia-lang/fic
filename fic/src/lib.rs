@@ -4,7 +4,7 @@
 //! Converts `.fis` files to System Description Format (SDF) XML.
 
 pub mod allocator;
-pub mod fis;
+pub mod parser;
 pub mod lower;
 pub mod sdf;
 pub mod xml;

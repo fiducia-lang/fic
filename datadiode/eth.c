@@ -212,8 +212,8 @@ static void hang(struct rbd rbd, unsigned rbd_index)
     make_buffer_available(struct rbd rbd, unsigned rbd_index); /* Skip bad packet and continue - only reached if above is disabled */
 }
 
-uintptr_t get_packet(uintptr_t packet_buffer_vaddr, unsigned rbd_index){
-    return (packet_buffer_vaddr + (rbd_index * PACKET_BUFFER_SIZE));
+void * get_packet(uintptr_t packet_buffer_vaddr, unsigned rbd_index){
+    return (void *)(uintptr_t)(packet_buffer_vaddr + (rbd_index * PACKET_BUFFER_SIZE));
 }
 
 static int validate_cache(void)

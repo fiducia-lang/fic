@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
-use fic::fis::parse;
+use fic::parser::parse;
 use fic::lower::lower;
 use fic::xml::write_system_xml;
 use std::fs;

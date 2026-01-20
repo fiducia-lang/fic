@@ -1,0 +1,11 @@
+// Test: Full .fi program with imports and mappings
+import "eth.c" as eth
+import "datadiode.fis"
+
+// Memory mappings for ethernet driver
+Mapping ring_buffer(ring_buffer_outer, "rw", false);
+Mapping packet_buffer(packet_buffer_outer, "rw");
+Mapping eth_register(eth0, "rw", false);
+
+// High security mapping
+High Mapping secure_config(config_region, "r");

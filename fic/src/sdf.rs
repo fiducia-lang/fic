@@ -2,107 +2,8 @@
 //!
 //! This module defines the internal representation (IR) of Fiducia systems,
 //! mirroring the seL4 Microkit system description format.
-
 use serde::{Deserialize, Serialize};
-use std::fmt;
-
-/// Page sizes supported by seL4
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PageSize {
-    Small = 0x1000,   // 4KiB
-    Large = 0x200000, // 2MiB
-}
-
-impl PageSize {
-    pub fn from_hex(value: u64) -> Result<Self, String> {
-        match value {
-            0x1000 => Ok(PageSize::Small),
-            0x200000 => Ok(PageSize::Large),
-            _ => Err(format!("Invalid page size: {:#x}", value)),
-        }
-    }
-
-    pub fn value(&self) -> u64 {
-        *self as u64
-    }
-}
-
-impl Default for PageSize {
-    fn default() -> Self {
-        PageSize::Small
-    }
-}
-
-/// Memory access permissions
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Permission {
-    R,
-    RW,
-    RX,
-    RWX,
-    X,
-    WX,
-}
-
-impl Permission {
-    pub fn from_str(s: &str) -> Result<Self, String> {
-        match s.to_lowercase().as_str() {
-            "r" => Ok(Permission::R),
-            "rw" => Ok(Permission::RW),
-            "rx" => Ok(Permission::RX),
-            "rwx" => Ok(Permission::RWX),
-            "x" => Ok(Permission::X),
-            "wx" => Ok(Permission::WX),
-            _ => Err(format!("Invalid permission: {}", s)),
-        }
-    }
-
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Permission::R => "r",
-            Permission::RW => "rw",
-            Permission::RX => "rx",
-            Permission::RWX => "rwx",
-            Permission::X => "x",
-            Permission::WX => "wx",
-        }
-    }
-}
-
-/// Security labels for information flow control
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum SecurityLabel {
-    Low,
-    High,
-}
-
-impl SecurityLabel {
-    /// Check if information can flow from self to target
-    /// Low → Low: OK, Low → High: OK (upward flow is safe)
-    /// High → High: OK, High → Low: ERROR (information leak)
-    pub fn flows_to(&self, target: &SecurityLabel) -> bool {
-        match (self, target) {
-            (SecurityLabel::Low, _) => true,
-            (SecurityLabel::High, SecurityLabel::High) => true,
-            (SecurityLabel::High, SecurityLabel::Low) => false,
-        }
-    }
-}
-
-impl Default for SecurityLabel {
-    fn default() -> Self {
-        SecurityLabel::Low
-    }
-}
-
-impl fmt::Display for SecurityLabel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SecurityLabel::Low => write!(f, "Low"),
-            SecurityLabel::High => write!(f, "High"),
-        }
-    }
-}
+use crate::parser::datatypes::{PageSize, Permission};
 
 /// IRQ trigger type
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,7 +52,7 @@ pub struct MemoryRegion {
     pub page_count: u64,
     pub page_size: PageSize,
     pub phys_addr: Option<u64>,
-    pub security_level: SecurityLabel,
+    //pub security_level: SecurityLabel,
 }
 
 impl MemoryRegion {
@@ -160,14 +61,14 @@ impl MemoryRegion {
         page_count: u64,
         page_size: PageSize,
         phys_addr: Option<u64>,
-        security_level: SecurityLabel,
+        //security_level: SecurityLabel,
     ) -> Self {
         Self {
             name,
             page_count,
             page_size,
             phys_addr,
-            security_level,
+            //security_level,
         }
     }
 
@@ -184,7 +85,7 @@ pub struct Mapping {
     pub vaddr: u64,
     pub perms: Permission,
     pub cached: bool,
-    pub security_level: Option<SecurityLabel>,
+    //pub security_level: Option<SecurityLabel>,
 }
 
 /// IRQ
@@ -259,15 +160,15 @@ impl ProtectionDomain {
     }
 }
 
-/// System (top-level structure)
+/// System Description File (SDF) (top-level structure)
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct System {
+pub struct SDF {
     pub memory_regions: Vec<MemoryRegion>,
     pub protection_domains: Vec<ProtectionDomain>,
     pub channels: Vec<Channel>,
 }
 
-impl System {
+impl SDF {
     pub fn new() -> Self {
         Self {
             memory_regions: Vec::new(),
@@ -277,7 +178,7 @@ impl System {
     }
 }
 
-impl Default for System {
+impl Default for SDF {
     fn default() -> Self {
         Self::new()
     }
@@ -294,10 +195,11 @@ mod tests {
     }
 
     #[test]
-    fn test_page_size_from_hex() {
-        assert_eq!(PageSize::from_hex(0x1000).unwrap(), PageSize::Small);
-        assert_eq!(PageSize::from_hex(0x200000).unwrap(), PageSize::Large);
-        assert!(PageSize::from_hex(0x2000).is_err());
+    fn test_page_size_from_address() {
+        use crate::parser::datatypes::Address;
+        assert_eq!(PageSize::try_from(Address::new(0x1000)), Ok(PageSize::Small));
+        assert_eq!(PageSize::try_from(Address::new(0x200000)), Ok(PageSize::Large));
+        assert!(PageSize::try_from(Address::new(0x2000)).is_err());
     }
 
     #[test]
@@ -308,7 +210,7 @@ mod tests {
         assert!(Permission::from_str("invalid").is_err());
     }
 
-    #[test]
+ /*    #[test]
     fn test_security_label_flows_to() {
         // Low → Low: OK
         assert!(SecurityLabel::Low.flows_to(&SecurityLabel::Low));
@@ -318,7 +220,7 @@ mod tests {
         assert!(SecurityLabel::High.flows_to(&SecurityLabel::High));
         // High → Low: ERROR (information leak)
         assert!(!SecurityLabel::High.flows_to(&SecurityLabel::Low));
-    }
+    } */
 
     #[test]
     fn test_memory_region_size() {
@@ -327,7 +229,7 @@ mod tests {
             10,
             PageSize::Small,
             None,
-            SecurityLabel::Low,
+            //SecurityLabel::Low,
         );
         assert_eq!(mr.size(), 10 * 0x1000);
 
@@ -336,7 +238,7 @@ mod tests {
             5,
             PageSize::Large,
             None,
-            SecurityLabel::High,
+            //SecurityLabel::High,
         );
         assert_eq!(mr_large.size(), 5 * 0x200000);
     }

@@ -1,4 +1,0 @@
-// Test: Basic memory region declaration
-// Expect: 1 MemoryRegion named "mr1" with page_count=10, page_size=0x1000, security=Low
-
-Low MemoryRegion mr1 = new MemoryRegion(10, 0x1000);

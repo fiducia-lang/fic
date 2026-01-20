@@ -1,6 +1,0 @@
-// Test: Async bidirectional channel
-// Expect: 2 ProtectionDomains, 1 Channel (AsyncBi)
-
-ProtectionDomain pd1 = new ProtectionDomain(100);
-ProtectionDomain pd2 = new ProtectionDomain(200);
-Chan ch1 = pd1 <-> pd2;

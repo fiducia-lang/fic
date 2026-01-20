@@ -1,28 +1,26 @@
 import "datadiode.fis"
 import "ddiode.c" as dd
 
-Module DataDiode(100) {
-    Events:{
-        Event init:
-            dd.init()
+Events:{
+    Event init:
+        dd.init()
 
-        Event next_msg:
-            o2d.read_next()
-    }
+    Event next_msg:
+        o2d.read_next()
+}
 
-    Process:{
-        init -> Notified();
+Process:{
+    init -> Notified();
 
-        Notified():
-            Receive(); Notified();
+    Notified():
+        Receive(); Notified();
 
-        Receive():
-            [o2d.has_msg()]o2d?pkt -> Send();
+    Receive():
+        [o2d.has_msg()]o2d?pkt -> Send();
 
-        Send():
-            [!d2i.has_msg()]d2i!pkt -> NextMessage() : Skip;
+    Send():
+        [!d2i.has_msg()]d2i!pkt -> NextMessage() : Skip;
 
-        NextMessage():
-            next_msg -> Receive();
-    }
+    NextMessage():
+        next_msg -> Receive();
 }

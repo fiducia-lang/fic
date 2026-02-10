@@ -5,8 +5,9 @@
 //! protection domains, channels, and system composition.
 
 use winnow::ascii::{digit1};
-use winnow::combinator::{alt, opt, preceded, repeat, terminated};
+use winnow::combinator::{alt, delimited, opt, preceded, repeat, terminated};
 use winnow::prelude::*;
+use winnow::combinator::seq;
 
 use super::datatypes::{Address, PageSize};
 use super::infoflow::SecurityLabel;
@@ -27,135 +28,85 @@ use super::infoflow::security_label;
 // Declaration Parsers
 // ============================================================================
 /// Parse a memory region declaration
-/// secLabel? 'MemoryRegion' ID '(' (pageSize ',')? size (',' physAddr)? ')' ';'
+/// secLabel? 'MemoryRegion' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
 fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
-    let sec_label = opt(security_label)
-        .map(|o| o.unwrap_or(SecurityLabel::Low))
-        .parse_next(input)?;
+    seq!{ 
+        MemoryRegionDecl {
+            security_label: opt(security_label).map(|o| o.unwrap_or(SecurityLabel::Low)),
+            
+            _: (ws, kw(keyword::MEMORY_REGION), ws),
+            
+            name: identifier,
+            _: (ws, '(', ws),
 
-    kw(keyword::MEMORY_REGION).parse_next(input)?;
-    let name = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    sym(symbol::LPAREN).parse_next(input)?;
-
-    // Optional page_size followed by comma, converted to PageSize enum
-    let page_size = opt(terminated(address, sym(symbol::COMMA)))
-        .map(|o| o.and_then(|n| PageSize::try_from(n).ok()).unwrap_or(PageSize::default()))
-        .parse_next(input)?;
-
-    // Size (required), converted to Address
-    let size = address.map(Address::from).parse_next(input)?;
-    ws.parse_next(input)?;
-
-    // Optional phys_addr, converted to Address
-    let phys_addr = opt(preceded(sym(symbol::COMMA), address))
-        .map(|o| o.map(Address::from))
-        .parse_next(input)?;
-
-    sym(symbol::RPAREN).parse_next(input)?;
-    sym(symbol::SEMICOLON).parse_next(input)?;
-
-    Ok(MemoryRegionDecl {
-        security_label: sec_label,
-        name,
-        page_size,
-        size,
-        phys_addr,
-    })
+            size: address.map(Address::from),
+            
+            page_size: opt(preceded((ws, ",", ws), address)).map(|o| o.and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
+            
+            phys_addr: opt(preceded((ws, ",", ws), address)).map(|o| o.map(Address::from)),
+            
+            _: (ws, ')', ws, ';', ws)
+        }
+    }.parse_next(input)
 }
 
 /// Parse a protection domain declaration
 /// 'ProtectionDomain' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
+const DEFAULT_BUDGET: u32 = 1_000;
 fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDecl> {
-    kw(keyword::PROTECTION_DOMAIN).parse_next(input)?;
+    seq!{ 
+        ProtectionDomainDecl {
+            _: (kw(keyword::PROTECTION_DOMAIN), ws),
+            name: identifier,
+            _: ('(', ws),
 
-    let name = identifier.parse_next(input)?;
+            //Priority is mandatory
+            priority: digit1.try_map(str::parse::<u8>).verify(|&val| val < 255),
 
-    sym(symbol::LPAREN).parse_next(input)?;
+            irq: opt(preceded((ws, ",", ws), digit1.try_map(str::parse::<u8>).verify(|&val| val <= 63))),
 
-    let priority = digit1.map(|s: &str| s.parse::<u8>().unwrap_or(255)).verify(|&val| val < 255).parse_next(input)?;
-    ws.parse_next(input)?;
+            budget: opt(preceded((ws, ",", ws), digit1.try_map(str::parse::<u32>))).map(move |v| v.unwrap_or(DEFAULT_BUDGET)),
 
-    // Optional irq (no IRQ or 0-63)
-    let irq = opt(preceded(sym(symbol::COMMA), digit1.try_map(|n:&str| n.parse::<u8>()).verify(|&val| val <= 63)))
-        .parse_next(input)?;
+            period: opt(preceded((ws, ",", ws), digit1.try_map(str::parse::<u32>))).map(move |v| v.unwrap_or(budget)),
 
-    // Optional budget
-    let budget = opt(preceded(sym(symbol::COMMA), digit1.try_map(|n:&str| n.parse::<u32>()))).parse_next(input)?;
-
-    // Optional period
-    let period = opt(preceded(sym(symbol::COMMA), digit1.try_map(|n:&str| n.parse::<u32>()))).parse_next(input)?;
-
-    sym(symbol::RPAREN).parse_next(input)?;
-    sym(symbol::SEMICOLON).parse_next(input)?;
-
-    Ok(ProtectionDomainDecl {
-        name,
-        priority,
-        irq,
-        budget,
-        period,
-    })
+            _: (ws, ")", ws, ";", ws)
+        }
+    }.parse_next(input)
 }
 
 /// Parse a sync channel declaration
 /// 'Sync' 'Chan' ID '=' pdId '-->' pdId ';'?
 fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
-    kw(keyword::SYNC).parse_next(input)?;
-    kw(keyword::CHAN).parse_next(input)?;
-    let name = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    sym(symbol::ASSIGN).parse_next(input)?;
-    let pd_a = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    sym(symbol::CHANNEL_UNI).parse_next(input)?;
-    let pd_b = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    opt(sym(symbol::SEMICOLON)).parse_next(input)?;
-
-    Ok(ChannelDecl {
-        kind: ChannelKind::SyncUni,
-        name,
-        pd_a,
-        pd_b,
-    })
+    seq!{
+        ChannelDecl {
+            kind: "".value(ChannelKind::SyncUni),
+            _: (kw(keyword::SYNC), ws, kw(keyword::CHAN), ws),
+            name: identifier,
+            _: (ws, '=', ws),
+            pd_a: identifier,
+            _: (ws, sym(symbol::CHANNEL_UNI), ws),
+            pd_b: identifier,
+            _: opt((";", ws))
+        }
+    }.parse_next(input)
 }
 
 /// Parse an async channel declaration (uni or bidirectional)
 /// 'Async'? 'Chan' ID '=' pdId ('<->' | '-->') pdId ';'?
 fn async_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
-    opt(kw(keyword::ASYNC)).parse_next(input)?;
-    kw(keyword::CHAN).parse_next(input)?;
-    let name = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    sym(symbol::ASSIGN).parse_next(input)?;
-    let pd_a = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    // Parse the channel operator - try <-> first (it's longer)
-    let kind = alt((
-        sym(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
-        sym(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
-    ))
-    .parse_next(input)?;
-    ws.parse_next(input)?;
-
-    let pd_b = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    opt(sym(symbol::SEMICOLON)).parse_next(input)?;
-
-    Ok(ChannelDecl {
-        kind,
-        name,
-        pd_a,
-        pd_b,
-    })
+    seq!{
+        ChannelDecl {
+            _:(ws, opt(kw(keyword::ASYNC)), ws),
+             _: kw(keyword::CHAN),
+             _: ws,
+            name: identifier,
+            _: (ws, '=', ws),
+            pd_a: identifier,
+            kind: delimited(ws, alt((sym(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi), sym(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni))), ws),
+            pd_b: identifier,
+            _: opt((";", ws))
+        }
+    }.parse_next(input)
 }
 
 /// Parse any channel declaration
@@ -167,14 +118,14 @@ fn channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
 /// 'System' '=' pdId ('|||' pdId)* ';'
 fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
     kw(keyword::SYSTEM).parse_next(input)?;
-    sym(symbol::ASSIGN).parse_next(input)?;
+    '='.parse_next(input)?;
 
     let first_pd = identifier.parse_next(input)?;
     ws.parse_next(input)?;
 
     let rest_pds: Vec<String> = repeat(0.., preceded(sym(symbol::INTERLEAVE), identifier)).parse_next(input)?;
 
-    sym(symbol::SEMICOLON).parse_next(input)?;
+    (";", ws).parse_next(input)?;
 
     let mut pds = vec![first_pd];
     pds.extend(rest_pds);

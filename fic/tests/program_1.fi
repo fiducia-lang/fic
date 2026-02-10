@@ -1,6 +1,5 @@
 // Test: Full .fi program with imports and mappings
-import "eth.c" as eth
-import "datadiode.fis"
+import "eth.c" as eth;
 
 // Memory mappings for ethernet driver
 Mapping ring_buffer(ring_buffer_outer, "rw", false);

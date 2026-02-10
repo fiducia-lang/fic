@@ -1,5 +1,5 @@
 // Line comment at start
-import "test.c" as test // inline comment
+import "test.c" as test; // inline comment
 
 /* Block comment
    spanning multiple

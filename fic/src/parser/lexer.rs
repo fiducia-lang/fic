@@ -201,3 +201,179 @@ pub fn file_path<'i>(input: &mut &'i str) -> PResult<PathBuf> {
 pub fn reserved<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
     move |input: &mut &'i str| literal(s).parse_next(input)
 }
+
+// ============================================================================
+// Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // --- Whitespace and Comments ---
+
+    #[test]
+    fn test_ws_empty() {
+        let mut input = "hello";
+        ws(&mut input).unwrap();
+        assert_eq!(input, "hello");
+    }
+
+    #[test]
+    fn test_ws_spaces_and_newlines() {
+        let mut input = "  \n\t rest";
+        ws(&mut input).unwrap();
+        assert_eq!(input, "rest");
+    }
+
+    #[test]
+    fn test_ws_line_comment() {
+        let mut input = "// comment\nrest";
+        ws(&mut input).unwrap();
+        assert_eq!(input, "rest");
+    }
+
+    #[test]
+    fn test_ws_block_comment() {
+        let mut input = "/* block */rest";
+        ws(&mut input).unwrap();
+        assert_eq!(input, "rest");
+    }
+
+    #[test]
+    fn test_ws_mixed() {
+        let mut input = "  // line\n  /* block */ \n rest";
+        ws(&mut input).unwrap();
+        assert_eq!(input, "rest");
+    }
+
+    // --- Identifiers ---
+
+    #[test]
+    fn test_identifier_simple() {
+        let mut input = "foo rest";
+        assert_eq!(identifier(&mut input).unwrap(), "foo");
+        assert_eq!(input, " rest");
+    }
+
+    #[test]
+    fn test_identifier_with_underscores() {
+        let mut input = "ring_buffer_1";
+        assert_eq!(identifier(&mut input).unwrap(), "ring_buffer_1");
+    }
+
+    #[test]
+    fn test_identifier_leading_underscore() {
+        let mut input = "_private";
+        assert_eq!(identifier(&mut input).unwrap(), "_private");
+    }
+
+    #[test]
+    fn test_identifier_rejects_leading_digit() {
+        let mut input = "123abc";
+        assert!(identifier(&mut input).is_err());
+    }
+
+    // --- Address ---
+
+    #[test]
+    fn test_address_basic() {
+        let mut input = "0x1000";
+        assert_eq!(address(&mut input).unwrap(), Address::new(0x1000));
+    }
+
+    #[test]
+    fn test_address_with_underscores() {
+        let mut input = "0xFE00_0000";
+        assert_eq!(address(&mut input).unwrap(), Address::new(0xFE00_0000));
+    }
+
+    #[test]
+    fn test_address_uppercase_hex() {
+        let mut input = "0xDEAD_BEEF";
+        assert_eq!(address(&mut input).unwrap(), Address::new(0xDEAD_BEEF));
+    }
+
+    #[test]
+    fn test_address_rejects_decimal() {
+        let mut input = "1000";
+        assert!(address(&mut input).is_err());
+    }
+
+    // --- String Literal ---
+
+    #[test]
+    fn test_string_literal_basic() {
+        let mut input = r#""rw" rest"#;
+        assert_eq!(string_literal(&mut input).unwrap(), "rw");
+        assert_eq!(input, " rest");
+    }
+
+    #[test]
+    fn test_string_literal_empty() {
+        let mut input = r#""""#;
+        assert_eq!(string_literal(&mut input).unwrap(), "");
+    }
+
+    // --- Bool Literal ---
+
+    #[test]
+    fn test_bool_true() {
+        let mut input = "true";
+        assert_eq!(bool_literal(&mut input).unwrap(), true);
+    }
+
+    #[test]
+    fn test_bool_false() {
+        let mut input = "false";
+        assert_eq!(bool_literal(&mut input).unwrap(), false);
+    }
+
+    #[test]
+    fn test_bool_rejects_other() {
+        let mut input = "yes";
+        assert!(bool_literal(&mut input).is_err());
+    }
+
+    // --- File Path ---
+
+    #[test]
+    fn test_file_path_c() {
+        let mut input = "eth.c";
+        assert_eq!(file_path(&mut input).unwrap(), PathBuf::from("eth.c"));
+    }
+
+    #[test]
+    fn test_file_path_rs() {
+        let mut input = "driver.rs";
+        assert_eq!(file_path(&mut input).unwrap(), PathBuf::from("driver.rs"));
+    }
+
+    #[test]
+    fn test_file_path_rejects_other_ext() {
+        let mut input = "foo.py";
+        assert!(file_path(&mut input).is_err());
+    }
+
+    // --- Reserved ---
+
+    #[test]
+    fn test_reserved_keyword() {
+        let mut input = "Mapping rest";
+        assert_eq!(reserved(keyword::MAPPING).parse_next(&mut input).unwrap(), "Mapping");
+        assert_eq!(input, " rest");
+    }
+
+    #[test]
+    fn test_reserved_symbol() {
+        let mut input = "<-> rest";
+        assert_eq!(reserved(symbol::CHANNEL_BI).parse_next(&mut input).unwrap(), "<->");
+        assert_eq!(input, " rest");
+    }
+
+    #[test]
+    fn test_reserved_mismatch() {
+        let mut input = "Chan";
+        assert!(reserved(keyword::SYSTEM).parse_next(&mut input).is_err());
+    }
+}

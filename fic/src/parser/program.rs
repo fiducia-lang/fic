@@ -6,15 +6,15 @@
 
 use std::path::PathBuf;
 
-use winnow::combinator::{alt, delimited, opt, preceded, repeat, terminated};
+use winnow::combinator::{alt, delimited, opt, preceded, repeat};
 use winnow::error::StrContext;
 use winnow::prelude::*;
-use winnow::combinator::seq;
+use winnow::combinator::{seq, eof, terminated};
 
 use super::ast::{Import, MappingDecl, Program};
-use super::datatypes::{Permission};
-use super::infoflow::{security_label};
-use super::lexer::{identifier, kw, address, string_literal, ws, bool_literal, file_path, PResult};
+use super::datatypes::Permission;
+use super::infoflow::security_label;
+use super::lexer::{identifier, reserved, address, string_literal, ws, bool_literal, file_path, PResult};
 use super::lexer::keyword;
 
 // ============================================================================
@@ -24,9 +24,9 @@ use super::lexer::keyword;
 /// Differentiates between CFile (.c) and RustFile (.rs) based on extension
 fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
     seq!(
-         _: (ws, kw(keyword::IMPORT), ws),
+         _: (ws, reserved(keyword::IMPORT), ws),
          delimited("\"", file_path, "\"").context(StrContext::Label("import path")),
-         _: (ws, kw(keyword::AS), ws),
+         _: (ws, reserved(keyword::AS), ws),
          identifier.context(StrContext::Label("import alias")),
          _: (ws, ';', ws)
     )
@@ -39,55 +39,29 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
     })
     .parse_next(input)
 }
-    
+
 // ============================================================================
 // Mapping Parser
 // ============================================================================
 /// Parse a mapping declaration
-/// [High|Low]? 'Mapping' ID '(' memRegion ',' STRING (',' BOOL)? ')' ';'
-pub fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
-    (
-        // 1. Optional Security Label (Defaults to Low)
-        // preceded by 'ws' allows leading comments/newlines in the file
-        preceded(ws, opt(terminated(security_label, ws)))
-            .map(|o| o.unwrap_or_default()),
-
-        // 2. Keyword "Mapping" -> Identifier (the name of the mapping)
-        preceded((kw(keyword::MAPPING), ws), identifier),
-
-        // 3. The Argument Block in Parentheses
-        delimited(
-            ("(", ws),
-            (
-                // Region Name
-                identifier.context(StrContext::Label("region name")),
-                
-                // Optional Address
-                opt(preceded((ws, ",", ws), address)),
-                
-                // Permissions String
-                preceded((ws, ",", ws), string_literal),
-                
-                // Optional Boolean (Cached)
-                opt(preceded((ws, ",", ws), bool_literal)),
-            ),
-            (ws, ")")
-        ).context(StrContext::Label("mapping arguments")),
-
-        // 4. Required Semicolon
-        delimited(ws, ";", ws)
-    )
-    .map(|(sec_label, name, (region, addr, perms_str, cache), _semi)| {
+/// [High|Low]? 'Mapping' ID '(' memRegion (',' address)? ',' STRING (',' BOOL)? ')' ';'
+fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
+    seq!{
         MappingDecl {
-            security_label: sec_label,
-            name: name.to_string(),
-            mem_region: region.to_string(),
-            vaddr: addr,
-            perms: Permission::from_str(&perms_str).unwrap(),
-            cached: cache.unwrap_or_default(),
+            security_label: opt(security_label).map(|o| o.unwrap_or_default()),
+            _: (ws, reserved(keyword::MAPPING), ws),
+            name: identifier,
+            _: (ws, '(', ws),
+
+            mem_region: identifier.context(StrContext::Label("region name")),
+            vaddr: opt(preceded((ws, ",", ws), address)),
+            _: (ws, ",", ws),
+            perms: string_literal.map(|s| Permission::from_str(s).unwrap()),
+            cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or_default()),
+
+            _: (ws, ')', ws, ';', ws)
         }
-    })
-    .parse_next(input)
+    }.parse_next(input)
 }
 
 // ============================================================================
@@ -102,12 +76,13 @@ enum ProgramItem {
 
 /// Parse a single program item
 fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
-    ws.parse_next(input)?;
-    alt((
-        import_decl.map(ProgramItem::Import),
-        mapping_decl.map(ProgramItem::Mapping),
-    ))
-    .parse_next(input)
+    delimited(ws,
+        alt((
+            import_decl.map(ProgramItem::Import),
+            mapping_decl.map(ProgramItem::Mapping),
+        )),
+        ws
+    ).parse_next(input)
 }
 
 // ============================================================================
@@ -116,32 +91,24 @@ fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
 
 /// Parse an entire program (.fi file)
 pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
-    let items: Vec<ProgramItem> = repeat(0.., program_item).parse_next(input)?;
-    ws.parse_next(input)?;
-
-    let mut imports = Vec::new();
-    let mut mappings = Vec::new();
-
-    for item in items {
-        match item {
-            ProgramItem::Import(i) => imports.push(i),
-            ProgramItem::Mapping(m) => mappings.push(m),
-        }
-    }
-
-    Ok(Program {
-        imports,
-        mappings,
-        vars: Vec::new(), // TODO: implement variable declarations
-    })
+    terminated(repeat(0.., program_item), eof)
+        .map(|items: Vec<ProgramItem>| {
+            let mut imports = Vec::new();
+            let mut mappings = Vec::new();
+            for item in items {
+                match item {
+                    ProgramItem::Import(i) => imports.push(i),
+                    ProgramItem::Mapping(m) => mappings.push(m),
+                }
+            }
+            Program { imports, mappings, vars: Vec::new() }
+        })
+        .parse_next(input)
 }
 
 /// Main parsing function for .fi files
 pub fn parse(input: &str) -> Result<Program, String> {
-    let mut input = input;
-    program
-        .parse_next(&mut input)
-        .map_err(|e| format!("Parse error: {:?}", e))
+    program.parse(input).map_err(|e| e.to_string())
 }
 
 // ============================================================================

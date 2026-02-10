@@ -18,7 +18,7 @@ use super::ast::{
     SystemDecl,
 };
 use super::lexer::{
-    address, identifier, kw, sym, ws, PResult,
+    address, identifier, reserved, ws, PResult,
     keyword, symbol,
 };
 
@@ -34,7 +34,7 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
         MemoryRegionDecl {
             security_label: opt(security_label).map(|o| o.unwrap_or(SecurityLabel::Low)),
             
-            _: (ws, kw(keyword::MEMORY_REGION), ws),
+            _: (ws, reserved(keyword::MEMORY_REGION), ws),
             
             name: identifier,
             _: (ws, '(', ws),
@@ -56,7 +56,7 @@ const DEFAULT_BUDGET: u32 = 1_000;
 fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDecl> {
     seq!{ 
         ProtectionDomainDecl {
-            _: (kw(keyword::PROTECTION_DOMAIN), ws),
+            _: (reserved(keyword::PROTECTION_DOMAIN), ws),
             name: identifier,
             _: ('(', ws),
 
@@ -80,11 +80,11 @@ fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
     seq!{
         ChannelDecl {
             kind: "".value(ChannelKind::SyncUni),
-            _: (kw(keyword::SYNC), ws, kw(keyword::CHAN), ws),
+            _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
             name: identifier,
             _: (ws, '=', ws),
             pd_a: identifier,
-            _: (ws, sym(symbol::CHANNEL_UNI), ws),
+            _: (ws, reserved(symbol::CHANNEL_UNI), ws),
             pd_b: identifier,
             _: opt((";", ws))
         }
@@ -96,13 +96,13 @@ fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
 fn async_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
     seq!{
         ChannelDecl {
-            _:(ws, opt(kw(keyword::ASYNC)), ws),
-             _: kw(keyword::CHAN),
+            _:(ws, opt(reserved(keyword::ASYNC)), ws),
+             _: reserved(keyword::CHAN),
              _: ws,
             name: identifier,
             _: (ws, '=', ws),
             pd_a: identifier,
-            kind: delimited(ws, alt((sym(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi), sym(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni))), ws),
+            kind: delimited(ws, alt((reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi), reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni))), ws),
             pd_b: identifier,
             _: opt((";", ws))
         }
@@ -119,8 +119,8 @@ fn channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
 fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
     seq!{
         SystemDecl {
-             _: (ws, kw(keyword::SYSTEM), ws, '=', ws),
-             pds: separated(1.., identifier, (ws, sym(symbol::INTERLEAVE), ws)),
+             _: (ws, reserved(keyword::SYSTEM), ws, '=', ws),
+             pds: separated(1.., identifier, (ws, reserved(symbol::INTERLEAVE), ws)),
              _: (ws, ';', ws)
         }
      }.parse_next(input)

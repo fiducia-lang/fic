@@ -41,9 +41,9 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
 
             size: address.map(Address::from),
             
-            page_size: opt(preceded((ws, ",", ws), address)).map(|o| o.and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
+            page_size: opt(preceded((ws, ",", ws), opt(address))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
             
-            phys_addr: opt(preceded((ws, ",", ws), address)).map(|o| o.map(Address::from)),
+            phys_addr: opt(preceded((ws, ",", ws), opt(address))).map(|o| o.flatten().map(Address::from)),
             
             _: (ws, ')', ws, ';', ws)
         }
@@ -63,11 +63,11 @@ fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDe
             //Priority is mandatory
             priority: digit1.try_map(str::parse::<u8>).verify(|&val| val < 255),
 
-            irq: opt(preceded((ws, ",", ws), digit1.try_map(str::parse::<u8>).verify(|&val| val <= 63))),
+            irq: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u8>).verify(|&val| val <= 63)))).map(|o| o.flatten()),
 
-            budget: opt(preceded((ws, ",", ws), digit1.try_map(str::parse::<u32>))).map(move |v| v.unwrap_or(DEFAULT_BUDGET)),
+            budget: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u32>)))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
 
-            period: opt(preceded((ws, ",", ws), digit1.try_map(str::parse::<u32>))).map(move |v| v.unwrap_or(budget)),
+            period: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u32>)))).map(move |v| v.flatten().unwrap_or(budget)),
 
             _: (ws, ")", ws, ";", ws)
         }
@@ -151,4 +151,269 @@ pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
 
 pub fn parse(input: &str) -> Result<System, String> {
     system.parse(input).map_err(|e| e.to_string())
+}
+
+// ============================================================================
+// Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // --- MemoryRegion ---
+
+    #[test]
+    fn test_parse_memory_region_basic() {
+        let input = "MemoryRegion uart(0x1000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.name, "uart");
+        assert_eq!(r.size, Address::new(0x1000));
+        assert_eq!(r.security_label, SecurityLabel::Low);
+        assert_eq!(r.page_size, PageSize::Small);
+        assert_eq!(r.phys_addr, None);
+    }
+
+    #[test]
+    fn test_parse_memory_region_with_security_label() {
+        let input = "High MemoryRegion secret(0x200000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.name, "secret");
+        assert_eq!(r.security_label, SecurityLabel::High);
+    }
+
+    #[test]
+    fn test_parse_memory_region_with_page_size() {
+        let input = "MemoryRegion buf(0x200000, 0x200000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.size, Address::new(0x200000));
+        assert_eq!(r.page_size, PageSize::Large);
+        assert_eq!(r.phys_addr, None);
+    }
+
+    #[test]
+    fn test_parse_memory_region_with_phys_addr() {
+        let input = "MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.size, Address::new(0x1000));
+        assert_eq!(r.page_size, PageSize::Small);
+        assert_eq!(r.phys_addr, Some(Address::new(0xFE00_0000)));
+    }
+
+    #[test]
+    fn test_parse_memory_region_skip_page_size() {
+        // Skip page_size with empty slot, provide phys_addr
+        let input = "MemoryRegion mmio(0x1000, , 0xFE00_0000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.size, Address::new(0x1000));
+        assert_eq!(r.page_size, PageSize::Small); // default
+        assert_eq!(r.phys_addr, Some(Address::new(0xFE00_0000)));
+    }
+
+    // --- ProtectionDomain ---
+
+    #[test]
+    fn test_parse_pd_priority_only() {
+        let input = "ProtectionDomain pd1(100);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.name, "pd1");
+        assert_eq!(r.priority, 100);
+        assert_eq!(r.irq, None);
+        assert_eq!(r.budget, DEFAULT_BUDGET);
+        assert_eq!(r.period, DEFAULT_BUDGET);
+    }
+
+    #[test]
+    fn test_parse_pd_with_irq() {
+        let input = "ProtectionDomain driver(200, 33);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.name, "driver");
+        assert_eq!(r.priority, 200);
+        assert_eq!(r.irq, Some(33));
+        assert_eq!(r.budget, DEFAULT_BUDGET);
+    }
+
+    #[test]
+    fn test_parse_pd_irq_out_of_range_is_error() {
+        // 159 > 63 is not a valid IRQ; use explicit skip syntax instead
+        let input = "ProtectionDomain pd(100, 159);";
+        let mut input = input;
+        assert!(protection_domain_decl(&mut input).is_err());
+    }
+
+    #[test]
+    fn test_parse_pd_with_budget_and_period() {
+        let input = "ProtectionDomain rt(250, 10, 500, 2000);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.priority, 250);
+        assert_eq!(r.irq, Some(10));
+        assert_eq!(r.budget, 500);
+        assert_eq!(r.period, 2000);
+    }
+
+    #[test]
+    fn test_parse_pd_period_defaults_to_budget() {
+        let input = "ProtectionDomain rt(250, 10, 500);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.budget, 500);
+        assert_eq!(r.period, 500);
+    }
+
+    #[test]
+    fn test_parse_pd_skip_irq_set_budget() {
+        // Skip IRQ with empty slot, provide budget
+        let input = "ProtectionDomain pd(100, , 500);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.priority, 100);
+        assert_eq!(r.irq, None);
+        assert_eq!(r.budget, 500);
+        assert_eq!(r.period, 500); // defaults to budget
+    }
+
+    #[test]
+    fn test_parse_pd_skip_irq_set_budget_and_period() {
+        let input = "ProtectionDomain pd(100, , 500, 2000);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.priority, 100);
+        assert_eq!(r.irq, None);
+        assert_eq!(r.budget, 500);
+        assert_eq!(r.period, 2000);
+    }
+
+    #[test]
+    fn test_parse_pd_skip_irq_and_budget() {
+        // Skip both IRQ and budget, provide period
+        let input = "ProtectionDomain pd(100, , , 2000);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.priority, 100);
+        assert_eq!(r.irq, None);
+        assert_eq!(r.budget, DEFAULT_BUDGET);
+        assert_eq!(r.period, 2000);
+    }
+
+    // --- Channels ---
+
+    #[test]
+    fn test_parse_sync_channel() {
+        let input = "Sync Chan notify = producer --> consumer;";
+        let mut input = input;
+        let r = sync_channel_decl(&mut input).unwrap();
+        assert_eq!(r.kind, ChannelKind::SyncUni);
+        assert_eq!(r.name, "notify");
+        assert_eq!(r.pd_a, "producer");
+        assert_eq!(r.pd_b, "consumer");
+    }
+
+    #[test]
+    fn test_parse_async_channel_bidirectional() {
+        let input = "Chan ch1 = pd_a <-> pd_b;";
+        let mut input = input;
+        let r = async_channel_decl(&mut input).unwrap();
+        assert_eq!(r.kind, ChannelKind::AsyncBi);
+        assert_eq!(r.name, "ch1");
+        assert_eq!(r.pd_a, "pd_a");
+        assert_eq!(r.pd_b, "pd_b");
+    }
+
+    #[test]
+    fn test_parse_async_channel_unidirectional() {
+        let input = "Chan tx = sender --> receiver;";
+        let mut input = input;
+        let r = async_channel_decl(&mut input).unwrap();
+        assert_eq!(r.kind, ChannelKind::AsyncUni);
+        assert_eq!(r.name, "tx");
+        assert_eq!(r.pd_a, "sender");
+        assert_eq!(r.pd_b, "receiver");
+    }
+
+    #[test]
+    fn test_parse_async_channel_explicit_keyword() {
+        let input = "Async Chan ch = a <-> b;";
+        let mut input = input;
+        let r = async_channel_decl(&mut input).unwrap();
+        assert_eq!(r.kind, ChannelKind::AsyncBi);
+        assert_eq!(r.name, "ch");
+    }
+
+    #[test]
+    fn test_parse_channel_dispatches_correctly() {
+        let sync_input = "Sync Chan s = a --> b;";
+        let async_input = "Chan a = x <-> y;";
+        let mut s = sync_input;
+        let mut a = async_input;
+        assert_eq!(channel_decl(&mut s).unwrap().kind, ChannelKind::SyncUni);
+        assert_eq!(channel_decl(&mut a).unwrap().kind, ChannelKind::AsyncBi);
+    }
+
+    // --- System ---
+
+    #[test]
+    fn test_parse_system_single_pd() {
+        let input = "System = main;";
+        let mut input = input;
+        let r = system_decl(&mut input).unwrap();
+        assert_eq!(r.pds, vec!["main"]);
+    }
+
+    #[test]
+    fn test_parse_system_multiple_pds() {
+        let input = "System = a ||| b ||| c;";
+        let mut input = input;
+        let r = system_decl(&mut input).unwrap();
+        assert_eq!(r.pds, vec!["a", "b", "c"]);
+    }
+
+    // --- Top-level parse ---
+
+    #[test]
+    fn test_parse_empty_system() {
+        let result = parse("").unwrap();
+        assert!(result.declarations.is_empty());
+    }
+
+    #[test]
+    fn test_parse_full_system() {
+        let input = r#"
+Low MemoryRegion buf(0x1000);
+ProtectionDomain pd1(100);
+Chan ch = pd1 <-> pd2;
+System = pd1 ||| pd2;
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.declarations.len(), 4);
+        assert!(matches!(result.declarations[0], Declaration::MemoryRegion(_)));
+        assert!(matches!(result.declarations[1], Declaration::ProtectionDomain(_)));
+        assert!(matches!(result.declarations[2], Declaration::Channel(_)));
+        assert!(matches!(result.declarations[3], Declaration::System(_)));
+    }
+
+    #[test]
+    fn test_parse_system_with_comments() {
+        let input = r#"
+// Line comment
+ProtectionDomain pd1(100);
+/* Block comment */
+ProtectionDomain pd2(200);
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.declarations.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_rejects_trailing_garbage() {
+        let input = "ProtectionDomain pd1(100); garbage";
+        assert!(parse(input).is_err());
+    }
 }

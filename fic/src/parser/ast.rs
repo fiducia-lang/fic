@@ -2,6 +2,8 @@
 //!
 //! This module defines the Abstract Syntax Tree nodes produced by the parsers.
 
+use std::path::PathBuf;
+
 use super::datatypes::{Address, PageSize, Permission, Type};
 use super::infoflow::SecurityLabel;
 
@@ -40,8 +42,8 @@ pub struct ProtectionDomainDecl {
     pub name: String,
     pub priority: u8,
     pub irq: Option<u8>,
-    pub budget: Option<u32>,
-    pub period: Option<u32>,
+    pub budget: u32,
+    pub period: u32,
 }
 
 /// Channel declaration (all types)
@@ -82,10 +84,9 @@ pub struct Program {
 /// Import declaration
 #[derive(Debug, Clone)]
 pub enum Import {
-    /// Import a C file with alias: import "eth.c" as eth
-    CFile { path: String, alias: String },
-    /// Import a FIS file: import "datadiode.fis"
-    FisFile { path: String },
+    // Import a C file with alias: import "eth.c" as eth
+    CFile { path: PathBuf, alias: String },
+    // TODO: Import Rust files: import "foo.rs" as foo;
 }
 
 /// Mapping declaration: [High|Low] Mapping name(mem_region, "perms", cached?);

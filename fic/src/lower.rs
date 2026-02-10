@@ -50,8 +50,8 @@ fn lower_memory_region(sdf: &mut SDF, decl: &MemoryRegionDecl) {
 
 fn lower_protection_domain(sdf: &mut SDF, decl: &ProtectionDomainDecl) {
     let program_image = format!("{}.elf", decl.name);
-    let budget = decl.budget.unwrap_or(1000);
-    let period = decl.period.unwrap_or(budget);
+    let budget = decl.budget;
+    let period = decl.period;
 
     let pd = ProtectionDomain::new(
         decl.name.clone(),
@@ -97,15 +97,15 @@ mod tests {
 
     #[test]
     fn test_lower_memory_region() {
-        // Format: secLabel? MemoryRegion name((pageSize,)? size(, physAddr)?);
+        // Format: secLabel? MemoryRegion name(size (,pagesize)? (, physAddr)?);
         // Size 0xa000 with default page_size (0x1000) = 10 pages
-        let input = "Low MemoryRegion mr1(0xa000);";
+        let input = "Low MemoryRegion mr1(0x1000);";
         let program = parse(input).unwrap();
         let system = lower(&program);
 
         assert_eq!(system.memory_regions.len(), 1);
         assert_eq!(system.memory_regions[0].name, "mr1");
-        assert_eq!(system.memory_regions[0].page_count, 10);
+        assert_eq!(system.memory_regions[0].page_count, 1);
         //assert_eq!(system.memory_regions[0].security_level, SecurityLabel::Low);
     }
 

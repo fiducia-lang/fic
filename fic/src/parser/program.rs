@@ -4,6 +4,8 @@
 //! which define protection domain implementations including imports,
 //! memory mappings, events, and process definitions.
 
+use std::path::PathBuf;
+
 use winnow::combinator::{alt, delimited, opt, preceded, repeat, terminated};
 use winnow::error::StrContext;
 use winnow::prelude::*;
@@ -19,16 +21,23 @@ use super::lexer::keyword;
 // Import Parsers
 // ============================================================================
 /// Parse external implementation and its alias declaration
+/// Differentiates between CFile (.c) and RustFile (.rs) based on extension
 fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
-    seq!{ 
-        Import::CFile {
-         _: (ws, kw(keyword::IMPORT), ws), 
-         path: delimited("\"", file_path, "\"").context(StrContext::Label("import path")),
+    seq!(
+         _: (ws, kw(keyword::IMPORT), ws),
+         delimited("\"", file_path, "\"").context(StrContext::Label("import path")),
          _: (ws, kw(keyword::AS), ws),
-         alias: identifier.context(StrContext::Label("import alias")),
+         identifier.context(StrContext::Label("import alias")),
          _: (ws, ';', ws)
+    )
+    .map(|(path, alias): (PathBuf, String)| {
+        match path.extension().and_then(|e: &std::ffi::OsStr| e.to_str()) {
+            Some("c") => Import::CFile { path, alias },
+            Some("rs") => Import::RustFile { path, alias },
+            _ => unreachable!("file_path parser only accepts .c and .rs"),
         }
-    }.parse_next(input)
+    })
+    .parse_next(input)
 }
     
 // ============================================================================
@@ -156,6 +165,20 @@ mod tests {
                 assert_eq!(alias, "eth");
             }
             _ => panic!("Expected CFile import"),
+        }
+    }
+
+    #[test]
+    fn test_parse_import_rust_file() {
+        let input = r#"import "driver.rs" as driver;"#;
+        let mut input = input;
+        let result = import_decl(&mut input).unwrap();
+        match result {
+            Import::RustFile { path, alias } => {
+                assert_eq!(path.to_str(), Some("driver.rs"));
+                assert_eq!(alias, "driver");
+            }
+            _ => panic!("Expected RustFile import"),
         }
     }
 

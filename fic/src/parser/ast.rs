@@ -86,7 +86,8 @@ pub struct Program {
 pub enum Import {
     // Import a C file with alias: import "eth.c" as eth
     CFile { path: PathBuf, alias: String },
-    // TODO: Import Rust files: import "foo.rs" as foo;
+    // Import a Rust file with alias: import "foo.rs" as foo
+    RustFile { path: PathBuf, alias: String },
 }
 
 /// Mapping declaration: [High|Low] Mapping name(mem_region, "perms", cached?);

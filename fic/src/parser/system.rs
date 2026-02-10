@@ -5,9 +5,9 @@
 //! protection domains, channels, and system composition.
 
 use winnow::ascii::{digit1};
-use winnow::combinator::{alt, delimited, opt, preceded, repeat, terminated};
+use winnow::combinator::{alt, delimited, opt, preceded, repeat, separated};
 use winnow::prelude::*;
-use winnow::combinator::seq;
+use winnow::combinator::{seq, eof, terminated};
 
 use super::datatypes::{Address, PageSize};
 use super::infoflow::SecurityLabel;
@@ -117,20 +117,13 @@ fn channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
 /// Parse a system declaration
 /// 'System' '=' pdId ('|||' pdId)* ';'
 fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
-    kw(keyword::SYSTEM).parse_next(input)?;
-    '='.parse_next(input)?;
-
-    let first_pd = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    let rest_pds: Vec<String> = repeat(0.., preceded(sym(symbol::INTERLEAVE), identifier)).parse_next(input)?;
-
-    (";", ws).parse_next(input)?;
-
-    let mut pds = vec![first_pd];
-    pds.extend(rest_pds);
-
-    Ok(SystemDecl { pds })
+    seq!{
+        SystemDecl {
+             _: (ws, kw(keyword::SYSTEM), ws, '=', ws),
+             pds: separated(1.., identifier, (ws, sym(symbol::INTERLEAVE), ws)),
+             _: (ws, ';', ws)
+        }
+     }.parse_next(input)
 }
 
 // ============================================================================
@@ -139,35 +132,23 @@ fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
 
 /// Parse a single declaration
 fn declaration<'i>(input: &mut &'i str) -> PResult<Declaration> {
-    ws.parse_next(input)?;
-    alt((
-        memory_region_decl.map(Declaration::MemoryRegion),
-        protection_domain_decl.map(Declaration::ProtectionDomain),
-        channel_decl.map(Declaration::Channel),
-        system_decl.map(Declaration::System),
-    ))
-    .parse_next(input)
+    delimited(ws,
+        alt((
+            memory_region_decl.map(Declaration::MemoryRegion),
+            protection_domain_decl.map(Declaration::ProtectionDomain),
+            channel_decl.map(Declaration::Channel),
+            system_decl.map(Declaration::System),
+        )),
+        ws
+    ).parse_next(input)
 }
 
-/// Parse an entire system specification
 pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
-    let declarations: Vec<Declaration> = repeat(0.., declaration).parse_next(input)?;
-    ws.parse_next(input)?;
-
-    // Ensure we consumed all input
-    if !input.is_empty() {
-        return Err(winnow::error::ErrMode::Backtrack(
-            winnow::error::ContextError::new(),
-        ));
-    }
-
-    Ok(System { declarations })
+    terminated(repeat(0.., declaration), eof)
+        .map(|declarations| System { declarations })
+        .parse_next(input)
 }
 
-/// Main parsing function for .fis files
 pub fn parse(input: &str) -> Result<System, String> {
-    let mut input = input;
-    system
-        .parse_next(&mut input)
-        .map_err(|e| format!("Parse error: {:?}", e))
+    system.parse(input).map_err(|e| e.to_string())
 }

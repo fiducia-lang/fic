@@ -119,7 +119,7 @@ pub struct ChannelDecl {
     pub kind: ChannelKind,
     /// Channel name.
     pub name: String,
-    /// First (source) protection domain.
+    /// Left channel end.
     pub pd_a: String,
     /// Second (target) protection domain.
     pub pd_b: String,

@@ -26,7 +26,7 @@ struct Cli {
     emit: Option<String>,
 }
 
-fn compile(input_file: &PathBuf) -> Result<()> {
+fn compile_fis(input_file: &PathBuf) -> Result<()> {
     println!("Compiling {:?}...", input_file);
 
     // Read and parse
@@ -83,8 +83,13 @@ fn compile_project(dir: &PathBuf) -> Result<()> {
         anyhow::anyhow!("{}", msg)
     })?;
 
-    println!("✓ Project parsed successfully!");
-    println!("  System: {} declarations", project.system.declarations.len());
+    // Lower system to IR (reuse .fis output)
+    let system = lower(&project.system);
+
+    println!("✓ Project compiled successfully!");
+    println!("  - {} memory regions", system.memory_regions.len());
+    println!("  - {} protection domains", system.protection_domains.len());
+    println!("  - {} channels", system.channels.len());
     for pd in &project.programs {
         println!(
             "  PD {}: {} imports, {} mappings",
@@ -153,38 +158,31 @@ fn main() -> Result<()> {
         }
     };
 
-    // Directory → project-level compilation
-    if input.is_dir() {
-        return compile_project(input);
-    }
+    // Determine input kind
+    enum InputKind { Dir, Fis, Fi }
 
-    // Validate input file extension
-    if !input
-        .extension()
-        .map_or(false, |ext| ext == "fis" || ext == "fi")
-    {
-        anyhow::bail!("Input must be a .fis file, .fi file, or project directory");
-    }
+    let kind = if input.is_dir() {
+        InputKind::Dir
+    } else {
+        match input.extension().and_then(|e| e.to_str()) {
+            Some("fis") => InputKind::Fis,
+            Some("fi") => InputKind::Fi,
+            _ => anyhow::bail!("Input must be a .fis file, .fi file, or project directory"),
+        }
+    };
 
-    let is_fi = input.extension().map_or(false, |ext| ext == "fi");
-
-    match cli.emit.as_deref() {
-        Some("sdf") => {
-            if is_fi {
-                anyhow::bail!("--emit sdf is only supported for .fis files");
-            }
-            fi2sdf(input, cli.output.as_ref())?;
-        }
-        None => {
-            if is_fi {
-                compile_fi(input)?;
-            } else {
-                compile(input)?;
-            }
-        }
-        Some(other) => {
-            anyhow::bail!("Unknown emit type '{}'", other);
-        }
+    match kind {
+        InputKind::Dir => compile_project(input)?,
+        InputKind::Fis => match cli.emit.as_deref() {
+            Some("sdf") => fi2sdf(input, cli.output.as_ref())?,
+            None => compile_fis(input)?,
+            Some(other) => anyhow::bail!("Unknown emit type '{}'", other),
+        },
+        InputKind::Fi => match cli.emit.as_deref() {
+            Some("sdf") => anyhow::bail!("--emit sdf is only supported for .fis files"),
+            None => compile_fi(input)?,
+            Some(other) => anyhow::bail!("Unknown emit type '{}'", other),
+        },
     }
 
     Ok(())

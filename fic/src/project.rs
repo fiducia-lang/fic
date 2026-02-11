@@ -27,7 +27,7 @@ impl fmt::Display for ProjectError {
                 }
                 Ok(())
             }
-            ProjectError::Project(msg) => write!(f, "error: {}", msg),
+            ProjectError::Project(msg) => write!(f, "{}", msg),
         }
     }
 }

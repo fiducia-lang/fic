@@ -1,7 +1,8 @@
-//! Lexer primitives and keywords for the Fiducia language
+//! Lexer primitives and keywords for the Fiducia language.
 //!
-//! This module provides shared tokenization utilities used by all Fiducia parsers.
-//! Includes keywords, identifiers, numbers, comments, and whitespace handling.
+//! This module provides shared tokenization utilities used by all Fiducia parsers:
+//! keywords, identifiers, numeric/string/boolean literals, file paths,
+//! whitespace, and comment handling.
 
 use std::path::PathBuf;
 
@@ -9,67 +10,105 @@ use winnow::ascii::{multispace1, till_line_ending};
 use winnow::combinator::{alt, delimited, preceded, repeat};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
-use winnow::token::{literal, take_until, take_while, take_till};
+use winnow::token::{literal, take_till, take_until, take_while};
 
-/// Result type alias for parser functions
+/// Result type alias for parser functions.
+///
+/// Wraps winnow's `ModalResult` with `ContextError` for rich diagnostics.
 pub type PResult<T> = ModalResult<T, ContextError>;
 
 // ============================================================================
 // Keywords
 // ============================================================================
 
-/// Keywords shared across Fiducia parsers
+/// Reserved keyword constants shared across Fiducia parsers.
 pub mod keyword {
     // Security labels
+    /// `High` security label.
     pub const HIGH: &str = "High";
+    /// `Low` security label.
     pub const LOW: &str = "Low";
 
     // .fis keywords
+    /// Memory region declaration keyword.
     pub const MEMORY_REGION: &str = "MemoryRegion";
+    /// Protection domain declaration keyword.
     pub const PROTECTION_DOMAIN: &str = "ProtectionDomain";
+    /// System composition keyword.
     pub const SYSTEM: &str = "System";
+    /// Channel declaration keyword.
     pub const CHAN: &str = "Chan";
 
     // Channel labels
+    /// Synchronous channel modifier.
     pub const SYNC: &str = "Sync";
+    /// Asynchronous channel modifier.
     pub const ASYNC: &str = "Async";
 
     // .fi keywords
+    /// Import declaration keyword.
     pub const IMPORT: &str = "import";
+    /// Import alias keyword.
     pub const AS: &str = "as";
+    /// Mapping declaration keyword.
     pub const MAPPING: &str = "Mapping";
+    /// IRQ keyword.
     pub const IRQ: &str = "irq";
+    /// Struct definition keyword.
     pub const STRUCT: &str = "struct";
+    /// Events block keyword.
     pub const EVENTS: &str = "Events";
+    /// Single event keyword.
     pub const EVENT: &str = "Event";
+    /// Process block keyword.
     pub const PROCESS: &str = "Process";
+    /// Skip (deadlock-free termination) keyword.
     pub const SKIP: &str = "Skip";
+    /// Otherwise guard keyword.
     pub const OTHERWISE: &str = "otherwise";
+    /// Init process keyword.
     pub const INIT: &str = "init";
+    /// Notification event keyword.
     pub const NOTIFIED: &str = "Notified()";
 
     // Boolean literals
+    /// Boolean type keyword.
     pub const BOOL: &str = "bool";
+    /// Boolean `true` literal.
     pub const TRUE: &str = "true";
+    /// Boolean `false` literal.
     pub const FALSE: &str = "false";
 
-    // Integer literals
+    // Integer type keywords
+    /// Arbitrary-precision unsigned integer type.
     pub const UINT: &str = "uint";
+    /// 8-bit unsigned integer type.
     pub const UINT8: &str = "uint8";
+    /// 16-bit unsigned integer type.
     pub const UINT16: &str = "uint16";
+    /// 32-bit unsigned integer type.
     pub const UINT32: &str = "uint32";
+    /// 64-bit unsigned integer type.
     pub const UINT64: &str = "uint64";
+    /// Arbitrary-precision signed integer type.
     pub const INT: &str = "int";
+    /// 8-bit signed integer type.
     pub const INT8: &str = "int8";
+    /// 16-bit signed integer type.
     pub const INT16: &str = "int16";
+    /// 32-bit signed integer type.
     pub const INT32: &str = "int32";
+    /// 64-bit signed integer type.
     pub const INT64: &str = "int64";
 
     // Pointer types
+    /// Pointer type keyword.
     pub const PTR: &str = "ptr";
+    /// Void type keyword.
     pub const VOID: &str = "void";
 
     // Byte types
+    /// Byte type keyword.
     pub const BYTE: &str = "byte";
 }
 
@@ -77,46 +116,78 @@ pub mod keyword {
 // Symbols
 // ============================================================================
 
+/// Operator and punctuation symbol constants.
 pub mod symbol {
     // Pointers and References
+    /// Struct field access: `.`
     pub const STRUCT_FIELD_ACCESS: &str = ".";
+    /// Address-of operator: `&`
     pub const ADDRESS_OF: &str = "&";
+    /// Dereference operator: `*`
     pub const DEREFERENCE: &str = "*";
 
     // Process Algebra Operators
+    /// Unidirectional channel: `-->`
     pub const CHANNEL_UNI: &str = "-->";
+    /// Bidirectional channel: `<->`
     pub const CHANNEL_BI: &str = "<->";
+    /// Event prefix: `->`
     pub const EVENT_PREFIX: &str = "->";
+    /// Interleave (parallel) operator: `|||`
     pub const INTERLEAVE: &str = "|||";
+    /// Parallel composition: `||`
     pub const PARALLEL: &str = "||";
+    /// Sequential composition: `;`
     pub const SEQUENCIAL: &str = ";";
+    /// External choice: `[ ]`
     pub const CHOICE: &str = "[ ]";
+    /// Channel send: `!`
     pub const SEND: &str = "!";
+    /// Channel receive: `?`
     pub const RECEIVE: &str = "?";
 
     // Arithmetic Operators
+    /// Addition: `+`
     pub const PLUS: &str = "+";
+    /// Subtraction: `-`
     pub const MINUS: &str = "-";
+    /// Multiplication: `*`
     pub const MULTIPLY: &str = "*";
+    /// Division: `/`
     pub const DIVIDE: &str = "/";
+    /// Modulo: `%`
     pub const MODULO: &str = "%";
 
     // Logical Operators
+    /// Equality: `==`
     pub const EQUAL: &str = "==";
+    /// Inequality: `!=`
     pub const NOT_EQUAL: &str = "!=";
+    /// Less than: `<`
     pub const LESS_THAN: &str = "<";
+    /// Less than or equal: `<=`
     pub const LESS_EQUAL: &str = "<=";
+    /// Greater than: `>`
     pub const GREATER_THAN: &str = ">";
+    /// Greater than or equal: `>=`
     pub const GREATER_EQUAL: &str = ">=";
+    /// Logical AND: `&&`
     pub const LOGICAL_AND: &str = "&&";
+    /// Logical OR: `||`
     pub const LOGICAL_OR: &str = "||";
+    /// Logical NOT: `!`
     pub const LOGICAL_NOT: &str = "!";
 
     // Bitwise Operators
+    /// Bitwise AND: `&`
     pub const BITWISE_AND: &str = "&";
+    /// Bitwise OR: `|`
     pub const BITWISE_OR: &str = "|";
+    /// Bitwise XOR: `^`
     pub const BITWISE_XOR: &str = "^";
+    /// Left shift: `<<`
     pub const LEFT_SHIFT: &str = "<<";
+    /// Right shift: `>>`
     pub const RIGHT_SHIFT: &str = ">>";
 }
 
@@ -124,22 +195,19 @@ pub mod symbol {
 // Whitespace and Comments
 // ============================================================================
 
-/// Parse whitespace and comments (zero or more)
+/// Skip whitespace and comments (zero or more).
+///
+/// Handles spaces, tabs, newlines, `// line` comments, and `/* block */` comments.
 pub fn ws<'i>(input: &mut &'i str) -> PResult<()> {
-    repeat(0.., alt((
-        multispace1.void(),
-        line_comment,
-        block_comment,
-    )))
-    .parse_next(input)
+    repeat(0.., alt((multispace1.void(), line_comment, block_comment))).parse_next(input)
 }
 
-/// Parse a line comment: // ...
+/// Parse a line comment: `// ...`
 fn line_comment<'i>(input: &mut &'i str) -> PResult<()> {
     ("//", till_line_ending).void().parse_next(input)
 }
 
-/// Parse a block comment: /* ... */
+/// Parse a block comment: `/* ... */`
 fn block_comment<'i>(input: &mut &'i str) -> PResult<()> {
     ("/*", take_until(0.., "*/"), "*/").void().parse_next(input)
 }
@@ -148,7 +216,7 @@ fn block_comment<'i>(input: &mut &'i str) -> PResult<()> {
 // Identifiers and Literals
 // ============================================================================
 
-/// Parse an identifier: [a-zA-Z_][a-zA-Z0-9_]*
+/// Parse an identifier: `[a-zA-Z_][a-zA-Z0-9_]*`.
 pub fn identifier<'i>(input: &mut &'i str) -> PResult<String> {
     (
         take_while(1, |c: char| c.is_ascii_alphabetic() || c == '_'),
@@ -159,19 +227,28 @@ pub fn identifier<'i>(input: &mut &'i str) -> PResult<String> {
         .parse_next(input)
 }
 
-/// Parse a hex literal: 0x[0-9a-fA-F_]+
+/// Parse a hex literal: `0x[0-9a-fA-F_]+`.
+///
+/// Underscores are allowed as visual separators (e.g., `0xFE00_0000`).
 pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
-    preceded("0x", take_while(1.., |c: char| c.is_ascii_hexdigit() || c == '_'))
-        .try_map(|s: &str| {
-            let clean: String = s.chars().filter(|&c| c != '_').collect();
-            u64::from_str_radix(&clean, 16)
-        })
-        .context(StrContext::Label("hex literal"))
-        .context(StrContext::Expected(StrContextValue::Description("0x followed by hex digits")))
-        .parse_next(input)
+    preceded(
+        "0x",
+        take_while(1.., |c: char| c.is_ascii_hexdigit() || c == '_'),
+    )
+    .try_map(|s: &str| {
+        let clean: String = s.chars().filter(|&c| c != '_').collect();
+        u64::from_str_radix(&clean, 16)
+    })
+    .context(StrContext::Label("hex literal"))
+    .context(StrContext::Expected(StrContextValue::Description(
+        "0x followed by hex digits",
+    )))
+    .parse_next(input)
 }
 
-/// Parse a decimal integer with optional underscores: [0-9][0-9_]*
+/// Parse a decimal integer with optional underscores: `[0-9][0-9_]*`.
+///
+/// Generic over the output type `T` (e.g., `u8`, `u16`, `u32`).
 pub fn decimal<'i, T>(input: &mut &'i str) -> PResult<T>
 where
     T: std::str::FromStr,
@@ -186,12 +263,12 @@ where
         .parse_next(input)
 }
 
-/// Parse a string literal: "..."
+/// Parse a double-quoted string literal: `"..."`.
 pub fn string_literal<'i>(input: &mut &'i str) -> PResult<&'i str> {
     delimited('"', take_till(0.., '"'), '"').parse_next(input)
 }
 
-/// Parse a boolean literal (true/false)
+/// Parse a boolean literal (`true` or `false`).
 pub fn bool_literal<'i>(input: &mut &'i str) -> PResult<bool> {
     alt((
         reserved(keyword::TRUE).value(true),
@@ -200,7 +277,7 @@ pub fn bool_literal<'i>(input: &mut &'i str) -> PResult<bool> {
     .parse_next(input)
 }
 
-/// Parse a file path: name.ext where ext is "c" or "rs"
+/// Parse a file path: `name.ext` where ext is `c` or `rs`.
 pub fn file_path<'i>(input: &mut &'i str) -> PResult<PathBuf> {
     (take_till(1.., '.'), ".", alt(("c", "rs")))
         .take()
@@ -212,7 +289,7 @@ pub fn file_path<'i>(input: &mut &'i str) -> PResult<PathBuf> {
 // Keyword and Symbol Utilities
 // ============================================================================
 
-/// Parse a reserved token (keyword or symbol)
+/// Parse a reserved token (keyword or symbol) as an exact literal match.
 pub fn reserved<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
     move |input: &mut &'i str| literal(s).parse_next(input)
 }
@@ -375,14 +452,20 @@ mod tests {
     #[test]
     fn test_reserved_keyword() {
         let mut input = "Mapping rest";
-        assert_eq!(reserved(keyword::MAPPING).parse_next(&mut input).unwrap(), "Mapping");
+        assert_eq!(
+            reserved(keyword::MAPPING).parse_next(&mut input).unwrap(),
+            "Mapping"
+        );
         assert_eq!(input, " rest");
     }
 
     #[test]
     fn test_reserved_symbol() {
         let mut input = "<-> rest";
-        assert_eq!(reserved(symbol::CHANNEL_BI).parse_next(&mut input).unwrap(), "<->");
+        assert_eq!(
+            reserved(symbol::CHANNEL_BI).parse_next(&mut input).unwrap(),
+            "<->"
+        );
         assert_eq!(input, " rest");
     }
 

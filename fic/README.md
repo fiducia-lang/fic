@@ -140,13 +140,13 @@ cargo test parser::program::tests  # Parser unit tests
 ### Code Quality
 
 ```bash
-# Check code formatting
+# Check code formatting (uses rustfmt.toml)
 cargo fmt --check
 
 # Automatically format all code
 cargo fmt
 
-# Run clippy lints
+# Run clippy lints (uses [lints.clippy] in Cargo.toml)
 cargo clippy
 
 # Fail on any warnings
@@ -154,6 +154,9 @@ cargo clippy -- -D warnings
 
 # Generate and open API documentation
 cargo doc --open
+
+# Run only doc tests
+cargo test --doc
 ```
 
 ### Project Structure
@@ -169,6 +172,9 @@ fic/
 │   ├── parser/             # Winnow-based parsers (modular structure)
 │   │   ├── mod.rs          # Parser module entry point
 │   │   ├── ast.rs          # AST type definitions (System, Program, Project)
+│   │   ├── datatypes.rs    # Core types (Address, PageSize, Permission, Type)
+│   │   ├── infoflow.rs     # Security labels for information flow control
+│   │   ├── error.rs        # Parse error diagnostics (annotate-snippets)
 │   │   ├── lexer.rs        # Shared lexer (keywords, tokens, comments)
 │   │   ├── system.rs       # Grammar rules for .fis files
 │   │   └── program.rs      # Grammar rules for .fi files
@@ -215,7 +221,7 @@ This project uses [Semantic Versioning](https://semver.org/). Version bumps are 
 - `[minor] Add support for new channel types` → bumps minor version
 - `Fix memory region allocation bug` → bumps patch version
 
-The version bump happens automatically when a PR is merged to `main`.
+The version bump happens automatically when a PR is merged to `main` or `program-in-fiducia`. Uses `cargo-edit` (`cargo set-version --bump`) — no Python dependency required.
 
 ### Performance
 

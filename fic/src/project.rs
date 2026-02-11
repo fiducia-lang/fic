@@ -1,4 +1,8 @@
 //! Project-level compilation: discover files in a directory and build a unified AST.
+//!
+//! A Fiducia project directory contains exactly one `.fis` file (system description)
+//! and zero or more `.fi` files (per-PD implementations). Each `.fi` file is bound
+//! to a protection domain by its filename stem (e.g., `eth_outer.fi` -> PD `eth_outer`).
 
 use std::fmt;
 use std::fs;
@@ -11,10 +15,12 @@ use crate::parser::{parse, parse_program, PdProgram, Project};
 pub enum ProjectError {
     /// A file-level parse error, tagged with filename.
     Parse {
+        /// The file that failed to parse.
         filename: String,
+        /// The parse errors from that file.
         errors: Vec<crate::parser::ParseError>,
     },
-    /// A project-level structural error.
+    /// A project-level structural error (e.g., missing `.fis` file).
     Project(String),
 }
 
@@ -27,7 +33,7 @@ impl fmt::Display for ProjectError {
                 }
                 Ok(())
             }
-            ProjectError::Project(msg) => write!(f, "{}", msg),
+            ProjectError::Project(msg) => write!(f, "{msg}"),
         }
     }
 }
@@ -36,7 +42,8 @@ impl std::error::Error for ProjectError {}
 
 /// Parse a project directory containing one `.fis` and zero or more `.fi` files.
 ///
-/// Returns a unified `Project` AST or a list of errors.
+/// Returns a unified [`Project`] AST or a list of errors. The `.fi` files are
+/// sorted alphabetically for deterministic output.
 pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
     let entries = fs::read_dir(dir).map_err(|e| {
         vec![ProjectError::Project(format!(
@@ -50,9 +57,8 @@ pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
     let mut fi_files = Vec::new();
 
     for entry in entries {
-        let entry = entry.map_err(|e| {
-            vec![ProjectError::Project(format!("failed to read entry: {}", e))]
-        })?;
+        let entry =
+            entry.map_err(|e| vec![ProjectError::Project(format!("failed to read entry: {e}"))])?;
         let path = entry.path();
         match path.extension().and_then(|e| e.to_str()) {
             Some("fis") => fis_files.push(path),

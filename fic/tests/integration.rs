@@ -12,8 +12,7 @@ use std::process::Command;
 /// Integration test: Parse all .fi fixtures and verify they parse successfully
 #[test]
 fn test_all_fi_fixtures_parse() {
-    let ui_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests");
+    let ui_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
 
     let entries = fs::read_dir(&ui_dir).expect("Failed to read ui directory");
 
@@ -31,16 +30,18 @@ fn test_all_fi_fixtures_parse() {
                 result.is_ok(),
                 "Failed to parse {}: {}",
                 filename,
-                result.err().unwrap().iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")
+                result
+                    .err()
+                    .unwrap()
+                    .iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n")
             );
 
             let program = result.unwrap();
             let total_items = program.imports.len() + program.mappings.len();
-            assert!(
-                total_items > 0,
-                "No imports or mappings in {}",
-                filename
-            );
+            assert!(total_items > 0, "No imports or mappings in {}", filename);
 
             println!(
                 "✓ {} - {} imports, {} mappings",
@@ -59,7 +60,11 @@ fn test_project_parse() {
     let project = parse_project(&dir).unwrap_or_else(|errors| {
         panic!(
             "Failed to parse project: {}",
-            errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")
+            errors
+                .iter()
+                .map(|e| e.to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
         );
     });
 
@@ -72,7 +77,11 @@ fn test_project_parse() {
     // Should have 2 PD programs (dd.fi, eth_outer.fi)
     assert_eq!(project.programs.len(), 2, "Expected 2 PD programs");
 
-    let pd_names: Vec<&str> = project.programs.iter().map(|p| p.pd_name.as_str()).collect();
+    let pd_names: Vec<&str> = project
+        .programs
+        .iter()
+        .map(|p| p.pd_name.as_str())
+        .collect();
     assert!(pd_names.contains(&"dd"), "Missing PD 'dd'");
     assert!(pd_names.contains(&"eth_outer"), "Missing PD 'eth_outer'");
 
@@ -91,8 +100,7 @@ fn test_project_parse() {
 /// Integration test: Parse all .fis fixtures and verify they parse successfully
 #[test]
 fn test_all_fis_fixtures_parse() {
-    let ui_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests");
+    let ui_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
 
     let entries = fs::read_dir(&ui_dir).expect("Failed to read ui directory");
 
@@ -110,7 +118,13 @@ fn test_all_fis_fixtures_parse() {
                 result.is_ok(),
                 "Failed to parse {}: {}",
                 filename,
-                result.err().unwrap().iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")
+                result
+                    .err()
+                    .unwrap()
+                    .iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n")
             );
 
             let system = result.unwrap();
@@ -120,7 +134,11 @@ fn test_all_fis_fixtures_parse() {
                 filename
             );
 
-            println!("✓ {} - {} declarations", filename, system.declarations.len());
+            println!(
+                "✓ {} - {} declarations",
+                filename,
+                system.declarations.len()
+            );
         }
     }
 }
@@ -136,11 +154,21 @@ fn test_emit_ast_json() {
         .output()
         .expect("Failed to run fic");
 
-    assert!(output.status.success(), "fic exited with error: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "fic exited with error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .expect("Output is not valid JSON");
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
 
-    assert!(json["declarations"].is_array(), "Missing 'declarations' array in AST JSON");
-    assert!(!json["declarations"].as_array().unwrap().is_empty(), "declarations array is empty");
+    assert!(
+        json["declarations"].is_array(),
+        "Missing 'declarations' array in AST JSON"
+    );
+    assert!(
+        !json["declarations"].as_array().unwrap().is_empty(),
+        "declarations array is empty"
+    );
 }

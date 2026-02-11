@@ -1,8 +1,12 @@
-//! Address and channel ID allocation for protection domains
+//! Address and channel ID allocation for protection domains.
+//!
+//! Provides bump allocators for virtual addresses (per-PD) and channel IDs,
+//! respecting seL4 Microkit constraints (max 62 channels per PD, page-aligned
+//! addresses, stack reservation).
 
 use std::collections::HashMap;
 
-/// Virtual address range
+/// A contiguous virtual address range `[start, end)`.
 #[derive(Debug, Clone)]
 pub struct VAddrRange {
     start: u64,
@@ -10,53 +14,53 @@ pub struct VAddrRange {
 }
 
 impl VAddrRange {
+    /// Create a new range from `start` (inclusive) to `end` (exclusive).
     pub fn new(start: u64, end: u64) -> Self {
         Self { start, end }
     }
 
+    /// Size of the range in bytes.
     pub fn size(&self) -> u64 {
         self.end - self.start
     }
 
-    /// Check if this range overlaps with another
+    /// Check if this range overlaps with another.
     pub fn overlaps(&self, other: &VAddrRange) -> bool {
         !(self.end <= other.start || other.end <= self.start)
     }
 }
 
-/// Virtual address allocator for a single protection domain
+/// Bump allocator for virtual addresses within a single protection domain.
+///
+/// Allocates aligned, non-overlapping ranges between `base_addr` and
+/// `user_top - stack_size`.
 #[derive(Debug, Clone)]
 pub struct VAddrAllocator {
     base_addr: u64,
-    user_top: u64,
-    stack_size: u64,
     max_addr: u64,
     current_addr: u64,
     allocated_ranges: Vec<VAddrRange>,
 }
 
 impl VAddrAllocator {
+    /// Create a new allocator for the given address space bounds.
     pub fn new(base_addr: u64, user_top: u64, stack_size: u64) -> Self {
-        let max_addr = user_top - stack_size;
-
         Self {
             base_addr,
-            user_top,
-            stack_size,
-            max_addr,
+            max_addr: user_top - stack_size,
             current_addr: base_addr,
             allocated_ranges: Vec::new(),
         }
     }
 
-    /// Allocate a virtual address range
+    /// Allocate a virtual address range.
     ///
     /// # Arguments
     /// * `size` - Size in bytes to allocate
     /// * `alignment` - Required alignment (must be power of 2)
     ///
     /// # Returns
-    /// Some(vaddr) if allocation succeeds, None otherwise
+    /// `Some(vaddr)` if allocation succeeds, `None` if out of space.
     pub fn allocate(&mut self, size: u64, alignment: u64) -> Option<u64> {
         // Align current address
         if self.current_addr % alignment != 0 {
@@ -85,19 +89,22 @@ impl VAddrAllocator {
         Some(vaddr)
     }
 
-    /// Reset allocator to initial state
+    /// Reset allocator to initial state.
     pub fn reset(&mut self) {
         self.current_addr = self.base_addr;
         self.allocated_ranges.clear();
     }
 
-    /// Get current allocated size
+    /// Total bytes currently allocated.
     pub fn allocated_size(&self) -> u64 {
-        self.allocated_ranges.iter().map(|r| r.size()).sum()
+        self.allocated_ranges.iter().map(VAddrRange::size).sum()
     }
 }
 
-/// System-wide virtual address allocator (manages per-PD allocators)
+/// System-wide virtual address allocator managing per-PD allocators.
+///
+/// Each protection domain gets its own independent address space starting
+/// at [`BASE_ADDR`](Self::BASE_ADDR).
 #[derive(Debug)]
 pub struct SystemVAddrAllocator {
     user_top: u64,
@@ -105,32 +112,25 @@ pub struct SystemVAddrAllocator {
 }
 
 impl SystemVAddrAllocator {
-    /// AArch64 user address space limit (128 TB)
-    pub const USER_TOP_AARCH64: u64 = 0x800000000000;
+    /// `AArch64` user address space limit (128 TB).
+    pub const USER_TOP_AARCH64: u64 = 0x8000_0000_0000;
 
-    /// Default base address for PD address spaces
-    pub const BASE_ADDR: u64 = 0x300000; // 3MB
+    /// Default base address for PD address spaces (3 MiB).
+    pub const BASE_ADDR: u64 = 0x0030_0000;
 
-    pub fn new(arch: &str) -> Self {
-        let user_top = match arch {
-            "aarch64" => Self::USER_TOP_AARCH64,
-            _ => Self::USER_TOP_AARCH64, // Default to aarch64
-        };
-
+    /// Create a new system allocator for the given architecture.
+    pub fn new(_arch: &str) -> Self {
+        // Currently only aarch64 is supported
         Self {
-            user_top,
+            user_top: Self::USER_TOP_AARCH64,
             pd_allocators: HashMap::new(),
         }
     }
 
-    /// Allocate virtual address for a protection domain
+    /// Allocate virtual address for a protection domain.
     ///
-    /// # Arguments
-    /// * `pd_name` - Protection domain name
-    /// * `priority` - PD priority (unused for now, could affect base address)
-    /// * `size` - Size to allocate
-    /// * `alignment` - Required alignment
-    /// * `stack_size` - Stack size for this PD
+    /// Creates a per-PD allocator on first use. Subsequent calls for the
+    /// same PD continue from where the last allocation left off.
     pub fn allocate_for_pd(
         &mut self,
         pd_name: &str,
@@ -147,35 +147,41 @@ impl SystemVAddrAllocator {
         allocator.allocate(size, alignment)
     }
 
-    /// Get allocator for a specific PD (for inspection)
+    /// Get allocator for a specific PD (for inspection).
     pub fn get_allocator(&self, pd_name: &str) -> Option<&VAddrAllocator> {
         self.pd_allocators.get(pd_name)
     }
 }
 
-/// Channel ID allocator (per-PD, max 62 channels)
+/// Per-PD channel ID allocator (max 62 channels per PD).
+///
+/// ```
+/// use fic::ChannelIdAllocator;
+///
+/// let mut alloc = ChannelIdAllocator::new();
+/// assert_eq!(alloc.allocate_for_pd("pd1"), Some(0));
+/// assert_eq!(alloc.allocate_for_pd("pd1"), Some(1));
+/// assert_eq!(alloc.allocate_for_pd("pd2"), Some(0)); // independent
+/// ```
 #[derive(Debug)]
 pub struct ChannelIdAllocator {
     pd_channel_ids: HashMap<String, u32>,
 }
 
 impl ChannelIdAllocator {
-    /// Maximum channel ID (seL4 Microkit limitation)
+    /// Maximum channel ID (seL4 Microkit limitation).
     pub const MAX_CHANNEL_ID: u32 = 62;
 
+    /// Create a new channel ID allocator.
     pub fn new() -> Self {
         Self {
             pd_channel_ids: HashMap::new(),
         }
     }
 
-    /// Allocate a channel ID for a protection domain
+    /// Allocate the next channel ID for a protection domain.
     ///
-    /// # Arguments
-    /// * `pd_name` - Protection domain name
-    ///
-    /// # Returns
-    /// Some(channel_id) if successful, None if PD has exceeded max channels
+    /// Returns `None` if the PD has exceeded [`MAX_CHANNEL_ID`](Self::MAX_CHANNEL_ID).
     pub fn allocate_for_pd(&mut self, pd_name: &str) -> Option<u32> {
         let next_id = self.pd_channel_ids.entry(pd_name.to_string()).or_insert(0);
 
@@ -189,12 +195,12 @@ impl ChannelIdAllocator {
         Some(channel_id)
     }
 
-    /// Get current channel count for a PD
+    /// Current channel count for a PD.
     pub fn get_count(&self, pd_name: &str) -> u32 {
         self.pd_channel_ids.get(pd_name).copied().unwrap_or(0)
     }
 
-    /// Reset allocator
+    /// Reset all allocations.
     pub fn reset(&mut self) {
         self.pd_channel_ids.clear();
     }

@@ -1,34 +1,50 @@
+//! Information flow security labels.
+//!
+//! Fiducia uses a two-level lattice (`Low` / `High`) to track information flow
+//! between memory regions and mappings. Data may flow upward (Low -> High) but
+//! never downward (High -> Low), preventing information leaks.
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 use super::lexer::{keyword, reserved, PResult};
-use winnow::{Parser, combinator::alt};
+use winnow::{combinator::alt, Parser};
 
 // ============================================================================
 // Security Labels
 // ============================================================================
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+
+/// A two-level security label for information flow control.
+///
+/// `Low` data can flow anywhere; `High` data must stay at `High`.
+///
+/// ```
+/// use fic::parser::SecurityLabel;
+///
+/// assert!(SecurityLabel::Low.flows_to(&SecurityLabel::High));
+/// assert!(!SecurityLabel::High.flows_to(&SecurityLabel::Low));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 pub enum SecurityLabel {
+    /// Low-security (public) data.
+    #[default]
     Low,
+    /// High-security (confidential) data.
     High,
 }
 
 impl SecurityLabel {
-    /// Check if information can flow from self to target
-    /// Low → Low: OK, Low → High: OK (upward flow is safe)
-    /// High → High: OK, High → Low: ERROR (information leak)
+    /// Check if information can flow from `self` to `target`.
+    ///
+    /// - Low -> Low: OK
+    /// - Low -> High: OK (upward flow is safe)
+    /// - High -> High: OK
+    /// - High -> Low: **rejected** (information leak)
     pub fn flows_to(&self, target: &SecurityLabel) -> bool {
         match (self, target) {
-            (SecurityLabel::Low, _) => true,
-            (SecurityLabel::High, SecurityLabel::High) => true,
+            (SecurityLabel::Low, _) | (SecurityLabel::High, SecurityLabel::High) => true,
             (SecurityLabel::High, SecurityLabel::Low) => false,
         }
-    }
-}
-
-impl Default for SecurityLabel {
-    fn default() -> Self {
-        SecurityLabel::Low
     }
 }
 
@@ -45,7 +61,7 @@ impl fmt::Display for SecurityLabel {
 // Security Labels Parser
 // ============================================================================
 
-/// Parse a security label (High or Low)
+/// Parse a security label keyword (`High` or `Low`).
 pub fn security_label<'i>(input: &mut &'i str) -> PResult<SecurityLabel> {
     alt((
         reserved(keyword::HIGH).value(SecurityLabel::High),

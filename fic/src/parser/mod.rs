@@ -6,23 +6,42 @@
 //!
 //! # Module Organization
 //!
-//! - `ast`: Abstract Syntax Tree type definitions
-//! - `lexer`: Shared lexer primitives (keywords, tokens, identifiers, comments)
-//! - `system`: Grammar rules for .fis files
-//! - `program`: Grammar rules for .fi files
+//! - [`ast`]: Abstract Syntax Tree type definitions
+//! - [`datatypes`]: Core types (addresses, page sizes, permissions)
+//! - [`infoflow`]: Security label types for information flow control
+//! - [`lexer`]: Shared lexer primitives (keywords, tokens, identifiers, comments)
+//! - [`system`]: Grammar rules for `.fis` files
+//! - [`program`]: Grammar rules for `.fi` files
+//! - [`error`]: Parse error diagnostics with source-annotated rendering
+//!
+//! # Examples
+//!
+//! Parse a system description (`.fis`):
+//!
+//! ```
+//! let system = fic::parser::parse("ProtectionDomain pd1(100);").unwrap();
+//! assert_eq!(system.declarations.len(), 1);
+//! ```
+//!
+//! Parse a program implementation (`.fi`):
+//!
+//! ```
+//! let program = fic::parser::parse_program(r#"import "eth.c" as eth;"#).unwrap();
+//! assert_eq!(program.imports.len(), 1);
+//! ```
 
-pub mod error;
 pub mod ast;
 pub mod datatypes;
+pub mod error;
 pub mod infoflow;
 pub mod lexer;
-pub mod system;
 pub mod program;
+pub mod system;
 
 // Re-export commonly used types
 pub use ast::{
-    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl,
-    SystemDecl, Program, Import, MappingDecl, Project, PdProgram,
+    ChannelDecl, ChannelKind, Declaration, Import, MappingDecl, MemoryRegionDecl, PdProgram,
+    Program, Project, ProtectionDomainDecl, System, SystemDecl,
 };
 // Re-export data types
 pub use datatypes::{Address, PageSize, Permission};
@@ -31,5 +50,5 @@ pub use infoflow::SecurityLabel;
 // Re-export error types
 pub use error::ParseError;
 // Re-export parse functions
-pub use system::parse;
 pub use program::parse as parse_program;
+pub use system::parse;

@@ -1,7 +1,9 @@
-//! XML generation for System Description Format (SDF)
+//! XML generation for the seL4 Microkit System Description Format (SDF).
+//!
+//! Serializes [`SDF`] IR types to the XML format expected by the Microkit tool.
 
-use crate::sdf::*;
 use crate::parser::datatypes::PageSize;
+use crate::sdf::*;
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::Writer;
@@ -9,8 +11,9 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufWriter, Write as IoWrite};
 
-/// Trait for converting structures to XML
+/// Trait for converting an IR type to its XML representation.
 pub trait ToXml {
+    /// Write this value as XML elements into the given writer.
     fn to_xml<W: IoWrite>(&self, writer: &mut Writer<W>) -> Result<()>;
 }
 
@@ -29,7 +32,7 @@ impl ToXml for MemoryRegion {
         }
 
         if let Some(phys_addr) = self.phys_addr {
-            elem.push_attribute(("phys_addr", format!("{:#x}", phys_addr).as_str()));
+            elem.push_attribute(("phys_addr", format!("{phys_addr:#x}").as_str()));
         }
 
         writer
@@ -41,6 +44,7 @@ impl ToXml for MemoryRegion {
 }
 
 impl Mapping {
+    /// Write this mapping as XML, optionally including setvar attributes.
     pub fn to_xml_with_setvars<W: IoWrite>(
         &self,
         writer: &mut Writer<W>,
@@ -166,7 +170,7 @@ impl ToXml for ProtectionDomain {
         for var in &self.setvars {
             vars_by_mr
                 .entry(var.mr.clone())
-                .or_insert_with(HashMap::new)
+                .or_default()
                 .insert(var.kind, var.symbol.clone());
         }
 
@@ -175,12 +179,12 @@ impl ToXml for ProtectionDomain {
             let setvar_vaddr = vars_by_mr
                 .get(&mapping.mr)
                 .and_then(|m| m.get(&VarKind::VAddr))
-                .map(|s| s.as_str());
+                .map(std::string::String::as_str);
 
             let setvar_size = vars_by_mr
                 .get(&mapping.mr)
                 .and_then(|m| m.get(&VarKind::Size))
-                .map(|s| s.as_str());
+                .map(std::string::String::as_str);
 
             mapping.to_xml_with_setvars(writer, setvar_vaddr, setvar_size)?;
         }
@@ -247,10 +251,10 @@ impl ToXml for SDF {
     }
 }
 
-/// Write SDF to XML file
+/// Write an [`SDF`] to an XML file at the given path.
 pub fn write_system_xml(sdf: &SDF, output_path: &str) -> Result<()> {
     let file = File::create(output_path)
-        .with_context(|| format!("Failed to create output file: {}", output_path))?;
+        .with_context(|| format!("Failed to create output file: {output_path}"))?;
 
     let buf_writer = BufWriter::new(file);
     let mut writer = Writer::new_with_indent(buf_writer, b' ', 2);
@@ -276,13 +280,7 @@ mod tests {
 
     #[test]
     fn test_memory_region_xml() {
-        let mr = MemoryRegion::new(
-            "test_mr".to_string(),
-            10,
-            PageSize::Small,
-            Some(0x5b040000),
-            //SecurityLabel::Low,
-        );
+        let mr = MemoryRegion::new("test_mr".to_string(), 10, PageSize::Small, Some(0x5b040000));
 
         let mut buffer = Vec::new();
         let mut writer = Writer::new_with_indent(Cursor::new(&mut buffer), b' ', 2);
@@ -322,7 +320,6 @@ mod tests {
             1,
             PageSize::Small,
             None,
-            //SecurityLabel::Low,
         ));
         sdf.protection_domains.push(ProtectionDomain::new(
             "pd1".to_string(),

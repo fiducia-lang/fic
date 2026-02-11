@@ -1,26 +1,37 @@
-//! Parser for Fiducia System Description (.fis) files
+//! Parser for Fiducia System Description (`.fis`) files.
 //!
-//! This module implements the grammar rules for parsing .fis files,
-//! which define system-level declarations like memory regions,
-//! protection domains, channels, and system composition.
+//! Implements grammar rules for parsing `.fis` files, which define system-level
+//! declarations: memory regions, protection domains, channels, and system composition.
+//!
+//! # Example
+//!
+//! ```
+//! let input = r#"
+//! MemoryRegion uart(0x1000, 0x1000, 0xFE00_0000);
+//! ProtectionDomain driver(200, 33);
+//! ProtectionDomain app(100);
+//! Chan notify = driver <-> app;
+//! System = driver ||| app;
+//! "#;
+//!
+//! let system = fic::parser::parse(input).unwrap();
+//! assert_eq!(system.declarations.len(), 5);
+//! ```
 
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated};
+use winnow::combinator::{eof, seq, terminated};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
-use winnow::combinator::{seq, eof, terminated};
 
 use super::datatypes::{Address, PageSize};
-use super::infoflow::SecurityLabel;
 use super::error::ParseError;
+use super::infoflow::SecurityLabel;
 
 use super::ast::{
-    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl,
+    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, ProtectionDomainDecl, System,
     SystemDecl,
 };
-use super::lexer::{
-    decimal, hex, identifier, reserved, ws, PResult,
-    keyword, symbol,
-};
+use super::lexer::{decimal, hex, identifier, keyword, reserved, symbol, ws, PResult};
 
 use super::infoflow::security_label;
 
@@ -28,7 +39,7 @@ use super::infoflow::security_label;
 // Declaration Parsers
 // ============================================================================
 /// Parse a memory region declaration
-/// secLabel? 'MemoryRegion' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
+/// secLabel? '`MemoryRegion`' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
 fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
     seq!{
         MemoryRegionDecl {
@@ -44,7 +55,7 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
                 .context(StrContext::Label("memory region size")),
 
             page_size: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
-            phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten()),
+            phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(std::option::Option::flatten),
 
             _: cut_err((ws, ')', ws, ';', ws))
                 .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))
@@ -53,7 +64,7 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
 }
 
 /// Parse a protection domain declaration
-/// 'ProtectionDomain' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
+/// '`ProtectionDomain`' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
 const DEFAULT_BUDGET: u32 = 1_000;
 fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDecl> {
     seq!{
@@ -69,7 +80,7 @@ fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDe
                 .context(StrContext::Label("priority"))
                 .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
-            irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(|o| o.flatten()),
+            irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(std::option::Option::flatten),
             budget: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
             period: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(budget)),
 
@@ -82,7 +93,7 @@ fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDe
 /// Parse a sync channel declaration
 /// 'Sync' 'Chan' ID '=' pdId '-->' pdId ';'?
 fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
-    seq!{
+    seq! {
         ChannelDecl {
             kind: "".value(ChannelKind::SyncUni),
             _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
@@ -101,13 +112,14 @@ fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
                 .context(StrContext::Label("target protection domain")),
             _: opt((";", ws))
         }
-    }.parse_next(input)
+    }
+    .parse_next(input)
 }
 
 /// Parse an async channel declaration (uni or bidirectional)
 /// 'Async'? 'Chan' ID '=' pdId ('<->' | '-->') pdId ';'?
 fn async_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
-    seq!{
+    seq! {
         ChannelDecl {
             _: (ws, opt(reserved(keyword::ASYNC)), ws),
             _: reserved(keyword::CHAN),
@@ -131,10 +143,11 @@ fn async_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
                 .context(StrContext::Label("second protection domain")),
             _: opt((";", ws))
         }
-    }.parse_next(input)
+    }
+    .parse_next(input)
 }
 
-/// Parse any channel declaration
+/// Parse any channel declaration (dispatches to sync or async).
 fn channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
     alt((sync_channel_decl, async_channel_decl)).parse_next(input)
 }
@@ -142,7 +155,7 @@ fn channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
 /// Parse a system declaration
 /// 'System' '=' pdId ('|||' pdId)* ';'
 fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
-    seq!{
+    seq! {
         SystemDecl {
             _: (ws, reserved(keyword::SYSTEM), ws),
 
@@ -155,16 +168,18 @@ fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
             _: cut_err((ws, ';', ws))
                 .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
         }
-    }.parse_next(input)
+    }
+    .parse_next(input)
 }
 
 // ============================================================================
 // Top-level Parsers
 // ============================================================================
 
-/// Parse a single declaration
+/// Parse a single declaration.
 fn declaration<'i>(input: &mut &'i str) -> PResult<Declaration> {
-    delimited(ws,
+    delimited(
+        ws,
         alt((
             memory_region_decl.map(Declaration::MemoryRegion),
             protection_domain_decl.map(Declaration::ProtectionDomain),
@@ -172,16 +187,34 @@ fn declaration<'i>(input: &mut &'i str) -> PResult<Declaration> {
             system_decl.map(Declaration::System),
         ))
         .context(StrContext::Label("declaration")),
-        ws
-    ).parse_next(input)
+        ws,
+    )
+    .parse_next(input)
 }
 
+/// Parse a complete `.fis` file into a [`System`] AST (no error recovery).
 pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
     terminated(repeat(0.., declaration), eof)
         .map(|declarations| System { declarations })
         .parse_next(input)
 }
 
+/// Parse a `.fis` system description with error recovery.
+///
+/// On parse errors, skips to the next `;` and continues collecting
+/// declarations and errors. Returns all errors if any occurred.
+///
+/// # Examples
+///
+/// ```
+/// let system = fic::parser::parse("ProtectionDomain pd1(100);").unwrap();
+/// assert_eq!(system.declarations.len(), 1);
+/// ```
+///
+/// ```
+/// let result = fic::parser::parse("not valid syntax;");
+/// assert!(result.is_err());
+/// ```
 pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
     let mut remaining: &str = input;
     let mut declarations = Vec::new();
@@ -476,8 +509,14 @@ System = pd1 ||| pd2;
 "#;
         let result = parse(input).unwrap();
         assert_eq!(result.declarations.len(), 4);
-        assert!(matches!(result.declarations[0], Declaration::MemoryRegion(_)));
-        assert!(matches!(result.declarations[1], Declaration::ProtectionDomain(_)));
+        assert!(matches!(
+            result.declarations[0],
+            Declaration::MemoryRegion(_)
+        ));
+        assert!(matches!(
+            result.declarations[1],
+            Declaration::ProtectionDomain(_)
+        ));
         assert!(matches!(result.declarations[2], Declaration::Channel(_)));
         assert!(matches!(result.declarations[3], Declaration::System(_)));
     }

@@ -1,28 +1,44 @@
-//! Parser for Fiducia Program Implementation (.fi) files
+//! Parser for Fiducia Program Implementation (`.fi`) files.
 //!
-//! This module implements the grammar rules for parsing .fi files,
-//! which define protection domain implementations including imports,
-//! memory mappings, events, and process definitions.
+//! Implements grammar rules for parsing `.fi` files, which define per-protection-domain
+//! implementations: imports of external C/Rust files, memory mappings, and (future)
+//! events and process definitions.
+//!
+//! # Example
+//!
+//! ```
+//! let input = r#"
+//! import "eth.c" as eth;
+//! Mapping ring_buffer(ring_buffer_outer, "rw", false);
+//! Mapping packet_buffer(packet_buffer_outer, "rw");
+//! "#;
+//!
+//! let program = fic::parser::parse_program(input).unwrap();
+//! assert_eq!(program.imports.len(), 1);
+//! assert_eq!(program.mappings.len(), 2);
+//! ```
 
 use std::path::PathBuf;
 
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
+use winnow::combinator::{eof, seq, terminated};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
-use winnow::combinator::{seq, eof, terminated};
 
 use super::ast::{Import, MappingDecl, Program};
 use super::datatypes::{Address, Permission};
 use super::error::ParseError;
 use super::infoflow::security_label;
-use super::lexer::{identifier, reserved, hex, string_literal, ws, bool_literal, file_path, PResult};
 use super::lexer::keyword;
+use super::lexer::{
+    bool_literal, file_path, hex, identifier, reserved, string_literal, ws, PResult,
+};
 
 // ============================================================================
 // Import Parsers
 // ============================================================================
 /// Parse external implementation and its alias declaration
-/// Differentiates between CFile (.c) and RustFile (.rs) based on extension
+/// Differentiates between `CFile` (.c) and `RustFile` (.rs) based on extension
 fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
     seq!(
          _: (ws, reserved(keyword::IMPORT), ws),
@@ -55,7 +71,7 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
 fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
     seq!{
         MappingDecl {
-            security_label: opt(security_label).map(|o| o.unwrap_or_default()),
+            security_label: opt(security_label).map(std::option::Option::unwrap_or_default),
             _: (ws, reserved(keyword::MAPPING), ws),
 
             // After Mapping keyword, commit
@@ -70,7 +86,7 @@ fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
             perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
                 .context(StrContext::Label("permissions"))
                 .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
-            cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or_default()),
+            cached: opt(preceded((ws, ",", ws), bool_literal)).map(std::option::Option::unwrap_or_default),
 
             _: cut_err((ws, ')', ws, ';', ws))
                 .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))
@@ -90,21 +106,23 @@ enum ProgramItem {
 
 /// Parse a single program item
 fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
-    delimited(ws,
+    delimited(
+        ws,
         alt((
             import_decl.map(ProgramItem::Import),
             mapping_decl.map(ProgramItem::Mapping),
         ))
         .context(StrContext::Label("program item")),
-        ws
-    ).parse_next(input)
+        ws,
+    )
+    .parse_next(input)
 }
 
 // ============================================================================
 // Top-level Parser
 // ============================================================================
 
-/// Parse an entire program (.fi file)
+/// Parse an entire program (`.fi` file) without error recovery.
 pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
     terminated(repeat(0.., program_item), eof)
         .map(|items: Vec<ProgramItem>| {
@@ -116,12 +134,31 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
                     ProgramItem::Mapping(m) => mappings.push(m),
                 }
             }
-            Program { imports, mappings, vars: Vec::new() }
+            Program {
+                imports,
+                mappings,
+                vars: Vec::new(),
+            }
         })
         .parse_next(input)
 }
 
-/// Main parsing function for .fi files
+/// Parse a `.fi` program implementation with error recovery.
+///
+/// On parse errors, skips to the next `;` and continues collecting
+/// items and errors. Returns all errors if any occurred.
+///
+/// # Examples
+///
+/// ```
+/// let program = fic::parser::parse_program(r#"import "eth.c" as eth;"#).unwrap();
+/// assert_eq!(program.imports.len(), 1);
+/// ```
+///
+/// ```
+/// let result = fic::parser::parse_program("not valid;");
+/// assert!(result.is_err());
+/// ```
 pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
     let mut remaining: &str = input;
     let mut imports = Vec::new();
@@ -171,7 +208,11 @@ pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
     }
 
     if errors.is_empty() {
-        Ok(Program { imports, mappings, vars: Vec::new() })
+        Ok(Program {
+            imports,
+            mappings,
+            vars: Vec::new(),
+        })
     } else {
         Err(errors)
     }
@@ -223,7 +264,7 @@ mod tests {
         assert_eq!(result.name, "ring_buffer");
         assert_eq!(result.mem_region, "ring_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
-        assert_eq!(result.cached, false);
+        assert!(!result.cached);
         assert_eq!(result.security_label, SecurityLabel::Low);
     }
 
@@ -235,7 +276,7 @@ mod tests {
         assert_eq!(result.name, "packet_buffer");
         assert_eq!(result.mem_region, "packet_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
-        assert_eq!(result.cached, false);
+        assert!(!result.cached);
     }
 
     #[test]
@@ -316,7 +357,12 @@ import "gpio.c" as gpio;
             r#"Mapping m3(region, "rx");"#,
             r#"Mapping m4(region, "rwx");"#,
         ];
-        let expected_perms = [Permission::R, Permission::RW, Permission::RX, Permission::RWX];
+        let expected_perms = [
+            Permission::R,
+            Permission::RW,
+            Permission::RX,
+            Permission::RWX,
+        ];
 
         for (input, expected) in inputs.iter().zip(expected_perms.iter()) {
             let mut inp = *input;
@@ -330,7 +376,7 @@ import "gpio.c" as gpio;
         let input = r#"Mapping buffer(region, "rw", true);"#;
         let mut input = input;
         let result = mapping_decl(&mut input).unwrap();
-        assert_eq!(result.cached, true);
+        assert!(result.cached);
     }
 
     #[test]

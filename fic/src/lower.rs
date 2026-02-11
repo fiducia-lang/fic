@@ -1,11 +1,38 @@
-//! Lowering pass - converts parsed AST to System IR
+//! Lowering pass — converts a parsed AST into the SDF intermediate representation.
+//!
+//! Takes a [`System`] AST (from parsing a `.fis` file) and produces an [`SDF`]
+//! IR that can be serialized to XML by the [`xml`](crate::xml) module.
+//!
+//! # Example
+//!
+//! ```
+//! let system = fic::parser::parse(r#"
+//!     MemoryRegion buf(0x1000);
+//!     ProtectionDomain pd1(100);
+//!     ProtectionDomain pd2(200);
+//!     Chan ch = pd1 <-> pd2;
+//!     System = pd1 ||| pd2;
+//! "#).unwrap();
+//!
+//! let sdf = fic::lower::lower(&system);
+//! assert_eq!(sdf.memory_regions.len(), 1);
+//! assert_eq!(sdf.protection_domains.len(), 2);
+//! assert_eq!(sdf.channels.len(), 1);
+//! ```
 
 use crate::allocator::ChannelIdAllocator;
-use crate::parser::{ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl};
-use crate::sdf::{
-    Channel, ChannelEnd, MemoryRegion, ProtectionDomain, SDF,
+use crate::parser::{
+    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, ProtectionDomainDecl, System,
 };
-/// Lowers a parsed System to the SDF IR
+use crate::sdf::{Channel, ChannelEnd, MemoryRegion, ProtectionDomain, SDF};
+
+/// Lower a parsed [`System`] AST to the [`SDF`] IR.
+///
+/// Converts each declaration type:
+/// - `MemoryRegion` -> computes `page_count` from `size / page_size`
+/// - `ProtectionDomain` -> generates `program_image` as `{name}.elf`
+/// - `Channel` -> allocates per-PD channel IDs, sets `pp` for sync channels
+/// - `System` -> ignored (informational; PDs are already added individually)
 pub fn lower(system: &System) -> SDF {
     let mut sdf = SDF::new();
     let mut channel_id_allocator = ChannelIdAllocator::new();
@@ -42,7 +69,6 @@ fn lower_memory_region(sdf: &mut SDF, decl: &MemoryRegionDecl) {
         page_count,
         page_size,
         decl.phys_addr.map(|a| a.value()),
-        //decl.security_label,
     );
 
     sdf.memory_regions.push(mr);
@@ -55,7 +81,7 @@ fn lower_protection_domain(sdf: &mut SDF, decl: &ProtectionDomainDecl) {
 
     let pd = ProtectionDomain::new(
         decl.name.clone(),
-        decl.priority as u32,
+        u32::from(decl.priority),
         program_image,
         budget,
         period,
@@ -64,11 +90,7 @@ fn lower_protection_domain(sdf: &mut SDF, decl: &ProtectionDomainDecl) {
     sdf.protection_domains.push(pd);
 }
 
-fn lower_channel(
-    sdf: &mut SDF,
-    allocator: &mut ChannelIdAllocator,
-    decl: &ChannelDecl,
-) {
+fn lower_channel(sdf: &mut SDF, allocator: &mut ChannelIdAllocator, decl: &ChannelDecl) {
     let id_a = allocator.allocate_for_pd(&decl.pd_a).unwrap_or(0);
     let id_b = allocator.allocate_for_pd(&decl.pd_b).unwrap_or(0);
 
@@ -106,7 +128,6 @@ mod tests {
         assert_eq!(system.memory_regions.len(), 1);
         assert_eq!(system.memory_regions[0].name, "mr1");
         assert_eq!(system.memory_regions[0].page_count, 1);
-        //assert_eq!(system.memory_regions[0].security_level, SecurityLabel::Low);
     }
 
     #[test]
@@ -150,7 +171,13 @@ Sync Chan ch1 = pd1 --> pd2;
         let system = lower(&program);
 
         assert_eq!(system.channels.len(), 1);
-        assert!(system.channels[0].end_a.pp, "Sync channel should have pp=true");
-        assert!(system.channels[0].end_b.pp, "Sync channel should have pp=true");
+        assert!(
+            system.channels[0].end_a.pp,
+            "Sync channel should have pp=true"
+        );
+        assert!(
+            system.channels[0].end_b.pp,
+            "Sync channel should have pp=true"
+        );
     }
 }

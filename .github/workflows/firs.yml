@@ -4,9 +4,11 @@ on:
   pull_request:
     branches:
       - main
+      - program-in-fiducia
   push:
     branches:
       - main
+      - program-in-fiducia
 
 jobs:
   test:
@@ -36,3 +38,7 @@ jobs:
       - name: Check formatting
         working-directory: fic
         run: cargo fmt --check
+
+      - name: Check documentation
+        working-directory: fic
+        run: cargo doc --no-deps

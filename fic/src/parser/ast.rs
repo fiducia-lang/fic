@@ -4,6 +4,8 @@
 
 use std::path::PathBuf;
 
+use serde::Serialize;
+
 use super::datatypes::{Address, PageSize, Permission, Type};
 use super::infoflow::SecurityLabel;
 
@@ -12,13 +14,13 @@ use super::infoflow::SecurityLabel;
 // ============================================================================
 
 /// Parsed FIS program - a collection of declarations
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct System {
     pub declarations: Vec<Declaration>,
 }
 
 /// A declaration in the FIS program
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub enum Declaration {
     MemoryRegion(MemoryRegionDecl),
     ProtectionDomain(ProtectionDomainDecl),
@@ -27,7 +29,7 @@ pub enum Declaration {
 }
 
 /// Memory region declaration
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct MemoryRegionDecl {
     pub security_label: SecurityLabel,
     pub name: String,
@@ -37,7 +39,7 @@ pub struct MemoryRegionDecl {
 }
 
 /// Protection domain declaration
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ProtectionDomainDecl {
     pub name: String,
     pub priority: u8,
@@ -47,7 +49,7 @@ pub struct ProtectionDomainDecl {
 }
 
 /// Channel declaration (all types)
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ChannelDecl {
     pub kind: ChannelKind,
     pub name: String,
@@ -55,7 +57,7 @@ pub struct ChannelDecl {
     pub pd_b: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum ChannelKind {
     SyncUni,  // Sync Chan a --> b
     AsyncUni, // [Async] Chan a --> b
@@ -63,7 +65,7 @@ pub enum ChannelKind {
 }
 
 /// System declaration
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SystemDecl {
     pub pds: Vec<String>,
 }
@@ -73,14 +75,14 @@ pub struct SystemDecl {
 // ============================================================================
 
 /// A parsed project — one system description plus per-PD programs
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Project {
     pub system: System,
     pub programs: Vec<PdProgram>,
 }
 
 /// A program bound to its protection domain by filename convention
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct PdProgram {
     pub pd_name: String,
     pub program: Program,
@@ -91,7 +93,7 @@ pub struct PdProgram {
 // ============================================================================
 
 /// Parsed FI module - a protection domain implementation
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Program {
     pub imports: Vec<Import>,
     pub mappings: Vec<MappingDecl>,
@@ -100,7 +102,7 @@ pub struct Program {
 }
 
 /// Import declaration
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub enum Import {
     // Import a C file with alias: import "eth.c" as eth
     CFile { path: PathBuf, alias: String },
@@ -109,7 +111,7 @@ pub enum Import {
 }
 
 /// Mapping declaration: [High|Low] Mapping name(mem_region, "perms", cached?);
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct MappingDecl {
     pub security_label: SecurityLabel,
     pub name: String,
@@ -120,7 +122,7 @@ pub struct MappingDecl {
 }
 
 /// Global variable: TypeName varname;
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct VarDecl {
     pub type_name: Type,
     pub var_name: String,

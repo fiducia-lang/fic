@@ -1,7 +1,50 @@
 //! Fiducia Language Compiler
 //!
-//! A Rust implementation of the Fiducia compiler for seL4 Microkit systems.
-//! Converts `.fis` files to System Description Format (SDF) XML.
+//! A Rust compiler for the Fiducia language, targeting [seL4 Microkit](https://trustworthy.systems/projects/microkit/) systems.
+//! Fiducia describes system architecture (memory regions, protection domains, channels) in
+//! `.fis` files and per-PD implementations (imports, memory mappings) in `.fi` files, then
+//! compiles them to the System Description Format (SDF) XML consumed by Microkit.
+//!
+//! # Quick Start
+//!
+//! Parse a system description:
+//!
+//! ```
+//! let input = r#"
+//! MemoryRegion uart(0x1000);
+//! ProtectionDomain driver(100);
+//! ProtectionDomain app(200);
+//! Chan notify = driver <-> app;
+//! System = driver ||| app;
+//! "#;
+//!
+//! let system = fic::parser::parse(input).unwrap();
+//! assert_eq!(system.declarations.len(), 5);
+//! ```
+//!
+//! Lower to SDF IR and inspect:
+//!
+//! ```
+//! let system = fic::parser::parse("MemoryRegion buf(0x1000);").unwrap();
+//! let sdf = fic::lower::lower(&system);
+//! assert_eq!(sdf.memory_regions.len(), 1);
+//! assert_eq!(sdf.memory_regions[0].name, "buf");
+//! ```
+//!
+//! Parse a program implementation:
+//!
+//! ```
+//! let input = r#"
+//! import "eth.c" as eth;
+//! Mapping ring_buffer(ring_buffer_outer, "rw", false);
+//! "#;
+//!
+//! let program = fic::parser::parse_program(input).unwrap();
+//! assert_eq!(program.imports.len(), 1);
+//! assert_eq!(program.mappings.len(), 1);
+//! ```
+
+#![warn(missing_docs)]
 
 pub mod allocator;
 pub mod parser;

@@ -25,17 +25,28 @@ fic --version
 
 ```bash
 # Compile and validate a Fiducia system specification (.fis)
-fic tests/system_1.fis
+fic system.fis
 
 # Compile and validate a Fiducia program implementation (.fi)
-fic tests/program_1.fi
+fic eth_outer.fi
 
-# Generate SDF (System Description File) XML
-fic tests/system_1.fis --emit=sdf -o app.system
+# Compile a project directory (one .fis + multiple .fi files)
+fic path/to/project/
+
+# Generate SDF (System Description File) XML from .fis
+fic system.fis --emit=sdf -o app.system
 
 # Help manual
 fic -h
 ```
+
+The compiler accepts three input types:
+
+| Input | Description |
+|-------|-------------|
+| `file.fis` | Parse and validate a system specification |
+| `file.fi` | Parse and validate a PD implementation |
+| `directory/` | Parse all files as a project (one `.fis` + `.fi` per PD, filename = PD name) |
 
 ---
 
@@ -92,10 +103,12 @@ cargo update
 cargo run -- tests/system_1.fis
 cargo run -- tests/system_1.fis --emit=sdf
 cargo run -- tests/program_1.fi
+cargo run -- tests/datadiode/
 
 # Or use fic after installing
 cargo install --path .
 fic tests/system_1.fis --emit=sdf
+fic tests/datadiode/
 ```
 
 ### Testing
@@ -145,9 +158,10 @@ fic/
 ├── src/
 │   ├── main.rs             # CLI entry point
 │   ├── lib.rs              # Library root
+│   ├── project.rs          # Project-level compilation (directory → unified AST)
 │   ├── parser/             # Winnow-based parsers (modular structure)
 │   │   ├── mod.rs          # Parser module entry point
-│   │   ├── ast.rs          # AST type definitions
+│   │   ├── ast.rs          # AST type definitions (System, Program, Project)
 │   │   ├── lexer.rs        # Shared lexer (keywords, tokens, comments)
 │   │   ├── system.rs       # Grammar rules for .fis files
 │   │   └── program.rs      # Grammar rules for .fi files
@@ -158,7 +172,11 @@ fic/
 ├── tests/
 │   ├── integration.rs      # Parser integration tests
 │   ├── system_1.fis        # Test fixture for .fis parser
-│   └── program_1.fi        # Test fixture for .fi parser
+│   ├── program_1.fi        # Test fixture for .fi parser
+│   └── datadiode/          # Test fixture for project-level parsing
+│       ├── datadiode.fis   # System specification (3 PDs)
+│       ├── eth_outer.fi    # eth_outer PD implementation
+│       └── dd.fi           # dd PD implementation
 └── target/                 # Build artifacts (gitignored)
     ├── debug/              # Debug builds
     └── release/            # Release builds

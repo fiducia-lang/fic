@@ -1,0 +1,5 @@
+// eth_outer PD implementation
+import "eth.c" as eth;
+
+Mapping ring_buffer(eth_outer_input, "rw", false);
+Mapping packet_buffer(eth_outer_output, "rw");

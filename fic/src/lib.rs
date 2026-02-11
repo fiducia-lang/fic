@@ -5,6 +5,7 @@
 
 pub mod allocator;
 pub mod parser;
+pub mod project;
 pub mod lower;
 pub mod sdf;
 pub mod xml;

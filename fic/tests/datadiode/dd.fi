@@ -1,0 +1,5 @@
+// data diode PD implementation
+import "dd.c" as dd;
+
+Low Mapping input_buf(eth_outer_output, "r");
+High Mapping output_buf(eth_inner_input, "rw");

@@ -1,0 +1,54 @@
+# Fiducia Lang — Claude Code Instructions
+
+## Workflow (all issues/tasks)
+
+Follow this workflow for every issue or task:
+
+### Phase 1: Explore
+- Read the issue/task requirements thoroughly
+- Explore the codebase to understand relevant files and patterns
+- Use subagents for web search if external knowledge is needed (e.g., library APIs, best practices)
+- Present findings and options to the user — **wait for approval** before proceeding
+
+### Phase 2: Plan
+- Enter plan mode (`EnterPlanMode`)
+- Design an implementation plan with clear steps, files to modify, and rationale
+- Exit plan mode (`ExitPlanMode`) — **wait for user review/approval** before building
+
+### Phase 3: Build
+- Implement the plan step by step
+- **Commit after each logical step** (one discrete change per commit)
+- Keep commits small and reviewable (e.g., "add Project type to ast.rs", "add project.rs module", "update CLI for directory input")
+
+### Phase 4: Verify & Document
+- Run `cargo test` — if tests fail, only show error messages to the user
+- Update `README.md` and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
+
+### Phase 5: Deliver
+- Summarise what was built and any decisions made
+- Send a PR (`gh pr create`) with a clear title and summary
+- Continue with any remaining plan steps or follow-up tasks
+
+### PR Review Revisions
+When asked to address PR review comments:
+1. Fetch comments via `gh api`
+2. Apply fixes (Phase 3: Build — commit after each logical step)
+3. Run `cargo test` and update docs if needed (Phase 4: Verify & Document)
+4. Push and update the PR description
+- **No approval needed** between these steps — go straight through
+
+## Tool Usage
+- **`cargo test`**: Only show failure messages to the user. Suppress passing test output.
+
+## Code Preferences
+- **Use `seq!` macro**: Prefer winnow's `seq!` macro for struct-building parsers
+- **Short, meaningful names**: Descriptive function names (e.g., `reserved` over `res` or `token`)
+- **PD-to-file binding**: Filename convention — `eth_outer.fi` implements PD `eth_outer`
+- **Save tokens**: Keep responses concise. Skip running `cargo test` when the user can do it themselves
+
+## Project Structure
+- **winnow 0.7** parser combinator library
+- Two file types: `.fis` (system description) and `.fi` (program implementation)
+- Parser modules: `fic/src/parser/` — `lexer.rs`, `system.rs`, `program.rs`, `ast.rs`, `datatypes.rs`, `infoflow.rs`, `error.rs`
+- `annotate-snippets 0.12` for rustc-style error rendering
+- `cut_err` placed after disambiguating keywords in each parser

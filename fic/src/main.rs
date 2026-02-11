@@ -2,7 +2,8 @@
 
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
-use fic::parser::parse;
+use fic::parser::{parse, parse_program, Declaration, ChannelKind, System};
+use fic::project::parse_project;
 use fic::lower::lower;
 use fic::xml::write_system_xml;
 use std::fs;
@@ -13,7 +14,7 @@ use std::path::PathBuf;
 #[command(version = "0.3.0")]
 #[command(about = "Fiducia language compiler for seL4 Microkit systems", long_about = None)]
 struct Cli {
-    /// Input Fiducia file (.fis)
+    /// Input Fiducia file (.fis or .fi) or project directory
     input: Option<PathBuf>,
 
     /// Output file (default: <input>.system)
@@ -25,7 +26,33 @@ struct Cli {
     emit: Option<String>,
 }
 
-fn compile(input_file: &PathBuf) -> Result<()> {
+fn print_system_summary(system: &System) {
+    let mut mrs = Vec::new();
+    let mut pds = Vec::new();
+    let mut chans = Vec::new();
+
+    for decl in &system.declarations {
+        match decl {
+            Declaration::MemoryRegion(mr) => mrs.push(mr.name.as_str()),
+            Declaration::ProtectionDomain(pd) => pds.push(pd.name.as_str()),
+            Declaration::Channel(ch) => {
+                let kind = match ch.kind {
+                    ChannelKind::SyncUni => "sync",
+                    ChannelKind::AsyncUni => "async uni",
+                    ChannelKind::AsyncBi => "async bi",
+                };
+                chans.push(format!("{} ({})", ch.name, kind));
+            }
+            Declaration::System(_) => {}
+        }
+    }
+
+    println!("  {} memory regions: {}", mrs.len(), mrs.join(", "));
+    println!("  {} protection domains: {}", pds.len(), pds.join(", "));
+    println!("  {} channels: {}", chans.len(), chans.join(", "));
+}
+
+fn compile_fis(input_file: &PathBuf) -> Result<()> {
     println!("Compiling {:?}...", input_file);
 
     // Read and parse
@@ -41,13 +68,52 @@ fn compile(input_file: &PathBuf) -> Result<()> {
         anyhow::anyhow!("{}", msg)
     })?;
 
-    // Lower to System IR
-    let system = lower(&program);
+    println!("✓ Parsed successfully!");
+    print_system_summary(&program);
 
-    println!("✓ Compilation successful!");
-    println!("  - {} memory regions", system.memory_regions.len());
-    println!("  - {} protection domains", system.protection_domains.len());
-    println!("  - {} channels", system.channels.len());
+    Ok(())
+}
+
+fn compile_fi(input_file: &PathBuf) -> Result<()> {
+    println!("Compiling {:?}...", input_file);
+
+    let content = fs::read_to_string(input_file)
+        .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
+
+    let filename = input_file.display().to_string();
+    let program = parse_program(&content).map_err(|errors| {
+        let msg: String = errors.into_iter()
+            .map(|e| e.with_filename(&filename).to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        anyhow::anyhow!("{}", msg)
+    })?;
+
+    println!("✓ Parsed successfully!");
+    println!("  - {} imports", program.imports.len());
+    println!("  - {} mappings", program.mappings.len());
+
+    Ok(())
+}
+
+fn compile_project(dir: &PathBuf) -> Result<()> {
+    println!("Compiling project {:?}...", dir);
+
+    let project = parse_project(dir).map_err(|errors| {
+        let msg: String = errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n");
+        anyhow::anyhow!("{}", msg)
+    })?;
+
+    println!("✓ Project parsed successfully!");
+    print_system_summary(&project.system);
+    for pd in &project.programs {
+        println!(
+            "  PD {}: {} imports, {} mappings",
+            pd.pd_name,
+            pd.program.imports.len(),
+            pd.program.mappings.len()
+        );
+    }
 
     Ok(())
 }
@@ -88,9 +154,7 @@ fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
     write_system_xml(&system, output.to_str().context("Invalid output path")?)?;
 
     println!("✓ Generated SDF: {:?}", output);
-    println!("  - {} memory regions", system.memory_regions.len());
-    println!("  - {} protection domains", system.protection_domains.len());
-    println!("  - {} channels", system.channels.len());
+    print_system_summary(&program);
 
     Ok(())
 }
@@ -108,24 +172,31 @@ fn main() -> Result<()> {
         }
     };
 
-    // Validate input file extension
-    if !input
-        .extension()
-        .map_or(false, |ext| ext == "fis" || ext == "fi")
-    {
-        anyhow::bail!("Error: Input file must be a Fiducia program ending with .fis or .fi");
-    }
+    // Determine input kind
+    enum InputKind { Dir, Fis, Fi }
 
-    match cli.emit.as_deref() {
-        Some("sdf") => {
-            fi2sdf(input, cli.output.as_ref())?;
+    let kind = if input.is_dir() {
+        InputKind::Dir
+    } else {
+        match input.extension().and_then(|e| e.to_str()) {
+            Some("fis") => InputKind::Fis,
+            Some("fi") => InputKind::Fi,
+            _ => anyhow::bail!("Input must be a .fis file, .fi file, or project directory"),
         }
-        None => {
-            compile(input)?;
-        }
-        Some(other) => {
-            anyhow::bail!("Error: Unknown emit type '{}'", other);
-        }
+    };
+
+    match kind {
+        InputKind::Dir => compile_project(input)?,
+        InputKind::Fis => match cli.emit.as_deref() {
+            Some("sdf") => fi2sdf(input, cli.output.as_ref())?,
+            None => compile_fis(input)?,
+            Some(other) => anyhow::bail!("Unknown emit type '{}'", other),
+        },
+        InputKind::Fi => match cli.emit.as_deref() {
+            Some("sdf") => anyhow::bail!("--emit sdf is only supported for .fis files"),
+            None => compile_fi(input)?,
+            Some(other) => anyhow::bail!("Unknown emit type '{}'", other),
+        },
     }
 
     Ok(())

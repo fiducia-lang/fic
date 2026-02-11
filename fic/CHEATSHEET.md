@@ -10,14 +10,18 @@ cargo install --path .
 ## User Commands
 
 ```bash
-# Validate program
-fic program.fis
+# Parse a system specification (.fis)
+fic system.fis
 
-# Generate XML
-fic program.fis --emit=sdf
+# Parse a program implementation (.fi)
+fic eth_outer.fi
 
-# Custom output
-fic program.fis --emit=sdf -o output.system
+# Parse an entire project directory
+fic path/to/project/
+
+# Generate SDF XML from .fis
+fic system.fis --emit=sdf
+fic system.fis --emit=sdf -o output.system
 
 # Help & version
 fic                # Show help
@@ -136,21 +140,17 @@ rustup update
 ## Example Usage
 
 ```bash
-# Create test file
-cat > hello.fis << 'EOF'
-Low MemoryRegion mr1 = new MemoryRegion(1, 0x200000);
-ProtectionDomain pd1 = new ProtectionDomain(100);
-System = pd1;
-EOF
+# Single .fis file
+fic tests/system_1.fis
 
-# Compile it
-fic hello.fis
+# Single .fi file
+fic tests/program_1.fi
+
+# Project directory (one .fis + .fi per PD)
+fic tests/datadiode/
 
 # Generate XML
-fic hello.fis --emit=sdf -o hello.system
-
-# View output
-cat hello.system
+fic tests/system_1.fis --emit=sdf -o hello.system
 ```
 
 ## Git Workflow

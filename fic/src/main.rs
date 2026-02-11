@@ -32,8 +32,14 @@ fn compile(input_file: &PathBuf) -> Result<()> {
     let content = fs::read_to_string(input_file)
         .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
 
-    let program = parse(&content)
-        .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
+    let filename = input_file.display().to_string();
+    let program = parse(&content).map_err(|errors| {
+        let msg: String = errors.into_iter()
+            .map(|e| e.with_filename(&filename).to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        anyhow::anyhow!("{}", msg)
+    })?;
 
     // Lower to System IR
     let system = lower(&program);
@@ -66,8 +72,14 @@ fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
     let content = fs::read_to_string(input_file)
         .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
 
-    let program = parse(&content)
-        .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
+    let filename = input_file.display().to_string();
+    let program = parse(&content).map_err(|errors| {
+        let msg: String = errors.into_iter()
+            .map(|e| e.with_filename(&filename).to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        anyhow::anyhow!("{}", msg)
+    })?;
 
     // Lower to System IR
     let system = lower(&program);

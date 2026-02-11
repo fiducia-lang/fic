@@ -27,9 +27,9 @@ fn test_all_fi_fixtures_parse() {
             let result = parse_program(&content);
             assert!(
                 result.is_ok(),
-                "Failed to parse {}: {:?}",
+                "Failed to parse {}: {}",
                 filename,
-                result.err()
+                result.err().unwrap().iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")
             );
 
             let program = result.unwrap();
@@ -70,9 +70,9 @@ fn test_all_fis_fixtures_parse() {
             let result = parse(&content);
             assert!(
                 result.is_ok(),
-                "Failed to parse {}: {:?}",
+                "Failed to parse {}: {}",
                 filename,
-                result.err()
+                result.err().unwrap().iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")
             );
 
             let system = result.unwrap();

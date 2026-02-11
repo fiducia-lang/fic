@@ -3,6 +3,7 @@
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::parser::{parse, parse_program};
+use fic::project::parse_project;
 use fic::lower::lower;
 use fic::xml::write_system_xml;
 use std::fs;
@@ -13,7 +14,7 @@ use std::path::PathBuf;
 #[command(version = "0.3.0")]
 #[command(about = "Fiducia language compiler for seL4 Microkit systems", long_about = None)]
 struct Cli {
-    /// Input Fiducia file (.fis or .fi)
+    /// Input Fiducia file (.fis or .fi) or project directory
     input: Option<PathBuf>,
 
     /// Output file (default: <input>.system)
@@ -74,6 +75,28 @@ fn compile_fi(input_file: &PathBuf) -> Result<()> {
     Ok(())
 }
 
+fn compile_project(dir: &PathBuf) -> Result<()> {
+    println!("Compiling project {:?}...", dir);
+
+    let project = parse_project(dir).map_err(|errors| {
+        let msg: String = errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n");
+        anyhow::anyhow!("{}", msg)
+    })?;
+
+    println!("✓ Project parsed successfully!");
+    println!("  System: {} declarations", project.system.declarations.len());
+    for pd in &project.programs {
+        println!(
+            "  PD {}: {} imports, {} mappings",
+            pd.pd_name,
+            pd.program.imports.len(),
+            pd.program.mappings.len()
+        );
+    }
+
+    Ok(())
+}
+
 fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
     println!(
         "Converting {:?} to System Description File (SDF)...",
@@ -130,12 +153,17 @@ fn main() -> Result<()> {
         }
     };
 
+    // Directory → project-level compilation
+    if input.is_dir() {
+        return compile_project(input);
+    }
+
     // Validate input file extension
     if !input
         .extension()
         .map_or(false, |ext| ext == "fis" || ext == "fi")
     {
-        anyhow::bail!("Input file must be a Fiducia program ending with .fis or .fi");
+        anyhow::bail!("Input must be a .fis file, .fi file, or project directory");
     }
 
     let is_fi = input.extension().map_or(false, |ext| ext == "fi");

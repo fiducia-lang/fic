@@ -220,7 +220,7 @@ pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
         let _ = ws(&mut remaining);
     }
 
-    if !remaining.is_empty() {
+    if !remaining.is_empty() && errors.is_empty() {
         let offset = input.len() - remaining.len();
         errors.push(ParseError::new(
             "unexpected content after declarations".to_string(),

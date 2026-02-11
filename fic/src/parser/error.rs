@@ -1,38 +1,63 @@
-use winnow::error::FromExternalError;
+//! Error types for Fiducia parser diagnostics
+//!
+//! Converts winnow parse errors into annotate-snippets rendered diagnostics.
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum ParseError {
-    UnexpectedToken,
-    InvalidSyntax,
-    UnknownDeclaration,
-    DuplicateDeclaration,
-    UndefinedReference,
-    InvalidValue,
-    AlignmentError{size: u64, page_size: u64},
+use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
+use winnow::error::ContextError;
+
+/// A parse error with source context for rich rendering.
+#[derive(Debug)]
+pub struct ParseError {
+    message: String,
+    span: std::ops::Range<usize>,
+    input: String,
+    filename: Option<String>,
+}
+
+impl ParseError {
+    /// Create a ParseError with a pre-computed span (used by recovery loop).
+    pub fn new(message: String, span: std::ops::Range<usize>, input: String) -> Self {
+        Self { message, span, input, filename: None }
+    }
+
+    /// Convert a winnow ParseError into our diagnostic ParseError.
+    pub fn from_parse(error: winnow::error::ParseError<&str, ContextError>) -> Self {
+        let message = error.inner().to_string();
+        let input = (*error.input()).to_owned();
+        let span = error.char_span();
+        Self { message, span, input, filename: None }
+    }
+
+    /// Attach a filename for display in the snippet origin.
+    pub fn with_filename(mut self, filename: impl Into<String>) -> Self {
+        self.filename = Some(filename.into());
+        self
+    }
 }
 
 impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ParseError::UnexpectedToken => write!(f, "Unexpected token encountered"),
-            ParseError::InvalidSyntax => write!(f, "Invalid syntax"),
-            ParseError::UnknownDeclaration => write!(f, "Unknown declaration type"),
-            ParseError::DuplicateDeclaration => write!(f, "Duplicate declaration found"),
-            ParseError::UndefinedReference => write!(f, "Undefined reference encountered"),
-            ParseError::InvalidValue => write!(f, "Invalid value provided"),
-            ParseError::AlignmentError { size, page_size } => write!(
-                f,
-                "Alignment error: size {} is not aligned to page size {}",
-                size, page_size
-            ),
+        let title = if self.message.is_empty() {
+            "unexpected token"
+        } else {
+            &self.message
+        };
+
+        let mut snippet = Snippet::source(&self.input)
+            .fold(true)
+            .annotation(AnnotationKind::Primary.span(self.span.clone()));
+
+        if let Some(ref filename) = self.filename {
+            snippet = snippet.path(filename);
         }
+
+        let group = Level::ERROR.primary_title(title)
+            .element(snippet);
+
+        let renderer = Renderer::plain();
+        let output = renderer.render(&[group]);
+        write!(f, "{}", output)
     }
 }
 
-impl<I> FromExternalError<I, ParseError> for winnow::error::ContextError {
-    fn from_external_error(input: &I, _e: ParseError) -> Self {
-        winnow::error::ContextError::default()
-    }
-}
-
-
+impl std::error::Error for ParseError {}

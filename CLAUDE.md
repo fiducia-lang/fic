@@ -20,7 +20,11 @@ Follow this workflow for every issue or task:
 - **Commit after each logical step** (one discrete change per commit)
 - Keep commits small and reviewable (e.g., "add Project type to ast.rs", "add project.rs module", "update CLI for directory input")
 
-### Phase 4: Deliver
+### Phase 4: Verify & Document
+- Run `cargo test` — if tests fail, only show error messages to the user
+- Update `README.md` and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
+
+### Phase 5: Deliver
 - Summarise what was built and any decisions made
 - Send a PR (`gh pr create`) with a clear title and summary
 - Continue with any remaining plan steps or follow-up tasks

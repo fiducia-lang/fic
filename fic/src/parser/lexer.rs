@@ -173,6 +173,21 @@ pub fn address<'i>(input: &mut &'i str) -> PResult<Address> {
         .parse_next(input)
 }
 
+/// Parse a decimal integer with optional underscores: [0-9][0-9_]*
+pub fn decimal<'i, T>(input: &mut &'i str) -> PResult<T>
+where
+    T: std::str::FromStr,
+    T::Err: std::fmt::Display + std::fmt::Debug + std::error::Error + Send + Sync + 'static,
+{
+    take_while(1.., |c: char| c.is_ascii_digit() || c == '_')
+        .try_map(|s: &str| {
+            let clean: String = s.chars().filter(|&c| c != '_').collect();
+            clean.parse::<T>()
+        })
+        .context(StrContext::Label("decimal integer"))
+        .parse_next(input)
+}
+
 /// Parse a string literal: "..."
 pub fn string_literal<'i>(input: &mut &'i str) -> PResult<&'i str> {
     delimited('"', take_till(0.., '"'), '"').parse_next(input)

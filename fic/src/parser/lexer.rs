@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use winnow::ascii::{multispace1, till_line_ending};
 use winnow::combinator::{alt, delimited, preceded, repeat};
-use winnow::error::{ContextError, ModalResult};
+use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::token::{literal, take_until, take_while, take_till};
 
@@ -168,6 +168,8 @@ pub fn address<'i>(input: &mut &'i str) -> PResult<Address> {
             let clean: String = s.chars().filter(|&c| c != '_').collect();
             u64::from_str_radix(&clean, 16).map(Address::from)
         })
+        .context(StrContext::Label("hex address"))
+        .context(StrContext::Expected(StrContextValue::Description("0x followed by hex digits")))
         .parse_next(input)
 }
 

@@ -1,8 +1,22 @@
-//! Parser for Fiducia System Description (.fis) files
+//! Parser for Fiducia System Description (`.fis`) files.
 //!
-//! This module implements the grammar rules for parsing .fis files,
-//! which define system-level declarations like memory regions,
-//! protection domains, channels, and system composition.
+//! Implements grammar rules for parsing `.fis` files, which define system-level
+//! declarations: memory regions, protection domains, channels, and system composition.
+//!
+//! # Example
+//!
+//! ```
+//! let input = r#"
+//! MemoryRegion uart(0x1000, 0x1000, 0xFE00_0000);
+//! ProtectionDomain driver(200, 33);
+//! ProtectionDomain app(100);
+//! Chan notify = driver <-> app;
+//! System = driver ||| app;
+//! "#;
+//!
+//! let system = fic::parser::parse(input).unwrap();
+//! assert_eq!(system.declarations.len(), 5);
+//! ```
 
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated};
 use winnow::error::{StrContext, StrContextValue};
@@ -134,7 +148,7 @@ fn async_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
     }.parse_next(input)
 }
 
-/// Parse any channel declaration
+/// Parse any channel declaration (dispatches to sync or async).
 fn channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
     alt((sync_channel_decl, async_channel_decl)).parse_next(input)
 }
@@ -162,7 +176,7 @@ fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
 // Top-level Parsers
 // ============================================================================
 
-/// Parse a single declaration
+/// Parse a single declaration.
 fn declaration<'i>(input: &mut &'i str) -> PResult<Declaration> {
     delimited(ws,
         alt((
@@ -176,12 +190,29 @@ fn declaration<'i>(input: &mut &'i str) -> PResult<Declaration> {
     ).parse_next(input)
 }
 
+/// Parse a complete `.fis` file into a [`System`] AST (no error recovery).
 pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
     terminated(repeat(0.., declaration), eof)
         .map(|declarations| System { declarations })
         .parse_next(input)
 }
 
+/// Parse a `.fis` system description with error recovery.
+///
+/// On parse errors, skips to the next `;` and continues collecting
+/// declarations and errors. Returns all errors if any occurred.
+///
+/// # Examples
+///
+/// ```
+/// let system = fic::parser::parse("ProtectionDomain pd1(100);").unwrap();
+/// assert_eq!(system.declarations.len(), 1);
+/// ```
+///
+/// ```
+/// let result = fic::parser::parse("not valid syntax;");
+/// assert!(result.is_err());
+/// ```
 pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
     let mut remaining: &str = input;
     let mut declarations = Vec::new();

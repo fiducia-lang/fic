@@ -1,8 +1,22 @@
-//! Parser for Fiducia Program Implementation (.fi) files
+//! Parser for Fiducia Program Implementation (`.fi`) files.
 //!
-//! This module implements the grammar rules for parsing .fi files,
-//! which define protection domain implementations including imports,
-//! memory mappings, events, and process definitions.
+//! Implements grammar rules for parsing `.fi` files, which define per-protection-domain
+//! implementations: imports of external C/Rust files, memory mappings, and (future)
+//! events and process definitions.
+//!
+//! # Example
+//!
+//! ```
+//! let input = r#"
+//! import "eth.c" as eth;
+//! Mapping ring_buffer(ring_buffer_outer, "rw", false);
+//! Mapping packet_buffer(packet_buffer_outer, "rw");
+//! "#;
+//!
+//! let program = fic::parser::parse_program(input).unwrap();
+//! assert_eq!(program.imports.len(), 1);
+//! assert_eq!(program.mappings.len(), 2);
+//! ```
 
 use std::path::PathBuf;
 
@@ -104,7 +118,7 @@ fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
 // Top-level Parser
 // ============================================================================
 
-/// Parse an entire program (.fi file)
+/// Parse an entire program (`.fi` file) without error recovery.
 pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
     terminated(repeat(0.., program_item), eof)
         .map(|items: Vec<ProgramItem>| {
@@ -121,7 +135,22 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
         .parse_next(input)
 }
 
-/// Main parsing function for .fi files
+/// Parse a `.fi` program implementation with error recovery.
+///
+/// On parse errors, skips to the next `;` and continues collecting
+/// items and errors. Returns all errors if any occurred.
+///
+/// # Examples
+///
+/// ```
+/// let program = fic::parser::parse_program(r#"import "eth.c" as eth;"#).unwrap();
+/// assert_eq!(program.imports.len(), 1);
+/// ```
+///
+/// ```
+/// let result = fic::parser::parse_program("not valid;");
+/// assert!(result.is_err());
+/// ```
 pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
     let mut remaining: &str = input;
     let mut imports = Vec::new();
@@ -223,7 +252,7 @@ mod tests {
         assert_eq!(result.name, "ring_buffer");
         assert_eq!(result.mem_region, "ring_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
-        assert_eq!(result.cached, false);
+        assert!(!result.cached);
         assert_eq!(result.security_label, SecurityLabel::Low);
     }
 
@@ -235,7 +264,7 @@ mod tests {
         assert_eq!(result.name, "packet_buffer");
         assert_eq!(result.mem_region, "packet_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
-        assert_eq!(result.cached, false);
+        assert!(!result.cached);
     }
 
     #[test]
@@ -330,7 +359,7 @@ import "gpio.c" as gpio;
         let input = r#"Mapping buffer(region, "rw", true);"#;
         let mut input = input;
         let result = mapping_decl(&mut input).unwrap();
-        assert_eq!(result.cached, true);
+        assert!(result.cached);
     }
 
     #[test]

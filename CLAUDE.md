@@ -29,6 +29,14 @@ Follow this workflow for every issue or task:
 - Send a PR (`gh pr create`) with a clear title and summary
 - Continue with any remaining plan steps or follow-up tasks
 
+### PR Review Revisions
+When asked to address PR review comments:
+1. Fetch comments via `gh api`
+2. Apply fixes (Phase 3: Build — commit after each logical step)
+3. Run `cargo test` and update docs if needed (Phase 4: Verify & Document)
+4. Push and update the PR description
+- **No approval needed** between these steps — go straight through
+
 ## Tool Usage
 - **`cargo test`**: Only show failure messages to the user. Suppress passing test output.
 

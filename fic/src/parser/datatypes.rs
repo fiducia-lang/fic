@@ -165,7 +165,7 @@ impl From<Address> for u64 {
 // ============================================================================
 
 /// Represents a primitive type in Fiducia
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub enum PrimitiveType {
     // Integer types
     Int,
@@ -228,7 +228,7 @@ impl fmt::Display for PrimitiveType {
 }
 
 /// Represents a complete type in Fiducia (primitive or pointer)
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub enum Type {
     Primitive(PrimitiveType),
     Pointer(Box<Type>),

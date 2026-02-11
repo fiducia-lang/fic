@@ -46,6 +46,12 @@ When asked to address PR review comments:
 - **PD-to-file binding**: Filename convention — `eth_outer.fi` implements PD `eth_outer`
 - **Save tokens**: Keep responses concise. Skip running `cargo test` when the user can do it themselves
 
+## Repository Layout
+- **Project root**: `/Users/yan/Development/fiducia-lang/` (the git repo root)
+- **Compiler crate**: `fic/` subdirectory (Cargo workspace member)
+- **CI workflows**: `.github/workflows/` (at repo root, NOT inside `fic/`)
+- **Working directory** is typically `fic/`, but `git` commands must reference paths relative to the repo root. When staging files outside `fic/` (e.g., `.github/`), use `git -C /Users/yan/Development/fiducia-lang` or absolute paths.
+
 ## Project Structure
 - **winnow 0.7** parser combinator library
 - Two file types: `.fis` (system description) and `.fi` (program implementation)

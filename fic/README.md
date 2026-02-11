@@ -36,6 +36,12 @@ fic path/to/project/
 # Generate SDF (System Description File) XML from .fis
 fic system.fis --emit=sdf -o app.system
 
+# Dump the parsed AST as JSON
+fic system.fis --emit=ast
+fic eth_outer.fi --emit=ast
+fic path/to/project/ --emit=ast
+fic system.fis --emit=ast -o ast.json
+
 # Help manual
 fic -h
 ```
@@ -102,6 +108,7 @@ cargo update
 # Use cargo run
 cargo run -- tests/system_1.fis
 cargo run -- tests/system_1.fis --emit=sdf
+cargo run -- tests/system_1.fis --emit=ast
 cargo run -- tests/program_1.fi
 cargo run -- tests/datadiode/
 

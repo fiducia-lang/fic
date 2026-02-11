@@ -1,11 +1,15 @@
-//! Error types for Fiducia parser diagnostics
+//! Error types for Fiducia parser diagnostics.
 //!
-//! Converts winnow parse errors into annotate-snippets rendered diagnostics.
+//! Converts winnow parse errors into [`annotate-snippets`](https://docs.rs/annotate-snippets)
+//! rendered diagnostics with source context and highlighted spans.
 
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 use winnow::error::ContextError;
 
 /// A parse error with source context for rich rendering.
+///
+/// Displays as a rustc-style diagnostic with the error span highlighted
+/// in the original source text.
 #[derive(Debug, Clone)]
 pub struct ParseError {
     message: String,
@@ -15,12 +19,12 @@ pub struct ParseError {
 }
 
 impl ParseError {
-    /// Create a ParseError with a pre-computed span (used by recovery loop).
+    /// Create a `ParseError` with a pre-computed byte span (used by the recovery loop).
     pub fn new(message: String, span: std::ops::Range<usize>, input: String) -> Self {
         Self { message, span, input, filename: None }
     }
 
-    /// Convert a winnow ParseError into our diagnostic ParseError.
+    /// Convert a winnow `ParseError` into a diagnostic `ParseError`.
     pub fn from_parse(error: winnow::error::ParseError<&str, ContextError>) -> Self {
         let message = error.inner().to_string();
         let input = (*error.input()).to_owned();
@@ -56,7 +60,7 @@ impl std::fmt::Display for ParseError {
 
         let renderer = Renderer::styled();
         let output = renderer.render(&[group]);
-        write!(f, "{}", output)
+        write!(f, "{output}")
     }
 }
 

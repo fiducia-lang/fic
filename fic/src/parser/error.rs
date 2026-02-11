@@ -54,7 +54,7 @@ impl std::fmt::Display for ParseError {
         let group = Level::ERROR.primary_title(title)
             .element(snippet);
 
-        let renderer = Renderer::plain();
+        let renderer = Renderer::styled();
         let output = renderer.render(&[group]);
         write!(f, "{}", output)
     }

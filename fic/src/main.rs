@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
-use fic::parser::parse;
+use fic::parser::{parse, parse_program};
 use fic::lower::lower;
 use fic::xml::write_system_xml;
 use std::fs;
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 #[command(version = "0.3.0")]
 #[command(about = "Fiducia language compiler for seL4 Microkit systems", long_about = None)]
 struct Cli {
-    /// Input Fiducia file (.fis)
+    /// Input Fiducia file (.fis or .fi)
     input: Option<PathBuf>,
 
     /// Output file (default: <input>.system)
@@ -48,6 +48,28 @@ fn compile(input_file: &PathBuf) -> Result<()> {
     println!("  - {} memory regions", system.memory_regions.len());
     println!("  - {} protection domains", system.protection_domains.len());
     println!("  - {} channels", system.channels.len());
+
+    Ok(())
+}
+
+fn compile_fi(input_file: &PathBuf) -> Result<()> {
+    println!("Compiling {:?}...", input_file);
+
+    let content = fs::read_to_string(input_file)
+        .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
+
+    let filename = input_file.display().to_string();
+    let program = parse_program(&content).map_err(|errors| {
+        let msg: String = errors.into_iter()
+            .map(|e| e.with_filename(&filename).to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        anyhow::anyhow!("{}", msg)
+    })?;
+
+    println!("✓ Parsed successfully!");
+    println!("  - {} imports", program.imports.len());
+    println!("  - {} mappings", program.mappings.len());
 
     Ok(())
 }
@@ -116,12 +138,21 @@ fn main() -> Result<()> {
         anyhow::bail!("Error: Input file must be a Fiducia program ending with .fis or .fi");
     }
 
+    let is_fi = input.extension().map_or(false, |ext| ext == "fi");
+
     match cli.emit.as_deref() {
         Some("sdf") => {
+            if is_fi {
+                anyhow::bail!("Error: --emit sdf is only supported for .fis files");
+            }
             fi2sdf(input, cli.output.as_ref())?;
         }
         None => {
-            compile(input)?;
+            if is_fi {
+                compile_fi(input)?;
+            } else {
+                compile(input)?;
+            }
         }
         Some(other) => {
             anyhow::bail!("Error: Unknown emit type '{}'", other);

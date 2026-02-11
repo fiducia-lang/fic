@@ -1,30 +1,51 @@
+//! Core data types for the Fiducia language.
+//!
+//! Defines addresses, page sizes, memory permissions, and the Fiducia type system
+//! (primitive types, pointers, structs).
+
 use std::fmt;
 use serde::{Deserialize, Serialize};
-
-/// Type system for the Fiducia language
-///
-/// This module defines the core type representations used throughout the parser,
-/// including primitive types, pointer types, and address types.
 
 // ============================================================================
 // Address Type
 // ============================================================================
 
-/// Address type for pointers and memory addresses
-/// Parsed from hex literals (e.g., 0x1000)
+/// A 64-bit memory address, parsed from hex literals (e.g., `0x1000`).
+///
+/// Used for memory region sizes, physical addresses, and virtual addresses.
+///
+/// ```
+/// use fic::parser::Address;
+///
+/// let addr = Address::new(0x1000);
+/// assert_eq!(addr.value(), 0x1000);
+/// assert_eq!(format!("{addr}"), "0x1000");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Address(u64);
 
 impl Address {
+    /// Create a new address from a raw `u64` value.
     pub fn new(value: u64) -> Self {
         Address(value)
     }
 
+    /// Return the raw `u64` value.
     pub fn value(&self) -> u64 {
         self.0
     }
 
-    /// Check if the address is aligned to the given page size
+    /// Check if the address is aligned to the given page size.
+    ///
+    /// ```
+    /// use fic::parser::datatypes::{Address, PageSize};
+    ///
+    /// let aligned = Address::new(0x1000);
+    /// assert!(aligned.is_aligned(PageSize::Small));
+    ///
+    /// let unaligned = Address::new(0x1001);
+    /// assert!(!unaligned.is_aligned(PageSize::Small));
+    /// ```
     pub fn is_aligned(&self, page_size: PageSize) -> bool {
         self.0 % page_size.value() == 0
     }
@@ -34,15 +55,28 @@ impl Address {
 // Page Size
 // ============================================================================
 
-/// Page sizes supported by seL4
+/// Page sizes supported by seL4 on AArch64.
+///
+/// - `Small` = 4 KiB (`0x1000`)
+/// - `Large` = 2 MiB (`0x200000`)
+///
+/// ```
+/// use fic::parser::PageSize;
+///
+/// assert_eq!(PageSize::Small.value(), 0x1000);
+/// assert_eq!(PageSize::default(), PageSize::Small);
+/// ```
 #[repr(u64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PageSize {
-    Small = 0x1000,   // 4KiB
-    Large = 0x200000, // 2MiB
+    /// 4 KiB page.
+    Small = 0x1000,
+    /// 2 MiB large page.
+    Large = 0x200000,
 }
 
 impl PageSize {
+    /// Return the page size in bytes.
     pub fn value(&self) -> u64 {
         *self as u64
     }
@@ -86,7 +120,6 @@ impl PartialEq<Address> for PageSize {
     }
 }
 
-// Optional: Implement the reverse so Address == PageSize also works
 impl PartialEq<PageSize> for Address {
     fn eq(&self, other: &PageSize) -> bool {
         self.0 == other.value()
@@ -106,18 +139,35 @@ impl fmt::Display for PageSize {
 // Permission
 // ============================================================================
 
-/// Memory access permissions
+/// Memory access permissions for mappings.
+///
+/// Parsed from string literals like `"rw"`, `"rx"`, `"rwx"`.
+///
+/// ```
+/// use fic::parser::Permission;
+///
+/// let perm = Permission::from_str("rw").unwrap();
+/// assert_eq!(perm, Permission::RW);
+/// assert_eq!(perm.as_str(), "rw");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Permission {
+    /// Read-only.
     R,
+    /// Read-write.
     RW,
+    /// Read-execute.
     RX,
+    /// Read-write-execute.
     RWX,
+    /// Execute-only.
     X,
+    /// Write-execute.
     WX,
 }
 
 impl Permission {
+    /// Parse a permission string (case-insensitive).
     pub fn from_str(s: &str) -> Result<Self, String> {
         match s.to_lowercase().as_str() {
             "r" => Ok(Permission::R),
@@ -130,6 +180,7 @@ impl Permission {
         }
     }
 
+    /// Return the canonical lowercase string representation.
     pub fn as_str(&self) -> &'static str {
         match self {
             Permission::R => "r",
@@ -164,47 +215,61 @@ impl From<Address> for u64 {
 // Data Types
 // ============================================================================
 
-/// Represents a primitive type in Fiducia
+/// A primitive type in Fiducia.
+///
+/// Covers signed/unsigned integers of various widths, booleans, and void.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub enum PrimitiveType {
-    // Integer types
+    /// Arbitrary-precision signed integer.
     Int,
+    /// 8-bit signed integer.
     Int8,
+    /// 16-bit signed integer.
     Int16,
+    /// 32-bit signed integer.
     Int32,
+    /// 64-bit signed integer.
     Int64,
+    /// Arbitrary-precision unsigned integer.
     UInt,
+    /// 8-bit unsigned integer.
     UInt8,
+    /// 16-bit unsigned integer.
     UInt16,
+    /// 32-bit unsigned integer.
     UInt32,
+    /// 64-bit unsigned integer.
     UInt64,
-
-    // Boolean type
+    /// Boolean type.
     Bool,
-
-    // Pointer types
+    /// Void type (used as pointer target).
     Void,
-    //Ptr,
 }
 
 impl PrimitiveType {
-    /// Get the size in bytes for this primitive type
+    /// Get the size in bytes, or `None` for arbitrary-precision / void types.
     pub fn size_bytes(&self) -> Option<usize> {
         match self {
             PrimitiveType::Int8 | PrimitiveType::UInt8 => Some(1),
             PrimitiveType::Int16 | PrimitiveType::UInt16 => Some(2),
             PrimitiveType::Int32 | PrimitiveType::UInt32 => Some(4),
             PrimitiveType::Int64 | PrimitiveType::UInt64 => Some(8),
-            PrimitiveType::Int | PrimitiveType::UInt => None, // arbitrary size
+            PrimitiveType::Int | PrimitiveType::UInt => None,
             PrimitiveType::Bool => Some(1),
-            //PrimitiveType::Ptr => Some(std::mem::size_of::<usize>()),
             PrimitiveType::Void => None,
         }
     }
 
-    /// Check if this is a signed integer type
+    /// Returns `true` if this is a signed integer type.
     pub fn is_signed(&self) -> bool {
-        matches!(self, PrimitiveType::Int | PrimitiveType::Int8 | PrimitiveType::Int16 | PrimitiveType::Int32 | PrimitiveType::Int64)
+        matches!(
+            self,
+            PrimitiveType::Int
+                | PrimitiveType::Int8
+                | PrimitiveType::Int16
+                | PrimitiveType::Int32
+                | PrimitiveType::Int64
+        )
     }
 }
 
@@ -227,21 +292,24 @@ impl fmt::Display for PrimitiveType {
     }
 }
 
-/// Represents a complete type in Fiducia (primitive or pointer)
+/// A complete type in Fiducia — primitive, pointer, or struct.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub enum Type {
+    /// A primitive type like `int32` or `bool`.
     Primitive(PrimitiveType),
+    /// A pointer type: `ptr<inner>`.
     Pointer(Box<Type>),
+    /// A named struct type.
     Struct(String),
 }
 
 impl Type {
-    /// Check if this type is a pointer
+    /// Returns `true` if this is a pointer type.
     pub fn is_pointer(&self) -> bool {
         matches!(self, Type::Pointer(_))
     }
 
-    /// Dereference a pointer type
+    /// Dereference a pointer type, returning the inner type.
     pub fn deref(&self) -> Option<&Type> {
         match self {
             Type::Pointer(inner) => Some(inner),
@@ -253,9 +321,9 @@ impl Type {
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Type::Primitive(prim) => write!(f, "{}", prim),
-            Type::Pointer(inner) => write!(f, "ptr<{}>", inner),
-            Type::Struct(name) => write!(f, "{}", name),
+            Type::Primitive(prim) => write!(f, "{prim}"),
+            Type::Pointer(inner) => write!(f, "ptr<{inner}>"),
+            Type::Struct(name) => write!(f, "{name}"),
         }
     }
 }

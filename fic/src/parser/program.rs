@@ -21,16 +21,18 @@
 use std::path::PathBuf;
 
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
+use winnow::combinator::{eof, seq, terminated};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
-use winnow::combinator::{seq, eof, terminated};
 
 use super::ast::{Import, MappingDecl, Program};
 use super::datatypes::{Address, Permission};
 use super::error::ParseError;
 use super::infoflow::security_label;
-use super::lexer::{identifier, reserved, hex, string_literal, ws, bool_literal, file_path, PResult};
 use super::lexer::keyword;
+use super::lexer::{
+    bool_literal, file_path, hex, identifier, reserved, string_literal, ws, PResult,
+};
 
 // ============================================================================
 // Import Parsers
@@ -104,14 +106,16 @@ enum ProgramItem {
 
 /// Parse a single program item
 fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
-    delimited(ws,
+    delimited(
+        ws,
         alt((
             import_decl.map(ProgramItem::Import),
             mapping_decl.map(ProgramItem::Mapping),
         ))
         .context(StrContext::Label("program item")),
-        ws
-    ).parse_next(input)
+        ws,
+    )
+    .parse_next(input)
 }
 
 // ============================================================================
@@ -130,7 +134,11 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
                     ProgramItem::Mapping(m) => mappings.push(m),
                 }
             }
-            Program { imports, mappings, vars: Vec::new() }
+            Program {
+                imports,
+                mappings,
+                vars: Vec::new(),
+            }
         })
         .parse_next(input)
 }
@@ -200,7 +208,11 @@ pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
     }
 
     if errors.is_empty() {
-        Ok(Program { imports, mappings, vars: Vec::new() })
+        Ok(Program {
+            imports,
+            mappings,
+            vars: Vec::new(),
+        })
     } else {
         Err(errors)
     }
@@ -345,7 +357,12 @@ import "gpio.c" as gpio;
             r#"Mapping m3(region, "rx");"#,
             r#"Mapping m4(region, "rwx");"#,
         ];
-        let expected_perms = [Permission::R, Permission::RW, Permission::RX, Permission::RWX];
+        let expected_perms = [
+            Permission::R,
+            Permission::RW,
+            Permission::RX,
+            Permission::RWX,
+        ];
 
         for (input, expected) in inputs.iter().zip(expected_perms.iter()) {
             let mut inp = *input;

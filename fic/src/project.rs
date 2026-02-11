@@ -57,9 +57,8 @@ pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
     let mut fi_files = Vec::new();
 
     for entry in entries {
-        let entry = entry.map_err(|e| {
-            vec![ProjectError::Project(format!("failed to read entry: {e}"))]
-        })?;
+        let entry =
+            entry.map_err(|e| vec![ProjectError::Project(format!("failed to read entry: {e}"))])?;
         let path = entry.path();
         match path.extension().and_then(|e| e.to_str()) {
             Some("fis") => fis_files.push(path),

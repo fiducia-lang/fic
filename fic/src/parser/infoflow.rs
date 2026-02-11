@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 use super::lexer::{keyword, reserved, PResult};
-use winnow::{Parser, combinator::alt};
+use winnow::{combinator::alt, Parser};
 
 // ============================================================================
 // Security Labels
@@ -24,8 +24,7 @@ use winnow::{Parser, combinator::alt};
 /// assert!(SecurityLabel::Low.flows_to(&SecurityLabel::High));
 /// assert!(!SecurityLabel::High.flows_to(&SecurityLabel::Low));
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 pub enum SecurityLabel {
     /// Low-security (public) data.
     #[default]

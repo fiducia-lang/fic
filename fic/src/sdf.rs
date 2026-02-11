@@ -4,12 +4,11 @@
 //! XML schema. The parser produces AST nodes; the [lowering pass](crate::lower) converts
 //! them into this IR; the [XML writer](crate::xml) serializes the IR to SDF XML.
 
-use serde::{Deserialize, Serialize};
 use crate::parser::datatypes::{PageSize, Permission};
+use serde::{Deserialize, Serialize};
 
 /// IRQ trigger type (edge-triggered or level-triggered).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum IrqTrigger {
     /// Edge-triggered interrupt.
     Edge,
@@ -70,12 +69,7 @@ pub struct MemoryRegion {
 
 impl MemoryRegion {
     /// Create a new memory region.
-    pub fn new(
-        name: String,
-        page_count: u64,
-        page_size: PageSize,
-        phys_addr: Option<u64>,
-    ) -> Self {
+    pub fn new(name: String, page_count: u64, page_size: PageSize, phys_addr: Option<u64>) -> Self {
         Self {
             name,
             page_count,
@@ -254,8 +248,14 @@ mod tests {
     #[test]
     fn test_page_size_from_address() {
         use crate::parser::datatypes::Address;
-        assert_eq!(PageSize::try_from(Address::new(0x1000)), Ok(PageSize::Small));
-        assert_eq!(PageSize::try_from(Address::new(0x200000)), Ok(PageSize::Large));
+        assert_eq!(
+            PageSize::try_from(Address::new(0x1000)),
+            Ok(PageSize::Small)
+        );
+        assert_eq!(
+            PageSize::try_from(Address::new(0x200000)),
+            Ok(PageSize::Large)
+        );
         assert!(PageSize::try_from(Address::new(0x2000)).is_err());
     }
 
@@ -269,20 +269,10 @@ mod tests {
 
     #[test]
     fn test_memory_region_size() {
-        let mr = MemoryRegion::new(
-            "test".to_string(),
-            10,
-            PageSize::Small,
-            None,
-        );
+        let mr = MemoryRegion::new("test".to_string(), 10, PageSize::Small, None);
         assert_eq!(mr.size(), 10 * 0x1000);
 
-        let mr_large = MemoryRegion::new(
-            "test2".to_string(),
-            5,
-            PageSize::Large,
-            None,
-        );
+        let mr_large = MemoryRegion::new("test2".to_string(), 5, PageSize::Large, None);
         assert_eq!(mr_large.size(), 5 * 0x200000);
     }
 

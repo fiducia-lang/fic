@@ -2,8 +2,8 @@
 //!
 //! Serializes [`SDF`] IR types to the XML format expected by the Microkit tool.
 
-use crate::sdf::*;
 use crate::parser::datatypes::PageSize;
+use crate::sdf::*;
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::Writer;
@@ -280,12 +280,7 @@ mod tests {
 
     #[test]
     fn test_memory_region_xml() {
-        let mr = MemoryRegion::new(
-            "test_mr".to_string(),
-            10,
-            PageSize::Small,
-            Some(0x5b040000),
-        );
+        let mr = MemoryRegion::new("test_mr".to_string(), 10, PageSize::Small, Some(0x5b040000));
 
         let mut buffer = Vec::new();
         let mut writer = Writer::new_with_indent(Cursor::new(&mut buffer), b' ', 2);

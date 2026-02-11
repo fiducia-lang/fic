@@ -21,10 +21,10 @@
 //! ```
 
 use crate::allocator::ChannelIdAllocator;
-use crate::parser::{ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl};
-use crate::sdf::{
-    Channel, ChannelEnd, MemoryRegion, ProtectionDomain, SDF,
+use crate::parser::{
+    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, ProtectionDomainDecl, System,
 };
+use crate::sdf::{Channel, ChannelEnd, MemoryRegion, ProtectionDomain, SDF};
 
 /// Lower a parsed [`System`] AST to the [`SDF`] IR.
 ///
@@ -90,11 +90,7 @@ fn lower_protection_domain(sdf: &mut SDF, decl: &ProtectionDomainDecl) {
     sdf.protection_domains.push(pd);
 }
 
-fn lower_channel(
-    sdf: &mut SDF,
-    allocator: &mut ChannelIdAllocator,
-    decl: &ChannelDecl,
-) {
+fn lower_channel(sdf: &mut SDF, allocator: &mut ChannelIdAllocator, decl: &ChannelDecl) {
     let id_a = allocator.allocate_for_pd(&decl.pd_a).unwrap_or(0);
     let id_b = allocator.allocate_for_pd(&decl.pd_b).unwrap_or(0);
 
@@ -175,7 +171,13 @@ Sync Chan ch1 = pd1 --> pd2;
         let system = lower(&program);
 
         assert_eq!(system.channels.len(), 1);
-        assert!(system.channels[0].end_a.pp, "Sync channel should have pp=true");
-        assert!(system.channels[0].end_b.pp, "Sync channel should have pp=true");
+        assert!(
+            system.channels[0].end_a.pp,
+            "Sync channel should have pp=true"
+        );
+        assert!(
+            system.channels[0].end_b.pp,
+            "Sync channel should have pp=true"
+        );
     }
 }

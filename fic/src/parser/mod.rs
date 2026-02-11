@@ -30,18 +30,18 @@
 //! assert_eq!(program.imports.len(), 1);
 //! ```
 
-pub mod error;
 pub mod ast;
 pub mod datatypes;
+pub mod error;
 pub mod infoflow;
 pub mod lexer;
-pub mod system;
 pub mod program;
+pub mod system;
 
 // Re-export commonly used types
 pub use ast::{
-    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl,
-    SystemDecl, Program, Import, MappingDecl, Project, PdProgram,
+    ChannelDecl, ChannelKind, Declaration, Import, MappingDecl, MemoryRegionDecl, PdProgram,
+    Program, Project, ProtectionDomainDecl, System, SystemDecl,
 };
 // Re-export data types
 pub use datatypes::{Address, PageSize, Permission};
@@ -50,5 +50,5 @@ pub use infoflow::SecurityLabel;
 // Re-export error types
 pub use error::ParseError;
 // Re-export parse functions
-pub use system::parse;
 pub use program::parse as parse_program;
+pub use system::parse;

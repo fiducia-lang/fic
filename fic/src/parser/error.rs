@@ -21,7 +21,12 @@ pub struct ParseError {
 impl ParseError {
     /// Create a `ParseError` with a pre-computed byte span (used by the recovery loop).
     pub fn new(message: String, span: std::ops::Range<usize>, input: String) -> Self {
-        Self { message, span, input, filename: None }
+        Self {
+            message,
+            span,
+            input,
+            filename: None,
+        }
     }
 
     /// Convert a winnow `ParseError` into a diagnostic `ParseError`.
@@ -29,7 +34,12 @@ impl ParseError {
         let message = error.inner().to_string();
         let input = (*error.input()).to_owned();
         let span = error.char_span();
-        Self { message, span, input, filename: None }
+        Self {
+            message,
+            span,
+            input,
+            filename: None,
+        }
     }
 
     /// Attach a filename for display in the snippet origin.
@@ -55,8 +65,7 @@ impl std::fmt::Display for ParseError {
             snippet = snippet.path(filename);
         }
 
-        let group = Level::ERROR.primary_title(title)
-            .element(snippet);
+        let group = Level::ERROR.primary_title(title).element(snippet);
 
         let renderer = Renderer::styled();
         let output = renderer.render(&[group]);

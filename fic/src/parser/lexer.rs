@@ -10,7 +10,7 @@ use winnow::ascii::{multispace1, till_line_ending};
 use winnow::combinator::{alt, delimited, preceded, repeat};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
-use winnow::token::{literal, take_until, take_while, take_till};
+use winnow::token::{literal, take_till, take_until, take_while};
 
 /// Result type alias for parser functions.
 ///
@@ -199,12 +199,7 @@ pub mod symbol {
 ///
 /// Handles spaces, tabs, newlines, `// line` comments, and `/* block */` comments.
 pub fn ws<'i>(input: &mut &'i str) -> PResult<()> {
-    repeat(0.., alt((
-        multispace1.void(),
-        line_comment,
-        block_comment,
-    )))
-    .parse_next(input)
+    repeat(0.., alt((multispace1.void(), line_comment, block_comment))).parse_next(input)
 }
 
 /// Parse a line comment: `// ...`
@@ -236,14 +231,19 @@ pub fn identifier<'i>(input: &mut &'i str) -> PResult<String> {
 ///
 /// Underscores are allowed as visual separators (e.g., `0xFE00_0000`).
 pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
-    preceded("0x", take_while(1.., |c: char| c.is_ascii_hexdigit() || c == '_'))
-        .try_map(|s: &str| {
-            let clean: String = s.chars().filter(|&c| c != '_').collect();
-            u64::from_str_radix(&clean, 16)
-        })
-        .context(StrContext::Label("hex literal"))
-        .context(StrContext::Expected(StrContextValue::Description("0x followed by hex digits")))
-        .parse_next(input)
+    preceded(
+        "0x",
+        take_while(1.., |c: char| c.is_ascii_hexdigit() || c == '_'),
+    )
+    .try_map(|s: &str| {
+        let clean: String = s.chars().filter(|&c| c != '_').collect();
+        u64::from_str_radix(&clean, 16)
+    })
+    .context(StrContext::Label("hex literal"))
+    .context(StrContext::Expected(StrContextValue::Description(
+        "0x followed by hex digits",
+    )))
+    .parse_next(input)
 }
 
 /// Parse a decimal integer with optional underscores: `[0-9][0-9_]*`.
@@ -452,14 +452,20 @@ mod tests {
     #[test]
     fn test_reserved_keyword() {
         let mut input = "Mapping rest";
-        assert_eq!(reserved(keyword::MAPPING).parse_next(&mut input).unwrap(), "Mapping");
+        assert_eq!(
+            reserved(keyword::MAPPING).parse_next(&mut input).unwrap(),
+            "Mapping"
+        );
         assert_eq!(input, " rest");
     }
 
     #[test]
     fn test_reserved_symbol() {
         let mut input = "<-> rest";
-        assert_eq!(reserved(symbol::CHANNEL_BI).parse_next(&mut input).unwrap(), "<->");
+        assert_eq!(
+            reserved(symbol::CHANNEL_BI).parse_next(&mut input).unwrap(),
+            "<->"
+        );
         assert_eq!(input, " rest");
     }
 

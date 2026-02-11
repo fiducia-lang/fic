@@ -47,9 +47,9 @@
 #![warn(missing_docs)]
 
 pub mod allocator;
+pub mod lower;
 pub mod parser;
 pub mod project;
-pub mod lower;
 pub mod sdf;
 pub mod xml;
 

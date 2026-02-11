@@ -3,8 +3,8 @@
 //! Defines addresses, page sizes, memory permissions, and the Fiducia type system
 //! (primitive types, pointers, structs).
 
-use std::fmt;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 // ============================================================================
 // Address Type
@@ -67,8 +67,7 @@ impl Address {
 /// assert_eq!(PageSize::default(), PageSize::Small);
 /// ```
 #[repr(u64)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum PageSize {
     /// 4 KiB page.
     #[default]

@@ -2,9 +2,9 @@
 
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
+use fic::lower::lower;
 use fic::parser::{parse, parse_program, Declaration, System};
 use fic::project::parse_project;
-use fic::lower::lower;
 use fic::xml::write_system_xml;
 use serde::Serialize;
 use std::fs;
@@ -27,7 +27,11 @@ struct Cli {
     emit: Option<String>,
 }
 
-enum InputKind { Dir, Fis, Fi }
+enum InputKind {
+    Dir,
+    Fis,
+    Fi,
+}
 
 fn print_system_summary(system: &System) {
     let mut mrs = Vec::new();
@@ -71,7 +75,8 @@ fn compile_fis(input_file: &Path) -> Result<()> {
 
     let filename = input_file.display().to_string();
     let program = parse(&content).map_err(|errors| {
-        let msg: String = errors.into_iter()
+        let msg: String = errors
+            .into_iter()
             .map(|e| e.with_filename(&filename).to_string())
             .collect::<Vec<_>>()
             .join("\n");
@@ -92,7 +97,8 @@ fn compile_fi(input_file: &Path) -> Result<()> {
 
     let filename = input_file.display().to_string();
     let program = parse_program(&content).map_err(|errors| {
-        let msg: String = errors.into_iter()
+        let msg: String = errors
+            .into_iter()
             .map(|e| e.with_filename(&filename).to_string())
             .collect::<Vec<_>>()
             .join("\n");
@@ -110,7 +116,11 @@ fn compile_project(dir: &Path) -> Result<()> {
     println!("Compiling project {}...", dir.display());
 
     let project = parse_project(dir).map_err(|errors| {
-        let msg: String = errors.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join("\n");
+        let msg: String = errors
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
         anyhow::anyhow!("{msg}")
     })?;
 
@@ -149,7 +159,8 @@ fn fi2sdf(input_file: &Path, output_file: Option<&PathBuf>) -> Result<()> {
 
     let filename = input_file.display().to_string();
     let program = parse(&content).map_err(|errors| {
-        let msg: String = errors.into_iter()
+        let msg: String = errors
+            .into_iter()
             .map(|e| e.with_filename(&filename).to_string())
             .collect::<Vec<_>>()
             .join("\n");
@@ -192,7 +203,11 @@ fn main() -> Result<()> {
         InputKind::Dir => match cli.emit.as_deref() {
             Some("ast") => {
                 let project = parse_project(input).map_err(|errors| {
-                    let msg: String = errors.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join("\n");
+                    let msg: String = errors
+                        .iter()
+                        .map(std::string::ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("\n");
                     anyhow::anyhow!("{msg}")
                 })?;
                 emit_ast_json(&project, cli.output.as_ref())?;
@@ -207,7 +222,8 @@ fn main() -> Result<()> {
                     .with_context(|| format!("Failed to read input file: {}", input.display()))?;
                 let filename = input.display().to_string();
                 let system = parse(&content).map_err(|errors| {
-                    let msg: String = errors.into_iter()
+                    let msg: String = errors
+                        .into_iter()
                         .map(|e| e.with_filename(&filename).to_string())
                         .collect::<Vec<_>>()
                         .join("\n");
@@ -224,7 +240,8 @@ fn main() -> Result<()> {
                     .with_context(|| format!("Failed to read input file: {}", input.display()))?;
                 let filename = input.display().to_string();
                 let program = parse_program(&content).map_err(|errors| {
-                    let msg: String = errors.into_iter()
+                    let msg: String = errors
+                        .into_iter()
                         .map(|e| e.with_filename(&filename).to_string())
                         .collect::<Vec<_>>()
                         .join("\n");

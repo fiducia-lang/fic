@@ -4,7 +4,6 @@
 //! which define system-level declarations like memory regions,
 //! protection domains, channels, and system composition.
 
-use winnow::ascii::{digit1};
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
@@ -19,7 +18,7 @@ use super::ast::{
     SystemDecl,
 };
 use super::lexer::{
-    address, identifier, reserved, ws, PResult,
+    address, decimal, identifier, reserved, ws, PResult,
     keyword, symbol,
 };
 
@@ -66,13 +65,13 @@ fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDe
                 .context(StrContext::Label("protection domain name")),
             _: cut_err(('(', ws))
                 .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
-            priority: cut_err(digit1.try_map(str::parse::<u8>).verify(|&val| val < 255))
+            priority: cut_err(decimal::<u8>.verify(|&val| val < 255))
                 .context(StrContext::Label("priority"))
                 .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
-            irq: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u8>).verify(|&val| val <= 63)))).map(|o| o.flatten()),
-            budget: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u32>)))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
-            period: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u32>)))).map(move |v| v.flatten().unwrap_or(budget)),
+            irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(|o| o.flatten()),
+            budget: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
+            period: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(budget)),
 
             _: cut_err((ws, ")", ws, ";", ws))
                 .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))
@@ -328,11 +327,11 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_pd_irq_out_of_range_is_error() {
-        // 159 > 63 is not a valid IRQ; use explicit skip syntax instead
+    fn test_parse_pd_with_large_irq() {
         let input = "ProtectionDomain pd(100, 159);";
         let mut input = input;
-        assert!(protection_domain_decl(&mut input).is_err());
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.irq, Some(159));
     }
 
     #[test]

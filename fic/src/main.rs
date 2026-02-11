@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
-use fic::parser::{parse, parse_program};
+use fic::parser::{parse, parse_program, Declaration, ChannelKind, System};
 use fic::project::parse_project;
 use fic::lower::lower;
 use fic::xml::write_system_xml;
@@ -26,6 +26,28 @@ struct Cli {
     emit: Option<String>,
 }
 
+fn print_system_summary(system: &System) {
+    for decl in &system.declarations {
+        match decl {
+            Declaration::MemoryRegion(mr) => {
+                println!("  MemoryRegion: {}", mr.name);
+            }
+            Declaration::ProtectionDomain(pd) => {
+                println!("  ProtectionDomain: {} (priority {})", pd.name, pd.priority);
+            }
+            Declaration::Channel(ch) => {
+                let kind = match ch.kind {
+                    ChannelKind::SyncUni => "sync",
+                    ChannelKind::AsyncUni => "async uni",
+                    ChannelKind::AsyncBi => "async bi",
+                };
+                println!("  Channel: {} ({}, {} <-> {})", ch.name, kind, ch.pd_a, ch.pd_b);
+            }
+            Declaration::System(_) => {}
+        }
+    }
+}
+
 fn compile_fis(input_file: &PathBuf) -> Result<()> {
     println!("Compiling {:?}...", input_file);
 
@@ -42,13 +64,8 @@ fn compile_fis(input_file: &PathBuf) -> Result<()> {
         anyhow::anyhow!("{}", msg)
     })?;
 
-    // Lower to System IR
-    let system = lower(&program);
-
-    println!("✓ Compilation successful!");
-    println!("  - {} memory regions", system.memory_regions.len());
-    println!("  - {} protection domains", system.protection_domains.len());
-    println!("  - {} channels", system.channels.len());
+    println!("✓ Parsed successfully!");
+    print_system_summary(&program);
 
     Ok(())
 }
@@ -83,13 +100,8 @@ fn compile_project(dir: &PathBuf) -> Result<()> {
         anyhow::anyhow!("{}", msg)
     })?;
 
-    // Lower system to IR (reuse .fis output)
-    let system = lower(&project.system);
-
-    println!("✓ Project compiled successfully!");
-    println!("  - {} memory regions", system.memory_regions.len());
-    println!("  - {} protection domains", system.protection_domains.len());
-    println!("  - {} channels", system.channels.len());
+    println!("✓ Project parsed successfully!");
+    print_system_summary(&project.system);
     for pd in &project.programs {
         println!(
             "  PD {}: {} imports, {} mappings",
@@ -138,9 +150,7 @@ fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
     write_system_xml(&system, output.to_str().context("Invalid output path")?)?;
 
     println!("✓ Generated SDF: {:?}", output);
-    println!("  - {} memory regions", system.memory_regions.len());
-    println!("  - {} protection domains", system.protection_domains.len());
-    println!("  - {} channels", system.channels.len());
+    print_system_summary(&program);
 
     Ok(())
 }

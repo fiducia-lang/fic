@@ -6,7 +6,7 @@ use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 use winnow::error::ContextError;
 
 /// A parse error with source context for rich rendering.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ParseError {
     message: String,
     span: std::ops::Range<usize>,

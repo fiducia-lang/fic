@@ -7,6 +7,7 @@ use fic::parser::{parse, parse_program};
 use fic::project::parse_project;
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 /// Integration test: Parse all .fi fixtures and verify they parse successfully
 #[test]
@@ -122,4 +123,24 @@ fn test_all_fis_fixtures_parse() {
             println!("✓ {} - {} declarations", filename, system.declarations.len());
         }
     }
+}
+
+/// Integration test: --emit=ast produces valid JSON with expected fields
+#[test]
+fn test_emit_ast_json() {
+    let fis = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/system_1.fis");
+    let bin = env!("CARGO_BIN_EXE_fic");
+
+    let output = Command::new(bin)
+        .args([fis.to_str().unwrap(), "--emit", "ast"])
+        .output()
+        .expect("Failed to run fic");
+
+    assert!(output.status.success(), "fic exited with error: {}", String::from_utf8_lossy(&output.stderr));
+
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .expect("Output is not valid JSON");
+
+    assert!(json["declarations"].is_array(), "Missing 'declarations' array in AST JSON");
+    assert!(!json["declarations"].as_array().unwrap().is_empty(), "declarations array is empty");
 }

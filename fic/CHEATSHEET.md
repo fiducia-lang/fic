@@ -23,6 +23,12 @@ fic path/to/project/
 fic system.fis --emit=sdf
 fic system.fis --emit=sdf -o output.system
 
+# Dump AST as JSON (works with .fis, .fi, or directory)
+fic system.fis --emit=ast
+fic eth_outer.fi --emit=ast
+fic path/to/project/ --emit=ast
+fic system.fis --emit=ast -o ast.json
+
 # Help & version
 fic                # Show help
 fic --help         # Show help
@@ -151,6 +157,11 @@ fic tests/datadiode/
 
 # Generate XML
 fic tests/system_1.fis --emit=sdf -o hello.system
+
+# Dump AST as JSON
+fic tests/system_1.fis --emit=ast
+fic tests/program_1.fi --emit=ast
+fic tests/datadiode/ --emit=ast
 ```
 
 ## Git Workflow

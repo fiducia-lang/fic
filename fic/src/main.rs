@@ -135,7 +135,7 @@ fn main() -> Result<()> {
         .extension()
         .map_or(false, |ext| ext == "fis" || ext == "fi")
     {
-        anyhow::bail!("Error: Input file must be a Fiducia program ending with .fis or .fi");
+        anyhow::bail!("Input file must be a Fiducia program ending with .fis or .fi");
     }
 
     let is_fi = input.extension().map_or(false, |ext| ext == "fi");
@@ -143,7 +143,7 @@ fn main() -> Result<()> {
     match cli.emit.as_deref() {
         Some("sdf") => {
             if is_fi {
-                anyhow::bail!("Error: --emit sdf is only supported for .fis files");
+                anyhow::bail!("--emit sdf is only supported for .fis files");
             }
             fi2sdf(input, cli.output.as_ref())?;
         }
@@ -155,7 +155,7 @@ fn main() -> Result<()> {
             }
         }
         Some(other) => {
-            anyhow::bail!("Error: Unknown emit type '{}'", other);
+            anyhow::bail!("Unknown emit type '{}'", other);
         }
     }
 

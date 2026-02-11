@@ -68,9 +68,9 @@ pub enum ChannelKind {
 impl fmt::Display for ChannelKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ChannelKind::SyncUni => write!(f, "sync"),
-            ChannelKind::AsyncUni => write!(f, "async uni"),
-            ChannelKind::AsyncBi => write!(f, "async bi"),
+            ChannelKind::SyncUni => write!(f, "synchronous unidirectional"),
+            ChannelKind::AsyncUni => write!(f, "asynchronous unidirectional"),
+            ChannelKind::AsyncBi => write!(f, "asynchronous bidirectional"),
         }
     }
 }

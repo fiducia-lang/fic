@@ -57,10 +57,12 @@ cargo test -- --nocapture  # Show output
 ### Code Quality
 
 ```bash
-cargo fmt                # Format code
+cargo fmt                # Format code (uses rustfmt.toml)
 cargo fmt --check        # Check formatting
-cargo clippy             # Run linter
+cargo clippy             # Run linter (uses [lints.clippy] in Cargo.toml)
 cargo clippy -- -D warnings  # Fail on warnings
+cargo doc --no-deps      # Check documentation builds
+cargo test --doc         # Run doc tests only
 ```
 
 ### Run

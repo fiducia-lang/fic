@@ -7,11 +7,9 @@ use std::path::PathBuf;
 
 use winnow::ascii::{multispace1, till_line_ending};
 use winnow::combinator::{alt, delimited, preceded, repeat};
-use winnow::error::{ContextError, ModalResult};
+use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::token::{literal, take_until, take_while, take_till};
-
-use super::datatypes::Address;
 
 /// Result type alias for parser functions
 pub type PResult<T> = ModalResult<T, ContextError>;
@@ -161,13 +159,30 @@ pub fn identifier<'i>(input: &mut &'i str) -> PResult<String> {
         .parse_next(input)
 }
 
-/// Parse a hex address: 0x[0-9a-fA-F_]+
-pub fn address<'i>(input: &mut &'i str) -> PResult<Address> {
+/// Parse a hex literal: 0x[0-9a-fA-F_]+
+pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
     preceded("0x", take_while(1.., |c: char| c.is_ascii_hexdigit() || c == '_'))
         .try_map(|s: &str| {
             let clean: String = s.chars().filter(|&c| c != '_').collect();
-            u64::from_str_radix(&clean, 16).map(Address::from)
+            u64::from_str_radix(&clean, 16)
         })
+        .context(StrContext::Label("hex literal"))
+        .context(StrContext::Expected(StrContextValue::Description("0x followed by hex digits")))
+        .parse_next(input)
+}
+
+/// Parse a decimal integer with optional underscores: [0-9][0-9_]*
+pub fn decimal<'i, T>(input: &mut &'i str) -> PResult<T>
+where
+    T: std::str::FromStr,
+    T::Err: std::fmt::Display + std::fmt::Debug + std::error::Error + Send + Sync + 'static,
+{
+    take_while(1.., |c: char| c.is_ascii_digit() || c == '_')
+        .try_map(|s: &str| {
+            let clean: String = s.chars().filter(|&c| c != '_').collect();
+            clean.parse::<T>()
+        })
+        .context(StrContext::Label("decimal integer"))
         .parse_next(input)
 }
 
@@ -274,30 +289,30 @@ mod tests {
         assert!(identifier(&mut input).is_err());
     }
 
-    // --- Address ---
+    // --- Hex ---
 
     #[test]
-    fn test_address_basic() {
+    fn test_hex_basic() {
         let mut input = "0x1000";
-        assert_eq!(address(&mut input).unwrap(), Address::new(0x1000));
+        assert_eq!(hex(&mut input).unwrap(), 0x1000);
     }
 
     #[test]
-    fn test_address_with_underscores() {
+    fn test_hex_with_underscores() {
         let mut input = "0xFE00_0000";
-        assert_eq!(address(&mut input).unwrap(), Address::new(0xFE00_0000));
+        assert_eq!(hex(&mut input).unwrap(), 0xFE00_0000);
     }
 
     #[test]
-    fn test_address_uppercase_hex() {
+    fn test_hex_uppercase() {
         let mut input = "0xDEAD_BEEF";
-        assert_eq!(address(&mut input).unwrap(), Address::new(0xDEAD_BEEF));
+        assert_eq!(hex(&mut input).unwrap(), 0xDEAD_BEEF);
     }
 
     #[test]
-    fn test_address_rejects_decimal() {
+    fn test_hex_rejects_decimal() {
         let mut input = "1000";
-        assert!(address(&mut input).is_err());
+        assert!(hex(&mut input).is_err());
     }
 
     // --- String Literal ---

@@ -4,21 +4,21 @@
 //! which define system-level declarations like memory regions,
 //! protection domains, channels, and system composition.
 
-use winnow::ascii::{digit1};
-use winnow::combinator::{alt, delimited, opt, preceded, repeat, separated};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated};
+use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::combinator::{seq, eof, terminated};
 
 use super::datatypes::{Address, PageSize};
 use super::infoflow::SecurityLabel;
-//caruse super::error::ParseError;
+use super::error::ParseError;
 
 use super::ast::{
     ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, System, ProtectionDomainDecl,
     SystemDecl,
 };
 use super::lexer::{
-    address, identifier, reserved, ws, PResult,
+    decimal, hex, identifier, reserved, ws, PResult,
     keyword, symbol,
 };
 
@@ -30,22 +30,24 @@ use super::infoflow::security_label;
 /// Parse a memory region declaration
 /// secLabel? 'MemoryRegion' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
 fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
-    seq!{ 
+    seq!{
         MemoryRegionDecl {
             security_label: opt(security_label).map(|o| o.unwrap_or(SecurityLabel::Low)),
-            
             _: (ws, reserved(keyword::MEMORY_REGION), ws),
-            
-            name: identifier,
-            _: (ws, '(', ws),
 
-            size: address.map(Address::from),
-            
-            page_size: opt(preceded((ws, ",", ws), opt(address))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
-            
-            phys_addr: opt(preceded((ws, ",", ws), opt(address))).map(|o| o.flatten().map(Address::from)),
-            
-            _: (ws, ')', ws, ';', ws)
+            // After MemoryRegion keyword, commit
+            name: cut_err(identifier)
+                .context(StrContext::Label("memory region name")),
+            _: cut_err((ws, '(', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
+            size: cut_err(hex.map(Address::from))
+                .context(StrContext::Label("memory region size")),
+
+            page_size: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
+            phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten()),
+
+            _: cut_err((ws, ')', ws, ';', ws))
+                .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))
         }
     }.parse_next(input)
 }
@@ -54,22 +56,25 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
 /// 'ProtectionDomain' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
 const DEFAULT_BUDGET: u32 = 1_000;
 fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDecl> {
-    seq!{ 
+    seq!{
         ProtectionDomainDecl {
             _: (reserved(keyword::PROTECTION_DOMAIN), ws),
-            name: identifier,
-            _: ('(', ws),
 
-            //Priority is mandatory
-            priority: digit1.try_map(str::parse::<u8>).verify(|&val| val < 255),
+            // After ProtectionDomain keyword, commit
+            name: cut_err(identifier)
+                .context(StrContext::Label("protection domain name")),
+            _: cut_err(('(', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
+            priority: cut_err(decimal::<u8>.verify(|&val| val < 255))
+                .context(StrContext::Label("priority"))
+                .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
-            irq: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u8>).verify(|&val| val <= 63)))).map(|o| o.flatten()),
+            irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(|o| o.flatten()),
+            budget: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
+            period: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(budget)),
 
-            budget: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u32>)))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
-
-            period: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u32>)))).map(move |v| v.flatten().unwrap_or(budget)),
-
-            _: (ws, ")", ws, ";", ws)
+            _: cut_err((ws, ")", ws, ";", ws))
+                .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))
         }
     }.parse_next(input)
 }
@@ -81,11 +86,19 @@ fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
         ChannelDecl {
             kind: "".value(ChannelKind::SyncUni),
             _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
-            name: identifier,
-            _: (ws, '=', ws),
-            pd_a: identifier,
-            _: (ws, reserved(symbol::CHANNEL_UNI), ws),
-            pd_b: identifier,
+
+            // After Sync Chan, commit
+            name: cut_err(identifier)
+                .context(StrContext::Label("channel name")),
+            _: cut_err((ws, '=', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+            pd_a: cut_err(identifier)
+                .context(StrContext::Label("source protection domain")),
+            _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
+                .context(StrContext::Label("channel notation"))
+                .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
+            pd_b: cut_err(identifier)
+                .context(StrContext::Label("target protection domain")),
             _: opt((";", ws))
         }
     }.parse_next(input)
@@ -96,14 +109,26 @@ fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
 fn async_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
     seq!{
         ChannelDecl {
-            _:(ws, opt(reserved(keyword::ASYNC)), ws),
-             _: reserved(keyword::CHAN),
-             _: ws,
-            name: identifier,
-            _: (ws, '=', ws),
-            pd_a: identifier,
-            kind: delimited(ws, alt((reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi), reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni))), ws),
-            pd_b: identifier,
+            _: (ws, opt(reserved(keyword::ASYNC)), ws),
+            _: reserved(keyword::CHAN),
+            _: ws,
+
+            // After Chan keyword, commit
+            name: cut_err(identifier)
+                .context(StrContext::Label("channel name")),
+            _: cut_err((ws, '=', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+            pd_a: cut_err(identifier)
+                .context(StrContext::Label("first protection domain")),
+            kind: cut_err(delimited(ws, alt((
+                reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
+                reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
+            )), ws))
+                .context(StrContext::Label("channel notation"))
+                .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'")))
+                ,
+            pd_b: cut_err(identifier)
+                .context(StrContext::Label("second protection domain")),
             _: opt((";", ws))
         }
     }.parse_next(input)
@@ -119,11 +144,18 @@ fn channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
 fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
     seq!{
         SystemDecl {
-             _: (ws, reserved(keyword::SYSTEM), ws, '=', ws),
-             pds: separated(1.., identifier, (ws, reserved(symbol::INTERLEAVE), ws)),
-             _: (ws, ';', ws)
+            _: (ws, reserved(keyword::SYSTEM), ws),
+
+            // After System keyword, commit
+            _: cut_err('=')
+                .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+            _: ws,
+            pds: cut_err(separated(1.., identifier, (ws, reserved(symbol::INTERLEAVE), ws)))
+                .context(StrContext::Label("system composition")),
+            _: cut_err((ws, ';', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
         }
-     }.parse_next(input)
+    }.parse_next(input)
 }
 
 // ============================================================================
@@ -138,7 +170,8 @@ fn declaration<'i>(input: &mut &'i str) -> PResult<Declaration> {
             protection_domain_decl.map(Declaration::ProtectionDomain),
             channel_decl.map(Declaration::Channel),
             system_decl.map(Declaration::System),
-        )),
+        ))
+        .context(StrContext::Label("declaration")),
         ws
     ).parse_next(input)
 }
@@ -149,8 +182,58 @@ pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
         .parse_next(input)
 }
 
-pub fn parse(input: &str) -> Result<System, String> {
-    system.parse(input).map_err(|e| e.to_string())
+pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
+    let mut remaining: &str = input;
+    let mut declarations = Vec::new();
+    let mut errors = Vec::new();
+
+    let _ = ws(&mut remaining);
+
+    while !remaining.is_empty() {
+        let checkpoint = remaining;
+        match declaration.parse_next(&mut remaining) {
+            Ok(decl) => declarations.push(decl),
+            Err(err) => {
+                let ctx_err = err.into_inner().expect("complete input");
+
+                // On Backtrack: remaining == checkpoint (rewound)
+                // On Cut: remaining is near the failure point
+                let error_byte = input.len() - remaining.len();
+                let start_byte = input.len() - checkpoint.len();
+                let span_start = error_byte.max(start_byte);
+                let span_end = (span_start + 1).min(input.len());
+
+                errors.push(ParseError::new(
+                    ctx_err.to_string(),
+                    span_start..span_end,
+                    input.to_owned(),
+                ));
+
+                // Recovery: skip to next ';' from checkpoint
+                remaining = checkpoint;
+                match remaining.find(';') {
+                    Some(pos) => remaining = &remaining[pos + 1..],
+                    None => break,
+                }
+            }
+        }
+        let _ = ws(&mut remaining);
+    }
+
+    if !remaining.is_empty() && errors.is_empty() {
+        let offset = input.len() - remaining.len();
+        errors.push(ParseError::new(
+            "unexpected content after declarations".to_string(),
+            offset..offset + 1,
+            input.to_owned(),
+        ));
+    }
+
+    if errors.is_empty() {
+        Ok(System { declarations })
+    } else {
+        Err(errors)
+    }
 }
 
 // ============================================================================
@@ -241,11 +324,11 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_pd_irq_out_of_range_is_error() {
-        // 159 > 63 is not a valid IRQ; use explicit skip syntax instead
+    fn test_parse_pd_with_large_irq() {
         let input = "ProtectionDomain pd(100, 159);";
         let mut input = input;
-        assert!(protection_domain_decl(&mut input).is_err());
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.irq, Some(159));
     }
 
     #[test]

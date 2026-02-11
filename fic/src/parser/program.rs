@@ -6,15 +6,16 @@
 
 use std::path::PathBuf;
 
-use winnow::combinator::{alt, delimited, opt, preceded, repeat};
-use winnow::error::StrContext;
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
+use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::combinator::{seq, eof, terminated};
 
 use super::ast::{Import, MappingDecl, Program};
-use super::datatypes::Permission;
+use super::datatypes::{Address, Permission};
+use super::error::ParseError;
 use super::infoflow::security_label;
-use super::lexer::{identifier, reserved, address, string_literal, ws, bool_literal, file_path, PResult};
+use super::lexer::{identifier, reserved, hex, string_literal, ws, bool_literal, file_path, PResult};
 use super::lexer::keyword;
 
 // ============================================================================
@@ -25,10 +26,16 @@ use super::lexer::keyword;
 fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
     seq!(
          _: (ws, reserved(keyword::IMPORT), ws),
-         delimited("\"", file_path, "\"").context(StrContext::Label("import path")),
-         _: (ws, reserved(keyword::AS), ws),
-         identifier.context(StrContext::Label("import alias")),
-         _: (ws, ';', ws)
+         // After import keyword, commit
+         cut_err(delimited("\"", file_path, "\""))
+            .context(StrContext::Label("import path"))
+            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c or .rs)"))),
+         _: cut_err((ws, reserved(keyword::AS), ws))
+            .context(StrContext::Expected(StrContextValue::StringLiteral("as"))),
+         cut_err(identifier)
+            .context(StrContext::Label("import alias")),
+         _: cut_err((ws, ';', ws))
+            .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
     )
     .map(|(path, alias): (PathBuf, String)| {
         match path.extension().and_then(|e: &std::ffi::OsStr| e.to_str()) {
@@ -50,16 +57,23 @@ fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
         MappingDecl {
             security_label: opt(security_label).map(|o| o.unwrap_or_default()),
             _: (ws, reserved(keyword::MAPPING), ws),
-            name: identifier,
-            _: (ws, '(', ws),
 
-            mem_region: identifier.context(StrContext::Label("region name")),
-            vaddr: opt(preceded((ws, ",", ws), address)),
+            // After Mapping keyword, commit
+            name: cut_err(identifier)
+                .context(StrContext::Label("mapping name")),
+            _: cut_err((ws, '(', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
+            mem_region: cut_err(identifier)
+                .context(StrContext::Label("region name")),
+            vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
             _: (ws, ",", ws),
-            perms: string_literal.map(|s| Permission::from_str(s).unwrap()),
+            perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
+                .context(StrContext::Label("permissions"))
+                .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
             cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or_default()),
 
-            _: (ws, ')', ws, ';', ws)
+            _: cut_err((ws, ')', ws, ';', ws))
+                .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))
         }
     }.parse_next(input)
 }
@@ -80,7 +94,8 @@ fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
         alt((
             import_decl.map(ProgramItem::Import),
             mapping_decl.map(ProgramItem::Mapping),
-        )),
+        ))
+        .context(StrContext::Label("program item")),
         ws
     ).parse_next(input)
 }
@@ -107,8 +122,59 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
 }
 
 /// Main parsing function for .fi files
-pub fn parse(input: &str) -> Result<Program, String> {
-    program.parse(input).map_err(|e| e.to_string())
+pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
+    let mut remaining: &str = input;
+    let mut imports = Vec::new();
+    let mut mappings = Vec::new();
+    let mut errors = Vec::new();
+
+    let _ = ws(&mut remaining);
+
+    while !remaining.is_empty() {
+        let checkpoint = remaining;
+        match program_item.parse_next(&mut remaining) {
+            Ok(item) => match item {
+                ProgramItem::Import(i) => imports.push(i),
+                ProgramItem::Mapping(m) => mappings.push(m),
+            },
+            Err(err) => {
+                let ctx_err = err.into_inner().expect("complete input");
+
+                let error_byte = input.len() - remaining.len();
+                let start_byte = input.len() - checkpoint.len();
+                let span_start = error_byte.max(start_byte);
+                let span_end = (span_start + 1).min(input.len());
+
+                errors.push(ParseError::new(
+                    ctx_err.to_string(),
+                    span_start..span_end,
+                    input.to_owned(),
+                ));
+
+                remaining = checkpoint;
+                match remaining.find(';') {
+                    Some(pos) => remaining = &remaining[pos + 1..],
+                    None => break,
+                }
+            }
+        }
+        let _ = ws(&mut remaining);
+    }
+
+    if !remaining.is_empty() && errors.is_empty() {
+        let offset = input.len() - remaining.len();
+        errors.push(ParseError::new(
+            "unexpected content after program items".to_string(),
+            offset..offset + 1,
+            input.to_owned(),
+        ));
+    }
+
+    if errors.is_empty() {
+        Ok(Program { imports, mappings, vars: Vec::new() })
+    } else {
+        Err(errors)
+    }
 }
 
 // ============================================================================

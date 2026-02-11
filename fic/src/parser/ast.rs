@@ -69,6 +69,24 @@ pub struct SystemDecl {
 }
 
 // ============================================================================
+// Project AST Types (unified multi-file)
+// ============================================================================
+
+/// A parsed project — one system description plus per-PD programs
+#[derive(Debug, Clone)]
+pub struct Project {
+    pub system: System,
+    pub programs: Vec<PdProgram>,
+}
+
+/// A program bound to its protection domain by filename convention
+#[derive(Debug, Clone)]
+pub struct PdProgram {
+    pub pd_name: String,
+    pub program: Program,
+}
+
+// ============================================================================
 // FI AST Types (Protection Domain Implementation)
 // ============================================================================
 

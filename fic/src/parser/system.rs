@@ -18,7 +18,7 @@ use super::ast::{
     SystemDecl,
 };
 use super::lexer::{
-    address, decimal, identifier, reserved, ws, PResult,
+    decimal, hex, identifier, reserved, ws, PResult,
     keyword, symbol,
 };
 
@@ -40,11 +40,11 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
                 .context(StrContext::Label("memory region name")),
             _: cut_err((ws, '(', ws))
                 .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
-            size: cut_err(address.map(Address::from))
+            size: cut_err(hex.map(Address::from))
                 .context(StrContext::Label("memory region size")),
 
-            page_size: opt(preceded((ws, ",", ws), opt(address))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
-            phys_addr: opt(preceded((ws, ",", ws), opt(address))).map(|o| o.flatten().map(Address::from)),
+            page_size: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
+            phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten()),
 
             _: cut_err((ws, ')', ws, ';', ws))
                 .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))

@@ -12,10 +12,10 @@ use winnow::prelude::*;
 use winnow::combinator::{seq, eof, terminated};
 
 use super::ast::{Import, MappingDecl, Program};
-use super::datatypes::Permission;
+use super::datatypes::{Address, Permission};
 use super::error::ParseError;
 use super::infoflow::security_label;
-use super::lexer::{identifier, reserved, address, string_literal, ws, bool_literal, file_path, PResult};
+use super::lexer::{identifier, reserved, hex, string_literal, ws, bool_literal, file_path, PResult};
 use super::lexer::keyword;
 
 // ============================================================================
@@ -65,7 +65,7 @@ fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
                 .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
             mem_region: cut_err(identifier)
                 .context(StrContext::Label("region name")),
-            vaddr: opt(preceded((ws, ",", ws), address)),
+            vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
             _: (ws, ",", ws),
             perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
                 .context(StrContext::Label("permissions"))

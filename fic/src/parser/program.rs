@@ -95,9 +95,7 @@ fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
             import_decl.map(ProgramItem::Import),
             mapping_decl.map(ProgramItem::Mapping),
         ))
-        .context(StrContext::Label("program item"))
-        .context(StrContext::Expected(StrContextValue::StringLiteral("import")))
-        .context(StrContext::Expected(StrContextValue::StringLiteral("Mapping"))),
+        .context(StrContext::Label("program item")),
         ws
     ).parse_next(input)
 }

@@ -95,6 +95,7 @@ fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
             pd_a: cut_err(identifier)
                 .context(StrContext::Label("source protection domain")),
             _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
+                .context(StrContext::Label("channel notation"))
                 .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
             pd_b: cut_err(identifier)
                 .context(StrContext::Label("target protection domain")),
@@ -123,7 +124,7 @@ fn async_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
                 reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
                 reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
             )), ws))
-                .context(StrContext::Label("channel direction"))
+                .context(StrContext::Label("channel notation"))
                 .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'")))
                 ,
             pd_b: cut_err(identifier)
@@ -170,11 +171,7 @@ fn declaration<'i>(input: &mut &'i str) -> PResult<Declaration> {
             channel_decl.map(Declaration::Channel),
             system_decl.map(Declaration::System),
         ))
-        .context(StrContext::Label("declaration"))
-        .context(StrContext::Expected(StrContextValue::StringLiteral("MemoryRegion")))
-        .context(StrContext::Expected(StrContextValue::StringLiteral("ProtectionDomain")))
-        .context(StrContext::Expected(StrContextValue::StringLiteral("Chan")))
-        .context(StrContext::Expected(StrContextValue::StringLiteral("System"))),
+        .context(StrContext::Label("declaration")),
         ws
     ).parse_next(input)
 }

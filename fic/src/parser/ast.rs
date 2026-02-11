@@ -2,6 +2,7 @@
 //!
 //! This module defines the Abstract Syntax Tree nodes produced by the parsers.
 
+use std::fmt;
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -62,6 +63,16 @@ pub enum ChannelKind {
     SyncUni,  // Sync Chan a --> b
     AsyncUni, // [Async] Chan a --> b
     AsyncBi,  // [Async] Chan a <-> b
+}
+
+impl fmt::Display for ChannelKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ChannelKind::SyncUni => write!(f, "sync"),
+            ChannelKind::AsyncUni => write!(f, "async uni"),
+            ChannelKind::AsyncBi => write!(f, "async bi"),
+        }
+    }
 }
 
 /// System declaration

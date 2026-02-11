@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
-use fic::parser::{parse, parse_program, Declaration, ChannelKind, System};
+use fic::parser::{parse, parse_program, Declaration, System};
 use fic::project::parse_project;
 use fic::lower::lower;
 use fic::xml::write_system_xml;
@@ -37,12 +37,7 @@ fn print_system_summary(system: &System) {
             Declaration::MemoryRegion(mr) => mrs.push(mr.name.as_str()),
             Declaration::ProtectionDomain(pd) => pds.push(pd.name.as_str()),
             Declaration::Channel(ch) => {
-                let kind = match ch.kind {
-                    ChannelKind::SyncUni => "sync",
-                    ChannelKind::AsyncUni => "async uni",
-                    ChannelKind::AsyncBi => "async bi",
-                };
-                chans.push(format!("{} ({})", ch.name, kind));
+                chans.push(format!("{} ({})", ch.name, ch.kind));
             }
             Declaration::System(_) => {}
         }

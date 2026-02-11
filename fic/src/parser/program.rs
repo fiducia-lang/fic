@@ -4,106 +4,64 @@
 //! which define protection domain implementations including imports,
 //! memory mappings, events, and process definitions.
 
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, terminated};
-use winnow::error::{StrContext, StrContextValue};
+use std::path::PathBuf;
+
+use winnow::combinator::{alt, delimited, opt, preceded, repeat};
+use winnow::error::StrContext;
 use winnow::prelude::*;
+use winnow::combinator::{seq, eof, terminated};
 
 use super::ast::{Import, MappingDecl, Program};
-use super::datatypes::{Permission};
-use super::infoflow::{security_label};
-use super::lexer::{identifier, kw, address, string_literal, sym, ws, bool_literal, PResult};
-use super::lexer::{keyword, symbol};
+use super::datatypes::Permission;
+use super::infoflow::security_label;
+use super::lexer::{identifier, reserved, address, string_literal, ws, bool_literal, file_path, PResult};
+use super::lexer::keyword;
 
 // ============================================================================
 // Import Parsers
 // ============================================================================
-
-/// Parse a C file import with alias
-/// 'import' STRING 'as' ID
-fn import_c_file<'i>(input: &mut &'i str) -> PResult<Import> {
-    kw(keyword::IMPORT).parse_next(input)?;
-    let path = string_literal.parse_next(input)?;
-    ws.parse_next(input)?;
-    kw(keyword::AS).parse_next(input)?;
-    let alias = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    Ok(Import::CFile { path, alias })
-}
-
-/// Parse a FIS file import (no alias)
-/// 'import' STRING (ending with .fis)
-fn import_fis_file<'i>(input: &mut &'i str) -> PResult<Import> {
-    kw(keyword::IMPORT).parse_next(input)?;
-    let path = string_literal.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    // Verify it's a .fis file
-    if !path.ends_with(".fis") {
-        return Err(winnow::error::ErrMode::Backtrack(
-            winnow::error::ContextError::new(),
-        ));
-    }
-
-    Ok(Import::FisFile { path })
-}
-
-/// Parse any import declaration
+/// Parse external implementation and its alias declaration
+/// Differentiates between CFile (.c) and RustFile (.rs) based on extension
 fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
-    // Try FIS file first (more specific - requires .fis extension)
-    // then C file (requires 'as' keyword)
-    alt((import_fis_file, import_c_file)).parse_next(input)
+    seq!(
+         _: (ws, reserved(keyword::IMPORT), ws),
+         delimited("\"", file_path, "\"").context(StrContext::Label("import path")),
+         _: (ws, reserved(keyword::AS), ws),
+         identifier.context(StrContext::Label("import alias")),
+         _: (ws, ';', ws)
+    )
+    .map(|(path, alias): (PathBuf, String)| {
+        match path.extension().and_then(|e: &std::ffi::OsStr| e.to_str()) {
+            Some("c") => Import::CFile { path, alias },
+            Some("rs") => Import::RustFile { path, alias },
+            _ => unreachable!("file_path parser only accepts .c and .rs"),
+        }
+    })
+    .parse_next(input)
 }
 
 // ============================================================================
 // Mapping Parser
 // ============================================================================
 /// Parse a mapping declaration
-/// [High|Low]? 'Mapping' ID '(' memRegion ',' STRING (',' BOOL)? ')' ';'
-pub fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
-    (
-        // 1. Optional Security Label (Defaults to Low)
-        // preceded by 'ws' allows leading comments/newlines in the file
-        preceded(ws, opt(terminated(security_label, ws)))
-            .map(|o| o.unwrap_or_default()),
-
-        // 2. Keyword "Mapping" -> Identifier (the name of the mapping)
-        preceded((kw(keyword::MAPPING), ws), identifier),
-
-        // 3. The Argument Block in Parentheses
-        delimited(
-            (sym(symbol::LPAREN), ws),
-            (
-                // Region Name
-                identifier.context(StrContext::Label("region name")),
-                
-                // Optional Address
-                opt(preceded((ws, sym(symbol::COMMA), ws), address)),
-                
-                // Permissions String
-                preceded((ws, sym(symbol::COMMA), ws), string_literal),
-                
-                // Optional Boolean (Cached)
-                opt(preceded((ws, sym(symbol::COMMA), ws), bool_literal)),
-            ),
-            (ws, sym(symbol::RPAREN))
-        ).context(StrContext::Label("mapping arguments")),
-
-        // 4. Required Semicolon
-        preceded(ws, cut_err(sym(symbol::SEMICOLON)))
-            .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
-    )
-    .map(|(sec_label, name, (region, addr, perms_str, cache), _semi)| {
+/// [High|Low]? 'Mapping' ID '(' memRegion (',' address)? ',' STRING (',' BOOL)? ')' ';'
+fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
+    seq!{
         MappingDecl {
-            security_label: sec_label,
-            name: name.to_string(),
-            mem_region: region.to_string(),
-            vaddr: addr,
-            perms: Permission::from_str(&perms_str).unwrap(),
-            cached: cache.unwrap_or_default(),
+            security_label: opt(security_label).map(|o| o.unwrap_or_default()),
+            _: (ws, reserved(keyword::MAPPING), ws),
+            name: identifier,
+            _: (ws, '(', ws),
+
+            mem_region: identifier.context(StrContext::Label("region name")),
+            vaddr: opt(preceded((ws, ",", ws), address)),
+            _: (ws, ",", ws),
+            perms: string_literal.map(|s| Permission::from_str(s).unwrap()),
+            cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or_default()),
+
+            _: (ws, ')', ws, ';', ws)
         }
-    })
-    .parse_next(input)
+    }.parse_next(input)
 }
 
 // ============================================================================
@@ -118,12 +76,13 @@ enum ProgramItem {
 
 /// Parse a single program item
 fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
-    ws.parse_next(input)?;
-    alt((
-        import_decl.map(ProgramItem::Import),
-        mapping_decl.map(ProgramItem::Mapping),
-    ))
-    .parse_next(input)
+    delimited(ws,
+        alt((
+            import_decl.map(ProgramItem::Import),
+            mapping_decl.map(ProgramItem::Mapping),
+        )),
+        ws
+    ).parse_next(input)
 }
 
 // ============================================================================
@@ -132,32 +91,24 @@ fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
 
 /// Parse an entire program (.fi file)
 pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
-    let items: Vec<ProgramItem> = repeat(0.., program_item).parse_next(input)?;
-    ws.parse_next(input)?;
-
-    let mut imports = Vec::new();
-    let mut mappings = Vec::new();
-
-    for item in items {
-        match item {
-            ProgramItem::Import(i) => imports.push(i),
-            ProgramItem::Mapping(m) => mappings.push(m),
-        }
-    }
-
-    Ok(Program {
-        imports,
-        mappings,
-        vars: Vec::new(), // TODO: implement variable declarations
-    })
+    terminated(repeat(0.., program_item), eof)
+        .map(|items: Vec<ProgramItem>| {
+            let mut imports = Vec::new();
+            let mut mappings = Vec::new();
+            for item in items {
+                match item {
+                    ProgramItem::Import(i) => imports.push(i),
+                    ProgramItem::Mapping(m) => mappings.push(m),
+                }
+            }
+            Program { imports, mappings, vars: Vec::new() }
+        })
+        .parse_next(input)
 }
 
 /// Main parsing function for .fi files
 pub fn parse(input: &str) -> Result<Program, String> {
-    let mut input = input;
-    program
-        .parse_next(&mut input)
-        .map_err(|e| format!("Parse error: {:?}", e))
+    program.parse(input).map_err(|e| e.to_string())
 }
 
 // ============================================================================
@@ -172,12 +123,12 @@ mod tests {
 
     #[test]
     fn test_parse_import_c_file() {
-        let input = r#"import "eth.c" as eth"#;
+        let input = r#"import "eth.c" as eth;"#;
         let mut input = input;
         let result = import_decl(&mut input).unwrap();
         match result {
             Import::CFile { path, alias } => {
-                assert_eq!(path, "eth.c");
+                assert_eq!(path.to_str(), Some("eth.c"));
                 assert_eq!(alias, "eth");
             }
             _ => panic!("Expected CFile import"),
@@ -185,15 +136,16 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_import_fis_file() {
-        let input = r#"import "datadiode.fis""#;
+    fn test_parse_import_rust_file() {
+        let input = r#"import "driver.rs" as driver;"#;
         let mut input = input;
         let result = import_decl(&mut input).unwrap();
         match result {
-            Import::FisFile { path } => {
-                assert_eq!(path, "datadiode.fis");
+            Import::RustFile { path, alias } => {
+                assert_eq!(path.to_str(), Some("driver.rs"));
+                assert_eq!(alias, "driver");
             }
-            _ => panic!("Expected FisFile import"),
+            _ => panic!("Expected RustFile import"),
         }
     }
 
@@ -232,14 +184,13 @@ mod tests {
     #[test]
     fn test_parse_program() {
         let input = r#"
-import "eth.c" as eth
-import "datadiode.fis"
+import "eth.c" as eth;
 
 Mapping ring_buffer(ring_buffer_outer, "rw", false);
 Mapping packet_buffer(packet_buffer_outer, "rw");
 "#;
         let result = parse(input).unwrap();
-        assert_eq!(result.imports.len(), 2);
+        assert_eq!(result.imports.len(), 1);
         assert_eq!(result.mappings.len(), 2);
     }
 
@@ -255,7 +206,7 @@ Mapping packet_buffer(packet_buffer_outer, "rw");
     fn test_parse_program_with_comments() {
         let input = r#"
 // This is a line comment
-import "eth.c" as eth
+import "eth.c" as eth;
 
 /* This is a block comment */
 Mapping buffer(region, "rw");
@@ -268,9 +219,9 @@ Mapping buffer(region, "rw");
     #[test]
     fn test_parse_multiple_c_imports() {
         let input = r#"
-import "eth.c" as eth
-import "uart.c" as uart
-import "gpio.c" as gpio
+import "eth.c" as eth;
+import "uart.c" as uart;
+import "gpio.c" as gpio;
 "#;
         let result = parse(input).unwrap();
         assert_eq!(result.imports.len(), 3);
@@ -345,13 +296,12 @@ Mapping default(other_region, "rw");
     fn test_parse_imports_and_mappings_interleaved() {
         // Imports and mappings can be in any order
         let input = r#"
-import "datadiode.fis"
 Mapping m1(r1, "rw");
-import "eth.c" as eth
+import "eth.c" as eth;
 Mapping m2(r2, "r");
 "#;
         let result = parse(input).unwrap();
-        assert_eq!(result.imports.len(), 2);
+        assert_eq!(result.imports.len(), 1);
         assert_eq!(result.mappings.len(), 2);
     }
 

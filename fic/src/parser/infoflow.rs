@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-use super::lexer::{keyword, kw, PResult};
+use super::lexer::{keyword, reserved, PResult};
 use winnow::{Parser, combinator::alt};
 
 // ============================================================================
@@ -48,8 +48,8 @@ impl fmt::Display for SecurityLabel {
 /// Parse a security label (High or Low)
 pub fn security_label<'i>(input: &mut &'i str) -> PResult<SecurityLabel> {
     alt((
-        kw(keyword::HIGH).value(SecurityLabel::High),
-        kw(keyword::LOW).value(SecurityLabel::Low),
+        reserved(keyword::HIGH).value(SecurityLabel::High),
+        reserved(keyword::LOW).value(SecurityLabel::Low),
     ))
     .parse_next(input)
 }

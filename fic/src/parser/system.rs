@@ -5,8 +5,9 @@
 //! protection domains, channels, and system composition.
 
 use winnow::ascii::{digit1};
-use winnow::combinator::{alt, opt, preceded, repeat, terminated};
+use winnow::combinator::{alt, delimited, opt, preceded, repeat, separated};
 use winnow::prelude::*;
+use winnow::combinator::{seq, eof, terminated};
 
 use super::datatypes::{Address, PageSize};
 use super::infoflow::SecurityLabel;
@@ -17,7 +18,7 @@ use super::ast::{
     SystemDecl,
 };
 use super::lexer::{
-    address, identifier, kw, sym, ws, PResult,
+    address, identifier, reserved, ws, PResult,
     keyword, symbol,
 };
 
@@ -27,135 +28,85 @@ use super::infoflow::security_label;
 // Declaration Parsers
 // ============================================================================
 /// Parse a memory region declaration
-/// secLabel? 'MemoryRegion' ID '(' (pageSize ',')? size (',' physAddr)? ')' ';'
+/// secLabel? 'MemoryRegion' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
 fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
-    let sec_label = opt(security_label)
-        .map(|o| o.unwrap_or(SecurityLabel::Low))
-        .parse_next(input)?;
+    seq!{ 
+        MemoryRegionDecl {
+            security_label: opt(security_label).map(|o| o.unwrap_or(SecurityLabel::Low)),
+            
+            _: (ws, reserved(keyword::MEMORY_REGION), ws),
+            
+            name: identifier,
+            _: (ws, '(', ws),
 
-    kw(keyword::MEMORY_REGION).parse_next(input)?;
-    let name = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    sym(symbol::LPAREN).parse_next(input)?;
-
-    // Optional page_size followed by comma, converted to PageSize enum
-    let page_size = opt(terminated(address, sym(symbol::COMMA)))
-        .map(|o| o.and_then(|n| PageSize::try_from(n).ok()).unwrap_or(PageSize::default()))
-        .parse_next(input)?;
-
-    // Size (required), converted to Address
-    let size = address.map(Address::from).parse_next(input)?;
-    ws.parse_next(input)?;
-
-    // Optional phys_addr, converted to Address
-    let phys_addr = opt(preceded(sym(symbol::COMMA), address))
-        .map(|o| o.map(Address::from))
-        .parse_next(input)?;
-
-    sym(symbol::RPAREN).parse_next(input)?;
-    sym(symbol::SEMICOLON).parse_next(input)?;
-
-    Ok(MemoryRegionDecl {
-        security_label: sec_label,
-        name,
-        page_size,
-        size,
-        phys_addr,
-    })
+            size: address.map(Address::from),
+            
+            page_size: opt(preceded((ws, ",", ws), opt(address))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
+            
+            phys_addr: opt(preceded((ws, ",", ws), opt(address))).map(|o| o.flatten().map(Address::from)),
+            
+            _: (ws, ')', ws, ';', ws)
+        }
+    }.parse_next(input)
 }
 
 /// Parse a protection domain declaration
 /// 'ProtectionDomain' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
+const DEFAULT_BUDGET: u32 = 1_000;
 fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDecl> {
-    kw(keyword::PROTECTION_DOMAIN).parse_next(input)?;
+    seq!{ 
+        ProtectionDomainDecl {
+            _: (reserved(keyword::PROTECTION_DOMAIN), ws),
+            name: identifier,
+            _: ('(', ws),
 
-    let name = identifier.parse_next(input)?;
+            //Priority is mandatory
+            priority: digit1.try_map(str::parse::<u8>).verify(|&val| val < 255),
 
-    sym(symbol::LPAREN).parse_next(input)?;
+            irq: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u8>).verify(|&val| val <= 63)))).map(|o| o.flatten()),
 
-    let priority = digit1.map(|s: &str| s.parse::<u8>().unwrap_or(255)).verify(|&val| val < 255).parse_next(input)?;
-    ws.parse_next(input)?;
+            budget: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u32>)))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
 
-    // Optional irq (no IRQ or 0-63)
-    let irq = opt(preceded(sym(symbol::COMMA), digit1.try_map(|n:&str| n.parse::<u8>()).verify(|&val| val <= 63)))
-        .parse_next(input)?;
+            period: opt(preceded((ws, ",", ws), opt(digit1.try_map(str::parse::<u32>)))).map(move |v| v.flatten().unwrap_or(budget)),
 
-    // Optional budget
-    let budget = opt(preceded(sym(symbol::COMMA), digit1.try_map(|n:&str| n.parse::<u32>()))).parse_next(input)?;
-
-    // Optional period
-    let period = opt(preceded(sym(symbol::COMMA), digit1.try_map(|n:&str| n.parse::<u32>()))).parse_next(input)?;
-
-    sym(symbol::RPAREN).parse_next(input)?;
-    sym(symbol::SEMICOLON).parse_next(input)?;
-
-    Ok(ProtectionDomainDecl {
-        name,
-        priority,
-        irq,
-        budget,
-        period,
-    })
+            _: (ws, ")", ws, ";", ws)
+        }
+    }.parse_next(input)
 }
 
 /// Parse a sync channel declaration
 /// 'Sync' 'Chan' ID '=' pdId '-->' pdId ';'?
 fn sync_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
-    kw(keyword::SYNC).parse_next(input)?;
-    kw(keyword::CHAN).parse_next(input)?;
-    let name = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    sym(symbol::ASSIGN).parse_next(input)?;
-    let pd_a = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    sym(symbol::CHANNEL_UNI).parse_next(input)?;
-    let pd_b = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    opt(sym(symbol::SEMICOLON)).parse_next(input)?;
-
-    Ok(ChannelDecl {
-        kind: ChannelKind::SyncUni,
-        name,
-        pd_a,
-        pd_b,
-    })
+    seq!{
+        ChannelDecl {
+            kind: "".value(ChannelKind::SyncUni),
+            _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
+            name: identifier,
+            _: (ws, '=', ws),
+            pd_a: identifier,
+            _: (ws, reserved(symbol::CHANNEL_UNI), ws),
+            pd_b: identifier,
+            _: opt((";", ws))
+        }
+    }.parse_next(input)
 }
 
 /// Parse an async channel declaration (uni or bidirectional)
 /// 'Async'? 'Chan' ID '=' pdId ('<->' | '-->') pdId ';'?
 fn async_channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
-    opt(kw(keyword::ASYNC)).parse_next(input)?;
-    kw(keyword::CHAN).parse_next(input)?;
-    let name = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    sym(symbol::ASSIGN).parse_next(input)?;
-    let pd_a = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    // Parse the channel operator - try <-> first (it's longer)
-    let kind = alt((
-        sym(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
-        sym(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
-    ))
-    .parse_next(input)?;
-    ws.parse_next(input)?;
-
-    let pd_b = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    opt(sym(symbol::SEMICOLON)).parse_next(input)?;
-
-    Ok(ChannelDecl {
-        kind,
-        name,
-        pd_a,
-        pd_b,
-    })
+    seq!{
+        ChannelDecl {
+            _:(ws, opt(reserved(keyword::ASYNC)), ws),
+             _: reserved(keyword::CHAN),
+             _: ws,
+            name: identifier,
+            _: (ws, '=', ws),
+            pd_a: identifier,
+            kind: delimited(ws, alt((reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi), reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni))), ws),
+            pd_b: identifier,
+            _: opt((";", ws))
+        }
+    }.parse_next(input)
 }
 
 /// Parse any channel declaration
@@ -166,20 +117,13 @@ fn channel_decl<'i>(input: &mut &'i str) -> PResult<ChannelDecl> {
 /// Parse a system declaration
 /// 'System' '=' pdId ('|||' pdId)* ';'
 fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
-    kw(keyword::SYSTEM).parse_next(input)?;
-    sym(symbol::ASSIGN).parse_next(input)?;
-
-    let first_pd = identifier.parse_next(input)?;
-    ws.parse_next(input)?;
-
-    let rest_pds: Vec<String> = repeat(0.., preceded(sym(symbol::INTERLEAVE), identifier)).parse_next(input)?;
-
-    sym(symbol::SEMICOLON).parse_next(input)?;
-
-    let mut pds = vec![first_pd];
-    pds.extend(rest_pds);
-
-    Ok(SystemDecl { pds })
+    seq!{
+        SystemDecl {
+             _: (ws, reserved(keyword::SYSTEM), ws, '=', ws),
+             pds: separated(1.., identifier, (ws, reserved(symbol::INTERLEAVE), ws)),
+             _: (ws, ';', ws)
+        }
+     }.parse_next(input)
 }
 
 // ============================================================================
@@ -188,35 +132,288 @@ fn system_decl<'i>(input: &mut &'i str) -> PResult<SystemDecl> {
 
 /// Parse a single declaration
 fn declaration<'i>(input: &mut &'i str) -> PResult<Declaration> {
-    ws.parse_next(input)?;
-    alt((
-        memory_region_decl.map(Declaration::MemoryRegion),
-        protection_domain_decl.map(Declaration::ProtectionDomain),
-        channel_decl.map(Declaration::Channel),
-        system_decl.map(Declaration::System),
-    ))
-    .parse_next(input)
+    delimited(ws,
+        alt((
+            memory_region_decl.map(Declaration::MemoryRegion),
+            protection_domain_decl.map(Declaration::ProtectionDomain),
+            channel_decl.map(Declaration::Channel),
+            system_decl.map(Declaration::System),
+        )),
+        ws
+    ).parse_next(input)
 }
 
-/// Parse an entire system specification
 pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
-    let declarations: Vec<Declaration> = repeat(0.., declaration).parse_next(input)?;
-    ws.parse_next(input)?;
+    terminated(repeat(0.., declaration), eof)
+        .map(|declarations| System { declarations })
+        .parse_next(input)
+}
 
-    // Ensure we consumed all input
-    if !input.is_empty() {
-        return Err(winnow::error::ErrMode::Backtrack(
-            winnow::error::ContextError::new(),
-        ));
+pub fn parse(input: &str) -> Result<System, String> {
+    system.parse(input).map_err(|e| e.to_string())
+}
+
+// ============================================================================
+// Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // --- MemoryRegion ---
+
+    #[test]
+    fn test_parse_memory_region_basic() {
+        let input = "MemoryRegion uart(0x1000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.name, "uart");
+        assert_eq!(r.size, Address::new(0x1000));
+        assert_eq!(r.security_label, SecurityLabel::Low);
+        assert_eq!(r.page_size, PageSize::Small);
+        assert_eq!(r.phys_addr, None);
     }
 
-    Ok(System { declarations })
-}
+    #[test]
+    fn test_parse_memory_region_with_security_label() {
+        let input = "High MemoryRegion secret(0x200000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.name, "secret");
+        assert_eq!(r.security_label, SecurityLabel::High);
+    }
 
-/// Main parsing function for .fis files
-pub fn parse(input: &str) -> Result<System, String> {
-    let mut input = input;
-    system
-        .parse_next(&mut input)
-        .map_err(|e| format!("Parse error: {:?}", e))
+    #[test]
+    fn test_parse_memory_region_with_page_size() {
+        let input = "MemoryRegion buf(0x200000, 0x200000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.size, Address::new(0x200000));
+        assert_eq!(r.page_size, PageSize::Large);
+        assert_eq!(r.phys_addr, None);
+    }
+
+    #[test]
+    fn test_parse_memory_region_with_phys_addr() {
+        let input = "MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.size, Address::new(0x1000));
+        assert_eq!(r.page_size, PageSize::Small);
+        assert_eq!(r.phys_addr, Some(Address::new(0xFE00_0000)));
+    }
+
+    #[test]
+    fn test_parse_memory_region_skip_page_size() {
+        // Skip page_size with empty slot, provide phys_addr
+        let input = "MemoryRegion mmio(0x1000, , 0xFE00_0000);";
+        let mut input = input;
+        let r = memory_region_decl(&mut input).unwrap();
+        assert_eq!(r.size, Address::new(0x1000));
+        assert_eq!(r.page_size, PageSize::Small); // default
+        assert_eq!(r.phys_addr, Some(Address::new(0xFE00_0000)));
+    }
+
+    // --- ProtectionDomain ---
+
+    #[test]
+    fn test_parse_pd_priority_only() {
+        let input = "ProtectionDomain pd1(100);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.name, "pd1");
+        assert_eq!(r.priority, 100);
+        assert_eq!(r.irq, None);
+        assert_eq!(r.budget, DEFAULT_BUDGET);
+        assert_eq!(r.period, DEFAULT_BUDGET);
+    }
+
+    #[test]
+    fn test_parse_pd_with_irq() {
+        let input = "ProtectionDomain driver(200, 33);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.name, "driver");
+        assert_eq!(r.priority, 200);
+        assert_eq!(r.irq, Some(33));
+        assert_eq!(r.budget, DEFAULT_BUDGET);
+    }
+
+    #[test]
+    fn test_parse_pd_irq_out_of_range_is_error() {
+        // 159 > 63 is not a valid IRQ; use explicit skip syntax instead
+        let input = "ProtectionDomain pd(100, 159);";
+        let mut input = input;
+        assert!(protection_domain_decl(&mut input).is_err());
+    }
+
+    #[test]
+    fn test_parse_pd_with_budget_and_period() {
+        let input = "ProtectionDomain rt(250, 10, 500, 2000);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.priority, 250);
+        assert_eq!(r.irq, Some(10));
+        assert_eq!(r.budget, 500);
+        assert_eq!(r.period, 2000);
+    }
+
+    #[test]
+    fn test_parse_pd_period_defaults_to_budget() {
+        let input = "ProtectionDomain rt(250, 10, 500);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.budget, 500);
+        assert_eq!(r.period, 500);
+    }
+
+    #[test]
+    fn test_parse_pd_skip_irq_set_budget() {
+        // Skip IRQ with empty slot, provide budget
+        let input = "ProtectionDomain pd(100, , 500);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.priority, 100);
+        assert_eq!(r.irq, None);
+        assert_eq!(r.budget, 500);
+        assert_eq!(r.period, 500); // defaults to budget
+    }
+
+    #[test]
+    fn test_parse_pd_skip_irq_set_budget_and_period() {
+        let input = "ProtectionDomain pd(100, , 500, 2000);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.priority, 100);
+        assert_eq!(r.irq, None);
+        assert_eq!(r.budget, 500);
+        assert_eq!(r.period, 2000);
+    }
+
+    #[test]
+    fn test_parse_pd_skip_irq_and_budget() {
+        // Skip both IRQ and budget, provide period
+        let input = "ProtectionDomain pd(100, , , 2000);";
+        let mut input = input;
+        let r = protection_domain_decl(&mut input).unwrap();
+        assert_eq!(r.priority, 100);
+        assert_eq!(r.irq, None);
+        assert_eq!(r.budget, DEFAULT_BUDGET);
+        assert_eq!(r.period, 2000);
+    }
+
+    // --- Channels ---
+
+    #[test]
+    fn test_parse_sync_channel() {
+        let input = "Sync Chan notify = producer --> consumer;";
+        let mut input = input;
+        let r = sync_channel_decl(&mut input).unwrap();
+        assert_eq!(r.kind, ChannelKind::SyncUni);
+        assert_eq!(r.name, "notify");
+        assert_eq!(r.pd_a, "producer");
+        assert_eq!(r.pd_b, "consumer");
+    }
+
+    #[test]
+    fn test_parse_async_channel_bidirectional() {
+        let input = "Chan ch1 = pd_a <-> pd_b;";
+        let mut input = input;
+        let r = async_channel_decl(&mut input).unwrap();
+        assert_eq!(r.kind, ChannelKind::AsyncBi);
+        assert_eq!(r.name, "ch1");
+        assert_eq!(r.pd_a, "pd_a");
+        assert_eq!(r.pd_b, "pd_b");
+    }
+
+    #[test]
+    fn test_parse_async_channel_unidirectional() {
+        let input = "Chan tx = sender --> receiver;";
+        let mut input = input;
+        let r = async_channel_decl(&mut input).unwrap();
+        assert_eq!(r.kind, ChannelKind::AsyncUni);
+        assert_eq!(r.name, "tx");
+        assert_eq!(r.pd_a, "sender");
+        assert_eq!(r.pd_b, "receiver");
+    }
+
+    #[test]
+    fn test_parse_async_channel_explicit_keyword() {
+        let input = "Async Chan ch = a <-> b;";
+        let mut input = input;
+        let r = async_channel_decl(&mut input).unwrap();
+        assert_eq!(r.kind, ChannelKind::AsyncBi);
+        assert_eq!(r.name, "ch");
+    }
+
+    #[test]
+    fn test_parse_channel_dispatches_correctly() {
+        let sync_input = "Sync Chan s = a --> b;";
+        let async_input = "Chan a = x <-> y;";
+        let mut s = sync_input;
+        let mut a = async_input;
+        assert_eq!(channel_decl(&mut s).unwrap().kind, ChannelKind::SyncUni);
+        assert_eq!(channel_decl(&mut a).unwrap().kind, ChannelKind::AsyncBi);
+    }
+
+    // --- System ---
+
+    #[test]
+    fn test_parse_system_single_pd() {
+        let input = "System = main;";
+        let mut input = input;
+        let r = system_decl(&mut input).unwrap();
+        assert_eq!(r.pds, vec!["main"]);
+    }
+
+    #[test]
+    fn test_parse_system_multiple_pds() {
+        let input = "System = a ||| b ||| c;";
+        let mut input = input;
+        let r = system_decl(&mut input).unwrap();
+        assert_eq!(r.pds, vec!["a", "b", "c"]);
+    }
+
+    // --- Top-level parse ---
+
+    #[test]
+    fn test_parse_empty_system() {
+        let result = parse("").unwrap();
+        assert!(result.declarations.is_empty());
+    }
+
+    #[test]
+    fn test_parse_full_system() {
+        let input = r#"
+Low MemoryRegion buf(0x1000);
+ProtectionDomain pd1(100);
+Chan ch = pd1 <-> pd2;
+System = pd1 ||| pd2;
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.declarations.len(), 4);
+        assert!(matches!(result.declarations[0], Declaration::MemoryRegion(_)));
+        assert!(matches!(result.declarations[1], Declaration::ProtectionDomain(_)));
+        assert!(matches!(result.declarations[2], Declaration::Channel(_)));
+        assert!(matches!(result.declarations[3], Declaration::System(_)));
+    }
+
+    #[test]
+    fn test_parse_system_with_comments() {
+        let input = r#"
+// Line comment
+ProtectionDomain pd1(100);
+/* Block comment */
+ProtectionDomain pd2(200);
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.declarations.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_rejects_trailing_garbage() {
+        let input = "ProtectionDomain pd1(100); garbage";
+        assert!(parse(input).is_err());
+    }
 }

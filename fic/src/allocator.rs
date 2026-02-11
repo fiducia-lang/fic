@@ -37,8 +37,6 @@ impl VAddrRange {
 #[derive(Debug, Clone)]
 pub struct VAddrAllocator {
     base_addr: u64,
-    user_top: u64,
-    stack_size: u64,
     max_addr: u64,
     current_addr: u64,
     allocated_ranges: Vec<VAddrRange>,
@@ -47,13 +45,9 @@ pub struct VAddrAllocator {
 impl VAddrAllocator {
     /// Create a new allocator for the given address space bounds.
     pub fn new(base_addr: u64, user_top: u64, stack_size: u64) -> Self {
-        let max_addr = user_top - stack_size;
-
         Self {
             base_addr,
-            user_top,
-            stack_size,
-            max_addr,
+            max_addr: user_top - stack_size,
             current_addr: base_addr,
             allocated_ranges: Vec::new(),
         }
@@ -103,7 +97,7 @@ impl VAddrAllocator {
 
     /// Total bytes currently allocated.
     pub fn allocated_size(&self) -> u64 {
-        self.allocated_ranges.iter().map(|r| r.size()).sum()
+        self.allocated_ranges.iter().map(VAddrRange::size).sum()
     }
 }
 
@@ -118,21 +112,17 @@ pub struct SystemVAddrAllocator {
 }
 
 impl SystemVAddrAllocator {
-    /// AArch64 user address space limit (128 TB).
-    pub const USER_TOP_AARCH64: u64 = 0x800000000000;
+    /// `AArch64` user address space limit (128 TB).
+    pub const USER_TOP_AARCH64: u64 = 0x8000_0000_0000;
 
     /// Default base address for PD address spaces (3 MiB).
-    pub const BASE_ADDR: u64 = 0x300000;
+    pub const BASE_ADDR: u64 = 0x0030_0000;
 
     /// Create a new system allocator for the given architecture.
-    pub fn new(arch: &str) -> Self {
-        let user_top = match arch {
-            "aarch64" => Self::USER_TOP_AARCH64,
-            _ => Self::USER_TOP_AARCH64, // Default to aarch64
-        };
-
+    pub fn new(_arch: &str) -> Self {
+        // Currently only aarch64 is supported
         Self {
-            user_top,
+            user_top: Self::USER_TOP_AARCH64,
             pd_allocators: HashMap::new(),
         }
     }

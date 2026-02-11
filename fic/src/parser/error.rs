@@ -25,7 +25,7 @@ impl ParseError {
     }
 
     /// Convert a winnow `ParseError` into a diagnostic `ParseError`.
-    pub fn from_parse(error: winnow::error::ParseError<&str, ContextError>) -> Self {
+    pub fn from_parse(error: &winnow::error::ParseError<&str, ContextError>) -> Self {
         let message = error.inner().to_string();
         let input = (*error.input()).to_owned();
         let span = error.char_span();

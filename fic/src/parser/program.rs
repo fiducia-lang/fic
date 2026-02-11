@@ -36,7 +36,7 @@ use super::lexer::keyword;
 // Import Parsers
 // ============================================================================
 /// Parse external implementation and its alias declaration
-/// Differentiates between CFile (.c) and RustFile (.rs) based on extension
+/// Differentiates between `CFile` (.c) and `RustFile` (.rs) based on extension
 fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
     seq!(
          _: (ws, reserved(keyword::IMPORT), ws),
@@ -69,7 +69,7 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
 fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
     seq!{
         MappingDecl {
-            security_label: opt(security_label).map(|o| o.unwrap_or_default()),
+            security_label: opt(security_label).map(std::option::Option::unwrap_or_default),
             _: (ws, reserved(keyword::MAPPING), ws),
 
             // After Mapping keyword, commit
@@ -84,7 +84,7 @@ fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
             perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
                 .context(StrContext::Label("permissions"))
                 .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
-            cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or_default()),
+            cached: opt(preceded((ws, ",", ws), bool_literal)).map(std::option::Option::unwrap_or_default),
 
             _: cut_err((ws, ')', ws, ';', ws))
                 .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))

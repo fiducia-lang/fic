@@ -32,7 +32,7 @@ impl ToXml for MemoryRegion {
         }
 
         if let Some(phys_addr) = self.phys_addr {
-            elem.push_attribute(("phys_addr", format!("{:#x}", phys_addr).as_str()));
+            elem.push_attribute(("phys_addr", format!("{phys_addr:#x}").as_str()));
         }
 
         writer
@@ -179,12 +179,12 @@ impl ToXml for ProtectionDomain {
             let setvar_vaddr = vars_by_mr
                 .get(&mapping.mr)
                 .and_then(|m| m.get(&VarKind::VAddr))
-                .map(|s| s.as_str());
+                .map(std::string::String::as_str);
 
             let setvar_size = vars_by_mr
                 .get(&mapping.mr)
                 .and_then(|m| m.get(&VarKind::Size))
-                .map(|s| s.as_str());
+                .map(std::string::String::as_str);
 
             mapping.to_xml_with_setvars(writer, setvar_vaddr, setvar_size)?;
         }
@@ -254,7 +254,7 @@ impl ToXml for SDF {
 /// Write an [`SDF`] to an XML file at the given path.
 pub fn write_system_xml(sdf: &SDF, output_path: &str) -> Result<()> {
     let file = File::create(output_path)
-        .with_context(|| format!("Failed to create output file: {}", output_path))?;
+        .with_context(|| format!("Failed to create output file: {output_path}"))?;
 
     let buf_writer = BufWriter::new(file);
     let mut writer = Writer::new_with_indent(buf_writer, b' ', 2);

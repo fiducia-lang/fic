@@ -25,8 +25,10 @@ use winnow::{Parser, combinator::alt};
 /// assert!(!SecurityLabel::High.flows_to(&SecurityLabel::Low));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum SecurityLabel {
     /// Low-security (public) data.
+    #[default]
     Low,
     /// High-security (confidential) data.
     High,
@@ -41,16 +43,9 @@ impl SecurityLabel {
     /// - High -> Low: **rejected** (information leak)
     pub fn flows_to(&self, target: &SecurityLabel) -> bool {
         match (self, target) {
-            (SecurityLabel::Low, _) => true,
-            (SecurityLabel::High, SecurityLabel::High) => true,
+            (SecurityLabel::Low, _) | (SecurityLabel::High, SecurityLabel::High) => true,
             (SecurityLabel::High, SecurityLabel::Low) => false,
         }
-    }
-}
-
-impl Default for SecurityLabel {
-    fn default() -> Self {
-        SecurityLabel::Low
     }
 }
 

@@ -55,7 +55,7 @@ impl Address {
 // Page Size
 // ============================================================================
 
-/// Page sizes supported by seL4 on AArch64.
+/// Page sizes supported by seL4 on `AArch64`.
 ///
 /// - `Small` = 4 KiB (`0x1000`)
 /// - `Large` = 2 MiB (`0x200000`)
@@ -68,11 +68,13 @@ impl Address {
 /// ```
 #[repr(u64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum PageSize {
     /// 4 KiB page.
+    #[default]
     Small = 0x1000,
     /// 2 MiB large page.
-    Large = 0x200000,
+    Large = 0x0020_0000,
 }
 
 impl PageSize {
@@ -82,19 +84,13 @@ impl PageSize {
     }
 }
 
-impl Default for PageSize {
-    fn default() -> Self {
-        PageSize::Small
-    }
-}
-
 impl TryFrom<Address> for PageSize {
     type Error = String;
 
     fn try_from(value: Address) -> Result<Self, Self::Error> {
         match value.0 {
             0x1000 => Ok(PageSize::Small),
-            0x200000 => Ok(PageSize::Large),
+            0x0020_0000 => Ok(PageSize::Large),
             _ => Err(format!("0x{:X} is not a valid PageSize", value.0)),
         }
     }
@@ -176,7 +172,7 @@ impl Permission {
             "rwx" => Ok(Permission::RWX),
             "x" => Ok(Permission::X),
             "wx" => Ok(Permission::WX),
-            _ => Err(format!("Invalid permission: {}", s)),
+            _ => Err(format!("Invalid permission: {s}")),
         }
     }
 
@@ -250,13 +246,11 @@ impl PrimitiveType {
     /// Get the size in bytes, or `None` for arbitrary-precision / void types.
     pub fn size_bytes(&self) -> Option<usize> {
         match self {
-            PrimitiveType::Int8 | PrimitiveType::UInt8 => Some(1),
+            PrimitiveType::Int8 | PrimitiveType::UInt8 | PrimitiveType::Bool => Some(1),
             PrimitiveType::Int16 | PrimitiveType::UInt16 => Some(2),
             PrimitiveType::Int32 | PrimitiveType::UInt32 => Some(4),
             PrimitiveType::Int64 | PrimitiveType::UInt64 => Some(8),
-            PrimitiveType::Int | PrimitiveType::UInt => None,
-            PrimitiveType::Bool => Some(1),
-            PrimitiveType::Void => None,
+            PrimitiveType::Int | PrimitiveType::UInt | PrimitiveType::Void => None,
         }
     }
 

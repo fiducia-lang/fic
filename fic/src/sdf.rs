@@ -9,17 +9,13 @@ use crate::parser::datatypes::{PageSize, Permission};
 
 /// IRQ trigger type (edge-triggered or level-triggered).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum IrqTrigger {
     /// Edge-triggered interrupt.
     Edge,
     /// Level-triggered interrupt (default).
+    #[default]
     Level,
-}
-
-impl Default for IrqTrigger {
-    fn default() -> Self {
-        IrqTrigger::Level
-    }
 }
 
 /// Variable kind for `setvar` entries in a protection domain.
@@ -43,7 +39,7 @@ impl VarKind {
             "vaddr" => Ok(VarKind::VAddr),
             "size" => Ok(VarKind::Size),
             "paddr" => Ok(VarKind::PAddr),
-            _ => Err(format!("Invalid var kind: {}", s)),
+            _ => Err(format!("Invalid var kind: {s}")),
         }
     }
 

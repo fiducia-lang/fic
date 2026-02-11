@@ -42,7 +42,7 @@ use super::infoflow::security_label;
 // Declaration Parsers
 // ============================================================================
 /// Parse a memory region declaration
-/// secLabel? 'MemoryRegion' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
+/// secLabel? '`MemoryRegion`' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
 fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
     seq!{
         MemoryRegionDecl {
@@ -58,7 +58,7 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
                 .context(StrContext::Label("memory region size")),
 
             page_size: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
-            phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten()),
+            phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(std::option::Option::flatten),
 
             _: cut_err((ws, ')', ws, ';', ws))
                 .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))
@@ -67,7 +67,7 @@ fn memory_region_decl<'i>(input: &mut &'i str) -> PResult<MemoryRegionDecl> {
 }
 
 /// Parse a protection domain declaration
-/// 'ProtectionDomain' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
+/// '`ProtectionDomain`' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
 const DEFAULT_BUDGET: u32 = 1_000;
 fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDecl> {
     seq!{
@@ -83,7 +83,7 @@ fn protection_domain_decl<'i>(input: &mut &'i str) -> PResult<ProtectionDomainDe
                 .context(StrContext::Label("priority"))
                 .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
-            irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(|o| o.flatten()),
+            irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(std::option::Option::flatten),
             budget: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
             period: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(budget)),
 

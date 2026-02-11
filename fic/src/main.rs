@@ -8,7 +8,7 @@ use fic::lower::lower;
 use fic::xml::write_system_xml;
 use serde::Serialize;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -26,6 +26,8 @@ struct Cli {
     #[arg(long)]
     emit: Option<String>,
 }
+
+enum InputKind { Dir, Fis, Fi }
 
 fn print_system_summary(system: &System) {
     let mut mrs = Vec::new();
@@ -53,20 +55,19 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
     match output {
         Some(path) => {
             fs::write(path, &json)
-                .with_context(|| format!("Failed to write output file: {:?}", path))?;
-            println!("✓ AST written to {:?}", path);
+                .with_context(|| format!("Failed to write output file: {}", path.display()))?;
+            println!("AST written to {}", path.display());
         }
-        None => println!("{}", json),
+        None => println!("{json}"),
     }
     Ok(())
 }
 
-fn compile_fis(input_file: &PathBuf) -> Result<()> {
-    println!("Compiling {:?}...", input_file);
+fn compile_fis(input_file: &Path) -> Result<()> {
+    println!("Compiling {}...", input_file.display());
 
-    // Read and parse
     let content = fs::read_to_string(input_file)
-        .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
+        .with_context(|| format!("Failed to read input file: {}", input_file.display()))?;
 
     let filename = input_file.display().to_string();
     let program = parse(&content).map_err(|errors| {
@@ -74,20 +75,20 @@ fn compile_fis(input_file: &PathBuf) -> Result<()> {
             .map(|e| e.with_filename(&filename).to_string())
             .collect::<Vec<_>>()
             .join("\n");
-        anyhow::anyhow!("{}", msg)
+        anyhow::anyhow!("{msg}")
     })?;
 
-    println!("✓ Parsed successfully!");
+    println!("Parsed successfully!");
     print_system_summary(&program);
 
     Ok(())
 }
 
-fn compile_fi(input_file: &PathBuf) -> Result<()> {
-    println!("Compiling {:?}...", input_file);
+fn compile_fi(input_file: &Path) -> Result<()> {
+    println!("Compiling {}...", input_file.display());
 
     let content = fs::read_to_string(input_file)
-        .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
+        .with_context(|| format!("Failed to read input file: {}", input_file.display()))?;
 
     let filename = input_file.display().to_string();
     let program = parse_program(&content).map_err(|errors| {
@@ -95,25 +96,25 @@ fn compile_fi(input_file: &PathBuf) -> Result<()> {
             .map(|e| e.with_filename(&filename).to_string())
             .collect::<Vec<_>>()
             .join("\n");
-        anyhow::anyhow!("{}", msg)
+        anyhow::anyhow!("{msg}")
     })?;
 
-    println!("✓ Parsed successfully!");
+    println!("Parsed successfully!");
     println!("  - {} imports", program.imports.len());
     println!("  - {} mappings", program.mappings.len());
 
     Ok(())
 }
 
-fn compile_project(dir: &PathBuf) -> Result<()> {
-    println!("Compiling project {:?}...", dir);
+fn compile_project(dir: &Path) -> Result<()> {
+    println!("Compiling project {}...", dir.display());
 
     let project = parse_project(dir).map_err(|errors| {
-        let msg: String = errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n");
-        anyhow::anyhow!("{}", msg)
+        let msg: String = errors.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join("\n");
+        anyhow::anyhow!("{msg}")
     })?;
 
-    println!("✓ Project parsed successfully!");
+    println!("Project parsed successfully!");
     print_system_summary(&project.system);
     for pd in &project.programs {
         println!(
@@ -127,25 +128,24 @@ fn compile_project(dir: &PathBuf) -> Result<()> {
     Ok(())
 }
 
-fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
+fn fi2sdf(input_file: &Path, output_file: Option<&PathBuf>) -> Result<()> {
     println!(
-        "Converting {:?} to System Description File (SDF)...",
-        input_file
+        "Converting {} to System Description File (SDF)...",
+        input_file.display()
     );
 
     // Determine output file
-    let output = match output_file {
-        Some(path) => path.clone(),
-        None => {
-            let mut out = input_file.clone();
-            out.set_extension("system");
-            out
-        }
+    let output = if let Some(path) = output_file {
+        path.clone()
+    } else {
+        let mut out = input_file.to_path_buf();
+        out.set_extension("system");
+        out
     };
 
     // Read and parse
     let content = fs::read_to_string(input_file)
-        .with_context(|| format!("Failed to read input file: {:?}", input_file))?;
+        .with_context(|| format!("Failed to read input file: {}", input_file.display()))?;
 
     let filename = input_file.display().to_string();
     let program = parse(&content).map_err(|errors| {
@@ -153,7 +153,7 @@ fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
             .map(|e| e.with_filename(&filename).to_string())
             .collect::<Vec<_>>()
             .join("\n");
-        anyhow::anyhow!("{}", msg)
+        anyhow::anyhow!("{msg}")
     })?;
 
     // Lower to System IR
@@ -162,7 +162,7 @@ fn fi2sdf(input_file: &PathBuf, output_file: Option<&PathBuf>) -> Result<()> {
     // Generate XML
     write_system_xml(&system, output.to_str().context("Invalid output path")?)?;
 
-    println!("✓ Generated SDF: {:?}", output);
+    println!("Generated SDF: {}", output.display());
     print_system_summary(&program);
 
     Ok(())
@@ -172,17 +172,11 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     // If no input file provided, show help
-    let input = match &cli.input {
-        Some(path) => path,
-        None => {
-            use clap::CommandFactory;
-            Cli::command().print_help()?;
-            std::process::exit(0);
-        }
+    let Some(input) = &cli.input else {
+        use clap::CommandFactory;
+        Cli::command().print_help()?;
+        std::process::exit(0);
     };
-
-    // Determine input kind
-    enum InputKind { Dir, Fis, Fi }
 
     let kind = if input.is_dir() {
         InputKind::Dir
@@ -198,49 +192,49 @@ fn main() -> Result<()> {
         InputKind::Dir => match cli.emit.as_deref() {
             Some("ast") => {
                 let project = parse_project(input).map_err(|errors| {
-                    let msg: String = errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n");
-                    anyhow::anyhow!("{}", msg)
+                    let msg: String = errors.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join("\n");
+                    anyhow::anyhow!("{msg}")
                 })?;
                 emit_ast_json(&project, cli.output.as_ref())?;
             }
             None => compile_project(input)?,
-            Some(other) => anyhow::bail!("Unknown emit type '{}'", other),
+            Some(other) => anyhow::bail!("Unknown emit type '{other}'"),
         },
         InputKind::Fis => match cli.emit.as_deref() {
             Some("sdf") => fi2sdf(input, cli.output.as_ref())?,
             Some("ast") => {
                 let content = fs::read_to_string(input)
-                    .with_context(|| format!("Failed to read input file: {:?}", input))?;
+                    .with_context(|| format!("Failed to read input file: {}", input.display()))?;
                 let filename = input.display().to_string();
                 let system = parse(&content).map_err(|errors| {
                     let msg: String = errors.into_iter()
                         .map(|e| e.with_filename(&filename).to_string())
                         .collect::<Vec<_>>()
                         .join("\n");
-                    anyhow::anyhow!("{}", msg)
+                    anyhow::anyhow!("{msg}")
                 })?;
                 emit_ast_json(&system, cli.output.as_ref())?;
             }
             None => compile_fis(input)?,
-            Some(other) => anyhow::bail!("Unknown emit type '{}'", other),
+            Some(other) => anyhow::bail!("Unknown emit type '{other}'"),
         },
         InputKind::Fi => match cli.emit.as_deref() {
             Some("ast") => {
                 let content = fs::read_to_string(input)
-                    .with_context(|| format!("Failed to read input file: {:?}", input))?;
+                    .with_context(|| format!("Failed to read input file: {}", input.display()))?;
                 let filename = input.display().to_string();
                 let program = parse_program(&content).map_err(|errors| {
                     let msg: String = errors.into_iter()
                         .map(|e| e.with_filename(&filename).to_string())
                         .collect::<Vec<_>>()
                         .join("\n");
-                    anyhow::anyhow!("{}", msg)
+                    anyhow::anyhow!("{msg}")
                 })?;
                 emit_ast_json(&program, cli.output.as_ref())?;
             }
             Some("sdf") => anyhow::bail!("--emit sdf is only supported for .fis files"),
             None => compile_fi(input)?,
-            Some(other) => anyhow::bail!("Unknown emit type '{}'", other),
+            Some(other) => anyhow::bail!("Unknown emit type '{other}'"),
         },
     }
 

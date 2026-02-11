@@ -27,25 +27,29 @@ struct Cli {
 }
 
 fn print_system_summary(system: &System) {
+    let mut mrs = Vec::new();
+    let mut pds = Vec::new();
+    let mut chans = Vec::new();
+
     for decl in &system.declarations {
         match decl {
-            Declaration::MemoryRegion(mr) => {
-                println!("  MemoryRegion: {}", mr.name);
-            }
-            Declaration::ProtectionDomain(pd) => {
-                println!("  ProtectionDomain: {} (priority {})", pd.name, pd.priority);
-            }
+            Declaration::MemoryRegion(mr) => mrs.push(mr.name.as_str()),
+            Declaration::ProtectionDomain(pd) => pds.push(pd.name.as_str()),
             Declaration::Channel(ch) => {
                 let kind = match ch.kind {
                     ChannelKind::SyncUni => "sync",
                     ChannelKind::AsyncUni => "async uni",
                     ChannelKind::AsyncBi => "async bi",
                 };
-                println!("  Channel: {} ({}, {} <-> {})", ch.name, kind, ch.pd_a, ch.pd_b);
+                chans.push(format!("{} ({})", ch.name, kind));
             }
             Declaration::System(_) => {}
         }
     }
+
+    println!("  {} memory regions: {}", mrs.len(), mrs.join(", "));
+    println!("  {} protection domains: {}", pds.len(), pds.join(", "));
+    println!("  {} channels: {}", chans.len(), chans.join(", "));
 }
 
 fn compile_fis(input_file: &PathBuf) -> Result<()> {

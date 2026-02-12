@@ -140,8 +140,7 @@ pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
     }
 
     // Run security type checking (information flow)
-    let typecheck_errors =
-        crate::typecheck::typecheck(&system, &sys_source, &program_sources);
+    let typecheck_errors = crate::typecheck::typecheck(&system, &sys_source, &program_sources);
     if !typecheck_errors.is_empty() {
         return Err(vec![ProjectError::TypeCheck(typecheck_errors)]);
     }

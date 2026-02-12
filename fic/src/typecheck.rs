@@ -33,7 +33,7 @@ pub fn typecheck(
     }
 
     // Check each program's mappings for information flow violations
-    for (_pd_name, (program, source)) in programs {
+    for (program, source) in programs.values() {
         for mapping in &program.mappings {
             let Some(mr) = mr_map.get(mapping.mem_region.as_str()) else {
                 continue; // missing MR — already caught by validate

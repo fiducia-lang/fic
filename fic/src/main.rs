@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
-#[command(version = "0.3.0")]
+#[command(version)]
 #[command(about = "Fiducia language compiler for seL4 Microkit systems", long_about = None)]
 struct Cli {
     /// Input Fiducia file (.fis or .fi) or project directory

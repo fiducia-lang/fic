@@ -43,6 +43,13 @@ pub struct VAddrAllocator {
 }
 
 impl VAddrAllocator {
+    /// Default base address for PD address spaces (3 MiB).
+    pub const DEFAULT_BASE: u64 = 0x0030_0000;
+    /// `AArch64` user address space limit (128 TB).
+    pub const DEFAULT_USER_TOP: u64 = 0x8000_0000_0000;
+    /// Default stack reservation (16 KiB).
+    pub const DEFAULT_STACK_SIZE: u64 = 0x4000;
+
     /// Create a new allocator for the given address space bounds.
     pub fn new(base_addr: u64, user_top: u64, stack_size: u64) -> Self {
         Self {
@@ -98,6 +105,17 @@ impl VAddrAllocator {
     /// Total bytes currently allocated.
     pub fn allocated_size(&self) -> u64 {
         self.allocated_ranges.iter().map(VAddrRange::size).sum()
+    }
+
+    /// Register an externally-specified range as occupied (for explicit vaddrs).
+    pub fn register(&mut self, start: u64, size: u64) {
+        self.allocated_ranges
+            .push(VAddrRange::new(start, start + size));
+    }
+
+    /// Return the list of allocated ranges (for overlap checking).
+    pub fn ranges(&self) -> &[VAddrRange] {
+        &self.allocated_ranges
     }
 }
 

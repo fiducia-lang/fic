@@ -6,6 +6,7 @@
 //!
 //! # Module Organization
 //!
+//! - [`allocator`]: Virtual address and channel ID allocation
 //! - [`ast`]: Abstract Syntax Tree type definitions
 //! - [`datatypes`]: Core types (addresses, page sizes, permissions)
 //! - [`infoflow`]: Security label types for information flow control
@@ -13,6 +14,7 @@
 //! - [`system`]: Grammar rules for `.fis` files
 //! - [`program`]: Grammar rules for `.fi` files
 //! - [`error`]: Parse error diagnostics with source-annotated rendering
+//! - [`validate`]: Cross-reference and semantic validation
 //!
 //! # Examples
 //!
@@ -30,6 +32,7 @@
 //! assert_eq!(program.imports.len(), 1);
 //! ```
 
+pub mod allocator;
 pub mod ast;
 pub mod datatypes;
 pub mod error;
@@ -37,6 +40,7 @@ pub mod infoflow;
 pub mod lexer;
 pub mod program;
 pub mod system;
+pub mod validate;
 
 // Re-export commonly used types
 pub use ast::{

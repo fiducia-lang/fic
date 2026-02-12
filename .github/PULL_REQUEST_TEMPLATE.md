@@ -1,19 +1,33 @@
-## Description
+## Summary
+<!-- 1-5 bullet points describing what changed and why -->
 
-<!-- Brief description of the changes -->
+-
 
-## Type of Change
+## Performance
+<!-- Compile times and runtime benchmarks. Delete this section for trivial changes. -->
 
-<!-- Select the version bump by adding the appropriate tag to the PR title -->
+Compile times (macOS, Apple Silicon):
+| Build type | Time |
+|------------|------|
+| Clean release build | |
+| Incremental release (single file touch) | |
+| `cargo test` (build + run) | |
 
-- [ ] `[major]` - Breaking changes, major milestones, API redesign
-- [ ] `[minor]` - New features, backward compatible additions
-- [ ] No tag (patch) - Bug fixes, small improvements, documentation
+<!-- Optional: runtime benchmarks on tests/datadiode/ or other fixtures.
+     Use commit hashes as column headers, e.g. | Metric | abc1234 | def5678 | -->
 
-## Checklist
+## Test plan
+<!-- Check off items that apply -->
 
-- [ ] Code follows Rust naming conventions
-- [ ] `cargo fmt` passes
-- [ ] `cargo clippy -- -D warnings` passes
-- [ ] `cargo test` passes
-- [ ] Documentation updated (if applicable)
+- [ ] Unit tests pass
+- [ ] Integration tests pass
+- [ ] Doc-tests pass
+- [ ] `cargo clippy` — zero warnings
+- [ ] Manual smoke test (describe below)
+
+## Type of change
+<!-- Add the appropriate tag to the PR title: [major], [minor], or nothing for patch -->
+
+- [ ] `[major]` — breaking changes, API redesign
+- [ ] `[minor]` — new features, backward-compatible additions
+- [ ] No tag (patch) — bug fixes, small improvements, documentation

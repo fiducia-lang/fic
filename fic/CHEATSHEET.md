@@ -54,6 +54,13 @@ cargo test <pattern>     # Run matching tests
 cargo test -- --nocapture  # Show output
 ```
 
+### Benchmark
+
+```bash
+cargo bench              # Run all benchmarks (time + peak heap memory)
+cargo bench -- "parse"   # Run matching benchmarks
+```
+
 ### Code Quality
 
 ```bash
@@ -179,6 +186,9 @@ cargo build --release && cargo test
 ## Performance
 
 ```bash
+# Run criterion benchmarks (time + peak heap memory)
+cargo bench
+
 # Build timing
 cargo build --release --timings
 

@@ -1,0 +1,5 @@
+// eth_inner PD implementation
+import "eth.c" as eth;
+
+Mapping ring_buffer(eth_inner_input, "rw", false);
+Mapping packet_buffer(eth_inner_output, "rw");

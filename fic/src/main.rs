@@ -3,14 +3,12 @@
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::lower;
-use fic::parser::System;
+use fic::parser::{Declaration, System};
 use fic::project::parse_project;
 use fic::xml::write_system_xml;
 use serde::Serialize;
 use std::fs;
-use std::path::{Path, PathBuf};
-
-use fic::parser::Declaration;
+use std::path::PathBuf;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -63,67 +61,6 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
     Ok(())
 }
 
-fn compile_project(dir: &Path) -> Result<()> {
-    println!("Compiling project {}...", dir.display());
-
-    let project = parse_project(dir).map_err(|errors| {
-        let msg: String = errors
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n");
-        anyhow::anyhow!("{msg}")
-    })?;
-
-    println!("Project parsed successfully!");
-    print_system_summary(&project.system);
-    for pd in &project.programs {
-        println!(
-            "  PD {}: {} imports, {} mappings",
-            pd.pd_name,
-            pd.program.imports.len(),
-            pd.program.mappings.len()
-        );
-    }
-
-    Ok(())
-}
-
-fn emit_sdf(dir: &Path, output: Option<&PathBuf>) -> Result<()> {
-    println!(
-        "Converting {} to System Description File (SDF)...",
-        dir.display()
-    );
-
-    let project = parse_project(dir).map_err(|errors| {
-        let msg: String = errors
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n");
-        anyhow::anyhow!("{msg}")
-    })?;
-
-    let out = if let Some(path) = output {
-        path.clone()
-    } else {
-        dir.join(
-            dir.file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("output"),
-        )
-        .with_extension("system")
-    };
-
-    let system = lower(&project.system);
-    write_system_xml(&system, out.to_str().context("Invalid output path")?)?;
-
-    println!("Generated SDF: {}", out.display());
-    print_system_summary(&project.system);
-
-    Ok(())
-}
-
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -140,20 +77,49 @@ fn main() -> Result<()> {
         );
     }
 
+    println!("Compiling project {}...", input.display());
+
+    let project = parse_project(input).map_err(|errors| {
+        let msg: String = errors
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        anyhow::anyhow!("{msg}")
+    })?;
+
     match cli.emit.as_deref() {
-        Some("ast") => {
-            let project = parse_project(input).map_err(|errors| {
-                let msg: String = errors
-                    .iter()
-                    .map(std::string::ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                anyhow::anyhow!("{msg}")
-            })?;
-            emit_ast_json(&project, cli.output.as_ref())?;
+        Some("ast") => emit_ast_json(&project, cli.output.as_ref())?,
+        Some("sdf") => {
+            let out = if let Some(path) = &cli.output {
+                path.clone()
+            } else {
+                input
+                    .join(
+                        input
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("output"),
+                    )
+                    .with_extension("system")
+            };
+
+            let system = lower(&project.system);
+            write_system_xml(&system, out.to_str().context("Invalid output path")?)?;
+            println!("Generated SDF: {}", out.display());
         }
-        Some("sdf") => emit_sdf(input, cli.output.as_ref())?,
-        None => compile_project(input)?,
+        None => {
+            println!("Project parsed successfully!");
+            print_system_summary(&project.system);
+            for pd in &project.programs {
+                println!(
+                    "  PD {}: {} imports, {} mappings",
+                    pd.pd_name,
+                    pd.program.imports.len(),
+                    pd.program.mappings.len()
+                );
+            }
+        }
         Some(other) => anyhow::bail!("Unknown emit type '{other}' (expected: ast, sdf)"),
     }
 

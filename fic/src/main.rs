@@ -1,17 +1,18 @@
 //! Fiducia Compiler CLI
 
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process;
+
 use anyhow::{Context, Result};
-use clap::Parser as ClapParser;
+use clap::{CommandFactory, Parser as ClapParser};
+use serde::Serialize;
+
 use fic::lower::lower;
-use fic::parser::{
-    format_errors, parse_program, parse_system, Fiducia, PdProgram,
-};
+use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::typecheck::typecheck;
 use fic::validate::validate;
 use fic::xml::write_system_xml;
-use serde::Serialize;
-use std::fs;
-use std::path::{Path, PathBuf};
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -127,9 +128,8 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     let Some(input) = &cli.input else {
-        use clap::CommandFactory;
         Cli::command().print_help()?;
-        std::process::exit(0);
+        process::exit(0);
     };
 
     if !input.is_dir() {

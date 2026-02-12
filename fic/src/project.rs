@@ -25,6 +25,8 @@ pub enum ProjectError {
     },
     /// Cross-reference validation errors (already have filenames attached).
     Validation(Vec<crate::parser::ParseError>),
+    /// Security type checking errors (information flow violations).
+    TypeCheck(Vec<crate::parser::ParseError>),
     /// A project-level structural error (e.g., missing `.fis` file).
     Project(String),
 }
@@ -38,7 +40,7 @@ impl fmt::Display for ProjectError {
                 }
                 Ok(())
             }
-            ProjectError::Validation(errors) => {
+            ProjectError::Validation(errors) | ProjectError::TypeCheck(errors) => {
                 for e in errors {
                     writeln!(f, "{e}")?;
                 }
@@ -135,6 +137,13 @@ pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
     let validation_errors = validate::validate(&system, &sys_source, &program_sources);
     if !validation_errors.is_empty() {
         return Err(vec![ProjectError::Validation(validation_errors)]);
+    }
+
+    // Run security type checking (information flow)
+    let typecheck_errors =
+        crate::typecheck::typecheck(&system, &sys_source, &program_sources);
+    if !typecheck_errors.is_empty() {
+        return Err(vec![ProjectError::TypeCheck(typecheck_errors)]);
     }
 
     Ok(Project { system, programs })

@@ -50,6 +50,7 @@ pub mod lower;
 pub mod parser;
 pub mod project;
 pub mod sdf;
+pub mod typecheck;
 pub mod xml;
 
 pub use parser::allocator::{ChannelIdAllocator, SystemVAddrAllocator};

@@ -1,5 +1,5 @@
 // eth_outer PD implementation
 import "eth.c" as eth;
 
-Mapping ring_buffer(eth_outer_input, "rw", false);
-Mapping packet_buffer(eth_outer_output, "rw");
+Mapping ring_buffer(eth_outer_input, 0x3_000_000, "rw", false);
+Mapping packet_buffer(eth_outer_output, 0x3_200_000, "rw");

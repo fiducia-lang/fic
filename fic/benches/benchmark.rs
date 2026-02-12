@@ -1,7 +1,8 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use fic::lower::lower;
-use fic::parser::{parse, parse_program};
-use fic::project::parse_project;
+use fic::parser::{parse_program, parse_system, PdProgram};
+use fic::typecheck::typecheck;
+use fic::validate::validate;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs;
 use std::path::Path;
@@ -67,14 +68,14 @@ fn bench_parse_fis(c: &mut Criterion) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode/datadiode.fis");
     let input = fs::read_to_string(&path).unwrap();
 
-    let (_, peak) = measure_memory(|| parse(&input).unwrap());
+    let (_, peak) = measure_memory(|| parse_system(&input).unwrap());
     println!(
         "parse .fis            peak heap: {peak} bytes ({:.1} KB)",
         peak as f64 / 1024.0
     );
 
     c.bench_function("parse .fis (datadiode)", |b| {
-        b.iter(|| parse(black_box(&input)).unwrap());
+        b.iter(|| parse_system(black_box(&input)).unwrap());
     });
 }
 
@@ -111,10 +112,69 @@ fn bench_parse_fi(c: &mut Criterion) {
     });
 }
 
+fn parse_project() -> (fic::parser::ast::System, Vec<PdProgram>) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let fis_path = dir.join("datadiode.fis");
+    let fis_input = fs::read_to_string(&fis_path).unwrap();
+    let mut system = parse_system(&fis_input).unwrap();
+    system.filename = fis_path.display().to_string();
+
+    let mut programs = Vec::new();
+    let mut fi_files: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| {
+            let p = e.ok()?.path();
+            if p.extension()? == "fi" {
+                Some(p)
+            } else {
+                None
+            }
+        })
+        .collect();
+    fi_files.sort();
+    for fi_path in &fi_files {
+        let content = fs::read_to_string(fi_path).unwrap();
+        let pd_name = fi_path.file_stem().unwrap().to_str().unwrap().to_string();
+        let mut program = parse_program(&content).unwrap();
+        program.filename = fi_path.display().to_string();
+        programs.push(PdProgram { pd_name, program });
+    }
+
+    (system, programs)
+}
+
+fn bench_validate(c: &mut Criterion) {
+    let (system, programs) = parse_project();
+
+    let (_, peak) = measure_memory(|| validate(&system, &programs));
+    println!(
+        "validate              peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("validate (datadiode)", |b| {
+        b.iter(|| validate(black_box(&system), black_box(&programs)));
+    });
+}
+
+fn bench_typecheck(c: &mut Criterion) {
+    let (system, programs) = parse_project();
+
+    let (_, peak) = measure_memory(|| typecheck(&system, &programs));
+    println!(
+        "typecheck             peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("typecheck (datadiode)", |b| {
+        b.iter(|| typecheck(black_box(&system), black_box(&programs)));
+    });
+}
+
 fn bench_lower(c: &mut Criterion) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode/datadiode.fis");
     let input = fs::read_to_string(&path).unwrap();
-    let system = parse(&input).unwrap();
+    let system = parse_system(&input).unwrap();
 
     let (_, peak) = measure_memory(|| lower(&system));
     println!(
@@ -127,25 +187,12 @@ fn bench_lower(c: &mut Criterion) {
     });
 }
 
-fn bench_project_end_to_end(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
-
-    let (_, peak) = measure_memory(|| parse_project(&dir).unwrap());
-    println!(
-        "project end-to-end    peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
-
-    c.bench_function("project end-to-end (datadiode)", |b| {
-        b.iter(|| parse_project(black_box(&dir)).unwrap());
-    });
-}
-
 criterion_group!(
     benches,
     bench_parse_fis,
     bench_parse_fi,
+    bench_validate,
+    bench_typecheck,
     bench_lower,
-    bench_project_end_to_end,
 );
 criterion_main!(benches);

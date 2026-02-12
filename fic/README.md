@@ -10,7 +10,7 @@ Download the pre-built binary from the `dist/` folder:
 
 ```bash
 # Download and extract
-tar -xzf dist/fic-0.4.0.tar.gz
+tar -xzf dist/fic-<version>.tar.gz
 
 # Move to a directory in your PATH
 sudo mv fic /usr/local/bin/
@@ -24,35 +24,25 @@ fic --version
 ### Usage
 
 ```bash
-# Compile and validate a Fiducia system specification (.fis)
-fic system.fis
-
-# Compile and validate a Fiducia program implementation (.fi)
-fic eth_outer.fi
-
-# Compile a project directory (one .fis + multiple .fi files)
+# Compile a project directory (one .fis + .fi files per PD)
 fic path/to/project/
 
-# Generate SDF (System Description File) XML from .fis
-fic system.fis --emit=sdf -o app.system
+# Generate SDF (System Description File) XML from a project
+fic path/to/project/ --emit=sdf -o app.system
 
 # Dump the parsed AST as JSON
-fic system.fis --emit=ast
-fic eth_outer.fi --emit=ast
 fic path/to/project/ --emit=ast
-fic system.fis --emit=ast -o ast.json
+fic path/to/project/ --emit=ast -o ast.json
 
 # Help manual
 fic -h
 ```
 
-The compiler accepts three input types:
+The compiler takes a project directory as input. A project directory contains exactly one `.fis` file (system specification) and one `.fi` file per protection domain (filename = PD name).
 
 | Input | Description |
 |-------|-------------|
-| `file.fis` | Parse and validate a system specification |
-| `file.fi` | Parse and validate a PD implementation |
-| `directory/` | Parse all files as a project (one `.fis` + `.fi` per PD, filename = PD name) |
+| `directory/` | Parse, validate, and typecheck a project (one `.fis` + `.fi` per PD) |
 
 ---
 
@@ -106,16 +96,14 @@ cargo update
 
 ```bash
 # Use cargo run
-cargo run -- tests/system_1.fis
-cargo run -- tests/system_1.fis --emit=sdf
-cargo run -- tests/system_1.fis --emit=ast
-cargo run -- tests/program_1.fi
 cargo run -- tests/datadiode/
+cargo run -- tests/datadiode/ --emit=sdf
+cargo run -- tests/datadiode/ --emit=ast
 
 # Or use fic after installing
 cargo install --path .
-fic tests/system_1.fis --emit=sdf
 fic tests/datadiode/
+fic tests/datadiode/ --emit=sdf -o hello.system
 ```
 
 ### Testing
@@ -145,7 +133,7 @@ cargo bench
 
 # Run a specific benchmark
 cargo bench -- "parse .fis"
-cargo bench -- "project end-to-end"
+cargo bench -- "validate"
 
 # Compare against a previous run (criterion tracks history automatically)
 cargo bench
@@ -182,9 +170,8 @@ fic/
 ├── Cargo.toml              # Project configuration and dependencies
 ├── Cargo.lock              # Locked dependency versions
 ├── src/
-│   ├── main.rs             # CLI entry point
+│   ├── main.rs             # CLI entry point (project discovery, compilation pipeline)
 │   ├── lib.rs              # Library root
-│   ├── project.rs          # Project-level compilation (directory → unified AST)
 │   ├── parser/             # Winnow-based parsers (modular structure)
 │   │   ├── mod.rs          # Parser module entry point
 │   │   ├── ast.rs          # AST type definitions (System, Program, Project)
@@ -194,8 +181,9 @@ fic/
 │   │   ├── lexer.rs        # Shared lexer (keywords, tokens, comments)
 │   │   ├── system.rs       # Grammar rules for .fis files
 │   │   ├── program.rs      # Grammar rules for .fi files
-│   │   ├── allocator.rs    # Virtual address and channel ID allocators
-│   │   └── validate.rs     # Cross-reference and semantic validation
+│   │   └── allocator.rs    # Virtual address and channel ID allocators
+│   ├── validate.rs         # Cross-reference and semantic validation
+│   ├── typecheck.rs        # Information flow type checking pass
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
 │   ├── lower.rs            # Lowering pass (AST → System IR)
 │   └── xml.rs              # SDF XML generation
@@ -249,10 +237,11 @@ Run `cargo bench` to measure time and peak heap memory for each pipeline stage. 
 
 | Stage | Time | Peak heap |
 |-------|------|-----------|
-| parse .fis | 3.9 µs | 2.7 KB |
+| parse .fis | 3.8 µs | 2.7 KB |
 | parse .fi (3 files) | 3.6 µs | 0.8 KB |
+| validate | 280 ns | 0.5 KB |
+| typecheck | 179 ns | 0.3 KB |
 | lower | 422 ns | 1.3 KB |
-| project end-to-end | 50.7 µs | 8.1 KB |
 
 ### Version History
 

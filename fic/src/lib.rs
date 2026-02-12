@@ -18,14 +18,14 @@
 //! System = driver ||| app;
 //! "#;
 //!
-//! let system = fic::parser::parse(input).unwrap();
+//! let system = fic::parser::parse_system(input).unwrap();
 //! assert_eq!(system.declarations.len(), 5);
 //! ```
 //!
 //! Lower to SDF IR and inspect:
 //!
 //! ```
-//! let system = fic::parser::parse("MemoryRegion buf(0x1000);").unwrap();
+//! let system = fic::parser::parse_system("MemoryRegion buf(0x1000);").unwrap();
 //! let sdf = fic::lower::lower(&system);
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.memory_regions[0].name, "buf");
@@ -48,8 +48,9 @@
 
 pub mod lower;
 pub mod parser;
-pub mod project;
 pub mod sdf;
+pub mod typecheck;
+pub mod validate;
 pub mod xml;
 
 pub use parser::allocator::{ChannelIdAllocator, SystemVAddrAllocator};

@@ -21,13 +21,16 @@ use super::infoflow::SecurityLabel;
 /// Produced by [`super::system::parse`].
 ///
 /// ```
-/// let system = fic::parser::parse("ProtectionDomain pd1(100);").unwrap();
+/// let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
 /// assert_eq!(system.declarations.len(), 1);
 /// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct System {
     /// The ordered list of declarations in the system file.
     pub declarations: Vec<Declaration>,
+    /// Source filename (set after parsing, used for diagnostics).
+    #[serde(skip)]
+    pub filename: String,
 }
 
 /// A top-level declaration in a `.fis` file.
@@ -54,7 +57,7 @@ pub enum Declaration {
 /// Syntax: `[High|Low] MemoryRegion name(size [, page_size] [, phys_addr]);`
 ///
 /// ```
-/// let sys = fic::parser::parse("High MemoryRegion secret(0x200000, 0x200000);").unwrap();
+/// let sys = fic::parser::parse_system("High MemoryRegion secret(0x200000, 0x200000);").unwrap();
 /// if let fic::parser::Declaration::MemoryRegion(mr) = &sys.declarations[0] {
 ///     assert_eq!(mr.name, "secret");
 ///     assert_eq!(mr.security_label, fic::parser::SecurityLabel::High);
@@ -81,7 +84,7 @@ pub struct MemoryRegionDecl {
 /// Syntax: `ProtectionDomain name(priority [, irq] [, budget [, period]]);`
 ///
 /// ```
-/// let sys = fic::parser::parse("ProtectionDomain driver(200, 33);").unwrap();
+/// let sys = fic::parser::parse_system("ProtectionDomain driver(200, 33);").unwrap();
 /// if let fic::parser::Declaration::ProtectionDomain(pd) = &sys.declarations[0] {
 ///     assert_eq!(pd.name, "driver");
 ///     assert_eq!(pd.priority, 200);
@@ -111,7 +114,7 @@ pub struct ProtectionDomainDecl {
 /// - Async: `[Async] Chan name = pd_a (<-> | -->) pd_b;`
 ///
 /// ```
-/// let sys = fic::parser::parse("Chan ch = a <-> b;").unwrap();
+/// let sys = fic::parser::parse_system("Chan ch = a <-> b;").unwrap();
 /// if let fic::parser::Declaration::Channel(ch) = &sys.declarations[0] {
 ///     assert_eq!(ch.kind, fic::parser::ChannelKind::AsyncBi);
 ///     assert_eq!(ch.pd_a, "a");
@@ -176,7 +179,7 @@ pub struct SystemDecl {
 
 /// A parsed project — one `.fis` system description plus per-PD `.fi` programs.
 ///
-/// Produced by [`crate::project::parse_project`].
+/// Produced by the project compilation pipeline in `main.rs`.
 #[derive(Debug, Clone, Serialize)]
 pub struct Project {
     /// The system description AST.
@@ -216,6 +219,9 @@ pub struct Program {
     pub mappings: Vec<MappingDecl>,
     /// Global variable declarations.
     pub vars: Vec<VarDecl>,
+    /// Source filename (set after parsing, used for diagnostics).
+    #[serde(skip)]
+    pub filename: String,
     // TODO Phase 2: events and process blocks
 }
 

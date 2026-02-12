@@ -14,7 +14,7 @@
 //! System = driver ||| app;
 //! "#;
 //!
-//! let system = fic::parser::parse(input).unwrap();
+//! let system = fic::parser::parse_system(input).unwrap();
 //! assert_eq!(system.declarations.len(), 5);
 //! ```
 
@@ -248,7 +248,10 @@ fn declaration<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<D
 pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
     let full_input: &str = input;
     terminated(repeat(0.., declaration(full_input)), eof)
-        .map(|declarations| System { declarations })
+        .map(|declarations| System {
+            declarations,
+            filename: String::new(),
+        })
         .parse_next(input)
 }
 
@@ -260,12 +263,12 @@ pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
 /// # Examples
 ///
 /// ```
-/// let system = fic::parser::parse("ProtectionDomain pd1(100);").unwrap();
+/// let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
 /// assert_eq!(system.declarations.len(), 1);
 /// ```
 ///
 /// ```
-/// let result = fic::parser::parse("not valid syntax;");
+/// let result = fic::parser::parse_system("not valid syntax;");
 /// assert!(result.is_err());
 /// ```
 pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
@@ -345,7 +348,10 @@ pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
     }
 
     if errors.is_empty() {
-        Ok(System { declarations })
+        Ok(System {
+            declarations,
+            filename: String::new(),
+        })
     } else {
         Err(errors)
     }

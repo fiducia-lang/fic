@@ -14,14 +14,13 @@
 //! - [`system`]: Grammar rules for `.fis` files
 //! - [`program`]: Grammar rules for `.fi` files
 //! - [`error`]: Parse error diagnostics with source-annotated rendering
-//! - [`validate`]: Cross-reference and semantic validation
 //!
 //! # Examples
 //!
 //! Parse a system description (`.fis`):
 //!
 //! ```
-//! let system = fic::parser::parse("ProtectionDomain pd1(100);").unwrap();
+//! let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
 //! assert_eq!(system.declarations.len(), 1);
 //! ```
 //!
@@ -40,7 +39,6 @@ pub mod infoflow;
 pub mod lexer;
 pub mod program;
 pub mod system;
-pub mod validate;
 
 // Re-export commonly used types
 pub use ast::{
@@ -55,4 +53,4 @@ pub use infoflow::SecurityLabel;
 pub use error::ParseError;
 // Re-export parse functions
 pub use program::parse as parse_program;
-pub use system::parse;
+pub use system::parse as parse_system;

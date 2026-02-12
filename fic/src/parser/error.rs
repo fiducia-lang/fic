@@ -14,18 +14,31 @@ use winnow::error::ContextError;
 pub struct ParseError {
     message: String,
     span: std::ops::Range<usize>,
-    input: String,
+    input: Option<String>,
     filename: Option<String>,
 }
 
 impl ParseError {
-    /// Create a `ParseError` with a pre-computed byte span (used by the recovery loop).
+    /// Create a `ParseError` with source text for rich snippet rendering.
     pub fn new(message: String, span: std::ops::Range<usize>, input: String) -> Self {
         Self {
             message,
             span,
-            input,
+            input: Some(input),
             filename: None,
+        }
+    }
+
+    /// Create a `ParseError` without source text (for validate/typecheck).
+    ///
+    /// Call [`resolve_source`](Self::resolve_source) later to load source
+    /// from the file for rich rendering.
+    pub fn at(message: String, span: std::ops::Range<usize>, filename: String) -> Self {
+        Self {
+            message,
+            span,
+            input: None,
+            filename: Some(filename),
         }
     }
 
@@ -37,7 +50,7 @@ impl ParseError {
         Self {
             message,
             span,
-            input,
+            input: Some(input),
             filename: None,
         }
     }
@@ -46,6 +59,16 @@ impl ParseError {
     pub fn with_filename(mut self, filename: impl Into<String>) -> Self {
         self.filename = Some(filename.into());
         self
+    }
+
+    /// Load source text from the file on disk for rich snippet rendering.
+    pub fn resolve_source(&mut self) {
+        if self.input.is_some() {
+            return;
+        }
+        if let Some(ref filename) = self.filename {
+            self.input = std::fs::read_to_string(filename).ok();
+        }
     }
 }
 
@@ -57,7 +80,15 @@ impl std::fmt::Display for ParseError {
             &self.message
         };
 
-        let mut snippet = Snippet::source(&self.input)
+        let Some(ref input) = self.input else {
+            // No source — render title only with filename
+            if let Some(ref filename) = self.filename {
+                return write!(f, "error: {title}\n --> {filename}");
+            }
+            return write!(f, "error: {title}");
+        };
+
+        let mut snippet = Snippet::source(input)
             .fold(true)
             .annotation(AnnotationKind::Primary.span(self.span.clone()));
 

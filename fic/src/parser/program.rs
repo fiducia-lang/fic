@@ -92,13 +92,14 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                     .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
                 cached: opt(preceded((ws, ",", ws), bool_literal)).map(std::option::Option::unwrap_or_default),
 
-                _: cut_err((ws, ')', ws, ';', ws))
+                _: cut_err((ws, ')', ws, ';'))
                     .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
                 span: "".value(0..0usize),
             }
         }
         .parse_next(input)?;
         decl.span = start..(full_input.len() - input.len());
+        let _ = ws.parse_next(input);
         Ok(decl)
     }
 }
@@ -150,6 +151,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
                 imports,
                 mappings,
                 vars: Vec::new(),
+                filename: String::new(),
             }
         })
         .parse_next(input)
@@ -224,6 +226,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
             imports,
             mappings,
             vars: Vec::new(),
+            filename: String::new(),
         })
     } else {
         Err(errors)

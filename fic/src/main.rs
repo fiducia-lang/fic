@@ -94,7 +94,7 @@ fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     Ok((fis_files.remove(0), fi_files))
 }
 
-/// Parse all `.fi` files into PD programs with filename/source attached.
+/// Parse all `.fi` files into PD programs with filename attached.
 fn parse_programs(fi_files: &[PathBuf]) -> Result<Vec<PdProgram>> {
     let mut programs = Vec::new();
 
@@ -115,7 +115,6 @@ fn parse_programs(fi_files: &[PathBuf]) -> Result<Vec<PdProgram>> {
         })?;
 
         program.filename = fi_filename;
-        program.source = content;
         programs.push(PdProgram { pd_name, program });
     }
 
@@ -128,9 +127,12 @@ trait IntoResult {
 }
 
 impl IntoResult for Vec<fic::parser::ParseError> {
-    fn into_result(self) -> Result<()> {
+    fn into_result(mut self) -> Result<()> {
         if self.is_empty() {
             return Ok(());
+        }
+        for e in &mut self {
+            e.resolve_source();
         }
         let msg: String = self.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
         Err(anyhow::anyhow!("{msg}"))
@@ -148,7 +150,6 @@ fn parse(dir: &Path) -> Result<Project> {
         anyhow::anyhow!("{}", format_parse_errors(&errors, &fis_filename))
     })?;
     system.filename = fis_filename;
-    system.source = fis_content;
 
     let programs = parse_programs(&fi_files)?;
     eprintln!("  Parsed 1 system + {} program files", fi_files.len());

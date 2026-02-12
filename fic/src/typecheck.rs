@@ -33,17 +33,14 @@ pub fn typecheck(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
             };
 
             if !mr.security_label.flows_to(&mapping.security_label) {
-                errors.push(
-                    ParseError::new(
-                        format!(
-                            "information flow violation: {} memory region '{}' is accessed through {} mapping '{}'",
-                            mr.security_label, mr.name, mapping.security_label, mapping.name
-                        ),
-                        mapping.span.clone(),
-                        pd.program.source.clone(),
-                    )
-                    .with_filename(&pd.program.filename),
-                );
+                errors.push(ParseError::at(
+                    format!(
+                        "information flow violation: {} memory region '{}' is accessed through {} mapping '{}'",
+                        mr.security_label, mr.name, mapping.security_label, mapping.name
+                    ),
+                    mapping.span.clone(),
+                    pd.program.filename.clone(),
+                ));
             }
         }
     }
@@ -59,14 +56,12 @@ mod tests {
     fn parsed_system(input: &str) -> System {
         let mut system = parse_system(input).unwrap();
         system.filename = "test.fis".to_owned();
-        system.source = input.to_owned();
         system
     }
 
     fn parsed_pd(input: &str) -> PdProgram {
         let mut program = parse_program(input).unwrap();
         program.filename = "test.fi".to_owned();
-        program.source = input.to_owned();
         PdProgram {
             pd_name: "pd1".to_owned(),
             program,

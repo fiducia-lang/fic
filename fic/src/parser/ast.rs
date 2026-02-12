@@ -31,9 +31,6 @@ pub struct System {
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
-    /// Source text (set after parsing, used for diagnostics).
-    #[serde(skip)]
-    pub source: String,
 }
 
 /// A top-level declaration in a `.fis` file.
@@ -225,9 +222,6 @@ pub struct Program {
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
-    /// Source text (set after parsing, used for diagnostics).
-    #[serde(skip)]
-    pub source: String,
     // TODO Phase 2: events and process blocks
 }
 

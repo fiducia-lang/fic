@@ -13,6 +13,38 @@ use crate::parser::error::{Diagnostic, Diagnostics};
 /// through a `Low` mapping, which would leak confidential data.
 ///
 /// Missing MR references are skipped (already caught by [`crate::validate`]).
+///
+/// # Examples
+///
+/// Matching labels pass:
+///
+/// ```
+/// use fic::parser::{parse_system, parse_program};
+/// use fic::parser::ast::PdProgram;
+/// use fic::typecheck::typecheck;
+///
+/// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();
+/// let mut program = parse_program(r#"High Mapping m(secret, "rw");"#).unwrap();
+/// program.filename = "test.fi".into();
+/// let pd = PdProgram { pd_name: "pd1".into(), program };
+/// let diagnostics = typecheck(&system, &[pd]);
+/// assert!(diagnostics.is_empty());
+/// ```
+///
+/// Downward flow (High MR through Low mapping) is rejected:
+///
+/// ```
+/// use fic::parser::{parse_system, parse_program};
+/// use fic::parser::ast::PdProgram;
+/// use fic::typecheck::typecheck;
+///
+/// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();
+/// let mut program = parse_program(r#"Low Mapping m(secret, "rw");"#).unwrap();
+/// program.filename = "test.fi".into();
+/// let pd = PdProgram { pd_name: "pd1".into(), program };
+/// let diagnostics = typecheck(&system, &[pd]);
+/// assert!(!diagnostics.is_empty());
+/// ```
 pub fn typecheck(system: &System, programs: &[PdProgram]) -> Diagnostics {
     let mut errors = Vec::new();
 

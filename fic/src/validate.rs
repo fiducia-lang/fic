@@ -19,6 +19,31 @@ use crate::parser::error::{Diagnostic, Diagnostics};
 ///
 /// Checks channels/system declarations in the `.fis` against declared PDs,
 /// and mapping declarations in `.fi` files against declared memory regions.
+/// Also allocates virtual addresses for mappings that omit them.
+///
+/// # Examples
+///
+/// ```
+/// use fic::parser::{parse_system, parse_program};
+/// use fic::parser::ast::PdProgram;
+/// use fic::validate::validate;
+///
+/// let system = parse_system("ProtectionDomain pd1(100);").unwrap();
+/// let diagnostics = validate(&system, &mut []);
+/// assert!(diagnostics.is_empty());
+/// ```
+///
+/// Undeclared references produce diagnostics:
+///
+/// ```
+/// use fic::parser::{parse_system, parse_program};
+/// use fic::parser::ast::PdProgram;
+/// use fic::validate::validate;
+///
+/// let system = parse_system("Chan ch = pd1 <-> pd2;").unwrap();
+/// let diagnostics = validate(&system, &mut []);
+/// assert!(!diagnostics.is_empty());
+/// ```
 pub fn validate(system: &System, programs: &mut [PdProgram]) -> Diagnostics {
     let mut errors = Vec::new();
 
@@ -87,6 +112,10 @@ pub fn validate(system: &System, programs: &mut [PdProgram]) -> Diagnostics {
     Diagnostics(errors)
 }
 
+/// Validate mappings in a single PD program against declared memory regions.
+///
+/// Checks that each mapping references a declared MR, that explicit virtual
+/// addresses are page-aligned, allocates missing vaddrs, and detects overlaps.
 fn validate_mappings(
     pd_name: &str,
     program: &mut Program,
@@ -185,6 +214,7 @@ fn validate_mappings(
     check_vaddr_overlaps(pd_name, program, &ranges, errors);
 }
 
+/// Report an error for each mapping whose vaddr range overlaps an earlier one.
 fn check_vaddr_overlaps(
     pd_name: &str,
     program: &Program,

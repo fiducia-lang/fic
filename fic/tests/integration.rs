@@ -70,7 +70,7 @@ fn test_project_compile() {
     );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("parsed successfully"), "Missing success message");
+    assert!(stdout.contains("compiled successfully"), "Missing success message");
     assert!(stdout.contains("PD dd"), "Missing PD dd");
     assert!(stdout.contains("PD eth_inner"), "Missing PD eth_inner");
     assert!(stdout.contains("PD eth_outer"), "Missing PD eth_outer");

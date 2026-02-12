@@ -11,7 +11,7 @@ use std::path::Path;
 use std::collections::HashMap;
 
 use crate::parser::validate::{self, SourceFile};
-use crate::parser::{parse, parse_program, PdProgram, Project};
+use crate::parser::{parse_system, parse_program, PdProgram, Project};
 
 /// Errors that can occur during project parsing.
 #[derive(Debug)]
@@ -108,7 +108,7 @@ pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
 
     let fis_filename = fis_path.display().to_string();
 
-    let system = match parse(&fis_content) {
+    let system = match parse_system(&fis_content) {
         Ok(system) => Some(system),
         Err(parse_errors) => {
             errors.push(ProjectError::Parse {

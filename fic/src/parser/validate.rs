@@ -191,7 +191,7 @@ fn check_vaddr_overlaps(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{parse, parse_program};
+    use crate::parser::{parse_system, parse_program};
 
     fn sys_source(content: &str) -> SourceFile {
         SourceFile {
@@ -216,7 +216,7 @@ ProtectionDomain pd2(200);
 Chan ch = pd1 <-> pd2;
 System = pd1 ||| pd2;
 "#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let errors = validate(&system, &sys_source(sys_input), &HashMap::new());
         assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
     }
@@ -227,7 +227,7 @@ System = pd1 ||| pd2;
 ProtectionDomain pd1(100);
 Chan ch = pd1 <-> missing;
 "#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let errors = validate(&system, &sys_source(sys_input), &HashMap::new());
         assert_eq!(errors.len(), 1);
         assert!(errors[0].to_string().contains("missing"));
@@ -240,7 +240,7 @@ Chan ch = pd1 <-> missing;
 ProtectionDomain pd1(100);
 System = pd1 ||| ghost;
 "#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let errors = validate(&system, &sys_source(sys_input), &HashMap::new());
         assert_eq!(errors.len(), 1);
         assert!(errors[0].to_string().contains("ghost"));
@@ -252,7 +252,7 @@ System = pd1 ||| ghost;
 ProtectionDomain pd1(100);
 "#;
         let prog_input = r#"Mapping m(nonexistent, "rw");"#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let program = parse_program(prog_input).unwrap();
         let mut programs = HashMap::new();
         programs.insert("pd1".to_owned(), (program, prog_source(prog_input)));
@@ -265,7 +265,7 @@ ProtectionDomain pd1(100);
     fn test_mapping_vaddr_not_aligned() {
         let sys_input = "MemoryRegion buf(0x1000);";
         let prog_input = r#"Mapping m(buf, 0x1001, "rw");"#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let program = parse_program(prog_input).unwrap();
         let mut programs = HashMap::new();
         programs.insert("pd1".to_owned(), (program, prog_source(prog_input)));
@@ -284,7 +284,7 @@ MemoryRegion mr2(0x2000);
 Mapping m1(mr1, 0x1000, "rw");
 Mapping m2(mr2, 0x2000, "rw");
 "#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let program = parse_program(prog_input).unwrap();
         let mut programs = HashMap::new();
         programs.insert("pd1".to_owned(), (program, prog_source(prog_input)));
@@ -303,7 +303,7 @@ MemoryRegion mr2(0x1000);
 Mapping m1(mr1, 0x1000, "rw");
 Mapping m2(mr2, 0x2000, "rw");
 "#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let program = parse_program(prog_input).unwrap();
         let mut programs = HashMap::new();
         programs.insert("pd1".to_owned(), (program, prog_source(prog_input)));

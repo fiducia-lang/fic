@@ -3,7 +3,7 @@
 //! These tests verify the entire parsing pipeline works correctly
 //! by parsing all fixture files in tests/ui/
 
-use fic::parser::{parse, parse_program};
+use fic::parser::{parse_system, parse_program};
 use fic::project::parse_project;
 use std::fs;
 use std::path::Path;
@@ -114,7 +114,7 @@ fn test_all_fis_fixtures_parse() {
             let content = fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("Failed to read {}: {}", filename, e));
 
-            let result = parse(&content);
+            let result = parse_system(&content);
             assert!(
                 result.is_ok(),
                 "Failed to parse {}: {}",

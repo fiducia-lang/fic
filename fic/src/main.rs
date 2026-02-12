@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::lower;
-use fic::parser::{parse, parse_program, Declaration, System};
+use fic::parser::{parse_system, parse_program, Declaration, System};
 use fic::project::parse_project;
 use fic::xml::write_system_xml;
 use serde::Serialize;
@@ -74,7 +74,7 @@ fn compile_fis(input_file: &Path) -> Result<()> {
         .with_context(|| format!("Failed to read input file: {}", input_file.display()))?;
 
     let filename = input_file.display().to_string();
-    let program = parse(&content).map_err(|errors| {
+    let program = parse_system(&content).map_err(|errors| {
         let msg: String = errors
             .into_iter()
             .map(|e| e.with_filename(&filename).to_string())
@@ -158,7 +158,7 @@ fn fi2sdf(input_file: &Path, output_file: Option<&PathBuf>) -> Result<()> {
         .with_context(|| format!("Failed to read input file: {}", input_file.display()))?;
 
     let filename = input_file.display().to_string();
-    let program = parse(&content).map_err(|errors| {
+    let program = parse_system(&content).map_err(|errors| {
         let msg: String = errors
             .into_iter()
             .map(|e| e.with_filename(&filename).to_string())
@@ -221,7 +221,7 @@ fn main() -> Result<()> {
                 let content = fs::read_to_string(input)
                     .with_context(|| format!("Failed to read input file: {}", input.display()))?;
                 let filename = input.display().to_string();
-                let system = parse(&content).map_err(|errors| {
+                let system = parse_system(&content).map_err(|errors| {
                     let msg: String = errors
                         .into_iter()
                         .map(|e| e.with_filename(&filename).to_string())

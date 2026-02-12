@@ -1,6 +1,6 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use fic::lower::lower;
-use fic::parser::{parse, parse_program};
+use fic::parser::{parse_system, parse_program};
 use fic::project::parse_project;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs;
@@ -67,14 +67,14 @@ fn bench_parse_fis(c: &mut Criterion) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode/datadiode.fis");
     let input = fs::read_to_string(&path).unwrap();
 
-    let (_, peak) = measure_memory(|| parse(&input).unwrap());
+    let (_, peak) = measure_memory(|| parse_system(&input).unwrap());
     println!(
         "parse .fis            peak heap: {peak} bytes ({:.1} KB)",
         peak as f64 / 1024.0
     );
 
     c.bench_function("parse .fis (datadiode)", |b| {
-        b.iter(|| parse(black_box(&input)).unwrap());
+        b.iter(|| parse_system(black_box(&input)).unwrap());
     });
 }
 
@@ -114,7 +114,7 @@ fn bench_parse_fi(c: &mut Criterion) {
 fn bench_lower(c: &mut Criterion) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode/datadiode.fis");
     let input = fs::read_to_string(&path).unwrap();
-    let system = parse(&input).unwrap();
+    let system = parse_system(&input).unwrap();
 
     let (_, peak) = measure_memory(|| lower(&system));
     println!(

@@ -61,7 +61,7 @@ pub fn typecheck(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{parse, parse_program};
+    use crate::parser::{parse_system, parse_program};
 
     fn sys_source(content: &str) -> SourceFile {
         SourceFile {
@@ -81,7 +81,7 @@ mod tests {
     fn high_mr_low_mapping_is_error() {
         let sys_input = "High MemoryRegion secret(0x1000);";
         let prog_input = r#"Low Mapping m(secret, "rw");"#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let program = parse_program(prog_input).unwrap();
         let mut programs = HashMap::new();
         programs.insert("pd1".to_owned(), (program, prog_source(prog_input)));
@@ -95,7 +95,7 @@ mod tests {
     fn low_mr_high_mapping_is_ok() {
         let sys_input = "Low MemoryRegion buf(0x1000);";
         let prog_input = r#"High Mapping m(buf, "rw");"#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let program = parse_program(prog_input).unwrap();
         let mut programs = HashMap::new();
         programs.insert("pd1".to_owned(), (program, prog_source(prog_input)));
@@ -114,7 +114,7 @@ Low MemoryRegion public(0x1000);
 High Mapping m1(secret, "rw");
 Low Mapping m2(public, "rw");
 "#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let program = parse_program(prog_input).unwrap();
         let mut programs = HashMap::new();
         programs.insert("pd1".to_owned(), (program, prog_source(prog_input)));
@@ -127,7 +127,7 @@ Low Mapping m2(public, "rw");
     fn default_labels_are_ok() {
         let sys_input = "MemoryRegion buf(0x1000);";
         let prog_input = r#"Mapping m(buf, "rw");"#;
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
         let program = parse_program(prog_input).unwrap();
         let mut programs = HashMap::new();
         programs.insert("pd1".to_owned(), (program, prog_source(prog_input)));
@@ -139,7 +139,7 @@ Low Mapping m2(public, "rw");
     #[test]
     fn no_programs_no_errors() {
         let sys_input = "High MemoryRegion secret(0x1000);";
-        let system = parse(sys_input).unwrap();
+        let system = parse_system(sys_input).unwrap();
 
         let errors = typecheck(&system, &sys_source(sys_input), &HashMap::new());
         assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");

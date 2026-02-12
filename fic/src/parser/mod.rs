@@ -55,4 +55,4 @@ pub use infoflow::SecurityLabel;
 pub use error::ParseError;
 // Re-export parse functions
 pub use program::parse as parse_program;
-pub use system::parse;
+pub use system::parse as parse_system;

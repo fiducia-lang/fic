@@ -115,14 +115,14 @@ fn lower_channel(sdf: &mut SDF, allocator: &mut ChannelIdAllocator, decl: &Chann
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::parse;
+    use crate::parser::parse_system;
 
     #[test]
     fn test_lower_memory_region() {
         // Format: secLabel? MemoryRegion name(size (,pagesize)? (, physAddr)?);
         // Size 0xa000 with default page_size (0x1000) = 10 pages
         let input = "Low MemoryRegion mr1(0x1000);";
-        let program = parse(input).unwrap();
+        let program = parse_system(input).unwrap();
         let system = lower(&program);
 
         assert_eq!(system.memory_regions.len(), 1);
@@ -134,7 +134,7 @@ mod tests {
     fn test_lower_protection_domain() {
         // Format: ProtectionDomain name(priority, irq, budget, period);
         let input = "ProtectionDomain pd1(100, 32, 1000, 100000);";
-        let program = parse(input).unwrap();
+        let program = parse_system(input).unwrap();
         let system = lower(&program);
 
         assert_eq!(system.protection_domains.len(), 1);
@@ -151,7 +151,7 @@ ProtectionDomain pd1(100);
 ProtectionDomain pd2(200);
 Chan ch1 = pd1 <-> pd2;
 "#;
-        let program = parse(input).unwrap();
+        let program = parse_system(input).unwrap();
         let system = lower(&program);
 
         assert_eq!(system.protection_domains.len(), 2);
@@ -167,7 +167,7 @@ ProtectionDomain pd1(100);
 ProtectionDomain pd2(200);
 Sync Chan ch1 = pd1 --> pd2;
 "#;
-        let program = parse(input).unwrap();
+        let program = parse_system(input).unwrap();
         let system = lower(&program);
 
         assert_eq!(system.channels.len(), 1);

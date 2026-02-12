@@ -8,6 +8,7 @@
 //! - Virtual address ranges within a PD do not overlap
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::parser::ast::{Declaration, MemoryRegionDecl, PdProgram, Program, System};
 use crate::parser::error::ParseError;
@@ -92,7 +93,7 @@ fn validate_mappings(
     mr_names: &HashMap<&str, &MemoryRegionDecl>,
     errors: &mut Vec<ParseError>,
 ) {
-    let mut ranges: Vec<(u64, u64, String)> = Vec::new();
+    let mut ranges: Vec<(u64, u64, String, Range<usize>)> = Vec::new();
 
     for mapping in &program.mappings {
         let Some(mr) = mr_names.get(mapping.mem_region.as_str()) else {
@@ -121,7 +122,7 @@ fn validate_mappings(
 
             let size = mr.size.value();
             let start = vaddr.value();
-            ranges.push((start, start + size, mapping.name.clone()));
+            ranges.push((start, start + size, mapping.name.clone(), mapping.span.clone()));
         }
     }
 
@@ -131,21 +132,26 @@ fn validate_mappings(
 fn check_vaddr_overlaps(
     pd_name: &str,
     program: &Program,
-    ranges: &[(u64, u64, String)],
+    ranges: &[(u64, u64, String, Range<usize>)],
     errors: &mut Vec<ParseError>,
 ) {
-    for i in 0..ranges.len() {
-        for j in (i + 1)..ranges.len() {
-            let (a_start, a_end, ref a_name) = ranges[i];
-            let (b_start, b_end, ref b_name) = ranges[j];
-            if !(a_end <= b_start || b_end <= a_start) {
+    let mut reported = vec![false; ranges.len()];
+    for j in 1..ranges.len() {
+        for i in 0..j {
+            if reported[j] {
+                break;
+            }
+            let (a_start, a_end, ref a_name, _) = ranges[i];
+            let (b_start, b_end, ref b_name, ref b_span) = ranges[j];
+            if a_end > b_start && b_end > a_start {
                 errors.push(ParseError::at(
                     format!(
-                        "PD '{pd_name}': mapping '{a_name}' [{a_start:#x}..{a_end:#x}) overlaps with '{b_name}' [{b_start:#x}..{b_end:#x})"
+                        "PD '{pd_name}': mapping '{b_name}' [{b_start:#x}..{b_end:#x}) overlaps with mapping '{a_name}' [{a_start:#x}..{a_end:#x})"
                     ),
-                    0..1,
+                    b_span.clone(),
                     program.filename.clone(),
                 ));
+                reported[j] = true;
             }
         }
     }

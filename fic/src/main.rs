@@ -1,10 +1,10 @@
 //! Fiducia Compiler CLI
 
-use std::fs;
+use std::fs::{read_to_string, write, read_dir};
 use std::path::{Path, PathBuf};
-use std::process;
+use std::process::{exit};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, anyhow};
 use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
@@ -35,7 +35,7 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
     let json = serde_json::to_string_pretty(ast).context("Failed to serialize AST")?;
     match output {
         Some(path) => {
-            fs::write(path, &json)
+            write(path, &json)
                 .with_context(|| format!("Failed to write output file: {}", path.display()))?;
             println!("AST written to {}", path.display());
         }
@@ -47,7 +47,7 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
 /// Discover the single `.fis` and all `.fi` files in a Fiducia directory.
 fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     let entries =
-        fs::read_dir(dir).with_context(|| format!("failed to read directory {}", dir.display()))?;
+        read_dir(dir).with_context(|| format!("failed to read directory {}", dir.display()))?;
 
     let mut fis_files = Vec::new();
     let mut fi_files = Vec::new();
@@ -63,11 +63,11 @@ fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     }
 
     if fis_files.is_empty() {
-        anyhow::bail!("no .fis file found in Fiducia directory");
+        bail!("no .fis file found in Fiducia directory");
     }
     if fis_files.len() > 1 {
         let names: Vec<_> = fis_files.iter().map(|p| p.display().to_string()).collect();
-        anyhow::bail!("multiple .fis files found: {}", names.join(", "));
+        bail!("multiple .fis files found: {}", names.join(", "));
     }
 
     fi_files.sort();
@@ -78,17 +78,17 @@ fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
 fn parse(dir: &Path) -> Result<Fiducia> {
     let (fis_path, fi_files) = discover_files(dir)?;
 
-    let fis_content = fs::read_to_string(&fis_path)
+    let fis_content = read_to_string(&fis_path)
         .with_context(|| format!("failed to read {}", fis_path.display()))?;
     let fis_filename = fis_path.display().to_string();
     let mut system = parse_system(&fis_content)
-        .map_err(|errors| anyhow::anyhow!("{}", format_errors(&errors, &fis_filename)))?;
+        .map_err(|errors| anyhow!("{}", format_errors(&errors, &fis_filename)))?;
     system.filename = fis_filename;
 
     let mut programs = Vec::new();
 
     for fi_path in &fi_files {
-        let content = fs::read_to_string(fi_path)
+        let content = read_to_string(fi_path)
             .with_context(|| format!("failed to read {}", fi_path.display()))?;
 
         let pd_name = fi_path
@@ -100,7 +100,7 @@ fn parse(dir: &Path) -> Result<Fiducia> {
         let fi_filename = fi_path.display().to_string();
 
         let mut program = parse_program(&content)
-            .map_err(|errors| anyhow::anyhow!("{}", format_errors(&errors, &fi_filename)))?;
+            .map_err(|errors| anyhow!("{}", format_errors(&errors, &fi_filename)))?;
 
         program.filename = fi_filename;
         programs.push(PdProgram { pd_name, program });
@@ -129,11 +129,11 @@ fn main() -> Result<()> {
 
     let Some(input) = &cli.input else {
         Cli::command().print_help()?;
-        process::exit(0);
+        exit(0);
     };
 
     if !input.is_dir() {
-        anyhow::bail!(
+        bail!(
             "Input must be a Fiducia directory, got: {}",
             input.display()
         );
@@ -171,7 +171,7 @@ fn main() -> Result<()> {
         None => {
             compile(input)?;
         }
-        Some(other) => anyhow::bail!("Unknown emit type '{other}' (expected: ast, sdf)"),
+        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, sdf)"),
     }
 
     Ok(())

@@ -14,7 +14,6 @@
 //! - [`system`]: Grammar rules for `.fis` files
 //! - [`program`]: Grammar rules for `.fi` files
 //! - [`error`]: Parse error diagnostics with source-annotated rendering
-//! - [`validate`]: Cross-reference and semantic validation
 //!
 //! # Examples
 //!
@@ -40,7 +39,6 @@ pub mod infoflow;
 pub mod lexer;
 pub mod program;
 pub mod system;
-pub mod validate;
 
 // Re-export commonly used types
 pub use ast::{

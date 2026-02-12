@@ -9,8 +9,8 @@
 
 use std::collections::HashMap;
 
-use super::ast::{Declaration, Program, System};
-use super::error::ParseError;
+use crate::parser::ast::{Declaration, Program, System};
+use crate::parser::error::ParseError;
 
 /// A source file with its content and filename, used for error reporting.
 pub struct SourceFile {
@@ -34,7 +34,7 @@ pub fn validate(
 
     // Collect declared names
     let mut pd_names: Vec<&str> = Vec::new();
-    let mut mr_names: HashMap<&str, &super::ast::MemoryRegionDecl> = HashMap::new();
+    let mut mr_names: HashMap<&str, &crate::parser::ast::MemoryRegionDecl> = HashMap::new();
 
     for decl in &system.declarations {
         match decl {
@@ -112,7 +112,7 @@ fn validate_mappings(
     pd_name: &str,
     program: &Program,
     source: &SourceFile,
-    mr_names: &HashMap<&str, &super::ast::MemoryRegionDecl>,
+    mr_names: &HashMap<&str, &crate::parser::ast::MemoryRegionDecl>,
     errors: &mut Vec<ParseError>,
 ) {
     // Track mapped vaddr ranges for overlap detection

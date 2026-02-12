@@ -8,14 +8,14 @@ use std::collections::HashMap;
 
 use crate::parser::ast::{Declaration, Program, System};
 use crate::parser::error::ParseError;
-use crate::parser::validate::SourceFile;
+use crate::validate::SourceFile;
 
 /// Check information flow constraints across a project.
 ///
 /// Detects illegal downward flows where a `High` memory region is accessed
 /// through a `Low` mapping, which would leak confidential data.
 ///
-/// Missing MR references are skipped (already caught by [`crate::parser::validate`]).
+/// Missing MR references are skipped (already caught by [`crate::validate`]).
 #[allow(clippy::implicit_hasher)]
 pub fn typecheck(
     system: &System,

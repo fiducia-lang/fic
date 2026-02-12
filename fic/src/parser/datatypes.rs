@@ -4,7 +4,7 @@
 //! (primitive types, pointers, structs).
 
 use serde::{Deserialize, Serialize, Serializer};
-use std::fmt;
+use std::fmt::{self, Display, Formatter};
 
 // ============================================================================
 // Address Type
@@ -141,8 +141,8 @@ impl PartialEq<PageSize> for Address {
     }
 }
 
-impl fmt::Display for PageSize {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for PageSize {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             PageSize::Small => write!(f, "4KiB"),
             PageSize::Large => write!(f, "2MiB"),
@@ -216,8 +216,8 @@ impl Permission {
     }
 }
 
-impl fmt::Display for Address {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for Address {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{:#x}", self.0)
     }
 }
@@ -294,8 +294,8 @@ impl PrimitiveType {
     }
 }
 
-impl fmt::Display for PrimitiveType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for PrimitiveType {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             PrimitiveType::Int => write!(f, "int"),
             PrimitiveType::Int8 => write!(f, "int8"),
@@ -339,8 +339,8 @@ impl Type {
     }
 }
 
-impl fmt::Display for Type {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for Type {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Type::Primitive(prim) => write!(f, "{prim}"),
             Type::Pointer(inner) => write!(f, "ptr<{inner}>"),

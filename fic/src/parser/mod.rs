@@ -13,7 +13,7 @@
 //! - [`lexer`]: Shared lexer primitives (keywords, tokens, identifiers, comments)
 //! - [`system`]: Grammar rules for `.fis` files
 //! - [`program`]: Grammar rules for `.fi` files
-//! - [`error`]: Parse error diagnostics with source-annotated rendering
+//! - [`crate::error`]: Compiler diagnostics with source-annotated rendering
 //!
 //! # Examples
 //!
@@ -34,7 +34,6 @@
 pub mod allocator;
 pub mod ast;
 pub mod datatypes;
-pub mod error;
 pub mod infoflow;
 pub mod lexer;
 pub mod program;
@@ -49,8 +48,8 @@ pub use ast::{
 pub use datatypes::{Address, PageSize, Permission};
 // Re-export SecurityLabel type
 pub use infoflow::SecurityLabel;
-// Re-export error types
-pub use error::{format_errors, Diagnostic, Diagnostics};
+// Re-export error types (from crate::error)
+pub use crate::error::{format_errors, Diagnostic, Diagnostics};
 // Re-export parse functions
 pub use program::parse as parse_program;
 pub use system::parse as parse_system;

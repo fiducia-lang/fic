@@ -24,7 +24,7 @@ use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use super::datatypes::{Address, PageSize};
-use super::error::Diagnostic;
+use crate::error::Diagnostic;
 use super::infoflow::SecurityLabel;
 
 use super::ast::{

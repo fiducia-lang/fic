@@ -5,7 +5,7 @@
 //! level (downward flow). Runs after validation, before lowering.
 
 use crate::parser::ast::{Declaration, PdProgram, System};
-use crate::parser::error::{Diagnostic, Diagnostics};
+use crate::error::{Diagnostic, Diagnostics};
 
 /// Check information flow constraints across a project.
 ///

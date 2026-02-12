@@ -46,6 +46,7 @@
 
 #![warn(missing_docs)]
 
+pub mod error;
 pub mod lower;
 pub mod parser;
 pub mod sdf;

@@ -1,7 +1,8 @@
-//! Error types for Fiducia compiler diagnostics.
+//! Compiler diagnostic types for the Fiducia language.
 //!
-//! Converts winnow parse errors into [`annotate-snippets`](https://docs.rs/annotate-snippets)
-//! rendered diagnostics with source context and highlighted spans.
+//! Provides [`Diagnostic`] (a single error with source context) and [`Diagnostics`]
+//! (a collection that implements [`std::error::Error`] for use with `anyhow`).
+//! Renders rustc-style diagnostics via [`annotate-snippets`](https://docs.rs/annotate-snippets).
 
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 use winnow::error::ContextError;

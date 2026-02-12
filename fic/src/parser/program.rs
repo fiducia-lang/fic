@@ -27,7 +27,7 @@ use winnow::prelude::*;
 
 use super::ast::{Import, MappingDecl, Program};
 use super::datatypes::{Address, Permission};
-use super::error::Diagnostic;
+use crate::error::Diagnostic;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{

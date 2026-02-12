@@ -68,9 +68,7 @@ pub fn validate(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
             for (name, offset) in &sys.pds {
                 if !pd_names.contains(&name.as_str()) {
                     errors.push(ParseError::at(
-                        format!(
-                            "system composition: protection domain '{name}' is not declared"
-                        ),
+                        format!("system composition: protection domain '{name}' is not declared"),
                         *offset..*offset + name.len(),
                         system.filename.clone(),
                     ));
@@ -122,7 +120,12 @@ fn validate_mappings(
 
             let size = mr.size.value();
             let start = vaddr.value();
-            ranges.push((start, start + size, mapping.name.clone(), mapping.span.clone()));
+            ranges.push((
+                start,
+                start + size,
+                mapping.name.clone(),
+                mapping.span.clone(),
+            ));
         }
     }
 

@@ -3,11 +3,9 @@
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::lower;
-use fic::parser::{
-    parse_program, parse_system, Declaration, PdProgram, Project, System,
-};
-use fic::validate::validate;
+use fic::parser::{parse_program, parse_system, Declaration, PdProgram, Project, System};
 use fic::typecheck::typecheck;
+use fic::validate::validate;
 use fic::xml::write_system_xml;
 use serde::Serialize;
 use std::fs;
@@ -66,8 +64,8 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
 
 /// Discover the single `.fis` and all `.fi` files in a project directory.
 fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
-    let entries = fs::read_dir(dir)
-        .with_context(|| format!("failed to read directory {}", dir.display()))?;
+    let entries =
+        fs::read_dir(dir).with_context(|| format!("failed to read directory {}", dir.display()))?;
 
     let mut fis_files = Vec::new();
     let mut fi_files = Vec::new();
@@ -110,9 +108,8 @@ fn parse_programs(fi_files: &[PathBuf]) -> Result<Vec<PdProgram>> {
 
         let fi_filename = fi_path.display().to_string();
 
-        let mut program = parse_program(&content).map_err(|errors| {
-            anyhow::anyhow!("{}", format_parse_errors(&errors, &fi_filename))
-        })?;
+        let mut program = parse_program(&content)
+            .map_err(|errors| anyhow::anyhow!("{}", format_parse_errors(&errors, &fi_filename)))?;
 
         program.filename = fi_filename;
         programs.push(PdProgram { pd_name, program });
@@ -134,7 +131,11 @@ impl IntoResult for Vec<fic::parser::ParseError> {
         for e in &mut self {
             e.resolve_source();
         }
-        let msg: String = self.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+        let msg: String = self
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
         Err(anyhow::anyhow!("{msg}"))
     }
 }
@@ -146,9 +147,8 @@ fn parse(dir: &Path) -> Result<Project> {
     let fis_content = fs::read_to_string(&fis_path)
         .with_context(|| format!("failed to read {}", fis_path.display()))?;
     let fis_filename = fis_path.display().to_string();
-    let mut system = parse_system(&fis_content).map_err(|errors| {
-        anyhow::anyhow!("{}", format_parse_errors(&errors, &fis_filename))
-    })?;
+    let mut system = parse_system(&fis_content)
+        .map_err(|errors| anyhow::anyhow!("{}", format_parse_errors(&errors, &fis_filename)))?;
     system.filename = fis_filename;
 
     let programs = parse_programs(&fi_files)?;

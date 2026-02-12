@@ -190,5 +190,5 @@ cargo build --release
 ls -lh target/release/fic
 
 # Create package
-tar -czf fic-0.4.0.tar.gz -C target/release fic
+tar -czf fic-<version>.tar.gz -C target/release fic
 ```

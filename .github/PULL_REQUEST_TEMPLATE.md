@@ -13,8 +13,14 @@ Compile times (macOS, Apple Silicon):
 | Incremental release (single file touch) | |
 | `cargo test` (build + run) | |
 
-<!-- Optional: runtime benchmarks on tests/datadiode/ or other fixtures.
-     Use commit hashes as column headers, e.g. | Metric | abc1234 | def5678 | -->
+Runtime benchmarks (`cargo bench`, `tests/datadiode/`):
+| Stage | Time | Peak heap |
+|-------|------|-----------|
+| parse .fis | | |
+| parse .fi (3 files) | | |
+| validate | | |
+| typecheck | | |
+| lower | | |
 
 ## Test plan
 <!-- Check off items that apply -->

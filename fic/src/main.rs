@@ -30,27 +30,6 @@ struct Cli {
     emit: Option<String>,
 }
 
-fn print_system_summary(system: &System) {
-    let mut mrs = Vec::new();
-    let mut pds = Vec::new();
-    let mut chans = Vec::new();
-
-    for decl in &system.declarations {
-        match decl {
-            Declaration::MemoryRegion(mr) => mrs.push(mr.name.as_str()),
-            Declaration::ProtectionDomain(pd) => pds.push(pd.name.as_str()),
-            Declaration::Channel(ch) => {
-                chans.push(format!("{} ({})", ch.name, ch.kind));
-            }
-            Declaration::System(_) => {}
-        }
-    }
-
-    println!("  {} memory regions: {}", mrs.len(), mrs.join(", "));
-    println!("  {} protection domains: {}", pds.len(), pds.join(", "));
-    println!("  {} channels: {}", chans.len(), chans.join(", "));
-}
-
 fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> {
     let json = serde_json::to_string_pretty(ast).context("Failed to serialize AST")?;
     match output {
@@ -190,17 +169,7 @@ fn main() -> Result<()> {
             println!("Generated SDF: {}", out.display());
         }
         None => {
-            let fiducia = compile(input)?;
-            println!("Fiducia compiled successfully!");
-            print_system_summary(&fiducia.system);
-            for pd in &fiducia.programs {
-                println!(
-                    "  PD {}: {} imports, {} mappings",
-                    pd.pd_name,
-                    pd.program.imports.len(),
-                    pd.program.mappings.len()
-                );
-            }
+            compile(input)?;
         }
         Some(other) => anyhow::bail!("Unknown emit type '{other}' (expected: ast, sdf)"),
     }

@@ -162,16 +162,22 @@ pub enum Permission {
 }
 
 impl Permission {
-    /// Parse a permission string (case-insensitive).
+    /// Parse a permission string (case-insensitive, order-insensitive).
+    ///
+    /// Characters are sorted before matching, so `"wr"` is equivalent to `"rw"`.
+    /// Write-only (`"w"`) is rejected — a read or execute permission is required.
     pub fn from_str(s: &str) -> Result<Self, String> {
-        match s.to_lowercase().as_str() {
+        let mut chars: Vec<char> = s.to_lowercase().chars().collect();
+        chars.sort_unstable();
+        let sorted: String = chars.into_iter().collect();
+        match sorted.as_str() {
             "r" => Ok(Permission::R),
             "rw" => Ok(Permission::RW),
             "rx" => Ok(Permission::RX),
             "rwx" => Ok(Permission::RWX),
             "x" => Ok(Permission::X),
             "wx" => Ok(Permission::WX),
-            _ => Err(format!("Invalid permission: {s}")),
+            _ => Err(format!("Invalid permission '{s}'. Must be a combination of r, w, x (not write-only)")),
         }
     }
 

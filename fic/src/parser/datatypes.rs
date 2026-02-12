@@ -177,7 +177,9 @@ impl Permission {
             "rwx" => Ok(Permission::RWX),
             "x" => Ok(Permission::X),
             "wx" => Ok(Permission::WX),
-            _ => Err(format!("Invalid permission '{s}'. Must be a combination of r, w, x (not write-only)")),
+            _ => Err(format!(
+                "Invalid permission '{s}'. Must be a combination of r, w, x (not write-only)"
+            )),
         }
     }
 

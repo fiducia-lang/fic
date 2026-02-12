@@ -10,14 +10,16 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::parser::allocator::VAddrAllocator;
 use crate::parser::ast::{Declaration, MemoryRegionDecl, PdProgram, Program, System};
+use crate::parser::datatypes::Address;
 use crate::parser::error::ParseError;
 
 /// Validate cross-references and semantic constraints across a project.
 ///
 /// Checks channels/system declarations in the `.fis` against declared PDs,
 /// and mapping declarations in `.fi` files against declared memory regions.
-pub fn validate(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
+pub fn validate(system: &System, programs: &mut [PdProgram]) -> Vec<ParseError> {
     let mut errors = Vec::new();
 
     // Collect declared names
@@ -77,9 +79,9 @@ pub fn validate(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
         }
     }
 
-    // Validate mapping references in each program
-    for pd in programs {
-        validate_mappings(&pd.pd_name, &pd.program, &mr_names, &mut errors);
+    // Validate mapping references and allocate missing vaddrs in each program
+    for pd in programs.iter_mut() {
+        validate_mappings(&pd.pd_name, &mut pd.program, &mr_names, &mut errors);
     }
 
     errors
@@ -87,12 +89,12 @@ pub fn validate(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
 
 fn validate_mappings(
     pd_name: &str,
-    program: &Program,
+    program: &mut Program,
     mr_names: &HashMap<&str, &MemoryRegionDecl>,
     errors: &mut Vec<ParseError>,
 ) {
-    let mut ranges: Vec<(u64, u64, String, Range<usize>)> = Vec::new();
-
+    // First pass: validate references and alignment, collect info for allocation
+    let mut needs_allocation = false;
     for mapping in &program.mappings {
         let Some(mr) = mr_names.get(mapping.mem_region.as_str()) else {
             errors.push(ParseError::at(
@@ -117,15 +119,66 @@ fn validate_mappings(
                     program.filename.clone(),
                 ));
             }
+        } else {
+            needs_allocation = true;
+        }
+    }
 
+    // Allocate missing vaddrs
+    if needs_allocation {
+        let mut allocator = VAddrAllocator::new(
+            VAddrAllocator::DEFAULT_BASE,
+            VAddrAllocator::DEFAULT_USER_TOP,
+            VAddrAllocator::DEFAULT_STACK_SIZE,
+        );
+
+        // Register all explicit vaddr ranges
+        for mapping in &program.mappings {
+            if let Some(vaddr) = mapping.vaddr {
+                if let Some(mr) = mr_names.get(mapping.mem_region.as_str()) {
+                    allocator.register(vaddr.value(), mr.size.value());
+                }
+            }
+        }
+
+        // Allocate for mappings missing a vaddr
+        for mapping in &mut program.mappings {
+            if mapping.vaddr.is_some() {
+                continue;
+            }
+            let Some(mr) = mr_names.get(mapping.mem_region.as_str()) else {
+                continue; // already reported above
+            };
             let size = mr.size.value();
-            let start = vaddr.value();
-            ranges.push((
-                start,
-                start + size,
-                mapping.name.clone(),
-                mapping.span.clone(),
-            ));
+            let alignment = mr.page_size.value();
+            match allocator.allocate(size, alignment) {
+                Some(addr) => mapping.vaddr = Some(Address::new(addr)),
+                None => errors.push(ParseError::at(
+                    format!(
+                        "mapping '{}' in PD '{}': failed to allocate vaddr (out of address space)",
+                        mapping.name, pd_name
+                    ),
+                    mapping.span.clone(),
+                    program.filename.clone(),
+                )),
+            }
+        }
+    }
+
+    // Collect all ranges (explicit + allocated) for overlap check
+    let mut ranges: Vec<(u64, u64, String, Range<usize>)> = Vec::new();
+    for mapping in &program.mappings {
+        if let Some(vaddr) = mapping.vaddr {
+            if let Some(mr) = mr_names.get(mapping.mem_region.as_str()) {
+                let size = mr.size.value();
+                let start = vaddr.value();
+                ranges.push((
+                    start,
+                    start + size,
+                    mapping.name.clone(),
+                    mapping.span.clone(),
+                ));
+            }
         }
     }
 
@@ -191,7 +244,7 @@ Chan ch = pd1 <-> pd2;
 System = pd1 ||| pd2;
 "#,
         );
-        let errors = validate(&system, &[]);
+        let errors = validate(&system, &mut []);
         assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
     }
 
@@ -203,7 +256,7 @@ ProtectionDomain pd1(100);
 Chan ch = pd1 <-> missing;
 "#,
         );
-        let errors = validate(&system, &[]);
+        let errors = validate(&system, &mut []);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].to_string().contains("missing"));
         assert!(errors[0].to_string().contains("not declared"));
@@ -217,7 +270,7 @@ ProtectionDomain pd1(100);
 System = pd1 ||| ghost;
 "#,
         );
-        let errors = validate(&system, &[]);
+        let errors = validate(&system, &mut []);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].to_string().contains("ghost"));
     }
@@ -225,8 +278,8 @@ System = pd1 ||| ghost;
     #[test]
     fn test_mapping_references_undeclared_mr() {
         let system = parsed_system("ProtectionDomain pd1(100);");
-        let pd = parsed_program(r#"Mapping m(nonexistent, "rw");"#, "pd1");
-        let errors = validate(&system, &[pd]);
+        let mut pds = [parsed_program(r#"Mapping m(nonexistent, "rw");"#, "pd1")];
+        let errors = validate(&system, &mut pds);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].to_string().contains("nonexistent"));
     }
@@ -234,8 +287,8 @@ System = pd1 ||| ghost;
     #[test]
     fn test_mapping_vaddr_not_aligned() {
         let system = parsed_system("MemoryRegion buf(0x1000);");
-        let pd = parsed_program(r#"Mapping m(buf, 0x1001, "rw");"#, "pd1");
-        let errors = validate(&system, &[pd]);
+        let mut pds = [parsed_program(r#"Mapping m(buf, 0x1001, "rw");"#, "pd1")];
+        let errors = validate(&system, &mut pds);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].to_string().contains("not aligned"));
     }
@@ -248,14 +301,14 @@ MemoryRegion mr1(0x2000);
 MemoryRegion mr2(0x2000);
 "#,
         );
-        let pd = parsed_program(
+        let mut pds = [parsed_program(
             r#"
 Mapping m1(mr1, 0x1000, "rw");
 Mapping m2(mr2, 0x2000, "rw");
 "#,
             "pd1",
-        );
-        let errors = validate(&sys, &[pd]);
+        )];
+        let errors = validate(&sys, &mut pds);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].to_string().contains("overlaps"));
     }
@@ -268,14 +321,63 @@ MemoryRegion mr1(0x1000);
 MemoryRegion mr2(0x1000);
 "#,
         );
-        let pd = parsed_program(
+        let mut pds = [parsed_program(
             r#"
 Mapping m1(mr1, 0x1000, "rw");
 Mapping m2(mr2, 0x2000, "rw");
 "#,
             "pd1",
-        );
-        let errors = validate(&sys, &[pd]);
+        )];
+        let errors = validate(&sys, &mut pds);
         assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+    }
+
+    #[test]
+    fn test_allocate_missing_vaddrs() {
+        let sys = parsed_system(
+            r#"
+MemoryRegion mr1(0x1000);
+MemoryRegion mr2(0x2000);
+"#,
+        );
+        let mut pds = [parsed_program(
+            r#"
+Mapping m1(mr1, "rw");
+Mapping m2(mr2, "rw");
+"#,
+            "pd1",
+        )];
+        let errors = validate(&sys, &mut pds);
+        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        // Both should have been allocated
+        let m1_vaddr = pds[0].program.mappings[0].vaddr.unwrap().value();
+        let m2_vaddr = pds[0].program.mappings[1].vaddr.unwrap().value();
+        assert_eq!(m1_vaddr, VAddrAllocator::DEFAULT_BASE);
+        assert_eq!(m2_vaddr, VAddrAllocator::DEFAULT_BASE + 0x1000);
+    }
+
+    #[test]
+    fn test_allocate_skips_explicit_vaddrs() {
+        let sys = parsed_system(
+            r#"
+MemoryRegion mr1(0x1000);
+MemoryRegion mr2(0x1000);
+"#,
+        );
+        // m1 has explicit vaddr at DEFAULT_BASE, m2 should be allocated after it
+        let mut pds = [parsed_program(
+            &format!(
+                r#"
+Mapping m1(mr1, {:#x}, "rw");
+Mapping m2(mr2, "rw");
+"#,
+                VAddrAllocator::DEFAULT_BASE
+            ),
+            "pd1",
+        )];
+        let errors = validate(&sys, &mut pds);
+        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        let m2_vaddr = pds[0].program.mappings[1].vaddr.unwrap().value();
+        assert_eq!(m2_vaddr, VAddrAllocator::DEFAULT_BASE + 0x1000);
     }
 }

@@ -153,9 +153,9 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 
 /// Full compilation pipeline: parse → validate → typecheck.
 fn compile(dir: &Path) -> Result<Fiducia> {
-    let fiducia = parse(dir)?;
+    let mut fiducia = parse(dir)?;
 
-    validate(&fiducia.system, &fiducia.programs).into_result()?;
+    validate(&fiducia.system, &mut fiducia.programs).into_result()?;
     eprintln!("  Validated cross-references");
 
     typecheck(&fiducia.system, &fiducia.programs).into_result()?;
@@ -189,8 +189,13 @@ fn main() -> Result<()> {
     }
 
     match cli.emit.as_deref() {
-        Some("ast") => {
+        Some("rawast") => {
             let fiducia = parse(input)?;
+            emit_ast_json(&fiducia, cli.output.as_ref())?;
+        }
+        Some("ast") => {
+            let mut fiducia = parse(input)?;
+            validate(&fiducia.system, &mut fiducia.programs).into_result()?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("sdf") => {

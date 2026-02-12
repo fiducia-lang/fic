@@ -196,6 +196,7 @@ fic/
 │   │   ├── program.rs      # Grammar rules for .fi files
 │   │   ├── allocator.rs    # Virtual address and channel ID allocators
 │   │   └── validate.rs     # Cross-reference and semantic validation
+│   ├── typecheck.rs        # Information flow type checking pass
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
 │   ├── lower.rs            # Lowering pass (AST → System IR)
 │   └── xml.rs              # SDF XML generation

@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::lower;
-use fic::parser::{parse_program, parse_system, Declaration, PdProgram, Fiducia, System};
+use fic::parser::{parse_program, parse_system, Declaration, Fiducia, PdProgram, System};
 use fic::typecheck::typecheck;
 use fic::validate::validate;
 use fic::xml::write_system_xml;

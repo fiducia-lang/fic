@@ -89,11 +89,7 @@ impl VAddrAllocator {
             let new_range = VAddrRange::new(vaddr, vaddr + size);
 
             // If overlapping a registered range, skip past it and retry
-            if let Some(conflict) = self
-                .allocated_ranges
-                .iter()
-                .find(|r| new_range.overlaps(r))
-            {
+            if let Some(conflict) = self.allocated_ranges.iter().find(|r| new_range.overlaps(r)) {
                 self.current_addr = conflict.end;
                 continue;
             }

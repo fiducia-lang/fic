@@ -22,7 +22,8 @@ impl TrackingAllocator {
     }
 
     fn reset(&self) {
-        self.peak.store(self.current.load(Ordering::Relaxed), Ordering::Relaxed);
+        self.peak
+            .store(self.current.load(Ordering::Relaxed), Ordering::Relaxed);
     }
 
     fn current(&self) -> usize {
@@ -67,7 +68,10 @@ fn bench_parse_fis(c: &mut Criterion) {
     let input = fs::read_to_string(&path).unwrap();
 
     let (_, peak) = measure_memory(|| parse(&input).unwrap());
-    println!("parse .fis            peak heap: {peak} bytes ({:.1} KB)", peak as f64 / 1024.0);
+    println!(
+        "parse .fis            peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
 
     c.bench_function("parse .fis (datadiode)", |b| {
         b.iter(|| parse(black_box(&input)).unwrap());
@@ -113,7 +117,10 @@ fn bench_lower(c: &mut Criterion) {
     let system = parse(&input).unwrap();
 
     let (_, peak) = measure_memory(|| lower(&system));
-    println!("lower                 peak heap: {peak} bytes ({:.1} KB)", peak as f64 / 1024.0);
+    println!(
+        "lower                 peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
 
     c.bench_function("lower (datadiode)", |b| {
         b.iter(|| lower(black_box(&system)));

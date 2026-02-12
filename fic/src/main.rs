@@ -6,14 +6,12 @@ use fic::lower::lower;
 use fic::parser::{
     parse_program, parse_system, Declaration, PdProgram, Project, System,
 };
-use fic::validate::{self, SourceFile};
+use fic::validate::validate;
+use fic::typecheck::typecheck;
 use fic::xml::write_system_xml;
 use serde::Serialize;
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-type ProgramSources = HashMap<String, (fic::parser::Program, SourceFile)>;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -66,7 +64,6 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
     Ok(())
 }
 
-
 /// Discover the single `.fis` and all `.fi` files in a project directory.
 fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     let entries = fs::read_dir(dir)
@@ -97,12 +94,9 @@ fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     Ok((fis_files.remove(0), fi_files))
 }
 
-/// Parse all `.fi` files, returning PD programs and source maps for validation.
-fn parse_programs(
-    fi_files: &[PathBuf],
-) -> Result<(Vec<PdProgram>, ProgramSources)> {
+/// Parse all `.fi` files into PD programs with filename/source attached.
+fn parse_programs(fi_files: &[PathBuf]) -> Result<Vec<PdProgram>> {
     let mut programs = Vec::new();
-    let mut program_sources = HashMap::new();
 
     for fi_path in fi_files {
         let content = fs::read_to_string(fi_path)
@@ -116,25 +110,16 @@ fn parse_programs(
 
         let fi_filename = fi_path.display().to_string();
 
-        let program = parse_program(&content).map_err(|errors| {
-            let msg = format_parse_errors(&errors, &fi_filename);
-            anyhow::anyhow!("{msg}")
+        let mut program = parse_program(&content).map_err(|errors| {
+            anyhow::anyhow!("{}", format_parse_errors(&errors, &fi_filename))
         })?;
 
-        program_sources.insert(
-            pd_name.clone(),
-            (
-                program.clone(),
-                SourceFile {
-                    content,
-                    filename: fi_filename,
-                },
-            ),
-        );
+        program.filename = fi_filename;
+        program.source = content;
         programs.push(PdProgram { pd_name, program });
     }
 
-    Ok((programs, program_sources))
+    Ok(programs)
 }
 
 /// Convert a non-empty error list into an `anyhow::Error`.
@@ -153,17 +138,19 @@ impl IntoResult for Vec<fic::parser::ParseError> {
 }
 
 /// Parse a project directory: discover files → parse .fis → parse .fi files.
-fn parse_project(dir: &Path) -> Result<Project> {
+fn parse(dir: &Path) -> Result<Project> {
     let (fis_path, fi_files) = discover_files(dir)?;
 
     let fis_content = fs::read_to_string(&fis_path)
         .with_context(|| format!("failed to read {}", fis_path.display()))?;
     let fis_filename = fis_path.display().to_string();
-    let system = parse_system(&fis_content).map_err(|errors| {
+    let mut system = parse_system(&fis_content).map_err(|errors| {
         anyhow::anyhow!("{}", format_parse_errors(&errors, &fis_filename))
     })?;
+    system.filename = fis_filename;
+    system.source = fis_content;
 
-    let (programs, _) = parse_programs(&fi_files)?;
+    let programs = parse_programs(&fi_files)?;
     eprintln!("  Parsed 1 system + {} program files", fi_files.len());
 
     Ok(Project { system, programs })
@@ -171,29 +158,15 @@ fn parse_project(dir: &Path) -> Result<Project> {
 
 /// Full compilation pipeline: parse → validate → typecheck.
 fn compile(dir: &Path) -> Result<Project> {
-    let (fis_path, fi_files) = discover_files(dir)?;
+    let project = parse(dir)?;
 
-    let fis_content = fs::read_to_string(&fis_path)
-        .with_context(|| format!("failed to read {}", fis_path.display()))?;
-    let fis_filename = fis_path.display().to_string();
-    let system = parse_system(&fis_content).map_err(|errors| {
-        anyhow::anyhow!("{}", format_parse_errors(&errors, &fis_filename))
-    })?;
-
-    let (programs, program_sources) = parse_programs(&fi_files)?;
-    eprintln!("  Parsed 1 system + {} program files", fi_files.len());
-
-    let sys_source = SourceFile {
-        content: fis_content,
-        filename: fis_filename,
-    };
-    validate::validate(&system, &sys_source, &program_sources).into_result()?;
+    validate(&project.system, &project.programs).into_result()?;
     eprintln!("  Validated cross-references");
 
-    fic::typecheck::typecheck(&system, &sys_source, &program_sources).into_result()?;
+    typecheck(&project.system, &project.programs).into_result()?;
     eprintln!("  Type-checked information flow");
 
-    Ok(Project { system, programs })
+    Ok(project)
 }
 
 fn format_parse_errors(errors: &[fic::parser::ParseError], filename: &str) -> String {
@@ -222,7 +195,7 @@ fn main() -> Result<()> {
 
     match cli.emit.as_deref() {
         Some("ast") => {
-            let project = parse_project(input)?;
+            let project = parse(input)?;
             emit_ast_json(&project, cli.output.as_ref())?;
         }
         Some("sdf") => {

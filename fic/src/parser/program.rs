@@ -150,6 +150,8 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
                 imports,
                 mappings,
                 vars: Vec::new(),
+                filename: String::new(),
+                source: String::new(),
             }
         })
         .parse_next(input)
@@ -224,6 +226,8 @@ pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
             imports,
             mappings,
             vars: Vec::new(),
+            filename: String::new(),
+            source: String::new(),
         })
     } else {
         Err(errors)

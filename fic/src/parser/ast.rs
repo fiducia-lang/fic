@@ -28,6 +28,12 @@ use super::infoflow::SecurityLabel;
 pub struct System {
     /// The ordered list of declarations in the system file.
     pub declarations: Vec<Declaration>,
+    /// Source filename (set after parsing, used for diagnostics).
+    #[serde(skip)]
+    pub filename: String,
+    /// Source text (set after parsing, used for diagnostics).
+    #[serde(skip)]
+    pub source: String,
 }
 
 /// A top-level declaration in a `.fis` file.
@@ -216,6 +222,12 @@ pub struct Program {
     pub mappings: Vec<MappingDecl>,
     /// Global variable declarations.
     pub vars: Vec<VarDecl>,
+    /// Source filename (set after parsing, used for diagnostics).
+    #[serde(skip)]
+    pub filename: String,
+    /// Source text (set after parsing, used for diagnostics).
+    #[serde(skip)]
+    pub source: String,
     // TODO Phase 2: events and process blocks
 }
 

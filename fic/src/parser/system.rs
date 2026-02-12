@@ -248,7 +248,7 @@ fn declaration<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<D
 pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
     let full_input: &str = input;
     terminated(repeat(0.., declaration(full_input)), eof)
-        .map(|declarations| System { declarations })
+        .map(|declarations| System { declarations, filename: String::new(), source: String::new() })
         .parse_next(input)
 }
 
@@ -345,7 +345,7 @@ pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
     }
 
     if errors.is_empty() {
-        Ok(System { declarations })
+        Ok(System { declarations, filename: String::new(), source: String::new() })
     } else {
         Err(errors)
     }

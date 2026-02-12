@@ -1,8 +1,11 @@
 //! Compiler diagnostic types for the Fiducia language.
 //!
 //! Provides [`Diagnostic`] (a single error with source context) and [`Diagnostics`]
-//! (a collection that implements [`std::error::Error`] for use with `anyhow`).
+//! (a collection that implements [`Error`] for use with `anyhow`).
 //! Renders rustc-style diagnostics via [`annotate-snippets`](https://docs.rs/annotate-snippets).
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
 
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 use winnow::error::ContextError;
@@ -73,8 +76,8 @@ impl Diagnostic {
     }
 }
 
-impl std::fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for Diagnostic {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let title = if self.message.is_empty() {
             "unexpected token"
         } else {
@@ -105,7 +108,7 @@ impl std::fmt::Display for Diagnostic {
     }
 }
 
-impl std::error::Error for Diagnostic {}
+impl Error for Diagnostic {}
 
 /// A collection of compiler diagnostics.
 ///
@@ -132,8 +135,8 @@ impl Diagnostics {
     }
 }
 
-impl std::fmt::Display for Diagnostics {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for Diagnostics {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         for (i, d) in self.0.iter().enumerate() {
             if i > 0 {
                 f.write_str("\n")?;
@@ -144,7 +147,7 @@ impl std::fmt::Display for Diagnostics {
     }
 }
 
-impl std::error::Error for Diagnostics {}
+impl Error for Diagnostics {}
 
 /// Format parse-stage errors with a filename attached to each.
 pub fn format_errors(errors: &[Diagnostic], filename: &str) -> String {

@@ -22,11 +22,12 @@ Follow this workflow for every issue or task:
 
 ### Phase 4: Verify & Document
 - Run `cargo test` — if tests fail, only show error messages to the user
+- Run `cargo bench` — report any regressions in time or peak heap memory
 - Update `README.md` and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
 - Summarise what was built and any decisions made
-- Send a PR (`gh pr create`) with a clear title and summary
+- Send a PR (`gh pr create`) using the PR template at `.github/PULL_REQUEST_TEMPLATE.md` — fill in Summary, Performance (compile times + benchmark results), Test plan, and Type of change
 - Continue with any remaining plan steps or follow-up tasks
 
 ### PR Review Revisions

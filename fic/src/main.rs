@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::lower;
 use fic::parser::{
-    format_errors, parse_program, parse_system, Declaration, Fiducia, PdProgram, System,
+    format_errors, parse_program, parse_system, Fiducia, PdProgram,
 };
 use fic::typecheck::typecheck;
 use fic::validate::validate;
@@ -105,7 +105,7 @@ fn parse(dir: &Path) -> Result<Fiducia> {
         programs.push(PdProgram { pd_name, program });
     }
 
-    eprintln!("  Parsed 1 system + {} program files", fi_files.len());
+    eprintln!("  \u{2713} Parsed 1 system + {} program files", fi_files.len());
 
     Ok(Fiducia { system, programs })
 }
@@ -115,10 +115,10 @@ fn compile(dir: &Path) -> Result<Fiducia> {
     let mut fiducia = parse(dir)?;
 
     validate(&fiducia.system, &mut fiducia.programs).into_result()?;
-    eprintln!("  Validated cross-references");
+    eprintln!("  \u{2713} Validated cross-references");
 
     typecheck(&fiducia.system, &fiducia.programs).into_result()?;
-    eprintln!("  Type-checked information flow");
+    eprintln!("  \u{2713} Type-checked information flow");
 
     Ok(fiducia)
 }

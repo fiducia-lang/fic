@@ -123,15 +123,11 @@ impl Diagnostics {
         self.0.is_empty()
     }
 
-    /// Return `Ok(())` if empty, otherwise resolve sources and return `Err(self)`.
-    pub fn into_result(mut self) -> Result<(), Self> {
-        if self.0.is_empty() {
-            return Ok(());
-        }
+    /// Resolve source text for all diagnostics (loads from disk).
+    pub fn resolve_sources(&mut self) {
         for d in &mut self.0 {
             d.resolve_source();
         }
-        Err(self)
     }
 }
 

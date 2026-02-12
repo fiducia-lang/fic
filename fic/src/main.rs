@@ -115,10 +115,10 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 fn compile(dir: &Path) -> Result<Fiducia> {
     let mut fiducia = parse(dir)?;
 
-    validate(&fiducia.system, &mut fiducia.programs).into_result()?;
+    validate(&fiducia.system, &mut fiducia.programs)?;
     eprintln!("  \u{2713} Validated cross-references");
 
-    typecheck(&fiducia.system, &fiducia.programs).into_result()?;
+    typecheck(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Type-checked information flow");
 
     Ok(fiducia)
@@ -146,7 +146,7 @@ fn main() -> Result<()> {
         }
         Some("ast") => {
             let mut fiducia = parse(input)?;
-            validate(&fiducia.system, &mut fiducia.programs).into_result()?;
+            validate(&fiducia.system, &mut fiducia.programs)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("sdf") => {

@@ -1,4 +1,4 @@
-//! Error types for Fiducia parser diagnostics.
+//! Error types for Fiducia compiler diagnostics.
 //!
 //! Converts winnow parse errors into [`annotate-snippets`](https://docs.rs/annotate-snippets)
 //! rendered diagnostics with source context and highlighted spans.
@@ -6,20 +6,20 @@
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 use winnow::error::ContextError;
 
-/// A parse error with source context for rich rendering.
+/// A compiler diagnostic with source context for rich rendering.
 ///
 /// Displays as a rustc-style diagnostic with the error span highlighted
 /// in the original source text.
 #[derive(Debug, Clone)]
-pub struct ParseError {
+pub struct Diagnostic {
     message: String,
     span: std::ops::Range<usize>,
     input: Option<String>,
     filename: Option<String>,
 }
 
-impl ParseError {
-    /// Create a `ParseError` with source text for rich snippet rendering.
+impl Diagnostic {
+    /// Create a `Diagnostic` with source text for rich snippet rendering.
     pub fn new(message: String, span: std::ops::Range<usize>, input: String) -> Self {
         Self {
             message,
@@ -29,7 +29,7 @@ impl ParseError {
         }
     }
 
-    /// Create a `ParseError` without source text (for validate/typecheck).
+    /// Create a `Diagnostic` without source text (for validate/typecheck).
     ///
     /// Call [`resolve_source`](Self::resolve_source) later to load source
     /// from the file for rich rendering.
@@ -42,7 +42,7 @@ impl ParseError {
         }
     }
 
-    /// Convert a winnow `ParseError` into a diagnostic `ParseError`.
+    /// Convert a winnow `ParseError` into a `Diagnostic`.
     pub fn from_parse(error: &winnow::error::ParseError<&str, ContextError>) -> Self {
         let message = error.inner().to_string();
         let input = (*error.input()).to_owned();
@@ -72,7 +72,7 @@ impl ParseError {
     }
 }
 
-impl std::fmt::Display for ParseError {
+impl std::fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let title = if self.message.is_empty() {
             "unexpected token"
@@ -104,4 +104,52 @@ impl std::fmt::Display for ParseError {
     }
 }
 
-impl std::error::Error for ParseError {}
+impl std::error::Error for Diagnostic {}
+
+/// A collection of compiler diagnostics.
+///
+/// Implements `Display` (joins all messages) and `Error`, so it can be
+/// converted to `anyhow::Error` with `?`.
+#[derive(Debug)]
+pub struct Diagnostics(pub Vec<Diagnostic>);
+
+impl Diagnostics {
+    /// Returns `true` if there are no diagnostics.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Return `Ok(())` if empty, otherwise resolve sources and return `Err(self)`.
+    pub fn into_result(mut self) -> Result<(), Self> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        for d in &mut self.0 {
+            d.resolve_source();
+        }
+        Err(self)
+    }
+}
+
+impl std::fmt::Display for Diagnostics {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, d) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str("\n")?;
+            }
+            write!(f, "{d}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Diagnostics {}
+
+/// Format parse-stage errors with a filename attached to each.
+pub fn format_errors(errors: &[Diagnostic], filename: &str) -> String {
+    errors
+        .iter()
+        .map(|e| e.clone().with_filename(filename).to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}

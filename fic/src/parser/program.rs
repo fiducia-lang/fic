@@ -27,7 +27,7 @@ use winnow::prelude::*;
 
 use super::ast::{Import, MappingDecl, Program};
 use super::datatypes::{Address, Permission};
-use super::error::ParseError;
+use super::error::Diagnostic;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
@@ -173,7 +173,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
 /// let result = fic::parser::parse_program("not valid;");
 /// assert!(result.is_err());
 /// ```
-pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
+pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut remaining: &str = input;
     let mut imports = Vec::new();
     let mut mappings = Vec::new();
@@ -196,7 +196,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
                 let span_start = error_byte.max(start_byte);
                 let span_end = (span_start + 1).min(input.len());
 
-                errors.push(ParseError::new(
+                errors.push(Diagnostic::new(
                     ctx_err.to_string(),
                     span_start..span_end,
                     input.to_owned(),
@@ -214,7 +214,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
 
     if !remaining.is_empty() && errors.is_empty() {
         let offset = input.len() - remaining.len();
-        errors.push(ParseError::new(
+        errors.push(Diagnostic::new(
             "unexpected content after program items".to_string(),
             offset..offset + 1,
             input.to_owned(),

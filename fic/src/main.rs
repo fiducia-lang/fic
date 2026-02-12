@@ -3,7 +3,9 @@
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::lower;
-use fic::parser::{parse_program, parse_system, Declaration, Fiducia, PdProgram, System};
+use fic::parser::{
+    format_errors, parse_program, parse_system, Declaration, Fiducia, PdProgram, System,
+};
 use fic::typecheck::typecheck;
 use fic::validate::validate;
 use fic::xml::write_system_xml;
@@ -92,28 +94,6 @@ fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     Ok((fis_files.remove(0), fi_files))
 }
 
-/// Convert a non-empty error list into an `anyhow::Error`.
-trait IntoResult {
-    fn into_result(self) -> Result<()>;
-}
-
-impl IntoResult for Vec<fic::parser::ParseError> {
-    fn into_result(mut self) -> Result<()> {
-        if self.is_empty() {
-            return Ok(());
-        }
-        for e in &mut self {
-            e.resolve_source();
-        }
-        let msg: String = self
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n");
-        Err(anyhow::anyhow!("{msg}"))
-    }
-}
-
 /// Parse a Fiducia directory: discover files → parse .fis → parse .fi files.
 fn parse(dir: &Path) -> Result<Fiducia> {
     let (fis_path, fi_files) = discover_files(dir)?;
@@ -122,7 +102,7 @@ fn parse(dir: &Path) -> Result<Fiducia> {
         .with_context(|| format!("failed to read {}", fis_path.display()))?;
     let fis_filename = fis_path.display().to_string();
     let mut system = parse_system(&fis_content)
-        .map_err(|errors| anyhow::anyhow!("{}", format_parse_errors(&errors, &fis_filename)))?;
+        .map_err(|errors| anyhow::anyhow!("{}", format_errors(&errors, &fis_filename)))?;
     system.filename = fis_filename;
 
     let mut programs = Vec::new();
@@ -140,7 +120,7 @@ fn parse(dir: &Path) -> Result<Fiducia> {
         let fi_filename = fi_path.display().to_string();
 
         let mut program = parse_program(&content)
-            .map_err(|errors| anyhow::anyhow!("{}", format_parse_errors(&errors, &fi_filename)))?;
+            .map_err(|errors| anyhow::anyhow!("{}", format_errors(&errors, &fi_filename)))?;
 
         program.filename = fi_filename;
         programs.push(PdProgram { pd_name, program });
@@ -162,14 +142,6 @@ fn compile(dir: &Path) -> Result<Fiducia> {
     eprintln!("  Type-checked information flow");
 
     Ok(fiducia)
-}
-
-fn format_parse_errors(errors: &[fic::parser::ParseError], filename: &str) -> String {
-    errors
-        .iter()
-        .map(|e| e.clone().with_filename(filename).to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn main() -> Result<()> {

@@ -5,7 +5,7 @@
 //! level (downward flow). Runs after validation, before lowering.
 
 use crate::parser::ast::{Declaration, PdProgram, System};
-use crate::parser::error::ParseError;
+use crate::parser::error::{Diagnostic, Diagnostics};
 
 /// Check information flow constraints across a project.
 ///
@@ -13,7 +13,7 @@ use crate::parser::error::ParseError;
 /// through a `Low` mapping, which would leak confidential data.
 ///
 /// Missing MR references are skipped (already caught by [`crate::validate`]).
-pub fn typecheck(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
+pub fn typecheck(system: &System, programs: &[PdProgram]) -> Diagnostics {
     let mut errors = Vec::new();
 
     // Collect declared memory regions by name
@@ -33,7 +33,7 @@ pub fn typecheck(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
             };
 
             if !mr.security_label.flows_to(&mapping.security_label) {
-                errors.push(ParseError::at(
+                errors.push(Diagnostic::at(
                     format!(
                         "information flow violation: {} memory region '{}' is accessed through {} mapping '{}'",
                         mr.security_label, mr.name, mapping.security_label, mapping.name
@@ -45,7 +45,7 @@ pub fn typecheck(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
         }
     }
 
-    errors
+    Diagnostics(errors)
 }
 
 #[cfg(test)]
@@ -73,8 +73,8 @@ mod tests {
         let system = parsed_system("High MemoryRegion secret(0x1000);");
         let pd = parsed_pd(r#"Low Mapping m(secret, "rw");"#);
         let errors = typecheck(&system, &[pd]);
-        assert_eq!(errors.len(), 1);
-        assert!(errors[0].to_string().contains("information flow violation"));
+        assert_eq!(errors.0.len(), 1);
+        assert!(errors.0[0].to_string().contains("information flow violation"));
     }
 
     #[test]

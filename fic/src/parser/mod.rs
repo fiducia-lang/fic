@@ -50,7 +50,7 @@ pub use datatypes::{Address, PageSize, Permission};
 // Re-export SecurityLabel type
 pub use infoflow::SecurityLabel;
 // Re-export error types
-pub use error::ParseError;
+pub use error::{format_errors, Diagnostic, Diagnostics};
 // Re-export parse functions
 pub use program::parse as parse_program;
 pub use system::parse as parse_system;

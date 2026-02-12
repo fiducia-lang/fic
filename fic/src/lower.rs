@@ -20,7 +20,7 @@
 //! assert_eq!(sdf.channels.len(), 1);
 //! ```
 
-use crate::allocator::ChannelIdAllocator;
+use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::{
     ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, ProtectionDomainDecl, System,
 };

@@ -74,8 +74,8 @@ fn test_project_parse() {
         "System has no declarations"
     );
 
-    // Should have 2 PD programs (dd.fi, eth_outer.fi)
-    assert_eq!(project.programs.len(), 2, "Expected 2 PD programs");
+    // Should have 3 PD programs (dd.fi, eth_inner.fi, eth_outer.fi)
+    assert_eq!(project.programs.len(), 3, "Expected 3 PD programs");
 
     let pd_names: Vec<&str> = project
         .programs
@@ -83,6 +83,7 @@ fn test_project_parse() {
         .map(|p| p.pd_name.as_str())
         .collect();
     assert!(pd_names.contains(&"dd"), "Missing PD 'dd'");
+    assert!(pd_names.contains(&"eth_inner"), "Missing PD 'eth_inner'");
     assert!(pd_names.contains(&"eth_outer"), "Missing PD 'eth_outer'");
 
     for pd in &project.programs {

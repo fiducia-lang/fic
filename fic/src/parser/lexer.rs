@@ -294,6 +294,11 @@ pub fn reserved<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i 
     move |input: &mut &'i str| literal(s).parse_next(input)
 }
 
+/// Zero-consuming parser that returns the current byte offset relative to `full_input`.
+pub fn offset_of<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<usize> + 'i {
+    move |input: &mut &'i str| Ok(full_input.len() - input.len())
+}
+
 // ============================================================================
 // Tests
 // ============================================================================

@@ -4,6 +4,7 @@
 //! `.fis` (system description) and `.fi` (program implementation) files.
 
 use std::fmt;
+use std::ops::Range;
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -71,6 +72,8 @@ pub struct MemoryRegionDecl {
     pub page_size: PageSize,
     /// Optional fixed physical address for device MMIO.
     pub phys_addr: Option<Address>,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
 }
 
 /// Protection domain declaration.
@@ -97,6 +100,8 @@ pub struct ProtectionDomainDecl {
     pub budget: u32,
     /// Scheduling period in microseconds.
     pub period: u32,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
 }
 
 /// Channel declaration connecting two protection domains.
@@ -121,8 +126,14 @@ pub struct ChannelDecl {
     pub name: String,
     /// Left channel end.
     pub pd_a: String,
+    /// Byte offset of `pd_a` identifier in the source.
+    pub pd_a_offset: usize,
     /// Right channel end.
     pub pd_b: String,
+    /// Byte offset of `pd_b` identifier in the source.
+    pub pd_b_offset: usize,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
 }
 
 /// The kind of inter-PD channel.
@@ -153,8 +164,10 @@ impl fmt::Display for ChannelKind {
 /// Lists the protection domains that run in parallel.
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemDecl {
-    /// Protection domain names composed with the interleave operator.
-    pub pds: Vec<String>,
+    /// Protection domain names with their byte offsets in the source.
+    pub pds: Vec<(String, usize)>,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
 }
 
 // ============================================================================
@@ -246,6 +259,12 @@ pub struct MappingDecl {
     pub perms: Permission,
     /// Whether the mapping is cached.
     pub cached: bool,
+    /// Byte offset of `mem_region` identifier in the source.
+    pub mem_region_offset: usize,
+    /// Byte offset of the vaddr value (or closing paren if absent).
+    pub vaddr_offset: usize,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
 }
 
 /// Global variable declaration.

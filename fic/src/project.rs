@@ -8,6 +8,9 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use std::collections::HashMap;
+
+use crate::parser::validate::{self, SourceFile};
 use crate::parser::{parse, parse_program, PdProgram, Project};
 
 /// Errors that can occur during project parsing.
@@ -93,11 +96,13 @@ pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
         ))]
     })?;
 
+    let fis_filename = fis_path.display().to_string();
+
     let system = match parse(&fis_content) {
         Ok(system) => Some(system),
         Err(parse_errors) => {
             errors.push(ProjectError::Parse {
-                filename: fis_path.display().to_string(),
+                filename: fis_filename.clone(),
                 errors: parse_errors,
             });
             None
@@ -106,9 +111,41 @@ pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
 
     // Parse each .fi file
     fi_files.sort(); // deterministic order
-    let mut programs = Vec::new();
+    let (programs, program_sources) = parse_fi_files(&fi_files, &mut errors);
 
-    for fi_path in &fi_files {
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    let system = system.unwrap();
+
+    // Run cross-reference validation
+    let sys_source = SourceFile {
+        content: fis_content,
+        filename: fis_filename,
+    };
+    let validation_errors = validate::validate(&system, &sys_source, &program_sources);
+    if !validation_errors.is_empty() {
+        return Err(vec![ProjectError::Parse {
+            filename: String::new(),
+            errors: validation_errors,
+        }]);
+    }
+
+    Ok(Project { system, programs })
+}
+
+fn parse_fi_files(
+    fi_files: &[std::path::PathBuf],
+    errors: &mut Vec<ProjectError>,
+) -> (
+    Vec<PdProgram>,
+    HashMap<String, (crate::parser::Program, SourceFile)>,
+) {
+    let mut programs = Vec::new();
+    let mut program_sources = HashMap::new();
+
+    for fi_path in fi_files {
         let content = match fs::read_to_string(fi_path) {
             Ok(c) => c,
             Err(e) => {
@@ -127,25 +164,30 @@ pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
             .unwrap_or("unknown")
             .to_string();
 
+        let fi_filename = fi_path.display().to_string();
+
         match parse_program(&content) {
             Ok(program) => {
+                program_sources.insert(
+                    pd_name.clone(),
+                    (
+                        program.clone(),
+                        SourceFile {
+                            content,
+                            filename: fi_filename,
+                        },
+                    ),
+                );
                 programs.push(PdProgram { pd_name, program });
             }
             Err(parse_errors) => {
                 errors.push(ProjectError::Parse {
-                    filename: fi_path.display().to_string(),
+                    filename: fi_filename,
                     errors: parse_errors,
                 });
             }
         }
     }
 
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-
-    Ok(Project {
-        system: system.unwrap(),
-        programs,
-    })
+    (programs, program_sources)
 }

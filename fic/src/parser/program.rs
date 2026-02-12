@@ -31,7 +31,7 @@ use super::error::ParseError;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
-    bool_literal, file_path, hex, identifier, reserved, string_literal, ws, PResult,
+    bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
 
 // ============================================================================
@@ -68,30 +68,39 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
 // ============================================================================
 /// Parse a mapping declaration
 /// [High|Low]? 'Mapping' ID '(' memRegion (',' address)? ',' STRING (',' BOOL)? ')' ';'
-fn mapping_decl<'i>(input: &mut &'i str) -> PResult<MappingDecl> {
-    seq!{
-        MappingDecl {
-            security_label: opt(security_label).map(std::option::Option::unwrap_or_default),
-            _: (ws, reserved(keyword::MAPPING), ws),
+fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<MappingDecl> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let mut decl = seq! {
+            MappingDecl {
+                security_label: opt(security_label).map(std::option::Option::unwrap_or_default),
+                _: (ws, reserved(keyword::MAPPING), ws),
 
-            // After Mapping keyword, commit
-            name: cut_err(identifier)
-                .context(StrContext::Label("mapping name")),
-            _: cut_err((ws, '(', ws))
-                .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
-            mem_region: cut_err(identifier)
-                .context(StrContext::Label("region name")),
-            vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
-            _: (ws, ",", ws),
-            perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
-                .context(StrContext::Label("permissions"))
-                .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
-            cached: opt(preceded((ws, ",", ws), bool_literal)).map(std::option::Option::unwrap_or_default),
+                // After Mapping keyword, commit
+                name: cut_err(identifier)
+                    .context(StrContext::Label("mapping name")),
+                _: cut_err((ws, '(', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
+                mem_region_offset: offset_of(full_input),
+                mem_region: cut_err(identifier)
+                    .context(StrContext::Label("region name")),
+                vaddr_offset: offset_of(full_input),
+                vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
+                _: (ws, ",", ws),
+                perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
+                    .context(StrContext::Label("permissions"))
+                    .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
+                cached: opt(preceded((ws, ",", ws), bool_literal)).map(std::option::Option::unwrap_or_default),
 
-            _: cut_err((ws, ')', ws, ';', ws))
-                .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'")))
+                _: cut_err((ws, ')', ws, ';', ws))
+                    .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
+                span: "".value(0..0usize),
+            }
         }
-    }.parse_next(input)
+        .parse_next(input)?;
+        decl.span = start..(full_input.len() - input.len());
+        Ok(decl)
+    }
 }
 
 // ============================================================================
@@ -105,17 +114,19 @@ enum ProgramItem {
 }
 
 /// Parse a single program item
-fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
-    delimited(
-        ws,
-        alt((
-            import_decl.map(ProgramItem::Import),
-            mapping_decl.map(ProgramItem::Mapping),
-        ))
-        .context(StrContext::Label("program item")),
-        ws,
-    )
-    .parse_next(input)
+fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProgramItem> + 'i {
+    move |input: &mut &'i str| {
+        delimited(
+            ws,
+            alt((
+                import_decl.map(ProgramItem::Import),
+                mapping_decl(full_input).map(ProgramItem::Mapping),
+            ))
+            .context(StrContext::Label("program item")),
+            ws,
+        )
+        .parse_next(input)
+    }
 }
 
 // ============================================================================
@@ -124,7 +135,8 @@ fn program_item<'i>(input: &mut &'i str) -> PResult<ProgramItem> {
 
 /// Parse an entire program (`.fi` file) without error recovery.
 pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
-    terminated(repeat(0.., program_item), eof)
+    let full_input: &str = input;
+    terminated(repeat(0.., program_item(full_input)), eof)
         .map(|items: Vec<ProgramItem>| {
             let mut imports = Vec::new();
             let mut mappings = Vec::new();
@@ -169,7 +181,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
 
     while !remaining.is_empty() {
         let checkpoint = remaining;
-        match program_item.parse_next(&mut remaining) {
+        match program_item(input).parse_next(&mut remaining) {
             Ok(item) => match item {
                 ProgramItem::Import(i) => imports.push(i),
                 ProgramItem::Mapping(m) => mappings.push(m),
@@ -259,8 +271,8 @@ mod tests {
     #[test]
     fn test_parse_mapping_with_cached() {
         let input = r#"Mapping ring_buffer(ring_buffer_outer, "rw", false);"#;
-        let mut input = input;
-        let result = mapping_decl(&mut input).unwrap();
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
         assert_eq!(result.name, "ring_buffer");
         assert_eq!(result.mem_region, "ring_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
@@ -271,8 +283,8 @@ mod tests {
     #[test]
     fn test_parse_mapping_without_cached() {
         let input = r#"Mapping packet_buffer(packet_buffer_outer, "rw");"#;
-        let mut input = input;
-        let result = mapping_decl(&mut input).unwrap();
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
         assert_eq!(result.name, "packet_buffer");
         assert_eq!(result.mem_region, "packet_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
@@ -282,8 +294,8 @@ mod tests {
     #[test]
     fn test_parse_mapping_with_security_label() {
         let input = r#"High Mapping secret_buffer(secret_region, "r");"#;
-        let mut input = input;
-        let result = mapping_decl(&mut input).unwrap();
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
         assert_eq!(result.name, "secret_buffer");
         assert_eq!(result.security_label, SecurityLabel::High);
     }
@@ -365,8 +377,8 @@ import "gpio.c" as gpio;
         ];
 
         for (input, expected) in inputs.iter().zip(expected_perms.iter()) {
-            let mut inp = *input;
-            let result = mapping_decl(&mut inp).unwrap();
+            let mut remaining = *input;
+            let result = mapping_decl(input)(&mut remaining).unwrap();
             assert_eq!(result.perms, *expected);
         }
     }
@@ -374,16 +386,16 @@ import "gpio.c" as gpio;
     #[test]
     fn test_parse_mapping_cached_true() {
         let input = r#"Mapping buffer(region, "rw", true);"#;
-        let mut input = input;
-        let result = mapping_decl(&mut input).unwrap();
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
         assert!(result.cached);
     }
 
     #[test]
     fn test_parse_low_security_label() {
         let input = r#"Low Mapping buffer(region, "rw");"#;
-        let mut input = input;
-        let result = mapping_decl(&mut input).unwrap();
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
         assert_eq!(result.security_label, SecurityLabel::Low);
     }
 
@@ -420,8 +432,8 @@ Mapping m2(r2, "r");
     #[test]
     fn test_parse_mapping_with_underscores() {
         let input = r#"Mapping ring_buffer_outer(memory_region_1, "rw", false);"#;
-        let mut input = input;
-        let result = mapping_decl(&mut input).unwrap();
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
         assert_eq!(result.name, "ring_buffer_outer");
         assert_eq!(result.mem_region, "memory_region_1");
     }

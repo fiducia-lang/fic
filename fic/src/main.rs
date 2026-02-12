@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::lower;
-use fic::parser::{parse_program, parse_system, Declaration, PdProgram, Project, System};
+use fic::parser::{parse_program, parse_system, Declaration, Fiducia, PdProgram, System};
 use fic::typecheck::typecheck;
 use fic::validate::validate;
 use fic::xml::write_system_xml;
@@ -16,10 +16,10 @@ use std::path::{Path, PathBuf};
 #[command(version)]
 #[command(about = "Fiducia language compiler for seL4 Microkit systems", long_about = None)]
 struct Cli {
-    /// Project directory containing one .fis and .fi files
+    /// Fiducia directory containing one .fis and .fi files
     input: Option<PathBuf>,
 
-    /// Output file (default: <project>.system for --emit=sdf)
+    /// Output file (default: <Fiducia>.system for --emit=sdf)
     #[arg(short, long)]
     output: Option<PathBuf>,
 
@@ -62,7 +62,7 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
     Ok(())
 }
 
-/// Discover the single `.fis` and all `.fi` files in a project directory.
+/// Discover the single `.fis` and all `.fi` files in a Fiducia directory.
 fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     let entries =
         fs::read_dir(dir).with_context(|| format!("failed to read directory {}", dir.display()))?;
@@ -81,7 +81,7 @@ fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     }
 
     if fis_files.is_empty() {
-        anyhow::bail!("no .fis file found in project directory");
+        anyhow::bail!("no .fis file found in Fiducia directory");
     }
     if fis_files.len() > 1 {
         let names: Vec<_> = fis_files.iter().map(|p| p.display().to_string()).collect();
@@ -90,32 +90,6 @@ fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
 
     fi_files.sort();
     Ok((fis_files.remove(0), fi_files))
-}
-
-/// Parse all `.fi` files into PD programs with filename attached.
-fn parse_programs(fi_files: &[PathBuf]) -> Result<Vec<PdProgram>> {
-    let mut programs = Vec::new();
-
-    for fi_path in fi_files {
-        let content = fs::read_to_string(fi_path)
-            .with_context(|| format!("failed to read {}", fi_path.display()))?;
-
-        let pd_name = fi_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("unknown")
-            .to_string();
-
-        let fi_filename = fi_path.display().to_string();
-
-        let mut program = parse_program(&content)
-            .map_err(|errors| anyhow::anyhow!("{}", format_parse_errors(&errors, &fi_filename)))?;
-
-        program.filename = fi_filename;
-        programs.push(PdProgram { pd_name, program });
-    }
-
-    Ok(programs)
 }
 
 /// Convert a non-empty error list into an `anyhow::Error`.
@@ -140,8 +114,8 @@ impl IntoResult for Vec<fic::parser::ParseError> {
     }
 }
 
-/// Parse a project directory: discover files → parse .fis → parse .fi files.
-fn parse(dir: &Path) -> Result<Project> {
+/// Parse a Fiducia directory: discover files → parse .fis → parse .fi files.
+fn parse(dir: &Path) -> Result<Fiducia> {
     let (fis_path, fi_files) = discover_files(dir)?;
 
     let fis_content = fs::read_to_string(&fis_path)
@@ -151,23 +125,43 @@ fn parse(dir: &Path) -> Result<Project> {
         .map_err(|errors| anyhow::anyhow!("{}", format_parse_errors(&errors, &fis_filename)))?;
     system.filename = fis_filename;
 
-    let programs = parse_programs(&fi_files)?;
+    let mut programs = Vec::new();
+
+    for fi_path in &fi_files {
+        let content = fs::read_to_string(fi_path)
+            .with_context(|| format!("failed to read {}", fi_path.display()))?;
+
+        let pd_name = fi_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("unknown")
+            .to_string();
+
+        let fi_filename = fi_path.display().to_string();
+
+        let mut program = parse_program(&content)
+            .map_err(|errors| anyhow::anyhow!("{}", format_parse_errors(&errors, &fi_filename)))?;
+
+        program.filename = fi_filename;
+        programs.push(PdProgram { pd_name, program });
+    }
+
     eprintln!("  Parsed 1 system + {} program files", fi_files.len());
 
-    Ok(Project { system, programs })
+    Ok(Fiducia { system, programs })
 }
 
 /// Full compilation pipeline: parse → validate → typecheck.
-fn compile(dir: &Path) -> Result<Project> {
-    let project = parse(dir)?;
+fn compile(dir: &Path) -> Result<Fiducia> {
+    let mut fiducia = parse(dir)?;
 
-    validate(&project.system, &project.programs).into_result()?;
+    validate(&fiducia.system, &mut fiducia.programs).into_result()?;
     eprintln!("  Validated cross-references");
 
-    typecheck(&project.system, &project.programs).into_result()?;
+    typecheck(&fiducia.system, &fiducia.programs).into_result()?;
     eprintln!("  Type-checked information flow");
 
-    Ok(project)
+    Ok(fiducia)
 }
 
 fn format_parse_errors(errors: &[fic::parser::ParseError], filename: &str) -> String {
@@ -189,18 +183,23 @@ fn main() -> Result<()> {
 
     if !input.is_dir() {
         anyhow::bail!(
-            "Input must be a project directory, got: {}",
+            "Input must be a Fiducia directory, got: {}",
             input.display()
         );
     }
 
     match cli.emit.as_deref() {
+        Some("rawast") => {
+            let fiducia = parse(input)?;
+            emit_ast_json(&fiducia, cli.output.as_ref())?;
+        }
         Some("ast") => {
-            let project = parse(input)?;
-            emit_ast_json(&project, cli.output.as_ref())?;
+            let mut fiducia = parse(input)?;
+            validate(&fiducia.system, &mut fiducia.programs).into_result()?;
+            emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("sdf") => {
-            let project = compile(input)?;
+            let fiducia = compile(input)?;
             let out = if let Some(path) = &cli.output {
                 path.clone()
             } else {
@@ -214,15 +213,15 @@ fn main() -> Result<()> {
                     .with_extension("system")
             };
 
-            let system = lower(&project.system);
+            let system = lower(&fiducia.system);
             write_system_xml(&system, out.to_str().context("Invalid output path")?)?;
             println!("Generated SDF: {}", out.display());
         }
         None => {
-            let project = compile(input)?;
-            println!("Project compiled successfully!");
-            print_system_summary(&project.system);
-            for pd in &project.programs {
+            let fiducia = compile(input)?;
+            println!("Fiducia compiled successfully!");
+            print_system_summary(&fiducia.system);
+            for pd in &fiducia.programs {
                 println!(
                     "  PD {}: {} imports, {} mappings",
                     pd.pd_name,

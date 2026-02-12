@@ -8,10 +8,10 @@ Low MemoryRegion eth_outer_output(0x200000, 0x200000);
 High MemoryRegion eth_inner_input(0x200000, 0x200000);
 High MemoryRegion eth_inner_output(0x200000, 0x200000);
 
-// Protection domains with different priorities and budgets
-ProtectionDomain eth_outer(100, , 159);
+// Protection domains with different priorities and IRQs
+ProtectionDomain eth_outer(100, 159);
 ProtectionDomain dd(150);
-ProtectionDomain eth_inner(199, , 155);
+ProtectionDomain eth_inner(199, 155);
 
 // Bidirectional channels
 Chan o2d = eth_outer <-> dd;

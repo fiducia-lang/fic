@@ -365,24 +365,36 @@ import "gpio.c" as gpio;
 
     #[test]
     fn test_parse_mapping_all_permissions() {
-        // Test different permission strings
+        // Test different permission strings, including reordered variants
         let inputs = [
             r#"Mapping m1(region, "r");"#,
             r#"Mapping m2(region, "rw");"#,
             r#"Mapping m3(region, "rx");"#,
             r#"Mapping m4(region, "rwx");"#,
+            r#"Mapping m5(region, "wr");"#,
+            r#"Mapping m6(region, "xr");"#,
+            r#"Mapping m7(region, "xwr");"#,
+            r#"Mapping m8(region, "x");"#,
+            r#"Mapping m9(region, "wx");"#,
+            r#"Mapping m10(region, "xw");"#,
         ];
         let expected_perms = [
             Permission::R,
             Permission::RW,
             Permission::RX,
             Permission::RWX,
+            Permission::RW,
+            Permission::RX,
+            Permission::RWX,
+            Permission::X,
+            Permission::WX,
+            Permission::WX,
         ];
 
         for (input, expected) in inputs.iter().zip(expected_perms.iter()) {
             let mut remaining = *input;
             let result = mapping_decl(input)(&mut remaining).unwrap();
-            assert_eq!(result.perms, *expected);
+            assert_eq!(result.perms, *expected, "failed for: {input}");
         }
     }
 

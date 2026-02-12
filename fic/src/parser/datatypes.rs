@@ -21,7 +21,7 @@ use std::fmt;
 /// assert_eq!(addr.value(), 0x1000);
 /// assert_eq!(format!("{addr}"), "0x1000");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Address(u64);
 
 impl Address {
@@ -48,6 +48,26 @@ impl Address {
     /// ```
     pub fn is_aligned(&self, page_size: PageSize) -> bool {
         self.0 % page_size.value() == 0
+    }
+
+    /// Format as hex with underscore grouping every 3 digits: `0x3_000_000`.
+    pub fn to_hex_grouped(&self) -> String {
+        let hex = format!("{:x}", self.0);
+        let chars: Vec<char> = hex.chars().collect();
+        let mut result = String::new();
+        for (i, ch) in chars.iter().enumerate() {
+            if i > 0 && (chars.len() - i) % 3 == 0 {
+                result.push('_');
+            }
+            result.push(*ch);
+        }
+        format!("0x{result}")
+    }
+}
+
+impl Serialize for Address {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_hex_grouped())
     }
 }
 
@@ -162,16 +182,24 @@ pub enum Permission {
 }
 
 impl Permission {
-    /// Parse a permission string (case-insensitive).
+    /// Parse a permission string (case-insensitive, order-insensitive).
+    ///
+    /// Characters are sorted before matching, so `"wr"` is equivalent to `"rw"`.
+    /// Write-only (`"w"`) is rejected — a read or execute permission is required.
     pub fn from_str(s: &str) -> Result<Self, String> {
-        match s.to_lowercase().as_str() {
+        let mut chars: Vec<char> = s.to_lowercase().chars().collect();
+        chars.sort_unstable();
+        let sorted: String = chars.into_iter().collect();
+        match sorted.as_str() {
             "r" => Ok(Permission::R),
             "rw" => Ok(Permission::RW),
             "rx" => Ok(Permission::RX),
             "rwx" => Ok(Permission::RWX),
             "x" => Ok(Permission::X),
             "wx" => Ok(Permission::WX),
-            _ => Err(format!("Invalid permission: {s}")),
+            _ => Err(format!(
+                "Invalid permission '{s}'. Must be a combination of r, w, x (not write-only)"
+            )),
         }
     }
 

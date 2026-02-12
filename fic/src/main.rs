@@ -3,10 +3,10 @@
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::lower;
-use fic::parser::validate::{self, SourceFile};
 use fic::parser::{
     parse_program, parse_system, Declaration, PdProgram, Project, System,
 };
+use fic::validate::{self, SourceFile};
 use fic::xml::write_system_xml;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -152,11 +152,10 @@ impl IntoResult for Vec<fic::parser::ParseError> {
     }
 }
 
-/// Compile a project directory: discover → parse → validate → typecheck.
-fn compile(dir: &Path) -> Result<Project> {
+/// Parse a project directory: discover files → parse .fis → parse .fi files.
+fn parse_project(dir: &Path) -> Result<Project> {
     let (fis_path, fi_files) = discover_files(dir)?;
 
-    // Parse .fis
     let fis_content = fs::read_to_string(&fis_path)
         .with_context(|| format!("failed to read {}", fis_path.display()))?;
     let fis_filename = fis_path.display().to_string();
@@ -164,11 +163,26 @@ fn compile(dir: &Path) -> Result<Project> {
         anyhow::anyhow!("{}", format_parse_errors(&errors, &fis_filename))
     })?;
 
-    // Parse .fi files
-    let (programs, program_sources) = parse_programs(&fi_files)?;
-    eprintln!("  Parsed {} system + {} program files", 1, fi_files.len());
+    let (programs, _) = parse_programs(&fi_files)?;
+    eprintln!("  Parsed 1 system + {} program files", fi_files.len());
 
-    // Validate cross-references
+    Ok(Project { system, programs })
+}
+
+/// Full compilation pipeline: parse → validate → typecheck.
+fn compile(dir: &Path) -> Result<Project> {
+    let (fis_path, fi_files) = discover_files(dir)?;
+
+    let fis_content = fs::read_to_string(&fis_path)
+        .with_context(|| format!("failed to read {}", fis_path.display()))?;
+    let fis_filename = fis_path.display().to_string();
+    let system = parse_system(&fis_content).map_err(|errors| {
+        anyhow::anyhow!("{}", format_parse_errors(&errors, &fis_filename))
+    })?;
+
+    let (programs, program_sources) = parse_programs(&fi_files)?;
+    eprintln!("  Parsed 1 system + {} program files", fi_files.len());
+
     let sys_source = SourceFile {
         content: fis_content,
         filename: fis_filename,
@@ -176,7 +190,6 @@ fn compile(dir: &Path) -> Result<Project> {
     validate::validate(&system, &sys_source, &program_sources).into_result()?;
     eprintln!("  Validated cross-references");
 
-    // Type-check information flow
     fic::typecheck::typecheck(&system, &sys_source, &program_sources).into_result()?;
     eprintln!("  Type-checked information flow");
 
@@ -207,11 +220,13 @@ fn main() -> Result<()> {
         );
     }
 
-    let project = compile(input)?;
-
     match cli.emit.as_deref() {
-        Some("ast") => emit_ast_json(&project, cli.output.as_ref())?,
+        Some("ast") => {
+            let project = parse_project(input)?;
+            emit_ast_json(&project, cli.output.as_ref())?;
+        }
         Some("sdf") => {
+            let project = compile(input)?;
             let out = if let Some(path) = &cli.output {
                 path.clone()
             } else {
@@ -230,6 +245,7 @@ fn main() -> Result<()> {
             println!("Generated SDF: {}", out.display());
         }
         None => {
+            let project = compile(input)?;
             println!("Project compiled successfully!");
             print_system_summary(&project.system);
             for pd in &project.programs {

@@ -3,7 +3,7 @@
 //! Defines addresses, page sizes, memory permissions, and the Fiducia type system
 //! (primitive types, pointers, structs).
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::fmt;
 
 // ============================================================================
@@ -66,7 +66,7 @@ impl Address {
 }
 
 impl Serialize for Address {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.to_hex_grouped())
     }
 }

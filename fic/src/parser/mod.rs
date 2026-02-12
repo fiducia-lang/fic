@@ -43,7 +43,7 @@ pub mod system;
 // Re-export commonly used types
 pub use ast::{
     ChannelDecl, ChannelKind, Declaration, Import, MappingDecl, MemoryRegionDecl, PdProgram,
-    Program, Project, ProtectionDomainDecl, System, SystemDecl,
+    Program, Fiducia, ProtectionDomainDecl, System, SystemDecl,
 };
 // Re-export data types
 pub use datatypes::{Address, PageSize, Permission};

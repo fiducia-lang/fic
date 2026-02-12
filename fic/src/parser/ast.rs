@@ -181,7 +181,7 @@ pub struct SystemDecl {
 ///
 /// Produced by the project compilation pipeline in `main.rs`.
 #[derive(Debug, Clone, Serialize)]
-pub struct Project {
+pub struct Fiducia {
     /// The system description AST.
     pub system: System,
     /// Per-PD program implementations (one per `.fi` file).

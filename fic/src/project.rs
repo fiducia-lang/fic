@@ -23,6 +23,8 @@ pub enum ProjectError {
         /// The parse errors from that file.
         errors: Vec<crate::parser::ParseError>,
     },
+    /// Cross-reference validation errors (already have filenames attached).
+    Validation(Vec<crate::parser::ParseError>),
     /// A project-level structural error (e.g., missing `.fis` file).
     Project(String),
 }
@@ -33,6 +35,12 @@ impl fmt::Display for ProjectError {
             ProjectError::Parse { filename, errors } => {
                 for e in errors {
                     writeln!(f, "{}", e.clone().with_filename(filename))?;
+                }
+                Ok(())
+            }
+            ProjectError::Validation(errors) => {
+                for e in errors {
+                    writeln!(f, "{e}")?;
                 }
                 Ok(())
             }
@@ -126,10 +134,7 @@ pub fn parse_project(dir: &Path) -> Result<Project, Vec<ProjectError>> {
     };
     let validation_errors = validate::validate(&system, &sys_source, &program_sources);
     if !validation_errors.is_empty() {
-        return Err(vec![ProjectError::Parse {
-            filename: String::new(),
-            errors: validation_errors,
-        }]);
+        return Err(vec![ProjectError::Validation(validation_errors)]);
     }
 
     Ok(Project { system, programs })

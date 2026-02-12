@@ -137,17 +137,19 @@ fn parse_programs(
     Ok((programs, program_sources))
 }
 
-/// Bail with a joined error message if the error list is non-empty.
-fn bail_if_errors(errors: &[fic::parser::ParseError]) -> Result<()> {
-    if errors.is_empty() {
-        return Ok(());
+/// Convert a non-empty error list into an `anyhow::Error`.
+trait IntoResult {
+    fn into_result(self) -> Result<()>;
+}
+
+impl IntoResult for Vec<fic::parser::ParseError> {
+    fn into_result(self) -> Result<()> {
+        if self.is_empty() {
+            return Ok(());
+        }
+        let msg: String = self.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+        Err(anyhow::anyhow!("{msg}"))
     }
-    let msg: String = errors
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    anyhow::bail!("{msg}");
 }
 
 /// Compile a project directory: discover → parse → validate → typecheck.
@@ -164,14 +166,19 @@ fn compile(dir: &Path) -> Result<Project> {
 
     // Parse .fi files
     let (programs, program_sources) = parse_programs(&fi_files)?;
+    eprintln!("  Parsed {} system + {} program files", 1, fi_files.len());
 
-    // Validate & typecheck
+    // Validate cross-references
     let sys_source = SourceFile {
         content: fis_content,
         filename: fis_filename,
     };
-    bail_if_errors(&validate::validate(&system, &sys_source, &program_sources))?;
-    bail_if_errors(&fic::typecheck::typecheck(&system, &sys_source, &program_sources))?;
+    validate::validate(&system, &sys_source, &program_sources).into_result()?;
+    eprintln!("  Validated cross-references");
+
+    // Type-check information flow
+    fic::typecheck::typecheck(&system, &sys_source, &program_sources).into_result()?;
+    eprintln!("  Type-checked information flow");
 
     Ok(Project { system, programs })
 }

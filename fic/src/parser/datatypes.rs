@@ -103,14 +103,18 @@ impl PageSize {
     }
 }
 
+/// The address does not correspond to a valid [`PageSize`].
+#[derive(Debug, PartialEq)]
+pub struct InvalidPageSize;
+
 impl TryFrom<Address> for PageSize {
-    type Error = String;
+    type Error = InvalidPageSize;
 
     fn try_from(value: Address) -> Result<Self, Self::Error> {
         match value.0 {
             0x1000 => Ok(PageSize::Small),
             0x0020_0000 => Ok(PageSize::Large),
-            _ => Err(format!("0x{:X} is not a valid PageSize", value.0)),
+            _ => Err(InvalidPageSize),
         }
     }
 }

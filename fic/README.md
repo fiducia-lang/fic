@@ -137,6 +137,22 @@ cargo test sdf::tests              # SDF tests
 cargo test parser::program::tests  # Parser unit tests
 ```
 
+### Benchmarking
+
+```bash
+# Run all benchmarks (time + peak heap memory)
+cargo bench
+
+# Run a specific benchmark
+cargo bench -- "parse .fis"
+cargo bench -- "project end-to-end"
+
+# Compare against a previous run (criterion tracks history automatically)
+cargo bench
+```
+
+Benchmarks use [criterion](https://docs.rs/criterion) for statistical timing and a tracking global allocator for peak heap measurement. Results are printed to stdout and HTML reports are saved to `target/criterion/`.
+
 ### Code Quality
 
 ```bash
@@ -177,11 +193,14 @@ fic/
 │   │   ├── error.rs        # Parse error diagnostics (annotate-snippets)
 │   │   ├── lexer.rs        # Shared lexer (keywords, tokens, comments)
 │   │   ├── system.rs       # Grammar rules for .fis files
-│   │   └── program.rs      # Grammar rules for .fi files
+│   │   ├── program.rs      # Grammar rules for .fi files
+│   │   ├── allocator.rs    # Virtual address and channel ID allocators
+│   │   └── validate.rs     # Cross-reference and semantic validation
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
 │   ├── lower.rs            # Lowering pass (AST → System IR)
-│   ├── allocator.rs        # Virtual address and channel ID allocators
 │   └── xml.rs              # SDF XML generation
+├── benches/
+│   └── benchmark.rs        # Criterion benchmarks (time + memory)
 ├── tests/
 │   ├── integration.rs      # Parser integration tests
 │   ├── system_1.fis        # Test fixture for .fis parser
@@ -189,6 +208,7 @@ fic/
 │   └── datadiode/          # Test fixture for project-level parsing
 │       ├── datadiode.fis   # System specification (3 PDs)
 │       ├── eth_outer.fi    # eth_outer PD implementation
+│       ├── eth_inner.fi    # eth_inner PD implementation
 │       └── dd.fi           # dd PD implementation
 └── target/                 # Build artifacts (gitignored)
     ├── debug/              # Debug builds
@@ -225,10 +245,14 @@ The version bump happens automatically when a PR is merged to `main` or `program
 
 ### Performance
 
-The Rust implementation is significantly faster than the Python version:
-- Compilation time: ~5-10x faster
-- Memory usage: Lower and more predictable
-- Binary size: ~2-3 MB (release build with optimizations)
+Run `cargo bench` to measure time and peak heap memory for each pipeline stage. Example results on the `tests/datadiode/` fixture (Apple Silicon):
+
+| Stage | Time | Peak heap |
+|-------|------|-----------|
+| parse .fis | 3.9 µs | 2.7 KB |
+| parse .fi (3 files) | 3.6 µs | 0.8 KB |
+| lower | 422 ns | 1.3 KB |
+| project end-to-end | 50.7 µs | 8.1 KB |
 
 ### Version History
 

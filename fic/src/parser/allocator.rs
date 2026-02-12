@@ -19,6 +19,11 @@ impl VAddrRange {
         Self { start, end }
     }
 
+    /// Exclusive end of the range.
+    pub fn end(&self) -> u64 {
+        self.end
+    }
+
     /// Size of the range in bytes.
     pub fn size(&self) -> u64 {
         self.end - self.start
@@ -69,31 +74,36 @@ impl VAddrAllocator {
     /// # Returns
     /// `Some(vaddr)` if allocation succeeds, `None` if out of space.
     pub fn allocate(&mut self, size: u64, alignment: u64) -> Option<u64> {
-        // Align current address
-        if self.current_addr % alignment != 0 {
-            self.current_addr = ((self.current_addr / alignment) + 1) * alignment;
-        }
+        loop {
+            // Align current address
+            if self.current_addr % alignment != 0 {
+                self.current_addr = ((self.current_addr / alignment) + 1) * alignment;
+            }
 
-        // Check if we have space
-        if self.current_addr + size > self.max_addr {
-            return None;
-        }
-
-        let vaddr = self.current_addr;
-        let new_range = VAddrRange::new(vaddr, vaddr + size);
-
-        // Verify no overlap with existing allocations
-        for existing_range in &self.allocated_ranges {
-            if new_range.overlaps(existing_range) {
+            // Check if we have space
+            if self.current_addr + size > self.max_addr {
                 return None;
             }
+
+            let vaddr = self.current_addr;
+            let new_range = VAddrRange::new(vaddr, vaddr + size);
+
+            // If overlapping a registered range, skip past it and retry
+            if let Some(conflict) = self
+                .allocated_ranges
+                .iter()
+                .find(|r| new_range.overlaps(r))
+            {
+                self.current_addr = conflict.end;
+                continue;
+            }
+
+            // Record allocation
+            self.allocated_ranges.push(new_range);
+            self.current_addr = vaddr + size;
+
+            return Some(vaddr);
         }
-
-        // Record allocation
-        self.allocated_ranges.push(new_range);
-        self.current_addr = vaddr + size;
-
-        Some(vaddr)
     }
 
     /// Reset allocator to initial state.

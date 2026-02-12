@@ -24,35 +24,25 @@ fic --version
 ### Usage
 
 ```bash
-# Compile and validate a Fiducia system specification (.fis)
-fic system.fis
-
-# Compile and validate a Fiducia program implementation (.fi)
-fic eth_outer.fi
-
-# Compile a project directory (one .fis + multiple .fi files)
+# Compile a project directory (one .fis + .fi files per PD)
 fic path/to/project/
 
-# Generate SDF (System Description File) XML from .fis
-fic system.fis --emit=sdf -o app.system
+# Generate SDF (System Description File) XML from a project
+fic path/to/project/ --emit=sdf -o app.system
 
 # Dump the parsed AST as JSON
-fic system.fis --emit=ast
-fic eth_outer.fi --emit=ast
 fic path/to/project/ --emit=ast
-fic system.fis --emit=ast -o ast.json
+fic path/to/project/ --emit=ast -o ast.json
 
 # Help manual
 fic -h
 ```
 
-The compiler accepts three input types:
+The compiler takes a project directory as input. A project directory contains exactly one `.fis` file (system specification) and one `.fi` file per protection domain (filename = PD name).
 
 | Input | Description |
 |-------|-------------|
-| `file.fis` | Parse and validate a system specification |
-| `file.fi` | Parse and validate a PD implementation |
-| `directory/` | Parse all files as a project (one `.fis` + `.fi` per PD, filename = PD name) |
+| `directory/` | Parse, validate, and typecheck a project (one `.fis` + `.fi` per PD) |
 
 ---
 
@@ -106,16 +96,14 @@ cargo update
 
 ```bash
 # Use cargo run
-cargo run -- tests/system_1.fis
-cargo run -- tests/system_1.fis --emit=sdf
-cargo run -- tests/system_1.fis --emit=ast
-cargo run -- tests/program_1.fi
 cargo run -- tests/datadiode/
+cargo run -- tests/datadiode/ --emit=sdf
+cargo run -- tests/datadiode/ --emit=ast
 
 # Or use fic after installing
 cargo install --path .
-fic tests/system_1.fis --emit=sdf
 fic tests/datadiode/
+fic tests/datadiode/ --emit=sdf -o hello.system
 ```
 
 ### Testing

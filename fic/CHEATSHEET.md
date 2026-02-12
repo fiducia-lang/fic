@@ -10,24 +10,16 @@ cargo install --path .
 ## User Commands
 
 ```bash
-# Parse a system specification (.fis)
-fic system.fis
-
-# Parse a program implementation (.fi)
-fic eth_outer.fi
-
-# Parse an entire project directory
+# Compile a project directory (one .fis + .fi files per PD)
 fic path/to/project/
 
-# Generate SDF XML from .fis
-fic system.fis --emit=sdf
-fic system.fis --emit=sdf -o output.system
+# Generate SDF XML from a project
+fic path/to/project/ --emit=sdf
+fic path/to/project/ --emit=sdf -o output.system
 
-# Dump AST as JSON (works with .fis, .fi, or directory)
-fic system.fis --emit=ast
-fic eth_outer.fi --emit=ast
+# Dump AST as JSON
 fic path/to/project/ --emit=ast
-fic system.fis --emit=ast -o ast.json
+fic path/to/project/ --emit=ast -o ast.json
 
 # Help & version
 fic                # Show help
@@ -98,7 +90,7 @@ cargo check && cargo test && cargo fmt && cargo clippy
 ### Full Build & Test
 
 ```bash
-cargo clean && cargo build --release && cargo test && fic tests/system_1.fis --emit=sdf
+cargo clean && cargo build --release && cargo test && fic tests/datadiode/ --emit=sdf
 ```
 
 ### Install After Changes
@@ -132,7 +124,7 @@ cargo test -- --nocapture
 ## Environment Variables
 
 ```bash
-RUST_LOG=debug cargo run -- file.fis    # Debug logging
+RUST_LOG=debug cargo run -- path/to/project/  # Debug logging
 RUST_BACKTRACE=1 cargo test             # Show backtraces
 ```
 
@@ -155,21 +147,13 @@ rustup update
 ## Example Usage
 
 ```bash
-# Single .fis file
-fic tests/system_1.fis
-
-# Single .fi file
-fic tests/program_1.fi
-
-# Project directory (one .fis + .fi per PD)
+# Compile a project directory
 fic tests/datadiode/
 
-# Generate XML
-fic tests/system_1.fis --emit=sdf -o hello.system
+# Generate SDF XML
+fic tests/datadiode/ --emit=sdf -o hello.system
 
 # Dump AST as JSON
-fic tests/system_1.fis --emit=ast
-fic tests/program_1.fi --emit=ast
 fic tests/datadiode/ --emit=ast
 ```
 
@@ -193,7 +177,7 @@ cargo bench
 cargo build --release --timings
 
 # Runtime timing
-time ./target/release/fic tests/system_1.fis
+time ./target/release/fic tests/datadiode/
 ```
 
 ## Distribution

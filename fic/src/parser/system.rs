@@ -14,7 +14,7 @@
 //! System = driver ||| app;
 //! "#;
 //!
-//! let system = fic::parser::parse(input).unwrap();
+//! let system = fic::parser::parse_system(input).unwrap();
 //! assert_eq!(system.declarations.len(), 5);
 //! ```
 
@@ -260,12 +260,12 @@ pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
 /// # Examples
 ///
 /// ```
-/// let system = fic::parser::parse("ProtectionDomain pd1(100);").unwrap();
+/// let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
 /// assert_eq!(system.declarations.len(), 1);
 /// ```
 ///
 /// ```
-/// let result = fic::parser::parse("not valid syntax;");
+/// let result = fic::parser::parse_system("not valid syntax;");
 /// assert!(result.is_err());
 /// ```
 pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {

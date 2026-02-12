@@ -6,7 +6,7 @@
 //! # Example
 //!
 //! ```
-//! let system = fic::parser::parse(r#"
+//! let system = fic::parser::parse_system(r#"
 //!     MemoryRegion buf(0x1000);
 //!     ProtectionDomain pd1(100);
 //!     ProtectionDomain pd2(200);

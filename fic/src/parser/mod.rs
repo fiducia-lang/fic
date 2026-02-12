@@ -21,7 +21,7 @@
 //! Parse a system description (`.fis`):
 //!
 //! ```
-//! let system = fic::parser::parse("ProtectionDomain pd1(100);").unwrap();
+//! let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
 //! assert_eq!(system.declarations.len(), 1);
 //! ```
 //!

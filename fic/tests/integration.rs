@@ -144,14 +144,14 @@ fn test_all_fis_fixtures_parse() {
     }
 }
 
-/// Integration test: --emit=ast produces valid JSON with expected fields
+/// Integration test: --emit=ast on a project directory produces valid JSON
 #[test]
 fn test_emit_ast_json() {
-    let fis = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/system_1.fis");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");
 
     let output = Command::new(bin)
-        .args([fis.to_str().unwrap(), "--emit", "ast"])
+        .args([dir.to_str().unwrap(), "--emit", "ast"])
         .output()
         .expect("Failed to run fic");
 
@@ -165,11 +165,15 @@ fn test_emit_ast_json() {
         serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
 
     assert!(
-        json["declarations"].is_array(),
-        "Missing 'declarations' array in AST JSON"
+        json["system"]["declarations"].is_array(),
+        "Missing 'system.declarations' array in AST JSON"
     );
     assert!(
-        !json["declarations"].as_array().unwrap().is_empty(),
-        "declarations array is empty"
+        json["programs"].is_array(),
+        "Missing 'programs' array in AST JSON"
+    );
+    assert!(
+        !json["programs"].as_array().unwrap().is_empty(),
+        "programs array is empty"
     );
 }

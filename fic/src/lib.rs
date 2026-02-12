@@ -48,7 +48,6 @@
 
 pub mod lower;
 pub mod parser;
-pub mod project;
 pub mod sdf;
 pub mod typecheck;
 pub mod xml;

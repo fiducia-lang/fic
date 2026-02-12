@@ -176,7 +176,7 @@ pub struct SystemDecl {
 
 /// A parsed project — one `.fis` system description plus per-PD `.fi` programs.
 ///
-/// Produced by [`crate::project::parse_project`].
+/// Produced by the project compilation pipeline in `main.rs`.
 #[derive(Debug, Clone, Serialize)]
 pub struct Project {
     /// The system description AST.

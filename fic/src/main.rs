@@ -3,12 +3,15 @@
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use fic::lower::lower;
-use fic::parser::{Declaration, System};
-use fic::project::parse_project;
+use fic::parser::validate::{self, SourceFile};
+use fic::parser::{
+    parse_program, parse_system, Declaration, PdProgram, Project, System,
+};
 use fic::xml::write_system_xml;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -61,6 +64,117 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
     Ok(())
 }
 
+/// Parse a project directory containing one `.fis` and zero or more `.fi` files.
+///
+/// Returns a unified [`Project`] AST or a formatted error string.
+fn compile_project(dir: &Path) -> Result<Project> {
+    let entries = fs::read_dir(dir)
+        .with_context(|| format!("failed to read directory {}", dir.display()))?;
+
+    let mut fis_files = Vec::new();
+    let mut fi_files = Vec::new();
+
+    for entry in entries {
+        let entry = entry.context("failed to read directory entry")?;
+        let path = entry.path();
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("fis") => fis_files.push(path),
+            Some("fi") => fi_files.push(path),
+            _ => {}
+        }
+    }
+
+    if fis_files.is_empty() {
+        anyhow::bail!("no .fis file found in project directory");
+    }
+    if fis_files.len() > 1 {
+        let names: Vec<_> = fis_files.iter().map(|p| p.display().to_string()).collect();
+        anyhow::bail!("multiple .fis files found: {}", names.join(", "));
+    }
+
+    // Parse the .fis file
+    let fis_path = &fis_files[0];
+    let fis_content = fs::read_to_string(fis_path)
+        .with_context(|| format!("failed to read {}", fis_path.display()))?;
+    let fis_filename = fis_path.display().to_string();
+
+    let system = parse_system(&fis_content).map_err(|errors| {
+        let msg = format_parse_errors(&errors, &fis_filename);
+        anyhow::anyhow!("{msg}")
+    })?;
+
+    // Parse each .fi file
+    fi_files.sort();
+    let mut programs = Vec::new();
+    let mut program_sources = HashMap::new();
+
+    for fi_path in &fi_files {
+        let content = fs::read_to_string(fi_path)
+            .with_context(|| format!("failed to read {}", fi_path.display()))?;
+
+        let pd_name = fi_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("unknown")
+            .to_string();
+
+        let fi_filename = fi_path.display().to_string();
+
+        let program = parse_program(&content).map_err(|errors| {
+            let msg = format_parse_errors(&errors, &fi_filename);
+            anyhow::anyhow!("{msg}")
+        })?;
+
+        program_sources.insert(
+            pd_name.clone(),
+            (
+                program.clone(),
+                SourceFile {
+                    content,
+                    filename: fi_filename,
+                },
+            ),
+        );
+        programs.push(PdProgram { pd_name, program });
+    }
+
+    // Cross-reference validation
+    let sys_source = SourceFile {
+        content: fis_content,
+        filename: fis_filename,
+    };
+    let validation_errors = validate::validate(&system, &sys_source, &program_sources);
+    if !validation_errors.is_empty() {
+        let msg: String = validation_errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        anyhow::bail!("{msg}");
+    }
+
+    // Security type checking (information flow)
+    let typecheck_errors = fic::typecheck::typecheck(&system, &sys_source, &program_sources);
+    if !typecheck_errors.is_empty() {
+        let msg: String = typecheck_errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        anyhow::bail!("{msg}");
+    }
+
+    Ok(Project { system, programs })
+}
+
+fn format_parse_errors(errors: &[fic::parser::ParseError], filename: &str) -> String {
+    errors
+        .iter()
+        .map(|e| e.clone().with_filename(filename).to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -77,16 +191,7 @@ fn main() -> Result<()> {
         );
     }
 
-    println!("Compiling project {}...", input.display());
-
-    let project = parse_project(input).map_err(|errors| {
-        let msg: String = errors
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n");
-        anyhow::anyhow!("{msg}")
-    })?;
+    let project = compile_project(input)?;
 
     match cli.emit.as_deref() {
         Some("ast") => emit_ast_json(&project, cli.output.as_ref())?,

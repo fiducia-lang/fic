@@ -1,7 +1,6 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use fic::lower::lower;
 use fic::parser::{parse_system, parse_program};
-use fic::project::parse_project;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs;
 use std::path::Path;
@@ -127,25 +126,10 @@ fn bench_lower(c: &mut Criterion) {
     });
 }
 
-fn bench_project_end_to_end(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
-
-    let (_, peak) = measure_memory(|| parse_project(&dir).unwrap());
-    println!(
-        "project end-to-end    peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
-
-    c.bench_function("project end-to-end (datadiode)", |b| {
-        b.iter(|| parse_project(black_box(&dir)).unwrap());
-    });
-}
-
 criterion_group!(
     benches,
     bench_parse_fis,
     bench_parse_fi,
     bench_lower,
-    bench_project_end_to_end,
 );
 criterion_main!(benches);

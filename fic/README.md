@@ -271,7 +271,7 @@ This project uses [Semantic Versioning](https://semver.org/). Version bumps are 
 - `[minor] Add support for new channel types` → bumps minor version
 - `Fix memory region allocation bug` → bumps patch version
 
-The version bump happens automatically when a PR is merged to `main` or `program-in-fiducia`. Uses `cargo-edit` (`cargo set-version --bump`) — no Python dependency required.
+The version bump happens automatically when a PR is merged to `main`. Uses `cargo-edit` (`cargo set-version --bump`) — no Python dependency required.
 
 ### Performance
 

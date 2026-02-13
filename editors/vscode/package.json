@@ -26,6 +26,22 @@
           {
             "scope": "fiducia.security.low",
             "settings": { "foreground": "#7a8a99" }
+          },
+          {
+            "scope": "fiducia.operator",
+            "settings": { "foreground": "#d19a66" }
+          },
+          {
+            "scope": "fiducia.keyword.memory-region",
+            "settings": { "foreground": "#61afef" }
+          },
+          {
+            "scope": "fiducia.keyword.protection-domain",
+            "settings": { "foreground": "#c678dd" }
+          },
+          {
+            "scope": "fiducia.keyword.declaration",
+            "settings": { "foreground": "#569cd6" }
           }
         ]
       }

@@ -101,27 +101,27 @@
     "operators": {
       "patterns": [
         {
-          "name": "keyword.operator.channel.fiducia",
+          "name": "fiducia.operator",
           "match": "<->|-->"
         },
         {
-          "name": "keyword.operator.composition.fiducia",
+          "name": "fiducia.operator",
           "match": "\\|\\|\\|"
         },
         {
-          "name": "keyword.operator.comparison.fiducia",
+          "name": "fiducia.operator",
           "match": "==|!=|<=|>=|<<|>>"
         },
         {
-          "name": "keyword.operator.logical.fiducia",
+          "name": "fiducia.operator",
           "match": "&&|\\|\\|"
         },
         {
-          "name": "keyword.operator.arrow.fiducia",
+          "name": "fiducia.operator",
           "match": "->"
         },
         {
-          "name": "keyword.operator.fiducia",
+          "name": "fiducia.operator",
           "match": "[+\\-*/%&|^!<>=]"
         }
       ]

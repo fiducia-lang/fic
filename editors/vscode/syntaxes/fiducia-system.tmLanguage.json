@@ -45,11 +45,11 @@
     "security-labels": {
       "patterns": [
         {
-          "name": "storage.modifier.security.high.fiducia",
+          "name": "fiducia.security.high",
           "match": "\\bHigh\\b"
         },
         {
-          "name": "storage.modifier.security.low.fiducia",
+          "name": "fiducia.security.low",
           "match": "\\bLow\\b"
         }
       ]

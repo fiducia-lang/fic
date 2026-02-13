@@ -20,11 +20,11 @@
       "[*]": {
         "textMateRules": [
           {
-            "scope": "storage.modifier.security.high.fiducia",
+            "scope": "fiducia.security.high",
             "settings": { "foreground": "#e06c75", "fontStyle": "bold" }
           },
           {
-            "scope": "storage.modifier.security.low.fiducia",
+            "scope": "fiducia.security.low",
             "settings": { "foreground": "#7a8a99" }
           }
         ]

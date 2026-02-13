@@ -73,7 +73,7 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
         let start = full_input.len() - input.len();
         let mut decl = seq! {
             MappingDecl {
-                security_label: opt(security_label).map(std::option::Option::unwrap_or_default),
+                security_label: opt(security_label).map(Option::unwrap_or_default),
                 _: (ws, reserved(keyword::MAPPING), ws),
 
                 // After Mapping keyword, commit
@@ -90,7 +90,7 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
                     .context(StrContext::Label("permissions"))
                     .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
-                cached: opt(preceded((ws, ",", ws), bool_literal)).map(std::option::Option::unwrap_or_default),
+                cached: opt(preceded((ws, ",", ws), bool_literal)).map(Option::unwrap_or_default),
 
                 _: cut_err((ws, ')', ws, ';'))
                     .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),

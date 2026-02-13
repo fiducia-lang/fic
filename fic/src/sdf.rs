@@ -1,0 +1,285 @@
+//! Internal representation (IR) for seL4 Microkit system descriptions.
+//!
+//! These types mirror the [System Description Format (SDF)](https://trustworthy.systems/projects/microkit/)
+//! XML schema. The parser produces AST nodes; the [lowering pass](crate::lower) converts
+//! them into this IR; the [XML writer](crate::xml) serializes the IR to SDF XML.
+
+use crate::parser::datatypes::{PageSize, Permission};
+use serde::{Deserialize, Serialize};
+
+/// IRQ trigger type (edge-triggered or level-triggered).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum IrqTrigger {
+    /// Edge-triggered interrupt.
+    Edge,
+    /// Level-triggered interrupt (default).
+    #[default]
+    Level,
+}
+
+/// Variable kind for `setvar` entries in a protection domain.
+///
+/// Setvars let the Microkit loader patch symbols in ELF images with
+/// addresses and sizes determined at build time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum VarKind {
+    /// Virtual address of a mapped region.
+    VAddr,
+    /// Size of a mapped region.
+    Size,
+    /// Physical address of a memory region.
+    PAddr,
+}
+
+impl VarKind {
+    /// Parse a var kind string (case-insensitive).
+    pub fn from_str(s: &str) -> Result<Self, String> {
+        match s.to_lowercase().as_str() {
+            "vaddr" => Ok(VarKind::VAddr),
+            "size" => Ok(VarKind::Size),
+            "paddr" => Ok(VarKind::PAddr),
+            _ => Err(format!("Invalid var kind: {s}")),
+        }
+    }
+
+    /// Return the canonical string representation.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            VarKind::VAddr => "vaddr",
+            VarKind::Size => "size",
+            VarKind::PAddr => "paddr",
+        }
+    }
+}
+
+/// A shared memory region in the system.
+///
+/// Defined at system level and referenced by protection domain mappings.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryRegion {
+    /// Region name (unique within the system).
+    pub name: String,
+    /// Number of pages.
+    pub page_count: u64,
+    /// Page granularity.
+    pub page_size: PageSize,
+    /// Optional fixed physical address (for device MMIO).
+    pub phys_addr: Option<u64>,
+}
+
+impl MemoryRegion {
+    /// Create a new memory region.
+    pub fn new(name: String, page_count: u64, page_size: PageSize, phys_addr: Option<u64>) -> Self {
+        Self {
+            name,
+            page_count,
+            page_size,
+            phys_addr,
+        }
+    }
+
+    /// Calculate total size in bytes (`page_count * page_size`).
+    pub fn size(&self) -> u64 {
+        self.page_count * self.page_size.value()
+    }
+}
+
+/// A memory mapping within a protection domain.
+///
+/// Maps a [`MemoryRegion`] into the PD's virtual address space with
+/// specified permissions and caching behavior.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Mapping {
+    /// Memory region name (reference).
+    pub mr: String,
+    /// Virtual address where the region is mapped.
+    pub vaddr: u64,
+    /// Access permissions.
+    pub perms: Permission,
+    /// Whether the mapping is cached.
+    pub cached: bool,
+}
+
+/// A hardware IRQ bound to a protection domain.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Irq {
+    /// Hardware IRQ number.
+    pub irq: u32,
+    /// Channel ID for the IRQ notification.
+    pub id: u32,
+    /// Trigger type (edge or level).
+    pub trigger: IrqTrigger,
+}
+
+/// A kernel-patched variable (`setvar`) in a protection domain's ELF image.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetVar {
+    /// Symbol name in the ELF image.
+    pub symbol: String,
+    /// Memory region reference.
+    pub mr: String,
+    /// What value to patch (vaddr, size, or paddr).
+    pub kind: VarKind,
+}
+
+/// One end of an inter-PD channel.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChannelEnd {
+    /// Protection domain name.
+    pub pd: String,
+    /// Channel ID within this PD.
+    pub id: u32,
+    /// Whether this end uses the protected procedure call mechanism.
+    pub pp: bool,
+}
+
+/// An inter-PD communication channel.
+///
+/// Connects two protection domains, each with their own channel ID.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Channel {
+    /// First endpoint.
+    pub end_a: ChannelEnd,
+    /// Second endpoint.
+    pub end_b: ChannelEnd,
+}
+
+/// A protection domain (PD) — an isolated execution compartment.
+///
+/// Contains a program image, memory mappings, IRQs, and setvars.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProtectionDomain {
+    /// PD name (unique within the system).
+    pub name: String,
+    /// Scheduling priority.
+    pub priority: u32,
+    /// Path to the program ELF image.
+    pub program_image: String,
+    /// Scheduling budget in microseconds.
+    pub budget: u32,
+    /// Scheduling period in microseconds.
+    pub period: u32,
+    /// Stack size in bytes.
+    pub stack_size: u64,
+    /// Memory mappings.
+    pub maps: Vec<Mapping>,
+    /// Bound hardware IRQs.
+    pub irqs: Vec<Irq>,
+    /// Kernel-patched variables.
+    pub setvars: Vec<SetVar>,
+}
+
+impl ProtectionDomain {
+    /// Create a new protection domain with default stack size (4 KiB).
+    pub fn new(
+        name: String,
+        priority: u32,
+        program_image: String,
+        budget: u32,
+        period: u32,
+    ) -> Self {
+        Self {
+            name,
+            priority,
+            program_image,
+            budget,
+            period,
+            stack_size: 4096,
+            maps: Vec::new(),
+            irqs: Vec::new(),
+            setvars: Vec::new(),
+        }
+    }
+
+    /// Maximum usable virtual address (`user_top - stack_size`).
+    pub fn max_vaddr(&self, user_top: u64) -> u64 {
+        user_top - self.stack_size
+    }
+}
+
+/// The top-level System Description Format (SDF) structure.
+///
+/// Contains all memory regions, protection domains, and channels
+/// that make up a Microkit system.
+///
+/// ```
+/// let sdf = fic::sdf::SDF::new();
+/// assert!(sdf.memory_regions.is_empty());
+/// assert!(sdf.protection_domains.is_empty());
+/// assert!(sdf.channels.is_empty());
+/// ```
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SDF {
+    /// Shared memory regions.
+    pub memory_regions: Vec<MemoryRegion>,
+    /// Protection domains.
+    pub protection_domains: Vec<ProtectionDomain>,
+    /// Inter-PD channels.
+    pub channels: Vec<Channel>,
+}
+
+impl SDF {
+    /// Create an empty SDF.
+    pub fn new() -> Self {
+        Self {
+            memory_regions: Vec::new(),
+            protection_domains: Vec::new(),
+            channels: Vec::new(),
+        }
+    }
+}
+
+impl Default for SDF {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_page_size_value() {
+        assert_eq!(PageSize::Small.value(), 0x1000);
+        assert_eq!(PageSize::Large.value(), 0x200000);
+    }
+
+    #[test]
+    fn test_page_size_from_address() {
+        use crate::parser::datatypes::Address;
+        assert_eq!(
+            PageSize::try_from(Address::new(0x1000)),
+            Ok(PageSize::Small)
+        );
+        assert_eq!(
+            PageSize::try_from(Address::new(0x200000)),
+            Ok(PageSize::Large)
+        );
+        assert!(PageSize::try_from(Address::new(0x2000)).is_err());
+    }
+
+    #[test]
+    fn test_permission_from_str() {
+        assert_eq!(Permission::from_str("r").unwrap(), Permission::R);
+        assert_eq!(Permission::from_str("RW").unwrap(), Permission::RW);
+        assert_eq!(Permission::from_str("rx").unwrap(), Permission::RX);
+        assert!(Permission::from_str("invalid").is_err());
+    }
+
+    #[test]
+    fn test_memory_region_size() {
+        let mr = MemoryRegion::new("test".to_string(), 10, PageSize::Small, None);
+        assert_eq!(mr.size(), 10 * 0x1000);
+
+        let mr_large = MemoryRegion::new("test2".to_string(), 5, PageSize::Large, None);
+        assert_eq!(mr_large.size(), 5 * 0x200000);
+    }
+
+    #[test]
+    fn test_protection_domain_max_vaddr() {
+        let pd = ProtectionDomain::new("test".to_string(), 100, "test.elf".to_string(), 1000, 1000);
+        const USER_TOP: u64 = 0x80000000;
+        assert_eq!(pd.max_vaddr(USER_TOP), USER_TOP - 4096);
+    }
+}

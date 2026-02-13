@@ -1,0 +1,194 @@
+# Fiducia Compiler - Cheatsheet
+
+## Installation
+
+```bash
+cd <path to fiducia compiler>/fic
+cargo install --path .
+```
+
+## User Commands
+
+```bash
+# Compile a project directory (one .fis + .fi files per PD)
+fic path/to/project/
+
+# Generate SDF XML from a project
+fic path/to/project/ --emit=sdf
+fic path/to/project/ --emit=sdf -o output.system
+
+# Dump AST as JSON
+fic path/to/project/ --emit=ast
+fic path/to/project/ --emit=ast -o ast.json
+
+# Help & version
+fic                # Show help
+fic --help         # Show help
+fic --version      # Show version
+```
+
+## Developer Commands
+
+### Build
+
+```bash
+cargo build              # Debug build
+cargo build --release    # Optimized build
+cargo check              # Fast compilation check
+cargo clean              # Remove build artifacts
+```
+
+### Test
+
+```bash
+cargo test               # Run all tests
+cargo test <pattern>     # Run matching tests
+cargo test -- --nocapture  # Show output
+```
+
+### Benchmark
+
+```bash
+cargo bench              # Run all benchmarks (time + peak heap memory)
+cargo bench -- "parse"   # Run matching benchmarks
+```
+
+### Code Quality
+
+```bash
+cargo fmt                # Format code (uses rustfmt.toml)
+cargo fmt --check        # Check formatting
+cargo clippy             # Run linter (uses [lints.clippy] in Cargo.toml)
+cargo clippy -- -D warnings  # Fail on warnings
+cargo doc --no-deps      # Check documentation builds
+cargo test --doc         # Run doc tests only
+```
+
+### Run
+
+```bash
+cargo run -- <args>      # Run via cargo
+./target/debug/fic <args>    # Run debug binary
+./target/release/fic <args>  # Run release binary
+```
+
+### Documentation
+
+```bash
+cargo doc --open         # Generate & view docs
+```
+
+## Common Workflows
+
+### Making Changes
+
+```bash
+# Edit → Check → Test → Format → Lint
+cargo check && cargo test && cargo fmt && cargo clippy
+```
+
+### Full Build & Test
+
+```bash
+cargo clean && cargo build --release && cargo test && fic tests/datadiode/ --emit=sdf
+```
+
+### Install After Changes
+
+```bash
+cargo install --path . --force
+```
+
+## Testing Patterns
+
+```bash
+# Integration tests
+cargo test --test integration
+
+# Lowering tests
+cargo test lower::tests
+
+# SDF tests
+cargo test sdf::tests
+
+# Parser tests
+cargo test parser::program::tests
+
+# Single test by name
+cargo test test_memory_region_basic
+
+# With output
+cargo test -- --nocapture
+```
+
+## Environment Variables
+
+```bash
+RUST_LOG=debug cargo run -- path/to/project/  # Debug logging
+RUST_BACKTRACE=1 cargo test             # Show backtraces
+```
+
+## Troubleshooting
+
+```bash
+# Not compiling? Clean and rebuild
+cargo clean && cargo build
+
+# Binary not found? Check PATH
+echo $PATH | grep cargo
+
+# Old version? Force reinstall
+cargo install --path . --force
+
+# Weird errors? Update Rust
+rustup update
+```
+
+## Example Usage
+
+```bash
+# Compile a project directory
+fic tests/datadiode/
+
+# Generate SDF XML
+fic tests/datadiode/ --emit=sdf -o hello.system
+
+# Dump AST as JSON
+fic tests/datadiode/ --emit=ast
+```
+
+## Git Workflow
+
+```bash
+# Before commit
+cargo test && cargo fmt && cargo clippy
+
+# After commit
+cargo build --release && cargo test
+```
+
+## Performance
+
+```bash
+# Run criterion benchmarks (time + peak heap memory)
+cargo bench
+
+# Build timing
+cargo build --release --timings
+
+# Runtime timing
+time ./target/release/fic tests/datadiode/
+```
+
+## Distribution
+
+```bash
+# Build release
+cargo build --release
+
+# Binary location
+ls -lh target/release/fic
+
+# Create package
+tar -czf fic-<version>.tar.gz -C target/release fic
+```

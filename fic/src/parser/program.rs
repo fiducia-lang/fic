@@ -1,0 +1,455 @@
+//! Parser for Fiducia Program Implementation (`.fi`) files.
+//!
+//! Implements grammar rules for parsing `.fi` files, which define per-protection-domain
+//! implementations: imports of external C/Rust files, memory mappings, and (future)
+//! events and process definitions.
+//!
+//! # Example
+//!
+//! ```
+//! let input = r#"
+//! import "eth.c" as eth;
+//! Mapping ring_buffer(ring_buffer_outer, "rw", false);
+//! Mapping packet_buffer(packet_buffer_outer, "rw");
+//! "#;
+//!
+//! let program = fic::parser::parse_program(input).unwrap();
+//! assert_eq!(program.imports.len(), 1);
+//! assert_eq!(program.mappings.len(), 2);
+//! ```
+
+use std::path::PathBuf;
+
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
+use winnow::combinator::{eof, seq, terminated};
+use winnow::error::{StrContext, StrContextValue};
+use winnow::prelude::*;
+
+use super::ast::{Import, MappingDecl, Program};
+use super::datatypes::{Address, Permission};
+use super::infoflow::security_label;
+use super::lexer::keyword;
+use super::lexer::{
+    bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
+};
+use crate::error::Diagnostic;
+
+// ============================================================================
+// Import Parsers
+// ============================================================================
+/// Parse external implementation and its alias declaration
+/// Differentiates between `CFile` (.c) and `RustFile` (.rs) based on extension
+fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
+    seq!(
+         _: (ws, reserved(keyword::IMPORT), ws),
+         // After import keyword, commit
+         cut_err(delimited("\"", file_path, "\""))
+            .context(StrContext::Label("import path"))
+            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c or .rs)"))),
+         _: cut_err((ws, reserved(keyword::AS), ws))
+            .context(StrContext::Expected(StrContextValue::StringLiteral("as"))),
+         cut_err(identifier)
+            .context(StrContext::Label("import alias")),
+         _: cut_err((ws, ';', ws))
+            .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
+    )
+    .map(|(path, alias): (PathBuf, String)| {
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("c") => Import::CFile { path, alias },
+            Some("rs") => Import::RustFile { path, alias },
+            _ => unreachable!("file_path parser only accepts .c and .rs"),
+        }
+    })
+    .parse_next(input)
+}
+
+// ============================================================================
+// Mapping Parser
+// ============================================================================
+/// Parse a mapping declaration
+/// [High|Low]? 'Mapping' ID '(' memRegion (',' address)? ',' STRING (',' BOOL)? ')' ';'
+fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<MappingDecl> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let mut decl = seq! {
+            MappingDecl {
+                security_label: opt(security_label).map(Option::unwrap_or_default),
+                _: (ws, reserved(keyword::MAPPING), ws),
+
+                // After Mapping keyword, commit
+                name: cut_err(identifier)
+                    .context(StrContext::Label("mapping name")),
+                _: cut_err((ws, '(', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
+                mem_region_offset: offset_of(full_input),
+                mem_region: cut_err(identifier)
+                    .context(StrContext::Label("region name")),
+                vaddr_offset: offset_of(full_input),
+                vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
+                _: (ws, ",", ws),
+                perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
+                    .context(StrContext::Label("permissions"))
+                    .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
+                cached: opt(preceded((ws, ",", ws), bool_literal)).map(Option::unwrap_or_default),
+
+                _: cut_err((ws, ')', ws, ';'))
+                    .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
+                span: "".value(0..0usize),
+            }
+        }
+        .parse_next(input)?;
+        decl.span = start..(full_input.len() - input.len());
+        let _ = ws.parse_next(input);
+        Ok(decl)
+    }
+}
+
+// ============================================================================
+// Program Item Parser
+// ============================================================================
+
+/// A program item that can appear at the top level
+enum ProgramItem {
+    Import(Import),
+    Mapping(MappingDecl),
+}
+
+/// Parse a single program item
+fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProgramItem> + 'i {
+    move |input: &mut &'i str| {
+        delimited(
+            ws,
+            alt((
+                import_decl.map(ProgramItem::Import),
+                mapping_decl(full_input).map(ProgramItem::Mapping),
+            ))
+            .context(StrContext::Label("program item")),
+            ws,
+        )
+        .parse_next(input)
+    }
+}
+
+// ============================================================================
+// Top-level Parser
+// ============================================================================
+
+/// Parse an entire program (`.fi` file) without error recovery.
+pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
+    let full_input: &str = input;
+    terminated(repeat(0.., program_item(full_input)), eof)
+        .map(|items: Vec<ProgramItem>| {
+            let mut imports = Vec::new();
+            let mut mappings = Vec::new();
+            for item in items {
+                match item {
+                    ProgramItem::Import(i) => imports.push(i),
+                    ProgramItem::Mapping(m) => mappings.push(m),
+                }
+            }
+            Program {
+                imports,
+                mappings,
+                vars: Vec::new(),
+                filename: String::new(),
+            }
+        })
+        .parse_next(input)
+}
+
+/// Parse a `.fi` program implementation with error recovery.
+///
+/// On parse errors, skips to the next `;` and continues collecting
+/// items and errors. Returns all errors if any occurred.
+///
+/// # Examples
+///
+/// ```
+/// let program = fic::parser::parse_program(r#"import "eth.c" as eth;"#).unwrap();
+/// assert_eq!(program.imports.len(), 1);
+/// ```
+///
+/// ```
+/// let result = fic::parser::parse_program("not valid;");
+/// assert!(result.is_err());
+/// ```
+pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
+    let mut remaining: &str = input;
+    let mut imports = Vec::new();
+    let mut mappings = Vec::new();
+    let mut errors = Vec::new();
+
+    let _ = ws(&mut remaining);
+
+    while !remaining.is_empty() {
+        let checkpoint = remaining;
+        match program_item(input).parse_next(&mut remaining) {
+            Ok(item) => match item {
+                ProgramItem::Import(i) => imports.push(i),
+                ProgramItem::Mapping(m) => mappings.push(m),
+            },
+            Err(err) => {
+                let ctx_err = err.into_inner().expect("complete input");
+
+                let error_byte = input.len() - remaining.len();
+                let start_byte = input.len() - checkpoint.len();
+                let span_start = error_byte.max(start_byte);
+                let span_end = (span_start + 1).min(input.len());
+
+                errors.push(Diagnostic::new(
+                    ctx_err.to_string(),
+                    span_start..span_end,
+                    input.to_owned(),
+                ));
+
+                remaining = checkpoint;
+                match remaining.find(';') {
+                    Some(pos) => remaining = &remaining[pos + 1..],
+                    None => break,
+                }
+            }
+        }
+        let _ = ws(&mut remaining);
+    }
+
+    if !remaining.is_empty() && errors.is_empty() {
+        let offset = input.len() - remaining.len();
+        errors.push(Diagnostic::new(
+            "unexpected content after program items".to_string(),
+            offset..offset + 1,
+            input.to_owned(),
+        ));
+    }
+
+    if errors.is_empty() {
+        Ok(Program {
+            imports,
+            mappings,
+            vars: Vec::new(),
+            filename: String::new(),
+        })
+    } else {
+        Err(errors)
+    }
+}
+
+// ============================================================================
+// Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::SecurityLabel;
+
+    use super::*;
+
+    #[test]
+    fn test_parse_import_c_file() {
+        let input = r#"import "eth.c" as eth;"#;
+        let mut input = input;
+        let result = import_decl(&mut input).unwrap();
+        match result {
+            Import::CFile { path, alias } => {
+                assert_eq!(path.to_str(), Some("eth.c"));
+                assert_eq!(alias, "eth");
+            }
+            _ => panic!("Expected CFile import"),
+        }
+    }
+
+    #[test]
+    fn test_parse_import_rust_file() {
+        let input = r#"import "driver.rs" as driver;"#;
+        let mut input = input;
+        let result = import_decl(&mut input).unwrap();
+        match result {
+            Import::RustFile { path, alias } => {
+                assert_eq!(path.to_str(), Some("driver.rs"));
+                assert_eq!(alias, "driver");
+            }
+            _ => panic!("Expected RustFile import"),
+        }
+    }
+
+    #[test]
+    fn test_parse_mapping_with_cached() {
+        let input = r#"Mapping ring_buffer(ring_buffer_outer, "rw", false);"#;
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
+        assert_eq!(result.name, "ring_buffer");
+        assert_eq!(result.mem_region, "ring_buffer_outer");
+        assert_eq!(result.perms, Permission::RW);
+        assert!(!result.cached);
+        assert_eq!(result.security_label, SecurityLabel::Low);
+    }
+
+    #[test]
+    fn test_parse_mapping_without_cached() {
+        let input = r#"Mapping packet_buffer(packet_buffer_outer, "rw");"#;
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
+        assert_eq!(result.name, "packet_buffer");
+        assert_eq!(result.mem_region, "packet_buffer_outer");
+        assert_eq!(result.perms, Permission::RW);
+        assert!(!result.cached);
+    }
+
+    #[test]
+    fn test_parse_mapping_with_security_label() {
+        let input = r#"High Mapping secret_buffer(secret_region, "r");"#;
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
+        assert_eq!(result.name, "secret_buffer");
+        assert_eq!(result.security_label, SecurityLabel::High);
+    }
+
+    #[test]
+    fn test_parse_program() {
+        let input = r#"
+import "eth.c" as eth;
+
+Mapping ring_buffer(ring_buffer_outer, "rw", false);
+Mapping packet_buffer(packet_buffer_outer, "rw");
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 1);
+        assert_eq!(result.mappings.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_empty_program() {
+        let input = "";
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 0);
+        assert_eq!(result.mappings.len(), 0);
+    }
+
+    #[test]
+    fn test_parse_program_with_comments() {
+        let input = r#"
+// This is a line comment
+import "eth.c" as eth;
+
+/* This is a block comment */
+Mapping buffer(region, "rw");
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 1);
+        assert_eq!(result.mappings.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_multiple_c_imports() {
+        let input = r#"
+import "eth.c" as eth;
+import "uart.c" as uart;
+import "gpio.c" as gpio;
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 3);
+        match &result.imports[0] {
+            Import::CFile { path, alias } => {
+                assert_eq!(path, "eth.c");
+                assert_eq!(alias, "eth");
+            }
+            _ => panic!("Expected CFile import"),
+        }
+        match &result.imports[2] {
+            Import::CFile { path, alias } => {
+                assert_eq!(path, "gpio.c");
+                assert_eq!(alias, "gpio");
+            }
+            _ => panic!("Expected CFile import"),
+        }
+    }
+
+    #[test]
+    fn test_parse_mapping_all_permissions() {
+        // Test different permission strings, including reordered variants
+        let inputs = [
+            r#"Mapping m1(region, "r");"#,
+            r#"Mapping m2(region, "rw");"#,
+            r#"Mapping m3(region, "rx");"#,
+            r#"Mapping m4(region, "rwx");"#,
+            r#"Mapping m5(region, "wr");"#,
+            r#"Mapping m6(region, "xr");"#,
+            r#"Mapping m7(region, "xwr");"#,
+            r#"Mapping m8(region, "x");"#,
+            r#"Mapping m9(region, "wx");"#,
+            r#"Mapping m10(region, "xw");"#,
+        ];
+        let expected_perms = [
+            Permission::R,
+            Permission::RW,
+            Permission::RX,
+            Permission::RWX,
+            Permission::RW,
+            Permission::RX,
+            Permission::RWX,
+            Permission::X,
+            Permission::WX,
+            Permission::WX,
+        ];
+
+        for (input, expected) in inputs.iter().zip(expected_perms.iter()) {
+            let mut remaining = *input;
+            let result = mapping_decl(input)(&mut remaining).unwrap();
+            assert_eq!(result.perms, *expected, "failed for: {input}");
+        }
+    }
+
+    #[test]
+    fn test_parse_mapping_cached_true() {
+        let input = r#"Mapping buffer(region, "rw", true);"#;
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
+        assert!(result.cached);
+    }
+
+    #[test]
+    fn test_parse_low_security_label() {
+        let input = r#"Low Mapping buffer(region, "rw");"#;
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
+        assert_eq!(result.security_label, SecurityLabel::Low);
+    }
+
+    #[test]
+    fn test_parse_mixed_security_labels() {
+        let input = r#"
+High Mapping secret(high_region, "rw");
+Low Mapping public(low_region, "r");
+Mapping default(other_region, "rw");
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.mappings.len(), 3);
+        assert_eq!(result.mappings[0].security_label, SecurityLabel::High);
+        assert_eq!(result.mappings[0].name, "secret");
+        assert_eq!(result.mappings[1].security_label, SecurityLabel::Low);
+        assert_eq!(result.mappings[1].name, "public");
+        assert_eq!(result.mappings[2].security_label, SecurityLabel::Low); // default
+        assert_eq!(result.mappings[2].name, "default");
+    }
+
+    #[test]
+    fn test_parse_imports_and_mappings_interleaved() {
+        // Imports and mappings can be in any order
+        let input = r#"
+Mapping m1(r1, "rw");
+import "eth.c" as eth;
+Mapping m2(r2, "r");
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 1);
+        assert_eq!(result.mappings.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_mapping_with_underscores() {
+        let input = r#"Mapping ring_buffer_outer(memory_region_1, "rw", false);"#;
+        let mut remaining = input;
+        let result = mapping_decl(input)(&mut remaining).unwrap();
+        assert_eq!(result.name, "ring_buffer_outer");
+        assert_eq!(result.mem_region, "memory_region_1");
+    }
+}

@@ -1,0 +1,263 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{cspsymb}
+\usepackage{hyperref}
+\usepackage{setspace}
+\usepackage{fancyhdr}
+\usepackage{simplebnf}
+\usepackage{xcolor}
+
+\title{Fiducia: Formalisation}
+%\author{Your Name}
+\date{\today}
+
+%\pagestyle{fancy}
+%\fancyhf{}
+%\rhead{\thepage}
+%\lhead{SDF with Sensitivity}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+With aim to bring inherent information flow security to applications built on seL4 microkenel, we design a new programming language, Fiducia. In the language we provide security labeling for memory regions, a process algebra alike syntax for orchestrating computations in the application and an interface specification linking logical steps in Fiducia to actual implementation (C code or Pancake). Built on our previous work, \cite{Melicher2017ACM}, we further design a security type system for Fiducia and the linked code such that with minimal annotation from the develop, security properties such as free of information leak or non-interference of information flow can be statically guaranteed at compile time.
+
+The type-checked Fiducia program will generate the System Description File (SDF) \cite{weibel24} and code in the developer's chosen program language (now C is supported) where they can be compiled and built to an executable application on seL4 microkernel, further advancing the progress of end-to-end verification vision.
+
+Our vision for Fiducia is program once and get your application 
+\begin{itemize}
+    \item{$\surd$} information flow security guaranteed
+    \item{$\surd$} application logic formally verified
+    \item{$\surd$} executable code generated
+\end{itemize}
+
+\end{abstract}
+
+%\tableofcontents
+%\newpage
+\section{Introduction}
+
+\subsection{Fiducia Architecture}
+The initial prototype of Fiducia releases includes a language front-end, a C verifier, a security type checker, a transpiler to time automata and a code generator to a safe subset of C, as shown in Figure \ref{fig:fiducia-architecture}.
+\begin{itemize}
+    \item The front-end parses Fiducia source files ($fi$ and $fis$) into an abstract syntax tree (AST) and validates the system related configuaration data. 
+    \item The C verifier analyses the data flow of the linked C code to provide a specification of data dependencies among the arguments and return values of the functions called in Fiducia events.
+    \item The type checker combines the Fuducia processes with the data dependency specifications of underlying C implementation and checks information flow security policies automatically. 
+    \item A transpiler translates type checked Fiducia programs into timed automata models for model checking safety and liveness properties in UPPAAL \cite{uppaal}.
+    \item Finally, the code generator translates the type checked and model checked Fiducia program into a System Description File (SDF) and C implementations, allowing the application to be built and run on seL4 microkernel. 
+\end{itemize}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\textwidth]{fiducia_arc_poc.png}
+    \caption{Fiducia Architecture Overview}
+    \label{fig:fiducia-architecture}
+\end{figure}
+
+\section{Background}
+\subsection{Embdedded Systems Programming}
+\subsection{Choreography Programming}
+\subsection{seL4 Microkernel and MicroKit}
+
+\section{Fiducia Language Abstract Syntax}
+Fiducia language is designed to orchestrate computations for application built on seL4 microkernel. 
+It contains two parts the $fis$ file, declaring system resources and system compositions and 
+%properties will be specified in $fis$ file too. The property language is not ready yet.
+the $fi$ file defining execution logic and communication in protection domains.
+
+\subsection{Fiducia System}
+In the $fis$ file, we declare system resources a.k.a., objects, in the system with regard to memory regions, communication channels and system compositions.
+\paragraph{Fiducia Objects} We define three types of objects in Fiducia: memory regions, protection domains and channels.
+
+\bigskip
+\noindent
+\begin{bnf}
+Object $o$ ::= $m$ : Memory Region
+      | $pd$ : Protection Domain    
+      | $ch$ : Channel
+\end{bnf}
+
+\bigskip
+\noindent
+\begin{bnf}
+$m$ ::= ($a_v$, $n$, $a_p$) : virtual address, size, physical address
+\end{bnf}
+
+\bigskip
+We ommitted pagesize in the abstract model since it is a fixed, board-specific system parameter. 
+Furthermore, when physical address is not set at decalration, the OS will allocate it at runtime. But, every memory region must have a physical address that is managed by MMU component in OS kernel. However, access memory via physical address will likely be rejected by MMU in seL4 kernels.
+
+\bigskip
+\noindent
+\begin{bnf}
+$pd$ ::= ($P$, $x$, $b$, $\delta$) : priority, executable, budget period, period
+\end{bnf}
+
+\bigskip
+\noindent
+\begin{bnf}
+$ch$ ::= $pd$ $\to_m$ $pd$: non-blocking SPSC - Single-producer-single-consumer
+       | $pd$ $\leftrightarrow_m$ $pd$: non-blocking mutual channel
+       | $pd_1$ $\rightarrowtail$ $pd_2$: blocking SPSC when $pd_1.P < pd_2.P$. 
+       | $pd_1$ $\Rrightarrow_m$: non-blocking broadcast channel, SPMC
+\end{bnf}
+
+\bigskip
+where $m$ is the memory region used as the channel buffer.
+
+\noindent
+\paragraph{System Composition}Finally, a system is defined as a composition of protection domains.
+
+\bigskip
+\noindent
+\begin{bnf}
+$System$ $C$ ::= $pd_1()$ $\parallel_{\alpha}$ $pd_2()$ : Parallel Composition on alphabet $\alpha$
+               | $pd_1()$ $\interleave$ $pd_2()$ : Interleave Composition
+\end{bnf}
+
+\bigskip
+where $pd_i()$ represents the Process defined in the $fi$ file for the protection domain $pd_i$.
+
+\subsection{Fiducia Process}
+In the $fi$ file, we define the execution logic as an orchestration of functions implemented in low-level programming languages such as C or Pancake and the communication between protection domains via channels.
+
+\bigskip
+\noindent
+\begin{bnf}
+$\Phi$ ::= $Mapping$ | $IRQ$ | $Assignments$ | $Event$ | $Process$
+\end{bnf}
+
+\paragraph{Mappings}
+
+\bigskip
+\noindent
+\begin{bnf}
+$Mapping$ $mp$ ::= $(pd, m, \omega, cached)$ 
+\end{bnf}
+
+\bigskip
+where $\omega$ is the access permission set, $\omega \subseteq \{R, W, X\}$.
+
+\paragraph{IRQs}
+
+\bigskip
+\noindent
+\begin{bnf}
+$IRQ$ $irq$ ::= $(pd, i)$ : hardware interrupt signal $i$ for $pd$
+\end{bnf}
+
+\bigskip
+This is used for device drivers only.
+
+\paragraph{Assignments}
+
+\bigskip
+\noindent
+\begin{bnf}
+$Assignment$ $a$ ::=  $x$ = $e$ : assign expression e to variable x
+\end{bnf}
+
+\bigskip
+\noindent
+\begin{bnf}
+$Expression$ $e$ ::= $n$ : integer constant
+    | true | false : boolean constants
+    | $x$ : variable
+    | $mp$.$f$ : access field f of a mapping
+    | $x \to f$ : access field f of a struct
+    | call($g$, $\bar{e}$) : function call
+    | $e_1 \oplus e_2$ : binary operation
+    | ! $e$ : boolean negation
+    | *$x$ : pointer dereference
+    | $\&x$ : address-of
+    | ($\tau$)$e$ : cast
+\end{bnf}
+
+\bigskip
+where   
+$\oplus~::=~  + ~|~ - ~|~ * ~|~~ / ~~|~ < ~|~ > ~|~ == ~|~~ \&\& ~~|~~ \| ~~|~ \gg ~|~ \ll $
+
+\paragraph{Events} Events are used to model atomic actions (a step of computation) in a process. An event block has access to global variables, process local variables, event local variables and return value from calling functions implemented in low-level programming languages such as C. The functions being called are only allowed to access memory regions and use variable passed to it. 
+
+\bigskip
+\noindent
+\begin{bnf}
+$Event$ $evnt$ ::= $a$ : assignment of local and global varaibles
+        | call($g$, $\bar{e}$) : function call
+\end{bnf}
+
+\bigskip
+\textcolor{red}{TODO: we use the raw textual syntax of Fiducia here to represent a call to low-level implementation. But in future, it should be replaced with an intermediate language (formal) representing the implemented logic (data flow potentially).
+}
+
+\bigskip
+\noindent
+\begin{bnf}
+ $Events$ $\varepsilon$::= $evnt$ : a named event block
+        | $irq?n$ : interrupt reception
+        | $irq!n$ : interrupt acknowledgement
+        | $ch!v$ : channel send
+        | $ch?v$ : channel receive
+\end{bnf}
+
+\bigskip
+where $B$ is the Boolean type. $\mathbb{A}$ is the set of all events.
+
+\paragraph{Processes} Process is defined using a process algebra alike syntax to orchestrate events in a protection domain.
+
+\bigskip
+\noindent
+% rethink about the recursion process definition
+\begin{bnf}
+$Process$ $\rho$ ::= $Skip$ : successful termination of a process
+                   | $\varepsilon \then \rho$ : event prefixing
+                   | $[e \colon B]$ $?$ $\rho_1$ $\colon$ $\rho_2$ : conditional process with $e$ as boolean expression
+                   | $\rho_1$ $\extchoice$ $\rho_2$ : external choice
+                   | $\rho_1$ ; $\rho_2$ : sequential composition
+                   | $\rho_1$ $\parallel_{\alpha}$ $\rho_2$ : parallel composition on intersection $\alpha$
+                   | $\rho_1$ $\interleave$ $\rho_2$ : interleaved composition
+                   | $\mu$ $X.$ \: $\rho$ : recursion with process variable $X$
+\end{bnf}
+
+% rethink about the recursion process definition
+\bigskip
+The conditional process is an extension of the traditional guarded process and a syntax suger of merging two guarded processes. With this syntax, we conform to the if-then-else style widely used in programming languages.
+In parallel composition, $\rho_1$ and $\rho_2$ needs to synchronize on sets of events in $\alpha$ = \{$\varepsilon$ $|$ $\varepsilon$ $\in$ $\mathcal{A}_{\rho_1}$ $\cap$ $\mathcal{A}_{\rho_2}$\}. Furthermore, the init event and the Notified() process are mandatory for each protection domain, conforming to the underlying MicroKit abstractions.
+
+\subsection{Fiducia Types}
+\paragraph{Data types} include basic types, and mapping types representing fat pointers to memory regions.
+
+\bigskip
+\noindent
+\begin{bnf}
+$\tau$ ::= INT : INT $\subseteq$ $\mathbb{Z}$
+         | B : Boolean {true, false} 
+         | M : memory regions as a subset of a Mapping $mp$
+         | Address : Hex value representing memory address
+         | Struct $\{\bar{\tau}\}$ : Struct type with fields
+\end{bnf}
+
+\bigskip
+\noindent
+where INT is a family of integer types such as int8, int16, int32, int64, uint8, uint16, uint32, uint64, interger. 
+
+\textcolor{red}{TODO: Do we need an address type or simply represent it with an integer type?}
+
+\subsection{Type Evaluation Rules}
+This section listing out the evaluation rules of Fiducia language constructs.
+
+\section{Operational Semantics}
+
+\newpage
+\appendix
+%formalization of microkit abstractions: https://github.com/fiducia-lang/data-diode/blob/sensitivity/sensitivity.tex
+\bibliographystyle{plain}
+\bibliography{reference}
+
+\end{document}

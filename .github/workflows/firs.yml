@@ -1,0 +1,44 @@
+name: Test PR
+
+on:
+  pull_request:
+    branches:
+      - main
+      - program-in-fiducia
+  push:
+    branches:
+      - main
+      - program-in-fiducia
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        working-directory: fic
+        run: cargo build --release
+
+      - name: Run tests
+        working-directory: fic
+        run: cargo test
+
+      - name: Run clippy
+        working-directory: fic
+        run: cargo clippy -- -D warnings
+
+      - name: Check formatting
+        working-directory: fic
+        run: cargo fmt --check
+
+      - name: Check documentation
+        working-directory: fic
+        run: cargo doc --no-deps

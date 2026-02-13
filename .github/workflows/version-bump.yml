@@ -5,11 +5,14 @@ on:
     types: [closed]
     branches:
       - main
+      - program-in-fiducia
 
 jobs:
   bump-version:
     if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -17,20 +20,19 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install bump2version
-        run: pip install bump2version
+      - name: Install cargo-edit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-edit
 
       - name: Configure git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Determine version bump type
+      - name: Determine bump type from PR title
         id: bump-type
         run: |
           PR_TITLE="${{ github.event.pull_request.title }}"
@@ -43,10 +45,19 @@ jobs:
           fi
 
       - name: Bump version
-        run: |
-          bump2version ${{ steps.bump-type.outputs.type }} --allow-dirty
+        working-directory: fic
+        run: cargo set-version --bump ${{ steps.bump-type.outputs.type }}
 
-      - name: Push changes
+      - name: Read new version and commit
+        working-directory: fic
         run: |
-          git push origin main
+          VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          cd ..
+          git add fic/Cargo.toml
+          git commit -m "bump version: v${VERSION}"
+          git tag "v${VERSION}"
+
+      - name: Push
+        run: |
+          git push origin ${{ github.event.pull_request.base.ref }}
           git push origin --tags

@@ -1,0 +1,16 @@
+// Data diode system: eth_outer → dd → eth_inner
+
+Low MemoryRegion eth_outer_input(0x200000, 0x200000);
+Low MemoryRegion eth_outer_output(0x200000, 0x200000);
+
+High MemoryRegion eth_inner_input(0x200000, 0x200000);
+High MemoryRegion eth_inner_output(0x200000, 0x200000);
+
+ProtectionDomain eth_outer(100, 159);
+ProtectionDomain dd(150);
+ProtectionDomain eth_inner(199, 155);
+
+Chan o2d = eth_outer <-> dd;
+Chan d2i = dd <-> eth_inner;
+
+System = eth_outer ||| dd ||| eth_inner;

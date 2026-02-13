@@ -1,0 +1,9 @@
+// Test: Comments handling
+// Expect: 3 ProtectionDomains (comments should be ignored)
+
+// This is a line comment
+ProtectionDomain pd1(100);
+/* This is a
+   block comment */
+ProtectionDomain pd2(200);
+/* Inline block */ ProtectionDomain pd3(150);

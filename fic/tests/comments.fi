@@ -1,0 +1,8 @@
+// Line comment at start
+import "test.c" as test; // inline comment
+
+/* Block comment
+   spanning multiple
+   lines */
+
+Mapping buffer(region, "rw"); /* inline block */

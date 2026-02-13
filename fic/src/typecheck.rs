@@ -4,8 +4,10 @@
 //! A mapping to a memory region must not expose high-security data at a low-security
 //! level (downward flow). Runs after validation, before lowering.
 
-use crate::parser::ast::{Declaration, PdProgram, System};
+use std::collections::HashMap;
+
 use crate::error::{Diagnostic, Diagnostics};
+use crate::parser::ast::{Declaration, MemoryRegionDecl, PdProgram, System};
 
 /// Check information flow constraints across a project.
 ///
@@ -47,8 +49,7 @@ pub fn typecheck(system: &System, programs: &[PdProgram]) -> Result<(), Diagnost
     let mut errors = Vec::new();
 
     // Collect declared memory regions by name
-    let mut mr_map: std::collections::HashMap<&str, &crate::parser::ast::MemoryRegionDecl> =
-        std::collections::HashMap::new();
+    let mut mr_map: HashMap<&str, &MemoryRegionDecl> = HashMap::new();
     for decl in &system.declarations {
         if let Declaration::MemoryRegion(mr) = decl {
             mr_map.insert(&mr.name, mr);

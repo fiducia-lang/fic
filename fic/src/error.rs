@@ -6,6 +6,8 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::fs;
+use std::ops::Range;
 
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 use winnow::error::ContextError;
@@ -17,14 +19,14 @@ use winnow::error::ContextError;
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
     message: String,
-    span: std::ops::Range<usize>,
+    span: Range<usize>,
     input: Option<String>,
     filename: Option<String>,
 }
 
 impl Diagnostic {
     /// Create a `Diagnostic` with source text for rich snippet rendering.
-    pub fn new(message: String, span: std::ops::Range<usize>, input: String) -> Self {
+    pub fn new(message: String, span: Range<usize>, input: String) -> Self {
         Self {
             message,
             span,
@@ -37,7 +39,7 @@ impl Diagnostic {
     ///
     /// Call [`resolve_source`](Self::resolve_source) later to load source
     /// from the file for rich rendering.
-    pub fn at(message: String, span: std::ops::Range<usize>, filename: String) -> Self {
+    pub fn at(message: String, span: Range<usize>, filename: String) -> Self {
         Self {
             message,
             span,
@@ -71,7 +73,7 @@ impl Diagnostic {
             return;
         }
         if let Some(ref filename) = self.filename {
-            self.input = std::fs::read_to_string(filename).ok();
+            self.input = fs::read_to_string(filename).ok();
         }
     }
 }

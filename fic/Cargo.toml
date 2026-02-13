@@ -11,6 +11,10 @@ homepage = "https://github.com/fiducia-lang/fiducia-lang"
 documentation = "https://docs.rs/fic"
 publish = false
 
+[features]
+default = []
+lsp = ["tower-lsp", "tokio", "dashmap"]
+
 [[bin]]
 name = "fic"
 path = "src/main.rs"
@@ -24,6 +28,9 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 num-bigint = "0.4.6"
 annotate-snippets = "0.12"
+tower-lsp = { version = "0.20", optional = true }
+tokio = { version = "1", features = ["io-std", "rt-multi-thread", "macros"], optional = true }
+dashmap = { version = "6", optional = true }
 
 [dev-dependencies]
 criterion = "0.5"

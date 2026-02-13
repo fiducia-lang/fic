@@ -48,6 +48,8 @@
 
 pub mod error;
 pub mod lower;
+#[cfg(feature = "lsp")]
+pub mod lsp;
 pub mod parser;
 pub mod sdf;
 pub mod typecheck;

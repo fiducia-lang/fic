@@ -21,6 +21,9 @@ fic path/to/project/ --emit=sdf -o output.system
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
 
+# Start the LSP server (requires --features lsp build)
+fic --lsp
+
 # Help & version
 fic                # Show help
 fic --help         # Show help
@@ -34,6 +37,7 @@ fic --version      # Show version
 ```bash
 cargo build              # Debug build
 cargo build --release    # Optimized build
+cargo build --features lsp  # Build with LSP server support
 cargo check              # Fast compilation check
 cargo clean              # Remove build artifacts
 ```

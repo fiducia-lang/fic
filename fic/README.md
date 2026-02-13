@@ -46,9 +46,21 @@ The compiler takes a project directory as input. A project directory contains ex
 
 ### Editor Support
 
-**VSCode / Cursor** — syntax highlighting for `.fis` and `.fi` files:
+**VSCode / Cursor** — syntax highlighting and real-time diagnostics for `.fis` and `.fi` files.
 
-1. Symlink the extension into your editor's extensions directory:
+#### Setup
+
+1. Build the compiler with LSP support:
+   ```bash
+   cd fic
+   cargo install --path . --features lsp
+   ```
+2. Install the extension's dependencies and compile:
+   ```bash
+   cd editors/vscode
+   npm install && npm run compile
+   ```
+3. Symlink the extension into your editor's extensions directory:
    ```bash
    # VSCode
    ln -s /path/to/fiducia-lang/editors/vscode ~/.vscode/extensions/fiducia
@@ -56,10 +68,20 @@ The compiler takes a project directory as input. A project directory contains ex
    # Cursor
    ln -s /path/to/fiducia-lang/editors/vscode ~/.cursor/extensions/fiducia
    ```
-2. Reload the window (`Cmd+Shift+P` → `Developer: Reload Window`)
-3. Open any `.fis` or `.fi` file — syntax highlighting applies automatically
+4. Reload the window (`Cmd+Shift+P` → `Developer: Reload Window`)
+5. Open any `.fis` or `.fi` file — syntax highlighting and diagnostics apply automatically
 
-**Color scheme** (theme-independent):
+#### LSP Server
+
+The extension launches `fic --lsp` as a language server over stdio. On any file change the server re-runs the full project pipeline (parse, validate, typecheck) and reports errors as red squiggles.
+
+If `fic` is not on your `PATH`, configure the binary location in settings:
+
+```json
+{ "fiducia.serverPath": "/path/to/fic" }
+```
+
+#### Color scheme (theme-independent)
 
 | Token | Color |
 |-------|-------|
@@ -197,8 +219,10 @@ cargo test --doc
 
 ```
 editors/
-└── vscode/                 # VSCode extension (syntax highlighting)
+└── vscode/                 # VSCode extension (syntax highlighting + LSP client)
     ├── package.json        # Extension manifest
+    ├── src/extension.ts    # LSP client (launches fic --lsp)
+    ├── tsconfig.json       # TypeScript config
     ├── language-configuration-fis.json
     ├── language-configuration-fi.json
     └── syntaxes/
@@ -224,7 +248,8 @@ fic/
 │   ├── typecheck.rs        # Information flow type checking pass
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
 │   ├── lower.rs            # Lowering pass (AST → System IR)
-│   └── xml.rs              # SDF XML generation
+│   ├── xml.rs              # SDF XML generation
+│   └── lsp.rs              # LSP server (feature-gated, --features lsp)
 ├── benches/
 │   └── benchmark.rs        # Criterion benchmarks (time + memory)
 ├── tests/

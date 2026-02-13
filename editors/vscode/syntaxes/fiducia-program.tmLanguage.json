@@ -1,0 +1,126 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Fiducia Program",
+  "scopeName": "source.fiducia-program",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#security-labels" },
+    { "include": "#control-keywords" },
+    { "include": "#declaration-keywords" },
+    { "include": "#booleans" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.fiducia",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.fiducia",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.fiducia",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.fiducia",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "security-labels": {
+      "patterns": [
+        {
+          "name": "storage.modifier.security.fiducia",
+          "match": "\\b(High|Low)\\b"
+        }
+      ]
+    },
+    "control-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.fiducia",
+          "match": "\\b(Skip|init|otherwise|Notified)\\b"
+        }
+      ]
+    },
+    "declaration-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.other.declaration.fiducia",
+          "match": "\\b(import|as|Mapping|Events|Event|Process|struct)\\b"
+        }
+      ]
+    },
+    "booleans": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.fiducia",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.fiducia",
+          "match": "\\b(uint64|uint32|uint16|uint8|uint|int64|int32|int16|int8|int|bool|ptr|void|byte)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.fiducia",
+          "match": "\\b0x[0-9a-fA-F_]+\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.fiducia",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.channel.fiducia",
+          "match": "<->|-->"
+        },
+        {
+          "name": "keyword.operator.composition.fiducia",
+          "match": "\\|\\|\\|"
+        },
+        {
+          "name": "keyword.operator.comparison.fiducia",
+          "match": "==|!=|<=|>=|<<|>>"
+        },
+        {
+          "name": "keyword.operator.logical.fiducia",
+          "match": "&&|\\|\\|"
+        },
+        {
+          "name": "keyword.operator.arrow.fiducia",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.fiducia",
+          "match": "[+\\-*/%&|^!<>=]"
+        }
+      ]
+    }
+  }
+}

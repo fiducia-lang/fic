@@ -1,0 +1,143 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Fiducia System",
+  "scopeName": "source.fiducia-system",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#security-labels" },
+    { "include": "#chan-declaration" },
+    { "include": "#system-composition" },
+    { "include": "#pd-declaration" },
+    { "include": "#mr-declaration" },
+    { "include": "#declaration-keywords" },
+    { "include": "#booleans" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.fiducia",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.fiducia",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.fiducia",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.fiducia",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "security-labels": {
+      "patterns": [
+        {
+          "name": "fiducia.security.high",
+          "match": "\\bHigh\\b"
+        },
+        {
+          "name": "fiducia.security.low",
+          "match": "\\bLow\\b"
+        }
+      ]
+    },
+    "pd-declaration": {
+      "match": "\\b(ProtectionDomain)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "fiducia.keyword.declaration" },
+        "2": { "name": "fiducia.identifier.protection-domain" }
+      }
+    },
+    "mr-declaration": {
+      "match": "\\b(MemoryRegion)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "fiducia.keyword.declaration" },
+        "2": { "name": "fiducia.identifier.memory-region" }
+      }
+    },
+    "chan-declaration": {
+      "match": "\\b(?:(Sync|Async)\\s+)?(Chan)\\s+([a-zA-Z_]\\w*)\\s*=\\s*([a-zA-Z_]\\w*)\\s*(-->|<->)\\s*([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "fiducia.keyword.declaration" },
+        "2": { "name": "fiducia.keyword.declaration" },
+        "3": { "name": "fiducia.identifier.channel" },
+        "4": { "name": "fiducia.identifier.protection-domain" },
+        "5": { "name": "fiducia.operator" },
+        "6": { "name": "fiducia.identifier.protection-domain" }
+      }
+    },
+    "system-composition": {
+      "begin": "\\b(System)\\s*=",
+      "beginCaptures": {
+        "1": { "name": "fiducia.keyword.declaration" }
+      },
+      "end": ";",
+      "patterns": [
+        { "include": "#comments" },
+        {
+          "name": "fiducia.operator",
+          "match": "\\|\\|\\|"
+        },
+        {
+          "name": "fiducia.identifier.protection-domain",
+          "match": "\\b[a-zA-Z_]\\w*\\b"
+        }
+      ]
+    },
+    "declaration-keywords": {
+      "patterns": [
+        {
+          "name": "fiducia.keyword.declaration",
+          "match": "\\b(MemoryRegion|ProtectionDomain|System|Chan|Sync|Async)\\b"
+        }
+      ]
+    },
+    "booleans": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.fiducia",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.fiducia",
+          "match": "\\b(uint64|uint32|uint16|uint8|uint|int64|int32|int16|int8|int|bool|ptr|void|byte)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": []
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "fiducia.operator",
+          "match": "<->|-->"
+        },
+        {
+          "name": "fiducia.operator",
+          "match": "\\|\\|\\|"
+        }
+      ]
+    }
+  }
+}

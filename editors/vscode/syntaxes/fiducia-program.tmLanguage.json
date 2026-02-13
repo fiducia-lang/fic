@@ -1,0 +1,114 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Fiducia Program",
+  "scopeName": "source.fiducia-program",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#security-labels" },
+    { "include": "#mapping-declaration" },
+    { "include": "#control-keywords" },
+    { "include": "#declaration-keywords" },
+    { "include": "#booleans" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.fiducia",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.fiducia",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.fiducia",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.fiducia",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "security-labels": {
+      "patterns": [
+        {
+          "name": "fiducia.security.high",
+          "match": "\\bHigh\\b"
+        },
+        {
+          "name": "fiducia.security.low",
+          "match": "\\bLow\\b"
+        }
+      ]
+    },
+    "mapping-declaration": {
+      "match": "\\b(Mapping)\\s+([a-zA-Z_]\\w*)\\s*\\(\\s*([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.other.declaration.fiducia" },
+        "2": { "name": "fiducia.identifier.mapping" },
+        "3": { "name": "fiducia.identifier.memory-region" }
+      }
+    },
+    "control-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.fiducia",
+          "match": "\\b(Skip|init|otherwise|Notified)\\b"
+        }
+      ]
+    },
+    "declaration-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.other.declaration.fiducia",
+          "match": "\\b(import|as|Mapping|Events|Event|Process|struct)\\b"
+        }
+      ]
+    },
+    "booleans": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.fiducia",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.fiducia",
+          "match": "\\b(uint64|uint32|uint16|uint8|uint|int64|int32|int16|int8|int|bool|ptr|void|byte)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": []
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "fiducia.operator",
+          "match": "<->|-->"
+        },
+        {
+          "name": "fiducia.operator",
+          "match": "\\|\\|\\|"
+        }
+      ]
+    }
+  }
+}

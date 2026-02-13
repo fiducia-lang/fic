@@ -23,7 +23,7 @@ Follow this workflow for every issue or task:
 ### Phase 4: Verify & Document
 - Run `cargo test` — if tests fail, only show error messages to the user
 - Run `cargo bench` — report any regressions in time or peak heap memory
-- Update `README.md` and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
+- Update `README.md`, `fic/DEVELOPER.md`, and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
 - Summarise what was built and any decisions made
@@ -43,7 +43,9 @@ When asked to address PR review comments:
 - **`cargo test`**: Only show failure messages to the user. Suppress passing test output.
 
 ## Code Preferences
+- **Always import, never fully-qualify**: `use HashMap;` at the top, not `std::collections::HashMap` inline. Exception: `fmt::Result` stays qualified in `Display` impls (idiomatic Rust).
 - **Use `seq!` macro**: Prefer winnow's `seq!` macro for struct-building parsers
+- **`cut_err` after disambiguation**: Commit to a parse branch only after the disambiguating keyword
 - **Short, meaningful names**: Descriptive function names (e.g., `reserved` over `res` or `token`)
 - **PD-to-file binding**: Filename convention — `eth_outer.fi` implements PD `eth_outer`
 - **Save tokens**: Keep responses concise. Skip running `cargo test` when the user can do it themselves
@@ -54,9 +56,22 @@ When asked to address PR review comments:
 - **CI workflows**: `.github/workflows/` (at repo root, NOT inside `fic/`)
 - **Working directory** is typically `fic/`, but `git` commands must reference paths relative to the repo root. When staging files outside `fic/` (e.g., `.github/`), use `git -C /Users/yan/Development/fiducia-lang` or absolute paths.
 
-## Project Structure
-- **winnow 0.7** parser combinator library
-- Two file types: `.fis` (system description) and `.fi` (program implementation)
-- Parser modules: `fic/src/parser/` — `lexer.rs`, `system.rs`, `program.rs`, `ast.rs`, `datatypes.rs`, `infoflow.rs`, `error.rs`
-- `annotate-snippets 0.12` for rustc-style error rendering
-- `cut_err` placed after disambiguating keywords in each parser
+## Compiler Architecture (`fic/src/`)
+Pipeline: `discover → parse → validate → typecheck → lower → emit`
+
+| File | Role |
+|------|------|
+| `main.rs` | CLI (`clap`), pipeline orchestration |
+| `error.rs` | `Diagnostic` / `Diagnostics` — compiler-wide error types |
+| `parser/` | winnow 0.7 parsers for `.fis` and `.fi` files |
+| `parser/ast.rs` | AST: `System`, `Program`, `Declaration`, `Fiducia` |
+| `parser/datatypes.rs` | `Address`, `PageSize`, `Permission` |
+| `parser/infoflow.rs` | `SecurityLabel` (High/Low) |
+| `parser/allocator.rs` | `VAddrAllocator`, `ChannelIdAllocator` |
+| `validate.rs` | Cross-ref checks, vaddr alignment/overlap, auto-allocation |
+| `typecheck.rs` | Information-flow: no High→Low leaks via channels |
+| `sdf.rs` | SDF IR types (seL4 Microkit target) |
+| `lower.rs` | AST → SDF IR |
+| `xml.rs` | SDF IR → XML output |
+
+Key libraries: **winnow 0.7** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only)

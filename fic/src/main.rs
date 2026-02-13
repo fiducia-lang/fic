@@ -29,6 +29,11 @@ struct Cli {
     /// Emit type (ast for JSON, sdf for XML output)
     #[arg(long)]
     emit: Option<String>,
+
+    /// Start the LSP server (Language Server Protocol over stdio)
+    #[cfg(feature = "lsp")]
+    #[arg(long)]
+    lsp: bool,
 }
 
 fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> {
@@ -129,6 +134,16 @@ fn compile(dir: &Path) -> Result<Fiducia> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+
+    #[cfg(feature = "lsp")]
+    if cli.lsp {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(fic::lsp::run());
+        return Ok(());
+    }
 
     let Some(input) = &cli.input else {
         Cli::command().print_help()?;

@@ -27,5 +27,9 @@ Thumbs.db
 *.synctex.gz
 *.blg
 
+# VSCode extension build artifacts
+editors/vscode/out/
+editors/vscode/node_modules/
+
 # Office
 *.pptx

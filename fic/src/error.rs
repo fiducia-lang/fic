@@ -67,6 +67,26 @@ impl Diagnostic {
         self
     }
 
+    /// Returns the diagnostic message.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// Returns the byte span of the error in the source.
+    pub fn span(&self) -> &Range<usize> {
+        &self.span
+    }
+
+    /// Returns the source text, if available.
+    pub fn input(&self) -> Option<&str> {
+        self.input.as_deref()
+    }
+
+    /// Returns the source filename, if set.
+    pub fn filename(&self) -> Option<&str> {
+        self.filename.as_deref()
+    }
+
     /// Load source text from the file on disk for rich snippet rendering.
     pub fn resolve_source(&mut self) {
         if self.input.is_some() {

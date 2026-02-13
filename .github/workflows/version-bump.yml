@@ -4,8 +4,7 @@ on:
   pull_request:
     types: [closed]
     branches:
-      - main
-      - program-in-fiducia
+      - '**'
 
 jobs:
   bump-version:

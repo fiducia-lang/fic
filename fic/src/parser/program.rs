@@ -54,7 +54,7 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
             .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
     )
     .map(|(path, alias): (PathBuf, String)| {
-        match path.extension().and_then(|e: &std::ffi::OsStr| e.to_str()) {
+        match path.extension().and_then(|e| e.to_str()) {
             Some("c") => Import::CFile { path, alias },
             Some("rs") => Import::RustFile { path, alias },
             _ => unreachable!("file_path parser only accepts .c and .rs"),

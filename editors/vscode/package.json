@@ -1,0 +1,56 @@
+{
+  "name": "fiducia",
+  "displayName": "Fiducia",
+  "description": "Syntax highlighting for the Fiducia language (.fis system descriptions and .fi program implementations)",
+  "version": "0.1.0",
+  "publisher": "fiducia-lang",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fiducia-lang/fiducia-lang"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "fiducia-system",
+        "aliases": [
+          "Fiducia System",
+          "fis"
+        ],
+        "extensions": [
+          ".fis"
+        ],
+        "configuration": "./language-configuration-fis.json"
+      },
+      {
+        "id": "fiducia-program",
+        "aliases": [
+          "Fiducia Program",
+          "fi"
+        ],
+        "extensions": [
+          ".fi"
+        ],
+        "configuration": "./language-configuration-fi.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "fiducia-system",
+        "scopeName": "source.fiducia-system",
+        "path": "./syntaxes/fiducia-system.tmLanguage.json"
+      },
+      {
+        "language": "fiducia-program",
+        "scopeName": "source.fiducia-program",
+        "path": "./syntaxes/fiducia-program.tmLanguage.json"
+      }
+    ]
+  }
+}

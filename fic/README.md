@@ -44,6 +44,19 @@ The compiler takes a project directory as input. A project directory contains ex
 |-------|-------------|
 | `directory/` | Parse, validate, and typecheck a project (one `.fis` + `.fi` per PD) |
 
+### Editor Support
+
+**VSCode / Cursor** — syntax highlighting for `.fis` and `.fi` files:
+
+1. Open VSCode
+2. Run `Extensions: Install from VSIX...` or symlink the extension:
+   ```bash
+   ln -s /path/to/fiducia-lang/editors/vscode ~/.vscode/extensions/fiducia
+   ```
+3. Reload the window — `.fis` and `.fi` files will be highlighted automatically
+
+The extension source lives in `editors/vscode/`.
+
 ---
 
 ## For Developers
@@ -166,6 +179,14 @@ cargo test --doc
 ### Project Structure
 
 ```
+editors/
+└── vscode/                 # VSCode extension (syntax highlighting)
+    ├── package.json        # Extension manifest
+    ├── language-configuration-fis.json
+    ├── language-configuration-fi.json
+    └── syntaxes/
+        ├── fiducia-system.tmLanguage.json   # .fis grammar
+        └── fiducia-program.tmLanguage.json  # .fi grammar
 fic/
 ├── Cargo.toml              # Project configuration and dependencies
 ├── Cargo.lock              # Locked dependency versions
@@ -202,6 +223,10 @@ fic/
     ├── debug/              # Debug builds
     └── release/            # Release builds
 ```
+
+### Editor Support Development
+
+The VSCode extension lives in `editors/vscode/` at the repo root. It provides TextMate grammars for syntax highlighting — no build step required. To test changes, symlink the extension folder into `~/.vscode/extensions/` and reload VSCode.
 
 ### Contributing
 

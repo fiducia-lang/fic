@@ -61,4 +61,7 @@ The compiler takes a project directory as input. A project directory contains ex
 
 ## Contribution
 
+Please see the [Developer Guide](fic/DEVELOPER.md) for build instructions, coding conventions, and contribution workflow.
+Feel free to propose an idea in a issue and chat with us your ideas.
+
 ## License

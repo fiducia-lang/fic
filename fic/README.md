@@ -48,12 +48,29 @@ The compiler takes a project directory as input. A project directory contains ex
 
 **VSCode / Cursor** — syntax highlighting for `.fis` and `.fi` files:
 
-1. Open VSCode
-2. Run `Extensions: Install from VSIX...` or symlink the extension:
+1. Symlink the extension into your editor's extensions directory:
    ```bash
+   # VSCode
    ln -s /path/to/fiducia-lang/editors/vscode ~/.vscode/extensions/fiducia
+
+   # Cursor
+   ln -s /path/to/fiducia-lang/editors/vscode ~/.cursor/extensions/fiducia
    ```
-3. Reload the window — `.fis` and `.fi` files will be highlighted automatically
+2. Reload the window (`Cmd+Shift+P` → `Developer: Reload Window`)
+3. Open any `.fis` or `.fi` file — syntax highlighting applies automatically
+
+**Color scheme** (theme-independent):
+
+| Token | Color |
+|-------|-------|
+| `High` | **bold red** — classified data |
+| `Low` | muted grey — public data |
+| `<->`, `-->`, `\|\|\|` | orange — semantic operators |
+| Keywords (`MemoryRegion`, `Chan`, `Mapping`, etc.) | blue |
+| Protection domain identifiers | cyan |
+| Memory region identifiers | green |
+| Channel names | purple |
+| Mapping names | yellow |
 
 The extension source lives in `editors/vscode/`.
 

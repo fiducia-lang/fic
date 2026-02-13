@@ -42,6 +42,14 @@
           {
             "scope": "fiducia.identifier.memory-region",
             "settings": { "foreground": "#98c379" }
+          },
+          {
+            "scope": "fiducia.identifier.mapping",
+            "settings": { "foreground": "#e5c07b" }
+          },
+          {
+            "scope": "fiducia.identifier.channel",
+            "settings": { "foreground": "#c678dd" }
           }
         ]
       }

@@ -76,7 +76,7 @@
       "captures": {
         "1": { "name": "fiducia.keyword.declaration" },
         "2": { "name": "fiducia.keyword.declaration" },
-        "3": { "name": "entity.name.variable.fiducia" },
+        "3": { "name": "fiducia.identifier.channel" },
         "4": { "name": "fiducia.identifier.protection-domain" },
         "5": { "name": "fiducia.operator" },
         "6": { "name": "fiducia.identifier.protection-domain" }

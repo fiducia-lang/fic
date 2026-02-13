@@ -59,7 +59,7 @@
       "match": "\\b(Mapping)\\s+([a-zA-Z_]\\w*)\\s*\\(\\s*([a-zA-Z_]\\w*)",
       "captures": {
         "1": { "name": "keyword.other.declaration.fiducia" },
-        "2": { "name": "entity.name.variable.fiducia" },
+        "2": { "name": "fiducia.identifier.mapping" },
         "3": { "name": "fiducia.identifier.memory-region" }
       }
     },

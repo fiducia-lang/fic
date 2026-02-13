@@ -10,7 +10,7 @@ use std::fs;
 use std::ops::Range;
 
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
-use winnow::error::ContextError;
+use winnow::error::{ContextError, ParseError};
 
 /// A compiler diagnostic with source context for rich rendering.
 ///
@@ -49,7 +49,7 @@ impl Diagnostic {
     }
 
     /// Convert a winnow `ParseError` into a `Diagnostic`.
-    pub fn from_parse(error: &winnow::error::ParseError<&str, ContextError>) -> Self {
+    pub fn from_parse(error: &ParseError<&str, ContextError>) -> Self {
         let message = error.inner().to_string();
         let input = (*error.input()).to_owned();
         let span = error.char_span();

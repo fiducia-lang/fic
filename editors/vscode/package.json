@@ -1,8 +1,8 @@
 {
   "name": "fiducia",
   "displayName": "Fiducia",
-  "description": "Syntax highlighting for the Fiducia language (.fis system descriptions and .fi program implementations)",
-  "version": "0.1.0",
+  "description": "Language support for the Fiducia language (.fis system descriptions and .fi program implementations)",
+  "version": "0.2.0",
   "publisher": "fiducia-lang",
   "license": "MIT",
   "repository": {
@@ -15,7 +15,34 @@
   "categories": [
     "Programming Languages"
   ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:fiducia-system",
+    "onLanguage:fiducia-program"
+  ],
+  "scripts": {
+    "compile": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node",
+    "watch": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --watch"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.75.0",
+    "esbuild": "^0.20.0",
+    "typescript": "^5.4.0"
+  },
   "contributes": {
+    "configuration": {
+      "title": "Fiducia",
+      "properties": {
+        "fiducia.serverPath": {
+          "type": "string",
+          "default": "fic",
+          "description": "Path to the fic compiler binary (must be built with --features lsp)"
+        }
+      }
+    },
     "configurationDefaults": {
       "editor.tokenColorCustomizations": {
         "textMateRules": [

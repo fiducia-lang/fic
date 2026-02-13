@@ -23,7 +23,7 @@ Follow this workflow for every issue or task:
 ### Phase 4: Verify & Document
 - Run `cargo test` — if tests fail, only show error messages to the user
 - Run `cargo bench` — report any regressions in time or peak heap memory
-- Update `README.md` and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
+- Update `README.md`, `fic/DEVELOPER.md`, and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
 - Summarise what was built and any decisions made

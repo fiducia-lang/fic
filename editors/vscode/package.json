@@ -17,16 +17,18 @@
   ],
   "configurationDefaults": {
     "editor.tokenColorCustomizations": {
-      "textMateRules": [
-        {
-          "scope": "storage.modifier.security.high.fiducia",
-          "settings": { "foreground": "#e06c75", "fontStyle": "bold" }
-        },
-        {
-          "scope": "storage.modifier.security.low.fiducia",
-          "settings": { "foreground": "#7a8a99" }
-        }
-      ]
+      "[*]": {
+        "textMateRules": [
+          {
+            "scope": "storage.modifier.security.high.fiducia",
+            "settings": { "foreground": "#e06c75", "fontStyle": "bold" }
+          },
+          {
+            "scope": "storage.modifier.security.low.fiducia",
+            "settings": { "foreground": "#7a8a99" }
+          }
+        ]
+      }
     }
   },
   "contributes": {

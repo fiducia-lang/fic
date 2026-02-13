@@ -146,14 +146,14 @@ fn parse_project() -> (fic::parser::ast::System, Vec<PdProgram>) {
 fn bench_validate(c: &mut Criterion) {
     let (system, programs) = parse_project();
 
-    let (_, peak) = measure_memory(|| validate(&system, &programs));
+    let (_, peak) = measure_memory(|| validate(&system, &mut programs.clone()));
     println!(
         "validate              peak heap: {peak} bytes ({:.1} KB)",
         peak as f64 / 1024.0
     );
 
     c.bench_function("validate (datadiode)", |b| {
-        b.iter(|| validate(black_box(&system), black_box(&programs)));
+        b.iter(|| validate(black_box(&system), &mut black_box(programs.clone())));
     });
 }
 

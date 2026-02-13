@@ -32,16 +32,16 @@
             "settings": { "foreground": "#d19a66" }
           },
           {
-            "scope": "fiducia.keyword.memory-region",
-            "settings": { "foreground": "#61afef" }
-          },
-          {
-            "scope": "fiducia.keyword.protection-domain",
-            "settings": { "foreground": "#c678dd" }
-          },
-          {
             "scope": "fiducia.keyword.declaration",
             "settings": { "foreground": "#569cd6" }
+          },
+          {
+            "scope": "fiducia.identifier.protection-domain",
+            "settings": { "foreground": "#56b6c2" }
+          },
+          {
+            "scope": "fiducia.identifier.memory-region",
+            "settings": { "foreground": "#98c379" }
           }
         ]
       }

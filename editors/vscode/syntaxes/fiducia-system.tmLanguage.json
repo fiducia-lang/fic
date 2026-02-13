@@ -6,7 +6,10 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#security-labels" },
-    { "include": "#channel-modifiers" },
+    { "include": "#chan-declaration" },
+    { "include": "#system-composition" },
+    { "include": "#pd-declaration" },
+    { "include": "#mr-declaration" },
     { "include": "#declaration-keywords" },
     { "include": "#booleans" },
     { "include": "#types" },
@@ -54,27 +57,55 @@
         }
       ]
     },
-    "channel-modifiers": {
+    "pd-declaration": {
+      "match": "\\b(ProtectionDomain)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "fiducia.keyword.declaration" },
+        "2": { "name": "fiducia.identifier.protection-domain" }
+      }
+    },
+    "mr-declaration": {
+      "match": "\\b(MemoryRegion)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "fiducia.keyword.declaration" },
+        "2": { "name": "fiducia.identifier.memory-region" }
+      }
+    },
+    "chan-declaration": {
+      "match": "\\b(?:(Sync|Async)\\s+)?(Chan)\\s+([a-zA-Z_]\\w*)\\s*=\\s*([a-zA-Z_]\\w*)\\s*(-->|<->)\\s*([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "fiducia.keyword.declaration" },
+        "2": { "name": "fiducia.keyword.declaration" },
+        "3": { "name": "entity.name.variable.fiducia" },
+        "4": { "name": "fiducia.identifier.protection-domain" },
+        "5": { "name": "fiducia.operator" },
+        "6": { "name": "fiducia.identifier.protection-domain" }
+      }
+    },
+    "system-composition": {
+      "begin": "\\b(System)\\s*(=)",
+      "beginCaptures": {
+        "1": { "name": "fiducia.keyword.declaration" },
+        "2": { "name": "fiducia.operator" }
+      },
+      "end": ";",
       "patterns": [
+        { "include": "#comments" },
         {
-          "name": "storage.modifier.channel.fiducia",
-          "match": "\\b(Sync|Async)\\b"
+          "name": "fiducia.operator",
+          "match": "\\|\\|\\|"
+        },
+        {
+          "name": "fiducia.identifier.protection-domain",
+          "match": "\\b[a-zA-Z_]\\w*\\b"
         }
       ]
     },
     "declaration-keywords": {
       "patterns": [
         {
-          "name": "fiducia.keyword.memory-region",
-          "match": "\\bMemoryRegion\\b"
-        },
-        {
-          "name": "fiducia.keyword.protection-domain",
-          "match": "\\bProtectionDomain\\b"
-        },
-        {
           "name": "fiducia.keyword.declaration",
-          "match": "\\b(System|Chan)\\b"
+          "match": "\\b(MemoryRegion|ProtectionDomain|System|Chan|Sync|Async)\\b"
         }
       ]
     },

@@ -10,10 +10,10 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::allocator::VAddrAllocator;
 use crate::parser::ast::{Declaration, MemoryRegionDecl, PdProgram, Program, System};
 use crate::parser::datatypes::Address;
-use crate::error::{Diagnostic, Diagnostics};
 
 /// Validate cross-references and semantic constraints across a project.
 ///

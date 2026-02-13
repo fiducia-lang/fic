@@ -1,10 +1,10 @@
 //! Fiducia Compiler CLI
 
-use std::fs::{read_to_string, write, read_dir};
+use std::fs::{read_dir, read_to_string, write};
 use std::path::{Path, PathBuf};
-use std::process::{exit};
+use std::process::exit;
 
-use anyhow::{Context, Result, bail, anyhow};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
@@ -106,7 +106,10 @@ fn parse(dir: &Path) -> Result<Fiducia> {
         programs.push(PdProgram { pd_name, program });
     }
 
-    eprintln!("  \u{2713} Parsed 1 system + {} program files", fi_files.len());
+    eprintln!(
+        "  \u{2713} Parsed 1 system + {} program files",
+        fi_files.len()
+    );
 
     Ok(Fiducia { system, programs })
 }

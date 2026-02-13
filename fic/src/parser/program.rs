@@ -27,12 +27,12 @@ use winnow::prelude::*;
 
 use super::ast::{Import, MappingDecl, Program};
 use super::datatypes::{Address, Permission};
-use crate::error::Diagnostic;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
+use crate::error::Diagnostic;
 
 // ============================================================================
 // Import Parsers

@@ -70,10 +70,7 @@ fn test_project_compile() {
     );
 
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("Parsed"),
-        "Missing parse stage message"
-    );
+    assert!(stderr.contains("Parsed"), "Missing parse stage message");
     assert!(
         stderr.contains("Validated"),
         "Missing validate stage message"

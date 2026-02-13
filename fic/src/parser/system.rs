@@ -24,8 +24,8 @@ use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use super::datatypes::{Address, PageSize};
-use crate::error::Diagnostic;
 use super::infoflow::SecurityLabel;
+use crate::error::Diagnostic;
 
 use super::ast::{
     ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, ProtectionDomainDecl, System,

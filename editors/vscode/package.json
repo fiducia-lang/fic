@@ -15,9 +15,9 @@
   "categories": [
     "Programming Languages"
   ],
-  "configurationDefaults": {
-    "editor.tokenColorCustomizations": {
-      "[*]": {
+  "contributes": {
+    "configurationDefaults": {
+      "editor.tokenColorCustomizations": {
         "textMateRules": [
           {
             "scope": "fiducia.security.high",
@@ -29,9 +29,7 @@
           }
         ]
       }
-    }
-  },
-  "contributes": {
+    },
     "languages": [
       {
         "id": "fiducia-system",

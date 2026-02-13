@@ -96,16 +96,7 @@
       ]
     },
     "numbers": {
-      "patterns": [
-        {
-          "name": "constant.numeric.hex.fiducia",
-          "match": "\\b0x[0-9a-fA-F_]+\\b"
-        },
-        {
-          "name": "constant.numeric.decimal.fiducia",
-          "match": "\\b[0-9][0-9_]*\\b"
-        }
-      ]
+      "patterns": []
     },
     "operators": {
       "patterns": [
@@ -131,7 +122,7 @@
         },
         {
           "name": "fiducia.operator",
-          "match": "[+\\-*/%&|^!<>=]"
+          "match": "[+\\-*/%&|^!<>]"
         }
       ]
     }

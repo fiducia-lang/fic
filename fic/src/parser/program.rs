@@ -27,12 +27,12 @@ use winnow::prelude::*;
 
 use super::ast::{Import, MappingDecl, Program};
 use super::datatypes::{Address, Permission};
-use super::error::ParseError;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
+use crate::error::Diagnostic;
 
 // ============================================================================
 // Import Parsers
@@ -54,7 +54,7 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
             .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
     )
     .map(|(path, alias): (PathBuf, String)| {
-        match path.extension().and_then(|e: &std::ffi::OsStr| e.to_str()) {
+        match path.extension().and_then(|e| e.to_str()) {
             Some("c") => Import::CFile { path, alias },
             Some("rs") => Import::RustFile { path, alias },
             _ => unreachable!("file_path parser only accepts .c and .rs"),
@@ -73,7 +73,7 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
         let start = full_input.len() - input.len();
         let mut decl = seq! {
             MappingDecl {
-                security_label: opt(security_label).map(std::option::Option::unwrap_or_default),
+                security_label: opt(security_label).map(Option::unwrap_or_default),
                 _: (ws, reserved(keyword::MAPPING), ws),
 
                 // After Mapping keyword, commit
@@ -90,7 +90,7 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
                     .context(StrContext::Label("permissions"))
                     .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
-                cached: opt(preceded((ws, ",", ws), bool_literal)).map(std::option::Option::unwrap_or_default),
+                cached: opt(preceded((ws, ",", ws), bool_literal)).map(Option::unwrap_or_default),
 
                 _: cut_err((ws, ')', ws, ';'))
                     .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
@@ -173,7 +173,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
 /// let result = fic::parser::parse_program("not valid;");
 /// assert!(result.is_err());
 /// ```
-pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
+pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut remaining: &str = input;
     let mut imports = Vec::new();
     let mut mappings = Vec::new();
@@ -196,7 +196,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
                 let span_start = error_byte.max(start_byte);
                 let span_end = (span_start + 1).min(input.len());
 
-                errors.push(ParseError::new(
+                errors.push(Diagnostic::new(
                     ctx_err.to_string(),
                     span_start..span_end,
                     input.to_owned(),
@@ -214,7 +214,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<ParseError>> {
 
     if !remaining.is_empty() && errors.is_empty() {
         let offset = input.len() - remaining.len();
-        errors.push(ParseError::new(
+        errors.push(Diagnostic::new(
             "unexpected content after program items".to_string(),
             offset..offset + 1,
             input.to_owned(),

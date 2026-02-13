@@ -24,8 +24,8 @@ use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use super::datatypes::{Address, PageSize};
-use super::error::ParseError;
 use super::infoflow::SecurityLabel;
+use crate::error::Diagnostic;
 
 use super::ast::{
     ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, ProtectionDomainDecl, System,
@@ -59,7 +59,7 @@ fn memory_region_decl<'i>(
                     .context(StrContext::Label("memory region size")),
 
                 page_size: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
-                phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(std::option::Option::flatten),
+                phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(Option::flatten),
 
                 _: cut_err((ws, ')', ws, ';', ws))
                     .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
@@ -93,7 +93,7 @@ fn protection_domain_decl<'i>(
                     .context(StrContext::Label("priority"))
                     .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
-                irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(std::option::Option::flatten),
+                irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(Option::flatten),
                 budget: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
                 period: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(budget)),
 
@@ -271,7 +271,7 @@ pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
 /// let result = fic::parser::parse_system("not valid syntax;");
 /// assert!(result.is_err());
 /// ```
-pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
+pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     let mut remaining: &str = input;
     let mut declarations = Vec::new();
     let mut errors = Vec::new();
@@ -287,7 +287,7 @@ pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
                     let size = mr.size.value();
                     let page = mr.page_size.value();
                     if size % page != 0 {
-                        errors.push(ParseError::new(
+                        errors.push(Diagnostic::new(
                             format!(
                                 "memory region '{}': size {:#x} is not a multiple of page size {}",
                                 mr.name, size, mr.page_size
@@ -298,7 +298,7 @@ pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
                     }
                     if let Some(phys) = mr.phys_addr {
                         if !phys.is_aligned(mr.page_size) {
-                            errors.push(ParseError::new(
+                            errors.push(Diagnostic::new(
                                 format!(
                                     "memory region '{}': phys_addr {} is not aligned to page size {}",
                                     mr.name, phys, mr.page_size
@@ -321,7 +321,7 @@ pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
                 let span_start = error_byte.max(start_byte);
                 let span_end = (span_start + 1).min(input.len());
 
-                errors.push(ParseError::new(
+                errors.push(Diagnostic::new(
                     ctx_err.to_string(),
                     span_start..span_end,
                     input.to_owned(),
@@ -340,7 +340,7 @@ pub fn parse(input: &str) -> Result<System, Vec<ParseError>> {
 
     if !remaining.is_empty() && errors.is_empty() {
         let offset = input.len() - remaining.len();
-        errors.push(ParseError::new(
+        errors.push(Diagnostic::new(
             "unexpected content after declarations".to_string(),
             offset..offset + 1,
             input.to_owned(),

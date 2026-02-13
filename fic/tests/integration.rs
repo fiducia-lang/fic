@@ -69,14 +69,16 @@ fn test_project_compile() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Parsed"), "Missing parse stage message");
     assert!(
-        stdout.contains("compiled successfully"),
-        "Missing success message"
+        stderr.contains("Validated"),
+        "Missing validate stage message"
     );
-    assert!(stdout.contains("PD dd"), "Missing PD dd");
-    assert!(stdout.contains("PD eth_inner"), "Missing PD eth_inner");
-    assert!(stdout.contains("PD eth_outer"), "Missing PD eth_outer");
+    assert!(
+        stderr.contains("Type-checked"),
+        "Missing typecheck stage message"
+    );
 }
 
 /// Integration test: Parse all .fis fixtures and verify they parse successfully

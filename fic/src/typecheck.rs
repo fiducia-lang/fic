@@ -4,8 +4,10 @@
 //! A mapping to a memory region must not expose high-security data at a low-security
 //! level (downward flow). Runs after validation, before lowering.
 
-use crate::parser::ast::{Declaration, PdProgram, System};
-use crate::parser::error::ParseError;
+use std::collections::HashMap;
+
+use crate::error::{Diagnostic, Diagnostics};
+use crate::parser::ast::{Declaration, MemoryRegionDecl, PdProgram, System};
 
 /// Check information flow constraints across a project.
 ///
@@ -13,12 +15,41 @@ use crate::parser::error::ParseError;
 /// through a `Low` mapping, which would leak confidential data.
 ///
 /// Missing MR references are skipped (already caught by [`crate::validate`]).
-pub fn typecheck(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
+///
+/// # Examples
+///
+/// Matching labels pass:
+///
+/// ```
+/// use fic::parser::{parse_system, parse_program};
+/// use fic::parser::ast::PdProgram;
+/// use fic::typecheck::typecheck;
+///
+/// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();
+/// let mut program = parse_program(r#"High Mapping m(secret, "rw");"#).unwrap();
+/// program.filename = "test.fi".into();
+/// let pd = PdProgram { pd_name: "pd1".into(), program };
+/// assert!(typecheck(&system, &[pd]).is_ok());
+/// ```
+///
+/// Downward flow (High MR through Low mapping) is rejected:
+///
+/// ```
+/// use fic::parser::{parse_system, parse_program};
+/// use fic::parser::ast::PdProgram;
+/// use fic::typecheck::typecheck;
+///
+/// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();
+/// let mut program = parse_program(r#"Low Mapping m(secret, "rw");"#).unwrap();
+/// program.filename = "test.fi".into();
+/// let pd = PdProgram { pd_name: "pd1".into(), program };
+/// assert!(typecheck(&system, &[pd]).is_err());
+/// ```
+pub fn typecheck(system: &System, programs: &[PdProgram]) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
 
     // Collect declared memory regions by name
-    let mut mr_map: std::collections::HashMap<&str, &crate::parser::ast::MemoryRegionDecl> =
-        std::collections::HashMap::new();
+    let mut mr_map: HashMap<&str, &MemoryRegionDecl> = HashMap::new();
     for decl in &system.declarations {
         if let Declaration::MemoryRegion(mr) = decl {
             mr_map.insert(&mr.name, mr);
@@ -33,7 +64,7 @@ pub fn typecheck(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
             };
 
             if !mr.security_label.flows_to(&mapping.security_label) {
-                errors.push(ParseError::at(
+                errors.push(Diagnostic::at(
                     format!(
                         "information flow violation: {} memory region '{}' is accessed through {} mapping '{}'",
                         mr.security_label, mr.name, mapping.security_label, mapping.name
@@ -45,7 +76,13 @@ pub fn typecheck(system: &System, programs: &[PdProgram]) -> Vec<ParseError> {
         }
     }
 
-    errors
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        let mut diags = Diagnostics(errors);
+        diags.resolve_sources();
+        Err(diags)
+    }
 }
 
 #[cfg(test)]
@@ -72,17 +109,16 @@ mod tests {
     fn high_mr_low_mapping_is_error() {
         let system = parsed_system("High MemoryRegion secret(0x1000);");
         let pd = parsed_pd(r#"Low Mapping m(secret, "rw");"#);
-        let errors = typecheck(&system, &[pd]);
-        assert_eq!(errors.len(), 1);
-        assert!(errors[0].to_string().contains("information flow violation"));
+        let errs = typecheck(&system, &[pd]).unwrap_err();
+        assert_eq!(errs.0.len(), 1);
+        assert!(errs.0[0].to_string().contains("information flow violation"));
     }
 
     #[test]
     fn low_mr_high_mapping_is_ok() {
         let system = parsed_system("Low MemoryRegion buf(0x1000);");
         let pd = parsed_pd(r#"High Mapping m(buf, "rw");"#);
-        let errors = typecheck(&system, &[pd]);
-        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        assert!(typecheck(&system, &[pd]).is_ok());
     }
 
     #[test]
@@ -99,22 +135,19 @@ High Mapping m1(secret, "rw");
 Low Mapping m2(public, "rw");
 "#,
         );
-        let errors = typecheck(&system, &[pd]);
-        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        assert!(typecheck(&system, &[pd]).is_ok());
     }
 
     #[test]
     fn default_labels_are_ok() {
         let system = parsed_system("MemoryRegion buf(0x1000);");
         let pd = parsed_pd(r#"Mapping m(buf, "rw");"#);
-        let errors = typecheck(&system, &[pd]);
-        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        assert!(typecheck(&system, &[pd]).is_ok());
     }
 
     #[test]
     fn no_programs_no_errors() {
         let system = parsed_system("High MemoryRegion secret(0x1000);");
-        let errors = typecheck(&system, &[]);
-        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        assert!(typecheck(&system, &[]).is_ok());
     }
 }

@@ -10,16 +10,39 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::allocator::VAddrAllocator;
 use crate::parser::ast::{Declaration, MemoryRegionDecl, PdProgram, Program, System};
 use crate::parser::datatypes::Address;
-use crate::parser::error::ParseError;
 
 /// Validate cross-references and semantic constraints across a project.
 ///
 /// Checks channels/system declarations in the `.fis` against declared PDs,
 /// and mapping declarations in `.fi` files against declared memory regions.
-pub fn validate(system: &System, programs: &mut [PdProgram]) -> Vec<ParseError> {
+/// Also allocates virtual addresses for mappings that omit them.
+///
+/// # Examples
+///
+/// ```
+/// use fic::parser::{parse_system, parse_program};
+/// use fic::parser::ast::PdProgram;
+/// use fic::validate::validate;
+///
+/// let system = parse_system("ProtectionDomain pd1(100);").unwrap();
+/// assert!(validate(&system, &mut []).is_ok());
+/// ```
+///
+/// Undeclared references produce diagnostics:
+///
+/// ```
+/// use fic::parser::{parse_system, parse_program};
+/// use fic::parser::ast::PdProgram;
+/// use fic::validate::validate;
+///
+/// let system = parse_system("Chan ch = pd1 <-> pd2;").unwrap();
+/// assert!(validate(&system, &mut []).is_err());
+/// ```
+pub fn validate(system: &System, programs: &mut [PdProgram]) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
 
     // Collect declared names
@@ -42,7 +65,7 @@ pub fn validate(system: &System, programs: &mut [PdProgram]) -> Vec<ParseError> 
     for decl in &system.declarations {
         if let Declaration::Channel(ch) = decl {
             if !pd_names.contains(&ch.pd_a.as_str()) {
-                errors.push(ParseError::at(
+                errors.push(Diagnostic::at(
                     format!(
                         "channel '{}': protection domain '{}' is not declared",
                         ch.name, ch.pd_a
@@ -52,7 +75,7 @@ pub fn validate(system: &System, programs: &mut [PdProgram]) -> Vec<ParseError> 
                 ));
             }
             if !pd_names.contains(&ch.pd_b.as_str()) {
-                errors.push(ParseError::at(
+                errors.push(Diagnostic::at(
                     format!(
                         "channel '{}': protection domain '{}' is not declared",
                         ch.name, ch.pd_b
@@ -69,7 +92,7 @@ pub fn validate(system: &System, programs: &mut [PdProgram]) -> Vec<ParseError> 
         if let Declaration::System(sys) = decl {
             for (name, offset) in &sys.pds {
                 if !pd_names.contains(&name.as_str()) {
-                    errors.push(ParseError::at(
+                    errors.push(Diagnostic::at(
                         format!("system composition: protection domain '{name}' is not declared"),
                         *offset..*offset + name.len(),
                         system.filename.clone(),
@@ -84,20 +107,30 @@ pub fn validate(system: &System, programs: &mut [PdProgram]) -> Vec<ParseError> 
         validate_mappings(&pd.pd_name, &mut pd.program, &mr_names, &mut errors);
     }
 
-    errors
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        let mut diags = Diagnostics(errors);
+        diags.resolve_sources();
+        Err(diags)
+    }
 }
 
+/// Validate mappings in a single PD program against declared memory regions.
+///
+/// Checks that each mapping references a declared MR, that explicit virtual
+/// addresses are page-aligned, allocates missing vaddrs, and detects overlaps.
 fn validate_mappings(
     pd_name: &str,
     program: &mut Program,
     mr_names: &HashMap<&str, &MemoryRegionDecl>,
-    errors: &mut Vec<ParseError>,
+    errors: &mut Vec<Diagnostic>,
 ) {
     // First pass: validate references and alignment, collect info for allocation
     let mut needs_allocation = false;
     for mapping in &program.mappings {
         let Some(mr) = mr_names.get(mapping.mem_region.as_str()) else {
-            errors.push(ParseError::at(
+            errors.push(Diagnostic::at(
                 format!(
                     "mapping '{}' in PD '{}': memory region '{}' is not declared",
                     mapping.name, pd_name, mapping.mem_region
@@ -110,7 +143,7 @@ fn validate_mappings(
 
         if let Some(vaddr) = mapping.vaddr {
             if !vaddr.is_aligned(mr.page_size) {
-                errors.push(ParseError::at(
+                errors.push(Diagnostic::at(
                     format!(
                         "mapping '{}' in PD '{}': vaddr {} is not aligned to page size {}",
                         mapping.name, pd_name, vaddr, mr.page_size
@@ -153,7 +186,7 @@ fn validate_mappings(
             let alignment = mr.page_size.value();
             match allocator.allocate(size, alignment) {
                 Some(addr) => mapping.vaddr = Some(Address::new(addr)),
-                None => errors.push(ParseError::at(
+                None => errors.push(Diagnostic::at(
                     format!(
                         "mapping '{}' in PD '{}': failed to allocate vaddr (out of address space)",
                         mapping.name, pd_name
@@ -185,11 +218,12 @@ fn validate_mappings(
     check_vaddr_overlaps(pd_name, program, &ranges, errors);
 }
 
+/// Report an error for each mapping whose vaddr range overlaps an earlier one.
 fn check_vaddr_overlaps(
     pd_name: &str,
     program: &Program,
     ranges: &[(u64, u64, String, Range<usize>)],
-    errors: &mut Vec<ParseError>,
+    errors: &mut Vec<Diagnostic>,
 ) {
     let mut reported = vec![false; ranges.len()];
     for j in 1..ranges.len() {
@@ -200,7 +234,7 @@ fn check_vaddr_overlaps(
             let (a_start, a_end, ref a_name, _) = ranges[i];
             let (b_start, b_end, ref b_name, ref b_span) = ranges[j];
             if a_end > b_start && b_end > a_start {
-                errors.push(ParseError::at(
+                errors.push(Diagnostic::at(
                     format!(
                         "PD '{pd_name}': mapping '{b_name}' [{b_start:#x}..{b_end:#x}) overlaps with mapping '{a_name}' [{a_start:#x}..{a_end:#x})"
                     ),
@@ -244,8 +278,7 @@ Chan ch = pd1 <-> pd2;
 System = pd1 ||| pd2;
 "#,
         );
-        let errors = validate(&system, &mut []);
-        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        assert!(validate(&system, &mut []).is_ok());
     }
 
     #[test]
@@ -256,10 +289,10 @@ ProtectionDomain pd1(100);
 Chan ch = pd1 <-> missing;
 "#,
         );
-        let errors = validate(&system, &mut []);
-        assert_eq!(errors.len(), 1);
-        assert!(errors[0].to_string().contains("missing"));
-        assert!(errors[0].to_string().contains("not declared"));
+        let errs = validate(&system, &mut []).unwrap_err();
+        assert_eq!(errs.0.len(), 1);
+        assert!(errs.0[0].to_string().contains("missing"));
+        assert!(errs.0[0].to_string().contains("not declared"));
     }
 
     #[test]
@@ -270,27 +303,27 @@ ProtectionDomain pd1(100);
 System = pd1 ||| ghost;
 "#,
         );
-        let errors = validate(&system, &mut []);
-        assert_eq!(errors.len(), 1);
-        assert!(errors[0].to_string().contains("ghost"));
+        let errs = validate(&system, &mut []).unwrap_err();
+        assert_eq!(errs.0.len(), 1);
+        assert!(errs.0[0].to_string().contains("ghost"));
     }
 
     #[test]
     fn test_mapping_references_undeclared_mr() {
         let system = parsed_system("ProtectionDomain pd1(100);");
         let mut pds = [parsed_program(r#"Mapping m(nonexistent, "rw");"#, "pd1")];
-        let errors = validate(&system, &mut pds);
-        assert_eq!(errors.len(), 1);
-        assert!(errors[0].to_string().contains("nonexistent"));
+        let errs = validate(&system, &mut pds).unwrap_err();
+        assert_eq!(errs.0.len(), 1);
+        assert!(errs.0[0].to_string().contains("nonexistent"));
     }
 
     #[test]
     fn test_mapping_vaddr_not_aligned() {
         let system = parsed_system("MemoryRegion buf(0x1000);");
         let mut pds = [parsed_program(r#"Mapping m(buf, 0x1001, "rw");"#, "pd1")];
-        let errors = validate(&system, &mut pds);
-        assert_eq!(errors.len(), 1);
-        assert!(errors[0].to_string().contains("not aligned"));
+        let errs = validate(&system, &mut pds).unwrap_err();
+        assert_eq!(errs.0.len(), 1);
+        assert!(errs.0[0].to_string().contains("not aligned"));
     }
 
     #[test]
@@ -308,9 +341,9 @@ Mapping m2(mr2, 0x2000, "rw");
 "#,
             "pd1",
         )];
-        let errors = validate(&sys, &mut pds);
-        assert_eq!(errors.len(), 1);
-        assert!(errors[0].to_string().contains("overlaps"));
+        let errs = validate(&sys, &mut pds).unwrap_err();
+        assert_eq!(errs.0.len(), 1);
+        assert!(errs.0[0].to_string().contains("overlaps"));
     }
 
     #[test]
@@ -328,8 +361,7 @@ Mapping m2(mr2, 0x2000, "rw");
 "#,
             "pd1",
         )];
-        let errors = validate(&sys, &mut pds);
-        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        assert!(validate(&sys, &mut pds).is_ok());
     }
 
     #[test]
@@ -347,8 +379,7 @@ Mapping m2(mr2, "rw");
 "#,
             "pd1",
         )];
-        let errors = validate(&sys, &mut pds);
-        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        assert!(validate(&sys, &mut pds).is_ok());
         // Both should have been allocated
         let m1_vaddr = pds[0].program.mappings[0].vaddr.unwrap().value();
         let m2_vaddr = pds[0].program.mappings[1].vaddr.unwrap().value();
@@ -375,8 +406,7 @@ Mapping m2(mr2, "rw");
             ),
             "pd1",
         )];
-        let errors = validate(&sys, &mut pds);
-        assert!(errors.is_empty(), "Expected no errors, got: {errors:?}");
+        assert!(validate(&sys, &mut pds).is_ok());
         let m2_vaddr = pds[0].program.mappings[1].vaddr.unwrap().value();
         assert_eq!(m2_vaddr, VAddrAllocator::DEFAULT_BASE + 0x1000);
     }

@@ -4,7 +4,10 @@
 //! keywords, identifiers, numeric/string/boolean literals, file paths,
 //! whitespace, and comment handling.
 
+use std::error::Error;
+use std::fmt::{Debug, Display};
 use std::path::PathBuf;
+use std::str::FromStr;
 
 use winnow::ascii::{multispace1, till_line_ending};
 use winnow::combinator::{alt, delimited, preceded, repeat};
@@ -251,8 +254,8 @@ pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
 /// Generic over the output type `T` (e.g., `u8`, `u16`, `u32`).
 pub fn decimal<'i, T>(input: &mut &'i str) -> PResult<T>
 where
-    T: std::str::FromStr,
-    T::Err: std::fmt::Display + std::fmt::Debug + std::error::Error + Send + Sync + 'static,
+    T: FromStr,
+    T::Err: Display + Debug + Error + Send + Sync + 'static,
 {
     take_while(1.., |c: char| c.is_ascii_digit() || c == '_')
         .try_map(|s: &str| {

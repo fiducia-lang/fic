@@ -6,6 +6,7 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#security-labels" },
+    { "include": "#mapping-declaration" },
     { "include": "#control-keywords" },
     { "include": "#declaration-keywords" },
     { "include": "#booleans" },
@@ -53,6 +54,14 @@
           "match": "\\bLow\\b"
         }
       ]
+    },
+    "mapping-declaration": {
+      "match": "\\b(Mapping)\\s+([a-zA-Z_]\\w*)\\s*\\(\\s*([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.other.declaration.fiducia" },
+        "2": { "name": "entity.name.variable.fiducia" },
+        "3": { "name": "fiducia.identifier.memory-region" }
+      }
     },
     "control-keywords": {
       "patterns": [

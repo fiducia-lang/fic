@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use dashmap::DashMap;
 use tower_lsp::jsonrpc;
 use tower_lsp::lsp_types::{
-    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DidSaveTextDocumentParams, DiagnosticSeverity, InitializeParams, InitializeResult,
+    DiagnosticSeverity, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, DidSaveTextDocumentParams, InitializeParams, InitializeResult,
     InitializedParams, MessageType, Position, Range, ServerCapabilities,
     TextDocumentSyncCapability, TextDocumentSyncKind, Url,
 };
@@ -201,9 +201,7 @@ impl Backend {
 
         // Publish diagnostics for all project files (clears stale errors)
         for (file_uri, diags) in file_diagnostics {
-            self.client
-                .publish_diagnostics(file_uri, diags, None)
-                .await;
+            self.client.publish_diagnostics(file_uri, diags, None).await;
         }
     }
 }

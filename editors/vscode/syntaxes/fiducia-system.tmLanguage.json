@@ -83,10 +83,9 @@
       }
     },
     "system-composition": {
-      "begin": "\\b(System)\\s*(=)",
+      "begin": "\\b(System)\\s*=",
       "beginCaptures": {
-        "1": { "name": "fiducia.keyword.declaration" },
-        "2": { "name": "fiducia.operator" }
+        "1": { "name": "fiducia.keyword.declaration" }
       },
       "end": ";",
       "patterns": [
@@ -137,22 +136,6 @@
         {
           "name": "fiducia.operator",
           "match": "\\|\\|\\|"
-        },
-        {
-          "name": "fiducia.operator",
-          "match": "==|!=|<=|>=|<<|>>"
-        },
-        {
-          "name": "fiducia.operator",
-          "match": "&&|\\|\\|"
-        },
-        {
-          "name": "fiducia.operator",
-          "match": "->"
-        },
-        {
-          "name": "fiducia.operator",
-          "match": "[+\\-*/%&|^!<>]"
         }
       ]
     }

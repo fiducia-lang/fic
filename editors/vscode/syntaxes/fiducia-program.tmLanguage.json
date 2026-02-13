@@ -107,22 +107,6 @@
         {
           "name": "fiducia.operator",
           "match": "\\|\\|\\|"
-        },
-        {
-          "name": "fiducia.operator",
-          "match": "==|!=|<=|>=|<<|>>"
-        },
-        {
-          "name": "fiducia.operator",
-          "match": "&&|\\|\\|"
-        },
-        {
-          "name": "fiducia.operator",
-          "match": "->"
-        },
-        {
-          "name": "fiducia.operator",
-          "match": "[+\\-*/%&|^!<>]"
         }
       ]
     }

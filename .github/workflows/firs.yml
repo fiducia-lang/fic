@@ -4,11 +4,9 @@ on:
   pull_request:
     branches:
       - main
-      - program-in-fiducia
   push:
     branches:
       - main
-      - program-in-fiducia
 
 jobs:
   test:

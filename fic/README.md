@@ -44,6 +44,36 @@ The compiler takes a project directory as input. A project directory contains ex
 |-------|-------------|
 | `directory/` | Parse, validate, and typecheck a project (one `.fis` + `.fi` per PD) |
 
+### Editor Support
+
+**VSCode / Cursor** — syntax highlighting for `.fis` and `.fi` files:
+
+1. Symlink the extension into your editor's extensions directory:
+   ```bash
+   # VSCode
+   ln -s /path/to/fiducia-lang/editors/vscode ~/.vscode/extensions/fiducia
+
+   # Cursor
+   ln -s /path/to/fiducia-lang/editors/vscode ~/.cursor/extensions/fiducia
+   ```
+2. Reload the window (`Cmd+Shift+P` → `Developer: Reload Window`)
+3. Open any `.fis` or `.fi` file — syntax highlighting applies automatically
+
+**Color scheme** (theme-independent):
+
+| Token | Color |
+|-------|-------|
+| `High` | **bold red** — classified data |
+| `Low` | muted grey — public data |
+| `<->`, `-->`, `\|\|\|` | orange — semantic operators |
+| Keywords (`MemoryRegion`, `Chan`, `Mapping`, etc.) | blue |
+| Protection domain identifiers | cyan |
+| Memory region identifiers | green |
+| Channel names | purple |
+| Mapping names | yellow |
+
+The extension source lives in `editors/vscode/`.
+
 ---
 
 ## For Developers
@@ -166,6 +196,14 @@ cargo test --doc
 ### Project Structure
 
 ```
+editors/
+└── vscode/                 # VSCode extension (syntax highlighting)
+    ├── package.json        # Extension manifest
+    ├── language-configuration-fis.json
+    ├── language-configuration-fi.json
+    └── syntaxes/
+        ├── fiducia-system.tmLanguage.json   # .fis grammar
+        └── fiducia-program.tmLanguage.json  # .fi grammar
 fic/
 ├── Cargo.toml              # Project configuration and dependencies
 ├── Cargo.lock              # Locked dependency versions
@@ -203,6 +241,10 @@ fic/
     └── release/            # Release builds
 ```
 
+### Editor Support Development
+
+The VSCode extension lives in `editors/vscode/` at the repo root. It provides TextMate grammars for syntax highlighting — no build step required. To test changes, symlink the extension folder into `~/.vscode/extensions/` and reload VSCode.
+
 ### Contributing
 
 When contributing to the project:
@@ -229,7 +271,7 @@ This project uses [Semantic Versioning](https://semver.org/). Version bumps are 
 - `[minor] Add support for new channel types` → bumps minor version
 - `Fix memory region allocation bug` → bumps patch version
 
-The version bump happens automatically when a PR is merged to `main` or `program-in-fiducia`. Uses `cargo-edit` (`cargo set-version --bump`) — no Python dependency required.
+The version bump happens automatically when a PR is merged to `main`. Uses `cargo-edit` (`cargo set-version --bump`) — no Python dependency required.
 
 ### Performance
 

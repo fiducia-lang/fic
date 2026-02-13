@@ -1,0 +1,94 @@
+{
+  "name": "fiducia",
+  "displayName": "Fiducia",
+  "description": "Syntax highlighting for the Fiducia language (.fis system descriptions and .fi program implementations)",
+  "version": "0.1.0",
+  "publisher": "fiducia-lang",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fiducia-lang/fiducia-lang"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "configurationDefaults": {
+      "editor.tokenColorCustomizations": {
+        "textMateRules": [
+          {
+            "scope": "fiducia.security.high",
+            "settings": { "foreground": "#e06c75", "fontStyle": "bold" }
+          },
+          {
+            "scope": "fiducia.security.low",
+            "settings": { "foreground": "#7a8a99" }
+          },
+          {
+            "scope": "fiducia.operator",
+            "settings": { "foreground": "#d19a66" }
+          },
+          {
+            "scope": "fiducia.keyword.declaration",
+            "settings": { "foreground": "#569cd6" }
+          },
+          {
+            "scope": "fiducia.identifier.protection-domain",
+            "settings": { "foreground": "#56b6c2" }
+          },
+          {
+            "scope": "fiducia.identifier.memory-region",
+            "settings": { "foreground": "#98c379" }
+          },
+          {
+            "scope": "fiducia.identifier.mapping",
+            "settings": { "foreground": "#e5c07b" }
+          },
+          {
+            "scope": "fiducia.identifier.channel",
+            "settings": { "foreground": "#c678dd" }
+          }
+        ]
+      }
+    },
+    "languages": [
+      {
+        "id": "fiducia-system",
+        "aliases": [
+          "Fiducia System",
+          "fis"
+        ],
+        "extensions": [
+          ".fis"
+        ],
+        "configuration": "./language-configuration-fis.json"
+      },
+      {
+        "id": "fiducia-program",
+        "aliases": [
+          "Fiducia Program",
+          "fi"
+        ],
+        "extensions": [
+          ".fi"
+        ],
+        "configuration": "./language-configuration-fi.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "fiducia-system",
+        "scopeName": "source.fiducia-system",
+        "path": "./syntaxes/fiducia-system.tmLanguage.json"
+      },
+      {
+        "language": "fiducia-program",
+        "scopeName": "source.fiducia-program",
+        "path": "./syntaxes/fiducia-program.tmLanguage.json"
+      }
+    ]
+  }
+}

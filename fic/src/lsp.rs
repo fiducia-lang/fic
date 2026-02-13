@@ -20,11 +20,11 @@ use tower_lsp::{Client, LanguageServer, LspService, Server};
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::ast::PdProgram;
-
-type LspDiagnostic = tower_lsp::lsp_types::Diagnostic;
 use crate::parser::{parse_program, parse_system};
 use crate::typecheck::typecheck;
 use crate::validate::validate;
+
+type LspDiagnostic = tower_lsp::lsp_types::Diagnostic;
 
 struct Backend {
     client: Client,
@@ -32,6 +32,7 @@ struct Backend {
 }
 
 /// Convert a byte offset in source text to an LSP `Position` (0-based line and column).
+#[allow(clippy::cast_possible_truncation)]
 fn byte_offset_to_position(source: &str, offset: usize) -> Position {
     let offset = offset.min(source.len());
     let before = &source[..offset];
@@ -110,18 +111,14 @@ impl Backend {
 
     /// Run the full pipeline and publish diagnostics for all project files.
     async fn on_change(&self, uri: &Url) {
-        let file_path = match uri.to_file_path() {
-            Ok(p) => p,
-            Err(()) => return,
+        let Ok(file_path) = uri.to_file_path() else {
+            return;
         };
-        let project_dir = match file_path.parent() {
-            Some(d) => d,
-            None => return,
+        let Some(project_dir) = file_path.parent() else {
+            return;
         };
-
-        let (fis_path, fi_paths) = match discover_files(project_dir) {
-            Some(files) => files,
-            None => return,
+        let Some((fis_path, fi_paths)) = discover_files(project_dir) else {
+            return;
         };
 
         let mut uri_map: HashMap<String, Url> = HashMap::new();
@@ -129,14 +126,12 @@ impl Backend {
         let mut file_diagnostics: HashMap<Url, Vec<LspDiagnostic>> = HashMap::new();
 
         // Parse .fis file
-        let fis_uri = match Url::from_file_path(&fis_path) {
-            Ok(u) => u,
-            Err(()) => return,
+        let Ok(fis_uri) = Url::from_file_path(&fis_path) else {
+            return;
         };
         let fis_filename = fis_path.display().to_string();
-        let fis_source = match self.get_source(&fis_path) {
-            Some(s) => s,
-            None => return,
+        let Some(fis_source) = self.get_source(&fis_path) else {
+            return;
         };
 
         uri_map.insert(fis_filename.clone(), fis_uri.clone());
@@ -161,14 +156,12 @@ impl Backend {
         // Parse .fi files
         let mut programs = Vec::new();
         for fi_path in &fi_paths {
-            let fi_uri = match Url::from_file_path(fi_path) {
-                Ok(u) => u,
-                Err(()) => continue,
+            let Ok(fi_uri) = Url::from_file_path(fi_path) else {
+                continue;
             };
             let fi_filename = fi_path.display().to_string();
-            let fi_source = match self.get_source(fi_path) {
-                Some(s) => s,
-                None => continue,
+            let Some(fi_source) = self.get_source(fi_path) else {
+                continue;
             };
 
             let pd_name = fi_path

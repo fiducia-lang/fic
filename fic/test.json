@@ -1,0 +1,281 @@
+{
+  "system": {
+    "declarations": [
+      {
+        "MemoryRegion": {
+          "security_label": "Low",
+          "name": "eth_outer_input",
+          "size": "0x200_000",
+          "page_size": "Large",
+          "phys_addr": null,
+          "span": {
+            "start": 54,
+            "end": 108
+          }
+        }
+      },
+      {
+        "MemoryRegion": {
+          "security_label": "Low",
+          "name": "eth_outer_output",
+          "size": "0x200_000",
+          "page_size": "Large",
+          "phys_addr": null,
+          "span": {
+            "start": 108,
+            "end": 164
+          }
+        }
+      },
+      {
+        "MemoryRegion": {
+          "security_label": "High",
+          "name": "eth_inner_input",
+          "size": "0x200_000",
+          "page_size": "Large",
+          "phys_addr": null,
+          "span": {
+            "start": 164,
+            "end": 219
+          }
+        }
+      },
+      {
+        "MemoryRegion": {
+          "security_label": "High",
+          "name": "eth_inner_output",
+          "size": "0x200_000",
+          "page_size": "Large",
+          "phys_addr": null,
+          "span": {
+            "start": 219,
+            "end": 276
+          }
+        }
+      },
+      {
+        "ProtectionDomain": {
+          "name": "eth_outer",
+          "priority": 100,
+          "irq": 159,
+          "budget": 1000,
+          "period": 1000,
+          "span": {
+            "start": 276,
+            "end": 314
+          }
+        }
+      },
+      {
+        "ProtectionDomain": {
+          "name": "dd",
+          "priority": 150,
+          "irq": null,
+          "budget": 1000,
+          "period": 1000,
+          "span": {
+            "start": 314,
+            "end": 340
+          }
+        }
+      },
+      {
+        "ProtectionDomain": {
+          "name": "eth_inner",
+          "priority": 199,
+          "irq": 155,
+          "budget": 1000,
+          "period": 1000,
+          "span": {
+            "start": 340,
+            "end": 379
+          }
+        }
+      },
+      {
+        "Channel": {
+          "kind": "AsyncBi",
+          "name": "o2d",
+          "pd_a": "eth_outer",
+          "pd_a_offset": 390,
+          "pd_b": "dd",
+          "pd_b_offset": 404,
+          "span": {
+            "start": 379,
+            "end": 408
+          }
+        }
+      },
+      {
+        "Channel": {
+          "kind": "AsyncBi",
+          "name": "d2i",
+          "pd_a": "dd",
+          "pd_a_offset": 419,
+          "pd_b": "eth_inner",
+          "pd_b_offset": 426,
+          "span": {
+            "start": 408,
+            "end": 438
+          }
+        }
+      },
+      {
+        "System": {
+          "pds": [
+            [
+              "eth_outer",
+              447
+            ],
+            [
+              "dd",
+              461
+            ],
+            [
+              "eth_inner",
+              468
+            ]
+          ],
+          "span": {
+            "start": 438,
+            "end": 479
+          }
+        }
+      }
+    ]
+  },
+  "programs": [
+    {
+      "pd_name": "dd",
+      "program": {
+        "imports": [
+          {
+            "CFile": {
+              "path": "dd.c",
+              "alias": "dd"
+            }
+          }
+        ],
+        "mappings": [
+          {
+            "security_label": "Low",
+            "name": "input_buf",
+            "mem_region": "eth_outer_output",
+            "vaddr": null,
+            "perms": "R",
+            "cached": false,
+            "mem_region_offset": 76,
+            "vaddr_offset": 92,
+            "span": {
+              "start": 54,
+              "end": 99
+            }
+          },
+          {
+            "security_label": "High",
+            "name": "output_buf",
+            "mem_region": "eth_inner_input",
+            "vaddr": null,
+            "perms": "RW",
+            "cached": false,
+            "mem_region_offset": 124,
+            "vaddr_offset": 139,
+            "span": {
+              "start": 100,
+              "end": 147
+            }
+          }
+        ],
+        "vars": []
+      }
+    },
+    {
+      "pd_name": "eth_inner",
+      "program": {
+        "imports": [
+          {
+            "CFile": {
+              "path": "eth.c",
+              "alias": "eth"
+            }
+          }
+        ],
+        "mappings": [
+          {
+            "security_label": "High",
+            "name": "ring_buffer",
+            "mem_region": "eth_inner_input",
+            "vaddr": null,
+            "perms": "RW",
+            "cached": false,
+            "mem_region_offset": 80,
+            "vaddr_offset": 95,
+            "span": {
+              "start": 55,
+              "end": 110
+            }
+          },
+          {
+            "security_label": "High",
+            "name": "packet_buffer",
+            "mem_region": "eth_inner_output",
+            "vaddr": null,
+            "perms": "RW",
+            "cached": false,
+            "mem_region_offset": 138,
+            "vaddr_offset": 154,
+            "span": {
+              "start": 111,
+              "end": 162
+            }
+          }
+        ],
+        "vars": []
+      }
+    },
+    {
+      "pd_name": "eth_outer",
+      "program": {
+        "imports": [
+          {
+            "CFile": {
+              "path": "eth.c",
+              "alias": "eth"
+            }
+          }
+        ],
+        "mappings": [
+          {
+            "security_label": "Low",
+            "name": "ring_buffer",
+            "mem_region": "eth_outer_input",
+            "vaddr": "0x3_000_000",
+            "perms": "RW",
+            "cached": false,
+            "mem_region_offset": 75,
+            "vaddr_offset": 90,
+            "span": {
+              "start": 55,
+              "end": 118
+            }
+          },
+          {
+            "security_label": "Low",
+            "name": "packet_buffer",
+            "mem_region": "eth_outer_output",
+            "vaddr": "0x3_200_000",
+            "perms": "RW",
+            "cached": false,
+            "mem_region_offset": 141,
+            "vaddr_offset": 157,
+            "span": {
+              "start": 119,
+              "end": 178
+            }
+          }
+        ],
+        "vars": []
+      }
+    }
+  ]
+}

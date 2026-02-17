@@ -31,6 +31,7 @@ annotate-snippets = "0.12"
 tower-lsp = { version = "0.20", optional = true }
 tokio = { version = "1", features = ["io-std", "rt-multi-thread", "macros"], optional = true }
 dashmap = { version = "6", optional = true }
+microkit-tool = { git = "https://github.com/sfulham/microkit" }
 
 [dev-dependencies]
 criterion = "0.5"

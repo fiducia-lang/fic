@@ -32,6 +32,7 @@
       rustVersion = "latest";
       # Profile (default or minimal)
       rustProfile = "default";
+      microkit-version = "2.1.0";
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = nixpkgs.lib.systems.flakeExposed;
@@ -96,6 +97,10 @@
             RUST_SRC_PATH = "${
               pkgs.rust-bin.${rustChannel}.${rustVersion}.rust-src
             }/lib/rustlib/src/rust/library";
+            MICROKIT_SDK = pkgs.fetchzip {
+              url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
+              hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
+            };
           };
 
           treefmt = {

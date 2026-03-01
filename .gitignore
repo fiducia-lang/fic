@@ -33,3 +33,5 @@ editors/vscode/node_modules/
 
 # Office
 *.pptx
+
+**/.direnv/

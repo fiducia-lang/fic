@@ -6,6 +6,7 @@ use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
+use fic::config::init_config;
 use serde::Serialize;
 
 use fic::lower::lower;
@@ -29,6 +30,12 @@ struct Cli {
     /// Emit type (ast for JSON, sdf for XML output)
     #[arg(long)]
     emit: Option<String>,
+
+    #[arg(long)]
+    board: Option<String>,
+
+    #[arg(long)]
+    build_profile: Option<String>,
 
     /// Start the LSP server (Language Server Protocol over stdio)
     #[cfg(feature = "lsp")]
@@ -167,7 +174,11 @@ fn main() -> Result<()> {
             validate(&fiducia.system, &mut fiducia.programs)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
-        Some("sdf") => {
+        Some("img") => {
+            let config = init_config(
+                cli.board.as_ref().unwrap(),
+                cli.build_profile.as_ref().unwrap(),
+            );
             let fiducia = compile(input)?;
             let out = if let Some(path) = &cli.output {
                 path.clone()
@@ -182,10 +193,31 @@ fn main() -> Result<()> {
                     .with_extension("system")
             };
 
-            let system = lower(&fiducia.system);
-            write_system_xml(&system, out.to_str().context("Invalid output path")?)?;
-            println!("Generated SDF: {}", out.display());
+            let system = lower(config.as_ref().unwrap(), &fiducia.system);
         }
+        /*Some("sdf") => {
+            let fiducia = compile(
+                input,
+                cli.board.as_ref().unwrap(),
+                cli.build_profile.as_ref().unwrap(),
+            )?;
+            let out = if let some(path) = &cli.output {
+                path.clone()
+            } else {
+                input
+                    .join(
+                        input
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("output"),
+                    )
+                    .with_extension("system")
+            };
+
+            let system = lower(&fiducia.system);
+            write_system_xml(&system, out.to_str().context("invalid output path")?)?;
+            println!("generated sdf: {}", out.display());
+        }*/
         None => {
             compile(input)?;
         }

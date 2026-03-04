@@ -13,7 +13,7 @@ use fic::lower::lower;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::typecheck::typecheck;
 use fic::validate::validate;
-use fic::xml::write_system_xml;
+//use fic::xml::write_system_xml;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -193,7 +193,7 @@ fn main() -> Result<()> {
                     .with_extension("system")
             };
 
-            let system = lower(config.as_ref().unwrap(), &fiducia.system);
+            let system = lower(config.as_ref().unwrap(), &fiducia);
         }
         /*Some("sdf") => {
             let fiducia = compile(

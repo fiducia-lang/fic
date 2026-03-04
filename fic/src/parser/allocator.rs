@@ -207,7 +207,7 @@ impl ChannelIdAllocator {
     ///
     /// Returns `None` if the PD has exceeded [`MAX_CHANNEL_ID`](Self::MAX_CHANNEL_ID).
     pub fn allocate_for_pd(&mut self, pd_name: &str) -> Option<u32> {
-        let next_id = self.pd_channel_ids.entry(pd_name.to_string()).or_insert(0);
+        let next_id: &mut u32 = self.pd_channel_ids.entry(pd_name.to_string()).or_insert(0);
 
         if *next_id > Self::MAX_CHANNEL_ID {
             return None;

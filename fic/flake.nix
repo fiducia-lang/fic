@@ -51,6 +51,15 @@
           commonArgs,
           ...
         }:
+        let
+          # Only keeps markdown files
+          fiFileFilter = path: _type: builtins.match ".*fi$" path != null;
+          fisFileFilter = path: _type: builtins.match ".*fis$" path != null;
+
+          fiduciaOrCargo =
+            path: type:
+            (fiFileFilter path type) || (fisFileFilter path type) || (craneLib.filterCargoSources path type);
+        in
         {
           _module.args = {
             pkgs = import nixpkgs {
@@ -65,16 +74,16 @@
               # source filtering to include non-standard files during the build.
               # See
               # https://crane.dev/source-filtering.html?highlight=source#source-filtering
-              src = craneLib.cleanCargoSource (craneLib.path ./.);
+              src = lib.cleanSourceWith {
+                src = ./.; # The original, unfiltered source
+                filter = fiduciaOrCargo;
+                name = "source"; # Be reproducible, regardless of the directory name
+              };
 
               nativeBuildInputs = with pkgs; [
                 pkg-config
-                postgresql
               ];
 
-              # buildInputs = with pkgs; [
-              #   openssl
-              # ];
             };
           };
 
@@ -102,15 +111,12 @@
               hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
             };
           };
-
-          treefmt = {
-            projectRootFile = "Cargo.toml";
-            programs = {
-              actionlint.enable = true;
-              nixfmt.enable = true;
-              rustfmt.enable = true;
-            };
-          };
+          formatter.default = craneLib.cargoClippy (
+            commonArgs
+            // {
+              cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+            }
+          );
         };
     };
 }

@@ -1,3 +1,8 @@
+//! Microkit Configuration
+//! TODO: Replace with function in Microkit itself.
+//!
+//! Creates the kernel configuration from board and
+
 use std::{fs, path::Path};
 
 use microkit_tool::{
@@ -5,19 +10,18 @@ use microkit_tool::{
     util::{json_str, json_str_as_bool, json_str_as_u64},
 };
 
+/// Inititalise the sel4 kernel configuration from the given board and build profile, and the
+/// Microkit SDK.
 pub fn init_config(board: &String, config: &String) -> Result<Config, String> {
     let sdk_env = std::env::var("MICROKIT_SDK");
 
     let sdk_dir = match sdk_env {
         Ok(ref value) => Path::new(value),
-        Err(err) => match err {
-            // If there is no MICROKIT_SDK explicitly set, use the one that the binary is in.
-            _ => {
-                return Err(format!(
-                    "Could not read MICROKIT_SDK environment variable: {err}"
-                ))
-            }
-        },
+        Err(err) => {
+            return Err(format!(
+                "Could not read MICROKIT_SDK environment variable: {err}"
+            ))
+        }
     };
 
     if !sdk_dir.exists() {
@@ -70,12 +74,12 @@ pub fn init_config(board: &String, config: &String) -> Result<Config, String> {
         }
     }
 
-    if !available_configs.contains(&config.to_string()) {
+    if !available_configs.contains(&config.clone()) {
         eprintln!(
             "microkit: error: argument --config: invalid choice: '{}' (choose from: {})",
             config,
             available_configs.join(", ")
-        )
+        );
     }
 
     let elf_path = sdk_dir.join("board").join(board).join(config).join("elf");

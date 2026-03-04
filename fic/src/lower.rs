@@ -13,8 +13,10 @@
 //!     Chan ch = pd1 <-> pd2;
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
+//! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
+//! let config = fic::config::init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
 //!
-//! let sdf = fic::lower::lower(&system);
+//! let sdf = fic::lower::lower(&config, &fiducia);
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);
@@ -24,13 +26,14 @@ use std::path::Path;
 
 use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::{
-    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, ProtectionDomainDecl, System,
+    ChannelDecl, ChannelKind, Declaration, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
+    ProtectionDomainDecl,
 };
 use microkit_tool::sdf::{
-    Channel, ChannelEnd, CpuCore, ProtectionDomain, SysIrq, SysMemoryRegion, SysMemoryRegionPaddr,
-    SystemDescription, PD_DEFAULT_STACK_SIZE,
+    Channel, ChannelEnd, CpuCore, ProtectionDomain, SysIrq, SysMap, SysMemoryRegion,
+    SysMemoryRegionPaddr, SystemDescription, PD_DEFAULT_STACK_SIZE,
 };
-use microkit_tool::sel4::{Config, PageSize};
+use microkit_tool::sel4::{ArmRiscvIrqTrigger, Config};
 
 /// Lower a parsed [`System`] AST to the [`SDF`] IR.
 ///
@@ -39,7 +42,7 @@ use microkit_tool::sel4::{Config, PageSize};
 /// - `ProtectionDomain` -> generates `program_image` as `{name}.elf`
 /// - `Channel` -> allocates per-PD channel IDs, sets `pp` for sync channels
 /// - `System` -> ignored (informational; PDs are already added individually)
-pub fn lower(config: &Config, system: &System) -> SystemDescription {
+pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     let mut system_description: SystemDescription = SystemDescription {
         protection_domains: Vec::new(),
         memory_regions: Vec::new(),
@@ -47,13 +50,13 @@ pub fn lower(config: &Config, system: &System) -> SystemDescription {
     };
     let mut channel_id_allocator = ChannelIdAllocator::new();
 
-    for decl in &system.declarations {
+    for decl in &fiducia.system.declarations {
         match decl {
             Declaration::MemoryRegion(mr) => {
                 lower_memory_region(config, &mut system_description, mr);
             }
             Declaration::ProtectionDomain(pd) => {
-                lower_protection_domain(&mut system_description, pd);
+                lower_protection_domain(&mut system_description, &mut channel_id_allocator, pd);
             }
             Declaration::Channel(ch) => {
                 lower_channel(&mut system_description, &mut channel_id_allocator, ch);
@@ -61,6 +64,12 @@ pub fn lower(config: &Config, system: &System) -> SystemDescription {
             Declaration::System(_) => {
                 // System declaration is informational; PDs are already added
             }
+        }
+    }
+
+    for program in &fiducia.programs {
+        for mem_mapping in &program.program.mappings {
+            lower_memory_map(&mut system_description, program, mem_mapping);
         }
     }
 
@@ -88,23 +97,39 @@ fn lower_memory_region(
     system_description.memory_regions.push(mr);
 }
 
-fn lower_protection_domain(sdf: &mut SystemDescription, decl: &ProtectionDomainDecl) {
+fn lower_protection_domain(
+    sdf: &mut SystemDescription,
+    allocator: &mut ChannelIdAllocator,
+    decl: &ProtectionDomainDecl,
+) {
     let program_name = format!("{}.elf", decl.name);
-    let program_image = Some(Path::new(&program_name).to_path_buf());
+    let program_image = Path::new(&program_name).to_path_buf();
+
+    let mut irqs = Vec::new();
+    // TODO: Don't unwrap allocate result
+    if let Some(irq) = decl.irq {
+        irqs.push(SysIrq {
+            id: u64::from(allocator.allocate_for_pd(&decl.name).unwrap()),
+            kind: microkit_tool::sdf::SysIrqKind::Conventional {
+                irq: u64::from(irq),
+                trigger: ArmRiscvIrqTrigger::Level,
+            },
+        });
+    }
 
     let pd = ProtectionDomain::new(
         None,
         decl.name.clone(),
         decl.priority,
-        decl.budget as u64,
-        decl.period as u64,
+        u64::from(decl.budget),
+        u64::from(decl.period),
         false,
         PD_DEFAULT_STACK_SIZE,
         false,
         CpuCore(0),
-        program_image.unwrap(),
+        program_image,
         Vec::new(),
-        Vec::new(),
+        irqs,
         Vec::new(),
         Vec::new(),
         None,
@@ -140,14 +165,14 @@ fn lower_channel(
     let channel = Channel {
         end_a: ChannelEnd {
             pd: pd_a_id,
-            id: id_a as u64,
+            id: u64::from(id_a),
             pp: is_sync,
             notify: true,
             setvar_id: None,
         },
         end_b: ChannelEnd {
             pd: pd_b_id,
-            id: id_b as u64,
+            id: u64::from(id_b),
             pp: is_sync,
             notify: true,
             setvar_id: None,
@@ -155,6 +180,30 @@ fn lower_channel(
     };
 
     sdf.channels.push(channel);
+}
+
+fn lower_memory_map(
+    system_description: &mut SystemDescription,
+    program: &PdProgram,
+    decl: &MappingDecl,
+) {
+    let index = system_description
+        .protection_domains
+        .iter()
+        .position(|pd| pd.name == program.pd_name)
+        .unwrap();
+    system_description
+        .protection_domains
+        .get_mut(index)
+        .unwrap()
+        .maps
+        .push(SysMap {
+            mr: decl.mem_region.clone(),
+            vaddr: decl.vaddr.unwrap().value(),
+            perms: decl.perms.as_int(),
+            cached: true,
+            text_pos: None,
+        });
 }
 
 #[cfg(test)]
@@ -169,7 +218,11 @@ mod tests {
         let input = "Low MemoryRegion mr1(0x1000);";
         let program = parse_system(input).unwrap();
         let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
-        let system = lower(&config, &program);
+        let fiducia = Fiducia {
+            system: program,
+            programs: Vec::new(),
+        };
+        let system = lower(&config, &fiducia);
 
         assert_eq!(system.memory_regions.len(), 1);
         assert_eq!(system.memory_regions[0].name, "mr1");
@@ -182,7 +235,11 @@ mod tests {
         let input = "ProtectionDomain pd1(100, 32, 1000, 100000);";
         let program = parse_system(input).unwrap();
         let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
-        let system = lower(&config, &program);
+        let fiducia = Fiducia {
+            system: program,
+            programs: Vec::new(),
+        };
+        let system = lower(&config, &fiducia);
 
         assert_eq!(system.protection_domains.len(), 1);
         assert_eq!(system.protection_domains[0].name, "pd1");
@@ -200,7 +257,11 @@ Chan ch1 = pd1 <-> pd2;
 "#;
         let program = parse_system(input).unwrap();
         let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
-        let system = lower(&config, &program);
+        let fiducia = Fiducia {
+            system: program,
+            programs: Vec::new(),
+        };
+        let system = lower(&config, &fiducia);
 
         assert_eq!(system.protection_domains.len(), 2);
         assert_eq!(system.channels.len(), 1);
@@ -217,7 +278,11 @@ Sync Chan ch1 = pd1 --> pd2;
 "#;
         let program = parse_system(input).unwrap();
         let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
-        let system = lower(&config, &program);
+        let fiducia = Fiducia {
+            system: program,
+            programs: Vec::new(),
+        };
+        let system = lower(&config, &fiducia);
 
         assert_eq!(system.channels.len(), 1);
         assert!(

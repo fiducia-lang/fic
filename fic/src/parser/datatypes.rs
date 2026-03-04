@@ -218,6 +218,18 @@ impl Permission {
             Permission::WX => "wx",
         }
     }
+
+    /// Return the Microkit integer representation.
+    pub fn as_int(&self) -> u8 {
+        match self {
+            Permission::R => 0b1,
+            Permission::RW => 0b11,
+            Permission::X => 0b100,
+            Permission::RX => 0b101,
+            Permission::WX => 0b110,
+            Permission::RWX => 0b111,
+        }
+    }
 }
 
 impl Display for Address {

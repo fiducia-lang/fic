@@ -182,7 +182,7 @@ fn main() -> Result<()> {
                 cli.build_profile.as_ref().unwrap(),
             );
             let fiducia = compile(input)?;
-            let out = if let Some(path) = &cli.output {
+            let _out = if let Some(path) = &cli.output {
                 path.clone()
             } else {
                 input
@@ -195,7 +195,7 @@ fn main() -> Result<()> {
                     .with_extension("system")
             };
 
-            let mut system = lower(config.as_ref().unwrap(), &fiducia);
+            let _system = lower(config.as_ref().unwrap(), &fiducia);
         }
         /*Some("sdf") => {
             let fiducia = compile(

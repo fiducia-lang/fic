@@ -12,6 +12,8 @@ use microkit_tool::{
 
 /// Inititalise the sel4 kernel configuration from the given board and build profile, and the
 /// Microkit SDK.
+/// Ignoring clippy warnings as this will eventually be moved out of fic into Microkit anyway
+#[allow(clippy::all, clippy::pedantic)]
 pub fn init_config(board: &String, config: &String) -> Result<Config, String> {
     let sdk_env = std::env::var("MICROKIT_SDK");
 

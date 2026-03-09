@@ -201,7 +201,7 @@ fn lower_memory_map(
             mr: decl.mem_region.clone(),
             vaddr: decl.vaddr.unwrap().value(),
             perms: decl.perms.as_int(),
-            cached: true,
+            cached: decl.cached,
             text_pos: None,
         });
 }
@@ -209,7 +209,11 @@ fn lower_memory_map(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{config::init_config, parser::parse_system};
+    use crate::{
+        config::init_config,
+        parser::{parse_program, parse_system},
+        validate::{self, validate},
+    };
 
     #[test]
     fn test_lower_memory_region() {
@@ -293,5 +297,34 @@ Sync Chan ch1 = pd1 --> pd2;
             system.channels[0].end_b.pp,
             "Sync channel should have pp=true"
         );
+    }
+
+    #[test]
+    fn test_lower_memory_mapping() {
+        let input = r#"
+ProtectionDomain pd1(100, 32, 1000, 100000);
+Low MemoryRegion mr1(0x1000);
+"#;
+        let pd_input = r#"Low Mapping buffer(mr1, "rw", false);"#;
+        let program = parse_system(input).unwrap();
+        let pd_program = parse_program(pd_input).unwrap();
+        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let mut programs = Vec::new();
+        programs.push(PdProgram {
+            pd_name: "pd1".to_string(),
+            program: pd_program,
+        });
+        let _ = validate(&program, &mut programs);
+        let fiducia = Fiducia {
+            system: program,
+            programs,
+        };
+        let system = lower(&config, &fiducia);
+
+        assert_eq!(system.protection_domains.len(), 1);
+        assert_eq!(system.protection_domains[0].maps.len(), 1);
+        assert_eq!(system.protection_domains[0].maps[0].mr, "mr1".to_string());
+        assert_eq!(system.protection_domains[0].maps[0].cached, false);
+        assert_eq!(system.protection_domains[0].maps[0].perms, 0b11);
     }
 }

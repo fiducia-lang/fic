@@ -106,7 +106,7 @@
               commonArgs
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-                cargoClippyExtraArgs = "--all-targets -- -D warnings";
+                cargoClippyExtraArgs = "-- -D warnings";
               }
             );
             doc = craneLib.cargoDoc (

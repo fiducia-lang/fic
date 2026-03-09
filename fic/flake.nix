@@ -88,13 +88,37 @@
           };
 
           # Build the executable package.
-          packages.default = craneLib.buildPackage (
-            commonArgs
-            // {
-              cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-            }
-          );
+          packages.default = craneLib.buildPackage {
+            src = lib.cleanSourceWith {
+              src = ./.; # The original, unfiltered source
+              filter = fiduciaOrCargo;
+              name = "source"; # Be reproducible, regardless of the directory name
+            };
+            MICROKIT_SDK = pkgs.fetchzip {
+              url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
+              hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
+            };
 
+            cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+          };
+          checks = {
+            clippy = craneLib.cargoClippy (
+              commonArgs
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+              }
+            );
+            doc = craneLib.cargoDoc (
+              commonArgs
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+              }
+            );
+
+            # Check formatting
+            fmt = craneLib.cargoFmt (commonArgs);
+
+          };
           devShells.default = craneLib.devShell {
             packages =
               (commonArgs.nativeBuildInputs or [ ])
@@ -111,12 +135,14 @@
               hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
             };
           };
-          formatter.default = craneLib.cargoClippy (
-            commonArgs
-            // {
-              cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-            }
-          );
+          /*
+            formatter.default = craneLib.cargoClippy (
+              commonArgs
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+              }
+            );
+          */
         };
     };
 }

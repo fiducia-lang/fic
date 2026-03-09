@@ -9,7 +9,6 @@ use clap::{CommandFactory, Parser as ClapParser};
 use fic::config::init_config;
 use serde::Serialize;
 
-use fic::img::write_image;
 use fic::lower::lower;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::typecheck::typecheck;
@@ -197,14 +196,6 @@ fn main() -> Result<()> {
             };
 
             let mut system = lower(config.as_ref().unwrap(), &fiducia);
-            write_image(
-                config.as_ref().unwrap(),
-                &mut system,
-                cli.board.as_ref().unwrap(),
-                cli.build_profile.as_ref().unwrap(),
-                &Path::new(cli.search_path.as_ref().unwrap()).to_path_buf(),
-                cli.output.as_ref().unwrap(),
-            );
         }
         /*Some("sdf") => {
             let fiducia = compile(

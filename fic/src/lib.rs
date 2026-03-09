@@ -51,7 +51,6 @@
 
 pub mod config;
 pub mod error;
-pub mod img;
 pub mod lower;
 #[cfg(feature = "lsp")]
 pub mod lsp;

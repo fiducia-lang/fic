@@ -116,7 +116,7 @@ fn lower_protection_domain(
                     trigger: ArmRiscvIrqTrigger::Level,
                 },
             });
-        };
+        }
     }
 
     let pd = ProtectionDomain::new(

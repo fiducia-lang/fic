@@ -106,15 +106,17 @@ fn lower_protection_domain(
     let program_image = Path::new(&program_name).to_path_buf();
 
     let mut irqs = Vec::new();
-    // TODO: Don't unwrap allocate result
     if let Some(irq) = decl.irq {
-        irqs.push(SysIrq {
-            id: u64::from(allocator.allocate_for_pd(&decl.name).unwrap()),
-            kind: microkit_tool::sdf::SysIrqKind::Conventional {
-                irq: u64::from(irq),
-                trigger: ArmRiscvIrqTrigger::Level,
-            },
-        });
+        let id = allocator.allocate_for_pd(&decl.name);
+        if let Some(id) = id {
+            irqs.push(SysIrq {
+                id: u64::from(id),
+                kind: microkit_tool::sdf::SysIrqKind::Conventional {
+                    irq: u64::from(irq),
+                    trigger: ArmRiscvIrqTrigger::Level,
+                },
+            });
+        };
     }
 
     let pd = ProtectionDomain::new(
@@ -148,38 +150,43 @@ fn lower_channel(
     allocator: &mut ChannelIdAllocator,
     decl: &ChannelDecl,
 ) {
-    let id_a = allocator.allocate_for_pd(&decl.pd_a).unwrap_or(0);
-    let id_b = allocator.allocate_for_pd(&decl.pd_b).unwrap_or(0);
+    if let Some(id_a) = allocator.allocate_for_pd(&decl.pd_a) {
+        if let Some(id_b) = allocator.allocate_for_pd(&decl.pd_b) {
+            let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
+            let pd_a_id = sdf
+                .protection_domains
+                .iter()
+                .position(|protection_domain: &ProtectionDomain| {
+                    protection_domain.name == decl.pd_a
+                })
+                .unwrap();
+            let pd_b_id = sdf
+                .protection_domains
+                .iter()
+                .position(|protection_domain: &ProtectionDomain| {
+                    protection_domain.name == decl.pd_b
+                })
+                .unwrap();
+            let channel = Channel {
+                end_a: ChannelEnd {
+                    pd: pd_a_id,
+                    id: u64::from(id_a),
+                    pp: is_sync,
+                    notify: true,
+                    setvar_id: None,
+                },
+                end_b: ChannelEnd {
+                    pd: pd_b_id,
+                    id: u64::from(id_b),
+                    pp: is_sync,
+                    notify: true,
+                    setvar_id: None,
+                },
+            };
 
-    let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
-    let pd_a_id = sdf
-        .protection_domains
-        .iter()
-        .position(|protection_domain: &ProtectionDomain| protection_domain.name == decl.pd_a)
-        .unwrap();
-    let pd_b_id = sdf
-        .protection_domains
-        .iter()
-        .position(|protection_domain: &ProtectionDomain| protection_domain.name == decl.pd_b)
-        .unwrap();
-    let channel = Channel {
-        end_a: ChannelEnd {
-            pd: pd_a_id,
-            id: u64::from(id_a),
-            pp: is_sync,
-            notify: true,
-            setvar_id: None,
-        },
-        end_b: ChannelEnd {
-            pd: pd_b_id,
-            id: u64::from(id_b),
-            pp: is_sync,
-            notify: true,
-            setvar_id: None,
-        },
-    };
-
-    sdf.channels.push(channel);
+            sdf.channels.push(channel);
+        }
+    }
 }
 
 fn lower_memory_map(

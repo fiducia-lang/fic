@@ -17,6 +17,9 @@ fic path/to/project/
 fic path/to/project/ --emit=sdf
 fic path/to/project/ --emit=sdf -o output.system
 
+# Generate bootable image from a project
+fic path/to/project --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
+
 # Dump AST as JSON
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json

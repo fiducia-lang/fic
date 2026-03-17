@@ -9,6 +9,25 @@ Install Rust (refer to [Installing Rust](https://rust-lang.org/tools/install)):
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
+Install Microkit SDK (refer to [Microkit Tutorial](https://docs.sel4.systems/projects/microkit/tutorial/part0.html))
+
+### Nix Flake
+
+There is a provided Nix flake and `.envrc` for Nix and NixOS users with the Rust toolchain and Microkit SDK:
+
+```bash
+# Open DevShell
+nix develop
+
+# Build
+nix build
+# OR
+cargo build
+
+# Run Linters and Formatters
+nix flake check
+```
+
 ## Development Workflow
 
 1. **Make changes** to source code
@@ -56,7 +75,7 @@ cargo run -- tests/datadiode/ --emit=ast
 # Or use fic after installing
 cargo install --path .
 fic tests/datadiode/
-fic tests/datadiode/ --emit=sdf -o hello.system
+fic tests/datadiode/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o datadiode.img
 ```
 
 ## Testing
@@ -137,6 +156,7 @@ The VSCode extension lives in `editors/vscode/` at the repo root. It provides Te
    npm install && npm run compile
    ```
 3. Symlink the extension into your editor's extensions directory:
+
    ```bash
    # VSCode
    ln -s /path/to/fiducia-lang/editors/vscode ~/.vscode/extensions/fiducia
@@ -144,6 +164,7 @@ The VSCode extension lives in `editors/vscode/` at the repo root. It provides Te
    # Cursor
    ln -s /path/to/fiducia-lang/editors/vscode ~/.cursor/extensions/fiducia
    ```
+
 4. Reload the window (`Cmd+Shift+P` → `Developer: Reload Window`)
 5. Open any `.fis` or `.fi` file — syntax highlighting and diagnostics apply automatically
 
@@ -159,16 +180,16 @@ If `fic` is not on your `PATH`, configure the binary location in settings:
 
 #### Color scheme (theme-independent)
 
-| Token | Color |
-|-------|-------|
-| `High` | **bold red** — classified data |
-| `Low` | muted grey — public data |
-| `<->`, `-->`, `\|\|\|` | orange — semantic operators |
-| Keywords (`MemoryRegion`, `Chan`, `Mapping`, etc.) | blue |
-| Protection domain identifiers | cyan |
-| Memory region identifiers | green |
-| Channel names | purple |
-| Mapping names | yellow |
+| Token                                              | Color                          |
+| -------------------------------------------------- | ------------------------------ |
+| `High`                                             | **bold red** — classified data |
+| `Low`                                              | muted grey — public data       |
+| `<->`, `-->`, `\|\|\|`                             | orange — semantic operators    |
+| Keywords (`MemoryRegion`, `Chan`, `Mapping`, etc.) | blue                           |
+| Protection domain identifiers                      | cyan                           |
+| Memory region identifiers                          | green                          |
+| Channel names                                      | purple                         |
+| Mapping names                                      | yellow                         |
 
 The extension source lives in `editors/vscode/`.
 
@@ -176,13 +197,14 @@ The extension source lives in `editors/vscode/`.
 
 This project uses [Semantic Versioning](https://semver.org/). Version bumps are automated based on PR title tags:
 
-| Tag | Bump | When to use |
-|-----|------|-------------|
-| `[major]` | `0.x.x` → `1.0.0` | Breaking changes, major milestones, API redesign |
-| `[minor]` | `0.1.x` → `0.2.0` | New features, backward compatible additions |
-| *(default)* | `0.1.0` → `0.1.1` | Bug fixes, small improvements, documentation |
+| Tag         | Bump              | When to use                                      |
+| ----------- | ----------------- | ------------------------------------------------ |
+| `[major]`   | `0.x.x` → `1.0.0` | Breaking changes, major milestones, API redesign |
+| `[minor]`   | `0.1.x` → `0.2.0` | New features, backward compatible additions      |
+| _(default)_ | `0.1.0` → `0.1.1` | Bug fixes, small improvements, documentation     |
 
 **Examples:**
+
 - `[major] Redesign parser API` → bumps major version
 - `[minor] Add support for new channel types` → bumps minor version
 - `Fix memory region allocation bug` → bumps patch version
@@ -193,13 +215,13 @@ The version bump happens automatically when a PR is merged to `main`. Uses `carg
 
 Run `cargo bench` to measure time and peak heap memory for each pipeline stage. Example results on the `tests/datadiode/` fixture (Apple Silicon):
 
-| Stage | Time | Peak heap |
-|-------|------|-----------|
-| parse .fis | 3.8 µs | 2.7 KB |
-| parse .fi (3 files) | 3.6 µs | 0.8 KB |
-| validate | 280 ns | 0.5 KB |
-| typecheck | 179 ns | 0.3 KB |
-| lower | 422 ns | 1.3 KB |
+| Stage               | Time   | Peak heap |
+| ------------------- | ------ | --------- |
+| parse .fis          | 3.8 µs | 2.7 KB    |
+| parse .fi (3 files) | 3.6 µs | 0.8 KB    |
+| validate            | 280 ns | 0.5 KB    |
+| typecheck           | 179 ns | 0.3 KB    |
+| lower               | 422 ns | 1.3 KB    |
 
 ## Project Structure
 
@@ -218,6 +240,7 @@ fic/
 ├── Cargo.toml              # Project configuration and dependencies
 ├── Cargo.lock              # Locked dependency versions
 ├── src/
+│   ├── config.rs           # sel4 kernel configuration
 │   ├── main.rs             # CLI entry point (project discovery, compilation pipeline)
 │   ├── lib.rs              # Library root
 │   ├── parser/             # Winnow-based parsers (modular structure)

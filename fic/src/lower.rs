@@ -194,23 +194,25 @@ fn lower_memory_map(
     program: &PdProgram,
     decl: &MappingDecl,
 ) {
-    let index = system_description
-        .protection_domains
-        .iter()
-        .position(|pd| pd.name == program.pd_name)
-        .unwrap();
-    system_description
-        .protection_domains
-        .get_mut(index)
-        .unwrap()
-        .maps
-        .push(SysMap {
-            mr: decl.mem_region.clone(),
-            vaddr: decl.vaddr.unwrap().value(),
-            perms: decl.perms.as_int(),
-            cached: decl.cached,
-            text_pos: None,
-        });
+    if let Some(vaddr) = decl.vaddr {
+        let index = system_description
+            .protection_domains
+            .iter()
+            .position(|pd| pd.name == program.pd_name)
+            .unwrap();
+        system_description
+            .protection_domains
+            .get_mut(index)
+            .unwrap()
+            .maps
+            .push(SysMap {
+                mr: decl.mem_region.clone(),
+                vaddr: vaddr.value(),
+                perms: decl.perms.as_int(),
+                cached: decl.cached,
+                text_pos: None,
+            });
+    }
 }
 
 #[cfg(test)]

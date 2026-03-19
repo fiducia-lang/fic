@@ -1,0 +1,149 @@
+# SPDX-FileCopyrightText: 2024-2025 Akira Komamura
+# SPDX-License-Identifier: Unlicense
+{
+  inputs = {
+    flake-parts.url = "github:hercules-ci/flake-parts";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    # systems.url = "github:nix-systems/default";
+
+    treefmt-nix.url = "github:numtide/treefmt-nix";
+
+    rust-overlay.url = "github:oxalica/rust-overlay";
+    crane.url = "github:ipetkov/crane";
+  };
+
+  # Add settings for your binary cache.
+  # nixConfig = {
+  #   extra-substituters = [
+  #   ];
+  #   extra-trusted-public-keys = [
+  #   ];
+  # };
+
+  outputs =
+    inputs@{ nixpkgs, flake-parts, ... }:
+    let
+      # For details on these options, See
+      # https://github.com/oxalica/rust-overlay?tab=readme-ov-file#cheat-sheet-common-usage-of-rust-bin
+      #
+      # Channel of the Rust toolchain (stable or beta).
+      rustChannel = "stable";
+      # Version (latest or specific date/semantic version)
+      rustVersion = "latest";
+      # Profile (default or minimal)
+      rustProfile = "default";
+      microkit-version = "2.1.0";
+    in
+    flake-parts.lib.mkFlake { inherit inputs; } {
+      systems = nixpkgs.lib.systems.flakeExposed;
+
+      imports = [
+        inputs.treefmt-nix.flakeModule
+      ];
+
+      perSystem =
+        {
+          config,
+          system,
+          pkgs,
+          lib,
+          craneLib,
+          commonArgs,
+          ...
+        }:
+        let
+          # Only keeps markdown files
+          fiFileFilter = path: _type: builtins.match ".*fi$" path != null;
+          fisFileFilter = path: _type: builtins.match ".*fis$" path != null;
+
+          fiduciaOrCargo =
+            path: type:
+            (fiFileFilter path type) || (fisFileFilter path type) || (craneLib.filterCargoSources path type);
+        in
+        {
+          _module.args = {
+            pkgs = import nixpkgs {
+              inherit system;
+              overlays = [ inputs.rust-overlay.overlays.default ];
+            };
+            craneLib = (inputs.crane.mkLib pkgs).overrideToolchain (
+              pkgs: pkgs.rust-bin.${rustChannel}.${rustVersion}.${rustProfile}
+            );
+            commonArgs = {
+              # Depending on your code base, you may have to customize the
+              # source filtering to include non-standard files during the build.
+              # See
+              # https://crane.dev/source-filtering.html?highlight=source#source-filtering
+              src = lib.cleanSourceWith {
+                src = ./.; # The original, unfiltered source
+                filter = fiduciaOrCargo;
+                name = "source"; # Be reproducible, regardless of the directory name
+              };
+
+              nativeBuildInputs = with pkgs; [
+                pkg-config
+              ];
+
+            };
+          };
+
+          # Build the executable package.
+          packages.default = craneLib.buildPackage {
+            src = lib.cleanSourceWith {
+              src = ./.; # The original, unfiltered source
+              filter = fiduciaOrCargo;
+              name = "source"; # Be reproducible, regardless of the directory name
+            };
+            MICROKIT_SDK = pkgs.fetchzip {
+              url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
+              hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
+            };
+
+            cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+          };
+          checks = {
+            clippy = craneLib.cargoClippy (
+              commonArgs
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+                cargoClippyExtraArgs = "-- -D warnings";
+              }
+            );
+            doc = craneLib.cargoDoc (
+              commonArgs
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+              }
+            );
+
+            # Check formatting
+            fmt = craneLib.cargoFmt (commonArgs);
+
+          };
+          devShells.default = craneLib.devShell {
+            packages =
+              (commonArgs.nativeBuildInputs or [ ])
+              ++ (commonArgs.buildInputs or [ ])
+              ++ [
+                pkgs.rust-analyzer-unwrapped
+              ];
+
+            RUST_SRC_PATH = "${
+              pkgs.rust-bin.${rustChannel}.${rustVersion}.rust-src
+            }/lib/rustlib/src/rust/library";
+            MICROKIT_SDK = pkgs.fetchzip {
+              url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
+              hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
+            };
+          };
+          /*
+            formatter.default = craneLib.cargoClippy (
+              commonArgs
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+              }
+            );
+          */
+        };
+    };
+}

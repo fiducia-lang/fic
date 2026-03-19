@@ -13,18 +13,27 @@
 //!     Chan ch = pd1 <-> pd2;
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
+//! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
+//! let config = fic::config::init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
 //!
-//! let sdf = fic::lower::lower(&system);
+//! let sdf = fic::lower::lower(&config, &fiducia);
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);
 //! ```
 
+use std::path::Path;
+
 use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::{
-    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, ProtectionDomainDecl, System,
+    ChannelDecl, ChannelKind, Declaration, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
+    ProtectionDomainDecl,
 };
-use crate::sdf::{Channel, ChannelEnd, MemoryRegion, ProtectionDomain, SDF};
+use microkit_tool::sdf::{
+    Channel, ChannelEnd, CpuCore, ProtectionDomain, SysIrq, SysMap, SysMemoryRegion,
+    SysMemoryRegionPaddr, SystemDescription, PD_DEFAULT_STACK_SIZE,
+};
+use microkit_tool::sel4::{ArmRiscvIrqTrigger, Config};
 
 /// Lower a parsed [`System`] AST to the [`SDF`] IR.
 ///
@@ -33,20 +42,24 @@ use crate::sdf::{Channel, ChannelEnd, MemoryRegion, ProtectionDomain, SDF};
 /// - `ProtectionDomain` -> generates `program_image` as `{name}.elf`
 /// - `Channel` -> allocates per-PD channel IDs, sets `pp` for sync channels
 /// - `System` -> ignored (informational; PDs are already added individually)
-pub fn lower(system: &System) -> SDF {
-    let mut sdf = SDF::new();
+pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
+    let mut system_description: SystemDescription = SystemDescription {
+        protection_domains: Vec::new(),
+        memory_regions: Vec::new(),
+        channels: Vec::new(),
+    };
     let mut channel_id_allocator = ChannelIdAllocator::new();
 
-    for decl in &system.declarations {
+    for decl in &fiducia.system.declarations {
         match decl {
             Declaration::MemoryRegion(mr) => {
-                lower_memory_region(&mut sdf, mr);
+                lower_memory_region(config, &mut system_description, mr);
             }
             Declaration::ProtectionDomain(pd) => {
-                lower_protection_domain(&mut sdf, pd);
+                lower_protection_domain(&mut system_description, &mut channel_id_allocator, pd);
             }
             Declaration::Channel(ch) => {
-                lower_channel(&mut sdf, &mut channel_id_allocator, ch);
+                lower_channel(&mut system_description, &mut channel_id_allocator, ch);
             }
             Declaration::System(_) => {
                 // System declaration is informational; PDs are already added
@@ -54,68 +67,162 @@ pub fn lower(system: &System) -> SDF {
         }
     }
 
-    sdf
+    for program in &fiducia.programs {
+        for mem_mapping in &program.program.mappings {
+            lower_memory_map(&mut system_description, program, mem_mapping);
+        }
+    }
+
+    system_description
 }
 
-fn lower_memory_region(sdf: &mut SDF, decl: &MemoryRegionDecl) {
-    let page_size = decl.page_size;
-
-    // Calculate page_count from size / page_size
-    let size_bytes = decl.size.value();
-    let page_count = size_bytes / page_size.value();
-
-    let mr = MemoryRegion::new(
+fn lower_memory_region(
+    config: &Config,
+    system_description: &mut SystemDescription,
+    decl: &MemoryRegionDecl,
+) {
+    let phys_addr = match decl.phys_addr {
+        Some(a) => SysMemoryRegionPaddr::Specified(a.value()),
+        None => SysMemoryRegionPaddr::Unspecified,
+    };
+    let mr = SysMemoryRegion::new(
+        config,
         decl.name.clone(),
-        page_count,
-        page_size,
-        decl.phys_addr.map(|a| a.value()),
+        decl.size.value(),
+        Some((decl.page_size as u64).into()),
+        phys_addr,
+        None,
+        microkit_tool::sdf::SysMemoryRegionKind::User,
     );
-
-    sdf.memory_regions.push(mr);
+    system_description.memory_regions.push(mr);
 }
 
-fn lower_protection_domain(sdf: &mut SDF, decl: &ProtectionDomainDecl) {
-    let program_image = format!("{}.elf", decl.name);
-    let budget = decl.budget;
-    let period = decl.period;
+fn lower_protection_domain(
+    sdf: &mut SystemDescription,
+    allocator: &mut ChannelIdAllocator,
+    decl: &ProtectionDomainDecl,
+) {
+    let program_name = format!("{}.elf", decl.name);
+    let program_image = Path::new(&program_name).to_path_buf();
+
+    let mut irqs = Vec::new();
+    if let Some(irq) = decl.irq {
+        let id = allocator.allocate_for_pd(&decl.name);
+        if let Some(id) = id {
+            irqs.push(SysIrq {
+                id: u64::from(id),
+                kind: microkit_tool::sdf::SysIrqKind::Conventional {
+                    irq: u64::from(irq),
+                    trigger: ArmRiscvIrqTrigger::Level,
+                },
+            });
+        }
+    }
 
     let pd = ProtectionDomain::new(
+        None,
         decl.name.clone(),
-        u32::from(decl.priority),
+        decl.priority,
+        u64::from(decl.budget),
+        u64::from(decl.period),
+        false,
+        PD_DEFAULT_STACK_SIZE,
+        false,
+        CpuCore(0),
         program_image,
-        budget,
-        period,
+        Vec::new(),
+        irqs,
+        Vec::new(),
+        Vec::new(),
+        None,
+        Vec::new(),
+        false,
+        None,
+        None,
+        None,
     );
 
     sdf.protection_domains.push(pd);
 }
 
-fn lower_channel(sdf: &mut SDF, allocator: &mut ChannelIdAllocator, decl: &ChannelDecl) {
-    let id_a = allocator.allocate_for_pd(&decl.pd_a).unwrap_or(0);
-    let id_b = allocator.allocate_for_pd(&decl.pd_b).unwrap_or(0);
+fn lower_channel(
+    sdf: &mut SystemDescription,
+    allocator: &mut ChannelIdAllocator,
+    decl: &ChannelDecl,
+) {
+    if let Some(id_a) = allocator.allocate_for_pd(&decl.pd_a) {
+        if let Some(id_b) = allocator.allocate_for_pd(&decl.pd_b) {
+            let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
+            let pd_a_id = sdf
+                .protection_domains
+                .iter()
+                .position(|protection_domain: &ProtectionDomain| {
+                    protection_domain.name == decl.pd_a
+                })
+                .unwrap();
+            let pd_b_id = sdf
+                .protection_domains
+                .iter()
+                .position(|protection_domain: &ProtectionDomain| {
+                    protection_domain.name == decl.pd_b
+                })
+                .unwrap();
+            let channel = Channel {
+                end_a: ChannelEnd {
+                    pd: pd_a_id,
+                    id: u64::from(id_a),
+                    pp: is_sync,
+                    notify: true,
+                    setvar_id: None,
+                },
+                end_b: ChannelEnd {
+                    pd: pd_b_id,
+                    id: u64::from(id_b),
+                    pp: is_sync,
+                    notify: true,
+                    setvar_id: None,
+                },
+            };
 
-    let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
+            sdf.channels.push(channel);
+        }
+    }
+}
 
-    let channel = Channel {
-        end_a: ChannelEnd {
-            pd: decl.pd_a.clone(),
-            id: id_a,
-            pp: is_sync,
-        },
-        end_b: ChannelEnd {
-            pd: decl.pd_b.clone(),
-            id: id_b,
-            pp: is_sync,
-        },
-    };
-
-    sdf.channels.push(channel);
+fn lower_memory_map(
+    system_description: &mut SystemDescription,
+    program: &PdProgram,
+    decl: &MappingDecl,
+) {
+    if let Some(vaddr) = decl.vaddr {
+        let index = system_description
+            .protection_domains
+            .iter()
+            .position(|pd| pd.name == program.pd_name)
+            .unwrap();
+        system_description
+            .protection_domains
+            .get_mut(index)
+            .unwrap()
+            .maps
+            .push(SysMap {
+                mr: decl.mem_region.clone(),
+                vaddr: vaddr.value(),
+                perms: decl.perms.as_int(),
+                cached: decl.cached,
+                text_pos: None,
+            });
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::parse_system;
+    use crate::{
+        config::init_config,
+        parser::{parse_program, parse_system},
+        validate::{self, validate},
+    };
 
     #[test]
     fn test_lower_memory_region() {
@@ -123,7 +230,12 @@ mod tests {
         // Size 0xa000 with default page_size (0x1000) = 10 pages
         let input = "Low MemoryRegion mr1(0x1000);";
         let program = parse_system(input).unwrap();
-        let system = lower(&program);
+        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let fiducia = Fiducia {
+            system: program,
+            programs: Vec::new(),
+        };
+        let system = lower(&config, &fiducia);
 
         assert_eq!(system.memory_regions.len(), 1);
         assert_eq!(system.memory_regions[0].name, "mr1");
@@ -135,7 +247,12 @@ mod tests {
         // Format: ProtectionDomain name(priority, irq, budget, period);
         let input = "ProtectionDomain pd1(100, 32, 1000, 100000);";
         let program = parse_system(input).unwrap();
-        let system = lower(&program);
+        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let fiducia = Fiducia {
+            system: program,
+            programs: Vec::new(),
+        };
+        let system = lower(&config, &fiducia);
 
         assert_eq!(system.protection_domains.len(), 1);
         assert_eq!(system.protection_domains[0].name, "pd1");
@@ -152,12 +269,17 @@ ProtectionDomain pd2(200);
 Chan ch1 = pd1 <-> pd2;
 "#;
         let program = parse_system(input).unwrap();
-        let system = lower(&program);
+        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let fiducia = Fiducia {
+            system: program,
+            programs: Vec::new(),
+        };
+        let system = lower(&config, &fiducia);
 
         assert_eq!(system.protection_domains.len(), 2);
         assert_eq!(system.channels.len(), 1);
-        assert_eq!(system.channels[0].end_a.pd, "pd1");
-        assert_eq!(system.channels[0].end_b.pd, "pd2");
+        assert_eq!(system.channels[0].end_a.pd, 0);
+        assert_eq!(system.channels[0].end_b.pd, 1);
     }
 
     #[test]
@@ -168,7 +290,12 @@ ProtectionDomain pd2(200);
 Sync Chan ch1 = pd1 --> pd2;
 "#;
         let program = parse_system(input).unwrap();
-        let system = lower(&program);
+        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let fiducia = Fiducia {
+            system: program,
+            programs: Vec::new(),
+        };
+        let system = lower(&config, &fiducia);
 
         assert_eq!(system.channels.len(), 1);
         assert!(
@@ -179,5 +306,34 @@ Sync Chan ch1 = pd1 --> pd2;
             system.channels[0].end_b.pp,
             "Sync channel should have pp=true"
         );
+    }
+
+    #[test]
+    fn test_lower_memory_mapping() {
+        let input = r#"
+ProtectionDomain pd1(100, 32, 1000, 100000);
+Low MemoryRegion mr1(0x1000);
+"#;
+        let pd_input = r#"Low Mapping buffer(mr1, "rw", false);"#;
+        let program = parse_system(input).unwrap();
+        let pd_program = parse_program(pd_input).unwrap();
+        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let mut programs = Vec::new();
+        programs.push(PdProgram {
+            pd_name: "pd1".to_string(),
+            program: pd_program,
+        });
+        let _ = validate(&program, &mut programs);
+        let fiducia = Fiducia {
+            system: program,
+            programs,
+        };
+        let system = lower(&config, &fiducia);
+
+        assert_eq!(system.protection_domains.len(), 1);
+        assert_eq!(system.protection_domains[0].maps.len(), 1);
+        assert_eq!(system.protection_domains[0].maps[0].mr, "mr1".to_string());
+        assert_eq!(system.protection_domains[0].maps[0].cached, false);
+        assert_eq!(system.protection_domains[0].maps[0].perms, 0b11);
     }
 }

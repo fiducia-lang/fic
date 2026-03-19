@@ -26,7 +26,10 @@
 //!
 //! ```
 //! let system = fic::parser::parse_system("MemoryRegion buf(0x1000);").unwrap();
-//! let sdf = fic::lower::lower(&system);
+//! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
+//! let config = fic::config::init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+//!
+//! let sdf = fic::lower::lower(&config, &fiducia);
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.memory_regions[0].name, "buf");
 //! ```
@@ -45,6 +48,8 @@
 //! ```
 
 #![warn(missing_docs)]
+
+pub mod config;
 
 pub mod error;
 pub mod lower;

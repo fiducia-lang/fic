@@ -1,6 +1,7 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use fic::config::init_config;
 use fic::lower::lower;
-use fic::parser::{parse_program, parse_system, PdProgram};
+use fic::parser::{parse_program, parse_system, Fiducia, PdProgram};
 use fic::typecheck::typecheck;
 use fic::validate::validate;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -175,15 +176,21 @@ fn bench_lower(c: &mut Criterion) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode/datadiode.fis");
     let input = fs::read_to_string(&path).unwrap();
     let system = parse_system(&input).unwrap();
+    let fiducia = Fiducia {
+        system,
+        programs: Vec::new(),
+    };
+    let config =
+        fic::config::init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
 
-    let (_, peak) = measure_memory(|| lower(&system));
+    let (_, peak) = measure_memory(|| lower(&config, &fiducia));
     println!(
         "lower                 peak heap: {peak} bytes ({:.1} KB)",
         peak as f64 / 1024.0
     );
 
     c.bench_function("lower (datadiode)", |b| {
-        b.iter(|| lower(black_box(&system)));
+        b.iter(|| lower(black_box(&config), black_box(&fiducia)));
     });
 }
 

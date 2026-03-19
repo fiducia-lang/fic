@@ -2,7 +2,6 @@
 **/target/
 **/*.rs.bk
 *.pdb
-Cargo.lock
 
 # IDE
 .idea/
@@ -33,3 +32,7 @@ editors/vscode/node_modules/
 
 # Office
 *.pptx
+
+# Nix/Direnv
+**/.direnv/
+**/result/

@@ -6,6 +6,7 @@ use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
+use fic::compile::compile_c_file;
 use fic::config::init_config;
 use serde::Serialize;
 
@@ -196,6 +197,14 @@ fn main() -> Result<()> {
             };
 
             let _system = lower(config.as_ref().unwrap(), &fiducia);
+
+            for pd in _system.protection_domains {
+                compile_c_file(
+                    input.join(format!("{}.c", pd.name)).as_path(),
+                    cli.board.as_ref().unwrap(),
+                    cli.build_profile.as_ref().unwrap(),
+                );
+            }
         }
         /*Some("sdf") => {
             let fiducia = compile(

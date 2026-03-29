@@ -1,6 +1,19 @@
 use std::path::Path;
 
 pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(), String> {
+    let cc_env = std::env::var("CC");
+    let ld_env = std::env::var("LD");
+
+    let cc_dir = match cc_env {
+        Ok(ref value) => Path::new(value),
+        Err(err) => return Err(format!("Could not read CC environment variable: {err}")),
+    };
+
+    let ld_dir = match ld_env {
+        Ok(ref value) => Path::new(value),
+        Err(err) => return Err(format!("Could not read CC environment variable: {err}")),
+    };
+
     let cpu = match board.as_str() {
         "qemu_virt_aarch64" => "cortex-a53",
         _ => "",
@@ -34,7 +47,7 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
         ));
     }
 
-    if (std::process::Command::new("cc")
+    if (std::process::Command::new(cc_dir)
         .arg(format!("-mcpu={cpu}"))
         .arg("-mstrict-align")
         .arg("-nostdlib")
@@ -48,9 +61,15 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
         .arg(format!("-I{}/include", board_path.display()))
         .arg(format!("-DBOARD_{board}"))
         .arg(format!("{}", file.display()))
+        .arg("-c")
         .args([
             "-o",
-            format!("build/{}.o", file.file_stem().unwrap().display()).as_str(),
+            format!(
+                "{}/build/{}.o",
+                file.parent().unwrap().display(),
+                file.file_stem().unwrap().display()
+            )
+            .as_str(),
         ])
         .spawn()
         .unwrap()
@@ -58,14 +77,26 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
         .unwrap()
         .success())
     {
-        if (std::process::Command::new("ld")
+        if (std::process::Command::new(ld_dir)
             .arg(format!("-L{}/lib", board_path.display()))
-            .arg(format!("build/{}.o", file.file_stem().unwrap().display()).as_str())
+            .arg(
+                format!(
+                    "{}/build/{}.o",
+                    file.parent().unwrap().display(),
+                    file.file_stem().unwrap().display()
+                )
+                .as_str(),
+            )
             .arg("-lmicrokit")
             .arg("-Tmicrokit.ld")
             .args([
                 "-o",
-                format!("build/{}.elf", file.file_stem().unwrap().display()).as_str(),
+                format!(
+                    "{}/build/{}.elf",
+                    file.parent().unwrap().display(),
+                    file.file_stem().unwrap().display()
+                )
+                .as_str(),
             ])
             .spawn()
             .unwrap()

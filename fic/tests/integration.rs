@@ -175,13 +175,15 @@ fn init() -> microkit_tool::sel4::Config {
 }
 
 #[test]
+#[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
 fn test_lower_memory_region() {
+    let config = init();
     let system = parse_system("Low MemoryRegion mr1(0x1000);").unwrap();
     let fiducia = Fiducia {
         system,
         programs: Vec::new(),
     };
-    let sdf = lower(&init(), &fiducia);
+    let sdf = lower(&config, &fiducia);
 
     assert_eq!(sdf.memory_regions.len(), 1);
     assert_eq!(sdf.memory_regions[0].name, "mr1");
@@ -189,13 +191,15 @@ fn test_lower_memory_region() {
 }
 
 #[test]
+#[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
 fn test_lower_protection_domain() {
+    let config = init();
     let system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);").unwrap();
     let fiducia = Fiducia {
         system,
         programs: Vec::new(),
     };
-    let sdf = lower(&init(), &fiducia);
+    let sdf = lower(&config, &fiducia);
 
     assert_eq!(sdf.protection_domains.len(), 1);
     assert_eq!(sdf.protection_domains[0].name, "pd1");
@@ -205,7 +209,9 @@ fn test_lower_protection_domain() {
 }
 
 #[test]
+#[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
 fn test_lower_channel() {
+    let config = init();
     let system = parse_system(
         "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nChan ch1 = pd1 <-> pd2;",
     )
@@ -214,7 +220,7 @@ fn test_lower_channel() {
         system,
         programs: Vec::new(),
     };
-    let sdf = lower(&init(), &fiducia);
+    let sdf = lower(&config, &fiducia);
 
     assert_eq!(sdf.protection_domains.len(), 2);
     assert_eq!(sdf.channels.len(), 1);
@@ -223,7 +229,9 @@ fn test_lower_channel() {
 }
 
 #[test]
+#[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
 fn test_lower_sync_channel() {
+    let config = init();
     let system = parse_system(
         "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nSync Chan ch1 = pd1 --> pd2;",
     )
@@ -232,7 +240,7 @@ fn test_lower_sync_channel() {
         system,
         programs: Vec::new(),
     };
-    let sdf = lower(&init(), &fiducia);
+    let sdf = lower(&config, &fiducia);
 
     assert_eq!(sdf.channels.len(), 1);
     assert!(sdf.channels[0].end_a.pp, "Sync channel should have pp=true");
@@ -240,7 +248,9 @@ fn test_lower_sync_channel() {
 }
 
 #[test]
+#[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
 fn test_lower_memory_mapping() {
+    let config = init();
     let mut system =
         parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);")
             .unwrap();
@@ -251,7 +261,7 @@ fn test_lower_memory_mapping() {
     }];
     let _ = validate(&system, &mut programs);
     let fiducia = Fiducia { system, programs };
-    let sdf = lower(&init(), &fiducia);
+    let sdf = lower(&config, &fiducia);
 
     assert_eq!(sdf.protection_domains[0].maps.len(), 1);
     assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");

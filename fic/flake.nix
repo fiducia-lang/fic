@@ -125,7 +125,7 @@
               commonArgs
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-                cargoTestExtraArgs = "--test integration";
+                cargoTestExtraArgs = "--test integration -- --include-ignored";
                 MICROKIT_SDK = mkSdk pkgs;
               }
             );

@@ -128,6 +128,24 @@ cargo test
 MICROKIT_SDK=/path/to/sdk cargo test -- --include-ignored
 ```
 
+### `nix flake check` vs `nix build`
+
+These are distinct — `nix flake check` does **not** include `nix build`:
+
+| | `nix flake check` | `nix build` |
+|---|---|---|
+| **clippy** | ✓ | ✗ |
+| **rustfmt** | ✓ | ✗ |
+| **doc** | ✓ | ✗ |
+| **integration tests** | ✓ (with SDK) | ✗ |
+| **produces `fic` binary** | ✗ | ✓ |
+
+The checks each compile the code (for linting, docs, test binaries) but none
+produce the final release artifact. `nix build` is the only command that links
+and outputs the distributable `fic` binary.
+
+To do both: `nix flake check && nix build`
+
 ### CI
 
 | Job | Command | SDK needed |
@@ -138,6 +156,9 @@ MICROKIT_SDK=/path/to/sdk cargo test -- --include-ignored
 The cargo job runs first; the nix job only starts if cargo passes. The nix
 `integration-tests` check runs `cargo test --test integration -- --include-ignored`
 with `MICROKIT_SDK` set, so the lower tests are always exercised in CI.
+
+> `nix build` is not part of CI — the `fic` binary is built on release, not on
+> every PR. If you need to verify the final binary locally, run `nix build` manually.
 
 ## Benchmarking
 

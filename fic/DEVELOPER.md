@@ -91,22 +91,53 @@ fic tests/datadiode/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o dat
 
 ## Testing
 
+Tests are split into two tiers depending on whether `MICROKIT_SDK` is available.
+
+### Unit tests (no SDK required)
+
 ```bash
-# Run all tests
+# Run all unit tests (excludes integration tests)
+cargo test --lib
+
+# Run a specific module
+cargo test parser::program::tests
+cargo test resolve::tests
+cargo test validate::tests
+```
+
+### Integration tests
+
+Integration tests live in `tests/integration.rs`. Most run without the SDK; the
+5 lower-pass tests are marked `#[ignore]` and only run when the SDK is present.
+
+```bash
+# Run integration tests — lower tests shown as "ignored"
+cargo test --test integration
+
+# Run all integration tests including lower tests (requires MICROKIT_SDK)
+MICROKIT_SDK=/path/to/sdk cargo test --test integration -- --include-ignored
+```
+
+### Run everything
+
+```bash
+# All unit + integration tests (lower tests skipped without SDK)
 cargo test
 
-# Show println! output from tests
-cargo test -- --nocapture
-
-# Show test names as they run
-cargo test -- --test-threads=1 --nocapture
-
-# Run specific test modules
-cargo test --test integration      # Integration tests
-cargo test lower::tests            # Lowering tests
-cargo test sdf::tests              # SDF tests
-cargo test parser::program::tests  # Parser unit tests
+# All tests including lower tests
+MICROKIT_SDK=/path/to/sdk cargo test -- --include-ignored
 ```
+
+### CI
+
+| Job | Command | SDK needed |
+|-----|---------|-----------|
+| `cargo` (fast, ~30s) | `cargo test --lib` + clippy + fmt | No |
+| `nix` (full, ~5min) | `nix flake check` | Yes (injected by nix) |
+
+The cargo job runs first; the nix job only starts if cargo passes. The nix
+`integration-tests` check runs `cargo test --test integration -- --include-ignored`
+with `MICROKIT_SDK` set, so the lower tests are always exercised in CI.
 
 ## Benchmarking
 

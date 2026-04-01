@@ -301,7 +301,12 @@ pub enum VarField {
 #[derive(Debug, Clone, Serialize)]
 pub enum AssignRhs {
     /// `mapping_name.vaddr` / `.paddr` / `.size` — lowered to a SDF `setvar`.
-    MappingField { mapping: String, field: VarField },
+    MappingField {
+        /// Name of the mapping being accessed.
+        mapping: String,
+        /// Which address/size field is referenced.
+        field: VarField,
+    },
     /// Complex or unrecognised expression — parsed but not lowered.
     Opaque,
 }

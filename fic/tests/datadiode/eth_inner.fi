@@ -1,5 +1,12 @@
 // eth_inner PD implementation
 import "eth.c" as eth;
 
+High Mapping eth_register(eth_register, 0x2_000_000, "rw");
 High Mapping ring_buffer(eth_inner_input, "rw", false);
 High Mapping packet_buffer(eth_inner_output, "rw");
+
+(): {
+    eth = eth_register.vaddr; // eth interrupt register
+    rbd = ring_buffer.vaddr;  // receive buffer descriptor
+    tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT); // transmit buffer descriptors
+}

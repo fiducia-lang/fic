@@ -124,14 +124,20 @@ fn var_field<'i>(input: &mut &'i str) -> PResult<VarField> {
 
 /// Parse the RHS of a constructor assignment.
 ///
-/// Tries `identifier.field` first; falls back to consuming everything up to `;`.
+/// Classifies as `MappingField` only when the RHS is exactly `name.field`
+/// with nothing between the field and the terminating `;`. Any expression
+/// that continues beyond the field (e.g. `ring_buffer.vaddr + offset`) is
+/// classified as `Opaque` and consumed verbatim up to `;`.
 fn assign_rhs<'i>(input: &mut &'i str) -> PResult<AssignRhs> {
+    use winnow::combinator::{peek, terminated as term};
     alt((
-        seq!(
-            AssignRhs::MappingField {
+        // MappingField only if followed immediately by optional ws then ';'
+        term(
+            seq!(AssignRhs::MappingField {
                 mapping: identifier,
                 field: var_field,
-            }
+            }),
+            (ws, peek(';')),
         ),
         // Opaque: consume until ';' (exclusive), ignore the content.
         token::take_till(0.., |c| c == ';').value(AssignRhs::Opaque),

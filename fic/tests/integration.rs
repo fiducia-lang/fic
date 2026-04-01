@@ -160,3 +160,101 @@ fn test_emit_ast_json() {
         "programs array is empty"
     );
 }
+
+// ── Lower pass integration tests (require MICROKIT_SDK) ──────────────────────
+
+use fic::{
+    config::init_config,
+    lower::lower,
+    parser::ast::{Fiducia, PdProgram},
+    validate::validate,
+};
+
+fn init() -> microkit_tool::sel4::Config {
+    init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap()
+}
+
+#[test]
+fn test_lower_memory_region() {
+    let system = parse_system("Low MemoryRegion mr1(0x1000);").unwrap();
+    let fiducia = Fiducia {
+        system,
+        programs: Vec::new(),
+    };
+    let sdf = lower(&init(), &fiducia);
+
+    assert_eq!(sdf.memory_regions.len(), 1);
+    assert_eq!(sdf.memory_regions[0].name, "mr1");
+    assert_eq!(sdf.memory_regions[0].page_count, 1);
+}
+
+#[test]
+fn test_lower_protection_domain() {
+    let system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);").unwrap();
+    let fiducia = Fiducia {
+        system,
+        programs: Vec::new(),
+    };
+    let sdf = lower(&init(), &fiducia);
+
+    assert_eq!(sdf.protection_domains.len(), 1);
+    assert_eq!(sdf.protection_domains[0].name, "pd1");
+    assert_eq!(sdf.protection_domains[0].priority, 100);
+    assert_eq!(sdf.protection_domains[0].budget, 1000);
+    assert_eq!(sdf.protection_domains[0].period, 100000);
+}
+
+#[test]
+fn test_lower_channel() {
+    let system = parse_system(
+        "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nChan ch1 = pd1 <-> pd2;",
+    )
+    .unwrap();
+    let fiducia = Fiducia {
+        system,
+        programs: Vec::new(),
+    };
+    let sdf = lower(&init(), &fiducia);
+
+    assert_eq!(sdf.protection_domains.len(), 2);
+    assert_eq!(sdf.channels.len(), 1);
+    assert_eq!(sdf.channels[0].end_a.pd, 0);
+    assert_eq!(sdf.channels[0].end_b.pd, 1);
+}
+
+#[test]
+fn test_lower_sync_channel() {
+    let system = parse_system(
+        "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nSync Chan ch1 = pd1 --> pd2;",
+    )
+    .unwrap();
+    let fiducia = Fiducia {
+        system,
+        programs: Vec::new(),
+    };
+    let sdf = lower(&init(), &fiducia);
+
+    assert_eq!(sdf.channels.len(), 1);
+    assert!(sdf.channels[0].end_a.pp, "Sync channel should have pp=true");
+    assert!(sdf.channels[0].end_b.pp, "Sync channel should have pp=true");
+}
+
+#[test]
+fn test_lower_memory_mapping() {
+    let mut system =
+        parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);")
+            .unwrap();
+    let pd_program = parse_program(r#"Low Mapping buffer(mr1, "rw", false);"#).unwrap();
+    let mut programs = vec![PdProgram {
+        pd_name: "pd1".to_string(),
+        program: pd_program,
+    }];
+    let _ = validate(&system, &mut programs);
+    let fiducia = Fiducia { system, programs };
+    let sdf = lower(&init(), &fiducia);
+
+    assert_eq!(sdf.protection_domains[0].maps.len(), 1);
+    assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
+    assert!(!sdf.protection_domains[0].maps[0].cached);
+    assert_eq!(sdf.protection_domains[0].maps[0].perms, 0b11);
+}

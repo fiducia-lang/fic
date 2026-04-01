@@ -33,6 +33,10 @@
       # Profile (default or minimal)
       rustProfile = "default";
       microkit-version = "2.1.0";
+      mkSdk = pkgs: pkgs.fetchzip {
+        url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
+        hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
+      };
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = nixpkgs.lib.systems.flakeExposed;
@@ -94,10 +98,7 @@
               filter = fiduciaOrCargo;
               name = "source"; # Be reproducible, regardless of the directory name
             };
-            MICROKIT_SDK = pkgs.fetchzip {
-              url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
-              hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
-            };
+            MICROKIT_SDK = mkSdk pkgs;
 
             cargoArtifacts = craneLib.buildDepsOnly commonArgs;
           };
@@ -119,6 +120,15 @@
             # Check formatting
             fmt = craneLib.cargoFmt (commonArgs);
 
+            # Integration tests that require MICROKIT_SDK (lowering pass tests)
+            integration-tests = craneLib.cargoTest (
+              commonArgs
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+                cargoTestExtraArgs = "--test integration";
+                MICROKIT_SDK = mkSdk pkgs;
+              }
+            );
           };
           devShells.default = craneLib.devShell {
             packages =
@@ -131,10 +141,7 @@
             RUST_SRC_PATH = "${
               pkgs.rust-bin.${rustChannel}.${rustVersion}.rust-src
             }/lib/rustlib/src/rust/library";
-            MICROKIT_SDK = pkgs.fetchzip {
-              url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
-              hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
-            };
+            MICROKIT_SDK = mkSdk pkgs;
           };
           /*
             formatter.default = craneLib.cargoClippy (

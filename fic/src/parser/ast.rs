@@ -219,6 +219,8 @@ pub struct Program {
     pub mappings: Vec<MappingDecl>,
     /// Global variable declarations.
     pub vars: Vec<VarDecl>,
+    /// Assignments in the `(): { ... }` constructor block.
+    pub constructor: Vec<ConstructorAssign>,
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
@@ -282,4 +284,37 @@ pub struct VarDecl {
     pub type_name: Type,
     /// The variable's name.
     pub var_name: String,
+}
+
+/// Which field of a mapping is referenced in a constructor assignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum VarField {
+    /// Virtual base address of the mapping.
+    Vaddr,
+    /// Physical base address of the underlying memory region.
+    Paddr,
+    /// Size in bytes of the underlying memory region.
+    Size,
+}
+
+/// Right-hand side of a constructor assignment.
+#[derive(Debug, Clone, Serialize)]
+pub enum AssignRhs {
+    /// `mapping_name.vaddr` / `.paddr` / `.size` — lowered to a SDF `setvar`.
+    MappingField { mapping: String, field: VarField },
+    /// Complex or unrecognised expression — parsed but not lowered.
+    Opaque,
+}
+
+/// One assignment inside the `(): { ... }` constructor block.
+///
+/// Syntax: `var = mapping.vaddr;`
+#[derive(Debug, Clone, Serialize)]
+pub struct ConstructorAssign {
+    /// ELF symbol name to patch.
+    pub var: String,
+    /// Right-hand side expression.
+    pub rhs: AssignRhs,
+    /// Byte span of this statement in the source.
+    pub span: Range<usize>,
 }

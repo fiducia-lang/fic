@@ -24,8 +24,9 @@ use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
 use winnow::combinator::{eof, seq, terminated};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
+use winnow::token;
 
-use super::ast::{Import, MappingDecl, Program};
+use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
 use super::datatypes::{Address, Permission};
 use super::infoflow::security_label;
 use super::lexer::keyword;
@@ -105,6 +106,76 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 }
 
 // ============================================================================
+// Constructor Block Parser
+// ============================================================================
+
+/// Parse the field suffix of a mapping access: `.vaddr`, `.paddr`, or `.size`.
+fn var_field<'i>(input: &mut &'i str) -> PResult<VarField> {
+    preceded(
+        ('.' , ws),
+        alt((
+            "vaddr".value(VarField::Vaddr),
+            "paddr".value(VarField::Paddr),
+            "size".value(VarField::Size),
+        )),
+    )
+    .parse_next(input)
+}
+
+/// Parse the RHS of a constructor assignment.
+///
+/// Tries `identifier.field` first; falls back to consuming everything up to `;`.
+fn assign_rhs<'i>(input: &mut &'i str) -> PResult<AssignRhs> {
+    alt((
+        seq!(
+            AssignRhs::MappingField {
+                mapping: identifier,
+                field: var_field,
+            }
+        ),
+        // Opaque: consume until ';' (exclusive), ignore the content.
+        token::take_till(0.., |c| c == ';').value(AssignRhs::Opaque),
+    ))
+    .parse_next(input)
+}
+
+/// Parse one assignment statement: `var = rhs ;`
+fn constructor_assign<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<ConstructorAssign> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let (var, _, rhs) = (
+            identifier,
+            (ws, '=', ws),
+            cut_err(assign_rhs)
+                .context(StrContext::Label("assignment right-hand side")),
+        )
+            .parse_next(input)?;
+        cut_err((ws, ';'))
+            .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
+            .parse_next(input)?;
+        let end = full_input.len() - input.len();
+        Ok(ConstructorAssign { var, rhs, span: start..end })
+    }
+}
+
+/// Parse the full `(): { assign* }` constructor block.
+fn constructor_block<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<ConstructorAssign>> + 'i {
+    move |input: &mut &'i str| {
+        let _ = (ws, "()", ws, ':', ws, '{', ws).parse_next(input)?;
+        let assigns: Vec<ConstructorAssign> =
+            repeat(0.., delimited(ws, constructor_assign(full_input), ws)).parse_next(input)?;
+        cut_err('}')
+            .context(StrContext::Expected(StrContextValue::CharLiteral('}')))
+            .parse_next(input)?;
+        Ok(assigns)
+    }
+}
+
+// ============================================================================
 // Program Item Parser
 // ============================================================================
 
@@ -112,6 +183,7 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
+    Constructor(Vec<ConstructorAssign>),
 }
 
 /// Parse a single program item
@@ -122,6 +194,7 @@ fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
             alt((
                 import_decl.map(ProgramItem::Import),
                 mapping_decl(full_input).map(ProgramItem::Mapping),
+                constructor_block(full_input).map(ProgramItem::Constructor),
             ))
             .context(StrContext::Label("program item")),
             ws,
@@ -141,16 +214,19 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
         .map(|items: Vec<ProgramItem>| {
             let mut imports = Vec::new();
             let mut mappings = Vec::new();
+            let mut constructor = Vec::new();
             for item in items {
                 match item {
                     ProgramItem::Import(i) => imports.push(i),
                     ProgramItem::Mapping(m) => mappings.push(m),
+                    ProgramItem::Constructor(assigns) => constructor.extend(assigns),
                 }
             }
             Program {
                 imports,
                 mappings,
                 vars: Vec::new(),
+                constructor,
                 filename: String::new(),
             }
         })
@@ -177,6 +253,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut remaining: &str = input;
     let mut imports = Vec::new();
     let mut mappings = Vec::new();
+    let mut constructor = Vec::new();
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
@@ -187,6 +264,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
             Ok(item) => match item {
                 ProgramItem::Import(i) => imports.push(i),
                 ProgramItem::Mapping(m) => mappings.push(m),
+                ProgramItem::Constructor(assigns) => constructor.extend(assigns),
             },
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
@@ -226,6 +304,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
             imports,
             mappings,
             vars: Vec::new(),
+            constructor,
             filename: String::new(),
         })
     } else {

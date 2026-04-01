@@ -53,10 +53,10 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     for decl in &fiducia.system.declarations {
         match decl {
             Declaration::MemoryRegion(mr) => {
-                lower_memory_region(config, &mut system_description, mr);
+                lower_memory_region(&mut system_description, mr);
             }
             Declaration::ProtectionDomain(pd) => {
-                lower_protection_domain(&mut system_description, &mut channel_id_allocator, pd);
+                lower_protection_domain(config, &mut system_description, &mut channel_id_allocator, pd);
             }
             Declaration::Channel(ch) => {
                 lower_channel(&mut system_description, &mut channel_id_allocator, ch);
@@ -77,7 +77,6 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
 }
 
 fn lower_memory_region(
-    config: &Config,
     system_description: &mut SystemDescription,
     decl: &MemoryRegionDecl,
 ) {
@@ -86,18 +85,19 @@ fn lower_memory_region(
         None => SysMemoryRegionPaddr::Unspecified,
     };
     let mr = SysMemoryRegion::new(
-        config,
         decl.name.clone(),
         decl.size.value(),
-        Some((decl.page_size as u64).into()),
+        (decl.page_size as u64).into(),
+        false,
         phys_addr,
-        None,
         microkit_tool::sdf::SysMemoryRegionKind::User,
-    );
+    )
+    .unwrap();
     system_description.memory_regions.push(mr);
 }
 
 fn lower_protection_domain(
+    config: &Config,
     sdf: &mut SystemDescription,
     allocator: &mut ChannelIdAllocator,
     decl: &ProtectionDomainDecl,
@@ -120,6 +120,7 @@ fn lower_protection_domain(
     }
 
     let pd = ProtectionDomain::new(
+        config,
         None,
         decl.name.clone(),
         decl.priority,
@@ -138,9 +139,8 @@ fn lower_protection_domain(
         Vec::new(),
         false,
         None,
-        None,
-        None,
-    );
+    )
+    .unwrap();
 
     sdf.protection_domains.push(pd);
 }

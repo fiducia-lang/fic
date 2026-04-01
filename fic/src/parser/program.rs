@@ -324,6 +324,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
 
 #[cfg(test)]
 mod tests {
+    use crate::parser::ast::{AssignRhs, VarField};
     use crate::parser::SecurityLabel;
 
     use super::*;
@@ -514,6 +515,68 @@ Mapping default(other_region, "rw");
         assert_eq!(result.mappings[1].name, "public");
         assert_eq!(result.mappings[2].security_label, SecurityLabel::Low); // default
         assert_eq!(result.mappings[2].name, "default");
+    }
+
+    #[test]
+    fn test_parse_constructor_mapping_fields() {
+        let input = r#"
+Mapping ring_buffer(mr1, 0x1000, "rw");
+(): {
+    rbd = ring_buffer.vaddr;
+    sz  = ring_buffer.size;
+    pa  = ring_buffer.paddr;
+}
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.constructor.len(), 3);
+        assert_eq!(result.constructor[0].var, "rbd");
+        assert!(matches!(
+            &result.constructor[0].rhs,
+            AssignRhs::MappingField { mapping, field: VarField::Vaddr }
+            if mapping == "ring_buffer"
+        ));
+        assert!(matches!(
+            &result.constructor[1].rhs,
+            AssignRhs::MappingField { field: VarField::Size, .. }
+        ));
+        assert!(matches!(
+            &result.constructor[2].rhs,
+            AssignRhs::MappingField { field: VarField::Paddr, .. }
+        ));
+    }
+
+    #[test]
+    fn test_parse_constructor_opaque_rhs() {
+        let input = r#"
+Mapping ring_buffer(mr1, 0x1000, "rw");
+(): {
+    tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT);
+}
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.constructor.len(), 1);
+        assert!(matches!(&result.constructor[0].rhs, AssignRhs::Opaque));
+    }
+
+    #[test]
+    fn test_parse_constructor_empty_block() {
+        let input = r#"(): {}"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.constructor.len(), 0);
+    }
+
+    #[test]
+    fn test_parse_constructor_with_comments() {
+        let input = r#"
+(): {
+    eth = eth_reg.vaddr; // interrupt register
+    rbd = buf.vaddr;     /* receive descriptor */
+}
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.constructor.len(), 2);
+        assert_eq!(result.constructor[0].var, "eth");
+        assert_eq!(result.constructor[1].var, "rbd");
     }
 
     #[test]

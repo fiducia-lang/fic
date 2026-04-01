@@ -56,7 +56,12 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
                 lower_memory_region(&mut system_description, mr);
             }
             Declaration::ProtectionDomain(pd) => {
-                lower_protection_domain(config, &mut system_description, &mut channel_id_allocator, pd);
+                lower_protection_domain(
+                    config,
+                    &mut system_description,
+                    &mut channel_id_allocator,
+                    pd,
+                );
             }
             Declaration::Channel(ch) => {
                 lower_channel(&mut system_description, &mut channel_id_allocator, ch);
@@ -76,10 +81,7 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     system_description
 }
 
-fn lower_memory_region(
-    system_description: &mut SystemDescription,
-    decl: &MemoryRegionDecl,
-) {
+fn lower_memory_region(system_description: &mut SystemDescription, decl: &MemoryRegionDecl) {
     let phys_addr = match decl.phys_addr {
         Some(a) => SysMemoryRegionPaddr::Specified(a.value()),
         None => SysMemoryRegionPaddr::Unspecified,
@@ -225,6 +227,7 @@ mod tests {
     };
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK environment variable"]
     fn test_lower_memory_region() {
         // Format: secLabel? MemoryRegion name(size (,pagesize)? (, physAddr)?);
         // Size 0xa000 with default page_size (0x1000) = 10 pages
@@ -243,6 +246,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK environment variable"]
     fn test_lower_protection_domain() {
         // Format: ProtectionDomain name(priority, irq, budget, period);
         let input = "ProtectionDomain pd1(100, 32, 1000, 100000);";
@@ -262,6 +266,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK environment variable"]
     fn test_lower_channel() {
         let input = r#"
 ProtectionDomain pd1(100);
@@ -283,6 +288,7 @@ Chan ch1 = pd1 <-> pd2;
     }
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK environment variable"]
     fn test_lower_sync_channel() {
         let input = r#"
 ProtectionDomain pd1(100);
@@ -309,6 +315,7 @@ Sync Chan ch1 = pd1 --> pd2;
     }
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK environment variable"]
     fn test_lower_memory_mapping() {
         let input = r#"
 ProtectionDomain pd1(100, 32, 1000, 100000);

@@ -124,7 +124,10 @@ mod tests {
     fn pd(src: &str, name: &str) -> PdProgram {
         let mut prog = parse_program(src).unwrap();
         prog.filename = "test.fi".into();
-        PdProgram { pd_name: name.into(), program: prog }
+        PdProgram {
+            pd_name: name.into(),
+            program: prog,
+        }
     }
 
     #[test]

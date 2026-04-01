@@ -131,7 +131,7 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 /// Parse the field suffix of a mapping access: `.vaddr`, `.paddr`, or `.size`.
 fn var_field<'i>(input: &mut &'i str) -> PResult<VarField> {
     preceded(
-        ('.' , ws),
+        ('.', ws),
         alt((
             "vaddr".value(VarField::Vaddr),
             "paddr".value(VarField::Paddr),
@@ -173,15 +173,18 @@ fn constructor_assign<'i>(
         let (var, _, rhs) = (
             identifier,
             (ws, '=', ws),
-            cut_err(assign_rhs)
-                .context(StrContext::Label("assignment right-hand side")),
+            cut_err(assign_rhs).context(StrContext::Label("assignment right-hand side")),
         )
             .parse_next(input)?;
         cut_err((ws, ';'))
             .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
             .parse_next(input)?;
         let end = full_input.len() - input.len();
-        Ok(ConstructorAssign { var, rhs, span: start..end })
+        Ok(ConstructorAssign {
+            var,
+            rhs,
+            span: start..end,
+        })
     }
 }
 
@@ -556,11 +559,17 @@ Mapping ring_buffer(mr1, 0x1000, "rw");
         ));
         assert!(matches!(
             &result.constructor[1].rhs,
-            AssignRhs::MappingField { field: VarField::Size, .. }
+            AssignRhs::MappingField {
+                field: VarField::Size,
+                ..
+            }
         ));
         assert!(matches!(
             &result.constructor[2].rhs,
-            AssignRhs::MappingField { field: VarField::Paddr, .. }
+            AssignRhs::MappingField {
+                field: VarField::Paddr,
+                ..
+            }
         ));
     }
 

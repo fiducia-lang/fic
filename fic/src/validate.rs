@@ -222,9 +222,7 @@ fn validate_mappings(
         if let AssignRhs::MappingField { mapping, .. } = &assign.rhs {
             if !program.mappings.iter().any(|m| m.name == *mapping) {
                 errors.push(Diagnostic::at(
-                    format!(
-                        "constructor in PD '{pd_name}': mapping '{mapping}' is not declared"
-                    ),
+                    format!("constructor in PD '{pd_name}': mapping '{mapping}' is not declared"),
                     assign.span.clone(),
                     program.filename.clone(),
                 ));

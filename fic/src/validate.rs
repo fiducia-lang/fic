@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::allocator::VAddrAllocator;
-use crate::parser::ast::{Declaration, MemoryRegionDecl, PdProgram, Program, System};
+use crate::parser::ast::{AssignRhs, Declaration, MemoryRegionDecl, PdProgram, Program, System};
 use crate::parser::datatypes::Address;
 
 /// Validate cross-references and semantic constraints across a project.
@@ -216,6 +216,21 @@ fn validate_mappings(
     }
 
     check_vaddr_overlaps(pd_name, program, &ranges, errors);
+
+    // Validate constructor: each MappingField must reference a declared mapping
+    for assign in &program.constructor {
+        if let AssignRhs::MappingField { mapping, .. } = &assign.rhs {
+            if !program.mappings.iter().any(|m| m.name == *mapping) {
+                errors.push(Diagnostic::at(
+                    format!(
+                        "constructor in PD '{pd_name}': mapping '{mapping}' is not declared"
+                    ),
+                    assign.span.clone(),
+                    program.filename.clone(),
+                ));
+            }
+        }
+    }
 }
 
 /// Report an error for each mapping whose vaddr range overlaps an earlier one.

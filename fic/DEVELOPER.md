@@ -138,13 +138,12 @@ These are distinct — `nix flake check` does **not** include `nix build`:
 | **rustfmt** | ✓ | ✗ |
 | **doc** | ✓ | ✗ |
 | **integration tests** | ✓ (with SDK) | ✗ |
-| **produces `fic` binary** | ✗ | ✓ |
+| **produces `fic` binary** | ✓ | ✓ |
 
-The checks each compile the code (for linting, docs, test binaries) but none
-produce the final release artifact. `nix build` is the only command that links
-and outputs the distributable `fic` binary.
-
-To do both: `nix flake check && nix build`
+`packages.default` is included in `checks`, so `nix flake check` is the single
+command that validates everything — linting, formatting, tests, and the final
+binary. `nix build` is equivalent to just the binary step and is mainly useful
+for producing the distributable artifact directly.
 
 ### CI
 
@@ -157,8 +156,8 @@ The cargo job runs first; the nix job only starts if cargo passes. The nix
 `integration-tests` check runs `cargo test --test integration -- --include-ignored`
 with `MICROKIT_SDK` set, so the lower tests are always exercised in CI.
 
-> `nix build` is not part of CI — the `fic` binary is built on release, not on
-> every PR. If you need to verify the final binary locally, run `nix build` manually.
+> `nix build` is equivalent to running just the binary-build portion of
+> `nix flake check`. Use it when you only want the artifact without running all checks.
 
 ## Benchmarking
 

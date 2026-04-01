@@ -103,6 +103,9 @@
             cargoArtifacts = craneLib.buildDepsOnly commonArgs;
           };
           checks = {
+            # Include the final binary build so `nix flake check` is complete.
+            inherit (config.packages) default;
+
             clippy = craneLib.cargoClippy (
               commonArgs
               // {

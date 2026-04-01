@@ -1,8 +1,22 @@
 //! Parser for Fiducia Program Implementation (`.fi`) files.
 //!
 //! Implements grammar rules for parsing `.fi` files, which define per-protection-domain
-//! implementations: imports of external C/Rust files, memory mappings, and (future)
-//! events and process definitions.
+//! implementations: imports of external C/Rust files, memory mappings, and a constructor
+//! block that declares global variable initialisations.
+//!
+//! # Grammar summary
+//!
+//! ```text
+//! program      ::= item*
+//! item         ::= import_decl | mapping_decl | constructor_block
+//!
+//! import_decl  ::= 'import' '"' path '"' 'as' ident ';'
+//! mapping_decl ::= label? 'Mapping' ident '(' ident (',' hex)? ',' string (',' bool)? ')' ';'
+//! constructor  ::= '()' ':' '{' assign* '}'
+//! assign       ::= ident '=' rhs ';'
+//! rhs          ::= ident '.' ('vaddr'|'paddr'|'size')   -- MappingField -> SDF setvar
+//!                | <anything up to ';'>                  -- Opaque -> runtime init only
+//! ```
 //!
 //! # Example
 //!
@@ -11,11 +25,16 @@
 //! import "eth.c" as eth;
 //! Mapping ring_buffer(ring_buffer_outer, "rw", false);
 //! Mapping packet_buffer(packet_buffer_outer, "rw");
+//! (): {
+//!     rbd = ring_buffer.vaddr;
+//!     tbd = ring_buffer.vaddr + OFFSET; // Opaque — not a setvar
+//! }
 //! "#;
 //!
 //! let program = fic::parser::parse_program(input).unwrap();
 //! assert_eq!(program.imports.len(), 1);
 //! assert_eq!(program.mappings.len(), 2);
+//! assert_eq!(program.constructor.len(), 2);
 //! ```
 
 use std::path::PathBuf;

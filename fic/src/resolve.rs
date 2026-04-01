@@ -18,7 +18,7 @@
 //! - Cross-file binding: resolve mapping names used in constructor assignments to
 //!   their `MemoryRegion` declarations in the `.fis` file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::ast::{AssignRhs, PdProgram};
@@ -49,13 +49,13 @@ fn resolve_pd(pd: &PdProgram, errors: &mut Vec<Diagnostic>) {
     let src = &program.filename;
 
     // ── 1. Collect import aliases ────────────────────────────────────────────
-    let mut import_aliases: HashMap<&str, ()> = HashMap::new();
+    let mut import_aliases: HashSet<&str> = HashSet::new();
     for import in &program.imports {
         let alias = match import {
-            crate::parser::ast::Import::CFile { alias, .. } => alias.as_str(),
-            crate::parser::ast::Import::RustFile { alias, .. } => alias.as_str(),
+            crate::parser::ast::Import::CFile { alias, .. }
+            | crate::parser::ast::Import::RustFile { alias, .. } => alias.as_str(),
         };
-        import_aliases.insert(alias, ());
+        import_aliases.insert(alias);
     }
 
     // ── 2. Duplicate mapping names ───────────────────────────────────────────
@@ -84,7 +84,7 @@ fn resolve_pd(pd: &PdProgram, errors: &mut Vec<Diagnostic>) {
         }
 
         // Clash with an import alias.
-        if import_aliases.contains_key(assign.var.as_str()) {
+        if import_aliases.contains(assign.var.as_str()) {
             errors.push(Diagnostic::at(
                 format!(
                     "PD '{}': constructor symbol '{}' shadows an import alias",

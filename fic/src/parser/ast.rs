@@ -314,6 +314,28 @@ pub enum AssignRhs {
 /// One assignment inside the `(): { ... }` constructor block.
 ///
 /// Syntax: `var = mapping.vaddr;`
+///
+/// Assignments whose RHS is a direct mapping field (`vaddr`, `paddr`, `size`)
+/// are lowered to SDF [`setvar`] entries so the Microkit loader can patch the
+/// named ELF symbol at boot time.  All other assignments (e.g. arithmetic
+/// expressions) are captured as [`AssignRhs::Opaque`] and remain as runtime
+/// initialisation code in the generated C/Rust implementation.
+///
+/// [`setvar`]: https://trustworthy.systems/projects/microkit/manual.html
+///
+/// # Example
+///
+/// ```
+/// let prog = fic::parser::parse_program(r#"
+/// Mapping reg(mr, 0x1000, "rw");
+/// (): {
+///     base = reg.vaddr;
+///     sz   = reg.size;
+/// }
+/// "#).unwrap();
+/// assert_eq!(prog.constructor.len(), 2);
+/// assert_eq!(prog.constructor[0].var, "base");
+/// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct ConstructorAssign {
     /// ELF symbol name to patch.

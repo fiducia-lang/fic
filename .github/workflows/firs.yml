@@ -53,4 +53,4 @@ jobs:
 
       - name: nix flake check
         working-directory: fic
-        run: nix flake check
+        run: nix flake check -L

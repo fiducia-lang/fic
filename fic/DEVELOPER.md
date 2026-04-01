@@ -28,6 +28,17 @@ cargo build
 nix flake check
 ```
 
+### `cargo build` vs `nix build`
+
+| | `cargo build` | `nix build` |
+|---|---|---|
+| **What it builds** | `fic` Rust crate only | `fic` Rust crate only |
+| **Microkit SDK** | Must be installed separately | Fetched and pinned automatically by Nix |
+| **Reproducibility** | Depends on your local environment | Fully hermetic — same result on any machine |
+| **When to use** | Day-to-day development | CI, releases, onboarding without manual SDK setup |
+
+Neither command builds the Microkit SDK from source — Nix fetches a pinned pre-built binary and exposes it via `$MICROKIT_SDK`. See [issue #71](https://github.com/fiducia-lang/fiducia-lang/issues/71) for the plan to build from source when we fork Microkit.
+
 ## Development Workflow
 
 1. **Make changes** to source code

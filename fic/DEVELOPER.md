@@ -24,7 +24,7 @@ nix build
 # OR
 cargo build
 
-# Run Linters and Formatters
+# Build, lint, test and check formatting (runs everything)
 nix flake check
 ```
 
@@ -35,7 +35,7 @@ nix flake check
 | **What it builds** | `fic` Rust crate only | `fic` Rust crate only |
 | **Microkit SDK** | Must be installed separately | Fetched and pinned automatically by Nix |
 | **Reproducibility** | Depends on your local environment | Fully hermetic — same result on any machine |
-| **When to use** | Day-to-day development | CI, releases, onboarding without manual SDK setup |
+| **When to use** | Day-to-day development | Releases, onboarding without manual SDK setup |
 
 Neither command builds the Microkit SDK from source — Nix fetches a pinned pre-built binary and exposes it via `$MICROKIT_SDK`. See [issue #71](https://github.com/fiducia-lang/fiducia-lang/issues/71) for the plan to build from source when we fork Microkit.
 
@@ -80,7 +80,6 @@ cargo update
 ```bash
 # Use cargo run
 cargo run -- tests/datadiode/
-cargo run -- tests/datadiode/ --emit=sdf
 cargo run -- tests/datadiode/ --emit=ast
 
 # Or use fic after installing
@@ -130,7 +129,8 @@ MICROKIT_SDK=/path/to/sdk cargo test -- --include-ignored
 
 ### `nix flake check` vs `nix build`
 
-These are distinct — `nix flake check` does **not** include `nix build`:
+`nix flake check` is the single command that validates everything — it is a
+strict superset of `nix build`:
 
 | | `nix flake check` | `nix build` |
 |---|---|---|
@@ -140,10 +140,9 @@ These are distinct — `nix flake check` does **not** include `nix build`:
 | **integration tests** | ✓ (with SDK) | ✗ |
 | **produces `fic` binary** | ✓ | ✓ |
 
-`packages.default` is included in `checks`, so `nix flake check` is the single
-command that validates everything — linting, formatting, tests, and the final
-binary. `nix build` is equivalent to just the binary step and is mainly useful
-for producing the distributable artifact directly.
+`packages.default` is included in `checks` (standard crane pattern), so the
+binary is built and linked as part of `nix flake check`. Use `nix build` only
+when you want just the artifact without running all checks.
 
 ### CI
 
@@ -156,24 +155,6 @@ The cargo job runs first; the nix job only starts if cargo passes. The nix
 `integration-tests` check runs `cargo test --test integration -- --include-ignored`
 with `MICROKIT_SDK` set, so the lower tests are always exercised in CI.
 
-> `nix build` is equivalent to running just the binary-build portion of
-> `nix flake check`. Use it when you only want the artifact without running all checks.
-
-## Benchmarking
-
-```bash
-# Run all benchmarks (time + peak heap memory)
-cargo bench
-
-# Run a specific benchmark
-cargo bench -- "parse .fis"
-cargo bench -- "validate"
-
-# Compare against a previous run (criterion tracks history automatically)
-cargo bench
-```
-
-Benchmarks use [criterion](https://docs.rs/criterion) for statistical timing and a tracking global allocator for peak heap measurement. Results are printed to stdout and HTML reports are saved to `target/criterion/`.
 
 ## Code Quality
 
@@ -315,6 +296,7 @@ fic/
 │   │   ├── system.rs       # Grammar rules for .fis files
 │   │   ├── program.rs      # Grammar rules for .fi files
 │   │   └── allocator.rs    # Virtual address and channel ID allocators
+│   ├── resolve.rs          # Name resolution pass (duplicate/clash detection)
 │   ├── validate.rs         # Cross-reference and semantic validation
 │   ├── typecheck.rs        # Information flow type checking pass
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
@@ -324,7 +306,7 @@ fic/
 ├── benches/
 │   └── benchmark.rs        # Criterion benchmarks (time + memory)
 ├── tests/
-│   ├── integration.rs      # Parser integration tests
+│   ├── integration.rs      # Integration tests (parser, CLI, lower pass)
 │   ├── system_1.fis        # Test fixture for .fis parser
 │   ├── program_1.fi        # Test fixture for .fi parser
 │   └── datadiode/          # Test fixture for project-level parsing

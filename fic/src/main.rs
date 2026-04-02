@@ -10,12 +10,12 @@ use fic::compile::{compile_c_file, generate_image};
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
-use fic::lower::lower;
+use fic::lower::{lower, lower_ir};
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::resolve::resolve;
 use fic::typecheck::typecheck;
 use fic::validate::validate;
-//use fic::xml::write_system_xml;
+use fic::xml::write_system_xml;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -25,7 +25,7 @@ struct Cli {
     /// Fiducia directory containing one .fis and .fi files
     input: Option<PathBuf>,
 
-    /// Output file (default: <Fiducia>.system for --emit=sdf)
+    /// Output file (default: <Fiducia>.system for --emit=ir)
     #[arg(short, long)]
     output: Option<PathBuf>,
 
@@ -179,6 +179,24 @@ fn main() -> Result<()> {
             validate(&fiducia.system, &mut fiducia.programs)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
+        Some("ir") => {
+            let fiducia = compile(input)?;
+            let out = if let Some(path) = &cli.output {
+                path.clone()
+            } else {
+                input
+                    .join(
+                        input
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("output"),
+                    )
+                    .with_extension("system")
+            };
+            let ir = lower_ir(&fiducia);
+            write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
+            eprintln!("  \u{2713} IR written to {}", out.display());
+        }
         Some("img") => {
             let sdk_env = std::env::var("MICROKIT_SDK");
 
@@ -244,33 +262,10 @@ fn main() -> Result<()> {
                     .to_string(),
             );
         }
-        /*Some("sdf") => {
-            let fiducia = compile(
-                input,
-                cli.board.as_ref().unwrap(),
-                cli.build_profile.as_ref().unwrap(),
-            )?;
-            let out = if let some(path) = &cli.output {
-                path.clone()
-            } else {
-                input
-                    .join(
-                        input
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("output"),
-                    )
-                    .with_extension("system")
-            };
-
-            let system = lower(&fiducia.system);
-            write_system_xml(&system, out.to_str().context("invalid output path")?)?;
-            println!("generated sdf: {}", out.display());
-        }*/
         None => {
             compile(input)?;
         }
-        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, sdf, img)"),
+        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, img)"),
     }
 
     Ok(())

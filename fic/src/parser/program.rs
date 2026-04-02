@@ -628,4 +628,38 @@ Mapping m2(r2, "r");
         assert_eq!(result.name, "ring_buffer_outer");
         assert_eq!(result.mem_region, "memory_region_1");
     }
+
+    /// Parse all `.fi` fixture files in `tests/` and verify they parse without errors.
+    #[test]
+    fn test_all_fi_fixtures_parse() {
+        use std::fs;
+        use std::path::Path;
+
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        for entry in fs::read_dir(&dir).expect("failed to read tests/") {
+            let path = entry.unwrap().path();
+            if path.extension().map_or(false, |e| e == "fi") {
+                let src = fs::read_to_string(&path)
+                    .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+                let result = parse(&src);
+                assert!(
+                    result.is_ok(),
+                    "{}: {}",
+                    path.display(),
+                    result
+                        .unwrap_err()
+                        .iter()
+                        .map(|diag| diag.to_string())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                );
+                let prog = result.unwrap();
+                assert!(
+                    prog.imports.len() + prog.mappings.len() > 0,
+                    "{}: no imports or mappings",
+                    path.display()
+                );
+            }
+        }
+    }
 }

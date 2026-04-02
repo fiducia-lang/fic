@@ -216,3 +216,111 @@ fn lower_memory_map(
             });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::init_config;
+    use crate::parser::ast::Fiducia;
+    use crate::parser::{parse_program, parse_system};
+    use crate::validate::validate;
+
+    fn config() -> Config {
+        init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
+    fn test_lower_memory_region() {
+        let config = config();
+        let system = parse_system("Low MemoryRegion mr1(0x1000);").unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let sdf = lower(&config, &fiducia);
+
+        assert_eq!(sdf.memory_regions.len(), 1);
+        assert_eq!(sdf.memory_regions[0].name, "mr1");
+        assert_eq!(sdf.memory_regions[0].page_count, 1);
+    }
+
+    #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
+    fn test_lower_protection_domain() {
+        let config = config();
+        let system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);").unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let sdf = lower(&config, &fiducia);
+
+        assert_eq!(sdf.protection_domains.len(), 1);
+        assert_eq!(sdf.protection_domains[0].name, "pd1");
+        assert_eq!(sdf.protection_domains[0].priority, 100);
+        assert_eq!(sdf.protection_domains[0].budget, 1000);
+        assert_eq!(sdf.protection_domains[0].period, 100000);
+    }
+
+    #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
+    fn test_lower_channel() {
+        let config = config();
+        let system = parse_system(
+            "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nChan ch1 = pd1 <-> pd2;",
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let sdf = lower(&config, &fiducia);
+
+        assert_eq!(sdf.protection_domains.len(), 2);
+        assert_eq!(sdf.channels.len(), 1);
+        assert_eq!(sdf.channels[0].end_a.pd, 0);
+        assert_eq!(sdf.channels[0].end_b.pd, 1);
+    }
+
+    #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
+    fn test_lower_sync_channel() {
+        let config = config();
+        let system = parse_system(
+            "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nSync Chan ch1 = pd1 --> pd2;",
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let sdf = lower(&config, &fiducia);
+
+        assert_eq!(sdf.channels.len(), 1);
+        assert!(sdf.channels[0].end_a.pp, "Sync channel should have pp=true");
+        assert!(sdf.channels[0].end_b.pp, "Sync channel should have pp=true");
+    }
+
+    #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
+    fn test_lower_memory_mapping() {
+        let config = config();
+        let system =
+            parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);")
+                .unwrap();
+        let pd_program = parse_program(r#"Low Mapping buffer(mr1, "rw", false);"#).unwrap();
+        let mut programs = vec![crate::parser::ast::PdProgram {
+            pd_name: "pd1".to_string(),
+            program: pd_program,
+        }];
+        let _ = validate(&system, &mut programs);
+        let fiducia = Fiducia { system, programs };
+        let sdf = lower(&config, &fiducia);
+
+        assert_eq!(sdf.protection_domains[0].maps.len(), 1);
+        assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
+        assert!(!sdf.protection_domains[0].maps[0].cached);
+        assert_eq!(sdf.protection_domains[0].maps[0].perms, 0b11);
+    }
+}

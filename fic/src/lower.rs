@@ -306,9 +306,10 @@ mod tests {
     #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_memory_mapping() {
         let config = config();
-        let system =
-            parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);")
-                .unwrap();
+        let system = parse_system(
+            "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
+        )
+        .unwrap();
         let pd_program = parse_program(r#"Low Mapping buffer(mr1, "rw", false);"#).unwrap();
         let mut programs = vec![crate::parser::ast::PdProgram {
             pd_name: "pd1".to_string(),

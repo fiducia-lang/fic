@@ -106,3 +106,42 @@ fn test_emit_img() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Integration test: --emit=ir produces a valid SDF XML file
+#[test]
+fn test_emit_ir_xml() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let bin = env!("CARGO_BIN_EXE_fic");
+    let out = std::env::temp_dir().join("datadiode_test.system");
+
+    let output = Command::new(bin)
+        .args([
+            dir.to_str().unwrap(),
+            "--emit",
+            "ir",
+            "-o",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .expect("Failed to run fic");
+
+    assert!(
+        output.status.success(),
+        "fic --emit=ir exited with error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    assert!(out.exists(), "output .system file was not created");
+
+    let xml = std::fs::read_to_string(&out).expect("Failed to read output file");
+    assert!(xml.contains("<system>"), "Missing <system> root element");
+    assert!(
+        xml.contains("<protection_domain"),
+        "Missing <protection_domain>"
+    );
+    assert!(xml.contains("<memory_region"), "Missing <memory_region>");
+    assert!(xml.contains("<channel>"), "Missing <channel>");
+
+    // Clean up
+    let _ = std::fs::remove_file(&out);
+}

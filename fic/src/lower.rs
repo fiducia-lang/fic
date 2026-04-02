@@ -29,6 +29,10 @@ use crate::parser::{
     ChannelDecl, ChannelKind, Declaration, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
 };
+use crate::sdf::{
+    Channel as SdfChannel, ChannelEnd as SdfChannelEnd, Irq as SdfIrq, IrqTrigger,
+    Mapping as SdfMapping, MemoryRegion as SdfMemoryRegion, ProtectionDomain as SdfPD, SDF,
+};
 use microkit_tool::sdf::{
     Channel, ChannelEnd, CpuCore, ProtectionDomain, SysIrq, SysMap, SysMemoryRegion,
     SysMemoryRegionPaddr, SystemDescription, PD_DEFAULT_STACK_SIZE,
@@ -215,16 +219,104 @@ fn lower_memory_map(
     }
 }
 
+/// Lower a parsed [`Fiducia`] to the internal [`SDF`] IR.
+///
+/// This path is used for `--emit=ir` (XML debug output).  It does not require
+/// `MICROKIT_SDK` and is Config-free — suitable for offline tooling and IR
+/// inspection.  The resulting [`SDF`] can be serialised to SDF XML via
+/// [`crate::xml::write_system_xml`].
+pub fn lower_ir(fiducia: &Fiducia) -> SDF {
+    let mut sdf = SDF::new();
+    let mut channel_id_allocator = ChannelIdAllocator::new();
+
+    for decl in &fiducia.system.declarations {
+        match decl {
+            Declaration::MemoryRegion(mr) => {
+                let page_count = mr.size.value() / mr.page_size.value();
+                let phys_addr = mr.phys_addr.map(|a| a.value());
+                sdf.memory_regions.push(SdfMemoryRegion::new(
+                    mr.name.clone(),
+                    page_count,
+                    mr.page_size,
+                    phys_addr,
+                ));
+            }
+            Declaration::ProtectionDomain(pd) => {
+                let mut sdf_pd = SdfPD::new(
+                    pd.name.clone(),
+                    u32::from(pd.priority),
+                    format!("{}.elf", pd.name),
+                    pd.budget,
+                    pd.period,
+                );
+                if let Some(irq) = pd.irq {
+                    let id = channel_id_allocator.allocate_for_pd(&pd.name);
+                    if let Some(id) = id {
+                        sdf_pd.irqs.push(SdfIrq {
+                            irq: u32::from(irq),
+                            id,
+                            trigger: IrqTrigger::Level,
+                        });
+                    }
+                }
+                sdf.protection_domains.push(sdf_pd);
+            }
+            Declaration::Channel(ch) => {
+                if let Some(id_a) = channel_id_allocator.allocate_for_pd(&ch.pd_a) {
+                    if let Some(id_b) = channel_id_allocator.allocate_for_pd(&ch.pd_b) {
+                        let is_sync = matches!(ch.kind, ChannelKind::SyncUni);
+                        sdf.channels.push(SdfChannel {
+                            end_a: SdfChannelEnd {
+                                pd: ch.pd_a.clone(),
+                                id: id_a,
+                                pp: is_sync,
+                            },
+                            end_b: SdfChannelEnd {
+                                pd: ch.pd_b.clone(),
+                                id: id_b,
+                                pp: is_sync,
+                            },
+                        });
+                    }
+                }
+            }
+            Declaration::System(_) => {}
+        }
+    }
+
+    for program in &fiducia.programs {
+        let pd = sdf
+            .protection_domains
+            .iter_mut()
+            .find(|p| p.name == program.pd_name);
+        if let Some(pd) = pd {
+            for mapping in &program.program.mappings {
+                if let Some(vaddr) = mapping.vaddr {
+                    pd.maps.push(SdfMapping {
+                        mr: mapping.mem_region.clone(),
+                        vaddr: vaddr.value(),
+                        perms: mapping.perms,
+                        cached: mapping.cached,
+                    });
+                }
+            }
+        }
+    }
+
+    sdf
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
         config::init_config,
         parser::{parse_program, parse_system},
-        validate::{self, validate},
+        validate::validate,
     };
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_memory_region() {
         // Format: secLabel? MemoryRegion name(size (,pagesize)? (, physAddr)?);
         // Size 0xa000 with default page_size (0x1000) = 10 pages
@@ -243,6 +335,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_protection_domain() {
         // Format: ProtectionDomain name(priority, irq, budget, period);
         let input = "ProtectionDomain pd1(100, 32, 1000, 100000);";
@@ -262,6 +355,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_channel() {
         let input = r#"
 ProtectionDomain pd1(100);
@@ -283,6 +377,7 @@ Chan ch1 = pd1 <-> pd2;
     }
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_sync_channel() {
         let input = r#"
 ProtectionDomain pd1(100);
@@ -309,6 +404,7 @@ Sync Chan ch1 = pd1 --> pd2;
     }
 
     #[test]
+    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_memory_mapping() {
         let input = r#"
 ProtectionDomain pd1(100, 32, 1000, 100000);

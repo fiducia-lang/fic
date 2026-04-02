@@ -1,10 +1,10 @@
 //! Integration tests requiring external dependencies (compiled `fic` binary).
 //!
-//! CLI tests invoke `fic` via `CARGO_BIN_EXE_fic`.
+//! CLI tests invoke `fic` via `CARGO_BIN_EXE_fic`. Tests that require
+//! `MICROKIT_SDK` (e.g. `--emit=img`) are marked `#[ignore]` and run via
+//! `nix flake check` or `MICROKIT_SDK=/path cargo test -- --include-ignored`.
 //!
-//! Lower-pass tests live in `src/lower.rs` (marked `#[ignore]`, require
-//! `MICROKIT_SDK`; run via `nix flake check` or
-//! `MICROKIT_SDK=/path cargo test -- --include-ignored`).
+//! Lower-pass tests live in `src/lower.rs` (same `#[ignore]` convention).
 //!
 //! Pure parser/validator logic lives in unit tests inside the respective
 //! source modules (`parser/program.rs`, `parser/system.rs`, etc.).
@@ -73,4 +73,35 @@ fn test_emit_ast_json() {
         !json["programs"].as_array().unwrap().is_empty(),
         "programs array is empty"
     );
+}
+
+/// Integration test: --emit=img succeeds and produces an output file
+#[test]
+#[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
+fn test_emit_img() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let bin = env!("CARGO_BIN_EXE_fic");
+    let out = std::env::temp_dir().join("datadiode.img");
+
+    let output = Command::new(bin)
+        .args([
+            dir.to_str().unwrap(),
+            "--emit",
+            "img",
+            "--board",
+            "qemu_virt_aarch64",
+            "--build-profile",
+            "debug",
+            "-o",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .expect("Failed to run fic");
+
+    assert!(
+        output.status.success(),
+        "fic --emit=img exited with error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(out.exists(), "output image file was not created");
 }

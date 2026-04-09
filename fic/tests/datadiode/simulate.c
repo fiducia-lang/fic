@@ -14,9 +14,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+uint64_t s2o;
+uint64_t s2o2;
+
 #define OUTER_INPUT_CH                                                         \
-  1                  /* Channel to send packets to outer ethernet INPUT_CH */
-#define SIM_IRQ_CH 2 /* Channel to simulate hardware IRQ to outer ethernet */
+  s2o /* Channel to send packets to outer ethernet INPUT_CH */
+#define SIM_IRQ_CH                                                             \
+  s2o2 /* Channel to simulate hardware IRQ to outer ethernet                   \
+        */
 
 /* Configuration */
 static const uint8_t *target_mac = outer_mac; /* Target MAC address */
@@ -289,21 +294,15 @@ void init(void) {
 
 /* Handle notifications */
 void notified(microkit_channel ch) {
-  switch (ch) {
-  case OUTER_INPUT_CH:
+  if (ch == OUTER_INPUT_CH) {
     /* Acknowledgment from outer ethernet INPUT_CH */
     microkit_dbg_puts("SIMULATE: Got INPUT_CH notification\n");
-    break;
-
-  case SIM_IRQ_CH:
+  } else if (ch == SIM_IRQ_CH) {
     /* Acknowledgment from outer ethernet IRQ_CH */
     microkit_dbg_puts("SIMULATE: Got IRQ_CH notification\n");
-    break;
-
-  default:
+  } else {
     microkit_dbg_puts("SIMULATE: Unexpected notification on channel ");
     put8(ch);
     microkit_dbg_puts("\n");
-    break;
   }
 }

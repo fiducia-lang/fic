@@ -111,6 +111,8 @@ fn lower_protection_domain(
     let program_name = format!("{}.elf", decl.name);
     let program_image = Path::new(&program_name).to_path_buf();
 
+    let mut setvars = Vec::new();
+
     let mut irqs = Vec::new();
     if let Some(irq) = decl.irq {
         let id = allocator.allocate_for_pd(&decl.name);
@@ -122,6 +124,10 @@ fn lower_protection_domain(
                     trigger: ArmRiscvIrqTrigger::Level,
                 },
             });
+            setvars.push(SysSetVar {
+                symbol: "irq_ch".to_string(),
+                kind: SysSetVarKind::Id { id: u64::from(id) },
+            })
         }
     }
 
@@ -140,7 +146,7 @@ fn lower_protection_domain(
         Vec::new(),
         irqs,
         Vec::new(),
-        Vec::new(),
+        setvars,
         None,
         Vec::new(),
         false,
@@ -178,16 +184,38 @@ fn lower_channel(
                     id: u64::from(id_a),
                     pp: is_sync,
                     notify: true,
-                    setvar_id: None,
+                    setvar_id: Some(decl.name.clone()),
                 },
                 end_b: ChannelEnd {
                     pd: pd_b_id,
                     id: u64::from(id_b),
                     pp: is_sync,
                     notify: true,
-                    setvar_id: None,
+                    setvar_id: Some(decl.name.clone()),
                 },
             };
+
+            sdf.protection_domains
+                .get_mut(pd_a_id)
+                .unwrap()
+                .setvars
+                .push(SysSetVar {
+                    symbol: decl.name.clone(),
+                    kind: SysSetVarKind::Id {
+                        id: u64::from(id_a),
+                    },
+                });
+
+            sdf.protection_domains
+                .get_mut(pd_b_id)
+                .unwrap()
+                .setvars
+                .push(SysSetVar {
+                    symbol: decl.name.clone(),
+                    kind: SysSetVarKind::Id {
+                        id: u64::from(id_b),
+                    },
+                });
 
             sdf.channels.push(channel);
         }
@@ -296,10 +324,6 @@ mod tests {
     use crate::parser::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
     use crate::validate::validate;
-    use crate::{
-        parser::{parse_program, parse_system},
-        validate::{self, validate},
-    };
 
     fn config() -> Config {
         let sdk_env = std::env::var("MICROKIT_SDK");

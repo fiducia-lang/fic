@@ -10,10 +10,15 @@
 #include "ethtype.h"
 #include <microkit.h>
 
-#define OUTPUT_CH 1 /* output from this PD -- becomes input for peer */
-#define INPUT_CH 2  /* input to this PD -- comes from peer output */
-#define IRQ_CH 3
-#define SIM_IRQ_CH 4 /* simulation IRQ channel */
+uint64_t o2d;
+uint64_t s2o;
+uint64_t s2o2;
+uint64_t irq_ch;
+
+#define OUTPUT_CH o2d /* output from this PD -- becomes input for peer */
+#define INPUT_CH s2o  /* input to this PD -- comes from peer output */
+#define IRQ_CH irq_ch
+#define SIM_IRQ_CH s2o2 /* simulation IRQ channel */
 
 uintptr_t ring_buffer_vaddr;
 uintptr_t packet_buffer_vaddr;
@@ -540,15 +545,11 @@ void init(void) {
 }
 
 void notified(microkit_channel ch) {
-  switch (ch) {
-
-  case IRQ_CH:
+  if (ch == IRQ_CH) {
     microkit_dbg_puts(microkit_name);
     microkit_dbg_puts(": got IRQ notification\n");
     handle_eth(ch, eth);
-    break;
-
-  case INPUT_CH:
+  } else if (ch == INPUT_CH) {
 #if 1
     microkit_dbg_puts(microkit_name);
     microkit_dbg_puts(":  got input notification\n");
@@ -574,25 +575,20 @@ void notified(microkit_channel ch) {
 
       advance_buffer_index(&input_index, BUFFER_MAX);
     }
-    break;
-
-  case OUTPUT_CH:
+  } else if (ch == OUTPUT_CH) {
 #if 0
             microkit_dbg_puts(microkit_name);
             microkit_dbg_puts("got output ack (is this needed?)\n");
 #endif
-    break;
-
-#if 1
-  case SIM_IRQ_CH:
+  } else if (ch == SIM_IRQ_CH) {
     handle_rx(ch, eth);
-    break;
-#endif
-
-  default:
+  } else {
     microkit_dbg_puts(microkit_name);
     microkit_dbg_puts(": received notification on unexpected channel\n");
     dump_reg("CH", ch);
-    break;
+    put8(IRQ_CH);
+    put8(INPUT_CH);
+    put8(OUTPUT_CH);
+    put8(SIM_IRQ_CH);
   }
 }

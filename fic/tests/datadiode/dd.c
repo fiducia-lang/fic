@@ -8,8 +8,11 @@
 #include <stdint.h>
 
 // #define GPT_CH 0
-#define OUTER_OUTPUT_CH 1
-#define INNER_INPUT_CH 2
+
+uint64_t o2d;
+uint64_t d2i;
+#define OUTER_OUTPUT_CH o2d
+#define INNER_INPUT_CH d2i
 /*
 #define BUFFER_SIZE (2 * 1024)
 #define DATA_OFFSET 64 */
@@ -55,15 +58,13 @@ void init(void) {
 }
 
 void notified(microkit_channel ch) {
-  switch (ch) {
+  if (ch == OUTER_OUTPUT_CH) {
     /*         case GPT_CH:
                 microkit_dbg_puts("tick! ticks=");
                 puthex64(gpt_ticks());
                 microkit_dbg_puts("\n");
                 gpt_timer(0x1000000);
                 break; */
-
-  case OUTER_OUTPUT_CH:
     for (;;) {
       volatile struct buffer_descriptor *bd =
           (void *)(uintptr_t)(OUTER_OUTPUT +
@@ -104,9 +105,7 @@ void notified(microkit_channel ch) {
       bd->flags = 0;
     }
 
-    break;
-
-  case INNER_INPUT_CH:
+  } else if (ch == INNER_INPUT_CH) {
     /*            for (;;) {
                     volatile struct buffer_descriptor *bd = (void
        *)(uintptr_t)(INNER_INPUT + (BUFFER_SIZE * inner_input_index)); volatile
@@ -139,11 +138,8 @@ void notified(microkit_channel ch) {
                     bd->flags = 0;
 
                 } */
-    break;
-
-  default:
+  } else {
     microkit_dbg_puts("Error: received notification on unexpected channel\n");
-    break;
     /* ignore any other channels */
   }
 }

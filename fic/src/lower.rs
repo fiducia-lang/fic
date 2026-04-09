@@ -25,13 +25,14 @@
 use std::path::Path;
 
 use crate::parser::allocator::ChannelIdAllocator;
+use crate::parser::ast::{AssignRhs, ConstructorAssign, VarField};
 use crate::parser::{
     ChannelDecl, ChannelKind, Declaration, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
 };
 use microkit_tool::sdf::{
     Channel, ChannelEnd, CpuCore, ProtectionDomain, SysIrq, SysMap, SysMemoryRegion,
-    SysMemoryRegionPaddr, SystemDescription, PD_DEFAULT_STACK_SIZE,
+    SysMemoryRegionPaddr, SysSetVar, SysSetVarKind, SystemDescription, PD_DEFAULT_STACK_SIZE,
 };
 use microkit_tool::sel4::{ArmRiscvIrqTrigger, Config};
 
@@ -75,6 +76,9 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     for program in &fiducia.programs {
         for mem_mapping in &program.program.mappings {
             lower_memory_map(config, &mut system_description, program, mem_mapping);
+        }
+        for assignment in &program.program.constructor {
+            lower_assignment(&mut system_description, program, assignment);
         }
     }
 
@@ -219,42 +223,108 @@ fn lower_memory_map(
     }
 }
 
+fn lower_assignment(
+    system_description: &mut SystemDescription,
+    program: &PdProgram,
+    decl: &ConstructorAssign,
+) {
+    if let AssignRhs::MappingField {
+        mapping: map,
+        field,
+    } = &decl.rhs
+    {
+        let setvar_kind = match field {
+            VarField::Vaddr => {
+                let address = &program
+                    .program
+                    .mappings
+                    .iter()
+                    .find(|mapping| mapping.name == map.clone())
+                    .unwrap()
+                    .vaddr;
+                SysSetVarKind::Vaddr {
+                    address: address.unwrap().value(),
+                }
+            }
+            VarField::Paddr => {
+                let name = &program
+                    .program
+                    .mappings
+                    .iter()
+                    .find(|mapping| mapping.name == map.clone())
+                    .unwrap()
+                    .mem_region;
+                SysSetVarKind::Paddr {
+                    region: name.clone(),
+                }
+            }
+            VarField::Size => {
+                let name = &program
+                    .program
+                    .mappings
+                    .iter()
+                    .find(|mapping| mapping.name == map.clone())
+                    .unwrap()
+                    .mem_region;
+                SysSetVarKind::Size { mr: name.clone() }
+            }
+        };
+        let set_var = SysSetVar {
+            symbol: decl.var.clone(),
+            kind: setvar_kind,
+        };
+
+        let index = system_description
+            .protection_domains
+            .iter()
+            .position(|pd| pd.name == program.pd_name)
+            .unwrap();
+        system_description
+            .protection_domains
+            .get_mut(index)
+            .unwrap()
+            .setvars
+            .push(set_var);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::process::exit;
 
     use super::*;
+    use crate::parser::ast::Fiducia;
+    use crate::parser::{parse_program, parse_system};
+    use crate::validate::validate;
     use crate::{
         parser::{parse_program, parse_system},
         validate::{self, validate},
     };
-    use crate::parser::ast::Fiducia;
-    use crate::parser::{parse_program, parse_system};
-    use crate::validate::validate;
 
     fn config() -> Config {
-            let sdk_env = std::env::var("MICROKIT_SDK");
+        let sdk_env = std::env::var("MICROKIT_SDK");
 
-            let sdk_dir = match sdk_env {
-                Ok(ref value) => Path::new(value),
-                Err(err) => {
-                    println!("Could not read MICROKIT_SDK environment variable: {err}");
-                    exit(1);
-                }
-            };
-
-            if !sdk_dir.exists() {
-                eprintln!(
-                    "Error: SDK directory '{}' does not exist.",
-                    sdk_dir.display()
-                );
-                std::process::exit(1);
+        let sdk_dir = match sdk_env {
+            Ok(ref value) => Path::new(value),
+            Err(err) => {
+                println!("Could not read MICROKIT_SDK environment variable: {err}");
+                exit(1);
             }
-            Config::from_board_profile(
-                &"qemu_virt_aarch64".to_string(),
+        };
+
+        if !sdk_dir.exists() {
+            eprintln!(
+                "Error: SDK directory '{}' does not exist.",
+                sdk_dir.display()
+            );
+            std::process::exit(1);
+        }
+        Config::from_board_profile(
+            &"qemu_virt_aarch64".to_string(),
             &"debug".to_string(),
-                &sdk_dir,
-            ).unwrap()
+            &sdk_dir,
+        )
+        .unwrap()
     }
 
     #[test]

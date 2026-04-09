@@ -53,10 +53,15 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     for decl in &fiducia.system.declarations {
         match decl {
             Declaration::MemoryRegion(mr) => {
-                lower_memory_region(config, &mut system_description, mr);
+                lower_memory_region(&mut system_description, mr);
             }
             Declaration::ProtectionDomain(pd) => {
-                lower_protection_domain(&mut system_description, &mut channel_id_allocator, pd);
+                lower_protection_domain(
+                    config,
+                    &mut system_description,
+                    &mut channel_id_allocator,
+                    pd,
+                );
             }
             Declaration::Channel(ch) => {
                 lower_channel(&mut system_description, &mut channel_id_allocator, ch);
@@ -69,35 +74,32 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
 
     for program in &fiducia.programs {
         for mem_mapping in &program.program.mappings {
-            lower_memory_map(&mut system_description, program, mem_mapping);
+            lower_memory_map(config, &mut system_description, program, mem_mapping);
         }
     }
 
     system_description
 }
 
-fn lower_memory_region(
-    config: &Config,
-    system_description: &mut SystemDescription,
-    decl: &MemoryRegionDecl,
-) {
+fn lower_memory_region(system_description: &mut SystemDescription, decl: &MemoryRegionDecl) {
     let phys_addr = match decl.phys_addr {
         Some(a) => SysMemoryRegionPaddr::Specified(a.value()),
         None => SysMemoryRegionPaddr::Unspecified,
     };
-    let mr = SysMemoryRegion::new(
-        config,
+    if let Ok(mr) = SysMemoryRegion::new(
         decl.name.clone(),
         decl.size.value(),
-        Some((decl.page_size as u64).into()),
+        (decl.page_size as u64).into(),
+        true,
         phys_addr,
-        None,
         microkit_tool::sdf::SysMemoryRegionKind::User,
-    );
-    system_description.memory_regions.push(mr);
+    ) {
+        system_description.memory_regions.push(mr);
+    }
 }
 
 fn lower_protection_domain(
+    config: &Config,
     sdf: &mut SystemDescription,
     allocator: &mut ChannelIdAllocator,
     decl: &ProtectionDomainDecl,
@@ -119,7 +121,8 @@ fn lower_protection_domain(
         }
     }
 
-    let pd = ProtectionDomain::new(
+    if let Ok(pd) = ProtectionDomain::new(
+        config,
         None,
         decl.name.clone(),
         decl.priority,
@@ -138,11 +141,9 @@ fn lower_protection_domain(
         Vec::new(),
         false,
         None,
-        None,
-        None,
-    );
-
-    sdf.protection_domains.push(pd);
+    ) {
+        sdf.protection_domains.push(pd);
+    }
 }
 
 fn lower_channel(
@@ -190,6 +191,7 @@ fn lower_channel(
 }
 
 fn lower_memory_map(
+    config: &Config,
     system_description: &mut SystemDescription,
     program: &PdProgram,
     decl: &MappingDecl,
@@ -200,18 +202,20 @@ fn lower_memory_map(
             .iter()
             .position(|pd| pd.name == program.pd_name)
             .unwrap();
-        system_description
-            .protection_domains
-            .get_mut(index)
-            .unwrap()
-            .maps
-            .push(SysMap {
-                mr: decl.mem_region.clone(),
-                vaddr: vaddr.value(),
-                perms: decl.perms.as_int(),
-                cached: decl.cached,
-                text_pos: None,
-            });
+        if let Ok(sys_map) = SysMap::new(
+            decl.mem_region.clone(),
+            vaddr.value(),
+            decl.perms.as_int(),
+            decl.cached,
+            config.pd_map_max_vaddr(PD_DEFAULT_STACK_SIZE),
+        ) {
+            system_description
+                .protection_domains
+                .get_mut(index)
+                .unwrap()
+                .maps
+                .push(sys_map);
+        }
     }
 }
 
@@ -219,7 +223,6 @@ fn lower_memory_map(
 mod tests {
     use super::*;
     use crate::{
-        config::init_config,
         parser::{parse_program, parse_system},
         validate::{self, validate},
     };

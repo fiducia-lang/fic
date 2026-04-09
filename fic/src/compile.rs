@@ -1,4 +1,10 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use microkit_tool::{
+    build::{self, build},
+    sdf::SystemDescription,
+    sel4::Config,
+};
 
 pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(), String> {
     let cc_env = std::env::var("CC");
@@ -11,7 +17,7 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
 
     let ld_dir = match ld_env {
         Ok(ref value) => Path::new(value),
-        Err(err) => return Err(format!("Could not read CC environment variable: {err}")),
+        Err(err) => return Err(format!("Could not read LD environment variable: {err}")),
     };
 
     let cpu = match board.as_str() {
@@ -109,4 +115,39 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
         return Err(format!("Failed to link!"));
     }
     Err(format!("Failed to compile!"))
+}
+
+pub fn generate_image(
+    kernel_config: &Config,
+    board: &String,
+    config: &String,
+    system: &mut SystemDescription,
+    search_paths: Vec<PathBuf>,
+    output: &String,
+    report: &String,
+) -> Result<(), String> {
+    let sdk_env = std::env::var("MICROKIT_SDK");
+    let sdk_dir = match sdk_env {
+        Ok(ref value) => Path::new(value),
+        Err(err) => match err {
+            _ => {
+                return Err(format!(
+                    "Could not read MICROKIT_SDK environment variable: {err}"
+                ))
+            }
+        },
+    };
+    let _ = build(
+        kernel_config,
+        board,
+        config,
+        system,
+        sdk_dir,
+        search_paths,
+        output,
+        report,
+        None,
+        None,
+    );
+    Ok(())
 }

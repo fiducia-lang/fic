@@ -1,0 +1,227 @@
+# Initial Task (CapDL Initialiser) Details
+
+# IRQ Details
+	- IRQ: 'irq_155_eth_inner'
+		* Number: 155
+		* Trigger: level
+		* CPU: 0
+
+	- IRQ: 'irq_159_eth_outer'
+		* Number: 159
+		* Trigger: level
+		* CPU: 0
+
+
+# TCB Details
+	- TCB: 'tcb_dd'
+		* IP: 0x200000
+		* SP: 0x10000000000
+		* IPC Buffer: 0x203000
+		* Priority: 150
+		* CPU Affinity: 0
+		* Bound Objects:
+			-> CSpace: 'cnode_dd'
+			-> VSpace: 'pud_dd'
+			-> IPC Buffer: 'frame_ipcbuf_dd'
+			-> Fault Endpoint: 'ep_fault_monitor'
+			-> Scheduling Context: 'sched_context_dd'
+			-> Notification: 'ntfn_dd'
+
+	- TCB: 'tcb_eth_inner'
+		* IP: 0x200000
+		* SP: 0x10000000000
+		* IPC Buffer: 0x206000
+		* Priority: 199
+		* CPU Affinity: 0
+		* Bound Objects:
+			-> CSpace: 'cnode_eth_inner'
+			-> VSpace: 'pud_eth_inner'
+			-> IPC Buffer: 'frame_ipcbuf_eth_inner'
+			-> Fault Endpoint: 'ep_fault_monitor'
+			-> Scheduling Context: 'sched_context_eth_inner'
+			-> Notification: 'ntfn_eth_inner'
+
+	- TCB: 'tcb_eth_outer'
+		* IP: 0x200000
+		* SP: 0x10000000000
+		* IPC Buffer: 0x206000
+		* Priority: 100
+		* CPU Affinity: 0
+		* Bound Objects:
+			-> CSpace: 'cnode_eth_outer'
+			-> VSpace: 'pud_eth_outer'
+			-> IPC Buffer: 'frame_ipcbuf_eth_outer'
+			-> Fault Endpoint: 'ep_fault_monitor'
+			-> Scheduling Context: 'sched_context_eth_outer'
+			-> Notification: 'ntfn_eth_outer'
+
+	- TCB: 'tcb_monitor'
+		* IP: 0x200000
+		* SP: 0x10000000000
+		* IPC Buffer: 0x206000
+		* Priority: 255
+		* CPU Affinity: 0
+		* Bound Objects:
+			-> VSpace: 'pud_monitor'
+			-> IPC Buffer: 'frame_ipcbuf_monitor'
+			-> CSpace: 'cnode_monitor'
+			-> Scheduling Context: 'sched_context_monitor'
+
+
+# CNode Details
+	- CNode: 'cnode_dd'
+		* Slot: 1
+			-> Object: 'ntfn_dd'
+			-> Rights: Read, Write
+			-> Badge: 0x0
+		* Slot: 2
+			-> Object: 'ep_fault_monitor'
+			-> Rights: Read, Write, Grant
+			-> Badge: 0x2
+		* Slot: 3
+			-> Object: 'pud_dd'
+		* Slot: 4
+			-> Object: 'reply_dd'
+		* Slot: 10
+			-> Object: 'ntfn_eth_outer'
+			-> Rights: Read, Write
+			-> Badge: 0x2
+		* Slot: 11
+			-> Object: 'ntfn_eth_inner'
+			-> Rights: Read, Write
+			-> Badge: 0x2
+
+	- CNode: 'cnode_eth_inner'
+		* Slot: 1
+			-> Object: 'ntfn_eth_inner'
+			-> Rights: Read, Write
+			-> Badge: 0x0
+		* Slot: 2
+			-> Object: 'ep_fault_monitor'
+			-> Rights: Read, Write, Grant
+			-> Badge: 0x3
+		* Slot: 3
+			-> Object: 'pud_eth_inner'
+		* Slot: 4
+			-> Object: 'reply_eth_inner'
+		* Slot: 11
+			-> Object: 'ntfn_dd'
+			-> Rights: Read, Write
+			-> Badge: 0x2
+		* Slot: 138
+			-> Object: 'irq_155_eth_inner'
+
+	- CNode: 'cnode_eth_outer'
+		* Slot: 1
+			-> Object: 'ntfn_eth_outer'
+			-> Rights: Read, Write
+			-> Badge: 0x0
+		* Slot: 2
+			-> Object: 'ep_fault_monitor'
+			-> Rights: Read, Write, Grant
+			-> Badge: 0x1
+		* Slot: 3
+			-> Object: 'pud_eth_outer'
+		* Slot: 4
+			-> Object: 'reply_eth_outer'
+		* Slot: 11
+			-> Object: 'ntfn_dd'
+			-> Rights: Read, Write
+			-> Badge: 0x1
+		* Slot: 138
+			-> Object: 'irq_159_eth_outer'
+
+	- CNode: 'cnode_monitor'
+		* Slot: 1
+			-> Object: 'ep_fault_monitor'
+			-> Rights: Read, Write, Grant
+			-> Badge: 0x0
+		* Slot: 2
+			-> Object: 'reply_monitor'
+		* Slot: 10
+			-> Object: 'tcb_eth_outer'
+		* Slot: 11
+			-> Object: 'tcb_dd'
+		* Slot: 12
+			-> Object: 'tcb_eth_inner'
+
+
+# Architecture Specific Details
+
+# Kernel Objects Details: ID, Type, Name, Physical Address
+	0 - Page(2 MiB): 'frame_mr_eth_inner_input_000000000' @ 0x000060400000
+	1 - Page(2 MiB): 'frame_mr_eth_inner_output_000000000' @ 0x000060600000
+	2 - Page(2 MiB): 'frame_mr_eth_outer_input_000000000' @ 0x000060800000
+	3 - Page(2 MiB): 'frame_mr_eth_outer_output_000000000' @ 0x000060a00000
+	4 - CNode: 'cnode_dd' @ 0x000060000000
+	5 - CNode: 'cnode_eth_inner' @ 0x000060004000
+	6 - CNode: 'cnode_eth_outer' @ 0x000060008000
+	7 - CNode: 'cnode_monitor' @ 0x00006000c000
+	8 - PageTable: 'pud_dd' @ 0x0000602ac000
+	9 - PageTable: 'pud_eth_inner' @ 0x0000602ae000
+	10 - PageTable: 'pud_eth_outer' @ 0x0000602b0000
+	11 - PageTable: 'pud_monitor' @ 0x0000602b2000
+	12 - Page(4 KiB): 'frame_dd_stack_000000000' @ 0x0000602b4000
+	13 - Page(4 KiB): 'frame_dd_stack_000000001' @ 0x0000602b5000
+	14 - Page(4 KiB): 'frame_elf_dd_000000000' @ 0x0000602b6000
+	15 - Page(4 KiB): 'frame_elf_dd_000000001' @ 0x0000602b7000
+	16 - Page(4 KiB): 'frame_elf_dd_000000002' @ 0x0000602b8000
+	17 - Page(4 KiB): 'frame_elf_eth_inner_000000000' @ 0x0000602b9000
+	18 - Page(4 KiB): 'frame_elf_eth_inner_000000001' @ 0x0000602ba000
+	19 - Page(4 KiB): 'frame_elf_eth_inner_000000002' @ 0x0000602bb000
+	20 - Page(4 KiB): 'frame_elf_eth_inner_000000003' @ 0x0000602bc000
+	21 - Page(4 KiB): 'frame_elf_eth_inner_000000004' @ 0x0000602bd000
+	22 - Page(4 KiB): 'frame_elf_eth_inner_000000005' @ 0x0000602be000
+	23 - Page(4 KiB): 'frame_elf_eth_outer_000000000' @ 0x0000602bf000
+	24 - Page(4 KiB): 'frame_elf_eth_outer_000000001' @ 0x0000602c0000
+	25 - Page(4 KiB): 'frame_elf_eth_outer_000000002' @ 0x0000602c1000
+	26 - Page(4 KiB): 'frame_elf_eth_outer_000000003' @ 0x0000602c2000
+	27 - Page(4 KiB): 'frame_elf_eth_outer_000000004' @ 0x0000602c3000
+	28 - Page(4 KiB): 'frame_elf_eth_outer_000000005' @ 0x0000602c4000
+	29 - Page(4 KiB): 'frame_elf_monitor_000000000' @ 0x0000602c5000
+	30 - Page(4 KiB): 'frame_elf_monitor_000000001' @ 0x0000602c6000
+	31 - Page(4 KiB): 'frame_elf_monitor_000000002' @ 0x0000602c7000
+	32 - Page(4 KiB): 'frame_elf_monitor_000000003' @ 0x0000602c8000
+	33 - Page(4 KiB): 'frame_elf_monitor_000000004' @ 0x0000602c9000
+	34 - Page(4 KiB): 'frame_elf_monitor_000000005' @ 0x0000602ca000
+	35 - Page(4 KiB): 'frame_eth_inner_stack_000000000' @ 0x0000602cb000
+	36 - Page(4 KiB): 'frame_eth_inner_stack_000000001' @ 0x0000602cc000
+	37 - Page(4 KiB): 'frame_eth_outer_stack_000000000' @ 0x0000602cd000
+	38 - Page(4 KiB): 'frame_eth_outer_stack_000000001' @ 0x0000602ce000
+	39 - Page(4 KiB): 'frame_ipcbuf_dd' @ 0x0000602cf000
+	40 - Page(4 KiB): 'frame_ipcbuf_eth_inner' @ 0x0000602d0000
+	41 - Page(4 KiB): 'frame_ipcbuf_eth_outer' @ 0x0000602d1000
+	42 - Page(4 KiB): 'frame_ipcbuf_monitor' @ 0x0000602d2000
+	43 - Page(4 KiB): 'frame_monitor_stack' @ 0x0000602d3000
+	44 - PageTable: 'pd_dd_vaddr_0x0' @ 0x0000602d4000
+	45 - PageTable: 'pd_dd_vaddr_0xffc0000000' @ 0x0000602d5000
+	46 - PageTable: 'pd_eth_inner_vaddr_0x0' @ 0x0000602d6000
+	47 - PageTable: 'pd_eth_inner_vaddr_0xffc0000000' @ 0x0000602d7000
+	48 - PageTable: 'pd_eth_outer_vaddr_0x0' @ 0x0000602d8000
+	49 - PageTable: 'pd_eth_outer_vaddr_0xffc0000000' @ 0x0000602d9000
+	50 - PageTable: 'pd_monitor_vaddr_0x0' @ 0x0000602da000
+	51 - PageTable: 'pd_monitor_vaddr_0xffc0000000' @ 0x0000602db000
+	52 - PageTable: 'pt_dd_vaddr_0x200000' @ 0x0000602dc000
+	53 - PageTable: 'pt_dd_vaddr_0xffffe00000' @ 0x0000602dd000
+	54 - PageTable: 'pt_eth_inner_vaddr_0x200000' @ 0x0000602de000
+	55 - PageTable: 'pt_eth_inner_vaddr_0xffffe00000' @ 0x0000602df000
+	56 - PageTable: 'pt_eth_outer_vaddr_0x200000' @ 0x0000602e0000
+	57 - PageTable: 'pt_eth_outer_vaddr_0xffffe00000' @ 0x0000602e1000
+	58 - PageTable: 'pt_monitor_vaddr_0x200000' @ 0x0000602e2000
+	59 - PageTable: 'pt_monitor_vaddr_0xffffe00000' @ 0x0000602e3000
+	60 - TCB: 'tcb_dd' @ 0x0000602e4000
+	61 - TCB: 'tcb_eth_inner' @ 0x0000602e4800
+	62 - TCB: 'tcb_eth_outer' @ 0x0000602e5000
+	63 - TCB: 'tcb_monitor' @ 0x0000602e5800
+	64 - SchedContext: 'sched_context_dd' @ 0x0000602e6000
+	65 - SchedContext: 'sched_context_eth_inner' @ 0x0000602e6100
+	66 - SchedContext: 'sched_context_eth_outer' @ 0x0000602e6200
+	67 - SchedContext: 'sched_context_monitor' @ 0x0000602e6300
+	68 - Notification: 'ntfn_dd' @ 0x0000602e6400
+	69 - Notification: 'ntfn_eth_inner' @ 0x0000602e6440
+	70 - Notification: 'ntfn_eth_outer' @ 0x0000602e6480
+	71 - Reply: 'reply_dd' @ 0x0000602e64c0
+	72 - Reply: 'reply_eth_inner' @ 0x0000602e64e0
+	73 - Reply: 'reply_eth_outer' @ 0x0000602e6500
+	74 - Reply: 'reply_monitor' @ 0x0000602e6520
+	75 - Endpoint: 'ep_fault_monitor' @ 0x0000602e6540

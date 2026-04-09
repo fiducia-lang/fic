@@ -6,8 +6,8 @@ use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
-use fic::compile::compile_c_file;
-use fic::config::init_config;
+use fic::compile::{compile_c_file, generate_image};
+use microkit_tool::sel4::Config;
 use serde::Serialize;
 
 use fic::lower::lower;
@@ -37,6 +37,8 @@ struct Cli {
 
     #[arg(long)]
     build_profile: Option<String>,
+    #[arg(long)]
+    report: Option<String>,
     #[arg(long)]
     search_path: Option<PathBuf>,
 
@@ -178,9 +180,27 @@ fn main() -> Result<()> {
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("img") => {
-            let config = init_config(
+            let sdk_env = std::env::var("MICROKIT_SDK");
+
+            let sdk_dir = match sdk_env {
+                Ok(ref value) => Path::new(value),
+                Err(err) => {
+                    println!("Could not read MICROKIT_SDK environment variable: {err}");
+                    return Ok(());
+                }
+            };
+
+            if !sdk_dir.exists() {
+                eprintln!(
+                    "Error: SDK directory '{}' does not exist.",
+                    sdk_dir.display()
+                );
+                std::process::exit(1);
+            }
+            let config = Config::from_board_profile(
                 cli.board.as_ref().unwrap(),
                 cli.build_profile.as_ref().unwrap(),
+                &sdk_dir,
             );
             let fiducia = compile(input)?;
             let _out = if let Some(path) = &cli.output {
@@ -196,15 +216,25 @@ fn main() -> Result<()> {
                     .with_extension("system")
             };
 
-            let _system = lower(config.as_ref().unwrap(), &fiducia);
+            let mut _system = lower(config.as_ref().unwrap(), &fiducia);
 
-            for pd in _system.protection_domains {
+            for pd in _system.protection_domains.as_slice() {
                 compile_c_file(
                     input.join(format!("{}.c", pd.name)).as_path(),
                     cli.board.as_ref().unwrap(),
                     cli.build_profile.as_ref().unwrap(),
                 );
             }
+            let search_paths = vec![cli.search_path.unwrap()];
+            generate_image(
+                config.as_ref().unwrap(),
+                &cli.board.unwrap(),
+                &cli.build_profile.unwrap(),
+                &mut _system,
+                search_paths,
+                &cli.output.unwrap().to_string_lossy().to_string(),
+                &cli.report.unwrap(),
+            );
         }
         /*Some("sdf") => {
             let fiducia = compile(

@@ -1,8 +1,22 @@
 //! Parser for Fiducia Program Implementation (`.fi`) files.
 //!
 //! Implements grammar rules for parsing `.fi` files, which define per-protection-domain
-//! implementations: imports of external C/Rust files, memory mappings, and (future)
-//! events and process definitions.
+//! implementations: imports of external C/Rust files, memory mappings, and a constructor
+//! block that declares global variable initialisations.
+//!
+//! # Grammar summary
+//!
+//! ```text
+//! program      ::= item*
+//! item         ::= import_decl | mapping_decl | constructor_block
+//!
+//! import_decl  ::= 'import' '"' path '"' 'as' ident ';'
+//! mapping_decl ::= label? 'Mapping' ident '(' ident (',' hex)? ',' string (',' bool)? ')' ';'
+//! constructor  ::= '()' ':' '{' assign* '}'
+//! assign       ::= ident '=' rhs ';'
+//! rhs          ::= ident '.' ('vaddr'|'paddr'|'size')   -- MappingField -> SDF setvar
+//!                | <anything up to ';'>                  -- Opaque -> runtime init only
+//! ```
 //!
 //! # Example
 //!
@@ -11,11 +25,16 @@
 //! import "eth.c" as eth;
 //! Mapping ring_buffer(ring_buffer_outer, "rw", false);
 //! Mapping packet_buffer(packet_buffer_outer, "rw");
+//! (): {
+//!     rbd = ring_buffer.vaddr;
+//!     tbd = ring_buffer.vaddr + OFFSET; // Opaque — not a setvar
+//! }
 //! "#;
 //!
 //! let program = fic::parser::parse_program(input).unwrap();
 //! assert_eq!(program.imports.len(), 1);
 //! assert_eq!(program.mappings.len(), 2);
+//! assert_eq!(program.constructor.len(), 2);
 //! ```
 
 use std::path::PathBuf;
@@ -24,8 +43,9 @@ use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
 use winnow::combinator::{eof, seq, terminated};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
+use winnow::token;
 
-use super::ast::{Import, MappingDecl, Program};
+use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
 use super::datatypes::{Address, Permission};
 use super::infoflow::security_label;
 use super::lexer::keyword;
@@ -105,6 +125,85 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 }
 
 // ============================================================================
+// Constructor Block Parser
+// ============================================================================
+
+/// Parse the field suffix of a mapping access: `.vaddr`, `.paddr`, or `.size`.
+fn var_field<'i>(input: &mut &'i str) -> PResult<VarField> {
+    preceded(
+        ('.', ws),
+        alt((
+            "vaddr".value(VarField::Vaddr),
+            "paddr".value(VarField::Paddr),
+            "size".value(VarField::Size),
+        )),
+    )
+    .parse_next(input)
+}
+
+/// Parse the RHS of a constructor assignment.
+///
+/// Classifies as `MappingField` only when the RHS is exactly `name.field`
+/// with nothing between the field and the terminating `;`. Any expression
+/// that continues beyond the field (e.g. `ring_buffer.vaddr + offset`) is
+/// classified as `Opaque` and consumed verbatim up to `;`.
+fn assign_rhs<'i>(input: &mut &'i str) -> PResult<AssignRhs> {
+    use winnow::combinator::{peek, terminated as term};
+    alt((
+        // MappingField only if followed immediately by optional ws then ';'
+        term(
+            seq!(AssignRhs::MappingField {
+                mapping: identifier,
+                field: var_field,
+            }),
+            (ws, peek(';')),
+        ),
+        // Opaque: consume until ';' (exclusive), ignore the content.
+        token::take_till(0.., |c| c == ';').value(AssignRhs::Opaque),
+    ))
+    .parse_next(input)
+}
+
+/// Parse one assignment statement: `var = rhs ;`
+fn constructor_assign<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<ConstructorAssign> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let (var, _, rhs) = (
+            identifier,
+            (ws, '=', ws),
+            cut_err(assign_rhs).context(StrContext::Label("assignment right-hand side")),
+        )
+            .parse_next(input)?;
+        cut_err((ws, ';'))
+            .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
+            .parse_next(input)?;
+        let end = full_input.len() - input.len();
+        Ok(ConstructorAssign {
+            var,
+            rhs,
+            span: start..end,
+        })
+    }
+}
+
+/// Parse the full `(): { assign* }` constructor block.
+fn constructor_block<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<ConstructorAssign>> + 'i {
+    move |input: &mut &'i str| {
+        let _ = (ws, "()", ws, ':', ws, '{', ws).parse_next(input)?;
+        let assigns: Vec<ConstructorAssign> =
+            repeat(0.., delimited(ws, constructor_assign(full_input), ws)).parse_next(input)?;
+        cut_err('}')
+            .context(StrContext::Expected(StrContextValue::CharLiteral('}')))
+            .parse_next(input)?;
+        Ok(assigns)
+    }
+}
+
+// ============================================================================
 // Program Item Parser
 // ============================================================================
 
@@ -112,6 +211,7 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
+    Constructor(Vec<ConstructorAssign>),
 }
 
 /// Parse a single program item
@@ -122,6 +222,7 @@ fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
             alt((
                 import_decl.map(ProgramItem::Import),
                 mapping_decl(full_input).map(ProgramItem::Mapping),
+                constructor_block(full_input).map(ProgramItem::Constructor),
             ))
             .context(StrContext::Label("program item")),
             ws,
@@ -141,16 +242,19 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
         .map(|items: Vec<ProgramItem>| {
             let mut imports = Vec::new();
             let mut mappings = Vec::new();
+            let mut constructor = Vec::new();
             for item in items {
                 match item {
                     ProgramItem::Import(i) => imports.push(i),
                     ProgramItem::Mapping(m) => mappings.push(m),
+                    ProgramItem::Constructor(assigns) => constructor.extend(assigns),
                 }
             }
             Program {
                 imports,
                 mappings,
                 vars: Vec::new(),
+                constructor,
                 filename: String::new(),
             }
         })
@@ -177,6 +281,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut remaining: &str = input;
     let mut imports = Vec::new();
     let mut mappings = Vec::new();
+    let mut constructor = Vec::new();
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
@@ -187,6 +292,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
             Ok(item) => match item {
                 ProgramItem::Import(i) => imports.push(i),
                 ProgramItem::Mapping(m) => mappings.push(m),
+                ProgramItem::Constructor(assigns) => constructor.extend(assigns),
             },
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
@@ -226,6 +332,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
             imports,
             mappings,
             vars: Vec::new(),
+            constructor,
             filename: String::new(),
         })
     } else {
@@ -239,6 +346,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
 
 #[cfg(test)]
 mod tests {
+    use crate::parser::ast::{AssignRhs, VarField};
     use crate::parser::SecurityLabel;
 
     use super::*;
@@ -432,6 +540,74 @@ Mapping default(other_region, "rw");
     }
 
     #[test]
+    fn test_parse_constructor_mapping_fields() {
+        let input = r#"
+Mapping ring_buffer(mr1, 0x1000, "rw");
+(): {
+    rbd = ring_buffer.vaddr;
+    sz  = ring_buffer.size;
+    pa  = ring_buffer.paddr;
+}
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.constructor.len(), 3);
+        assert_eq!(result.constructor[0].var, "rbd");
+        assert!(matches!(
+            &result.constructor[0].rhs,
+            AssignRhs::MappingField { mapping, field: VarField::Vaddr }
+            if mapping == "ring_buffer"
+        ));
+        assert!(matches!(
+            &result.constructor[1].rhs,
+            AssignRhs::MappingField {
+                field: VarField::Size,
+                ..
+            }
+        ));
+        assert!(matches!(
+            &result.constructor[2].rhs,
+            AssignRhs::MappingField {
+                field: VarField::Paddr,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_parse_constructor_opaque_rhs() {
+        let input = r#"
+Mapping ring_buffer(mr1, 0x1000, "rw");
+(): {
+    tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT);
+}
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.constructor.len(), 1);
+        assert!(matches!(&result.constructor[0].rhs, AssignRhs::Opaque));
+    }
+
+    #[test]
+    fn test_parse_constructor_empty_block() {
+        let input = r#"(): {}"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.constructor.len(), 0);
+    }
+
+    #[test]
+    fn test_parse_constructor_with_comments() {
+        let input = r#"
+(): {
+    eth = eth_reg.vaddr; // interrupt register
+    rbd = buf.vaddr;     /* receive descriptor */
+}
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.constructor.len(), 2);
+        assert_eq!(result.constructor[0].var, "eth");
+        assert_eq!(result.constructor[1].var, "rbd");
+    }
+
+    #[test]
     fn test_parse_imports_and_mappings_interleaved() {
         // Imports and mappings can be in any order
         let input = r#"
@@ -451,5 +627,39 @@ Mapping m2(r2, "r");
         let result = mapping_decl(input)(&mut remaining).unwrap();
         assert_eq!(result.name, "ring_buffer_outer");
         assert_eq!(result.mem_region, "memory_region_1");
+    }
+
+    /// Parse all `.fi` fixture files in `tests/` and verify they parse without errors.
+    #[test]
+    fn test_all_fi_fixtures_parse() {
+        use std::fs;
+        use std::path::Path;
+
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        for entry in fs::read_dir(&dir).expect("failed to read tests/") {
+            let path = entry.unwrap().path();
+            if path.extension().map_or(false, |e| e == "fi") {
+                let src = fs::read_to_string(&path)
+                    .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+                let result = parse(&src);
+                assert!(
+                    result.is_ok(),
+                    "{}: {}",
+                    path.display(),
+                    result
+                        .unwrap_err()
+                        .iter()
+                        .map(|diag| diag.to_string())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                );
+                let prog = result.unwrap();
+                assert!(
+                    prog.imports.len() + prog.mappings.len() > 0,
+                    "{}: no imports or mappings",
+                    path.display()
+                );
+            }
+        }
     }
 }

@@ -659,4 +659,37 @@ ProtectionDomain pd2(200);
         let errors = result.unwrap_err();
         assert!(errors[0].to_string().contains("not aligned to page size"));
     }
+
+    /// Parse all `.fis` fixture files in `tests/` and verify they parse without errors.
+    #[test]
+    fn test_all_fis_fixtures_parse() {
+        use std::fs;
+        use std::path::Path;
+
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        for entry in fs::read_dir(&dir).expect("failed to read tests/") {
+            let path = entry.unwrap().path();
+            if path.extension().map_or(false, |e| e == "fis") {
+                let src = fs::read_to_string(&path)
+                    .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+                let result = parse(&src);
+                assert!(
+                    result.is_ok(),
+                    "{}: {}",
+                    path.display(),
+                    result
+                        .unwrap_err()
+                        .iter()
+                        .map(|diag| diag.to_string())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                );
+                assert!(
+                    !result.unwrap().declarations.is_empty(),
+                    "{}: no declarations",
+                    path.display()
+                );
+            }
+        }
+    }
 }

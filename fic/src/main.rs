@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use fic::lower::lower;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
+use fic::resolve::resolve;
 use fic::typecheck::typecheck;
 use fic::validate::validate;
 //use fic::xml::write_system_xml;
@@ -128,9 +129,12 @@ fn parse(dir: &Path) -> Result<Fiducia> {
     Ok(Fiducia { system, programs })
 }
 
-/// Full compilation pipeline: parse → validate → typecheck.
+/// Full compilation pipeline: parse → resolve → validate → typecheck.
 fn compile(dir: &Path) -> Result<Fiducia> {
     let mut fiducia = parse(dir)?;
+
+    resolve(&fiducia.programs)?;
+    eprintln!("  \u{2713} Resolved names");
 
     validate(&fiducia.system, &mut fiducia.programs)?;
     eprintln!("  \u{2713} Validated cross-references");

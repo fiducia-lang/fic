@@ -219,6 +219,8 @@ pub struct Program {
     pub mappings: Vec<MappingDecl>,
     /// Global variable declarations.
     pub vars: Vec<VarDecl>,
+    /// Assignments in the `(): { ... }` constructor block.
+    pub constructor: Vec<ConstructorAssign>,
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
@@ -282,4 +284,64 @@ pub struct VarDecl {
     pub type_name: Type,
     /// The variable's name.
     pub var_name: String,
+}
+
+/// Which field of a mapping is referenced in a constructor assignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum VarField {
+    /// Virtual base address of the mapping.
+    Vaddr,
+    /// Physical base address of the underlying memory region.
+    Paddr,
+    /// Size in bytes of the underlying memory region.
+    Size,
+}
+
+/// Right-hand side of a constructor assignment.
+#[derive(Debug, Clone, Serialize)]
+pub enum AssignRhs {
+    /// `mapping_name.vaddr` / `.paddr` / `.size` — lowered to a SDF `setvar`.
+    MappingField {
+        /// Name of the mapping being accessed.
+        mapping: String,
+        /// Which address/size field is referenced.
+        field: VarField,
+    },
+    /// Complex or unrecognised expression — parsed but not lowered.
+    Opaque,
+}
+
+/// One assignment inside the `(): { ... }` constructor block.
+///
+/// Syntax: `var = mapping.vaddr;`
+///
+/// Assignments whose RHS is a direct mapping field (`vaddr`, `paddr`, `size`)
+/// are lowered to SDF [`setvar`] entries so the Microkit loader can patch the
+/// named ELF symbol at boot time.  All other assignments (e.g. arithmetic
+/// expressions) are captured as [`AssignRhs::Opaque`] and remain as runtime
+/// initialisation code in the generated C/Rust implementation.
+///
+/// [`setvar`]: https://trustworthy.systems/projects/microkit/manual.html
+///
+/// # Example
+///
+/// ```
+/// let prog = fic::parser::parse_program(r#"
+/// Mapping reg(mr, 0x1000, "rw");
+/// (): {
+///     base = reg.vaddr;
+///     sz   = reg.size;
+/// }
+/// "#).unwrap();
+/// assert_eq!(prog.constructor.len(), 2);
+/// assert_eq!(prog.constructor[0].var, "base");
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct ConstructorAssign {
+    /// ELF symbol name to patch.
+    pub var: String,
+    /// Right-hand side expression.
+    pub rhs: AssignRhs,
+    /// Byte span of this statement in the source.
+    pub span: Range<usize>,
 }

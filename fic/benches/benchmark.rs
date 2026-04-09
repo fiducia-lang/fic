@@ -1,4 +1,5 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use fic::config::init_config;
 use fic::lower::lower;
 use fic::parser::{parse_program, parse_system, Fiducia, PdProgram};
 use fic::typecheck::typecheck;

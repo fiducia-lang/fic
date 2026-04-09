@@ -1,8 +1,8 @@
 [package]
 name = "fic"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.92"
 authors = ["Fiducia Lang Contributors"]
 description = "Fiducia language compiler for seL4 Microkit systems"
 license = "MIT"

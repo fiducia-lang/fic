@@ -47,7 +47,7 @@ impl Address {
     /// assert!(!unaligned.is_aligned(PageSize::Small));
     /// ```
     pub fn is_aligned(&self, page_size: PageSize) -> bool {
-        self.0 % page_size.value() == 0
+        self.0.is_multiple_of(page_size.value())
     }
 
     /// Format as hex with underscore grouping every 3 digits: `0x3_000_000`.
@@ -56,7 +56,7 @@ impl Address {
         let chars: Vec<char> = hex.chars().collect();
         let mut result = String::new();
         for (i, ch) in chars.iter().enumerate() {
-            if i > 0 && (chars.len() - i) % 3 == 0 {
+            if i > 0 && (chars.len() - i).is_multiple_of(3) {
                 result.push('_');
             }
             result.push(*ch);

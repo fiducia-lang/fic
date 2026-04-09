@@ -22,6 +22,7 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
 
     let cpu = match board.as_str() {
         "qemu_virt_aarch64" => "cortex-a53",
+        "kria_k26" => "cortex-a53",
         _ => "",
     };
 

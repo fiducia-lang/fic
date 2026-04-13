@@ -116,16 +116,15 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
                      </TR>"
                 )?;
 
-                // Content row: region name + perms inside the coloured box
+                // Content row: region name inside the coloured box
                 write!(
                     out,
                     "<TR>\
                      <TD WIDTH=\"60\"></TD>\
                      <TD PORT=\"{port}\" BGCOLOR=\"{bgcolor}\" ALIGN=\"LEFT\" CELLPADDING=\"4\">\
-                     <B>{}</B>  <FONT COLOR=\"#555555\">{}</FONT></TD>\
+                     <B>{}</B></TD>\
                      </TR>",
                     mapping.mem_region,
-                    mapping.perms.as_str(),
                 )?;
             }
 

@@ -76,7 +76,7 @@ impl VAddrAllocator {
     pub fn allocate(&mut self, size: u64, alignment: u64) -> Option<u64> {
         loop {
             // Align current address
-            if self.current_addr % alignment != 0 {
+            if !self.current_addr.is_multiple_of(alignment) {
                 self.current_addr = ((self.current_addr / alignment) + 1) * alignment;
             }
 

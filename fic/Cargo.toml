@@ -1,8 +1,8 @@
 [package]
 name = "fic"
-version = "1.1.1"
+version = "1.1.2"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.92"
 authors = ["Fiducia Lang Contributors"]
 description = "Fiducia language compiler for seL4 Microkit systems"
 license = "MIT"
@@ -31,7 +31,7 @@ annotate-snippets = "0.12"
 tower-lsp = { version = "0.20", optional = true }
 tokio = { version = "1", features = ["io-std", "rt-multi-thread", "macros"], optional = true }
 dashmap = { version = "6", optional = true }
-microkit-tool = { git = "https://github.com/sfulham/microkit", rev = "060d1f2a1fd479ef21d680e559039cfde8204351"}
+microkit-tool = { git = "https://github.com/sfulham/microkit", rev = "59098c7c857d7025acbf4c5f6c28e9e6fd82ba8b"}
 
 [dev-dependencies]
 criterion = "0.5"

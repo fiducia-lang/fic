@@ -24,9 +24,20 @@ nix build
 # OR
 cargo build
 
-# Run Linters and Formatters
+# Build, lint, test and check formatting (runs everything)
 nix flake check
 ```
+
+### `cargo build` vs `nix build`
+
+| | `cargo build` | `nix build` |
+|---|---|---|
+| **What it builds** | `fic` Rust crate only | `fic` Rust crate only |
+| **Microkit SDK** | Must be installed separately | Fetched and pinned automatically by Nix |
+| **Reproducibility** | Depends on your local environment | Fully hermetic — same result on any machine |
+| **When to use** | Day-to-day development | Releases, onboarding without manual SDK setup |
+
+Neither command builds the Microkit SDK from source — Nix fetches a pinned pre-built binary and exposes it via `$MICROKIT_SDK`. See [issue #71](https://github.com/fiducia-lang/fiducia-lang/issues/71) for the plan to build from source when we fork Microkit.
 
 ## Development Workflow
 
@@ -69,7 +80,6 @@ cargo update
 ```bash
 # Use cargo run
 cargo run -- tests/datadiode/
-cargo run -- tests/datadiode/ --emit=sdf
 cargo run -- tests/datadiode/ --emit=ast
 
 # Or use fic after installing
@@ -80,38 +90,71 @@ fic tests/datadiode/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o dat
 
 ## Testing
 
+Tests are split into two tiers depending on whether `MICROKIT_SDK` is available.
+
+### Unit tests (no SDK required)
+
 ```bash
-# Run all tests
+# Run all unit tests (excludes integration tests)
+cargo test --lib
+
+# Run a specific module
+cargo test parser::program::tests
+cargo test resolve::tests
+cargo test validate::tests
+```
+
+### Integration tests
+
+Integration tests live in `tests/integration.rs`. Most run without the SDK; the
+5 lower-pass tests are marked `#[ignore]` and only run when the SDK is present.
+
+```bash
+# Run integration tests — lower tests shown as "ignored"
+cargo test --test integration
+
+# Run all integration tests including lower tests (requires MICROKIT_SDK)
+MICROKIT_SDK=/path/to/sdk cargo test --test integration -- --include-ignored
+```
+
+### Run everything
+
+```bash
+# All unit + integration tests (lower tests skipped without SDK)
 cargo test
 
-# Show println! output from tests
-cargo test -- --nocapture
-
-# Show test names as they run
-cargo test -- --test-threads=1 --nocapture
-
-# Run specific test modules
-cargo test --test integration      # Integration tests
-cargo test lower::tests            # Lowering tests
-cargo test sdf::tests              # SDF tests
-cargo test parser::program::tests  # Parser unit tests
+# All tests including lower tests
+MICROKIT_SDK=/path/to/sdk cargo test -- --include-ignored
 ```
 
-## Benchmarking
+### `nix flake check` vs `nix build`
 
-```bash
-# Run all benchmarks (time + peak heap memory)
-cargo bench
+`nix flake check` is the single command that validates everything — it is a
+strict superset of `nix build`:
 
-# Run a specific benchmark
-cargo bench -- "parse .fis"
-cargo bench -- "validate"
+| | `nix flake check` | `nix build` |
+|---|---|---|
+| **clippy** | ✓ | ✗ |
+| **rustfmt** | ✓ | ✗ |
+| **doc** | ✓ | ✗ |
+| **integration tests** | ✓ (with SDK) | ✗ |
+| **produces `fic` binary** | ✓ | ✓ |
 
-# Compare against a previous run (criterion tracks history automatically)
-cargo bench
-```
+`packages.default` is included in `checks` (standard crane pattern), so the
+binary is built and linked as part of `nix flake check`. Use `nix build` only
+when you want just the artifact without running all checks.
 
-Benchmarks use [criterion](https://docs.rs/criterion) for statistical timing and a tracking global allocator for peak heap measurement. Results are printed to stdout and HTML reports are saved to `target/criterion/`.
+### CI
+
+| Job | Command | SDK needed |
+|-----|---------|-----------|
+| `cargo` (fast, ~30s) | `cargo test --lib` + clippy + fmt | No |
+| `nix` (full, ~5min) | `nix flake check` | Yes (injected by nix) |
+
+The cargo job runs first; the nix job only starts if cargo passes. The nix
+`integration-tests` check runs `cargo test --test integration -- --include-ignored`
+with `MICROKIT_SDK` set, so the lower tests are always exercised in CI.
+
 
 ## Code Quality
 
@@ -253,6 +296,7 @@ fic/
 │   │   ├── system.rs       # Grammar rules for .fis files
 │   │   ├── program.rs      # Grammar rules for .fi files
 │   │   └── allocator.rs    # Virtual address and channel ID allocators
+│   ├── resolve.rs          # Name resolution pass (duplicate/clash detection)
 │   ├── validate.rs         # Cross-reference and semantic validation
 │   ├── typecheck.rs        # Information flow type checking pass
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
@@ -262,7 +306,7 @@ fic/
 ├── benches/
 │   └── benchmark.rs        # Criterion benchmarks (time + memory)
 ├── tests/
-│   ├── integration.rs      # Parser integration tests
+│   ├── integration.rs      # Integration tests (parser, CLI, lower pass)
 │   ├── system_1.fis        # Test fixture for .fis parser
 │   ├── program_1.fi        # Test fixture for .fi parser
 │   └── datadiode/          # Test fixture for project-level parsing

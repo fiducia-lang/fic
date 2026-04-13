@@ -57,10 +57,15 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     for decl in &fiducia.system.declarations {
         match decl {
             Declaration::MemoryRegion(mr) => {
-                lower_memory_region(config, &mut system_description, mr);
+                lower_memory_region(&mut system_description, mr);
             }
             Declaration::ProtectionDomain(pd) => {
-                lower_protection_domain(&mut system_description, &mut channel_id_allocator, pd);
+                lower_protection_domain(
+                    config,
+                    &mut system_description,
+                    &mut channel_id_allocator,
+                    pd,
+                );
             }
             Declaration::Channel(ch) => {
                 lower_channel(&mut system_description, &mut channel_id_allocator, ch);
@@ -80,28 +85,25 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     system_description
 }
 
-fn lower_memory_region(
-    config: &Config,
-    system_description: &mut SystemDescription,
-    decl: &MemoryRegionDecl,
-) {
+fn lower_memory_region(system_description: &mut SystemDescription, decl: &MemoryRegionDecl) {
     let phys_addr = match decl.phys_addr {
         Some(a) => SysMemoryRegionPaddr::Specified(a.value()),
         None => SysMemoryRegionPaddr::Unspecified,
     };
     let mr = SysMemoryRegion::new(
-        config,
         decl.name.clone(),
         decl.size.value(),
-        Some((decl.page_size as u64).into()),
+        (decl.page_size as u64).into(),
+        false,
         phys_addr,
-        None,
         microkit_tool::sdf::SysMemoryRegionKind::User,
-    );
+    )
+    .unwrap();
     system_description.memory_regions.push(mr);
 }
 
 fn lower_protection_domain(
+    config: &Config,
     sdf: &mut SystemDescription,
     allocator: &mut ChannelIdAllocator,
     decl: &ProtectionDomainDecl,
@@ -124,6 +126,7 @@ fn lower_protection_domain(
     }
 
     let pd = ProtectionDomain::new(
+        config,
         None,
         decl.name.clone(),
         decl.priority,
@@ -142,9 +145,8 @@ fn lower_protection_domain(
         Vec::new(),
         false,
         None,
-        None,
-        None,
-    );
+    )
+    .unwrap();
 
     sdf.protection_domains.push(pd);
 }
@@ -309,127 +311,108 @@ pub fn lower_ir(fiducia: &Fiducia) -> SDF {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        config::init_config,
-        parser::{parse_program, parse_system},
-        validate::validate,
-    };
+    use crate::config::init_config;
+    use crate::parser::ast::Fiducia;
+    use crate::parser::{parse_program, parse_system};
+    use crate::validate::validate;
+
+    fn config() -> Config {
+        init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap()
+    }
 
     #[test]
     #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_memory_region() {
-        // Format: secLabel? MemoryRegion name(size (,pagesize)? (, physAddr)?);
-        // Size 0xa000 with default page_size (0x1000) = 10 pages
-        let input = "Low MemoryRegion mr1(0x1000);";
-        let program = parse_system(input).unwrap();
-        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let config = config();
+        let system = parse_system("Low MemoryRegion mr1(0x1000);").unwrap();
         let fiducia = Fiducia {
-            system: program,
+            system,
             programs: Vec::new(),
         };
-        let system = lower(&config, &fiducia);
+        let sdf = lower(&config, &fiducia);
 
-        assert_eq!(system.memory_regions.len(), 1);
-        assert_eq!(system.memory_regions[0].name, "mr1");
-        assert_eq!(system.memory_regions[0].page_count, 1);
+        assert_eq!(sdf.memory_regions.len(), 1);
+        assert_eq!(sdf.memory_regions[0].name, "mr1");
+        assert_eq!(sdf.memory_regions[0].page_count, 1);
     }
 
     #[test]
     #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_protection_domain() {
-        // Format: ProtectionDomain name(priority, irq, budget, period);
-        let input = "ProtectionDomain pd1(100, 32, 1000, 100000);";
-        let program = parse_system(input).unwrap();
-        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let config = config();
+        let system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);").unwrap();
         let fiducia = Fiducia {
-            system: program,
+            system,
             programs: Vec::new(),
         };
-        let system = lower(&config, &fiducia);
+        let sdf = lower(&config, &fiducia);
 
-        assert_eq!(system.protection_domains.len(), 1);
-        assert_eq!(system.protection_domains[0].name, "pd1");
-        assert_eq!(system.protection_domains[0].priority, 100);
-        assert_eq!(system.protection_domains[0].budget, 1000);
-        assert_eq!(system.protection_domains[0].period, 100000);
+        assert_eq!(sdf.protection_domains.len(), 1);
+        assert_eq!(sdf.protection_domains[0].name, "pd1");
+        assert_eq!(sdf.protection_domains[0].priority, 100);
+        assert_eq!(sdf.protection_domains[0].budget, 1000);
+        assert_eq!(sdf.protection_domains[0].period, 100000);
     }
 
     #[test]
     #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_channel() {
-        let input = r#"
-ProtectionDomain pd1(100);
-ProtectionDomain pd2(200);
-Chan ch1 = pd1 <-> pd2;
-"#;
-        let program = parse_system(input).unwrap();
-        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let config = config();
+        let system = parse_system(
+            "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nChan ch1 = pd1 <-> pd2;",
+        )
+        .unwrap();
         let fiducia = Fiducia {
-            system: program,
+            system,
             programs: Vec::new(),
         };
-        let system = lower(&config, &fiducia);
+        let sdf = lower(&config, &fiducia);
 
-        assert_eq!(system.protection_domains.len(), 2);
-        assert_eq!(system.channels.len(), 1);
-        assert_eq!(system.channels[0].end_a.pd, 0);
-        assert_eq!(system.channels[0].end_b.pd, 1);
+        assert_eq!(sdf.protection_domains.len(), 2);
+        assert_eq!(sdf.channels.len(), 1);
+        assert_eq!(sdf.channels[0].end_a.pd, 0);
+        assert_eq!(sdf.channels[0].end_b.pd, 1);
     }
 
     #[test]
     #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_sync_channel() {
-        let input = r#"
-ProtectionDomain pd1(100);
-ProtectionDomain pd2(200);
-Sync Chan ch1 = pd1 --> pd2;
-"#;
-        let program = parse_system(input).unwrap();
-        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+        let config = config();
+        let system = parse_system(
+            "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nSync Chan ch1 = pd1 --> pd2;",
+        )
+        .unwrap();
         let fiducia = Fiducia {
-            system: program,
+            system,
             programs: Vec::new(),
         };
-        let system = lower(&config, &fiducia);
+        let sdf = lower(&config, &fiducia);
 
-        assert_eq!(system.channels.len(), 1);
-        assert!(
-            system.channels[0].end_a.pp,
-            "Sync channel should have pp=true"
-        );
-        assert!(
-            system.channels[0].end_b.pp,
-            "Sync channel should have pp=true"
-        );
+        assert_eq!(sdf.channels.len(), 1);
+        assert!(sdf.channels[0].end_a.pp, "Sync channel should have pp=true");
+        assert!(sdf.channels[0].end_b.pp, "Sync channel should have pp=true");
     }
 
     #[test]
     #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_memory_mapping() {
-        let input = r#"
-ProtectionDomain pd1(100, 32, 1000, 100000);
-Low MemoryRegion mr1(0x1000);
-"#;
-        let pd_input = r#"Low Mapping buffer(mr1, "rw", false);"#;
-        let program = parse_system(input).unwrap();
-        let pd_program = parse_program(pd_input).unwrap();
-        let config = init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
-        let mut programs = Vec::new();
-        programs.push(PdProgram {
+        let config = config();
+        let system = parse_system(
+            "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
+        )
+        .unwrap();
+        let pd_program = parse_program(r#"Low Mapping buffer(mr1, "rw", false);"#).unwrap();
+        let mut programs = vec![crate::parser::ast::PdProgram {
             pd_name: "pd1".to_string(),
             program: pd_program,
-        });
-        let _ = validate(&program, &mut programs);
-        let fiducia = Fiducia {
-            system: program,
-            programs,
-        };
-        let system = lower(&config, &fiducia);
+        }];
+        let _ = validate(&system, &mut programs);
+        let fiducia = Fiducia { system, programs };
+        let sdf = lower(&config, &fiducia);
 
-        assert_eq!(system.protection_domains.len(), 1);
-        assert_eq!(system.protection_domains[0].maps.len(), 1);
-        assert_eq!(system.protection_domains[0].maps[0].mr, "mr1".to_string());
-        assert_eq!(system.protection_domains[0].maps[0].cached, false);
-        assert_eq!(system.protection_domains[0].maps[0].perms, 0b11);
+        assert_eq!(sdf.protection_domains[0].maps.len(), 1);
+        assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
+        assert!(!sdf.protection_domains[0].maps[0].cached);
+        assert_eq!(sdf.protection_domains[0].maps[0].perms, 0b11);
     }
 }

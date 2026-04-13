@@ -181,6 +181,7 @@ when you want just the artifact without running all checks.
 
 The cargo job downloads the Microkit SDK 2.1.0 and runs the full test suite
 (lib + integration + doctests). The nix job only starts if cargo passes.
+`test_emit_img` is skipped in both jobs (`#[ignore]`) until #74 is implemented.
 
 
 ## Code Quality

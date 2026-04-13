@@ -112,7 +112,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
                     "<TR>\
                      <TD ALIGN=\"RIGHT\" VALIGN=\"BOTTOM\" CELLPADDING=\"1\">\
                      <FONT COLOR=\"#555555\" POINT-SIZE=\"8\">{top_label}</FONT></TD>\
-                     <TD BGCOLOR=\"#bbbbbb\" HEIGHT=\"1\" WIDTH=\"120\" CELLPADDING=\"0\"></TD>\
+                     <TD BORDER=\"1\" SIDES=\"T\" WIDTH=\"120\" CELLPADDING=\"0\"></TD>\
                      </TR>"
                 )?;
 
@@ -137,7 +137,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
                     "<TR>\
                      <TD ALIGN=\"RIGHT\" VALIGN=\"TOP\" CELLPADDING=\"1\">\
                      <FONT COLOR=\"#555555\" POINT-SIZE=\"8\">{bottom_label}</FONT></TD>\
-                     <TD BGCOLOR=\"#bbbbbb\" HEIGHT=\"1\" CELLPADDING=\"0\"></TD>\
+                     <TD BORDER=\"1\" SIDES=\"T\" CELLPADDING=\"0\"></TD>\
                      </TR>"
                 )?;
             }

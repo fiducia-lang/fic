@@ -1,10 +1,10 @@
 //! Integration tests requiring external dependencies (compiled `fic` binary).
 //!
 //! CLI tests invoke `fic` via `CARGO_BIN_EXE_fic`. Tests that require
-//! `MICROKIT_SDK` (e.g. `--emit=img`) are marked `#[ignore]` and run via
-//! `nix flake check` or `MICROKIT_SDK=/path cargo test -- --include-ignored`.
+//! `MICROKIT_SDK` and an unfinished feature (e.g. `--emit=img`) are marked
+//! `#[ignore]`; CI downloads the SDK automatically for all other tests.
 //!
-//! Lower-pass tests live in `src/lower.rs` (same `#[ignore]` convention).
+//! Lower-pass tests live in `src/lower.rs` and run with `MICROKIT_SDK` set.
 //!
 //! Pure parser/validator logic lives in unit tests inside the respective
 //! source modules (`parser/program.rs`, `parser/system.rs`, etc.).
@@ -119,7 +119,7 @@ fn test_emit_ir_xml() {
 /// Currently only verifies the pipeline succeeds (parse → validate → typecheck → lower).
 /// File output is not yet implemented (see issue #74).
 #[test]
-#[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
+#[ignore = "requires MICROKIT_SDK and --emit=img to be fully implemented (issue #74)"]
 fn test_emit_img() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");

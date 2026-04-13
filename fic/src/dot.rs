@@ -29,6 +29,14 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
             .extend(prog.program.mappings.iter());
     }
 
+    // Build a map of mr_name -> size (bytes) for vaddr range display
+    let mut mr_sizes: HashMap<&str, u64> = HashMap::new();
+    for decl in &fiducia.system.declarations {
+        if let Declaration::MemoryRegion(mr) = decl {
+            mr_sizes.insert(mr.name.as_str(), mr.size.value());
+        }
+    }
+
     writeln!(out, "digraph fiducia {{")?;
     writeln!(out, "    rankdir=LR;")?;
     writeln!(
@@ -70,34 +78,68 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
             write!(
                 out,
                 "    {:?} [shape=plain, label=<\
-                 <TABLE BORDER=\"1\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"4\">",
+                 <TABLE BORDER=\"0\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"0\">",
                 pd.name
             )?;
 
-            // Header row
+            // Header row (spans both columns)
             write!(
                 out,
-                "<TR><TD COLSPAN=\"3\" BGCOLOR=\"#4a90d9\" ALIGN=\"CENTER\">\
+                "<TR><TD COLSPAN=\"2\" BGCOLOR=\"#4a90d9\" ALIGN=\"CENTER\" CELLPADDING=\"4\">\
                  <FONT COLOR=\"white\"><B>{}</B>  pri={}</FONT></TD></TR>",
                 pd.name, pd.priority
             )?;
 
-            // One row per mapping, highest vaddr first
+            // Memory-map style: boundary rows interleaved with content rows.
+            // Left col = address label; right col = region box.
+            // Layout per region (sorted high→low):
+            //   boundary row  (end vaddr)
+            //   content  row  (region name + perms, PORT here)
+            // followed by one final boundary row (start vaddr of lowest region).
             for (i, mapping) in sorted.iter().enumerate() {
                 let bgcolor = if i % 2 == 0 { "#eaf4fb" } else { "#d0e8f5" };
                 let port = mapping_port(&pd.name, mapping.mem_region.as_str());
-                let vaddr_str = mapping
-                    .vaddr
-                    .map_or("auto".to_string(), |a| format!("{a:#x}"));
+                let mr_size = mr_sizes
+                    .get(mapping.mem_region.as_str())
+                    .copied()
+                    .unwrap_or(0);
+
+                // Boundary line: address = vaddr + size (top of this region)
+                let top_addr = mapping.vaddr.map(|v| format!("{:#x}", v.value() + mr_size));
+                let top_label = top_addr.as_deref().unwrap_or("");
                 write!(
                     out,
                     "<TR>\
-                     <TD PORT=\"{port}\" BGCOLOR=\"{bgcolor}\" ALIGN=\"LEFT\">{vaddr_str}</TD>\
-                     <TD BGCOLOR=\"{bgcolor}\" ALIGN=\"LEFT\">{}</TD>\
-                     <TD BGCOLOR=\"{bgcolor}\" ALIGN=\"LEFT\">{}</TD>\
+                     <TD ALIGN=\"RIGHT\" VALIGN=\"BOTTOM\" CELLPADDING=\"1\">\
+                     <FONT COLOR=\"#555555\" POINT-SIZE=\"8\">{top_label}</FONT></TD>\
+                     <TD BGCOLOR=\"#bbbbbb\" HEIGHT=\"1\" WIDTH=\"120\" CELLPADDING=\"0\"></TD>\
+                     </TR>"
+                )?;
+
+                // Content row: region name + perms inside the coloured box
+                write!(
+                    out,
+                    "<TR>\
+                     <TD WIDTH=\"60\"></TD>\
+                     <TD PORT=\"{port}\" BGCOLOR=\"{bgcolor}\" ALIGN=\"LEFT\" CELLPADDING=\"4\">\
+                     <B>{}</B>  <FONT COLOR=\"#555555\">{}</FONT></TD>\
                      </TR>",
                     mapping.mem_region,
                     mapping.perms.as_str(),
+                )?;
+            }
+
+            // Final boundary row: vaddr of the lowest mapping
+            if let Some(last) = sorted.last() {
+                let bottom = last.vaddr.map(|v| format!("{:#x}", v.value()));
+                let bottom_label = bottom.as_deref().unwrap_or("");
+                write!(
+                    out,
+                    "<TR>\
+                     <TD ALIGN=\"RIGHT\" VALIGN=\"TOP\" CELLPADDING=\"1\">\
+                     <FONT COLOR=\"#555555\" POINT-SIZE=\"8\">{bottom_label}</FONT></TD>\
+                     <TD BGCOLOR=\"#bbbbbb\" HEIGHT=\"1\" CELLPADDING=\"0\"></TD>\
+                     </TR>"
                 )?;
             }
 

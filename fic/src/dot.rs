@@ -41,7 +41,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
     writeln!(out, "    rankdir=LR;")?;
     writeln!(
         out,
-        "    graph [fontname=\"Helvetica\", splines=polyline, ranksep=1.5, nodesep=0.6, ordering=\"out\"];"
+        "    graph [fontname=\"Helvetica\", splines=line, ranksep=1.5, nodesep=0.6];"
     )?;
     writeln!(out, "    node  [fontname=\"Helvetica\", fontsize=11];")?;
     writeln!(out, "    edge  [fontname=\"Helvetica\", fontsize=9];")?;

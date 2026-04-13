@@ -9,6 +9,7 @@ use clap::{CommandFactory, Parser as ClapParser};
 use fic::config::init_config;
 use serde::Serialize;
 
+use fic::dot::write_dot;
 use fic::lower::{lower, lower_ir};
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::resolve::resolve;
@@ -198,6 +199,23 @@ fn main() -> Result<()> {
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} IR written to {}", out.display());
         }
+        Some("dot") => {
+            let fiducia = compile(input)?;
+            let out = if let Some(path) = &cli.output {
+                path.clone()
+            } else {
+                input
+                    .join(
+                        input
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("output"),
+                    )
+                    .with_extension("dot")
+            };
+            write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
+            eprintln!("  \u{2713} DOT graph written to {}", out.display());
+        }
         Some("img") => {
             // TODO(#74): full Microkit image generation
             // Requires: board config, ELF binaries for each PD, Microkit loader
@@ -214,7 +232,7 @@ fn main() -> Result<()> {
         None => {
             compile(input)?;
         }
-        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, img)"),
+        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, dot, img)"),
     }
 
     Ok(())

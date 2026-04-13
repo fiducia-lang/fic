@@ -1,61 +1,118 @@
 //! Graphviz DOT graph generation for Fiducia system topology.
 //!
 //! Generates a `.dot` file from a compiled [`Fiducia`] AST showing:
-//! - Protection domains (solid rectangles)
-//! - Memory regions (ellipses)
-//! - Channels between PDs (solid directed edges)
-//! - Memory mappings from PDs to regions (dashed edges)
+//! - Protection domains as virtual address-space columns (HTML label tables)
+//! - Memory regions as plain rectangles
+//! - Channel connections between PDs (solid directed edges)
+//! - Memory mappings anchored from each vaddr row in the PD to its region (dashed edges)
 //!
 //! Render with: `dot -Tpng output.dot -o output.png`
 
+use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 
 use anyhow::{Context, Result};
 
-use crate::parser::ast::{ChannelKind, Declaration, Fiducia};
+use crate::parser::ast::{ChannelKind, Declaration, Fiducia, MappingDecl};
 
 /// Write a Graphviz DOT representation of `fiducia` to `path`.
+#[allow(clippy::too_many_lines)]
 pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
     let mut out = String::new();
 
+    // Build a map of pd_name -> mappings for easy lookup
+    let mut pd_mappings: HashMap<&str, Vec<&MappingDecl>> = HashMap::new();
+    for prog in &fiducia.programs {
+        pd_mappings
+            .entry(prog.pd_name.as_str())
+            .or_default()
+            .extend(prog.program.mappings.iter());
+    }
+
     writeln!(out, "digraph fiducia {{")?;
     writeln!(out, "    rankdir=LR;")?;
-    writeln!(out, "    node [fontname=\"Helvetica\"];")?;
+    writeln!(out, "    graph [fontname=\"Helvetica\", splines=polyline];")?;
+    writeln!(out, "    node  [fontname=\"Helvetica\", fontsize=11];")?;
+    writeln!(out, "    edge  [fontname=\"Helvetica\", fontsize=9];")?;
     writeln!(out)?;
 
-    // Protection domain nodes
-    writeln!(out, "    // Protection Domains")?;
+    // Protection domain nodes — HTML table showing virtual address space layout
+    writeln!(out, "    // Protection Domains (virtual address space)")?;
     for decl in &fiducia.system.declarations {
         if let Declaration::ProtectionDomain(pd) = decl {
-            writeln!(
+            let mappings = pd_mappings
+                .get(pd.name.as_str())
+                .cloned()
+                .unwrap_or_default();
+
+            // Sort mappings descending by vaddr (highest at top, like a memory diagram)
+            let mut sorted = mappings.clone();
+            sorted.sort_by(|a, b| b.vaddr.map(|v| v.value()).cmp(&a.vaddr.map(|v| v.value())));
+
+            writeln!(out, "    // PD: {}", pd.name)?;
+            write!(
                 out,
-                "    {:?} [shape=box, style=filled, fillcolor=\"#d0e8ff\", \
-                 label=\"{}\npri={}\"];",
-                pd.name, pd.name, pd.priority,
+                "    {:?} [shape=plain, label=<\
+                 <TABLE BORDER=\"1\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"4\">",
+                pd.name
             )?;
+
+            // Header row
+            write!(
+                out,
+                "<TR><TD COLSPAN=\"3\" BGCOLOR=\"#4a90d9\" ALIGN=\"CENTER\">\
+                 <FONT COLOR=\"white\"><B>{}</B>  pri={}</FONT></TD></TR>",
+                pd.name, pd.priority
+            )?;
+
+            // One row per mapping, highest vaddr first
+            for (i, mapping) in sorted.iter().enumerate() {
+                let bgcolor = if i % 2 == 0 { "#eaf4fb" } else { "#d0e8f5" };
+                let port = mapping_port(&pd.name, mapping.mem_region.as_str());
+                let vaddr_str = mapping
+                    .vaddr
+                    .map_or("auto".to_string(), |a| format!("{a:#x}"));
+                write!(
+                    out,
+                    "<TR>\
+                     <TD PORT=\"{port}\" BGCOLOR=\"{bgcolor}\" ALIGN=\"LEFT\">{vaddr_str}</TD>\
+                     <TD BGCOLOR=\"{bgcolor}\" ALIGN=\"LEFT\">{}</TD>\
+                     <TD BGCOLOR=\"{bgcolor}\" ALIGN=\"LEFT\">{}</TD>\
+                     </TR>",
+                    mapping.mem_region,
+                    mapping.perms.as_str(),
+                )?;
+            }
+
+            writeln!(out, "</TABLE>>];")?;
         }
     }
     writeln!(out)?;
 
-    // Memory region nodes
+    // Memory region nodes — plain rectangles with size and security label
     writeln!(out, "    // Memory Regions")?;
     for decl in &fiducia.system.declarations {
         if let Declaration::MemoryRegion(mr) = decl {
             let size_str = fmt_bytes(mr.size.value());
             let phys = mr
                 .phys_addr
-                .map_or(String::new(), |a| format!("\n@ {a:#x}"));
+                .map_or(String::new(), |a| format!("<BR/>@ {a:#x}"));
             writeln!(
                 out,
-                "    {:?} [shape=ellipse, style=filled, fillcolor=\"#fffacd\", \
-                 label=\"{}\n{}{}\n[{}]\"];",
+                "    {:?} [shape=box, style=filled, fillcolor=\"#fffacd\", \
+                 label=<\
+                 <TABLE BORDER=\"0\" CELLBORDER=\"0\" CELLSPACING=\"2\">\
+                 <TR><TD><B>{}</B></TD></TR>\
+                 <TR><TD>{}{}</TD></TR>\
+                 <TR><TD><FONT COLOR=\"#888888\">[{}]</FONT></TD></TR>\
+                 </TABLE>>];",
                 mr.name, mr.name, size_str, phys, mr.security_label,
             )?;
         }
     }
     writeln!(out)?;
 
-    // Channel edges
+    // Channel edges — solid, between PD nodes, direction from ChannelKind
     writeln!(out, "    // Channels")?;
     for decl in &fiducia.system.declarations {
         if let Declaration::Channel(ch) = decl {
@@ -66,27 +123,23 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
             };
             writeln!(
                 out,
-                "    {:?} -> {:?} [label=\"{}{}\", style=solid, dir={dir}];",
+                "    {:?} -> {:?} [label=\"{}{}\", style=solid, dir={dir}, \
+                 color=\"#333333\", penwidth=1.5];",
                 ch.pd_a, ch.pd_b, ch.name, suffix,
             )?;
         }
     }
     writeln!(out)?;
 
-    // Mapping edges (dashed)
+    // Mapping edges — dashed, anchored from the specific port row in the PD table
     writeln!(out, "    // Mappings")?;
     for prog in &fiducia.programs {
         for mapping in &prog.program.mappings {
-            let vaddr_str = mapping
-                .vaddr
-                .map_or(String::new(), |a| format!("\n{a:#x}"));
+            let port = mapping_port(&prog.pd_name, mapping.mem_region.as_str());
             writeln!(
                 out,
-                "    {:?} -> {:?} [style=dashed, label=\"{}{}\"];",
-                prog.pd_name,
-                mapping.mem_region,
-                mapping.perms.as_str(),
-                vaddr_str,
+                "    {:?}:{port} -> {:?} [style=dashed, color=\"#888888\", arrowsize=0.7];",
+                prog.pd_name, mapping.mem_region,
             )?;
         }
     }
@@ -95,6 +148,15 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
 
     std::fs::write(path, &out).with_context(|| format!("failed to write DOT file: {path}"))?;
     Ok(())
+}
+
+/// Generate a stable DOT port name for a PD's mapping to a memory region.
+fn mapping_port(pd_name: &str, mr_name: &str) -> String {
+    format!(
+        "m_{}_{}",
+        pd_name.replace('-', "_"),
+        mr_name.replace('-', "_")
+    )
 }
 
 #[allow(clippy::cast_precision_loss)]

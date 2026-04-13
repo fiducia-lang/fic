@@ -39,6 +39,20 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
     writeln!(out, "    edge  [fontname=\"Helvetica\", fontsize=9];")?;
     writeln!(out)?;
 
+    // Collect PD names for rank alignment
+    let pd_names: Vec<&str> = fiducia
+        .system
+        .declarations
+        .iter()
+        .filter_map(|d| {
+            if let Declaration::ProtectionDomain(pd) = d {
+                Some(pd.name.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+
     // Protection domain nodes — HTML table showing virtual address space layout
     writeln!(out, "    // Protection Domains (virtual address space)")?;
     for decl in &fiducia.system.declarations {
@@ -90,6 +104,18 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
             writeln!(out, "</TABLE>>];")?;
         }
     }
+
+    // Keep all PDs in the same rank (one vertical column on the left).
+    // constraint=false on channel edges (below) stops those edges from
+    // interfering with this rank assignment.
+    if !pd_names.is_empty() {
+        let names_str = pd_names
+            .iter()
+            .map(|n| format!("{n:?}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        writeln!(out, "    {{ rank=same; {names_str}; }}")?;
+    }
     writeln!(out)?;
 
     // Memory region nodes — grouped in a cluster so they form one vertical column
@@ -136,7 +162,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
             writeln!(
                 out,
                 "    {:?} -> {:?} [label=\"{}{}\", style=solid, dir={dir}, \
-                 color=\"#333333\", penwidth=1.5];",
+                 color=\"#333333\", penwidth=1.5, constraint=false];",
                 ch.pd_a, ch.pd_b, ch.name, suffix,
             )?;
         }

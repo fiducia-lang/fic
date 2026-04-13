@@ -1,6 +1,7 @@
 // Data diode system: eth_outer → dd → eth_inner
 
-Low MemoryRegion eth_register(0x1000, 0x1000, 0xf000000);
+Low  MemoryRegion eth_outer_register(0x1000, 0x1000, 0xf000000);
+High MemoryRegion eth_inner_register(0x1000, 0x1000, 0xe000000);
 
 Low MemoryRegion eth_outer_input(0x200000, 0x200000);
 Low MemoryRegion eth_outer_output(0x200000, 0x200000);

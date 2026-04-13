@@ -455,7 +455,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_memory_region() {
         let config = config();
         let system = parse_system("Low MemoryRegion mr1(0x1000);").unwrap();
@@ -471,7 +470,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_protection_domain() {
         let config = config();
         let system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);").unwrap();
@@ -489,7 +487,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_channel() {
         let config = config();
         let system = parse_system(
@@ -509,7 +506,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_sync_channel() {
         let config = config();
         let system = parse_system(
@@ -528,7 +524,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires MICROKIT_SDK; run with: MICROKIT_SDK=/path cargo test -- --include-ignored"]
     fn test_lower_memory_mapping() {
         let config = config();
         let system = parse_system(

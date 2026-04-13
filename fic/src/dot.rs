@@ -218,8 +218,11 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
             let port = mapping_port(&prog.pd_name, mapping.mem_region.as_str());
             writeln!(
                 out,
-                "    {:?}:{port} -> {:?} [style=dashed, color=\"#888888\", arrowsize=0.7];",
-                prog.pd_name, mapping.mem_region,
+                "    {:?}:{port} -> {:?} [style=dashed, color=\"#888888\", arrowsize=0.7, \
+                 label=\"{}\", fontcolor=\"#666666\", fontsize=9];",
+                prog.pd_name,
+                mapping.mem_region,
+                mapping.perms.as_str(),
             )?;
         }
     }

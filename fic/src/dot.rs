@@ -31,7 +31,10 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
 
     writeln!(out, "digraph fiducia {{")?;
     writeln!(out, "    rankdir=LR;")?;
-    writeln!(out, "    graph [fontname=\"Helvetica\", splines=polyline];")?;
+    writeln!(
+        out,
+        "    graph [fontname=\"Helvetica\", splines=polyline, ranksep=1.5, nodesep=0.6];"
+    )?;
     writeln!(out, "    node  [fontname=\"Helvetica\", fontsize=11];")?;
     writeln!(out, "    edge  [fontname=\"Helvetica\", fontsize=9];")?;
     writeln!(out)?;
@@ -89,8 +92,15 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
     }
     writeln!(out)?;
 
-    // Memory region nodes — plain rectangles with size and security label
-    writeln!(out, "    // Memory Regions")?;
+    // Memory region nodes — grouped in a cluster so they form one vertical column
+    writeln!(out, "    // Memory Regions (physical memory column)")?;
+    writeln!(out, "    subgraph cluster_memory {{")?;
+    writeln!(
+        out,
+        "        label=\"Physical Memory\"; style=filled; fillcolor=\"#f9f9f9\";\
+         \n        color=\"#aaaaaa\"; fontname=\"Helvetica\"; fontsize=12;"
+    )?;
+
     for decl in &fiducia.system.declarations {
         if let Declaration::MemoryRegion(mr) = decl {
             let size_str = fmt_bytes(mr.size.value());
@@ -99,7 +109,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
                 .map_or(String::new(), |a| format!("<BR/>@ {a:#x}"));
             writeln!(
                 out,
-                "    {:?} [shape=box, style=filled, fillcolor=\"#fffacd\", \
+                "        {:?} [shape=box, style=filled, fillcolor=\"#fffacd\", \
                  label=<\
                  <TABLE BORDER=\"0\" CELLBORDER=\"0\" CELLSPACING=\"2\">\
                  <TR><TD><B>{}</B></TD></TR>\
@@ -110,6 +120,8 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
             )?;
         }
     }
+
+    writeln!(out, "    }}")?;
     writeln!(out)?;
 
     // Channel edges — solid, between PD nodes, direction from ChannelKind

@@ -75,6 +75,39 @@ tar -czf ../dist/fic-<version>.tar.gz -C target/release fic
 cargo update
 ```
 
+Most Cargo crate and GitHub Actions updates are handled automatically by
+Dependabot (weekly PRs). Two dependencies require a manual bump:
+
+### Bumping `microkit-tool` (git dep)
+
+`microkit-tool` is pinned to a commit hash in `Cargo.toml` until it is
+published on crates.io. To update:
+
+1. Find the new commit hash on [sfulham/microkit](https://github.com/sfulham/microkit)
+2. Update `Cargo.toml`:
+   ```toml
+   microkit-tool = { git = "https://github.com/sfulham/microkit", rev = "<new-hash>" }
+   ```
+3. Run `cargo test` with `MICROKIT_SDK` set and verify nothing breaks.
+
+Once `microkit-tool` is published on crates.io, remove the `ignore` block in
+`.github/dependabot.yml` and switch to a normal semver dep.
+
+### Bumping the Microkit SDK version
+
+The SDK version is pinned in two places:
+
+| File | Line to update |
+|------|---------------|
+| `.github/workflows/firs.yml` | `curl` URL and `MICROKIT_SDK` path (`2.1.0` → new version) |
+| `fic/env.sh` | `MICROKIT_SDK` path for local development |
+
+Steps:
+1. Check the [seL4/microkit releases](https://github.com/seL4/microkit/releases) for the new version.
+2. Update both files above.
+3. Move or re-download the local SDK to `~/Development/microkit-sdk-<new-version>/`.
+4. Run `cargo test` locally and verify CI passes.
+
 ## Run the Compiler
 
 ```bash
@@ -106,25 +139,20 @@ cargo test validate::tests
 
 ### Integration tests
 
-Integration tests live in `tests/integration.rs`. Most run without the SDK; the
-5 lower-pass tests are marked `#[ignore]` and only run when the SDK is present.
+Integration tests live in `tests/integration.rs`. All tests run with
+`MICROKIT_SDK` set; `test_emit_img` is marked `#[ignore]` pending full
+`--emit=img` implementation (issue #74).
 
 ```bash
-# Run integration tests — lower tests shown as "ignored"
-cargo test --test integration
-
-# Run all integration tests including lower tests (requires MICROKIT_SDK)
-MICROKIT_SDK=/path/to/sdk cargo test --test integration -- --include-ignored
+# Run integration tests (requires MICROKIT_SDK)
+MICROKIT_SDK=~/Development/microkit-sdk-2.1.0 cargo test --test integration
 ```
 
 ### Run everything
 
 ```bash
-# All unit + integration tests (lower tests skipped without SDK)
-cargo test
-
-# All tests including lower tests
-MICROKIT_SDK=/path/to/sdk cargo test -- --include-ignored
+# All unit + integration + doctests (requires MICROKIT_SDK)
+MICROKIT_SDK=~/Development/microkit-sdk-2.1.0 cargo test
 ```
 
 ### `nix flake check` vs `nix build`
@@ -148,12 +176,11 @@ when you want just the artifact without running all checks.
 
 | Job | Command | SDK needed |
 |-----|---------|-----------|
-| `cargo` (fast, ~30s) | `cargo test --lib` + clippy + fmt | No |
+| `cargo` (fast, ~30s) | `cargo test` + clippy + fmt | Yes (downloaded automatically) |
 | `nix` (full, ~5min) | `nix flake check` | Yes (injected by nix) |
 
-The cargo job runs first; the nix job only starts if cargo passes. The nix
-`integration-tests` check runs `cargo test --test integration -- --include-ignored`
-with `MICROKIT_SDK` set, so the lower tests are always exercised in CI.
+The cargo job downloads the Microkit SDK 2.1.0 and runs the full test suite
+(lib + integration + doctests). The nix job only starts if cargo passes.
 
 
 ## Code Quality

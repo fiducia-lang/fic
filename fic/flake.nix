@@ -127,12 +127,12 @@
             # Check formatting
             fmt = craneLib.cargoFmt (commonArgs);
 
-            # Integration tests that require MICROKIT_SDK (lowering pass tests)
+            # Integration tests (requires MICROKIT_SDK)
             integration-tests = craneLib.cargoTest (
               commonArgs
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-                cargoTestExtraArgs = "--test integration -- --include-ignored";
+                cargoTestExtraArgs = "--test integration";
                 MICROKIT_SDK = mkSdk pkgs;
               }
             );

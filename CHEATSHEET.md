@@ -172,12 +172,26 @@ rustup update
 
 ## Git CI Workflow
 
-```bash
-# Before commit
-cargo test && cargo fmt && cargo clippy
+CI runs on PRs to `main` via two jobs in `.github/workflows/firs.yml`:
 
-# After commit
-cargo build --release && cargo test
+| Job | Runs on | Steps |
+|-----|---------|-------|
+| `cargo` | ubuntu | `cargo test` → `cargo clippy -- -D warnings` → `cargo fmt --check` |
+| `nix` | ubuntu | `nix flake check -L` (runs only if cargo passes) |
+
+### Replicate CI locally
+
+```bash
+# Set MICROKIT_SDK (required for cargo test — add to your shell profile)
+export MICROKIT_SDK=<path-to-microkit-sdk>
+
+# Replicate the cargo job
+cargo test
+cargo clippy -- -D warnings
+cargo fmt --check
+
+# Replicate the nix job
+nix flake check -L
 ```
 
 ## Performance

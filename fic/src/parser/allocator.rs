@@ -49,7 +49,7 @@ pub struct VAddrAllocator {
 
 impl VAddrAllocator {
     /// Default base address for PD address spaces (3 MiB).
-    pub const DEFAULT_BASE: u64 = 0x0030_0000;
+    pub const DEFAULT_BASE: u64 = 0x4000_0000;
     /// `AArch64` user address space limit (128 TB).
     pub const DEFAULT_USER_TOP: u64 = 0x8000_0000_0000;
     /// Default stack reservation (16 KiB).

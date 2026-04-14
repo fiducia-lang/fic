@@ -266,7 +266,7 @@ fn main() -> Result<()> {
         None => {
             compile(input)?;
         }
-        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, sdf)"),
+        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, sdf, img)"),
     }
 
     Ok(())

@@ -186,14 +186,25 @@ CI runs on PRs targeting `main` only (not on every feature-branch push).
 The nix job only starts if cargo passes. `test_emit_img` is skipped in both
 jobs (`#[ignore]`) until #74 is implemented.
 
+**`.github/workflows/prerelease.yml`** — runs on every `v*` tag push (i.e. every merged PR):
+
+| Job | Runs on | Command |
+|-----|---------|---------|
+| `build` | ubuntu | `cargo build --release` (musl), publishes a pre-release to GitHub Releases |
+
+**`.github/workflows/release.yml`** — manual dispatch only (Actions → "Release" → "Run workflow"):
+
+| Job | Runs on | Command |
+|-----|---------|---------|
+| `build` | ubuntu + macOS | `cargo build --release` for both platforms |
+| `publish` | ubuntu | Promotes the pre-release to a full release and attaches the macOS binary |
+
 **`.github/workflows/release-check.yml`** — runs on `v*` tag push or manual
 dispatch (Actions → "Release Check" → "Run workflow"):
 
 | Job | Runs on | Command |
 |-----|---------|---------|
 | `nix` | ubuntu + macOS | `nix flake check` |
-
-Run this before cutting a release to verify the macOS build.
 
 ### Replicating CI locally
 
@@ -329,7 +340,9 @@ Run `cargo bench` to measure time and peak heap memory for each pipeline stage. 
 .github/
 └── workflows/
     ├── firs.yml            # CI: cargo + nix (ubuntu) on PRs to main
-    └── release-check.yml   # CI: nix (ubuntu + macOS) on v* tags or manual dispatch
+    ├── prerelease.yml      # Auto pre-release (linux binary) on every v* tag
+    ├── release.yml         # Manual full release (linux + macOS) via workflow_dispatch
+    └── release-check.yml   # nix flake check (ubuntu + macOS) on v* tags or manual dispatch
 editors/
 └── vscode/                 # VSCode extension (syntax highlighting + LSP client)
     ├── package.json        # Extension manifest

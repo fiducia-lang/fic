@@ -1,16 +1,18 @@
 //! Fiducia Compiler CLI
 
-use std::fs::{read_dir, read_to_string, write};
+use std::fs::{self, read_dir, read_to_string, write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
-use fic::config::init_config;
+use fic::compile::{compile_c_file, generate_image};
+use microkit_tool::sel4::Config;
 use serde::Serialize;
 
 use fic::dot::write_dot;
-use fic::lower::{lower, lower_ir};
+use fic::ir::lower as lower_ir;
+use fic::lower::lower;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::resolve::resolve;
 use fic::typecheck::typecheck;
@@ -48,13 +50,26 @@ struct Cli {
 
     #[arg(long)]
     build_profile: Option<String>,
-    #[arg(long)]
-    search_path: Option<PathBuf>,
 
     /// Start the LSP server (Language Server Protocol over stdio)
     #[cfg(feature = "lsp")]
     #[arg(long)]
     lsp: bool,
+}
+
+fn output_path(input: &Path, ext: &str, override_path: Option<&PathBuf>) -> PathBuf {
+    if let Some(path) = override_path {
+        path.clone()
+    } else {
+        input
+            .join(
+                input
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("output"),
+            )
+            .with_extension(ext)
+    }
 }
 
 fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> {
@@ -193,51 +208,70 @@ fn main() -> Result<()> {
         }
         Some("ir") => {
             let fiducia = compile(input)?;
-            let out = if let Some(path) = &cli.output {
-                path.clone()
-            } else {
-                input
-                    .join(
-                        input
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("output"),
-                    )
-                    .with_extension("system")
-            };
+            let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_ir(&fiducia);
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} IR written to {}", out.display());
         }
         Some("dot") => {
             let fiducia = compile(input)?;
-            let out = if let Some(path) = &cli.output {
-                path.clone()
-            } else {
-                input
-                    .join(
-                        input
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("output"),
-                    )
-                    .with_extension("dot")
-            };
+            let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("img") => {
-            // TODO(#74): full Microkit image generation
-            // Requires: board config, ELF binaries for each PD, Microkit loader
-            let config = init_config(
+            let sdk_env = std::env::var("MICROKIT_SDK");
+
+            let sdk_dir = match sdk_env {
+                Ok(ref value) => Path::new(value),
+                Err(err) => {
+                    println!("Could not read MICROKIT_SDK environment variable: {err}");
+                    return Ok(());
+                }
+            };
+
+            if !sdk_dir.exists() {
+                eprintln!(
+                    "Error: SDK directory '{}' does not exist.",
+                    sdk_dir.display()
+                );
+                std::process::exit(1);
+            }
+            let config = Config::from_board_profile(
                 cli.board.as_ref().unwrap(),
                 cli.build_profile.as_ref().unwrap(),
-            )
-            .map_err(|e| anyhow!("{e}"))
-            .context("failed to initialise board config")?;
+                sdk_dir,
+            );
             let fiducia = compile(input)?;
-            let _sdf = lower(&config, &fiducia);
-            bail!("--emit=img is not yet implemented (see issue #74)");
+            let out = output_path(input, "img", cli.output.as_ref());
+
+            let mut system = lower(config.as_ref().unwrap(), &fiducia);
+            let build_path = input.join("build");
+            if !build_path.exists() {
+                fs::create_dir(&build_path).unwrap();
+            }
+
+            for pd in system.protection_domains.as_slice() {
+                compile_c_file(
+                    input.join(format!("{}.c", pd.name)).as_path(),
+                    cli.board.as_ref().unwrap(),
+                    cli.build_profile.as_ref().unwrap(),
+                )?;
+            }
+            let search_paths = vec![input.join("build")];
+            generate_image(
+                config.as_ref().unwrap(),
+                &cli.board.unwrap(),
+                &cli.build_profile.unwrap(),
+                &mut system,
+                search_paths,
+                &out.to_string_lossy().to_string(),
+                &input
+                    .join("build")
+                    .join("report.txt")
+                    .to_string_lossy()
+                    .to_string(),
+            )?;
         }
         None => {
             compile(input)?;

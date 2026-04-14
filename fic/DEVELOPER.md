@@ -121,7 +121,7 @@ The SDK version is pinned in two places:
 
 | File | Line to update |
 |------|---------------|
-| `.github/workflows/firs.yml` | `curl` URL and `MICROKIT_SDK` path (`2.1.0` → new version) |
+| `.github/workflows/firs.yml` | `curl` URL and `MICROKIT_SDK` path (`2.2.0` → new version) |
 
 Steps:
 1. Check the [seL4/microkit releases](https://github.com/seL4/microkit/releases) for the new version.

@@ -32,11 +32,13 @@
       rustVersion = "latest";
       # Profile (default or minimal)
       rustProfile = "default";
-      microkit-version = "2.1.0";
-      mkSdk = pkgs: pkgs.fetchzip {
-        url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
-        hash = "sha256-6I3usfpwEe50xxo4u1Bv206CPJJIhZGtwak8doVk+GE=";
-      };
+      microkit-version = "2.2.0";
+      mkSdk =
+        pkgs:
+        pkgs.fetchzip {
+          url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
+          hash = "sha256-dxPu2Q01qjKhME6Z6kgG4ASDUe12ytZmh5tCtFva/L0=";
+        };
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = nixpkgs.lib.systems.flakeExposed;
@@ -85,6 +87,8 @@
               };
 
               nativeBuildInputs = with pkgs; [
+                pkgsCross.aarch64-embedded.stdenv.cc.bintools
+                pkgsCross.aarch64-embedded.stdenv.cc
                 pkg-config
               ];
 

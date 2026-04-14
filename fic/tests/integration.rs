@@ -75,6 +75,37 @@ fn test_emit_ast_json() {
     );
 }
 
+/// Integration test: --emit=img runs the full pipeline through the lower pass
+///
+/// Currently only verifies the pipeline succeeds (parse → validate → typecheck → lower).
+/// File output is not yet implemented (see issue #74).
+#[test]
+fn test_emit_img() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let bin = env!("CARGO_BIN_EXE_fic");
+
+    let output = Command::new(bin)
+        .args([
+            dir.to_str().unwrap(),
+            "--emit",
+            "img",
+            "--board",
+            "qemu_virt_aarch64",
+            "--build-profile",
+            "debug",
+            "--output",
+            "test.img",
+        ])
+        .output()
+        .expect("Failed to run fic");
+
+    assert!(
+        output.status.success(),
+        "fic --emit=img exited with error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// Integration test: --emit=ir produces a valid SDF XML file
 #[test]
 fn test_emit_ir_xml() {
@@ -112,34 +143,4 @@ fn test_emit_ir_xml() {
 
     // Clean up
     let _ = std::fs::remove_file(&out);
-}
-
-/// Integration test: --emit=img runs the full pipeline through the lower pass
-///
-/// Currently only verifies the pipeline succeeds (parse → validate → typecheck → lower).
-/// File output is not yet implemented (see issue #74).
-#[test]
-#[ignore = "requires MICROKIT_SDK and --emit=img to be fully implemented (issue #74)"]
-fn test_emit_img() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
-    let bin = env!("CARGO_BIN_EXE_fic");
-
-    let output = Command::new(bin)
-        .args([
-            dir.to_str().unwrap(),
-            "--emit",
-            "img",
-            "--board",
-            "qemu_virt_aarch64",
-            "--build-profile",
-            "debug",
-        ])
-        .output()
-        .expect("Failed to run fic");
-
-    assert!(
-        output.status.success(),
-        "fic --emit=img exited with error: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }

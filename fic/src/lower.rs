@@ -14,8 +14,20 @@
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
 //! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
-//! let config = fic::config::init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
 //!
+//! let sdk_env = std::env::var("MICROKIT_SDK");
+//! let sdk_dir = match sdk_env {
+//!     Ok(ref value) => std::path::Path::new(value),
+//!     Err(err) => {
+//!         println!("Could not read MICROKIT_SDK environment variable: {err}");
+//!         std::path::Path::new("/")
+//!     }
+//! };
+//! let config = microkit_tool::sel4::Config::from_board_profile(
+//!     &"qemu_virt_aarch64".to_string(),
+//!     &"debug".to_string(),
+//!     &sdk_dir,
+//! ).unwrap();
 //! let sdf = fic::lower::lower(&config, &fiducia);
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
@@ -25,17 +37,14 @@
 use std::path::Path;
 
 use crate::parser::allocator::ChannelIdAllocator;
+use crate::parser::ast::{AssignRhs, ConstructorAssign, VarField};
 use crate::parser::{
     ChannelDecl, ChannelKind, Declaration, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
 };
-use crate::sdf::{
-    Channel as SdfChannel, ChannelEnd as SdfChannelEnd, Irq as SdfIrq, IrqTrigger,
-    Mapping as SdfMapping, MemoryRegion as SdfMemoryRegion, ProtectionDomain as SdfPD, SDF,
-};
 use microkit_tool::sdf::{
     Channel, ChannelEnd, CpuCore, ProtectionDomain, SysIrq, SysMap, SysMemoryRegion,
-    SysMemoryRegionPaddr, SystemDescription, PD_DEFAULT_STACK_SIZE,
+    SysMemoryRegionPaddr, SysSetVar, SysSetVarKind, SystemDescription, PD_DEFAULT_STACK_SIZE,
 };
 use microkit_tool::sel4::{ArmRiscvIrqTrigger, Config};
 
@@ -78,7 +87,10 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
 
     for program in &fiducia.programs {
         for mem_mapping in &program.program.mappings {
-            lower_memory_map(&mut system_description, program, mem_mapping);
+            lower_memory_map(config, &mut system_description, program, mem_mapping);
+        }
+        for assignment in &program.program.constructor {
+            lower_assignment(&mut system_description, program, assignment);
         }
     }
 
@@ -90,16 +102,16 @@ fn lower_memory_region(system_description: &mut SystemDescription, decl: &Memory
         Some(a) => SysMemoryRegionPaddr::Specified(a.value()),
         None => SysMemoryRegionPaddr::Unspecified,
     };
-    let mr = SysMemoryRegion::new(
+    if let Ok(mr) = SysMemoryRegion::new(
         decl.name.clone(),
         decl.size.value(),
         (decl.page_size as u64).into(),
-        false,
+        true,
         phys_addr,
         microkit_tool::sdf::SysMemoryRegionKind::User,
-    )
-    .unwrap();
-    system_description.memory_regions.push(mr);
+    ) {
+        system_description.memory_regions.push(mr);
+    }
 }
 
 fn lower_protection_domain(
@@ -110,6 +122,8 @@ fn lower_protection_domain(
 ) {
     let program_name = format!("{}.elf", decl.name);
     let program_image = Path::new(&program_name).to_path_buf();
+
+    let mut setvars = Vec::new();
 
     let mut irqs = Vec::new();
     if let Some(irq) = decl.irq {
@@ -122,10 +136,14 @@ fn lower_protection_domain(
                     trigger: ArmRiscvIrqTrigger::Level,
                 },
             });
+            setvars.push(SysSetVar {
+                symbol: "irq_ch".to_string(),
+                kind: SysSetVarKind::Id { id: u64::from(id) },
+            });
         }
     }
 
-    let pd = ProtectionDomain::new(
+    if let Ok(pd) = ProtectionDomain::new(
         config,
         None,
         decl.name.clone(),
@@ -140,15 +158,14 @@ fn lower_protection_domain(
         Vec::new(),
         irqs,
         Vec::new(),
-        Vec::new(),
+        setvars,
         None,
         Vec::new(),
         false,
         None,
-    )
-    .unwrap();
-
-    sdf.protection_domains.push(pd);
+    ) {
+        sdf.protection_domains.push(pd);
+    }
 }
 
 fn lower_channel(
@@ -179,16 +196,38 @@ fn lower_channel(
                     id: u64::from(id_a),
                     pp: is_sync,
                     notify: true,
-                    setvar_id: None,
+                    setvar_id: Some(decl.name.clone()),
                 },
                 end_b: ChannelEnd {
                     pd: pd_b_id,
                     id: u64::from(id_b),
                     pp: is_sync,
                     notify: true,
-                    setvar_id: None,
+                    setvar_id: Some(decl.name.clone()),
                 },
             };
+
+            sdf.protection_domains
+                .get_mut(pd_a_id)
+                .unwrap()
+                .setvars
+                .push(SysSetVar {
+                    symbol: decl.name.clone(),
+                    kind: SysSetVarKind::Id {
+                        id: u64::from(id_a),
+                    },
+                });
+
+            sdf.protection_domains
+                .get_mut(pd_b_id)
+                .unwrap()
+                .setvars
+                .push(SysSetVar {
+                    symbol: decl.name.clone(),
+                    kind: SysSetVarKind::Id {
+                        id: u64::from(id_b),
+                    },
+                });
 
             sdf.channels.push(channel);
         }
@@ -196,6 +235,7 @@ fn lower_channel(
 }
 
 fn lower_memory_map(
+    config: &Config,
     system_description: &mut SystemDescription,
     program: &PdProgram,
     decl: &MappingDecl,
@@ -206,118 +246,121 @@ fn lower_memory_map(
             .iter()
             .position(|pd| pd.name == program.pd_name)
             .unwrap();
+        if let Ok(sys_map) = SysMap::new(
+            decl.mem_region.clone(),
+            vaddr.value(),
+            decl.perms.as_int(),
+            decl.cached,
+            config.pd_map_max_vaddr(PD_DEFAULT_STACK_SIZE),
+        ) {
+            system_description
+                .protection_domains
+                .get_mut(index)
+                .unwrap()
+                .maps
+                .push(sys_map);
+        }
+    }
+}
+
+fn lower_assignment(
+    system_description: &mut SystemDescription,
+    program: &PdProgram,
+    decl: &ConstructorAssign,
+) {
+    if let AssignRhs::MappingField {
+        mapping: map,
+        field,
+    } = &decl.rhs
+    {
+        let setvar_kind = match field {
+            VarField::Vaddr => {
+                let address = &program
+                    .program
+                    .mappings
+                    .iter()
+                    .find(|mapping| mapping.name == map.clone())
+                    .unwrap()
+                    .vaddr;
+                SysSetVarKind::Vaddr {
+                    address: address.unwrap().value(),
+                }
+            }
+            VarField::Paddr => {
+                let name = &program
+                    .program
+                    .mappings
+                    .iter()
+                    .find(|mapping| mapping.name == map.clone())
+                    .unwrap()
+                    .mem_region;
+                SysSetVarKind::Paddr {
+                    region: name.clone(),
+                }
+            }
+            VarField::Size => {
+                let name = &program
+                    .program
+                    .mappings
+                    .iter()
+                    .find(|mapping| mapping.name == map.clone())
+                    .unwrap()
+                    .mem_region;
+                SysSetVarKind::Size { mr: name.clone() }
+            }
+        };
+        let set_var = SysSetVar {
+            symbol: decl.var.clone(),
+            kind: setvar_kind,
+        };
+
+        let index = system_description
+            .protection_domains
+            .iter()
+            .position(|pd| pd.name == program.pd_name)
+            .unwrap();
         system_description
             .protection_domains
             .get_mut(index)
             .unwrap()
-            .maps
-            .push(SysMap {
-                mr: decl.mem_region.clone(),
-                vaddr: vaddr.value(),
-                perms: decl.perms.as_int(),
-                cached: decl.cached,
-                text_pos: None,
-            });
+            .setvars
+            .push(set_var);
     }
-}
-
-/// Lower a parsed [`Fiducia`] to the internal [`SDF`] IR.
-///
-/// This path is used for `--emit=ir` (XML debug output).  It does not require
-/// `MICROKIT_SDK` and is Config-free — suitable for offline tooling and IR
-/// inspection.  The resulting [`SDF`] can be serialised to SDF XML via
-/// [`crate::xml::write_system_xml`].
-pub fn lower_ir(fiducia: &Fiducia) -> SDF {
-    let mut sdf = SDF::new();
-    let mut channel_id_allocator = ChannelIdAllocator::new();
-
-    for decl in &fiducia.system.declarations {
-        match decl {
-            Declaration::MemoryRegion(mr) => {
-                let page_count = mr.size.value() / mr.page_size.value();
-                let phys_addr = mr.phys_addr.map(|a| a.value());
-                sdf.memory_regions.push(SdfMemoryRegion::new(
-                    mr.name.clone(),
-                    page_count,
-                    mr.page_size,
-                    phys_addr,
-                ));
-            }
-            Declaration::ProtectionDomain(pd) => {
-                let mut sdf_pd = SdfPD::new(
-                    pd.name.clone(),
-                    u32::from(pd.priority),
-                    format!("{}.elf", pd.name),
-                    pd.budget,
-                    pd.period,
-                );
-                if let Some(irq) = pd.irq {
-                    let id = channel_id_allocator.allocate_for_pd(&pd.name);
-                    if let Some(id) = id {
-                        sdf_pd.irqs.push(SdfIrq {
-                            irq: u32::from(irq),
-                            id,
-                            trigger: IrqTrigger::Level,
-                        });
-                    }
-                }
-                sdf.protection_domains.push(sdf_pd);
-            }
-            Declaration::Channel(ch) => {
-                if let Some(id_a) = channel_id_allocator.allocate_for_pd(&ch.pd_a) {
-                    if let Some(id_b) = channel_id_allocator.allocate_for_pd(&ch.pd_b) {
-                        let is_sync = matches!(ch.kind, ChannelKind::SyncUni);
-                        sdf.channels.push(SdfChannel {
-                            end_a: SdfChannelEnd {
-                                pd: ch.pd_a.clone(),
-                                id: id_a,
-                                pp: is_sync,
-                            },
-                            end_b: SdfChannelEnd {
-                                pd: ch.pd_b.clone(),
-                                id: id_b,
-                                pp: is_sync,
-                            },
-                        });
-                    }
-                }
-            }
-            Declaration::System(_) => {}
-        }
-    }
-
-    for program in &fiducia.programs {
-        let pd = sdf
-            .protection_domains
-            .iter_mut()
-            .find(|p| p.name == program.pd_name);
-        if let Some(pd) = pd {
-            for mapping in &program.program.mappings {
-                if let Some(vaddr) = mapping.vaddr {
-                    pd.maps.push(SdfMapping {
-                        mr: mapping.mem_region.clone(),
-                        vaddr: vaddr.value(),
-                        perms: mapping.perms,
-                        cached: mapping.cached,
-                    });
-                }
-            }
-        }
-    }
-
-    sdf
 }
 
 #[cfg(test)]
 mod tests {
+    use std::process::exit;
+
     use super::*;
-    use crate::config::init_config;
     use crate::parser::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
     use crate::validate::validate;
 
     fn config() -> Config {
-        init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap()
+        let sdk_env = std::env::var("MICROKIT_SDK");
+
+        let sdk_dir = match sdk_env {
+            Ok(ref value) => Path::new(value),
+            Err(err) => {
+                println!("Could not read MICROKIT_SDK environment variable: {err}");
+                exit(1);
+            }
+        };
+
+        if !sdk_dir.exists() {
+            eprintln!(
+                "Error: SDK directory '{}' does not exist.",
+                sdk_dir.display()
+            );
+            std::process::exit(1);
+        }
+        Config::from_board_profile(
+            &"qemu_virt_aarch64".to_string(),
+            &"debug".to_string(),
+            &sdk_dir,
+        )
+        .unwrap()
     }
 
     #[test]

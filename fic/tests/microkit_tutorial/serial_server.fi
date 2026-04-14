@@ -1,0 +1,5 @@
+High Mapping uart(uart, 0x4000000, "rw");
+
+(): {
+    uart_base_vaddr = uart.vaddr;
+}

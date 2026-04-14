@@ -252,14 +252,14 @@ fn main() -> Result<()> {
             }
 
             for pd in system.protection_domains.as_slice() {
-                let _ = compile_c_file(
+                compile_c_file(
                     input.join(format!("{}.c", pd.name)).as_path(),
                     cli.board.as_ref().unwrap(),
                     cli.build_profile.as_ref().unwrap(),
-                );
+                )?;
             }
             let search_paths = vec![input.join("build")];
-            let _ = generate_image(
+            generate_image(
                 config.as_ref().unwrap(),
                 &cli.board.unwrap(),
                 &cli.build_profile.unwrap(),
@@ -271,7 +271,7 @@ fn main() -> Result<()> {
                     .join("report.txt")
                     .to_string_lossy()
                     .to_string(),
-            );
+            )?;
         }
         None => {
             compile(input)?;

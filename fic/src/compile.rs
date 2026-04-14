@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use anyhow::{bail, Result};
 use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
 
 /// Compile a C source file for the given Microkit board and link it into an ELF.
@@ -10,18 +11,18 @@ use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
 /// The compiled object and linked ELF are placed in a `build/` subdirectory
 /// next to the source file.
 #[allow(clippy::too_many_lines)]
-pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<(), String> {
+pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<()> {
     let cc_env = std::env::var("GCC");
     let ld_env = std::env::var("LD");
 
     let cc_dir = match cc_env {
         Ok(ref value) => Path::new(value),
-        Err(err) => return Err(format!("Could not read GCC environment variable: {err}")),
+        Err(err) => bail!("Could not read GCC environment variable: {err}"),
     };
 
     let ld_dir = match ld_env {
         Ok(ref value) => Path::new(value),
-        Err(err) => return Err(format!("Could not read LD environment variable: {err}")),
+        Err(err) => bail!("Could not read LD environment variable: {err}"),
     };
 
     let cpu = match board.as_str() {
@@ -32,30 +33,23 @@ pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<()
     let sdk_env = std::env::var("MICROKIT_SDK");
     let sdk_dir = match sdk_env {
         Ok(ref value) => Path::new(value),
-        Err(err) => {
-            return Err(format!(
-                "Could not read MICROKIT_SDK environment variable: {err}"
-            ))
-        }
+        Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
     };
 
     let boards_path = sdk_dir.join("board");
     if !boards_path.exists() || !boards_path.is_dir() {
-        return Err(format!(
-            "Error: SDK directory '{}' does not have a 'board' sub-directory.",
+        bail!(
+            "SDK directory '{}' does not have a 'board' sub-directory.",
             sdk_dir.display()
-        ));
+        );
     }
 
     let board_path = boards_path.join(board).join(config);
     if !board_path.exists() {
-        return Err(format!(
-            "Error: board path '{}' does not exist.",
-            board_path.display()
-        ));
+        bail!("board path '{}' does not exist.", board_path.display());
     }
 
-    if std::process::Command::new(cc_dir)
+    let compiled = std::process::Command::new(cc_dir)
         .arg(format!("-mcpu={cpu}"))
         .arg("-mstrict-align")
         .arg("-nostdlib")
@@ -80,43 +74,45 @@ pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<()
             .as_str(),
         ])
         .spawn()
-        .unwrap()
+        .map_err(anyhow::Error::new)?
         .wait()
-        .unwrap()
-        .success()
-    {
-        if std::process::Command::new(ld_dir)
-            .arg(format!("-L{}/lib", board_path.display()))
-            .arg(
-                format!(
-                    "{}/build/{}.o",
-                    file.parent().unwrap().display(),
-                    file.file_stem().unwrap().display()
-                )
-                .as_str(),
-            )
-            .arg("-lmicrokit")
-            .arg("-Tmicrokit.ld")
-            .args([
-                "-o",
-                format!(
-                    "{}/build/{}.elf",
-                    file.parent().unwrap().display(),
-                    file.file_stem().unwrap().display()
-                )
-                .as_str(),
-            ])
-            .spawn()
-            .unwrap()
-            .wait()
-            .unwrap()
-            .success()
-        {
-            return Ok(());
-        }
-        return Err("Failed to link!".to_string());
+        .map_err(anyhow::Error::new)?;
+
+    if !compiled.success() {
+        bail!("failed to compile {}", file.display());
     }
-    Err("Failed to compile!".to_string())
+
+    let linked = std::process::Command::new(ld_dir)
+        .arg(format!("-L{}/lib", board_path.display()))
+        .arg(
+            format!(
+                "{}/build/{}.o",
+                file.parent().unwrap().display(),
+                file.file_stem().unwrap().display()
+            )
+            .as_str(),
+        )
+        .arg("-lmicrokit")
+        .arg("-Tmicrokit.ld")
+        .args([
+            "-o",
+            format!(
+                "{}/build/{}.elf",
+                file.parent().unwrap().display(),
+                file.file_stem().unwrap().display()
+            )
+            .as_str(),
+        ])
+        .spawn()
+        .map_err(anyhow::Error::new)?
+        .wait()
+        .map_err(anyhow::Error::new)?;
+
+    if !linked.success() {
+        bail!("failed to link {}", file.display());
+    }
+
+    Ok(())
 }
 
 /// Invoke the Microkit tool to generate a bootable image from the system description.
@@ -130,17 +126,13 @@ pub fn generate_image(
     search_paths: Vec<PathBuf>,
     output: &String,
     report: &String,
-) -> Result<(), String> {
+) -> Result<()> {
     let sdk_env = std::env::var("MICROKIT_SDK");
     let sdk_dir = match sdk_env {
         Ok(ref value) => Path::new(value),
-        Err(err) => {
-            return Err(format!(
-                "Could not read MICROKIT_SDK environment variable: {err}"
-            ))
-        }
+        Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
     };
-    let _ = build(
+    build(
         kernel_config,
         board,
         config,
@@ -151,6 +143,6 @@ pub fn generate_image(
         report,
         None,
         None,
-    );
-    Ok(())
+    )
+    .map_err(anyhow::Error::msg)
 }

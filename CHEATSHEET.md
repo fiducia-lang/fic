@@ -212,15 +212,3 @@ cargo build --release --timings
 time ./target/release/fic tests/datadiode/
 ```
 
-## Distribution
-
-```bash
-# Build release
-cargo build --release
-
-# Binary location
-ls -lh target/release/fic
-
-# Create package
-tar -czf fic-<version>.tar.gz -C target/release fic
-```

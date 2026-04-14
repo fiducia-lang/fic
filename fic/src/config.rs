@@ -211,11 +211,6 @@ pub fn init_config(board: &String, config: &String) -> Result<Config, String> {
         _ => None,
     };
 
-    let x86_xsave_size = match arch {
-        Arch::X86_64 => Some(json_str_as_u64(&kernel_config_json, "XSAVE_SIZE")? as usize),
-        _ => None,
-    };
-
     let kernel_frame_size = match arch {
         Arch::Aarch64 => 1 << 12,
         Arch::Riscv64 => 1 << 21,
@@ -248,7 +243,7 @@ pub fn init_config(board: &String, config: &String) -> Result<Config, String> {
         arm_pa_size_bits,
         arm_smc,
         riscv_pt_levels: Some(RiscvVirtualMemory::Sv39),
-        x86_xsave_size,
+        object_sizes: None,
         invocations_labels,
         device_regions,
         normal_regions,

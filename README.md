@@ -26,41 +26,34 @@ fic --version
 ### Usage
 
 ```bash
-# Compile a project directory (one .fis + .fi files per PD)
+# Validate a project (parse, validate, typecheck — no output file)
 fic path/to/project/
 
-# Dump the parsed AST as JSON
+# Emit the raw parsed AST as JSON (before validation)
 fic path/to/project/ --emit=rawast
-fic path/to/project/ --emit=ast -o rawast.json
 
-# Dump the validated AST as JSON
+# Emit the validated AST as JSON
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
 
-# Generate bootable image from a project
-fic path/to/project --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
+# Emit SDF IR as XML (seL4 Microkit system description)
+fic path/to/project/ --emit=ir
+fic path/to/project/ --emit=ir -o system.xml
 
-# Help manual
-fic -h
+# Emit a Graphviz DOT topology graph and render it
+fic path/to/project/ --emit=dot
+dot -Tpng path/to/project/project.dot -o topology.png
+
+# Generate a bootable Microkit image (not yet implemented)
+fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
+
+# Help
+fic --help
 ```
-
-The compiler takes a project directory as input. A project directory contains exactly one `.fis` file (system specification) and one `.fi` file per protection domain (filename = PD name).
-
-| Input        | Description                                                          |
-| ------------ | -------------------------------------------------------------------- |
-| `directory/` | Parse, validate, and typecheck a project (one `.fis` + `.fi` per PD) |
 
 ## Version History
 
-- **v0.6.\***
-  - v0.6.3 — Convert to Microkit IR Format for System Descriptions
-  - v0.6.2 — Error refactoring: rename ParseError → Diagnostic, move to crate root, clean up imports and code style
-  - v0.6.1 — Auto-allocate missing virtual addresses, accept any permission char order, rename Project → Fiducia
-  - v0.6.0 — Information-flow typechecking, directory-only compilation, validate/typecheck benchmarks
-- **v0.5.0** - Data validation pass, `--emit=ast` JSON output, project directory input, criterion benchmarks
-- **v0.4.0** - Migrated to winnow parser (removed ANTLR4 dependency)
-- **v0.3.0** - Full `.fis` file support with parser, lowering, and SDF XML generation
-- Earlier versions focused on data structures and XML generation only
+See [VERSIONS.md](VERSIONS.md).
 
 ## Contribution
 

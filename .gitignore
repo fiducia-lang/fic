@@ -48,8 +48,10 @@ fic/env.sh
 fic/.cargo/config.toml
 
 # Build artifacts from fic emit targets (--emit=img/ir/dot)
+**/build/
 **/*.o
 **/*.elf
 **/*.img
 **/*.dot
 **/*.system
+book/book/

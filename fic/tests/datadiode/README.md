@@ -2,11 +2,7 @@
 
 ## Instructions
 
-From fic directory to build fic:
-
-```
-cargo build
-```
+Follow instructions in `fic/DEVELOPER.md` to build `fic`.
 
 To build datadiode example:
 

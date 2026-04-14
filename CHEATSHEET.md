@@ -55,6 +55,9 @@ fic --version      # Show version
 ### Option A: Nix (recommended)
 
 ```bash
+# Install Nix (if not already installed)
+curl --proto '=https' --tlsv1.2 -sSf https://install.determinate.systems/nix | sh -s -- install
+
 # Enter the dev shell — Rust toolchain and Microkit SDK are provided automatically
 nix develop
 ```

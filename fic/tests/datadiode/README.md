@@ -7,7 +7,7 @@ Follow instructions in `fic/DEVELOPER.md` to build `fic`.
 To build datadiode example:
 
 ```bash
-./target/debug/fic --emit=img --board=qemu_virt_aarch64 --build-profile=debug --search-path="./tests/datadiode/build" --report=report.txt --output=test.img tests/datadiode
+./target/debug/fic --emit=img --board=qemu_virt_aarch64 --build-profile=debug --output=test.img tests/datadiode
 ```
 
 To run:

@@ -1,6 +1,6 @@
 //! Fiducia Compiler CLI
 
-use std::fs::{read_dir, read_to_string, write};
+use std::fs::{self, read_dir, read_to_string, write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
@@ -38,10 +38,6 @@ struct Cli {
 
     #[arg(long)]
     build_profile: Option<String>,
-    #[arg(long)]
-    report: Option<String>,
-    #[arg(long)]
-    search_path: Option<PathBuf>,
 
     /// Start the LSP server (Language Server Protocol over stdio)
     #[cfg(feature = "lsp")]
@@ -222,22 +218,28 @@ fn main() -> Result<()> {
 
             let mut _system = lower(config.as_ref().unwrap(), &fiducia);
 
+            let _ = fs::create_dir(input.join("build")).unwrap();
+
             for pd in _system.protection_domains.as_slice() {
-                compile_c_file(
+                let _ = compile_c_file(
                     input.join(format!("{}.c", pd.name)).as_path(),
                     cli.board.as_ref().unwrap(),
                     cli.build_profile.as_ref().unwrap(),
                 );
             }
-            let search_paths = vec![cli.search_path.unwrap()];
-            generate_image(
+            let search_paths = vec![input.join("build")];
+            let _ = generate_image(
                 config.as_ref().unwrap(),
                 &cli.board.unwrap(),
                 &cli.build_profile.unwrap(),
                 &mut _system,
                 search_paths,
                 &cli.output.unwrap().to_string_lossy().to_string(),
-                &cli.report.unwrap(),
+                &input
+                    .join("build")
+                    .join("report.txt")
+                    .to_string_lossy()
+                    .to_string(),
             );
         }
         /*Some("sdf") => {

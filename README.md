@@ -2,7 +2,7 @@
 
 A Rust implementation of the Fiducia language compiler for embedded applications on seL4 Microkit systems.
 
-Developpers please refer to [Developer Guide](fic/DEVELOPER.md) — build, test, benchmark, contribute.
+Developers please refer to [Developer Guide](fic/DEVELOPER.md) — build, test, benchmark, contribute.
 
 ## For Users
 

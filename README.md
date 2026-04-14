@@ -4,8 +4,6 @@ A Rust implementation of the Fiducia language compiler for embedded applications
 
 Developers please refer to [Developer Guide](fic/DEVELOPER.md) — build, test, benchmark, contribute.
 
-## For Users
-
 ### Installation
 
 Download the pre-built binary from the `dist/` folder:

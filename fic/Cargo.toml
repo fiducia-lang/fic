@@ -20,7 +20,7 @@ name = "fic"
 path = "src/main.rs"
 
 [dependencies]
-winnow = "0.7"
+winnow = "1.0"
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
 quick-xml = { version = "0.39", features = ["serialize"] }

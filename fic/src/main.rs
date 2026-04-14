@@ -11,7 +11,8 @@ use microkit_tool::sel4::Config;
 use serde::Serialize;
 
 use fic::dot::write_dot;
-use fic::lower::{lower, lower_ir};
+use fic::ir::lower as lower_ir;
+use fic::lower::lower;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::resolve::resolve;
 use fic::typecheck::typecheck;

@@ -202,7 +202,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
             };
             writeln!(
                 out,
-                "    {:?} -> {:?} [label=\"{}{}\", style=solid, dir={dir}, \
+                "    {:?} -> {:?} [xlabel=\"{}{}\", style=solid, dir={dir}, \
                  color=\"#333333\", penwidth=1.5, constraint=false];",
                 ch.pd_a, ch.pd_b, ch.name, suffix,
             )?;
@@ -218,7 +218,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
             writeln!(
                 out,
                 "    {:?}:{port} -> {:?} [style=dashed, color=\"#888888\", arrowsize=0.7, \
-                 label=\"{}\", fontcolor=\"#666666\", fontsize=9];",
+                 xlabel=\"{}\", fontcolor=\"#666666\", fontsize=9];",
                 prog.pd_name,
                 mapping.mem_region,
                 mapping.perms.as_str(),

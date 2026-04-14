@@ -27,7 +27,19 @@
 //! ```
 //! let system = fic::parser::parse_system("MemoryRegion buf(0x1000);").unwrap();
 //! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
-//! let config = fic::config::init_config(&"qemu_virt_aarch64".to_string(), &"debug".to_string()).unwrap();
+//! let sdk_env = std::env::var("MICROKIT_SDK");
+//! let sdk_dir = match sdk_env {
+//!     Ok(ref value) => std::path::Path::new(value),
+//!     Err(err) => {
+//!         println!("Could not read MICROKIT_SDK environment variable: {err}");
+//!         std::path::Path::new("/")
+//!     }
+//! };
+//! let config = microkit_tool::sel4::Config::from_board_profile(
+//!     &"qemu_virt_aarch64".to_string(),
+//!     &"debug".to_string(),
+//!     &sdk_dir,
+//! ).unwrap();
 //!
 //! let sdf = fic::lower::lower(&config, &fiducia);
 //! assert_eq!(sdf.memory_regions.len(), 1);

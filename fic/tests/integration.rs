@@ -106,7 +106,6 @@ fn test_emit_img() {
     );
 }
 
-
 /// Integration test: --emit=ir produces a valid SDF XML file
 #[test]
 fn test_emit_ir_xml() {

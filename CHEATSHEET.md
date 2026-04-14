@@ -10,26 +10,33 @@ cargo install --path .
 ## User Commands
 
 ```bash
-# Compile a project directory (one .fis + .fi files per PD)
+# Validate a project (parse, validate, typecheck — no output file)
 fic path/to/project/
 
-# Generate SDF XML from a project
-fic path/to/project/ --emit=sdf
-fic path/to/project/ --emit=sdf -o output.system
+# Emit the raw parsed AST as JSON (before validation)
+fic path/to/project/ --emit=rawast
 
-# Generate bootable image from a project
-fic path/to/project --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
-
-# Dump AST as JSON
+# Emit the validated AST as JSON
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
+
+# Emit SDF IR as XML (seL4 Microkit system description)
+fic path/to/project/ --emit=ir
+fic path/to/project/ --emit=ir -o system.xml
+
+# Emit a Graphviz DOT topology graph and render it
+fic path/to/project/ --emit=dot
+dot -Tpng path/to/project/project.dot -o topology.png
+
+# Generate a bootable Microkit image (not yet implemented)
+fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
 
 # Start the LSP server (requires --features lsp build)
 fic --lsp
 
 # Help & version
-fic                # Show help
-fic --help         # Show help
+fic --help         # Show help with all --emit options
+fic -h             # Show compact help
 fic --version      # Show version
 ```
 
@@ -97,7 +104,7 @@ cargo check && cargo test && cargo fmt && cargo clippy
 ### Full Build & Test
 
 ```bash
-cargo clean && cargo build --release && cargo test && fic tests/datadiode/ --emit=sdf
+cargo clean && cargo build --release && cargo test && fic tests/datadiode/ --emit=ir
 ```
 
 ### Install After Changes
@@ -154,11 +161,15 @@ rustup update
 ## Example Usage
 
 ```bash
-# Compile a project directory
+# Validate a project
 fic tests/datadiode/
 
-# Generate SDF XML
-fic tests/datadiode/ --emit=sdf -o hello.system
+# Emit SDF IR as XML
+fic tests/datadiode/ --emit=ir -o hello.system
+
+# Emit a topology graph and render it
+fic tests/datadiode/ --emit=dot
+dot -Tpng tests/datadiode/datadiode.dot -o topology.png
 
 # Dump AST as JSON
 fic tests/datadiode/ --emit=ast

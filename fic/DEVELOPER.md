@@ -103,8 +103,8 @@ The SDK version is pinned in two places:
 
 Steps:
 1. Check the [seL4/microkit releases](https://github.com/seL4/microkit/releases) for the new version.
-2. Update both files above.
-3. Move or re-download the local SDK to `~/Development/microkit-sdk-<new-version>/`.
+2. Update `.github/workflows/firs.yml` (the `curl` URL and `MICROKIT_SDK` path).
+3. Re-download the local SDK and update your `MICROKIT_SDK` environment variable.
 4. Run `cargo test` locally and verify CI passes.
 
 ## Run the Compiler

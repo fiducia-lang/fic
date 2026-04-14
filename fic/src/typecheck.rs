@@ -3,6 +3,31 @@
 //! Validates that data flows respect the two-level security lattice (`Low`/`High`).
 //! A mapping to a memory region must not expose high-security data at a low-security
 //! level (downward flow). Runs after validation, before lowering.
+//!
+//! <!-- spec-begin: Information-Flow Rules -->
+//! ## Information-Flow Rules
+//!
+//! Fiducia enforces a two-level security lattice: `Low ≤ High`.
+//! A mapping's label must be **≥** the label of its memory region.
+//!
+//! | Region label | Mapping label | Allowed? |
+//! |-------------|---------------|----------|
+//! | `Low`       | `Low`         | yes      |
+//! | `Low`       | `High`        | yes (upward flow is safe) |
+//! | `High`      | `High`        | yes      |
+//! | `High`      | `Low`         | **no** — information leak |
+//!
+//! ```text
+//! // .fis
+//! High MemoryRegion secret(0x1000);
+//! Low  MemoryRegion public(0x1000);
+//!
+//! // .fi
+//! High Mapping a(secret, "r");    // OK
+//! Low  Mapping b(public, "rw");   // OK
+//! Low  Mapping c(secret, "r");    // ERROR: High region through Low mapping
+//! ```
+//! <!-- spec-end -->
 
 use std::collections::HashMap;
 

@@ -54,15 +54,28 @@ pub enum Declaration {
 
 /// Memory region declaration.
 ///
-/// Syntax: `[High|Low] MemoryRegion name(size [, page_size] [, phys_addr]);`
+/// <!-- spec-begin: MemoryRegion Declaration -->
+/// ## `MemoryRegion` Declaration (`.fis`)
 ///
+/// Declares a shared memory region available for mapping into one or more protection domains.
+///
+/// ```text
+/// [High|Low] MemoryRegion name(size [, pageSize] [, physAddr]);
 /// ```
-/// let sys = fic::parser::parse_system("High MemoryRegion secret(0x200000, 0x200000);").unwrap();
-/// if let fic::parser::Declaration::MemoryRegion(mr) = &sys.declarations[0] {
-///     assert_eq!(mr.name, "secret");
-///     assert_eq!(mr.security_label, fic::parser::SecurityLabel::High);
-/// }
+///
+/// | Parameter  | Type | Required | Description |
+/// |------------|------|----------|-------------|
+/// | `size`     | hex  | yes      | Total size in bytes; must be a multiple of `pageSize` |
+/// | `pageSize` | hex  | no       | `0x1000` (4 KiB, default) or `0x200000` (2 MiB); use `,` to skip and still provide `physAddr` |
+/// | `physAddr` | hex  | no       | Fixed physical address for MMIO; must be page-aligned |
+///
+/// ```text
+/// MemoryRegion buf(0x1000);                        // 4 KiB, Low
+/// High MemoryRegion secret(0x200000, 0x200000);    // 2 MiB large page, High
+/// MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);  // MMIO at fixed phys addr
+/// MemoryRegion dev(0x1000, , 0xFE00_0000);         // skip pageSize (default 4 KiB)
 /// ```
+/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct MemoryRegionDecl {
     /// Information flow security label (defaults to `Low`).
@@ -81,16 +94,33 @@ pub struct MemoryRegionDecl {
 
 /// Protection domain declaration.
 ///
-/// Syntax: `ProtectionDomain name(priority [, irq] [, budget [, period]]);`
+/// <!-- spec-begin: ProtectionDomain Declaration -->
+/// ## `ProtectionDomain` Declaration (`.fis`)
 ///
+/// Declares an isolated execution domain (seL4 protection domain).
+///
+/// ```text
+/// ProtectionDomain name(priority [, irq [, budget [, period]]]);
 /// ```
-/// let sys = fic::parser::parse_system("ProtectionDomain driver(200, 33);").unwrap();
-/// if let fic::parser::Declaration::ProtectionDomain(pd) = &sys.declarations[0] {
-///     assert_eq!(pd.name, "driver");
-///     assert_eq!(pd.priority, 200);
-///     assert_eq!(pd.irq, Some(33));
-/// }
+///
+/// | Parameter  | Type    | Required | Default  | Description |
+/// |------------|---------|----------|----------|-------------|
+/// | `priority` | decimal | yes      | —        | Scheduling priority, 0–254 |
+/// | `irq`      | decimal | no       | none     | Hardware interrupt number |
+/// | `budget`   | decimal | no       | 1000     | Scheduling budget in microseconds |
+/// | `period`   | decimal | no       | = budget | Scheduling period in microseconds |
+///
+/// Any parameter except `priority` can be skipped by leaving its position empty
+/// (consecutive commas), allowing later parameters to be set without earlier ones:
+///
+/// ```text
+/// ProtectionDomain pd(100);                  // priority only
+/// ProtectionDomain driver(200, 33);          // priority + IRQ
+/// ProtectionDomain rt(250, 10, 500, 2000);   // all four
+/// ProtectionDomain pd(100, , 500);           // skip IRQ, set budget
+/// ProtectionDomain pd(100, , , 2000);        // skip IRQ and budget, set period
 /// ```
+/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct ProtectionDomainDecl {
     /// Protection domain name.
@@ -109,18 +139,28 @@ pub struct ProtectionDomainDecl {
 
 /// Channel declaration connecting two protection domains.
 ///
-/// Syntax:
-/// - Sync:  `Sync Chan name = pd_a --> pd_b;`
-/// - Async: `[Async] Chan name = pd_a (<-> | -->) pd_b;`
+/// <!-- spec-begin: Channel Declaration -->
+/// ## `Chan` Declaration (`.fis`)
 ///
+/// Declares a communication channel between two protection domains.
+/// Three forms are available:
+///
+/// | Form | Syntax | Direction | Delivery |
+/// |------|--------|-----------|---------|
+/// | Async bidirectional | `[Async] Chan name = pdA <-> pdB;` | both ways | async notify |
+/// | Async unidirectional | `[Async] Chan name = pdA --> pdB;` | A → B only | async notify |
+/// | Sync unidirectional | `Sync Chan name = pdA --> pdB;` | A → B only | sync call/reply |
+///
+/// The `Async` keyword is optional for async channels; `Chan` without `Sync` is always async.
+/// The trailing `;` is optional.
+///
+/// ```text
+/// Chan link = client <-> server;       // async bidirectional
+/// Chan tx = producer --> consumer;     // async unidirectional
+/// Async Chan out = sender --> recv;    // explicit async keyword
+/// Sync Chan rpc = caller --> handler;  // synchronous call
 /// ```
-/// let sys = fic::parser::parse_system("Chan ch = a <-> b;").unwrap();
-/// if let fic::parser::Declaration::Channel(ch) = &sys.declarations[0] {
-///     assert_eq!(ch.kind, fic::parser::ChannelKind::AsyncBi);
-///     assert_eq!(ch.pd_a, "a");
-///     assert_eq!(ch.pd_b, "b");
-/// }
-/// ```
+/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct ChannelDecl {
     /// Channel kind (sync/async, uni/bidirectional).
@@ -162,9 +202,22 @@ impl fmt::Display for ChannelKind {
 
 /// System composition declaration.
 ///
-/// Syntax: `System = pd1 ||| pd2 ||| pd3;`
+/// <!-- spec-begin: System Declaration -->
+/// ## `System` Declaration (`.fis`)
 ///
 /// Lists the protection domains that run in parallel.
+/// Every PD name referenced here must be declared with `ProtectionDomain`.
+///
+/// ```text
+/// System = pd1 ||| pd2 ||| pd3;
+/// ```
+///
+/// At least one PD is required. The `|||` operator is the parallel composition operator.
+///
+/// ```text
+/// System = eth_outer ||| dd ||| eth_inner;
+/// ```
+/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemDecl {
     /// Protection domain names with their byte offsets in the source.
@@ -229,7 +282,24 @@ pub struct Program {
 
 /// An import declaration referencing an external implementation file.
 ///
-/// Syntax: `import "file.c" as alias;` or `import "file.rs" as alias;`
+/// <!-- spec-begin: Import Declaration -->
+/// ## `import` Declaration (`.fi`)
+///
+/// Imports an external C or Rust source file and binds it to a local alias.
+///
+/// ```text
+/// import "path/to/file.c"  as alias;
+/// import "path/to/file.rs" as alias;
+/// ```
+///
+/// Only `.c` and `.rs` extensions are accepted.
+/// The alias is used to call functions from the imported file at runtime.
+///
+/// ```text
+/// import "eth.c"    as eth;
+/// import "driver.rs" as drv;
+/// ```
+/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub enum Import {
     /// Import a C file: `import "eth.c" as eth`
@@ -250,9 +320,31 @@ pub enum Import {
 
 /// Memory mapping declaration.
 ///
-/// Syntax: `[High|Low] Mapping name(mem_region [, vaddr], "perms" [, cached]);`
+/// <!-- spec-begin: Mapping Declaration -->
+/// ## `Mapping` Declaration (`.fi`)
 ///
-/// Maps a memory region into the protection domain's virtual address space.
+/// Maps a declared memory region into this protection domain's virtual address space.
+///
+/// ```text
+/// [High|Low] Mapping name(memRegion [, vaddr], "perms" [, cached]);
+/// ```
+///
+/// | Parameter   | Type    | Required | Default | Description |
+/// |-------------|---------|----------|---------|-------------|
+/// | `memRegion` | ident   | yes      | —       | Name of a `MemoryRegion` declared in the `.fis` file |
+/// | `vaddr`     | hex     | no       | auto    | Virtual address; auto-allocated if omitted |
+/// | `"perms"`   | string  | yes      | —       | Permission string: `"r"`, `"rw"`, `"rx"`, `"rwx"`, `"x"`, `"wx"` |
+/// | `cached`    | bool    | no       | false   | Whether the mapping uses the CPU cache |
+///
+/// The security label must be ≥ the mapped region's label (no `High`→`Low` downgrade).
+///
+/// ```text
+/// Mapping ring_buf(ring_buffer_outer, 0x3_000_000, "rw");         // fixed vaddr
+/// Mapping pkt_buf(packet_buffer_outer, "rw", true);               // auto vaddr, cached
+/// High Mapping secret(high_region, "r");                          // High mapping
+/// Low  Mapping io(mmio_region, 0x2_000_000, "rw", false);        // uncached MMIO
+/// ```
+/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct MappingDecl {
     /// Information flow security label (defaults to `Low`).
@@ -313,29 +405,43 @@ pub enum AssignRhs {
 
 /// One assignment inside the `(): { ... }` constructor block.
 ///
-/// Syntax: `var = mapping.vaddr;`
+/// <!-- spec-begin: Constructor Block -->
+/// ## Constructor Block (`.fi`)
 ///
-/// Assignments whose RHS is a direct mapping field (`vaddr`, `paddr`, `size`)
-/// are lowered to SDF [`setvar`] entries so the Microkit loader can patch the
-/// named ELF symbol at boot time.  All other assignments (e.g. arithmetic
-/// expressions) are captured as [`AssignRhs::Opaque`] and remain as runtime
-/// initialisation code in the generated C/Rust implementation.
+/// The optional constructor block runs once at boot time to initialise global variables.
 ///
-/// [`setvar`]: https://trustworthy.systems/projects/microkit/manual.html
-///
-/// # Example
-///
-/// ```
-/// let prog = fic::parser::parse_program(r#"
-/// Mapping reg(mr, 0x1000, "rw");
+/// ```text
 /// (): {
-///     base = reg.vaddr;
-///     sz   = reg.size;
+///     varName = mapping.vaddr;
+///     varName = mapping.paddr;
+///     varName = mapping.size;
+///     varName = <expr>;        // opaque — arbitrary runtime expression
 /// }
-/// "#).unwrap();
-/// assert_eq!(prog.constructor.len(), 2);
-/// assert_eq!(prog.constructor[0].var, "base");
 /// ```
+///
+/// Assignments whose right-hand side is exactly `mapping.field` (with no arithmetic)
+/// are lowered to SDF `setvar` entries — the Microkit loader patches the named ELF
+/// symbol before the PD starts, so the variable holds the correct address at `main()`.
+///
+/// | Field          | Value |
+/// |----------------|-------|
+/// | `mapping.vaddr` | virtual base address of the mapping |
+/// | `mapping.paddr` | physical base address of the underlying region |
+/// | `mapping.size`  | size in bytes of the underlying region |
+///
+/// Any expression beyond a bare field access (e.g. `buf.vaddr + offset`) is treated
+/// as **opaque** — it is not emitted as a `setvar` and must be handled by the PD's
+/// own initialisation code.
+///
+/// ```text
+/// (): {
+///     ring_base  = ring_buf.vaddr;              // setvar
+///     ring_phys  = ring_buf.paddr;              // setvar
+///     ring_size  = ring_buf.size;               // setvar
+///     tbd        = ring_buf.vaddr + 0x400;      // opaque — runtime only
+/// }
+/// ```
+/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct ConstructorAssign {
     /// ELF symbol name to patch.

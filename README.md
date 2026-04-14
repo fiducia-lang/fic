@@ -2,8 +2,6 @@
 
 A Rust implementation of the Fiducia language compiler for embedded applications on seL4 Microkit systems.
 
-Developers please refer to [Developer Guide](fic/DEVELOPER.md) — build, test, benchmark, contribute.
-
 ### Installation
 
 Download the pre-built binary from the `dist/` folder:
@@ -22,6 +20,8 @@ fic --version
 ```
 
 ### Usage
+
+See [CHEATSHEET.md](CHEATSHEET.md) for a full command reference.
 
 ```bash
 # Validate a project (parse, validate, typecheck — no output file)

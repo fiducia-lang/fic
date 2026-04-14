@@ -100,7 +100,6 @@ The SDK version is pinned in two places:
 | File | Line to update |
 |------|---------------|
 | `.github/workflows/firs.yml` | `curl` URL and `MICROKIT_SDK` path (`2.1.0` → new version) |
-| `fic/env.sh` | `MICROKIT_SDK` path for local development |
 
 Steps:
 1. Check the [seL4/microkit releases](https://github.com/seL4/microkit/releases) for the new version.
@@ -145,14 +144,14 @@ Integration tests live in `tests/integration.rs`. All tests run with
 
 ```bash
 # Run integration tests (requires MICROKIT_SDK)
-MICROKIT_SDK=~/Development/microkit-sdk-2.1.0 cargo test --test integration
+MICROKIT_SDK=<path-to-microkit-sdk> cargo test --test integration
 ```
 
 ### Run everything
 
 ```bash
 # All unit + integration + doctests (requires MICROKIT_SDK)
-MICROKIT_SDK=~/Development/microkit-sdk-2.1.0 cargo test
+MICROKIT_SDK=<path-to-microkit-sdk> cargo test
 ```
 
 ### `nix flake check` vs `nix build`
@@ -200,9 +199,7 @@ Run this before cutting a release to verify the macOS build.
 Before pushing, run the same checks CI runs:
 
 ```bash
-# Set up the SDK (one-time — add to your shell profile or source env.sh)
-source fic/env.sh
-# or:
+# Set MICROKIT_SDK to your local SDK path (one-time — add to your shell profile)
 export MICROKIT_SDK=<path-to-microkit-sdk>
 
 # Replicate the cargo job (from fic/)

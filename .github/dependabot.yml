@@ -7,8 +7,14 @@ updates:
     ignore:
       # Git dep — cannot be updated by Dependabot until microkit-tool lands on crates.io
       - dependency-name: microkit-tool
+    groups:
+      cargo-deps:
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]

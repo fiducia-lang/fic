@@ -7,7 +7,7 @@ use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
 
 /// Compile a C source file and link it into a bare-metal ELF for the given Microkit board.
 ///
-/// Invokes the AArch64 cross-compiler (`$GCC`) and linker (`$LD`) against the
+/// Invokes the `AArch64` cross-compiler (`$GCC`) and linker (`$LD`) against the
 /// Microkit SDK headers and linker script for the specified board/profile pair.
 ///
 /// # Pipeline
@@ -21,8 +21,8 @@ use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
 ///
 /// | Variable | Description |
 /// |----------|-------------|
-/// | `GCC` | Full path to the AArch64 cross-compiler binary |
-/// | `LD` | Full path to the AArch64 cross-linker binary |
+/// | `GCC` | Full path to the `AArch64` cross-compiler binary |
+/// | `LD` | Full path to the `AArch64` cross-linker binary |
 /// | `MICROKIT_SDK` | Path to the extracted Microkit SDK |
 ///
 /// # Errors

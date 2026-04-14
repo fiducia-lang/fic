@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to promote to full release (e.g. v1.2.0)'
+        required: true
+
+jobs:
+  build:
+    name: build (${{ matrix.artifact }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            artifact: fic-linux-x86-64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: fic-macos-arm64
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag }}
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Install musl tools (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get install -y musl-tools
+
+      - name: Add target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fic
+          key: release-${{ matrix.target }}
+
+      - name: Build release binary
+        working-directory: fic
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package tarball
+        working-directory: fic
+        run: |
+          VERSION=${{ github.event.inputs.tag }}
+          VERSION=${VERSION#v}
+          TARBALL="${{ matrix.artifact }}-${VERSION}.tar.gz"
+          tar -czf "${TARBALL}" -C target/${{ matrix.target }}/release fic
+          echo "TARBALL=${TARBALL}" >> $GITHUB_ENV
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: fic/${{ env.TARBALL }}
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Promote to full release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          VERSION=${TAG#v}
+          # Update existing pre-release to a full release and attach macOS binary
+          gh release edit "${TAG}" \
+            --repo "${{ github.repository }}" \
+            --prerelease=false \
+            --latest
+          gh release upload "${TAG}" \
+            --repo "${{ github.repository }}" \
+            artifacts/fic-macos-arm64/fic-macos-arm64-${VERSION}.tar.gz \
+            --clobber

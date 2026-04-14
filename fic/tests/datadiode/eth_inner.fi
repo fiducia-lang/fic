@@ -1,9 +1,9 @@
 // eth_inner PD implementation
 import "eth.c" as eth;
 
-High Mapping eth_register(eth_register, 0x2_000_000, "rw");
-High Mapping ring_buffer(eth_inner_input, "rw", false);
-High Mapping packet_buffer(eth_inner_output, "rw");
+High Mapping ring_buffer(eth_inner_input, 0x3_000_000, "rw", false);
+High Mapping packet_buffer(eth_inner_output, 0x3_200_000, "rw");
+High Mapping eth_register(eth_inner_register, 0x2_000_000, "rw");
 
 (): {
     eth_base = eth_register.vaddr; // eth interrupt register base address

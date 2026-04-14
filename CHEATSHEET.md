@@ -1,91 +1,130 @@
 # Fiducia Compiler - Cheatsheet
 
-## Installation
+## Installation (for users)
+
+Pre-built binaries are published automatically to [GitHub Releases](https://github.com/fiducia-lang/fiducia-lang/releases) on every merged PR.
 
 ```bash
-cd <path to fiducia compiler>/fic
-cargo install --path .
+# Download and extract (replace <version> and <platform> accordingly)
+# Platforms: linux-x86-64, macos-arm64
+curl -fsSL -o fic.tar.gz \
+  https://github.com/fiducia-lang/fiducia-lang/releases/download/v<version>/fic-<platform>-<version>.tar.gz
+tar -xzf fic.tar.gz
+
+# Move to a directory in your PATH
+sudo mv fic /usr/local/bin/
+# Or for user-local installation
+mv fic ~/.local/bin/
+
+# Verify installation
+fic --version
 ```
 
 ## User Commands
 
 ```bash
-# Compile a project directory (one .fis + .fi files per PD)
+# Validate a project (parse, validate, typecheck — no output file)
 fic path/to/project/
 
-# Generate SDF XML from a project
-fic path/to/project/ --emit=sdf
-fic path/to/project/ --emit=sdf -o output.system
+# Emit the raw parsed AST as JSON (before validation)
+fic path/to/project/ --emit=rawast
 
-# Generate bootable image from a project
-fic path/to/project --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
-
-# Dump AST as JSON
+# Emit the validated AST as JSON
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
+
+# Emit SDF IR as XML (seL4 Microkit system description)
+fic path/to/project/ --emit=ir
+fic path/to/project/ --emit=ir -o system.xml
+
+# Emit a Graphviz DOT topology graph and render it
+fic path/to/project/ --emit=dot
+dot -Tpng path/to/project/project.dot -o topology.png
+
+# Generate a bootable Microkit image (not yet implemented)
+fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
 
 # Start the LSP server (requires --features lsp build)
 fic --lsp
 
 # Help & version
-fic                # Show help
-fic --help         # Show help
+fic --help         # Show help with all --emit options
+fic -h             # Show compact help
 fic --version      # Show version
 ```
 
-## Developer Commands
+## Developer Common Workflows
 
-### Build
+## Prerequisites
 
-```bash
-cargo build              # Debug build
-cargo build --release    # Optimized build
-cargo build --features lsp  # Build with LSP server support
-cargo check              # Fast compilation check
-cargo clean              # Remove build artifacts
-```
+### Option A: Nix (recommended)
 
-### Test
+Nix provides the Rust toolchain and Microkit SDK automatically. See [DEVELOPER.md](fic/DEVELOPER.md) for details.
 
 ```bash
-cargo test               # Run all tests
-cargo test <pattern>     # Run matching tests
-cargo test -- --nocapture  # Show output
+# Install Nix (if not already installed)
+# macOS:
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
+# Linux:
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
+
+# Enter the dev shell
+nix develop
+
+# Update pinned dependencies
+nix flake update
+
+# Free unused store cache
+nix store gc
 ```
 
-### Benchmark
+### Option B: Manual
 
 ```bash
-cargo bench              # Run all benchmarks (time + peak heap memory)
-cargo bench -- "parse"   # Run matching benchmarks
+# 1. Install Rust
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 2. Download and extract the Microkit SDK
+# macOS (Apple Silicon):
+curl -fsSL -o microkit-sdk.tar.gz \
+  https://github.com/seL4/microkit/releases/download/2.1.0/microkit-sdk-2.1.0-macos-arm64.tar.gz
+# Linux (x86-64):
+curl -fsSL -o microkit-sdk.tar.gz \
+  https://github.com/seL4/microkit/releases/download/2.1.0/microkit-sdk-2.1.0-linux-x86-64.tar.gz
+
+tar -xzf microkit-sdk.tar.gz
+
+# 3. Download and extract the AArch64 bare-metal cross-compiler
+# macOS (Apple Silicon):
+curl -fsSL -o arm-gnu-toolchain.tar.xz \
+  https://developer.arm.com/-/media/Files/downloads/gnu/12.2.rel1/binrel/arm-gnu-toolchain-12.2.rel1-darwin-arm64-aarch64-none-elf.tar.xz
+# Linux (x86-64):
+curl -fsSL -o arm-gnu-toolchain.tar.xz \
+  https://developer.arm.com/-/media/Files/downloads/gnu/12.2.rel1/binrel/arm-gnu-toolchain-12.2.rel1-x86_64-aarch64-none-elf.tar.xz
+
+tar -xJf arm-gnu-toolchain.tar.xz
 ```
 
-### Code Quality
+## Environment Variables
+
+| Variable | Required for | Description |
+|----------|-------------|-------------|
+| `MICROKIT_SDK` | integration tests, `--emit=img` | Path to the extracted Microkit SDK |
+| `TOOLCHAIN` | `--emit=img` | Cross-compiler prefix (e.g. `aarch64-none-elf`) |
+| `PATH` | `--emit=img` | Must include the cross-compiler `bin/` directory |
+| `RUST_LOG` | debugging | Log verbosity (`debug`, `info`, `warn`) |
+| `RUST_BACKTRACE` | debugging | Show backtraces on panic (`1` or `full`) |
 
 ```bash
-cargo fmt                # Format code (uses rustfmt.toml)
-cargo fmt --check        # Check formatting
-cargo clippy             # Run linter (uses [lints.clippy] in Cargo.toml)
-cargo clippy -- -D warnings  # Fail on warnings
-cargo doc --no-deps      # Check documentation builds
-cargo test --doc         # Run doc tests only
+# Set once — add to your shell profile
+export MICROKIT_SDK=<path-to-microkit-sdk>
+export TOOLCHAIN=aarch64-none-elf
+export PATH=<path-to-arm-gnu-toolchain>/bin:$PATH
+
+# Debug logging
+RUST_LOG=debug cargo run -- path/to/project/
+RUST_BACKTRACE=1 cargo test
 ```
-
-### Run
-
-```bash
-cargo run -- <args>      # Run via cargo
-./target/debug/fic <args>    # Run debug binary
-./target/release/fic <args>  # Run release binary
-```
-
-### Documentation
-
-```bash
-cargo doc --open         # Generate & view docs
-```
-
-## Common Workflows
 
 ### Making Changes
 
@@ -97,7 +136,7 @@ cargo check && cargo test && cargo fmt && cargo clippy
 ### Full Build & Test
 
 ```bash
-cargo clean && cargo build --release && cargo test && fic tests/datadiode/ --emit=sdf
+cargo clean && cargo build --release && cargo test && fic tests/datadiode/ --emit=ir
 ```
 
 ### Install After Changes
@@ -128,13 +167,6 @@ cargo test test_memory_region_basic
 cargo test -- --nocapture
 ```
 
-## Environment Variables
-
-```bash
-RUST_LOG=debug cargo run -- path/to/project/  # Debug logging
-RUST_BACKTRACE=1 cargo test             # Show backtraces
-```
-
 ## Troubleshooting
 
 ```bash
@@ -151,27 +183,28 @@ cargo install --path . --force
 rustup update
 ```
 
-## Example Usage
+## Git CI Workflow
+
+CI runs on PRs to `main` via two jobs in `.github/workflows/firs.yml`:
+
+| Job | Runs on | Steps |
+|-----|---------|-------|
+| `cargo` | ubuntu | `cargo test` → `cargo clippy -- -D warnings` → `cargo fmt --check` |
+| `nix` | ubuntu | `nix flake check -L` (runs only if cargo passes) |
+
+### Replicate CI locally
 
 ```bash
-# Compile a project directory
-fic tests/datadiode/
+# Set MICROKIT_SDK (required for cargo test — add to your shell profile)
+export MICROKIT_SDK=<path-to-microkit-sdk>
 
-# Generate SDF XML
-fic tests/datadiode/ --emit=sdf -o hello.system
+# Replicate the cargo job
+cargo test
+cargo clippy -- -D warnings
+cargo fmt --check
 
-# Dump AST as JSON
-fic tests/datadiode/ --emit=ast
-```
-
-## Git Workflow
-
-```bash
-# Before commit
-cargo test && cargo fmt && cargo clippy
-
-# After commit
-cargo build --release && cargo test
+# Replicate the nix job
+nix flake check -L
 ```
 
 ## Performance
@@ -187,15 +220,3 @@ cargo build --release --timings
 time ./target/release/fic tests/datadiode/
 ```
 
-## Distribution
-
-```bash
-# Build release
-cargo build --release
-
-# Binary location
-ls -lh target/release/fic
-
-# Create package
-tar -czf fic-<version>.tar.gz -C target/release fic
-```

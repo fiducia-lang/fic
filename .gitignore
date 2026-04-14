@@ -36,3 +36,10 @@ editors/vscode/node_modules/
 # Nix/Direnv
 **/.direnv/
 **/result/
+
+# Microkit SDK (downloaded locally for testing)
+microkit-sdk-*/
+microkit-sdk.tar.gz
+
+# Local environment variables (machine-specific paths)
+fic/env.sh

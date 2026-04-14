@@ -13,19 +13,24 @@ Install Microkit SDK (refer to [Microkit Tutorial](https://docs.sel4.systems/pro
 
 ### Nix Flake
 
-There is a provided Nix flake and `.envrc` for Nix and NixOS users with the Rust toolchain and Microkit SDK:
+There is a provided Nix flake and `.envrc` for Nix and NixOS users. The dev shell provides the Rust toolchain and Microkit SDK automatically — no manual setup required. Refer to the [Nix documentation](https://nixos.org/learn/) for background.
 
 ```bash
-# Open DevShell
+# Install Nix (if not already installed)
+# macOS:
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
+# Linux:
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
+
+# Enter the dev shell (downloads toolchain + SDK on first run)
 nix develop
 
-# Build
-nix build
-# OR
+# Build the fic binary (run inside nix develop, or use nix build)
 cargo build
+nix build
 
-# Build, lint, test and check formatting (runs everything)
-nix flake check
+# Run all checks: build + clippy + fmt + integration tests
+nix flake check -L
 ```
 
 ### `cargo build` vs `nix build`
@@ -39,6 +44,27 @@ nix flake check
 
 Neither command builds the Microkit SDK from source — Nix fetches a pinned pre-built binary and exposes it via `$MICROKIT_SDK`. See [issue #71](https://github.com/fiducia-lang/fiducia-lang/issues/71) for the plan to build from source when we fork Microkit.
 
+### Nix Store and Caching
+
+On first run, `nix develop` and `nix flake check` download dependencies (Rust toolchain, Microkit SDK, Cargo crates) into the [Nix store](https://nixos.org/manual/nix/stable/store/store-path.html) (`/nix/store/`). Subsequent runs reuse the cache and are fast.
+
+The store is **content-addressed** — every path is named by a hash of its inputs, so stale cache is not possible. If any input changes, a new store path is built automatically.
+
+Dependencies are pinned in `flake.lock` and only updated explicitly:
+
+```bash
+# Update all flake inputs (nixpkgs, rust-overlay, crane, etc.)
+nix flake update
+
+# Update a single input
+nix flake update rust-overlay
+
+# Free store paths no longer referenced by any profile or flake
+nix store gc
+```
+
+Commit `flake.lock` after updating so all contributors build with the same versions.
+
 ## Development Workflow
 
 1. **Make changes** to source code
@@ -47,8 +73,7 @@ Neither command builds the Microkit SDK from source — Nix fetches a pinned pre
 4. **Run tests**: `cargo test`
 5. **Run lints**: `cargo clippy`
 6. **Build release**: `cargo build --release`
-7. **Build the distribution package**: `tar -czf ../dist/fic-<version>.tar.gz -C target/release fic`
-8. **Submit the PR for review** tag the PR with [version convention](#versioning-convention) to trigger automatic version bump in CI.
+7. **Submit the PR for review** tag the PR with [version convention](#versioning-convention) to trigger automatic version bump in CI — a pre-release binary is published to GitHub Releases automatically.
 
 ## Build the Compiler
 
@@ -68,12 +93,41 @@ cargo test
 # Install fic system-wide
 cargo install --path .
 
-# Create distribution tarball
-tar -czf ../dist/fic-<version>.tar.gz -C target/release fic
-
 # Update dependencies
 cargo update
 ```
+
+Most Cargo crate and GitHub Actions updates are handled automatically by
+Dependabot (weekly PRs). Two dependencies require a manual bump:
+
+### Bumping `microkit-tool` (git dep)
+
+`microkit-tool` is pinned to a commit hash in `Cargo.toml` until it is
+published on crates.io. To update:
+
+1. Find the new commit hash on [sfulham/microkit](https://github.com/sfulham/microkit)
+2. Update `Cargo.toml`:
+   ```toml
+   microkit-tool = { git = "https://github.com/sfulham/microkit", rev = "<new-hash>" }
+   ```
+3. Run `cargo test` with `MICROKIT_SDK` set and verify nothing breaks.
+
+Once `microkit-tool` is published on crates.io, remove the `ignore` block in
+`.github/dependabot.yml` and switch to a normal semver dep.
+
+### Bumping the Microkit SDK version
+
+The SDK version is pinned in two places:
+
+| File | Line to update |
+|------|---------------|
+| `.github/workflows/firs.yml` | `curl` URL and `MICROKIT_SDK` path (`2.1.0` → new version) |
+
+Steps:
+1. Check the [seL4/microkit releases](https://github.com/seL4/microkit/releases) for the new version.
+2. Update `.github/workflows/firs.yml` (the `curl` URL and `MICROKIT_SDK` path).
+3. Re-download the local SDK and update your `MICROKIT_SDK` environment variable.
+4. Run `cargo test` locally and verify CI passes.
 
 ## Run the Compiler
 
@@ -87,6 +141,7 @@ cargo install --path .
 fic tests/datadiode/
 fic tests/datadiode/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o datadiode.img
 ```
+
 
 ## Testing
 
@@ -106,25 +161,20 @@ cargo test validate::tests
 
 ### Integration tests
 
-Integration tests live in `tests/integration.rs`. Most run without the SDK; the
-5 lower-pass tests are marked `#[ignore]` and only run when the SDK is present.
+Integration tests live in `tests/integration.rs`. All tests run with
+`MICROKIT_SDK` set; `test_emit_img` is marked `#[ignore]` pending full
+`--emit=img` implementation (issue #74).
 
 ```bash
-# Run integration tests — lower tests shown as "ignored"
-cargo test --test integration
-
-# Run all integration tests including lower tests (requires MICROKIT_SDK)
-MICROKIT_SDK=/path/to/sdk cargo test --test integration -- --include-ignored
+# Run integration tests (requires MICROKIT_SDK)
+MICROKIT_SDK=<path-to-microkit-sdk> cargo test --test integration
 ```
 
 ### Run everything
 
 ```bash
-# All unit + integration tests (lower tests skipped without SDK)
-cargo test
-
-# All tests including lower tests
-MICROKIT_SDK=/path/to/sdk cargo test -- --include-ignored
+# All unit + integration + doctests (requires MICROKIT_SDK)
+MICROKIT_SDK=<path-to-microkit-sdk> cargo test
 ```
 
 ### `nix flake check` vs `nix build`
@@ -146,14 +196,54 @@ when you want just the artifact without running all checks.
 
 ### CI
 
-| Job | Command | SDK needed |
-|-----|---------|-----------|
-| `cargo` (fast, ~30s) | `cargo test --lib` + clippy + fmt | No |
-| `nix` (full, ~5min) | `nix flake check` | Yes (injected by nix) |
+CI runs on PRs targeting `main` only (not on every feature-branch push).
 
-The cargo job runs first; the nix job only starts if cargo passes. The nix
-`integration-tests` check runs `cargo test --test integration -- --include-ignored`
-with `MICROKIT_SDK` set, so the lower tests are always exercised in CI.
+**`.github/workflows/firs.yml`** — runs on every PR to `main`:
+
+| Job | Runs on | Command | SDK |
+|-----|---------|---------|-----|
+| `cargo` | ubuntu | `cargo test` + clippy + fmt | Downloaded + cached automatically |
+| `nix` | ubuntu | `nix flake check` | Injected by Nix |
+
+The nix job only starts if cargo passes. `test_emit_img` is skipped in both
+jobs (`#[ignore]`) until #74 is implemented.
+
+**`.github/workflows/prerelease.yml`** — runs on every `v*` tag push (i.e. every merged PR):
+
+| Job | Runs on | Command |
+|-----|---------|---------|
+| `build` | ubuntu | `cargo build --release` (musl), publishes a pre-release to GitHub Releases |
+
+**`.github/workflows/release.yml`** — manual dispatch only (Actions → "Release" → "Run workflow"):
+
+| Job | Runs on | Command |
+|-----|---------|---------|
+| `build` | ubuntu + macOS | `cargo build --release` for both platforms |
+| `publish` | ubuntu | Promotes the pre-release to a full release and attaches the macOS binary |
+
+**`.github/workflows/release-check.yml`** — runs on `v*` tag push or manual
+dispatch (Actions → "Release Check" → "Run workflow"):
+
+| Job | Runs on | Command |
+|-----|---------|---------|
+| `nix` | ubuntu + macOS | `nix flake check` |
+
+### Replicating CI locally
+
+Before pushing, run the same checks CI runs:
+
+```bash
+# Set MICROKIT_SDK to your local SDK path (one-time — add to your shell profile)
+export MICROKIT_SDK=<path-to-microkit-sdk>
+
+# Replicate the cargo job (from fic/)
+cargo test                  # full suite: lib + integration + doctests
+cargo clippy -- -D warnings
+cargo fmt --check
+
+# Replicate the nix job (from fic/)
+nix flake check -L
+```
 
 
 ## Code Quality
@@ -269,6 +359,12 @@ Run `cargo bench` to measure time and peak heap memory for each pipeline stage. 
 ## Project Structure
 
 ```
+.github/
+└── workflows/
+    ├── firs.yml            # CI: cargo + nix (ubuntu) on PRs to main
+    ├── prerelease.yml      # Auto pre-release (linux binary) on every v* tag
+    ├── release.yml         # Manual full release (linux + macOS) via workflow_dispatch
+    └── release-check.yml   # nix flake check (ubuntu + macOS) on v* tags or manual dispatch
 editors/
 └── vscode/                 # VSCode extension (syntax highlighting + LSP client)
     ├── package.json        # Extension manifest
@@ -302,6 +398,7 @@ fic/
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
 │   ├── lower.rs            # Lowering pass (AST → System IR)
 │   ├── xml.rs              # SDF XML generation
+│   ├── dot.rs              # Graphviz DOT graph generation (--emit=dot)
 │   └── lsp.rs              # LSP server (feature-gated, --features lsp)
 ├── benches/
 │   └── benchmark.rs        # Criterion benchmarks (time + memory)
@@ -310,7 +407,7 @@ fic/
 │   ├── system_1.fis        # Test fixture for .fis parser
 │   ├── program_1.fi        # Test fixture for .fi parser
 │   └── datadiode/          # Test fixture for project-level parsing
-│       ├── datadiode.fis   # System specification (3 PDs)
+│       ├── datadiode.fis   # System specification (3 PDs, 6 memory regions)
 │       ├── eth_outer.fi    # eth_outer PD implementation
 │       ├── eth_inner.fi    # eth_inner PD implementation
 │       └── dd.fi           # dd PD implementation

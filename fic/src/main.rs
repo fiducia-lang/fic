@@ -9,12 +9,13 @@ use clap::{CommandFactory, Parser as ClapParser};
 use fic::config::init_config;
 use serde::Serialize;
 
-use fic::lower::lower;
+use fic::dot::write_dot;
+use fic::lower::{lower, lower_ir};
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::resolve::resolve;
 use fic::typecheck::typecheck;
 use fic::validate::validate;
-//use fic::xml::write_system_xml;
+use fic::xml::write_system_xml;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -24,12 +25,22 @@ struct Cli {
     /// Fiducia directory containing one .fis and .fi files
     input: Option<PathBuf>,
 
-    /// Output file (default: <Fiducia>.system for --emit=sdf)
+    /// Output file path (overrides the default for each emit mode)
     #[arg(short, long)]
     output: Option<PathBuf>,
 
-    /// Emit type (ast for JSON, sdf for XML output)
-    #[arg(long)]
+    #[arg(
+        long,
+        value_name = "FORMAT",
+        help = "FORMAT: rawast | ast | ir | dot | img (see --help for details)",
+        long_help = "FORMAT:\n\n  \
+            rawast  parsed AST as JSON (before validation)\n  \
+            ast     validated AST as JSON\n  \
+            ir      SDF IR as XML              (default: <project>.system)\n  \
+            dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
+                    render with: dot -Tpng <project>.dot -o <project>.png\n  \
+            img     Microkit bootable image     (not yet implemented, see issue #74)"
+    )]
     emit: Option<String>,
 
     #[arg(long)]
@@ -180,54 +191,58 @@ fn main() -> Result<()> {
             validate(&fiducia.system, &mut fiducia.programs)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
+        Some("ir") => {
+            let fiducia = compile(input)?;
+            let out = if let Some(path) = &cli.output {
+                path.clone()
+            } else {
+                input
+                    .join(
+                        input
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("output"),
+                    )
+                    .with_extension("system")
+            };
+            let ir = lower_ir(&fiducia);
+            write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
+            eprintln!("  \u{2713} IR written to {}", out.display());
+        }
+        Some("dot") => {
+            let fiducia = compile(input)?;
+            let out = if let Some(path) = &cli.output {
+                path.clone()
+            } else {
+                input
+                    .join(
+                        input
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("output"),
+                    )
+                    .with_extension("dot")
+            };
+            write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
+            eprintln!("  \u{2713} DOT graph written to {}", out.display());
+        }
         Some("img") => {
+            // TODO(#74): full Microkit image generation
+            // Requires: board config, ELF binaries for each PD, Microkit loader
             let config = init_config(
                 cli.board.as_ref().unwrap(),
                 cli.build_profile.as_ref().unwrap(),
-            );
+            )
+            .map_err(|e| anyhow!("{e}"))
+            .context("failed to initialise board config")?;
             let fiducia = compile(input)?;
-            let _out = if let Some(path) = &cli.output {
-                path.clone()
-            } else {
-                input
-                    .join(
-                        input
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("output"),
-                    )
-                    .with_extension("system")
-            };
-
-            let _system = lower(config.as_ref().unwrap(), &fiducia);
+            let _sdf = lower(&config, &fiducia);
+            bail!("--emit=img is not yet implemented (see issue #74)");
         }
-        /*Some("sdf") => {
-            let fiducia = compile(
-                input,
-                cli.board.as_ref().unwrap(),
-                cli.build_profile.as_ref().unwrap(),
-            )?;
-            let out = if let some(path) = &cli.output {
-                path.clone()
-            } else {
-                input
-                    .join(
-                        input
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("output"),
-                    )
-                    .with_extension("system")
-            };
-
-            let system = lower(&fiducia.system);
-            write_system_xml(&system, out.to_str().context("invalid output path")?)?;
-            println!("generated sdf: {}", out.display());
-        }*/
         None => {
             compile(input)?;
         }
-        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, sdf)"),
+        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, dot, img)"),
     }
 
     Ok(())

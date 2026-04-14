@@ -23,9 +23,10 @@ Follow this workflow for every issue or task:
 ### Phase 4: Verify & Document
 - Run `cargo test` — if tests fail, only show error messages to the user
 - Run `cargo bench` — report any regressions in time or peak heap memory
-- Update `README.md`, `fic/DEVELOPER.md`, and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
+- Update `README.md`, `fic/DEVELOPER.md`, `CHEATSHEET.md`, and `VERSIONS.md` to reflect any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
+- Run CI locally: `cargo test`, `cargo clippy -- -D warnings`, `cargo fmt --check`
 - Summarise what was built and any decisions made
 - Send a PR (`gh pr create`) using `.github/PULL_REQUEST_TEMPLATE.md`
 - Suggest a version tag for the PR title: `[major]` for breaking/API changes, `[minor]` for new features, or no tag for bug fixes and docs
@@ -73,5 +74,6 @@ Pipeline: `discover → parse → validate → typecheck → lower → emit`
 | `sdf.rs` | SDF IR types (seL4 Microkit target) |
 | `lower.rs` | AST → SDF IR |
 | `xml.rs` | SDF IR → XML output |
+| `dot.rs` | Graphviz DOT graph generation (`--emit=dot`) |
 
 Key libraries: **winnow 0.7** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only)

@@ -14,6 +14,10 @@ use std::fmt::{self, Display, Formatter};
 ///
 /// Used for memory region sizes, physical addresses, and virtual addresses.
 ///
+/// Always 64-bit to match seL4 Microkit targets. When the common data layer
+/// is implemented, add `From<Address> for usize` (Rust FFI) and expose as
+/// `uintptr_t` (C FFI).
+///
 /// ```
 /// use fic::parser::Address;
 ///
@@ -235,6 +239,12 @@ impl Permission {
 impl Display for Address {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{:#x}", self.0)
+    }
+}
+
+impl fmt::LowerHex for Address {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        fmt::LowerHex::fmt(&self.0, f)
     }
 }
 

@@ -174,14 +174,45 @@ when you want just the artifact without running all checks.
 
 ### CI
 
-| Job | Command | SDK needed |
-|-----|---------|-----------|
-| `cargo` (fast, ~30s) | `cargo test` + clippy + fmt | Yes (downloaded automatically) |
-| `nix` (full, ~5min) | `nix flake check` | Yes (injected by nix) |
+CI runs on PRs targeting `main` only (not on every feature-branch push).
 
-The cargo job downloads the Microkit SDK 2.1.0 and runs the full test suite
-(lib + integration + doctests). The nix job only starts if cargo passes.
-`test_emit_img` is skipped in both jobs (`#[ignore]`) until #74 is implemented.
+**`.github/workflows/firs.yml`** — runs on every PR to `main`:
+
+| Job | Runs on | Command | SDK |
+|-----|---------|---------|-----|
+| `cargo` | ubuntu | `cargo test` + clippy + fmt | Downloaded + cached automatically |
+| `nix` | ubuntu | `nix flake check` | Injected by Nix |
+
+The nix job only starts if cargo passes. `test_emit_img` is skipped in both
+jobs (`#[ignore]`) until #74 is implemented.
+
+**`.github/workflows/release-check.yml`** — runs on `v*` tag push or manual
+dispatch (Actions → "Release Check" → "Run workflow"):
+
+| Job | Runs on | Command |
+|-----|---------|---------|
+| `nix` | ubuntu + macOS | `nix flake check` |
+
+Run this before cutting a release to verify the macOS build.
+
+### Replicating CI locally
+
+Before pushing, run the same checks CI runs:
+
+```bash
+# Set up the SDK (one-time — add to your shell profile or source env.sh)
+source fic/env.sh
+# or:
+export MICROKIT_SDK=<path-to-microkit-sdk>
+
+# Replicate the cargo job (from fic/)
+cargo test                  # full suite: lib + integration + doctests
+cargo clippy -- -D warnings
+cargo fmt --check
+
+# Replicate the nix job (from fic/)
+nix flake check -L
+```
 
 
 ## Code Quality

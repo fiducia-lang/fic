@@ -64,7 +64,10 @@ is needed until `--emit=img` is implemented.
 
 ```bash
 # Install Nix (if not already installed)
-curl --proto '=https' --tlsv1.2 -sSf https://install.determinate.systems/nix | sh -s -- install
+# macOS:
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
+# Linux:
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 
 # Enter the dev shell — Rust toolchain and Microkit SDK are provided automatically
 nix develop

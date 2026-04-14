@@ -20,12 +20,6 @@ jobs:
 
     permissions:
       contents: read
-      pages: write
-      id-token: write
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - uses: actions/checkout@v4
@@ -41,14 +35,11 @@ jobs:
       - name: Build language reference
         run: mdbook build book/
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload pages artifact
-        uses: actions/upload-pages-artifact@v3
+      - name: Deploy to fiducia-lang.github.io
+        uses: peaceiris/actions-gh-pages@v4
         with:
-          path: book/book
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          personal_token: ${{ secrets.PAGES_TOKEN }}
+          external_repository: fiducia-lang/fiducia-lang.github.io
+          publish_dir: book/book
+          destination_dir: docs/lang-spec
+          commit_message: "deploy: update language reference"

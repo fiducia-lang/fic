@@ -120,6 +120,7 @@ fic tests/datadiode/
 fic tests/datadiode/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o datadiode.img
 ```
 
+
 ## Testing
 
 Tests are split into two tiers depending on whether `MICROKIT_SDK` is available.

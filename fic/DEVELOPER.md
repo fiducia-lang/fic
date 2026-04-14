@@ -325,6 +325,10 @@ Run `cargo bench` to measure time and peak heap memory for each pipeline stage. 
 ## Project Structure
 
 ```
+.github/
+└── workflows/
+    ├── firs.yml            # CI: cargo + nix (ubuntu) on PRs to main
+    └── release-check.yml   # CI: nix (ubuntu + macOS) on v* tags or manual dispatch
 editors/
 └── vscode/                 # VSCode extension (syntax highlighting + LSP client)
     ├── package.json        # Extension manifest
@@ -358,6 +362,7 @@ fic/
 │   ├── sdf.rs              # Core data structures (System, MemoryRegion, etc.)
 │   ├── lower.rs            # Lowering pass (AST → System IR)
 │   ├── xml.rs              # SDF XML generation
+│   ├── dot.rs              # Graphviz DOT graph generation (--emit=dot)
 │   └── lsp.rs              # LSP server (feature-gated, --features lsp)
 ├── benches/
 │   └── benchmark.rs        # Criterion benchmarks (time + memory)
@@ -366,7 +371,7 @@ fic/
 │   ├── system_1.fis        # Test fixture for .fis parser
 │   ├── program_1.fi        # Test fixture for .fi parser
 │   └── datadiode/          # Test fixture for project-level parsing
-│       ├── datadiode.fis   # System specification (3 PDs)
+│       ├── datadiode.fis   # System specification (3 PDs, 6 memory regions)
 │       ├── eth_outer.fi    # eth_outer PD implementation
 │       ├── eth_inner.fi    # eth_inner PD implementation
 │       └── dd.fi           # dd PD implementation

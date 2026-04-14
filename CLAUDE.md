@@ -26,6 +26,7 @@ Follow this workflow for every issue or task:
 - Update `README.md`, `fic/DEVELOPER.md`, `CHEATSHEET.md`, and `VERSIONS.md` to reflect any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
+- Run CI locally: `cargo test`, `cargo clippy -- -D warnings`, `cargo fmt --check`
 - Summarise what was built and any decisions made
 - Send a PR (`gh pr create`) using `.github/PULL_REQUEST_TEMPLATE.md`
 - Suggest a version tag for the PR title: `[major]` for breaking/API changes, `[minor]` for new features, or no tag for bug fixes and docs

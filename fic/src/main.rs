@@ -25,12 +25,22 @@ struct Cli {
     /// Fiducia directory containing one .fis and .fi files
     input: Option<PathBuf>,
 
-    /// Output file (default: <Fiducia>.system for --emit=ir)
+    /// Output file path (overrides the default for each emit mode)
     #[arg(short, long)]
     output: Option<PathBuf>,
 
-    /// Emit type (ast for JSON, sdf for XML output)
-    #[arg(long)]
+    #[arg(
+        long,
+        value_name = "FORMAT",
+        help = "FORMAT: rawast | ast | ir | dot | img (see --help for details)",
+        long_help = "FORMAT:\n\n  \
+            rawast  parsed AST as JSON (before validation)\n  \
+            ast     validated AST as JSON\n  \
+            ir      SDF IR as XML              (default: <project>.system)\n  \
+            dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
+                    render with: dot -Tpng <project>.dot -o <project>.png\n  \
+            img     Microkit bootable image     (not yet implemented, see issue #74)"
+    )]
     emit: Option<String>,
 
     #[arg(long)]

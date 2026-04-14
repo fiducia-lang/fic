@@ -5,11 +5,30 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Result};
 use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
 
-/// Compile a C source file for the given Microkit board and link it into an ELF.
+/// Compile a C source file and link it into a bare-metal ELF for the given Microkit board.
 ///
-/// Reads `GCC` and `LD` from the environment for the cross-compiler and linker.
-/// The compiled object and linked ELF are placed in a `build/` subdirectory
-/// next to the source file.
+/// Invokes the AArch64 cross-compiler (`$GCC`) and linker (`$LD`) against the
+/// Microkit SDK headers and linker script for the specified board/profile pair.
+///
+/// # Pipeline
+///
+/// 1. Compile `file` → `<parent>/build/<stem>.o` using `-mcpu`, `-nostdlib`,
+///    `-ffreestanding`, and the SDK include path for the board.
+/// 2. Link the object against `libmicrokit` using `microkit.ld` →
+///    `<parent>/build/<stem>.elf`.
+///
+/// # Environment variables
+///
+/// | Variable | Description |
+/// |----------|-------------|
+/// | `GCC` | Full path to the AArch64 cross-compiler binary |
+/// | `LD` | Full path to the AArch64 cross-linker binary |
+/// | `MICROKIT_SDK` | Path to the extracted Microkit SDK |
+///
+/// # Errors
+///
+/// Returns an error if any environment variable is missing, the SDK board path
+/// does not exist, the compiler exits non-zero, or the linker exits non-zero.
 #[allow(clippy::too_many_lines)]
 pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<()> {
     let cc_env = std::env::var("GCC");
@@ -115,9 +134,22 @@ pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<()
     Ok(())
 }
 
-/// Invoke the Microkit tool to generate a bootable image from the system description.
+/// Generate a bootable Microkit image from a system description and pre-built ELFs.
 ///
-/// Reads `MICROKIT_SDK` from the environment to locate the SDK binaries.
+/// Delegates to [`microkit_tool::build`], which packs the loader, seL4 kernel,
+/// and all protection domain ELFs (located via `search_paths`) into a single
+/// bootable image file at `output`. A build report is written to `report`.
+///
+/// # Environment variables
+///
+/// | Variable | Description |
+/// |----------|-------------|
+/// | `MICROKIT_SDK` | Path to the extracted Microkit SDK |
+///
+/// # Errors
+///
+/// Returns an error if `MICROKIT_SDK` is not set or if the underlying
+/// `microkit_tool::build` call fails (e.g. missing ELF, loader overflow).
 pub fn generate_image(
     kernel_config: &Config,
     board: &String,

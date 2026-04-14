@@ -358,13 +358,20 @@ Run `cargo bench` to measure time and peak heap memory for each pipeline stage. 
 
 ## Project Structure
 
+This is a Cargo workspace. The root `Cargo.toml` declares two members: `fic` (the compiler) and `fire` (the build-and-run tool). Build both from the repo root with `cargo build`.
+
 ```
+Cargo.toml                  # Workspace root (members: fic, fire)
 .github/
 └── workflows/
     ├── firs.yml            # CI: cargo + nix (ubuntu) on PRs to main
     ├── prerelease.yml      # Auto pre-release (linux binary) on every v* tag
     ├── release.yml         # Manual full release (linux + macOS) via workflow_dispatch
     └── release-check.yml   # nix flake check (ubuntu + macOS) on v* tags or manual dispatch
+demo/
+└── datadiode/
+    ├── project.toml        # fire manifest: board, QEMU args, run mode
+    └── build/              # compiled artifacts (.elf, .img, report.txt)
 editors/
 └── vscode/                 # VSCode extension (syntax highlighting + LSP client)
     ├── package.json        # Extension manifest
@@ -414,4 +421,11 @@ fic/
 └── target/                 # Build artifacts (gitignored)
     ├── debug/              # Debug builds
     └── release/            # Release builds
+fire/
+├── Cargo.toml              # fire crate configuration
+└── src/
+    ├── main.rs             # CLI entry point (parse project.toml, build, run)
+    ├── config.rs           # ProjectConfig — project.toml schema (serde)
+    ├── fic.rs              # find_fic() + invoke_fic() — drive fic --emit=img
+    └── qemu.rs             # run_qemu() — {img} substitution + qemu-system-aarch64
 ```

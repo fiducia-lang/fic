@@ -59,8 +59,7 @@ fic --version      # Show version
 
 ### Option A: Nix (recommended)
 
-Nix provides the Rust toolchain and Microkit SDK automatically. No cross-compiler
-is needed until `--emit=img` is implemented.
+Nix provides the Rust toolchain and Microkit SDK automatically. See [DEVELOPER.md](fic/DEVELOPER.md) for details.
 
 ```bash
 # Install Nix (if not already installed)
@@ -69,8 +68,14 @@ sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
 # Linux:
 sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 
-# Enter the dev shell — Rust toolchain and Microkit SDK are provided automatically
+# Enter the dev shell
 nix develop
+
+# Update pinned dependencies
+nix flake update
+
+# Free unused store cache
+nix store gc
 ```
 
 ### Option B: Manual

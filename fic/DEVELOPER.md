@@ -47,8 +47,7 @@ Neither command builds the Microkit SDK from source — Nix fetches a pinned pre
 4. **Run tests**: `cargo test`
 5. **Run lints**: `cargo clippy`
 6. **Build release**: `cargo build --release`
-7. **Build the distribution package**: `tar -czf ../dist/fic-<version>.tar.gz -C target/release fic`
-8. **Submit the PR for review** tag the PR with [version convention](#versioning-convention) to trigger automatic version bump in CI.
+7. **Submit the PR for review** tag the PR with [version convention](#versioning-convention) to trigger automatic version bump in CI — a pre-release binary is published to GitHub Releases automatically.
 
 ## Build the Compiler
 
@@ -67,9 +66,6 @@ cargo test
 
 # Install fic system-wide
 cargo install --path .
-
-# Create distribution tarball
-tar -czf ../dist/fic-<version>.tar.gz -C target/release fic
 
 # Update dependencies
 cargo update

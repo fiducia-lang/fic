@@ -1,10 +1,18 @@
 # Fiducia Compiler - Cheatsheet
 
-## Installation
+## Installation (for users)
 
 ```bash
-cd <path to fiducia compiler>/fic
-cargo install --path .
+# Download and extract the pre-built binary
+tar -xzf dist/fic-<version>.tar.gz
+
+# Move to a directory in your PATH
+sudo mv fic /usr/local/bin/
+# Or for user-local installation
+mv fic ~/.local/bin/
+
+# Verify installation
+fic --version
 ```
 
 ## User Commands
@@ -40,59 +48,14 @@ fic -h             # Show compact help
 fic --version      # Show version
 ```
 
-## Developer Commands
+## Developer Common Workflows
 
-### Build
-
-```bash
-cargo build              # Debug build
-cargo build --release    # Optimized build
-cargo build --features lsp  # Build with LSP server support
-cargo check              # Fast compilation check
-cargo clean              # Remove build artifacts
-```
-
-### Test
+## Environment Variables
 
 ```bash
-cargo test               # Run all tests
-cargo test <pattern>     # Run matching tests
-cargo test -- --nocapture  # Show output
+RUST_LOG=debug cargo run -- path/to/project/  # Debug logging
+RUST_BACKTRACE=1 cargo test             # Show backtraces
 ```
-
-### Benchmark
-
-```bash
-cargo bench              # Run all benchmarks (time + peak heap memory)
-cargo bench -- "parse"   # Run matching benchmarks
-```
-
-### Code Quality
-
-```bash
-cargo fmt                # Format code (uses rustfmt.toml)
-cargo fmt --check        # Check formatting
-cargo clippy             # Run linter (uses [lints.clippy] in Cargo.toml)
-cargo clippy -- -D warnings  # Fail on warnings
-cargo doc --no-deps      # Check documentation builds
-cargo test --doc         # Run doc tests only
-```
-
-### Run
-
-```bash
-cargo run -- <args>      # Run via cargo
-./target/debug/fic <args>    # Run debug binary
-./target/release/fic <args>  # Run release binary
-```
-
-### Documentation
-
-```bash
-cargo doc --open         # Generate & view docs
-```
-
-## Common Workflows
 
 ### Making Changes
 
@@ -135,13 +98,6 @@ cargo test test_memory_region_basic
 cargo test -- --nocapture
 ```
 
-## Environment Variables
-
-```bash
-RUST_LOG=debug cargo run -- path/to/project/  # Debug logging
-RUST_BACKTRACE=1 cargo test             # Show backtraces
-```
-
 ## Troubleshooting
 
 ```bash
@@ -158,24 +114,7 @@ cargo install --path . --force
 rustup update
 ```
 
-## Example Usage
-
-```bash
-# Validate a project
-fic tests/datadiode/
-
-# Emit SDF IR as XML
-fic tests/datadiode/ --emit=ir -o hello.system
-
-# Emit a topology graph and render it
-fic tests/datadiode/ --emit=dot
-dot -Tpng tests/datadiode/datadiode.dot -o topology.png
-
-# Dump AST as JSON
-fic tests/datadiode/ --emit=ast
-```
-
-## Git Workflow
+## Git CI Workflow
 
 ```bash
 # Before commit

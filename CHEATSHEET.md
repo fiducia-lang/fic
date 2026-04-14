@@ -87,20 +87,20 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 # 2. Download and extract the Microkit SDK
 # macOS (Apple Silicon):
 curl -fsSL -o microkit-sdk.tar.gz \
-  https://github.com/seL4/microkit/releases/download/2.1.0/microkit-sdk-2.1.0-macos-arm64.tar.gz
+  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-macos-aarch64.tar.gz
 # Linux (x86-64):
 curl -fsSL -o microkit-sdk.tar.gz \
-  https://github.com/seL4/microkit/releases/download/2.1.0/microkit-sdk-2.1.0-linux-x86-64.tar.gz
+  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-linux-x86-64.tar.gz
 
 tar -xzf microkit-sdk.tar.gz
 
 # 3. Download and extract the AArch64 bare-metal cross-compiler
 # macOS (Apple Silicon):
 curl -fsSL -o arm-gnu-toolchain.tar.xz \
-  https://developer.arm.com/-/media/Files/downloads/gnu/12.2.rel1/binrel/arm-gnu-toolchain-12.2.rel1-darwin-arm64-aarch64-none-elf.tar.xz
+  https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-darwin-arm64-aarch64-none-elf.tar.xz
 # Linux (x86-64):
 curl -fsSL -o arm-gnu-toolchain.tar.xz \
-  https://developer.arm.com/-/media/Files/downloads/gnu/12.2.rel1/binrel/arm-gnu-toolchain-12.2.rel1-x86_64-aarch64-none-elf.tar.xz
+  https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-aarch64-none-elf.tar.xz
 
 tar -xJf arm-gnu-toolchain.tar.xz
 ```
@@ -110,16 +110,16 @@ tar -xJf arm-gnu-toolchain.tar.xz
 | Variable | Required for | Description |
 |----------|-------------|-------------|
 | `MICROKIT_SDK` | integration tests, `--emit=img` | Path to the extracted Microkit SDK |
-| `TOOLCHAIN` | `--emit=img` | Cross-compiler prefix (e.g. `aarch64-none-elf`) |
-| `PATH` | `--emit=img` | Must include the cross-compiler `bin/` directory |
+| `GCC` | `--emit=img` | Full path to the AArch64 cross-compiler binary |
+| `LD` | `--emit=img` | Full path to the AArch64 cross-linker binary |
 | `RUST_LOG` | debugging | Log verbosity (`debug`, `info`, `warn`) |
 | `RUST_BACKTRACE` | debugging | Show backtraces on panic (`1` or `full`) |
 
 ```bash
-# Set once — add to your shell profile
+# Set once — add to your shell profile (or source env.sh)
 export MICROKIT_SDK=<path-to-microkit-sdk>
-export TOOLCHAIN=aarch64-none-elf
-export PATH=<path-to-arm-gnu-toolchain>/bin:$PATH
+export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
+export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 
 # Debug logging
 RUST_LOG=debug cargo run -- path/to/project/

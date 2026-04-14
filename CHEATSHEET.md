@@ -52,11 +52,20 @@ fic --version      # Show version
 
 ## Prerequisites
 
+### Option A: Nix (recommended)
+
 ```bash
-# Install Rust
+# Enter the dev shell — Rust toolchain and Microkit SDK are provided automatically
+nix develop
+```
+
+### Option B: Manual
+
+```bash
+# 1. Install Rust
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-# Download and extract the Microkit SDK
+# 2. Download and extract the Microkit SDK
 # macOS (Apple Silicon):
 curl -fsSL -o microkit-sdk.tar.gz \
   https://github.com/seL4/microkit/releases/download/2.1.0/microkit-sdk-2.1.0-macos-arm64.tar.gz
@@ -66,7 +75,7 @@ curl -fsSL -o microkit-sdk.tar.gz \
 
 tar -xzf microkit-sdk.tar.gz
 
-# Download and extract the AArch64 bare-metal cross-compiler
+# 3. Download and extract the AArch64 bare-metal cross-compiler
 # macOS (Apple Silicon):
 curl -fsSL -o arm-gnu-toolchain.tar.xz \
   https://developer.arm.com/-/media/Files/downloads/gnu/12.2.rel1/binrel/arm-gnu-toolchain-12.2.rel1-darwin-arm64-aarch64-none-elf.tar.xz

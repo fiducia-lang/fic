@@ -23,7 +23,7 @@ path = "src/main.rs"
 winnow = "0.7"
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
-quick-xml = { version = "0.31", features = ["serialize"] }
+quick-xml = { version = "0.39", features = ["serialize"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 num-bigint = "0.4.6"
@@ -34,7 +34,7 @@ dashmap = { version = "6", optional = true }
 microkit-tool = { git = "https://github.com/sfulham/microkit", rev = "2497cdc12b7a5809193729ce07aa0b956e82d52e"}
 
 [dev-dependencies]
-criterion = "0.5"
+criterion = "0.8"
 
 [[bench]]
 name = "benchmark"

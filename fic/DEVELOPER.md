@@ -13,19 +13,24 @@ Install Microkit SDK (refer to [Microkit Tutorial](https://docs.sel4.systems/pro
 
 ### Nix Flake
 
-There is a provided Nix flake and `.envrc` for Nix and NixOS users with the Rust toolchain and Microkit SDK:
+There is a provided Nix flake and `.envrc` for Nix and NixOS users. The dev shell provides the Rust toolchain and Microkit SDK automatically — no manual setup required. Refer to the [Nix documentation](https://nixos.org/learn/) for background.
 
 ```bash
-# Open DevShell
+# Install Nix (if not already installed)
+# macOS:
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
+# Linux:
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
+
+# Enter the dev shell (downloads toolchain + SDK on first run)
 nix develop
 
-# Build
-nix build
-# OR
+# Build the fic binary (run inside nix develop, or use nix build)
 cargo build
+nix build
 
-# Build, lint, test and check formatting (runs everything)
-nix flake check
+# Run all checks: build + clippy + fmt + integration tests
+nix flake check -L
 ```
 
 ### `cargo build` vs `nix build`
@@ -38,6 +43,27 @@ nix flake check
 | **When to use** | Day-to-day development | Releases, onboarding without manual SDK setup |
 
 Neither command builds the Microkit SDK from source — Nix fetches a pinned pre-built binary and exposes it via `$MICROKIT_SDK`. See [issue #71](https://github.com/fiducia-lang/fiducia-lang/issues/71) for the plan to build from source when we fork Microkit.
+
+### Nix Store and Caching
+
+On first run, `nix develop` and `nix flake check` download dependencies (Rust toolchain, Microkit SDK, Cargo crates) into the [Nix store](https://nixos.org/manual/nix/stable/store/store-path.html) (`/nix/store/`). Subsequent runs reuse the cache and are fast.
+
+The store is **content-addressed** — every path is named by a hash of its inputs, so stale cache is not possible. If any input changes, a new store path is built automatically.
+
+Dependencies are pinned in `flake.lock` and only updated explicitly:
+
+```bash
+# Update all flake inputs (nixpkgs, rust-overlay, crane, etc.)
+nix flake update
+
+# Update a single input
+nix flake update rust-overlay
+
+# Free store paths no longer referenced by any profile or flake
+nix store gc
+```
+
+Commit `flake.lock` after updating so all contributors build with the same versions.
 
 ## Development Workflow
 

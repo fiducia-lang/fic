@@ -54,6 +54,9 @@ fic --version      # Show version
 
 ### Option A: Nix (recommended)
 
+Nix provides the Rust toolchain and Microkit SDK automatically. No cross-compiler
+is needed until `--emit=img` is implemented.
+
 ```bash
 # Install Nix (if not already installed)
 curl --proto '=https' --tlsv1.2 -sSf https://install.determinate.systems/nix | sh -s -- install

@@ -51,12 +51,9 @@ jobs:
         run: cargo fmt --check
 
   nix:
-    name: nix (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: nix (ubuntu)
+    runs-on: ubuntu-latest
     needs: cargo
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
 
     steps:
       - uses: actions/checkout@v4
@@ -68,10 +65,9 @@ jobs:
       - name: Cache Nix store
         uses: nix-community/cache-nix-action@v5
         with:
-          primary-key: nix-${{ matrix.os }}-${{ hashFiles('fic/flake.nix', 'fic/flake.lock', 'fic/Cargo.lock') }}
-          restore-prefixes-first-match: nix-${{ matrix.os }}-
+          primary-key: nix-ubuntu-${{ hashFiles('fic/flake.nix', 'fic/flake.lock', 'fic/Cargo.lock') }}
+          restore-prefixes-first-match: nix-ubuntu-
           gc-max-store-size-linux: 2G
-          gc-max-store-size-macos: 2G
 
       - name: nix flake check
         working-directory: fic

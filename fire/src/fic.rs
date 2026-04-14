@@ -1,0 +1,66 @@
+//! Locate and invoke the `fic` compiler.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{bail, Context, Result};
+
+/// Resolve the path to the `fic` binary.
+///
+/// Resolution order:
+/// 1. `$FIRE_FIC` environment variable — explicit override for CI or
+///    development setups that keep `fic` outside the normal install location.
+/// 2. Sysroot-relative: the directory containing the `fire` binary itself.
+///    When both are installed via `cargo install`, they land in the same
+///    `~/.cargo/bin/` directory.
+/// 3. `"fic"` — let the OS resolve from `$PATH`. `Command::new` will produce
+///    a clear "not found" error if the binary is absent.
+pub fn find_fic() -> PathBuf {
+    if let Ok(path) = std::env::var("FIRE_FIC") {
+        return PathBuf::from(path);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let candidate = dir.join("fic");
+            if candidate.exists() {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from("fic")
+}
+
+/// Invoke `fic --emit=img` and wait for it to finish.
+///
+/// Inherits stdout/stderr so the compiler's diagnostics stream directly to the
+/// terminal.  Returns an error if `fic` exits non-zero.
+pub fn invoke_fic(
+    fic: &Path,
+    src: &Path,
+    board: &str,
+    profile: &str,
+    out_img: &Path,
+) -> Result<()> {
+    let status = Command::new(fic)
+        .args([
+            src.to_str().context("src path is not valid UTF-8")?,
+            "--emit=img",
+            &format!("--board={board}"),
+            &format!("--build-profile={profile}"),
+            "--output",
+            out_img.to_str().context("output path is not valid UTF-8")?,
+        ])
+        .status()
+        .with_context(|| {
+            format!(
+                "failed to launch fic ({}) — is it installed? \
+                 Set $FIRE_FIC or run `cargo install --path fic`",
+                fic.display()
+            )
+        })?;
+
+    if !status.success() {
+        bail!("fic exited with {status}");
+    }
+    Ok(())
+}

@@ -246,6 +246,71 @@ nix flake check -L
 ```
 
 
+## Language Reference
+
+The user-facing language reference lives in `book/` at the repo root and is built with
+[mdBook](https://rust-lang.github.io/mdBook/) — the same tool used by the Rust Reference
+and rustc-dev-guide.
+
+### Install mdBook
+
+```bash
+cargo install mdbook
+```
+
+### Build the reference
+
+```bash
+# From the repo root
+mdbook build book/
+
+# Output is written to book/book/ (gitignored)
+# Open book/book/index.html in a browser, or:
+open book/book/index.html
+```
+
+### Live preview
+
+```bash
+mdbook serve book/
+# Opens http://localhost:3000 and auto-reloads on changes
+```
+
+### Structure
+
+```
+book/
+  book.toml          # mdBook configuration
+  src/
+    SUMMARY.md       # table of contents
+    overview.md      # intro, project layout, comments, numeric literals
+    fis-reference.md # .fis declarations (MemoryRegion, ProtectionDomain, Chan, System)
+    fi-reference.md  # .fi items (import, Mapping, constructor block)
+    types.md         # security labels, page sizes, permissions, variable types
+    validation.md    # validation rules + information-flow rules
+```
+
+### Adding or updating spec content
+
+Each reference page embeds real, parser-tested examples from `fic/tests/` using mdBook's
+`{{#include}}` syntax with ANCHOR markers:
+
+```fis
+// ANCHOR: my-example
+ProtectionDomain pd(100);
+// ANCHOR_END: my-example
+```
+
+```markdown
+{{#include ../../fic/tests/my_fixture.fis:my-example}}
+```
+
+To add a new example:
+1. Add `// ANCHOR: name` / `// ANCHOR_END: name` comments to the fixture file in `fic/tests/`
+2. Reference it in the appropriate `book/src/*.md` page with `{{#include}}`
+3. Run `mdbook build book/` to verify it renders correctly
+4. Run `cargo test` to confirm the fixture still parses
+
 ## Code Quality
 
 ```bash

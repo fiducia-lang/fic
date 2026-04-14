@@ -69,7 +69,6 @@ jobs:
           restore-prefixes-first-match: nix-ubuntu-
           gc-max-store-size-linux: 2G
 
-
       - name: nix flake check
         working-directory: fic
         run: nix flake check -L

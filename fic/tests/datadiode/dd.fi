@@ -1,4 +1,5 @@
 // data diode PD implementation
+// ANCHOR: dd-full
 import "dd.c" as dd;
 
 Low Mapping input_buf(eth_outer_output, "r");
@@ -8,3 +9,4 @@ High Mapping output_buf(eth_inner_input, "rw");
         outer_output_vaddr = input_buf.vaddr;
         inner_input_vaddr = output_buf.vaddr;
 }
+// ANCHOR_END: dd-full

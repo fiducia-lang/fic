@@ -217,8 +217,10 @@ fn main() -> Result<()> {
             };
 
             let mut _system = lower(config.as_ref().unwrap(), &fiducia);
-
-            let _ = fs::create_dir(input.join("build")).unwrap();
+            let build_path = input.join("build");
+            if !build_path.exists() {
+                let _ = fs::create_dir(build_path).unwrap();
+            }
 
             for pd in _system.protection_domains.as_slice() {
                 let _ = compile_c_file(

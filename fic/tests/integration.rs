@@ -94,6 +94,8 @@ fn test_emit_img() {
             "qemu_virt_aarch64",
             "--build-profile",
             "debug",
+            "--output",
+            "test.img",
         ])
         .output()
         .expect("Failed to run fic");

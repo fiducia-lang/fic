@@ -54,7 +54,7 @@ fic --help
 
 ## Version History
 
-See [VERSIONS.md](VERSIONS.md).
+See the [GitHub Releases](https://github.com/fiducia-lang/fiducia-lang/releases) page.
 
 ## Contribution
 

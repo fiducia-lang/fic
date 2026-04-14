@@ -61,6 +61,7 @@
 
 #![warn(missing_docs)]
 
+/// C compilation and Microkit image generation pipeline.
 pub mod compile;
 pub mod config;
 

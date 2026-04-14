@@ -57,6 +57,21 @@ struct Cli {
     lsp: bool,
 }
 
+fn output_path(input: &Path, ext: &str, override_path: Option<&PathBuf>) -> PathBuf {
+    if let Some(path) = override_path {
+        path.clone()
+    } else {
+        input
+            .join(
+                input
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("output"),
+            )
+            .with_extension(ext)
+    }
+}
+
 fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> {
     let json = serde_json::to_string_pretty(ast).context("Failed to serialize AST")?;
     match output {
@@ -193,36 +208,14 @@ fn main() -> Result<()> {
         }
         Some("ir") => {
             let fiducia = compile(input)?;
-            let out = if let Some(path) = &cli.output {
-                path.clone()
-            } else {
-                input
-                    .join(
-                        input
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("output"),
-                    )
-                    .with_extension("system")
-            };
+            let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_ir(&fiducia);
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} IR written to {}", out.display());
         }
         Some("dot") => {
             let fiducia = compile(input)?;
-            let out = if let Some(path) = &cli.output {
-                path.clone()
-            } else {
-                input
-                    .join(
-                        input
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("output"),
-                    )
-                    .with_extension("dot")
-            };
+            let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
@@ -247,29 +240,18 @@ fn main() -> Result<()> {
             let config = Config::from_board_profile(
                 cli.board.as_ref().unwrap(),
                 cli.build_profile.as_ref().unwrap(),
-                &sdk_dir,
+                sdk_dir,
             );
             let fiducia = compile(input)?;
-            let _out = if let Some(path) = &cli.output {
-                path.clone()
-            } else {
-                input
-                    .join(
-                        input
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("output"),
-                    )
-                    .with_extension("system")
-            };
+            let out = output_path(input, "img", cli.output.as_ref());
 
-            let mut _system = lower(config.as_ref().unwrap(), &fiducia);
+            let mut system = lower(config.as_ref().unwrap(), &fiducia);
             let build_path = input.join("build");
             if !build_path.exists() {
-                let _ = fs::create_dir(build_path).unwrap();
+                fs::create_dir(&build_path).unwrap();
             }
 
-            for pd in _system.protection_domains.as_slice() {
+            for pd in system.protection_domains.as_slice() {
                 let _ = compile_c_file(
                     input.join(format!("{}.c", pd.name)).as_path(),
                     cli.board.as_ref().unwrap(),
@@ -281,9 +263,9 @@ fn main() -> Result<()> {
                 config.as_ref().unwrap(),
                 &cli.board.unwrap(),
                 &cli.build_profile.unwrap(),
-                &mut _system,
+                &mut system,
                 search_paths,
-                &cli.output.unwrap().to_string_lossy().to_string(),
+                &out.to_string_lossy().to_string(),
                 &input
                     .join("build")
                     .join("report.txt")

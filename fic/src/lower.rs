@@ -139,7 +139,7 @@ fn lower_protection_domain(
             setvars.push(SysSetVar {
                 symbol: "irq_ch".to_string(),
                 kind: SysSetVarKind::Id { id: u64::from(id) },
-            })
+            });
         }
     }
 

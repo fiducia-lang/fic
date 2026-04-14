@@ -1,18 +1,22 @@
+//! C file compilation and Microkit image generation.
+
 use std::path::{Path, PathBuf};
 
-use microkit_tool::{
-    build::{self, build},
-    sdf::SystemDescription,
-    sel4::Config,
-};
+use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
 
-pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(), String> {
-    let cc_env = std::env::var("CC");
+/// Compile a C source file for the given Microkit board and link it into an ELF.
+///
+/// Reads `GCC` and `LD` from the environment for the cross-compiler and linker.
+/// The compiled object and linked ELF are placed in a `build/` subdirectory
+/// next to the source file.
+#[allow(clippy::too_many_lines)]
+pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<(), String> {
+    let cc_env = std::env::var("GCC");
     let ld_env = std::env::var("LD");
 
     let cc_dir = match cc_env {
         Ok(ref value) => Path::new(value),
-        Err(err) => return Err(format!("Could not read CC environment variable: {err}")),
+        Err(err) => return Err(format!("Could not read GCC environment variable: {err}")),
     };
 
     let ld_dir = match ld_env {
@@ -21,21 +25,18 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
     };
 
     let cpu = match board.as_str() {
-        "qemu_virt_aarch64" => "cortex-a53",
-        "kria_k26" => "cortex-a53",
+        "qemu_virt_aarch64" | "kria_k26" => "cortex-a53",
         _ => "",
     };
 
     let sdk_env = std::env::var("MICROKIT_SDK");
     let sdk_dir = match sdk_env {
         Ok(ref value) => Path::new(value),
-        Err(err) => match err {
-            _ => {
-                return Err(format!(
-                    "Could not read MICROKIT_SDK environment variable: {err}"
-                ))
-            }
-        },
+        Err(err) => {
+            return Err(format!(
+                "Could not read MICROKIT_SDK environment variable: {err}"
+            ))
+        }
     };
 
     let boards_path = sdk_dir.join("board");
@@ -46,7 +47,7 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
         ));
     }
 
-    let board_path = boards_path.join(board).join(_config);
+    let board_path = boards_path.join(board).join(config);
     if !board_path.exists() {
         return Err(format!(
             "Error: board path '{}' does not exist.",
@@ -54,7 +55,7 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
         ));
     }
 
-    if (std::process::Command::new(cc_dir)
+    if std::process::Command::new(cc_dir)
         .arg(format!("-mcpu={cpu}"))
         .arg("-mstrict-align")
         .arg("-nostdlib")
@@ -82,9 +83,9 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
         .unwrap()
         .wait()
         .unwrap()
-        .success())
+        .success()
     {
-        if (std::process::Command::new(ld_dir)
+        if std::process::Command::new(ld_dir)
             .arg(format!("-L{}/lib", board_path.display()))
             .arg(
                 format!(
@@ -109,15 +110,18 @@ pub fn compile_c_file(file: &Path, board: &String, _config: &String) -> Result<(
             .unwrap()
             .wait()
             .unwrap()
-            .success())
+            .success()
         {
             return Ok(());
         }
-        return Err(format!("Failed to link!"));
+        return Err("Failed to link!".to_string());
     }
-    Err(format!("Failed to compile!"))
+    Err("Failed to compile!".to_string())
 }
 
+/// Invoke the Microkit tool to generate a bootable image from the system description.
+///
+/// Reads `MICROKIT_SDK` from the environment to locate the SDK binaries.
 pub fn generate_image(
     kernel_config: &Config,
     board: &String,
@@ -130,13 +134,11 @@ pub fn generate_image(
     let sdk_env = std::env::var("MICROKIT_SDK");
     let sdk_dir = match sdk_env {
         Ok(ref value) => Path::new(value),
-        Err(err) => match err {
-            _ => {
-                return Err(format!(
-                    "Could not read MICROKIT_SDK environment variable: {err}"
-                ))
-            }
-        },
+        Err(err) => {
+            return Err(format!(
+                "Could not read MICROKIT_SDK environment variable: {err}"
+            ))
+        }
     };
     let _ = build(
         kernel_config,

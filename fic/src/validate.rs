@@ -7,7 +7,6 @@
 //! - Explicit virtual addresses are page-aligned
 //! - Virtual address ranges within a PD do not overlap
 //!
-//! <!-- spec-begin: Validation Rules -->
 //! ## Validation Rules
 //!
 //! The compiler enforces the following constraints after parsing:
@@ -27,7 +26,6 @@
 //! - Explicit `vaddr`, if given, must be aligned to the region's `pageSize`
 //! - Virtual address ranges of all mappings within a PD must not overlap
 //!   (mappings without an explicit `vaddr` are auto-allocated to a non-overlapping address)
-//! <!-- spec-end -->
 
 use std::collections::HashMap;
 use std::ops::Range;

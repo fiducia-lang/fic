@@ -3,7 +3,6 @@
 //! Defines addresses, page sizes, memory permissions, and the Fiducia type system
 //! (primitive types, pointers, structs).
 //!
-//! <!-- spec-begin: Types and Permissions -->
 //! ## Page Sizes
 //!
 //! Memory region sizes and virtual addresses must be aligned to one of two page granularities
@@ -55,7 +54,6 @@
 //! **Pointer type:** `ptr<T>` — e.g. `ptr<uint8>`, `ptr<void>`
 //!
 //! **Struct type:** any identifier not matching a primitive — e.g. `MyStruct`
-//! <!-- spec-end -->
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::fmt::{self, Display, Formatter};

@@ -4,7 +4,6 @@
 //! between memory regions and mappings. Data may flow upward (Low -> High) but
 //! never downward (High -> Low), preventing information leaks.
 //!
-//! <!-- spec-begin: Security Labels -->
 //! ## Security Labels
 //!
 //! Both memory regions (`.fis`) and mappings (`.fi`) carry an optional security label:
@@ -20,7 +19,6 @@
 //! High MemoryRegion secret(0x1000);   // confidential
 //! MemoryRegion public(0x1000);        // Low by default
 //! ```
-//! <!-- spec-end -->
 
 use serde::{Deserialize, Serialize};
 use std::fmt;

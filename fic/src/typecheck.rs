@@ -4,7 +4,6 @@
 //! A mapping to a memory region must not expose high-security data at a low-security
 //! level (downward flow). Runs after validation, before lowering.
 //!
-//! <!-- spec-begin: Information-Flow Rules -->
 //! ## Information-Flow Rules
 //!
 //! Fiducia enforces a two-level security lattice: `Low ≤ High`.
@@ -27,7 +26,6 @@
 //! Low  Mapping b(public, "rw");   // OK
 //! Low  Mapping c(secret, "r");    // ERROR: High region through Low mapping
 //! ```
-//! <!-- spec-end -->
 
 use std::collections::HashMap;
 

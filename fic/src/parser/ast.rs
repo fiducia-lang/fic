@@ -54,7 +54,6 @@ pub enum Declaration {
 
 /// Memory region declaration.
 ///
-/// <!-- spec-begin: MemoryRegion Declaration -->
 /// ## `MemoryRegion` Declaration (`.fis`)
 ///
 /// Declares a shared memory region available for mapping into one or more protection domains.
@@ -75,7 +74,6 @@ pub enum Declaration {
 /// MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);  // MMIO at fixed phys addr
 /// MemoryRegion dev(0x1000, , 0xFE00_0000);         // skip pageSize (default 4 KiB)
 /// ```
-/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct MemoryRegionDecl {
     /// Information flow security label (defaults to `Low`).
@@ -94,7 +92,6 @@ pub struct MemoryRegionDecl {
 
 /// Protection domain declaration.
 ///
-/// <!-- spec-begin: ProtectionDomain Declaration -->
 /// ## `ProtectionDomain` Declaration (`.fis`)
 ///
 /// Declares an isolated execution domain (seL4 protection domain).
@@ -120,7 +117,6 @@ pub struct MemoryRegionDecl {
 /// ProtectionDomain pd(100, , 500);           // skip IRQ, set budget
 /// ProtectionDomain pd(100, , , 2000);        // skip IRQ and budget, set period
 /// ```
-/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct ProtectionDomainDecl {
     /// Protection domain name.
@@ -139,7 +135,6 @@ pub struct ProtectionDomainDecl {
 
 /// Channel declaration connecting two protection domains.
 ///
-/// <!-- spec-begin: Channel Declaration -->
 /// ## `Chan` Declaration (`.fis`)
 ///
 /// Declares a communication channel between two protection domains.
@@ -160,7 +155,6 @@ pub struct ProtectionDomainDecl {
 /// Async Chan out = sender --> recv;    // explicit async keyword
 /// Sync Chan rpc = caller --> handler;  // synchronous call
 /// ```
-/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct ChannelDecl {
     /// Channel kind (sync/async, uni/bidirectional).
@@ -202,7 +196,6 @@ impl fmt::Display for ChannelKind {
 
 /// System composition declaration.
 ///
-/// <!-- spec-begin: System Declaration -->
 /// ## `System` Declaration (`.fis`)
 ///
 /// Lists the protection domains that run in parallel.
@@ -217,7 +210,6 @@ impl fmt::Display for ChannelKind {
 /// ```text
 /// System = eth_outer ||| dd ||| eth_inner;
 /// ```
-/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemDecl {
     /// Protection domain names with their byte offsets in the source.
@@ -282,7 +274,6 @@ pub struct Program {
 
 /// An import declaration referencing an external implementation file.
 ///
-/// <!-- spec-begin: Import Declaration -->
 /// ## `import` Declaration (`.fi`)
 ///
 /// Imports an external C or Rust source file and binds it to a local alias.
@@ -299,7 +290,6 @@ pub struct Program {
 /// import "eth.c"    as eth;
 /// import "driver.rs" as drv;
 /// ```
-/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub enum Import {
     /// Import a C file: `import "eth.c" as eth`
@@ -320,7 +310,6 @@ pub enum Import {
 
 /// Memory mapping declaration.
 ///
-/// <!-- spec-begin: Mapping Declaration -->
 /// ## `Mapping` Declaration (`.fi`)
 ///
 /// Maps a declared memory region into this protection domain's virtual address space.
@@ -344,7 +333,6 @@ pub enum Import {
 /// High Mapping secret(high_region, "r");                          // High mapping
 /// Low  Mapping io(mmio_region, 0x2_000_000, "rw", false);        // uncached MMIO
 /// ```
-/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct MappingDecl {
     /// Information flow security label (defaults to `Low`).
@@ -405,7 +393,6 @@ pub enum AssignRhs {
 
 /// One assignment inside the `(): { ... }` constructor block.
 ///
-/// <!-- spec-begin: Constructor Block -->
 /// ## Constructor Block (`.fi`)
 ///
 /// The optional constructor block runs once at boot time to initialise global variables.
@@ -441,7 +428,6 @@ pub enum AssignRhs {
 ///     tbd        = ring_buf.vaddr + 0x400;      // opaque — runtime only
 /// }
 /// ```
-/// <!-- spec-end -->
 #[derive(Debug, Clone, Serialize)]
 pub struct ConstructorAssign {
     /// ELF symbol name to patch.

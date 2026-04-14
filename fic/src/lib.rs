@@ -5,7 +5,6 @@
 //! `.fis` files and per-PD implementations (imports, memory mappings) in `.fi` files, then
 //! compiles them to the System Description Format (SDF) XML consumed by Microkit.
 //!
-//! <!-- spec-begin: Overview -->
 //! # Fiducia Language Specification
 //!
 //! Fiducia is a system-architecture language for [seL4 Microkit](https://trustworthy.systems/projects/microkit/)
@@ -44,7 +43,6 @@
 //! - **Decimal** — `100`, `254`, `1000`
 //! - **Hexadecimal** — `0x1000`, `0x200000`, `0xFE00_0000`
 //! - Underscores are allowed as digit separators in hex literals: `0x3_000_000`
-//! <!-- spec-end -->
 //!
 //! # Quick Start
 //!

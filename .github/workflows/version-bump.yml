@@ -14,7 +14,7 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -44,15 +44,12 @@ jobs:
           fi
 
       - name: Bump version
-        working-directory: fic
         run: cargo set-version --bump ${{ steps.bump-type.outputs.type }}
 
       - name: Read new version and commit
-        working-directory: fic
         run: |
           VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
-          cd ..
-          git add fic/Cargo.toml
+          git add Cargo.toml
           git commit -m "bump version: v${VERSION}"
           git tag "v${VERSION}"
 

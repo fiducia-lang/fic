@@ -29,6 +29,10 @@ Thumbs.db
 # VSCode extension build artifacts
 editors/vscode/out/
 editors/vscode/node_modules/
+editors/vscode/vscode
+
+# mdBook generated output
+book/book/
 
 # Office
 *.pptx
@@ -42,16 +46,19 @@ microkit-sdk-*/
 microkit-sdk.tar.gz
 
 # Local environment variables (machine-specific paths)
-fic/env.sh
+env.sh
 
 # Local cargo config (machine-specific paths)
-fic/.cargo/config.toml
+.cargo/config.toml
 
-# Build artifacts from fic emit targets (--emit=img/ir/dot)
+# Build artifacts from fic emit targets (--emit=img/ir/dot) and tests
 **/build/
 **/*.o
 **/*.elf
 **/*.img
 **/*.dot
 **/*.system
-book/book/
+
+# Compiler test outputs
+report.txt
+test.img

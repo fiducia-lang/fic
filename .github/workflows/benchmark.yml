@@ -1,0 +1,97 @@
+name: Benchmark
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  benchmark:
+    name: Run benchmarks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@v31
+
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: benchmark-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock') }}
+          restore-prefixes-first-match: benchmark-${{ runner.os }}-
+
+      - name: Save main baseline
+        run: |
+          git checkout main
+          nix develop --command cargo bench -- --save-baseline main
+          git checkout -
+
+      - name: Benchmark PR branch
+        run: |
+          nix develop --command cargo bench -- --baseline main 2>&1 | tee bench_output.txt
+
+      - name: Measure clean build time
+        run: |
+          nix develop --command cargo clean
+          START=$(date +%s)
+          nix develop --command cargo build --release
+          echo "BUILD_SECS=$(( $(date +%s) - START ))" >> $GITHUB_ENV
+
+      - name: Post comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cat > /tmp/parse.py << 'PYEOF'
+          import re, sys, os
+
+          text = open(sys.argv[1]).read()
+          build_secs = sys.argv[2]
+
+          # Heap from our println! lines
+          heap = {}
+          for m in re.finditer(r'checkpoint (\w+)\s+peak heap: \d+ bytes \(([\d.]+ \w+)\)', text):
+              heap[m.group(1)] = m.group(2)
+
+          # Median time from criterion [low median high]
+          timing = {}
+          for m in re.finditer(
+              r'checkpoint: (\w+) \(datadiode\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]s)',
+              text,
+          ):
+              timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
+
+          # Median change percentage
+          change = {}
+          for m in re.finditer(
+              r'checkpoint: (\w+) \(datadiode\).*?change:\s+\[\S+ (\S+) \S+\]',
+              text,
+              re.DOTALL,
+          ):
+              change[m.group(1)] = m.group(2)
+
+          run_url = os.environ.get("RUN_URL", "")
+          rows = [("parse", "rawast"), ("validate", "ast"), ("typecheck", "typecheck"), ("image", "img")]
+
+          table  = "| Checkpoint | Time | Change | Peak heap |\n"
+          table += "| ---------- | ---- | ------ | --------- |\n"
+          for label, key in rows:
+              t = timing.get(key, "—")
+              c = change.get(key, "—")
+              h = heap.get(key, "—")
+              table += f"| {label} | {t} | {c} | {h} |\n"
+
+          print(f"## Benchmark Results\n")
+          print(f"> `ubuntu-latest` (Linux x86-64) · [workflow run]({run_url})\n")
+          print(f"**Build time (clean release):** {build_secs}s\n")
+          print(table)
+          PYEOF
+
+          python3 /tmp/parse.py bench_output.txt "$BUILD_SECS" > /tmp/comment.md
+          gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
+          gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md

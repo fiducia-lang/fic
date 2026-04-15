@@ -1,15 +1,37 @@
 name: Release
 
 on:
+  schedule:
+    - cron: '0 0 1 * *'  # 1st of every month
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to promote to full release (e.g. v1.2.0)'
-        required: true
+        description: 'Tag to release (e.g. v1.2.0) — leave empty to use latest tag'
+        required: false
 
 jobs:
+  resolve-tag:
+    name: Resolve tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+
+    steps:
+      - name: Resolve tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "${TAG}" ]; then
+            TAG=$(gh release list --repo "${{ github.repository }}" --json tagName --jq '.[0].tagName' 2>/dev/null || \
+                  git ls-remote --tags --sort=-version:refname origin 'refs/tags/v*' | head -1 | sed 's|.*refs/tags/||')
+          fi
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+
   build:
     name: build (${{ matrix.artifact }})
+    needs: resolve-tag
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -22,9 +44,9 @@ jobs:
             artifact: fic-macos-arm64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ needs.resolve-tag.outputs.tag }}
 
       - name: Install Rust toolchain
         run: rustup toolchain install stable --profile minimal
@@ -39,17 +61,14 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: fic
           key: release-${{ matrix.target }}
 
       - name: Build release binary
-        working-directory: fic
         run: cargo build --release --target ${{ matrix.target }}
 
       - name: Package tarball
-        working-directory: fic
         run: |
-          VERSION=${{ github.event.inputs.tag }}
+          VERSION=${{ needs.resolve-tag.outputs.tag }}
           VERSION=${VERSION#v}
           TARBALL="${{ matrix.artifact }}-${VERSION}.tar.gz"
           tar -czf "${TARBALL}" -C target/${{ matrix.target }}/release fic
@@ -59,11 +78,41 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
-          path: fic/${{ env.TARBALL }}
+          path: ${{ env.TARBALL }}
+<<<<<<< HEAD
+
+  vsix:
+    name: build (vsix)
+    needs: resolve-tag
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build VSCode extension
+        run: |
+          VERSION=${{ needs.resolve-tag.outputs.tag }}
+          VERSION=${VERSION#v}
+          cd editors/vscode
+          npm install
+          npx vsce package --out "fiducia-${VERSION}.vsix"
+          echo "VSIX_NAME=fiducia-${VERSION}.vsix" >> $GITHUB_ENV
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: fiducia-vsix
+          path: editors/vscode/${{ env.VSIX_NAME }}
 
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [resolve-tag, build, vsix]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -74,18 +123,17 @@ jobs:
         with:
           path: artifacts
 
-      - name: Promote to full release
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.inputs.tag }}
+          TAG: ${{ needs.resolve-tag.outputs.tag }}
         run: |
           VERSION=${TAG#v}
-          # Update existing pre-release to a full release and attach macOS binary
-          gh release edit "${TAG}" \
+          gh release create "${TAG}" \
             --repo "${{ github.repository }}" \
-            --prerelease=false \
-            --latest
-          gh release upload "${TAG}" \
-            --repo "${{ github.repository }}" \
+            --title "${TAG}" \
+            --generate-notes \
+            --latest \
+            artifacts/fic-linux-x86-64/fic-linux-x86-64-${VERSION}.tar.gz \
             artifacts/fic-macos-arm64/fic-macos-arm64-${VERSION}.tar.gz \
-            --clobber
+            artifacts/fiducia-vsix/fiducia-${VERSION}.vsix

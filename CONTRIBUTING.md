@@ -26,39 +26,41 @@ nix flake check -L    # run before submitting a PR
 
 ## Develop in local machine
 
-1. Install Rust ([more options](https://rust-lang.org/tools/install))
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
+### Environment Setup
 
-2. Download and extract the Microkit SDK ([all releases](https://github.com/seL4/microkit/releases))
-- macOS (Apple Silicon):
+macOS (Apple Silicon):
 ```bash
+# 1. Install Rust (more options: https://rust-lang.org/tools/install)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 2. Microkit SDK (all releases: https://github.com/seL4/microkit/releases)
 curl -fsSL -o microkit-sdk.tar.gz \
   https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-macos-aarch64.tar.gz
-  ```
-- Linux (x86-64):
-```bash
-curl -fsSL -o microkit-sdk.tar.gz \
-  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-linux-x86-64.tar.gz
-```
-```bash
 tar -xzf microkit-sdk.tar.gz
 export MICROKIT_SDK=<path-to-microkit-sdk>
-```
 
-3. Download and extract the AArch64 bare-metal cross-compiler ([all downloads](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads))
-- macOS (Apple Silicon):
-```bash
+# 3. AArch64 cross-compiler (all downloads: https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
 curl -fsSL -o arm-gnu-toolchain.tar.xz \
   https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-darwin-arm64-aarch64-none-elf.tar.xz
+tar -xJf arm-gnu-toolchain.tar.xz
+export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
+export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 ```
-- Linux (x86-64):
+
+Linux (x86-64):
 ```bash
+# 1. Install Rust (more options: https://rust-lang.org/tools/install)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 2. Microkit SDK (all releases: https://github.com/seL4/microkit/releases)
+curl -fsSL -o microkit-sdk.tar.gz \
+  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-linux-x86-64.tar.gz
+tar -xzf microkit-sdk.tar.gz
+export MICROKIT_SDK=<path-to-microkit-sdk>
+
+# 3. AArch64 cross-compiler (all downloads: https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
 curl -fsSL -o arm-gnu-toolchain.tar.xz \
   https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-aarch64-none-elf.tar.xz
-```
-```bash
 tar -xJf arm-gnu-toolchain.tar.xz
 export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
 export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld

@@ -175,23 +175,6 @@ MICROKIT_SDK=<path-to-microkit-sdk> cargo test --test integration
 MICROKIT_SDK=<path-to-microkit-sdk> cargo test
 ```
 
-### `nix flake check` vs `nix build`
-
-`nix flake check` is the single command that validates everything — it is a
-strict superset of `nix build`:
-
-| | `nix flake check` | `nix build` |
-|---|---|---|
-| **clippy** | ✓ | ✗ |
-| **rustfmt** | ✓ | ✗ |
-| **doc** | ✓ | ✗ |
-| **integration tests** | ✓ (with SDK) | ✗ |
-| **produces `fic` binary** | ✓ | ✓ |
-
-`packages.default` is included in `checks` (standard crane pattern), so the
-binary is built and linked as part of `nix flake check`. Use `nix build` only
-when you want just the artifact without running all checks.
-
 ### CI
 
 CI runs on PRs targeting `main` only (not on every feature-branch push).

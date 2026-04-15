@@ -74,16 +74,6 @@ cargo clippy -- -D warnings
 cargo fmt --check
 ```
 
-## Testing
-
-**Unit tests** live inline in each source module (`src/parser/`, `src/validate.rs`, etc.). **Integration tests** (`tests/integration.rs`) invoke the compiled `fic` binary via the CLI.
-
-```bash
-cargo test          # run everything
-cargo test --lib    # unit tests only
-cargo test --test integration  # integration tests only
-```
-
 ## GitHub Actions
 
 - **Every merged PR** — a version tag is created automatically (see [Versioning Convention](#versioning-convention)). All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).

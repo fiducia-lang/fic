@@ -1,5 +1,9 @@
 # Developer Guide
 
+## Project Structure
+
+See [STRUCTURE.md](STRUCTURE.md).
+
 ## Develop with Nix environment (recommended)
 
 Install [Nix](https://nixos.org/download/) only — the dev shell provides the Rust toolchain, Microkit SDK, and cross compiler automatically:
@@ -318,7 +322,3 @@ Run `cargo bench` to measure time and peak heap memory for each pipeline stage. 
 | validate            | 280 ns | 0.5 KB    |
 | typecheck           | 179 ns | 0.3 KB    |
 | lower               | 422 ns | 1.3 KB    |
-
-## Project Structure
-
-See [STRUCTURE.md](STRUCTURE.md).

@@ -1,7 +1,5 @@
 # Fiducia Compiler (fic)
 
-**[Cheatsheet](CHEATSHEET.md)** · **[Contributing](CONTRIBUTING.md)** · **[Project Structure](STRUCTURE.md)** · **[CoreFi spec](devdoc/corefi.pdf)**
-
 A Rust implementation of the Fiducia language compiler for embedded applications on seL4 Microkit systems.
 
 ### Installation
@@ -53,6 +51,10 @@ fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o out
 # Help
 fic --help
 ```
+
+## Publications
+
+- [CoreFi](devdoc/corefi.pdf) \[submitted to OOPSLA26\]
 
 ## Version History
 

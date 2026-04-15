@@ -1,3 +1,62 @@
 [workspace]
-members = ["fic", "fire"]
+members = ["fire"]
 resolver = "2"
+
+[package]
+name = "fic"
+version = "1.4.1"
+edition = "2021"
+rust-version = "1.92"
+authors = ["Fiducia Lang Contributors"]
+description = "Fiducia language compiler for seL4 Microkit systems"
+license = "MIT"
+repository = "https://github.com/fiducia-lang/fic"
+homepage = "https://github.com/fiducia-lang/fic"
+documentation = "https://docs.rs/fic"
+publish = false
+
+[features]
+default = []
+lsp = ["tower-lsp", "tokio", "dashmap"]
+
+[[bin]]
+name = "fic"
+path = "src/main.rs"
+
+[dependencies]
+winnow = "1"
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+quick-xml = { version = "0.39", features = ["serialize"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+num-bigint = "0.4.6"
+annotate-snippets = "0.12"
+tower-lsp = { version = "0.20", optional = true }
+tokio = { version = "1", features = ["io-std", "rt-multi-thread", "macros"], optional = true }
+dashmap = { version = "6", optional = true }
+microkit-tool = { git = "https://github.com/sfulham/microkit", rev = "d92d2b04396143a411c006050d15942debe1efbc"}
+
+[dev-dependencies]
+criterion = "0.8"
+
+[[bench]]
+name = "benchmark"
+harness = false
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Allow common pedantic items that would be noisy
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+similar_names = "allow"
+# winnow parser functions require explicit lifetimes
+needless_lifetimes = "allow"
+# from_str methods intentionally don't impl FromStr (different error types)
+should_implement_trait = "allow"
+# wildcard re-exports are intentional for sdf types
+wildcard_imports = "allow"
+return_self_not_must_use = "allow"

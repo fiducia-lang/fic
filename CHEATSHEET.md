@@ -2,13 +2,13 @@
 
 ## Installation (for users)
 
-Pre-built binaries are published automatically to [GitHub Releases](https://github.com/fiducia-lang/fiducia-lang/releases) on every merged PR.
+Pre-built binaries are published monthly and on manual dispatch to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
 
 ```bash
 # Download and extract (replace <version> and <platform> accordingly)
 # Platforms: linux-x86-64, macos-arm64
 curl -fsSL -o fic.tar.gz \
-  https://github.com/fiducia-lang/fiducia-lang/releases/download/v<version>/fic-<platform>-<version>.tar.gz
+  https://github.com/fiducia-lang/fic/releases/download/v<version>/fic-<platform>-<version>.tar.gz
 tar -xzf fic.tar.gz
 
 # Move to a directory in your PATH
@@ -74,7 +74,20 @@ args = [
 
 All `fic` environment variables (`MICROKIT_SDK`, `GCC`, `LD`) are also required.
 
-## `fic` — Compiler Commands
+## Language Reference
+
+```bash
+# Install mdBook (once)
+cargo install mdbook
+
+# Build the language reference
+mdbook build book/
+
+# Live preview with auto-reload at http://localhost:3000
+mdbook serve book/
+```
+
+## User Commands
 
 ```bash
 # Validate a project (parse, validate, typecheck — no output file)
@@ -113,7 +126,7 @@ fic --version      # Show version
 
 ### Option A: Nix (recommended)
 
-Nix provides the Rust toolchain and Microkit SDK automatically. See [DEVELOPER.md](fic/DEVELOPER.md) for details.
+Nix provides the Rust toolchain and Microkit SDK automatically. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ```bash
 # Install Nix (if not already installed)

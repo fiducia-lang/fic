@@ -1,0 +1,268 @@
+use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use fic::compile::{compile_c_file, generate_image};
+use fic::lower::lower;
+use fic::parser::{parse_program, parse_system, PdProgram};
+use fic::typecheck::typecheck;
+use fic::validate::validate;
+use microkit_tool::sel4::Config;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A global allocator wrapper that tracks current and peak heap usage.
+struct TrackingAllocator {
+    current: AtomicUsize,
+    peak: AtomicUsize,
+}
+
+impl TrackingAllocator {
+    const fn new() -> Self {
+        Self {
+            current: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+        }
+    }
+
+    fn reset(&self) {
+        self.peak
+            .store(self.current.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+
+    fn current(&self) -> usize {
+        self.current.load(Ordering::Relaxed)
+    }
+
+    fn peak(&self) -> usize {
+        self.peak.load(Ordering::Relaxed)
+    }
+}
+
+unsafe impl GlobalAlloc for TrackingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let ptr = unsafe { System.alloc(layout) };
+        if !ptr.is_null() {
+            let current = self.current.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
+            self.peak.fetch_max(current, Ordering::Relaxed);
+        }
+        ptr
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        self.current.fetch_sub(layout.size(), Ordering::Relaxed);
+        unsafe { System.dealloc(ptr, layout) };
+    }
+}
+
+#[global_allocator]
+static ALLOC: TrackingAllocator = TrackingAllocator::new();
+
+/// Run a closure and return (result, peak_bytes) during its execution.
+fn measure_memory<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    ALLOC.reset();
+    let baseline = ALLOC.current();
+    let result = f();
+    let peak = ALLOC.peak();
+    (result, peak - baseline)
+}
+
+fn parse_project() -> (fic::parser::ast::System, Vec<PdProgram>) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let fis_path = dir.join("datadiode.fis");
+    let fis_input = fs::read_to_string(&fis_path).unwrap();
+    let mut system = parse_system(&fis_input).unwrap();
+    system.filename = fis_path.display().to_string();
+
+    let mut fi_files: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| {
+            let p = e.ok()?.path();
+            if p.extension()? == "fi" {
+                Some(p)
+            } else {
+                None
+            }
+        })
+        .collect();
+    fi_files.sort();
+
+    let mut programs = Vec::new();
+    for fi_path in &fi_files {
+        let content = fs::read_to_string(fi_path).unwrap();
+        let pd_name = fi_path.file_stem().unwrap().to_str().unwrap().to_string();
+        let mut program = parse_program(&content).unwrap();
+        program.filename = fi_path.display().to_string();
+        programs.push(PdProgram { pd_name, program });
+    }
+
+    (system, programs)
+}
+
+/// Pipeline checkpoint: parse .fis + all .fi files (equivalent to --emit=rawast)
+fn bench_checkpoint_rawast(c: &mut Criterion) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let fis_path = dir.join("datadiode.fis");
+    let fis_input = fs::read_to_string(&fis_path).unwrap();
+    let fi_contents: Vec<_> = {
+        let mut paths: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| {
+                let p = e.ok()?.path();
+                if p.extension()? == "fi" {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        paths.sort();
+        paths
+            .iter()
+            .map(|p| fs::read_to_string(p).unwrap())
+            .collect()
+    };
+
+    let (_, peak) = measure_memory(|| {
+        parse_system(&fis_input).unwrap();
+        for content in &fi_contents {
+            parse_program(content).unwrap();
+        }
+    });
+    println!(
+        "checkpoint rawast     peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: rawast (datadiode)", |b| {
+        b.iter(|| {
+            parse_system(black_box(&fis_input)).unwrap();
+            for content in &fi_contents {
+                parse_program(black_box(content)).unwrap();
+            }
+        });
+    });
+}
+
+/// Pipeline checkpoint: parse + validate (equivalent to --emit=ast)
+fn bench_checkpoint_ast(c: &mut Criterion) {
+    let (_, peak) = measure_memory(|| {
+        let (system, mut programs) = parse_project();
+        validate(&system, &mut programs).unwrap();
+    });
+    println!(
+        "checkpoint ast        peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: ast (datadiode)", |b| {
+        b.iter(|| {
+            let (system, mut programs) = parse_project();
+            validate(black_box(&system), black_box(&mut programs)).unwrap();
+        });
+    });
+}
+
+/// Pipeline checkpoint: parse + validate + typecheck
+fn bench_checkpoint_typecheck(c: &mut Criterion) {
+    let (_, peak) = measure_memory(|| {
+        let (system, mut programs) = parse_project();
+        validate(&system, &mut programs).unwrap();
+        typecheck(&system, &programs).unwrap();
+    });
+    println!(
+        "checkpoint typecheck  peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: typecheck (datadiode)", |b| {
+        b.iter(|| {
+            let (system, mut programs) = parse_project();
+            validate(black_box(&system), black_box(&mut programs)).unwrap();
+            typecheck(black_box(&system), black_box(&programs)).unwrap();
+        });
+    });
+}
+
+/// Pipeline checkpoint: full image generation (equivalent to --emit=img)
+fn bench_checkpoint_img(c: &mut Criterion) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let board = "qemu_virt_aarch64".to_string();
+    let profile = "debug".to_string();
+    let sdk_dir =
+        std::env::var("MICROKIT_SDK").expect("MICROKIT_SDK must be set for img benchmark");
+    let config = Config::from_board_profile(&board, &profile, std::path::Path::new(&sdk_dir))
+        .expect("failed to load Microkit config");
+    let out = dir.join("build/datadiode.img");
+    let report = dir.join("build/report.txt");
+
+    let (_, peak) = measure_memory(|| {
+        let (system, mut programs) = parse_project();
+        validate(&system, &mut programs).unwrap();
+        typecheck(&system, &programs).unwrap();
+        let fiducia = fic::parser::Fiducia { system, programs };
+        let mut sdf = lower(&config, &fiducia);
+        fs::create_dir_all(dir.join("build")).unwrap();
+        for pd in sdf.protection_domains.as_slice() {
+            compile_c_file(
+                dir.join(format!("{}.c", pd.name)).as_path(),
+                &board,
+                &profile,
+            )
+            .unwrap();
+        }
+        let search_paths = vec![dir.join("build")];
+        generate_image(
+            &config,
+            &board,
+            &profile,
+            &mut sdf,
+            search_paths,
+            &out.to_string_lossy().to_string(),
+            &report.to_string_lossy().to_string(),
+        )
+        .unwrap();
+    });
+    println!(
+        "checkpoint img        peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: img (datadiode)", |b| {
+        b.iter(|| {
+            let (system, mut programs) = parse_project();
+            validate(black_box(&system), black_box(&mut programs)).unwrap();
+            typecheck(black_box(&system), black_box(&programs)).unwrap();
+            let fiducia = fic::parser::Fiducia { system, programs };
+            let mut sdf = lower(black_box(&config), black_box(&fiducia));
+            fs::create_dir_all(dir.join("build")).unwrap();
+            for pd in sdf.protection_domains.as_slice() {
+                compile_c_file(
+                    dir.join(format!("{}.c", pd.name)).as_path(),
+                    &board,
+                    &profile,
+                )
+                .unwrap();
+            }
+            let search_paths = vec![dir.join("build")];
+            generate_image(
+                black_box(&config),
+                black_box(&board),
+                black_box(&profile),
+                &mut sdf,
+                search_paths,
+                &out.to_string_lossy().to_string(),
+                &report.to_string_lossy().to_string(),
+            )
+            .unwrap();
+        });
+    });
+}
+
+criterion_group!(
+    benches,
+    bench_checkpoint_rawast,
+    bench_checkpoint_ast,
+    bench_checkpoint_typecheck,
+    bench_checkpoint_img,
+);
+criterion_main!(benches);

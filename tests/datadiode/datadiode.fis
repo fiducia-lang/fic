@@ -1,0 +1,42 @@
+// Data diode system: eth_outer → dd → eth_inner
+
+// ANCHOR: datadiode-full
+// ANCHOR: datadiode-memory-regions
+Low MemoryRegion eth_outer_register(0x1000, 0x1000, 0xf000000);
+Low MemoryRegion eth_outer_input(0x200000, 0x200000);
+Low MemoryRegion eth_outer_output(0x200000, 0x200000);
+
+High MemoryRegion eth_inner_input(0x200000, 0x200000);
+High MemoryRegion eth_inner_register(0x1000, 0x1000, 0xe000000);
+High MemoryRegion eth_inner_output(0x200000, 0x200000);
+
+High MemoryRegion ring_buffer_inner(0x1000, 0x1000);
+Low MemoryRegion ring_buffer_outer(0x1000, 0x1000);
+
+High MemoryRegion packet_buffer_inner(0x200000, 0x200000);
+Low MemoryRegion packet_buffer_outer(0x200000, 0x200000);
+
+Low MemoryRegion eth0(0x10000, 0x10000, 0x5b040000);
+High MemoryRegion eth1(0x10000, 0x10000, 0x5b050000);
+
+High MemoryRegion eth_clk(0x1000, 0x1000, 0x5b200000);
+// ANCHOR_END: datadiode-memory-regions
+
+// ANCHOR: datadiode-pds
+ProtectionDomain eth_outer(99, 159);
+ProtectionDomain dd(150);
+ProtectionDomain eth_inner(199, 155);
+ProtectionDomain simulate(50);
+// ANCHOR_END: datadiode-pds
+
+// ANCHOR: datadiode-channels
+Chan o2d = eth_outer <-> dd;
+Chan d2i = dd <-> eth_inner;
+Chan s2o = simulate <-> eth_outer;
+Chan s2o2 = simulate <-> eth_outer;
+// ANCHOR_END: datadiode-channels
+
+// ANCHOR: datadiode-system
+System = eth_outer ||| dd ||| eth_inner ||| simulate;
+// ANCHOR_END: datadiode-system
+// ANCHOR_END: datadiode-full

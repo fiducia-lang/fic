@@ -22,13 +22,11 @@ git checkout - && git stash pop && cargo bench -- --baseline main
 | image      | `img`    |                    |                       |
 
 ## Test plan
-<!-- Check off items that apply -->
 
-- [ ] Unit tests pass
-- [ ] Integration tests pass
-- [ ] Doc-tests pass
-- [ ] `cargo clippy` — zero warnings
-- [ ] Manual smoke test (describe below)
+- [ ] Unit tests pass (`cargo test --lib`)
+- [ ] Integration tests pass (`cargo test --test '*'`)
+- [ ] Doc-tests pass (`cargo test --doc`)
+- [ ] `cargo clippy -- -D warnings` — zero warnings
 
 ## Type of change
 <!-- Add the appropriate tag to the PR title: [major], [minor], or nothing for patch -->

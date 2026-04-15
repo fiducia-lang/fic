@@ -101,8 +101,12 @@ void notified(microkit_channel ch) {
         if (inner_input_index == BUFFER_MAX) {
           inner_input_index = 0;
         }
+
+        /* Ack one consumed slot back to eth_outer; dd has read-only access
+         * to OUTER_OUTPUT (data-diode mapping), so eth_outer clears the
+         * descriptor flag itself in response to this notification. */
+        microkit_notify(OUTER_OUTPUT_CH);
       }
-      bd->flags = 0;
     }
 
   } else if (ch == INNER_INPUT_CH) {

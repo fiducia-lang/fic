@@ -20,6 +20,60 @@ mv fic ~/.local/bin/
 fic --version
 ```
 
+## `fire` — Build and Run
+
+`fire` reads a `project.toml` manifest, compiles via `fic --emit=img`, and launches the result in QEMU.
+
+```bash
+# Build and run in QEMU (requires MICROKIT_SDK, GCC, LD, qemu-system-aarch64)
+fire demo/datadiode/
+
+# Build only — produce the .img without launching QEMU
+fire --build-only demo/datadiode/
+
+# Override the output image path
+fire --output /tmp/my.img demo/datadiode/
+
+# Help & version
+fire --help
+fire --version
+```
+
+### `project.toml` reference
+
+```toml
+[project]
+name = "datadiode"     # used as the output image stem: build/<name>.img
+src  = "."             # dir with .fis/.fi files, relative to this file
+
+[target]
+board   = "qemu_virt_aarch64"   # Microkit board identifier
+profile = "debug"               # debug | release
+
+[run]
+mode = "qemu"          # qemu | hardware (hardware is not yet implemented)
+
+[qemu]
+# Full argument list for qemu-system-aarch64.
+# {img} is substituted with the absolute path to the built image at runtime.
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+```
+
+### Environment variables
+
+| Variable   | Description |
+|------------|-------------|
+| `FIRE_FIC` | Override the path to the `fic` binary |
+
+All `fic` environment variables (`MICROKIT_SDK`, `GCC`, `LD`) are also required.
+
 ## Language Reference
 
 ```bash

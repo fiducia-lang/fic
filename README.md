@@ -26,6 +26,46 @@ fic --version
 
 See [CHEATSHEET.md](CHEATSHEET.md) for a full command reference.
 
+#### `fire` — build and run
+
+`fire` reads a `project.toml` manifest, compiles the project to a Microkit bootable image via `fic`, and launches it in QEMU (or stubs out hardware deployment):
+
+```bash
+# Build and run the data-diode demo in QEMU
+fire demo/datadiode/
+
+# Build only (no QEMU launch)
+fire --build-only demo/datadiode/
+```
+
+A minimal `project.toml`:
+
+```toml
+[project]
+name = "datadiode"
+src  = "."                    # dir with .fis/.fi files, relative to this file
+
+[target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+
+[run]
+mode = "qemu"
+
+[qemu]
+# {img} is substituted with the built image path at runtime
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+```
+
+#### `fic` — compiler
+
 ```bash
 # Validate a project (parse, validate, typecheck — no output file)
 fic path/to/project/

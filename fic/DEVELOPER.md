@@ -78,8 +78,6 @@ Commit `flake.lock` after updating so all contributors build with the same versi
 ## Build the Compiler
 
 ```bash
-cd <path-to-fiducia-lang>/fic
-
 # Clean previous build
 cargo clean
 

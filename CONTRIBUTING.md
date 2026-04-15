@@ -109,7 +109,9 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    git checkout - && git stash pop && cargo bench -- --baseline main
    ```
 
-6. **Submit for review** — run the full check locally, then mark the PR ready, confirm all CI checks pass, and request reviewers.
+6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `STRUCTURE.md` for structural changes, and `editors/vscode/README.md` for editor-related changes.
+
+7. **Submit for review** — run the full check locally, then mark the PR ready, confirm all CI checks pass, and request reviewers.
 
    ```bash
    # Nix
@@ -118,7 +120,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    cargo test && cargo clippy -- -D warnings && cargo fmt --check
    ```
 
-7. **Squash and merge** — once approved, squash-merge the PR into `main`. Ensure the PR description includes `Closes #<issue>` so the issue is closed automatically.
+8. **Squash and merge** — once approved, squash-merge the PR into `main`. Ensure the PR description includes `Closes #<issue>` so the issue is closed automatically.
 
 Aim to open, iterate, and merge a PR within one week. PRs that stay open longer tend to accumulate merge conflicts and become harder to review.
 

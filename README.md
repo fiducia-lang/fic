@@ -57,5 +57,3 @@ fic --help
 ## Version History
 
 See the [GitHub Releases](https://github.com/fiducia-lang/fic/releases) page.
-
-## License

@@ -46,6 +46,7 @@ volatile struct regs *eth = (void *)(uintptr_t)0x2000000;
 static uint8_t temp_packet[PACKET_BUFFER_SIZE] __attribute__((aligned(64)));
 
 static unsigned output_index = 0;
+static unsigned output_consumed_index = 0;
 static unsigned input_index = 0;
 
 uint64_t output_buffer_vaddr;
@@ -576,10 +577,14 @@ void notified(microkit_channel ch) {
       advance_buffer_index(&input_index, BUFFER_MAX);
     }
   } else if (ch == OUTPUT_CH) {
-#if 0
-            microkit_dbg_puts(microkit_name);
-            microkit_dbg_puts("got output ack (is this needed?)\n");
-#endif
+    /* dd ack: one slot consumed in OUTPUT_BUFFER, free it for reuse.
+     * dd has read-only access to this region (data-diode mapping), so
+     * we clear the descriptor flag here on its behalf. */
+    volatile struct buffer_descriptor *bd =
+        (void *)(uintptr_t)(OUTPUT_BUFFER +
+                            (BUFFER_SIZE * output_consumed_index));
+    bd->flags = 0;
+    advance_buffer_index(&output_consumed_index, BUFFER_MAX);
   } else if (ch == SIM_IRQ_CH) {
     handle_rx(ch, eth);
   } else {

@@ -4,6 +4,13 @@
 
 See [STRUCTURE.md](STRUCTURE.md).
 
+## Development Workflow
+
+1. Fork and clone the repository
+2. Set up your environment (see below)
+3. Make changes, run `cargo test` to verify
+4. Submit a PR — tag the title with the [versioning convention](#versioning-convention) to trigger the appropriate version bump
+
 ## Develop with Nix environment (recommended)
 
 Install [Nix](https://nixos.org/download/) only — the dev shell provides the Rust toolchain, Microkit SDK, and cross compiler automatically:
@@ -74,15 +81,15 @@ cargo clippy -- -D warnings
 cargo fmt --check
 ```
 
+## Editor Support
+
+The VSCode/Cursor extension lives in `editors/vscode/`. If you change the language syntax or grammar, remember to update the TextMate grammars in `editors/vscode/syntaxes/` accordingly.
+
 ## GitHub Actions
 
 - **Every merged PR** — a version tag is created automatically (see [Versioning Convention](#versioning-convention)). All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
 - **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies.
 - **Official releases** — manually triggered via Actions → Release → Run workflow. Builds binaries (linux, macOS) and the VSCode extension, then publishes to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
-
-## Editor Support
-
-The VSCode/Cursor extension lives in `editors/vscode/`. If you change the language syntax or grammar, remember to update the TextMate grammars in `editors/vscode/syntaxes/` accordingly.
 
 ## Versioning Convention
 

@@ -4,8 +4,7 @@
 [project]
 name = "datadiode"
 # Source directory containing datadiode.fis and the .fi / .c files.
-# The datadiode source lives at the repo root, one level above this file.
-src = "../../datadiode"
+src = "."
 
 [target]
 board   = "qemu_virt_aarch64"

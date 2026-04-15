@@ -82,39 +82,10 @@ cargo test --lib    # unit tests only
 cargo test --test integration  # integration tests only
 ```
 
-### CI
+## GitHub Actions
 
-CI runs on PRs targeting `main` only (not on every feature-branch push).
-
-**`.github/workflows/firs.yml`** — runs on every PR to `main`:
-
-| Job | Runs on | Command | SDK |
-|-----|---------|---------|-----|
-| `cargo` | ubuntu | `cargo test` + clippy + fmt | Downloaded + cached automatically |
-| `nix` | ubuntu | `nix flake check` | Injected by Nix |
-
-The nix job only starts if cargo passes. `test_emit_img` is skipped in both
-jobs (`#[ignore]`) until #74 is implemented.
-
-**`.github/workflows/prerelease.yml`** — runs on every `v*` tag push (i.e. every merged PR):
-
-| Job | Runs on | Command |
-|-----|---------|---------|
-| `build` | ubuntu | `cargo build --release` (musl), publishes a pre-release to GitHub Releases |
-
-**`.github/workflows/release.yml`** — manual dispatch only (Actions → "Release" → "Run workflow"):
-
-| Job | Runs on | Command |
-|-----|---------|---------|
-| `build` | ubuntu + macOS | `cargo build --release` for both platforms |
-| `publish` | ubuntu | Promotes the pre-release to a full release and attaches the macOS binary |
-
-**`.github/workflows/release-check.yml`** — runs on `v*` tag push or manual
-dispatch (Actions → "Release Check" → "Run workflow"):
-
-| Job | Runs on | Command |
-|-----|---------|---------|
-| `nix` | ubuntu + macOS | `nix flake check` |
+- **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies.
+- **Monthly** — A new version is tagged and released automatically to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
 
 ## Editor Support
 

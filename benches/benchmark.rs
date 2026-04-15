@@ -1,10 +1,10 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use fic::compile::{compile_c_file, generate_image};
 use fic::lower::lower;
-use microkit_tool::sel4::Config;
 use fic::parser::{parse_program, parse_system, PdProgram};
 use fic::typecheck::typecheck;
 use fic::validate::validate;
+use microkit_tool::sel4::Config;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs;
 use std::path::Path;
@@ -77,7 +77,11 @@ fn parse_project() -> (fic::parser::ast::System, Vec<PdProgram>) {
         .unwrap()
         .filter_map(|e| {
             let p = e.ok()?.path();
-            if p.extension()? == "fi" { Some(p) } else { None }
+            if p.extension()? == "fi" {
+                Some(p)
+            } else {
+                None
+            }
         })
         .collect();
     fi_files.sort();
@@ -104,11 +108,18 @@ fn bench_checkpoint_rawast(c: &mut Criterion) {
             .unwrap()
             .filter_map(|e| {
                 let p = e.ok()?.path();
-                if p.extension()? == "fi" { Some(p) } else { None }
+                if p.extension()? == "fi" {
+                    Some(p)
+                } else {
+                    None
+                }
             })
             .collect();
         paths.sort();
-        paths.iter().map(|p| fs::read_to_string(p).unwrap()).collect()
+        paths
+            .iter()
+            .map(|p| fs::read_to_string(p).unwrap())
+            .collect()
     };
 
     let (_, peak) = measure_memory(|| {
@@ -177,7 +188,8 @@ fn bench_checkpoint_img(c: &mut Criterion) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     let board = "qemu_virt_aarch64".to_string();
     let profile = "debug".to_string();
-    let sdk_dir = std::env::var("MICROKIT_SDK").expect("MICROKIT_SDK must be set for img benchmark");
+    let sdk_dir =
+        std::env::var("MICROKIT_SDK").expect("MICROKIT_SDK must be set for img benchmark");
     let config = Config::from_board_profile(&board, &profile, std::path::Path::new(&sdk_dir))
         .expect("failed to load Microkit config");
     let out = dir.join("build/datadiode.img");

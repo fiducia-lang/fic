@@ -76,7 +76,7 @@ If the compiler runs without errors, your setup is working. See [STRUCTURE.md](S
 
 ## Editor Support
 
-The VSCode/Cursor extension lives in `editors/vscode/`. If you change the language syntax or grammar, remember to update the TextMate grammars in `editors/vscode/syntaxes/` accordingly.
+See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the language syntax or grammar, remember to update the TextMate grammars in `editors/vscode/syntaxes/` accordingly.
 
 ## Development Workflow
 

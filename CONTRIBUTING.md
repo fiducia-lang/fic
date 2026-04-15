@@ -2,7 +2,21 @@
 
 ## Prerequisites
 
-### Setting up Local development environment
+### Nix environment (recommended)
+
+Install [Nix](https://nixos.org/download/) only — the dev shell provides the Rust toolchain, Microkit SDK, and cross compiler automatically:
+
+```bash
+# macOS
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
+# Linux
+sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
+
+# Enter the dev shell (downloads everything on first run)
+nix develop
+```
+
+### Local development environment
 1. Install Rust ([more options](https://rust-lang.org/tools/install))
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -36,20 +50,6 @@ curl -fsSL -o arm-gnu-toolchain.tar.xz \
 ```
 ```bash
 tar -xJf arm-gnu-toolchain.tar.xz
-```
-
-### Nix environment (recommended)
-
-Install [Nix](https://nixos.org/download/) only — the dev shell provides the Rust toolchain, Microkit SDK, and cross compiler automatically:
-
-```bash
-# macOS
-sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
-# Linux
-sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
-
-# Enter the dev shell (downloads everything on first run)
-nix develop
 ```
 
 ## Development Workflow

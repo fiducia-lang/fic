@@ -9,10 +9,6 @@ jobs:
   cargo:
     name: cargo (ubuntu)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: fic
-
     steps:
       - uses: actions/checkout@v4
 
@@ -22,7 +18,7 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: fic
+          workspaces: .
 
       - name: Cache Microkit SDK
         id: cache-sdk
@@ -65,10 +61,9 @@ jobs:
       - name: Cache Nix store
         uses: nix-community/cache-nix-action@v7
         with:
-          primary-key: nix-ubuntu-${{ hashFiles('fic/flake.nix', 'fic/flake.lock', 'fic/Cargo.lock') }}
+          primary-key: nix-ubuntu-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock') }}
           restore-prefixes-first-match: nix-ubuntu-
           gc-max-store-size-linux: 2G
 
       - name: nix flake check
-        working-directory: fic
         run: nix flake check -L

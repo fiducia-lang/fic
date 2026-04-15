@@ -194,6 +194,84 @@ fn bench_lower(c: &mut Criterion) {
     });
 }
 
+/// Pipeline checkpoint: parse .fis + all .fi files (equivalent to --emit=rawast)
+fn bench_checkpoint_rawast(c: &mut Criterion) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let fis_path = dir.join("datadiode.fis");
+    let fis_input = fs::read_to_string(&fis_path).unwrap();
+    let fi_contents: Vec<_> = {
+        let mut paths: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| {
+                let p = e.ok()?.path();
+                if p.extension()? == "fi" { Some(p) } else { None }
+            })
+            .collect();
+        paths.sort();
+        paths.iter().map(|p| fs::read_to_string(p).unwrap()).collect()
+    };
+
+    let (_, peak) = measure_memory(|| {
+        parse_system(&fis_input).unwrap();
+        for content in &fi_contents {
+            parse_program(content).unwrap();
+        }
+    });
+    println!(
+        "checkpoint rawast     peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: rawast (datadiode)", |b| {
+        b.iter(|| {
+            parse_system(black_box(&fis_input)).unwrap();
+            for content in &fi_contents {
+                parse_program(black_box(content)).unwrap();
+            }
+        });
+    });
+}
+
+/// Pipeline checkpoint: parse + validate (equivalent to --emit=ast)
+fn bench_checkpoint_ast(c: &mut Criterion) {
+    let (_, peak) = measure_memory(|| {
+        let (system, mut programs) = parse_project();
+        validate(&system, &mut programs).unwrap();
+    });
+    println!(
+        "checkpoint ast        peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: ast (datadiode)", |b| {
+        b.iter(|| {
+            let (system, mut programs) = parse_project();
+            validate(black_box(&system), black_box(&mut programs)).unwrap();
+        });
+    });
+}
+
+/// Pipeline checkpoint: parse + validate + typecheck
+fn bench_checkpoint_typecheck(c: &mut Criterion) {
+    let (_, peak) = measure_memory(|| {
+        let (system, mut programs) = parse_project();
+        validate(&system, &mut programs).unwrap();
+        typecheck(&system, &programs).unwrap();
+    });
+    println!(
+        "checkpoint typecheck  peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: typecheck (datadiode)", |b| {
+        b.iter(|| {
+            let (system, mut programs) = parse_project();
+            validate(black_box(&system), black_box(&mut programs)).unwrap();
+            typecheck(black_box(&system), black_box(&programs)).unwrap();
+        });
+    });
+}
+
 criterion_group!(
     benches,
     bench_parse_fis,
@@ -201,5 +279,8 @@ criterion_group!(
     bench_validate,
     bench_typecheck,
     bench_lower,
+    bench_checkpoint_rawast,
+    bench_checkpoint_ast,
+    bench_checkpoint_typecheck,
 );
 criterion_main!(benches);

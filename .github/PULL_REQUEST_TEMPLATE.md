@@ -22,6 +22,14 @@ Closes #
 
 <!-- Delete this section for trivial changes -->
 
+Build time (`cargo build --timings`, clean build):
+
+| | main | this PR |
+| ---- | ---- | ------- |
+| Build time | | |
+
+Runtime benchmarks:
+
 ```bash
 # On main
 git stash && git checkout main && cargo bench -- --save-baseline main
@@ -29,11 +37,12 @@ git stash && git checkout main && cargo bench -- --save-baseline main
 git checkout - && git stash pop && cargo bench -- --baseline main
 ```
 
-| Checkpoint | Emit     | main (time / heap) | this PR (time / heap) |
-| ---------- | -------- | ------------------ | --------------------- |
-| parse      | `rawast` |                    |                       |
-| validate   | `ast`    |                    |                       |
-| image      | `img`    |                    |                       |
+| Checkpoint  | Bench name                          | main (time / heap) | this PR (time / heap) |
+| ----------- | ----------------------------------- | ------------------ | --------------------- |
+| parse       | `checkpoint: rawast (datadiode)`    |                    |                       |
+| validate    | `checkpoint: ast (datadiode)`       |                    |                       |
+| typecheck   | `checkpoint: typecheck (datadiode)` |                    |                       |
+| image       | `img` (manual, requires SDK)        |                    |                       |
 
 ## Test plan
 

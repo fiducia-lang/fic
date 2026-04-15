@@ -28,6 +28,9 @@ git checkout - && git stash pop && cargo bench -- --baseline main
 | validate   | `ast`    |                    |                       |
 | image      | `img`    |                    |                       |
 
+## Notes for reviewer
+<!-- Highlight areas that need close attention, design decisions made, or anything you're unsure about -->
+
 ## Test plan
 
 Nix (recommended):

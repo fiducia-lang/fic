@@ -37,12 +37,12 @@ git stash && git checkout main && cargo bench -- --save-baseline main
 git checkout - && git stash pop && cargo bench -- --baseline main
 ```
 
-| Checkpoint  | Bench name                          | main (time / heap) | this PR (time / heap) |
-| ----------- | ----------------------------------- | ------------------ | --------------------- |
-| parse       | `checkpoint: rawast (datadiode)`    |                    |                       |
-| validate    | `checkpoint: ast (datadiode)`       |                    |                       |
-| typecheck   | `checkpoint: typecheck (datadiode)` |                    |                       |
-| image       | `img` (manual, requires SDK)        |                    |                       |
+| Checkpoint | Bench name                          | main (time / heap) | this PR (time / heap) |
+| ---------- | ----------------------------------- | ------------------ | --------------------- |
+| parse      | `checkpoint: rawast (datadiode)`    |                    |                       |
+| validate   | `checkpoint: ast (datadiode)`       |                    |                       |
+| typecheck  | `checkpoint: typecheck (datadiode)` |                    |                       |
+| image      | `checkpoint: img (datadiode)`       |                    |                       |
 
 ## Test plan
 

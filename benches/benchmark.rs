@@ -1,4 +1,7 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use fic::compile::{compile_c_file, generate_image};
+use fic::lower::lower;
+use microkit_tool::sel4::Config;
 use fic::parser::{parse_program, parse_system, PdProgram};
 use fic::typecheck::typecheck;
 use fic::validate::validate;
@@ -169,10 +172,85 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
     });
 }
 
+/// Pipeline checkpoint: full image generation (equivalent to --emit=img)
+fn bench_checkpoint_img(c: &mut Criterion) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let board = "qemu_virt_aarch64".to_string();
+    let profile = "debug".to_string();
+    let sdk_dir = std::env::var("MICROKIT_SDK").expect("MICROKIT_SDK must be set for img benchmark");
+    let config = Config::from_board_profile(&board, &profile, std::path::Path::new(&sdk_dir))
+        .expect("failed to load Microkit config");
+    let out = dir.join("build/datadiode.img");
+    let report = dir.join("build/report.txt");
+
+    let (_, peak) = measure_memory(|| {
+        let (system, mut programs) = parse_project();
+        validate(&system, &mut programs).unwrap();
+        typecheck(&system, &programs).unwrap();
+        let fiducia = fic::parser::Fiducia { system, programs };
+        let mut sdf = lower(&config, &fiducia);
+        fs::create_dir_all(dir.join("build")).unwrap();
+        for pd in sdf.protection_domains.as_slice() {
+            compile_c_file(
+                dir.join(format!("{}.c", pd.name)).as_path(),
+                &board,
+                &profile,
+            )
+            .unwrap();
+        }
+        let search_paths = vec![dir.join("build")];
+        generate_image(
+            &config,
+            &board,
+            &profile,
+            &mut sdf,
+            search_paths,
+            &out.to_string_lossy().to_string(),
+            &report.to_string_lossy().to_string(),
+        )
+        .unwrap();
+    });
+    println!(
+        "checkpoint img        peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: img (datadiode)", |b| {
+        b.iter(|| {
+            let (system, mut programs) = parse_project();
+            validate(black_box(&system), black_box(&mut programs)).unwrap();
+            typecheck(black_box(&system), black_box(&programs)).unwrap();
+            let fiducia = fic::parser::Fiducia { system, programs };
+            let mut sdf = lower(black_box(&config), black_box(&fiducia));
+            fs::create_dir_all(dir.join("build")).unwrap();
+            for pd in sdf.protection_domains.as_slice() {
+                compile_c_file(
+                    dir.join(format!("{}.c", pd.name)).as_path(),
+                    &board,
+                    &profile,
+                )
+                .unwrap();
+            }
+            let search_paths = vec![dir.join("build")];
+            generate_image(
+                black_box(&config),
+                black_box(&board),
+                black_box(&profile),
+                &mut sdf,
+                search_paths,
+                &out.to_string_lossy().to_string(),
+                &report.to_string_lossy().to_string(),
+            )
+            .unwrap();
+        });
+    });
+}
+
 criterion_group!(
     benches,
     bench_checkpoint_rawast,
     bench_checkpoint_ast,
     bench_checkpoint_typecheck,
+    bench_checkpoint_img,
 );
 criterion_main!(benches);

@@ -5,10 +5,9 @@
 ├── dependabot.yml
 ├── PULL_REQUEST_TEMPLATE.md
 └── workflows/
+    ├── benchmark.yml           # Benchmark on PRs — posts results as a comment
     ├── firs.yml                # CI: cargo + nix (ubuntu) on PRs to main
-    ├── prerelease.yml          # Auto pre-release (linux binary) on every v* tag
-    ├── release-check.yml       # nix flake check (ubuntu + macOS) on v* tags or manual dispatch
-    ├── release.yml             # Manual full release (linux + macOS) via workflow_dispatch
+    ├── release.yml             # Monthly + manual release (linux + macOS binaries, VSCode extension)
     └── version-bump.yml        # Automated version bump on merged PRs
 datadiode/                      # Standalone datadiode reference implementation
 demo/                           # Demo projects

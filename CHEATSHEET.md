@@ -2,7 +2,7 @@
 
 ## Installation (for users)
 
-Pre-built binaries are published automatically to [GitHub Releases](https://github.com/fiducia-lang/fic/releases) on every merged PR.
+Pre-built binaries are published monthly and on manual dispatch to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
 
 ```bash
 # Download and extract (replace <version> and <platform> accordingly)

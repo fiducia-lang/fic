@@ -1,11 +1,6 @@
 # Fiducia Compiler (fic)
 
-<p align="center">
-  <a href="CHEATSHEET.md"><img alt="Cheatsheet" src="https://img.shields.io/badge/Cheatsheet-555?style=flat-square"></a>
-  <a href="DEVELOPER.md"><img alt="Developer Guide" src="https://img.shields.io/badge/Developer_Guide-555?style=flat-square"></a>
-  <a href="STRUCTURE.md"><img alt="Project Structure" src="https://img.shields.io/badge/Project_Structure-555?style=flat-square"></a>
-  <a href="devdoc/corefi.pdf"><img alt="CoreFi" src="https://img.shields.io/badge/CoreFi-555?style=flat-square"></a>
-</p>
+**[Cheatsheet](CHEATSHEET.md)** · **[Developer Guide](DEVELOPER.md)** · **[Project Structure](STRUCTURE.md)** · **[CoreFi spec](devdoc/corefi.pdf)**
 
 A Rust implementation of the Fiducia language compiler for embedded applications on seL4 Microkit systems.
 

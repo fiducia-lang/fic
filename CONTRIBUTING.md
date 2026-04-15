@@ -120,7 +120,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    cargo test && cargo clippy -- -D warnings && cargo fmt --check
    ```
 
-8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Respond to every comment respectfully, explaining the changes made or the reasoning if you disagree. Once all comments are resolved, ask the reviewer for a final approval.
+8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7, communicate with reviewer until final approval.
 
 9. **Squash and merge** — once approved, squash-merge the PR into `main`. Ensure the PR description includes `Closes #<issue>` so the issue is closed automatically.
 

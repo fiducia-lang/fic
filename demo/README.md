@@ -42,7 +42,7 @@ dot -Tpng demo/datadiode/datadiode.dot -o demo/topology.png
 
 ## Demo using local machine
 
-See [fic/DEVELOPER.md](../fic/DEVELOPER.md) for prerequisites and build instructions.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for prerequisites and build instructions.
 
 ```bash
 # 1. Set environment variables (edit demo/env.sh first with correct paths)

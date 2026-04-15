@@ -29,6 +29,10 @@ Thumbs.db
 # VSCode extension build artifacts
 editors/vscode/out/
 editors/vscode/node_modules/
+editors/vscode/vscode
+
+# mdBook generated output
+book/book/
 
 # Office
 *.pptx
@@ -53,5 +57,7 @@ env.sh
 **/*.img
 **/*.dot
 **/*.system
+
+# Compiler test outputs
 report.txt
 test.img

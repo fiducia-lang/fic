@@ -2,7 +2,7 @@
 
 ## Instructions
 
-Follow instructions in `fic/DEVELOPER.md` to build `fic`.
+Follow instructions in `CONTRIBUTING.md` to build `fic`.
 
 To build datadiode example:
 

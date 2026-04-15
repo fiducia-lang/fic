@@ -51,7 +51,7 @@ env.sh
 # Local cargo config (machine-specific paths)
 .cargo/config.toml
 
-# Build artifacts from fic emit targets (--emit=img/ir/dot)
+# Build artifacts from fic emit targets (--emit=img/ir/dot) and tests
 **/*.o
 **/*.elf
 **/*.img

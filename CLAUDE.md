@@ -52,10 +52,10 @@ When asked to address PR review comments:
 - **Save tokens**: Keep responses concise. Skip running `cargo test` when the user can do it themselves
 
 ## Repository Layout
-- **Project root**: `/Users/yan/Development/fiducia-lang/` (the git repo root)
+- **Project root**: the git repo root
 - **Compiler crate**: `fic/` subdirectory (Cargo workspace member)
 - **CI workflows**: `.github/workflows/` (at repo root, NOT inside `fic/`)
-- **Working directory** is typically `fic/`, but `git` commands must reference paths relative to the repo root. When staging files outside `fic/` (e.g., `.github/`), use `git -C /Users/yan/Development/fiducia-lang` or absolute paths.
+- **Working directory** is typically `fic/`, but `git` commands must reference paths relative to the repo root.
 
 ## Compiler Architecture (`fic/src/`)
 Pipeline: `discover → parse → validate → typecheck → lower → emit`

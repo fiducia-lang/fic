@@ -100,19 +100,17 @@ jobs:
         with:
           path: artifacts
 
-      - name: Promote to full release
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag }}
         run: |
           VERSION=${TAG#v}
-          gh release edit "${TAG}" \
+          gh release create "${TAG}" \
             --repo "${{ github.repository }}" \
-            --prerelease=false \
-            --latest
-          gh release upload "${TAG}" \
-            --repo "${{ github.repository }}" \
+            --title "${TAG}" \
+            --generate-notes \
+            --latest \
             artifacts/fic-linux-x86-64/fic-linux-x86-64-${VERSION}.tar.gz \
             artifacts/fic-macos-arm64/fic-macos-arm64-${VERSION}.tar.gz \
-            artifacts/fiducia-vsix/fiducia-${VERSION}.vsix \
-            --clobber
+            artifacts/fiducia-vsix/fiducia-${VERSION}.vsix

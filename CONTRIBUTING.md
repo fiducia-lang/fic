@@ -84,8 +84,9 @@ cargo test --test integration  # integration tests only
 
 ## GitHub Actions
 
+- **Every merged PR** — a version tag is created automatically (see [Versioning Convention](#versioning-convention)). All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
 - **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies.
-- **Monthly** — A new version is tagged and released automatically to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
+- **Official releases** — manually triggered via Actions → Release → Run workflow. Builds binaries (linux, macOS) and the VSCode extension, then publishes to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
 
 ## Editor Support
 

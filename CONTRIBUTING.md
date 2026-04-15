@@ -1,10 +1,15 @@
 # Developer Guide
 
-## Project Structure
+## Getting Started
 
-See [STRUCTURE.md](STRUCTURE.md).
+```bash
+git clone https://github.com/fiducia-lang/fic.git
+cd fic
+```
 
-## Develop with Nix environment (recommended)
+Set up your environment using one of the options below, then verify with the demo.
+
+### Setup with Nix (recommended)
 
 Install [Nix](https://nixos.org/download/) only — the dev shell provides the Rust toolchain, Microkit SDK, and cross compiler automatically:
 
@@ -18,15 +23,7 @@ sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 nix develop
 ```
 
-Once inside the dev shell, use `cargo` commands as normal for day-to-day work (`cargo -h` for options). Before submitting a PR, run `nix flake check -L` — it covers build, clippy, rustfmt, and all tests with the SDK injected.
-
-```bash
-nix flake check -L    # run before submitting a PR
-```
-
-## Develop in local machine
-
-### Environment Setup
+### Setup on a local machine
 
 macOS (Apple Silicon):
 ```bash
@@ -66,13 +63,16 @@ export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
 export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 ```
 
-Use `cargo` commands for day-to-day work (`cargo -h` for options). Before submitting a PR:
+### Build and run a demo
 
 ```bash
-cargo test
-cargo clippy -- -D warnings
-cargo fmt --check
+cargo build
+cargo install --path .
+cd demo
+fic datadiode --emit=img
 ```
+
+If the compiler runs without errors, your setup is working. See [STRUCTURE.md](STRUCTURE.md) for an overview of the codebase.
 
 ## Editor Support
 
@@ -88,19 +88,20 @@ The VSCode/Cursor extension lives in `editors/vscode/`. If you change the langua
 
    Branch names use the format `<prefix>/<short-description>` with lowercase words separated by `-` (hyphens only — no underscores, dots, or other special characters). Example: `feat/emit-img`.
 
-   | Prefix       | Use for                                      |
-   | ------------ | -------------------------------------------- |
-   | `feat/`      | New tooling or CLI features                  |
-   | `lang/`      | Language implementation changes              |
-   | `fix/`       | Bug fixes                                    |
-   | `refactor/`  | Refactoring with no behaviour change         |
-   | `demo/`      | Examples and case studies                    |
-   | `docs/`      | Documentation-only changes                   |
-   | `chore/`     | Maintenance, dependencies, CI, config        |
+   | Prefix      | Use for                                 |
+   | ----------- | --------------------------------------- |
+   | `feat/`     | New tooling or CLI features             |
+   | `lang/`     | Language implementation changes         |
+   | `fix/`      | Bug fixes                               |
+   | `refactor/` | Refactoring with no behaviour change    |
+   | `demo/`     | Examples and case studies               |
+   | `docs/`     | Documentation-only changes              |
+   | `chore/`    | Maintenance, dependencies, CI, config   |
 
-4. **Make changes** — implement, build, and test following the environment-specific steps above. Commit after each logical step; keep commits small and reviewable. Rebase onto `main` if the branch starts to drift.
+4. **Make changes** — implement, build, and test using `cargo` commands (`cargo -h` for options). Commit after each logical step; keep commits small and reviewable. Rebase onto `main` if the branch starts to drift.
 
 5. **Benchmark and record** — run `cargo bench` and compare results against `main`. Document notable changes in the PR description and flag any unexpected performance regressions.
+
    ```bash
    # On main
    git stash && git checkout main && cargo bench -- --save-baseline main
@@ -108,7 +109,14 @@ The VSCode/Cursor extension lives in `editors/vscode/`. If you change the langua
    git checkout - && git stash pop && cargo bench -- --baseline main
    ```
 
-6. **Submit for review** — mark the PR ready, confirm all CI checks pass, then request reviewers.
+6. **Submit for review** — run the full check locally, then mark the PR ready, confirm all CI checks pass, and request reviewers.
+
+   ```bash
+   # Nix
+   nix flake check -L
+   # Local machine
+   cargo test && cargo clippy -- -D warnings && cargo fmt --check
+   ```
 
 7. **Squash and merge** — once approved, squash-merge the PR into `main`. Ensure the PR description includes `Closes #<issue>` so the issue is closed automatically.
 

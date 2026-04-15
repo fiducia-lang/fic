@@ -18,7 +18,22 @@ sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 nix develop
 ```
 
+Once inside the dev shell, use `cargo` commands as normal for day-to-day work. Before submitting a PR, run `nix flake check -L` — it is a strict superset of `cargo test` and covers build, clippy, rustfmt, and all tests with the SDK injected.
+
+```bash
+# Day-to-day
+cargo check           # fast compilation check
+cargo build           # debug build at target/debug/fic
+cargo test            # unit + integration + doctests
+cargo fmt             # format code
+cargo clippy          # lint
+
+# Before submitting
+nix flake check -L    # full suite: build + clippy + fmt + all tests
+```
+
 ## Develop in local machine
+
 1. Install Rust ([more options](https://rust-lang.org/tools/install))
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -54,34 +69,19 @@ curl -fsSL -o arm-gnu-toolchain.tar.xz \
 tar -xJf arm-gnu-toolchain.tar.xz
 ```
 
-## Development Workflow
-
-1. **Make changes** to source code
-2. **Format code**: `cargo fmt`
-3. **Check compilation**: `cargo check` (faster than full build)
-4. **Run tests**: `cargo test`
-5. **Run lints**: `cargo clippy`
-6. **Build release**: `cargo build --release`
-7. **Submit the PR for review** — tag the PR with [version convention](#versioning-convention) to trigger automatic version bump in CI — a pre-release binary is published to GitHub Releases automatically.
-
-## Build the Compiler
-
 ```bash
-# Clean previous build
-cargo clean
+# Day-to-day
+cargo check                         # fast compilation check
+cargo build                         # debug build at target/debug/fic
+cargo build --release               # release build at target/release/fic
+MICROKIT_SDK=<path> cargo test      # unit + integration + doctests
+cargo fmt                           # format code
+cargo clippy                        # lint
 
-# Build the binary
-cargo build           # Debug build at target/debug/fic
-cargo build --release # Release build at target/release/fic
-
-# Run tests
-cargo test
-
-# Install fic system-wide
-cargo install --path .
-
-# Update dependencies
-cargo update
+# Before submitting
+MICROKIT_SDK=<path> cargo test
+cargo clippy -- -D warnings
+cargo fmt --check
 ```
 
 Most Cargo crate and GitHub Actions updates are handled automatically by
@@ -115,20 +115,6 @@ Steps:
 2. Update `.github/workflows/firs.yml` (the `curl` URL and `MICROKIT_SDK` path).
 3. Re-download the local SDK and update your `MICROKIT_SDK` environment variable.
 4. Run `cargo test` locally and verify CI passes.
-
-## Run the Compiler
-
-```bash
-# Use cargo run
-cargo run -- tests/datadiode/
-cargo run -- tests/datadiode/ --emit=ast
-
-# Or use fic after installing
-cargo install --path .
-fic tests/datadiode/
-fic tests/datadiode/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o datadiode.img
-```
-
 
 ## Testing
 
@@ -197,46 +183,6 @@ dispatch (Actions → "Release Check" → "Run workflow"):
 | Job | Runs on | Command |
 |-----|---------|---------|
 | `nix` | ubuntu + macOS | `nix flake check` |
-
-### Replicating CI locally
-
-Before pushing, run the same checks CI runs:
-
-```bash
-# Set MICROKIT_SDK to your local SDK path (one-time — add to your shell profile)
-export MICROKIT_SDK=<path-to-microkit-sdk>
-
-# Replicate the cargo job
-cargo test                  # full suite: lib + integration + doctests
-cargo clippy -- -D warnings
-cargo fmt --check
-
-# Replicate the nix job
-nix flake check -L
-```
-
-
-## Code Quality
-
-```bash
-# Check code formatting (uses rustfmt.toml)
-cargo fmt --check
-
-# Automatically format all code
-cargo fmt
-
-# Run clippy lints (uses [lints.clippy] in Cargo.toml)
-cargo clippy
-
-# Fail on any warnings
-cargo clippy -- -D warnings
-
-# Generate and open API documentation
-cargo doc --open
-
-# Run only doc tests
-cargo test --doc
-```
 
 ## Editor Support
 

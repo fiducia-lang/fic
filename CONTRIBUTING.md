@@ -74,16 +74,16 @@ cargo clippy -- -D warnings
 cargo fmt --check
 ```
 
+## Editor Support
+
+The VSCode/Cursor extension lives in `editors/vscode/`. If you change the language syntax or grammar, remember to update the TextMate grammars in `editors/vscode/syntaxes/` accordingly.
+
 ## Development Workflow
 
 1. Fork and clone the repository
 2. Set up your environment (see above)
 3. Make changes, run `cargo test` to verify
 4. Submit a PR — tag the title with the [versioning convention](#versioning-convention) to trigger the appropriate version bump
-
-## Editor Support
-
-The VSCode/Cursor extension lives in `editors/vscode/`. If you change the language syntax or grammar, remember to update the TextMate grammars in `editors/vscode/syntaxes/` accordingly.
 
 ## GitHub Actions
 

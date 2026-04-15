@@ -2,68 +2,46 @@
 
 ## Prerequisites
 
-Install Rust (refer to [Installing Rust](https://rust-lang.org/tools/install)):
+### Option A: Local environment
+
+Install the following manually:
 
 ```bash
-# Install Rust and its tools
+# 1. Install Rust
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 2. Download and extract the Microkit SDK
+# macOS (Apple Silicon):
+curl -fsSL -o microkit-sdk.tar.gz \
+  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-macos-aarch64.tar.gz
+# Linux (x86-64):
+curl -fsSL -o microkit-sdk.tar.gz \
+  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-linux-x86-64.tar.gz
+tar -xzf microkit-sdk.tar.gz
+
+# 3. Download and extract the AArch64 bare-metal cross-compiler
+# macOS (Apple Silicon):
+curl -fsSL -o arm-gnu-toolchain.tar.xz \
+  https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-darwin-arm64-aarch64-none-elf.tar.xz
+# Linux (x86-64):
+curl -fsSL -o arm-gnu-toolchain.tar.xz \
+  https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-aarch64-none-elf.tar.xz
+tar -xJf arm-gnu-toolchain.tar.xz
 ```
 
-Install Microkit SDK (refer to [Microkit Tutorial](https://docs.sel4.systems/projects/microkit/tutorial/part0.html))
+### Option B: Nix environment (recommended)
 
-### Nix Flake
-
-There is a provided Nix flake and `.envrc` for Nix and NixOS users. The dev shell provides the Rust toolchain and Microkit SDK automatically — no manual setup required. Refer to the [Nix documentation](https://nixos.org/learn/) for background.
+Install [Nix](https://nixos.org/download/) only — the dev shell provides the Rust toolchain, Microkit SDK, and cross compiler automatically:
 
 ```bash
-# Install Nix (if not already installed)
-# macOS:
+# macOS
 sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
-# Linux:
+# Linux
 sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 
-# Enter the dev shell (downloads toolchain + SDK on first run)
+# Enter the dev shell (downloads everything on first run)
 nix develop
-
-# Build the fic binary (run inside nix develop, or use nix build)
-cargo build
-nix build
-
-# Run all checks: build + clippy + fmt + integration tests
-nix flake check -L
 ```
-
-### `cargo build` vs `nix build`
-
-| | `cargo build` | `nix build` |
-|---|---|---|
-| **What it builds** | `fic` Rust crate only | `fic` Rust crate only |
-| **Microkit SDK** | Must be installed separately | Fetched and pinned automatically by Nix |
-| **Reproducibility** | Depends on your local environment | Fully hermetic — same result on any machine |
-| **When to use** | Day-to-day development | Releases, onboarding without manual SDK setup |
-
-Neither command builds the Microkit SDK from source — Nix fetches a pinned pre-built binary and exposes it via `$MICROKIT_SDK`. See [issue #71](https://github.com/fiducia-lang/fic/issues/71) for the plan to build from source when we fork Microkit.
-
-### Nix Store and Caching
-
-On first run, `nix develop` and `nix flake check` download dependencies (Rust toolchain, Microkit SDK, Cargo crates) into the [Nix store](https://nixos.org/manual/nix/stable/store/store-path.html) (`/nix/store/`). Subsequent runs reuse the cache and are fast.
-
-The store is **content-addressed** — every path is named by a hash of its inputs, so stale cache is not possible. If any input changes, a new store path is built automatically.
-
-Dependencies are pinned in `flake.lock` and only updated explicitly:
-
-```bash
-# Update all flake inputs (nixpkgs, rust-overlay, crane, etc.)
-nix flake update
-
-# Update a single input
-nix flake update rust-overlay
-
-# Free store paths no longer referenced by any profile or flake
-nix store gc
-```
-
-Commit `flake.lock` after updating so all contributors build with the same versions.
 
 ## Development Workflow
 

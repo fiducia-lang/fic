@@ -1,0 +1,741 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>The Fiducia Language Reference</title>
+        <meta name="robots" content="noindex">
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-2459343d.css">
+        <link rel="stylesheet" href="css/chrome-ae938929.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-9513bf1d.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-ac63697c.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">The Fiducia Language Reference</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/fiducia-lang/fiducia-lang" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="introduction"><a class="header" href="#introduction">Introduction</a></h1>
+<p>Fiducia is a system-architecture language for <a href="https://trustworthy.systems/projects/microkit/">seL4 Microkit</a>
+embedded systems. It separates <em>system structure</em> (memory, isolation domains, channels) from
+<em>per-domain behaviour</em> (imported C/Rust code, memory mappings, boot-time initialisation), then
+compiles both into the System Description Format (SDF) XML consumed by Microkit.</p>
+<h2 id="project-layout"><a class="header" href="#project-layout">Project Layout</a></h2>
+<p>A Fiducia project is a directory containing:</p>
+<ul>
+<li>Exactly <strong>one</strong> <code>.fis</code> file — the system description</li>
+<li><strong>One</strong> <code>.fi</code> file per protection domain named in the <code>System</code> declaration</li>
+</ul>
+<p>The filename stem of each <code>.fi</code> file must match its protection domain name exactly
+(e.g. <code>eth_outer.fi</code> implements the PD named <code>eth_outer</code>).</p>
+<pre><code class="language-text">my_project/
+  system.fis          # system description
+  eth_outer.fi        # implements PD eth_outer
+  eth_inner.fi        # implements PD eth_inner
+  dd.fi               # implements PD dd
+</code></pre>
+<p>Compile a project with:</p>
+<pre><code class="language-bash">fic path/to/my_project/
+</code></pre>
+<h2 id="a-minimal-example"><a class="header" href="#a-minimal-example">A Minimal Example</a></h2>
+<p>A single-PD system mapping a UART register:</p>
+<p><strong><code>wordle.fis</code></strong></p>
+<pre><code class="language-fis">ProtectionDomain serial_server(254);
+
+High MemoryRegion uart(0x4000, 0x4000, 0x9000000);
+
+System = serial_server;
+</code></pre>
+<p><strong><code>serial_server.fi</code></strong></p>
+<pre><code class="language-fis">High Mapping uart(uart, 0x4000000, "rw");
+
+(): {
+    uart_base_vaddr = uart.vaddr;
+}
+</code></pre>
+<h2 id="comments"><a class="header" href="#comments">Comments</a></h2>
+<p>Both <code>.fis</code> and <code>.fi</code> files support C-style comments:</p>
+<pre><code class="language-text">// line comment
+/* block comment */
+</code></pre>
+<h2 id="numeric-literals"><a class="header" href="#numeric-literals">Numeric Literals</a></h2>
+<p>Addresses, sizes, and priorities are written as integer literals:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Form</th><th>Example</th></tr>
+</thead>
+<tbody>
+<tr><td>Decimal</td><td><code>100</code>, <code>254</code>, <code>1000</code></td></tr>
+<tr><td>Hexadecimal</td><td><code>0x1000</code>, <code>0x200000</code>, <code>0xFE00_0000</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Underscores are allowed as digit separators in hex: <code>0x3_000_000</code>, <code>0x5b04_0000</code>.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="system-description-fis"><a class="header" href="#system-description-fis">System Description (<code>.fis</code>)</a></h1>
+<p>A <code>.fis</code> file declares the system-wide resources and topology.
+It contains four kinds of declaration, in any order:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Declaration</th><th>Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td><code>MemoryRegion</code></td><td>A named region of physical memory</td></tr>
+<tr><td><code>ProtectionDomain</code></td><td>An isolated execution domain</td></tr>
+<tr><td><code>Chan</code></td><td>A communication channel between two PDs</td></tr>
+<tr><td><code>System</code></td><td>Which PDs run in parallel</td></tr>
+</tbody>
+</table>
+</div>
+<hr>
+<h2 id="memoryregion"><a class="header" href="#memoryregion"><code>MemoryRegion</code></a></h2>
+<p>Declares a shared memory region that can be mapped into one or more protection domains.</p>
+<pre><code class="language-text">[High|Low] MemoryRegion name(size [, pageSize] [, physAddr]);
+</code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Parameter</th><th>Type</th><th>Required</th><th>Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>size</code></td><td>hex</td><td>yes</td><td>Total size in bytes; must be a multiple of <code>pageSize</code></td></tr>
+<tr><td><code>pageSize</code></td><td>hex</td><td>no</td><td><code>0x1000</code> (4 KiB, default) or <code>0x200000</code> (2 MiB); use an empty slot (<code>,</code>) to skip and still supply <code>physAddr</code></td></tr>
+<tr><td><code>physAddr</code></td><td>hex</td><td>no</td><td>Fixed physical address for MMIO; must be page-aligned</td></tr>
+</tbody>
+</table>
+</div>
+<p>If the security label is omitted, <code>Low</code> is assumed.</p>
+<pre><code class="language-fis">MemoryRegion buf(0x1000);                        // 4 KiB, Low, auto phys
+High MemoryRegion secret(0x200000, 0x200000);    // 2 MiB large page, High
+MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);  // MMIO at fixed phys addr
+MemoryRegion dev(0x1000, , 0xFE00_0000);         // skip pageSize (default 4 KiB)
+</code></pre>
+<p>From the data-diode case study:</p>
+<pre><code class="language-fis">Low MemoryRegion eth_outer_register(0x1000, 0x1000, 0xf000000);
+Low MemoryRegion eth_outer_input(0x200000, 0x200000);
+Low MemoryRegion eth_outer_output(0x200000, 0x200000);
+
+High MemoryRegion eth_inner_input(0x200000, 0x200000);
+High MemoryRegion eth_inner_register(0x1000, 0x1000, 0xe000000);
+High MemoryRegion eth_inner_output(0x200000, 0x200000);
+
+High MemoryRegion ring_buffer_inner(0x1000, 0x1000);
+Low MemoryRegion ring_buffer_outer(0x1000, 0x1000);
+
+High MemoryRegion packet_buffer_inner(0x200000, 0x200000);
+Low MemoryRegion packet_buffer_outer(0x200000, 0x200000);
+
+Low MemoryRegion eth0(0x10000, 0x10000, 0x5b040000);
+High MemoryRegion eth1(0x10000, 0x10000, 0x5b050000);
+
+High MemoryRegion eth_clk(0x1000, 0x1000, 0x5b200000);
+</code></pre>
+<hr>
+<h2 id="protectiondomain"><a class="header" href="#protectiondomain"><code>ProtectionDomain</code></a></h2>
+<p>Declares an isolated execution domain (seL4 protection domain).</p>
+<pre><code class="language-text">ProtectionDomain name(priority [, irq [, budget [, period]]]);
+</code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Parameter</th><th>Type</th><th>Required</th><th>Default</th><th>Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>priority</code></td><td>decimal</td><td>yes</td><td>—</td><td>Scheduling priority, 0–254</td></tr>
+<tr><td><code>irq</code></td><td>decimal</td><td>no</td><td>none</td><td>Hardware interrupt number</td></tr>
+<tr><td><code>budget</code></td><td>decimal</td><td>no</td><td>1000</td><td>Scheduling budget in microseconds</td></tr>
+<tr><td><code>period</code></td><td>decimal</td><td>no</td><td>= budget</td><td>Scheduling period in microseconds</td></tr>
+</tbody>
+</table>
+</div>
+<p>Any optional parameter can be skipped by leaving its slot empty (consecutive commas):</p>
+<pre><code class="language-fis">ProtectionDomain pd(100);                  // priority only
+ProtectionDomain driver(200, 33);          // priority + IRQ
+ProtectionDomain rt(250, 10, 500, 2000);   // all four
+ProtectionDomain pd(100, , 500);           // skip IRQ, set budget
+ProtectionDomain pd(100, , , 2000);        // skip IRQ and budget, set period
+</code></pre>
+<p>From the data-diode case study:</p>
+<pre><code class="language-fis">ProtectionDomain eth_outer(99, 159);
+ProtectionDomain dd(150);
+ProtectionDomain eth_inner(199, 155);
+ProtectionDomain simulate(50);
+</code></pre>
+<hr>
+<h2 id="chan"><a class="header" href="#chan"><code>Chan</code></a></h2>
+<p>Declares a communication channel between two protection domains.</p>
+<pre><code class="language-text">[Async] Chan name = pdA &lt;-&gt; pdB;     // async bidirectional
+[Async] Chan name = pdA --&gt; pdB;     // async unidirectional
+   Sync Chan name = pdA --&gt; pdB;     // sync unidirectional
+</code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Form</th><th>Direction</th><th>Delivery</th></tr>
+</thead>
+<tbody>
+<tr><td><code>&lt;-&gt;</code></td><td>both ways</td><td>async notification</td></tr>
+<tr><td><code>--&gt;</code> with <code>Chan</code> / <code>Async Chan</code></td><td>A → B only</td><td>async notification</td></tr>
+<tr><td><code>--&gt;</code> with <code>Sync Chan</code></td><td>A → B only</td><td>synchronous call/reply</td></tr>
+</tbody>
+</table>
+</div>
+<p>The <code>Async</code> keyword is optional for async channels — <code>Chan</code> without <code>Sync</code> is always async.
+The trailing <code>;</code> is optional.</p>
+<pre><code class="language-fis">Chan link = client &lt;-&gt; server;       // async bidirectional
+Chan tx = producer --&gt; consumer;     // async unidirectional
+Async Chan out = sender --&gt; recv;    // explicit Async keyword
+Sync Chan rpc = caller --&gt; handler;  // synchronous call
+</code></pre>
+<p>From the data-diode case study:</p>
+<pre><code class="language-fis">Chan o2d = eth_outer &lt;-&gt; dd;
+Chan d2i = dd &lt;-&gt; eth_inner;
+Chan s2o = simulate &lt;-&gt; eth_outer;
+Chan s2o2 = simulate &lt;-&gt; eth_outer;
+</code></pre>
+<hr>
+<h2 id="system"><a class="header" href="#system"><code>System</code></a></h2>
+<p>Lists the protection domains that run in parallel.
+Every name referenced here must be declared with <code>ProtectionDomain</code>.</p>
+<pre><code class="language-text">System = pd1 ||| pd2 ||| pd3;
+</code></pre>
+<p><code>|||</code> is the parallel composition operator. At least one PD is required.</p>
+<pre><code class="language-fis">System = eth_outer ||| dd ||| eth_inner ||| simulate;
+</code></pre>
+<hr>
+<h2 id="complete-example"><a class="header" href="#complete-example">Complete Example</a></h2>
+<p>The full data-diode system description:</p>
+<pre><code class="language-fis">Low MemoryRegion eth_outer_register(0x1000, 0x1000, 0xf000000);
+Low MemoryRegion eth_outer_input(0x200000, 0x200000);
+Low MemoryRegion eth_outer_output(0x200000, 0x200000);
+
+High MemoryRegion eth_inner_input(0x200000, 0x200000);
+High MemoryRegion eth_inner_register(0x1000, 0x1000, 0xe000000);
+High MemoryRegion eth_inner_output(0x200000, 0x200000);
+
+High MemoryRegion ring_buffer_inner(0x1000, 0x1000);
+Low MemoryRegion ring_buffer_outer(0x1000, 0x1000);
+
+High MemoryRegion packet_buffer_inner(0x200000, 0x200000);
+Low MemoryRegion packet_buffer_outer(0x200000, 0x200000);
+
+Low MemoryRegion eth0(0x10000, 0x10000, 0x5b040000);
+High MemoryRegion eth1(0x10000, 0x10000, 0x5b050000);
+
+High MemoryRegion eth_clk(0x1000, 0x1000, 0x5b200000);
+
+ProtectionDomain eth_outer(99, 159);
+ProtectionDomain dd(150);
+ProtectionDomain eth_inner(199, 155);
+ProtectionDomain simulate(50);
+
+Chan o2d = eth_outer &lt;-&gt; dd;
+Chan d2i = dd &lt;-&gt; eth_inner;
+Chan s2o = simulate &lt;-&gt; eth_outer;
+Chan s2o2 = simulate &lt;-&gt; eth_outer;
+
+System = eth_outer ||| dd ||| eth_inner ||| simulate;
+</code></pre>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="program-implementation-fi"><a class="header" href="#program-implementation-fi">Program Implementation (<code>.fi</code>)</a></h1>
+<p>A <code>.fi</code> file implements one protection domain. Its filename stem must match the
+PD name declared in the <code>.fis</code> file (e.g. <code>eth_outer.fi</code> implements <code>eth_outer</code>).</p>
+<p>It contains three kinds of item, in any order:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Item</th><th>Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td><code>import</code></td><td>Bring in an external C or Rust source file</td></tr>
+<tr><td><code>Mapping</code></td><td>Map a memory region into this PD’s address space</td></tr>
+<tr><td><code>(): { ... }</code></td><td>Constructor block: boot-time variable initialisation</td></tr>
+</tbody>
+</table>
+</div>
+<hr>
+<h2 id="import"><a class="header" href="#import"><code>import</code></a></h2>
+<p>Imports an external C or Rust source file and binds it to a local alias.</p>
+<pre><code class="language-text">import "path/to/file.c"  as alias;
+import "path/to/file.rs" as alias;
+</code></pre>
+<p>Only <code>.c</code> and <code>.rs</code> extensions are accepted.</p>
+<pre><code class="language-fis">import "eth.c"     as eth;
+import "driver.rs" as drv;
+</code></pre>
+<hr>
+<h2 id="mapping"><a class="header" href="#mapping"><code>Mapping</code></a></h2>
+<p>Maps a declared memory region into this protection domain’s virtual address space.</p>
+<pre><code class="language-text">[High|Low] Mapping name(memRegion [, vaddr], "perms" [, cached]);
+</code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Parameter</th><th>Type</th><th>Required</th><th>Default</th><th>Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>memRegion</code></td><td>ident</td><td>yes</td><td>—</td><td>Name of a <code>MemoryRegion</code> from the <code>.fis</code> file</td></tr>
+<tr><td><code>vaddr</code></td><td>hex</td><td>no</td><td>auto</td><td>Virtual address; auto-allocated if omitted</td></tr>
+<tr><td><code>"perms"</code></td><td>string</td><td>yes</td><td>—</td><td>Permission string — see <a href="#types">Types</a></td></tr>
+<tr><td><code>cached</code></td><td>bool</td><td>no</td><td>false</td><td>Whether the mapping uses the CPU cache</td></tr>
+</tbody>
+</table>
+</div>
+<p>The mapping’s security label must be ≥ the region’s label — see <a href="#information-flow-rules">Information-Flow Rules</a>.</p>
+<pre><code class="language-fis">Mapping ring_buf(ring_buffer_outer, 0x3_000_000, "rw");      // fixed vaddr
+Mapping pkt_buf(packet_buffer_outer, "rw", true);            // auto vaddr, cached
+High Mapping secret(high_region, "r");                       // High mapping
+Low  Mapping io(mmio_region, 0x2_000_000, "rw", false);     // uncached MMIO
+</code></pre>
+<p>From the data-diode case study:</p>
+<pre><code class="language-fis">Low Mapping ring_buffer_outer(ring_buffer_outer, 0x3_000_000, "rw");
+Low Mapping packet_buffer_outer(packet_buffer_outer, 0x2_400_000, "rw", true);
+Low Mapping eth0(eth0, 0x2_000_000, "rw");
+High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
+
+Low Mapping eth_outer_output(eth_outer_output, 0x3_600_000, "rw");
+Low Mapping eth_outer_input(eth_outer_input, 0x3_a00_000, "rw");
+</code></pre>
+<hr>
+<h2 id="constructor-block"><a class="header" href="#constructor-block">Constructor Block</a></h2>
+<p>The optional constructor block initialises global variables once at boot time.</p>
+<pre><code class="language-text">(): {
+    varName = mapping.vaddr;
+    varName = mapping.paddr;
+    varName = mapping.size;
+    varName = &lt;expr&gt;;        // opaque — arbitrary runtime expression
+}
+</code></pre>
+<p>Assignments whose right-hand side is exactly <code>mapping.field</code> with no arithmetic are
+lowered to SDF <code>setvar</code> entries — the Microkit loader patches the named ELF symbol
+before the PD starts, so the variable holds the correct address at <code>main()</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Field</th><th>Value</th></tr>
+</thead>
+<tbody>
+<tr><td><code>mapping.vaddr</code></td><td>Virtual base address of the mapping</td></tr>
+<tr><td><code>mapping.paddr</code></td><td>Physical base address of the underlying region</td></tr>
+<tr><td><code>mapping.size</code></td><td>Size in bytes of the underlying region</td></tr>
+</tbody>
+</table>
+</div>
+<p>Any expression beyond a bare field access (e.g. <code>buf.vaddr + 0x400</code>) is treated as
+<strong>opaque</strong> — not emitted as a <code>setvar</code>; must be handled by the PD’s own init code.</p>
+<pre><code class="language-fis">(): {
+    ring_base = ring_buf.vaddr;              // setvar
+    ring_phys = ring_buf.paddr;              // setvar
+    ring_size = ring_buf.size;               // setvar
+    tbd       = ring_buf.vaddr + 0x400;      // opaque — runtime only
+}
+</code></pre>
+<p>From the data-diode case study:</p>
+<pre><code class="language-fis">(): {
+    ring_buffer_vaddr = ring_buffer_outer.vaddr;
+    packet_buffer_vaddr = packet_buffer_outer.vaddr;
+    output_buffer_vaddr = eth_outer_output.vaddr;
+    input_buffer_vaddr = eth_outer_input.vaddr;
+
+    ring_buffer_paddr = ring_buffer_outer.paddr;
+    packet_buffer_paddr = packet_buffer_outer.paddr;
+}
+</code></pre>
+<hr>
+<h2 id="complete-example-1"><a class="header" href="#complete-example-1">Complete Example</a></h2>
+<p>A full <code>.fi</code> file from the data-diode case study (<code>eth_outer.fi</code>):</p>
+<pre><code class="language-fis">import "eth.c" as eth;
+
+Low Mapping ring_buffer_outer(ring_buffer_outer, 0x3_000_000, "rw");
+Low Mapping packet_buffer_outer(packet_buffer_outer, 0x2_400_000, "rw", true);
+Low Mapping eth0(eth0, 0x2_000_000, "rw");
+High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
+
+Low Mapping eth_outer_output(eth_outer_output, 0x3_600_000, "rw");
+Low Mapping eth_outer_input(eth_outer_input, 0x3_a00_000, "rw");
+
+(): {
+    ring_buffer_vaddr = ring_buffer_outer.vaddr;
+    packet_buffer_vaddr = packet_buffer_outer.vaddr;
+    output_buffer_vaddr = eth_outer_output.vaddr;
+    input_buffer_vaddr = eth_outer_input.vaddr;
+
+    ring_buffer_paddr = ring_buffer_outer.paddr;
+    packet_buffer_paddr = packet_buffer_outer.paddr;
+}
+</code></pre>
+<p>A minimal example (<code>dd.fi</code>):</p>
+<pre><code class="language-fis">import "dd.c" as dd;
+
+Low Mapping input_buf(eth_outer_output, "r");
+High Mapping output_buf(eth_inner_input, "rw");
+
+(): {
+        outer_output_vaddr = input_buf.vaddr;
+        inner_input_vaddr = output_buf.vaddr;
+}
+</code></pre>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="types"><a class="header" href="#types">Types</a></h1>
+<h2 id="security-labels"><a class="header" href="#security-labels">Security Labels</a></h2>
+<p>Both memory regions (<code>.fis</code>) and mappings (<code>.fi</code>) carry an optional security label.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Label</th><th>Meaning</th><th>Default</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Low</code></td><td>Public / unclassified</td><td>Yes</td></tr>
+<tr><td><code>High</code></td><td>Confidential</td><td>No</td></tr>
+</tbody>
+</table>
+</div>
+<p>If the label is omitted, <code>Low</code> is assumed.</p>
+<pre><code class="language-fis">High MemoryRegion secret(0x1000);   // confidential
+MemoryRegion public(0x1000);        // Low by default
+</code></pre>
+<p>For flow rules, see <a href="#information-flow-rules">Information-Flow Rules</a>.</p>
+<hr>
+<h2 id="page-sizes"><a class="header" href="#page-sizes">Page Sizes</a></h2>
+<p>Memory region sizes and virtual addresses must align to one of two page granularities
+(seL4 AArch64):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Literal</th><th>Size</th></tr>
+</thead>
+<tbody>
+<tr><td><code>0x1000</code></td><td>4 KiB</td></tr>
+<tr><td><code>0x200000</code></td><td>2 MiB</td></tr>
+</tbody>
+</table>
+</div>
+<p>The page size of a <code>MemoryRegion</code> defaults to <code>0x1000</code> (4 KiB) if the second
+parameter is omitted.</p>
+<hr>
+<h2 id="memory-permissions"><a class="header" href="#memory-permissions">Memory Permissions</a></h2>
+<p>Mappings take a quoted permission string (case-insensitive, order-insensitive):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>String</th><th>Access</th></tr>
+</thead>
+<tbody>
+<tr><td><code>"r"</code></td><td>Read-only</td></tr>
+<tr><td><code>"rw"</code></td><td>Read-write</td></tr>
+<tr><td><code>"rx"</code></td><td>Read-execute</td></tr>
+<tr><td><code>"rwx"</code></td><td>Read-write-execute</td></tr>
+<tr><td><code>"x"</code></td><td>Execute-only</td></tr>
+<tr><td><code>"wx"</code></td><td>Write-execute</td></tr>
+</tbody>
+</table>
+</div>
+<p>Write-only (<code>"w"</code>) is rejected. Character order does not matter: <code>"wr"</code> equals <code>"rw"</code>.</p>
+<hr>
+<h2 id="variable-types"><a class="header" href="#variable-types">Variable Types</a></h2>
+<p>Types appear in constructor block variable declarations (planned feature).</p>
+<p><strong>Primitive types:</strong></p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Type</th><th>Width</th><th>Signed</th></tr>
+</thead>
+<tbody>
+<tr><td><code>int</code></td><td>arbitrary</td><td>yes</td></tr>
+<tr><td><code>int8</code></td><td>8-bit</td><td>yes</td></tr>
+<tr><td><code>int16</code></td><td>16-bit</td><td>yes</td></tr>
+<tr><td><code>int32</code></td><td>32-bit</td><td>yes</td></tr>
+<tr><td><code>int64</code></td><td>64-bit</td><td>yes</td></tr>
+<tr><td><code>uint</code></td><td>arbitrary</td><td>no</td></tr>
+<tr><td><code>uint8</code></td><td>8-bit</td><td>no</td></tr>
+<tr><td><code>uint16</code></td><td>16-bit</td><td>no</td></tr>
+<tr><td><code>uint32</code></td><td>32-bit</td><td>no</td></tr>
+<tr><td><code>uint64</code></td><td>64-bit</td><td>no</td></tr>
+<tr><td><code>bool</code></td><td>1-byte</td><td>—</td></tr>
+<tr><td><code>void</code></td><td>—</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Pointer:</strong> <code>ptr&lt;T&gt;</code> — e.g. <code>ptr&lt;uint8&gt;</code>, <code>ptr&lt;void&gt;</code></p>
+<p><strong>Struct:</strong> any identifier not matching a primitive — e.g. <code>MyStruct</code></p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="validation--information-flow"><a class="header" href="#validation--information-flow">Validation &amp; Information Flow</a></h1>
+<h2 id="validation-rules"><a class="header" href="#validation-rules">Validation Rules</a></h2>
+<p>The compiler enforces these constraints after parsing. Violations are reported as
+diagnostics with source spans.</p>
+<h3 id="memory-regions-fis"><a class="header" href="#memory-regions-fis">Memory regions (<code>.fis</code>)</a></h3>
+<ul>
+<li><code>size</code> must be a multiple of <code>pageSize</code></li>
+<li><code>physAddr</code>, if given, must be aligned to <code>pageSize</code></li>
+</ul>
+<h3 id="channels-fis"><a class="header" href="#channels-fis">Channels (<code>.fis</code>)</a></h3>
+<ul>
+<li>Both PD names must be declared with <code>ProtectionDomain</code> in the same <code>.fis</code> file</li>
+</ul>
+<h3 id="system-declaration-fis"><a class="header" href="#system-declaration-fis">System declaration (<code>.fis</code>)</a></h3>
+<ul>
+<li>Every PD name must be declared with <code>ProtectionDomain</code> in the same <code>.fis</code> file</li>
+</ul>
+<h3 id="mappings-fi"><a class="header" href="#mappings-fi">Mappings (<code>.fi</code>)</a></h3>
+<ul>
+<li><code>memRegion</code> must be declared with <code>MemoryRegion</code> in the <code>.fis</code> file</li>
+<li>Explicit <code>vaddr</code>, if given, must be aligned to the region’s <code>pageSize</code></li>
+<li>Virtual address ranges of all mappings within a PD must not overlap
+(mappings without an explicit <code>vaddr</code> are auto-allocated to a non-overlapping address)</li>
+</ul>
+<hr>
+<h2 id="information-flow-rules"><a class="header" href="#information-flow-rules">Information-Flow Rules</a></h2>
+<p>Fiducia enforces a two-level security lattice: <code>Low ≤ High</code>.
+A mapping’s label must be <strong>≥</strong> the label of its memory region.
+This prevents confidential data from being exposed through a lower-security mapping.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Region label</th><th>Mapping label</th><th>Allowed?</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Low</code></td><td><code>Low</code></td><td>✓</td></tr>
+<tr><td><code>Low</code></td><td><code>High</code></td><td>✓ (upward flow is safe)</td></tr>
+<tr><td><code>High</code></td><td><code>High</code></td><td>✓</td></tr>
+<tr><td><code>High</code></td><td><code>Low</code></td><td>✗ — information leak</td></tr>
+</tbody>
+</table>
+</div>
+<pre><code class="language-fis">// .fis
+High MemoryRegion secret(0x1000);
+Low  MemoryRegion public(0x1000);
+
+// .fi
+High Mapping a(secret, "r");    // OK — High ≥ High
+Low  Mapping b(public, "rw");   // OK — Low ≥ Low
+Low  Mapping c(secret, "r");    // ERROR: High region through Low mapping
+</code></pre>
+<p>From the data-diode case study, <code>dd.fi</code> uses a <code>Low</code> mapping for the input buffer
+(unclassified traffic arriving from outside) and a <code>High</code> mapping for the output buffer
+(confidential traffic forwarded to the inner network):</p>
+<pre><code class="language-fis">import "dd.c" as dd;
+
+Low Mapping input_buf(eth_outer_output, "r");
+High Mapping output_buf(eth_inner_input, "rw");
+
+(): {
+        outer_output_vaddr = input_buf.vaddr;
+        inner_input_vaddr = output_buf.vaddr;
+}
+</code></pre>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-c2a407aa.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+
+        <script>
+        window.addEventListener('load', function() {
+            window.setTimeout(window.print, 100);
+        });
+        </script>
+
+
+    </div>
+    </body>
+</html>

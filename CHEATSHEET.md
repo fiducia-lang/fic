@@ -59,7 +59,7 @@ fic --version      # Show version
 
 ### Option A: Nix (recommended)
 
-Nix provides the Rust toolchain and Microkit SDK automatically. See [DEVELOPER.md](DEVELOPER.md) for details.
+Nix provides the Rust toolchain and Microkit SDK automatically. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ```bash
 # Install Nix (if not already installed)

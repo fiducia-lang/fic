@@ -23,7 +23,7 @@ Follow this workflow for every issue or task:
 ### Phase 4: Verify & Document
 - Run `cargo test` — if tests fail, only show error messages to the user
 - Run `cargo bench` — report any regressions in time or peak heap memory
-- Update `README.md`, `DEVELOPER.md`, `CHEATSHEET.md`, and `VERSIONS.md` to reflect any new or changed CLI options, usage, or project structure
+- Update `README.md`, `CONTRIBUTING.md`, `CHEATSHEET.md`, and `VERSIONS.md` to reflect any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
 - Run CI locally: `cargo test`, `cargo clippy -- -D warnings`, `cargo fmt --check`

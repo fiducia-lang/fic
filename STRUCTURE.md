@@ -65,7 +65,7 @@ Cargo.lock
 flake.nix                       # Nix flake for reproducible builds
 flake.lock
 rustfmt.toml
-DEVELOPER.md                    # Build instructions, workflows, coding conventions
+CONTRIBUTING.md                    # Build instructions, workflows, coding conventions
 CHEATSHEET.md                   # Quick command reference
 CLAUDE.md                       # Claude Code instructions
 README.md                       # Project overview and installation

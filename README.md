@@ -1,6 +1,6 @@
 # Fiducia Compiler (fic)
 
-**[Cheatsheet](CHEATSHEET.md)** · **[Developer Guide](DEVELOPER.md)** · **[Project Structure](STRUCTURE.md)** · **[CoreFi spec](devdoc/corefi.pdf)**
+**[Cheatsheet](CHEATSHEET.md)** · **[Contributing](CONTRIBUTING.md)** · **[Project Structure](STRUCTURE.md)** · **[CoreFi spec](devdoc/corefi.pdf)**
 
 A Rust implementation of the Fiducia language compiler for embedded applications on seL4 Microkit systems.
 
@@ -60,7 +60,7 @@ See the [GitHub Releases](https://github.com/fiducia-lang/fic/releases) page.
 
 ## Contribution
 
-Please see the [Developer Guide](DEVELOPER.md) for build instructions, coding conventions, and contribution workflow.
+Please see the [Developer Guide](CONTRIBUTING.md) for build instructions, coding conventions, and contribution workflow.
 Feel free to propose an idea in a issue and chat with us your ideas.
 
 ## License

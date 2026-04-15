@@ -58,9 +58,4 @@ fic --help
 
 See the [GitHub Releases](https://github.com/fiducia-lang/fic/releases) page.
 
-## Contribution
-
-Please see the [Developer Guide](CONTRIBUTING.md) for build instructions, coding conventions, and contribution workflow.
-Feel free to propose an idea in a issue and chat with us your ideas.
-
 ## License

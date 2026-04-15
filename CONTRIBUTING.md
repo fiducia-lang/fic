@@ -18,18 +18,10 @@ sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 nix develop
 ```
 
-Once inside the dev shell, use `cargo` commands as normal for day-to-day work. Before submitting a PR, run `nix flake check -L` — it is a strict superset of `cargo test` and covers build, clippy, rustfmt, and all tests with the SDK injected.
+Once inside the dev shell, use `cargo` commands as normal for day-to-day work (`cargo -h` for options). Before submitting a PR, run `nix flake check -L` — it covers build, clippy, rustfmt, and all tests with the SDK injected.
 
 ```bash
-# Day-to-day
-cargo check           # fast compilation check
-cargo build           # debug build at target/debug/fic
-cargo test            # unit + integration + doctests
-cargo fmt             # format code
-cargo clippy          # lint
-
-# Before submitting
-nix flake check -L    # full suite: build + clippy + fmt + all tests
+nix flake check -L    # run before submitting a PR
 ```
 
 ## Develop in local machine

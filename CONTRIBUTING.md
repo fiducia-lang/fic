@@ -1,8 +1,6 @@
 # Developer Guide
 
-## Prerequisites
-
-### Nix environment (recommended)
+## Develop with Nix environment (recommended)
 
 Install [Nix](https://nixos.org/download/) only — the dev shell provides the Rust toolchain, Microkit SDK, and cross compiler automatically:
 
@@ -16,7 +14,7 @@ sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 nix develop
 ```
 
-### Local development environment
+## Develop in local machine
 1. Install Rust ([more options](https://rust-lang.org/tools/install))
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -60,7 +58,7 @@ tar -xJf arm-gnu-toolchain.tar.xz
 4. **Run tests**: `cargo test`
 5. **Run lints**: `cargo clippy`
 6. **Build release**: `cargo build --release`
-7. **Submit the PR for review** tag the PR with [version convention](#versioning-convention) to trigger automatic version bump in CI — a pre-release binary is published to GitHub Releases automatically.
+7. **Submit the PR for review** — tag the PR with [version convention](#versioning-convention) to trigger automatic version bump in CI — a pre-release binary is published to GitHub Releases automatically.
 
 ## Build the Compiler
 
@@ -204,12 +202,12 @@ Before pushing, run the same checks CI runs:
 # Set MICROKIT_SDK to your local SDK path (one-time — add to your shell profile)
 export MICROKIT_SDK=<path-to-microkit-sdk>
 
-# Replicate the cargo job (from fic/)
+# Replicate the cargo job
 cargo test                  # full suite: lib + integration + doctests
 cargo clippy -- -D warnings
 cargo fmt --check
 
-# Replicate the nix job (from fic/)
+# Replicate the nix job
 nix flake check -L
 ```
 
@@ -236,11 +234,9 @@ cargo doc --open
 cargo test --doc
 ```
 
-## Editor Support Development
+## Editor Support
 
-The VSCode extension lives in `editors/vscode/` at the repo root. It provides TextMate grammars for syntax highlighting — no build step required. To test changes, symlink the extension folder into `~/.vscode/extensions/` and reload VSCode.
-
-### Editor Support
+The VSCode extension lives in `editors/vscode/`. It provides TextMate grammars for syntax highlighting — no build step required. To test changes, symlink the extension folder into `~/.vscode/extensions/` and reload VSCode.
 
 **VSCode / Cursor** — syntax highlighting and real-time diagnostics for `.fis` and `.fi` files.
 
@@ -248,7 +244,6 @@ The VSCode extension lives in `editors/vscode/` at the repo root. It provides Te
 
 1. Build the compiler with LSP support:
    ```bash
-   cd fic
    cargo install --path . --features lsp
    ```
 2. Install the extension's dependencies and compile:
@@ -326,4 +321,4 @@ Run `cargo bench` to measure time and peak heap memory for each pipeline stage. 
 
 ## Project Structure
 
-See [STRUCTURE.md](../STRUCTURE.md).
+See [STRUCTURE.md](STRUCTURE.md).

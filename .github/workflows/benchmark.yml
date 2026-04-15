@@ -10,7 +10,7 @@ permissions:
 jobs:
   benchmark:
     name: Run benchmarks
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +87,7 @@ jobs:
               table += f"| {label} | {t} | {c} | {h} |\n"
 
           print(f"## Benchmark Results\n")
-          print(f"> `macos-latest` (Apple Silicon) · [workflow run]({run_url})\n")
+          print(f"> `ubuntu-latest` (Linux x86-64) · [workflow run]({run_url})\n")
           print(f"**Build time (clean release):** {build_secs}s\n")
           print(table)
           PYEOF

@@ -52,6 +52,7 @@ curl -fsSL -o microkit-sdk.tar.gz \
 ```
 ```bash
 tar -xzf microkit-sdk.tar.gz
+export MICROKIT_SDK=<path-to-microkit-sdk>
 ```
 
 3. Download and extract the AArch64 bare-metal cross-compiler ([all downloads](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads))
@@ -67,6 +68,8 @@ curl -fsSL -o arm-gnu-toolchain.tar.xz \
 ```
 ```bash
 tar -xJf arm-gnu-toolchain.tar.xz
+export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
+export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 ```
 
 ```bash
@@ -74,12 +77,12 @@ tar -xJf arm-gnu-toolchain.tar.xz
 cargo check                         # fast compilation check
 cargo build                         # debug build at target/debug/fic
 cargo build --release               # release build at target/release/fic
-MICROKIT_SDK=<path> cargo test      # unit + integration + doctests
+cargo test                          # unit + integration + doctests
 cargo fmt                           # format code
 cargo clippy                        # lint
 
 # Before submitting
-MICROKIT_SDK=<path> cargo test
+cargo test
 cargo clippy -- -D warnings
 cargo fmt --check
 ```

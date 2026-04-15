@@ -2,34 +2,43 @@
 
 ## Prerequisites
 
-### Option A: Local environment
-
-Install the following manually:
-
+### Setting up Local development environment
+1. Install Rust
 ```bash
-# 1. Install Rust
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
 
-# 2. Download and extract the Microkit SDK
-# macOS (Apple Silicon):
+2. Download and extract the Microkit SDK
+- macOS (Apple Silicon):
+```bash
 curl -fsSL -o microkit-sdk.tar.gz \
   https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-macos-aarch64.tar.gz
-# Linux (x86-64):
+  ```
+- Linux (x86-64):
+```bash
 curl -fsSL -o microkit-sdk.tar.gz \
   https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-linux-x86-64.tar.gz
+```
+```bash
 tar -xzf microkit-sdk.tar.gz
+```
 
-# 3. Download and extract the AArch64 bare-metal cross-compiler
-# macOS (Apple Silicon):
+3. Download and extract the AArch64 bare-metal cross-compiler
+- macOS (Apple Silicon):
+```bash
 curl -fsSL -o arm-gnu-toolchain.tar.xz \
   https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-darwin-arm64-aarch64-none-elf.tar.xz
-# Linux (x86-64):
+```
+- Linux (x86-64):
+```bash
 curl -fsSL -o arm-gnu-toolchain.tar.xz \
   https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-aarch64-none-elf.tar.xz
+```
+```bash
 tar -xJf arm-gnu-toolchain.tar.xz
 ```
 
-### Option B: Nix environment (recommended)
+### Nix environment (recommended)
 
 Install [Nix](https://nixos.org/download/) only — the dev shell provides the Rust toolchain, Microkit SDK, and cross compiler automatically:
 

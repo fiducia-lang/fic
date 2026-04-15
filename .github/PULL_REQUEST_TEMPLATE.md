@@ -1,19 +1,26 @@
 Closes #
 
 ## Summary
-<!-- 1-5 bullet points describing what changed and why -->
+
+<!-- 1–5 bullet points describing what changed and why -->
 
 -
 
 ## Type of change
+
 <!-- Add the appropriate tag to the PR title: [major], [minor], or nothing for patch -->
 
 - [ ] `[major]` — breaking changes, API redesign
 - [ ] `[minor]` — new features, backward-compatible additions
-- [ ] No tag (patch) — bug fixes, small improvements, documentation
+- [ ] No tag — bug fixes, small improvements, documentation
+
+## Notes for reviewer
+
+<!-- Highlight areas that need close attention, design decisions made, or anything you are unsure about -->
 
 ## Performance Regression
-<!-- Run cargo bench against main and this branch. Delete this section for trivial changes. -->
+
+<!-- Delete this section for trivial changes -->
 
 ```bash
 # On main
@@ -27,9 +34,6 @@ git checkout - && git stash pop && cargo bench -- --baseline main
 | parse      | `rawast` |                    |                       |
 | validate   | `ast`    |                    |                       |
 | image      | `img`    |                    |                       |
-
-## Notes for reviewer
-<!-- Highlight areas that need close attention, design decisions made, or anything you're unsure about -->
 
 ## Test plan
 

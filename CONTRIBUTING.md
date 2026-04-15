@@ -64,16 +64,9 @@ export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
 export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 ```
 
-```bash
-# Day-to-day
-cargo check                         # fast compilation check
-cargo build                         # debug build at target/debug/fic
-cargo build --release               # release build at target/release/fic
-cargo test                          # unit + integration + doctests
-cargo fmt                           # format code
-cargo clippy                        # lint
+Use `cargo` commands for day-to-day work (`cargo -h` for options). Before submitting a PR:
 
-# Before submitting
+```bash
 cargo test
 cargo clippy -- -D warnings
 cargo fmt --check

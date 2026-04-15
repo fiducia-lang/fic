@@ -4,13 +4,13 @@ A Rust implementation of the Fiducia language compiler for embedded applications
 
 ### Installation
 
-Download the pre-built binary from the [GitHub Releases](https://github.com/fiducia-lang/fiducia-lang/releases) page:
+Download the pre-built binary from the [GitHub Releases](https://github.com/fiducia-lang/fic/releases) page:
 
 ```bash
 # Download and extract (replace <version> and <platform> accordingly)
 # Platforms: linux-x86-64, macos-arm64
 curl -fsSL -o fic.tar.gz \
-  https://github.com/fiducia-lang/fiducia-lang/releases/download/v<version>/fic-<platform>-<version>.tar.gz
+  https://github.com/fiducia-lang/fic/releases/download/v<version>/fic-<platform>-<version>.tar.gz
 tar -xzf fic.tar.gz
 
 # Move to a directory in your PATH
@@ -54,7 +54,7 @@ fic --help
 
 ## Version History
 
-See the [GitHub Releases](https://github.com/fiducia-lang/fiducia-lang/releases) page.
+See the [GitHub Releases](https://github.com/fiducia-lang/fic/releases) page.
 
 ## Contribution
 

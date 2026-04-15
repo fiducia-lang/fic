@@ -27,6 +27,7 @@ git checkout - && git stash pop && cargo bench -- --baseline main
 - [ ] Integration tests pass (`cargo test --test '*'`)
 - [ ] Doc-tests pass (`cargo test --doc`)
 - [ ] `cargo clippy -- -D warnings` — zero warnings
+- [ ] `cargo fmt --check` — no formatting issues
 
 ## Type of change
 <!-- Add the appropriate tag to the PR title: [major], [minor], or nothing for patch -->

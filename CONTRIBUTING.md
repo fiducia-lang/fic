@@ -3,12 +3,12 @@
 ## Prerequisites
 
 ### Setting up Local development environment
-1. Install Rust
+1. Install Rust ([more options](https://rust-lang.org/tools/install))
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-2. Download and extract the Microkit SDK
+2. Download and extract the Microkit SDK ([all releases](https://github.com/seL4/microkit/releases))
 - macOS (Apple Silicon):
 ```bash
 curl -fsSL -o microkit-sdk.tar.gz \
@@ -23,7 +23,7 @@ curl -fsSL -o microkit-sdk.tar.gz \
 tar -xzf microkit-sdk.tar.gz
 ```
 
-3. Download and extract the AArch64 bare-metal cross-compiler
+3. Download and extract the AArch64 bare-metal cross-compiler ([all downloads](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads))
 - macOS (Apple Silicon):
 ```bash
 curl -fsSL -o arm-gnu-toolchain.tar.xz \

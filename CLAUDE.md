@@ -23,7 +23,7 @@ Follow this workflow for every issue or task:
 ### Phase 4: Verify & Document
 - Run `cargo test` — if tests fail, only show error messages to the user
 - Run `cargo bench` — report any regressions in time or peak heap memory
-- Update `README.md`, `fic/DEVELOPER.md`, `CHEATSHEET.md`, and `VERSIONS.md` to reflect any new or changed CLI options, usage, or project structure
+- Update `README.md`, `DEVELOPER.md`, `CHEATSHEET.md`, and `VERSIONS.md` to reflect any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
 - Run CI locally: `cargo test`, `cargo clippy -- -D warnings`, `cargo fmt --check`
@@ -52,12 +52,11 @@ When asked to address PR review comments:
 - **Save tokens**: Keep responses concise. Skip running `cargo test` when the user can do it themselves
 
 ## Repository Layout
-- **Project root**: the git repo root
-- **Compiler crate**: `fic/` subdirectory (Cargo workspace member)
-- **CI workflows**: `.github/workflows/` (at repo root, NOT inside `fic/`)
-- **Working directory** is typically `fic/`, but `git` commands must reference paths relative to the repo root.
+- **Project root**: the git repo root (also the Cargo crate root)
+- **CI workflows**: `.github/workflows/`
+- **Working directory**: repo root for both `cargo` and `git` commands
 
-## Compiler Architecture (`fic/src/`)
+## Compiler Architecture (`src/`)
 Pipeline: `discover → parse → validate → typecheck → lower → emit`
 
 | File | Role |

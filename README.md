@@ -2,9 +2,9 @@
 
 <p align="center">
   <a href="CHEATSHEET.md"><img alt="Cheatsheet" src="https://img.shields.io/badge/Cheatsheet-555?style=flat-square"></a>
-  <a href="fic/DEVELOPER.md"><img alt="Developer Guide" src="https://img.shields.io/badge/Developer_Guide-555?style=flat-square"></a>
+  <a href="DEVELOPER.md"><img alt="Developer Guide" src="https://img.shields.io/badge/Developer_Guide-555?style=flat-square"></a>
   <a href="STRUCTURE.md"><img alt="Project Structure" src="https://img.shields.io/badge/Project_Structure-555?style=flat-square"></a>
-  <a href="corefi.pdf"><img alt="CoreFi" src="https://img.shields.io/badge/CoreFi-555?style=flat-square"></a>
+  <a href="devdoc/corefi.pdf"><img alt="CoreFi" src="https://img.shields.io/badge/CoreFi-555?style=flat-square"></a>
 </p>
 
 A Rust implementation of the Fiducia language compiler for embedded applications on seL4 Microkit systems.
@@ -65,7 +65,7 @@ See the [GitHub Releases](https://github.com/fiducia-lang/fic/releases) page.
 
 ## Contribution
 
-Please see the [Developer Guide](fic/DEVELOPER.md) for build instructions, coding conventions, and contribution workflow.
+Please see the [Developer Guide](DEVELOPER.md) for build instructions, coding conventions, and contribution workflow.
 Feel free to propose an idea in a issue and chat with us your ideas.
 
 ## License

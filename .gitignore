@@ -42,10 +42,10 @@ microkit-sdk-*/
 microkit-sdk.tar.gz
 
 # Local environment variables (machine-specific paths)
-fic/env.sh
+env.sh
 
 # Local cargo config (machine-specific paths)
-fic/.cargo/config.toml
+.cargo/config.toml
 
 # Build artifacts from fic emit targets (--emit=img/ir/dot)
 **/*.o
@@ -53,3 +53,7 @@ fic/.cargo/config.toml
 **/*.img
 **/*.dot
 **/*.system
+
+# Compiler test outputs
+report.txt
+test.img

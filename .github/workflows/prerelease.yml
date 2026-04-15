@@ -25,15 +25,12 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: fic
           key: prerelease-linux
 
       - name: Build release binary
-        working-directory: fic
         run: cargo build --release --target x86_64-unknown-linux-musl
 
       - name: Package tarball
-        working-directory: fic
         run: |
           VERSION=${GITHUB_REF_NAME#v}
           TARBALL="fic-linux-x86-64-${VERSION}.tar.gz"
@@ -43,7 +40,6 @@ jobs:
       - name: Create pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-        working-directory: fic
         run: |
           gh release create "${{ github.ref_name }}" \
             --repo "${{ github.repository }}" \

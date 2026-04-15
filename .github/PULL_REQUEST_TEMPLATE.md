@@ -5,6 +5,13 @@ Closes #
 
 -
 
+## Type of change
+<!-- Add the appropriate tag to the PR title: [major], [minor], or nothing for patch -->
+
+- [ ] `[major]` — breaking changes, API redesign
+- [ ] `[minor]` — new features, backward-compatible additions
+- [ ] No tag (patch) — bug fixes, small improvements, documentation
+
 ## Performance Regression
 <!-- Run cargo bench against main and this branch. Delete this section for trivial changes. -->
 
@@ -32,10 +39,3 @@ Local machine:
 - [ ] Doc-tests pass (`cargo test --doc`)
 - [ ] `cargo clippy -- -D warnings` — zero warnings
 - [ ] `cargo fmt --check` — no formatting issues
-
-## Type of change
-<!-- Add the appropriate tag to the PR title: [major], [minor], or nothing for patch -->
-
-- [ ] `[major]` — breaking changes, API redesign
-- [ ] `[minor]` — new features, backward-compatible additions
-- [ ] No tag (patch) — bug fixes, small improvements, documentation

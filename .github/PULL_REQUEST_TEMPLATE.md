@@ -20,9 +20,9 @@ Closes #
 
 ## Performance Regression
 
-<!-- Delete this section for trivial changes -->
+<!-- Delete this section for trivial changes. Measurements on Apple M4 Pro, 48 GB. -->
 
-Build time (`cargo build --timings`, clean build):
+Build time (`cargo build --release --timings`, clean build):
 
 | | main | this PR |
 | ---- | ---- | ------- |

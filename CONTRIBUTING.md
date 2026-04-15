@@ -4,13 +4,6 @@
 
 See [STRUCTURE.md](STRUCTURE.md).
 
-## Development Workflow
-
-1. Fork and clone the repository
-2. Set up your environment (see below)
-3. Make changes, run `cargo test` to verify
-4. Submit a PR — tag the title with the [versioning convention](#versioning-convention) to trigger the appropriate version bump
-
 ## Develop with Nix environment (recommended)
 
 Install [Nix](https://nixos.org/download/) only — the dev shell provides the Rust toolchain, Microkit SDK, and cross compiler automatically:
@@ -80,6 +73,13 @@ cargo test
 cargo clippy -- -D warnings
 cargo fmt --check
 ```
+
+## Development Workflow
+
+1. Fork and clone the repository
+2. Set up your environment (see above)
+3. Make changes, run `cargo test` to verify
+4. Submit a PR — tag the title with the [versioning convention](#versioning-convention) to trigger the appropriate version bump
 
 ## Editor Support
 

@@ -17,6 +17,7 @@ git checkout - && git stash pop && cargo bench -- --baseline main
 | ---------- | -------- | ------------------ | --------------------- |
 | parse      | `rawast` |                    |                       |
 | validate   | `ast`    |                    |                       |
+| image      | `img`    |                    |                       |
 
 ## Test plan
 <!-- Check off items that apply -->

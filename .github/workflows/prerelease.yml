@@ -48,3 +48,31 @@ jobs:
             --generate-notes \
             --prerelease \
             ${{ env.TARBALL }}
+
+  vsix:
+    name: build (vsix)
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build VSCode extension
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          cd editors/vscode
+          npm install
+          npx vsce package --out "fiducia-${VERSION}.vsix"
+          echo "VSIX=editors/vscode/fiducia-${VERSION}.vsix" >> $GITHUB_ENV
+
+      - name: Upload vsix to pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            ${{ env.VSIX }}

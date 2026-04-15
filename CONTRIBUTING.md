@@ -89,58 +89,7 @@ cargo test --test integration  # integration tests only
 
 ## Editor Support
 
-The VSCode extension lives in `editors/vscode/`. It provides TextMate grammars for syntax highlighting — no build step required. To test changes, symlink the extension folder into `~/.vscode/extensions/` and reload VSCode.
-
-**VSCode / Cursor** — syntax highlighting and real-time diagnostics for `.fis` and `.fi` files.
-
-#### Setup
-
-1. Build the compiler with LSP support:
-   ```bash
-   cargo install --path . --features lsp
-   ```
-2. Install the extension's dependencies and compile:
-   ```bash
-   cd editors/vscode
-   npm install && npm run compile
-   ```
-3. Symlink the extension into your editor's extensions directory:
-
-   ```bash
-   # VSCode
-   ln -s /path/to/fiducia-lang/editors/vscode ~/.vscode/extensions/fiducia
-
-   # Cursor
-   ln -s /path/to/fiducia-lang/editors/vscode ~/.cursor/extensions/fiducia
-   ```
-
-4. Reload the window (`Cmd+Shift+P` → `Developer: Reload Window`)
-5. Open any `.fis` or `.fi` file — syntax highlighting and diagnostics apply automatically
-
-#### LSP Server
-
-The extension launches `fic --lsp` as a language server over stdio. On any file change the server re-runs the full project pipeline (parse, validate, typecheck) and reports errors as red squiggles.
-
-If `fic` is not on your `PATH`, configure the binary location in settings:
-
-```json
-{ "fiducia.serverPath": "/path/to/fic" }
-```
-
-#### Color scheme (theme-independent)
-
-| Token                                              | Color                          |
-| -------------------------------------------------- | ------------------------------ |
-| `High`                                             | **bold red** — classified data |
-| `Low`                                              | muted grey — public data       |
-| `<->`, `-->`, `\|\|\|`                             | orange — semantic operators    |
-| Keywords (`MemoryRegion`, `Chan`, `Mapping`, etc.) | blue                           |
-| Protection domain identifiers                      | cyan                           |
-| Memory region identifiers                          | green                          |
-| Channel names                                      | purple                         |
-| Mapping names                                      | yellow                         |
-
-The extension source lives in `editors/vscode/`.
+The VSCode/Cursor extension lives in `editors/vscode/`. If you change the language syntax or grammar, remember to update the TextMate grammars in `editors/vscode/syntaxes/` accordingly.
 
 ## Versioning Convention
 

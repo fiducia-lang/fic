@@ -59,9 +59,37 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ env.TARBALL }}
 
+  vsix:
+    name: build (vsix)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build VSCode extension
+        run: |
+          VERSION=${{ github.event.inputs.tag }}
+          VERSION=${VERSION#v}
+          cd editors/vscode
+          npm install
+          npx vsce package --out "fiducia-${VERSION}.vsix"
+          echo "VSIX_NAME=fiducia-${VERSION}.vsix" >> $GITHUB_ENV
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: fiducia-vsix
+          path: editors/vscode/${{ env.VSIX_NAME }}
+
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, vsix]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -78,7 +106,6 @@ jobs:
           TAG: ${{ github.event.inputs.tag }}
         run: |
           VERSION=${TAG#v}
-          # Update existing pre-release to a full release and attach macOS binary
           gh release edit "${TAG}" \
             --repo "${{ github.repository }}" \
             --prerelease=false \
@@ -86,4 +113,5 @@ jobs:
           gh release upload "${TAG}" \
             --repo "${{ github.repository }}" \
             artifacts/fic-macos-arm64/fic-macos-arm64-${VERSION}.tar.gz \
+            artifacts/fiducia-vsix/fiducia-${VERSION}.vsix \
             --clobber

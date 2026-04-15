@@ -52,6 +52,20 @@ fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o out
 fic --help
 ```
 
+## Editor Support
+
+Syntax highlighting and real-time diagnostics for `.fis` and `.fi` files in VSCode and Cursor.
+
+1. Download `fic` and `fiducia-<version>.vsix` from the [latest release](https://github.com/fiducia-lang/fic/releases).
+2. Install the extension:
+   ```bash
+   code --install-extension fiducia-<version>.vsix
+   ```
+3. Ensure `fic` is on your `PATH`, or set the binary path in settings:
+   ```json
+   { "fiducia.serverPath": "/path/to/fic" }
+   ```
+
 ## Publications
 
 - [CoreFi](devdoc/corefi.pdf) \[submitted to OOPSLA26\]

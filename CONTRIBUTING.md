@@ -72,38 +72,6 @@ cargo clippy -- -D warnings
 cargo fmt --check
 ```
 
-Most Cargo crate and GitHub Actions updates are handled automatically by
-Dependabot (weekly PRs). Two dependencies require a manual bump:
-
-### Bumping `microkit-tool` (git dep)
-
-`microkit-tool` is pinned to a commit hash in `Cargo.toml` until it is
-published on crates.io. To update:
-
-1. Find the new commit hash on [sfulham/microkit](https://github.com/sfulham/microkit)
-2. Update `Cargo.toml`:
-   ```toml
-   microkit-tool = { git = "https://github.com/sfulham/microkit", rev = "<new-hash>" }
-   ```
-3. Run `cargo test` with `MICROKIT_SDK` set and verify nothing breaks.
-
-Once `microkit-tool` is published on crates.io, remove the `ignore` block in
-`.github/dependabot.yml` and switch to a normal semver dep.
-
-### Bumping the Microkit SDK version
-
-The SDK version is pinned in two places:
-
-| File | Line to update |
-|------|---------------|
-| `.github/workflows/firs.yml` | `curl` URL and `MICROKIT_SDK` path (`2.2.0` → new version) |
-
-Steps:
-1. Check the [seL4/microkit releases](https://github.com/seL4/microkit/releases) for the new version.
-2. Update `.github/workflows/firs.yml` (the `curl` URL and `MICROKIT_SDK` path).
-3. Re-download the local SDK and update your `MICROKIT_SDK` environment variable.
-4. Run `cargo test` locally and verify CI passes.
-
 ## Testing
 
 Tests are split into two tiers depending on whether `MICROKIT_SDK` is available.

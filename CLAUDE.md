@@ -52,7 +52,7 @@ When asked to address PR review comments:
 - **Save tokens**: Keep responses concise. Skip running `cargo test` when the user can do it themselves
 
 ## Repository Layout
-- **Project root**: `/Users/yan/Development/fic/` (the git repo root, also the `fic` compiler crate)
+- **Project root**: the git repo root, also the `fic` compiler crate
 - **Compiler crate**: at the repo root (`src/`, `tests/`, `benches/`, root `Cargo.toml`)
 - **Runtime crate**: `fire/` subdirectory (Cargo workspace member)
 - **CI workflows**: `.github/workflows/`

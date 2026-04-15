@@ -1,15 +1,37 @@
 name: Release
 
 on:
+  schedule:
+    - cron: '0 0 1 * *'  # 1st of every month
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to promote to full release (e.g. v1.2.0)'
-        required: true
+        description: 'Tag to release (e.g. v1.2.0) — leave empty to use latest tag'
+        required: false
 
 jobs:
+  resolve-tag:
+    name: Resolve tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+
+    steps:
+      - name: Resolve tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "${TAG}" ]; then
+            TAG=$(gh release list --repo "${{ github.repository }}" --json tagName --jq '.[0].tagName' 2>/dev/null || \
+                  git ls-remote --tags --sort=-version:refname origin 'refs/tags/v*' | head -1 | sed 's|.*refs/tags/||')
+          fi
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+
   build:
     name: build (${{ matrix.artifact }})
+    needs: resolve-tag
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -24,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ needs.resolve-tag.outputs.tag }}
 
       - name: Install Rust toolchain
         run: rustup toolchain install stable --profile minimal
@@ -47,7 +69,7 @@ jobs:
 
       - name: Package tarball
         run: |
-          VERSION=${{ github.event.inputs.tag }}
+          VERSION=${{ needs.resolve-tag.outputs.tag }}
           VERSION=${VERSION#v}
           TARBALL="${{ matrix.artifact }}-${VERSION}.tar.gz"
           tar -czf "${TARBALL}" -C target/${{ matrix.target }}/release fic
@@ -61,12 +83,13 @@ jobs:
 
   vsix:
     name: build (vsix)
+    needs: resolve-tag
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ needs.resolve-tag.outputs.tag }}
 
       - uses: actions/setup-node@v4
         with:
@@ -74,7 +97,7 @@ jobs:
 
       - name: Build VSCode extension
         run: |
-          VERSION=${{ github.event.inputs.tag }}
+          VERSION=${{ needs.resolve-tag.outputs.tag }}
           VERSION=${VERSION#v}
           cd editors/vscode
           npm install
@@ -89,7 +112,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [build, vsix]
+    needs: [resolve-tag, build, vsix]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -103,7 +126,7 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.inputs.tag }}
+          TAG: ${{ needs.resolve-tag.outputs.tag }}
         run: |
           VERSION=${TAG#v}
           gh release create "${TAG}" \

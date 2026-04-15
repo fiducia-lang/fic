@@ -4,23 +4,19 @@
 -
 
 ## Performance
-<!-- Compile times and runtime benchmarks. Delete this section for trivial changes. -->
+<!-- Run cargo bench against main and this branch. Delete this section for trivial changes. -->
 
-Compile times (macOS, Apple Silicon):
-| Build type | Time |
-|------------|------|
-| Clean release build | |
-| Incremental release (single file touch) | |
-| `cargo test` (build + run) | |
+```bash
+# On main
+git stash && git checkout main && cargo bench -- --save-baseline main
+# On this branch
+git checkout - && git stash pop && cargo bench -- --baseline main
+```
 
-Runtime benchmarks (`cargo bench`, `tests/datadiode/`):
-| Stage | Time | Peak heap |
-|-------|------|-----------|
-| parse .fis | | |
-| parse .fi (3 files) | | |
-| validate | | |
-| typecheck | | |
-| lower | | |
+| Checkpoint | Emit     | main (time / heap) | this PR (time / heap) |
+| ---------- | -------- | ------------------ | --------------------- |
+| parse      | `rawast` |                    |                       |
+| validate   | `ast`    |                    |                       |
 
 ## Test plan
 <!-- Check off items that apply -->

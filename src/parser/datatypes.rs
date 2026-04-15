@@ -2,6 +2,58 @@
 //!
 //! Defines addresses, page sizes, memory permissions, and the Fiducia type system
 //! (primitive types, pointers, structs).
+//!
+//! ## Page Sizes
+//!
+//! Memory region sizes and virtual addresses must be aligned to one of two page granularities
+//! (seL4 AArch64):
+//!
+//! | Literal     | Size  | Name  |
+//! |-------------|-------|-------|
+//! | `0x1000`    | 4 KiB | Small |
+//! | `0x200000`  | 2 MiB | Large |
+//!
+//! The page size defaults to `0x1000` (4 KiB) if omitted.
+//!
+//! ## Memory Permissions
+//!
+//! Mappings take a permission string literal (case-insensitive, order-insensitive):
+//!
+//! | String   | Access          |
+//! |----------|-----------------|
+//! | `"r"`    | Read-only       |
+//! | `"rw"`   | Read-write      |
+//! | `"rx"`   | Read-execute    |
+//! | `"rwx"`  | Read-write-execute |
+//! | `"x"`    | Execute-only    |
+//! | `"wx"`   | Write-execute   |
+//!
+//! Write-only (`"w"`) is rejected. Character order does not matter: `"wr"` equals `"rw"`.
+//!
+//! ## Variable Types
+//!
+//! Types are used in variable declarations inside constructor blocks.
+//!
+//! **Primitive types:**
+//!
+//! | Type     | Width  | Signed |
+//! |----------|--------|--------|
+//! | `int`    | arbitrary | yes |
+//! | `int8`   | 8-bit  | yes    |
+//! | `int16`  | 16-bit | yes    |
+//! | `int32`  | 32-bit | yes    |
+//! | `int64`  | 64-bit | yes    |
+//! | `uint`   | arbitrary | no  |
+//! | `uint8`  | 8-bit  | no     |
+//! | `uint16` | 16-bit | no     |
+//! | `uint32` | 32-bit | no     |
+//! | `uint64` | 64-bit | no     |
+//! | `bool`   | 1-byte | —      |
+//! | `void`   | —      | —      |
+//!
+//! **Pointer type:** `ptr<T>` — e.g. `ptr<uint8>`, `ptr<void>`
+//!
+//! **Struct type:** any identifier not matching a primitive — e.g. `MyStruct`
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::fmt::{self, Display, Formatter};

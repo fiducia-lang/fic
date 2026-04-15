@@ -6,6 +6,26 @@
 //! - Mapping memory region references name declared memory regions
 //! - Explicit virtual addresses are page-aligned
 //! - Virtual address ranges within a PD do not overlap
+//!
+//! ## Validation Rules
+//!
+//! The compiler enforces the following constraints after parsing:
+//!
+//! **Memory regions (`.fis`)**
+//! - `size` must be a multiple of `pageSize`
+//! - `physAddr`, if given, must be aligned to `pageSize`
+//!
+//! **Channels (`.fis`)**
+//! - Both PD names must be declared with `ProtectionDomain` in the same `.fis` file
+//!
+//! **System declaration (`.fis`)**
+//! - Every PD name must be declared with `ProtectionDomain` in the same `.fis` file
+//!
+//! **Mappings (`.fi`)**
+//! - The `memRegion` name must be declared with `MemoryRegion` in the `.fis` file
+//! - Explicit `vaddr`, if given, must be aligned to the region's `pageSize`
+//! - Virtual address ranges of all mappings within a PD must not overlap
+//!   (mappings without an explicit `vaddr` are auto-allocated to a non-overlapping address)
 
 use std::collections::HashMap;
 use std::ops::Range;

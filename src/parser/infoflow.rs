@@ -3,6 +3,22 @@
 //! Fiducia uses a two-level lattice (`Low` / `High`) to track information flow
 //! between memory regions and mappings. Data may flow upward (Low -> High) but
 //! never downward (High -> Low), preventing information leaks.
+//!
+//! ## Security Labels
+//!
+//! Both memory regions (`.fis`) and mappings (`.fi`) carry an optional security label:
+//!
+//! | Label  | Meaning             | Default |
+//! |--------|---------------------|---------|
+//! | `Low`  | Public / unclassified | Yes   |
+//! | `High` | Confidential          | No    |
+//!
+//! If the label is omitted, `Low` is assumed.
+//!
+//! ```text
+//! High MemoryRegion secret(0x1000);   // confidential
+//! MemoryRegion public(0x1000);        // Low by default
+//! ```
 
 use serde::{Deserialize, Serialize};
 use std::fmt;

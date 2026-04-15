@@ -20,6 +20,19 @@ mv fic ~/.local/bin/
 fic --version
 ```
 
+## Language Reference
+
+```bash
+# Install mdBook (once)
+cargo install mdbook
+
+# Build the language reference
+mdbook build book/
+
+# Live preview with auto-reload at http://localhost:3000
+mdbook serve book/
+```
+
 ## User Commands
 
 ```bash

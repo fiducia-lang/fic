@@ -5,6 +5,45 @@
 //! `.fis` files and per-PD implementations (imports, memory mappings) in `.fi` files, then
 //! compiles them to the System Description Format (SDF) XML consumed by Microkit.
 //!
+//! # Fiducia Language Specification
+//!
+//! Fiducia is a system-architecture language for [seL4 Microkit](https://trustworthy.systems/projects/microkit/)
+//! embedded systems. It separates *system structure* (memory, isolation domains, channels) from
+//! *per-domain behaviour* (imported C/Rust code, memory mappings, boot-time initialisation).
+//!
+//! ## Project Layout
+//!
+//! A Fiducia project is a directory containing:
+//!
+//! - Exactly **one** `.fis` file — the system description
+//! - **One** `.fi` file per protection domain named in the `System` declaration
+//!   (filename stem must match the PD name, e.g. `eth_outer.fi` implements `eth_outer`)
+//!
+//! ```text
+//! my_project/
+//!   system.fis          # system description
+//!   eth_outer.fi        # implements PD eth_outer
+//!   eth_inner.fi        # implements PD eth_inner
+//!   dd.fi               # implements PD dd
+//! ```
+//!
+//! ## Comments
+//!
+//! Both `.fis` and `.fi` files support C-style comments:
+//!
+//! ```text
+//! // line comment
+//! /* block comment */
+//! ```
+//!
+//! ## Numeric Literals
+//!
+//! All addresses, sizes, and priorities are written as integer literals:
+//!
+//! - **Decimal** — `100`, `254`, `1000`
+//! - **Hexadecimal** — `0x1000`, `0x200000`, `0xFE00_0000`
+//! - Underscores are allowed as digit separators in hex literals: `0x3_000_000`
+//!
 //! # Quick Start
 //!
 //! Parse a system description:

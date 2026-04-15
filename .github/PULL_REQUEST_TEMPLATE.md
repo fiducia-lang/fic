@@ -23,6 +23,10 @@ git checkout - && git stash pop && cargo bench -- --baseline main
 
 ## Test plan
 
+Nix (recommended):
+- [ ] `nix flake check -L` passes
+
+Local machine:
 - [ ] Unit tests pass (`cargo test --lib`)
 - [ ] Integration tests pass (`cargo test --test '*'`)
 - [ ] Doc-tests pass (`cargo test --doc`)

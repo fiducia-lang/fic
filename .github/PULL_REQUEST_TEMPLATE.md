@@ -10,9 +10,9 @@ Closes #
 
 <!-- Add the appropriate tag to the PR title: [major], [minor], or nothing for patch -->
 
-- [ ] `[major]` — breaking changes, API redesign
-- [ ] `[minor]` — new features, backward-compatible additions
-- [ ] No tag — bug fixes, small improvements, documentation
+- [ ] `[major]` — breaking changes, API redesign (`0.x.x` → `1.0.0`)
+- [ ] `[minor]` — new features, backward-compatible additions (`0.1.x` → `0.2.0`)
+- [ ] No tag — bug fixes, small improvements, documentation (`0.1.0` → `0.1.1`)
 
 ## Notes for reviewer
 

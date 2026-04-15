@@ -112,6 +112,7 @@ jobs:
             --latest
           gh release upload "${TAG}" \
             --repo "${{ github.repository }}" \
+            artifacts/fic-linux-x86-64/fic-linux-x86-64-${VERSION}.tar.gz \
             artifacts/fic-macos-arm64/fic-macos-arm64-${VERSION}.tar.gz \
             artifacts/fiducia-vsix/fiducia-${VERSION}.vsix \
             --clobber

@@ -80,34 +80,43 @@ The VSCode/Cursor extension lives in `editors/vscode/`. If you change the langua
 
 ## Development Workflow
 
-1. Fork and clone the repository
-2. Set up your environment (see above)
-3. Make changes, run `cargo test` to verify
-4. Submit a PR — tag the title with the [versioning convention](#versioning-convention) to trigger the appropriate version bump
+1. **Sync with main** — pull the latest `main`, build, and run `cargo test` to confirm a clean baseline before starting.
+
+2. **Pick or write an issue** — choose an existing issue or open a new one with at least a problem description and one or more expected goals. Create sub-issues if needed. Aim for a scope that is small enough to review in one sitting (typically under ~400 lines changed, 5–10 commits) but large enough to make a meaningful change.
+
+3. **Branch and draft PR** — create a branch following the naming convention below, then open a draft PR using the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
+
+   Branch names use the format `<prefix>/<short-description>` with lowercase words separated by `-` (hyphens only — no underscores, dots, or other special characters). Example: `feat/emit-img`.
+
+   | Prefix       | Use for                                      |
+   | ------------ | -------------------------------------------- |
+   | `feat/`      | New tooling or CLI features                  |
+   | `lang/`      | Language implementation changes              |
+   | `fix/`       | Bug fixes                                    |
+   | `refactor/`  | Refactoring with no behaviour change         |
+   | `demo/`      | Examples and case studies                    |
+   | `docs/`      | Documentation-only changes                   |
+   | `chore/`     | Maintenance, dependencies, CI, config        |
+
+4. **Make changes** — implement, build, and test following the environment-specific steps above. Commit after each logical step; keep commits small and reviewable.
+
+5. **Benchmark and record** — run `cargo bench` and compare results against `main`. Document notable changes in the PR description and flag any unexpected performance regressions.
+   ```bash
+   # On main
+   git stash && git checkout main && cargo bench -- --save-baseline main
+   # On your branch
+   git checkout - && git stash pop && cargo bench -- --baseline main
+   ```
+
+6. **Submit for review** — mark the PR ready, request reviewers, and confirm all CI checks pass.
+
+7. **Squash and merge** — once approved, squash-merge the PR into `main`.
 
 ## GitHub Actions
 
-- **Every merged PR** — a version tag is created automatically (see [Versioning Convention](#versioning-convention)). All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
+- **Every merged PR** — a version tag is created automatically. All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
 - **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies.
 - **Official releases** — manually triggered via Actions → Release → Run workflow. Builds binaries (linux, macOS) and the VSCode extension, then publishes to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
-
-## Versioning Convention
-
-This project uses [Semantic Versioning](https://semver.org/). Version bumps are automated based on PR title tags:
-
-| Tag         | Bump              | When to use                                      |
-| ----------- | ----------------- | ------------------------------------------------ |
-| `[major]`   | `0.x.x` → `1.0.0` | Breaking changes, major milestones, API redesign |
-| `[minor]`   | `0.1.x` → `0.2.0` | New features, backward compatible additions      |
-| _(default)_ | `0.1.0` → `0.1.1` | Bug fixes, small improvements, documentation     |
-
-**Examples:**
-
-- `[major] Redesign parser API` → bumps major version
-- `[minor] Add support for new channel types` → bumps minor version
-- `Fix memory region allocation bug` → bumps patch version
-
-The version bump happens automatically when a PR is merged to `main`. Uses `cargo-edit` (`cargo set-version --bump`) — no Python dependency required.
 
 ## Performance
 

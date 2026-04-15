@@ -74,36 +74,12 @@ cargo fmt --check
 
 ## Testing
 
-Tests are split into two tiers depending on whether `MICROKIT_SDK` is available.
-
-### Unit tests (no SDK required)
+**Unit tests** live inline in each source module (`src/parser/`, `src/validate.rs`, etc.). **Integration tests** (`tests/integration.rs`) invoke the compiled `fic` binary via the CLI.
 
 ```bash
-# Run all unit tests (excludes integration tests)
-cargo test --lib
-
-# Run a specific module
-cargo test parser::program::tests
-cargo test resolve::tests
-cargo test validate::tests
-```
-
-### Integration tests
-
-Integration tests live in `tests/integration.rs`. All tests run with
-`MICROKIT_SDK` set; `test_emit_img` is marked `#[ignore]` pending full
-`--emit=img` implementation (issue #74).
-
-```bash
-# Run integration tests (requires MICROKIT_SDK)
-MICROKIT_SDK=<path-to-microkit-sdk> cargo test --test integration
-```
-
-### Run everything
-
-```bash
-# All unit + integration + doctests (requires MICROKIT_SDK)
-MICROKIT_SDK=<path-to-microkit-sdk> cargo test
+cargo test          # run everything
+cargo test --lib    # unit tests only
+cargo test --test integration  # integration tests only
 ```
 
 ### CI

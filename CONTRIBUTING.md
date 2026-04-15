@@ -26,6 +26,7 @@ nix develop
 ### Setup on a local machine
 
 macOS (Apple Silicon):
+
 ```bash
 # 1. Install Rust (more options: https://rust-lang.org/tools/install)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -45,6 +46,7 @@ export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 ```
 
 Linux (x86-64):
+
 ```bash
 # 1. Install Rust (more options: https://rust-lang.org/tools/install)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -80,9 +82,9 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
 ## Development Workflow
 
-1. **Sync with main** — pull the latest `main`, build, and run `cargo test` to confirm a clean baseline before starting.
+1. **Sync with main** — run `cargo test` on the latest `main` to confirm a clean baseline before starting.
 
-2. **Pick or write an issue** — choose an existing issue or open a new one with at least a problem description and one or more expected goals. Create sub-issues if needed. Aim for a scope that is small enough to review in one sitting (typically under ~400 lines changed, 5–10 commits) but large enough to make a meaningful change. Apply the appropriate labels, link it to the relevant project board, assign it to a milestone, and assign yourself.
+2. **Pick or write an issue** — choose an existing issue or open a new one with at least a problem description and one or more expected goals. Create sub-issues if needed. Aim for a scope that is reviewable in one sitting (typically under ~400 lines changed, 5–10 commits) but meaningful enough to stand on its own. Apply the appropriate labels, link it to the relevant project board, assign it to a milestone, and assign yourself.
 
 3. **Branch and draft PR** — create a branch following the naming convention below, then open a draft PR using the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
 
@@ -120,7 +122,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    cargo test && cargo clippy -- -D warnings && cargo fmt --check
    ```
 
-8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7, communicate with reviewer until final approval.
+8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.
 
 9. **Squash and merge** — once approved, squash-merge the PR into `main`. Ensure the PR description includes `Closes #<issue>` so the issue is closed automatically.
 

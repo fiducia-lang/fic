@@ -108,7 +108,7 @@ The VSCode/Cursor extension lives in `editors/vscode/`. If you change the langua
    git checkout - && git stash pop && cargo bench -- --baseline main
    ```
 
-6. **Submit for review** — mark the PR ready, request reviewers, and confirm all CI checks pass.
+6. **Submit for review** — mark the PR ready, confirm all CI checks pass, then request reviewers.
 
 7. **Squash and merge** — once approved, squash-merge the PR into `main`.
 

@@ -5,7 +5,7 @@ Closes #
 
 -
 
-## Performance
+## Performance Regression
 <!-- Run cargo bench against main and this branch. Delete this section for trivial changes. -->
 
 ```bash

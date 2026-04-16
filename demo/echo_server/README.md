@@ -21,7 +21,7 @@ system uses sDDF's networking, serial, and timer subsystems.
 |------|-------|
 | [Microkit SDK](https://github.com/au-ts/microkit/releases) | Tested with 2.2.0 |
 | `aarch64-none-elf` cross-compiler | e.g. [ARM GNU toolchain 15.2](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) |
-| GNU Make ≥ 4 | macOS ships Make 3.81 — install via `brew install make` and use `gmake` |
+| GNU Make ≥ 4 | macOS ships Make 3.81 (too old) — install via `brew install make`; the Homebrew binary is `gmake` |
 | Python 3 + `sdfgen==0.29.*` | `pip install 'sdfgen==0.29.*'` |
 | QEMU with AArch64 support | `brew install qemu` |
 | `dtc` (Device Tree Compiler) | `brew install dtc` |
@@ -35,13 +35,28 @@ cd sddf
 
 ### Build the reference image
 
+The Makefile exposes two useful targets:
+
+| Target | Effect |
+|--------|--------|
+| `make` (default) | Build `build/loader.img` |
+| `make qemu` | Build (if needed) then launch QEMU |
+
 ```sh
+# On Linux
+make -C examples/echo_server \
+    MICROKIT_BOARD=qemu_virt_aarch64 \
+    MICROKIT_SDK=<path/to/microkit-sdk-2.2.0> \
+    MICROKIT_CONFIG=debug \
+    TOOLCHAIN=gcc
+
+# On macOS (system make is 3.81 — too old; Homebrew installs gmake)
+PATH="<path/to/arm-gnu-toolchain>/bin:$PATH" \
 gmake -C examples/echo_server \
     MICROKIT_BOARD=qemu_virt_aarch64 \
     MICROKIT_SDK=<path/to/microkit-sdk-2.2.0> \
     MICROKIT_CONFIG=debug \
-    TOOLCHAIN=gcc \
-    PATH="<path/to/arm-gnu-toolchain>/bin:$PATH"
+    TOOLCHAIN=gcc
 ```
 
 The image is written to `examples/echo_server/build/loader.img`.
@@ -49,12 +64,20 @@ The image is written to `examples/echo_server/build/loader.img`.
 ### Run in QEMU
 
 ```sh
+# On Linux
+make -C examples/echo_server qemu \
+    MICROKIT_BOARD=qemu_virt_aarch64 \
+    MICROKIT_SDK=<path/to/microkit-sdk-2.2.0> \
+    MICROKIT_CONFIG=debug \
+    TOOLCHAIN=gcc
+
+# On macOS
+PATH="<path/to/arm-gnu-toolchain>/bin:$PATH" \
 gmake -C examples/echo_server qemu \
     MICROKIT_BOARD=qemu_virt_aarch64 \
     MICROKIT_SDK=<path/to/microkit-sdk-2.2.0> \
     MICROKIT_CONFIG=debug \
-    TOOLCHAIN=gcc \
-    PATH="<path/to/arm-gnu-toolchain>/bin:$PATH"
+    TOOLCHAIN=gcc
 ```
 
 Wait for the DHCP messages:

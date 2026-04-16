@@ -1,10 +1,12 @@
 /*
- * serial_driver.c — stub for the serial_driver protection domain.
- *
- * TODO: replace with the real sDDF implementation from
- * https://github.com/au-ts/sddf/tree/main/examples/echo_server
+ * serial_driver.c — stub for serial_driver.
+ * TODO: replace with sddf/drivers/serial/arm/uart.c
  */
 #include <microkit.h>
+#include <stdint.h>
+
+uint64_t irq_ch;
+uint64_t ch_serial_drv_virt;
 
 void init(void) {}
 void notified(microkit_channel ch) { (void)ch; }

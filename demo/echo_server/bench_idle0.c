@@ -1,10 +1,11 @@
 /*
- * bench_idle0.c — stub for the bench_idle0 protection domain.
- *
- * TODO: replace with the real sDDF implementation from
- * https://github.com/au-ts/sddf/tree/main/examples/echo_server
+ * bench_idle0.c — stub for bench_idle0 (idle CPU utilisation thread).
+ * TODO: replace with sddf/benchmark/idle.c
  */
 #include <microkit.h>
+#include <stdint.h>
+
+uint64_t ch_idle_bench;
 
 void init(void) {}
 void notified(microkit_channel ch) { (void)ch; }

@@ -106,6 +106,70 @@ fn test_emit_img() {
     );
 }
 
+/// Integration test: --emit=uppaal on echo_server produces a valid UPPAAL XML file
+#[test]
+fn test_emit_uppaal_xml() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/echo_server");
+    let bin = env!("CARGO_BIN_EXE_fic");
+    let out = std::env::temp_dir().join("echo_server_test.xml");
+
+    let output = Command::new(bin)
+        .args([
+            dir.to_str().unwrap(),
+            "--emit",
+            "uppaal",
+            "-o",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .expect("Failed to run fic");
+
+    assert!(
+        output.status.success(),
+        "fic --emit=uppaal exited with error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    assert!(out.exists(), "output .xml file was not created");
+
+    let xml = std::fs::read_to_string(&out).expect("Failed to read output file");
+
+    // UPPAAL XML root element
+    assert!(xml.contains("<nta>"), "Missing <nta> root element");
+    assert!(xml.contains("</nta>"), "Missing </nta> closing tag");
+
+    // Global declarations with sDDF protocol variables
+    assert!(xml.contains("<declaration>"), "Missing global declaration");
+    assert!(
+        xml.contains("A[] not deadlock"),
+        "Missing deadlock-freedom query"
+    );
+
+    // One template per PD (7 PDs + 1 HwStub for driver's IRQ)
+    let template_count = xml.matches("<template>").count();
+    assert_eq!(template_count, 8, "Expected 8 templates (7 PDs + HwStub)");
+
+    // Five-state protocol for each PD
+    assert!(xml.contains(">Idle<"), "Missing Idle state");
+    assert!(xml.contains(">Processing<"), "Missing Processing state");
+    assert!(xml.contains(">Notify<"), "Missing Notify state");
+    assert!(xml.contains(">Register<"), "Missing Register state");
+    assert!(xml.contains(">DoubleCheck<"), "Missing DoubleCheck state");
+
+    // Key channel variables from echo_server topology
+    assert!(
+        xml.contains("ring_driver_virt_rx"),
+        "Missing driver→virt_rx ring variable"
+    );
+    assert!(
+        xml.contains("want_virt_rx_from_driver"),
+        "Missing want_notify flag for virt_rx"
+    );
+
+    // Clean up
+    let _ = std::fs::remove_file(&out);
+}
+
 /// Integration test: --emit=ir produces a valid SDF XML file
 #[test]
 fn test_emit_ir_xml() {

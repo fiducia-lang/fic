@@ -1,0 +1,93 @@
+// echo_server.fis — sDDF echo server system description in CoreFi
+//
+// Implements the sDDF networking echo server (two clients sharing one ethernet driver):
+//
+//   Hardware → driver → virt_rx → copy0 → client0 (→ echoes back)
+//                                → copy1 → client1 (→ echoes back)
+//   client0 → copy0 → virt_tx → driver → Hardware (TX)
+//   client1 → copy1 → virt_tx ↗
+//
+// Each adjacent pair shares a pair of ring buffers (free + active).
+// Channels carry asynchronous seL4 Microkit notifications in both directions.
+// The sDDF three-phase signalling protocol governs when notifications are sent.
+
+// ──── RX path ring buffers: driver ↔ virt_rx ────
+MemoryRegion rx_free_drv(0x1_000);
+MemoryRegion rx_active_drv(0x1_000);
+
+// ──── TX path ring buffers: virt_tx ↔ driver ────
+MemoryRegion tx_free_drv(0x1_000);
+MemoryRegion tx_active_drv(0x1_000);
+
+// ──── RX forwarding ring buffers: virt_rx ↔ copy0 ────
+MemoryRegion rx_free_copy0(0x1_000);
+MemoryRegion rx_active_copy0(0x1_000);
+
+// ──── RX forwarding ring buffers: virt_rx ↔ copy1 ────
+MemoryRegion rx_free_copy1(0x1_000);
+MemoryRegion rx_active_copy1(0x1_000);
+
+// ──── TX submission ring buffers: copy0 ↔ virt_tx ────
+MemoryRegion tx_free_copy0(0x1_000);
+MemoryRegion tx_active_copy0(0x1_000);
+
+// ──── TX submission ring buffers: copy1 ↔ virt_tx ────
+MemoryRegion tx_free_copy1(0x1_000);
+MemoryRegion tx_active_copy1(0x1_000);
+
+// ──── Client RX ring buffers: copy0 ↔ client0 ────
+MemoryRegion rx_free_client0(0x1_000);
+MemoryRegion rx_active_client0(0x1_000);
+
+// ──── Client RX ring buffers: copy1 ↔ client1 ────
+MemoryRegion rx_free_client1(0x1_000);
+MemoryRegion rx_active_client1(0x1_000);
+
+// ──── Client TX ring buffers: client0 ↔ copy0 ────
+MemoryRegion tx_free_client0(0x1_000);
+MemoryRegion tx_active_client0(0x1_000);
+
+// ──── Client TX ring buffers: client1 ↔ copy1 ────
+MemoryRegion tx_free_client1(0x1_000);
+MemoryRegion tx_active_client1(0x1_000);
+
+// ──── DMA packet buffer pools (2 MiB, large-page aligned) ────
+MemoryRegion shared_dma_rx_drv(0x200_000, 0x200_000);       // driver RX DMA pool
+MemoryRegion shared_dma_copy0(0x200_000, 0x200_000);        // copy0 RX DMA pool
+MemoryRegion shared_dma_copy1(0x200_000, 0x200_000);        // copy1 RX DMA pool
+MemoryRegion shared_dma_tx_client0(0x200_000, 0x200_000);   // client0 TX DMA pool
+MemoryRegion shared_dma_tx_client1(0x200_000, 0x200_000);   // client1 TX DMA pool
+
+// ──── Ethernet MMIO registers (64 KiB device region at physical 0x5b040000) ────
+MemoryRegion eth_mmio(0x10_000, , 0x5b040000);
+
+// ──── Protection domains ────
+// driver: IRQ 79 (ethernet), high priority, tight scheduling budget
+ProtectionDomain driver(200, 79, 100, 400);
+// virt_rx: RX virtualiser distributes packets to copy PDs
+ProtectionDomain virt_rx(199);
+// virt_tx: TX virtualiser collects packets from copy PDs and sends via driver
+ProtectionDomain virt_tx(198);
+// copy0/copy1: copy packet data between virt_rx DMA pool and client DMA pools
+ProtectionDomain copy0(97);
+ProtectionDomain copy1(97);
+// client0/client1: echo server clients — receive packets and echo them back
+ProtectionDomain client0(98);
+ProtectionDomain client1(98);
+
+// ──── Channels ────
+// RX path: driver notifies virt_rx when packets arrive; virt_rx notifies driver for free buffers
+Chan ch_drv_virt_rx = driver <-> virt_rx;
+// TX path: virt_tx notifies driver when TX packets are ready; driver notifies virt_tx for free buffers
+Chan ch_virt_tx_drv = virt_tx <-> driver;
+// RX forwarding: virt_rx notifies copy0/copy1 when packet copies are dispatched
+Chan ch_virt_rx_copy0 = virt_rx <-> copy0;
+Chan ch_virt_rx_copy1 = virt_rx <-> copy1;
+// RX delivery: copy0/copy1 notify client0/client1 when packet data is ready
+Chan ch_copy0_client0 = copy0 <-> client0;
+Chan ch_copy1_client1 = copy1 <-> client1;
+// TX submission: copy0/copy1 notify virt_tx when clients submit TX packets
+Chan ch_copy0_virt_tx = copy0 <-> virt_tx;
+Chan ch_copy1_virt_tx = copy1 <-> virt_tx;
+
+System = driver ||| virt_rx ||| virt_tx ||| copy0 ||| copy1 ||| client0 ||| client1;

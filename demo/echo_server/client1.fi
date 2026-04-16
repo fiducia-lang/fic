@@ -1,0 +1,15 @@
+// client1.fi — echo server client 1 (symmetric to client0)
+
+// RX rings shared with copy1
+Mapping ring_rx_free(rx_free_client1, 0x5_00e_000, "rw");
+Mapping ring_rx_active(rx_active_client1, 0x5_00f_000, "rw");
+
+// TX rings shared with copy1
+Mapping ring_tx_free(tx_free_client1, 0x5_012_000, "rw");
+Mapping ring_tx_active(tx_active_client1, 0x5_013_000, "rw");
+
+// DMA pool for received packet data (read-only — data was copied here by copy1)
+Mapping dma_rx(shared_dma_copy1, 0x4_400_000, "r", true);
+
+// DMA pool for transmitted packet data (echoed packets)
+Mapping dma_tx(shared_dma_tx_client1, 0x4_800_000, "rw", true);

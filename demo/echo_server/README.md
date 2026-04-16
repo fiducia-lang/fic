@@ -88,7 +88,9 @@ DHCP request finished, IP address for netif client1 is: 10.0.2.15
 DHCP request finished, IP address for netif client0 is: 10.0.2.16
 ```
 
-### Test
+### Functional test
+
+With QEMU running, verify that both clients echo correctly:
 
 ```sh
 python3 examples/echo_server/scripts/connect.py 0.0.0.0 \
@@ -101,6 +103,43 @@ Expected output:
 SUCCESS: Received UDP response
 SUCCESS: Received TCP response
 ```
+
+### Benchmarking
+
+> **Not suitable for QEMU or a single machine.**  
+> The benchmark measures real network throughput and CPU utilisation.
+> QEMU's virtual NIC cannot saturate a real network, and the load
+> generators must run on separate physical machines to avoid skewing
+> the results.  Run this only on supported hardware
+> (e.g. `imx8mp_evk`, `odroidc4`, `rock3b`).
+
+The benchmark uses the [ipbench](https://github.com/au-ts/ipbench)
+framework.  You need:
+
+1. `ipbench` controller CLI built and installed on the coordinating machine
+2. One or more load-generator machines running `ipbenchd` (the ipbench
+   daemon, port 8036)
+3. The system image built in benchmark configuration:
+
+```sh
+make -C examples/echo_server \
+    MICROKIT_BOARD=<board> \
+    MICROKIT_SDK=<path/to/sdk> \
+    MICROKIT_CONFIG=benchmark
+```
+
+Then, with the image running on the target board, launch the benchmark
+from the controller machine:
+
+```sh
+python3 examples/echo_server/scripts/benchmark.py <target-ip> \
+    --clients <ipbenchd-ip-1> [<ipbenchd-ip-2> ...]
+```
+
+Results are written to a timestamped CSV (`output-<datetime>.csv`) and
+include throughput, RTT statistics, and CPU utilisation per benchmark run.
+See the [sDDF echo_server README](https://github.com/au-ts/sddf/tree/main/examples/echo_server#benchmarking)
+for the full benchmarking guide.
 
 ## Fiducia implementation
 

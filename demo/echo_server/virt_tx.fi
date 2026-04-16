@@ -1,0 +1,17 @@
+// virt_tx.fi — TX virtualiser PD implementation
+//
+// Collects TX packet descriptors from copy0 and copy1,
+// then forwards them to the driver for transmission.
+// Does NOT copy packet data — only manages ring buffer descriptors.
+
+// Driver-side TX rings (shared with driver)
+Mapping ring_tx_free_drv(tx_free_drv, 0x5_002_000, "rw");
+Mapping ring_tx_active_drv(tx_active_drv, 0x5_003_000, "rw");
+
+// Copy0-side TX rings (shared with copy0)
+Mapping ring_tx_free_c0(tx_free_copy0, 0x5_008_000, "rw");
+Mapping ring_tx_active_c0(tx_active_copy0, 0x5_009_000, "rw");
+
+// Copy1-side TX rings (shared with copy1)
+Mapping ring_tx_free_c1(tx_free_copy1, 0x5_00a_000, "rw");
+Mapping ring_tx_active_c1(tx_active_copy1, 0x5_00b_000, "rw");

@@ -1,0 +1,20 @@
+// serial_virt_tx.fi — Serial TX virtualiser
+//
+// Multiplexes the single serial_driver TX queue among client0, client1,
+// and bench0.
+
+// Driver-side queue/data (shared with serial_driver)
+Mapping q_from_drv(serial_q_drv_tx, 0x20000000, "rw");
+Mapping data_from_drv(serial_data_drv_tx, 0x20001000, "rw");
+
+// Client0 queue and data
+Mapping q_to_client0(serial_q_tx_client0, 0x20021000, "rw");
+Mapping data_to_client0(serial_data_tx_client0, 0x20022000, "rw");
+
+// Client1 queue and data
+Mapping q_to_client1(serial_q_tx_client1, 0x20032000, "rw");
+Mapping data_to_client1(serial_data_tx_client1, 0x20033000, "rw");
+
+// Bench0 queue and data
+Mapping q_to_bench(serial_q_tx_bench0, 0x20043000, "rw");
+Mapping data_to_bench(serial_data_tx_bench0, 0x20044000, "rw");

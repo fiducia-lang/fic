@@ -1,15 +1,27 @@
-// client1.fi — echo server client 1 (symmetric to client0)
+// client1.fi — Echo server client 1
+//
+// Symmetric to client0: runs lwIP, performs DHCP, echoes UDP/TCP traffic.
+// Does NOT have cycle_counters0 or benchmark channels (client0 is the
+// designated benchmarking client).
+// Budget 20000 µs.
 
-// RX rings shared with copy1
-Mapping ring_rx_free(rx_free_client1, 0x5_00e_000, "rw");
-Mapping ring_rx_active(rx_active_client1, 0x5_00f_000, "rw");
+// Serial TX queue/data (shared with serial_virt_tx)
+Mapping serial_q(serial_q_tx_client1, 0x20000000, "rw");
+Mapping serial_data(serial_data_tx_client1, 0x20001000, "rw");
 
-// TX rings shared with copy1
-Mapping ring_tx_free(tx_free_client1, 0x5_012_000, "rw");
-Mapping ring_tx_active(tx_active_client1, 0x5_013_000, "rw");
+// RX queues shared with client1_net_copier
+Mapping rx_copy_free(net_rx_client1_free, 0x20011000, "rw");
+Mapping rx_copy_active(net_rx_client1_active, 0x20014000, "rw");
 
-// DMA pool for received packet data (read-only — data was copied here by copy1)
-Mapping dma_rx(shared_dma_copy1, 0x4_400_000, "r", true);
+// RX DMA buffer — packet data copied here by client1_net_copier
+Mapping rx_data(net_rx_data_client1, 0x20017000, "rw");
 
-// DMA pool for transmitted packet data (echoed packets)
-Mapping dma_tx(shared_dma_tx_client1, 0x4_800_000, "rw", true);
+// TX queues shared with net_virt_tx
+Mapping tx_virt_free(net_tx_client1_free, 0x20117000, "rw");
+Mapping tx_virt_active(net_tx_client1_active, 0x2011a000, "rw");
+
+// TX DMA buffer — echoed packet data written here by client1
+Mapping tx_data(net_tx_data_client1, 0x2011d000, "rw");
+
+// lwIP shared config/state region
+Mapping lwip_cfg(lib_sddf_lwip_client1, 0x2021d000, "rw");

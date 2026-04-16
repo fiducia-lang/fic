@@ -1,0 +1,18 @@
+// client1_net_copier.fi — Network RX copier for client1
+//
+// Symmetric to client0_net_copier: copies received packet data from the
+// driver's DMA pool into client1's private DMA pool.
+
+// RX queues shared with net_virt_rx
+Mapping rx_virt_free(net_rx_copy1_free, 0x20000000, "rw");
+Mapping rx_virt_active(net_rx_copy1_active, 0x20003000, "rw");
+
+// RX queues shared with client1
+Mapping rx_cli_free(net_rx_client1_free, 0x20006000, "rw");
+Mapping rx_cli_active(net_rx_client1_active, 0x20009000, "rw");
+
+// Source DMA pool — driver's received packets
+Mapping rx_data_src(net_rx_data_device, 0x2000c000, "rw");
+
+// Destination DMA pool — data copied into client1's private buffer
+Mapping rx_data_dst(net_rx_data_client1, 0x2010c000, "rw");

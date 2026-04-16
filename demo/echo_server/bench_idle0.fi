@@ -1,0 +1,8 @@
+// bench_idle0.fi — Idle thread for CPU utilisation measurement
+//
+// Priority 1 (lowest in the system). Runs whenever no other PD is
+// scheduled and counts idle vs total CPU cycles in cycle_counters0,
+// which bench0 and client0 read to compute system utilisation.
+
+// CPU cycle counter page (read-write: idle0 writes counts here)
+Mapping cycle_ctr(cycle_counters0, 0x5000000, "rw");

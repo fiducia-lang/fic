@@ -1,0 +1,18 @@
+// ethernet_driver.fi — VirtIO MMIO NIC driver
+//
+// Handles IRQ 48 (edge-triggered), budget 100 µs / period 400 µs.
+// Maps device registers, HW ring buffer, and RX/TX queues toward virtualisers.
+
+// VirtIO MMIO registers (device memory, uncached)
+Mapping eth_regs_map(eth_regs, 0x20000000, "rw", false);
+
+// VirtIO HW ring buffer (device memory, uncached)
+Mapping hw_ring(eth_hw_ring, 0x20001000, "rw", false);
+
+// RX queues shared with net_virt_rx
+Mapping rx_free(net_rx_drv_free, 0x20011000, "rw");
+Mapping rx_active(net_rx_drv_active, 0x20014000, "rw");
+
+// TX queues shared with net_virt_tx
+Mapping tx_free(net_tx_drv_free, 0x20017000, "rw");
+Mapping tx_active(net_tx_drv_active, 0x2001c000, "rw");

@@ -1,0 +1,12 @@
+// timer_driver.fi — ARM generic timer driver
+//
+// Handles IRQ 30 (level-triggered). Provides timeout callbacks to client0
+// and client1 via protected procedure call channels (modelled as async
+// channels in Fiducia until pp=true is supported).
+//
+// The reference SDF marks this PD as `passive` (it only runs in response to
+// protected procedure calls, never scheduled directly). Fiducia does not yet
+// support the `passive` attribute.
+//
+// No memory region mappings: the timer driver uses only device registers
+// accessed through the kernel-provided timer interface, not MMIO.

@@ -1,0 +1,23 @@
+// net_virt_rx.fi — Network RX virtualiser
+//
+// Receives packets from ethernet_driver via the driver-side RX rings,
+// then distributes buffer descriptors to client0_net_copier and client1_net_copier.
+// Does NOT copy packet data — only manages ring buffer descriptors.
+
+// Driver-side RX queues (shared with ethernet_driver)
+Mapping rx_drv_free(net_rx_drv_free, 0x20000000, "rw");
+Mapping rx_drv_active(net_rx_drv_active, 0x20003000, "rw");
+
+// Device RX DMA buffer pool (read-only; copiers read via their own mapping)
+Mapping rx_data_dev(net_rx_data_device, 0x20006000, "r");
+
+// RX metadata managed by the virtualiser
+Mapping virt_meta(net_rx_virt_meta, 0x20106000, "rw");
+
+// RX queues toward client0_net_copier
+Mapping rx_copy0_free(net_rx_copy0_free, 0x20107000, "rw");
+Mapping rx_copy0_active(net_rx_copy0_active, 0x2010a000, "rw");
+
+// RX queues toward client1_net_copier
+Mapping rx_copy1_free(net_rx_copy1_free, 0x2010d000, "rw");
+Mapping rx_copy1_active(net_rx_copy1_active, 0x20110000, "rw");

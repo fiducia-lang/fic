@@ -1,93 +1,192 @@
-// echo_server.fis — sDDF echo server system description in CoreFi
+// echo_server.fis — Full sDDF echo server system in Fiducia
 //
-// Implements the sDDF networking echo server (two clients sharing one ethernet driver):
+// Faithfully models the reference sDDF echo_server for qemu_virt_aarch64.
+// Reference: https://github.com/au-ts/sddf/tree/main/examples/echo_server
 //
-//   Hardware → driver → virt_rx → copy0 → client0 (→ echoes back)
-//                                → copy1 → client1 (→ echoes back)
-//   client0 → copy0 → virt_tx → driver → Hardware (TX)
-//   client1 → copy1 → virt_tx ↗
+// Architecture (data flow):
 //
-// Each adjacent pair shares a pair of ring buffers (free + active).
-// Channels carry asynchronous seL4 Microkit notifications in both directions.
-// The sDDF three-phase signalling protocol governs when notifications are sent.
+//   Hardware ──IRQ──► ethernet_driver ──► net_virt_rx ──► client0_net_copier ──► client0
+//                          ▲                                                          │
+//   Hardware ◄──────────── │ ◄── net_virt_tx ◄────────────────────────────────────── │
+//                          │                 ◄── client1_net_copier ◄── client1 ──── ▼
+//
+//   serial_driver ──► serial_virt_tx ──► client0 / client1 / bench0  (logging)
+//   timer_driver  ──► client0 / client1  (lwIP timeouts via protected procedure call)
+//   bench_idle0   ──► bench0  (CPU cycle counting for benchmarking)
+//
+// Notes on Fiducia limitations vs the reference SDF:
+//   - timer_driver is `passive` in the reference; Fiducia does not yet support
+//     the `passive` attribute — it will be added as a future language extension.
+//   - The reference SDF nests all PDs inside `bench0` as a parent domain; Fiducia
+//     uses a flat composition and does not support nested protection domains.
+//   - Timer channels use Microkit's protected procedure call (pp=true, notify=false);
+//     Fiducia models them as plain bidirectional async channels for now.
 
-// ──── RX path ring buffers: driver ↔ virt_rx ────
-MemoryRegion rx_free_drv(0x1_000);
-MemoryRegion rx_active_drv(0x1_000);
+// ── Serial subsystem memory regions ──────────────────────────────────────────
 
-// ──── TX path ring buffers: virt_tx ↔ driver ────
-MemoryRegion tx_free_drv(0x1_000);
-MemoryRegion tx_active_drv(0x1_000);
+// PL011 UART MMIO registers (physical 0x9000000, qemu_virt_aarch64)
+MemoryRegion serial_regs(0x1_000, , 0x9000000);
 
-// ──── RX forwarding ring buffers: virt_rx ↔ copy0 ────
-MemoryRegion rx_free_copy0(0x1_000);
-MemoryRegion rx_active_copy0(0x1_000);
+// Queue between serial_driver and serial_virt_tx
+MemoryRegion serial_q_drv_tx(0x1_000);
+MemoryRegion serial_data_drv_tx(0x20_000);
 
-// ──── RX forwarding ring buffers: virt_rx ↔ copy1 ────
-MemoryRegion rx_free_copy1(0x1_000);
-MemoryRegion rx_active_copy1(0x1_000);
+// Queue and data between serial_virt_tx and client0
+MemoryRegion serial_q_tx_client0(0x1_000);
+MemoryRegion serial_data_tx_client0(0x10_000);
 
-// ──── TX submission ring buffers: copy0 ↔ virt_tx ────
-MemoryRegion tx_free_copy0(0x1_000);
-MemoryRegion tx_active_copy0(0x1_000);
+// Queue and data between serial_virt_tx and client1
+MemoryRegion serial_q_tx_client1(0x1_000);
+MemoryRegion serial_data_tx_client1(0x10_000);
 
-// ──── TX submission ring buffers: copy1 ↔ virt_tx ────
-MemoryRegion tx_free_copy1(0x1_000);
-MemoryRegion tx_active_copy1(0x1_000);
+// Queue and data between serial_virt_tx and bench0
+MemoryRegion serial_q_tx_bench0(0x1_000);
+MemoryRegion serial_data_tx_bench0(0x10_000);
 
-// ──── Client RX ring buffers: copy0 ↔ client0 ────
-MemoryRegion rx_free_client0(0x1_000);
-MemoryRegion rx_active_client0(0x1_000);
+// ── Ethernet subsystem memory regions ────────────────────────────────────────
 
-// ──── Client RX ring buffers: copy1 ↔ client1 ────
-MemoryRegion rx_free_client1(0x1_000);
-MemoryRegion rx_active_client1(0x1_000);
+// VirtIO MMIO NIC registers (physical 0xa000000, qemu_virt_aarch64)
+MemoryRegion eth_regs(0x1_000, , 0xa000000);
 
-// ──── Client TX ring buffers: client0 ↔ copy0 ────
-MemoryRegion tx_free_client0(0x1_000);
-MemoryRegion tx_active_client0(0x1_000);
+// VirtIO HW ring buffer (physical 0x5fff0000)
+MemoryRegion eth_hw_ring(0x10_000, , 0x5fff0000);
 
-// ──── Client TX ring buffers: client1 ↔ copy1 ────
-MemoryRegion tx_free_client1(0x1_000);
-MemoryRegion tx_active_client1(0x1_000);
+// RX queues: ethernet_driver ↔ net_virt_rx
+MemoryRegion net_rx_drv_free(0x3_000);
+MemoryRegion net_rx_drv_active(0x3_000);
 
-// ──── DMA packet buffer pools (2 MiB, large-page aligned) ────
-MemoryRegion shared_dma_rx_drv(0x200_000, 0x200_000);       // driver RX DMA pool
-MemoryRegion shared_dma_copy0(0x200_000, 0x200_000);        // copy0 RX DMA pool
-MemoryRegion shared_dma_copy1(0x200_000, 0x200_000);        // copy1 RX DMA pool
-MemoryRegion shared_dma_tx_client0(0x200_000, 0x200_000);   // client0 TX DMA pool
-MemoryRegion shared_dma_tx_client1(0x200_000, 0x200_000);   // client1 TX DMA pool
+// RX DMA buffer pool shared between driver and copiers (physical 0x5fef0000)
+MemoryRegion net_rx_data_device(0x100_000, , 0x5fef0000);
 
-// ──── Ethernet MMIO registers (64 KiB device region at physical 0x5b040000) ────
-MemoryRegion eth_mmio(0x10_000, , 0x5b040000);
+// RX metadata used by net_virt_rx
+MemoryRegion net_rx_virt_meta(0x1_000);
 
-// ──── Protection domains ────
-// driver: IRQ 79 (ethernet), high priority, tight scheduling budget
-ProtectionDomain driver(200, 79, 100, 400);
-// virt_rx: RX virtualiser distributes packets to copy PDs
-ProtectionDomain virt_rx(199);
-// virt_tx: TX virtualiser collects packets from copy PDs and sends via driver
-ProtectionDomain virt_tx(198);
-// copy0/copy1: copy packet data between virt_rx DMA pool and client DMA pools
-ProtectionDomain copy0(97);
-ProtectionDomain copy1(97);
-// client0/client1: echo server clients — receive packets and echo them back
-ProtectionDomain client0(98);
-ProtectionDomain client1(98);
+// TX queues: ethernet_driver ↔ net_virt_tx
+MemoryRegion net_tx_drv_free(0x5_000);
+MemoryRegion net_tx_drv_active(0x5_000);
 
-// ──── Channels ────
-// RX path: driver notifies virt_rx when packets arrive; virt_rx notifies driver for free buffers
-Chan ch_drv_virt_rx = driver <-> virt_rx;
-// TX path: virt_tx notifies driver when TX packets are ready; driver notifies virt_tx for free buffers
-Chan ch_virt_tx_drv = virt_tx <-> driver;
-// RX forwarding: virt_rx notifies copy0/copy1 when packet copies are dispatched
-Chan ch_virt_rx_copy0 = virt_rx <-> copy0;
-Chan ch_virt_rx_copy1 = virt_rx <-> copy1;
-// RX delivery: copy0/copy1 notify client0/client1 when packet data is ready
-Chan ch_copy0_client0 = copy0 <-> client0;
-Chan ch_copy1_client1 = copy1 <-> client1;
-// TX submission: copy0/copy1 notify virt_tx when clients submit TX packets
-Chan ch_copy0_virt_tx = copy0 <-> virt_tx;
-Chan ch_copy1_virt_tx = copy1 <-> virt_tx;
+// RX queues: net_virt_rx ↔ client0_net_copier
+MemoryRegion net_rx_copy0_free(0x3_000);
+MemoryRegion net_rx_copy0_active(0x3_000);
 
-System = driver ||| virt_rx ||| virt_tx ||| copy0 ||| copy1 ||| client0 ||| client1;
+// RX queues: client0_net_copier ↔ client0
+MemoryRegion net_rx_client0_free(0x3_000);
+MemoryRegion net_rx_client0_active(0x3_000);
+
+// RX DMA buffer pool for client0 (copied data)
+MemoryRegion net_rx_data_client0(0x100_000);
+
+// TX queues: net_virt_tx ↔ client0
+MemoryRegion net_tx_client0_free(0x3_000);
+MemoryRegion net_tx_client0_active(0x3_000);
+
+// TX DMA buffer pool for client0 (physical 0x5fdf0000)
+MemoryRegion net_tx_data_client0(0x100_000, , 0x5fdf0000);
+
+// RX queues: net_virt_rx ↔ client1_net_copier
+MemoryRegion net_rx_copy1_free(0x3_000);
+MemoryRegion net_rx_copy1_active(0x3_000);
+
+// RX queues: client1_net_copier ↔ client1
+MemoryRegion net_rx_client1_free(0x3_000);
+MemoryRegion net_rx_client1_active(0x3_000);
+
+// RX DMA buffer pool for client1 (copied data)
+MemoryRegion net_rx_data_client1(0x100_000);
+
+// TX queues: net_virt_tx ↔ client1
+MemoryRegion net_tx_client1_free(0x3_000);
+MemoryRegion net_tx_client1_active(0x3_000);
+
+// TX DMA buffer pool for client1 (physical 0x5fcf0000)
+MemoryRegion net_tx_data_client1(0x100_000, , 0x5fcf0000);
+
+// lwIP shared config regions (one per client)
+MemoryRegion lib_sddf_lwip_client0(0xe_000);
+MemoryRegion lib_sddf_lwip_client1(0xe_000);
+
+// ── Benchmark subsystem ───────────────────────────────────────────────────────
+
+// CPU cycle counter page shared between bench_idle0 and bench0/client0
+MemoryRegion cycle_counters0(0x1_000);
+
+// ── Protection domains ────────────────────────────────────────────────────────
+
+// serial_driver: PL011 UART driver; IRQ 33 (level-triggered)
+ProtectionDomain serial_driver(100, 33);
+
+// serial_virt_tx: serial TX virtualiser (multiplexes serial_driver among clients)
+ProtectionDomain serial_virt_tx(99);
+
+// ethernet_driver: VirtIO NIC driver; IRQ 48 (edge-triggered); budget 100 µs / period 400 µs
+ProtectionDomain ethernet_driver(101, 48, 100, 400);
+
+// net_virt_rx: network RX virtualiser (distributes received packets to copiers)
+ProtectionDomain net_virt_rx(99);
+
+// net_virt_tx: network TX virtualiser (collects TX packets from clients)
+// Note: reference SDF uses budget=20000 µs
+ProtectionDomain net_virt_tx(100, , 20000);
+
+// client0_net_copier: copies RX packets from driver DMA pool into client0's pool
+// Note: reference SDF uses budget=20000 µs
+ProtectionDomain client0_net_copier(98, , 20000);
+
+// client1_net_copier: copies RX packets from driver DMA pool into client1's pool
+ProtectionDomain client1_net_copier(98);
+
+// client0: echo server client 0 (lwIP stack, UDP/TCP echo); budget=20000 µs
+// Also acts as the benchmarking client (has cycle_counters0 and bench channels)
+ProtectionDomain client0(97, , 20000);
+
+// client1: echo server client 1 (lwIP stack, UDP/TCP echo); budget=20000 µs
+ProtectionDomain client1(97, , 20000);
+
+// timer_driver: ARM timer driver; IRQ 30 (level-triggered)
+// Note: reference SDF marks this as `passive`; not yet supported in Fiducia.
+ProtectionDomain timer_driver(102, 30);
+
+// bench0: benchmark coordination PD (priority 254 — highest in system)
+ProtectionDomain bench0(254);
+
+// bench_idle0: idle thread for CPU utilisation measurement (priority 1 — lowest)
+ProtectionDomain bench_idle0(1);
+
+// ── Channels ──────────────────────────────────────────────────────────────────
+
+// Benchmarking channels
+Chan ch_idle_bench    = bench_idle0 <-> bench0;
+Chan ch_client0_bench_start = client0 <-> bench0;
+// Note: reference SDF has a second client0↔bench0 channel for stop; modelled as separate
+Chan ch_client0_bench_stop  = client0 <-> bench0;
+
+// Serial subsystem channels
+Chan ch_serial_drv_virt   = serial_driver  <-> serial_virt_tx;
+Chan ch_serial_virt_c0    = serial_virt_tx <-> client0;
+Chan ch_serial_virt_c1    = serial_virt_tx <-> client1;
+Chan ch_serial_virt_bench = serial_virt_tx <-> bench0;
+
+// Ethernet driver ↔ virtualisers
+Chan ch_eth_virt_rx = ethernet_driver <-> net_virt_rx;
+Chan ch_eth_virt_tx = ethernet_driver <-> net_virt_tx;
+
+// RX path: net_virt_rx → copiers → clients
+Chan ch_virt_rx_copy0  = net_virt_rx        <-> client0_net_copier;
+Chan ch_copy0_client0  = client0_net_copier <-> client0;
+Chan ch_virt_rx_copy1  = net_virt_rx        <-> client1_net_copier;
+Chan ch_copy1_client1  = client1_net_copier <-> client1;
+
+// TX path: net_virt_tx ↔ clients
+Chan ch_virt_tx_client0 = net_virt_tx <-> client0;
+Chan ch_virt_tx_client1 = net_virt_tx <-> client1;
+
+// Timer channels (protected procedure call in reference; modelled as async here)
+Chan ch_timer_client0 = timer_driver <-> client0;
+Chan ch_timer_client1 = timer_driver <-> client1;
+
+System = serial_driver ||| serial_virt_tx
+     ||| ethernet_driver ||| net_virt_rx ||| net_virt_tx
+     ||| client0_net_copier ||| client1_net_copier
+     ||| client0 ||| client1
+     ||| timer_driver
+     ||| bench0 ||| bench_idle0;

@@ -1,17 +1,30 @@
-// client0.fi — echo server client 0
+// client0.fi — Echo server client 0
 //
-// Receives packets from copy0, echoes them back via the TX path.
+// Runs a lwIP IP stack, performs DHCP, and echoes UDP/TCP traffic.
+// Also acts as the benchmarking client: has access to cycle_counters0
+// and channels to bench0 for start/stop coordination.
+// Budget 20000 µs.
 
-// RX rings shared with copy0
-Mapping ring_rx_free(rx_free_client0, 0x5_00c_000, "rw");
-Mapping ring_rx_active(rx_active_client0, 0x5_00d_000, "rw");
+// CPU cycle counters (read-only; written by bench_idle0)
+Mapping cycle_ctr(cycle_counters0, 0x20000000, "r");
 
-// TX rings shared with copy0
-Mapping ring_tx_free(tx_free_client0, 0x5_010_000, "rw");
-Mapping ring_tx_active(tx_active_client0, 0x5_011_000, "rw");
+// Serial TX queue/data (shared with serial_virt_tx)
+Mapping serial_q(serial_q_tx_client0, 0x20001000, "rw");
+Mapping serial_data(serial_data_tx_client0, 0x20002000, "rw");
 
-// DMA pool for received packet data (read-only — data was copied here by copy0)
-Mapping dma_rx(shared_dma_copy0, 0x4_200_000, "r", true);
+// RX queues shared with client0_net_copier
+Mapping rx_copy_free(net_rx_client0_free, 0x20012000, "rw");
+Mapping rx_copy_active(net_rx_client0_active, 0x20015000, "rw");
 
-// DMA pool for transmitted packet data (echoed packets)
-Mapping dma_tx(shared_dma_tx_client0, 0x4_600_000, "rw", true);
+// RX DMA buffer — packet data copied here by client0_net_copier
+Mapping rx_data(net_rx_data_client0, 0x20018000, "rw");
+
+// TX queues shared with net_virt_tx
+Mapping tx_virt_free(net_tx_client0_free, 0x20118000, "rw");
+Mapping tx_virt_active(net_tx_client0_active, 0x2011b000, "rw");
+
+// TX DMA buffer — echoed packet data written here by client0
+Mapping tx_data(net_tx_data_client0, 0x2011e000, "rw");
+
+// lwIP shared config/state region
+Mapping lwip_cfg(lib_sddf_lwip_client0, 0x2021e000, "rw");

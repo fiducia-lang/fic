@@ -1,0 +1,18 @@
+// net_virt_tx.fi — Network TX virtualiser
+//
+// Collects TX packets submitted by client0 and client1 and forwards
+// them to ethernet_driver. Budget 20000 µs.
+
+// Driver-side TX queues (shared with ethernet_driver)
+Mapping tx_drv_free(net_tx_drv_free, 0x20000000, "rw");
+Mapping tx_drv_active(net_tx_drv_active, 0x20005000, "rw");
+
+// Client0 TX queues and data buffer (read-only — client owns the data)
+Mapping tx_client0_free(net_tx_client0_free, 0x2000a000, "rw");
+Mapping tx_client0_active(net_tx_client0_active, 0x2000d000, "rw");
+Mapping tx_data_client0(net_tx_data_client0, 0x20010000, "r");
+
+// Client1 TX queues and data buffer (read-only)
+Mapping tx_client1_free(net_tx_client1_free, 0x20110000, "rw");
+Mapping tx_client1_active(net_tx_client1_active, 0x20113000, "rw");
+Mapping tx_data_client1(net_tx_data_client1, 0x20116000, "r");

@@ -1,0 +1,11 @@
+// serial_driver.fi — PL011 UART driver
+//
+// Handles IRQ 33 (level-triggered). Maps UART MMIO registers and the
+// shared queue/data buffers toward serial_virt_tx.
+
+// PL011 UART MMIO registers (device memory, uncached)
+Mapping serial_regs_map(serial_regs, 0x20000000, "rw", false);
+
+// Queue and data buffers shared with serial_virt_tx
+Mapping q_to_virt(serial_q_drv_tx, 0x20001000, "rw");
+Mapping data_to_virt(serial_data_drv_tx, 0x20002000, "rw");

@@ -1,0 +1,12 @@
+// bench0.fi — Benchmark coordination PD
+//
+// Priority 254 (highest in the system). Coordinates benchmarking:
+// resets PMU counters and kernel utilisation stats on start/stop signals
+// from client0, and prints results over serial.
+//
+// The reference SDF nests all other PDs inside bench0 as a parent domain.
+// Fiducia uses a flat composition; nesting is a future language extension.
+
+// Serial TX queue/data (shared with serial_virt_tx)
+Mapping serial_q(serial_q_tx_bench0, 0x20000000, "rw");
+Mapping serial_data(serial_data_tx_bench0, 0x20001000, "rw");

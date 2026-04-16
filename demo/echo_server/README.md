@@ -41,11 +41,24 @@ The Makefile exposes two useful targets:
 | `make` (default) | Build `build/loader.img` |
 | `make qemu` | Build (if needed) then launch QEMU |
 
+The default toolchain is `clang` (requires `ld.lld` and friends from LLVM).
+If you are using the ARM GNU toolchain instead, pass `TOOLCHAIN=gcc` and
+ensure the toolchain `bin/` directory is on your `PATH`:
+
 ```sh
+# with LLVM/clang toolchain (default)
 make -C examples/echo_server \
     MICROKIT_BOARD=qemu_virt_aarch64 \
     MICROKIT_SDK=<path/to/microkit-sdk-2.2.0> \
     MICROKIT_CONFIG=debug
+
+# with ARM GNU toolchain
+PATH="<path/to/arm-gnu-toolchain>/bin:$PATH" \
+make -C examples/echo_server \
+    MICROKIT_BOARD=qemu_virt_aarch64 \
+    MICROKIT_SDK=<path/to/microkit-sdk-2.2.0> \
+    MICROKIT_CONFIG=debug \
+    TOOLCHAIN=gcc
 ```
 
 The image is written to `examples/echo_server/build/loader.img`.
@@ -53,10 +66,19 @@ The image is written to `examples/echo_server/build/loader.img`.
 ### Run in QEMU
 
 ```sh
+# with LLVM/clang toolchain (default)
 make -C examples/echo_server qemu \
     MICROKIT_BOARD=qemu_virt_aarch64 \
     MICROKIT_SDK=<path/to/microkit-sdk-2.2.0> \
     MICROKIT_CONFIG=debug
+
+# with ARM GNU toolchain
+PATH="<path/to/arm-gnu-toolchain>/bin:$PATH" \
+make -C examples/echo_server qemu \
+    MICROKIT_BOARD=qemu_virt_aarch64 \
+    MICROKIT_SDK=<path/to/microkit-sdk-2.2.0> \
+    MICROKIT_CONFIG=debug \
+    TOOLCHAIN=gcc
 ```
 
 Wait for the DHCP messages:

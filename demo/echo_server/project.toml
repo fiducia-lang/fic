@@ -1,0 +1,28 @@
+# Fiducia project manifest for the echo server demo.
+# Run with: fire demo/echo_server/
+
+[project]
+name = "echo_server"
+# Source directory containing echo_server.fis and the .fi / .c files.
+src = "."
+
+[target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+
+[run]
+mode = "qemu"
+
+[qemu]
+# Full argument list for qemu-system-aarch64.
+# {img} is substituted with the absolute path to the built .img file.
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+    "-netdev",  "user,id=mynet0",
+    "-device",  "virtio-net-device,netdev=mynet0,mac=52:55:00:d1:55:01",
+]

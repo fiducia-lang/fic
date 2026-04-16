@@ -32,7 +32,7 @@
 //!
 //! # Stub-Neighbour Decomposition
 //!
-//! The generated model includes every component from the CoreFi description.
+//! The generated model includes every component from the `CoreFi` description.
 //! For per-component deadlock verification (matching the Spin baseline), extract
 //! a slice manually: keep one real component and replace neighbours with
 //! non-deterministic stubs that non-det enqueue/dequeue packets.  This mirrors
@@ -78,9 +78,9 @@ fn san(s: &str) -> String {
 /// Each SDF channel produces two directed rings (A→B and B→A) and the
 /// associated notification and want-notify boolean variables.
 struct ChanVars {
-    /// Sanitised PD name for end_a.
+    /// Sanitised PD name for `end_a`.
     a: String,
-    /// Sanitised PD name for end_b.
+    /// Sanitised PD name for `end_b`.
     b: String,
 }
 
@@ -101,11 +101,11 @@ impl ChanVars {
     fn notif_ba(&self) -> String {
         format!("notif_{}_{}", self.b, self.a)
     }
-    /// B wants A to notify it when ring_AB becomes non-empty.
+    /// B wants A to notify it when `ring_AB` becomes non-empty.
     fn want_b_from_a(&self) -> String {
         format!("want_{}_from_{}", self.b, self.a)
     }
-    /// A wants B to notify it when ring_BA becomes non-empty.
+    /// A wants B to notify it when `ring_BA` becomes non-empty.
     fn want_a_from_b(&self) -> String {
         format!("want_{}_from_{}", self.a, self.b)
     }
@@ -335,22 +335,28 @@ fn write_global_decl(
 /// Write the five-state sDDF protocol template for a single PD.
 ///
 /// States:
-/// - **Idle** (id0): sleeping; wakes on any incoming notification
-/// - **Processing** (id1): drains all input rings, fills all output rings (atomic step)
-/// - **Notify** (id2): sends pending notifications to downstream peers
-/// - **Register** (id3): sets `want_notify` on all input channels
-/// - **DoubleCheck** (id4): verifies all inputs are still empty before sleeping
+/// - **Idle** (`id0`): sleeping; wakes on any incoming notification
+/// - **Processing** (`id1`): drains all input rings, fills all output rings (atomic step)
+/// - **Notify** (`id2`): sends pending notifications to downstream peers
+/// - **Register** (`id3`): sets `want_notify` on all input channels
+/// - **`DoubleCheck`** (`id4`): verifies all inputs are still empty before sleeping
 fn write_pd_template(out: &mut String, name: &str, conn: &PdConn) {
-    let tname = format!("T_{name}");
-
     writeln!(out, "  <template>").ok();
-    writeln!(out, "    <name x=\"5\" y=\"5\">{tname}</name>").ok();
+    writeln!(out, "    <name x=\"5\" y=\"5\">T_{name}</name>").ok();
     writeln!(out, "    <declaration>// PD: {name}</declaration>").ok();
+    write_pd_locations(out);
+    out.push_str("    <init ref=\"id0\"/>\n");
+    write_idle_transitions(out, name, conn);
+    write_processing_notify_transitions(out, conn);
+    write_register_doublecheck_transitions(out, conn);
+    out.push_str("  </template>\n\n");
+}
 
-    // ── Locations ──
-    // Layout: Idle(-300,0) Processing(0,0) Notify(300,0)
-    //         DoubleCheck(-300,200) Register(0,200)
-
+/// Emit the five fixed locations for a PD template.
+///
+/// Layout (x, y): `Idle`(-300, 0), `Processing`(0, 0), `Notify`(300, 0),
+/// `Register`(0, 200), `DoubleCheck`(-300, 200).
+fn write_pd_locations(out: &mut String) {
     out.push_str("    <location id=\"id0\" x=\"-300\" y=\"0\">\n");
     out.push_str("      <name x=\"-340\" y=\"-16\">Idle</name>\n");
     out.push_str("    </location>\n");
@@ -373,15 +379,15 @@ fn write_pd_template(out: &mut String, name: &str, conn: &PdConn) {
     out.push_str("      <name x=\"-340\" y=\"184\">DoubleCheck</name>\n");
     out.push_str("      <urgent/>\n");
     out.push_str("    </location>\n");
+}
 
-    out.push_str("    <init ref=\"id0\"/>\n");
+/// Emit Idle → Processing transitions (hardware IRQ + one per input channel).
+///
+/// If the PD has no connections and no IRQ a fallback unconditional transition
+/// is added so the template is always well-formed.
+fn write_idle_transitions(out: &mut String, name: &str, conn: &PdConn) {
+    let mut written = false;
 
-    // ── Transitions ──
-
-    // ── Idle → Processing (one per input notification + hw IRQ if applicable) ──
-    let mut idle_transitions_written = false;
-
-    // Hardware IRQ wake-up
     if conn.has_irq {
         out.push_str("    <transition>\n");
         out.push_str("      <source ref=\"id0\"/>\n");
@@ -397,66 +403,72 @@ fn write_pd_template(out: &mut String, name: &str, conn: &PdConn) {
         )
         .ok();
         out.push_str("    </transition>\n");
-        idle_transitions_written = true;
+        written = true;
     }
 
-    // Channel notification wake-ups
     for entry in &conn.channels {
         let notif = &entry.notif_in;
         out.push_str("    <transition>\n");
         out.push_str("      <source ref=\"id0\"/>\n");
         out.push_str("      <target ref=\"id1\"/>\n");
-        writeln!(out, "      <label kind=\"guard\" x=\"-200\" y=\"-30\">{notif}</label>").ok();
+        writeln!(
+            out,
+            "      <label kind=\"guard\" x=\"-200\" y=\"-30\">{notif}</label>"
+        )
+        .ok();
         writeln!(
             out,
             "      <label kind=\"assignment\" x=\"-200\" y=\"-14\">{notif} = false</label>"
         )
         .ok();
         out.push_str("    </transition>\n");
-        idle_transitions_written = true;
+        written = true;
     }
 
-    // If no connections and no IRQ, add a self-loop so the PD doesn't deadlock trivially
-    if !idle_transitions_written {
+    if !written {
         out.push_str("    <transition>\n");
         out.push_str("      <source ref=\"id0\"/>\n");
         out.push_str("      <target ref=\"id1\"/>\n");
         out.push_str("    </transition>\n");
     }
+}
 
-    // ── Processing → Notify (atomic step: drain inputs, fill outputs) ──
-    {
-        // Build the assignment string: set all input rings to false (drained),
-        // set all output rings to true (filled, i.e. produced something).
-        let mut updates: Vec<String> = Vec::new();
-        for entry in &conn.channels {
-            updates.push(format!("{} = false", entry.ring_in));
-            updates.push(format!("{} = true", entry.ring_out));
-        }
-        let update_str = updates.join(", ");
+/// Emit Processing → Notify and the Notify → {Notify, Register} transitions.
+///
+/// Processing atomically drains all input rings and fills all output rings.
+/// Notify self-loops send pending notifications to downstream peers.
+fn write_processing_notify_transitions(out: &mut String, conn: &PdConn) {
+    // Processing → Notify
+    let update_str = conn
+        .channels
+        .iter()
+        .flat_map(|e| {
+            [
+                format!("{} = false", e.ring_in),
+                format!("{} = true", e.ring_out),
+            ]
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
 
-        out.push_str("    <transition>\n");
-        out.push_str("      <source ref=\"id1\"/>\n");
-        out.push_str("      <target ref=\"id2\"/>\n");
-        if !update_str.is_empty() {
-            writeln!(
-                out,
-                "      <label kind=\"assignment\" x=\"50\" y=\"-14\">{update_str}</label>"
-            )
-            .ok();
-        }
-        out.push_str("    </transition>\n");
+    out.push_str("    <transition>\n");
+    out.push_str("      <source ref=\"id1\"/>\n");
+    out.push_str("      <target ref=\"id2\"/>\n");
+    if !update_str.is_empty() {
+        writeln!(
+            out,
+            "      <label kind=\"assignment\" x=\"50\" y=\"-14\">{update_str}</label>"
+        )
+        .ok();
     }
+    out.push_str("    </transition>\n");
 
-    // ── Notify → Notify self-loops (one per output channel needing notification) ──
+    // Notify → Notify self-loops (one per output channel with pending notification)
     for entry in &conn.channels {
-        let want = &entry.want_peer;
-        let notif_out = &entry.notif_out;
-        let ring_out = &entry.ring_out;
+        let (want, notif_out, ring_out) = (&entry.want_peer, &entry.notif_out, &entry.ring_out);
         out.push_str("    <transition>\n");
         out.push_str("      <source ref=\"id2\"/>\n");
         out.push_str("      <target ref=\"id2\"/>\n");
-        // Guard: peer wants notification AND we have output for them
         writeln!(
             out,
             "      <label kind=\"guard\" x=\"340\" y=\"-16\">{want} &amp;&amp; {ring_out}</label>"
@@ -470,118 +482,107 @@ fn write_pd_template(out: &mut String, name: &str, conn: &PdConn) {
         out.push_str("    </transition>\n");
     }
 
-    // ── Notify → Register (when no peers need notification) ──
-    {
-        let no_notify_guard = if conn.channels.is_empty() {
-            String::new()
-        } else {
-            conn.channels
-                .iter()
-                .map(|e| format!("!{} || !{}", e.want_peer, e.ring_out))
-                .collect::<Vec<_>>()
-                .join(" &amp;&amp;\n               ")
-        };
-
-        out.push_str("    <transition>\n");
-        out.push_str("      <source ref=\"id2\"/>\n");
-        out.push_str("      <target ref=\"id3\"/>\n");
-        if !no_notify_guard.is_empty() {
-            writeln!(
-                out,
-                "      <label kind=\"guard\" x=\"160\" y=\"80\">{no_notify_guard}</label>"
-            )
-            .ok();
-        }
-        out.push_str("    </transition>\n");
-    }
-
-    // ── Register → DoubleCheck (set all want_notify_self flags) ──
-    {
-        let mut updates: Vec<String> = Vec::new();
-        for entry in &conn.channels {
-            updates.push(format!("{} = true", entry.want_self));
-        }
-        let update_str = updates.join(", ");
-
-        out.push_str("    <transition>\n");
-        out.push_str("      <source ref=\"id3\"/>\n");
-        out.push_str("      <target ref=\"id4\"/>\n");
-        if !update_str.is_empty() {
-            writeln!(
-                out,
-                "      <label kind=\"assignment\" x=\"-200\" y=\"216\">{update_str}</label>"
-            )
-            .ok();
-        }
-        out.push_str("    </transition>\n");
-    }
-
-    // ── DoubleCheck → Idle (all inputs still empty) ──
-    {
-        let guard = if conn.channels.is_empty() {
-            "true".to_string()
-        } else {
-            conn.channels
-                .iter()
-                .map(|e| format!("!{}", e.ring_in))
-                .collect::<Vec<_>>()
-                .join(" &amp;&amp; ")
-        };
-
-        out.push_str("    <transition>\n");
-        out.push_str("      <source ref=\"id4\"/>\n");
-        out.push_str("      <target ref=\"id0\"/>\n");
+    // Notify → Register (all peers notified)
+    let no_notify = if conn.channels.is_empty() {
+        String::new()
+    } else {
+        conn.channels
+            .iter()
+            .map(|e| format!("!{} || !{}", e.want_peer, e.ring_out))
+            .collect::<Vec<_>>()
+            .join(" &amp;&amp;\n               ")
+    };
+    out.push_str("    <transition>\n");
+    out.push_str("      <source ref=\"id2\"/>\n");
+    out.push_str("      <target ref=\"id3\"/>\n");
+    if !no_notify.is_empty() {
         writeln!(
             out,
-            "      <label kind=\"guard\" x=\"-350\" y=\"80\">{guard}</label>"
+            "      <label kind=\"guard\" x=\"160\" y=\"80\">{no_notify}</label>"
         )
         .ok();
-        out.push_str("    </transition>\n");
     }
+    out.push_str("    </transition>\n");
+}
 
-    // ── DoubleCheck → Processing (some input became non-empty during registration) ──
-    {
-        let guard = if conn.channels.is_empty() {
-            "false".to_string()
-        } else {
-            conn.channels
-                .iter()
-                .map(|e| e.ring_in.as_str())
-                .collect::<Vec<_>>()
-                .join(" || ")
-        };
-
-        // Also clear the want_self flags we just set (we're going to process directly)
-        let mut updates: Vec<String> = Vec::new();
-        for entry in &conn.channels {
-            updates.push(format!("{} = false", entry.want_self));
-        }
-        let update_str = updates.join(", ");
-
-        out.push_str("    <transition>\n");
-        out.push_str("      <source ref=\"id4\"/>\n");
-        out.push_str("      <target ref=\"id1\"/>\n");
+/// Emit `Register` → `DoubleCheck` and `DoubleCheck` → {`Idle`, `Processing`} transitions.
+fn write_register_doublecheck_transitions(out: &mut String, conn: &PdConn) {
+    // Register → DoubleCheck (set want_notify flags)
+    let set_want = conn
+        .channels
+        .iter()
+        .map(|e| format!("{} = true", e.want_self))
+        .collect::<Vec<_>>()
+        .join(", ");
+    out.push_str("    <transition>\n");
+    out.push_str("      <source ref=\"id3\"/>\n");
+    out.push_str("      <target ref=\"id4\"/>\n");
+    if !set_want.is_empty() {
         writeln!(
             out,
-            "      <label kind=\"guard\" x=\"-150\" y=\"80\">{guard}</label>"
+            "      <label kind=\"assignment\" x=\"-200\" y=\"216\">{set_want}</label>"
         )
         .ok();
-        if !update_str.is_empty() {
-            writeln!(
-                out,
-                "      <label kind=\"assignment\" x=\"-150\" y=\"96\">{update_str}</label>"
-            )
-            .ok();
-        }
-        out.push_str("    </transition>\n");
     }
+    out.push_str("    </transition>\n");
 
-    out.push_str("  </template>\n\n");
+    // DoubleCheck → Idle (all inputs still empty)
+    let all_empty = if conn.channels.is_empty() {
+        "true".to_string()
+    } else {
+        conn.channels
+            .iter()
+            .map(|e| format!("!{}", e.ring_in))
+            .collect::<Vec<_>>()
+            .join(" &amp;&amp; ")
+    };
+    out.push_str("    <transition>\n");
+    out.push_str("      <source ref=\"id4\"/>\n");
+    out.push_str("      <target ref=\"id0\"/>\n");
+    writeln!(
+        out,
+        "      <label kind=\"guard\" x=\"-350\" y=\"80\">{all_empty}</label>"
+    )
+    .ok();
+    out.push_str("    </transition>\n");
+
+    // DoubleCheck → Processing (some input arrived during registration)
+    let any_full = if conn.channels.is_empty() {
+        "false".to_string()
+    } else {
+        conn.channels
+            .iter()
+            .map(|e| e.ring_in.as_str())
+            .collect::<Vec<_>>()
+            .join(" || ")
+    };
+    let clear_want = conn
+        .channels
+        .iter()
+        .map(|e| format!("{} = false", e.want_self))
+        .collect::<Vec<_>>()
+        .join(", ");
+    out.push_str("    <transition>\n");
+    out.push_str("      <source ref=\"id4\"/>\n");
+    out.push_str("      <target ref=\"id1\"/>\n");
+    writeln!(
+        out,
+        "      <label kind=\"guard\" x=\"-150\" y=\"80\">{any_full}</label>"
+    )
+    .ok();
+    if !clear_want.is_empty() {
+        writeln!(
+            out,
+            "      <label kind=\"assignment\" x=\"-150\" y=\"96\">{clear_want}</label>"
+        )
+        .ok();
+    }
+    out.push_str("    </transition>\n");
 }
 
 /// Write the hardware stub template (non-deterministically fires IRQ).
 ///
-/// The HwStub can always non-deterministically set `hw_notif_<pd>` to true,
+/// The `HwStub` can always non-deterministically set the `hw_notif` parameter to `true`,
 /// modelling a hardware interrupt arriving at any time.  The stub's `Firing`
 /// location is urgent so the notification is delivered immediately.
 fn write_hw_stub_template(out: &mut String) {
@@ -618,11 +619,7 @@ fn write_hw_stub_template(out: &mut String) {
     out.push_str("  </template>\n\n");
 }
 
-fn write_system_decl(
-    out: &mut String,
-    pds: &[crate::sdf::ProtectionDomain],
-    irq_pds: &[&str],
-) {
+fn write_system_decl(out: &mut String, pds: &[crate::sdf::ProtectionDomain], irq_pds: &[&str]) {
     out.push_str("  <system>\n");
     out.push_str("// Instantiate one automaton per protection domain\n");
 
@@ -652,7 +649,9 @@ fn write_queries(out: &mut String) {
     out.push_str("  <queries>\n");
     out.push_str("    <query>\n");
     out.push_str("      <formula>A[] not deadlock</formula>\n");
-    out.push_str("      <comment>Global deadlock freedom: the sDDF signalling protocol must ensure\n");
+    out.push_str(
+        "      <comment>Global deadlock freedom: the sDDF signalling protocol must ensure\n",
+    );
     out.push_str("no state is reachable where all components are blocked waiting for a\n");
     out.push_str("notification that will never arrive.</comment>\n");
     out.push_str("    </query>\n");
@@ -675,10 +674,20 @@ mod tests {
 
     fn make_sdf() -> SDF {
         let mut sdf = SDF::new();
-        sdf.protection_domains
-            .push(ProtectionDomain::new("pd_a".into(), 100, "pd_a.elf".into(), 1000, 1000));
-        sdf.protection_domains
-            .push(ProtectionDomain::new("pd_b".into(), 200, "pd_b.elf".into(), 1000, 1000));
+        sdf.protection_domains.push(ProtectionDomain::new(
+            "pd_a".into(),
+            100,
+            "pd_a.elf".into(),
+            1000,
+            1000,
+        ));
+        sdf.protection_domains.push(ProtectionDomain::new(
+            "pd_b".into(),
+            200,
+            "pd_b.elf".into(),
+            1000,
+            1000,
+        ));
         sdf.channels.push(Channel {
             end_a: ChannelEnd {
                 pd: "pd_a".into(),

@@ -12,11 +12,11 @@ use serde::Serialize;
 
 use fic::dot::write_dot;
 use fic::ir::lower as lower_ir;
-use fic::uppaal::write_uppaal;
 use fic::lower::lower;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::resolve::resolve;
 use fic::typecheck::typecheck;
+use fic::uppaal::write_uppaal;
 use fic::validate::validate;
 use fic::xml::write_system_xml;
 
@@ -175,6 +175,65 @@ fn compile(dir: &Path) -> Result<Fiducia> {
     Ok(fiducia)
 }
 
+fn emit_img(
+    input: &Path,
+    board: &str,
+    build_profile: &str,
+    output: Option<&PathBuf>,
+) -> Result<()> {
+    let sdk_env = std::env::var("MICROKIT_SDK");
+
+    let sdk_dir = match sdk_env {
+        Ok(ref value) => Path::new(value),
+        Err(err) => {
+            println!("Could not read MICROKIT_SDK environment variable: {err}");
+            return Ok(());
+        }
+    };
+
+    if !sdk_dir.exists() {
+        eprintln!(
+            "Error: SDK directory '{}' does not exist.",
+            sdk_dir.display()
+        );
+        std::process::exit(1);
+    }
+    let config =
+        Config::from_board_profile(&board.to_string(), &build_profile.to_string(), sdk_dir);
+    let fiducia = compile(input)?;
+    let out = output_path(input, "img", output);
+
+    let mut system = lower(config.as_ref().unwrap(), &fiducia);
+    let build_path = input.join("build");
+    if !build_path.exists() {
+        fs::create_dir(&build_path).unwrap();
+    }
+
+    let board_s = board.to_string();
+    let profile_s = build_profile.to_string();
+    for pd in system.protection_domains.as_slice() {
+        compile_c_file(
+            input.join(format!("{}.c", pd.name)).as_path(),
+            &board_s,
+            &profile_s,
+        )?;
+    }
+    let search_paths = vec![input.join("build")];
+    generate_image(
+        config.as_ref().unwrap(),
+        &board_s,
+        &profile_s,
+        &mut system,
+        search_paths,
+        &out.to_string_lossy().to_string(),
+        &input
+            .join("build")
+            .join("report.txt")
+            .to_string_lossy()
+            .to_string(),
+    )
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -231,57 +290,11 @@ fn main() -> Result<()> {
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
         }
         Some("img") => {
-            let sdk_env = std::env::var("MICROKIT_SDK");
-
-            let sdk_dir = match sdk_env {
-                Ok(ref value) => Path::new(value),
-                Err(err) => {
-                    println!("Could not read MICROKIT_SDK environment variable: {err}");
-                    return Ok(());
-                }
-            };
-
-            if !sdk_dir.exists() {
-                eprintln!(
-                    "Error: SDK directory '{}' does not exist.",
-                    sdk_dir.display()
-                );
-                std::process::exit(1);
-            }
-            let config = Config::from_board_profile(
-                cli.board.as_ref().unwrap(),
-                cli.build_profile.as_ref().unwrap(),
-                sdk_dir,
-            );
-            let fiducia = compile(input)?;
-            let out = output_path(input, "img", cli.output.as_ref());
-
-            let mut system = lower(config.as_ref().unwrap(), &fiducia);
-            let build_path = input.join("build");
-            if !build_path.exists() {
-                fs::create_dir(&build_path).unwrap();
-            }
-
-            for pd in system.protection_domains.as_slice() {
-                compile_c_file(
-                    input.join(format!("{}.c", pd.name)).as_path(),
-                    cli.board.as_ref().unwrap(),
-                    cli.build_profile.as_ref().unwrap(),
-                )?;
-            }
-            let search_paths = vec![input.join("build")];
-            generate_image(
-                config.as_ref().unwrap(),
+            emit_img(
+                input,
                 &cli.board.unwrap(),
                 &cli.build_profile.unwrap(),
-                &mut system,
-                search_paths,
-                &out.to_string_lossy().to_string(),
-                &input
-                    .join("build")
-                    .join("report.txt")
-                    .to_string_lossy()
-                    .to_string(),
+                cli.output.as_ref(),
             )?;
         }
         None => {

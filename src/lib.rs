@@ -105,6 +105,7 @@ pub mod compile;
 pub mod config;
 
 pub mod dot;
+pub mod eval;
 pub mod error;
 pub mod ir;
 pub mod lower;

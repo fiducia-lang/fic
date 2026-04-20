@@ -18,7 +18,7 @@ Closes #
 
 <!-- Highlight areas that need close attention, design decisions made, or anything you are unsure about -->
 
-## Performance Regression
+## Performance Regression (Will be completed by CI action, but feel free to run locally)
 
 <!-- Delete this section for trivial changes -->
 

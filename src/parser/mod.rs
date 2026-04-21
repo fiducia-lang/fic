@@ -33,6 +33,7 @@
 
 pub mod allocator;
 pub mod ast;
+pub mod channel;
 pub mod datatypes;
 pub mod expr;
 pub mod infoflow;
@@ -45,6 +46,8 @@ pub use ast::{
     ChannelDecl, ChannelKind, Declaration, Fiducia, Import, MappingDecl, MemoryRegionDecl,
     PdProgram, Program, ProtectionDomainDecl, System, SystemDecl,
 };
+// Re-export channel parsers
+pub use channel::channel_decl;
 // Re-export data types
 pub use datatypes::{Address, PageSize, Permission};
 // Re-export SecurityLabel type

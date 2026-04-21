@@ -105,8 +105,8 @@ pub mod compile;
 pub mod config;
 
 pub mod dot;
-pub mod eval;
 pub mod error;
+pub mod eval;
 pub mod ir;
 pub mod lower;
 #[cfg(feature = "lsp")]

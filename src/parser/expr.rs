@@ -25,12 +25,12 @@ pub enum Expr {
 // TODO: define AExpr
 #[derive(Debug, Clone, PartialEq)]
 pub struct AExpr; // using struct to make rustc happy, replace with enum when ready
-/* pub enum AExpr{
-    /// Integer literal, example `42`  
-    /// Varibale, example `x`
-    /// negation, example `-x` 
-    /// binary operation, example `x + 1`
-} */
+                  /* pub enum AExpr{
+                      /// Integer literal, example `42`
+                      /// Varibale, example `x`
+                      /// negation, example `-x`
+                      /// binary operation, example `x + 1`
+                  } */
 
 // TODO: define LExpr
 #[derive(Debug, Clone, PartialEq)]

@@ -33,8 +33,8 @@
 
 pub mod allocator;
 pub mod ast;
-pub mod expr;
 pub mod datatypes;
+pub mod expr;
 pub mod infoflow;
 pub mod lexer;
 pub mod program;

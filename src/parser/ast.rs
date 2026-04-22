@@ -170,7 +170,7 @@ pub struct ChannelDecl {
     /// Byte offset of `pd_b` identifier in the source.
     pub pd_b_offset: usize,
     /// Optional channel buffer name (for async channels) with optional payload format.
-    pub buffer: Option<(String, Option<String>)>,
+    pub buffer: Option<(String, Option<Type>)>,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
 }

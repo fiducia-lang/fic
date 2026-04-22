@@ -2,6 +2,8 @@ use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
+use crate::parser::types::parse_types;
+
 use super::ast::{ChannelDecl, ChannelKind};
 use super::lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 
@@ -73,7 +75,7 @@ fn async_channel_decl<'i>(
                 pd_b: cut_err(identifier)
                     .context(StrContext::Label("second protection domain")),
                 _: ws,
-                buffer: opt(preceded((reserved(keyword::VIA),ws), (identifier, opt(delimited(('<',ws), identifier, (ws, '>'))))))
+                buffer: opt(preceded((reserved(keyword::VIA),ws), (identifier, opt(delimited(('<',ws), parse_types, (ws, '>'))))))
                     .context(StrContext::Label("channel buffer with optional payload format")),
                 _: opt((";", ws)),
                 span: "".value(0..0usize),
@@ -86,7 +88,7 @@ fn async_channel_decl<'i>(
 }
 
 /// Parse any channel declaration (dispatches to sync or async).
-pub fn channel_decl<'i>(
+pub fn parse_channel<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
     move |input: &mut &'i str| {
@@ -151,11 +153,11 @@ mod tests {
         let mut s = sync_input;
         let mut a = async_input;
         assert_eq!(
-            channel_decl(sync_input)(&mut s).unwrap().kind,
+            parse_channel(sync_input)(&mut s).unwrap().kind,
             ChannelKind::SyncUni
         );
         assert_eq!(
-            channel_decl(async_input)(&mut a).unwrap().kind,
+            parse_channel(async_input)(&mut a).unwrap().kind,
             ChannelKind::AsyncBi
         );
     }

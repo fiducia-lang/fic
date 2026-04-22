@@ -26,7 +26,7 @@ use winnow::prelude::*;
 
 use crate::error::Diagnostic;
 
-use super::channel::channel_decl;
+use super::channel::parse_channel;
 use super::infoflow::{security_label, SecurityLabel};
 use super::types::{Address, PageSize};
 
@@ -146,7 +146,7 @@ fn declaration<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<D
             alt((
                 memory_region_decl(full_input).map(Declaration::MemoryRegion),
                 protection_domain_decl(full_input).map(Declaration::ProtectionDomain),
-                channel_decl(full_input).map(Declaration::Channel),
+                parse_channel(full_input).map(Declaration::Channel),
                 system_decl(full_input).map(Declaration::System),
             ))
             .context(StrContext::Label("declaration")),

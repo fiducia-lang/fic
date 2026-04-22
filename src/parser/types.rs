@@ -57,6 +57,11 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::fmt::{self, Display, Formatter};
+use winnow::combinator::alt;
+use winnow::error::StrContext;
+use winnow::Parser;
+
+use super::lexer::{keyword, reserved, PResult};
 
 // ============================================================================
 // Address Type
@@ -313,7 +318,7 @@ impl From<Address> for u64 {
 }
 
 // ============================================================================
-// Data Types
+// Variable Types
 // ============================================================================
 
 /// A primitive type in Fiducia.
@@ -425,4 +430,35 @@ impl Display for Type {
             Type::Struct(name) => write!(f, "{name}"),
         }
     }
+}
+
+pub fn parse_types<'i>(input: &mut &'i str) -> PResult<Type> {
+    // Primitive types
+    let val_type = alt((
+        alt((
+            reserved(keyword::INT).value(Type::Primitive(PrimitiveType::Int)),
+            reserved(keyword::INT8).value(Type::Primitive(PrimitiveType::Int8)),
+            reserved(keyword::INT16).value(Type::Primitive(PrimitiveType::Int16)),
+            reserved(keyword::INT32).value(Type::Primitive(PrimitiveType::Int32)),
+            reserved(keyword::INT64).value(Type::Primitive(PrimitiveType::Int64)),
+        ))
+        .context(StrContext::Label("int type")),
+        alt((
+            reserved(keyword::UINT).value(Type::Primitive(PrimitiveType::UInt)),
+            reserved(keyword::UINT8).value(Type::Primitive(PrimitiveType::UInt8)),
+            reserved(keyword::UINT16).value(Type::Primitive(PrimitiveType::UInt16)),
+            reserved(keyword::UINT32).value(Type::Primitive(PrimitiveType::UInt32)),
+            reserved(keyword::UINT64).value(Type::Primitive(PrimitiveType::UInt64)),
+        ))
+        .context(StrContext::Label("uint type")),
+        reserved(keyword::BOOL)
+            .value(Type::Primitive(PrimitiveType::Bool))
+            .context(StrContext::Label("bool type")),
+        //TODO: pointer type, reserved(keyword::VOID).value(Type::Primitive(PrimitiveType::Void)),
+        // TODO: Struct type: any identifier not matching a primitive
+        //cut_err(identifier).context(StrContext::Label("struct type name")).map(Type::Struct),
+    ))
+    .parse_next(input)?;
+
+    Ok(val_type)
 }

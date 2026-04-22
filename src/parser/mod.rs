@@ -34,12 +34,12 @@
 pub mod allocator;
 pub mod ast;
 pub mod channel;
-pub mod types;
 pub mod expr;
 pub mod infoflow;
 pub mod lexer;
 pub mod program;
 pub mod system;
+pub mod types;
 
 // Re-export commonly used types
 pub use ast::{

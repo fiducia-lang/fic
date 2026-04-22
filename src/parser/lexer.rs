@@ -122,7 +122,7 @@ pub mod keyword {
 // ============================================================================
 
 /// Operator and punctuation symbol constants.
-pub mod ops {
+pub mod symbol {
     // Pointers and References
     /// Struct field access: `.`
     pub const STRUCT_FIELD_ACCESS: &str = ".";
@@ -519,7 +519,7 @@ mod tests {
     fn test_reserved_symbol() {
         let mut input = "<-> rest";
         assert_eq!(
-            reserved(ops::CHANNEL_BI).parse_next(&mut input).unwrap(),
+            reserved(symbol::CHANNEL_BI).parse_next(&mut input).unwrap(),
             "<->"
         );
         assert_eq!(input, " rest");

@@ -27,12 +27,12 @@ use winnow::prelude::*;
 use crate::error::Diagnostic;
 
 use super::channel::channel_decl;
-use super::types::{Address, PageSize};
 use super::infoflow::{security_label, SecurityLabel};
+use super::types::{Address, PageSize};
 
 use super::ast::{Declaration, MemoryRegionDecl, ProtectionDomainDecl, System, SystemDecl};
 use super::lexer::{
-    hex, identifier, integer_literal, keyword, offset_of, reserved, ops, ws, PResult,
+    hex, identifier, integer_literal, keyword, offset_of, symbol, reserved, ws, PResult,
 };
 
 // ============================================================================
@@ -121,7 +121,7 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
                 _: cut_err('=')
                     .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
                 _: ws,
-                pds: cut_err(separated(1.., (offset_of(full_input), identifier).map(|(off, name)| (name, off)), (ws, reserved(ops::INTERLEAVE), ws)))
+                pds: cut_err(separated(1.., (offset_of(full_input), identifier).map(|(off, name)| (name, off)), (ws, reserved(symbol::INTERLEAVE), ws)))
                     .context(StrContext::Label("system composition")),
                 _: cut_err((ws, ';', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),

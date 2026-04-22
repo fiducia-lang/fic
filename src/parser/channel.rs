@@ -6,8 +6,14 @@ use super::{parse_types, identifier, keyword, offset_of, reserved, symbol, ws, P
 
 use super::ast::{ChannelDecl, ChannelKind};
 
-/// Parse a sync channel declaration (infix only)
-/// 'Sync' 'Chan' ID '=' pdId '-->' pdId ';'?
+/// Parse a sync channel declaration (infix only).
+///
+/// ```text
+/// Sync Chan name = pdA --> pdB;
+/// ```
+///
+/// Sync channels carry synchronous call/reply semantics. Only unidirectional (`-->`) is supported.
+/// The trailing `;` is optional.
 fn sync_channel_decl<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
@@ -43,8 +49,19 @@ fn sync_channel_decl<'i>(
     }
 }
 
-/// Parse an async channel declaration (uni or bidirectional, infix only)
-/// 'Async'? 'Chan' ID '=' pdId ('<->' | '-->') pdId ';'?
+/// Parse an async channel declaration (uni or bidirectional, infix only).
+///
+/// ```text
+/// [Async] Chan name = pdA <-> pdB;                    // bidirectional, signal only
+/// [Async] Chan name = pdA --> pdB;                    // unidirectional, signal only
+/// [Async] Chan name = pdA --> pdB via buf;            // with raw buffer
+/// [Async] Chan name = pdA --> pdB via buf<Type>;      // with typed buffer
+/// ```
+///
+/// The `Async` keyword is optional — `Chan` without `Sync` is always async.
+/// The `via` clause is optional; when present it names the backing [`MemoryRegion`]
+/// and optionally a slot type that partitions the region into typed slots.
+/// The trailing `;` is optional.
 fn async_channel_decl<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
@@ -86,7 +103,7 @@ fn async_channel_decl<'i>(
     }
 }
 
-/// Parse any channel declaration (dispatches to sync or async).
+/// Parse any channel declaration — dispatches to sync or async based on the leading keyword.
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
     move |input: &mut &'i str| {
         alt((

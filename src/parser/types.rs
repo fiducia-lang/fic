@@ -432,6 +432,16 @@ impl Display for Type {
     }
 }
 
+/// Parse a type expression.
+///
+/// Accepts all primitive types (`int`, `uint32`, `bool`, etc.).
+/// User-defined struct types and pointer types (`ptr<T>`) are not yet supported.
+///
+/// ```text
+/// int | int8 | int16 | int32 | int64
+/// uint | uint8 | uint16 | uint32 | uint64
+/// bool
+/// ```
 pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
     // Primitive types
     let val_type = alt((

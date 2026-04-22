@@ -1,9 +1,9 @@
-use winnow::combinator::{alt, cut_err, delimited, opt, seq, preceded};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use super::ast::{ChannelDecl, ChannelKind};
-use super::lexer::{identifier, keyword, offset_of, reserved, ops, ws, PResult};
+use super::lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 
 /// Parse a sync channel declaration (infix only)
 /// 'Sync' 'Chan' ID '=' pdId '-->' pdId ';'?
@@ -12,7 +12,7 @@ fn sync_channel_decl<'i>(
 ) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
     move |input: &mut &'i str| {
         let start = full_input.len() - input.len();
-        let mut decl = seq!{
+        let mut decl = seq! {
             ChannelDecl {
                 kind: "".value(ChannelKind::SyncUni),
                 _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
@@ -25,7 +25,7 @@ fn sync_channel_decl<'i>(
                 pd_a_offset: offset_of(full_input),
                 pd_a: cut_err(identifier)
                     .context(StrContext::Label("source protection domain")),
-                _: cut_err((ws, reserved(ops::CHANNEL_UNI), ws))
+                _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
                 pd_b_offset: offset_of(full_input),
@@ -64,8 +64,8 @@ fn async_channel_decl<'i>(
                 pd_a: cut_err(identifier)
                     .context(StrContext::Label("first protection domain")),
                 kind: cut_err(delimited(ws, alt((
-                    reserved(ops::CHANNEL_BI).value(ChannelKind::AsyncBi),
-                    reserved(ops::CHANNEL_UNI).value(ChannelKind::AsyncUni),
+                    reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
+                    reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
                 )), ws))
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),

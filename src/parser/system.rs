@@ -32,7 +32,7 @@ use super::types::{Address, PageSize};
 
 use super::ast::{Declaration, MemoryRegionDecl, ProtectionDomainDecl, System, SystemDecl};
 use super::lexer::{
-    hex, identifier, integer_literal, keyword, offset_of, symbol, reserved, ws, PResult,
+    hex, identifier, integer_literal, keyword, offset_of, reserved, symbol, ws, PResult,
 };
 
 // ============================================================================

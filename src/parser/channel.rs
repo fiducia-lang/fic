@@ -1,8 +1,13 @@
+//! Channel declaration parsers for the Fiducia language.
+//!
+//! This module parses `Chan`, `Async Chan`, and `Sync Chan` declarations from `.fis` files,
+//! including optional `via buf<Type>` buffer annotations for async channels.
+
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
-use super::{parse_types, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
+use super::{identifier, keyword, offset_of, parse_types, reserved, symbol, ws, PResult};
 
 use super::ast::{ChannelDecl, ChannelKind};
 

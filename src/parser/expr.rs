@@ -1,7 +1,5 @@
 //! Expression AST nodes for the Fiducia expression language.
 
-use std::str;
-
 /// A Fiducia expression.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {

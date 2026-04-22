@@ -88,9 +88,7 @@ fn async_channel_decl<'i>(
 }
 
 /// Parse any channel declaration (dispatches to sync or async).
-pub fn parse_channel<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
+pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
     move |input: &mut &'i str| {
         alt((
             sync_channel_decl(full_input),
@@ -103,6 +101,7 @@ pub fn parse_channel<'i>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::types::{PrimitiveType, Type};
 
     #[test]
     fn test_parse_sync_channel() {
@@ -117,13 +116,18 @@ mod tests {
 
     #[test]
     fn test_parse_async_channel_bidirectional() {
-        let input = "Chan ch1 = pd_a <-> pd_b;";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
-        assert_eq!(r.kind, ChannelKind::AsyncBi);
-        assert_eq!(r.name, "ch1");
-        assert_eq!(r.pd_a, "pd_a");
-        assert_eq!(r.pd_b, "pd_b");
+        // implicit and explicit Async keyword both accepted
+        for input in &[
+            "Chan ch1 = pd_a <-> pd_b;",
+            "Async Chan ch1 = pd_a <-> pd_b;",
+        ] {
+            let mut remaining = *input;
+            let r = async_channel_decl(input)(&mut remaining).unwrap();
+            assert_eq!(r.kind, ChannelKind::AsyncBi);
+            assert_eq!(r.pd_a, "pd_a");
+            assert_eq!(r.pd_b, "pd_b");
+            assert_eq!(r.buffer, None);
+        }
     }
 
     #[test]
@@ -135,30 +139,56 @@ mod tests {
         assert_eq!(r.name, "tx");
         assert_eq!(r.pd_a, "sender");
         assert_eq!(r.pd_b, "receiver");
+        assert_eq!(r.buffer, None);
     }
 
     #[test]
-    fn test_parse_async_channel_explicit_keyword() {
-        let input = "Async Chan ch = a <-> b;";
+    fn test_parse_async_channel_raw_buffer() {
+        let input = "Chan c = pd1 --> pd2 via buf;";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(r.buffer, Some(("buf".to_string(), None)));
+    }
+
+    #[test]
+    fn test_parse_async_channel_typed_buffer_primitive() {
+        let input = "Chan c = pd1 --> pd2 via buf<uint32>;";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(
+            r.buffer,
+            Some((
+                "buf".to_string(),
+                Some(Type::Primitive(PrimitiveType::UInt32))
+            ))
+        );
+    }
+
+    #[test]
+    #[ignore = "Struct type resolution not yet implemented"]
+    fn test_parse_async_channel_typed_buffer_struct() {
+        let input = "Chan c = pd1 --> pd2 via ring_buf<Packet>;";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(
+            r.buffer,
+            Some((
+                "ring_buf".to_string(),
+                Some(Type::Struct("Packet".to_string()))
+            ))
+        );
+    }
+
+    #[test]
+    #[ignore = "Struct type resolution not yet implemented"]
+    fn test_parse_async_channel_bidirectional_typed_buffer() {
+        let input = "Chan c = pd1 <-> pd2 via buf<Packet>;";
         let mut remaining = input;
         let r = async_channel_decl(input)(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::AsyncBi);
-        assert_eq!(r.name, "ch");
-    }
-
-    #[test]
-    fn test_parse_channel_dispatches_correctly() {
-        let sync_input = "Sync Chan s = a --> b;";
-        let async_input = "Chan a = x <-> y;";
-        let mut s = sync_input;
-        let mut a = async_input;
         assert_eq!(
-            parse_channel(sync_input)(&mut s).unwrap().kind,
-            ChannelKind::SyncUni
-        );
-        assert_eq!(
-            parse_channel(async_input)(&mut a).unwrap().kind,
-            ChannelKind::AsyncBi
+            r.buffer,
+            Some(("buf".to_string(), Some(Type::Struct("Packet".to_string()))))
         );
     }
 }

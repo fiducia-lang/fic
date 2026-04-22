@@ -99,7 +99,7 @@ impl Address {
     /// Check if the address is aligned to the given page size.
     ///
     /// ```
-    /// use fic::parser::datatypes::{Address, PageSize};
+    /// use fic::parser::types::{Address, PageSize};
     ///
     /// let aligned = Address::new(0x1000);
     /// assert!(aligned.is_aligned(PageSize::Small));

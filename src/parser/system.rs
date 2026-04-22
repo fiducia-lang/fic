@@ -26,8 +26,8 @@ use winnow::prelude::*;
 
 use crate::error::Diagnostic;
 
-use super::channel::parse_channel;
 use super::infoflow::{security_label, SecurityLabel};
+use super::parse_channel;
 use super::types::{Address, PageSize};
 
 use super::ast::{Declaration, MemoryRegionDecl, ProtectionDomainDecl, System, SystemDecl};

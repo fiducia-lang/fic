@@ -47,7 +47,7 @@ pub use ast::{
     PdProgram, Program, ProtectionDomainDecl, System, SystemDecl,
 };
 // Re-export channel parsers
-pub use channel::parse_channel;
+pub use channel::parse as parse_channel;
 // Re-export data types
 pub use types::{Address, PageSize, Permission};
 // Re-export SecurityLabel type

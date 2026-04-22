@@ -1,9 +1,9 @@
-use winnow::combinator::{alt, cut_err, delimited, opt, seq};
+use winnow::combinator::{alt, cut_err, delimited, opt, seq, preceded};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use super::ast::{ChannelDecl, ChannelKind};
-use super::lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
+use super::lexer::{identifier, keyword, offset_of, reserved, ops, ws, PResult};
 
 /// Parse a sync channel declaration (infix only)
 /// 'Sync' 'Chan' ID '=' pdId '-->' pdId ';'?
@@ -12,7 +12,7 @@ fn sync_channel_decl<'i>(
 ) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
     move |input: &mut &'i str| {
         let start = full_input.len() - input.len();
-        let mut decl = seq! {
+        let mut decl = seq!{
             ChannelDecl {
                 kind: "".value(ChannelKind::SyncUni),
                 _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
@@ -25,12 +25,13 @@ fn sync_channel_decl<'i>(
                 pd_a_offset: offset_of(full_input),
                 pd_a: cut_err(identifier)
                     .context(StrContext::Label("source protection domain")),
-                _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
+                _: cut_err((ws, reserved(ops::CHANNEL_UNI), ws))
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
                 pd_b_offset: offset_of(full_input),
                 pd_b: cut_err(identifier)
                     .context(StrContext::Label("target protection domain")),
+                buffer: "".value(None),
                 _: opt((";", ws)),
                 span: "".value(0..0usize),
             }
@@ -63,8 +64,8 @@ fn async_channel_decl<'i>(
                 pd_a: cut_err(identifier)
                     .context(StrContext::Label("first protection domain")),
                 kind: cut_err(delimited(ws, alt((
-                    reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
-                    reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
+                    reserved(ops::CHANNEL_BI).value(ChannelKind::AsyncBi),
+                    reserved(ops::CHANNEL_UNI).value(ChannelKind::AsyncUni),
                 )), ws))
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
@@ -72,7 +73,7 @@ fn async_channel_decl<'i>(
                 pd_b: cut_err(identifier)
                     .context(StrContext::Label("second protection domain")),
                 _: ws,
-                buffer: opt(preceded((reserved(keyword::VIA),ws), (identifier, opt(delimited(('<',ws), payload, (ws, '>')))))))
+                buffer: opt(preceded((reserved(keyword::VIA),ws), (identifier, opt(delimited(('<',ws), identifier, (ws, '>'))))))
                     .context(StrContext::Label("channel buffer with optional payload format")),
                 _: opt((";", ws)),
                 span: "".value(0..0usize),

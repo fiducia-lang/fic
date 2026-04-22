@@ -46,7 +46,7 @@ use winnow::prelude::*;
 use winnow::token;
 
 use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
-use super::datatypes::{Address, Permission};
+use super::types::{Address, Permission};
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{

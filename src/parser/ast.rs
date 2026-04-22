@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use super::datatypes::{Address, PageSize, Permission, Type};
+use super::types::{Address, PageSize, Permission, Type};
 use super::infoflow::SecurityLabel;
 
 // ============================================================================
@@ -169,6 +169,8 @@ pub struct ChannelDecl {
     pub pd_b: String,
     /// Byte offset of `pd_b` identifier in the source.
     pub pd_b_offset: usize,
+    /// Optional channel buffer name (for async channels) with optional payload format.
+    pub buffer: Option<(String, Option<String>)>,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
 }

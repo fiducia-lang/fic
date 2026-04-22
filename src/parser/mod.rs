@@ -34,7 +34,7 @@
 pub mod allocator;
 pub mod ast;
 pub mod channel;
-pub mod datatypes;
+pub mod types;
 pub mod expr;
 pub mod infoflow;
 pub mod lexer;
@@ -49,7 +49,7 @@ pub use ast::{
 // Re-export channel parsers
 pub use channel::channel_decl;
 // Re-export data types
-pub use datatypes::{Address, PageSize, Permission};
+pub use types::{Address, PageSize, Permission};
 // Re-export SecurityLabel type
 pub use infoflow::SecurityLabel;
 // Re-export error types (from crate::error)

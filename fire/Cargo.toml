@@ -9,6 +9,9 @@ description = "Build and run Fiducia projects on QEMU or hardware"
 name = "fire"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1.0"
 clap   = { version = "4.5", features = ["derive"] }

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use winnow::ascii::{multispace1, till_line_ending};
-use winnow::combinator::{alt, delimited, opt, preceded, repeat};
+use winnow::combinator::{alt, delimited, not, opt, preceded, repeat, terminated};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::token::{literal, one_of, take_till, take_until, take_while};
@@ -118,7 +118,7 @@ pub mod keyword {
 }
 
 // ============================================================================
-// Operators
+// Symbols
 // ============================================================================
 
 /// Operator and punctuation symbol constants.
@@ -303,7 +303,13 @@ pub fn file_path<'i>(input: &mut &'i str) -> PResult<PathBuf> {
 
 /// Parse a reserved token (keyword or symbol) as an exact literal match.
 pub fn reserved<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
-    move |input: &mut &'i str| literal(s).parse_next(input)
+    move |input: &mut &'i str| {
+        terminated(
+            literal(s),
+            not(one_of(|c: char| c.is_ascii_alphanumeric() || c == '_')),
+        )
+        .parse_next(input)
+    }
 }
 
 /// Zero-consuming parser that returns the current byte offset relative to `full_input`.

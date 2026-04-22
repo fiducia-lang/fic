@@ -432,7 +432,7 @@ impl Display for Type {
     }
 }
 
-pub fn parse_types<'i>(input: &mut &'i str) -> PResult<Type> {
+pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
     // Primitive types
     let val_type = alt((
         alt((

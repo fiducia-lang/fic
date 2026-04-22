@@ -2,10 +2,9 @@ use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
-use crate::parser::types::parse_types;
+use super::{parse_types, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 
 use super::ast::{ChannelDecl, ChannelKind};
-use super::lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 
 /// Parse a sync channel declaration (infix only)
 /// 'Sync' 'Chan' ID '=' pdId '-->' pdId ';'?

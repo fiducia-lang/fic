@@ -46,8 +46,12 @@ pub use ast::{
     ChannelDecl, ChannelKind, Declaration, Fiducia, Import, MappingDecl, MemoryRegionDecl,
     PdProgram, Program, ProtectionDomainDecl, System, SystemDecl,
 };
-// Re-export channel parsers
+// Re-export lexer utility parsers
+pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
+// Re-export channel parser
 pub use channel::parse as parse_channel;
+// Re-export types parser
+pub use types::parse as parse_types;
 // Re-export data types
 pub use types::{Address, PageSize, Permission};
 // Re-export SecurityLabel type

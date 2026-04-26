@@ -1,0 +1,27 @@
+// device — NIC abstraction
+//
+// Spin counterpart: DEV in models/driver/RxTx-SetLoop.pml.
+//
+// Models the NIC as an environment process that nondeterministically
+// produces RX/TX completion interrupts.  No notification inputs: the
+// device acts on its own (or is driven by the world).  This breaks
+// what would otherwise be a Wf2 cycle in the channel-dependency graph
+// — see FIDUCIA-TODO.md §"Wf2 vs paired free/active queues".
+
+import "device.c" as impl;
+
+Low Mapping regs (eth_regs, 0x2_000_000, "rw");
+
+(): {
+    regs_vaddr = regs.vaddr;
+}
+
+handler {
+    loop {
+        // Nondeterministic external choice — no incoming channels.
+        // Both branches are tau-prefixed so they are always enabled
+        // (the device is a non-blocking environment process).
+              [impl.rx_packet_arrived(regs_vaddr)] tau ; irq_rx!
+            + [impl.tx_completed   (regs_vaddr)] tau ; irq_tx!
+    }
+}

@@ -1,0 +1,377 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
+<nta>
+<declaration>// Fiducia echo-server: hand translation to UPPAAL.
+//
+// One template per ProtectionDomain; channels are modelled as bounded
+// integer counters (UPPAAL chans are pure rendezvous, so a buffered
+// Fiducia Chan with capacity N is encoded as int[0,N] c_buf).
+//
+// Send  c! is encoded by:  guard c_buf &lt; CAP, update c_buf++
+// Recv  c? is encoded by:  guard c_buf &gt; 0,   update c_buf--
+//
+// Internal opaque guards (impl.has_input, impl.dirty, ...) are
+// abstracted to non-determinism (each branch always enabled), which is
+// the safe over-approximation for verification.
+
+const int CAP_IRQ = 1;
+const int CAP_Q   = 2;
+
+int[0, CAP_IRQ] irq_rx_buf = 0;
+int[0, CAP_IRQ] irq_tx_buf = 0;
+
+int[0, CAP_Q] eth_rx_active_buf  = 0;
+int[0, CAP_Q] eth_rx_free_buf    = 0;
+int[0, CAP_Q] eth_tx_active_buf  = 0;
+int[0, CAP_Q] eth_tx_free_buf    = 0;
+int[0, CAP_Q] virt_rx_active_buf = 0;
+int[0, CAP_Q] virt_rx_free_buf   = 0;
+int[0, CAP_Q] copy_active_buf    = 0;
+int[0, CAP_Q] copy_free_buf      = 0;
+int[0, CAP_Q] client_tx_buf      = 0;
+int[0, CAP_Q] virt_tx_done_buf   = 0;
+</declaration>
+
+<!-- =================================================================
+     device  (mirrors DEV in driver/RxTx-SetLoop.pml)
+     A pure environment process: nondeterministically fires irq_rx or
+     irq_tx whenever there is room in that interrupt's 1-slot buffer.
+     ================================================================= -->
+<template>
+<name>Device</name>
+<location id="d0" x="0" y="0"><name x="-16" y="-32">Idle</name></location>
+<init ref="d0"/>
+<transition>
+  <source ref="d0"/><target ref="d0"/>
+  <label kind="guard"      x="-160" y="-8">irq_rx_buf &lt; CAP_IRQ</label>
+  <label kind="assignment" x="-160" y="8">irq_rx_buf++</label>
+  <nail x="-120" y="-40"/><nail x="-120" y="40"/>
+</transition>
+<transition>
+  <source ref="d0"/><target ref="d0"/>
+  <label kind="guard"      x="40" y="-8">irq_tx_buf &lt; CAP_IRQ</label>
+  <label kind="assignment" x="40" y="8">irq_tx_buf++</label>
+  <nail x="120" y="-40"/><nail x="120" y="40"/>
+</transition>
+</template>
+
+<!-- =================================================================
+     eth_driver  (mirrors ETH in driver/RxTx-SetLoop.pml)
+     Four-way external choice on distinct receive channels; two of the
+     branches end with a non-deterministic [dirty] notify-or-skip.
+     ================================================================= -->
+<template>
+<name>EthDriver</name>
+<location id="e0"  x="0"   y="0"  ><name x="-16" y="-32">Loop</name></location>
+<location id="eTx" x="240" y="0"  ><name x="224" y="-32">AfterIrqTx</name></location>
+<location id="eRx" x="0"   y="240"><name x="-16" y="256">AfterIrqRx</name></location>
+<init ref="e0"/>
+
+<!-- branch 1: eth_tx_active? (drain to NIC, no outgoing notify) -->
+<transition>
+  <source ref="e0"/><target ref="e0"/>
+  <label kind="guard"      x="-280" y="-80">eth_tx_active_buf &gt; 0</label>
+  <label kind="assignment" x="-280" y="-64">eth_tx_active_buf--</label>
+  <nail x="-200" y="-80"/><nail x="-80" y="-80"/>
+</transition>
+
+<!-- branch 2: eth_rx_free? (refill NIC, no outgoing notify) -->
+<transition>
+  <source ref="e0"/><target ref="e0"/>
+  <label kind="guard"      x="-280" y="40">eth_rx_free_buf &gt; 0</label>
+  <label kind="assignment" x="-280" y="56">eth_rx_free_buf--</label>
+  <nail x="-200" y="80"/><nail x="-80" y="80"/>
+</transition>
+
+<!-- branch 3a: irq_tx? -->
+<transition>
+  <source ref="e0"/><target ref="eTx"/>
+  <label kind="guard"      x="40" y="-32">irq_tx_buf &gt; 0</label>
+  <label kind="assignment" x="40" y="-16">irq_tx_buf--</label>
+</transition>
+<!-- branch 3b: [dirty] eth_tx_free!  (the notify case) -->
+<transition>
+  <source ref="eTx"/><target ref="e0"/>
+  <label kind="guard"      x="40" y="40">eth_tx_free_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="56">eth_tx_free_buf++</label>
+  <nail x="120" y="80"/>
+</transition>
+<!-- branch 3c: [else] skip -->
+<transition>
+  <source ref="eTx"/><target ref="e0"/>
+  <nail x="120" y="-80"/>
+</transition>
+
+<!-- branch 4a: irq_rx? -->
+<transition>
+  <source ref="e0"/><target ref="eRx"/>
+  <label kind="guard"      x="-160" y="80">irq_rx_buf &gt; 0</label>
+  <label kind="assignment" x="-160" y="96">irq_rx_buf--</label>
+</transition>
+<!-- branch 4b: [dirty] eth_rx_active! -->
+<transition>
+  <source ref="eRx"/><target ref="e0"/>
+  <label kind="guard"      x="40" y="160">eth_rx_active_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="176">eth_rx_active_buf++</label>
+  <nail x="120" y="240"/>
+</transition>
+<!-- branch 4c: [else] skip -->
+<transition>
+  <source ref="eRx"/><target ref="e0"/>
+  <nail x="-120" y="200"/>
+</transition>
+</template>
+
+<!-- =================================================================
+     virt_rx  (mirrors VIRT_RX in driver/RxTx-SetLoop.pml and
+                              virt_rx/RxOnly-SetLoop.pml)
+     Two-way external choice; the eth_rx_active branch sequentially
+     considers two notifications (virt_rx_active, eth_rx_free).
+     ================================================================= -->
+<template>
+<name>VirtRx</name>
+<location id="vr0"  x="0"   y="0"  ><name x="-16" y="-32">Loop</name></location>
+<location id="vrA1" x="200" y="0"  ><name x="184" y="-32">RxA1</name></location>
+<location id="vrA2" x="400" y="0"  ><name x="384" y="-32">RxA2</name></location>
+<location id="vrB1" x="0"   y="200"><name x="-16" y="216">RxB1</name></location>
+<init ref="vr0"/>
+
+<!-- branch A: eth_rx_active? -->
+<transition>
+  <source ref="vr0"/><target ref="vrA1"/>
+  <label kind="guard"      x="40" y="-40">eth_rx_active_buf &gt; 0</label>
+  <label kind="assignment" x="40" y="-24">eth_rx_active_buf--</label>
+</transition>
+<!-- A1 -> A2: [dirty] virt_rx_active!  (notify copy) -->
+<transition>
+  <source ref="vrA1"/><target ref="vrA2"/>
+  <label kind="guard"      x="240" y="-40">virt_rx_active_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="240" y="-24">virt_rx_active_buf++</label>
+</transition>
+<!-- A1 -> A2: skip -->
+<transition>
+  <source ref="vrA1"/><target ref="vrA2"/>
+  <nail x="300" y="40"/>
+</transition>
+<!-- A2 -> Loop: [dirty] eth_rx_free!  (return descriptors) -->
+<transition>
+  <source ref="vrA2"/><target ref="vr0"/>
+  <label kind="guard"      x="100" y="-100">eth_rx_free_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="100" y="-84">eth_rx_free_buf++</label>
+  <nail x="200" y="-80"/><nail x="0" y="-80"/>
+</transition>
+<!-- A2 -> Loop: skip -->
+<transition>
+  <source ref="vrA2"/><target ref="vr0"/>
+  <nail x="200" y="-120"/><nail x="0" y="-120"/>
+</transition>
+
+<!-- branch B: virt_rx_free? -->
+<transition>
+  <source ref="vr0"/><target ref="vrB1"/>
+  <label kind="guard"      x="-200" y="80">virt_rx_free_buf &gt; 0</label>
+  <label kind="assignment" x="-200" y="96">virt_rx_free_buf--</label>
+</transition>
+<!-- B1 -> Loop: [dirty] eth_rx_free! -->
+<transition>
+  <source ref="vrB1"/><target ref="vr0"/>
+  <label kind="guard"      x="40" y="120">eth_rx_free_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="136">eth_rx_free_buf++</label>
+  <nail x="80" y="160"/>
+</transition>
+<!-- B1 -> Loop: skip -->
+<transition>
+  <source ref="vrB1"/><target ref="vr0"/>
+  <nail x="-80" y="160"/>
+</transition>
+</template>
+
+<!-- =================================================================
+     virt_tx  (mirrors VIRT_TX in driver/RxTx-SetLoop.pml and
+                               virt_tx/TxOnly-SetLoop.pml)
+     ================================================================= -->
+<template>
+<name>VirtTx</name>
+<location id="vt0"  x="0"   y="0"  ><name x="-16" y="-32">Loop</name></location>
+<location id="vtA1" x="200" y="0"  ><name x="184" y="-32">TxA1</name></location>
+<location id="vtB1" x="0"   y="200"><name x="-16" y="216">TxB1</name></location>
+<init ref="vt0"/>
+
+<!-- branch A: client_tx? -->
+<transition>
+  <source ref="vt0"/><target ref="vtA1"/>
+  <label kind="guard"      x="40" y="-40">client_tx_buf &gt; 0</label>
+  <label kind="assignment" x="40" y="-24">client_tx_buf--</label>
+</transition>
+<!-- A1 -> Loop: [dirty] eth_tx_active! -->
+<transition>
+  <source ref="vtA1"/><target ref="vt0"/>
+  <label kind="guard"      x="40" y="40">eth_tx_active_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="56">eth_tx_active_buf++</label>
+  <nail x="100" y="80"/>
+</transition>
+<!-- A1 -> Loop: skip -->
+<transition>
+  <source ref="vtA1"/><target ref="vt0"/>
+  <nail x="100" y="-80"/>
+</transition>
+
+<!-- branch B: eth_tx_free? -->
+<transition>
+  <source ref="vt0"/><target ref="vtB1"/>
+  <label kind="guard"      x="-200" y="80">eth_tx_free_buf &gt; 0</label>
+  <label kind="assignment" x="-200" y="96">eth_tx_free_buf--</label>
+</transition>
+<!-- B1 -> Loop: [dirty] virt_tx_done! -->
+<transition>
+  <source ref="vtB1"/><target ref="vt0"/>
+  <label kind="guard"      x="40" y="120">virt_tx_done_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="136">virt_tx_done_buf++</label>
+  <nail x="80" y="160"/>
+</transition>
+<!-- B1 -> Loop: skip -->
+<transition>
+  <source ref="vtB1"/><target ref="vt0"/>
+  <nail x="-80" y="160"/>
+</transition>
+</template>
+
+<!-- =================================================================
+     copy  (mirrors COPY0 in copy/RxOnly-SetLoop.pml)
+     copy_free? has no outgoing notify in the .fi handler; modelled
+     as a self-loop on the Loop state.
+     ================================================================= -->
+<template>
+<name>Copy</name>
+<location id="c0"  x="0"   y="0"><name x="-16" y="-32">Loop</name></location>
+<location id="cA1" x="200" y="0"><name x="184" y="-32">RxA1</name></location>
+<location id="cA2" x="400" y="0"><name x="384" y="-32">RxA2</name></location>
+<init ref="c0"/>
+
+<!-- branch A: virt_rx_active? -->
+<transition>
+  <source ref="c0"/><target ref="cA1"/>
+  <label kind="guard"      x="40" y="-40">virt_rx_active_buf &gt; 0</label>
+  <label kind="assignment" x="40" y="-24">virt_rx_active_buf--</label>
+</transition>
+<!-- A1 -> A2: [dirty] copy_active! -->
+<transition>
+  <source ref="cA1"/><target ref="cA2"/>
+  <label kind="guard"      x="240" y="-40">copy_active_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="240" y="-24">copy_active_buf++</label>
+</transition>
+<!-- A1 -> A2: skip -->
+<transition>
+  <source ref="cA1"/><target ref="cA2"/>
+  <nail x="300" y="40"/>
+</transition>
+<!-- A2 -> Loop: [dirty] virt_rx_free! -->
+<transition>
+  <source ref="cA2"/><target ref="c0"/>
+  <label kind="guard"      x="100" y="-100">virt_rx_free_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="100" y="-84">virt_rx_free_buf++</label>
+  <nail x="200" y="-80"/><nail x="0" y="-80"/>
+</transition>
+<!-- A2 -> Loop: skip -->
+<transition>
+  <source ref="cA2"/><target ref="c0"/>
+  <nail x="200" y="-120"/><nail x="0" y="-120"/>
+</transition>
+
+<!-- branch B: copy_free?  (no notify) -->
+<transition>
+  <source ref="c0"/><target ref="c0"/>
+  <label kind="guard"      x="-200" y="40">copy_free_buf &gt; 0</label>
+  <label kind="assignment" x="-200" y="56">copy_free_buf--</label>
+  <nail x="-80" y="40"/><nail x="-80" y="-40"/>
+</transition>
+</template>
+
+<!-- =================================================================
+     client  (mirrors CLIENT in client/RxTx-SetLoop.pml)
+     Echo behaviour: every received RX packet is bounced back as TX.
+     ================================================================= -->
+<template>
+<name>Client</name>
+<location id="cl0"  x="0"   y="0"  ><name x="-16" y="-32">Loop</name></location>
+<location id="clA1" x="200" y="0"  ><name x="184" y="-32">RxA1</name></location>
+<location id="clA2" x="400" y="0"  ><name x="384" y="-32">RxA2</name></location>
+<init ref="cl0"/>
+
+<!-- branch A: copy_active? -->
+<transition>
+  <source ref="cl0"/><target ref="clA1"/>
+  <label kind="guard"      x="40" y="-40">copy_active_buf &gt; 0</label>
+  <label kind="assignment" x="40" y="-24">copy_active_buf--</label>
+</transition>
+<!-- A1 -> A2: [dirty] client_tx! -->
+<transition>
+  <source ref="clA1"/><target ref="clA2"/>
+  <label kind="guard"      x="240" y="-40">client_tx_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="240" y="-24">client_tx_buf++</label>
+</transition>
+<!-- A1 -> A2: skip -->
+<transition>
+  <source ref="clA1"/><target ref="clA2"/>
+  <nail x="300" y="40"/>
+</transition>
+<!-- A2 -> Loop: [dirty] copy_free! -->
+<transition>
+  <source ref="clA2"/><target ref="cl0"/>
+  <label kind="guard"      x="100" y="-100">copy_free_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="100" y="-84">copy_free_buf++</label>
+  <nail x="200" y="-80"/><nail x="0" y="-80"/>
+</transition>
+<!-- A2 -> Loop: skip -->
+<transition>
+  <source ref="clA2"/><target ref="cl0"/>
+  <nail x="200" y="-120"/><nail x="0" y="-120"/>
+</transition>
+
+<!-- branch B: virt_tx_done?  (no notify) -->
+<transition>
+  <source ref="cl0"/><target ref="cl0"/>
+  <label kind="guard"      x="-200" y="40">virt_tx_done_buf &gt; 0</label>
+  <label kind="assignment" x="-200" y="56">virt_tx_done_buf--</label>
+  <nail x="-80" y="40"/><nail x="-80" y="-40"/>
+</transition>
+</template>
+
+<system>// One instance of each PD; pure interleaving.
+device     = Device();
+eth_driver = EthDriver();
+virt_rx    = VirtRx();
+virt_tx    = VirtTx();
+copy       = Copy();
+client     = Client();
+
+system device, eth_driver, virt_rx, virt_tx, copy, client;
+</system>
+
+<queries>
+<query>
+<formula>A[] not deadlock</formula>
+<comment>Theorem 4.1 (CoreFi) at the application layer: the composed system has no reachable deadlock state. This is the property the Fiducia type-checker would discharge by Wf1+Wf2+Wf3 — verifyta exhaustively confirms it on this finite instance.</comment>
+</query>
+
+<query>
+<formula>E&lt;&gt; client_tx_buf &gt; 0</formula>
+<comment>Reachability: the client can actually transmit (rules out a vacuously dead system).</comment>
+</query>
+
+<query>
+<formula>E&lt;&gt; (eth_rx_active_buf == CAP_Q &amp;&amp; eth_rx_free_buf == CAP_Q)</formula>
+<comment>The paired free/active queues for RX between driver and virt_rx can be simultaneously full — this is the cycle that CoreFi Wf2-as-stated rejects (FIDUCIA-TODO §3). UPPAAL still finds the system deadlock-free because the bounded buffers break the cycle (resolution R2/R3).</comment>
+</query>
+
+<query>
+<formula>A[] eth_rx_active_buf &lt;= CAP_Q &amp;&amp; eth_rx_free_buf &lt;= CAP_Q &amp;&amp; client_tx_buf &lt;= CAP_Q</formula>
+<comment>Buffer-bounds sanity check (trivially true given the int range, but fails fast if we ever drop a guard).</comment>
+</query>
+
+<query>
+<formula>irq_rx_buf &gt; 0 --&gt; eth_rx_active_buf &gt; 0 || virt_rx_active_buf &gt; 0 || copy_active_buf &gt; 0 || client_tx_buf &gt; 0 || eth_tx_active_buf &gt; 0</formula>
+<comment>Leads-to (eventually): every RX interrupt eventually causes some downstream traffic. Will FAIL without process fairness because UPPAAL allows runs that starve any single process — this query is here to demonstrate the fairness gap, not as a property the model is expected to satisfy.</comment>
+</query>
+</queries>
+</nta>

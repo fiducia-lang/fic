@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
+<nta>
+<declaration>// virt_rx — singleton view (mirrors virt_rx.fi)
+const int CAP_Q = 2;
+int[0, CAP_Q] eth_rx_active_buf  = 0;
+int[0, CAP_Q] eth_rx_free_buf    = 0;
+int[0, CAP_Q] virt_rx_active_buf = 0;
+int[0, CAP_Q] virt_rx_free_buf   = 0;
+</declaration>
+
+<template>
+<name>VirtRx</name>
+<location id="vr0"  x="0"   y="0"  ><name x="-16" y="-32">Loop</name></location>
+<location id="vrA1" x="200" y="0"  ><name x="184" y="-32">RxA1</name></location>
+<location id="vrA2" x="400" y="0"  ><name x="384" y="-32">RxA2</name></location>
+<location id="vrB1" x="0"   y="200"><name x="-16" y="216">RxB1</name></location>
+<init ref="vr0"/>
+
+<transition>
+  <source ref="vr0"/><target ref="vrA1"/>
+  <label kind="guard"      x="40" y="-40">eth_rx_active_buf &gt; 0</label>
+  <label kind="assignment" x="40" y="-24">eth_rx_active_buf--</label>
+</transition>
+<transition>
+  <source ref="vrA1"/><target ref="vrA2"/>
+  <label kind="guard"      x="240" y="-40">virt_rx_active_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="240" y="-24">virt_rx_active_buf++</label>
+</transition>
+<transition>
+  <source ref="vrA1"/><target ref="vrA2"/>
+  <nail x="300" y="40"/>
+</transition>
+<transition>
+  <source ref="vrA2"/><target ref="vr0"/>
+  <label kind="guard"      x="100" y="-100">eth_rx_free_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="100" y="-84">eth_rx_free_buf++</label>
+  <nail x="200" y="-80"/><nail x="0" y="-80"/>
+</transition>
+<transition>
+  <source ref="vrA2"/><target ref="vr0"/>
+  <nail x="200" y="-120"/><nail x="0" y="-120"/>
+</transition>
+
+<transition>
+  <source ref="vr0"/><target ref="vrB1"/>
+  <label kind="guard"      x="-200" y="80">virt_rx_free_buf &gt; 0</label>
+  <label kind="assignment" x="-200" y="96">virt_rx_free_buf--</label>
+</transition>
+<transition>
+  <source ref="vrB1"/><target ref="vr0"/>
+  <label kind="guard"      x="40" y="120">eth_rx_free_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="136">eth_rx_free_buf++</label>
+  <nail x="80" y="160"/>
+</transition>
+<transition>
+  <source ref="vrB1"/><target ref="vr0"/>
+  <nail x="-80" y="160"/>
+</transition>
+</template>
+
+<system>virt_rx = VirtRx();
+system virt_rx;
+</system>
+</nta>

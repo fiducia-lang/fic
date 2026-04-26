@@ -1,0 +1,57 @@
+// eth_driver — Ethernet driver
+//
+// Spin counterpart: ETH in all models/{driver,virt_rx,virt_tx}/*.pml.
+//
+// Drives a single NIC.  Four event sources, all on distinct channels —
+// the four-way external choice maps directly to the Spin `do :: ... od`
+// in ETH().  Distinct channels make Wf3 (branch disjointness) trivial
+// since "branches offering distinct events impose no constraint"
+// (CoreFi paper §4.1, Wf3 paragraph).
+
+import "eth_driver.c" as impl;
+
+Low Mapping regs              (eth_regs,           0x2_000_000, "rw");
+Low Mapping eth_rx_active_q   (eth_rx_active_buf,  0x3_000_000, "rw");
+Low Mapping eth_rx_free_q     (eth_rx_free_buf,    0x3_001_000, "rw");
+Low Mapping eth_tx_active_q   (eth_tx_active_buf,  0x3_002_000, "rw");
+Low Mapping eth_tx_free_q     (eth_tx_free_buf,    0x3_003_000, "rw");
+
+(): {
+    regs_vaddr           = regs.vaddr;
+    rx_active_vaddr      = eth_rx_active_q.vaddr;
+    rx_free_vaddr        = eth_rx_free_q.vaddr;
+    tx_active_vaddr      = eth_tx_active_q.vaddr;
+    tx_free_vaddr        = eth_tx_free_q.vaddr;
+}
+
+handler {
+    loop {
+          // virt_tx pushed TX descriptors; hand them to the NIC.
+          eth_tx_active? ; {
+              loop {
+                    [impl.has_input(tx_active_vaddr)] impl.tx_to_hw(tx_active_vaddr)
+                  + [impl.empty(tx_active_vaddr)]    break
+              }
+          }
+
+        + // virt_rx returned free RX descriptors; refill the NIC.
+          eth_rx_free? ; {
+              loop {
+                    [impl.has_input(rx_free_vaddr)] impl.rx_refill(rx_free_vaddr)
+                  + [impl.empty(rx_free_vaddr)]    break
+              }
+          }
+
+        + // TX completion interrupt: collect freed slots, notify virt_tx.
+          irq_tx? ; {
+              impl.tx_complete(tx_free_vaddr);
+              [impl.dirty(tx_free_vaddr)] eth_tx_free! + [else] skip
+          }
+
+        + // RX completion interrupt: collect new packets, notify virt_rx.
+          irq_rx? ; {
+              impl.rx_collect(rx_active_vaddr);
+              [impl.dirty(rx_active_vaddr)] eth_rx_active! + [else] skip
+          }
+    }
+}

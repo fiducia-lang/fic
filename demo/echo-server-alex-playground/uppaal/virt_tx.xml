@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
+<nta>
+<declaration>// virt_tx — singleton view (mirrors virt_tx.fi)
+const int CAP_Q = 2;
+int[0, CAP_Q] client_tx_buf     = 0;
+int[0, CAP_Q] virt_tx_done_buf  = 0;
+int[0, CAP_Q] eth_tx_active_buf = 0;
+int[0, CAP_Q] eth_tx_free_buf   = 0;
+</declaration>
+
+<template>
+<name>VirtTx</name>
+<location id="vt0"  x="0"   y="0"  ><name x="-16" y="-32">Loop</name></location>
+<location id="vtA1" x="200" y="0"  ><name x="184" y="-32">TxA1</name></location>
+<location id="vtB1" x="0"   y="200"><name x="-16" y="216">TxB1</name></location>
+<init ref="vt0"/>
+
+<transition>
+  <source ref="vt0"/><target ref="vtA1"/>
+  <label kind="guard"      x="40" y="-40">client_tx_buf &gt; 0</label>
+  <label kind="assignment" x="40" y="-24">client_tx_buf--</label>
+</transition>
+<transition>
+  <source ref="vtA1"/><target ref="vt0"/>
+  <label kind="guard"      x="40" y="40">eth_tx_active_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="56">eth_tx_active_buf++</label>
+  <nail x="100" y="80"/>
+</transition>
+<transition>
+  <source ref="vtA1"/><target ref="vt0"/>
+  <nail x="100" y="-80"/>
+</transition>
+
+<transition>
+  <source ref="vt0"/><target ref="vtB1"/>
+  <label kind="guard"      x="-200" y="80">eth_tx_free_buf &gt; 0</label>
+  <label kind="assignment" x="-200" y="96">eth_tx_free_buf--</label>
+</transition>
+<transition>
+  <source ref="vtB1"/><target ref="vt0"/>
+  <label kind="guard"      x="40" y="120">virt_tx_done_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="136">virt_tx_done_buf++</label>
+  <nail x="80" y="160"/>
+</transition>
+<transition>
+  <source ref="vtB1"/><target ref="vt0"/>
+  <nail x="-80" y="160"/>
+</transition>
+</template>
+
+<system>virt_tx = VirtTx();
+system virt_tx;
+</system>
+</nta>

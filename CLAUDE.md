@@ -23,7 +23,7 @@ Follow this workflow for every issue or task:
 ### Phase 4: Verify & Document
 - Run `cargo test` — if tests fail, only show error messages to the user
 - Run `cargo bench` — report any regressions in time or peak heap memory
-- Update `README.md`, `CONTRIBUTING.md`, `CHEATSHEET.md`, and `VERSIONS.md` to reflect any new or changed CLI options, usage, or project structure
+- Update `README.md`, `CONTRIBUTING.md`, and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
 - Run CI locally: `cargo test`, `cargo clippy -- -D warnings`, `cargo fmt --check`
@@ -48,6 +48,7 @@ When asked to address PR review comments:
 - **Use `seq!` macro**: Prefer winnow's `seq!` macro for struct-building parsers
 - **`cut_err` after disambiguation**: Commit to a parse branch only after the disambiguating keyword
 - **Short, meaningful names**: Descriptive function names (e.g., `reserved` over `res` or `token`)
+- **Parser entry point**: Each parser submodule exposes its top-level entry as `pub fn parse`. `mod.rs` re-exports with a descriptive alias (e.g. `pub use channel::parse as parse_channel`).
 - **PD-to-file binding**: Filename convention — `eth_outer.fi` implements PD `eth_outer`
 - **Save tokens**: Keep responses concise. Skip running `cargo test` when the user can do it themselves
 
@@ -64,10 +65,16 @@ Pipeline: `discover → parse → validate → typecheck → lower → emit`
 | `main.rs` | CLI (`clap`), pipeline orchestration |
 | `error.rs` | `Diagnostic` / `Diagnostics` — compiler-wide error types |
 | `parser/` | winnow 0.7 parsers for `.fis` and `.fi` files |
+| `parser/mod.rs` | Re-exports; public API for the parser subsystem |
 | `parser/ast.rs` | AST: `System`, `Program`, `Declaration`, `Fiducia` |
-| `parser/datatypes.rs` | `Address`, `PageSize`, `Permission` |
-| `parser/infoflow.rs` | `SecurityLabel` (High/Low) |
 | `parser/allocator.rs` | `VAddrAllocator`, `ChannelIdAllocator` |
+| `parser/channel.rs` | Channel declaration parser (`Chan`, `Sync Chan`, `Async Chan`) |
+| `parser/expr.rs` | Expression language stubs |
+| `parser/infoflow.rs` | `SecurityLabel` (High/Low) |
+| `parser/lexer.rs` | Shared primitives: `identifier`, `keyword`, `reserved`, `symbol`, `ws` |
+| `parser/program.rs` | Grammar for `.fi` files |
+| `parser/system.rs` | Grammar for `.fis` files |
+| `parser/types.rs` | `Address`, `PageSize`, `Permission`, language types |
 | `validate.rs` | Cross-ref checks, vaddr alignment/overlap, auto-allocation |
 | `typecheck.rs` | Information-flow: no High→Low leaks via channels |
 | `sdf.rs` | SDF IR types (seL4 Microkit target) |

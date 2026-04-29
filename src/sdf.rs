@@ -4,7 +4,7 @@
 //! XML schema. The parser produces AST nodes; the [lowering pass](crate::lower) converts
 //! them into this IR; the [XML writer](crate::xml) serializes the IR to SDF XML.
 
-use crate::parser::datatypes::{PageSize, Permission};
+use crate::parser::types::{PageSize, Permission};
 use serde::{Deserialize, Serialize};
 
 /// IRQ trigger type (edge-triggered or level-triggered).
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn test_page_size_from_address() {
-        use crate::parser::datatypes::Address;
+        use crate::parser::types::Address;
         assert_eq!(
             PageSize::try_from(Address::new(0x1000)),
             Ok(PageSize::Small)

@@ -15,6 +15,9 @@ homepage = "https://github.com/fiducia-lang/fic"
 documentation = "https://docs.rs/fic"
 publish = false
 
+[lints]
+workspace = true
+
 [features]
 default = []
 lsp = ["tower-lsp", "tokio", "dashmap"]
@@ -44,7 +47,7 @@ criterion = "0.8"
 name = "benchmark"
 harness = false
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 # Allow common pedantic items that would be noisy

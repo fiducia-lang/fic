@@ -8,9 +8,8 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use serde::Serialize;
-
-use super::datatypes::{Address, PageSize, Permission, Type};
 use super::infoflow::SecurityLabel;
+use super::types::{Address, PageSize, Permission, Type};
 
 // ============================================================================
 // FIS AST Types (System Description)
@@ -169,6 +168,12 @@ pub struct ChannelDecl {
     pub pd_b: String,
     /// Byte offset of `pd_b` identifier in the source.
     pub pd_b_offset: usize,
+    /// Optional backing memory region for async channels, with an optional slot type.
+    ///
+    /// `Some((region_name, None))` — raw buffer, one untyped slot.
+    /// `Some((region_name, Some(T)))` — typed buffer; slots are sized by `sizeof(T)`.
+    /// `None` — signal only, no shared memory.
+    pub buffer: Option<(String, Option<Type>)>,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
 }

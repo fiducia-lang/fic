@@ -18,22 +18,22 @@
 //! assert_eq!(system.declarations.len(), 5);
 //! ```
 
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated};
-use winnow::combinator::{eof, seq, terminated};
+use winnow::combinator::{
+    alt, cut_err, delimited, eof, opt, preceded, repeat, separated, seq, terminated,
+};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
-use super::datatypes::{Address, PageSize};
-use super::infoflow::SecurityLabel;
 use crate::error::Diagnostic;
 
-use super::ast::{
-    ChannelDecl, ChannelKind, Declaration, MemoryRegionDecl, ProtectionDomainDecl, System,
-    SystemDecl,
-};
-use super::lexer::{decimal, hex, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
+use super::infoflow::{security_label, SecurityLabel};
+use super::parse_channel;
+use super::types::{Address, PageSize};
 
-use super::infoflow::security_label;
+use super::ast::{Declaration, MemoryRegionDecl, ProtectionDomainDecl, System, SystemDecl};
+use super::lexer::{
+    hex, identifier, integer_literal, keyword, offset_of, reserved, symbol, ws, PResult,
+};
 
 // ============================================================================
 // Declaration Parsers
@@ -89,13 +89,13 @@ fn protection_domain_decl<'i>(
                     .context(StrContext::Label("protection domain name")),
                 _: cut_err(('(', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
-                priority: cut_err(decimal::<u8>.verify(|&val| val < 255))
+                priority: cut_err(integer_literal::<u8>.verify(|&val| val < 255))
                     .context(StrContext::Label("priority"))
                     .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
-                irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(Option::flatten),
-                budget: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
-                period: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(budget)),
+                irq: opt(preceded((ws, ",", ws), opt(integer_literal::<u16>))).map(Option::flatten),
+                budget: opt(preceded((ws, ",", ws), opt(integer_literal::<u32>))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
+                period: opt(preceded((ws, ",", ws), opt(integer_literal::<u32>))).map(move |v| v.flatten().unwrap_or(budget)),
 
                 _: cut_err((ws, ")", ws, ";", ws))
                     .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
@@ -105,94 +105,6 @@ fn protection_domain_decl<'i>(
         .parse_next(input)?;
         decl.span = start..(full_input.len() - input.len());
         Ok(decl)
-    }
-}
-
-/// Parse a sync channel declaration
-/// 'Sync' 'Chan' ID '=' pdId '-->' pdId ';'?
-fn sync_channel_decl<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
-    move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let mut decl = seq! {
-            ChannelDecl {
-                kind: "".value(ChannelKind::SyncUni),
-                _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
-
-                // After Sync Chan, commit
-                name: cut_err(identifier)
-                    .context(StrContext::Label("channel name")),
-                _: cut_err((ws, '=', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                pd_a_offset: offset_of(full_input),
-                pd_a: cut_err(identifier)
-                    .context(StrContext::Label("source protection domain")),
-                _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
-                    .context(StrContext::Label("channel notation"))
-                    .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
-                pd_b_offset: offset_of(full_input),
-                pd_b: cut_err(identifier)
-                    .context(StrContext::Label("target protection domain")),
-                _: opt((";", ws)),
-                span: "".value(0..0usize),
-            }
-        }
-        .parse_next(input)?;
-        decl.span = start..(full_input.len() - input.len());
-        Ok(decl)
-    }
-}
-
-/// Parse an async channel declaration (uni or bidirectional)
-/// 'Async'? 'Chan' ID '=' pdId ('<->' | '-->') pdId ';'?
-fn async_channel_decl<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
-    move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let mut decl = seq! {
-            ChannelDecl {
-                _: (ws, opt(reserved(keyword::ASYNC)), ws),
-                _: reserved(keyword::CHAN),
-                _: ws,
-
-                // After Chan keyword, commit
-                name: cut_err(identifier)
-                    .context(StrContext::Label("channel name")),
-                _: cut_err((ws, '=', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                pd_a_offset: offset_of(full_input),
-                pd_a: cut_err(identifier)
-                    .context(StrContext::Label("first protection domain")),
-                kind: cut_err(delimited(ws, alt((
-                    reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
-                    reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
-                )), ws))
-                    .context(StrContext::Label("channel notation"))
-                    .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'")))
-                    ,
-                pd_b_offset: offset_of(full_input),
-                pd_b: cut_err(identifier)
-                    .context(StrContext::Label("second protection domain")),
-                _: opt((";", ws)),
-                span: "".value(0..0usize),
-            }
-        }
-        .parse_next(input)?;
-        decl.span = start..(full_input.len() - input.len());
-        Ok(decl)
-    }
-}
-
-/// Parse any channel declaration (dispatches to sync or async).
-fn channel_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
-    move |input: &mut &'i str| {
-        alt((
-            sync_channel_decl(full_input),
-            async_channel_decl(full_input),
-        ))
-        .parse_next(input)
     }
 }
 
@@ -234,7 +146,7 @@ fn declaration<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<D
             alt((
                 memory_region_decl(full_input).map(Declaration::MemoryRegion),
                 protection_domain_decl(full_input).map(Declaration::ProtectionDomain),
-                channel_decl(full_input).map(Declaration::Channel),
+                parse_channel(full_input).map(Declaration::Channel),
                 system_decl(full_input).map(Declaration::System),
             ))
             .context(StrContext::Label("declaration")),
@@ -506,66 +418,6 @@ mod tests {
         assert_eq!(r.irq, None);
         assert_eq!(r.budget, DEFAULT_BUDGET);
         assert_eq!(r.period, 2000);
-    }
-
-    // --- Channels ---
-
-    #[test]
-    fn test_parse_sync_channel() {
-        let input = "Sync Chan notify = producer --> consumer;";
-        let mut remaining = input;
-        let r = sync_channel_decl(input)(&mut remaining).unwrap();
-        assert_eq!(r.kind, ChannelKind::SyncUni);
-        assert_eq!(r.name, "notify");
-        assert_eq!(r.pd_a, "producer");
-        assert_eq!(r.pd_b, "consumer");
-    }
-
-    #[test]
-    fn test_parse_async_channel_bidirectional() {
-        let input = "Chan ch1 = pd_a <-> pd_b;";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
-        assert_eq!(r.kind, ChannelKind::AsyncBi);
-        assert_eq!(r.name, "ch1");
-        assert_eq!(r.pd_a, "pd_a");
-        assert_eq!(r.pd_b, "pd_b");
-    }
-
-    #[test]
-    fn test_parse_async_channel_unidirectional() {
-        let input = "Chan tx = sender --> receiver;";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
-        assert_eq!(r.kind, ChannelKind::AsyncUni);
-        assert_eq!(r.name, "tx");
-        assert_eq!(r.pd_a, "sender");
-        assert_eq!(r.pd_b, "receiver");
-    }
-
-    #[test]
-    fn test_parse_async_channel_explicit_keyword() {
-        let input = "Async Chan ch = a <-> b;";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
-        assert_eq!(r.kind, ChannelKind::AsyncBi);
-        assert_eq!(r.name, "ch");
-    }
-
-    #[test]
-    fn test_parse_channel_dispatches_correctly() {
-        let sync_input = "Sync Chan s = a --> b;";
-        let async_input = "Chan a = x <-> y;";
-        let mut s = sync_input;
-        let mut a = async_input;
-        assert_eq!(
-            channel_decl(sync_input)(&mut s).unwrap().kind,
-            ChannelKind::SyncUni
-        );
-        assert_eq!(
-            channel_decl(async_input)(&mut a).unwrap().kind,
-            ChannelKind::AsyncBi
-        );
     }
 
     // --- System ---

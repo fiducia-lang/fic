@@ -1,9 +1,0 @@
-[book]
-title = "The Fiducia Language Reference"
-authors = ["Fiducia Lang Contributors"]
-language = "en"
-src = "src"
-
-[output.html]
-git-repository-url = "https://github.com/fiducia-lang/fiducia-lang"
-edit-url-template = "https://github.com/fiducia-lang/fiducia-lang/edit/main/book/{path}"

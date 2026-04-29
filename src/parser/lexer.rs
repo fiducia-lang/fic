@@ -10,10 +10,10 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use winnow::ascii::{multispace1, till_line_ending};
-use winnow::combinator::{alt, delimited, preceded, repeat};
+use winnow::combinator::{alt, delimited, not, opt, preceded, repeat, terminated};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
-use winnow::token::{literal, take_till, take_until, take_while};
+use winnow::token::{literal, one_of, take_till, take_until, take_while};
 
 /// Result type alias for parser functions.
 ///
@@ -47,6 +47,8 @@ pub mod keyword {
     pub const SYNC: &str = "Sync";
     /// Asynchronous channel modifier.
     pub const ASYNC: &str = "Async";
+    /// the via keyword for async channels buffers
+    pub const VIA: &str = "via";
 
     // .fi keywords
     /// Import declaration keyword.
@@ -230,13 +232,17 @@ pub fn identifier<'i>(input: &mut &'i str) -> PResult<String> {
         .parse_next(input)
 }
 
-/// Parse a hex literal: `0x[0-9a-fA-F_]+`.
+/// Parse a hex literal: `0x[0-9a-fA-F][0-9a-fA-F_]*`.
 ///
 /// Underscores are allowed as visual separators (e.g., `0xFE00_0000`).
 pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
     preceded(
         "0x",
-        take_while(1.., |c: char| c.is_ascii_hexdigit() || c == '_'),
+        (
+            one_of(|c: char| c.is_ascii_hexdigit()),
+            take_while(0.., |c: char| c.is_ascii_hexdigit() || c == '_'),
+        )
+            .take(),
     )
     .try_map(|s: &str| {
         let clean: String = s.chars().filter(|&c| c != '_').collect();
@@ -249,23 +255,26 @@ pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
     .parse_next(input)
 }
 
-/// Parse a decimal integer with optional underscores: `[0-9][0-9_]*`.
-///
-/// Generic over the output type `T` (e.g., `u8`, `u16`, `u32`).
-pub fn decimal<'i, T>(input: &mut &'i str) -> PResult<T>
+/// Parse a integer literal with optional sign and underscores: `-?[0-9][0-9_]*`.
+/// Generic over the output type `T` (e.g., `i8`, `i16`, `i32`, `u8`, `u16`, `u32`).
+pub fn integer_literal<'i, T>(input: &mut &'i str) -> PResult<T>
 where
     T: FromStr,
     T::Err: Display + Debug + Error + Send + Sync + 'static,
 {
-    take_while(1.., |c: char| c.is_ascii_digit() || c == '_')
+    (
+        opt('-'),
+        one_of(|c: char| c.is_ascii_digit()),
+        take_while(0.., |c: char| c.is_ascii_digit() || c == '_'),
+    )
+        .take()
         .try_map(|s: &str| {
             let clean: String = s.chars().filter(|&c| c != '_').collect();
             clean.parse::<T>()
         })
-        .context(StrContext::Label("decimal integer"))
+        .context(StrContext::Label("integer literal"))
         .parse_next(input)
 }
-
 /// Parse a double-quoted string literal: `"..."`.
 pub fn string_literal<'i>(input: &mut &'i str) -> PResult<&'i str> {
     delimited('"', take_till(0.., '"'), '"').parse_next(input)
@@ -294,7 +303,13 @@ pub fn file_path<'i>(input: &mut &'i str) -> PResult<PathBuf> {
 
 /// Parse a reserved token (keyword or symbol) as an exact literal match.
 pub fn reserved<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
-    move |input: &mut &'i str| literal(s).parse_next(input)
+    move |input: &mut &'i str| {
+        terminated(
+            literal(s),
+            not(one_of(|c: char| c.is_ascii_alphanumeric() || c == '_')),
+        )
+        .parse_next(input)
+    }
 }
 
 /// Zero-consuming parser that returns the current byte offset relative to `full_input`.
@@ -374,12 +389,51 @@ mod tests {
         assert!(identifier(&mut input).is_err());
     }
 
+    // --- Integer Literals ---
+    #[test]
+    fn test_integer_literal_basic() {
+        let mut input = "42 rest";
+        assert_eq!(integer_literal::<u8>(&mut input).unwrap(), 42);
+        assert_eq!(input, " rest");
+    }
+
+    #[test]
+    fn test_integer_literal_negative() {
+        let mut input = "-42 rest";
+        assert_eq!(integer_literal::<i8>(&mut input).unwrap(), -42);
+        assert_eq!(input, " rest");
+    }
+
+    #[test]
+    fn test_integer_literal_with_underscores() {
+        let mut input = "1_000_000 rest";
+        assert_eq!(integer_literal::<u32>(&mut input).unwrap(), 1_000_000);
+        assert_eq!(input, " rest");
+    }
+    #[test]
+    fn test_integer_literal_rejects_non_digits() {
+        let mut input = "abc";
+        assert!(integer_literal::<u32>(&mut input).is_err());
+    }
+
+    #[test]
+    fn test_integer_literal_rejects_leading_underscore() {
+        let mut input = "_1000";
+        assert!(integer_literal::<u32>(&mut input).is_err());
+    }
+
     // --- Hex ---
 
     #[test]
     fn test_hex_basic() {
         let mut input = "0x1000";
         assert_eq!(hex(&mut input).unwrap(), 0x1000);
+    }
+
+    #[test]
+    fn test_hex_rejects_starting_underscore() {
+        let mut input = "0x_1000";
+        assert!(hex(&mut input).is_err());
     }
 
     #[test]

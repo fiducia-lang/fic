@@ -2,7 +2,7 @@
 //!
 //! Serializes [`SDF`] IR types to the XML format expected by the Microkit tool.
 
-use crate::parser::datatypes::PageSize;
+use crate::parser::types::PageSize;
 use crate::sdf::*;
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};

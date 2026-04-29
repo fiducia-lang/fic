@@ -1,0 +1,47 @@
+// client — echo client
+//
+// Spin counterpart: the CLIENT process in models/client/RxTx-SetLoop.pml.
+//
+// Echo behaviour: every received packet is bounced back as a TX request.
+// Two event sources: incoming RX (copy_active) and TX completion
+// (virt_tx_done).
+
+import "client.c" as impl;
+
+Low Mapping copy_active_q   (copy_active_buf,   0x3_000_000, "r" );
+Low Mapping copy_free_q     (copy_free_buf,     0x3_001_000, "rw");
+Low Mapping client_tx_q     (client_tx_buf,     0x3_002_000, "rw");
+Low Mapping virt_tx_done_q  (virt_tx_done_buf,  0x3_003_000, "rw");
+Low Mapping packets         (packet_buffer,     0x4_000_000, "rw", true);
+
+(): {
+    in_rx_vaddr      = copy_active_q.vaddr;
+    rx_free_vaddr    = copy_free_q.vaddr;
+    out_tx_vaddr     = client_tx_q.vaddr;
+    tx_done_vaddr    = virt_tx_done_q.vaddr;
+    pkt_vaddr        = packets.vaddr;
+}
+
+handler {
+    loop {
+          // RX arrived → bounce each packet back as a TX.
+          copy_active? ; {
+              loop {
+                    [impl.has_input(in_rx_vaddr)] {
+                        impl.echo(in_rx_vaddr, out_tx_vaddr, rx_free_vaddr);
+                    }
+                  + [impl.empty(in_rx_vaddr)] break
+              };
+              [impl.dirty(out_tx_vaddr)]  client_tx! + [else] skip ;
+              [impl.dirty(rx_free_vaddr)] copy_free! + [else] skip
+          }
+
+        + // TX completion → release client-side descriptors.
+          virt_tx_done? ; {
+              loop {
+                    [impl.has_input(tx_done_vaddr)] impl.tx_release(tx_done_vaddr)
+                  + [impl.empty(tx_done_vaddr)]    break
+              }
+          }
+    }
+}

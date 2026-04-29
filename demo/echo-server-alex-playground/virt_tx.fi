@@ -1,0 +1,47 @@
+// virt_tx — TX virtualiser
+//
+// Spin counterpart: VIRT_TX in models/driver/RxTx-SetLoop.pml and
+// models/virt_tx/TxOnly-SetLoop.pml.
+//
+// Role: forward client TX requests to the driver, and propagate TX
+// completions (free descriptors from the driver) back to the client.
+
+import "virt_tx.c" as impl;
+
+Low Mapping client_tx_q     (client_tx_buf,     0x3_000_000, "rw");
+Low Mapping virt_tx_done_q  (virt_tx_done_buf,  0x3_001_000, "rw");
+Low Mapping eth_tx_active_q (eth_tx_active_buf, 0x3_002_000, "rw");
+Low Mapping eth_tx_free_q   (eth_tx_free_buf,   0x3_003_000, "rw");
+
+(): {
+    in_tx_vaddr        = client_tx_q.vaddr;
+    completion_vaddr   = virt_tx_done_q.vaddr;
+    out_active_vaddr   = eth_tx_active_q.vaddr;
+    out_free_vaddr     = eth_tx_free_q.vaddr;
+}
+
+handler {
+    loop {
+          // Client wants to transmit.
+          client_tx? ; {
+              loop {
+                    [impl.has_input(in_tx_vaddr)] {
+                        impl.forward(in_tx_vaddr, out_active_vaddr);
+                    }
+                  + [impl.empty(in_tx_vaddr)] break
+              };
+              [impl.dirty(out_active_vaddr)] eth_tx_active! + [else] skip
+          }
+
+        + // Driver returned free descriptors — let the client know.
+          eth_tx_free? ; {
+              loop {
+                    [impl.has_input(out_free_vaddr)] {
+                        impl.forward(out_free_vaddr, completion_vaddr);
+                    }
+                  + [impl.empty(out_free_vaddr)] break
+              };
+              [impl.dirty(completion_vaddr)] virt_tx_done! + [else] skip
+          }
+    }
+}

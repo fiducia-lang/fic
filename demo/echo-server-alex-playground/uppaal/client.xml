@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
+<nta>
+<declaration>// client — singleton view (mirrors client.fi)
+const int CAP_Q = 2;
+int[0, CAP_Q] copy_active_buf  = 0;
+int[0, CAP_Q] copy_free_buf    = 0;
+int[0, CAP_Q] client_tx_buf    = 0;
+int[0, CAP_Q] virt_tx_done_buf = 0;
+</declaration>
+
+<template>
+<name>Client</name>
+<location id="cl0"  x="0"   y="0"  ><name x="-16" y="-32">Loop</name></location>
+<location id="clA1" x="200" y="0"  ><name x="184" y="-32">RxA1</name></location>
+<location id="clA2" x="400" y="0"  ><name x="384" y="-32">RxA2</name></location>
+<init ref="cl0"/>
+
+<transition>
+  <source ref="cl0"/><target ref="clA1"/>
+  <label kind="guard"      x="40" y="-40">copy_active_buf &gt; 0</label>
+  <label kind="assignment" x="40" y="-24">copy_active_buf--</label>
+</transition>
+<transition>
+  <source ref="clA1"/><target ref="clA2"/>
+  <label kind="guard"      x="240" y="-40">client_tx_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="240" y="-24">client_tx_buf++</label>
+</transition>
+<transition>
+  <source ref="clA1"/><target ref="clA2"/>
+  <nail x="300" y="40"/>
+</transition>
+<transition>
+  <source ref="clA2"/><target ref="cl0"/>
+  <label kind="guard"      x="100" y="-100">copy_free_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="100" y="-84">copy_free_buf++</label>
+  <nail x="200" y="-80"/><nail x="0" y="-80"/>
+</transition>
+<transition>
+  <source ref="clA2"/><target ref="cl0"/>
+  <nail x="200" y="-120"/><nail x="0" y="-120"/>
+</transition>
+
+<transition>
+  <source ref="cl0"/><target ref="cl0"/>
+  <label kind="guard"      x="-200" y="40">virt_tx_done_buf &gt; 0</label>
+  <label kind="assignment" x="-200" y="56">virt_tx_done_buf--</label>
+  <nail x="-80" y="40"/><nail x="-80" y="-40"/>
+</transition>
+</template>
+
+<system>client = Client();
+system client;
+</system>
+</nta>

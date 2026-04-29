@@ -1,0 +1,49 @@
+// copy — RX copy / demultiplex component
+//
+// Spin counterpart: COPY0 in models/copy/RxOnly-SetLoop.pml and as the
+// COPY processes that appear in models/virt_rx and models/client.
+//
+// Role: receive packets on virt_rx_active, copy them into client-owned
+// buffers, push to client on copy_active.  Recycle drained descriptors
+// back to virt_rx on virt_rx_free.
+
+import "copy.c" as impl;
+
+Low Mapping virt_rx_active_q (virt_rx_active_buf, 0x3_000_000, "r" );
+Low Mapping virt_rx_free_q   (virt_rx_free_buf,   0x3_001_000, "rw");
+Low Mapping copy_active_q    (copy_active_buf,    0x3_002_000, "rw");
+Low Mapping copy_free_q      (copy_free_buf,      0x3_003_000, "rw");
+Low Mapping packets          (packet_buffer,      0x4_000_000, "rw", true);
+
+(): {
+    in_active_vaddr  = virt_rx_active_q.vaddr;
+    in_free_vaddr    = virt_rx_free_q.vaddr;
+    out_active_vaddr = copy_active_q.vaddr;
+    out_free_vaddr   = copy_free_q.vaddr;
+    pkt_vaddr        = packets.vaddr;
+}
+
+handler {
+    loop {
+          // Upstream has new RX packets to copy.
+          virt_rx_active? ; {
+              loop {
+                    [impl.has_input(in_active_vaddr)] {
+                        impl.copy_into_client_slot(in_active_vaddr, out_active_vaddr);
+                    }
+                  + [impl.empty(in_active_vaddr)] break
+              };
+              [impl.dirty(out_active_vaddr)] copy_active!   + [else] skip ;
+              [impl.dirty(in_free_vaddr)]    virt_rx_free!  + [else] skip
+          }
+
+        + // Client returned copy_free descriptors.
+          copy_free? ; {
+              loop {
+                    [impl.has_input(out_free_vaddr)] impl.recycle(out_free_vaddr)
+                  + [impl.empty(out_free_vaddr)]    break
+              }
+              // No notification: recycled slots are visible on next copy.
+          }
+    }
+}

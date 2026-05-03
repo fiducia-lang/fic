@@ -90,3 +90,49 @@ fn assign<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Assign
 fn call<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> + 'i {
     todo
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::types::PrimitiveType;
+
+    #[test]
+    fn test_var_decl_basic() {
+        let input = "int x;";
+        let mut remaining = input;
+        let decl = var_decl(input)(&mut remaining).unwrap();
+        assert_eq!(decl.type_name, Type::Primitive(PrimitiveType::Int));
+        assert_eq!(decl.var_name, "x");
+        assert_eq!(decl.span, 0..input.len());
+    }
+
+    #[test]
+    fn test_var_decl_extra_whitespace() {
+        let input = "uint32   counter   ;";
+        let mut remaining = input;
+        let decl = var_decl(input)(&mut remaining).unwrap();
+        assert_eq!(decl.type_name, Type::Primitive(PrimitiveType::UInt32));
+        assert_eq!(decl.var_name, "counter");
+    }
+
+    #[test]
+    fn test_var_decl_missing_semicolon() {
+        let input = "int x";
+        let mut remaining = input;
+        assert!(var_decl(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_statement_parse_returns_decl() {
+        let input = "bool ready;";
+        let mut remaining = input;
+        let stmt = parse(input)(&mut remaining).unwrap();
+        match stmt {
+            Statement::Decl(d) => {
+                assert_eq!(d.var_name, "ready");
+                assert_eq!(d.type_name, Type::Primitive(PrimitiveType::Bool));
+            }
+            _ => panic!("expected Statement::Decl"),
+        }
+    }
+}

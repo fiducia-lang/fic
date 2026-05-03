@@ -628,6 +628,22 @@ Mapping m2(r2, "r");
     }
 
     #[test]
+    fn test_parse_program_with_top_level_vars() {
+        let input = r#"
+import "eth.c" as eth;
+int counter;
+Mapping ring_buffer(ring_buffer_outer, "rw");
+bool ready;
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 1);
+        assert_eq!(result.mappings.len(), 1);
+        assert_eq!(result.vars.len(), 2);
+        assert_eq!(result.vars[0].var_name, "counter");
+        assert_eq!(result.vars[1].var_name, "ready");
+    }
+
+    #[test]
     fn test_parse_mapping_with_underscores() {
         let input = r#"Mapping ring_buffer_outer(memory_region_1, "rw", false);"#;
         let mut remaining = input;

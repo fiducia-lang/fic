@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use super::infoflow::SecurityLabel;
-use super::types::{Address, PageSize, Permission, Type};
 use super::statement::VarDecl;
+use super::types::{Address, PageSize, Permission, Type};
 
 // ============================================================================
 // FIS AST Types (System Description)

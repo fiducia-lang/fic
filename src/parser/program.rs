@@ -213,7 +213,7 @@ enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
     Constructor(Vec<ConstructorAssign>),
-    Gvar(VarDecl), 
+    Gvar(VarDecl),
 }
 
 /// Parse a single program item

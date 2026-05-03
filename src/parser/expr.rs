@@ -1,10 +1,10 @@
 //! Expression AST nodes for the Fiducia expression language.
 
-use winnow::Parser;
 use winnow::combinator::{seq, terminated};
+use winnow::Parser;
 
-use crate::parser::PResult;
 use crate::parser::lexer::{identifier, ws};
+use crate::parser::PResult;
 
 /// A Fiducia expression.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,13 +55,13 @@ pub struct BExpr;
 /// alias is required — there are no local callables. Argument parsing is
 /// deferred until the rest of the expression grammar lands.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CExpr{
+pub struct CExpr {
     /// Module/import alias prefix (the `as` name from an `import` declaration).
     pub alias: String,
     /// Function name being called.
     pub fn_name: String,
     /// Argument expressions, in order. Currently always empty.
-    pub args: Vec<Expr>
+    pub args: Vec<Expr>,
 }
 
 /// Parse a call expression: `alias '.' fn_name '(' ')'`.

@@ -4,18 +4,18 @@
 //! and call statements are scaffolded but not yet implemented.
 
 use serde::Serialize;
-use winnow::Parser;
-use winnow::combinator::{alt, delimited, seq, terminated};
 use std::ops::Range;
+use winnow::combinator::{alt, delimited, seq, terminated};
+use winnow::Parser;
 
-use crate::parser::lexer::{ws, identifier};
-use crate::parser::{PResult, parse_types, parse_expr};
+use crate::parser::lexer::{identifier, ws};
+use crate::parser::{parse_expr, parse_types, PResult};
 
 use super::expr::{call_expr, CExpr, Expr};
 use super::types::Type;
 
 /// A statement in the Fiducia language.
-pub enum Statement{
+pub enum Statement {
     /// Global variable declaration.
     ///
     /// Syntax: `TypeName varname (= expr);`
@@ -45,7 +45,7 @@ pub enum Statement{
 /// uint32 frame_size = 64;  // (initialiser TBD)
 /// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct VarDecl{
+pub struct VarDecl {
     /// The variable's type.
     pub type_name: Type,
     /// The variable's name.
@@ -53,12 +53,12 @@ pub struct VarDecl{
     /// The optional initialiser.
     //initial: Option<Expr>,
     /// Error positioning.
-    pub span: Range<usize>
+    pub span: Range<usize>,
 }
 
 /// Assignment AST node.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Assign{
+pub struct Assign {
     /// The target variable's name.
     pub var_name: String,
     /// The right-hand side expression.
@@ -66,8 +66,8 @@ pub struct Assign{
 }
 
 /// Parse a single statement.
-pub fn parse<'i>(full_input: &'i str)-> impl FnMut(&mut &'i str) -> PResult<Statement> + 'i {
-    move|input: &mut &'i str| {
+pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Statement> + 'i {
+    move |input: &mut &'i str| {
         delimited(
             ws,
             alt((
@@ -76,7 +76,8 @@ pub fn parse<'i>(full_input: &'i str)-> impl FnMut(&mut &'i str) -> PResult<Stat
                 call(full_input).map(Statement::Call),
             )),
             ws,
-        ).parse_next(input)
+        )
+        .parse_next(input)
     }
 }
 
@@ -93,7 +94,8 @@ pub fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 _: (ws, ';'),
                 span: "".value(0..0usize)
             }
-        }.parse_next(input)?;
+        }
+        .parse_next(input)?;
         let end = full_input.len() - input.len();
         decl.span = start..end;
         Ok(decl)
@@ -106,7 +108,8 @@ fn assign<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Assign
             var_name: terminated(identifier,(ws, '=' , ws)),
             rhs: parse_expr(full_input),
             _: (ws, ';'),
-        }).parse_next(input)
+        })
+        .parse_next(input)
     }
 }
 

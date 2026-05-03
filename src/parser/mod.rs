@@ -13,6 +13,7 @@
 //! - [`infoflow`]: Security label types for information flow control
 //! - [`lexer`]: Shared lexer primitives (keywords, tokens, identifiers, comments)
 //! - [`program`]: Grammar rules for `.fi` files
+//! - [`statement`]: Statement grammar (variable declarations, assignments, calls)
 //! - [`system`]: Grammar rules for `.fis` files
 //! - [`types`]: Core types (addresses, page sizes, permissions, language types)
 //! - [`crate::error`]: Compiler diagnostics with source-annotated rendering

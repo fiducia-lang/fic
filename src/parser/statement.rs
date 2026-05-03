@@ -1,3 +1,8 @@
+//! Parser for Fiducia statements.
+//!
+//! Currently supports variable declarations (`Type varname ;`). Assignment
+//! and call statements are scaffolded but not yet implemented.
+
 use serde::Serialize;
 use winnow::Parser;
 use winnow::combinator::{alt, delimited, seq, todo};
@@ -6,20 +11,22 @@ use std::ops::Range;
 use crate::parser::lexer::{ws, identifier};
 use crate::parser::{PResult, parse_types};
 
-/// Statements
-/// 
 use super::expr::{Expr, CExpr};
 use super::types::Type;
 
+/// A statement in the Fiducia language.
 pub enum Statement{
     /// Global variable declaration.
     ///
     /// Syntax: `TypeName varname (= expr);`
     Decl(VarDecl),
+    /// Assignment to an existing variable. Parser TBD.
     Assign(Assign),
+    /// Function call as a statement. Parser TBD.
     Call(CExpr),
 }
 
+/// A variable declaration AST node.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct VarDecl{
     /// The variable's type.
@@ -32,11 +39,16 @@ pub struct VarDecl{
     pub span: Range<usize>
 }
 
-struct Assign{
-    var_name: String,
-    rhs: Expr,
+/// Assignment AST node.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Assign{
+    /// The target variable's name.
+    pub var_name: String,
+    /// The right-hand side expression.
+    pub rhs: Expr,
 }
 
+/// Parse a single statement.
 pub fn parse<'i>(full_input: &'i str)-> impl FnMut(&mut &'i str) -> PResult<Statement> + 'i {
     move|input: &mut &'i str| {
         delimited(

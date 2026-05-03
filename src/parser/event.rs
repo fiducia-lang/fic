@@ -25,11 +25,15 @@
 //! of statements as one such atom; channel events package one
 //! communication step as one atom.
 
-use winnow::combinator::{todo};
+use serde::Serialize;
+use winnow::Parser;
+use winnow::combinator::{cut_err, preceded, repeat, separated};
+use winnow::error::{StrContext, StrContextValue};
 
-use crate::parser::PResult;
+use crate::parser::lexer::{identifier, keyword, reserved, ws};
+use crate::parser::{parse_statement, parse_types, PResult};
 
-use super::statement::{Statement};
+use super::statement::Statement;
 use super::types::Type;
 
 /// A *computation event* declaration.
@@ -104,6 +108,7 @@ use super::types::Type;
 ///     // size = size - 1;                   // rejected: carriers are read-only
 /// end
 /// ```
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct EventDecl {
     /// Event name (snake_case, lowercase by convention).
     pub name: String,
@@ -138,6 +143,7 @@ pub struct EventDecl {
 /// irq?159 -> ...        // wait for IRQ 159 (irq is just another channel name here)
 /// irq!159 -> ...        // ack IRQ 159
 /// ```
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum ChannelEvent {
     /// `c?x` — receive on channel `c`, binding the received value to `x`.
     Recv {
@@ -154,10 +160,132 @@ pub enum ChannelEvent {
     },
 }
 
-/// Parse an event declaration.
+/// Parse a single carrier param: `ident ':' type`.
+fn carrier_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
+    let (name, _, ty) = (
+        identifier,
+        (ws, ':', ws),
+        parse_types,
+    )
+        .parse_next(input)?;
+    Ok((ty, name))
+}
+
+/// Parse one carrier group: `'.' '|' param (',' param)* '|'`.
+fn carrier_group<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
+    let _ = ('.', ws, '|', ws).parse_next(input)?;
+    let params: Vec<(Type, String)> =
+        separated(1.., carrier_param, (ws, ',', ws)).parse_next(input)?;
+    let _ = (ws, '|').parse_next(input)?;
+    Ok(params)
+}
+
+/// Parse zero or more chained carrier groups, flattening into one Vec.
+fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
+    let groups: Vec<Vec<(Type, String)>> =
+        repeat(0.., preceded(ws, carrier_group)).parse_next(input)?;
+    Ok(groups.into_iter().flatten().collect())
+}
+
+/// Parse an event declaration: `'Event' ident carriers? ':' stmt* 'end'`.
 ///
-/// Currently a `todo` placeholder — the parser body will be implemented
-/// next. Full grammar is documented on [`EventDecl`].
+/// Full grammar documented on [`EventDecl`].
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<EventDecl> + 'i {
-    todo
+    move |input: &mut &'i str| {
+        let _ = (ws, reserved(keyword::EVENT), ws).parse_next(input)?;
+        let name = cut_err(identifier)
+            .context(StrContext::Label("event name"))
+            .parse_next(input)?;
+        let params = carriers.parse_next(input)?;
+        let _ = cut_err((ws, ':', ws))
+            .context(StrContext::Expected(StrContextValue::CharLiteral(':')))
+            .parse_next(input)?;
+        let body: Vec<Statement> =
+            repeat(0.., parse_statement(full_input)).parse_next(input)?;
+        let _ = cut_err((ws, reserved(keyword::END)))
+            .context(StrContext::Expected(StrContextValue::StringLiteral("end")))
+            .parse_next(input)?;
+        Ok(EventDecl { name, params, body })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::types::PrimitiveType;
+
+    #[test]
+    fn test_event_no_carrier_single_call() {
+        let input = "Event handle_irq: eth.handle_irq(); end";
+        let mut remaining = input;
+        let evt = parse(input)(&mut remaining).unwrap();
+        assert_eq!(evt.name, "handle_irq");
+        assert!(evt.params.is_empty());
+        assert_eq!(evt.body.len(), 1);
+        match &evt.body[0] {
+            Statement::Call(c) => {
+                assert_eq!(c.alias, "eth");
+                assert_eq!(c.fn_name, "handle_irq");
+            }
+            _ => panic!("expected Statement::Call"),
+        }
+    }
+
+    #[test]
+    fn test_event_single_carrier_grouped() {
+        let input = "Event send_frame.|pkt: int|: eth.send(); end";
+        let mut remaining = input;
+        let evt = parse(input)(&mut remaining).unwrap();
+        assert_eq!(evt.name, "send_frame");
+        assert_eq!(evt.params.len(), 1);
+        assert_eq!(evt.params[0].1, "pkt");
+        assert_eq!(evt.params[0].0, Type::Primitive(PrimitiveType::Int));
+    }
+
+    #[test]
+    fn test_event_multi_carrier_grouped() {
+        let input = "Event two.|x: int, y: int|: eth.go(); end";
+        let mut remaining = input;
+        let evt = parse(input)(&mut remaining).unwrap();
+        assert_eq!(evt.params.len(), 2);
+        assert_eq!(evt.params[0].1, "x");
+        assert_eq!(evt.params[1].1, "y");
+    }
+
+    #[test]
+    fn test_event_multi_carrier_chained() {
+        let input = "Event two.|x: int|.|y: int|: eth.go(); end";
+        let mut remaining = input;
+        let evt = parse(input)(&mut remaining).unwrap();
+        assert_eq!(evt.params.len(), 2);
+        assert_eq!(evt.params[0].1, "x");
+        assert_eq!(evt.params[1].1, "y");
+    }
+
+    #[test]
+    fn test_event_multi_statement_body() {
+        let input = "Event handle.|size: int|:
+            int local_buf;
+            local_buf = eth.alloc();
+        end";
+        let mut remaining = input;
+        let evt = parse(input)(&mut remaining).unwrap();
+        assert_eq!(evt.body.len(), 2);
+    }
+
+    #[test]
+    fn test_event_empty_body() {
+        let input = "Event noop: end";
+        let mut remaining = input;
+        let evt = parse(input)(&mut remaining).unwrap();
+        assert_eq!(evt.name, "noop");
+        assert!(evt.body.is_empty());
+    }
+
+    #[test]
+    fn test_event_missing_end_fails() {
+        let input = "Event foo: eth.go();";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
+    }
 }

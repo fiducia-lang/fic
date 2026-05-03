@@ -15,6 +15,7 @@ use super::expr::{call_expr, CExpr, Expr};
 use super::types::Type;
 
 /// A statement in the Fiducia language.
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum Statement {
     /// Global variable declaration.
     ///
@@ -57,7 +58,7 @@ pub struct VarDecl {
 }
 
 /// Assignment AST node.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Assign {
     /// The target variable's name.
     pub var_name: String,

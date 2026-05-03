@@ -1,7 +1,7 @@
 //! Expression AST nodes for the Fiducia expression language.
 
 use winnow::Parser;
-use winnow::combinator::{seq, terminated, todo};
+use winnow::combinator::{seq, terminated};
 
 use crate::parser::PResult;
 use crate::parser::lexer::{identifier, ws};
@@ -79,9 +79,16 @@ pub fn call_expr<'i>(_full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
     }
 }
 
-/// Parse an expression. Currently a placeholder — panics if invoked.
-pub fn parse<'i>(full_input: &'i str) -> impl FnMut (&mut &'i str) -> PResult<Expr> + 'i {
-    todo
+/// Parse an expression.
+///
+/// Currently only call expressions are supported. Arithmetic, logical,
+/// and boolean expressions will be added once their grammars land; until
+/// then this is effectively `call_expr` lifted into `Expr::Call`.
+pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
+    move |input: &mut &'i str| {
+        // TODO: extend with AExpr / LExpr / BExpr alternatives.
+        call_expr(full_input).map(Expr::Call).parse_next(input)
+    }
 }
 
 #[cfg(test)]

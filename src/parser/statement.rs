@@ -165,6 +165,33 @@ mod tests {
     }
 
     #[test]
+    fn test_assign_basic() {
+        let input = "result = eth.recv_packet();";
+        let mut remaining = input;
+        let stmt = parse(input)(&mut remaining).unwrap();
+        match stmt {
+            Statement::Assign(a) => {
+                assert_eq!(a.var_name, "result");
+                match a.rhs {
+                    Expr::Call(c) => {
+                        assert_eq!(c.alias, "eth");
+                        assert_eq!(c.fn_name, "recv_packet");
+                    }
+                    _ => panic!("expected Expr::Call on RHS"),
+                }
+            }
+            _ => panic!("expected Statement::Assign"),
+        }
+    }
+
+    #[test]
+    fn test_assign_missing_semicolon() {
+        let input = "x = eth.go()";
+        let mut remaining = input;
+        assert!(assign(input)(&mut remaining).is_err());
+    }
+
+    #[test]
     fn test_statement_parse_returns_decl() {
         let input = "bool ready;";
         let mut remaining = input;

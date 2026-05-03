@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use super::event::EventDecl;
 use super::infoflow::SecurityLabel;
 use super::statement::VarDecl;
 use super::types::{Address, PageSize, Permission, Type};
@@ -273,10 +274,12 @@ pub struct Program {
     pub vars: Vec<VarDecl>,
     /// Assignments in the `(): { ... }` constructor block.
     pub constructor: Vec<ConstructorAssign>,
+    /// Computation event declarations from one or more `Events:` sections.
+    pub events: Vec<EventDecl>,
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
-    // TODO Phase 2: events and process blocks
+    // TODO: process blocks
 }
 
 /// An import declaration referencing an external implementation file.

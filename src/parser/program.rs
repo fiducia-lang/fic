@@ -51,6 +51,7 @@ use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
+use super::event::{self, EventDecl};
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
@@ -214,6 +215,19 @@ enum ProgramItem {
     Mapping(MappingDecl),
     Constructor(Vec<ConstructorAssign>),
     Gvar(VarDecl),
+    Events(Vec<EventDecl>),
+}
+
+/// Parse an `Events:` section: `'Events' ':' event_decl*`.
+fn events_section<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<EventDecl>> + 'i {
+    move |input: &mut &'i str| {
+        let _ = (ws, reserved(keyword::EVENTS), ws, ':', ws).parse_next(input)?;
+        let decls: Vec<EventDecl> =
+            repeat(0.., delimited(ws, event::parse(full_input), ws)).parse_next(input)?;
+        Ok(decls)
+    }
 }
 
 /// Parse a single program item
@@ -225,6 +239,7 @@ fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 import_decl.map(ProgramItem::Import),
                 mapping_decl(full_input).map(ProgramItem::Mapping),
                 constructor_block(full_input).map(ProgramItem::Constructor),
+                events_section(full_input).map(ProgramItem::Events),
                 var_decl(full_input).map(ProgramItem::Gvar),
             ))
             .context(StrContext::Label("program item")),
@@ -247,12 +262,14 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
             let mut mappings = Vec::new();
             let mut constructor = Vec::new();
             let mut vars = Vec::new();
+            let mut events = Vec::new();
             for item in items {
                 match item {
                     ProgramItem::Import(i) => imports.push(i),
                     ProgramItem::Mapping(m) => mappings.push(m),
                     ProgramItem::Constructor(assigns) => constructor.extend(assigns),
                     ProgramItem::Gvar(v) => vars.push(v),
+                    ProgramItem::Events(decls) => events.extend(decls),
                 }
             }
             Program {
@@ -260,6 +277,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
                 mappings,
                 vars,
                 constructor,
+                events,
                 filename: String::new(),
             }
         })
@@ -288,6 +306,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut mappings = Vec::new();
     let mut constructor = Vec::new();
     let mut vars = Vec::new();
+    let mut events = Vec::new();
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
@@ -300,6 +319,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
                 ProgramItem::Mapping(m) => mappings.push(m),
                 ProgramItem::Constructor(assigns) => constructor.extend(assigns),
                 ProgramItem::Gvar(v) => vars.push(v),
+                ProgramItem::Events(decls) => events.extend(decls),
             },
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
@@ -340,6 +360,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
             mappings,
             vars,
             constructor,
+            events,
             filename: String::new(),
         })
     } else {
@@ -612,6 +633,61 @@ Mapping ring_buffer(mr1, 0x1000, "rw");
         assert_eq!(result.constructor.len(), 2);
         assert_eq!(result.constructor[0].var, "eth");
         assert_eq!(result.constructor[1].var, "rbd");
+    }
+
+    #[test]
+    fn test_parse_events_section_single_event() {
+        let input = r#"
+import "eth.c" as eth;
+Events:
+    Event handle_irq: eth.handle_irq(); end
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.events.len(), 1);
+        assert_eq!(result.events[0].name, "handle_irq");
+    }
+
+    #[test]
+    fn test_parse_events_section_multi_event() {
+        let input = r#"
+Events:
+    Event handle_irq: eth.handle_irq(); end
+    Event reset_buffer.|idx: int|: eth.reset(); end
+    Event send_frame.|pkt: int|: eth.send_frame(); end
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.events.len(), 3);
+        assert_eq!(result.events[0].name, "handle_irq");
+        assert_eq!(result.events[1].name, "reset_buffer");
+        assert_eq!(result.events[1].params.len(), 1);
+        assert_eq!(result.events[2].name, "send_frame");
+    }
+
+    #[test]
+    fn test_parse_empty_events_section() {
+        let input = r#"
+Events:
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.events.len(), 0);
+    }
+
+    #[test]
+    fn test_parse_events_with_imports_and_mappings() {
+        let input = r#"
+import "eth.c" as eth;
+Mapping ring_buf(rb_outer, "rw");
+
+Events:
+    Event handle_irq: eth.handle_irq(); end
+    Event reset: eth.reset(); end
+
+Mapping more_buf(more_outer, "r");
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 1);
+        assert_eq!(result.mappings.len(), 2);
+        assert_eq!(result.events.len(), 2);
     }
 
     #[test]

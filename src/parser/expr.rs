@@ -1,6 +1,7 @@
 //! Expression AST nodes for the Fiducia expression language.
 
-use std::str;
+use crate::parser::PResult;
+use winnow::combinator::{todo};
 
 /// A Fiducia expression.
 #[derive(Debug, Clone, PartialEq)]
@@ -11,6 +12,8 @@ pub enum Expr {
     Logic(LExpr),
     /// Boolean expression.
     Bool(BExpr),
+    /// Function calls.
+    Call(CExpr),
 }
 
 // ============================================================================
@@ -39,3 +42,14 @@ pub struct LExpr;
 // TODO: define BExpr
 #[derive(Debug, Clone, PartialEq)]
 pub struct BExpr;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CExpr{
+    pub alias: Option<String>,
+    pub fn_name: String,
+    pub args: Vec<Expr>
+}
+
+pub fn parse<'i>(full_input: &'i str) -> impl FnMut (&mut &'i str) -> PResult<Expr> + 'i {
+    todo
+}

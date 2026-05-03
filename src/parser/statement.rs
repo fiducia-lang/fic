@@ -1,6 +1,5 @@
 use winnow::Parser;
-use winnow::combinator::{delimited, alt, seq};
-use winnow::error::{StrContext, StrContextValue};
+use winnow::combinator::{alt, delimited, seq, todo, opt};
 use std::ops::Range;
 
 use crate::parser::lexer::{ws, identifier};
@@ -8,27 +7,27 @@ use crate::parser::{PResult, parse_types};
 
 /// Statements
 /// 
-use super::expr::{Expr, FnExpr};
+use super::expr::{Expr, CExpr};
 use super::types::Type;
 
 pub enum Statement{
     /// Global variable declaration.
     ///
     /// Syntax: `TypeName varname (= expr);`
-    VarDecl(VarDecl),
-    Assignment(Assign),
-    Expr(Expr),
+    Decl(VarDecl),
+    Assign(Assign),
+    Call(CExpr),
 }
 
-struct VarDecl{
+pub struct VarDecl{
     /// The variable's type.
-    type_name: Type,
+    pub type_name: Type,
     /// The variable's name.
-    var_name: String,
+    pub var_name: String,
     /// The optional initialiser.
-    initial: Option<Expr>,
+    //initial: Option<Expr>,
     /// Error positioning.
-    span: Range<usize>
+    pub span: Range<usize>
 }
 
 struct Assign{
@@ -41,9 +40,9 @@ pub fn parse<'i>(full_input: &'i str)-> impl FnMut(&mut &'i str) -> PResult<Stat
         delimited(
             ws,
             alt((
-                var_decl(full_input).map(Statement::VarDecl),
-                assignment(full_input),
-                expr_stmt(full_input)
+                var_decl(full_input).map(Statement::Decl),
+                assign(full_input).map(Statement::Assign),
+                call(full_input).map(Statement::Call)
             )),
             ws,
         ).parse_next(input)
@@ -56,8 +55,10 @@ fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<VarD
         let mut decl = seq! {
             VarDecl{
                 type_name: parse_types,
+                _: ws,
                 var_name: identifier,
-                initial: opt(parse_expr),
+                //initial: opt(parse_expr),
+                _: (ws, ';'),
                 span: "".value(0..0usize)
             }
         }.parse_next(input)?;
@@ -65,4 +66,12 @@ fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<VarD
         decl.span = start..end;
         Ok(decl)
     }
+}
+
+fn assign<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Assign> + 'i {
+    todo
+}
+
+fn call<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> + 'i {
+    todo
 }

@@ -11,7 +11,7 @@ use std::ops::Range;
 use crate::parser::lexer::{ws, identifier};
 use crate::parser::{PResult, parse_types};
 
-use super::expr::{Expr, CExpr};
+use super::expr::{call_expr, CExpr, Expr};
 use super::types::Type;
 
 /// A statement in the Fiducia language.
@@ -72,8 +72,8 @@ pub fn parse<'i>(full_input: &'i str)-> impl FnMut(&mut &'i str) -> PResult<Stat
             ws,
             alt((
                 var_decl(full_input).map(Statement::Decl),
-                assign(full_input).map(Statement::Assign),
-                call(full_input).map(Statement::Call)
+                call(full_input).map(Statement::Call),
+                // TODO: re-add `assign` here once implemented.
             )),
             ws,
         ).parse_next(input)
@@ -104,8 +104,13 @@ fn assign<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Assign
     todo
 }
 
+/// Parse a call statement: `alias.fn_name(args) ;`.
 fn call<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> + 'i {
-    todo
+    move |input: &mut &'i str| {
+        let cexpr = call_expr(full_input).parse_next(input)?;
+        (ws, ';').parse_next(input)?;
+        Ok(cexpr)
+    }
 }
 
 #[cfg(test)]
@@ -137,6 +142,20 @@ mod tests {
         let input = "int x";
         let mut remaining = input;
         assert!(var_decl(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_statement_parse_returns_call() {
+        let input = "eth.send_packet();";
+        let mut remaining = input;
+        let stmt = parse(input)(&mut remaining).unwrap();
+        match stmt {
+            Statement::Call(c) => {
+                assert_eq!(c.alias, "eth");
+                assert_eq!(c.fn_name, "send_packet");
+            }
+            _ => panic!("expected Statement::Call"),
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use super::event::EventDecl;
 use super::infoflow::SecurityLabel;
+use super::process::SubProcessDecl;
 use super::statement::VarDecl;
 use super::types::{Address, PageSize, Permission, Type};
 
@@ -276,10 +277,11 @@ pub struct Program {
     pub constructor: Vec<ConstructorAssign>,
     /// Computation event declarations from one or more `Events:` sections.
     pub events: Vec<EventDecl>,
+    /// Sub-process declarations from one or more `Process:` sections.
+    pub processes: Vec<SubProcessDecl>,
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
-    // TODO: process blocks
 }
 
 /// An import declaration referencing an external implementation file.

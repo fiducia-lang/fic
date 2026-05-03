@@ -52,6 +52,7 @@ use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
 use super::event::{self, EventDecl};
+use super::process::{self, SubProcessDecl};
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
@@ -216,6 +217,7 @@ enum ProgramItem {
     Constructor(Vec<ConstructorAssign>),
     Gvar(VarDecl),
     Events(Vec<EventDecl>),
+    Processes(Vec<SubProcessDecl>),
 }
 
 /// Parse an `Events:` section: `'Events' ':' event_decl*`.
@@ -230,6 +232,17 @@ fn events_section<'i>(
     }
 }
 
+/// Parse a `Process:` section. Delegates to `process::parse` and lifts
+/// the contained sub-process declarations to the top-level program.
+fn process_section<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<SubProcessDecl>> + 'i {
+    move |input: &mut &'i str| {
+        let section = process::parse(full_input).parse_next(input)?;
+        Ok(section.subprocesses)
+    }
+}
+
 /// Parse a single program item
 fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProgramItem> + 'i {
     move |input: &mut &'i str| {
@@ -240,6 +253,7 @@ fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 mapping_decl(full_input).map(ProgramItem::Mapping),
                 constructor_block(full_input).map(ProgramItem::Constructor),
                 events_section(full_input).map(ProgramItem::Events),
+                process_section(full_input).map(ProgramItem::Processes),
                 var_decl(full_input).map(ProgramItem::Gvar),
             ))
             .context(StrContext::Label("program item")),
@@ -263,6 +277,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
             let mut constructor = Vec::new();
             let mut vars = Vec::new();
             let mut events = Vec::new();
+            let mut processes = Vec::new();
             for item in items {
                 match item {
                     ProgramItem::Import(i) => imports.push(i),
@@ -270,6 +285,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
                     ProgramItem::Constructor(assigns) => constructor.extend(assigns),
                     ProgramItem::Gvar(v) => vars.push(v),
                     ProgramItem::Events(decls) => events.extend(decls),
+                    ProgramItem::Processes(decls) => processes.extend(decls),
                 }
             }
             Program {
@@ -278,6 +294,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
                 vars,
                 constructor,
                 events,
+                processes,
                 filename: String::new(),
             }
         })
@@ -307,6 +324,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut constructor = Vec::new();
     let mut vars = Vec::new();
     let mut events = Vec::new();
+    let mut processes = Vec::new();
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
@@ -320,6 +338,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
                 ProgramItem::Constructor(assigns) => constructor.extend(assigns),
                 ProgramItem::Gvar(v) => vars.push(v),
                 ProgramItem::Events(decls) => events.extend(decls),
+                ProgramItem::Processes(decls) => processes.extend(decls),
             },
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
@@ -361,6 +380,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
             vars,
             constructor,
             events,
+            processes,
             filename: String::new(),
         })
     } else {
@@ -688,6 +708,55 @@ Mapping more_buf(more_outer, "r");
         assert_eq!(result.imports.len(), 1);
         assert_eq!(result.mappings.len(), 2);
         assert_eq!(result.events.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_process_section_single_subprocess() {
+        let input = r#"
+import "eth.c" as eth;
+Process:
+    Notified(): irq?159 -> Skip end
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.processes.len(), 1);
+        assert_eq!(result.processes[0].name, "Notified");
+    }
+
+    #[test]
+    fn test_parse_process_section_multi_subprocess() {
+        let input = r#"
+Process:
+    Notified():    irq?159 -> Handle_eth(); Notified() end
+    Handle_eth():  handle_irq -> Skip end
+    Reply(int pkt): o2d!pkt -> Skip end
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.processes.len(), 3);
+        assert_eq!(result.processes[0].name, "Notified");
+        assert_eq!(result.processes[1].name, "Handle_eth");
+        assert_eq!(result.processes[2].name, "Reply");
+        assert_eq!(result.processes[2].params.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_program_with_events_and_processes() {
+        let input = r#"
+import "eth.c" as eth;
+Mapping ring_buf(rb_outer, "rw");
+
+Events:
+    Event handle_irq: eth.handle_irq(); end
+    Event reset:      eth.reset(); end
+
+Process:
+    Notified(): irq?159 -> Handle_eth(); Notified() end
+    Handle_eth(): handle_irq -> Skip end
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 1);
+        assert_eq!(result.mappings.len(), 1);
+        assert_eq!(result.events.len(), 2);
+        assert_eq!(result.processes.len(), 2);
     }
 
     #[test]

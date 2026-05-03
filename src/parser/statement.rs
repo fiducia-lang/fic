@@ -63,7 +63,8 @@ pub fn parse<'i>(full_input: &'i str)-> impl FnMut(&mut &'i str) -> PResult<Stat
     }
 }
 
-fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<VarDecl> + 'i {
+/// Parse a variable declaration: `Type varname ;`.
+pub fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<VarDecl> + 'i {
     move |input: &mut &'i str| {
         let start = full_input.len() - input.len();
         let mut decl = seq! {

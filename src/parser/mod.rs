@@ -13,6 +13,7 @@
 //! - [`infoflow`]: Security label types for information flow control
 //! - [`lexer`]: Shared lexer primitives (keywords, tokens, identifiers, comments)
 //! - [`program`]: Grammar rules for `.fi` files
+//! - [`statement`]: Statement grammar (variable declarations, assignments, calls)
 //! - [`system`]: Grammar rules for `.fis` files
 //! - [`types`]: Core types (addresses, page sizes, permissions, language types)
 //! - [`crate::error`]: Compiler diagnostics with source-annotated rendering
@@ -40,6 +41,7 @@ pub mod expr;
 pub mod infoflow;
 pub mod lexer;
 pub mod program;
+pub mod statement;
 pub mod system;
 pub mod types;
 
@@ -49,9 +51,11 @@ pub use ast::{
     PdProgram, Program, ProtectionDomainDecl, System, SystemDecl,
 };
 pub use channel::parse as parse_channel;
-pub use infoflow::SecurityLabel;
+pub use expr::parse as parse_expr;
+pub use infoflow::{security_label, SecurityLabel};
 pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 pub use program::parse as parse_program;
+pub use statement::parse as parse_statement;
 pub use system::parse as parse_system;
 pub use types::parse as parse_types;
 pub use types::{Address, PageSize, Permission};

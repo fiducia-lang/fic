@@ -51,6 +51,7 @@ use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
+use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
 
@@ -212,6 +213,7 @@ enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
     Constructor(Vec<ConstructorAssign>),
+    Gvar(VarDecl),
 }
 
 /// Parse a single program item
@@ -223,6 +225,7 @@ fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 import_decl.map(ProgramItem::Import),
                 mapping_decl(full_input).map(ProgramItem::Mapping),
                 constructor_block(full_input).map(ProgramItem::Constructor),
+                var_decl(full_input).map(ProgramItem::Gvar),
             ))
             .context(StrContext::Label("program item")),
             ws,
@@ -243,17 +246,19 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
             let mut imports = Vec::new();
             let mut mappings = Vec::new();
             let mut constructor = Vec::new();
+            let mut vars = Vec::new();
             for item in items {
                 match item {
                     ProgramItem::Import(i) => imports.push(i),
                     ProgramItem::Mapping(m) => mappings.push(m),
                     ProgramItem::Constructor(assigns) => constructor.extend(assigns),
+                    ProgramItem::Gvar(v) => vars.push(v),
                 }
             }
             Program {
                 imports,
                 mappings,
-                vars: Vec::new(),
+                vars,
                 constructor,
                 filename: String::new(),
             }
@@ -282,6 +287,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut imports = Vec::new();
     let mut mappings = Vec::new();
     let mut constructor = Vec::new();
+    let mut vars = Vec::new();
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
@@ -293,6 +299,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
                 ProgramItem::Import(i) => imports.push(i),
                 ProgramItem::Mapping(m) => mappings.push(m),
                 ProgramItem::Constructor(assigns) => constructor.extend(assigns),
+                ProgramItem::Gvar(v) => vars.push(v),
             },
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
@@ -331,7 +338,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         Ok(Program {
             imports,
             mappings,
-            vars: Vec::new(),
+            vars,
             constructor,
             filename: String::new(),
         })
@@ -618,6 +625,22 @@ Mapping m2(r2, "r");
         let result = parse(input).unwrap();
         assert_eq!(result.imports.len(), 1);
         assert_eq!(result.mappings.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_program_with_top_level_vars() {
+        let input = r#"
+import "eth.c" as eth;
+int counter;
+Mapping ring_buffer(ring_buffer_outer, "rw");
+bool ready;
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 1);
+        assert_eq!(result.mappings.len(), 1);
+        assert_eq!(result.vars.len(), 2);
+        assert_eq!(result.vars[0].var_name, "counter");
+        assert_eq!(result.vars[1].var_name, "ready");
     }
 
     #[test]

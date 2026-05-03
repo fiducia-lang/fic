@@ -18,7 +18,6 @@ use super::types::Type;
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum Statement {
     /// Global variable declaration.
-    ///
     /// Syntax: `TypeName varname (= expr);`
     Decl(VarDecl),
     /// Assignment to an existing variable. Parser TBD.

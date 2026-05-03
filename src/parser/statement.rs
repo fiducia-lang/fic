@@ -26,7 +26,24 @@ pub enum Statement{
     Call(CExpr),
 }
 
-/// A variable declaration AST node.
+/// A variable declaration.
+///
+/// ## Syntax
+///
+/// ```text
+/// Type varname [= expr] ;
+/// ```
+///
+/// When declared at the top level of a `.fi` file, the variable is a
+/// *global* — its scope is the entire file. The optional initialiser is
+/// reserved syntax; parsing of `= expr` is deferred until the expression
+/// grammar lands.
+///
+/// ```text
+/// int counter;             // global declaration without initialiser
+/// bool ready;              // boolean global
+/// uint32 frame_size = 64;  // (initialiser TBD)
+/// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct VarDecl{
     /// The variable's type.

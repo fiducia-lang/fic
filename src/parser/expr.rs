@@ -70,9 +70,9 @@ pub struct CExpr{
 pub fn call_expr<'i>(_full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> + 'i {
     move |input: &mut &'i str| {
         seq!(CExpr {
-            alias: terminated(identifier, (ws, '.', ws)),
+            alias: terminated(identifier, '.'),
             fn_name: identifier,
-            _: (ws, '(', ws, ')'),
+            _: ('(', ws, ')'),
             args: "".value(Vec::new()),
         })
         .parse_next(input)
@@ -100,12 +100,26 @@ mod tests {
     }
 
     #[test]
-    fn test_call_expr_whitespace() {
-        let input = "drv  .  start  (   )";
+    fn test_call_expr_inside_parens_whitespace() {
+        let input = "drv.start(   )";
         let mut remaining = input;
         let cexpr = call_expr(input)(&mut remaining).unwrap();
         assert_eq!(cexpr.alias, "drv");
         assert_eq!(cexpr.fn_name, "start");
+    }
+
+    #[test]
+    fn test_call_expr_rejects_ws_around_dot() {
+        let input = "drv . start()";
+        let mut remaining = input;
+        assert!(call_expr(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_call_expr_rejects_ws_before_paren() {
+        let input = "drv.start ()";
+        let mut remaining = input;
+        assert!(call_expr(input)(&mut remaining).is_err());
     }
 
     #[test]

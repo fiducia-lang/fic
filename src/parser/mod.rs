@@ -43,6 +43,7 @@ pub mod infoflow;
 pub mod lexer;
 pub mod program;
 pub mod event;
+pub mod process;
 pub mod system;
 pub mod types;
 
@@ -59,6 +60,7 @@ pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 pub use statement::parse as parse_statement;
 pub use program::parse as parse_program;
 pub use event::parse as parse_event;
+pub use process::parse as parse_process;
 pub use system::parse as parse_system;
 pub use types::parse as parse_types;
 pub use types::{Address, PageSize, Permission};

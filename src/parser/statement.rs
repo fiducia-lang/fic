@@ -5,11 +5,11 @@
 
 use serde::Serialize;
 use winnow::Parser;
-use winnow::combinator::{alt, delimited, seq, todo};
+use winnow::combinator::{alt, delimited, seq, terminated};
 use std::ops::Range;
 
 use crate::parser::lexer::{ws, identifier};
-use crate::parser::{PResult, parse_types};
+use crate::parser::{PResult, parse_types, parse_expr};
 
 use super::expr::{call_expr, CExpr, Expr};
 use super::types::Type;
@@ -72,8 +72,8 @@ pub fn parse<'i>(full_input: &'i str)-> impl FnMut(&mut &'i str) -> PResult<Stat
             ws,
             alt((
                 var_decl(full_input).map(Statement::Decl),
+                assign(full_input).map(Statement::Assign),
                 call(full_input).map(Statement::Call),
-                // TODO: re-add `assign` here once implemented.
             )),
             ws,
         ).parse_next(input)
@@ -101,7 +101,13 @@ pub fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 }
 
 fn assign<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Assign> + 'i {
-    todo
+    move |input: &mut &'i str| {
+        seq! ( Assign {
+            var_name: terminated(identifier,(ws, '=' , ws)),
+            rhs: parse_expr(full_input),
+            _: (ws, ';'),
+        }).parse_next(input)
+    }
 }
 
 /// Parse a call statement: `alias.fn_name(args) ;`.

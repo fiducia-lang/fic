@@ -1,5 +1,6 @@
+use serde::Serialize;
 use winnow::Parser;
-use winnow::combinator::{alt, delimited, seq, todo, opt};
+use winnow::combinator::{alt, delimited, seq, todo};
 use std::ops::Range;
 
 use crate::parser::lexer::{ws, identifier};
@@ -19,6 +20,7 @@ pub enum Statement{
     Call(CExpr),
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct VarDecl{
     /// The variable's type.
     pub type_name: Type,

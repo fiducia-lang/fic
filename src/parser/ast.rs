@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use super::infoflow::SecurityLabel;
 use super::types::{Address, PageSize, Permission, Type};
+use super::statement::VarDecl;
 
 // ============================================================================
 // FIS AST Types (System Description)
@@ -359,17 +360,6 @@ pub struct MappingDecl {
     pub vaddr_offset: usize,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
-}
-
-/// Global variable declaration.
-///
-/// Syntax: `TypeName varname;`
-#[derive(Debug, Clone, Serialize)]
-pub struct VarDecl {
-    /// The variable's type.
-    pub type_name: Type,
-    /// The variable's name.
-    pub var_name: String,
 }
 
 /// Which field of a mapping is referenced in a constructor assignment.

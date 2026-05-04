@@ -46,12 +46,12 @@ use winnow::prelude::*;
 use winnow::token;
 
 use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
+use super::event::{self, EventDecl};
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
-use super::event::{self, EventDecl};
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;

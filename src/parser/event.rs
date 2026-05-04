@@ -26,9 +26,9 @@
 //! communication step as one atom.
 
 use serde::Serialize;
-use winnow::Parser;
 use winnow::combinator::{cut_err, preceded, repeat, separated};
 use winnow::error::{StrContext, StrContextValue};
+use winnow::Parser;
 
 use crate::parser::lexer::{identifier, keyword, reserved, ws};
 use crate::parser::{parse_statement, parse_types, PResult};
@@ -81,10 +81,10 @@ use super::types::Type;
 /// | Kind    | Declared in                           | Visible in                 | Writable |
 /// |---------|---------------------------------------|----------------------------|----------|
 /// | Global  | Top-level of the `.fi` file           | Whole file                 | yes      |
-/// | Carrier | This event's `.|name: type|` clause   | This event's body          | **no**   |
+/// | Carrier | This event's `.|name: type|` clause   | Process parameter          | **no**   |
 /// | Local   | Inside the body via `Type name;`      | From decl to end-of-block  | yes      |
 ///
-/// Carriers are read-only inside the event body — they're inputs, not
+/// Carriers are from parameterised processes. They are read-only inside the event body — they're inputs, not
 /// scratch space. If you need to update a value across event invocations,
 /// declare it as a global. If you need a mutable scratch local, declare
 /// a local and initialise it from the carrier (`int x = carrier;`). Name
@@ -162,12 +162,7 @@ pub enum ChannelEvent {
 
 /// Parse a single carrier param: `ident ':' type`.
 fn carrier_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
-    let (name, _, ty) = (
-        identifier,
-        (ws, ':', ws),
-        parse_types,
-    )
-        .parse_next(input)?;
+    let (name, _, ty) = (identifier, (ws, ':', ws), parse_types).parse_next(input)?;
     Ok((ty, name))
 }
 
@@ -200,8 +195,7 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Eve
         let _ = cut_err((ws, ':', ws))
             .context(StrContext::Expected(StrContextValue::CharLiteral(':')))
             .parse_next(input)?;
-        let body: Vec<Statement> =
-            repeat(0.., parse_statement(full_input)).parse_next(input)?;
+        let body: Vec<Statement> = repeat(0.., parse_statement(full_input)).parse_next(input)?;
         let _ = cut_err((ws, reserved(keyword::END)))
             .context(StrContext::Expected(StrContextValue::StringLiteral("end")))
             .parse_next(input)?;

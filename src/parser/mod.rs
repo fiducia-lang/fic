@@ -37,12 +37,12 @@
 pub mod allocator;
 pub mod ast;
 pub mod channel;
+pub mod event;
 pub mod expr;
-pub mod statement;
 pub mod infoflow;
 pub mod lexer;
 pub mod program;
-pub mod event;
+pub mod statement;
 pub mod system;
 pub mod types;
 
@@ -56,9 +56,9 @@ pub use expr::parse as parse_expr;
 pub use infoflow::{security_label, SecurityLabel};
 pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 
-pub use statement::parse as parse_statement;
-pub use program::parse as parse_program;
 pub use event::parse as parse_event;
+pub use program::parse as parse_program;
+pub use statement::parse as parse_statement;
 pub use system::parse as parse_system;
 pub use types::parse as parse_types;
 pub use types::{Address, PageSize, Permission};

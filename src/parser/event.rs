@@ -26,7 +26,7 @@
 //! communication step as one atom.
 
 use serde::Serialize;
-use winnow::combinator::{cut_err, preceded, repeat, separated};
+use winnow::combinator::{cut_err, delimited, preceded, repeat, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
@@ -120,6 +120,50 @@ pub struct EventDecl {
     pub body: Vec<Statement>,
 }
 
+/// Parse a single carrier param: `ident ':' type`.
+fn carrier_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
+    let (name, _, ty) = (identifier, (ws, ':', ws), parse_types).parse_next(input)?;
+    Ok((ty, name))
+}
+
+/// Parse one carrier group: `'.' '|' param (',' param)* '|'`.
+fn carrier_group<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
+    delimited(
+        ('.', ws, '|', ws),
+        separated(1.., carrier_param, (ws, ',', ws)),
+        (ws, '|'),
+    )
+    .parse_next(input)
+}
+
+/// Parse zero or more chained carrier groups, flattening into one Vec.
+fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
+    repeat(0.., preceded(ws, carrier_group))
+        .map(|groups: Vec<Vec<(Type, String)>>| groups.into_iter().flatten().collect())
+        .parse_next(input)
+}
+
+/// Parse an event declaration: `'Event' ident carriers? ':' stmt* 'end'`.
+///
+/// Full grammar documented on [`EventDecl`].
+pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<EventDecl> + 'i {
+    move |input: &mut &'i str| {
+        seq! {
+            EventDecl {
+                _: (ws, reserved(keyword::EVENT), ws),
+                name: cut_err(identifier).context(StrContext::Label("event name")),
+                params: carriers,
+                _: cut_err((ws, ':', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+                body: repeat(0.., parse_statement(full_input)),
+                _: cut_err((ws, reserved(keyword::END)))
+                    .context(StrContext::Expected(StrContextValue::StringLiteral("end"))),
+            }
+        }
+        .parse_next(input)
+    }
+}
+
 /// A *channel event* — an atomic communication action.
 ///
 /// Channel events appear inline inside a process expression and are not
@@ -153,54 +197,12 @@ pub enum ChannelEvent {
         var: String,
     },
     /// `c!e` — send expression `e` on channel `c`. The `e` field will be
-    /// added once the expression grammar lands.
+    /// added once the expression grammar lands. The validator will check
+    /// that `e`'s type matches the declared channel payload type.
     Send {
         /// Channel name.
         channel: String,
     },
-}
-
-/// Parse a single carrier param: `ident ':' type`.
-fn carrier_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
-    let (name, _, ty) = (identifier, (ws, ':', ws), parse_types).parse_next(input)?;
-    Ok((ty, name))
-}
-
-/// Parse one carrier group: `'.' '|' param (',' param)* '|'`.
-fn carrier_group<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
-    let _ = ('.', ws, '|', ws).parse_next(input)?;
-    let params: Vec<(Type, String)> =
-        separated(1.., carrier_param, (ws, ',', ws)).parse_next(input)?;
-    let _ = (ws, '|').parse_next(input)?;
-    Ok(params)
-}
-
-/// Parse zero or more chained carrier groups, flattening into one Vec.
-fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
-    let groups: Vec<Vec<(Type, String)>> =
-        repeat(0.., preceded(ws, carrier_group)).parse_next(input)?;
-    Ok(groups.into_iter().flatten().collect())
-}
-
-/// Parse an event declaration: `'Event' ident carriers? ':' stmt* 'end'`.
-///
-/// Full grammar documented on [`EventDecl`].
-pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<EventDecl> + 'i {
-    move |input: &mut &'i str| {
-        let _ = (ws, reserved(keyword::EVENT), ws).parse_next(input)?;
-        let name = cut_err(identifier)
-            .context(StrContext::Label("event name"))
-            .parse_next(input)?;
-        let params = carriers.parse_next(input)?;
-        let _ = cut_err((ws, ':', ws))
-            .context(StrContext::Expected(StrContextValue::CharLiteral(':')))
-            .parse_next(input)?;
-        let body: Vec<Statement> = repeat(0.., parse_statement(full_input)).parse_next(input)?;
-        let _ = cut_err((ws, reserved(keyword::END)))
-            .context(StrContext::Expected(StrContextValue::StringLiteral("end")))
-            .parse_next(input)?;
-        Ok(EventDecl { name, params, body })
-    }
 }
 
 #[cfg(test)]

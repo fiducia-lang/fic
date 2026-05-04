@@ -46,7 +46,7 @@ use winnow::prelude::*;
 use winnow::token;
 
 use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
-use super::event::{self, EventDecl};
+use super::event::EventDecl;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
@@ -55,6 +55,7 @@ use super::lexer::{
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
+use crate::parser::parse_event;
 
 // ============================================================================
 // Import Parsers
@@ -225,7 +226,7 @@ fn events_section<'i>(
     move |input: &mut &'i str| {
         let _ = (ws, reserved(keyword::EVENTS), ws, ':', ws).parse_next(input)?;
         let decls: Vec<EventDecl> =
-            repeat(0.., delimited(ws, event::parse(full_input), ws)).parse_next(input)?;
+            repeat(0.., delimited(ws, parse_event(full_input), ws)).parse_next(input)?;
         Ok(decls)
     }
 }
@@ -238,9 +239,9 @@ fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
             alt((
                 import_decl.map(ProgramItem::Import),
                 mapping_decl(full_input).map(ProgramItem::Mapping),
+                var_decl(full_input).map(ProgramItem::Gvar),
                 constructor_block(full_input).map(ProgramItem::Constructor),
                 events_section(full_input).map(ProgramItem::Events),
-                var_decl(full_input).map(ProgramItem::Gvar),
             ))
             .context(StrContext::Label("program item")),
             ws,

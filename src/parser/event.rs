@@ -187,6 +187,43 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Eve
 /// irq?159 -> ...        // wait for IRQ 159 (irq is just another channel name here)
 /// irq!159 -> ...        // ack IRQ 159
 /// ```
+///
+/// ## Deviation from traditional CSP — no selective receive
+///
+/// Traditional CSP (and CSP# / FDR) supports *selective receive*, where
+/// the right-hand side of `?` may be a value pattern: `c?3` means "wait
+/// only for the message `3`; ignore everything else". CoreFi
+/// deliberately does **not** support this form. Reasons:
+///
+/// 1. **Deadlock-freedom.** A selective receive blocks until the
+///    matching value arrives. If no sender ever produces it, the
+///    process is stuck. CoreFi's well-typedness story (paper §4.1
+///    Wf1 — channel engagement) aims to *eliminate* deadlock by
+///    construction; selective receive opens a fresh source of it.
+/// 2. **Grammar simplicity.** The RHS of `?` is always an identifier
+///    (variable to bind), never a value pattern. The validator and
+///    type system don't have to distinguish the two cases.
+/// 3. **Model-checker cost.** Each selective receive becomes a
+///    state-transition condition; with N possible payload values the
+///    LTS branches multiply. Bind-then-guard keeps transitions value-
+///    insensitive at the channel boundary.
+///
+/// The same expressiveness is recovered by binding then guarding:
+///
+/// ```text
+/// // CSP / CSP# — rejected
+/// c?ACK -> handle_ack -> Skip [ ] c?NACK -> handle_nack -> Skip
+///
+/// // CoreFi — bind, then dispatch via guards (when expression
+/// // grammar lands, #105)
+/// c?msg -> [msg == ACK] handle_ack -> Skip
+///       [ ] [msg == NACK] handle_nack -> Skip
+/// ```
+///
+/// The verbosity cost is one extra step; the verification benefit is
+/// large — every receive becomes "any message unblocks", and message
+/// content selection lives in guards where it can be analysed
+/// directly.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum ChannelEvent {
     /// `c?x` — receive on channel `c`, binding the received value to `x`.

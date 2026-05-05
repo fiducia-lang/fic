@@ -27,7 +27,7 @@
 
 use serde::Serialize;
 use winnow::ascii::digit1;
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated, seq};
+use winnow::combinator::{alt, cut_err, delimited, preceded, repeat, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
@@ -406,16 +406,10 @@ pub fn chan_event<'i>(input: &mut &'i str) -> PResult<CommEvent> {
     seq! { CommEvent {
         channel: identifier,
         _: ws,
-        kind: alt((
-            preceded(
-                ('?', ws),
-                alt((identifier, digit1.map(|s: &str| s.to_string()))),
-            )
+        kind: alt(
+            (preceded(('?', ws), identifier)
             .map(|var| CommKind::Recv { var }),
-            preceded(
-                ('!', ws),
-                alt((identifier, digit1.map(|s: &str| s.to_string()))),
-            )
+            preceded(('!', ws), identifier)
             .map(|expr| CommKind::Send { expr }),
         )),
     }}

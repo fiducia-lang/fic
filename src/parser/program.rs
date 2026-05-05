@@ -39,7 +39,7 @@
 
 use std::path::PathBuf;
 
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, repeat_till};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
 use winnow::combinator::{eof, seq, terminated};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;

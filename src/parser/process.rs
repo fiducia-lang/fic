@@ -23,18 +23,19 @@
 //!
 //! ```text
 //! Process:
-//!     Notified():           irq?159 -> Handle_eth(); Notified() end
-//!     Handle_eth():         bool rx = eth.has_rx();
-//!                           handle_irq -> [rx] Handle_rx() [ ] [!rx] Skip;
-//!                           irq!159 -> Skip
-//!                           end
-//!     Reply(pkt):           bool pass = eth.isforward(pkt);
-//!                           [pass] o2d!pkt -> Skip [ ] [!pass] handle_ping -> Skip
-//!                           end
+//!     Notified()      = irq?159 -> Handle_eth(); Notified();
+//!     Handle_eth()    = handle_irq -> [rx] Handle_rx() [] [!rx] Skip;
+//!                       irq!159 -> Skip;
+//!     Reply(pkt: int) = [pass] o2d!pkt -> Skip [] [!pass] handle_ping -> Skip;
 //! ```
 //!
-//! Each sub-process body is terminated by `end`, mirroring the
-//! convention used for `Event` declarations.
+//! Sub-process names start with an uppercase letter; this both signals
+//! intent and lets the parser detect the start of the next declaration
+//! while consuming a body. The header is `Name(args)? = body;`, where
+//! `args` use the `name: Type` form. Bodies are sequences of process
+//! expressions separated and terminated by `;`. Variable declarations
+//! cannot appear inside a body — any state needed by guards must be a
+//! global declared at the top level of the `.fi` file.
 //!
 //! ## Operator precedence (loosest → tightest)
 //!
@@ -54,16 +55,15 @@
 //! expression grammar (#105) lands.
 
 use serde::Serialize;
-use winnow::Parser;
 use winnow::ascii::digit1;
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated, seq};
+use winnow::combinator::{alt, cut_err, delimited, opt, peek, preceded, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
+use winnow::Parser;
 
 use crate::parser::lexer::{identifier, keyword, reserved, ws, PResult};
-use crate::parser::{parse_statement, parse_event, parse_types};
+use crate::parser::parse_types;
 
 use super::event::ChannelEvent;
-use super::statement::Statement;
 use super::types::Type;
 
 // ============================================================================
@@ -110,8 +110,6 @@ pub enum ProcessExpr {
         /// Argument identifiers (will become `Vec<Expr>` once #105 lands).
         args: Vec<String>,
     },
-    /// An inline statement (e.g. `bool rx = eth.has_rx();`).
-    Stmt(Statement),
 }
 
 /// What can appear on the left of `->` in a process expression.
@@ -142,6 +140,14 @@ pub enum GuardExpr {
 // Parsers
 // ============================================================================
 
+/// Parse an identifier whose first character is ASCII uppercase. Used
+/// for sub-process names and for the body-boundary lookahead.
+fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
+    identifier
+        .verify(|s: &str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .parse_next(input)
+}
+
 /// Parse an arg list `( ident (',' ident)* )?`, returning identifier names.
 fn arg_list<'i>(input: &mut &'i str) -> PResult<Vec<String>> {
     opt(delimited(
@@ -153,9 +159,9 @@ fn arg_list<'i>(input: &mut &'i str) -> PResult<Vec<String>> {
     .parse_next(input)
 }
 
-/// Parse a `type ident` pair, e.g. `int pkt` or `bool rx`.
+/// Parse a `name: Type` pair, e.g. `pkt: int` or `rx: bool`.
 fn param_pair<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
-    let (ty, _, name) = (parse_types, ws, identifier).parse_next(input)?;
+    let (name, _, _, _, ty) = (identifier, ws, ':', ws, parse_types).parse_next(input)?;
     Ok((ty, name))
 }
 
@@ -179,11 +185,8 @@ fn chan_event<'i>(input: &mut &'i str) -> PResult<ChannelEvent> {
     if recv.is_some() {
         let _ = ws.parse_next(input)?;
         // RHS of receive is either an identifier (var to bind) or an int literal.
-        let var: String = alt((
-            identifier,
-            digit1.map(|s: &str| s.to_string()),
-        ))
-        .parse_next(input)?;
+        let var: String =
+            alt((identifier, digit1.map(|s: &str| s.to_string()))).parse_next(input)?;
         return Ok(ChannelEvent::Recv { channel, var });
     }
     let _ = '!'.parse_next(input)?;
@@ -191,11 +194,8 @@ fn chan_event<'i>(input: &mut &'i str) -> PResult<ChannelEvent> {
     // RHS of send is currently restricted to identifier or int literal until
     // the expression grammar lands; the value field is dropped for now since
     // ChannelEvent::Send doesn't carry it yet.
-    let _value: String = alt((
-        identifier,
-        digit1.map(|s: &str| s.to_string()),
-    ))
-    .parse_next(input)?;
+    let _value: String =
+        alt((identifier, digit1.map(|s: &str| s.to_string()))).parse_next(input)?;
     Ok(ChannelEvent::Send { channel })
 }
 
@@ -233,13 +233,6 @@ fn term<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessE
         if reserved("Omega").parse_next(input).is_ok() {
             return Ok(ProcessExpr::Omega);
         }
-        // Statement: try first since it commits via cut_err on `=` or type
-        // keyword. parse_statement consumes the trailing `;`.
-        let checkpoint = *input;
-        if let Ok(stmt) = parse_statement(full_input).parse_next(input) {
-            return Ok(ProcessExpr::Stmt(stmt));
-        }
-        *input = checkpoint;
         // Channel event vs call: lookahead for '?' or '!' between identifier
         // and operator. Both consume identifier first.
         let checkpoint = *input;
@@ -332,14 +325,21 @@ fn choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proces
 }
 
 /// Parse a single process expression (no leading `;`).
-fn process_expr<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ProcessExpr> + 'i {
+fn process_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessExpr> + 'i {
     move |input: &mut &'i str| choice(full_input).parse_next(input)
 }
 
-/// Parse a process body — a sequence of process expressions separated /
-/// terminated by `;`, ending at the `end` keyword.
+/// Look ahead at the start of the next sub-process declaration:
+/// `<UpperIdent> (params)? =`. Returns true without consuming input.
+fn at_subprocess_boundary(input: &mut &str) -> bool {
+    peek((ws, upper_identifier, ws, param_list, ws, '='))
+        .parse_next(input)
+        .is_ok()
+}
+
+/// Parse a process body — a `;`-separated sequence of process
+/// expressions with a mandatory trailing `;`. Stops at end-of-input or
+/// the start of the next sub-process declaration.
 fn process_body<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<Vec<ProcessExpr>> + 'i {
@@ -347,44 +347,32 @@ fn process_body<'i>(
         let mut items: Vec<ProcessExpr> = Vec::new();
         loop {
             let _ = ws.parse_next(input)?;
-            // Stop at `end`.
-            let checkpoint = *input;
-            if reserved(keyword::END).parse_next(input).is_ok() {
-                *input = checkpoint;
+            let expr = process_expr(full_input).parse_next(input)?;
+            cut_err((ws, ';'))
+                .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
+                .parse_next(input)?;
+            items.push(expr);
+            let _ = ws.parse_next(input)?;
+            if input.is_empty() || at_subprocess_boundary(input) {
                 break;
             }
-            *input = checkpoint;
-            // Parse one item: either a statement (already includes `;`) or
-            // a process expression (with optional trailing `;`).
-            let expr = process_expr(full_input).parse_next(input)?;
-            // For non-Stmt items, a trailing `;` is permitted as separator
-            // or terminator. Stmt items already consumed their `;`.
-            if !matches!(expr, ProcessExpr::Stmt(_)) {
-                let _ = ws.parse_next(input)?;
-                let _ = opt(';').parse_next(input)?;
-            }
-            items.push(expr);
         }
         Ok(items)
     }
 }
 
-/// Parse a sub-process declaration: `Name(params)? ':' body 'end'`.
-pub fn parse<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
+/// Parse a sub-process declaration: `Name(params)? '=' body`.
+pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
     move |input: &mut &'i str| {
         seq! {
             ProcessDecl {
                 _: ws,
-                name: identifier,
+                name: upper_identifier,
                 _: ws,
                 params: param_list,
-                _: cut_err((ws, ':', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+                _: cut_err((ws, '=', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
                 body: process_body(full_input),
-                _: cut_err((ws, reserved(keyword::END)))
-                    .context(StrContext::Expected(StrContextValue::StringLiteral("end"))),
             }
         }
         .parse_next(input)
@@ -406,7 +394,7 @@ mod tests {
 
     #[test]
     fn test_subprocess_skip_only() {
-        let sp = parse_one_subproc("Done(): Skip end");
+        let sp = parse_one_subproc("Done() = Skip;");
         assert_eq!(sp.name, "Done");
         assert!(sp.params.is_empty());
         assert_eq!(sp.body.len(), 1);
@@ -415,20 +403,20 @@ mod tests {
 
     #[test]
     fn test_subprocess_omega() {
-        let sp = parse_one_subproc("Loop(): Omega end");
+        let sp = parse_one_subproc("Loop() = Omega;");
         assert!(matches!(sp.body[0], ProcessExpr::Omega));
     }
 
     #[test]
     fn test_subprocess_with_param() {
-        let sp = parse_one_subproc("Reply(int pkt): Skip end");
+        let sp = parse_one_subproc("Reply(pkt: int) = Skip;");
         assert_eq!(sp.params.len(), 1);
         assert_eq!(sp.params[0].1, "pkt");
     }
 
     #[test]
     fn test_event_prefix_with_call_continuation() {
-        let sp = parse_one_subproc("Notified(): irq?159 -> Handle_eth() end");
+        let sp = parse_one_subproc("Notified() = irq?159 -> Handle_eth();");
         assert_eq!(sp.body.len(), 1);
         match &sp.body[0] {
             ProcessExpr::Prefix(EventRef::Channel(ChannelEvent::Recv { channel, var }), rest) => {
@@ -445,7 +433,7 @@ mod tests {
 
     #[test]
     fn test_event_send() {
-        let sp = parse_one_subproc("Send(): o2d!pkt -> Skip end");
+        let sp = parse_one_subproc("Send() = o2d!pkt -> Skip;");
         match &sp.body[0] {
             ProcessExpr::Prefix(EventRef::Channel(ChannelEvent::Send { channel }), _) => {
                 assert_eq!(channel, "o2d");
@@ -456,7 +444,7 @@ mod tests {
 
     #[test]
     fn test_computation_event_prefix() {
-        let sp = parse_one_subproc("Foo(): handle_irq -> Skip end");
+        let sp = parse_one_subproc("Foo() = handle_irq -> Skip;");
         match &sp.body[0] {
             ProcessExpr::Prefix(EventRef::Computation { name, args }, _) => {
                 assert_eq!(name, "handle_irq");
@@ -468,7 +456,7 @@ mod tests {
 
     #[test]
     fn test_choice() {
-        let sp = parse_one_subproc("Foo(): [rx] Skip [ ] [!rx] Omega end");
+        let sp = parse_one_subproc("Foo() = [rx] Skip [] [!rx] Omega;");
         match &sp.body[0] {
             ProcessExpr::Choice(branches) => {
                 assert_eq!(branches.len(), 2);
@@ -479,7 +467,7 @@ mod tests {
 
     #[test]
     fn test_guard() {
-        let sp = parse_one_subproc("Foo(): [rx] Skip end");
+        let sp = parse_one_subproc("Foo() = [rx] Skip;");
         match &sp.body[0] {
             ProcessExpr::Guard(GuardExpr::Var(v), _) => assert_eq!(v, "rx"),
             other => panic!("expected Guard, got {:?}", other),
@@ -488,7 +476,7 @@ mod tests {
 
     #[test]
     fn test_subprocess_call_no_args() {
-        let sp = parse_one_subproc("Foo(): Notified() end");
+        let sp = parse_one_subproc("Foo() = Notified();");
         match &sp.body[0] {
             ProcessExpr::Call { name, args } => {
                 assert_eq!(name, "Notified");
@@ -500,7 +488,7 @@ mod tests {
 
     #[test]
     fn test_subprocess_call_with_arg() {
-        let sp = parse_one_subproc("Foo(): Reply(pkt) end");
+        let sp = parse_one_subproc("Foo() = Reply(pkt);");
         match &sp.body[0] {
             ProcessExpr::Call { name, args } => {
                 assert_eq!(name, "Reply");
@@ -512,28 +500,13 @@ mod tests {
 
     #[test]
     fn test_multi_item_body() {
-        let sp = parse_one_subproc("Notified(): irq?159 -> Handle_eth(); Notified() end");
+        let sp = parse_one_subproc("Notified() = irq?159 -> Handle_eth(); Notified();");
         assert_eq!(sp.body.len(), 2);
-    }
-
-    #[test]
-    fn test_inline_statement_in_body() {
-        // Initialiser-bearing declarations (`bool rx = eth.has_rx();`) need
-        // the full expression grammar (#105). For now we test the
-        // currently-parseable case: a bare typed declaration.
-        let sp = parse_one_subproc(
-            "Handle_eth():
-                int rx;
-                handle_irq -> Skip
-            end",
-        );
-        assert_eq!(sp.body.len(), 2);
-        assert!(matches!(sp.body[0], ProcessExpr::Stmt(_)));
     }
 
     #[test]
     fn test_default_choice() {
-        let sp = parse_one_subproc("Foo(): [a] Skip [ ] [b] Omega default Skip end");
+        let sp = parse_one_subproc("Foo() = [a] Skip [] [b] Omega default Skip;");
         match &sp.body[0] {
             ProcessExpr::DefaultChoice { branches, .. } => {
                 assert_eq!(branches.len(), 2);
@@ -547,6 +520,27 @@ mod tests {
         let input = "Process:";
         let mut remaining = input;
         let section = parse(input)(&mut remaining);
-        assert!(!section.is_ok());
+        assert!(section.is_err());
+    }
+
+    #[test]
+    fn test_empty_body_rejected() {
+        let input = "Foo() = ;";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_lowercase_name_rejected() {
+        let input = "foo() = Skip;";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_statement_in_body_rejected() {
+        let input = "Foo() = int rx; Skip;";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
     }
 }

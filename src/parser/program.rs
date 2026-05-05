@@ -39,7 +39,7 @@
 
 use std::path::PathBuf;
 
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, repeat_till};
 use winnow::combinator::{eof, seq, terminated};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
@@ -52,7 +52,7 @@ use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
-use super::process::{ProcessDecl};
+use super::process::ProcessDecl;
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
@@ -226,10 +226,11 @@ fn events_section<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<Vec<EventDecl>> + 'i {
     move |input: &mut &'i str| {
-        let _ = (ws, reserved(keyword::EVENTS), ws, ':', ws).parse_next(input)?;
-        let decls: Vec<EventDecl> =
-            repeat(0.., delimited(ws, parse_event(full_input), ws)).parse_next(input)?;
-        Ok(decls)
+        preceded(
+            (ws, reserved(keyword::EVENTS), ws, ':', ws),
+            repeat(0.., delimited(ws, parse_event(full_input), ws)),
+        )
+        .parse_next(input)
     }
 }
 
@@ -239,10 +240,11 @@ fn process_section<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<Vec<ProcessDecl>> + 'i {
     move |input: &mut &'i str| {
-        preceded (
-        (ws, reserved(keyword::PROCESS), ws, ':', ws),
-        repeat(1.., parse_process(full_input))
-        ).parse_next(input)
+        preceded(
+            (ws, reserved(keyword::PROCESS), ws, ':', ws),
+            repeat(1.., parse_process(full_input)),
+        )
+        .parse_next(input)
     }
 }
 
@@ -718,7 +720,7 @@ Mapping more_buf(more_outer, "r");
         let input = r#"
 import "eth.c" as eth;
 Process:
-    Notified(): irq?159 -> Skip end
+    Notified() = irq?159 -> Skip;
 "#;
         let result = parse(input).unwrap();
         assert_eq!(result.processes.len(), 1);
@@ -729,9 +731,9 @@ Process:
     fn test_parse_process_section_multi_subprocess() {
         let input = r#"
 Process:
-    Notified():    irq?159 -> Handle_eth(); Notified() end
-    Handle_eth():  handle_irq -> Skip end
-    Reply(int pkt): o2d!pkt -> Skip end
+    Notified()     = irq?159 -> Handle_eth(); Notified();
+    Handle_eth()   = handle_irq -> Skip;
+    Reply(pkt: int) = o2d!pkt -> Skip;
 "#;
         let result = parse(input).unwrap();
         assert_eq!(result.processes.len(), 3);
@@ -752,8 +754,8 @@ Events:
     Event reset:      eth.reset(); end
 
 Process:
-    Notified(): irq?159 -> Handle_eth(); Notified() end
-    Handle_eth(): handle_irq -> Skip end
+    Notified()   = irq?159 -> Handle_eth(); Notified();
+    Handle_eth() = handle_irq -> Skip;
 "#;
         let result = parse(input).unwrap();
         assert_eq!(result.imports.len(), 1);

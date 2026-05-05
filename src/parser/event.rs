@@ -2,7 +2,7 @@
 //!
 //! An *event* is the basic building block of a process — an atomic step
 //! that participates in the alphabet over which processes are composed.
-//! Following the CoreFi paper (§4.2), events come in two kinds:
+//! Following the `CoreFi` paper (§4.2), events come in two kinds:
 //!
 //! - **Computation events** ([`EventDecl`]) — *named, declared* blocks
 //!   of assignments and external function calls. They read and write
@@ -26,9 +26,9 @@
 //! communication step as one atom.
 
 use serde::Serialize;
-use winnow::Parser;
-use winnow::combinator::{cut_err, preceded, repeat, separated};
+use winnow::combinator::{cut_err, delimited, preceded, repeat, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
+use winnow::Parser;
 
 use crate::parser::lexer::{identifier, keyword, reserved, ws};
 use crate::parser::{parse_statement, parse_types, PResult};
@@ -81,10 +81,10 @@ use super::types::Type;
 /// | Kind    | Declared in                           | Visible in                 | Writable |
 /// |---------|---------------------------------------|----------------------------|----------|
 /// | Global  | Top-level of the `.fi` file           | Whole file                 | yes      |
-/// | Carrier | This event's `.|name: type|` clause   | This event's body          | **no**   |
+/// | Carrier | This event's `.|name: type|` clause   | Process parameter          | **no**   |
 /// | Local   | Inside the body via `Type name;`      | From decl to end-of-block  | yes      |
 ///
-/// Carriers are read-only inside the event body — they're inputs, not
+/// Carriers are from parameterised processes. They are read-only inside the event body — they're inputs, not
 /// scratch space. If you need to update a value across event invocations,
 /// declare it as a global. If you need a mutable scratch local, declare
 /// a local and initialise it from the carrier (`int x = carrier;`). Name
@@ -110,7 +110,7 @@ use super::types::Type;
 /// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct EventDecl {
-    /// Event name (snake_case, lowercase by convention).
+    /// Event name (`snake_case`, lowercase by convention).
     pub name: String,
     /// Carrier parameters in declaration order. Empty for events with
     /// no `.|...|` clause. Each entry is `(type, name)`.
@@ -118,6 +118,50 @@ pub struct EventDecl {
     /// Event body — the sequence of assignments and call statements
     /// between `:` and `end`.
     pub body: Vec<Statement>,
+}
+
+/// Parse a single carrier param: `ident ':' type`.
+fn carrier_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
+    let (name, _, ty) = (identifier, (ws, ':', ws), parse_types).parse_next(input)?;
+    Ok((ty, name))
+}
+
+/// Parse one carrier group: `'.' '|' param (',' param)* '|'`.
+fn carrier_group<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
+    delimited(
+        ('.', ws, '|', ws),
+        separated(1.., carrier_param, (ws, ',', ws)),
+        (ws, '|'),
+    )
+    .parse_next(input)
+}
+
+/// Parse zero or more chained carrier groups, flattening into one Vec.
+fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
+    repeat(0.., preceded(ws, carrier_group))
+        .map(|groups: Vec<Vec<(Type, String)>>| groups.into_iter().flatten().collect())
+        .parse_next(input)
+}
+
+/// Parse an event declaration: `'Event' ident carriers? ':' stmt* 'end'`.
+///
+/// Full grammar documented on [`EventDecl`].
+pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<EventDecl> + 'i {
+    move |input: &mut &'i str| {
+        seq! {
+            EventDecl {
+                _: (ws, reserved(keyword::EVENT), ws),
+                name: cut_err(identifier).context(StrContext::Label("event name")),
+                params: carriers,
+                _: cut_err((ws, ':', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+                body: repeat(0.., parse_statement(full_input)),
+                _: cut_err((ws, reserved(keyword::END)))
+                    .context(StrContext::Expected(StrContextValue::StringLiteral("end"))),
+            }
+        }
+        .parse_next(input)
+    }
 }
 
 /// A *channel event* — an atomic communication action.
@@ -143,6 +187,83 @@ pub struct EventDecl {
 /// irq?159 -> ...        // wait for IRQ 159 (irq is just another channel name here)
 /// irq!159 -> ...        // ack IRQ 159
 /// ```
+///
+/// ## Deviation from traditional CSP — no selective receive
+///
+/// Traditional CSP (and CSP# / FDR) supports *selective receive*, where
+/// the right-hand side of `?` may be a value pattern: `c?3` means "wait
+/// only for the message `3`; ignore everything else". `CoreFi`
+/// deliberately does **not** support this form. Reasons:
+///
+/// 1. **Deadlock-freedom.** A selective receive blocks until the
+///    matching value arrives. If no sender ever produces it, the
+///    process is stuck. `CoreFi`'s well-typedness story (paper §4.1
+///    Wf1 — channel engagement) aims to *eliminate* deadlock by
+///    construction; selective receive opens a fresh source of it.
+/// 2. **Grammar simplicity.** The RHS of `?` is always an identifier
+///    (variable to bind), never a value pattern. The validator and
+///    type system don't have to distinguish the two cases.
+/// 3. **Model-checker cost.** Each selective receive becomes a
+///    state-transition condition; with N possible payload values the
+///    LTS branches multiply. Bind-then-guard keeps transitions value-
+///    insensitive at the channel boundary.
+///
+/// The same expressiveness is recovered by binding then guarding:
+///
+/// ```text
+/// // CSP / CSP# — rejected
+/// c?ACK -> handle_ack -> Skip [ ] c?NACK -> handle_nack -> Skip
+///
+/// // CoreFi — bind, then dispatch via guards (when expression
+/// // grammar lands, #105)
+/// c?msg -> [msg == ACK] handle_ack -> Skip
+///       [ ] [msg == NACK] handle_nack -> Skip
+/// ```
+///
+/// The verbosity cost is one extra step; the verification benefit is
+/// large — every receive becomes "any message unblocks", and message
+/// content selection lives in guards where it can be analysed
+/// directly.
+///
+/// ## Send payload — no `CExpr` (call expressions)
+///
+/// On the `c!e` side, `e` is restricted to value-producing,
+/// side-effect-free expressions: literals, variable references,
+/// arithmetic expressions ([`AExpr`](super::expr::AExpr)), and
+/// logical expressions ([`LExpr`](super::expr::LExpr)). Call
+/// expressions ([`CExpr`](super::expr::CExpr)) are deliberately
+/// **rejected** as the payload of a send. Reasons:
+///
+/// 1. **Atomicity of channel events.** A send is one CSP event,
+///    observable as a single transition in the LTS. Embedding a call
+///    inside it would entangle the call's side effects (memory writes,
+///    external I/O) with the communication step; the model checker
+///    would have to reason about both as one atom, and the alphabet
+///    stops being purely communication.
+/// 2. **Boundary preservation.** "External calls happen only inside
+///    computation events" is the invariant that gives `CoreFi` a clean
+///    separation between observable communication and internal
+///    computation. `c!CExpr` violates that — it is an observable event
+///    that secretly runs side-effecting code. The CSP# state-space
+///    argument we made for read-only carriers has the same shape: keep
+///    observable atoms value-typed, not call-typed.
+///
+/// The user-visible cost is one extra step — the call moves into a
+/// computation event:
+///
+/// ```text
+/// // Rejected: anonymous external call inside a send
+/// // c!eth.get_packet()
+///
+/// // Accepted: bind in a computation event, then send
+/// Event get_pkt: pkt = eth.get_packet(); end
+/// Process p: get_pkt -> c!pkt -> ...
+/// ```
+///
+/// In return every `c!e` reduces to *evaluate `e`, then send* with no
+/// opaque effects, and the LTS stays clean. This decision is taken for
+/// simplicity now and may be revisited as the model and tooling
+/// mature.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum ChannelEvent {
     /// `c?x` — receive on channel `c`, binding the received value to `x`.
@@ -153,60 +274,12 @@ pub enum ChannelEvent {
         var: String,
     },
     /// `c!e` — send expression `e` on channel `c`. The `e` field will be
-    /// added once the expression grammar lands.
+    /// added once the expression grammar lands. The validator will check
+    /// that `e`'s type matches the declared channel payload type.
     Send {
         /// Channel name.
         channel: String,
     },
-}
-
-/// Parse a single carrier param: `ident ':' type`.
-fn carrier_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
-    let (name, _, ty) = (
-        identifier,
-        (ws, ':', ws),
-        parse_types,
-    )
-        .parse_next(input)?;
-    Ok((ty, name))
-}
-
-/// Parse one carrier group: `'.' '|' param (',' param)* '|'`.
-fn carrier_group<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
-    let _ = ('.', ws, '|', ws).parse_next(input)?;
-    let params: Vec<(Type, String)> =
-        separated(1.., carrier_param, (ws, ',', ws)).parse_next(input)?;
-    let _ = (ws, '|').parse_next(input)?;
-    Ok(params)
-}
-
-/// Parse zero or more chained carrier groups, flattening into one Vec.
-fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
-    let groups: Vec<Vec<(Type, String)>> =
-        repeat(0.., preceded(ws, carrier_group)).parse_next(input)?;
-    Ok(groups.into_iter().flatten().collect())
-}
-
-/// Parse an event declaration: `'Event' ident carriers? ':' stmt* 'end'`.
-///
-/// Full grammar documented on [`EventDecl`].
-pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<EventDecl> + 'i {
-    move |input: &mut &'i str| {
-        let _ = (ws, reserved(keyword::EVENT), ws).parse_next(input)?;
-        let name = cut_err(identifier)
-            .context(StrContext::Label("event name"))
-            .parse_next(input)?;
-        let params = carriers.parse_next(input)?;
-        let _ = cut_err((ws, ':', ws))
-            .context(StrContext::Expected(StrContextValue::CharLiteral(':')))
-            .parse_next(input)?;
-        let body: Vec<Statement> =
-            repeat(0.., parse_statement(full_input)).parse_next(input)?;
-        let _ = cut_err((ws, reserved(keyword::END)))
-            .context(StrContext::Expected(StrContextValue::StringLiteral("end")))
-            .parse_next(input)?;
-        Ok(EventDecl { name, params, body })
-    }
 }
 
 #[cfg(test)]

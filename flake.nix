@@ -127,12 +127,14 @@
             # Check formatting
             fmt = craneLib.cargoFmt (commonArgs);
 
-            # Integration tests (requires MICROKIT_SDK)
-            integration-tests = craneLib.cargoTest (
+            # All tests — unit + integration + doc.
+            # Requires MICROKIT_SDK (for lower::tests and the integration
+            # suite). `test_emit_img` is `#[ignore]`d because it shells
+            # out to the AArch64 cross-compiler via GCC/LD env vars.
+            tests = craneLib.cargoTest (
               commonArgs
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-                cargoTestExtraArgs = "--test integration";
                 MICROKIT_SDK = mkSdk pkgs;
               }
             );

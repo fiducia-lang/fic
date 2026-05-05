@@ -128,6 +128,48 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
 Aim to open, iterate, and merge a PR within one week. PRs that stay open longer tend to accumulate merge conflicts and become harder to review.
 
+## Code Style
+
+### Parser combinators (winnow)
+
+- **Prefer `seq!` for compound named-field parsers.** When a parser builds a
+  struct or struct-shaped enum variant from several sub-parsers, use the
+  [`seq!`](https://docs.rs/winnow/latest/winnow/combinator/macro.seq.html)
+  macro with explicit field names. It mirrors the AST shape, threads
+  `cut_err` and `StrContext` next to the field they belong to, and avoids the
+  drift that hand-rolled `let _ = ...; let x = ...;` chains accumulate.
+
+  ```rust
+  // Preferred — fields and parsers line up with the AST.
+  seq! {
+      EventDecl {
+          _: (ws, reserved(keyword::EVENT), ws),
+          name: cut_err(identifier).context(StrContext::Label("event name")),
+          params: carriers,
+          _: cut_err((ws, ':', ws))
+              .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+          body: repeat(0.., parse_statement(full_input)),
+          _: cut_err((ws, reserved(keyword::END)))
+              .context(StrContext::Expected(StrContextValue::StringLiteral("end"))),
+      }
+  }
+  .parse_next(input)
+  ```
+
+  See `mapping_decl` in `src/parser/program.rs` and `parse` in
+  `src/parser/event.rs` for canonical examples.
+
+- **Use `delimited` / `separated` / `repeat` for list-shaped or
+  bracket-shaped grammars.** `'(' items ')'` is `delimited(...)`, comma
+  lists are `separated(1.., item, ',')`, repeated prefixes are
+  `repeat(0.., preceded(...))`. `seq!` is overkill for these and reads
+  worse.
+
+- **One context per `cut_err`.** Attach `.context(StrContext::Label(...))`
+  or `.context(StrContext::Expected(...))` directly to the parser that
+  produced the error — keep it adjacent so good error messages flow from
+  the grammar without a separate error-mapping pass.
+
 ## GitHub Actions
 
 - **Every merged PR** — a version tag is created automatically. All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).

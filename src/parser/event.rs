@@ -2,7 +2,7 @@
 //!
 //! An *event* is the basic building block of a process — an atomic step
 //! that participates in the alphabet over which processes are composed.
-//! Following the CoreFi paper (§4.2), events come in two kinds:
+//! Following the `CoreFi` paper (§4.2), events come in two kinds:
 //!
 //! - **Computation events** ([`EventDecl`]) — *named, declared* blocks
 //!   of assignments and external function calls. They read and write
@@ -110,7 +110,7 @@ use super::types::Type;
 /// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct EventDecl {
-    /// Event name (snake_case, lowercase by convention).
+    /// Event name (`snake_case`, lowercase by convention).
     pub name: String,
     /// Carrier parameters in declaration order. Empty for events with
     /// no `.|...|` clause. Each entry is `(type, name)`.
@@ -192,12 +192,12 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Eve
 ///
 /// Traditional CSP (and CSP# / FDR) supports *selective receive*, where
 /// the right-hand side of `?` may be a value pattern: `c?3` means "wait
-/// only for the message `3`; ignore everything else". CoreFi
+/// only for the message `3`; ignore everything else". `CoreFi`
 /// deliberately does **not** support this form. Reasons:
 ///
 /// 1. **Deadlock-freedom.** A selective receive blocks until the
 ///    matching value arrives. If no sender ever produces it, the
-///    process is stuck. CoreFi's well-typedness story (paper §4.1
+///    process is stuck. `CoreFi`'s well-typedness story (paper §4.1
 ///    Wf1 — channel engagement) aims to *eliminate* deadlock by
 ///    construction; selective receive opens a fresh source of it.
 /// 2. **Grammar simplicity.** The RHS of `?` is always an identifier
@@ -241,7 +241,7 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Eve
 ///    would have to reason about both as one atom, and the alphabet
 ///    stops being purely communication.
 /// 2. **Boundary preservation.** "External calls happen only inside
-///    computation events" is the invariant that gives CoreFi a clean
+///    computation events" is the invariant that gives `CoreFi` a clean
 ///    separation between observable communication and internal
 ///    computation. `c!CExpr` violates that — it is an observable event
 ///    that secretly runs side-effecting code. The CSP# state-space

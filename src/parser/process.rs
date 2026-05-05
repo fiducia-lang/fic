@@ -56,7 +56,7 @@
 use serde::Serialize;
 use winnow::Parser;
 use winnow::ascii::digit1;
-use winnow::combinator::{alt, cut_err, opt, preceded, repeat, separated, terminated};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
 
 use crate::parser::lexer::{identifier, keyword, reserved, ws, PResult};
@@ -151,37 +151,31 @@ pub enum GuardExpr {
 
 /// Parse an arg list `( ident (',' ident)* )?`, returning identifier names.
 fn arg_list<'i>(input: &mut &'i str) -> PResult<Vec<String>> {
-    let opened = opt(('(', ws)).parse_next(input)?;
-    if opened.is_none() {
-        return Ok(Vec::new());
-    }
-    let args: Vec<String> =
-        separated(0.., identifier, (ws, ',', ws)).parse_next(input)?;
-    let _ = (ws, ')').parse_next(input)?;
-    Ok(args)
+    opt(delimited(
+        ('(', ws),
+        separated(0.., identifier, (ws, ',', ws)),
+        (ws, ')'),
+    ))
+    .map(|o| o.unwrap_or_default())
+    .parse_next(input)
+}
+
+/// Parse a `type ident` pair, e.g. `int pkt` or `bool rx`.
+fn param_pair<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
+    let (ty, _, name) = (parse_types, ws, identifier).parse_next(input)?;
+    Ok((ty, name))
 }
 
 /// Parse a parameter list `( type ident (',' type ident)* )?`. Empty parens
 /// or omitted parens both yield an empty Vec.
 fn param_list<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
-    let opened = opt(('(', ws)).parse_next(input)?;
-    if opened.is_none() {
-        return Ok(Vec::new());
-    }
-    // Empty `()` is allowed.
-    if opt(')').parse_next(input)?.is_some() {
-        return Ok(Vec::new());
-    }
-    let one = |input: &mut &'i str| -> PResult<(Type, String)> {
-        let ty = parse_types.parse_next(input)?;
-        let _ = ws.parse_next(input)?;
-        let name = identifier.parse_next(input)?;
-        Ok((ty, name))
-    };
-    let params: Vec<(Type, String)> =
-        separated(1.., one, (ws, ',', ws)).parse_next(input)?;
-    let _ = (ws, ')').parse_next(input)?;
-    Ok(params)
+    opt(delimited(
+        ('(', ws),
+        separated(0.., param_pair, (ws, ',', ws)),
+        (ws, ')'),
+    ))
+    .map(|o| o.unwrap_or_default())
+    .parse_next(input)
 }
 
 /// Parse a channel event: `ident '?' ident_or_int` or `ident '!' ident_or_int`.
@@ -214,23 +208,18 @@ fn chan_event<'i>(input: &mut &'i str) -> PResult<ChannelEvent> {
 
 /// Parse a guard expression: `ident` or `'!' ident`.
 fn guard_expr<'i>(input: &mut &'i str) -> PResult<GuardExpr> {
-    let neg = opt('!').parse_next(input)?;
-    let _ = ws.parse_next(input)?;
-    let name = identifier.parse_next(input)?;
-    Ok(if neg.is_some() {
-        GuardExpr::Not(name)
-    } else {
-        GuardExpr::Var(name)
-    })
+    alt((
+        preceded(('!', ws), identifier).map(GuardExpr::Not),
+        identifier.map(GuardExpr::Var),
+    ))
+    .parse_next(input)
 }
 
 /// Parse a `Name(args)?` reference — used for both sub-process calls
 /// (when used as a `term`) and computation event references (when on
 /// the LHS of `->`).
 fn name_with_args<'i>(input: &mut &'i str) -> PResult<(String, Vec<String>)> {
-    let name = identifier.parse_next(input)?;
-    let args = arg_list.parse_next(input)?;
-    Ok((name, args))
+    (identifier, arg_list).parse_next(input)
 }
 
 /// Parse an atomic term: Skip, Omega, parenthesised expression, statement,
@@ -272,7 +261,7 @@ fn term<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessE
         // computation event vs sub-process call.
         let (name, args) = name_with_args.parse_next(input)?;
         let _ = ws.parse_next(input)?;
-        if opt(("->")).parse_next(input)?.is_some() {
+        if opt("->").parse_next(input)?.is_some() {
             let rest = process_expr(full_input).parse_next(input)?;
             return Ok(ProcessExpr::Prefix(
                 EventRef::Computation { name, args },
@@ -392,18 +381,20 @@ pub fn subprocess_decl<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<SubProcessDecl> + 'i {
     move |input: &mut &'i str| {
-        let _ = ws.parse_next(input)?;
-        let name = identifier.parse_next(input)?;
-        let _ = ws.parse_next(input)?;
-        let params = param_list.parse_next(input)?;
-        let _ = cut_err((ws, ':', ws))
-            .context(StrContext::Expected(StrContextValue::CharLiteral(':')))
-            .parse_next(input)?;
-        let body = process_body(full_input).parse_next(input)?;
-        let _ = cut_err((ws, reserved(keyword::END)))
-            .context(StrContext::Expected(StrContextValue::StringLiteral("end")))
-            .parse_next(input)?;
-        Ok(SubProcessDecl { name, params, body })
+        seq! {
+            SubProcessDecl {
+                _: ws,
+                name: identifier,
+                _: ws,
+                params: param_list,
+                _: cut_err((ws, ':', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+                body: process_body(full_input),
+                _: cut_err((ws, reserved(keyword::END)))
+                    .context(StrContext::Expected(StrContextValue::StringLiteral("end"))),
+            }
+        }
+        .parse_next(input)
     }
 }
 
@@ -412,10 +403,13 @@ pub fn parse<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<ProcessSection> + 'i {
     move |input: &mut &'i str| {
-        let _ = (ws, reserved(keyword::PROCESS), ws, ':', ws).parse_next(input)?;
-        let subprocesses: Vec<SubProcessDecl> =
-            repeat(0.., preceded(ws, subprocess_decl(full_input))).parse_next(input)?;
-        Ok(ProcessSection { subprocesses })
+        seq! {
+            ProcessSection {
+                _: (ws, reserved(keyword::PROCESS), ws, ':', ws),
+                subprocesses: repeat(0.., preceded(ws, subprocess_decl(full_input))),
+            }
+        }
+        .parse_next(input)
     }
 }
 

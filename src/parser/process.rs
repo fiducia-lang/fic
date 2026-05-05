@@ -60,7 +60,7 @@ use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separat
 use winnow::error::{StrContext, StrContextValue};
 
 use crate::parser::lexer::{identifier, keyword, reserved, ws, PResult};
-use crate::parser::{parse_statement, parse_types};
+use crate::parser::{parse_statement, parse_event, parse_types};
 
 use super::event::ChannelEvent;
 use super::statement::Statement;
@@ -74,12 +74,12 @@ use super::types::Type;
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ProcessSection {
     /// The sub-processes declared in this section, in source order.
-    pub subprocesses: Vec<SubProcessDecl>,
+    pub subprocesses: Vec<ProcessDecl>,
 }
 
 /// A named sub-process declaration: `Name(params): body end`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct SubProcessDecl {
+pub struct ProcessDecl {
     /// Sub-process name (UpperCamelCase by convention).
     pub name: String,
     /// Optional parameter list. By convention sub-processes carry at
@@ -379,10 +379,10 @@ fn process_body<'i>(
 /// Parse a sub-process declaration: `Name(params)? ':' body 'end'`.
 pub fn subprocess_decl<'i>(
     full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<SubProcessDecl> + 'i {
+) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
     move |input: &mut &'i str| {
         seq! {
-            SubProcessDecl {
+            ProcessDecl {
                 _: ws,
                 name: identifier,
                 _: ws,
@@ -421,7 +421,7 @@ pub fn parse<'i>(
 mod tests {
     use super::*;
 
-    fn parse_one_subproc(input: &str) -> SubProcessDecl {
+    fn parse_one_subproc(input: &str) -> ProcessDecl {
         let mut remaining = input;
         subprocess_decl(input)(&mut remaining).unwrap()
     }

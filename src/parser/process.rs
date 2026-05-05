@@ -40,11 +40,26 @@
 //! ## Operator precedence (loosest → tightest)
 //!
 //! 1. `;`            — sequential composition (separates body items)
-//! 2. `[]`           — external choice / `default`
-//! 3. `[guard]`      — guard prefix on a single sub-expression
-//! 4. `->`           — event prefix (right-associative)
-//! 5. atomic terms   — `Skip`, `Omega`, calls, channel events,
-//!    parenthesised groupings, statements
+//! 2. `[]` / `default` — external choice; **branches must be prefix-led**
+//!    (Hoare 1985 §1.1.3, pages 7–10)
+//! 3. `[b]`          — guard
+//! 4. `->`           — event prefix (right-associative; Hoare page 4)
+//! 5. atoms          — `Skip`, `Div`, parens, process reference `Name(args)?`
+//!
+//! Concrete consequences:
+//!
+//! - `e -> P [] e2 -> Q` ≡ `Choice([Prefix(e, P), Prefix(e2, Q)])` —
+//!   the prefix binds tighter than the choice, so each branch is its
+//!   own prefix.
+//! - `e -> P ; Q` ≡ `(e -> P) ; Q` — prefix tighter than `;`.
+//! - `[b] e -> P [] e2 -> Q` ≡
+//!   `Choice([Guard(b, Prefix(e, P)), Prefix(e2, Q)])` — guard binds
+//!   the first branch only. Outer-guarding the whole choice requires
+//!   explicit parens: `[b] (e -> P [] e2 -> Q)`.
+//! - `p1 ; p2 [] p3` ≡ `p1 ; (p2 [] p3)` — `;` is loosest.
+//!
+//! Parenthesisation cuts through: `( ... )` re-enters at the top of
+//! the precedence chain (`process`).
 //!
 //! ## Limitations
 //!
@@ -56,7 +71,8 @@
 
 use serde::Serialize;
 use winnow::combinator::{alt, cut_err, delimited, opt, peek, preceded, separated, seq};
-use winnow::error::{StrContext, StrContextValue};
+use winnow::error::{AddContext, StrContext, StrContextValue};
+use winnow::stream::Stream;
 use winnow::Parser;
 
 use crate::parser::parse_types;
@@ -180,16 +196,23 @@ fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
 // ---------------------------------------------------------------------------
 // Process expression parsers, top-down by precedence.
 //
+// Loosest → tightest:
+//
 //     process          → process_choice (';' process_choice)* ';'    (Seq)
 //     process_choice   → process_guarded ('[]' process_guarded)*
-//                        ('default' process_guarded)?                (Choice / DefaultChoice)
-//     process_guarded  → ('[' lexpr ']')? process_atom               (Guard)
-//     process_atom     → 'Skip' | 'Omega' | '(' process ')'
+//                        ('default' process_guarded)?                (Choice / DefaultChoice;
+//                                                                     all branches must be prefix-led)
+//     process_guarded  → ('[' lexpr ']')? process_prefix             (Guard)
+//     process_prefix   → event '->' process_prefix                   (Prefix, right-associative)
+//                      | process_atom                                (fall through)
+//     process_atom     → 'Skip' | 'Div' | '(' process ')'
 //                      | Name '(' args? ')'                          (ProcessRef)
-//                      | event '->' process_choice                   (Prefix)
 //
-// Each layer either dispatches to its own enum variant or delegates
-// through to the next-tighter level when the operator isn't present.
+// Each layer either dispatches to its own enum variant or falls through
+// to the next-tighter layer when the operator isn't present. The choice
+// branch restriction (Hoare 1985 §1.1.3, pages 7–10) is enforced after
+// parsing: if the choice has more than one branch, every branch must be
+// `Prefix(...)` or `Guard(_, Prefix(...))`.
 // ---------------------------------------------------------------------------
 
 /// Parse a process expression — the body of a process declaration.
@@ -218,6 +241,11 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 }
 
 /// Parse a choice expression: `guarded ('[]' guarded)* ('default' guarded)?`.
+///
+/// When the choice has more than one branch, every branch must be
+/// prefix-led (a `Prefix` or a `Guard` wrapping a `Prefix`). This
+/// follows Hoare 1985 §1.1.3 — the choice symbol is not an operator on
+/// arbitrary processes; it discriminates branches by their first event.
 fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let first = process_guarded(full_input).parse_next(input)?;
@@ -234,14 +262,25 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
         }
         let _ = ws.parse_next(input)?;
         let checkpoint = *input;
-        let default = if reserved(keyword::DEFAULT).parse_next(input).is_ok()
-            || reserved("default").parse_next(input).is_ok()
-        {
+        let default = if reserved(keyword::DEFAULT).parse_next(input).is_ok() {
             Some(Box::new(process_guarded(full_input).parse_next(input)?))
         } else {
             *input = checkpoint;
             None
         };
+        let is_choice = branches.len() > 1 || default.is_some();
+        if is_choice
+            && (!branches.iter().all(is_prefix_led)
+                || default.as_deref().is_some_and(|d| !is_prefix_led(d)))
+        {
+            return Err(winnow::error::ErrMode::Cut(
+                winnow::error::ContextError::new().add_context(
+                    input,
+                    &input.checkpoint(),
+                    StrContext::Label("choice branches must be prefix-led"),
+                ),
+            ));
+        }
         Ok(match (branches.len(), default) {
             (1, None) => branches.into_iter().next().unwrap(),
             (_, None) => Process::Choice(branches),
@@ -253,7 +292,7 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
     }
 }
 
-/// Parse a guarded expression: `('[' guard_expr ']')? atom`.
+/// Parse a guarded expression: `('[' guard_expr ']')? prefix`.
 fn process_guarded<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let _ = ws.parse_next(input)?;
@@ -265,7 +304,7 @@ fn process_guarded<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResu
         } else {
             None
         };
-        let inner = process_atom(full_input).parse_next(input)?;
+        let inner = process_prefix(full_input).parse_next(input)?;
         Ok(match guard {
             Some(g) => Process::Guard(g, Box::new(inner)),
             None => inner,
@@ -273,13 +312,27 @@ fn process_guarded<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResu
     }
 }
 
-/// Parse an atomic term, with dispatch on syntactic shape:
-///
-/// - `Skip` / `Omega` — nullary keywords.
-/// - `'(' process ')'` — parenthesised group (full process inside).
-/// - `Name '(' args? ')'` — process reference (parens mandatory).
-/// - `event '->' process_choice` — event prefix; recurses at the
-///   choice level (prefix binds tighter than `;` but covers `[]`).
+/// Parse a prefix expression: `event '->' prefix` (right-associative)
+/// or fall through to an atom.
+fn process_prefix<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
+    move |input: &mut &'i str| {
+        let _ = ws.parse_next(input)?;
+        // Try atom first — `Skip`, `Div`, parens, and `Name(args)` are
+        // unambiguous and don't take an event prefix.
+        let checkpoint = *input;
+        if let Ok(atom) = process_atom(full_input).parse_next(input) {
+            return Ok(atom);
+        }
+        *input = checkpoint;
+        // Otherwise it must be an event-prefixed process.
+        let evt = event::parse(input)?;
+        let _ = (ws, "->", ws).parse_next(input)?;
+        let rest = process_prefix(full_input).parse_next(input)?;
+        Ok(Process::Prefix(evt, Box::new(rest)))
+    }
+}
+
+/// Parse an atomic process: `Skip`, `Div`, parens, or `Name(args)`.
 fn process_atom<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let _ = ws.parse_next(input)?;
@@ -291,18 +344,10 @@ fn process_atom<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
         if reserved(keyword::SKIP).parse_next(input).is_ok() {
             return Ok(Process::Skip);
         }
-        if reserved("Omega").parse_next(input).is_ok() {
+        if reserved(keyword::DIV).parse_next(input).is_ok() {
             return Ok(Process::Div);
         }
-        let checkpoint = *input;
-        if let Ok(p) = process_ref(input) {
-            return Ok(p);
-        }
-        *input = checkpoint;
-        let evt = event::parse(input)?;
-        let _ = (ws, "->", ws).parse_next(input)?;
-        let rest = process_choice(full_input).parse_next(input)?;
-        Ok(Process::Prefix(evt, Box::new(rest)))
+        process_ref(input)
     }
 }
 
@@ -316,6 +361,16 @@ fn process_ref<'i>(input: &mut &'i str) -> PResult<Process> {
     )
     .parse_next(input)?;
     Ok(Process::ProcessRef { name, params })
+}
+
+/// Returns true iff `p` is a prefix or a guard wrapping a prefix —
+/// the shapes admissible as branches of a choice.
+fn is_prefix_led(p: &Process) -> bool {
+    match p {
+        Process::Prefix(_, _) => true,
+        Process::Guard(_, inner) => is_prefix_led(inner),
+        _ => false,
+    }
 }
 
 /// Look ahead at the start of the next process declaration:
@@ -349,7 +404,7 @@ mod tests {
 
     #[test]
     fn test_process_omega() {
-        let sp = parse_one_process("Loop() = Omega;");
+        let sp = parse_one_process("Loop() = Div;");
         assert!(matches!(sp.body, Process::Div));
     }
 
@@ -462,13 +517,22 @@ mod tests {
 
     #[test]
     fn test_choice() {
-        let sp = parse_one_process("Foo() = [rx] Skip [] [!rx] Omega;");
+        // Branches must be prefix-led; each one is a guarded prefix here.
+        let sp = parse_one_process("Foo() = [rx] e1 -> Skip [] [!rx] e2 -> Div;");
         match &sp.body {
             Process::Choice(branches) => {
                 assert_eq!(branches.len(), 2);
             }
             other => panic!("expected Choice, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_choice_non_prefix_branch_rejected() {
+        // `Skip [] Skip` violates the prefix-led-branch restriction.
+        let input = "Foo() = Skip [] Skip;";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]
@@ -515,7 +579,8 @@ mod tests {
 
     #[test]
     fn test_default_choice() {
-        let sp = parse_one_process("Foo() = [a] Skip [] [b] Omega default Skip;");
+        // All branches and the default must be prefix-led.
+        let sp = parse_one_process("Foo() = [a] e1 -> Skip [] [b] e2 -> Div default e3 -> Skip;");
         match &sp.body {
             Process::DefaultChoice { branches, .. } => {
                 assert_eq!(branches.len(), 2);

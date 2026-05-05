@@ -69,14 +69,16 @@ pub mod keyword {
     pub const PROCESS: &str = "Process";
     /// Skip (deadlock-free termination) keyword.
     pub const SKIP: &str = "Skip";
+    /// Divergence (self loop) keyword, replacing Omega (Ω) from CoreFi paper.
+    pub const DIV: &str = "Div";
     /// Block-end keyword (closes Event and Process bodies).
     pub const END: &str = "end";
     /// Otherwise guard keyword.
-    pub const OTHERWISE: &str = "otherwise";
+    pub const DEFAULT: &str = "default";
     /// Init process keyword.
-    pub const INIT: &str = "init";
+    //pub const INIT: &str = "init";
     /// Notification event keyword.
-    pub const NOTIFIED: &str = "Notified()";
+    //pub const NOTIFIED: &str = "Notified()";
 
     // Boolean literals
     /// Boolean type keyword.

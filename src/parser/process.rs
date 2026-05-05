@@ -148,7 +148,7 @@ fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
 
 /// Parse a `name: Type` pair, e.g. `pkt: int` or `rx: bool`.
 fn param_pair<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
-    let (name, _, _, _, ty) = (identifier, ws, ':', ws, parse_types).parse_next(input)?;
+    let (name, _, ty) = (identifier, (ws, ':', ws), parse_types).parse_next(input)?;
     Ok((ty, name))
 }
 

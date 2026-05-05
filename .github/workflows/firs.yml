@@ -1,26 +1,24 @@
 name: Test PR
 
-# Same trigger policy as the Benchmark workflow: run only when a PR
-# enters a reviewable state, never on day-to-day commits.
+# CI runs on every PR push (the default `pull_request` types include
+# `synchronize`) plus on draft -> ready transitions. Drafts still skip
+# the job so work-in-progress commits don't burn CI minutes; once a PR
+# is out of draft, every push re-runs the check so reviewers see green
+# on the latest head.
 #
-#   * `ready_for_review` — fires when a PR leaves draft; this is when
-#     the reviewer is asked to look, so we run the full check.
-#   * `opened` / `reopened` (when not a draft) — covers PRs created or
-#     reopened directly in non-draft state.
-#   * `workflow_dispatch` — manual on-demand run from the Actions tab.
+# This is deliberately broader than the Benchmark trigger policy:
+# nix flake check is the safety net that catches regressions, so it
+# should run as often as feasible. Bench is slow and only meaningful
+# at review time, so it is gated on `ready_for_review` only.
 #
-# To re-run CI after addressing review feedback: mark the PR back to
-# draft (UI: "Convert to draft" or `gh pr ready --undo`), push fixes,
-# then mark it ready for review again. The `ready_for_review` event
-# re-triggers CI against the new head. `synchronize` (every-commit
-# push) is intentionally not in the trigger list.
+# `workflow_dispatch` provides a manual override.
 #
-# The `concurrency` group cancels in-flight runs on rapid retoggles
-# so only the latest run completes.
+# `concurrency` cancels in-flight runs when a newer push arrives so
+# rapid push sequences only run the latest.
 on:
   pull_request:
     branches: [main]
-    types: [opened, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review, synchronize]
   workflow_dispatch:
 
 concurrency:
@@ -31,8 +29,7 @@ jobs:
   nix:
     name: nix (ubuntu)
     runs-on: ubuntu-latest
-    # Belt-and-braces: even on `opened`/`reopened`, skip if the PR is
-    # still a draft.
+    # Skip drafts — push freely while drafting without burning CI.
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
 
     steps:

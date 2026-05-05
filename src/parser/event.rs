@@ -224,6 +224,46 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Eve
 /// large — every receive becomes "any message unblocks", and message
 /// content selection lives in guards where it can be analysed
 /// directly.
+///
+/// ## Send payload — no `CExpr` (call expressions)
+///
+/// On the `c!e` side, `e` is restricted to value-producing,
+/// side-effect-free expressions: literals, variable references,
+/// arithmetic expressions ([`AExpr`](super::expr::AExpr)), and
+/// logical expressions ([`LExpr`](super::expr::LExpr)). Call
+/// expressions ([`CExpr`](super::expr::CExpr)) are deliberately
+/// **rejected** as the payload of a send. Reasons:
+///
+/// 1. **Atomicity of channel events.** A send is one CSP event,
+///    observable as a single transition in the LTS. Embedding a call
+///    inside it would entangle the call's side effects (memory writes,
+///    external I/O) with the communication step; the model checker
+///    would have to reason about both as one atom, and the alphabet
+///    stops being purely communication.
+/// 2. **Boundary preservation.** "External calls happen only inside
+///    computation events" is the invariant that gives CoreFi a clean
+///    separation between observable communication and internal
+///    computation. `c!CExpr` violates that — it is an observable event
+///    that secretly runs side-effecting code. The CSP# state-space
+///    argument we made for read-only carriers has the same shape: keep
+///    observable atoms value-typed, not call-typed.
+///
+/// The user-visible cost is one extra step — the call moves into a
+/// computation event:
+///
+/// ```text
+/// // Rejected: anonymous external call inside a send
+/// // c!eth.get_packet()
+///
+/// // Accepted: bind in a computation event, then send
+/// Event get_pkt: pkt = eth.get_packet(); end
+/// Process p: get_pkt -> c!pkt -> ...
+/// ```
+///
+/// In return every `c!e` reduces to *evaluate `e`, then send* with no
+/// opaque effects, and the LTS stays clean. This decision is taken for
+/// simplicity now and may be revisited as the model and tooling
+/// mature.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum ChannelEvent {
     /// `c?x` — receive on channel `c`, binding the received value to `x`.

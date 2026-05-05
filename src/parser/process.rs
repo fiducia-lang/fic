@@ -372,7 +372,7 @@ mod tests {
             Process::Prefix(
                 Event::IRQEvent {
                     irq,
-                    kind: IrqKind::Wait,
+                    kind: IrqKind::Await,
                 },
                 rest,
             ) => {

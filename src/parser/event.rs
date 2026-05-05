@@ -73,7 +73,7 @@ pub enum Event {
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub enum IrqKind {
     /// `irq?N` — wait for IRQ N.
-    Wait,
+    Await,
     /// `irq!N` — acknowledge IRQ N.
     Ack,
 }
@@ -226,15 +226,12 @@ pub fn parse_event_decl<'i>(
 pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
     alt((
         seq! { Event::IRQEvent {
-            _: ("irq", ws),
+            _: (reserved(keyword::IRQ), ws),
             kind: alt((
-                '?'.value(IrqKind::Wait),
+                '?'.value(IrqKind::Await),
                 '!'.value(IrqKind::Ack),
             )),
             _: ws,
-            // Once we've matched `irq?` or `irq!` we're definitely in
-            // IRQ territory; commit so a non-integer payload is a hard
-            // parse error rather than falling through to chan_event.
             irq: cut_err(digit1.try_map(|s: &str| s.parse::<u32>()))
                 .context(StrContext::Label("IRQ number"))
                 .context(StrContext::Expected(StrContextValue::Description(

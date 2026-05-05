@@ -377,7 +377,7 @@ fn process_body<'i>(
 }
 
 /// Parse a sub-process declaration: `Name(params)? ':' body 'end'`.
-pub fn subprocess_decl<'i>(
+pub fn process_decl<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
     move |input: &mut &'i str| {
@@ -406,7 +406,7 @@ pub fn parse<'i>(
         seq! {
             ProcessSection {
                 _: (ws, reserved(keyword::PROCESS), ws, ':', ws),
-                subprocesses: repeat(0.., preceded(ws, subprocess_decl(full_input))),
+                subprocesses: repeat(0.., preceded(ws, process_decl(full_input))),
             }
         }
         .parse_next(input)

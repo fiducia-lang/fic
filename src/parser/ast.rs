@@ -9,9 +9,10 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use crate::parser::process::ProcessDecl;
+
 use super::event::EventDecl;
 use super::infoflow::SecurityLabel;
-use super::process::SubProcessDecl;
 use super::statement::VarDecl;
 use super::types::{Address, PageSize, Permission, Type};
 
@@ -278,7 +279,7 @@ pub struct Program {
     /// Computation event declarations from one or more `Events:` sections.
     pub events: Vec<EventDecl>,
     /// Sub-process declarations from one or more `Process:` sections.
-    pub processes: Vec<SubProcessDecl>,
+    pub processes: Vec<ProcessDecl>,
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,

@@ -52,7 +52,7 @@ use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
-use super::process::{self, SubProcessDecl};
+use super::process::{self, ProcessDecl};
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
@@ -218,7 +218,7 @@ enum ProgramItem {
     Constructor(Vec<ConstructorAssign>),
     Gvar(VarDecl),
     Events(Vec<EventDecl>),
-    Processes(Vec<SubProcessDecl>),
+    Processes(Vec<ProcessDecl>),
 }
 
 /// Parse an `Events:` section: `'Events' ':' event_decl*`.
@@ -237,7 +237,7 @@ fn events_section<'i>(
 /// the contained sub-process declarations to the top-level program.
 fn process_section<'i>(
     full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<Vec<SubProcessDecl>> + 'i {
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<ProcessDecl>> + 'i {
     move |input: &mut &'i str| {
         let section = process::parse(full_input).parse_next(input)?;
         Ok(section.subprocesses)

@@ -63,7 +63,7 @@ use crate::parser::parse_types;
 
 use super::event::{self, Event};
 #[cfg(test)]
-use super::event::{CommEvent, CommKind};
+use super::event::{CommEvent, CommKind, IrqKind};
 use super::expr::LExpr;
 use super::lexer::{identifier, keyword, reserved, ws, PResult};
 use super::types::Type;
@@ -370,14 +370,13 @@ mod tests {
         assert_eq!(sp.body.len(), 1);
         match &sp.body[0] {
             Process::Prefix(
-                Event::CMEvent(CommEvent {
-                    channel,
-                    kind: CommKind::Recv { var },
-                }),
+                Event::IRQEvent {
+                    irq,
+                    kind: IrqKind::Wait,
+                },
                 rest,
             ) => {
-                assert_eq!(channel, "irq");
-                assert_eq!(var, "159");
+                assert_eq!(*irq, 159);
                 match rest.as_ref() {
                     Process::Call { name, .. } => assert_eq!(name, "Handle_eth"),
                     other => panic!("expected Call, got {:?}", other),
@@ -403,6 +402,31 @@ mod tests {
             }
             other => panic!("expected channel-send prefix, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_irq_ack() {
+        let sp = parse_one_subproc("AckIrq() = irq!42 -> Skip;");
+        match &sp.body[0] {
+            Process::Prefix(
+                Event::IRQEvent {
+                    irq,
+                    kind: IrqKind::Ack,
+                },
+                _,
+            ) => {
+                assert_eq!(*irq, 42);
+            }
+            other => panic!("expected IRQ ack prefix, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_irq_non_integer_payload_rejected() {
+        // `irq` is reserved: payload must be an integer literal.
+        let input = "Foo() = irq?bad -> Skip;";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]

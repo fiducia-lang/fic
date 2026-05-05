@@ -38,10 +38,9 @@ use super::statement::Statement;
 use super::types::Type;
 
 /// An event at a use site — what appears on the left of `->` in a
-/// process prefix. The two kinds are unified here because at parse time
-/// the prefix LHS is generic over both forms; whether we're looking at
-/// a channel atom or a reference to a declared computation event is a
-/// choice the parser makes locally.
+/// process prefix. The kinds are unified here because at parse time
+/// the prefix LHS is generic over them; the parser makes the choice
+/// locally based on syntactic shape.
 ///
 /// Note that [`CPEvent`] carries only a *reference* (name + carriers)
 /// to a declared computation event; the full declaration ([`CompEventDecl`])
@@ -56,8 +55,27 @@ pub enum Event {
         /// `Vec<Expr>` once the expression grammar lands).
         carriers: Vec<String>,
     },
-    /// Inline channel I/O atom: `c?x` (receive) or `c!e` (send).
+    /// Inline PD-to-PD channel I/O atom: `c?x` (receive) or `c!e` (send),
+    /// where `c` is a user-declared channel from the `.fis` file.
     CMEvent(CommEvent),
+    /// Hardware-interrupt atom: `irq?N` (wait for IRQ N) or `irq!N`
+    /// (acknowledge IRQ N). The channel name is reserved as `irq` and
+    /// the payload is always an integer IRQ number.
+    IRQEvent {
+        /// IRQ number from the source.
+        irq: u32,
+        /// Direction: wait (`?`) or ack (`!`).
+        kind: IrqKind,
+    },
+}
+
+/// Direction of an [`Event::IRQEvent`].
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub enum IrqKind {
+    /// `irq?N` — wait for IRQ N.
+    Wait,
+    /// `irq!N` — acknowledge IRQ N.
+    Ack,
 }
 
 /// A *computation event* declaration.
@@ -194,22 +212,35 @@ pub fn parse_event_decl<'i>(
 
 /// Unified event parser — the LHS of a process prefix `event -> ρ`.
 ///
-/// Tries the channel-event form (`c?x` / `c!e`) first; on failure falls
-/// back to a computation-event reference. The reference form mirrors
-/// the declaration's carrier list visually but uses bare identifiers
-/// (no types) joined with dots:
+/// Tries each event form in order:
 ///
-/// ```text
-/// handle_irq                  // no carriers
-/// handle_packet.size          // one carrier
-/// handle_two.x.y              // two carriers
-/// ```
+/// 1. `irq?N` / `irq!N` — hardware interrupt ([`Event::IRQEvent`]).
+/// 2. `c?x` / `c!e` — PD-to-PD channel atom ([`Event::CMEvent`]).
+/// 3. `name.x.y` — computation-event reference ([`Event::CPEvent`]).
+///    The dot-separated carrier list mirrors the declaration's
+///    `.|name: type|` shape but uses bare identifiers (no types).
 ///
 /// Sub-process calls (`Name(args)`) are *not* parsed here — they live
 /// in process.rs because they are a process-level concept, and their
 /// parens-based syntax is intentionally distinct from event carriers.
 pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
     alt((
+        seq! { Event::IRQEvent {
+            _: ("irq", ws),
+            kind: alt((
+                '?'.value(IrqKind::Wait),
+                '!'.value(IrqKind::Ack),
+            )),
+            _: ws,
+            // Once we've matched `irq?` or `irq!` we're definitely in
+            // IRQ territory; commit so a non-integer payload is a hard
+            // parse error rather than falling through to chan_event.
+            irq: cut_err(digit1.try_map(|s: &str| s.parse::<u32>()))
+                .context(StrContext::Label("IRQ number"))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "integer literal",
+                ))),
+        }},
         chan_event.map(Event::CMEvent),
         seq! { Event::CPEvent {
             name: identifier,

@@ -79,7 +79,13 @@ fn test_emit_ast_json() {
 ///
 /// Currently only verifies the pipeline succeeds (parse → validate → typecheck → lower).
 /// File output is not yet implemented (see issue #74).
+///
+/// Marked `#[ignore]` because the `--emit=img` path invokes the AArch64
+/// cross-compiler via the `GCC` / `LD` env vars (see CONTRIBUTING.md);
+/// CI doesn't install that toolchain. Run locally with
+/// `cargo test -- --include-ignored test_emit_img`.
 #[test]
+#[ignore = "requires GCC/LD cross-compiler env vars (CONTRIBUTING.md); not installed in CI"]
 fn test_emit_img() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");

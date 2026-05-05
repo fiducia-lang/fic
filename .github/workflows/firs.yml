@@ -6,48 +6,9 @@ on:
       - main
 
 jobs:
-  cargo:
-    name: cargo (ubuntu)
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Install Rust toolchain
-        run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
-
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Cache Microkit SDK
-        id: cache-sdk
-        uses: actions/cache@v5
-        with:
-          path: microkit-sdk-2.2.0
-          key: microkit-sdk-2.2.0-linux-x86-64
-
-      - name: Download Microkit SDK
-        if: steps.cache-sdk.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL -o microkit-sdk.tar.gz \
-            https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-linux-x86-64.tar.gz
-          tar -xzf microkit-sdk.tar.gz
-
-      - name: cargo test
-        env:
-          MICROKIT_SDK: ${{ github.workspace }}/microkit-sdk-2.2.0
-        run: cargo test
-
-      - name: cargo clippy
-        run: cargo clippy -- -D warnings
-
-      - name: cargo fmt
-        run: cargo fmt --check
-
   nix:
     name: nix (ubuntu)
     runs-on: ubuntu-latest
-    needs: cargo
 
     steps:
       - uses: actions/checkout@v6

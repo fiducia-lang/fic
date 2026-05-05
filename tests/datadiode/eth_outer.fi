@@ -18,3 +18,18 @@ Low Mapping eth_outer_input(eth_outer_input, 0x3_a00_000, "rw");
     ring_buffer_paddr = ring_buffer_outer.paddr;
     packet_buffer_paddr = packet_buffer_outer.paddr;
 }
+
+Events:
+    // Bring the ethernet device up. Called once during PD init.
+    Event setup_eth: eth.eth_setup(); end
+
+    // Drain one frame from the receive ring; the carrier is the
+    // descriptor index the runtime hands us.
+    Event read_frame.|idx: int|: eth.handle_rx(); end
+
+    // Forward a buffered packet onto the wire; carrier is the packet
+    // buffer slot to transmit.
+    Event send_frame.|pkt: int|: eth.send_frame(); end
+
+    // Top-level IRQ entry point — called when the ethernet IRQ fires.
+    Event handle_irq: eth.handle_eth(); end

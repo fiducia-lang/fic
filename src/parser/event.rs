@@ -239,9 +239,29 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
 /// ```text
 /// o2d?pkt -> ...        // receive a packet from channel o2d, bind to pkt
 /// d2i!pkt -> ...        // forward pkt out on channel d2i
-/// irq?159 -> ...        // wait for IRQ 159 (irq is just another channel name here)
+/// irq?159 -> ...        // wait for IRQ 159
 /// irq!159 -> ...        // ack IRQ 159
 /// ```
+///
+/// ## Two kinds of channel
+///
+/// Two flavours of "channel" share this syntax, distinguished only at
+/// validation time against the `.fis` declarations:
+///
+/// 1. **PD-to-PD channels** — declared with `Chan name = pdA <-> pdB;`
+///    in the `.fis` file. The channel name is user-chosen; the payload
+///    is an identifier or value expression typed by the channel
+///    declaration.
+/// 2. **Hardware interrupts** — the channel name is fixed as `irq`
+///    (a reserved pseudo-channel between the PD and the hardware) and
+///    the only valid payload is an integer literal — the IRQ number.
+///    `irq?N` waits for IRQ N; `irq!N` acks it.
+///
+/// The parser accepts either form uniformly (an `identifier` channel
+/// name and an `identifier`-or-integer payload). The validator is
+/// responsible for the kind-specific rules: rejecting non-integer
+/// payloads on `irq`, rejecting unknown channel names elsewhere, and
+/// checking declared payload types for PD-to-PD channels.
 ///
 /// ## Deviation from traditional CSP — no selective receive
 ///

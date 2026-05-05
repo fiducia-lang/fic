@@ -26,32 +26,51 @@ jobs:
           restore-prefixes-first-match: benchmark-${{ runner.os }}-
 
       # The dev shell pulls in `pkgsCross.aarch64-embedded.stdenv.cc` for
-      # cross-builds, which sets CC=aarch64-none-elf-gcc. cc-rs picks that
-      # up for *native* host dependency builds (e.g. `alloca` for
-      # criterion) and fails on x86-only flags like `-m64`. Drop CC inside
-      # the dev shell command so cc-rs falls back to the host gcc for
-      # native targets.
+      # cross-builds, which sets `CC` and `LD` to the AArch64 toolchain.
+      # Two follow-on issues for `cargo bench`:
       #
-      # `--bench benchmark` scopes `cargo bench` to the criterion bench
-      # target only — without it, cargo also runs the default test
-      # harness on lib/bin targets, which doesn't understand criterion's
-      # `--save-baseline` / `--baseline` flags and exits with
-      # "Unrecognized option: 'save-baseline'".
+      #   * cc-rs sees `CC=aarch64-none-elf-gcc` and uses it to build
+      #     *native* host dependencies (e.g. `alloca` pulled in by
+      #     criterion); the cross-gcc rejects host-only flags like `-m64`.
+      #   * `compile.rs` (used by the `--emit=img` benchmark path) reads
+      #     custom `GCC` and `LD` env vars (per CONTRIBUTING.md), not the
+      #     standard `CC`/`LD` Nix sets. Without `GCC`, the bench panics
+      #     with "Could not read GCC environment variable".
+      #
+      # Fix: rebrand the dev-shell `CC`/`LD` as `GCC`/`LD` for the bench's
+      # cross-compile path, and override `CC_x86_64_unknown_linux_gnu=cc`
+      # so cc-rs uses the host gcc for native deps.
+      #
+      # `--bench benchmark` scopes `cargo bench` to the criterion target
+      # only — otherwise cargo also runs the default test harness on the
+      # lib/bin, which doesn't understand criterion's `--save-baseline`
+      # and exits with "Unrecognized option: 'save-baseline'".
       - name: Save main baseline
         run: |
           git checkout main
-          nix develop --command bash -c 'unset CC LD; cargo bench --bench benchmark -- --save-baseline main'
+          nix develop --command bash -c '
+            export GCC="$CC"
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo bench --bench benchmark -- --save-baseline main
+          '
           git checkout -
 
       - name: Benchmark PR branch
         run: |
-          nix develop --command bash -c 'unset CC LD; cargo bench --bench benchmark -- --baseline main' 2>&1 | tee bench_output.txt
+          nix develop --command bash -c '
+            export GCC="$CC"
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo bench --bench benchmark -- --baseline main
+          ' 2>&1 | tee bench_output.txt
 
       - name: Measure clean build time
         run: |
           nix develop --command cargo clean
           START=$(date +%s)
-          nix develop --command bash -c 'unset CC LD; cargo build --release'
+          nix develop --command bash -c '
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo build --release
+          '
           echo "BUILD_SECS=$(( $(date +%s) - START ))" >> $GITHUB_ENV
 
       - name: Post comment

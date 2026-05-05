@@ -70,13 +70,6 @@ use super::types::Type;
 // AST
 // ============================================================================
 
-/// A `Process:` section — a collection of named sub-process declarations.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct ProcessSection {
-    /// The sub-processes declared in this section, in source order.
-    pub subprocesses: Vec<ProcessDecl>,
-}
-
 /// A named sub-process declaration: `Name(params): body end`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ProcessDecl {
@@ -377,7 +370,7 @@ fn process_body<'i>(
 }
 
 /// Parse a sub-process declaration: `Name(params)? ':' body 'end'`.
-pub fn process_decl<'i>(
+pub fn parse<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
     move |input: &mut &'i str| {
@@ -398,21 +391,6 @@ pub fn process_decl<'i>(
     }
 }
 
-/// Parse a `Process:` section: `'Process' ':' subprocess_decl*`.
-pub fn parse<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ProcessSection> + 'i {
-    move |input: &mut &'i str| {
-        seq! {
-            ProcessSection {
-                _: (ws, reserved(keyword::PROCESS), ws, ':', ws),
-                subprocesses: repeat(0.., preceded(ws, process_decl(full_input))),
-            }
-        }
-        .parse_next(input)
-    }
-}
-
 // ============================================================================
 // Tests
 // ============================================================================
@@ -423,7 +401,7 @@ mod tests {
 
     fn parse_one_subproc(input: &str) -> ProcessDecl {
         let mut remaining = input;
-        subprocess_decl(input)(&mut remaining).unwrap()
+        parse(input)(&mut remaining).unwrap()
     }
 
     #[test]
@@ -565,23 +543,10 @@ mod tests {
     }
 
     #[test]
-    fn test_process_section_two_subprocs() {
-        let input = "Process:
-            Notified(): irq?159 -> Handle_eth() end
-            Handle_eth(): handle_irq -> Skip end
-        ";
-        let mut remaining = input;
-        let section = parse(input)(&mut remaining).unwrap();
-        assert_eq!(section.subprocesses.len(), 2);
-        assert_eq!(section.subprocesses[0].name, "Notified");
-        assert_eq!(section.subprocesses[1].name, "Handle_eth");
-    }
-
-    #[test]
     fn test_empty_process_section() {
         let input = "Process:";
         let mut remaining = input;
-        let section = parse(input)(&mut remaining).unwrap();
-        assert!(section.subprocesses.is_empty());
+        let section = parse(input)(&mut remaining);
+        assert!(!section.is_ok());
     }
 }

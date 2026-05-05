@@ -52,11 +52,11 @@ use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
-use super::process::{self, ProcessDecl};
+use super::process::{ProcessDecl};
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
-use crate::parser::parse_event;
+use crate::parser::{parse_event, parse_process};
 
 // ============================================================================
 // Import Parsers
@@ -239,8 +239,10 @@ fn process_section<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<Vec<ProcessDecl>> + 'i {
     move |input: &mut &'i str| {
-        let section = process::parse(full_input).parse_next(input)?;
-        Ok(section.subprocesses)
+        preceded (
+        (ws, reserved(keyword::PROCESS), ws, ':', ws),
+        repeat(1.., parse_process(full_input))
+        ).parse_next(input)
     }
 }
 

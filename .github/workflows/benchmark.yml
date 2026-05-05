@@ -1,8 +1,16 @@
 name: Benchmark
 
+# Benchmarks are slow (~7-9 min) and noisy on every push. Run only at
+# the meaningful PR-lifecycle moments: when the PR is first opened or
+# reopened, when it leaves draft (`ready_for_review`), or on demand via
+# the Actions tab (`workflow_dispatch`). The `synchronize` event — which
+# fires on every commit push — is intentionally not in this list, so a
+# typical edit-and-push iteration does not re-run benchmarks.
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, ready_for_review]
+  workflow_dispatch:
 
 permissions:
   contents: read

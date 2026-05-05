@@ -61,9 +61,9 @@ use winnow::Parser;
 
 use crate::parser::parse_types;
 
-#[cfg(test)]
-use super::event::CommEvent;
 use super::event::{self, Event};
+#[cfg(test)]
+use super::event::{CommEvent, CommKind};
 use super::expr::LExpr;
 use super::lexer::{identifier, keyword, reserved, ws, PResult};
 use super::types::Type;
@@ -369,7 +369,13 @@ mod tests {
         let sp = parse_one_subproc("Notified() = irq?159 -> Handle_eth();");
         assert_eq!(sp.body.len(), 1);
         match &sp.body[0] {
-            Process::Prefix(Event::CMEvent(CommEvent::Recv { channel, var }), rest) => {
+            Process::Prefix(
+                Event::CMEvent(CommEvent {
+                    channel,
+                    kind: CommKind::Recv { var },
+                }),
+                rest,
+            ) => {
                 assert_eq!(channel, "irq");
                 assert_eq!(var, "159");
                 match rest.as_ref() {
@@ -385,7 +391,13 @@ mod tests {
     fn test_event_send() {
         let sp = parse_one_subproc("Send() = o2d!pkt -> Skip;");
         match &sp.body[0] {
-            Process::Prefix(Event::CMEvent(CommEvent::Send { channel }), _) => {
+            Process::Prefix(
+                Event::CMEvent(CommEvent {
+                    channel,
+                    kind: CommKind::Send,
+                }),
+                _,
+            ) => {
                 assert_eq!(channel, "o2d");
             }
             other => panic!("expected channel-send prefix, got {:?}", other),

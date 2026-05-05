@@ -320,21 +320,27 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
 /// simplicity now and may be revisited as the model and tooling
 /// mature.
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub enum CommEvent {
-    /// `c?x` — receive on channel `c`, binding the received value to `x`.
+pub struct CommEvent {
+    /// Channel name. Same field for both directions — the validator
+    /// looks this up against `.fis` channel declarations regardless of
+    /// kind.
+    pub channel: String,
+    /// Direction of communication and any direction-specific data.
+    pub kind: CommKind,
+}
+
+/// Direction of a [`CommEvent`].
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub enum CommKind {
+    /// `c?x` — receive on the channel, binding the received value to `x`.
     Recv {
-        /// Channel name.
-        channel: String,
         /// Local variable receiving the value.
         var: String,
     },
-    /// `c!e` — send expression `e` on channel `c`. The `e` field will be
-    /// added once the expression grammar lands. The validator will check
-    /// that `e`'s type matches the declared channel payload type.
-    Send {
-        /// Channel name.
-        channel: String,
-    },
+    /// `c!e` — send expression `e` on the channel. The `e` payload will
+    /// be added once the expression grammar lands; the validator will
+    /// then check that its type matches the declared channel payload.
+    Send,
 }
 
 /// Parse an inline channel event: `ident '?' (ident | int)` for receive
@@ -342,22 +348,26 @@ pub enum CommEvent {
 /// on both sides as a stopgap for IRQ-style atoms (`irq?159`, `irq!159`)
 /// and other primitive payloads, and will broaden to full expressions
 /// when the expression grammar lands. The send payload is parsed for
-/// validation but currently discarded — `CommEvent::Send` doesn't
-/// carry it yet.
+/// validation but currently discarded — `CommKind::Send` doesn't carry
+/// it yet.
 pub fn chan_event<'i>(input: &mut &'i str) -> PResult<CommEvent> {
-    let channel = identifier.parse_next(input)?;
-    let _ = ws.parse_next(input)?;
-    if opt('?').parse_next(input)?.is_some() {
-        let _ = ws.parse_next(input)?;
-        let var: String =
-            alt((identifier, digit1.map(|s: &str| s.to_string()))).parse_next(input)?;
-        return Ok(CommEvent::Recv { channel, var });
-    }
-    let _ = '!'.parse_next(input)?;
-    let _ = ws.parse_next(input)?;
-    let _value: String =
-        alt((identifier, digit1.map(|s: &str| s.to_string()))).parse_next(input)?;
-    Ok(CommEvent::Send { channel })
+    seq! { CommEvent {
+        channel: identifier,
+        _: ws,
+        kind: alt((
+            preceded(
+                ('?', ws),
+                alt((identifier, digit1.map(|s: &str| s.to_string()))),
+            )
+            .map(|var| CommKind::Recv { var }),
+            preceded(
+                ('!', ws),
+                alt((identifier, digit1.map(|s: &str| s.to_string()))),
+            )
+            .value(CommKind::Send),
+        )),
+    }}
+    .parse_next(input)
 }
 
 #[cfg(test)]

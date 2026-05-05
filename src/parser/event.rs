@@ -209,15 +209,14 @@ pub fn parse_event_decl<'i>(
 /// in process.rs because they are a process-level concept, and their
 /// parens-based syntax is intentionally distinct from event carriers.
 pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
-    alt((chan_event.map(Event::CMEvent), comp_event_ref)).parse_next(input)
-}
-
-/// Parse a computation-event reference: `ident ('.' ident)*`.
-fn comp_event_ref<'i>(input: &mut &'i str) -> PResult<Event> {
-    let name = identifier.parse_next(input)?;
-    let carriers: Vec<String> =
-        repeat(0.., preceded((ws, '.', ws), identifier)).parse_next(input)?;
-    Ok(Event::CPEvent { name, carriers })
+    alt((
+        chan_event.map(Event::CMEvent),
+        seq! { Event::CPEvent {
+            name: identifier,
+            carriers: repeat(0.., preceded((ws, '.', ws), identifier)),
+        }},
+    ))
+    .parse_next(input)
 }
 
 /// A *channel event* — an atomic communication action.

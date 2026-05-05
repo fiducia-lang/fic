@@ -46,7 +46,7 @@ use winnow::prelude::*;
 use winnow::token;
 
 use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
-use super::event::EventDecl;
+use super::event::ComputationEvent;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
@@ -56,7 +56,7 @@ use super::process::ProcessDecl;
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
-use crate::parser::{parse_event, parse_process};
+use crate::parser::{parse_event_decl, parse_process};
 
 // ============================================================================
 // Import Parsers
@@ -217,18 +217,18 @@ enum ProgramItem {
     Mapping(MappingDecl),
     Constructor(Vec<ConstructorAssign>),
     Gvar(VarDecl),
-    Events(Vec<EventDecl>),
+    Events(Vec<ComputationEvent>),
     Processes(Vec<ProcessDecl>),
 }
 
 /// Parse an `Events:` section: `'Events' ':' event_decl*`.
 fn events_section<'i>(
     full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<Vec<EventDecl>> + 'i {
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<ComputationEvent>> + 'i {
     move |input: &mut &'i str| {
         preceded(
             (ws, reserved(keyword::EVENTS), ws, ':', ws),
-            repeat(0.., delimited(ws, parse_event(full_input), ws)),
+            repeat(0.., delimited(ws, parse_event_decl(full_input), ws)),
         )
         .parse_next(input)
     }

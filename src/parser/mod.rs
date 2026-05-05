@@ -35,13 +35,13 @@
 //! ```
 
 pub mod allocator;
-pub mod lexer;
 pub mod ast;
+pub mod lexer;
 
-pub mod types;
 pub mod expr;
-pub mod statement;
 pub mod infoflow;
+pub mod statement;
+pub mod types;
 
 pub mod channel;
 pub mod event;
@@ -50,21 +50,21 @@ pub mod program;
 pub mod system;
 
 pub use crate::error::{format_errors, Diagnostic, Diagnostics};
-pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 pub use ast::{
     ChannelDecl, ChannelKind, Declaration, Fiducia, Import, MappingDecl, MemoryRegionDecl,
     PdProgram, Program, ProtectionDomainDecl, System, SystemDecl,
 };
+pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 
+pub use expr::parse as parse_expr;
+pub use infoflow::{security_label, SecurityLabel};
+pub use statement::parse as parse_statement;
 pub use types::parse as parse_types;
 pub use types::{Address, PageSize, Permission};
-pub use expr::parse as parse_expr;
-pub use statement::parse as parse_statement;
-pub use infoflow::{security_label, SecurityLabel};
 
 pub use channel::parse as parse_channel;
 pub use event::parse as parse_event;
+pub use event::parse_decl as parse_event_decl;
 pub use process::parse as parse_process;
 pub use program::parse as parse_program;
 pub use system::parse as parse_system;
-

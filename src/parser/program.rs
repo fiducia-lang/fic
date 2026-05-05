@@ -235,7 +235,7 @@ fn events_section<'i>(
 }
 
 /// Parse a `Process:` section. Delegates to `process::parse` and lifts
-/// the contained sub-process declarations to the top-level program.
+/// the contained process declarations to the top-level program.
 fn process_section<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<Vec<ProcessDecl>> + 'i {
@@ -716,7 +716,7 @@ Mapping more_buf(more_outer, "r");
     }
 
     #[test]
-    fn test_parse_process_section_single_subprocess() {
+    fn test_parse_process_section_single_process() {
         let input = r#"
 import "eth.c" as eth;
 Process:
@@ -728,7 +728,7 @@ Process:
     }
 
     #[test]
-    fn test_parse_process_section_multi_subprocess() {
+    fn test_parse_process_section_multi_process() {
         let input = r#"
 Process:
     Notified()     = irq?159 -> Handle_eth(); Notified();

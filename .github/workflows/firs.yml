@@ -1,14 +1,39 @@
 name: Test PR
 
+# Same trigger policy as the Benchmark workflow: run only when a PR
+# enters a reviewable state, never on day-to-day commits.
+#
+#   * `ready_for_review` — fires when a PR leaves draft; this is when
+#     the reviewer is asked to look, so we run the full check.
+#   * `opened` / `reopened` (when not a draft) — covers PRs created or
+#     reopened directly in non-draft state.
+#   * `workflow_dispatch` — manual on-demand run from the Actions tab.
+#
+# To re-run CI after addressing review feedback: mark the PR back to
+# draft (UI: "Convert to draft" or `gh pr ready --undo`), push fixes,
+# then mark it ready for review again. The `ready_for_review` event
+# re-triggers CI against the new head. `synchronize` (every-commit
+# push) is intentionally not in the trigger list.
+#
+# The `concurrency` group cancels in-flight runs on rapid retoggles
+# so only the latest run completes.
 on:
   pull_request:
-    branches:
-      - main
+    branches: [main]
+    types: [opened, reopened, ready_for_review]
+  workflow_dispatch:
+
+concurrency:
+  group: test-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   nix:
     name: nix (ubuntu)
     runs-on: ubuntu-latest
+    # Belt-and-braces: even on `opened`/`reopened`, skip if the PR is
+    # still a draft.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
 
     steps:
       - uses: actions/checkout@v6

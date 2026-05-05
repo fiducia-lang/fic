@@ -46,7 +46,7 @@ use winnow::prelude::*;
 use winnow::token;
 
 use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
-use super::event::CompEvent;
+use super::event::CompEventDecl;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
@@ -217,14 +217,14 @@ enum ProgramItem {
     Mapping(MappingDecl),
     Constructor(Vec<ConstructorAssign>),
     Gvar(VarDecl),
-    Events(Vec<CompEvent>),
+    Events(Vec<CompEventDecl>),
     Processes(Vec<ProcessDecl>),
 }
 
 /// Parse an `Events:` section: `'Events' ':' event_decl*`.
 fn events_section<'i>(
     full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<Vec<CompEvent>> + 'i {
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<CompEventDecl>> + 'i {
     move |input: &mut &'i str| {
         preceded(
             (ws, reserved(keyword::EVENTS), ws, ':', ws),

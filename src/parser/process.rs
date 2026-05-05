@@ -63,7 +63,7 @@ use crate::parser::parse_types;
 
 #[cfg(test)]
 use super::event::CommEvent;
-use super::event::{chan_event, comp_event_ref, Event};
+use super::event::{self, Event};
 use super::expr::LExpr;
 use super::lexer::{identifier, keyword, reserved, ws, PResult};
 use super::types::Type;
@@ -158,7 +158,14 @@ fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
 }
 
 /// Parse an atomic term: Skip, Omega, parenthesised expression,
-/// channel-event prefix, or call / computation-event prefix.
+/// sub-process call, or event prefix.
+///
+/// Sub-process calls and event prefixes are now syntactically distinct:
+/// `Name(args)` is always a sub-process call (the parens are
+/// mandatory), and an event prefix uses either a channel atom (`c?x` /
+/// `c!e`) or a dot-separated computation reference (`name.x.y`). The
+/// `->` follow-up therefore only marks the prefix structure — it no
+/// longer disambiguates the two forms.
 fn term<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let _ = ws.parse_next(input)?;
@@ -175,34 +182,32 @@ fn term<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process>
         if reserved("Omega").parse_next(input).is_ok() {
             return Ok(Process::Omega);
         }
-        // Channel event vs call: lookahead for '?' or '!' between identifier
-        // and operator. Both consume identifier first.
+        // Sub-process call: `Name '(' args? ')'`. Try this before the
+        // event prefix because both start with an identifier; only the
+        // call has parens immediately after.
         let checkpoint = *input;
-        if let Ok(cev) = chan_event(input) {
-            return Ok(Process::Prefix(
-                Event::CMEvent(cev),
-                Box::new(parse_after_arrow(full_input, input)?),
-            ));
+        if let Ok(call) = subproc_call(input) {
+            return Ok(call);
         }
         *input = checkpoint;
-        // Otherwise: parse name(args), then check for '->' to disambiguate
-        // computation event vs sub-process call. The `comp_event_ref`
-        // shape is reused for sub-process calls; in that role the items
-        // are arguments, not carriers.
-        let (name, items) = comp_event_ref(input)?;
-        let _ = ws.parse_next(input)?;
-        if opt("->").parse_next(input)?.is_some() {
-            let rest = process_expr(full_input).parse_next(input)?;
-            return Ok(Process::Prefix(
-                Event::CPEvent {
-                    name,
-                    carriers: items,
-                },
-                Box::new(rest),
-            ));
-        }
-        Ok(Process::Call { name, args: items })
+        // Otherwise it's an event prefix: chan_event | comp event ref,
+        // followed by `->` and a continuation.
+        let evt = event::parse(input)?;
+        let rest = parse_after_arrow(full_input, input)?;
+        Ok(Process::Prefix(evt, Box::new(rest)))
     }
+}
+
+/// Parse a sub-process call: `Name '(' (ident (',' ident)*)? ')'`.
+fn subproc_call<'i>(input: &mut &'i str) -> PResult<Process> {
+    let name = identifier.parse_next(input)?;
+    let args: Vec<String> = delimited(
+        (ws, '(', ws),
+        separated(0.., identifier, (ws, ',', ws)),
+        (ws, ')'),
+    )
+    .parse_next(input)?;
+    Ok(Process::Call { name, args })
 }
 
 /// Parse the RHS of `->` (a process expression) after `->` has been consumed.
@@ -394,6 +399,30 @@ mod tests {
             Process::Prefix(Event::CPEvent { name, carriers }, _) => {
                 assert_eq!(name, "handle_irq");
                 assert!(carriers.is_empty());
+            }
+            other => panic!("expected computation prefix, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_computation_event_prefix_with_carriers() {
+        let sp = parse_one_subproc("Foo() = handle_packet.size -> Skip;");
+        match &sp.body[0] {
+            Process::Prefix(Event::CPEvent { name, carriers }, _) => {
+                assert_eq!(name, "handle_packet");
+                assert_eq!(carriers, &vec!["size".to_string()]);
+            }
+            other => panic!("expected computation prefix, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_computation_event_prefix_multi_carriers() {
+        let sp = parse_one_subproc("Foo() = handle_two.x.y -> Skip;");
+        match &sp.body[0] {
+            Process::Prefix(Event::CPEvent { name, carriers }, _) => {
+                assert_eq!(name, "handle_two");
+                assert_eq!(carriers, &vec!["x".to_string(), "y".to_string()]);
             }
             other => panic!("expected computation prefix, got {:?}", other),
         }

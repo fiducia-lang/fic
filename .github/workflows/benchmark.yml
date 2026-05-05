@@ -1,21 +1,30 @@
 name: Benchmark
 
-# Benchmarks are slow (~7-9 min). The trigger policy is:
+# Benchmarks are slow (~7-9 min). The trigger policy is intentionally
+# narrow: bench only fires when a PR transitions to a reviewable state,
+# never on day-to-day commits.
 #
-#   * Skip while the PR is in draft — prevents wasted bench runs on
-#     work-in-progress commits.
-#   * Once the PR is `ready_for_review`, every push (`synchronize`)
-#     triggers a fresh bench so reviewers see the latest perf numbers
-#     against the current head.
-#   * On-demand via the Actions tab (`workflow_dispatch`).
+#   * `ready_for_review` — fires the moment a PR leaves draft. This is
+#     the canonical "please review" signal, and we run bench so the
+#     reviewer sees fresh perf numbers against the head.
+#   * `opened` / `reopened` (when not a draft) — covers PRs created or
+#     reopened directly in non-draft state.
+#   * `workflow_dispatch` — manual on-demand run from the Actions tab.
 #
-# The `concurrency` group cancels in-flight runs when a newer push
-# arrives, so only the latest commit's benchmark completes — multiple
-# rapid pushes don't pile up bench jobs.
+# To re-bench after responding to review feedback, use the standard
+# GitHub flow: mark the PR back to draft (UI: "Convert to draft" or
+# `gh pr ready --undo`), push your fixes, then mark it ready for
+# review again. That `ready_for_review` event re-triggers bench
+# against the new head. `synchronize` (every-commit push) is
+# intentionally not in the trigger list, so quiet edits don't kick
+# off a 7-minute job.
+#
+# The `concurrency` group cancels in-flight runs on rapid retoggles
+# so only the latest run completes.
 on:
   pull_request:
     branches: [main]
-    types: [opened, reopened, ready_for_review, synchronize]
+    types: [opened, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
@@ -30,7 +39,8 @@ jobs:
   benchmark:
     name: Run benchmarks
     runs-on: ubuntu-latest
-    # Skip drafts — bench only runs once the PR is out of draft.
+    # Belt-and-braces: even on `opened`/`reopened`, skip if the PR is
+    # still a draft.
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
 
     steps:

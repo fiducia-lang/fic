@@ -337,19 +337,23 @@ pub enum CommKind {
         /// Local variable receiving the value.
         var: String,
     },
-    /// `c!e` — send expression `e` on the channel. The `e` payload will
-    /// be added once the expression grammar lands; the validator will
-    /// then check that its type matches the declared channel payload.
-    Send,
+    /// `c!e` — send expression `e` on the channel. `expr` is a
+    /// placeholder string capturing the source text of the payload
+    /// (currently restricted to an identifier or an integer literal);
+    /// it will become a structured `Expr` once the expression grammar
+    /// lands, at which point the validator will check that its type
+    /// matches the declared channel payload.
+    Send {
+        /// Source-text placeholder for the send payload.
+        expr: String,
+    },
 }
 
 /// Parse an inline channel event: `ident '?' (ident | int)` for receive
 /// or `ident '!' (ident | int)` for send. Integer literals are accepted
 /// on both sides as a stopgap for IRQ-style atoms (`irq?159`, `irq!159`)
 /// and other primitive payloads, and will broaden to full expressions
-/// when the expression grammar lands. The send payload is parsed for
-/// validation but currently discarded — `CommKind::Send` doesn't carry
-/// it yet.
+/// when the expression grammar lands.
 pub fn chan_event<'i>(input: &mut &'i str) -> PResult<CommEvent> {
     seq! { CommEvent {
         channel: identifier,
@@ -364,7 +368,7 @@ pub fn chan_event<'i>(input: &mut &'i str) -> PResult<CommEvent> {
                 ('!', ws),
                 alt((identifier, digit1.map(|s: &str| s.to_string()))),
             )
-            .value(CommKind::Send),
+            .map(|expr| CommKind::Send { expr }),
         )),
     }}
     .parse_next(input)

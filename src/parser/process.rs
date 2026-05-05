@@ -394,11 +394,12 @@ mod tests {
             Process::Prefix(
                 Event::CMEvent(CommEvent {
                     channel,
-                    kind: CommKind::Send,
+                    kind: CommKind::Send { expr },
                 }),
                 _,
             ) => {
                 assert_eq!(channel, "o2d");
+                assert_eq!(expr, "pkt");
             }
             other => panic!("expected channel-send prefix, got {:?}", other),
         }

@@ -73,9 +73,9 @@ fn test_emit_ast_json() {
     assert!(!programs.is_empty(), "programs array is empty");
 
     // Each PD's parsed program carries an `events` array (possibly empty).
-    // The datadiode fixture declares events on dd, eth_outer, and
-    // eth_inner; verify they parsed end-to-end and reached the JSON.
-    let mut total_events = 0usize;
+    // Events are *optional* in `.fi` files; the datadiode fixture is set up
+    // so both paths are exercised — `dd` and `eth_outer` declare events,
+    // while `eth_inner` and `simulate` declare none.
     let mut events_by_pd = std::collections::HashMap::<String, usize>::new();
     for entry in programs {
         let pd_name = entry["pd_name"].as_str().expect("pd_name must be a string");
@@ -83,11 +83,15 @@ fn test_emit_ast_json() {
             .as_array()
             .unwrap_or_else(|| panic!("program[{pd_name}].events must be an array"));
         events_by_pd.insert(pd_name.to_string(), events.len());
-        total_events += events.len();
     }
+    let total_events: usize = events_by_pd.values().sum();
     assert!(
         total_events > 0,
-        "expected at least one Event declaration across all PDs, got 0 (events_by_pd: {events_by_pd:?})"
+        "expected at least one Event declaration across all PDs (events_by_pd: {events_by_pd:?})"
+    );
+    assert!(
+        events_by_pd.values().any(|&n| n == 0),
+        "expected at least one PD with no events (events are optional); events_by_pd: {events_by_pd:?}"
     );
 
     // dd has the `forward` event; eth_outer has `send_frame` (with a carrier).

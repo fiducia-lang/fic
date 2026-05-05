@@ -1,5 +1,4 @@
 // data diode PD implementation
-// ANCHOR: dd-full
 import "dd.c" as dd;
 
 Low Mapping input_buf(eth_outer_output, "r");
@@ -15,4 +14,3 @@ Events:
     // outer-output mapping into the writable inner-input mapping.
     // Carrier is the descriptor slot the diode is handling this round.
     Event forward.|slot: int|: dd.forward_packet(); end
-// ANCHOR_END: dd-full

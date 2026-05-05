@@ -46,7 +46,7 @@ use winnow::prelude::*;
 use winnow::token;
 
 use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
-use super::event::ComputationEvent;
+use super::event::CompEvent;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
@@ -217,14 +217,14 @@ enum ProgramItem {
     Mapping(MappingDecl),
     Constructor(Vec<ConstructorAssign>),
     Gvar(VarDecl),
-    Events(Vec<ComputationEvent>),
+    Events(Vec<CompEvent>),
     Processes(Vec<ProcessDecl>),
 }
 
 /// Parse an `Events:` section: `'Events' ':' event_decl*`.
 fn events_section<'i>(
     full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<Vec<ComputationEvent>> + 'i {
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<CompEvent>> + 'i {
     move |input: &mut &'i str| {
         preceded(
             (ws, reserved(keyword::EVENTS), ws, ':', ws),
@@ -684,7 +684,7 @@ Events:
         assert_eq!(result.events.len(), 3);
         assert_eq!(result.events[0].name, "handle_irq");
         assert_eq!(result.events[1].name, "reset_buffer");
-        assert_eq!(result.events[1].params.len(), 1);
+        assert_eq!(result.events[1].carriers.len(), 1);
         assert_eq!(result.events[2].name, "send_frame");
     }
 

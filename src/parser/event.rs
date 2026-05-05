@@ -4,14 +4,14 @@
 //! that participates in the alphabet over which processes are composed.
 //! Following the `CoreFi` paper (§4.2), events come in two kinds:
 //!
-//! - **Computation events** ([`ComputationEvent`]) — *named, declared* blocks
+//! - **Computation events** ([`CompEvent`]) — *named, declared* blocks
 //!   of assignments and external function calls. They read and write
 //!   memory accessible within the protection domain (globals, carriers,
 //!   locals) and have no return value. Declared at the top level of the
 //!   `.fi` file with the `Event` keyword and referenced by name from a
 //!   process.
 //!
-//! - **Channel events** ([`ChannelEvent`]) — *inline, undeclared*
+//! - **Channel events** ([`CommEvent`]) — *inline, undeclared*
 //!   communication atoms that appear directly within a process
 //!   expression. The two CSP-style I/O operations are receive (`c?x`)
 //!   and send (`c!e`); the parser sees only a name, an arrow, and a
@@ -43,21 +43,21 @@ use super::types::Type;
 /// a channel atom or a reference to a declared computation event is a
 /// choice the parser makes locally.
 ///
-/// Note that [`CPEvent`] carries only a *reference* (name + args) to a
-/// declared computation event; the full declaration ([`ComputationEvent`])
+/// Note that [`CPEvent`] carries only a *reference* (name + carriers)
+/// to a declared computation event; the full declaration ([`CompEvent`])
 /// lives in an `Events:` section and is resolved at validation time.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum Event {
-    /// Reference to a declared computation event: `name(args)?`.
+    /// Reference to a declared computation event: `name(carriers)?`.
     CPEvent {
         /// Name of the referenced computation event.
         name: String,
-        /// Argument identifiers passed at the use site (will become
+        /// Carrier identifiers supplied at the use site (will become
         /// `Vec<Expr>` once the expression grammar lands).
-        args: Vec<String>,
+        carriers: Vec<String>,
     },
     /// Inline channel I/O atom: `c?x` (receive) or `c!e` (send).
-    CMEvent(ChannelEvent),
+    CMEvent(CommEvent),
 }
 
 /// A *computation event* declaration.
@@ -133,12 +133,12 @@ pub enum Event {
 /// end
 /// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct ComputationEvent {
+pub struct CompEvent {
     /// Event name (`snake_case`, lowercase by convention).
     pub name: String,
-    /// Carrier parameters in declaration order. Empty for events with
-    /// no `.|...|` clause. Each entry is `(type, name)`.
-    pub params: Vec<(Type, String)>,
+    /// Carriers in declaration order. Empty for events with no
+    /// `.|...|` clause. Each entry is `(type, name)`.
+    pub carriers: Vec<(Type, String)>,
     /// Event body — the sequence of assignments and call statements
     /// between `:` and `end`.
     pub body: Vec<Statement>,
@@ -169,18 +169,16 @@ fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
 
 /// Parse a computation event declaration: `Event ident carriers? ':' stmt* 'end'`.
 ///
-/// Full grammar documented on [`ComputationEvent`]. Use this when the
+/// Full grammar documented on [`CompEvent`]. Use this when the
 /// caller's context is the `Events:` section, where only declarations
 /// can appear.
-pub fn parse_decl<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ComputationEvent> + 'i {
+pub fn parse_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CompEvent> + 'i {
     move |input: &mut &'i str| {
         seq! {
-            ComputationEvent {
+            CompEvent {
                 _: (ws, reserved(keyword::EVENT), ws),
                 name: cut_err(identifier).context(StrContext::Label("event name")),
-                params: carriers,
+                carriers: carriers,
                 _: cut_err((ws, ':', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
                 body: repeat(0.., parse_statement(full_input)),
@@ -193,34 +191,34 @@ pub fn parse_decl<'i>(
 }
 
 /// Parse a computation-event reference: `ident ('(' ident (',' ident)* ')')?`.
-/// Returns the name and argument list (no types — just identifiers, until the
-/// expression grammar lands). The same shape is used by sub-process calls in
-/// process bodies; disambiguation is the caller's responsibility (typically
-/// by checking for a following `->`).
+/// Returns the name and carrier list (no types — just identifiers,
+/// until the expression grammar lands). The same shape is used by
+/// sub-process calls in process bodies; disambiguation is the caller's
+/// responsibility (typically by checking for a following `->`).
 pub fn comp_event_ref<'i>(input: &mut &'i str) -> PResult<(String, Vec<String>)> {
     let name = identifier.parse_next(input)?;
-    let args: Vec<String> = opt(delimited(
+    let carriers: Vec<String> = opt(delimited(
         ('(', ws),
         separated(0.., identifier, (ws, ',', ws)),
         (ws, ')'),
     ))
     .map(Option::unwrap_or_default)
     .parse_next(input)?;
-    Ok((name, args))
+    Ok((name, carriers))
 }
 
 /// Unified event parser — the LHS of a process prefix `event -> ρ`.
 ///
 /// Tries the channel-event form (`c?x` / `c!e`) first; on failure falls
-/// back to a computation-event reference (`name(args)?`). Use this when
-/// the caller has committed to "the next thing is an event" but doesn't
-/// know which kind it is. When the kind *is* known up front (e.g. an
-/// `Events:` section can only hold declarations), prefer [`chan_event`],
-/// [`comp_event_ref`], or [`parse_decl`] directly.
+/// back to a computation-event reference (`name(carriers)?`). Use this
+/// when the caller has committed to "the next thing is an event" but
+/// doesn't know which kind it is. When the kind *is* known up front
+/// (e.g. an `Events:` section can only hold declarations), prefer
+/// [`chan_event`], [`comp_event_ref`], or [`parse_decl`] directly.
 pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
     alt((
         chan_event.map(Event::CMEvent),
-        comp_event_ref.map(|(name, args)| Event::CPEvent { name, args }),
+        comp_event_ref.map(|(name, carriers)| Event::CPEvent { name, carriers }),
     ))
     .parse_next(input)
 }
@@ -326,7 +324,7 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
 /// simplicity now and may be revisited as the model and tooling
 /// mature.
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub enum ChannelEvent {
+pub enum CommEvent {
     /// `c?x` — receive on channel `c`, binding the received value to `x`.
     Recv {
         /// Channel name.
@@ -348,22 +346,22 @@ pub enum ChannelEvent {
 /// on both sides as a stopgap for IRQ-style atoms (`irq?159`, `irq!159`)
 /// and other primitive payloads, and will broaden to full expressions
 /// when the expression grammar lands. The send payload is parsed for
-/// validation but currently discarded — `ChannelEvent::Send` doesn't
+/// validation but currently discarded — `CommEvent::Send` doesn't
 /// carry it yet.
-pub fn chan_event<'i>(input: &mut &'i str) -> PResult<ChannelEvent> {
+pub fn chan_event<'i>(input: &mut &'i str) -> PResult<CommEvent> {
     let channel = identifier.parse_next(input)?;
     let _ = ws.parse_next(input)?;
     if opt('?').parse_next(input)?.is_some() {
         let _ = ws.parse_next(input)?;
         let var: String =
             alt((identifier, digit1.map(|s: &str| s.to_string()))).parse_next(input)?;
-        return Ok(ChannelEvent::Recv { channel, var });
+        return Ok(CommEvent::Recv { channel, var });
     }
     let _ = '!'.parse_next(input)?;
     let _ = ws.parse_next(input)?;
     let _value: String =
         alt((identifier, digit1.map(|s: &str| s.to_string()))).parse_next(input)?;
-    Ok(ChannelEvent::Send { channel })
+    Ok(CommEvent::Send { channel })
 }
 
 #[cfg(test)]
@@ -377,7 +375,7 @@ mod tests {
         let mut remaining = input;
         let evt = parse_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.name, "handle_irq");
-        assert!(evt.params.is_empty());
+        assert!(evt.carriers.is_empty());
         assert_eq!(evt.body.len(), 1);
         match &evt.body[0] {
             Statement::Call(c) => {
@@ -394,9 +392,9 @@ mod tests {
         let mut remaining = input;
         let evt = parse_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.name, "send_frame");
-        assert_eq!(evt.params.len(), 1);
-        assert_eq!(evt.params[0].1, "pkt");
-        assert_eq!(evt.params[0].0, Type::Primitive(PrimitiveType::Int));
+        assert_eq!(evt.carriers.len(), 1);
+        assert_eq!(evt.carriers[0].1, "pkt");
+        assert_eq!(evt.carriers[0].0, Type::Primitive(PrimitiveType::Int));
     }
 
     #[test]
@@ -404,9 +402,9 @@ mod tests {
         let input = "Event two.|x: int, y: int|: eth.go(); end";
         let mut remaining = input;
         let evt = parse_decl(input)(&mut remaining).unwrap();
-        assert_eq!(evt.params.len(), 2);
-        assert_eq!(evt.params[0].1, "x");
-        assert_eq!(evt.params[1].1, "y");
+        assert_eq!(evt.carriers.len(), 2);
+        assert_eq!(evt.carriers[0].1, "x");
+        assert_eq!(evt.carriers[1].1, "y");
     }
 
     #[test]
@@ -414,9 +412,9 @@ mod tests {
         let input = "Event two.|x: int|.|y: int|: eth.go(); end";
         let mut remaining = input;
         let evt = parse_decl(input)(&mut remaining).unwrap();
-        assert_eq!(evt.params.len(), 2);
-        assert_eq!(evt.params[0].1, "x");
-        assert_eq!(evt.params[1].1, "y");
+        assert_eq!(evt.carriers.len(), 2);
+        assert_eq!(evt.carriers[0].1, "x");
+        assert_eq!(evt.carriers[1].1, "y");
     }
 
     #[test]

@@ -62,7 +62,7 @@ use winnow::Parser;
 use crate::parser::parse_types;
 
 #[cfg(test)]
-use super::event::ChannelEvent;
+use super::event::CommEvent;
 use super::event::{chan_event, comp_event_ref, Event};
 use super::expr::LExpr;
 use super::lexer::{identifier, keyword, reserved, ws, PResult};
@@ -186,17 +186,22 @@ fn term<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process>
         }
         *input = checkpoint;
         // Otherwise: parse name(args), then check for '->' to disambiguate
-        // computation event vs sub-process call.
-        let (name, args) = comp_event_ref(input)?;
+        // computation event vs sub-process call. The `comp_event_ref`
+        // shape is reused for sub-process calls; in that role the items
+        // are arguments, not carriers.
+        let (name, items) = comp_event_ref(input)?;
         let _ = ws.parse_next(input)?;
         if opt("->").parse_next(input)?.is_some() {
             let rest = process_expr(full_input).parse_next(input)?;
             return Ok(Process::Prefix(
-                Event::CPEvent { name, args },
+                Event::CPEvent {
+                    name,
+                    carriers: items,
+                },
                 Box::new(rest),
             ));
         }
-        Ok(Process::Call { name, args })
+        Ok(Process::Call { name, args: items })
     }
 }
 
@@ -359,7 +364,7 @@ mod tests {
         let sp = parse_one_subproc("Notified() = irq?159 -> Handle_eth();");
         assert_eq!(sp.body.len(), 1);
         match &sp.body[0] {
-            Process::Prefix(Event::CMEvent(ChannelEvent::Recv { channel, var }), rest) => {
+            Process::Prefix(Event::CMEvent(CommEvent::Recv { channel, var }), rest) => {
                 assert_eq!(channel, "irq");
                 assert_eq!(var, "159");
                 match rest.as_ref() {
@@ -375,7 +380,7 @@ mod tests {
     fn test_event_send() {
         let sp = parse_one_subproc("Send() = o2d!pkt -> Skip;");
         match &sp.body[0] {
-            Process::Prefix(Event::CMEvent(ChannelEvent::Send { channel }), _) => {
+            Process::Prefix(Event::CMEvent(CommEvent::Send { channel }), _) => {
                 assert_eq!(channel, "o2d");
             }
             other => panic!("expected channel-send prefix, got {:?}", other),
@@ -386,9 +391,9 @@ mod tests {
     fn test_computation_event_prefix() {
         let sp = parse_one_subproc("Foo() = handle_irq -> Skip;");
         match &sp.body[0] {
-            Process::Prefix(Event::CPEvent { name, args }, _) => {
+            Process::Prefix(Event::CPEvent { name, carriers }, _) => {
                 assert_eq!(name, "handle_irq");
-                assert!(args.is_empty());
+                assert!(carriers.is_empty());
             }
             other => panic!("expected computation prefix, got {:?}", other),
         }

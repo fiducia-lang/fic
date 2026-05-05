@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::parser::process::ProcessDecl;
 
-use super::event::ComputationEvent;
+use super::event::CompEvent;
 use super::infoflow::SecurityLabel;
 use super::statement::VarDecl;
 use super::types::{Address, PageSize, Permission, Type};
@@ -277,7 +277,7 @@ pub struct Program {
     /// Assignments in the `(): { ... }` constructor block.
     pub constructor: Vec<ConstructorAssign>,
     /// Computation event declarations from one or more `Events:` sections.
-    pub events: Vec<ComputationEvent>,
+    pub events: Vec<CompEvent>,
     /// Sub-process declarations from one or more `Process:` sections.
     pub processes: Vec<ProcessDecl>,
     /// Source filename (set after parsing, used for diagnostics).

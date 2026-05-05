@@ -25,21 +25,27 @@ jobs:
           primary-key: benchmark-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock') }}
           restore-prefixes-first-match: benchmark-${{ runner.os }}-
 
+      # The dev shell pulls in `pkgsCross.aarch64-embedded.stdenv.cc` for
+      # cross-builds, which sets CC=aarch64-none-elf-gcc. cc-rs picks that
+      # up for *native* host dependency builds (e.g. `alloca` for
+      # criterion) and fails on x86-only flags like `-m64`. Drop CC inside
+      # the dev shell command so cc-rs falls back to the host gcc for
+      # native targets.
       - name: Save main baseline
         run: |
           git checkout main
-          nix develop --command cargo bench -- --save-baseline main
+          nix develop --command bash -c 'unset CC LD; cargo bench -- --save-baseline main'
           git checkout -
 
       - name: Benchmark PR branch
         run: |
-          nix develop --command cargo bench -- --baseline main 2>&1 | tee bench_output.txt
+          nix develop --command bash -c 'unset CC LD; cargo bench -- --baseline main' 2>&1 | tee bench_output.txt
 
       - name: Measure clean build time
         run: |
           nix develop --command cargo clean
           START=$(date +%s)
-          nix develop --command cargo build --release
+          nix develop --command bash -c 'unset CC LD; cargo build --release'
           echo "BUILD_SECS=$(( $(date +%s) - START ))" >> $GITHUB_ENV
 
       - name: Post comment

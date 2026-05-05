@@ -69,9 +69,69 @@ fn test_emit_ast_json() {
         json["programs"].is_array(),
         "Missing 'programs' array in AST JSON"
     );
+    let programs = json["programs"].as_array().unwrap();
+    assert!(!programs.is_empty(), "programs array is empty");
+
+    // Each PD's parsed program carries an `events` array (possibly empty).
+    // The datadiode fixture declares events on dd, eth_outer, and
+    // eth_inner; verify they parsed end-to-end and reached the JSON.
+    let mut total_events = 0usize;
+    let mut events_by_pd = std::collections::HashMap::<String, usize>::new();
+    for entry in programs {
+        let pd_name = entry["pd_name"].as_str().expect("pd_name must be a string");
+        let events = entry["program"]["events"]
+            .as_array()
+            .unwrap_or_else(|| panic!("program[{pd_name}].events must be an array"));
+        events_by_pd.insert(pd_name.to_string(), events.len());
+        total_events += events.len();
+    }
     assert!(
-        !json["programs"].as_array().unwrap().is_empty(),
-        "programs array is empty"
+        total_events > 0,
+        "expected at least one Event declaration across all PDs, got 0 (events_by_pd: {events_by_pd:?})"
+    );
+
+    // dd has the `forward` event; eth_outer has `send_frame` (with a carrier).
+    let dd_events = events_by_pd
+        .get("dd")
+        .copied()
+        .expect("dd PD missing from programs");
+    assert!(
+        dd_events >= 1,
+        "expected dd to declare at least one Event, got {dd_events}"
+    );
+
+    let dd_program = programs
+        .iter()
+        .find(|p| p["pd_name"].as_str() == Some("dd"))
+        .expect("dd PD missing from programs");
+    let dd_event_names: Vec<&str> = dd_program["program"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["name"].as_str())
+        .collect();
+    assert!(
+        dd_event_names.contains(&"forward"),
+        "expected dd to declare `forward` event; got {dd_event_names:?}"
+    );
+
+    let eth_outer = programs
+        .iter()
+        .find(|p| p["pd_name"].as_str() == Some("eth_outer"))
+        .expect("eth_outer PD missing from programs");
+    let send_frame = eth_outer["program"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"].as_str() == Some("send_frame"))
+        .expect("expected eth_outer to declare `send_frame` event");
+    let params = send_frame["params"]
+        .as_array()
+        .expect("send_frame.params must be an array");
+    assert_eq!(
+        params.len(),
+        1,
+        "send_frame should carry one parameter; got {params:?}"
     );
 }
 

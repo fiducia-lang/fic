@@ -1,16 +1,26 @@
 name: Benchmark
 
-# Benchmarks are slow (~7-9 min) and noisy on every push. Run only at
-# the meaningful PR-lifecycle moments: when the PR is first opened or
-# reopened, when it leaves draft (`ready_for_review`), or on demand via
-# the Actions tab (`workflow_dispatch`). The `synchronize` event — which
-# fires on every commit push — is intentionally not in this list, so a
-# typical edit-and-push iteration does not re-run benchmarks.
+# Benchmarks are slow (~7-9 min). The trigger policy is:
+#
+#   * Skip while the PR is in draft — prevents wasted bench runs on
+#     work-in-progress commits.
+#   * Once the PR is `ready_for_review`, every push (`synchronize`)
+#     triggers a fresh bench so reviewers see the latest perf numbers
+#     against the current head.
+#   * On-demand via the Actions tab (`workflow_dispatch`).
+#
+# The `concurrency` group cancels in-flight runs when a newer push
+# arrives, so only the latest commit's benchmark completes — multiple
+# rapid pushes don't pile up bench jobs.
 on:
   pull_request:
     branches: [main]
-    types: [opened, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review, synchronize]
   workflow_dispatch:
+
+concurrency:
+  group: benchmark-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -20,6 +30,8 @@ jobs:
   benchmark:
     name: Run benchmarks
     runs-on: ubuntu-latest
+    # Skip drafts — bench only runs once the PR is out of draft.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
 
     steps:
       - uses: actions/checkout@v4

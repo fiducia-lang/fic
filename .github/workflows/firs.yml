@@ -23,19 +23,19 @@ jobs:
         id: cache-sdk
         uses: actions/cache@v5
         with:
-          path: microkit-sdk-2.1.0
-          key: microkit-sdk-2.1.0-linux-x86-64
+          path: microkit-sdk-2.2.0
+          key: microkit-sdk-2.2.0-linux-x86-64
 
       - name: Download Microkit SDK
         if: steps.cache-sdk.outputs.cache-hit != 'true'
         run: |
           curl -fsSL -o microkit-sdk.tar.gz \
-            https://github.com/seL4/microkit/releases/download/2.1.0/microkit-sdk-2.1.0-linux-x86-64.tar.gz
+            https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-linux-x86-64.tar.gz
           tar -xzf microkit-sdk.tar.gz
 
       - name: cargo test
         env:
-          MICROKIT_SDK: ${{ github.workspace }}/microkit-sdk-2.1.0
+          MICROKIT_SDK: ${{ github.workspace }}/microkit-sdk-2.2.0
         run: cargo test
 
       - name: cargo clippy

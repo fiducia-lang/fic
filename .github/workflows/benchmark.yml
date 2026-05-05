@@ -31,15 +31,21 @@ jobs:
       # criterion) and fails on x86-only flags like `-m64`. Drop CC inside
       # the dev shell command so cc-rs falls back to the host gcc for
       # native targets.
+      #
+      # `--bench benchmark` scopes `cargo bench` to the criterion bench
+      # target only — without it, cargo also runs the default test
+      # harness on lib/bin targets, which doesn't understand criterion's
+      # `--save-baseline` / `--baseline` flags and exits with
+      # "Unrecognized option: 'save-baseline'".
       - name: Save main baseline
         run: |
           git checkout main
-          nix develop --command bash -c 'unset CC LD; cargo bench -- --save-baseline main'
+          nix develop --command bash -c 'unset CC LD; cargo bench --bench benchmark -- --save-baseline main'
           git checkout -
 
       - name: Benchmark PR branch
         run: |
-          nix develop --command bash -c 'unset CC LD; cargo bench -- --baseline main' 2>&1 | tee bench_output.txt
+          nix develop --command bash -c 'unset CC LD; cargo bench --bench benchmark -- --baseline main' 2>&1 | tee bench_output.txt
 
       - name: Measure clean build time
         run: |

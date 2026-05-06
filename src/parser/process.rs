@@ -258,30 +258,22 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 /// which the validator must resolve against the symbol table.
 fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
-        let branches: Vec<Process> =
-            separated(1.., process_guarded(full_input), (ws, '[', ws, ']')).parse_next(input)?;
-        let default: Option<Box<Process>> = opt(preceded(
-            (ws, reserved(keyword::DEFAULT)),
-            process_guarded(full_input).map(Box::new),
-        ))
-        .parse_next(input)?;
-        let is_choice = branches.len() > 1 || default.is_some();
-        if is_choice
-            && (!branches.iter().all(is_valid_choice_branch)
-                || default
-                    .as_deref()
-                    .is_some_and(|d| !is_valid_choice_branch(d)))
-        {
-            return Err(winnow::error::ErrMode::Cut(
-                winnow::error::ContextError::new().add_context(
-                    input,
-                    &input.checkpoint(),
-                    StrContext::Label(
-                        "choice branches must be guarded, prefix-led, or a process reference",
-                    ),
-                ),
-            ));
+        // Parse: one-or-more branches separated by `[]`, optional `default`.
+        let (branches, default): (Vec<Process>, Option<Box<Process>>) = (
+            separated(1.., process_guarded(full_input), (ws, '[', ws, ']')),
+            opt(preceded(
+                (ws, reserved(keyword::DEFAULT)),
+                process_guarded(full_input).map(Box::new),
+            )),
+        )
+            .parse_next(input)?;
+        // Validate: when this is genuinely a choice (≥2 branches or
+        // has a default), every branch must carry a discriminator.
+        if !choice_branches_valid(&branches, default.as_deref()) {
+            return Err(cut_invalid_choice_branch(input));
         }
+        // Build: collapse the single-branch-no-default case to its
+        // inner shape; otherwise wrap.
         Ok(match (branches.len(), default) {
             (1, None) => branches.into_iter().next().unwrap(),
             (_, None) => Process::Choice(branches),
@@ -291,6 +283,31 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
             },
         })
     }
+}
+
+/// True iff the parsed branches and optional default are admissible
+/// as a choice. Returns true unconditionally when there's only one
+/// branch and no default — that's not really a choice, just a
+/// guarded/prefixed/atomic process.
+fn choice_branches_valid(branches: &[Process], default: Option<&Process>) -> bool {
+    let is_choice = branches.len() > 1 || default.is_some();
+    if !is_choice {
+        return true;
+    }
+    branches.iter().all(is_valid_choice_branch) && default.is_none_or(is_valid_choice_branch)
+}
+
+/// Construct a `Cut` error for an invalid choice — branches that
+/// can't reduce to a discriminator. `Cut` (rather than `Backtrack`)
+/// because we're committed: we've already parsed the `[]` separator.
+fn cut_invalid_choice_branch(
+    input: &mut &str,
+) -> winnow::error::ErrMode<winnow::error::ContextError> {
+    winnow::error::ErrMode::Cut(winnow::error::ContextError::new().add_context(
+        input,
+        &input.checkpoint(),
+        StrContext::Label("choice branches must be guarded, prefix-led, or a process reference"),
+    ))
 }
 
 /// Parse a guarded expression: `('[' guard_expr ']')? prefix`.

@@ -258,26 +258,13 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 /// which the validator must resolve against the symbol table.
 fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
-        let first = process_guarded(full_input).parse_next(input)?;
-        let mut branches = vec![first];
-        loop {
-            let _ = ws.parse_next(input)?;
-            let checkpoint = *input;
-            if ('[', ws, ']').parse_next(input).is_ok() {
-                branches.push(process_guarded(full_input).parse_next(input)?);
-                continue;
-            }
-            *input = checkpoint;
-            break;
-        }
-        let _ = ws.parse_next(input)?;
-        let checkpoint = *input;
-        let default = if reserved(keyword::DEFAULT).parse_next(input).is_ok() {
-            Some(Box::new(process_guarded(full_input).parse_next(input)?))
-        } else {
-            *input = checkpoint;
-            None
-        };
+        let branches: Vec<Process> =
+            separated(1.., process_guarded(full_input), (ws, '[', ws, ']')).parse_next(input)?;
+        let default: Option<Box<Process>> = opt(preceded(
+            (ws, reserved(keyword::DEFAULT)),
+            process_guarded(full_input).map(Box::new),
+        ))
+        .parse_next(input)?;
         let is_choice = branches.len() > 1 || default.is_some();
         if is_choice
             && (!branches.iter().all(is_valid_choice_branch)
@@ -310,14 +297,7 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
 fn process_guarded<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let _ = ws.parse_next(input)?;
-        let guard = if opt('[').parse_next(input)?.is_some() {
-            let _ = ws.parse_next(input)?;
-            let g = guard_expr.parse_next(input)?;
-            let _ = (ws, ']').parse_next(input)?;
-            Some(g)
-        } else {
-            None
-        };
+        let guard = opt(delimited(('[', ws), guard_expr, (ws, ']'))).parse_next(input)?;
         let inner = process_prefix(full_input).parse_next(input)?;
         Ok(match guard {
             Some(g) => Process::Guard(g, Box::new(inner)),
@@ -327,22 +307,21 @@ fn process_guarded<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResu
 }
 
 /// Parse a prefix expression: `event '->' prefix` (right-associative)
-/// or fall through to an atom.
+/// or fall through to an atom. Atoms are tried first — `Skip`, `Div`,
+/// parens, and `Name(args)` are unambiguous and don't take an event
+/// prefix.
 fn process_prefix<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let _ = ws.parse_next(input)?;
-        // Try atom first — `Skip`, `Div`, parens, and `Name(args)` are
-        // unambiguous and don't take an event prefix.
-        let checkpoint = *input;
-        if let Ok(atom) = process_atom(full_input).parse_next(input) {
-            return Ok(atom);
-        }
-        *input = checkpoint;
-        // Otherwise it must be an event-prefixed process.
-        let evt = event::parse(input)?;
-        let _ = (ws, "->", ws).parse_next(input)?;
-        let rest = process_prefix(full_input).parse_next(input)?;
-        Ok(Process::Prefix(evt, Box::new(rest)))
+        alt((
+            process_atom(full_input),
+            seq!(Process::Prefix(
+                event::parse,
+                _: (ws, "->", ws),
+                process_prefix(full_input).map(Box::new),
+            )),
+        ))
+        .parse_next(input)
     }
 }
 
@@ -350,31 +329,27 @@ fn process_prefix<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
 fn process_atom<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let _ = ws.parse_next(input)?;
-        if opt('(').parse_next(input)?.is_some() {
-            let inner = process(full_input).parse_next(input)?;
-            let _ = (ws, ')').parse_next(input)?;
-            return Ok(inner);
-        }
-        if reserved(keyword::SKIP).parse_next(input).is_ok() {
-            return Ok(Process::Skip);
-        }
-        if reserved(keyword::DIV).parse_next(input).is_ok() {
-            return Ok(Process::Div);
-        }
-        process_ref(input)
+        alt((
+            delimited(('(', ws), process(full_input), (ws, ')')),
+            reserved(keyword::SKIP).value(Process::Skip),
+            reserved(keyword::DIV).value(Process::Div),
+            process_ref,
+        ))
+        .parse_next(input)
     }
 }
 
 /// Parse a process reference: `Name '(' (ident (',' ident)*)? ')'`.
 fn process_ref<'i>(input: &mut &'i str) -> PResult<Process> {
-    let name = identifier.parse_next(input)?;
-    let params: Vec<String> = delimited(
-        (ws, '(', ws),
-        separated(0.., identifier, (ws, ',', ws)),
-        (ws, ')'),
-    )
-    .parse_next(input)?;
-    Ok(Process::ProcessRef { name, params })
+    seq! { Process::ProcessRef {
+        name: identifier,
+        params: delimited(
+            (ws, '(', ws),
+            separated(0.., identifier, (ws, ',', ws)),
+            (ws, ')'),
+        ),
+    }}
+    .parse_next(input)
 }
 
 /// Returns true iff `p` is admissible as a branch of an external

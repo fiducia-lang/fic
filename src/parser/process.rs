@@ -24,10 +24,15 @@
 //! ```text
 //! Process:
 //!     Notified()      = irq?159 -> Handle_eth(); Notified();
-//!     Handle_eth()    = handle_irq -> Skip;
-//!     Dispatch()      = [rx] rx_irq -> Handle_rx() [] [!rx] no_rx -> Skip;
+//!     Handle_eth()    = handle_irq -> Dispatch();
+//!     Dispatch()      = [rx] receive -> Skip [] [!rx] cleanup -> Skip;
 //!     Reply(pkt: int) = [pass] o2d!pkt -> Skip [] [!pass] handle_ping -> Skip;
 //! ```
+//!
+//! Every process referenced (`Handle_eth`, `Dispatch`) is declared in
+//! the same section; `receive`, `cleanup`, `handle_irq`, `handle_ping`
+//! are computation events declared in the file's `Events:` section,
+//! and `irq`, `o2d` are channel names from the surrounding `.fis`.
 //!
 //! Process names start with an uppercase letter; this both signals
 //! intent and lets the parser detect the start of the next declaration

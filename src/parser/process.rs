@@ -45,13 +45,11 @@
 //! ## Operator precedence (loosest → tightest)
 //!
 //! 1. `;`            — sequential composition (separates body items)
-//! 2. `[]` / `default` — external choice; the parser rejects bare
-//!    `Skip` / `Div` as branches (always-enabled atoms with no
-//!    discriminator). All other shapes are admitted at parse time;
-//!    process references and compound forms (`Seq`, nested
-//!    `Choice`) are validated at name-resolution time, where they
-//!    must reduce to a guarded or prefix-led process. See
-//!    [`is_valid_choice_branch`].
+//! 2. `[]` / `default` — external choice; each branch must carry a
+//!    discriminator. The parser checks structurally and recurses
+//!    into `Seq`'s first item and nested `Choice`. The only deferred
+//!    case is `ProcessRef`, where the validator must resolve the
+//!    name. See [`is_valid_choice_branch`].
 //! 3. `[b]`          — guard
 //! 4. `->`           — event prefix (right-associative; Hoare page 4)
 //! 5. atoms          — `Skip`, `Div`, parens, process reference `Name(args)?`
@@ -253,12 +251,11 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 /// Parse a choice expression: `guarded ('[]' guarded)* ('default' guarded)?`.
 ///
 /// When the choice has more than one branch (or a `default`), each
-/// branch must carry a discriminator. The parser admits any shape
-/// except bare `Skip` / `Div` — those are always-enabled atoms with
-/// no possible discriminator. Compound shapes (`Seq`, nested
-/// `Choice`, `ProcessRef`, etc.) are admitted; the validator (name
-/// resolution stage) is responsible for rejecting ones that reduce
-/// to bare `Skip` / `Div`. See [`is_valid_choice_branch`].
+/// branch must carry a discriminator. The parser checks this
+/// structurally — see [`is_valid_choice_branch`] — recursing into
+/// compounds (`Seq`'s first element, nested `Choice`'s already-
+/// validated branches). The only deferred case is `ProcessRef`,
+/// which the validator must resolve against the symbol table.
 fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let first = process_guarded(full_input).parse_next(input)?;
@@ -381,22 +378,32 @@ fn process_ref<'i>(input: &mut &'i str) -> PResult<Process> {
 }
 
 /// Returns true iff `p` is admissible as a branch of an external
-/// choice at *parse time*. Only the always-enabled atoms `Skip` and
-/// `Div` are rejected here, because they carry no discriminator and
-/// no reduction can give them one.
+/// choice at *parse time*. The function recurses into compound shapes
+/// instead of deferring them to validation, so most reducibility
+/// checks are done structurally:
 ///
-/// All other shapes pass at parse time:
+/// - `Prefix` / `Guard` — immediate discriminators (event or boolean).
+/// - `Skip` / `Div` — rejected: always-enabled, no possible
+///   reduction.
+/// - `Seq(items)` — admissible iff `items[0]` is admissible. Only the
+///   first element determines the branch's first event; later items
+///   can be anything.
+/// - `Choice(_)` / `DefaultChoice { .. }` — always admissible. Each
+///   inner branch was already validated when the nested choice was
+///   parsed, so the compound inherits validity.
+/// - `ProcessRef` — admitted at parse, *deferred* to name resolution.
+///   The parser doesn't yet have the symbol table; the validator
+///   must reject references that resolve to bare `Skip` / `Div`.
 ///
-/// - `Prefix` / `Guard` are immediate discriminators (event or
-///   boolean).
-/// - `ProcessRef` defers to name resolution: the validator must
-///   reject references that reduce to bare `Skip` / `Div`.
-/// - `Seq` / `Choice` / `DefaultChoice` likewise defer — admissible
-///   iff the compound reduces to a guarded or prefix-led process.
-///   These can only appear as branches via parens (`(P; Q) [] R`),
-///   because `;` is looser than `[]` at the top level.
+/// Compounds reach the choice via parens (`(P; Q) [] R`), because
+/// `;` is looser than `[]` at the top level.
 fn is_valid_choice_branch(p: &Process) -> bool {
-    !matches!(p, Process::Skip | Process::Div)
+    match p {
+        Process::Skip | Process::Div => false,
+        Process::Prefix(_, _) | Process::Guard(_, _) | Process::ProcessRef { .. } => true,
+        Process::Seq(items) => items.first().is_some_and(is_valid_choice_branch),
+        Process::Choice(_) | Process::DefaultChoice { .. } => true,
+    }
 }
 
 /// Look ahead at a stop signal for the `process` loop. Two cases
@@ -599,9 +606,11 @@ mod tests {
     #[test]
     fn test_choice_seq_branch_via_parens() {
         // Compound shapes (Seq) reach the choice via parens — `;` is
-        // looser than `[]` at the top level. Admitted at parse;
-        // reducibility is a validator concern.
-        let sp = parse_one_process("Foo() = (Bar(); Baz();) [] Qux();");
+        // looser than `[]` at the top level. The Seq's first item is
+        // a ProcessRef so it's deferred to validation; later items
+        // (here a Skip) don't matter because they don't drive the
+        // branch's first event.
+        let sp = parse_one_process("Foo() = (Bar(); Skip;) [] Qux();");
         match &sp.body {
             Process::Choice(branches) => {
                 assert_eq!(branches.len(), 2);
@@ -610,6 +619,17 @@ mod tests {
             }
             other => panic!("expected Choice, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_choice_seq_branch_with_skip_first_rejected() {
+        // The Seq starts with `Skip`, so its first event would be
+        // "successful termination" — no discriminator. Caught by
+        // structural recursion at parse time, no name resolution
+        // needed.
+        let input = "Foo() = (Skip; Bar();) [] Qux();";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]

@@ -1,16 +1,47 @@
 name: Benchmark
 
+# Benchmarks are slow (~7-9 min). The trigger policy is intentionally
+# narrow: bench only fires when a PR transitions to a reviewable state,
+# never on day-to-day commits.
+#
+#   * `ready_for_review` — fires the moment a PR leaves draft. This is
+#     the canonical "please review" signal, and we run bench so the
+#     reviewer sees fresh perf numbers against the head.
+#   * `opened` / `reopened` (when not a draft) — covers PRs created or
+#     reopened directly in non-draft state.
+#   * `workflow_dispatch` — manual on-demand run from the Actions tab.
+#
+# To re-bench after responding to review feedback, use the standard
+# GitHub flow: mark the PR back to draft (UI: "Convert to draft" or
+# `gh pr ready --undo`), push your fixes, then mark it ready for
+# review again. That `ready_for_review` event re-triggers bench
+# against the new head. `synchronize` (every-commit push) is
+# intentionally not in the trigger list, so quiet edits don't kick
+# off a 7-minute job.
+#
+# The `concurrency` group cancels in-flight runs on rapid retoggles
+# so only the latest run completes.
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, ready_for_review]
+  workflow_dispatch:
+
+concurrency:
+  group: benchmark-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
+  contents: read
   pull-requests: write
 
 jobs:
   benchmark:
     name: Run benchmarks
     runs-on: ubuntu-latest
+    # Belt-and-braces: even on `opened`/`reopened`, skip if the PR is
+    # still a draft.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
 
     steps:
       - uses: actions/checkout@v4
@@ -24,21 +55,56 @@ jobs:
           primary-key: benchmark-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock') }}
           restore-prefixes-first-match: benchmark-${{ runner.os }}-
 
+      # The dev shell pulls in `pkgsCross.aarch64-embedded.stdenv.cc` for
+      # cross-builds, which sets `CC` and `LD` to the AArch64 toolchain.
+      # Two follow-on issues for `cargo bench`:
+      #
+      #   * cc-rs sees `CC=aarch64-none-elf-gcc` and uses it to build
+      #     *native* host dependencies (e.g. `alloca` pulled in by
+      #     criterion); the cross-gcc rejects host-only flags like `-m64`.
+      #   * `compile.rs` (used by the `--emit=img` benchmark path) reads
+      #     custom `GCC` and `LD` env vars (per CONTRIBUTING.md), not the
+      #     standard `CC`/`LD` Nix sets. Without `GCC`, the bench panics
+      #     with "Could not read GCC environment variable".
+      #
+      # Fix: rebrand the dev-shell `CC`/`LD` as `GCC`/`LD` for the bench's
+      # cross-compile path, and override `CC_x86_64_unknown_linux_gnu=cc`
+      # so cc-rs uses the host gcc for native deps.
+      #
+      # `--bench benchmark` scopes `cargo bench` to the criterion target
+      # only — otherwise cargo also runs the default test harness on the
+      # lib/bin, which doesn't understand criterion's `--save-baseline`
+      # and exits with "Unrecognized option: 'save-baseline'".
       - name: Save main baseline
         run: |
           git checkout main
-          nix develop --command cargo bench -- --save-baseline main
+          nix develop --command bash -c '
+            export GCC="$CC"
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo bench --bench benchmark -- --save-baseline main
+          '
+          # cargo bench may rewrite Cargo.lock during dependency
+          # resolution; discard those changes so `git checkout -` can
+          # return to the PR branch cleanly.
+          git restore Cargo.lock
           git checkout -
 
       - name: Benchmark PR branch
         run: |
-          nix develop --command cargo bench -- --baseline main 2>&1 | tee bench_output.txt
+          nix develop --command bash -c '
+            export GCC="$CC"
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo bench --bench benchmark -- --baseline main
+          ' 2>&1 | tee bench_output.txt
 
       - name: Measure clean build time
         run: |
           nix develop --command cargo clean
           START=$(date +%s)
-          nix develop --command cargo build --release
+          nix develop --command bash -c '
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo build --release
+          '
           echo "BUILD_SECS=$(( $(date +%s) - START ))" >> $GITHUB_ENV
 
       - name: Post comment

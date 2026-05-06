@@ -69,6 +69,8 @@ pub mod keyword {
     pub const PROCESS: &str = "Process";
     /// Skip (deadlock-free termination) keyword.
     pub const SKIP: &str = "Skip";
+    /// Block-end keyword (closes Event and Process bodies).
+    pub const END: &str = "end";
     /// Otherwise guard keyword.
     pub const OTHERWISE: &str = "otherwise";
     /// Init process keyword.

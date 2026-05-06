@@ -37,6 +37,7 @@
 pub mod allocator;
 pub mod ast;
 pub mod channel;
+pub mod event;
 pub mod expr;
 pub mod infoflow;
 pub mod lexer;
@@ -54,6 +55,8 @@ pub use channel::parse as parse_channel;
 pub use expr::parse as parse_expr;
 pub use infoflow::{security_label, SecurityLabel};
 pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
+
+pub use event::parse as parse_event;
 pub use program::parse as parse_program;
 pub use statement::parse as parse_statement;
 pub use system::parse as parse_system;

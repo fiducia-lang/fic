@@ -1,53 +1,36 @@
 name: Test PR
 
+# CI runs on every PR push (the default `pull_request` types include
+# `synchronize`) plus on draft -> ready transitions. Drafts still skip
+# the job so work-in-progress commits don't burn CI minutes; once a PR
+# is out of draft, every push re-runs the check so reviewers see green
+# on the latest head.
+#
+# This is deliberately broader than the Benchmark trigger policy:
+# nix flake check is the safety net that catches regressions, so it
+# should run as often as feasible. Bench is slow and only meaningful
+# at review time, so it is gated on `ready_for_review` only.
+#
+# `workflow_dispatch` provides a manual override.
+#
+# `concurrency` cancels in-flight runs when a newer push arrives so
+# rapid push sequences only run the latest.
 on:
   pull_request:
-    branches:
-      - main
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
+  workflow_dispatch:
+
+concurrency:
+  group: test-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  cargo:
-    name: cargo (ubuntu)
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Install Rust toolchain
-        run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
-
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Cache Microkit SDK
-        id: cache-sdk
-        uses: actions/cache@v5
-        with:
-          path: microkit-sdk-2.1.0
-          key: microkit-sdk-2.1.0-linux-x86-64
-
-      - name: Download Microkit SDK
-        if: steps.cache-sdk.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL -o microkit-sdk.tar.gz \
-            https://github.com/seL4/microkit/releases/download/2.1.0/microkit-sdk-2.1.0-linux-x86-64.tar.gz
-          tar -xzf microkit-sdk.tar.gz
-
-      - name: cargo test
-        env:
-          MICROKIT_SDK: ${{ github.workspace }}/microkit-sdk-2.1.0
-        run: cargo test
-
-      - name: cargo clippy
-        run: cargo clippy -- -D warnings
-
-      - name: cargo fmt
-        run: cargo fmt --check
-
   nix:
     name: nix (ubuntu)
     runs-on: ubuntu-latest
-    needs: cargo
+    # Skip drafts — push freely while drafting without burning CI.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
 
     steps:
       - uses: actions/checkout@v6

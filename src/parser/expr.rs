@@ -7,7 +7,7 @@ use crate::parser::lexer::{identifier, ws};
 use crate::parser::PResult;
 
 /// A Fiducia expression.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub enum Expr {
     /// Arithmetic expression (integer-valued).
     Arith(AExpr),
@@ -30,7 +30,7 @@ pub enum Expr {
 
 /// Arithmetic (integer-valued) expression. Placeholder until the grammar lands.
 // TODO: define AExpr
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct AExpr; // using struct to make rustc happy, replace with enum when ready
                   /* pub enum AExpr{
                       /// Integer literal, example `42`
@@ -41,12 +41,12 @@ pub struct AExpr; // using struct to make rustc happy, replace with enum when re
 
 /// Logical/relational expression. Placeholder until the grammar lands.
 // TODO: define LExpr
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct LExpr;
 
 /// Boolean expression. Placeholder until the grammar lands.
 // TODO: define BExpr
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct BExpr;
 
 /// Function call expression: `alias '.' fn_name '(' args ')'`.
@@ -54,7 +54,7 @@ pub struct BExpr;
 /// All callables are functions defined in imported C/Rust files, so the
 /// alias is required — there are no local callables. Argument parsing is
 /// deferred until the rest of the expression grammar lands.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct CExpr {
     /// Module/import alias prefix (the `as` name from an `import` declaration).
     pub alias: String,

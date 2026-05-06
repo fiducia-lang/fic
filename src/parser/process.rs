@@ -24,8 +24,8 @@
 //! ```text
 //! Process:
 //!     Notified()      = irq?159 -> Handle_eth(); Notified();
-//!     Handle_eth()    = handle_irq -> [rx] Handle_rx() [] [!rx] Skip;
-//!                       irq!159 -> Skip;
+//!     Handle_eth()    = handle_irq -> Skip;
+//!     Dispatch()      = [rx] rx_irq -> Handle_rx() [] [!rx] no_rx -> Skip;
 //!     Reply(pkt: int) = [pass] o2d!pkt -> Skip [] [!pass] handle_ping -> Skip;
 //! ```
 //!

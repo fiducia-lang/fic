@@ -45,8 +45,9 @@
 //! ## Operator precedence (loosest → tightest)
 //!
 //! 1. `;`            — sequential composition (separates body items)
-//! 2. `[]` / `default` — external choice; **branches must be prefix-led**
-//!    (Hoare 1985 §1.1.3, pages 7–10)
+//! 2. `[]` / `default` — external choice; **each branch must carry a
+//!    discriminator** (a guard, an event prefix, or a process
+//!    reference) — see [`is_valid_choice_branch`]
 //! 3. `[b]`          — guard
 //! 4. `->`           — event prefix (right-associative; Hoare page 4)
 //! 5. atoms          — `Skip`, `Div`, parens, process reference `Name(args)?`
@@ -247,10 +248,18 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 
 /// Parse a choice expression: `guarded ('[]' guarded)* ('default' guarded)?`.
 ///
-/// When the choice has more than one branch, every branch must be
-/// prefix-led (a `Prefix` or a `Guard` wrapping a `Prefix`). This
-/// follows Hoare 1985 §1.1.3 — the choice symbol is not an operator on
-/// arbitrary processes; it discriminates branches by their first event.
+/// When the choice has more than one branch (or a `default`), each
+/// branch must carry a discriminator. Admissible branch shapes:
+///
+/// - guarded `[b] ρ` — the boolean resolves the choice;
+/// - prefix `event -> ρ` — the first event resolves the choice;
+/// - process reference `Name(args)?` — admitted at parse; the
+///   validator must reject references that resolve to bare `Skip` /
+///   `Div`.
+///
+/// Bare `Skip` / `Div` and bare compound forms (`Seq`, nested
+/// `Choice`) are rejected because they leave nothing to discriminate
+/// the branches. See `is_valid_choice_branch`.
 fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let first = process_guarded(full_input).parse_next(input)?;
@@ -275,14 +284,18 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
         };
         let is_choice = branches.len() > 1 || default.is_some();
         if is_choice
-            && (!branches.iter().all(is_prefix_led)
-                || default.as_deref().is_some_and(|d| !is_prefix_led(d)))
+            && (!branches.iter().all(is_valid_choice_branch)
+                || default
+                    .as_deref()
+                    .is_some_and(|d| !is_valid_choice_branch(d)))
         {
             return Err(winnow::error::ErrMode::Cut(
                 winnow::error::ContextError::new().add_context(
                     input,
                     &input.checkpoint(),
-                    StrContext::Label("choice branches must be prefix-led"),
+                    StrContext::Label(
+                        "choice branches must be guarded, prefix-led, or a process reference",
+                    ),
                 ),
             ));
         }
@@ -368,13 +381,31 @@ fn process_ref<'i>(input: &mut &'i str) -> PResult<Process> {
     Ok(Process::ProcessRef { name, params })
 }
 
-/// Returns true iff `p` is a prefix or a guard wrapping a prefix —
-/// the shapes admissible as branches of a choice.
-fn is_prefix_led(p: &Process) -> bool {
+/// Returns true iff `p` is admissible as a branch of an external
+/// choice. The shape rule (Hoare 1985 §1.1.3, relaxed for guarded
+/// branches) is:
+///
+/// - **Guarded** (`[b] ρ`): any inner shape is allowed — the guard's
+///   boolean predicate is what resolves the choice.
+/// - **Unguarded prefix** (`event -> ρ`): the event itself drives the
+///   choice; always admissible.
+/// - **Unguarded process reference** (`Name(args)?`): admitted at
+///   parse time. Whether the referenced process is itself a valid
+///   branch (i.e. doesn't reduce to bare `Skip` or `Div`) is a
+///   name-resolution / validation concern, deferred to that stage.
+/// - **Bare `Skip` / `Div`**: rejected — these are always-enabled
+///   atoms with nothing to discriminate them from sibling branches.
+/// - **Bare `Seq` / `Choice` / `DefaultChoice` / parens-flattened
+///   compounds**: rejected — they have no discriminator at the
+///   choice level. Wrap them in a guard or a prefix to make the
+///   choice well-defined.
+fn is_valid_choice_branch(p: &Process) -> bool {
     match p {
+        Process::Guard(_, _) => true,
         Process::Prefix(_, _) => true,
-        Process::Guard(_, inner) => is_prefix_led(inner),
-        _ => false,
+        Process::ProcessRef { .. } => true,
+        Process::Skip | Process::Div => false,
+        Process::Seq(_) | Process::Choice(_) | Process::DefaultChoice { .. } => false,
     }
 }
 
@@ -533,11 +564,35 @@ mod tests {
     }
 
     #[test]
-    fn test_choice_non_prefix_branch_rejected() {
-        // `Skip [] Skip` violates the prefix-led-branch restriction.
+    fn test_choice_unguarded_skip_rejected() {
+        // Bare `Skip` / `Div` aren't admissible branches — there's
+        // nothing to discriminate them.
         let input = "Foo() = Skip [] Skip;";
         let mut remaining = input;
         assert!(parse(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_choice_guarded_atom_branches_allowed() {
+        // Each branch is guarded; the boolean resolves the choice, so
+        // bare atoms are fine inside the guard.
+        let sp = parse_one_process("Foo() = [a] Skip [] [b] Div;");
+        match &sp.body {
+            Process::Choice(branches) => assert_eq!(branches.len(), 2),
+            other => panic!("expected Choice, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_choice_processref_branches_allowed() {
+        // Process references are admitted at parse time; whether a
+        // reference resolves to a bare `Skip` / `Div` is a name-
+        // resolution / validation concern.
+        let sp = parse_one_process("Foo() = Bar() [] Baz();");
+        match &sp.body {
+            Process::Choice(branches) => assert_eq!(branches.len(), 2),
+            other => panic!("expected Choice, got {:?}", other),
+        }
     }
 
     #[test]

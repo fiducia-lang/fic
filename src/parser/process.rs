@@ -45,9 +45,13 @@
 //! ## Operator precedence (loosest → tightest)
 //!
 //! 1. `;`            — sequential composition (separates body items)
-//! 2. `[]` / `default` — external choice; **each branch must carry a
-//!    discriminator** (a guard, an event prefix, or a process
-//!    reference) — see [`is_valid_choice_branch`]
+//! 2. `[]` / `default` — external choice; the parser rejects bare
+//!    `Skip` / `Div` as branches (always-enabled atoms with no
+//!    discriminator). All other shapes are admitted at parse time;
+//!    process references and compound forms (`Seq`, nested
+//!    `Choice`) are validated at name-resolution time, where they
+//!    must reduce to a guarded or prefix-led process. See
+//!    [`is_valid_choice_branch`].
 //! 3. `[b]`          — guard
 //! 4. `->`           — event prefix (right-associative; Hoare page 4)
 //! 5. atoms          — `Skip`, `Div`, parens, process reference `Name(args)?`
@@ -249,17 +253,12 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 /// Parse a choice expression: `guarded ('[]' guarded)* ('default' guarded)?`.
 ///
 /// When the choice has more than one branch (or a `default`), each
-/// branch must carry a discriminator. Admissible branch shapes:
-///
-/// - guarded `[b] ρ` — the boolean resolves the choice;
-/// - prefix `event -> ρ` — the first event resolves the choice;
-/// - process reference `Name(args)?` — admitted at parse; the
-///   validator must reject references that resolve to bare `Skip` /
-///   `Div`.
-///
-/// Bare `Skip` / `Div` and bare compound forms (`Seq`, nested
-/// `Choice`) are rejected because they leave nothing to discriminate
-/// the branches. See `is_valid_choice_branch`.
+/// branch must carry a discriminator. The parser admits any shape
+/// except bare `Skip` / `Div` — those are always-enabled atoms with
+/// no possible discriminator. Compound shapes (`Seq`, nested
+/// `Choice`, `ProcessRef`, etc.) are admitted; the validator (name
+/// resolution stage) is responsible for rejecting ones that reduce
+/// to bare `Skip` / `Div`. See [`is_valid_choice_branch`].
 fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let first = process_guarded(full_input).parse_next(input)?;
@@ -382,36 +381,38 @@ fn process_ref<'i>(input: &mut &'i str) -> PResult<Process> {
 }
 
 /// Returns true iff `p` is admissible as a branch of an external
-/// choice. The shape rule (Hoare 1985 §1.1.3, relaxed for guarded
-/// branches) is:
+/// choice at *parse time*. Only the always-enabled atoms `Skip` and
+/// `Div` are rejected here, because they carry no discriminator and
+/// no reduction can give them one.
 ///
-/// - **Guarded** (`[b] ρ`): any inner shape is allowed — the guard's
-///   boolean predicate is what resolves the choice.
-/// - **Unguarded prefix** (`event -> ρ`): the event itself drives the
-///   choice; always admissible.
-/// - **Unguarded process reference** (`Name(args)?`): admitted at
-///   parse time. Whether the referenced process is itself a valid
-///   branch (i.e. doesn't reduce to bare `Skip` or `Div`) is a
-///   name-resolution / validation concern, deferred to that stage.
-/// - **Bare `Skip` / `Div`**: rejected — these are always-enabled
-///   atoms with nothing to discriminate them from sibling branches.
-/// - **Bare `Seq` / `Choice` / `DefaultChoice` / parens-flattened
-///   compounds**: rejected — they have no discriminator at the
-///   choice level. Wrap them in a guard or a prefix to make the
-///   choice well-defined.
+/// All other shapes pass at parse time:
+///
+/// - `Prefix` / `Guard` are immediate discriminators (event or
+///   boolean).
+/// - `ProcessRef` defers to name resolution: the validator must
+///   reject references that reduce to bare `Skip` / `Div`.
+/// - `Seq` / `Choice` / `DefaultChoice` likewise defer — admissible
+///   iff the compound reduces to a guarded or prefix-led process.
+///   These can only appear as branches via parens (`(P; Q) [] R`),
+///   because `;` is looser than `[]` at the top level.
 fn is_valid_choice_branch(p: &Process) -> bool {
-    match p {
-        Process::Guard(_, _) => true,
-        Process::Prefix(_, _) => true,
-        Process::ProcessRef { .. } => true,
-        Process::Skip | Process::Div => false,
-        Process::Seq(_) | Process::Choice(_) | Process::DefaultChoice { .. } => false,
-    }
+    !matches!(p, Process::Skip | Process::Div)
 }
 
-/// Look ahead at the start of the next process declaration:
-/// `<UpperIdent> (params)? =`. Doesn't consume input.
+/// Look ahead at a stop signal for the `process` loop. Two cases
+/// terminate the `;`-separated body:
+///
+/// - The next thing is the start of another process declaration:
+///   `<UpperIdent> (params)? =`.
+/// - The next thing is a closing paren `)`, which means we're inside
+///   a parenthesised group and the outer `process_atom` is about to
+///   consume it.
+///
+/// Doesn't consume input.
 fn at_process_boundary(input: &mut &str) -> bool {
+    if peek((ws, ')')).parse_next(input).is_ok() {
+        return true;
+    }
     peek((ws, upper_identifier, ws, param_list, ws, '='))
         .parse_next(input)
         .is_ok()
@@ -591,6 +592,22 @@ mod tests {
         let sp = parse_one_process("Foo() = Bar() [] Baz();");
         match &sp.body {
             Process::Choice(branches) => assert_eq!(branches.len(), 2),
+            other => panic!("expected Choice, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_choice_seq_branch_via_parens() {
+        // Compound shapes (Seq) reach the choice via parens — `;` is
+        // looser than `[]` at the top level. Admitted at parse;
+        // reducibility is a validator concern.
+        let sp = parse_one_process("Foo() = (Bar(); Baz();) [] Qux();");
+        match &sp.body {
+            Process::Choice(branches) => {
+                assert_eq!(branches.len(), 2);
+                assert!(matches!(branches[0], Process::Seq(_)));
+                assert!(matches!(branches[1], Process::ProcessRef { .. }));
+            }
             other => panic!("expected Choice, got {:?}", other),
         }
     }

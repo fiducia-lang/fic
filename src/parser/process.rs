@@ -296,13 +296,14 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
 /// Parse a guarded expression: `('[' guard_expr ']')? prefix`.
 fn process_guarded<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
-        let _ = ws.parse_next(input)?;
-        let guard = opt(delimited(('[', ws), guard_expr, (ws, ']'))).parse_next(input)?;
-        let inner = process_prefix(full_input).parse_next(input)?;
-        Ok(match guard {
-            Some(g) => Process::Guard(g, Box::new(inner)),
-            None => inner,
-        })
+        alt((
+            seq!(Process::Guard(
+                delimited((ws, '[', ws), guard_expr, (ws, ']')),
+                process_prefix(full_input).map(Box::new),
+            )),
+            process_prefix(full_input),
+        ))
+        .parse_next(input)
     }
 }
 

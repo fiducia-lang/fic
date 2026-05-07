@@ -1,0 +1,46 @@
+// Footman — bounded admission for at most N-1 = 5 seated philosophers.
+//
+// CSP (Hoare §2.5.3):
+//
+//     FOOT  = ([] i: 0..N-1 @ sits  -> FOOT')
+//     FOOT' = ([] i: 0..N-1 @ gets_up -> FOOT)
+//          [] (sits -> FOOT'')
+//          ...
+//
+// The deadlock-breaker is admitting at most N-1 philosophers at once, so
+// at least one fork is always free.
+//
+// Translated to Fiducia: a `bool seats_available` global tracks whether
+// admission is currently open.  The `admit` event flips it to false when
+// the seated count reaches N-1; `excuse` flips it back to true when a
+// philosopher leaves.
+//
+// 🚧 The CSP version uses an integer counter and the guard `[seated < 5]`.
+//    Until the comparison-expression grammar (#105) lands, we route the
+//    bound through a `bool` global maintained by the imported `footman.c`,
+//    keeping the algebraic shape (guarded admission, free-form `leave`)
+//    the same.
+
+import "footman.c" as foot;
+
+bool seats_available;
+
+Events:
+    Event admit:  foot.admit();  end
+    Event excuse: foot.excuse(); end
+
+Process:
+    Foot() = [seats_available] (
+                p0_seat?sit -> admit -> Foot()
+             [] p1_seat?sit -> admit -> Foot()
+             [] p2_seat?sit -> admit -> Foot()
+             [] p3_seat?sit -> admit -> Foot()
+             [] p4_seat?sit -> admit -> Foot()
+             [] p5_seat?sit -> admit -> Foot()
+             )
+          [] p0_seat?leave -> excuse -> Foot()
+          [] p1_seat?leave -> excuse -> Foot()
+          [] p2_seat?leave -> excuse -> Foot()
+          [] p3_seat?leave -> excuse -> Foot()
+          [] p4_seat?leave -> excuse -> Foot()
+          [] p5_seat?leave -> excuse -> Foot();

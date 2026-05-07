@@ -1,0 +1,17 @@
+// Fork 0 — held alternately by phil0 (left side) and phil5 (right side).
+//
+// CSP (Hoare §2.5):
+//
+//     FORK(i) = picks(i)  -> puts(i)  -> FORK(i)
+//            [] picks(i') -> puts(i') -> FORK(i)
+//            where i' = (i-1) mod N
+//
+// Translated to Fiducia: each side of the fork is a separate channel,
+// and the `pick` / `put` tokens are bound at the receive site (their
+// values do not matter to the algebra — only the synchronisation does).
+
+import "fork.c" as fork;
+
+Process:
+    Fork() = p0_left?pick  -> p0_left?put  -> Fork()
+          [] p5_right?pick -> p5_right?put -> Fork();

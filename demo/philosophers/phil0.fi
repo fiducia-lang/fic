@@ -1,0 +1,29 @@
+// Philosopher 0 — uses fork0 (left) and fork1 (right).
+//
+// The CSP shape (Hoare §2.5):
+//
+//     PHIL(i) = thinks -> sits
+//            -> picks(i)   -> picks(i+1)
+//            -> eats
+//            -> puts(i+1)  -> puts(i)
+//            -> gets_up    -> PHIL(i)
+//
+// Translated to Fiducia: each `picks` / `puts` becomes a channel event
+// on the corresponding fork channel; `sits` / `gets_up` becomes a
+// channel event on the seating channel; `think` / `eat` are
+// computation events backed by the imported `phil.c`.
+
+import "phil.c" as phil;
+
+Events:
+    Event think: phil.think(); end
+    Event eat:   phil.eat();   end
+
+Process:
+    Phil() = think
+          -> p0_seat!sit
+          -> p0_left!pick  -> p0_right!pick
+          -> eat
+          -> p0_right!put  -> p0_left!put
+          -> p0_seat!leave
+          -> Phil();

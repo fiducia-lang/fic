@@ -1,0 +1,17 @@
+// Philosopher 2 — uses fork2 (left) and fork3 (right).
+// See phil0.fi for the full CSP source and translation rationale.
+
+import "phil.c" as phil;
+
+Events:
+    Event think: phil.think(); end
+    Event eat:   phil.eat();   end
+
+Process:
+    Phil() = think
+          -> p2_seat!sit
+          -> p2_left!pick  -> p2_right!pick
+          -> eat
+          -> p2_right!put  -> p2_left!put
+          -> p2_seat!leave
+          -> Phil();

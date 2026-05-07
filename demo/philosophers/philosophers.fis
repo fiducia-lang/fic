@@ -1,0 +1,65 @@
+// Six philosophers, six forks, one footman.
+//
+// Each philosopher is a PD that talks to its two adjacent forks (left and
+// right) and to the footman over a shared seating channel.  The footman
+// admits at most N-1 = 5 philosophers at once, which keeps at least one
+// fork free and breaks the canonical CSP deadlock cycle.
+//
+// Source: Hoare, *Communicating Sequential Processes*, §2.5.
+
+// ---- Protection domains -----------------------------------------------------
+
+ProtectionDomain phil0(50);
+ProtectionDomain phil1(51);
+ProtectionDomain phil2(52);
+ProtectionDomain phil3(53);
+ProtectionDomain phil4(54);
+ProtectionDomain phil5(55);
+
+ProtectionDomain fork0(60);
+ProtectionDomain fork1(61);
+ProtectionDomain fork2(62);
+ProtectionDomain fork3(63);
+ProtectionDomain fork4(64);
+ProtectionDomain fork5(65);
+
+ProtectionDomain footman(70);
+
+// ---- Fork channels ----------------------------------------------------------
+//
+// Each fork connects to two philosophers — the philosopher on its left and
+// the philosopher on its right.  Fork i sits between phil(i-1) and phil(i)
+// (modulo 6).
+
+Chan p0_left  = phil0 <-> fork0;
+Chan p0_right = phil0 <-> fork1;
+
+Chan p1_left  = phil1 <-> fork1;
+Chan p1_right = phil1 <-> fork2;
+
+Chan p2_left  = phil2 <-> fork2;
+Chan p2_right = phil2 <-> fork3;
+
+Chan p3_left  = phil3 <-> fork3;
+Chan p3_right = phil3 <-> fork4;
+
+Chan p4_left  = phil4 <-> fork4;
+Chan p4_right = phil4 <-> fork5;
+
+Chan p5_left  = phil5 <-> fork5;
+Chan p5_right = phil5 <-> fork0;
+
+// ---- Seating channels (philosopher <-> footman) -----------------------------
+
+Chan p0_seat = phil0 <-> footman;
+Chan p1_seat = phil1 <-> footman;
+Chan p2_seat = phil2 <-> footman;
+Chan p3_seat = phil3 <-> footman;
+Chan p4_seat = phil4 <-> footman;
+Chan p5_seat = phil5 <-> footman;
+
+// ---- System composition -----------------------------------------------------
+
+System = phil0 ||| phil1 ||| phil2 ||| phil3 ||| phil4 ||| phil5
+       ||| fork0 ||| fork1 ||| fork2 ||| fork3 ||| fork4 ||| fork5
+       ||| footman;

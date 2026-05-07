@@ -781,9 +781,9 @@ Mapping m2(r2, "r");
     fn test_parse_program_with_top_level_vars() {
         let input = r#"
 import "eth.c" as eth;
-int counter;
+counter: int;
 Mapping ring_buffer(ring_buffer_outer, "rw");
-bool ready;
+ready: bool;
 "#;
         let result = parse(input).unwrap();
         assert_eq!(result.imports.len(), 1);

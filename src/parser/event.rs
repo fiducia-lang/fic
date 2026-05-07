@@ -21,7 +21,7 @@ use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
 use crate::parser::lexer::{identifier, keyword, reserved, ws};
-use crate::parser::{parse_statement, parse_types, PResult};
+use crate::parser::{parse_statement, typed_param, PResult};
 
 use super::statement::Statement;
 use super::types::Type;
@@ -109,17 +109,11 @@ pub struct CompEventDecl {
     pub body: Vec<Statement>,
 }
 
-/// Parse a single carrier param: `ident ':' type`.
-fn carrier_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
-    let (name, _, ty) = (identifier, (ws, ':', ws), parse_types).parse_next(input)?;
-    Ok((ty, name))
-}
-
 /// Parse one carrier group: `'.' '|' param (',' param)* '|'`.
 fn carrier_group<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
     delimited(
         ('.', ws, '|', ws),
-        separated(1.., carrier_param, (ws, ',', ws)),
+        separated(1.., typed_param, (ws, ',', ws)),
         (ws, '|'),
     )
     .parse_next(input)
@@ -302,7 +296,7 @@ mod tests {
     #[test]
     fn test_event_multi_statement_body() {
         let input = "Event handle.|size: int|:
-            int local_buf;
+            local_buf: int;
             local_buf = eth.alloc();
         end";
         let mut remaining = input;

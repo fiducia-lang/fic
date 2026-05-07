@@ -61,7 +61,7 @@ use winnow::combinator::alt;
 use winnow::error::StrContext;
 use winnow::Parser;
 
-use super::lexer::{keyword, reserved, PResult};
+use super::lexer::{identifier, keyword, reserved, ws, PResult};
 
 // ============================================================================
 // Address Type
@@ -430,6 +430,21 @@ impl Display for Type {
             Type::Struct(name) => write!(f, "{name}"),
         }
     }
+}
+
+/// Parse a single typed identifier in `ident: Type` form.
+///
+/// Returns `(Type, name)` — the canonical storage order used throughout
+/// the AST — so callers get a `(Type, String)` pair without any
+/// field-order gymnastics.
+///
+/// ```text
+/// x: int        →  (Type::Primitive(Int), "x")
+/// pkt: uint32   →  (Type::Primitive(UInt32), "pkt")
+/// ```
+pub fn typed_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
+    let (name, _, ty) = (identifier, (ws, ':', ws), parse).parse_next(input)?;
+    Ok((ty, name))
 }
 
 /// Parse a type expression.

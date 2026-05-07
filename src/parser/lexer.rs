@@ -146,8 +146,12 @@ pub mod symbol {
     pub const INTERLEAVE: &str = "|||";
     /// Parallel composition: `||`
     pub const PARALLEL: &str = "||";
-    /// Sequential composition: `;`
-    pub const SEQUENCIAL: &str = ";";
+    /// Sequential composition: `;`. Used as a separator between
+    /// process expressions inside a body. The bare literal `;` is
+    /// reserved for terminating a process declaration; reference this
+    /// constant via `symbol::SEQUENTIAL` so the two roles read
+    /// distinctly at call sites.
+    pub const SEQUENTIAL: &str = ";";
     /// External choice: `[ ]`
     pub const CHOICE: &str = "[ ]";
     /// Channel send: `!`

@@ -79,7 +79,7 @@
 
 use serde::Serialize;
 use winnow::combinator::{
-    alt, cut_err, delimited, eof, opt, peek, preceded, repeat_till, separated, seq,
+    alt, cut_err, delimited, eof, not, opt, peek, preceded, separated, seq, terminated,
 };
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
@@ -90,7 +90,7 @@ use super::event::{self, Event};
 #[cfg(test)]
 use super::event::{CommEvent, CommKind, IrqKind};
 use super::expr::LExpr;
-use super::lexer::{identifier, keyword, reserved, ws, PResult};
+use super::lexer::{identifier, keyword, reserved, symbol, ws, PResult};
 use super::types::Type;
 
 // ============================================================================
@@ -145,7 +145,9 @@ pub enum Process {
 // Parsers
 // ============================================================================
 
-/// Parse a process declaration: `Name(params)? '=' process ';'`.
+/// Parse a process declaration: `Name(params)? '=' body ';'`. The
+/// trailing `;` is the declaration terminator; inside the body, `;`
+/// is a separator between process items (see `process`).
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
     move |input: &mut &'i str| {
         seq! {
@@ -157,6 +159,8 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Pro
                 _: cut_err((ws, '=', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
                 body: process(full_input),
+                _: cut_err((ws, ';'))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
             }
         }
         .parse_next(input)
@@ -226,19 +230,19 @@ fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
 
 /// Parse a process expression — the body of a process declaration.
 /// Top of the precedence chain; handles `;` (sequential composition).
-/// Stops at end-of-input or the next process declaration boundary.
+///
+/// Items are separated by `;` (no trailing `;`). The smart separator
+/// only consumes `;` when another item follows; if the next thing is
+/// a declaration terminator (end-of-input, `)`, or the next process
+/// declaration), the `;` stays for the outer parser to consume.
 fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
-        let (items, _): (Vec<Process>, ()) = repeat_till(
-            1..,
-            delimited(
-                ws,
-                process_choice(full_input),
-                cut_err((ws, ';')).context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
-            ),
-            alt((preceded(ws, eof).value(()), at_process_boundary)),
-        )
-        .parse_next(input)?;
+        let sep = terminated(
+            (ws, reserved(symbol::SEQUENTIAL), ws),
+            not(alt((preceded(ws, eof).value(()), at_process_boundary))),
+        );
+        let items: Vec<Process> =
+            separated(1.., process_choice(full_input), sep).parse_next(input)?;
         Ok(if items.len() == 1 {
             items.into_iter().next().unwrap()
         } else {
@@ -596,7 +600,7 @@ mod tests {
         // a ProcessRef so it's deferred to validation; later items
         // (here a Skip) don't matter because they don't drive the
         // branch's first event.
-        let sp = parse_one_process("Foo() = (Bar(); Skip;) [] Qux();");
+        let sp = parse_one_process("Foo() = (Bar(); Skip) [] Qux();");
         match &sp.body {
             Process::Choice {
                 branches,
@@ -616,7 +620,7 @@ mod tests {
         // "successful termination" — no discriminator. Caught by
         // structural recursion at parse time, no name resolution
         // needed.
-        let input = "Foo() = (Skip; Bar();) [] Qux();";
+        let input = "Foo() = (Skip; Bar()) [] Qux();";
         let mut remaining = input;
         assert!(parse(input)(&mut remaining).is_err());
     }

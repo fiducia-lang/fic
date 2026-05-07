@@ -512,36 +512,53 @@ ProtectionDomain pd2(200);
         assert!(errors[0].to_string().contains("not aligned to page size"));
     }
 
-    /// Parse all `.fis` fixture files in `tests/` and verify they parse without errors.
+    /// Parse all `.fis` fixture files anywhere under `tests/` and verify
+    /// they parse without errors.
     #[test]
     fn test_all_fis_fixtures_parse() {
         use std::fs;
-        use std::path::Path;
+        use std::path::{Path, PathBuf};
 
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-        for entry in fs::read_dir(&dir).expect("failed to read tests/") {
-            let path = entry.unwrap().path();
-            if path.extension().map_or(false, |e| e == "fis") {
-                let src = fs::read_to_string(&path)
-                    .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
-                let result = parse(&src);
-                assert!(
-                    result.is_ok(),
-                    "{}: {}",
-                    path.display(),
-                    result
-                        .unwrap_err()
-                        .iter()
-                        .map(|diag| diag.to_string())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                );
-                assert!(
-                    !result.unwrap().declarations.is_empty(),
-                    "{}: no declarations",
-                    path.display()
-                );
+        // Collect every .fis file under tests/, recursing into subdirs.
+        fn collect_fis(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(dir).expect("failed to read tests/ subdir") {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    collect_fis(&path, out);
+                } else if path.extension().map_or(false, |e| e == "fis") {
+                    out.push(path);
+                }
             }
+        }
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let mut paths = Vec::new();
+        collect_fis(&root, &mut paths);
+        assert!(
+            !paths.is_empty(),
+            "test setup error: no .fis fixtures found under tests/"
+        );
+
+        for path in paths {
+            let src = fs::read_to_string(&path)
+                .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+            let result = parse(&src);
+            assert!(
+                result.is_ok(),
+                "{}: {}",
+                path.display(),
+                result
+                    .unwrap_err()
+                    .iter()
+                    .map(|diag| diag.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
+            assert!(
+                !result.unwrap().declarations.is_empty(),
+                "{}: no declarations",
+                path.display()
+            );
         }
     }
 }

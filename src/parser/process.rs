@@ -216,10 +216,10 @@ fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
 //                      | Name '(' args? ')'                          (ProcessRef)
 //
 // Each layer either dispatches to its own enum variant or falls through
-// to the next-tighter layer when the operator isn't present. The choice
-// branch restriction (Hoare 1985 §1.1.3, pages 7–10) is enforced after
-// parsing: if the choice has more than one branch, every branch must be
-// `Prefix(...)` or `Guard(_, Prefix(...))`.
+// to the next-tighter layer when the operator isn't present. The choice-
+// branch restriction (Hoare 1985 §1.1.3, pages 7–10) is enforced via
+// `is_valid_choice_branch` — see that function's doc for the per-shape
+// rules and what is deferred to validation.
 // ---------------------------------------------------------------------------
 
 /// Parse a process expression — the body of a process declaration.
@@ -256,6 +256,7 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 /// validated branches). The only deferred case is `ProcessRef`,
 /// which the validator must resolve against the symbol table.
 fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
+    type Parts = (Vec<Process>, Option<Box<Process>>);
     move |input: &mut &'i str| {
         cut_err(
             (
@@ -265,22 +266,18 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
                     process_guarded(full_input).map(Box::new),
                 )),
             )
-                .verify(|(b, d): &(Vec<Process>, Option<Box<Process>>)| {
-                    choice_branches_valid(b, d.is_some())
-                }),
+                .verify(|(b, d): &Parts| choice_branches_valid(b, d.is_some())),
         )
         .context(StrContext::Label(
             "choice branches must be guarded, prefix-led, or a process reference",
         ))
-        .map(
-            |(branches, default): (Vec<Process>, Option<Box<Process>>)| {
-                if branches.len() == 1 && default.is_none() {
-                    branches.into_iter().next().unwrap()
-                } else {
-                    Process::Choice { branches, default }
-                }
-            },
-        )
+        .map(|(branches, default): Parts| {
+            if branches.len() == 1 && default.is_none() {
+                branches.into_iter().next().unwrap()
+            } else {
+                Process::Choice { branches, default }
+            }
+        })
         .parse_next(input)
     }
 }
@@ -315,26 +312,28 @@ fn process_guarded<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResu
 /// Parse a prefix expression: `event '->' prefix` (right-associative)
 /// or fall through to an atom. Atoms are tried first — `Skip`, `Div`,
 /// parens, and `Name(args)` are unambiguous and don't take an event
-/// prefix.
+/// prefix. Leading whitespace is consumed once here for both branches.
 fn process_prefix<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
-        let _ = ws.parse_next(input)?;
-        alt((
-            process_atom(full_input),
-            seq!(Process::Prefix(
-                event::parse,
-                _: (ws, "->", ws),
-                process_prefix(full_input).map(Box::new),
+        preceded(
+            ws,
+            alt((
+                process_atom(full_input),
+                seq!(Process::Prefix(
+                    event::parse,
+                    _: (ws, "->", ws),
+                    process_prefix(full_input).map(Box::new),
+                )),
             )),
-        ))
+        )
         .parse_next(input)
     }
 }
 
 /// Parse an atomic process: `Skip`, `Div`, parens, or `Name(args)`.
+/// Caller is responsible for leading whitespace.
 fn process_atom<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
-        let _ = ws.parse_next(input)?;
         alt((
             delimited(('(', ws), process(full_input), (ws, ')')),
             reserved(keyword::SKIP).value(Process::Skip),

@@ -78,7 +78,9 @@
 //! expression grammar (#105) lands.
 
 use serde::Serialize;
-use winnow::combinator::{alt, cut_err, delimited, opt, peek, preceded, separated, seq};
+use winnow::combinator::{
+    alt, cut_err, delimited, eof, opt, peek, preceded, repeat_till, separated, seq,
+};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
@@ -227,18 +229,16 @@ fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
 /// Stops at end-of-input or the next process declaration boundary.
 fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
-        let mut items: Vec<Process> = Vec::new();
-        loop {
-            let _ = ws.parse_next(input)?;
-            items.push(process_choice(full_input).parse_next(input)?);
-            cut_err((ws, ';'))
-                .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
-                .parse_next(input)?;
-            let _ = ws.parse_next(input)?;
-            if input.is_empty() || at_process_boundary(input) {
-                break;
-            }
-        }
+        let (items, _): (Vec<Process>, ()) = repeat_till(
+            1..,
+            delimited(
+                ws,
+                process_choice(full_input),
+                cut_err((ws, ';')).context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
+            ),
+            alt((preceded(ws, eof).value(()), at_process_boundary)),
+        )
+        .parse_next(input)?;
         Ok(if items.len() == 1 {
             items.into_iter().next().unwrap()
         } else {
@@ -386,23 +386,20 @@ fn is_valid_choice_branch(p: &Process) -> bool {
     }
 }
 
-/// Look ahead at a stop signal for the `process` loop. Two cases
-/// terminate the `;`-separated body:
+/// Peek-only stop signal for the `process` loop. Succeeds without
+/// consuming input when one of two cases is about to terminate the
+/// `;`-separated body:
 ///
-/// - The next thing is the start of another process declaration:
-///   `<UpperIdent> (params)? =`.
-/// - The next thing is a closing paren `)`, which means we're inside
-///   a parenthesised group and the outer `process_atom` is about to
-///   consume it.
-///
-/// Doesn't consume input.
-fn at_process_boundary(input: &mut &str) -> bool {
-    if peek((ws, ')')).parse_next(input).is_ok() {
-        return true;
-    }
-    peek((ws, upper_identifier, ws, param_list, ws, '='))
-        .parse_next(input)
-        .is_ok()
+/// - A closing paren `)`, which means we're inside a parenthesised
+///   group and the outer `process_atom` is about to consume it.
+/// - The start of another process declaration: `<UpperIdent>
+///   (params)? =`.
+fn at_process_boundary<'i>(input: &mut &'i str) -> PResult<()> {
+    alt((
+        peek((ws, ')')).value(()),
+        peek((ws, upper_identifier, ws, param_list, ws, '=')).value(()),
+    ))
+    .parse_next(input)
 }
 
 // ============================================================================

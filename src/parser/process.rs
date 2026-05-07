@@ -120,14 +120,14 @@ pub enum Process {
     Prefix(Event, Box<Process>),
     /// `ρ₁ ; ρ₂ ; ... ; ρₙ` — sequential composition.
     Seq(Vec<Process>),
-    /// `ρ₁ [] ρ₂ [] ... ρₙ` — external choice.
-    Choice(Vec<Process>),
-    /// `(ρ₁ [] ... [] ρₙ) default ρ_default` — choice with default.
-    DefaultChoice {
+    /// `ρ₁ [] ρ₂ [] ... ρₙ` — external choice, with an optional
+    /// `default` arm taken when no branch's guard succeeds.
+    Choice {
         /// The guarded branches.
         branches: Vec<Process>,
-        /// The branch taken when no guard succeeds.
-        default: Box<Process>,
+        /// The fallback when no branch's guard succeeds. `None` means
+        /// the choice has no default arm.
+        default: Option<Box<Process>>,
     },
     /// `[guard] ρ` — guarded process.
     Guard(LExpr, Box<Process>),
@@ -208,7 +208,7 @@ fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
 //
 //     process          → process_choice (';' process_choice)* ';'    (Seq)
 //     process_choice   → process_guarded ('[]' process_guarded)*
-//                        ('default' process_guarded)?                (Choice / DefaultChoice;
+//                        ('default' process_guarded)?                (Choice with optional default;
 //                                                                     all branches must be prefix-led)
 //     process_guarded  → ('[' lexpr ']')? process_prefix             (Guard)
 //     process_prefix   → event '->' process_prefix                   (Prefix, right-associative)
@@ -276,11 +276,7 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
         // inner shape; otherwise wrap.
         Ok(match (branches.len(), default) {
             (1, None) => branches.into_iter().next().unwrap(),
-            (_, None) => Process::Choice(branches),
-            (_, Some(d)) => Process::DefaultChoice {
-                branches,
-                default: d,
-            },
+            (_, default) => Process::Choice { branches, default },
         })
     }
 }
@@ -381,9 +377,9 @@ fn process_ref<'i>(input: &mut &'i str) -> PResult<Process> {
 /// - `Seq(items)` — admissible iff `items[0]` is admissible. Only the
 ///   first element determines the branch's first event; later items
 ///   can be anything.
-/// - `Choice(_)` / `DefaultChoice { .. }` — always admissible. Each
-///   inner branch was already validated when the nested choice was
-///   parsed, so the compound inherits validity.
+/// - `Choice { .. }` — always admissible. Each inner branch was
+///   already validated when the nested choice was parsed, so the
+///   compound inherits validity.
 /// - `ProcessRef` — admitted at parse, *deferred* to name resolution.
 ///   The parser doesn't yet have the symbol table; the validator
 ///   must reject references that resolve to bare `Skip` / `Div`.
@@ -395,7 +391,7 @@ fn is_valid_choice_branch(p: &Process) -> bool {
         Process::Skip | Process::Div => false,
         Process::Prefix(_, _) | Process::Guard(_, _) | Process::ProcessRef { .. } => true,
         Process::Seq(items) => items.first().is_some_and(is_valid_choice_branch),
-        Process::Choice(_) | Process::DefaultChoice { .. } => true,
+        Process::Choice { .. } => true,
     }
 }
 
@@ -557,7 +553,10 @@ mod tests {
         // Branches must be prefix-led; each one is a guarded prefix here.
         let sp = parse_one_process("Foo() = [rx] e1 -> Skip [] [!rx] e2 -> Div;");
         match &sp.body {
-            Process::Choice(branches) => {
+            Process::Choice {
+                branches,
+                default: None,
+            } => {
                 assert_eq!(branches.len(), 2);
             }
             other => panic!("expected Choice, got {:?}", other),
@@ -579,7 +578,10 @@ mod tests {
         // bare atoms are fine inside the guard.
         let sp = parse_one_process("Foo() = [a] Skip [] [b] Div;");
         match &sp.body {
-            Process::Choice(branches) => assert_eq!(branches.len(), 2),
+            Process::Choice {
+                branches,
+                default: None,
+            } => assert_eq!(branches.len(), 2),
             other => panic!("expected Choice, got {:?}", other),
         }
     }
@@ -591,7 +593,10 @@ mod tests {
         // resolution / validation concern.
         let sp = parse_one_process("Foo() = Bar() [] Baz();");
         match &sp.body {
-            Process::Choice(branches) => assert_eq!(branches.len(), 2),
+            Process::Choice {
+                branches,
+                default: None,
+            } => assert_eq!(branches.len(), 2),
             other => panic!("expected Choice, got {:?}", other),
         }
     }
@@ -605,7 +610,10 @@ mod tests {
         // branch's first event.
         let sp = parse_one_process("Foo() = (Bar(); Skip;) [] Qux();");
         match &sp.body {
-            Process::Choice(branches) => {
+            Process::Choice {
+                branches,
+                default: None,
+            } => {
                 assert_eq!(branches.len(), 2);
                 assert!(matches!(branches[0], Process::Seq(_)));
                 assert!(matches!(branches[1], Process::ProcessRef { .. }));
@@ -672,10 +680,13 @@ mod tests {
         // All branches and the default must be prefix-led.
         let sp = parse_one_process("Foo() = [a] e1 -> Skip [] [b] e2 -> Div default e3 -> Skip;");
         match &sp.body {
-            Process::DefaultChoice { branches, .. } => {
+            Process::Choice {
+                branches,
+                default: Some(_),
+            } => {
                 assert_eq!(branches.len(), 2);
             }
-            other => panic!("expected DefaultChoice, got {:?}", other),
+            other => panic!("expected Choice with default, got {:?}", other),
         }
     }
 

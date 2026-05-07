@@ -1,7 +1,7 @@
 //! Parser for Fiducia events.
 //!
 //! An *event* is one atomic step in a process — what appears on the
-//! left of `->` in a CSP-style prefix. CoreFi (paper §4.2) has three
+//! left of `->` in a CSP-style prefix. `CoreFi` (paper §4.2) has three
 //! kinds, all atomic from the process algebra's point of view:
 //!
 //! - **Computation event** ([`CompEventDecl`] / [`Event::CPEvent`]):
@@ -195,7 +195,7 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
 /// - **No selective receive.** The RHS of `?` is always a single
 ///   identifier (a binder), never a value pattern like `c?ACK`.
 ///   Selective receive can deadlock if no sender produces the matching
-///   value, which conflicts with CoreFi's deadlock-freedom story
+///   value, which conflicts with `CoreFi`'s deadlock-freedom story
 ///   (paper §4.1 Wf1). Recover the pattern by binding then guarding:
 ///   `c?msg -> [msg == ACK] handle_ack -> ... [] [msg == NACK] ...`.
 /// - **Send payload excludes `CExpr`.** `e` may be a literal, variable,

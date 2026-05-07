@@ -2,7 +2,7 @@
 //!
 //! A *process* is the orchestration layer of a Fiducia protection
 //! domain — a CSP-style algebraic expression composed from events,
-//! guards, choices, and sequential composition. Following CoreFi
+//! guards, choices, and sequential composition. Following `CoreFi`
 //! paper §4.2:
 //!
 //! ```text
@@ -100,7 +100,7 @@ use super::types::Type;
 /// A named process declaration: `Name(params)? = body;`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ProcessDecl {
-    /// Process name (UpperCamelCase by convention).
+    /// Process name (`UpperCamelCase` by convention).
     pub name: String,
     /// Parameter list. By convention processes carry at most a
     /// single parameter, but the AST allows any number.
@@ -189,7 +189,7 @@ fn param_list<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
         separated(0.., param_pair, (ws, ',', ws)),
         (ws, ')'),
     ))
-    .map(|o| o.unwrap_or_default())
+    .map(Option::unwrap_or_default)
     .parse_next(input)
 }
 
@@ -241,14 +241,29 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
             (ws, reserved(symbol::SEQUENTIAL), ws),
             not(alt((preceded(ws, eof).value(()), at_process_boundary))),
         );
-        let items: Vec<Process> =
-            separated(1.., process_choice(full_input), sep).parse_next(input)?;
+        let items: Vec<Process> = separated(1.., choices(full_input), sep).parse_next(input)?;
         Ok(if items.len() == 1 {
             items.into_iter().next().unwrap()
         } else {
             Process::Seq(items)
         })
     }
+}
+
+/// Peek-only stop signal for the `process` loop. Succeeds without
+/// consuming input when one of two cases is about to terminate the
+/// `;`-separated body:
+///
+/// - A closing paren `)`, which means we're inside a parenthesised
+///   group and the outer `process_atom` is about to consume it.
+/// - The start of another process declaration: `<UpperIdent>
+///   (params)? =`.
+fn at_process_boundary<'i>(input: &mut &'i str) -> PResult<()> {
+    alt((
+        peek((ws, ')')).value(()),
+        peek((ws, upper_identifier, ws, param_list, ws, '=')).value(()),
+    ))
+    .parse_next(input)
 }
 
 /// Parse a choice expression: `guarded ('[]' guarded)* ('default' guarded)?`.
@@ -259,15 +274,15 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 /// compounds (`Seq`'s first element, nested `Choice`'s already-
 /// validated branches). The only deferred case is `ProcessRef`,
 /// which the validator must resolve against the symbol table.
-fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
+fn choices<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     type Parts = (Vec<Process>, Option<Box<Process>>);
     move |input: &mut &'i str| {
         cut_err(
             (
-                separated(1.., process_guarded(full_input), (ws, '[', ws, ']')),
+                separated(1.., guard(full_input), (ws, '[', ws, ']')),
                 opt(preceded(
                     (ws, reserved(keyword::DEFAULT)),
-                    process_guarded(full_input).map(Box::new),
+                    guard(full_input).map(Box::new),
                 )),
             )
                 .verify(|(b, d): &Parts| choice_branches_valid(b, d.is_some())),
@@ -299,68 +314,6 @@ fn choice_branches_valid(branches: &[Process], has_default: bool) -> bool {
     !is_choice || branches.iter().all(is_valid_choice_branch)
 }
 
-/// Parse a guarded expression: `('[' guard_expr ']')? prefix`.
-fn process_guarded<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
-    move |input: &mut &'i str| {
-        alt((
-            seq!(Process::Guard(
-                delimited((ws, '[', ws), guard_expr, (ws, ']')),
-                process_prefix(full_input).map(Box::new),
-            )),
-            process_prefix(full_input),
-        ))
-        .parse_next(input)
-    }
-}
-
-/// Parse a prefix expression: `event '->' prefix` (right-associative)
-/// or fall through to an atom. Atoms are tried first — `Skip`, `Div`,
-/// parens, and `Name(args)` are unambiguous and don't take an event
-/// prefix. Leading whitespace is consumed once here for both branches.
-fn process_prefix<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
-    move |input: &mut &'i str| {
-        preceded(
-            ws,
-            alt((
-                process_atom(full_input),
-                seq!(Process::Prefix(
-                    event::parse,
-                    _: (ws, "->", ws),
-                    process_prefix(full_input).map(Box::new),
-                )),
-            )),
-        )
-        .parse_next(input)
-    }
-}
-
-/// Parse an atomic process: `Skip`, `Div`, parens, or `Name(args)`.
-/// Caller is responsible for leading whitespace.
-fn process_atom<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
-    move |input: &mut &'i str| {
-        alt((
-            delimited(('(', ws), process(full_input), (ws, ')')),
-            reserved(keyword::SKIP).value(Process::Skip),
-            reserved(keyword::DIV).value(Process::Div),
-            process_ref,
-        ))
-        .parse_next(input)
-    }
-}
-
-/// Parse a process reference: `Name '(' (ident (',' ident)*)? ')'`.
-fn process_ref<'i>(input: &mut &'i str) -> PResult<Process> {
-    seq! { Process::ProcessRef {
-        name: identifier,
-        params: delimited(
-            (ws, '(', ws),
-            separated(0.., identifier, (ws, ',', ws)),
-            (ws, ')'),
-        ),
-    }}
-    .parse_next(input)
-}
-
 /// Returns true iff `p` is admissible as a branch of an external
 /// choice at *parse time*. The function recurses into compound shapes
 /// instead of deferring them to validation, so most reducibility
@@ -381,6 +334,8 @@ fn process_ref<'i>(input: &mut &'i str) -> PResult<Process> {
 ///
 /// Compounds reach the choice via parens (`(P; Q) [] R`), because
 /// `;` is looser than `[]` at the top level.
+#[allow(clippy::match_same_arms)] // Per-shape arms documented above; merging
+                                  // them would obscure the case analysis.
 fn is_valid_choice_branch(p: &Process) -> bool {
     match p {
         Process::Skip | Process::Div => false,
@@ -390,19 +345,65 @@ fn is_valid_choice_branch(p: &Process) -> bool {
     }
 }
 
-/// Peek-only stop signal for the `process` loop. Succeeds without
-/// consuming input when one of two cases is about to terminate the
-/// `;`-separated body:
-///
-/// - A closing paren `)`, which means we're inside a parenthesised
-///   group and the outer `process_atom` is about to consume it.
-/// - The start of another process declaration: `<UpperIdent>
-///   (params)? =`.
-fn at_process_boundary<'i>(input: &mut &'i str) -> PResult<()> {
-    alt((
-        peek((ws, ')')).value(()),
-        peek((ws, upper_identifier, ws, param_list, ws, '=')).value(()),
-    ))
+/// Parse a guarded expression: `('[' guard_expr ']')? prefix`.
+fn guard<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
+    move |input: &mut &'i str| {
+        alt((
+            seq!(Process::Guard(
+                delimited((ws, '[', ws), guard_expr, (ws, ']')),
+                prefixed(full_input).map(Box::new),
+            )),
+            prefixed(full_input),
+        ))
+        .parse_next(input)
+    }
+}
+
+/// Parse a prefix expression: `event '->' prefix` (right-associative)
+/// or fall through to an atom. Atoms are tried first — `Skip`, `Div`,
+/// parens, and `Name(args)` are unambiguous and don't take an event
+/// prefix. Leading whitespace is consumed once here for both branches.
+fn prefixed<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
+    move |input: &mut &'i str| {
+        preceded(
+            ws,
+            alt((
+                atom(full_input),
+                seq!(Process::Prefix(
+                    event::parse,
+                    _: (ws, "->", ws),
+                    prefixed(full_input).map(Box::new),
+                )),
+            )),
+        )
+        .parse_next(input)
+    }
+}
+
+/// Parse an atomic process: `Skip`, `Div`, parens, or `Name(args)`.
+/// Caller is responsible for leading whitespace.
+fn atom<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
+    move |input: &mut &'i str| {
+        alt((
+            delimited(('(', ws), process(full_input), (ws, ')')),
+            reserved(keyword::SKIP).value(Process::Skip),
+            reserved(keyword::DIV).value(Process::Div),
+            ref_proc,
+        ))
+        .parse_next(input)
+    }
+}
+
+/// Parse a process reference: `Name '(' (ident (',' ident)*)? ')'`.
+fn ref_proc<'i>(input: &mut &'i str) -> PResult<Process> {
+    seq! { Process::ProcessRef {
+        name: identifier,
+        params: delimited(
+            (ws, '(', ws),
+            separated(0.., identifier, (ws, ',', ws)),
+            (ws, ')'),
+        ),
+    }}
     .parse_next(input)
 }
 

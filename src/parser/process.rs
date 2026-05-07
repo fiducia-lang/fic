@@ -266,7 +266,7 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
                 )),
             )
                 .verify(|(b, d): &(Vec<Process>, Option<Box<Process>>)| {
-                    choice_branches_valid(b, d.as_deref())
+                    choice_branches_valid(b, d.is_some())
                 }),
         )
         .context(StrContext::Label(
@@ -285,16 +285,17 @@ fn process_choice<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
     }
 }
 
-/// True iff the parsed branches and optional default are admissible
-/// as a choice. Returns true unconditionally when there's only one
-/// branch and no default — that's not really a choice, just a
-/// guarded/prefixed/atomic process.
-fn choice_branches_valid(branches: &[Process], default: Option<&Process>) -> bool {
-    let is_choice = branches.len() > 1 || default.is_some();
-    if !is_choice {
-        return true;
-    }
-    branches.iter().all(is_valid_choice_branch) && default.is_none_or(is_valid_choice_branch)
+/// True iff the parsed branches are admissible as a choice. The
+/// default arm is *not* checked — it's taken when no other branch's
+/// guard succeeds, so being the fallback already discriminates it
+/// without needing its own prefix/guard/ref.
+///
+/// Returns true unconditionally when there's only one branch and no
+/// default — that's not really a choice, just a guarded/prefixed/
+/// atomic process.
+fn choice_branches_valid(branches: &[Process], has_default: bool) -> bool {
+    let is_choice = branches.len() > 1 || has_default;
+    !is_choice || branches.iter().all(is_valid_choice_branch)
 }
 
 /// Parse a guarded expression: `('[' guard_expr ']')? prefix`.
@@ -427,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn test_process_omega() {
+    fn test_process_div() {
         let sp = parse_one_process("Loop() = Div;");
         assert!(matches!(sp.body, Process::Div));
     }
@@ -668,14 +669,17 @@ mod tests {
 
     #[test]
     fn test_default_choice() {
-        // All branches and the default must be prefix-led.
-        let sp = parse_one_process("Foo() = [a] e1 -> Skip [] [b] e2 -> Div default e3 -> Skip;");
+        // Branches must be prefix-led / guarded / process-ref. The
+        // `default` arm is the fallback — no discriminator needed —
+        // so a bare `Skip` is fine there.
+        let sp = parse_one_process("Foo() = [a] e1 -> Skip [] [b] e2 -> Div default Skip;");
         match &sp.body {
             Process::Choice {
                 branches,
-                default: Some(_),
+                default: Some(d),
             } => {
                 assert_eq!(branches.len(), 2);
+                assert!(matches!(**d, Process::Skip));
             }
             other => panic!("expected Choice with default, got {:?}", other),
         }

@@ -1,0 +1,645 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
+<nta>
+<declaration>
+chan p0_left;
+chan p0_right;
+chan p1_left;
+chan p1_right;
+chan p2_left;
+chan p2_right;
+chan p3_left;
+chan p3_right;
+chan p4_left;
+chan p4_right;
+chan p5_left;
+chan p5_right;
+</declaration>
+<template>
+<name>Phil0</name>
+<declaration>
+bool eating = false;
+void think() {
+    eating = false;
+}
+void eat() {
+    eating = true;
+}
+</declaration>
+<location id="phil0_Phil">
+  <name>Phil</name>
+</location>
+<location id="phil0_step_0">
+  <name>L0</name>
+</location>
+<location id="phil0_step_1">
+  <name>L1</name>
+</location>
+<location id="phil0_step_2">
+  <name>L2</name>
+</location>
+<location id="phil0_step_3">
+  <name>L3</name>
+</location>
+<location id="phil0_step_4">
+  <name>L4</name>
+</location>
+<location id="phil0_step_5">
+  <name>L5</name>
+</location>
+<init ref="phil0_Phil"/>
+<transition>
+  <source ref="phil0_Phil"/><target ref="phil0_step_0"/>
+  <label kind="assignment">think()</label>
+</transition>
+<transition>
+  <source ref="phil0_step_0"/><target ref="phil0_step_1"/>
+  <label kind="synchronisation">p0_left!</label>
+</transition>
+<transition>
+  <source ref="phil0_step_1"/><target ref="phil0_step_2"/>
+  <label kind="synchronisation">p0_right!</label>
+</transition>
+<transition>
+  <source ref="phil0_step_2"/><target ref="phil0_step_3"/>
+  <label kind="assignment">eat()</label>
+</transition>
+<transition>
+  <source ref="phil0_step_3"/><target ref="phil0_step_4"/>
+  <label kind="synchronisation">p0_right!</label>
+</transition>
+<transition>
+  <source ref="phil0_step_4"/><target ref="phil0_step_5"/>
+  <label kind="synchronisation">p0_left!</label>
+</transition>
+<transition>
+  <source ref="phil0_step_5"/><target ref="phil0_Phil"/>
+</transition>
+</template>
+<template>
+<name>Phil1</name>
+<declaration>
+bool eating = false;
+void think() {
+    eating = false;
+}
+void eat() {
+    eating = true;
+}
+</declaration>
+<location id="phil1_Phil">
+  <name>Phil</name>
+</location>
+<location id="phil1_step_0">
+  <name>L0</name>
+</location>
+<location id="phil1_step_1">
+  <name>L1</name>
+</location>
+<location id="phil1_step_2">
+  <name>L2</name>
+</location>
+<location id="phil1_step_3">
+  <name>L3</name>
+</location>
+<location id="phil1_step_4">
+  <name>L4</name>
+</location>
+<location id="phil1_step_5">
+  <name>L5</name>
+</location>
+<init ref="phil1_Phil"/>
+<transition>
+  <source ref="phil1_Phil"/><target ref="phil1_step_0"/>
+  <label kind="assignment">think()</label>
+</transition>
+<transition>
+  <source ref="phil1_step_0"/><target ref="phil1_step_1"/>
+  <label kind="synchronisation">p1_left!</label>
+</transition>
+<transition>
+  <source ref="phil1_step_1"/><target ref="phil1_step_2"/>
+  <label kind="synchronisation">p1_right!</label>
+</transition>
+<transition>
+  <source ref="phil1_step_2"/><target ref="phil1_step_3"/>
+  <label kind="assignment">eat()</label>
+</transition>
+<transition>
+  <source ref="phil1_step_3"/><target ref="phil1_step_4"/>
+  <label kind="synchronisation">p1_right!</label>
+</transition>
+<transition>
+  <source ref="phil1_step_4"/><target ref="phil1_step_5"/>
+  <label kind="synchronisation">p1_left!</label>
+</transition>
+<transition>
+  <source ref="phil1_step_5"/><target ref="phil1_Phil"/>
+</transition>
+</template>
+<template>
+<name>Phil2</name>
+<declaration>
+bool eating = false;
+void think() {
+    eating = false;
+}
+void eat() {
+    eating = true;
+}
+</declaration>
+<location id="phil2_Phil">
+  <name>Phil</name>
+</location>
+<location id="phil2_step_0">
+  <name>L0</name>
+</location>
+<location id="phil2_step_1">
+  <name>L1</name>
+</location>
+<location id="phil2_step_2">
+  <name>L2</name>
+</location>
+<location id="phil2_step_3">
+  <name>L3</name>
+</location>
+<location id="phil2_step_4">
+  <name>L4</name>
+</location>
+<location id="phil2_step_5">
+  <name>L5</name>
+</location>
+<init ref="phil2_Phil"/>
+<transition>
+  <source ref="phil2_Phil"/><target ref="phil2_step_0"/>
+  <label kind="assignment">think()</label>
+</transition>
+<transition>
+  <source ref="phil2_step_0"/><target ref="phil2_step_1"/>
+  <label kind="synchronisation">p2_left!</label>
+</transition>
+<transition>
+  <source ref="phil2_step_1"/><target ref="phil2_step_2"/>
+  <label kind="synchronisation">p2_right!</label>
+</transition>
+<transition>
+  <source ref="phil2_step_2"/><target ref="phil2_step_3"/>
+  <label kind="assignment">eat()</label>
+</transition>
+<transition>
+  <source ref="phil2_step_3"/><target ref="phil2_step_4"/>
+  <label kind="synchronisation">p2_right!</label>
+</transition>
+<transition>
+  <source ref="phil2_step_4"/><target ref="phil2_step_5"/>
+  <label kind="synchronisation">p2_left!</label>
+</transition>
+<transition>
+  <source ref="phil2_step_5"/><target ref="phil2_Phil"/>
+</transition>
+</template>
+<template>
+<name>Phil3</name>
+<declaration>
+bool eating = false;
+void think() {
+    eating = false;
+}
+void eat() {
+    eating = true;
+}
+</declaration>
+<location id="phil3_Phil">
+  <name>Phil</name>
+</location>
+<location id="phil3_step_0">
+  <name>L0</name>
+</location>
+<location id="phil3_step_1">
+  <name>L1</name>
+</location>
+<location id="phil3_step_2">
+  <name>L2</name>
+</location>
+<location id="phil3_step_3">
+  <name>L3</name>
+</location>
+<location id="phil3_step_4">
+  <name>L4</name>
+</location>
+<location id="phil3_step_5">
+  <name>L5</name>
+</location>
+<init ref="phil3_Phil"/>
+<transition>
+  <source ref="phil3_Phil"/><target ref="phil3_step_0"/>
+  <label kind="assignment">think()</label>
+</transition>
+<transition>
+  <source ref="phil3_step_0"/><target ref="phil3_step_1"/>
+  <label kind="synchronisation">p3_left!</label>
+</transition>
+<transition>
+  <source ref="phil3_step_1"/><target ref="phil3_step_2"/>
+  <label kind="synchronisation">p3_right!</label>
+</transition>
+<transition>
+  <source ref="phil3_step_2"/><target ref="phil3_step_3"/>
+  <label kind="assignment">eat()</label>
+</transition>
+<transition>
+  <source ref="phil3_step_3"/><target ref="phil3_step_4"/>
+  <label kind="synchronisation">p3_right!</label>
+</transition>
+<transition>
+  <source ref="phil3_step_4"/><target ref="phil3_step_5"/>
+  <label kind="synchronisation">p3_left!</label>
+</transition>
+<transition>
+  <source ref="phil3_step_5"/><target ref="phil3_Phil"/>
+</transition>
+</template>
+<template>
+<name>Phil4</name>
+<declaration>
+bool eating = false;
+void think() {
+    eating = false;
+}
+void eat() {
+    eating = true;
+}
+</declaration>
+<location id="phil4_Phil">
+  <name>Phil</name>
+</location>
+<location id="phil4_step_0">
+  <name>L0</name>
+</location>
+<location id="phil4_step_1">
+  <name>L1</name>
+</location>
+<location id="phil4_step_2">
+  <name>L2</name>
+</location>
+<location id="phil4_step_3">
+  <name>L3</name>
+</location>
+<location id="phil4_step_4">
+  <name>L4</name>
+</location>
+<location id="phil4_step_5">
+  <name>L5</name>
+</location>
+<init ref="phil4_Phil"/>
+<transition>
+  <source ref="phil4_Phil"/><target ref="phil4_step_0"/>
+  <label kind="assignment">think()</label>
+</transition>
+<transition>
+  <source ref="phil4_step_0"/><target ref="phil4_step_1"/>
+  <label kind="synchronisation">p4_left!</label>
+</transition>
+<transition>
+  <source ref="phil4_step_1"/><target ref="phil4_step_2"/>
+  <label kind="synchronisation">p4_right!</label>
+</transition>
+<transition>
+  <source ref="phil4_step_2"/><target ref="phil4_step_3"/>
+  <label kind="assignment">eat()</label>
+</transition>
+<transition>
+  <source ref="phil4_step_3"/><target ref="phil4_step_4"/>
+  <label kind="synchronisation">p4_right!</label>
+</transition>
+<transition>
+  <source ref="phil4_step_4"/><target ref="phil4_step_5"/>
+  <label kind="synchronisation">p4_left!</label>
+</transition>
+<transition>
+  <source ref="phil4_step_5"/><target ref="phil4_Phil"/>
+</transition>
+</template>
+<template>
+<name>Phil5</name>
+<declaration>
+bool eating = false;
+void think() {
+    eating = false;
+}
+void eat() {
+    eating = true;
+}
+</declaration>
+<location id="phil5_Phil">
+  <name>Phil</name>
+</location>
+<location id="phil5_step_0">
+  <name>L0</name>
+</location>
+<location id="phil5_step_1">
+  <name>L1</name>
+</location>
+<location id="phil5_step_2">
+  <name>L2</name>
+</location>
+<location id="phil5_step_3">
+  <name>L3</name>
+</location>
+<location id="phil5_step_4">
+  <name>L4</name>
+</location>
+<location id="phil5_step_5">
+  <name>L5</name>
+</location>
+<init ref="phil5_Phil"/>
+<transition>
+  <source ref="phil5_Phil"/><target ref="phil5_step_0"/>
+  <label kind="assignment">think()</label>
+</transition>
+<transition>
+  <source ref="phil5_step_0"/><target ref="phil5_step_1"/>
+  <label kind="synchronisation">p5_right!</label>
+</transition>
+<transition>
+  <source ref="phil5_step_1"/><target ref="phil5_step_2"/>
+  <label kind="synchronisation">p5_left!</label>
+</transition>
+<transition>
+  <source ref="phil5_step_2"/><target ref="phil5_step_3"/>
+  <label kind="assignment">eat()</label>
+</transition>
+<transition>
+  <source ref="phil5_step_3"/><target ref="phil5_step_4"/>
+  <label kind="synchronisation">p5_left!</label>
+</transition>
+<transition>
+  <source ref="phil5_step_4"/><target ref="phil5_step_5"/>
+  <label kind="synchronisation">p5_right!</label>
+</transition>
+<transition>
+  <source ref="phil5_step_5"/><target ref="phil5_Phil"/>
+</transition>
+</template>
+<template>
+<name>Fork0</name>
+<location id="fork0_Fork">
+  <name>Fork</name>
+</location>
+<location id="fork0_step_0">
+  <name>L0</name>
+</location>
+<location id="fork0_step_1">
+  <name>L1</name>
+</location>
+<location id="fork0_step_2">
+  <name>L2</name>
+</location>
+<location id="fork0_step_3">
+  <name>L3</name>
+</location>
+<init ref="fork0_Fork"/>
+<transition>
+  <source ref="fork0_Fork"/><target ref="fork0_step_0"/>
+  <label kind="synchronisation">p0_left?</label>
+</transition>
+<transition>
+  <source ref="fork0_step_0"/><target ref="fork0_step_1"/>
+  <label kind="synchronisation">p0_left?</label>
+</transition>
+<transition>
+  <source ref="fork0_step_1"/><target ref="fork0_Fork"/>
+</transition>
+<transition>
+  <source ref="fork0_Fork"/><target ref="fork0_step_2"/>
+  <label kind="synchronisation">p5_right?</label>
+</transition>
+<transition>
+  <source ref="fork0_step_2"/><target ref="fork0_step_3"/>
+  <label kind="synchronisation">p5_right?</label>
+</transition>
+<transition>
+  <source ref="fork0_step_3"/><target ref="fork0_Fork"/>
+</transition>
+</template>
+<template>
+<name>Fork1</name>
+<location id="fork1_Fork">
+  <name>Fork</name>
+</location>
+<location id="fork1_step_0">
+  <name>L0</name>
+</location>
+<location id="fork1_step_1">
+  <name>L1</name>
+</location>
+<location id="fork1_step_2">
+  <name>L2</name>
+</location>
+<location id="fork1_step_3">
+  <name>L3</name>
+</location>
+<init ref="fork1_Fork"/>
+<transition>
+  <source ref="fork1_Fork"/><target ref="fork1_step_0"/>
+  <label kind="synchronisation">p1_left?</label>
+</transition>
+<transition>
+  <source ref="fork1_step_0"/><target ref="fork1_step_1"/>
+  <label kind="synchronisation">p1_left?</label>
+</transition>
+<transition>
+  <source ref="fork1_step_1"/><target ref="fork1_Fork"/>
+</transition>
+<transition>
+  <source ref="fork1_Fork"/><target ref="fork1_step_2"/>
+  <label kind="synchronisation">p0_right?</label>
+</transition>
+<transition>
+  <source ref="fork1_step_2"/><target ref="fork1_step_3"/>
+  <label kind="synchronisation">p0_right?</label>
+</transition>
+<transition>
+  <source ref="fork1_step_3"/><target ref="fork1_Fork"/>
+</transition>
+</template>
+<template>
+<name>Fork2</name>
+<location id="fork2_Fork">
+  <name>Fork</name>
+</location>
+<location id="fork2_step_0">
+  <name>L0</name>
+</location>
+<location id="fork2_step_1">
+  <name>L1</name>
+</location>
+<location id="fork2_step_2">
+  <name>L2</name>
+</location>
+<location id="fork2_step_3">
+  <name>L3</name>
+</location>
+<init ref="fork2_Fork"/>
+<transition>
+  <source ref="fork2_Fork"/><target ref="fork2_step_0"/>
+  <label kind="synchronisation">p2_left?</label>
+</transition>
+<transition>
+  <source ref="fork2_step_0"/><target ref="fork2_step_1"/>
+  <label kind="synchronisation">p2_left?</label>
+</transition>
+<transition>
+  <source ref="fork2_step_1"/><target ref="fork2_Fork"/>
+</transition>
+<transition>
+  <source ref="fork2_Fork"/><target ref="fork2_step_2"/>
+  <label kind="synchronisation">p1_right?</label>
+</transition>
+<transition>
+  <source ref="fork2_step_2"/><target ref="fork2_step_3"/>
+  <label kind="synchronisation">p1_right?</label>
+</transition>
+<transition>
+  <source ref="fork2_step_3"/><target ref="fork2_Fork"/>
+</transition>
+</template>
+<template>
+<name>Fork3</name>
+<location id="fork3_Fork">
+  <name>Fork</name>
+</location>
+<location id="fork3_step_0">
+  <name>L0</name>
+</location>
+<location id="fork3_step_1">
+  <name>L1</name>
+</location>
+<location id="fork3_step_2">
+  <name>L2</name>
+</location>
+<location id="fork3_step_3">
+  <name>L3</name>
+</location>
+<init ref="fork3_Fork"/>
+<transition>
+  <source ref="fork3_Fork"/><target ref="fork3_step_0"/>
+  <label kind="synchronisation">p3_left?</label>
+</transition>
+<transition>
+  <source ref="fork3_step_0"/><target ref="fork3_step_1"/>
+  <label kind="synchronisation">p3_left?</label>
+</transition>
+<transition>
+  <source ref="fork3_step_1"/><target ref="fork3_Fork"/>
+</transition>
+<transition>
+  <source ref="fork3_Fork"/><target ref="fork3_step_2"/>
+  <label kind="synchronisation">p2_right?</label>
+</transition>
+<transition>
+  <source ref="fork3_step_2"/><target ref="fork3_step_3"/>
+  <label kind="synchronisation">p2_right?</label>
+</transition>
+<transition>
+  <source ref="fork3_step_3"/><target ref="fork3_Fork"/>
+</transition>
+</template>
+<template>
+<name>Fork4</name>
+<location id="fork4_Fork">
+  <name>Fork</name>
+</location>
+<location id="fork4_step_0">
+  <name>L0</name>
+</location>
+<location id="fork4_step_1">
+  <name>L1</name>
+</location>
+<location id="fork4_step_2">
+  <name>L2</name>
+</location>
+<location id="fork4_step_3">
+  <name>L3</name>
+</location>
+<init ref="fork4_Fork"/>
+<transition>
+  <source ref="fork4_Fork"/><target ref="fork4_step_0"/>
+  <label kind="synchronisation">p4_left?</label>
+</transition>
+<transition>
+  <source ref="fork4_step_0"/><target ref="fork4_step_1"/>
+  <label kind="synchronisation">p4_left?</label>
+</transition>
+<transition>
+  <source ref="fork4_step_1"/><target ref="fork4_Fork"/>
+</transition>
+<transition>
+  <source ref="fork4_Fork"/><target ref="fork4_step_2"/>
+  <label kind="synchronisation">p3_right?</label>
+</transition>
+<transition>
+  <source ref="fork4_step_2"/><target ref="fork4_step_3"/>
+  <label kind="synchronisation">p3_right?</label>
+</transition>
+<transition>
+  <source ref="fork4_step_3"/><target ref="fork4_Fork"/>
+</transition>
+</template>
+<template>
+<name>Fork5</name>
+<location id="fork5_Fork">
+  <name>Fork</name>
+</location>
+<location id="fork5_step_0">
+  <name>L0</name>
+</location>
+<location id="fork5_step_1">
+  <name>L1</name>
+</location>
+<location id="fork5_step_2">
+  <name>L2</name>
+</location>
+<location id="fork5_step_3">
+  <name>L3</name>
+</location>
+<init ref="fork5_Fork"/>
+<transition>
+  <source ref="fork5_Fork"/><target ref="fork5_step_0"/>
+  <label kind="synchronisation">p5_left?</label>
+</transition>
+<transition>
+  <source ref="fork5_step_0"/><target ref="fork5_step_1"/>
+  <label kind="synchronisation">p5_left?</label>
+</transition>
+<transition>
+  <source ref="fork5_step_1"/><target ref="fork5_Fork"/>
+</transition>
+<transition>
+  <source ref="fork5_Fork"/><target ref="fork5_step_2"/>
+  <label kind="synchronisation">p4_right?</label>
+</transition>
+<transition>
+  <source ref="fork5_step_2"/><target ref="fork5_step_3"/>
+  <label kind="synchronisation">p4_right?</label>
+</transition>
+<transition>
+  <source ref="fork5_step_3"/><target ref="fork5_Fork"/>
+</transition>
+</template>
+<system>
+phil0 = Phil0();
+phil1 = Phil1();
+phil2 = Phil2();
+phil3 = Phil3();
+phil4 = Phil4();
+phil5 = Phil5();
+fork0 = Fork0();
+fork1 = Fork1();
+fork2 = Fork2();
+fork3 = Fork3();
+fork4 = Fork4();
+fork5 = Fork5();
+system phil0, phil1, phil2, phil3, phil4, phil5, fork0, fork1, fork2, fork3, fork4, fork5;
+</system>
+</nta>

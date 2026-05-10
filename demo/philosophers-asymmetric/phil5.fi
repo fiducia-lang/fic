@@ -1,0 +1,20 @@
+// Philosopher 5 — uses fork5 (left) and fork0 (right).
+//
+// Asymmetric strategy: pick RIGHT first, then LEFT. This is the
+// "right-handed philosopher" of Hoare §2.5.4, the deadlock-free
+// fix. With one philosopher inverted, the circular-wait
+// dependency cycle is broken: there is always at least one fork
+// that no philosopher is waiting on.
+
+bool eating;
+
+Events:
+    Event think: eating = false; end
+    Event eat:   eating = true;  end
+
+Process:
+    Phil() = think
+          -> p5_right!pick -> p5_left!pick
+          -> eat
+          -> p5_left!put   -> p5_right!put
+          -> Phil();

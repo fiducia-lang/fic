@@ -1,0 +1,15 @@
+// Philosopher 1 — uses fork1 (left) and fork2 (right).
+// Symmetric: pick LEFT then RIGHT. See phil0.fi for the full shape.
+
+bool eating;
+
+Events:
+    Event think: eating = false; end
+    Event eat:   eating = true;  end
+
+Process:
+    Phil() = think
+          -> p1_left!pick  -> p1_right!pick
+          -> eat
+          -> p1_right!put  -> p1_left!put
+          -> Phil();

@@ -189,13 +189,20 @@ fn param_list<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
 
 /// Parse a guard expression: `ident` or `'!' ident`.
 ///
-/// Accepts the syntax for validation but produces a unit [`LExpr`]
-/// placeholder — variable-name information is discarded until the full
-/// logical-expression grammar lands.
+/// Retains the identifier and the negation flag so downstream passes
+/// (notably the UPPAAL emit) can lower `[var]` / `[!var]` to a real
+/// boolean guard. The wider logical-expression grammar (conjunctions,
+/// comparisons) lands with #105.
 fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
     alt((
-        preceded(('!', ws), identifier).value(LExpr),
-        identifier.value(LExpr),
+        preceded(('!', ws), identifier).map(|name| LExpr::Var {
+            name,
+            negated: true,
+        }),
+        identifier.map(|name| LExpr::Var {
+            name,
+            negated: false,
+        }),
     ))
     .parse_next(input)
 }

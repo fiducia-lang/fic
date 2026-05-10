@@ -39,10 +39,24 @@ pub struct AExpr; // using struct to make rustc happy, replace with enum when re
                       /// binary operation, example `x + 1`
                   } */
 
-/// Logical/relational expression. Placeholder until the grammar lands.
-// TODO: define LExpr
+/// Logical/relational expression.
+///
+/// Currently only the two minimal forms `var` and `!var` are
+/// supported — the rest of the logical grammar (conjunction, disjunction,
+/// comparisons) is part of the wider expression task and is intentionally
+/// deferred. Even so, the variable name is retained so downstream passes
+/// can refer to the guarded variable; this is needed by the UPPAAL emit
+/// to produce `var == true` / `var == false` guards.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct LExpr;
+pub enum LExpr {
+    /// `var` (`negated == false`) or `!var` (`negated == true`).
+    Var {
+        /// Identifier of the guarded variable.
+        name: String,
+        /// `true` when the use site was `[!var]`.
+        negated: bool,
+    },
+}
 
 /// Boolean expression.
 ///

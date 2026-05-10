@@ -41,7 +41,8 @@ pub fn lower(fiducia: &Fiducia) -> Nta {
         if let Declaration::ProtectionDomain(pd) = decl {
             let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
             let template = lower_pd(pd, program);
-            nta.instances.push(format!("{} = {}();", pd.name, template.name));
+            nta.instances
+                .push(format!("{} = {}();", pd.name, template.name));
             nta.system_processes.push(pd.name.clone());
             nta.templates.push(template);
         }

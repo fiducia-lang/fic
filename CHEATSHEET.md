@@ -116,6 +116,11 @@ fic path/to/project/ --emit=ir -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
+# Emit a UPPAAL timed-automata model (.xml) plus a sibling query
+# file (.q) containing `A[] not deadlock`, then verify with verifyta:
+fic path/to/project/ --emit=uppaal -o path/to/project/system.xml
+verifyta path/to/project/system.xml path/to/project/system.q
+
 # Generate a bootable Microkit image (not yet implemented)
 fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
 

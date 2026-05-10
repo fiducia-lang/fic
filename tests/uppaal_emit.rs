@@ -52,9 +52,7 @@ fn run_emit_uppaal(demo: &Path, out_xml: &Path) -> String {
 /// Common snapshot harness for one philosophers variant.
 fn snapshot_check(demo_subdir: &str, expected_filename: &str) {
     let demo = manifest_dir().join("demo").join(demo_subdir);
-    let expected = manifest_dir()
-        .join("tests/uppaal")
-        .join(expected_filename);
+    let expected = manifest_dir().join("tests/uppaal").join(expected_filename);
     let out = env::temp_dir().join(format!("fic-uppaal-{demo_subdir}.xml"));
 
     run_emit_uppaal(&demo, &out);
@@ -62,7 +60,10 @@ fn snapshot_check(demo_subdir: &str, expected_filename: &str) {
 
     if env::var_os("UPDATE_EXPECTED").is_some() {
         fs::write(&expected, &generated).expect("write expected snapshot");
-        eprintln!("UPDATE_EXPECTED=1 set — wrote new snapshot to {}", expected.display());
+        eprintln!(
+            "UPDATE_EXPECTED=1 set — wrote new snapshot to {}",
+            expected.display()
+        );
         return;
     }
 

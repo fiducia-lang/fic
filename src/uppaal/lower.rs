@@ -13,9 +13,14 @@
 //! - Process algebra (`Skip` / `Div` / `Prefix` / `Seq` / `Choice` /
 //!   `Guard` / `ProcessRef`) → location/transition graph
 
+use std::collections::HashMap;
+
+use crate::parser::ast::PdProgram;
+use crate::parser::event::{CommEvent, CommKind, Event};
+use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::{ChannelDecl, Declaration, Fiducia, ProtectionDomainDecl};
 
-use super::ir::{Location, Nta, Template};
+use super::ir::{Location, Nta, Template, Transition};
 
 /// Lower a validated Fiducia project to a UPPAAL NTA.
 pub fn lower(fiducia: &Fiducia) -> Nta {
@@ -28,11 +33,14 @@ pub fn lower(fiducia: &Fiducia) -> Nta {
         }
     }
 
-    // Pass 2: PDs → templates (skeletons; the per-PD Process: bodies
-    // are filled in by subsequent commits).
+    // Pass 2: PDs → templates.
     for decl in &fiducia.system.declarations {
         if let Declaration::ProtectionDomain(pd) = decl {
-            lower_pd_skeleton(&mut nta, pd);
+            let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
+            let template = lower_pd(pd, program);
+            nta.instances.push(format!("{} = {}();", pd.name, template.name));
+            nta.system_processes.push(pd.name.clone());
+            nta.templates.push(template);
         }
     }
 
@@ -60,26 +68,225 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl) {
     }
 }
 
-/// Add a template skeleton (single initial location, no transitions
-/// yet) for one Fiducia `ProtectionDomain` plus the `<system>` lines
-/// that instantiate it.
-fn lower_pd_skeleton(nta: &mut Nta, pd: &ProtectionDomainDecl) {
+/// Lower one Fiducia `ProtectionDomain` into a UPPAAL template,
+/// walking the matching `Process:` declarations to populate locations
+/// and transitions.
+fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template {
     let template_name = upper_camel(&pd.name);
-    let init_id = format!("{}_init", pd.name);
+    let mut builder = TemplateBuilder::new(template_name, &pd.name);
 
-    nta.templates.push(Template {
-        name: template_name.clone(),
-        declarations: Vec::new(),
-        locations: vec![Location {
-            id: init_id.clone(),
+    let processes: &[ProcessDecl] = match program {
+        Some(p) => &p.program.processes,
+        None => &[],
+    };
+
+    // First pass: register a head location for every named process so
+    // that ProcessRef edges can refer to it.
+    for decl in processes {
+        let head_id = format!("{}_{}", pd.name, decl.name);
+        builder.locations.push(Location {
+            id: head_id.clone(),
+            name: decl.name.clone(),
+        });
+        builder.process_heads.insert(decl.name.clone(), head_id);
+    }
+
+    // Second pass: walk each body from its head.
+    for decl in processes {
+        let head = builder.process_heads[&decl.name].clone();
+        builder.walk(&head, &decl.body);
+    }
+
+    // The template's initial location is the head of the first
+    // declared process (convention: each PD has one entry process).
+    // If the PD has no Process: section, use a stub Init location so
+    // the template still loads in UPPAAL.
+    let init = if let Some(first) = processes.first() {
+        builder.process_heads[&first.name].clone()
+    } else {
+        let id = format!("{}_init", pd.name);
+        builder.locations.push(Location {
+            id: id.clone(),
             name: "Init".to_string(),
-        }],
-        init: init_id,
-        transitions: Vec::new(),
-    });
-    nta.instances
-        .push(format!("{} = {}();", pd.name, template_name));
-    nta.system_processes.push(pd.name.clone());
+        });
+        id
+    };
+
+    Template {
+        name: builder.template_name,
+        declarations: builder.declarations,
+        locations: builder.locations,
+        init,
+        transitions: builder.transitions,
+    }
+}
+
+/// Outcome of walking a sub-process from a given location.
+#[derive(Debug, Clone)]
+enum WalkResult {
+    /// Walk fell through to a tail location (e.g. after a `Prefix`,
+    /// or a `Skip` that just stays at the current location).
+    Ended(String),
+    /// Walk transferred control via a `ProcessRef` — there is no
+    /// continuation in the local sub-graph.
+    Returned,
+    /// Walk entered a `Div` divergence loop — no continuation.
+    Diverged,
+}
+
+struct TemplateBuilder<'a> {
+    template_name: String,
+    pd_name: &'a str,
+    declarations: Vec<String>,
+    locations: Vec<Location>,
+    transitions: Vec<Transition>,
+    process_heads: HashMap<String, String>,
+    div_loc_id: Option<String>,
+    counter: u32,
+}
+
+impl<'a> TemplateBuilder<'a> {
+    fn new(template_name: String, pd_name: &'a str) -> Self {
+        Self {
+            template_name,
+            pd_name,
+            declarations: Vec::new(),
+            locations: Vec::new(),
+            transitions: Vec::new(),
+            process_heads: HashMap::new(),
+            div_loc_id: None,
+            counter: 0,
+        }
+    }
+
+    /// Reserve a fresh, deterministic location id (deterministic so
+    /// snapshot tests are stable across runs).
+    fn fresh_id(&mut self, hint: &str) -> String {
+        let id = format!("{}_{}_{}", self.pd_name, hint, self.counter);
+        self.counter += 1;
+        id
+    }
+
+    /// Lazily create the (single) `Div` location for this template
+    /// and return its id.
+    fn ensure_div(&mut self) -> String {
+        if let Some(id) = &self.div_loc_id {
+            return id.clone();
+        }
+        let id = format!("{}_div", self.pd_name);
+        self.locations.push(Location {
+            id: id.clone(),
+            name: "Div".to_string(),
+        });
+        // Self-loop: divergence is exactly the inability to make
+        // observable progress.
+        self.transitions.push(Transition {
+            source: id.clone(),
+            target: id.clone(),
+            ..Transition::default()
+        });
+        self.div_loc_id = Some(id.clone());
+        id
+    }
+
+    fn add_step(&mut self) -> String {
+        let id = self.fresh_id("step");
+        self.locations.push(Location {
+            id: id.clone(),
+            name: format!("L{}", self.counter - 1),
+        });
+        id
+    }
+
+    /// Walk one process expression, threading a "current location"
+    /// and returning where execution lands.
+    fn walk(&mut self, current: &str, p: &Process) -> WalkResult {
+        match p {
+            Process::Skip => WalkResult::Ended(current.to_string()),
+            Process::Div => {
+                let div = self.ensure_div();
+                self.transitions.push(Transition {
+                    source: current.to_string(),
+                    target: div,
+                    ..Transition::default()
+                });
+                WalkResult::Diverged
+            }
+            Process::Prefix(event, rest) => {
+                let next = self.add_step();
+                let (sync, update) = lower_event(event);
+                self.transitions.push(Transition {
+                    source: current.to_string(),
+                    target: next.clone(),
+                    guard: None,
+                    sync,
+                    update,
+                });
+                self.walk(&next, rest)
+            }
+            Process::Seq(parts) => {
+                let mut cur = current.to_string();
+                for piece in parts {
+                    match self.walk(&cur, piece) {
+                        WalkResult::Ended(next) => cur = next,
+                        non_falling => return non_falling,
+                    }
+                }
+                WalkResult::Ended(cur)
+            }
+            Process::ProcessRef { name, .. } => {
+                if let Some(head) = self.process_heads.get(name).cloned() {
+                    self.transitions.push(Transition {
+                        source: current.to_string(),
+                        target: head,
+                        ..Transition::default()
+                    });
+                    WalkResult::Returned
+                } else {
+                    // Unknown process name — emit a divergence so the
+                    // model is still well-formed; validation should
+                    // have caught this earlier.
+                    let div = self.ensure_div();
+                    self.transitions.push(Transition {
+                        source: current.to_string(),
+                        target: div,
+                        ..Transition::default()
+                    });
+                    WalkResult::Diverged
+                }
+            }
+            // Choice / Guard land in the next commit.
+            Process::Choice { .. } | Process::Guard(..) => {
+                WalkResult::Ended(current.to_string())
+            }
+        }
+    }
+}
+
+/// Lower one event use-site to its UPPAAL transition labels:
+/// `(synchronisation, update)`.
+fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
+    match event {
+        Event::CMEvent(CommEvent {
+            channel,
+            kind: CommKind::Send { .. },
+        }) => (Some(format!("{channel}!")), None),
+        Event::CMEvent(CommEvent {
+            channel,
+            kind: CommKind::Recv { .. },
+        }) => (Some(format!("{channel}?")), None),
+        Event::CPEvent { .. } => {
+            // Computation events become tau edges for now; the
+            // function-style update body lands with the events-as-
+            // functions commit.
+            (None, None)
+        }
+        Event::IRQEvent { .. } => {
+            // Not exercised by either philosophers variant; the
+            // counter encoding lands alongside buffered channels.
+            (None, None)
+        }
+    }
 }
 
 /// Map a `snake_case` identifier to `UpperCamelCase` for a UPPAAL

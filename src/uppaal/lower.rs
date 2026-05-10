@@ -17,6 +17,7 @@ use std::collections::HashMap;
 
 use crate::parser::ast::PdProgram;
 use crate::parser::event::{CommEvent, CommKind, Event};
+use crate::parser::expr::LExpr;
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::{ChannelDecl, Declaration, Fiducia, ProtectionDomainDecl};
 
@@ -94,7 +95,7 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
     // Second pass: walk each body from its head.
     for decl in processes {
         let head = builder.process_heads[&decl.name].clone();
-        builder.walk(&head, &decl.body);
+        builder.walk(&head, &decl.body, None);
     }
 
     // The template's initial location is the head of the first
@@ -199,8 +200,8 @@ impl<'a> TemplateBuilder<'a> {
     }
 
     /// Walk one process expression, threading a "current location"
-    /// and returning where execution lands.
-    fn walk(&mut self, current: &str, p: &Process) -> WalkResult {
+    /// and an optional pending guard onto the next emitted edge.
+    fn walk(&mut self, current: &str, p: &Process, pending: Option<String>) -> WalkResult {
         match p {
             Process::Skip => WalkResult::Ended(current.to_string()),
             Process::Div => {
@@ -208,6 +209,7 @@ impl<'a> TemplateBuilder<'a> {
                 self.transitions.push(Transition {
                     source: current.to_string(),
                     target: div,
+                    guard: pending,
                     ..Transition::default()
                 });
                 WalkResult::Diverged
@@ -218,16 +220,17 @@ impl<'a> TemplateBuilder<'a> {
                 self.transitions.push(Transition {
                     source: current.to_string(),
                     target: next.clone(),
-                    guard: None,
+                    guard: pending,
                     sync,
                     update,
                 });
-                self.walk(&next, rest)
+                self.walk(&next, rest, None)
             }
             Process::Seq(parts) => {
                 let mut cur = current.to_string();
+                let mut pending = pending;
                 for piece in parts {
-                    match self.walk(&cur, piece) {
+                    match self.walk(&cur, piece, pending.take()) {
                         WalkResult::Ended(next) => cur = next,
                         non_falling => return non_falling,
                     }
@@ -239,6 +242,7 @@ impl<'a> TemplateBuilder<'a> {
                     self.transitions.push(Transition {
                         source: current.to_string(),
                         target: head,
+                        guard: pending,
                         ..Transition::default()
                     });
                     WalkResult::Returned
@@ -250,16 +254,87 @@ impl<'a> TemplateBuilder<'a> {
                     self.transitions.push(Transition {
                         source: current.to_string(),
                         target: div,
+                        guard: pending,
                         ..Transition::default()
                     });
                     WalkResult::Diverged
                 }
             }
-            // Choice / Guard land in the next commit.
-            Process::Choice { .. } | Process::Guard(..) => {
-                WalkResult::Ended(current.to_string())
+            Process::Choice { branches, default } => {
+                for b in branches {
+                    self.walk(current, b, pending.clone());
+                }
+                if let Some(d) = default {
+                    let neg = default_guard(branches);
+                    let combined = combine_guards(pending, neg);
+                    self.walk(current, d, combined);
+                }
+                // Branches generally end via ProcessRef back to a head
+                // location (the philosophers shape) or via Skip on a
+                // dead-end leaf. There is no single "post-Choice"
+                // location to fall through to — callers in `Seq` will
+                // hit `Returned` and stop.
+                WalkResult::Returned
+            }
+            Process::Guard(lexpr, inner) => {
+                let g = lexpr_to_guard(lexpr);
+                let combined = combine_guards(pending, Some(g));
+                self.walk(current, inner, combined)
             }
         }
+    }
+}
+
+/// Combine two optional guards with logical AND.
+fn combine_guards(a: Option<String>, b: Option<String>) -> Option<String> {
+    match (a, b) {
+        (None, None) => None,
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (Some(a), Some(b)) => Some(format!("({a}) && ({b})")),
+    }
+}
+
+/// Translate an `LExpr` (currently a single `[var]` / `[!var]`) into
+/// a UPPAAL guard expression.
+fn lexpr_to_guard(lexpr: &LExpr) -> String {
+    match lexpr {
+        LExpr::Var { name, negated } => {
+            if *negated {
+                format!("{name} == false")
+            } else {
+                format!("{name} == true")
+            }
+        }
+    }
+}
+
+/// Compute the "default" guard for a `Choice`: the negation of the
+/// disjunction of each branch's head guard. Returns `None` if the
+/// resulting guard is the trivial `true` (no branches), or
+/// `Some("false".into())` (or equivalent) if any branch has no head
+/// guard (since an unguarded branch is always enabled, making the
+/// default unreachable).
+fn default_guard(branches: &[Process]) -> Option<String> {
+    let mut guards: Vec<String> = Vec::new();
+    for b in branches {
+        match head_guard(b) {
+            Some(g) => guards.push(g),
+            None => return Some("false".to_string()),
+        }
+    }
+    if guards.is_empty() {
+        None
+    } else {
+        Some(format!("!({})", guards.join(" || ")))
+    }
+}
+
+/// Extract the head guard of a process (the guard that gates entering
+/// it), or `None` if the process is unguarded at its head.
+fn head_guard(p: &Process) -> Option<String> {
+    match p {
+        Process::Guard(lexpr, _) => Some(lexpr_to_guard(lexpr)),
+        _ => None,
     }
 }
 

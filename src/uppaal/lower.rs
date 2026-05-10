@@ -16,9 +16,11 @@
 use std::collections::HashMap;
 
 use crate::parser::ast::PdProgram;
-use crate::parser::event::{CommEvent, CommKind, Event};
-use crate::parser::expr::LExpr;
+use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event};
+use crate::parser::expr::{BExpr, Expr, LExpr};
 use crate::parser::process::{Process, ProcessDecl};
+use crate::parser::statement::{Statement, VarDecl};
+use crate::parser::types::{PrimitiveType, Type};
 use crate::parser::{ChannelDecl, Declaration, Fiducia, ProtectionDomainDecl};
 
 use super::ir::{Location, Nta, Template, Transition};
@@ -80,6 +82,32 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
         Some(p) => &p.program.processes,
         None => &[],
     };
+    let vars: &[VarDecl] = match program {
+        Some(p) => &p.program.vars,
+        None => &[],
+    };
+    let events: &[CompEventDecl] = match program {
+        Some(p) => &p.program.events,
+        None => &[],
+    };
+
+    // Top-level vars become template-local declarations with a default
+    // initialiser (UPPAAL bools default to false; ints to 0).
+    for v in vars {
+        builder.declarations.push(format!(
+            "{} {} = {};",
+            uppaal_type(&v.type_name),
+            v.var_name,
+            uppaal_default(&v.type_name)
+        ));
+    }
+
+    // Computation events become template-local functions; transitions
+    // that fire the event carry update label `name();` (see
+    // `lower_event`). Body statements translate per `translate_stmt`.
+    for ev in events {
+        builder.declarations.push(translate_event_function(ev));
+    }
 
     // First pass: register a head location for every named process so
     // that ProcessRef edges can refer to it.
@@ -350,17 +378,72 @@ fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
             channel,
             kind: CommKind::Recv { .. },
         }) => (Some(format!("{channel}?")), None),
-        Event::CPEvent { .. } => {
-            // Computation events become tau edges for now; the
-            // function-style update body lands with the events-as-
-            // functions commit.
-            (None, None)
+        Event::CPEvent { name, .. } => {
+            // Computation events translate to a call into the
+            // template-local function declared from the matching
+            // CompEventDecl. The function body carries the assignments
+            // from the Fiducia event body. UPPAAL assignment labels
+            // are expressions (not statements), so no trailing `;`.
+            (None, Some(format!("{name}()")))
         }
         Event::IRQEvent { .. } => {
             // Not exercised by either philosophers variant; the
             // counter encoding lands alongside buffered channels.
             (None, None)
         }
+    }
+}
+
+/// Translate one `Events:` declaration into a template-local UPPAAL
+/// function. Pure assignments (`var = true|false;`) translate
+/// directly; opaque statements (external calls, Decl statements)
+/// land as comments inside the function body so the algebra still
+/// records that the event fired but UPPAAL exhibits no semantic
+/// effect.
+fn translate_event_function(ev: &CompEventDecl) -> String {
+    let mut body = String::new();
+    for stmt in &ev.body {
+        body.push_str("    ");
+        body.push_str(&translate_stmt(stmt));
+        body.push('\n');
+    }
+    format!("void {}() {{\n{}}}", ev.name, body)
+}
+
+fn translate_stmt(s: &Statement) -> String {
+    match s {
+        Statement::Decl(d) => format!("{} {};", uppaal_type(&d.type_name), d.var_name),
+        Statement::Assign(a) => format!("{} = {};", a.var_name, translate_expr(&a.rhs)),
+        Statement::Call(c) => format!("// {}.{}();", c.alias, c.fn_name),
+    }
+}
+
+fn translate_expr(e: &Expr) -> String {
+    match e {
+        Expr::Bool(BExpr::Lit(true)) => "true".to_string(),
+        Expr::Bool(BExpr::Lit(false)) => "false".to_string(),
+        Expr::Call(c) => format!("/* {}.{}() */ 0", c.alias, c.fn_name),
+        Expr::Arith(_) | Expr::Logic(_) => "/* unsupported expression */ 0".to_string(),
+    }
+}
+
+/// Map a Fiducia type to a UPPAAL scalar type. UPPAAL has only
+/// `bool` and `int` (with optional ranges), so all integer widths
+/// collapse to `int`.
+fn uppaal_type(t: &Type) -> &'static str {
+    match t {
+        Type::Primitive(PrimitiveType::Bool) => "bool",
+        Type::Primitive(_) | Type::Pointer(_) | Type::Struct(_) => "int",
+    }
+}
+
+/// Default initialiser for a Fiducia type when emitting a UPPAAL
+/// global / template-local variable. `bool` → `false`; everything
+/// else → `0`.
+fn uppaal_default(t: &Type) -> &'static str {
+    match t {
+        Type::Primitive(PrimitiveType::Bool) => "false",
+        _ => "0",
     }
 }
 

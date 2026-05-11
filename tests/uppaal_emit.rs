@@ -49,36 +49,55 @@ fn run_emit_uppaal(demo: &Path, out_xml: &Path) -> String {
     stderr
 }
 
-/// Common snapshot harness for one philosophers variant.
-fn snapshot_check(demo_subdir: &str, expected_filename: &str) {
+/// Common snapshot harness for one philosophers variant. Asserts the
+/// generated `.xml` *and* its sibling `.q` query file are byte-equal
+/// to committed snapshots under `tests/uppaal/`.
+fn snapshot_check(demo_subdir: &str, expected_xml: &str, expected_q: &str) {
     let demo = manifest_dir().join("demo").join(demo_subdir);
-    let expected = manifest_dir().join("tests/uppaal").join(expected_filename);
-    let out = env::temp_dir().join(format!("fic-uppaal-{demo_subdir}.xml"));
+    let exp_xml = manifest_dir().join("tests/uppaal").join(expected_xml);
+    let exp_q = manifest_dir().join("tests/uppaal").join(expected_q);
+    let out_xml = env::temp_dir().join(format!("fic-uppaal-{demo_subdir}.xml"));
+    let out_q = out_xml.with_extension("q");
 
-    run_emit_uppaal(&demo, &out);
-    let generated = fs::read_to_string(&out).expect("read generated XML");
+    run_emit_uppaal(&demo, &out_xml);
+    let gen_xml = fs::read_to_string(&out_xml).expect("read generated XML");
+    let gen_q = fs::read_to_string(&out_q).expect("read generated query file");
 
     if env::var_os("UPDATE_EXPECTED").is_some() {
-        fs::write(&expected, &generated).expect("write expected snapshot");
+        fs::write(&exp_xml, &gen_xml).expect("write expected XML snapshot");
+        fs::write(&exp_q, &gen_q).expect("write expected query snapshot");
         eprintln!(
-            "UPDATE_EXPECTED=1 set — wrote new snapshot to {}",
-            expected.display()
+            "UPDATE_EXPECTED=1 set — wrote new snapshots to {} and {}",
+            exp_xml.display(),
+            exp_q.display()
         );
         return;
     }
 
-    let want = fs::read_to_string(&expected)
-        .unwrap_or_else(|err| panic!("read expected {}: {err}", expected.display()));
+    let want_xml = fs::read_to_string(&exp_xml)
+        .unwrap_or_else(|err| panic!("read expected {}: {err}", exp_xml.display()));
     assert_eq!(
-        generated, want,
-        "snapshot mismatch for {demo_subdir} — \
+        gen_xml, want_xml,
+        "XML snapshot mismatch for {demo_subdir} — \
+         set UPDATE_EXPECTED=1 to refresh after intentional changes"
+    );
+
+    let want_q = fs::read_to_string(&exp_q)
+        .unwrap_or_else(|err| panic!("read expected {}: {err}", exp_q.display()));
+    assert_eq!(
+        gen_q, want_q,
+        "query snapshot mismatch for {demo_subdir} — \
          set UPDATE_EXPECTED=1 to refresh after intentional changes"
     );
 }
 
 #[test]
 fn test_philosophers_uppaal_snapshot() {
-    snapshot_check("philosophers", "philosophers.expected.xml");
+    snapshot_check(
+        "philosophers",
+        "philosophers.expected.xml",
+        "philosophers.expected.q",
+    );
 }
 
 #[test]
@@ -86,6 +105,7 @@ fn test_philosophers_asymmetric_uppaal_snapshot() {
     snapshot_check(
         "philosophers-asymmetric",
         "philosophers-asymmetric.expected.xml",
+        "philosophers-asymmetric.expected.q",
     );
 }
 

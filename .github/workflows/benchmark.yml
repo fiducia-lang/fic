@@ -78,12 +78,23 @@ jobs:
       - name: Save main baseline
         run: |
           git checkout main
+          # Capture main's criterion output so we can extract main-side
+          # times and peak-heap numbers for the side-by-side comparison.
           nix develop --command bash -c '
             export GCC="$CC"
             export CC_x86_64_unknown_linux_gnu=cc
             cargo bench --bench benchmark -- --save-baseline main
+          ' 2>&1 | tee bench_main.txt
+          # Clean-release build time on main, for the side-by-side build
+          # time row.
+          nix develop --command cargo clean
+          MAIN_START=$(date +%s)
+          nix develop --command bash -c '
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo build --release
           '
-          # cargo bench may rewrite Cargo.lock during dependency
+          echo "MAIN_BUILD_SECS=$(( $(date +%s) - MAIN_START ))" >> $GITHUB_ENV
+          # cargo bench / build may rewrite Cargo.lock during dependency
           # resolution; discard those changes so `git checkout -` can
           # return to the PR branch cleanly.
           git restore Cargo.lock
@@ -116,48 +127,102 @@ jobs:
           cat > /tmp/parse.py << 'PYEOF'
           import re, sys, os
 
-          text = open(sys.argv[1]).read()
-          build_secs = sys.argv[2]
+          pr_text   = open(sys.argv[1]).read()
+          main_text = open(sys.argv[2]).read()
+          pr_build_secs   = int(sys.argv[3])
+          main_build_secs = int(sys.argv[4])
 
-          # Heap from our println! lines
-          heap = {}
-          for m in re.finditer(r'checkpoint (\w+)\s+peak heap: \d+ bytes \(([\d.]+ \w+)\)', text):
-              heap[m.group(1)] = m.group(2)
+          # ---------------------------------------------------------------
+          # Parse one criterion-output blob.
+          # ---------------------------------------------------------------
+          def extract(text):
+              heap = {}
+              # Peak heap is printed by our println!() in the bench harness.
+              for m in re.finditer(
+                  r'checkpoint (\w+)\s+peak heap: (\d+) bytes \(([\d.]+) (\w+)\)',
+                  text,
+              ):
+                  heap[m.group(1)] = {
+                      "bytes":   int(m.group(2)),
+                      "pretty":  f"{m.group(3)} {m.group(4)}",
+                  }
 
-          # Median time from criterion [low median high]
-          timing = {}
-          for m in re.finditer(
-              r'checkpoint: (\w+) \(datadiode\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]s)',
-              text,
-          ):
-              timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
+              timing = {}
+              # Median time from criterion's [low median high] line.
+              for m in re.finditer(
+                  r'checkpoint: (\w+) \(datadiode\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]s)',
+                  text,
+              ):
+                  timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
+              return timing, heap
 
-          # Median change percentage
+          # Criterion's `--baseline main` line is the canonical source of
+          # the *time* delta (covers the per-sample variance correctly).
           change = {}
           for m in re.finditer(
               r'checkpoint: (\w+) \(datadiode\).*?change:\s+\[\S+ (\S+) \S+\]',
-              text,
+              pr_text,
               re.DOTALL,
           ):
               change[m.group(1)] = m.group(2)
 
+          pr_timing,   pr_heap   = extract(pr_text)
+          main_timing, main_heap = extract(main_text)
+
+          # ---------------------------------------------------------------
+          # Pretty-print a heap delta as a signed percentage.
+          # ---------------------------------------------------------------
+          def heap_delta(key):
+              if key not in pr_heap or key not in main_heap:
+                  return "—"
+              before = main_heap[key]["bytes"]
+              after  = pr_heap[key]["bytes"]
+              if before == 0:
+                  return "—"
+              pct = (after - before) / before * 100
+              return f"{pct:+.2f}%"
+
+          def build_delta(before, after):
+              if before == 0:
+                  return "—"
+              pct = (after - before) / before * 100
+              return f"{pct:+.2f}%"
+
+          rows = [
+              ("parse",     "rawast"),
+              ("validate",  "ast"),
+              ("typecheck", "typecheck"),
+              ("image",     "img"),
+          ]
+
           run_url = os.environ.get("RUN_URL", "")
-          rows = [("parse", "rawast"), ("validate", "ast"), ("typecheck", "typecheck"), ("image", "img")]
 
-          table  = "| Checkpoint | Time | Change | Peak heap |\n"
-          table += "| ---------- | ---- | ------ | --------- |\n"
+          # Side-by-side table covering time and peak heap.
+          tbl  = "| Checkpoint | Time (main → PR) | Time Δ | Peak heap (main → PR) | Heap Δ |\n"
+          tbl += "| ---------- | ---------------- | ------ | --------------------- | ------ |\n"
           for label, key in rows:
-              t = timing.get(key, "—")
-              c = change.get(key, "—")
-              h = heap.get(key, "—")
-              table += f"| {label} | {t} | {c} | {h} |\n"
+              t_main = main_timing.get(key, "—")
+              t_pr   = pr_timing.get(key,   "—")
+              t_delta = change.get(key, "—")
+              h_main = main_heap.get(key, {}).get("pretty", "—")
+              h_pr   = pr_heap.get(key,   {}).get("pretty", "—")
+              h_delta = heap_delta(key)
+              tbl += f"| {label} | {t_main} → {t_pr} | {t_delta} | {h_main} → {h_pr} | {h_delta} |\n"
 
-          print(f"## Benchmark Results\n")
+          # Build time row.
+          build_tbl  = "| Metric | main | PR | Δ |\n"
+          build_tbl += "| ------ | ---- | -- | - |\n"
+          build_tbl += f"| Clean release build | {main_build_secs}s | {pr_build_secs}s | {build_delta(main_build_secs, pr_build_secs)} |\n"
+
+          print("## Benchmark Results\n")
           print(f"> `ubuntu-latest` (Linux x86-64) · [workflow run]({run_url})\n")
-          print(f"**Build time (clean release):** {build_secs}s\n")
-          print(table)
+          print(build_tbl)
+          print(tbl)
           PYEOF
 
-          python3 /tmp/parse.py bench_output.txt "$BUILD_SECS" > /tmp/comment.md
+          python3 /tmp/parse.py \
+              bench_output.txt bench_main.txt \
+              "$BUILD_SECS" "$MAIN_BUILD_SECS" \
+              > /tmp/comment.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md

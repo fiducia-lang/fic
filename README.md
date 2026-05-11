@@ -92,6 +92,25 @@ fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o out
 fic --help
 ```
 
+## Language Reference
+
+The Fiducia Language Reference is an mdBook covering `.fis` system files, `.fi`
+program files, and the expression grammar. The source lives under `book/`.
+
+```bash
+# Install mdBook once.
+cargo install mdbook
+
+# Build the rendered book into book/book/index.html
+mdbook build book/
+
+# Or live-preview with auto-reload at http://localhost:3000
+mdbook serve book/
+```
+
+See [CHEATSHEET.md](CHEATSHEET.md#language-reference) for the same incantation
+plus the deploy-on-`main` workflow.
+
 ## Editor Support
 
 Syntax highlighting and real-time diagnostics for `.fis` and `.fi` files in VSCode and Cursor.

@@ -1,0 +1,28 @@
+# Summary
+
+[Introduction](introduction.md)
+[Notation](notation.md)
+
+---
+
+# System (`.fis`) Items
+
+- [Memory Region Declarations](system/memory-regions.md)
+- [Protection Domain Declarations](system/protection-domains.md)
+- [Channel Declarations](system/channels.md)
+
+---
+
+# Program (`.fi`) Items
+
+- [Imports and Mappings](items/imports-and-mappings.md)
+- [Constructor Block](items/constructor-block.md)
+- [Variable Declarations](items/variable-declarations.md)
+- [Event Blocks](items/event-blocks.md)
+- [Process Blocks](items/process-blocks.md)
+
+---
+
+# Expressions
+
+- [Expressions](expressions.md)

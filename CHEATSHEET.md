@@ -77,15 +77,23 @@ All `fic` environment variables (`MICROKIT_SDK`, `GCC`, `LD`) are also required.
 ## Language Reference
 
 ```bash
-# Install mdBook (once)
+# Install mdBook (once).
 cargo install mdbook
 
-# Build the language reference
+# Build the rendered HTML book into book/book/.
 mdbook build book/
 
-# Live preview with auto-reload at http://localhost:3000
+# Or live-preview with auto-reload at http://localhost:3000.
 mdbook serve book/
+
+# Clean the rendered output.
+mdbook clean book/
 ```
+
+The book sources live under `book/src/`. The rendered output (`book/book/`) is
+gitignored. On push to `main`, `.github/workflows/book.yml` rebuilds and
+deploys the book to `https://fiducia-lang.github.io/docs/lang-spec`
+automatically — no manual deploy step is needed.
 
 ## User Commands
 

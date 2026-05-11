@@ -12,7 +12,7 @@
 // philosopher is currently eating. It is irrelevant to the algebra
 // but useful for `verifyta` to express reachability properties.
 
-bool eating;
+eating: bool;
 
 Events:
     Event think: eating = false; end

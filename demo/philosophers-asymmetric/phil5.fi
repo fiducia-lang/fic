@@ -6,7 +6,7 @@
 // dependency cycle is broken: there is always at least one fork
 // that no philosopher is waiting on.
 
-bool eating;
+eating: bool;
 
 Events:
     Event think: eating = false; end

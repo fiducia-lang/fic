@@ -6,12 +6,8 @@ README with the full walkthrough.
 | Demo | Focus | Highlight |
 |---|---|---|
 | `datadiode/` (this README) | information-flow types | one-way data flow proven by Fiducia's type-checker |
-| `echo-server-alex-playground/` | hand-written UPPAAL reference | the canonical sDDF echo-server translation that `--emit=uppaal` mechanises |
-
-> **UPPAAL fixtures.** The Dining Philosophers examples (canonical + Hoare's
-> asymmetric fix) live with the rest of the `--emit=uppaal` test fixtures
-> under `tests/uppaal/philosophers/` and `tests/uppaal/philosophers-asymmetric/`,
-> alongside their committed `expected.xml` / `expected.q` snapshots.
+| [`tests/uppaal/philosophers/`](../tests/uppaal/philosophers/) (+ `-asymmetric/`) | process algebra → UPPAAL verification | Hoare CSP §2.5 — `fic --emit=uppaal` produces a model that `verifyta` deadlock-checks; the symmetric variant finds the textbook deadlock, the right-handed fix proves `A[] not deadlock` |
+| `echo-server-alex-playground/` | hand-written UPPAAL reference | the seed sDDF translation that `--emit=uppaal` mechanises; kept for comparison |
 
 The remainder of this file walks through the data diode demo.
 

@@ -1,9 +1,9 @@
 //! Expression AST nodes for the Fiducia expression language.
 
-use winnow::combinator::{seq, terminated};
+use winnow::combinator::{alt, seq, terminated};
 use winnow::Parser;
 
-use crate::parser::lexer::{identifier, ws};
+use crate::parser::lexer::{bool_literal, identifier, ws};
 use crate::parser::PResult;
 
 /// A Fiducia expression.
@@ -39,15 +39,35 @@ pub struct AExpr; // using struct to make rustc happy, replace with enum when re
                       /// binary operation, example `x + 1`
                   } */
 
-/// Logical/relational expression. Placeholder until the grammar lands.
-// TODO: define LExpr
+/// Logical/relational expression.
+///
+/// Currently only the two minimal forms `var` and `!var` are
+/// supported — the rest of the logical grammar (conjunction, disjunction,
+/// comparisons) is part of the wider expression task and is intentionally
+/// deferred. Even so, the variable name is retained so downstream passes
+/// can refer to the guarded variable; this is needed by the UPPAAL emit
+/// to produce `var == true` / `var == false` guards.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct LExpr;
+pub enum LExpr {
+    /// `var` (`negated == false`) or `!var` (`negated == true`).
+    Var {
+        /// Identifier of the guarded variable.
+        name: String,
+        /// `true` when the use site was `[!var]`.
+        negated: bool,
+    },
+}
 
-/// Boolean expression. Placeholder until the grammar lands.
-// TODO: define BExpr
+/// Boolean expression.
+///
+/// Currently only the literals `true` and `false` are supported — the
+/// rest of the boolean grammar (variables, conjunctions, comparisons)
+/// is part of the wider expression task and is intentionally deferred.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct BExpr;
+pub enum BExpr {
+    /// Boolean literal: `true` or `false`.
+    Lit(bool),
+}
 
 /// Function call expression: `alias '.' fn_name '(' args ')'`.
 ///
@@ -79,15 +99,24 @@ pub fn call_expr<'i>(_full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResul
     }
 }
 
+/// Parse a boolean expression. Currently the literals `true`/`false`.
+pub fn bool_expr<'i>(input: &mut &'i str) -> PResult<BExpr> {
+    bool_literal.map(BExpr::Lit).parse_next(input)
+}
+
 /// Parse an expression.
 ///
-/// Currently only call expressions are supported. Arithmetic, logical,
-/// and boolean expressions will be added once their grammars land; until
-/// then this is effectively `call_expr` lifted into `Expr::Call`.
+/// Currently supports boolean literals (`true` / `false`) and call
+/// expressions. Arithmetic and logical expressions will be added once
+/// their grammars land.
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
     move |input: &mut &'i str| {
-        // TODO: extend with AExpr / LExpr / BExpr alternatives.
-        call_expr(full_input).map(Expr::Call).parse_next(input)
+        // TODO: extend with AExpr / LExpr alternatives.
+        alt((
+            bool_expr.map(Expr::Bool),
+            call_expr(full_input).map(Expr::Call),
+        ))
+        .parse_next(input)
     }
 }
 
@@ -141,5 +170,43 @@ mod tests {
         let input = "eth.send_packet";
         let mut remaining = input;
         assert!(call_expr(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_bool_expr_true() {
+        let input = "true";
+        let mut remaining = input;
+        let bexpr = bool_expr(&mut remaining).unwrap();
+        assert_eq!(bexpr, BExpr::Lit(true));
+    }
+
+    #[test]
+    fn test_bool_expr_false() {
+        let input = "false";
+        let mut remaining = input;
+        let bexpr = bool_expr(&mut remaining).unwrap();
+        assert_eq!(bexpr, BExpr::Lit(false));
+    }
+
+    #[test]
+    fn test_parse_dispatches_bool_literal() {
+        let input = "true";
+        let mut remaining = input;
+        let expr = parse(input)(&mut remaining).unwrap();
+        assert_eq!(expr, Expr::Bool(BExpr::Lit(true)));
+    }
+
+    #[test]
+    fn test_parse_still_dispatches_call() {
+        let input = "eth.send()";
+        let mut remaining = input;
+        let expr = parse(input)(&mut remaining).unwrap();
+        match expr {
+            Expr::Call(c) => {
+                assert_eq!(c.alias, "eth");
+                assert_eq!(c.fn_name, "send");
+            }
+            _ => panic!("expected Expr::Call"),
+        }
     }
 }

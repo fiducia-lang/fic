@@ -48,6 +48,11 @@ src/                            # Compiler crate source (Cargo root at repo root
 ├── img.rs
 ├── xml.rs                      # SDF IR → XML output
 ├── dot.rs                      # Graphviz DOT graph generation (--emit=dot)
+├── uppaal/                     # UPPAAL timed-automata emit (--emit=uppaal)
+│   ├── mod.rs                  # public emit() — writes .xml + sibling .q
+│   ├── ir.rs                   # Nta / Template / Location / Transition
+│   ├── lower.rs                # Fiducia AST → Nta
+│   └── xml.rs                  # Nta → flat-system-1.5 XML
 ├── lsp.rs                      # LSP server (feature-gated, --features lsp)
 └── parser/
     ├── mod.rs
@@ -62,12 +67,16 @@ benches/
 └── benchmark.rs                # Criterion benchmarks (time + memory)
 tests/
 ├── integration.rs
+├── uppaal_emit.rs              # --emit=uppaal snapshot + verifyta tests
 ├── comments.fi
 ├── comments.fis
 ├── program_1.fi
 ├── system_1.fis
 ├── datadiode/                  # Test fixture (project-level parsing)
-└── microkit_tutorial/          # Test fixture (Microkit tutorial project)
+├── microkit_tutorial/          # Test fixture (Microkit tutorial project)
+└── uppaal/                     # --emit=uppaal fixtures + expected snapshots
+    ├── philosophers/           # Hoare CSP §2.5 — symmetric, deadlocks
+    └── philosophers-asymmetric/# Hoare §2.5.4 — right-handed fix, deadlock-free
 Cargo.toml                      # Compiler crate manifest
 Cargo.lock
 flake.nix                       # Nix flake for reproducible builds

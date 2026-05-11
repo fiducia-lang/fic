@@ -1,3 +1,18 @@
+# Demos
+
+This directory hosts CoreFi case studies. Each subdirectory has its own
+README with the full walkthrough.
+
+| Demo | Focus | Highlight |
+|---|---|---|
+| `datadiode/` (this README) | information-flow types | one-way data flow proven by Fiducia's type-checker |
+| [`tests/uppaal/philosophers/`](../tests/uppaal/philosophers/) (+ `-asymmetric/`) | process algebra → UPPAAL verification | Hoare CSP §2.5 — `fic --emit=uppaal` produces a model that `verifyta` deadlock-checks; the symmetric variant finds the textbook deadlock, the right-handed fix proves `A[] not deadlock` |
+| `echo-server-alex-playground/` | hand-written UPPAAL reference | the seed sDDF translation that `--emit=uppaal` mechanises; kept for comparison |
+
+The remainder of this file walks through the data diode demo.
+
+---
+
 # Demo: Data Diode Case Study
 
 This demo compiles a Fiducia data diode system to a bootable seL4 Microkit image

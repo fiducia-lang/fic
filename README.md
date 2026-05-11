@@ -85,6 +85,18 @@ fic path/to/project/ --emit=ir -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
+# Emit a UPPAAL timed-automata model + companion query file and verify
+fic path/to/project/ --emit=uppaal -o path/to/project/system.xml
+verifyta path/to/project/system.xml path/to/project/system.q
+
+# Worked example — the Dining Philosophers (CSP §2.5). The symmetric
+# variant deadlocks (verifyta exhibits the trace); Hoare's right-handed
+# fix is deadlock-free.
+fic tests/uppaal/philosophers --emit=uppaal -o /tmp/phil.xml
+verifyta /tmp/phil.xml /tmp/phil.q
+fic tests/uppaal/philosophers-asymmetric --emit=uppaal -o /tmp/asym.xml
+verifyta /tmp/asym.xml /tmp/asym.q
+
 # Generate a bootable Microkit image (not yet implemented)
 fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
 

@@ -1,0 +1,6 @@
+// Fork 3 — held alternately by phil3 (left side) and phil2 (right side).
+// See fork0.fi for the shape.
+
+Process:
+    Fork() = p3_left?pick  -> p3_left?put  -> Fork()
+          [] p2_right?pick -> p2_right?put -> Fork();

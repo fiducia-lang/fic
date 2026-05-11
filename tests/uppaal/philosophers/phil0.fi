@@ -1,0 +1,26 @@
+// Philosopher 0 — uses fork0 (left) and fork1 (right).
+//
+// Symmetric strategy: pick LEFT then RIGHT. All six philosophers
+// follow this pattern, so the canonical CSP deadlock cycle is
+// reachable: every philosopher holds its left fork and waits for
+// its right.
+//
+//     PHIL(i) = think -> picks(left) -> picks(right)
+//             -> eat   -> puts(right) -> puts(left) -> PHIL(i)
+//
+// `eating` is a per-philosopher boolean recording whether the
+// philosopher is currently eating. It is irrelevant to the algebra
+// but useful for `verifyta` to express reachability properties.
+
+eating: bool;
+
+Events:
+    Event think: eating = false; end
+    Event eat:   eating = true;  end
+
+Process:
+    Phil() = think
+          -> p0_left!pick  -> p0_right!pick
+          -> eat
+          -> p0_right!put  -> p0_left!put
+          -> Phil();

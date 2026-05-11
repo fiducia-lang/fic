@@ -122,6 +122,14 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    cargo test && cargo clippy -- -D warnings && cargo fmt --check
    ```
 
+   Some integration tests are gated on optional environment variables:
+
+   | Variable        | Used by                | Purpose |
+   | --------------- | ---------------------- | ------- |
+   | `MICROKIT_SDK`  | `--emit=img` tests     | Path to the extracted Microkit SDK |
+   | `GCC` / `LD`    | `--emit=img` tests     | Cross-compiler binaries |
+   | `FIC_VERIFYTA`  | `--emit=uppaal` tests  | Path to the UPPAAL `verifyta` binary (or just `verifyta` if on PATH). When unset, the deadlock-verdict tests print a notice and skip; the always-run snapshot tests don't depend on this. |
+
 8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.
 
 9. **Squash and merge** — once approved, squash-merge the PR into `main`. Ensure the PR description includes `Closes #<issue>` so the issue is closed automatically.

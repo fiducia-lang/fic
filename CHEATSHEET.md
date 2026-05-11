@@ -116,6 +116,22 @@ fic path/to/project/ --emit=ir -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
+# Emit a UPPAAL timed-automata model (.xml) plus a sibling query
+# file (.q) — deadlock-freedom + per-PD reachability/fairness — then
+# verify with verifyta:
+fic path/to/project/ --emit=uppaal -o path/to/project/system.xml
+verifyta path/to/project/system.xml path/to/project/system.q
+
+# Worked example — the Dining Philosophers (Hoare CSP §2.5).
+#   tests/uppaal/philosophers/             — symmetric; deadlocks (canonical)
+#   tests/uppaal/philosophers-asymmetric/  — Hoare's right-handed fix; deadlock-free
+# Each fixture ships its own expected.{xml,q} snapshots, so you can
+# read a known-good UPPAAL model without first running the tool.
+fic tests/uppaal/philosophers --emit=uppaal -o /tmp/phil.xml
+verifyta /tmp/phil.xml /tmp/phil.q     # `A[] not deadlock` NOT satisfied
+fic tests/uppaal/philosophers-asymmetric --emit=uppaal -o /tmp/asym.xml
+verifyta /tmp/asym.xml /tmp/asym.q     # `A[] not deadlock` satisfied
+
 # Generate a bootable Microkit image (not yet implemented)
 fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
 

@@ -1,0 +1,15 @@
+// Philosopher 3 — uses fork3 (left) and fork4 (right).
+// Symmetric: pick LEFT then RIGHT. See phil0.fi for the full shape.
+
+eating: bool;
+
+Events:
+    Event think: eating = false; end
+    Event eat:   eating = true;  end
+
+Process:
+    Phil() = think
+          -> p3_left!pick  -> p3_right!pick
+          -> eat
+          -> p3_right!put  -> p3_left!put
+          -> Phil();

@@ -16,6 +16,7 @@ use fic::lower::lower;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::resolve::resolve;
 use fic::typecheck::typecheck;
+use fic::uppaal::emit as emit_uppaal;
 use fic::validate::validate;
 use fic::xml::write_system_xml;
 
@@ -41,6 +42,8 @@ struct Cli {
             ir      SDF IR as XML              (default: <project>.system)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
                     render with: dot -Tpng <project>.dot -o <project>.png\n  \
+            uppaal  UPPAAL timed-automata model (default: <project>.xml,\n            \
+                    plus a sibling <project>.q with `A[] not deadlock`)\n  \
             img     Microkit bootable image     (not yet implemented, see issue #74)"
     )]
     emit: Option<String>,
@@ -171,6 +174,7 @@ fn compile(dir: &Path) -> Result<Fiducia> {
     Ok(fiducia)
 }
 
+#[allow(clippy::too_many_lines)]
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -218,6 +222,16 @@ fn main() -> Result<()> {
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
+        }
+        Some("uppaal") => {
+            let fiducia = compile(input)?;
+            let out = output_path(input, "xml", cli.output.as_ref());
+            emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
+            eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
+            eprintln!(
+                "  \u{2713} UPPAAL queries written to {}",
+                out.with_extension("q").display()
+            );
         }
         Some("img") => {
             let sdk_env = std::env::var("MICROKIT_SDK");
@@ -276,7 +290,7 @@ fn main() -> Result<()> {
         None => {
             compile(input)?;
         }
-        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, dot, img)"),
+        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, dot, uppaal, img)"),
     }
 
     Ok(())

@@ -1,0 +1,484 @@
+//! Fiducia AST → UPPAAL NTA lowering.
+//!
+//! Two passes:
+//! 1. Collect channels and emit global declarations.
+//! 2. Walk each PD's `Process:` declarations into a template subgraph.
+//!
+//! Translation scheme summary (see #102 for the full table):
+//! - Bidirectional unbuffered `Chan` → native UPPAAL `chan c;`
+//! - Buffered `Async Chan via N` → `int[0,N] c_buf;` counter
+//! - Each PD → one `Template`
+//! - Computation events → template-local UPPAAL functions; edges that
+//!   prefix on the event carry update label `ev();`
+//! - Process algebra (`Skip` / `Div` / `Prefix` / `Seq` / `Choice` /
+//!   `Guard` / `ProcessRef`) → location/transition graph
+
+use std::collections::HashMap;
+
+use crate::parser::ast::PdProgram;
+use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event};
+use crate::parser::expr::{BExpr, Expr, LExpr};
+use crate::parser::process::{Process, ProcessDecl};
+use crate::parser::statement::{Statement, VarDecl};
+use crate::parser::types::{PrimitiveType, Type};
+use crate::parser::{ChannelDecl, Declaration, Fiducia, ProtectionDomainDecl};
+
+use super::ir::{Location, Nta, Template, Transition};
+
+/// Lower a validated Fiducia project to a UPPAAL NTA.
+pub fn lower(fiducia: &Fiducia) -> Nta {
+    let mut nta = Nta::default();
+
+    // Pass 1: channels → global declarations.
+    for decl in &fiducia.system.declarations {
+        if let Declaration::Channel(ch) = decl {
+            lower_channel(&mut nta, ch);
+        }
+    }
+
+    // Pass 2: PDs → templates.
+    for decl in &fiducia.system.declarations {
+        if let Declaration::ProtectionDomain(pd) = decl {
+            let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
+            let template = lower_pd(pd, program);
+            nta.instances
+                .push(format!("{} = {}();", pd.name, template.name));
+            nta.system_processes.push(pd.name.clone());
+            nta.templates.push(template);
+        }
+    }
+
+    nta
+}
+
+/// Add the global declaration line(s) for one Fiducia channel.
+fn lower_channel(nta: &mut Nta, ch: &ChannelDecl) {
+    match &ch.buffer {
+        None => {
+            // Unbuffered channel — pure rendezvous in UPPAAL.
+            nta.global_declarations.push(format!("chan {};", ch.name));
+        }
+        Some(_) => {
+            // Buffered channels (Async ... via N) need a counter
+            // encoding. The capacity is not yet surfaced through the
+            // AST in a form usable here; defer until the first demo
+            // exercises this path. Until then, leave a placeholder
+            // comment so the omission is visible in the generated XML.
+            nta.global_declarations.push(format!(
+                "// TODO: buffered chan `{}` not yet translated",
+                ch.name
+            ));
+        }
+    }
+}
+
+/// Lower one Fiducia `ProtectionDomain` into a UPPAAL template,
+/// walking the matching `Process:` declarations to populate locations
+/// and transitions.
+fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template {
+    let template_name = upper_camel(&pd.name);
+    let mut builder = TemplateBuilder::new(template_name, &pd.name);
+
+    let processes: &[ProcessDecl] = match program {
+        Some(p) => &p.program.processes,
+        None => &[],
+    };
+    let vars: &[VarDecl] = match program {
+        Some(p) => &p.program.vars,
+        None => &[],
+    };
+    let events: &[CompEventDecl] = match program {
+        Some(p) => &p.program.events,
+        None => &[],
+    };
+
+    // Top-level vars become template-local declarations with a default
+    // initialiser (UPPAAL bools default to false; ints to 0).
+    for v in vars {
+        builder.declarations.push(format!(
+            "{} {} = {};",
+            uppaal_type(&v.type_name),
+            v.var_name,
+            uppaal_default(&v.type_name)
+        ));
+    }
+
+    // Computation events become template-local functions; transitions
+    // that fire the event carry update label `name();` (see
+    // `lower_event`). Body statements translate per `translate_stmt`.
+    for ev in events {
+        builder.declarations.push(translate_event_function(ev));
+    }
+
+    // First pass: register a head location for every named process so
+    // that ProcessRef edges can refer to it.
+    for decl in processes {
+        let head_id = format!("{}_{}", pd.name, decl.name);
+        builder.locations.push(Location {
+            id: head_id.clone(),
+            name: decl.name.clone(),
+        });
+        builder.process_heads.insert(decl.name.clone(), head_id);
+    }
+
+    // Second pass: walk each body from its head.
+    for decl in processes {
+        let head = builder.process_heads[&decl.name].clone();
+        builder.walk(&head, &decl.body, None);
+    }
+
+    // The template's initial location is the head of the first
+    // declared process (convention: each PD has one entry process).
+    // If the PD has no Process: section, use a stub Init location so
+    // the template still loads in UPPAAL.
+    let init = if let Some(first) = processes.first() {
+        builder.process_heads[&first.name].clone()
+    } else {
+        let id = format!("{}_init", pd.name);
+        builder.locations.push(Location {
+            id: id.clone(),
+            name: "Init".to_string(),
+        });
+        id
+    };
+
+    Template {
+        name: builder.template_name,
+        declarations: builder.declarations,
+        locations: builder.locations,
+        init,
+        transitions: builder.transitions,
+    }
+}
+
+/// Outcome of walking a sub-process from a given location.
+#[derive(Debug, Clone)]
+enum WalkResult {
+    /// Walk fell through to a tail location (e.g. after a `Prefix`,
+    /// or a `Skip` that just stays at the current location).
+    Ended(String),
+    /// Walk transferred control via a `ProcessRef` — there is no
+    /// continuation in the local sub-graph.
+    Returned,
+    /// Walk entered a `Div` divergence loop — no continuation.
+    Diverged,
+}
+
+struct TemplateBuilder<'a> {
+    template_name: String,
+    pd_name: &'a str,
+    declarations: Vec<String>,
+    locations: Vec<Location>,
+    transitions: Vec<Transition>,
+    process_heads: HashMap<String, String>,
+    div_loc_id: Option<String>,
+    counter: u32,
+}
+
+impl<'a> TemplateBuilder<'a> {
+    fn new(template_name: String, pd_name: &'a str) -> Self {
+        Self {
+            template_name,
+            pd_name,
+            declarations: Vec::new(),
+            locations: Vec::new(),
+            transitions: Vec::new(),
+            process_heads: HashMap::new(),
+            div_loc_id: None,
+            counter: 0,
+        }
+    }
+
+    /// Reserve a fresh, deterministic location id (deterministic so
+    /// snapshot tests are stable across runs).
+    fn fresh_id(&mut self, hint: &str) -> String {
+        let id = format!("{}_{}_{}", self.pd_name, hint, self.counter);
+        self.counter += 1;
+        id
+    }
+
+    /// Lazily create the (single) `Div` location for this template
+    /// and return its id.
+    fn ensure_div(&mut self) -> String {
+        if let Some(id) = &self.div_loc_id {
+            return id.clone();
+        }
+        let id = format!("{}_div", self.pd_name);
+        self.locations.push(Location {
+            id: id.clone(),
+            name: "Div".to_string(),
+        });
+        // Self-loop: divergence is exactly the inability to make
+        // observable progress.
+        self.transitions.push(Transition {
+            source: id.clone(),
+            target: id.clone(),
+            ..Transition::default()
+        });
+        self.div_loc_id = Some(id.clone());
+        id
+    }
+
+    fn add_step(&mut self) -> String {
+        let id = self.fresh_id("step");
+        self.locations.push(Location {
+            id: id.clone(),
+            name: format!("L{}", self.counter - 1),
+        });
+        id
+    }
+
+    /// Walk one process expression, threading a "current location"
+    /// and an optional pending guard onto the next emitted edge.
+    fn walk(&mut self, current: &str, p: &Process, pending: Option<String>) -> WalkResult {
+        match p {
+            Process::Skip => WalkResult::Ended(current.to_string()),
+            Process::Div => {
+                let div = self.ensure_div();
+                self.transitions.push(Transition {
+                    source: current.to_string(),
+                    target: div,
+                    guard: pending,
+                    ..Transition::default()
+                });
+                WalkResult::Diverged
+            }
+            Process::Prefix(event, rest) => {
+                let next = self.add_step();
+                let (sync, update) = lower_event(event);
+                self.transitions.push(Transition {
+                    source: current.to_string(),
+                    target: next.clone(),
+                    guard: pending,
+                    sync,
+                    update,
+                });
+                self.walk(&next, rest, None)
+            }
+            Process::Seq(parts) => {
+                let mut cur = current.to_string();
+                let mut pending = pending;
+                for piece in parts {
+                    match self.walk(&cur, piece, pending.take()) {
+                        WalkResult::Ended(next) => cur = next,
+                        non_falling => return non_falling,
+                    }
+                }
+                WalkResult::Ended(cur)
+            }
+            Process::ProcessRef { name, .. } => {
+                if let Some(head) = self.process_heads.get(name).cloned() {
+                    self.transitions.push(Transition {
+                        source: current.to_string(),
+                        target: head,
+                        guard: pending,
+                        ..Transition::default()
+                    });
+                    WalkResult::Returned
+                } else {
+                    // Unknown process name — emit a divergence so the
+                    // model is still well-formed; validation should
+                    // have caught this earlier.
+                    let div = self.ensure_div();
+                    self.transitions.push(Transition {
+                        source: current.to_string(),
+                        target: div,
+                        guard: pending,
+                        ..Transition::default()
+                    });
+                    WalkResult::Diverged
+                }
+            }
+            Process::Choice { branches, default } => {
+                for b in branches {
+                    self.walk(current, b, pending.clone());
+                }
+                if let Some(d) = default {
+                    let neg = default_guard(branches);
+                    let combined = combine_guards(pending, neg);
+                    self.walk(current, d, combined);
+                }
+                // Branches generally end via ProcessRef back to a head
+                // location (the philosophers shape) or via Skip on a
+                // dead-end leaf. There is no single "post-Choice"
+                // location to fall through to — callers in `Seq` will
+                // hit `Returned` and stop.
+                WalkResult::Returned
+            }
+            Process::Guard(lexpr, inner) => {
+                let g = lexpr_to_guard(lexpr);
+                let combined = combine_guards(pending, Some(g));
+                self.walk(current, inner, combined)
+            }
+        }
+    }
+}
+
+/// Combine two optional guards with logical AND.
+fn combine_guards(a: Option<String>, b: Option<String>) -> Option<String> {
+    match (a, b) {
+        (None, None) => None,
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (Some(a), Some(b)) => Some(format!("({a}) && ({b})")),
+    }
+}
+
+/// Translate an `LExpr` (currently a single `[var]` / `[!var]`) into
+/// a UPPAAL guard expression.
+fn lexpr_to_guard(lexpr: &LExpr) -> String {
+    match lexpr {
+        LExpr::Var { name, negated } => {
+            if *negated {
+                format!("{name} == false")
+            } else {
+                format!("{name} == true")
+            }
+        }
+    }
+}
+
+/// Compute the "default" guard for a `Choice`: the negation of the
+/// disjunction of each branch's head guard. Returns `None` if the
+/// resulting guard is the trivial `true` (no branches), or
+/// `Some("false".into())` (or equivalent) if any branch has no head
+/// guard (since an unguarded branch is always enabled, making the
+/// default unreachable).
+fn default_guard(branches: &[Process]) -> Option<String> {
+    let mut guards: Vec<String> = Vec::new();
+    for b in branches {
+        match head_guard(b) {
+            Some(g) => guards.push(g),
+            None => return Some("false".to_string()),
+        }
+    }
+    if guards.is_empty() {
+        None
+    } else {
+        Some(format!("!({})", guards.join(" || ")))
+    }
+}
+
+/// Extract the head guard of a process (the guard that gates entering
+/// it), or `None` if the process is unguarded at its head.
+fn head_guard(p: &Process) -> Option<String> {
+    match p {
+        Process::Guard(lexpr, _) => Some(lexpr_to_guard(lexpr)),
+        _ => None,
+    }
+}
+
+/// Lower one event use-site to its UPPAAL transition labels:
+/// `(synchronisation, update)`.
+fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
+    match event {
+        Event::CMEvent(CommEvent {
+            channel,
+            kind: CommKind::Send { .. },
+        }) => (Some(format!("{channel}!")), None),
+        Event::CMEvent(CommEvent {
+            channel,
+            kind: CommKind::Recv { .. },
+        }) => (Some(format!("{channel}?")), None),
+        Event::CPEvent { name, .. } => {
+            // Computation events translate to a call into the
+            // template-local function declared from the matching
+            // CompEventDecl. The function body carries the assignments
+            // from the Fiducia event body. UPPAAL assignment labels
+            // are expressions (not statements), so no trailing `;`.
+            (None, Some(format!("{name}()")))
+        }
+        Event::IRQEvent { .. } => {
+            // Not exercised by either philosophers variant; the
+            // counter encoding lands alongside buffered channels.
+            (None, None)
+        }
+    }
+}
+
+/// Translate one `Events:` declaration into a template-local UPPAAL
+/// function. Pure assignments (`var = true|false;`) translate
+/// directly; opaque statements (external calls, Decl statements)
+/// land as comments inside the function body so the algebra still
+/// records that the event fired but UPPAAL exhibits no semantic
+/// effect.
+fn translate_event_function(ev: &CompEventDecl) -> String {
+    let mut body = String::new();
+    for stmt in &ev.body {
+        body.push_str("    ");
+        body.push_str(&translate_stmt(stmt));
+        body.push('\n');
+    }
+    format!("void {}() {{\n{}}}", ev.name, body)
+}
+
+fn translate_stmt(s: &Statement) -> String {
+    match s {
+        Statement::Decl(d) => format!("{} {};", uppaal_type(&d.type_name), d.var_name),
+        Statement::Assign(a) => format!("{} = {};", a.var_name, translate_expr(&a.rhs)),
+        Statement::Call(c) => format!("// {}.{}();", c.alias, c.fn_name),
+    }
+}
+
+fn translate_expr(e: &Expr) -> String {
+    match e {
+        Expr::Bool(BExpr::Lit(true)) => "true".to_string(),
+        Expr::Bool(BExpr::Lit(false)) => "false".to_string(),
+        Expr::Call(c) => format!("/* {}.{}() */ 0", c.alias, c.fn_name),
+        Expr::Arith(_) | Expr::Logic(_) => "/* unsupported expression */ 0".to_string(),
+    }
+}
+
+/// Map a Fiducia type to a UPPAAL scalar type. UPPAAL has only
+/// `bool` and `int` (with optional ranges), so all integer widths
+/// collapse to `int`.
+fn uppaal_type(t: &Type) -> &'static str {
+    match t {
+        Type::Primitive(PrimitiveType::Bool) => "bool",
+        Type::Primitive(_) | Type::Pointer(_) | Type::Struct(_) => "int",
+    }
+}
+
+/// Default initialiser for a Fiducia type when emitting a UPPAAL
+/// global / template-local variable. `bool` → `false`; everything
+/// else → `0`.
+fn uppaal_default(t: &Type) -> &'static str {
+    match t {
+        Type::Primitive(PrimitiveType::Bool) => "false",
+        _ => "0",
+    }
+}
+
+/// Map a `snake_case` identifier to `UpperCamelCase` for a UPPAAL
+/// template name (e.g. `eth_outer` → `EthOuter`, `phil0` → `Phil0`).
+fn upper_camel(snake: &str) -> String {
+    let mut out = String::with_capacity(snake.len());
+    for segment in snake.split('_') {
+        let mut chars = segment.chars();
+        if let Some(first) = chars.next() {
+            out.extend(first.to_uppercase());
+            out.push_str(chars.as_str());
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::upper_camel;
+
+    #[test]
+    fn upper_camel_single_segment() {
+        assert_eq!(upper_camel("phil0"), "Phil0");
+    }
+
+    #[test]
+    fn upper_camel_multi_segment() {
+        assert_eq!(upper_camel("eth_outer"), "EthOuter");
+        assert_eq!(upper_camel("eth_outer_foo"), "EthOuterFoo");
+    }
+
+    #[test]
+    fn upper_camel_empty() {
+        assert_eq!(upper_camel(""), "");
+    }
+}

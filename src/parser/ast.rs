@@ -9,7 +9,9 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use super::event::EventDecl;
+use crate::parser::process::ProcessDecl;
+
+use super::event::CompEventDecl;
 use super::infoflow::SecurityLabel;
 use super::statement::VarDecl;
 use super::types::{Address, PageSize, Permission, Type};
@@ -275,11 +277,12 @@ pub struct Program {
     /// Assignments in the `(): { ... }` constructor block.
     pub constructor: Vec<ConstructorAssign>,
     /// Computation event declarations from one or more `Events:` sections.
-    pub events: Vec<EventDecl>,
+    pub events: Vec<CompEventDecl>,
+    /// Sub-process declarations from one or more `Process:` sections.
+    pub processes: Vec<ProcessDecl>,
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
-    // TODO: process blocks
 }
 
 /// An import declaration referencing an external implementation file.

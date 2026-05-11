@@ -129,13 +129,13 @@ fn test_emit_ast_json() {
         .iter()
         .find(|e| e["name"].as_str() == Some("send_frame"))
         .expect("expected eth_outer to declare `send_frame` event");
-    let params = send_frame["params"]
+    let carriers = send_frame["carriers"]
         .as_array()
-        .expect("send_frame.params must be an array");
+        .expect("send_frame.carriers must be an array");
     assert_eq!(
-        params.len(),
+        carriers.len(),
         1,
-        "send_frame should carry one parameter; got {params:?}"
+        "send_frame should carry one parameter; got {carriers:?}"
     );
 }
 

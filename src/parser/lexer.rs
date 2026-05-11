@@ -69,14 +69,12 @@ pub mod keyword {
     pub const PROCESS: &str = "Process";
     /// Skip (deadlock-free termination) keyword.
     pub const SKIP: &str = "Skip";
+    /// Divergence (self loop) keyword, replacing `Omega` (Ω) from `CoreFi` paper.
+    pub const DIV: &str = "Div";
     /// Block-end keyword (closes Event and Process bodies).
     pub const END: &str = "end";
     /// Otherwise guard keyword.
-    pub const OTHERWISE: &str = "otherwise";
-    /// Init process keyword.
-    pub const INIT: &str = "init";
-    /// Notification event keyword.
-    pub const NOTIFIED: &str = "Notified()";
+    pub const DEFAULT: &str = "default";
 
     // Boolean literals
     /// Boolean type keyword.
@@ -144,8 +142,12 @@ pub mod symbol {
     pub const INTERLEAVE: &str = "|||";
     /// Parallel composition: `||`
     pub const PARALLEL: &str = "||";
-    /// Sequential composition: `;`
-    pub const SEQUENCIAL: &str = ";";
+    /// Sequential composition: `;`. Used as a separator between
+    /// process expressions inside a body. The bare literal `;` is
+    /// reserved for terminating a process declaration; reference this
+    /// constant via `symbol::SEQUENTIAL` so the two roles read
+    /// distinctly at call sites.
+    pub const SEQUENTIAL: &str = ";";
     /// External choice: `[ ]`
     pub const CHOICE: &str = "[ ]";
     /// Channel send: `!`

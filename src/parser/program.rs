@@ -46,16 +46,17 @@ use winnow::prelude::*;
 use winnow::token;
 
 use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
-use super::event::EventDecl;
+use super::event::CompEventDecl;
 use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
+use super::process::ProcessDecl;
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
-use crate::parser::parse_event;
+use crate::parser::{parse_event_decl, parse_process};
 
 // ============================================================================
 // Import Parsers
@@ -216,18 +217,34 @@ enum ProgramItem {
     Mapping(MappingDecl),
     Constructor(Vec<ConstructorAssign>),
     Gvar(VarDecl),
-    Events(Vec<EventDecl>),
+    Events(Vec<CompEventDecl>),
+    Processes(Vec<ProcessDecl>),
 }
 
 /// Parse an `Events:` section: `'Events' ':' event_decl*`.
 fn events_section<'i>(
     full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<Vec<EventDecl>> + 'i {
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<CompEventDecl>> + 'i {
     move |input: &mut &'i str| {
-        let _ = (ws, reserved(keyword::EVENTS), ws, ':', ws).parse_next(input)?;
-        let decls: Vec<EventDecl> =
-            repeat(0.., delimited(ws, parse_event(full_input), ws)).parse_next(input)?;
-        Ok(decls)
+        preceded(
+            (ws, reserved(keyword::EVENTS), ws, ':', ws),
+            repeat(0.., delimited(ws, parse_event_decl(full_input), ws)),
+        )
+        .parse_next(input)
+    }
+}
+
+/// Parse a `Process:` section. Delegates to `process::parse` and lifts
+/// the contained process declarations to the top-level program.
+fn process_section<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<ProcessDecl>> + 'i {
+    move |input: &mut &'i str| {
+        preceded(
+            (ws, reserved(keyword::PROCESS), ws, ':', ws),
+            repeat(1.., parse_process(full_input)),
+        )
+        .parse_next(input)
     }
 }
 
@@ -242,6 +259,7 @@ fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 var_decl(full_input).map(ProgramItem::Gvar),
                 constructor_block(full_input).map(ProgramItem::Constructor),
                 events_section(full_input).map(ProgramItem::Events),
+                process_section(full_input).map(ProgramItem::Processes),
             ))
             .context(StrContext::Label("program item")),
             ws,
@@ -264,6 +282,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
             let mut constructor = Vec::new();
             let mut vars = Vec::new();
             let mut events = Vec::new();
+            let mut processes = Vec::new();
             for item in items {
                 match item {
                     ProgramItem::Import(i) => imports.push(i),
@@ -271,6 +290,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
                     ProgramItem::Constructor(assigns) => constructor.extend(assigns),
                     ProgramItem::Gvar(v) => vars.push(v),
                     ProgramItem::Events(decls) => events.extend(decls),
+                    ProgramItem::Processes(decls) => processes.extend(decls),
                 }
             }
             Program {
@@ -279,6 +299,7 @@ pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
                 vars,
                 constructor,
                 events,
+                processes,
                 filename: String::new(),
             }
         })
@@ -308,6 +329,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut constructor = Vec::new();
     let mut vars = Vec::new();
     let mut events = Vec::new();
+    let mut processes = Vec::new();
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
@@ -321,6 +343,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
                 ProgramItem::Constructor(assigns) => constructor.extend(assigns),
                 ProgramItem::Gvar(v) => vars.push(v),
                 ProgramItem::Events(decls) => events.extend(decls),
+                ProgramItem::Processes(decls) => processes.extend(decls),
             },
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
@@ -362,6 +385,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
             vars,
             constructor,
             events,
+            processes,
             filename: String::new(),
         })
     } else {
@@ -660,7 +684,7 @@ Events:
         assert_eq!(result.events.len(), 3);
         assert_eq!(result.events[0].name, "handle_irq");
         assert_eq!(result.events[1].name, "reset_buffer");
-        assert_eq!(result.events[1].params.len(), 1);
+        assert_eq!(result.events[1].carriers.len(), 1);
         assert_eq!(result.events[2].name, "send_frame");
     }
 
@@ -689,6 +713,55 @@ Mapping more_buf(more_outer, "r");
         assert_eq!(result.imports.len(), 1);
         assert_eq!(result.mappings.len(), 2);
         assert_eq!(result.events.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_process_section_single_process() {
+        let input = r#"
+import "eth.c" as eth;
+Process:
+    Notified() = irq?159 -> Skip;
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.processes.len(), 1);
+        assert_eq!(result.processes[0].name, "Notified");
+    }
+
+    #[test]
+    fn test_parse_process_section_multi_process() {
+        let input = r#"
+Process:
+    Notified()     = irq?159 -> Handle_eth(); Notified();
+    Handle_eth()   = handle_irq -> Skip;
+    Reply(pkt: int) = o2d!pkt -> Skip;
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.processes.len(), 3);
+        assert_eq!(result.processes[0].name, "Notified");
+        assert_eq!(result.processes[1].name, "Handle_eth");
+        assert_eq!(result.processes[2].name, "Reply");
+        assert_eq!(result.processes[2].params.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_program_with_events_and_processes() {
+        let input = r#"
+import "eth.c" as eth;
+Mapping ring_buf(rb_outer, "rw");
+
+Events:
+    Event handle_irq: eth.handle_irq(); end
+    Event reset:      eth.reset(); end
+
+Process:
+    Notified()   = irq?159 -> Handle_eth(); Notified();
+    Handle_eth() = handle_irq -> Skip;
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.imports.len(), 1);
+        assert_eq!(result.mappings.len(), 1);
+        assert_eq!(result.events.len(), 2);
+        assert_eq!(result.processes.len(), 2);
     }
 
     #[test]

@@ -18,3 +18,38 @@ High Mapping eth_inner_input(eth_inner_input, 0x3_a00_000, "rw");
     ring_buffer_paddr = ring_buffer_inner.paddr;
     packet_buffer_paddr = packet_buffer_inner.paddr;
 }
+
+// TODO(#105): rx proxies for (eir & (1 << 25)) until expression grammar lands.
+bool rx;
+
+Events:
+    // Top-level IRQ entry point for the inner NIC (IRQ 155).
+    Event handle_irq: eth.handle_eth(); end
+
+    // Transmit one frame from the packet buffer; carrier is the
+    // descriptor slot the diode handed us.
+    Event send_frame.|slot: int|: eth.send_frame(); end
+
+    // Advance the receive ring to the next message.
+    Event next_msg: eth.next_msg(); end
+
+Process:
+    // Entry point: immediately enter the main notification loop.
+    Eth_inner() = Notified();
+
+    // Wait for either an IRQ from the inner NIC (IRQ 155) or a forwarded
+    // slot from the data diode (via d2i).  The two branches are wrapped in
+    // parens so that the sequential composition inside each branch is
+    // captured within the branch, not at the outer level.
+    //
+    // Branch 1 (IRQ): handle the NIC interrupt, re-arm, loop.
+    // Branch 2 (channel): transmit the received slot, advance the ring, loop.
+    Notified() = (irq?155 -> Handle_eth(); irq!155 -> Notified())
+              [] (d2i?slot -> send_frame.slot -> next_msg -> Notified());
+
+    // Dispatch on the receive-ready flag set by handle_irq.
+    // TODO(#105): guard should be [eir & (1 << 25)] once expression grammar lands.
+    // TODO(#105): Handle_rx with flag/length checks is stubbed as Skip here.
+    Handle_eth() = handle_irq
+                -> ([rx] Skip
+                [] [!rx] Skip);

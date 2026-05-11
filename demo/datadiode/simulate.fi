@@ -1,3 +1,6 @@
+// simulate PD implementation
+import "simulate.c" as sim;
+
 Mapping eth_outer_input(eth_outer_input, 0x3a00000, "rw");
 
 High Mapping ring_buffer_outer(ring_buffer_outer, 0x3000000, "rw");
@@ -11,3 +14,22 @@ High Mapping packet_buffer_outer(packet_buffer_outer, 0x2400000, "rw");
     ring_buffer_paddr = ring_buffer_outer.paddr;
     packet_buffer_paddr = packet_buffer_outer.paddr;
 }
+
+// Dummy token for channel send payloads (value is irrelevant; the
+// channel is used purely for synchronisation / notification).
+int token;
+
+Events:
+    // Generate and inject the next test packet into eth_outer's receive
+    // ring, then notify via the appropriate channel.
+    Event gen_packet: sim.gen_packet(); end
+
+Process:
+    // Main loop: alternate between notifying eth_outer via s2o (shared-
+    // memory data path) and via s2o2 (simulated hardware IRQ path).
+    // TODO(#105): a real implementation would guard on packet-type
+    //             distribution (ping / data / forward) using conditional
+    //             expressions; deferred until #105 lands.
+    Simulate() = gen_packet
+              -> (s2o!token -> Simulate()
+               [] s2o2!token -> Simulate());

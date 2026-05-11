@@ -14,3 +14,8 @@ Events:
     // outer-output mapping into the writable inner-input mapping.
     // Carrier is the descriptor slot the diode is handling this round.
     Event forward.|slot: int|: dd.forward_packet(); end
+
+Process:
+    // Main loop: receive a slot index from eth_outer (via o2d), copy
+    // it across the diode boundary, then signal eth_inner (via d2i).
+    Dd() = o2d?slot -> forward.slot -> d2i!slot -> Dd();

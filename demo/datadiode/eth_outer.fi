@@ -19,6 +19,15 @@ Low Mapping eth_outer_input(eth_outer_input, 0x3_a00_000, "rw");
     packet_buffer_paddr = packet_buffer_outer.paddr;
 }
 
+// TODO(#105): these bools proxy for expression guards once the expression
+// grammar lands.  rbd_index mirrors the hardware receive-descriptor cursor
+// that handle_irq advances; rx tracks whether the NIC set the receive-ready
+// bit in its status register; passthrough tracks whether the incoming packet
+// should be forwarded to the data diode rather than replied to locally.
+int rbd_index;
+bool rx;
+bool passthrough;
+
 Events:
     // Bring the ethernet device up. Called once during PD init.
     Event setup_eth: eth.eth_setup(); end
@@ -33,3 +42,25 @@ Events:
 
     // Top-level IRQ entry point — called when the ethernet IRQ fires.
     Event handle_irq: eth.handle_eth(); end
+
+Process:
+    // Entry point: initialise the NIC, then enter the notification loop.
+    Eth_outer() = setup_eth -> Notified();
+
+    // Wait for an IRQ from the outer NIC (IRQ 159), handle it, re-arm,
+    // then loop. The sequential `;` chains Handle_eth with the re-arm.
+    Notified() = irq?159 -> Handle_eth(); irq!159 -> Notified();
+
+    // Dispatch based on the rx flag (proxy for the NIC's EIR receive bit).
+    // TODO(#105): guard should be [eir & (1 << 25)] once expression grammar lands.
+    Handle_eth() = handle_irq
+                -> ([rx] Handle_rx()
+                [] [!rx] Skip);
+
+    // Read one descriptor frame then decide whether to forward or discard.
+    // rbd_index is the global cursor advanced by handle_irq.
+    // TODO(#105): [flags & (1 << 15)] restart / hang guards need expression grammar.
+    // TODO(#105): passthrough should be eth.isforward(hdr) once expression grammar lands.
+    Handle_rx() = read_frame.rbd_index
+               -> ([passthrough] o2d!rbd_index -> Skip
+               [] [!passthrough] Skip);

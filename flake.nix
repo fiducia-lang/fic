@@ -61,10 +61,19 @@
           # Only keeps markdown files
           fiFileFilter = path: _type: builtins.match ".*fi$" path != null;
           fisFileFilter = path: _type: builtins.match ".*fis$" path != null;
+          # UPPAAL artefacts: snapshot fixtures for `--emit=uppaal`
+          # integration tests, and the hand-written reference models
+          # used by the echo-server playground.
+          xmlFileFilter = path: _type: builtins.match ".*\\.xml$" path != null;
+          qFileFilter = path: _type: builtins.match ".*\\.q$" path != null;
 
           fiduciaOrCargo =
             path: type:
-            (fiFileFilter path type) || (fisFileFilter path type) || (craneLib.filterCargoSources path type);
+            (fiFileFilter path type)
+            || (fisFileFilter path type)
+            || (xmlFileFilter path type)
+            || (qFileFilter path type)
+            || (craneLib.filterCargoSources path type);
         in
         {
           _module.args = {

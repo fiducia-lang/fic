@@ -13,22 +13,22 @@ PHIL(5)  = think -> picks(right) -> picks(left)
 ```
 
 The model and channel layout are otherwise identical to
-`demo/philosophers/`; only `phil5.fi` differs.
+`tests/uppaal/philosophers/`; only `phil5.fi` differs.
 
 ## Verifying deadlock-freedom with UPPAAL
 
 ```bash
-cargo run -- demo/philosophers-asymmetric --emit=uppaal \
-    -o demo/philosophers-asymmetric/philosophers.xml
-verifyta demo/philosophers-asymmetric/philosophers.xml \
-         demo/philosophers-asymmetric/philosophers.q
+cargo run -- tests/uppaal/philosophers-asymmetric --emit=uppaal \
+    -o tests/uppaal/philosophers-asymmetric/out.xml
+verifyta tests/uppaal/philosophers-asymmetric/out.xml \
+         tests/uppaal/philosophers-asymmetric/out.q
 # Expected: Property is satisfied for `A[] not deadlock`.
 ```
 
 ## See also
 
-`demo/philosophers/` carries the symmetric variant whose deadlock
-`verifyta` will exhibit as a counter-example trace.
+`tests/uppaal/philosophers/` carries the symmetric variant whose
+deadlock `verifyta` will exhibit as a counter-example trace.
 
 ## Files
 
@@ -38,3 +38,5 @@ verifyta demo/philosophers-asymmetric/philosophers.xml \
 | `phil{0..4}.fi` | symmetric philosophers — pick LEFT then RIGHT. |
 | `phil5.fi` | the right-handed philosopher — picks RIGHT then LEFT. |
 | `fork{0..5}.fi` | per-fork external choice between two adjacent philosophers. |
+| `expected.xml` | committed UPPAAL NTA snapshot (regression baseline). |
+| `expected.q` | committed query file snapshot — deadlock + reachability + fairness. |

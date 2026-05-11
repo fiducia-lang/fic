@@ -1,6 +1,6 @@
 //! Parser for Fiducia statements.
 //!
-//! Currently supports variable declarations (`Type varname ;`). Assignment
+//! Currently supports variable declarations (`ident: Type ;`). Assignment
 //! and call statements are scaffolded but not yet implemented.
 
 use serde::Serialize;
@@ -9,16 +9,16 @@ use winnow::combinator::{alt, delimited, seq, terminated};
 use winnow::Parser;
 
 use crate::parser::lexer::{identifier, ws};
-use crate::parser::{parse_expr, parse_types, PResult};
+use crate::parser::{parse_expr, PResult};
 
 use super::expr::{call_expr, CExpr, Expr};
-use super::types::Type;
+use super::types::{parse as parse_type, Type};
 
 /// A statement in the Fiducia language.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum Statement {
     /// Global variable declaration.
-    /// Syntax: `TypeName varname (= expr);`
+    /// Syntax: `varname: Type (= expr);`
     Decl(VarDecl),
     /// Assignment to an existing variable. Parser TBD.
     Assign(Assign),
@@ -31,7 +31,7 @@ pub enum Statement {
 /// ## Syntax
 ///
 /// ```text
-/// Type varname [= expr] ;
+/// varname: Type [= expr] ;
 /// ```
 ///
 /// When declared at the top level of a `.fi` file, the variable is a
@@ -40,9 +40,9 @@ pub enum Statement {
 /// grammar lands.
 ///
 /// ```text
-/// int counter;             // global declaration without initialiser
-/// bool ready;              // boolean global
-/// uint32 frame_size = 64;  // (initialiser TBD)
+/// counter: int;              // global declaration without initialiser
+/// ready: bool;               // boolean global
+/// frame_size: uint32 = 64;   // (initialiser TBD)
 /// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct VarDecl {
@@ -81,18 +81,16 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Sta
     }
 }
 
-/// Parse a variable declaration: `Type varname ;`.
+/// Parse a variable declaration: `ident ':' Type ';'`.
 pub fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<VarDecl> + 'i {
     move |input: &mut &'i str| {
         let start = full_input.len() - input.len();
         let mut decl = seq! {
-            VarDecl{
-                type_name: parse_types,
-                _: ws,
-                var_name: identifier,
-                //initial: opt(parse_expr),
+            VarDecl {
+                var_name: terminated(identifier, (ws, ':', ws)),
+                type_name: parse_type,
                 _: (ws, ';'),
-                span: "".value(0..0usize)
+                span: "".value(0..0usize),
             }
         }
         .parse_next(input)?;
@@ -129,7 +127,7 @@ mod tests {
 
     #[test]
     fn test_var_decl_basic() {
-        let input = "int x;";
+        let input = "x: int;";
         let mut remaining = input;
         let decl = var_decl(input)(&mut remaining).unwrap();
         assert_eq!(decl.type_name, Type::Primitive(PrimitiveType::Int));
@@ -139,7 +137,7 @@ mod tests {
 
     #[test]
     fn test_var_decl_extra_whitespace() {
-        let input = "uint32   counter   ;";
+        let input = "counter  :  uint32   ;";
         let mut remaining = input;
         let decl = var_decl(input)(&mut remaining).unwrap();
         assert_eq!(decl.type_name, Type::Primitive(PrimitiveType::UInt32));
@@ -148,7 +146,7 @@ mod tests {
 
     #[test]
     fn test_var_decl_missing_semicolon() {
-        let input = "int x";
+        let input = "x: int";
         let mut remaining = input;
         assert!(var_decl(input)(&mut remaining).is_err());
     }
@@ -196,7 +194,7 @@ mod tests {
 
     #[test]
     fn test_statement_parse_returns_decl() {
-        let input = "bool ready;";
+        let input = "ready: bool;";
         let mut remaining = input;
         let stmt = parse(input)(&mut remaining).unwrap();
         match stmt {

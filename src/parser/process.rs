@@ -84,7 +84,7 @@ use winnow::combinator::{
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
-use crate::parser::parse_types;
+use crate::parser::typed_param;
 
 use super::event::{self, Event};
 #[cfg(test)]
@@ -175,18 +175,12 @@ fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
         .parse_next(input)
 }
 
-/// Parse a `name: Type` pair, e.g. `pkt: int` or `rx: bool`.
-fn param_pair<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
-    let (name, _, ty) = (identifier, (ws, ':', ws), parse_types).parse_next(input)?;
-    Ok((ty, name))
-}
-
-/// Parse a parameter list `( type ident (',' type ident)* )?`. Empty parens
-/// or omitted parens both yield an empty Vec.
+/// Parse a parameter list `( ident ':' Type (',' ident ':' Type)* )?`.
+/// Empty parens or omitted parens both yield an empty Vec.
 fn param_list<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
     opt(delimited(
         ('(', ws),
-        separated(0.., param_pair, (ws, ',', ws)),
+        separated(0.., typed_param, (ws, ',', ws)),
         (ws, ')'),
     ))
     .map(Option::unwrap_or_default)

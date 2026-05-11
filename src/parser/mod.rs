@@ -60,6 +60,7 @@ pub use expr::parse as parse_expr;
 pub use infoflow::{security_label, SecurityLabel};
 pub use statement::parse as parse_statement;
 pub use types::parse as parse_types;
+pub use types::typed_param;
 pub use types::{Address, PageSize, Permission};
 
 pub use channel::parse as parse_channel;

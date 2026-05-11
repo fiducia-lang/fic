@@ -9,6 +9,15 @@
     ├── firs.yml                # CI: cargo + nix (ubuntu) on PRs to main
     ├── release.yml             # Monthly + manual release (linux + macOS binaries, VSCode extension)
     └── version-bump.yml        # Automated version bump on merged PRs
+book/                           # Fiducia Language Reference (mdBook)
+├── book.toml                   # mdBook config
+└── src/                        # Chapter sources (Introduction, .fis items, .fi items, Expressions)
+    ├── SUMMARY.md              # Table of contents
+    ├── introduction.md
+    ├── notation.md
+    ├── system/                 # .fis chapters
+    ├── items/                  # .fi chapters
+    └── expressions.md
 datadiode/                      # Standalone datadiode reference implementation
 demo/                           # Demo projects
 └── datadiode/                  # Datadiode demo with simulation harness

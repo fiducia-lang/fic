@@ -130,10 +130,18 @@ fn verifyta_path() -> Option<PathBuf> {
     }
 }
 
-fn run_verifyta(model: &Path, query: &Path) -> std::process::Output {
+/// Run verifyta on `model`/`query`. If `query_index` is `Some(i)`,
+/// pass `--query-index i` so only that one query runs — useful when
+/// the .q file contains a mix of queries (e.g. the fairness checks
+/// that fail by design alongside the deadlock check that's the actual
+/// test target).
+fn run_verifyta(model: &Path, query: &Path, query_index: Option<u32>) -> std::process::Output {
     let bin = verifyta_path().expect("FIC_VERIFYTA must be set for this test");
-    Command::new(bin)
-        .arg(model.as_os_str())
+    let mut cmd = Command::new(bin);
+    if let Some(i) = query_index {
+        cmd.arg("--query-index").arg(i.to_string());
+    }
+    cmd.arg(model.as_os_str())
         .arg(query.as_os_str())
         .output()
         .expect("failed to run verifyta")
@@ -159,10 +167,14 @@ fn test_symmetric_philosophers_deadlocks_under_verifyta() {
         return;
     }
     let (xml, q) = emit_to_temp("philosophers");
-    let output = run_verifyta(&xml, &q);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let combined = format!("{stdout}{stderr}");
+    // Query index 0 is the deadlock-freedom check (`A[] not deadlock`).
+    // verifyta's --query-index is 0-indexed.
+    let output = run_verifyta(&xml, &q, Some(0));
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(
         combined.contains("NOT satisfied"),
         "expected `A[] not deadlock` to fail on symmetric philosophers; got:\n{combined}"
@@ -176,12 +188,42 @@ fn test_asymmetric_philosophers_deadlock_free_under_verifyta() {
         return;
     }
     let (xml, q) = emit_to_temp("philosophers-asymmetric");
-    let output = run_verifyta(&xml, &q);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let combined = format!("{stdout}{stderr}");
+    let output = run_verifyta(&xml, &q, Some(0));
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(
-        combined.contains("Formula is satisfied"),
+        combined.contains("Formula is satisfied") && !combined.contains("NOT satisfied"),
         "expected `A[] not deadlock` to hold on asymmetric philosophers; got:\n{combined}"
+    );
+}
+
+#[test]
+fn test_fairness_query_fails_under_pure_uppaal_semantics() {
+    if verifyta_path().is_none() {
+        eprintln!("FIC_VERIFYTA unset — skipping fairness gap test");
+        return;
+    }
+    // Per-PD fairness "leads to" properties live at index 7 onwards
+    // in the emitted .q for philosophers (deadlock at 0, six per-PD
+    // reachability at 1..=6, six per-PD fairness at 7..=12). They're
+    // expected to fail by construction: UPPAAL has no built-in
+    // fairness, so any run that starves one philosopher (e.g. all
+    // others advance forever while phil0 never gets scheduled) is
+    // admitted. We assert this failure so a future addition of
+    // explicit fairness annotations (or a scheduler model) lights up
+    // as a test change.
+    let (xml, q) = emit_to_temp("philosophers-asymmetric");
+    let output = run_verifyta(&xml, &q, Some(7));
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        combined.contains("NOT satisfied"),
+        "expected the first fairness query to fail under pure UPPAAL semantics; got:\n{combined}"
     );
 }

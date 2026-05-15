@@ -16,14 +16,17 @@
 //!
 //! Multiple channels between the same ordered pair are collapsed to a single edge
 //! (dependency is a relation, not a multigraph — matching the Lean mechanisation in
-//! `Lean4Corefi/CoreFi/WellTyped.lean`).
+//! `Lean4Corefi/CoreFi/WellTyped.lean`, specifically `dependsOn` (line ~80) and
+//! `Wf2` (line ~95) in the `WellTyped` namespace).
 //!
 //! ## Algorithm
 //!
 //! Depth-first search with cycle reporting. All elementary cycles are enumerated,
 //! canonicalised by rotating so the minimum-index PD appears first, and deduplicated.
-//! At embedded-system scales (typically ≤ 20 PDs) this is well within budget; a note
-//! in the code marks where Johnson's algorithm should be substituted if graphs grow.
+//! Complexity: O(n + E + C·k) where n = number of PDs, E = number of dependency edges,
+//! C = number of elementary cycles, and k = average cycle length. At embedded-system
+//! scales (typically n ≤ 20, E ≤ 50) this is well within budget; the DFS start-node
+//! loop is the only place to substitute Johnson's full algorithm if graphs ever grow.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -137,7 +140,7 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
     // --- 4. Enumerate all elementary cycles via DFS ---
     // For each start node, DFS only explores nodes with index ≥ start to avoid
     // duplicate cycles (Johnson's optimisation adapted for the simple case).
-    // n is small in practice; note here if Johnson's full algorithm is ever needed.
+    // See module doc for complexity; substitute Johnson's full algorithm here if n grows.
     let mut seen_cycles: HashSet<Vec<usize>> = HashSet::new();
     let mut all_cycles: Vec<(Vec<usize>, Vec<&str>)> = Vec::new(); // (pd_indices, channel_names)
 
@@ -180,7 +183,9 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
         );
 
         // Anchor the diagnostic to the first channel in the cycle.
-        // Find its span from the channel list.
+        // TODO: extend `Diagnostic` with multi-annotation support so all channels
+        // in the cycle can be highlighted (requires `annotate-snippets` multi-span
+        // and a `Diagnostic::with_secondary_spans` API).
         let span = channels
             .iter()
             .find(|ch| ch.name == cycle_chans[0])

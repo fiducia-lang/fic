@@ -1,0 +1,10 @@
+// Acyclic WF2 fixture: data-diode-style linear chain A → B → C.
+// All three channels go in one direction; no cycle exists.
+ProtectionDomain A(10);
+ProtectionDomain B(20);
+ProtectionDomain C(30);
+
+Chan ab = A --> B;
+Chan bc = B --> C;
+
+System = A ||| B ||| C;

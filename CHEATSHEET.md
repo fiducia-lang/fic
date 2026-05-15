@@ -98,7 +98,7 @@ automatically — no manual deploy step is needed.
 ## User Commands
 
 ```bash
-# Validate a project (parse, validate, typecheck — no output file)
+# Validate a project (parse, validate, WF2 acyclicity check, typecheck — no output file)
 fic path/to/project/
 
 # Emit the raw parsed AST as JSON (before validation)

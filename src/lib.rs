@@ -117,6 +117,7 @@ pub mod sdf;
 pub mod typecheck;
 pub mod uppaal;
 pub mod validate;
+pub mod welltyped;
 pub mod xml;
 
 pub use parser::allocator::{ChannelIdAllocator, SystemVAddrAllocator};

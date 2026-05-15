@@ -1,0 +1,14 @@
+// WF2 cycle fixture: 3-PD circular dependency A → B → C → A.
+// Chan ab: A --> B  (B depends on A)
+// Chan bc: B --> C  (C depends on B)
+// Chan ca: C --> A  (A depends on C)
+// Dependency cycle: A → C → B → A
+ProtectionDomain A(10);
+ProtectionDomain B(20);
+ProtectionDomain C(30);
+
+Chan ab = A --> B;
+Chan bc = B --> C;
+Chan ca = C --> A;
+
+System = A ||| B ||| C;

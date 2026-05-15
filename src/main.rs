@@ -18,6 +18,7 @@ use fic::resolve::resolve;
 use fic::typecheck::typecheck;
 use fic::uppaal::emit as emit_uppaal;
 use fic::validate::validate;
+use fic::welltyped::check_wf2;
 use fic::xml::write_system_xml;
 
 #[derive(ClapParser)]
@@ -170,6 +171,9 @@ fn compile(dir: &Path) -> Result<Fiducia> {
 
     typecheck(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Type-checked information flow");
+
+    check_wf2(&fiducia.system)?;
+    eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
 
     Ok(fiducia)
 }

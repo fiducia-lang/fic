@@ -1,0 +1,13 @@
+// WF2 cycle fixture: mixed sync+async 2-cycle.
+// Mirrors the worked example in Lean4Corefi/CoreFi/WellTyped.lean §Wf2 doc comment.
+//
+// async_ab: A --> B  (B depends on A)
+// sync_ba:  B --> A  (A depends on B, sync channel)
+// Together: A → B → A — a 2-cycle mixing channel kinds.
+ProtectionDomain A(10);
+ProtectionDomain B(20);
+
+Chan async_ab = A --> B;
+Sync Chan sync_ba = B --> A;
+
+System = A ||| B;

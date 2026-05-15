@@ -1,0 +1,8 @@
+// WF2 cycle fixture: bidirectional channel A <-> B.
+// A <-> B desugars to two directed edges (A→B and B→A), forming a 2-cycle.
+ProtectionDomain A(10);
+ProtectionDomain B(20);
+
+Chan ab = A <-> B;
+
+System = A ||| B;

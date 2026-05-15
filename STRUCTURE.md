@@ -41,6 +41,7 @@ src/                            # Compiler crate source (Cargo root at repo root
 ├── error.rs                    # Diagnostic / Diagnostics — compiler-wide error types
 ├── resolve.rs                  # Name resolution pass (duplicate/clash detection)
 ├── validate.rs                 # Cross-reference and semantic validation
+├── welltyped.rs                # Well-typedness checks: WF2 acyclic channel dependency graph
 ├── typecheck.rs                # Information flow type checking pass
 ├── sdf.rs                      # SDF IR types (seL4 Microkit target)
 ├── lower.rs                    # Lowering pass (AST → SDF IR)

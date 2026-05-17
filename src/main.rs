@@ -227,8 +227,10 @@ fn main() -> Result<()> {
         }
         Some("ir") => {
             let fiducia = compile(input)?;
-            check_wf2(&fiducia.system)?;
-            eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
+            if !cli.allow_wf2_cycles {
+                check_wf2(&fiducia.system)?;
+                eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
+            }
             let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_ir(&fiducia);
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
@@ -274,8 +276,10 @@ fn main() -> Result<()> {
                 sdk_dir,
             );
             let fiducia = compile(input)?;
-            check_wf2(&fiducia.system)?;
-            eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
+            if !cli.allow_wf2_cycles {
+                check_wf2(&fiducia.system)?;
+                eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
+            }
             let out = output_path(input, "img", cli.output.as_ref());
 
             let mut system = lower(config.as_ref().unwrap(), &fiducia);
@@ -308,8 +312,10 @@ fn main() -> Result<()> {
         }
         None => {
             let fiducia = compile(input)?;
-            check_wf2(&fiducia.system)?;
-            eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
+            if !cli.allow_wf2_cycles {
+                check_wf2(&fiducia.system)?;
+                eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
+            }
         }
         Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, dot, uppaal, img)"),
     }

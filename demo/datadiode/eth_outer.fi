@@ -1,66 +1,64 @@
-// eth_outer PD implementation
-import "eth.c" as eth;
+import "eth.c" as ethc;
 
-Low Mapping ring_buffer_outer(ring_buffer_outer, 0x3_000_000, "rw");
-Low Mapping packet_buffer_outer(packet_buffer_outer, 0x2_400_000, "rw", true);
-Low Mapping eth0(eth0, 0x2_000_000, "rw");
-High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
-
-Low Mapping eth_outer_output(eth_outer_output, 0x3_600_000, "rw");
-Low Mapping eth_outer_input(eth_outer_input, 0x3_a00_000, "rw");
+Low Mapping ring_buffer(ring_buffer_outer, 0x3_000_000, "rw");
+Low Mapping packet_buffer(packet_buffer_outer, 0x2_400_000, "rw", true);
+Low Mapping eth_register(eth0, 0x2_000_000, "rw");
 
 (): {
-    ring_buffer_vaddr = ring_buffer_outer.vaddr;
-    packet_buffer_vaddr = packet_buffer_outer.vaddr;
-    output_buffer_vaddr = eth_outer_output.vaddr;
-    input_buffer_vaddr = eth_outer_input.vaddr;
+    eth = eth_register.vaddr; // eth interrup register
+    rbd = ring_buffer.vaddr; // receive buffer descriptor
+    tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT); //transmit buffer descriptors
 
-    ring_buffer_paddr = ring_buffer_outer.paddr;
-    packet_buffer_paddr = packet_buffer_outer.paddr;
+    ethc.set_eth(eth, ring_buffer.paddr);
+    ethc.set_rbd(rbd, packet_buffer.paddr);
+    ethc.set_tbd(tbd, packet_buffer.paddr);
 }
 
-// TODO(#105): these bools proxy for expression guards once the expression
-// grammar lands.  rbd_index mirrors the hardware receive-descriptor cursor
-// that handle_irq advances; rx tracks whether the NIC set the receive-ready
-// bit in its status register; passthrough tracks whether the incoming packet
-// should be forwarded to the data diode rather than replied to locally.
-int rbd_index;
-bool rx;
-bool passthrough;
+evt setup_eth: ethc.eth_setup();
+evt handle_irq: ethc.handle_irq(eth);
+evt restart_engine: ethc.restart_engine(eth);
+evt reset_buffer.|idx: int|: ethc.make_buffer_available(rbd, idx);
+evt reply.|req: Msg, resp: Msg|: ethc.reply(req, len, resp);
+evt read_frame.|frame: Msg|: ethc.handle_rx();   // TODO(#154): type inferred from channel payload
+evt send_frame.|frame: Msg|: ethc.send_frame();  // TODO(#154): type inferred from channel payload
 
-Events:
-    // Bring the ethernet device up. Called once during PD init.
-    Event setup_eth: eth.eth_setup(); end
+proc Notified() {
+    irq?self.irq -> Handle_eth();
+    Notified();
+}
 
-    // Drain one frame from the receive ring; the carrier is the
-    // descriptor index the runtime hands us.
-    Event read_frame.|idx: int|: eth.handle_rx(); end
+proc Handle_eth() {
+    // uint32 eir = eth -> eir
+    bool rx1; //TODO(#105): eir & (1 << 25)
+    bool rx2; //TODO(#105): eir & (1 << 27)
 
-    // Forward a buffered packet onto the wire; carrier is the packet
-    // buffer slot to transmit.
-    Event send_frame.|pkt: int|: eth.send_frame(); end
+    handle_irq -> Skip;
+    [rx1] Handle_rx()
+ [] [rx2] Skip
+ default Skip;
+    irq!self.irq -> Skip;
+}
 
-    // Top-level IRQ entry point — called when the ethernet IRQ fires.
-    Event handle_irq: eth.handle_eth(); end
+proc Handle_rx() {
+    // uint16 flags = rbd[rbd_index].flags; // Get buffer status flags
+    // uint16 len = rbd[rbd_index].data_length;
+    // void * pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
+    // int r = eth.get_r(pkt, pkt_len);
+    bool restart; //TODO(#105): flags & (1 << 15)
+    bool error;   //TODO(#105): len == 0 || r != 0
 
-Process:
-    // Entry point: initialise the NIC, then enter the notification loop.
-    Eth_outer() = setup_eth -> Notified();
+    [restart] restart_engine -> Skip
+ [] [error]   Div
+ default       ProcessPkt(pkt, len); 
+ 
+    Handle_rx();
+}
 
-    // Wait for an IRQ from the outer NIC (IRQ 159), handle it, re-arm,
-    // then loop. The sequential `;` chains Handle_eth with the re-arm.
-    Notified() = irq?159 -> Handle_eth(); irq!159 -> Notified();
-
-    // Dispatch based on the rx flag (proxy for the NIC's EIR receive bit).
-    // TODO(#105): guard should be [eir & (1 << 25)] once expression grammar lands.
-    Handle_eth() = handle_irq
-                -> ([rx] Handle_rx()
-                [] [!rx] Skip);
-
-    // Read one descriptor frame then decide whether to forward or discard.
-    // rbd_index is the global cursor advanced by handle_irq.
-    // TODO(#105): [flags & (1 << 15)] restart / hang guards need expression grammar.
-    // TODO(#105): passthrough should be eth.isforward(hdr) once expression grammar lands.
-    Handle_rx() = read_frame.rbd_index
-               -> ([passthrough] o2d!rbd_index -> Skip
-               [] [!passthrough] Skip);
+// TODO(#135): pkt/len need process args once process arguments land.
+proc ProcessPkt() {
+    bool passthrough; //TODO(#105): ethc.isforward(hdr)
+    // int rbd_index;
+    // Msg resp;
+    [passthrough]  o2d!pkt -> reset_buffer.rbd_index -> Skip
+ [] [!passthrough] reply.pkt.resp -> send_frame.resp -> reset_buffer.rbd_index -> Skip;
+}

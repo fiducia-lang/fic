@@ -1,55 +1,49 @@
-// eth_inner PD implementation
 import "eth.c" as eth;
 
-High Mapping ring_buffer_inner(ring_buffer_inner, 0x3_000_000, "rw");
-High Mapping packet_buffer_inner(packet_buffer_inner, 0x2_400_000, "rw", true);
-High Mapping eth1(eth1, 0x2_000_000, "rw");
-High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
-
-High Mapping eth_inner_output(eth_inner_output, 0x3_600_000, "rw");
-High Mapping eth_inner_input(eth_inner_input, 0x3_a00_000, "rw");
+High Mapping ring_buffer(ring_buffer_inner, 0x3_000_000, "rw", false);
+High Mapping packet_buffer(packet_buffer_inner, 0x2_400_000, "rw");
+High Mapping eth_register(eth1, 0x2_000_000, "rw", false);
 
 (): {
-    ring_buffer_vaddr = ring_buffer_inner.vaddr;
-    packet_buffer_vaddr = packet_buffer_inner.vaddr;
-    output_buffer_vaddr = eth_inner_output.vaddr;
-    input_buffer_vaddr = eth_inner_input.vaddr;
+    eth = eth_register.vaddr; // eth interrup register
+    rbd = ring_buffer.vaddr; // receive buffer descriptor
+    tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT); //transmit buffer descriptors
 
-    ring_buffer_paddr = ring_buffer_inner.paddr;
-    packet_buffer_paddr = packet_buffer_inner.paddr;
+    eth.set_eth(eth, ring_buffer.paddr);
+    eth.set_rbd(rbd, packet_buffer.paddr);
+    eth.set_tbd(tbd, packet_buffer.paddr)
 }
 
-// TODO(#105): rx proxies for (eir & (1 << 25)) until expression grammar lands.
-bool rx;
+evt handle_irq: eth.handle_eth();
 
-Events:
-    // Top-level IRQ entry point for the inner NIC (IRQ 155).
-    Event handle_irq: eth.handle_eth(); end
+evt send_frame.|pkt: Msg|: eth.send_frame(pkt);  
 
-    // Transmit one frame from the packet buffer; carrier is the
-    // descriptor slot the diode handed us.
-    Event send_frame.|slot: int|: eth.send_frame(); end
+evt restart_engine: eth.restart_engine(eth);
 
-    // Advance the receive ring to the next message.
-    Event next_msg: eth.next_msg(); end
+evt reset_buffer: eth.make_buffer_available(rbd, rbd_index);
 
-Process:
-    // Entry point: immediately enter the main notification loop.
-    Eth_inner() = Notified();
+proc Notified() {
+    irq?self.irq -> Handle_eth()
+ [] d2i?pkt -> send_frame.pkt -> Skip;
+    Notified();
+}
 
-    // Wait for either an IRQ from the inner NIC (IRQ 155) or a forwarded
-    // slot from the data diode (via d2i).  The two branches are wrapped in
-    // parens so that the sequential composition inside each branch is
-    // captured within the branch, not at the outer level.
-    //
-    // Branch 1 (IRQ): handle the NIC interrupt, re-arm, loop.
-    // Branch 2 (channel): transmit the received slot, advance the ring, loop.
-    Notified() = (irq?155 -> Handle_eth(); irq!155 -> Notified())
-              [] (d2i?slot -> send_frame.slot -> next_msg -> Notified());
+proc Handle_eth() {
+    bool rx1; //TODO(#105): eir & (1 << 25)
+    bool rx2; //TODO(#105): eir & (1 << 27)
 
-    // Dispatch on the receive-ready flag set by handle_irq.
-    // TODO(#105): guard should be [eir & (1 << 25)] once expression grammar lands.
-    // TODO(#105): Handle_rx with flag/length checks is stubbed as Skip here.
-    Handle_eth() = handle_irq
-                -> ([rx] Skip
-                [] [!rx] Skip);
+    handle_irq -> Skip;
+    [rx1] Handle_rx()
+ [] [rx2] Skip
+ default Skip;
+    irq!self.irq -> Skip;
+}
+
+proc Handle_rx() {
+    bool restart; //TODO(#105): flags & (1 << 15)
+    bool error;   //TODO(#105): pkt_len == 0 || r != 0
+
+    [restart] restart_engine -> Skip
+ [] [error]   Div
+ default   reset_buffer -> Handle_rx();
+}

@@ -27,6 +27,5 @@ ProtectionDomain simulate(50);
 Chan o2d = eth_outer <-> dd;
 Chan d2i = dd <-> eth_inner;
 Chan s2o = simulate <-> eth_outer;
-Chan s2o2 = simulate <-> eth_outer;
 
 System = eth_outer ||| dd ||| eth_inner ||| simulate;

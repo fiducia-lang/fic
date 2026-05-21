@@ -13,7 +13,7 @@ sequence of terminals, non-terminals, and meta-operators. Productions are
 written in `text`-tagged code blocks:
 
 ```text
-EventDecl ::= 'Event' ident carriers? ':' stmt* 'end'
+EventDecl ::= 'evt' ident carriers? ':' stmt*
 carriers  ::= carrier_group+
 carrier_group ::= '.' '|' param (',' param)* '|'
 param     ::= ident ':' type
@@ -50,9 +50,8 @@ source language is not Rust, and `text` keeps mdBook's syntax-highlighter
 neutral. Example:
 
 ```text
-Event handle_irq:
+evt handle_irq:
     eth.handle_irq();
-end
 ```
 
 Where an example references symbols declared elsewhere (a channel from the

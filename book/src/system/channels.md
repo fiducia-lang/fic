@@ -64,8 +64,8 @@ and `chan_name '!' ident` (send). The names must match exactly; the
 validator resolves each event back to the declared `ChannelDecl` to check
 direction and payload type.
 
-See [Event Blocks → Channel events](../items/event-blocks.md#channel-events)
-for the inline event grammar and [Process Blocks](../items/process-blocks.md)
+See [Event Declarations → Channel events](../items/event-blocks.md#channel-events)
+for the inline event grammar and [Process Definitions](../items/process-blocks.md)
 for how channel events sit in a process expression.
 
 ## Limitations

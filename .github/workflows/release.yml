@@ -64,7 +64,7 @@ jobs:
           key: release-${{ matrix.target }}
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package tarball
         run: |
@@ -79,7 +79,6 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ env.TARBALL }}
-<<<<<<< HEAD
 
   vsix:
     name: build (vsix)
@@ -137,3 +136,21 @@ jobs:
             artifacts/fic-linux-x86-64/fic-linux-x86-64-${VERSION}.tar.gz \
             artifacts/fic-macos-arm64/fic-macos-arm64-${VERSION}.tar.gz \
             artifacts/fiducia-vsix/fiducia-${VERSION}.vsix
+
+  notify-failure:
+    name: Notify on failure
+    needs: [resolve-tag, build, vsix, publish]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --repo "${{ github.repository }}" \
+            --title "Release workflow failed (run ${{ github.run_id }})" \
+            --body "The release workflow failed. [View run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"

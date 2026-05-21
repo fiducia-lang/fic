@@ -85,9 +85,12 @@ jobs:
             export CC_x86_64_unknown_linux_gnu=cc
             cargo bench --bench benchmark -- --save-baseline main
           ' 2>&1 | tee bench_main.txt
+          # Preserve the criterion baseline before cargo clean wipes target/.
+          cp -r target/criterion /tmp/criterion-baseline 2>/dev/null || true
           # Clean-release build time on main, for the side-by-side build
           # time row.
           nix develop --command cargo clean
+          mkdir -p target && cp -r /tmp/criterion-baseline target/criterion 2>/dev/null || true
           MAIN_START=$(date +%s)
           nix develop --command bash -c '
             export CC_x86_64_unknown_linux_gnu=cc

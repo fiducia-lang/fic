@@ -23,26 +23,26 @@ A Fiducia project is two parallel surfaces that the compiler reads together:
   protection domains, channels, the system composition. One per project.
 - **Program implementations (`.fi`)** — per-PD logic: imports of external
   C / Rust files, memory mappings, the constructor block, global variable
-  declarations, and the `Events:` and `Process:` sections covered by this
-  reference. One per protection domain.
+  declarations, flat `evt` declarations, and flat `proc` definitions
+  covered by this reference. One per protection domain.
 
 The two are linked by name: a `Mapping` in a `.fi` file refers to a
 `MemoryRegion` declared in the `.fis`; a channel reference in a process
 expression resolves against the `.fis` channel declarations; a computation
-event referenced by name from a process is declared in the same `.fi`'s
-`Events:` section.
+event referenced by name from a process is declared in the same `.fi` with
+`evt`.
 
 ## Scope of this revision
 
 This revision covers the three constructs that participate in the Fiducia
 process algebra:
 
-- [**Event Blocks**](items/event-blocks.md) — the `Events:` section that
-  declares computation events, plus the inline channel and IRQ events used
+- [**Event Declarations**](items/event-blocks.md) — `evt` declarations
+  for computation events, plus the inline channel and IRQ events used
   on the left of a process prefix.
-- [**Process Blocks**](items/process-blocks.md) — the `Process:` section
-  that declares CSP-style processes composed from events, guards, choices,
-  and sequential composition.
+- [**Process Definitions**](items/process-blocks.md) — `proc` definitions
+  for CSP-style processes composed from events, guards, choices, and
+  sequential composition.
 - [**Expressions**](expressions.md) — the expression language available to
   carriers, guards, send payloads, and (eventually) constructor RHS.
 
@@ -63,4 +63,4 @@ and on their tracking issues until the corresponding chapters land.
   module-doc style.
 - Cross-references to the parser source use repository-relative paths
   (`src/parser/event.rs`); cross-references to other chapters use plain
-  Markdown links (e.g. [Event Blocks](items/event-blocks.md)).
+  Markdown links (e.g. [Event Declarations](items/event-blocks.md)).

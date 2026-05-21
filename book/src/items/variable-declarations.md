@@ -38,7 +38,7 @@ local → carrier → global
 ```
 
 Carriers are the read-only inputs declared in the event header — see
-[Event Blocks](event-blocks.md#carriers).
+[Event Declarations](event-blocks.md#carriers).
 
 ## Primitive types
 
@@ -76,11 +76,10 @@ bool ready;
 uint64 last_irq_ts;
 
 // Local declarations inside an event body.
-Event handle_packet.|size: int|:
+evt handle_packet.|size: int|:
     int local_buf;            // local
     bool ok;                  // local
     local_buf = eth.alloc();  // assignment uses globals/locals/carriers
-end
 ```
 
 ## Validation

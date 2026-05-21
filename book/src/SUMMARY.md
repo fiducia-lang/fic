@@ -18,8 +18,8 @@
 - [Imports and Mappings](items/imports-and-mappings.md)
 - [Constructor Block](items/constructor-block.md)
 - [Variable Declarations](items/variable-declarations.md)
-- [Event Blocks](items/event-blocks.md)
-- [Process Blocks](items/process-blocks.md)
+- [Event Declarations](items/event-blocks.md)
+- [Process Definitions](items/process-blocks.md)
 
 ---
 

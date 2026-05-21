@@ -1,5 +1,4 @@
 use criterion::{criterion_group, criterion_main, Criterion};
-use std::hint::black_box;
 use fic::compile::{compile_c_file, generate_image};
 use fic::lower::lower;
 use fic::parser::{parse_program, parse_system, PdProgram};
@@ -8,6 +7,7 @@ use fic::validate::validate;
 use microkit_tool::sel4::Config;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs;
+use std::hint::black_box;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

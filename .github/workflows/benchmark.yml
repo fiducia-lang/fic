@@ -90,7 +90,7 @@ jobs:
           # Clean-release build time on main, for the side-by-side build
           # time row.
           nix develop --command cargo clean
-          cp -r /tmp/criterion-baseline target/criterion 2>/dev/null || true
+          mkdir -p target && cp -r /tmp/criterion-baseline target/criterion 2>/dev/null || true
           MAIN_START=$(date +%s)
           nix develop --command bash -c '
             export CC_x86_64_unknown_linux_gnu=cc

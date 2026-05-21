@@ -1,13 +1,23 @@
+import "simulate.c" as sim;
+
 Mapping eth_outer_input(eth_outer_input, 0x3a00000, "rw");
 
 High Mapping ring_buffer_outer(ring_buffer_outer, 0x3000000, "rw");
 High Mapping packet_buffer_outer(packet_buffer_outer, 0x2400000, "rw");
 
-() : {
+(): {
     output_buffer_vaddr = eth_outer_input.vaddr;
     ring_buffer_vaddr = ring_buffer_outer.vaddr;
     packet_buffer_vaddr = packet_buffer_outer.vaddr;
 
     ring_buffer_paddr = ring_buffer_outer.paddr;
     packet_buffer_paddr = packet_buffer_outer.paddr;
+}
+
+evt gen_packet.|pkt: Msg|: sim.gen_packet(pkt);
+
+// TODO(#105): guard on packet-type distribution (ping / data / forward).
+proc Simulate() {
+    // Msg pkt;
+    gen_packet.pkt -> s2o!pkt -> Simulate();
 }

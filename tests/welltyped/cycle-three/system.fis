@@ -1,8 +1,11 @@
-// WF2 cycle fixture: 3-PD circular dependency A → B → C → A.
-// Chan ab: A --> B  (B depends on A)
-// Chan bc: B --> C  (C depends on B)
-// Chan ca: C --> A  (A depends on C)
-// Dependency cycle: A → C → B → A
+// WF2 cycle fixture: 3-PD circular dependency.
+//
+// Channels are sender --> receiver; dependency edges run receiver → sender
+// (the receiver must wait for the sender).
+//   ab: A --> B  =>  dependency edge B → A  (B waits for A)
+//   bc: B --> C  =>  dependency edge C → B  (C waits for B)
+//   ca: C --> A  =>  dependency edge A → C  (A waits for C)
+// Cycle: A → C → B → A
 ProtectionDomain A(10);
 ProtectionDomain B(20);
 ProtectionDomain C(30);

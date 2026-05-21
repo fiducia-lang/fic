@@ -181,5 +181,5 @@ Aim to open, iterate, and merge a PR within one week. PRs that stay open longer 
 ## GitHub Actions
 
 - **Every merged PR** — a version tag is created automatically. All tags are visible in the [Tags history](https://github.com/fiducia-lang/fic/tags).
-- **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies.
+- **Weekly** — Dependabot opens PRs to update Cargo crate and GitHub Actions dependencies. When merging a Dependabot cargo PR, `Cargo.lock` is updated automatically; the version-bump workflow runs immediately after and regenerates `Cargo.lock` via `cargo generate-lockfile` so the Nix build stays in sync. No manual action is needed.
 - **Official releases** — manually triggered via Actions → Release → Run workflow. Builds binaries (linux, macOS) and the VSCode extension, then publishes to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).

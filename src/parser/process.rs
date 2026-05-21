@@ -18,29 +18,27 @@
 //!                                       name)
 //! ```
 //!
-//! Processes appear in `.fi` files inside a `Process:` section
-//! containing one or more named process declarations:
+//! Processes appear in `.fi` files as flat declarations with the `proc`
+//! keyword:
 //!
 //! ```text
-//! Process:
-//!     Notified()      = irq?159 -> Handle_eth(); Notified();
-//!     Handle_eth()    = handle_irq -> Dispatch();
-//!     Dispatch()      = [rx] receive -> Skip [] [!rx] cleanup -> Skip;
-//!     Reply(pkt: int) = [pass] o2d!pkt -> Skip [] [!pass] handle_ping -> Skip;
+//! proc Notified()      { irq?159 -> Handle_eth(); Notified(); }
+//! proc Handle_eth()    { handle_irq -> Dispatch(); }
+//! proc Dispatch()      { [rx] receive -> Skip [] [!rx] cleanup -> Skip; }
+//! proc Reply(pkt: int) { [pass] o2d!pkt -> Skip [] [!pass] handle_ping -> Skip; }
 //! ```
 //!
 //! Every process referenced (`Handle_eth`, `Dispatch`) is declared in
-//! the same section; `receive`, `cleanup`, `handle_irq`, `handle_ping`
-//! are computation events declared in the file's `Events:` section,
-//! and `irq`, `o2d` are channel names from the surrounding `.fis`.
+//! the same file; `receive`, `cleanup`, `handle_irq`, `handle_ping`
+//! are computation events declared as `evt` declarations, and `irq`,
+//! `o2d` are channel names from the surrounding `.fis`.
 //!
-//! Process names start with an uppercase letter; this both signals
-//! intent and lets the parser detect the start of the next declaration
-//! while consuming a body. The header is `Name(args)? = body;`, where
-//! `args` use the `name: Type` form. Bodies are sequences of process
-//! expressions separated and terminated by `;`. Variable declarations
-//! cannot appear inside a body — any state needed by guards must be a
-//! global declared at the top level of the `.fi` file.
+//! Process names use `UpperCamelCase`. The header is
+//! `proc Name(args)? { body }`, where `args` use the `name: Type` form.
+//! Bodies are sequences of process expressions separated by `;` and
+//! enclosed in `{}`. Variable declarations cannot appear inside a body —
+//! any state needed by guards must be a global declared at the top level
+//! of the `.fi` file.
 //!
 //! ## Operator precedence (loosest → tightest)
 //!
@@ -97,7 +95,7 @@ use super::types::Type;
 // AST
 // ============================================================================
 
-/// A named process declaration: `Name(params)? = body;`.
+/// A named process declaration: `proc Name(params) { body }`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ProcessDecl {
     /// Process name (`UpperCamelCase` by convention).
@@ -145,22 +143,24 @@ pub enum Process {
 // Parsers
 // ============================================================================
 
-/// Parse a process declaration: `Name(params)? '=' body ';'`. The
-/// trailing `;` is the declaration terminator; inside the body, `;`
-/// is a separator between process items (see `process`).
+/// Parse a process declaration: `'proc' Name(params) '{' body '}'`.
+///
+/// The body may have a trailing `;` before `}` — the same `;` that
+/// separates process items, here left by the last item in the body.
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
     move |input: &mut &'i str| {
         seq! {
             ProcessDecl {
-                _: ws,
-                name: upper_identifier,
+                _: (ws, reserved(keyword::PROC), ws),
+                name: cut_err(upper_identifier)
+                    .context(StrContext::Label("process name")),
                 _: ws,
                 params: param_list,
-                _: cut_err((ws, '=', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+                _: cut_err((ws, '{', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('{'))),
                 body: process(full_input),
-                _: cut_err((ws, ';'))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
+                _: cut_err((ws, opt(';'), ws, '}'))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('}'))),
             }
         }
         .parse_next(input)
@@ -252,19 +252,12 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 }
 
 /// Peek-only stop signal for the `process` loop. Succeeds without
-/// consuming input when one of two cases is about to terminate the
-/// `;`-separated body:
+/// consuming input when the `;`-separated body is about to end:
 ///
-/// - A closing paren `)`, which means we're inside a parenthesised
-///   group and the outer `process_atom` is about to consume it.
-/// - The start of another process declaration: `<UpperIdent>
-///   (params)? =`.
+/// - A closing paren `)` — we're inside a parenthesised group.
+/// - A closing brace `}` — we're at the end of a `proc { }` body.
 fn at_process_boundary<'i>(input: &mut &'i str) -> PResult<()> {
-    alt((
-        peek((ws, ')')).value(()),
-        peek((ws, upper_identifier, ws, param_list, ws, '=')).value(()),
-    ))
-    .parse_next(input)
+    alt((peek((ws, ')')).value(()), peek((ws, '}')).value(()))).parse_next(input)
 }
 
 /// Parse a choice expression: `guarded ('[]' guarded)* ('default' guarded)?`.
@@ -423,7 +416,7 @@ mod tests {
 
     #[test]
     fn test_process_skip_only() {
-        let sp = parse_one_process("Done() = Skip;");
+        let sp = parse_one_process("proc Done() { Skip; }");
         assert_eq!(sp.name, "Done");
         assert!(sp.params.is_empty());
         assert!(matches!(sp.body, Process::Skip));
@@ -431,20 +424,20 @@ mod tests {
 
     #[test]
     fn test_process_div() {
-        let sp = parse_one_process("Loop() = Div;");
+        let sp = parse_one_process("proc Loop() { Div; }");
         assert!(matches!(sp.body, Process::Div));
     }
 
     #[test]
     fn test_process_with_param() {
-        let sp = parse_one_process("Reply(pkt: int) = Skip;");
+        let sp = parse_one_process("proc Reply(pkt: int) { Skip; }");
         assert_eq!(sp.params.len(), 1);
         assert_eq!(sp.params[0].1, "pkt");
     }
 
     #[test]
     fn test_event_prefix_with_call_continuation() {
-        let sp = parse_one_process("Notified() = irq?159 -> Handle_eth();");
+        let sp = parse_one_process("proc Notified() { irq?159 -> Handle_eth(); }");
         match &sp.body {
             Process::Prefix(
                 Event::IRQEvent {
@@ -465,7 +458,7 @@ mod tests {
 
     #[test]
     fn test_event_send() {
-        let sp = parse_one_process("Send() = o2d!pkt -> Skip;");
+        let sp = parse_one_process("proc Send() { o2d!pkt -> Skip; }");
         match &sp.body {
             Process::Prefix(
                 Event::CMEvent(CommEvent {
@@ -483,7 +476,7 @@ mod tests {
 
     #[test]
     fn test_irq_ack() {
-        let sp = parse_one_process("AckIrq() = irq!42 -> Skip;");
+        let sp = parse_one_process("proc AckIrq() { irq!42 -> Skip; }");
         match &sp.body {
             Process::Prefix(
                 Event::IRQEvent {
@@ -501,14 +494,14 @@ mod tests {
     #[test]
     fn test_irq_non_integer_payload_rejected() {
         // `irq` is reserved: payload must be an integer literal.
-        let input = "Foo() = irq?bad -> Skip;";
+        let input = "proc Foo() { irq?bad -> Skip; }";
         let mut remaining = input;
         assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]
     fn test_computation_event_prefix() {
-        let sp = parse_one_process("Foo() = handle_irq -> Skip;");
+        let sp = parse_one_process("proc Foo() { handle_irq -> Skip; }");
         match &sp.body {
             Process::Prefix(Event::CPEvent { name, carriers }, _) => {
                 assert_eq!(name, "handle_irq");
@@ -520,7 +513,7 @@ mod tests {
 
     #[test]
     fn test_computation_event_prefix_with_carriers() {
-        let sp = parse_one_process("Foo() = handle_packet.size -> Skip;");
+        let sp = parse_one_process("proc Foo() { handle_packet.size -> Skip; }");
         match &sp.body {
             Process::Prefix(Event::CPEvent { name, carriers }, _) => {
                 assert_eq!(name, "handle_packet");
@@ -532,7 +525,7 @@ mod tests {
 
     #[test]
     fn test_computation_event_prefix_multi_carriers() {
-        let sp = parse_one_process("Foo() = handle_two.x.y -> Skip;");
+        let sp = parse_one_process("proc Foo() { handle_two.x.y -> Skip; }");
         match &sp.body {
             Process::Prefix(Event::CPEvent { name, carriers }, _) => {
                 assert_eq!(name, "handle_two");
@@ -545,7 +538,7 @@ mod tests {
     #[test]
     fn test_choice() {
         // Branches must be prefix-led; each one is a guarded prefix here.
-        let sp = parse_one_process("Foo() = [rx] e1 -> Skip [] [!rx] e2 -> Div;");
+        let sp = parse_one_process("proc Foo() { [rx] e1 -> Skip [] [!rx] e2 -> Div; }");
         match &sp.body {
             Process::Choice {
                 branches,
@@ -559,18 +552,15 @@ mod tests {
 
     #[test]
     fn test_choice_unguarded_skip_rejected() {
-        // Bare `Skip` / `Div` aren't admissible branches — there's
-        // nothing to discriminate them.
-        let input = "Foo() = Skip [] Skip;";
+        // Bare `Skip` / `Div` aren't admissible branches.
+        let input = "proc Foo() { Skip [] Skip; }";
         let mut remaining = input;
         assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]
     fn test_choice_guarded_atom_branches_allowed() {
-        // Each branch is guarded; the boolean resolves the choice, so
-        // bare atoms are fine inside the guard.
-        let sp = parse_one_process("Foo() = [a] Skip [] [b] Div;");
+        let sp = parse_one_process("proc Foo() { [a] Skip [] [b] Div; }");
         match &sp.body {
             Process::Choice {
                 branches,
@@ -582,10 +572,7 @@ mod tests {
 
     #[test]
     fn test_choice_processref_branches_allowed() {
-        // Process references are admitted at parse time; whether a
-        // reference resolves to a bare `Skip` / `Div` is a name-
-        // resolution / validation concern.
-        let sp = parse_one_process("Foo() = Bar() [] Baz();");
+        let sp = parse_one_process("proc Foo() { Bar() [] Baz(); }");
         match &sp.body {
             Process::Choice {
                 branches,
@@ -597,12 +584,7 @@ mod tests {
 
     #[test]
     fn test_choice_seq_branch_via_parens() {
-        // Compound shapes (Seq) reach the choice via parens — `;` is
-        // looser than `[]` at the top level. The Seq's first item is
-        // a ProcessRef so it's deferred to validation; later items
-        // (here a Skip) don't matter because they don't drive the
-        // branch's first event.
-        let sp = parse_one_process("Foo() = (Bar(); Skip) [] Qux();");
+        let sp = parse_one_process("proc Foo() { (Bar(); Skip) [] Qux(); }");
         match &sp.body {
             Process::Choice {
                 branches,
@@ -618,18 +600,14 @@ mod tests {
 
     #[test]
     fn test_choice_seq_branch_with_skip_first_rejected() {
-        // The Seq starts with `Skip`, so its first event would be
-        // "successful termination" — no discriminator. Caught by
-        // structural recursion at parse time, no name resolution
-        // needed.
-        let input = "Foo() = (Skip; Bar()) [] Qux();";
+        let input = "proc Foo() { (Skip; Bar()) [] Qux(); }";
         let mut remaining = input;
         assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]
     fn test_guard() {
-        let sp = parse_one_process("Foo() = [rx] Skip;");
+        let sp = parse_one_process("proc Foo() { [rx] Skip; }");
         match &sp.body {
             Process::Guard(_, _) => {}
             other => panic!("expected Guard, got {:?}", other),
@@ -638,7 +616,7 @@ mod tests {
 
     #[test]
     fn test_process_ref_no_args() {
-        let sp = parse_one_process("Foo() = Notified();");
+        let sp = parse_one_process("proc Foo() { Notified(); }");
         match &sp.body {
             Process::ProcessRef { name, params } => {
                 assert_eq!(name, "Notified");
@@ -650,7 +628,7 @@ mod tests {
 
     #[test]
     fn test_process_ref_with_arg() {
-        let sp = parse_one_process("Foo() = Reply(pkt);");
+        let sp = parse_one_process("proc Foo() { Reply(pkt); }");
         match &sp.body {
             Process::ProcessRef { name, params } => {
                 assert_eq!(name, "Reply");
@@ -662,7 +640,7 @@ mod tests {
 
     #[test]
     fn test_multi_item_body() {
-        let sp = parse_one_process("Notified() = irq?159 -> Handle_eth(); Notified();");
+        let sp = parse_one_process("proc Notified() { irq?159 -> Handle_eth(); Notified(); }");
         match sp.body {
             Process::Seq(items) => assert_eq!(items.len(), 2),
             other => panic!("expected Seq, got {:?}", other),
@@ -671,10 +649,7 @@ mod tests {
 
     #[test]
     fn test_default_choice() {
-        // Branches must be prefix-led / guarded / process-ref. The
-        // `default` arm is the fallback — no discriminator needed —
-        // so a bare `Skip` is fine there.
-        let sp = parse_one_process("Foo() = [a] e1 -> Skip [] [b] e2 -> Div default Skip;");
+        let sp = parse_one_process("proc Foo() { [a] e1 -> Skip [] [b] e2 -> Div default Skip; }");
         match &sp.body {
             Process::Choice {
                 branches,
@@ -688,30 +663,22 @@ mod tests {
     }
 
     #[test]
-    fn test_empty_process_section() {
-        let input = "Process:";
+    fn test_missing_proc_keyword_rejected() {
+        let input = "Foo() = Skip;";
         let mut remaining = input;
-        let section = parse(input)(&mut remaining);
-        assert!(section.is_err());
+        assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]
     fn test_empty_body_rejected() {
-        let input = "Foo() = ;";
+        let input = "proc Foo() { }";
         let mut remaining = input;
         assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]
     fn test_lowercase_name_rejected() {
-        let input = "foo() = Skip;";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
-    }
-
-    #[test]
-    fn test_statement_in_body_rejected() {
-        let input = "Foo() = int rx; Skip;";
+        let input = "proc foo() { Skip; }";
         let mut remaining = input;
         assert!(parse(input)(&mut remaining).is_err());
     }

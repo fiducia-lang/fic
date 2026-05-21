@@ -9,8 +9,7 @@ High Mapping output_buf(eth_inner_input, "rw");
         inner_input_vaddr = output_buf.vaddr;
 }
 
-Events:
-    // One forwarding step: copy a single packet slot from the read-only
-    // outer-output mapping into the writable inner-input mapping.
-    // Carrier is the descriptor slot the diode is handling this round.
-    Event forward.|slot: int|: dd.forward_packet(); end
+// One forwarding step: copy a single packet slot from the read-only
+// outer-output mapping into the writable inner-input mapping.
+// Carrier is the descriptor slot the diode is handling this round.
+evt forward.|slot: int|: dd.forward_packet();

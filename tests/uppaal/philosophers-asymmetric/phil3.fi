@@ -3,13 +3,13 @@
 
 eating: bool;
 
-Events:
-    Event think: eating = false; end
-    Event eat:   eating = true;  end
+evt think: eating = false;
+evt eat:   eating = true;
 
-Process:
-    Phil() = think
-          -> p3_left!pick  -> p3_right!pick
-          -> eat
-          -> p3_right!put  -> p3_left!put
-          -> Phil();
+proc Phil() {
+    think
+ -> p3_left!pick  -> p3_right!pick
+ -> eat
+ -> p3_right!put  -> p3_left!put
+ -> Phil();
+}

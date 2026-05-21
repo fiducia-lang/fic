@@ -6,6 +6,7 @@
 //
 //     FORK = (pick_a -> put_a -> FORK) [] (pick_b -> put_b -> FORK)
 
-Process:
-    Fork() = p0_left?pick  -> p0_left?put  -> Fork()
-          [] p5_right?pick -> p5_right?put -> Fork();
+proc Fork() {
+    p0_left?pick  -> p0_left?put  -> Fork()
+ [] p5_right?pick -> p5_right?put -> Fork();
+}

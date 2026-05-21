@@ -1,6 +1,7 @@
 // Fork 5 — held alternately by phil5 (left side) and phil4 (right side).
 // See fork0.fi for the shape.
 
-Process:
-    Fork() = p5_left?pick  -> p5_left?put  -> Fork()
-          [] p4_right?pick -> p4_right?put -> Fork();
+proc Fork() {
+    p5_left?pick  -> p5_left?put  -> Fork()
+ [] p4_right?pick -> p4_right?put -> Fork();
+}

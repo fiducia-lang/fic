@@ -66,7 +66,7 @@ pub enum IrqKind {
 /// Syntax:
 ///
 /// ```text
-/// Event ident carriers? ':' stmt* 'end'
+/// evt ident carriers? ':' stmt*
 /// carriers ::= ('.' '|' param (',' param)* '|')+
 /// param    ::= ident ':' type
 /// ```
@@ -77,25 +77,19 @@ pub enum IrqKind {
 /// `snake_case` convention (lowercase first letter), distinguishing
 /// events visually from sub-processes.
 ///
-/// ## Variable scope inside a body
-///
-/// | Kind    | Declared in                           | Writable |
-/// |---------|---------------------------------------|----------|
-/// | Global  | Top-level of the `.fi` file           | yes      |
-/// | Carrier | This event's `.|name: type|` clause   | **no**   |
-/// | Local   | Inside the body via `Type name;`      | yes      |
-///
-/// Name resolution: local → carrier → global.
+/// The body ends implicitly at the next top-level keyword (`evt`,
+/// `proc`, `import`, `Mapping`, etc.) — no `end` terminator.
+/// Single-statement bodies use the `: stmt;` form; multi-statement
+/// bodies simply list statements after `:`, one per line.
 ///
 /// ## Example
 ///
 /// ```text
-/// Event handle_irq: eth.handle_irq(); end       // no carriers
-/// Event handle_packet.|size: int|:              // single carrier
-///     int local_buf;
+/// evt handle_irq: eth.handle_irq();
+///
+/// evt handle_packet.|size: int|:
 ///     local_buf = eth.alloc(size);
 ///     counter = counter + 1;
-/// end
 /// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CompEventDecl {
@@ -126,22 +120,22 @@ fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
         .parse_next(input)
 }
 
-/// Parse a computation-event declaration. Use in `Events:` sections.
-/// Grammar on [`CompEventDecl`].
+/// Parse a flat computation-event declaration: `'evt' ident carriers? ':' stmt*`.
+///
+/// The body ends implicitly when [`parse_statement`] can no longer match —
+/// at the next top-level keyword or end of file.
 pub fn parse_event_decl<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<CompEventDecl> + 'i {
     move |input: &mut &'i str| {
         seq! {
             CompEventDecl {
-                _: (ws, reserved(keyword::EVENT), ws),
+                _: (ws, reserved(keyword::EVT), ws),
                 name: cut_err(identifier).context(StrContext::Label("event name")),
                 carriers: carriers,
                 _: cut_err((ws, ':', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
                 body: repeat(0.., parse_statement(full_input)),
-                _: cut_err((ws, reserved(keyword::END)))
-                    .context(StrContext::Expected(StrContextValue::StringLiteral("end"))),
             }
         }
         .parse_next(input)
@@ -247,7 +241,7 @@ mod tests {
 
     #[test]
     fn test_event_no_carrier_single_call() {
-        let input = "Event handle_irq: eth.handle_irq(); end";
+        let input = "evt handle_irq: eth.handle_irq();";
         let mut remaining = input;
         let evt = parse_event_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.name, "handle_irq");
@@ -264,7 +258,7 @@ mod tests {
 
     #[test]
     fn test_event_single_carrier_grouped() {
-        let input = "Event send_frame.|pkt: int|: eth.send(); end";
+        let input = "evt send_frame.|pkt: int|: eth.send();";
         let mut remaining = input;
         let evt = parse_event_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.name, "send_frame");
@@ -275,7 +269,7 @@ mod tests {
 
     #[test]
     fn test_event_multi_carrier_grouped() {
-        let input = "Event two.|x: int, y: int|: eth.go(); end";
+        let input = "evt two.|x: int, y: int|: eth.go();";
         let mut remaining = input;
         let evt = parse_event_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.carriers.len(), 2);
@@ -285,7 +279,7 @@ mod tests {
 
     #[test]
     fn test_event_multi_carrier_chained() {
-        let input = "Event two.|x: int|.|y: int|: eth.go(); end";
+        let input = "evt two.|x: int|.|y: int|: eth.go();";
         let mut remaining = input;
         let evt = parse_event_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.carriers.len(), 2);
@@ -295,10 +289,10 @@ mod tests {
 
     #[test]
     fn test_event_multi_statement_body() {
-        let input = "Event handle.|size: int|:
+        let input = "evt handle.|size: int|:
             local_buf: int;
             local_buf = eth.alloc();
-        end";
+        ";
         let mut remaining = input;
         let evt = parse_event_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.body.len(), 2);
@@ -306,17 +300,11 @@ mod tests {
 
     #[test]
     fn test_event_empty_body() {
-        let input = "Event noop: end";
+        // evt with no statements: body is empty, nothing to consume
+        let input = "evt noop: ";
         let mut remaining = input;
         let evt = parse_event_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.name, "noop");
         assert!(evt.body.is_empty());
-    }
-
-    #[test]
-    fn test_event_missing_end_fails() {
-        let input = "Event foo: eth.go();";
-        let mut remaining = input;
-        assert!(parse_event_decl(input)(&mut remaining).is_err());
     }
 }

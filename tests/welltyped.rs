@@ -20,6 +20,17 @@ fn run(fixture: &str) -> std::process::Output {
         .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))
 }
 
+fn run_with_flag(fixture: &str, flag: &str) -> std::process::Output {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/welltyped")
+        .join(fixture);
+    Command::new(fic_bin())
+        .arg(dir.to_str().unwrap())
+        .arg(flag)
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))
+}
+
 /// A linear A→B→C chain is acyclic and should compile cleanly.
 #[test]
 fn wf2_acyclic_passes() {
@@ -63,6 +74,22 @@ fn wf2_cycle_mixed_fails() {
     assert!(
         stderr.contains("WF2") || stderr.contains("cycle"),
         "expected cycle diagnostic in stderr:\n{stderr}"
+    );
+}
+
+/// --allow-wf2-cycles suppresses the WF2 error and the run succeeds.
+#[test]
+fn wf2_allow_flag_suppresses_cycle_error() {
+    let out = run_with_flag("cycle-bidir", "--allow-wf2-cycles");
+    assert!(
+        out.status.success(),
+        "expected --allow-wf2-cycles to suppress WF2 error;\nstderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !stderr.contains("WF2"),
+        "expected no WF2 diagnostic with --allow-wf2-cycles;\nstderr: {stderr}"
     );
 }
 

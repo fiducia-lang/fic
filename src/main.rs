@@ -217,10 +217,12 @@ fn main() -> Result<()> {
 
     match cli.emit.as_deref() {
         Some("rawast") => {
+            // Inspection path — WF2 is intentionally skipped (no deployment target).
             let fiducia = parse(input)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("ast") => {
+            // Inspection path — WF2 is intentionally skipped (no deployment target).
             let mut fiducia = parse(input)?;
             validate(&fiducia.system, &mut fiducia.programs)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
@@ -237,6 +239,7 @@ fn main() -> Result<()> {
             eprintln!("  \u{2713} IR written to {}", out.display());
         }
         Some("dot") => {
+            // Inspection path — WF2 is intentionally skipped (no deployment target).
             let fiducia = compile(input)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&fiducia, out.to_str().context("invalid output path")?)?;

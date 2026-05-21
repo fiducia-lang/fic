@@ -61,18 +61,14 @@ pub mod keyword {
     pub const IRQ: &str = "irq";
     /// Struct definition keyword.
     pub const STRUCT: &str = "struct";
-    /// Events block keyword.
-    pub const EVENTS: &str = "Events";
-    /// Single event keyword.
-    pub const EVENT: &str = "Event";
-    /// Process block keyword.
-    pub const PROCESS: &str = "Process";
+    /// Flat event declaration keyword (`evt name: body`).
+    pub const EVT: &str = "evt";
+    /// Flat process definition keyword (`proc Name() { body }`).
+    pub const PROC: &str = "proc";
     /// Skip (deadlock-free termination) keyword.
     pub const SKIP: &str = "Skip";
     /// Divergence (self loop) keyword, replacing `Omega` (Ω) from `CoreFi` paper.
     pub const DIV: &str = "Div";
-    /// Block-end keyword (closes Event and Process bodies).
-    pub const END: &str = "end";
     /// Otherwise guard keyword.
     pub const DEFAULT: &str = "default";
 

@@ -50,7 +50,7 @@ jobs:
         run: |
           VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
           cargo generate-lockfile
-          git add Cargo.toml Cargo.lock
+          git add -u
           git commit -m "bump version: v${VERSION}"
           git tag "v${VERSION}"
 

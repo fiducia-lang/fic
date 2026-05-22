@@ -45,16 +45,18 @@
 //! ```
 
 use std::path::PathBuf;
+use std::ops::Range;
 
+use serde::Serialize;
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
 use winnow::combinator::{eof, seq, terminated};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::token;
 
-use super::ast::{AssignRhs, ConstructorAssign, Import, MappingDecl, Program, VarField};
+use super::ast::Program;
 use super::event::CompEventDecl;
-use super::infoflow::security_label;
+use super::infoflow::{security_label, SecurityLabel};
 use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
@@ -64,6 +66,161 @@ use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
 use crate::parser::{parse_event_decl, parse_process};
+
+/// An import declaration referencing an external implementation file.
+///
+/// ## `import` Declaration (`.fi`)
+///
+/// Imports an external C or Rust source file and binds it to a local alias.
+///
+/// ```text
+/// import "path/to/file.c"  as alias;
+/// import "path/to/file.rs" as alias;
+/// ```
+///
+/// Only `.c` and `.rs` extensions are accepted.
+/// The alias is used to call functions from the imported file at runtime.
+///
+/// ```text
+/// import "eth.c"    as eth;
+/// import "driver.rs" as drv;
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub enum Import {
+    /// Import a C file: `import "eth.c" as eth`
+    CFile {
+        /// Path to the C source file.
+        path: PathBuf,
+        /// Local alias for the import.
+        alias: String,
+    },
+    /// Import a Rust file: `import "foo.rs" as foo`
+    RustFile {
+        /// Path to the Rust source file.
+        path: PathBuf,
+        /// Local alias for the import.
+        alias: String,
+    },
+}
+
+/// Memory mapping declaration.
+///
+/// ## `Mapping` Declaration (`.fi`)
+///
+/// Maps a declared memory region into this protection domain's virtual address space.
+///
+/// ```text
+/// [High|Low] Mapping name(memRegion [, vaddr], "perms" [, cached]);
+/// ```
+///
+/// | Parameter   | Type    | Required | Default | Description |
+/// |-------------|---------|----------|---------|-------------|
+/// | `memRegion` | ident   | yes      | —       | Name of a `MemoryRegion` declared in the `.fis` file |
+/// | `vaddr`     | hex     | no       | auto    | Virtual address; auto-allocated if omitted |
+/// | `"perms"`   | string  | yes      | —       | Permission string: `"r"`, `"rw"`, `"rx"`, `"rwx"`, `"x"`, `"wx"` |
+/// | `cached`    | bool    | no       | false   | Whether the mapping uses the CPU cache |
+///
+/// The security label must be ≥ the mapped region's label (no `High`→`Low` downgrade).
+///
+/// ```text
+/// Mapping ring_buf(ring_buffer_outer, 0x3_000_000, "rw");         // fixed vaddr
+/// Mapping pkt_buf(packet_buffer_outer, "rw", true);               // auto vaddr, cached
+/// High Mapping secret(high_region, "r");                          // High mapping
+/// Low  Mapping io(mmio_region, 0x2_000_000, "rw", false);        // uncached MMIO
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct MappingDecl {
+    /// Information flow security label (defaults to `Low`).
+    pub security_label: SecurityLabel,
+    /// Mapping name.
+    pub name: String,
+    /// Name of the memory region to map.
+    pub mem_region: String,
+    /// Optional fixed virtual address.
+    pub vaddr: Option<Address>,
+    /// Access permissions (r, rw, rx, rwx, etc.).
+    pub perms: Permission,
+    /// Whether the mapping is cached.
+    pub cached: bool,
+    /// Byte offset of `mem_region` identifier in the source.
+    pub mem_region_offset: usize,
+    /// Byte offset of the vaddr value (or closing paren if absent).
+    pub vaddr_offset: usize,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
+}
+
+/// Which field of a mapping is referenced in a constructor assignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum VarField {
+    /// Virtual base address of the mapping.
+    Vaddr,
+    /// Physical base address of the underlying memory region.
+    Paddr,
+    /// Size in bytes of the underlying memory region.
+    Size,
+}
+
+/// Right-hand side of a constructor assignment.
+#[derive(Debug, Clone, Serialize)]
+pub enum AssignRhs {
+    /// `mapping_name.vaddr` / `.paddr` / `.size` — lowered to a SDF `setvar`.
+    MappingField {
+        /// Name of the mapping being accessed.
+        mapping: String,
+        /// Which address/size field is referenced.
+        field: VarField,
+    },
+    /// Complex or unrecognised expression — parsed but not lowered.
+    Opaque,
+}
+
+/// One assignment inside the `(): { ... }` constructor block.
+///
+/// ## Constructor Block (`.fi`)
+///
+/// The optional constructor block runs once at boot time to initialise global variables.
+///
+/// ```text
+/// (): {
+///     varName = mapping.vaddr;
+///     varName = mapping.paddr;
+///     varName = mapping.size;
+///     varName = <expr>;        // opaque — arbitrary runtime expression
+/// }
+/// ```
+///
+/// Assignments whose right-hand side is exactly `mapping.field` (with no arithmetic)
+/// are lowered to SDF `setvar` entries — the Microkit loader patches the named ELF
+/// symbol before the PD starts, so the variable holds the correct address at `main()`.
+///
+/// | Field          | Value |
+/// |----------------|-------|
+/// | `mapping.vaddr` | virtual base address of the mapping |
+/// | `mapping.paddr` | physical base address of the underlying region |
+/// | `mapping.size`  | size in bytes of the underlying region |
+///
+/// Any expression beyond a bare field access (e.g. `buf.vaddr + offset`) is treated
+/// as **opaque** — it is not emitted as a `setvar` and must be handled by the PD's
+/// own initialisation code.
+///
+/// ```text
+/// (): {
+///     ring_base  = ring_buf.vaddr;              // setvar
+///     ring_phys  = ring_buf.paddr;              // setvar
+///     ring_size  = ring_buf.size;               // setvar
+///     tbd        = ring_buf.vaddr + 0x400;      // opaque — runtime only
+/// }
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct ConstructorAssign {
+    /// ELF symbol name to patch.
+    pub var: String,
+    /// Right-hand side expression.
+    pub rhs: AssignRhs,
+    /// Byte span of this statement in the source.
+    pub span: Range<usize>,
+}
 
 // ============================================================================
 // Import Parsers
@@ -396,9 +553,6 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::ast::{AssignRhs, VarField};
-    use crate::parser::SecurityLabel;
-
     use super::*;
 
     #[test]

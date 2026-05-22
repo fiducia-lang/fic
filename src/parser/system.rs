@@ -18,6 +18,8 @@
 //! assert_eq!(system.declarations.len(), 5);
 //! ```
 
+use std::ops::Range;
+use serde::Serialize;
 use winnow::combinator::{
     alt, cut_err, delimited, eof, opt, preceded, repeat, separated, seq, terminated,
 };
@@ -30,10 +32,115 @@ use super::infoflow::{security_label, SecurityLabel};
 use super::parse_channel;
 use super::types::{Address, PageSize};
 
-use super::ast::{Declaration, MemoryRegionDecl, ProtectionDomainDecl, System, SystemDecl};
+use super::ast::{Declaration, System};
 use super::lexer::{
     hex, identifier, integer_literal, keyword, offset_of, reserved, symbol, ws, PResult,
 };
+
+/// Memory region declaration.
+///
+/// ## `MemoryRegion` Declaration (`.fis`)
+///
+/// Declares a shared memory region available for mapping into one or more protection domains.
+///
+/// ```text
+/// [High|Low] MemoryRegion name(size [, pageSize] [, physAddr]);
+/// ```
+///
+/// | Parameter  | Type | Required | Description |
+/// |------------|------|----------|-------------|
+/// | `size`     | hex  | yes      | Total size in bytes; must be a multiple of `pageSize` |
+/// | `pageSize` | hex  | no       | `0x1000` (4 KiB, default) or `0x200000` (2 MiB); use `,` to skip and still provide `physAddr` |
+/// | `physAddr` | hex  | no       | Fixed physical address for MMIO; must be page-aligned |
+///
+/// ```text
+/// MemoryRegion buf(0x1000);                        // 4 KiB, Low
+/// High MemoryRegion secret(0x200000, 0x200000);    // 2 MiB large page, High
+/// MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);  // MMIO at fixed phys addr
+/// MemoryRegion dev(0x1000, , 0xFE00_0000);         // skip pageSize (default 4 KiB)
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct MemoryRegionDecl {
+    /// Information flow security label (defaults to `Low`).
+    pub security_label: SecurityLabel,
+    /// Region name (referenced by mappings).
+    pub name: String,
+    /// Total size in bytes.
+    pub size: Address,
+    /// Page granularity (defaults to 4KiB).
+    pub page_size: PageSize,
+    /// Optional fixed physical address for device MMIO.
+    pub phys_addr: Option<Address>,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
+}
+
+/// Protection domain declaration.
+///
+/// ## `ProtectionDomain` Declaration (`.fis`)
+///
+/// Declares an isolated execution domain (seL4 protection domain).
+///
+/// ```text
+/// ProtectionDomain name(priority [, irq [, budget [, period]]]);
+/// ```
+///
+/// | Parameter  | Type    | Required | Default  | Description |
+/// |------------|---------|----------|----------|-------------|
+/// | `priority` | decimal | yes      | —        | Scheduling priority, 0–254 |
+/// | `irq`      | decimal | no       | none     | Hardware interrupt number |
+/// | `budget`   | decimal | no       | 1000     | Scheduling budget in microseconds |
+/// | `period`   | decimal | no       | = budget | Scheduling period in microseconds |
+///
+/// Any parameter except `priority` can be skipped by leaving its position empty
+/// (consecutive commas), allowing later parameters to be set without earlier ones:
+///
+/// ```text
+/// ProtectionDomain pd(100);                  // priority only
+/// ProtectionDomain driver(200, 33);          // priority + IRQ
+/// ProtectionDomain rt(250, 10, 500, 2000);   // all four
+/// ProtectionDomain pd(100, , 500);           // skip IRQ, set budget
+/// ProtectionDomain pd(100, , , 2000);        // skip IRQ and budget, set period
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct ProtectionDomainDecl {
+    /// Protection domain name.
+    pub name: String,
+    /// Scheduling priority (0–254).
+    pub priority: u8,
+    /// Optional hardware IRQ number.
+    pub irq: Option<u16>,
+    /// Scheduling budget in microseconds.
+    pub budget: u32,
+    /// Scheduling period in microseconds.
+    pub period: u32,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
+}
+
+/// System composition declaration.
+///
+/// ## `System` Declaration (`.fis`)
+///
+/// Lists the protection domains that run in parallel.
+/// Every PD name referenced here must be declared with `ProtectionDomain`.
+///
+/// ```text
+/// System = pd1 ||| pd2 ||| pd3;
+/// ```
+///
+/// At least one PD is required. The `|||` operator is the parallel composition operator.
+///
+/// ```text
+/// System = eth_outer ||| dd ||| eth_inner;
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct SystemDecl {
+    /// Protection domain names with their byte offsets in the source.
+    pub pds: Vec<(String, usize)>,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
+}
 
 // ============================================================================
 // Declaration Parsers

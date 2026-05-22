@@ -3,13 +3,84 @@
 //! This module parses `Chan`, `Async Chan`, and `Sync Chan` declarations from `.fis` files,
 //! including optional `via buf<Type>` buffer annotations for async channels.
 
+use std::fmt;
+use std::ops::Range;
+use serde::Serialize;
+
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use super::{identifier, keyword, offset_of, parse_types, reserved, symbol, ws, PResult};
 
-use super::ast::{ChannelDecl, ChannelKind};
+use super::types::Type;
+
+/// Channel declaration connecting two protection domains.
+///
+/// ## `Chan` Declaration (`.fis`)
+///
+/// Declares a communication channel between two protection domains.
+/// Three forms are available:
+///
+/// | Form | Syntax | Direction | Delivery |
+/// |------|--------|-----------|---------|
+/// | Async bidirectional | `[Async] Chan name = pdA <-> pdB;` | both ways | async notify |
+/// | Async unidirectional | `[Async] Chan name = pdA --> pdB;` | A → B only | async notify |
+/// | Sync unidirectional | `Sync Chan name = pdA --> pdB;` | A → B only | sync call/reply |
+///
+/// The `Async` keyword is optional for async channels; `Chan` without `Sync` is always async.
+/// The trailing `;` is optional.
+///
+/// ```text
+/// Chan link = client <-> server;       // async bidirectional
+/// Chan tx = producer --> consumer;     // async unidirectional
+/// Async Chan out = sender --> recv;    // explicit async keyword
+/// Sync Chan rpc = caller --> handler;  // synchronous call
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct ChannelDecl {
+    /// Channel kind (sync/async, uni/bidirectional).
+    pub kind: ChannelKind,
+    /// Channel name.
+    pub name: String,
+    /// Left channel end.
+    pub pd_a: String,
+    /// Byte offset of `pd_a` identifier in the source.
+    pub pd_a_offset: usize,
+    /// Right channel end.
+    pub pd_b: String,
+    /// Byte offset of `pd_b` identifier in the source.
+    pub pd_b_offset: usize,
+    /// Optional backing memory region for async channels, with an optional slot type.
+    ///
+    /// `Some((region_name, None))` — raw buffer, one untyped slot.
+    /// `Some((region_name, Some(T)))` — typed buffer; slots are sized by `sizeof(T)`.
+    /// `None` — signal only, no shared memory.
+    pub buffer: Option<(String, Option<Type>)>,
+    /// Byte span of the entire declaration in the source.
+    pub span: Range<usize>,
+}
+
+/// The kind of inter-PD channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ChannelKind {
+    /// Synchronous unidirectional: `Sync Chan a --> b`
+    SyncUni,
+    /// Asynchronous unidirectional: `[Async] Chan a --> b`
+    AsyncUni,
+    /// Asynchronous bidirectional: `[Async] Chan a <-> b`
+    AsyncBi,
+}
+
+impl fmt::Display for ChannelKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ChannelKind::SyncUni => write!(f, "synchronous unidirectional"),
+            ChannelKind::AsyncUni => write!(f, "asynchronous unidirectional"),
+            ChannelKind::AsyncBi => write!(f, "asynchronous bidirectional"),
+        }
+    }
+}
 
 /// Parse a sync channel declaration (infix only).
 ///

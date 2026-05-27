@@ -5,7 +5,8 @@ ProcessDecl ::= 'proc' UIdent '(' (Param (',' Param)*)? ')' '{' ProcessBody '}'
 Param       ::= ident ':' Type
 
 ProcessBody ::= BodyItem (';' BodyItem)* ';'?
-BodyItem    ::= Statement | ProcessExpr
+BodyItem    ::= VarDecl | ProcessExpr
+VarDecl     ::= ident ':' Type ';'
 ProcessExpr ::= 'Skip'
              |  'Div'
              |  Event '->' ProcessExpr
@@ -183,4 +184,7 @@ proc Stuck() { Div; }
   restricted to identifiers. Channel-receive RHS accepts identifiers *or*
   integer literals (so `irq?159` parses).
 - Guards accept `[var]` / `[!var]` only.
+- Only variable declarations (`x: int;`) are permitted as `VarDecl` body
+  items. Assignments and external calls must live in `evt` declarations —
+  they carry side effects that the LTS must account for atomically.
 - Recursion is modeled as a sub-process call by name.

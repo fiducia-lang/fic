@@ -35,10 +35,10 @@
 //!
 //! Process names use `UpperCamelCase`. The header is
 //! `proc Name(args)? { body }`, where `args` use the `name: Type` form.
-//! Bodies are sequences of process expressions separated by `;` and
-//! enclosed in `{}`. Variable declarations cannot appear inside a body —
-//! any state needed by guards must be a global declared at the top level
-//! of the `.fi` file.
+//! Bodies are enclosed in `{}` and may contain statements (variable
+//! declarations, assignments, external calls) as well as process
+//! expressions, separated by `;`. Statements self-terminate with `;`;
+//! process expressions use `;` as the body-item separator.
 //!
 //! ## Operator precedence (loosest → tightest)
 //!
@@ -77,18 +77,20 @@
 
 use serde::Serialize;
 use winnow::combinator::{
-    alt, cut_err, delimited, eof, not, opt, peek, preceded, separated, seq, terminated,
+    alt, cut_err, delimited, eof, fail, not, opt, peek, preceded, separated, seq, terminated,
 };
-use winnow::error::{StrContext, StrContextValue};
+use winnow::error::{ErrMode, StrContext, StrContextValue};
+use winnow::stream::Stream;
 use winnow::Parser;
 
-use crate::parser::typed_param;
+use crate::parser::{parse_statement, typed_param};
 
 use super::event::{self, Event};
 #[cfg(test)]
 use super::event::{CommEvent, CommKind, IrqKind};
 use super::expr::LExpr;
 use super::lexer::{identifier, keyword, reserved, symbol, ws, PResult};
+use super::statement::Statement;
 use super::types::Type;
 
 // ============================================================================
@@ -137,6 +139,10 @@ pub enum Process {
         /// Argument identifiers (will become `Vec<Expr>` once #105 lands).
         params: Vec<String>,
     },
+    /// A statement inside a process body (variable declaration, assignment,
+    /// or external call). Statements are side-effect steps with no
+    /// control-flow impact on the process algebra.
+    Stmt(Statement),
 }
 
 // ============================================================================
@@ -144,9 +150,6 @@ pub enum Process {
 // ============================================================================
 
 /// Parse a process declaration: `'proc' Name(params) '{' body '}'`.
-///
-/// The body may have a trailing `;` before `}` — the same `;` that
-/// separates process items, here left by the last item in the body.
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
     move |input: &mut &'i str| {
         seq! {
@@ -158,12 +161,63 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Pro
                 params: param_list,
                 _: cut_err((ws, '{', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('{'))),
-                body: process(full_input),
-                _: cut_err((ws, opt(';'), ws, '}'))
+                body: process_body(full_input),
+                _: cut_err((ws, '}'))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('}'))),
             }
         }
         .parse_next(input)
+    }
+}
+
+/// Parse the `{...}` body of a process declaration.
+///
+/// A body item is either a [`Statement`] (self-terminated with `;`) or a
+/// process expression (uses `;` as the item separator). Statements and
+/// process expressions may be freely interspersed. The body must contain
+/// at least one item.
+fn process_body<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
+    move |input: &mut &'i str| {
+        let mut items: Vec<Process> = Vec::new();
+        loop {
+            ws.parse_next(input)?;
+            if at_process_boundary(input).is_ok() {
+                break;
+            }
+            // Save position: statement parsers may partially consume before failing.
+            let checkpoint = input.checkpoint();
+            match parse_statement(full_input).parse_next(input) {
+                Ok(stmt) => {
+                    // Statement self-terminates with ';' — no external separator needed.
+                    items.push(Process::Stmt(stmt));
+                }
+                Err(ErrMode::Backtrack(_)) => {
+                    // Restore to checkpoint — parse a process expression instead.
+                    input.reset(&checkpoint);
+                    let expr = choices(full_input)(input)?;
+                    items.push(expr);
+                    ws.parse_next(input)?;
+                    if at_process_boundary(input).is_ok() {
+                        break;
+                    }
+                    // More items follow: require the ';' separator.
+                    cut_err(';')
+                        .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
+                        .parse_next(input)?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        if items.is_empty() {
+            return cut_err(fail)
+                .context(StrContext::Label("non-empty process body"))
+                .parse_next(input);
+        }
+        Ok(if items.len() == 1 {
+            items.into_iter().next().unwrap()
+        } else {
+            Process::Seq(items)
+        })
     }
 }
 
@@ -332,7 +386,7 @@ fn choice_branches_valid(branches: &[Process], has_default: bool) -> bool {
                                   // them would obscure the case analysis.
 fn is_valid_choice_branch(p: &Process) -> bool {
     match p {
-        Process::Skip | Process::Div => false,
+        Process::Skip | Process::Div | Process::Stmt(_) => false,
         Process::Prefix(_, _) | Process::Guard(_, _) | Process::ProcessRef { .. } => true,
         Process::Seq(items) => items.first().is_some_and(is_valid_choice_branch),
         Process::Choice { .. } => true,
@@ -659,6 +713,34 @@ mod tests {
                 assert!(matches!(**d, Process::Skip));
             }
             other => panic!("expected Choice with default, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_stmt_in_body() {
+        // Variable declaration followed by a process expression.
+        let sp = parse_one_process("proc Foo() { buf: int; handle_irq -> Skip; }");
+        match sp.body {
+            Process::Seq(items) => {
+                assert_eq!(items.len(), 2);
+                assert!(matches!(items[0], Process::Stmt(_)));
+                assert!(matches!(items[1], Process::Prefix(_, _)));
+            }
+            other => panic!("expected Seq, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_stmts_only_body() {
+        // A body of pure statements is valid.
+        let sp = parse_one_process("proc Foo() { x: int; x = eth.go(); }");
+        match sp.body {
+            Process::Seq(items) => {
+                assert_eq!(items.len(), 2);
+                assert!(matches!(items[0], Process::Stmt(_)));
+                assert!(matches!(items[1], Process::Stmt(_)));
+            }
+            other => panic!("expected Seq, got {:?}", other),
         }
     }
 

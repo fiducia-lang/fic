@@ -4,7 +4,8 @@
 ProcessDecl ::= 'proc' UIdent '(' (Param (',' Param)*)? ')' '{' ProcessBody '}'
 Param       ::= ident ':' Type
 
-ProcessBody ::= ProcessExpr (';' ProcessExpr)* ';'?
+ProcessBody ::= BodyItem (';' BodyItem)* ';'?
+BodyItem    ::= Statement | ProcessExpr
 ProcessExpr ::= 'Skip'
              |  'Div'
              |  Event '->' ProcessExpr
@@ -12,15 +13,16 @@ ProcessExpr ::= 'Skip'
              |  ProcessExpr ('[]' ProcessExpr)+ ('default' ProcessExpr)?
              |  ProcessRef
              |  '(' ProcessBody ')'
-ProcessRef  ::= UIdent ('(' (ident (',' ident)*)? ')')?
+ProcessRef  ::= UIdent '(' (ident (',' ident)*)? ')'
 Guard       ::= ident | '!' ident
 ```
 
 A *process definition* is the orchestration layer of a Fiducia protection
 domain — a CSP-style algebraic expression composed from
 [events](event-blocks.md), guards, choices, and sequential composition.
-Each `proc` declaration introduces one named process; multiple `proc`
-declarations in the same `.fi` file merge into a single process list.
+Each `proc` declaration introduces one named process; all `proc`
+declarations in the same `.fi` file are mutually visible and may reference
+each other by name.
 
 `proc` definitions must appear **after** all `evt` declarations in the
 same file; the compiler rejects a `proc` that is followed by an `evt`.
@@ -30,7 +32,7 @@ Following CoreFi paper §4.2, a process expression is one of:
 | Form            | Notation                | Meaning                             |
 |-----------------|-------------------------|-------------------------------------|
 | Successful exit | `Skip`                  | Terminates normally.                |
-| Divergence      | `Div`                   | Infinite-loop terminal (Ω).         |
+| Divergence      | `Div`                   | Divergence (a self-loop, Ω).        |
 | Event prefix    | `e -> P`                | Performs event `e`, then `P`.       |
 | Guard           | `[b] P`                 | Performs `P` only if `b` holds.     |
 | External choice | `P [] Q`                | Either branch — environment chooses.|
@@ -117,8 +119,13 @@ Guard ::= ident | '!' ident
 A *guard* gates the next process expression on a boolean variable. Today
 the parser accepts only `[var]` (variable read) and `[!var]` (negation);
 the variable must be a [global](variable-declarations.md) declared in the
-same `.fi` file. The guard binds tighter than `[]` — `[b] e -> P [] e2 -> Q`
-guards the first branch only.
+same `.fi` file. The guard binds tighter than `[]`:
+
+```text
+[b] e -> P [] e2 -> Q   ≡   ([b] (e -> P)) [] (e2 -> Q)
+```
+
+The guard applies only to the first branch.
 
 > 🚧 *Full boolean / relational guard expressions (`[x == 3]`, `[x && y]`,
 > etc.) land with the [expression grammar](../expressions.md) — see
@@ -142,16 +149,17 @@ proc Notified() {
 ## Sub-process calls
 
 ```text
-ProcessRef ::= UIdent ('(' (ident (',' ident)*)? ')')?
+ProcessRef ::= UIdent '(' (ident (',' ident)*)? ')'
 ```
 
 A *sub-process call* references another process declared in the same
-file. The argument list is currently restricted to identifiers. Empty
-argument lists may omit the parentheses:
+file. The argument list is currently restricted to identifiers.
+Parentheses are always required — even for empty argument lists (`Skip`
+and `Div` are the only bare uppercase atoms):
 
 ```text
 proc Notified()   { irq?159 -> Handle_eth(); irq!159 -> Notified(); }
-proc Handle_eth() { handle_irq -> Dispatch; }  // no parens on Dispatch
+proc Handle_eth() { handle_irq -> Dispatch(); }
 proc Dispatch()   { [rx] receive -> Skip [] [!rx] cleanup -> Skip; }
 proc Reply(pkt: int) { o2d!pkt -> Skip; }
 ```
@@ -162,7 +170,7 @@ and that the argument count matches.
 ## Empty processes
 
 `Skip` and `Div` are atomic and self-contained: `Skip` is successful
-termination, `Div` is non-termination (Ω):
+termination, `Div` is divergence (a self-loop):
 
 ```text
 proc NoOp()  { Skip; }
@@ -175,5 +183,4 @@ proc Stuck() { Div; }
   restricted to identifiers. Channel-receive RHS accepts identifiers *or*
   integer literals (so `irq?159` parses).
 - Guards accept `[var]` / `[!var]` only.
-- No variable declarations inside a process body — promote to a global.
 - Recursion is modeled as a sub-process call by name.

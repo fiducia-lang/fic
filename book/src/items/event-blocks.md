@@ -77,7 +77,9 @@ can appear in an event body:
 | Carrier | The event's `.|name: type|` clause    | **no**   |
 | Local   | Inside the body via `Type name;`      | yes      |
 
-Name resolution searches in order: local → carrier → global.
+Name resolution searches in order: local → carrier → global. To carry
+mutable state across event invocations, use a [global](variable-declarations.md);
+to carry mutable scratch within one invocation, declare a local variable.
 
 ### Examples
 
@@ -85,20 +87,20 @@ Name resolution searches in order: local → carrier → global.
 // No carriers — the event is a fixed call.
 evt setup_eth: eth.eth_setup();
 
-// Single carrier, single-statement body.
-evt read_frame.|idx: int|: eth.handle_rx();
+// Single carrier, single-statement body — idx is the carrier.
+evt read_frame.|idx: int|: eth.handle_rx(idx);
 
-// Multi-statement body.
+// Multi-statement body — size carrier passed to alloc.
 evt handle_packet.|size: int|:
     local_buf: int;
-    local_buf = eth.alloc();
+    local_buf = eth.alloc(size);
     counter = counter + 1;
 
 // Multiple carriers, grouped form.
-evt ack.|chan: int, slot: int|: eth.ack_slot();
+evt ack.|chan: int, slot: int|: eth.ack_slot(chan, slot);
 
 // Same event, chained carrier form (equivalent).
-evt ack.|chan: int|.|slot: int|: eth.ack_slot();
+evt ack.|chan: int|.|slot: int|: eth.ack_slot(chan, slot);
 ```
 
 ### Empty-body events
@@ -151,7 +153,7 @@ result of a call, bind it in a computation event first:
 // Rejected
 // c!eth.get_packet()
 
-// Accepted: bind, then send.
+// Accepted: bind, then send (pkt is a global variable).
 evt get_pkt: pkt = eth.get_packet();
 proc P() { get_pkt -> c!pkt -> ... }
 ```
@@ -174,3 +176,6 @@ and have no top-level declaration:
 ```text
 proc Notified() { irq?159 -> Handle_eth(); irq!159 -> Notified(); }
 ```
+
+> 🚧 *`self.IRQ` syntax is planned — `irq?self.IRQ` / `irq!self.IRQ` will
+> resolve the protection domain's IRQ number without a magic literal.*

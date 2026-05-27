@@ -310,10 +310,8 @@ impl<'a> TemplateBuilder<'a> {
                 let combined = combine_guards(pending, Some(g));
                 self.walk(current, inner, combined)
             }
-            Process::Stmt(_) => {
-                // Statements have no control-flow impact in the LTS.
-                // They stay at the current location; update-label
-                // lowering is deferred until the expression grammar lands.
+            Process::Decl(_) => {
+                // Variable declarations have no control-flow impact in the LTS.
                 WalkResult::Ended(current.to_string())
             }
         }

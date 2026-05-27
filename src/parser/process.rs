@@ -83,14 +83,14 @@ use winnow::error::{ErrMode, StrContext, StrContextValue};
 use winnow::stream::Stream;
 use winnow::Parser;
 
-use crate::parser::{parse_statement, typed_param};
+use crate::parser::typed_param;
 
 use super::event::{self, Event};
 #[cfg(test)]
 use super::event::{CommEvent, CommKind, IrqKind};
 use super::expr::LExpr;
 use super::lexer::{identifier, keyword, reserved, symbol, ws, PResult};
-use super::statement::Statement;
+use super::statement::{var_decl, VarDecl};
 use super::types::Type;
 
 // ============================================================================
@@ -139,10 +139,10 @@ pub enum Process {
         /// Argument identifiers (will become `Vec<Expr>` once #105 lands).
         params: Vec<String>,
     },
-    /// A statement inside a process body (variable declaration, assignment,
-    /// or external call). Statements are side-effect steps with no
-    /// control-flow impact on the process algebra.
-    Stmt(Statement),
+    /// A local variable declaration inside a process body: `ident ':' Type ';'`.
+    /// Assignments and external calls are not permitted in process bodies —
+    /// side effects belong exclusively in `evt` declarations.
+    Decl(VarDecl),
 }
 
 // ============================================================================
@@ -172,10 +172,12 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Pro
 
 /// Parse the `{...}` body of a process declaration.
 ///
-/// A body item is either a [`Statement`] (self-terminated with `;`) or a
-/// process expression (uses `;` as the item separator). Statements and
-/// process expressions may be freely interspersed. The body must contain
-/// at least one item.
+/// A body item is either a [`VarDecl`] (self-terminated with `;`) or a
+/// process expression (uses `;` as the item separator). The two forms may
+/// be freely interspersed. The body must contain at least one item.
+///
+/// Only variable declarations are permitted as statements — assignments and
+/// external calls belong in `evt` declarations.
 fn process_body<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         let mut items: Vec<Process> = Vec::new();
@@ -184,12 +186,12 @@ fn process_body<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
             if at_process_boundary(input).is_ok() {
                 break;
             }
-            // Save position: statement parsers may partially consume before failing.
+            // Save position: var_decl may partially consume before failing.
             let checkpoint = input.checkpoint();
-            match parse_statement(full_input).parse_next(input) {
-                Ok(stmt) => {
-                    // Statement self-terminates with ';' — no external separator needed.
-                    items.push(Process::Stmt(stmt));
+            match var_decl(full_input).parse_next(input) {
+                Ok(decl) => {
+                    // VarDecl self-terminates with ';' — no external separator needed.
+                    items.push(Process::Decl(decl));
                 }
                 Err(ErrMode::Backtrack(_)) => {
                     // Restore to checkpoint — parse a process expression instead.
@@ -208,9 +210,12 @@ fn process_body<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 Err(e) => return Err(e),
             }
         }
-        if items.is_empty() {
+        let has_proc_expr = items.iter().any(|i| !matches!(i, Process::Decl(_)));
+        if items.is_empty() || !has_proc_expr {
             return cut_err(fail)
-                .context(StrContext::Label("non-empty process body"))
+                .context(StrContext::Label(
+                    "process body must contain at least one process expression",
+                ))
                 .parse_next(input);
         }
         Ok(if items.len() == 1 {
@@ -386,7 +391,7 @@ fn choice_branches_valid(branches: &[Process], has_default: bool) -> bool {
                                   // them would obscure the case analysis.
 fn is_valid_choice_branch(p: &Process) -> bool {
     match p {
-        Process::Skip | Process::Div | Process::Stmt(_) => false,
+        Process::Skip | Process::Div | Process::Decl(_) => false,
         Process::Prefix(_, _) | Process::Guard(_, _) | Process::ProcessRef { .. } => true,
         Process::Seq(items) => items.first().is_some_and(is_valid_choice_branch),
         Process::Choice { .. } => true,
@@ -717,13 +722,13 @@ mod tests {
     }
 
     #[test]
-    fn test_stmt_in_body() {
+    fn test_decl_in_body() {
         // Variable declaration followed by a process expression.
         let sp = parse_one_process("proc Foo() { buf: int; handle_irq -> Skip; }");
         match sp.body {
             Process::Seq(items) => {
                 assert_eq!(items.len(), 2);
-                assert!(matches!(items[0], Process::Stmt(_)));
+                assert!(matches!(items[0], Process::Decl(_)));
                 assert!(matches!(items[1], Process::Prefix(_, _)));
             }
             other => panic!("expected Seq, got {:?}", other),
@@ -731,17 +736,19 @@ mod tests {
     }
 
     #[test]
-    fn test_stmts_only_body() {
-        // A body of pure statements is valid.
-        let sp = parse_one_process("proc Foo() { x: int; x = eth.go(); }");
-        match sp.body {
-            Process::Seq(items) => {
-                assert_eq!(items.len(), 2);
-                assert!(matches!(items[0], Process::Stmt(_)));
-                assert!(matches!(items[1], Process::Stmt(_)));
-            }
-            other => panic!("expected Seq, got {:?}", other),
-        }
+    fn test_decl_only_body_rejected() {
+        // A body of only variable declarations is rejected (no process expression).
+        let input = "proc Foo() { x: int; }";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_call_stmt_in_body_rejected() {
+        // Function calls are not allowed directly in a proc body.
+        let input = "proc Foo() { eth.go(); }";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]

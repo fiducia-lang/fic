@@ -447,10 +447,12 @@ fn atom<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process>
     }
 }
 
-/// Parse a process reference: `Name '(' (ident (',' ident)*)? ')'`.
+/// Parse a process reference: `UIdent '(' (ident (',' ident)*)? ')'`.
+/// The name must begin with an ASCII uppercase letter — this distinguishes
+/// process references from computation-event names at parse time.
 fn ref_proc<'i>(input: &mut &'i str) -> PResult<Process> {
     seq! { Process::ProcessRef {
-        name: identifier,
+        name: upper_identifier,
         params: delimited(
             (ws, '(', ws),
             separated(0.., identifier, (ws, ',', ws)),
@@ -683,6 +685,14 @@ mod tests {
             }
             other => panic!("expected ProcessRef, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_process_ref_lowercase_rejected() {
+        // Lowercase names are computation events, not process references.
+        let input = "proc Foo() { notified(); }";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]

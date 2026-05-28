@@ -13,7 +13,7 @@ ProcessExpr ::= 'Skip'
              |  '[' Guard ']' ProcessExpr
              |  ProcessExpr ('[]' ProcessExpr)+ ('default' ProcessExpr)?
              |  ProcessRef
-             |  '(' ProcessBody ')'
+             |  '(' ProcessExpr (';' ProcessExpr)* ';'? ')'
 ProcessRef  ::= UIdent '(' (ident (',' ident)*)? ')'
 Guard       ::= ident | '!' ident
 ```
@@ -47,8 +47,8 @@ Process names use `UpperCamelCase`. This both signals intent and
 disambiguates process references from computation event references at
 parse time:
 
-- `Reply(pkt)` — sub-process call (`UpperCamelCase`).
-- `send_frame(pkt)` — computation-event reference (`snake_case`).
+- `Reply(pkt)` — sub-process call (`UpperCamelCase`, parentheses required).
+- `send_frame.pkt` — computation-event reference (`snake_case`, dot carrier syntax).
 
 The disambiguation happens on the leading character of the identifier.
 

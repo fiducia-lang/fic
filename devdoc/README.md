@@ -37,6 +37,8 @@ The user-facing language reference is maintained as an mdBook under [../book/](.
 
 ### Stages
 
+<table><tr><td>
+
 ```
 [syntax]
     │
@@ -54,6 +56,12 @@ The user-facing language reference is maintained as an mdBook under [../book/](.
     │
 [Verification]
 ```
+
+</td><td>
+
+![Fiducia architecture POC](fiducia_arc_poc.png)
+
+</td></tr></table>
 
 | Tag | Stage | Key files |
 |---|---|---|

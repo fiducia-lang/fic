@@ -28,7 +28,7 @@
 //! scales (typically n ≤ 20, E ≤ 50) this is well within budget; the DFS start-node
 //! loop is the only place to substitute Johnson's full algorithm if graphs ever grow.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::ast::{ChannelKind, Declaration, System};
@@ -138,10 +138,9 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
     }
 
     // --- 4. Enumerate all elementary cycles via DFS ---
-    // For each start node, DFS only explores nodes with index ≥ start to avoid
-    // duplicate cycles (Johnson's optimisation adapted for the simple case).
+    // For each start node, DFS only explores nodes with index > start (strict).
+    // This guarantees each cycle is found exactly once, rooted at its minimum-index node.
     // See module doc for complexity; substitute Johnson's full algorithm here if n grows.
-    let mut seen_cycles: HashSet<Vec<usize>> = HashSet::new();
     let mut all_cycles: Vec<(Vec<usize>, Vec<&str>)> = Vec::new(); // (pd_indices, channel_names)
 
     for start in 0..n {
@@ -157,7 +156,6 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
             &mut path_nodes,
             &mut path_edges,
             &mut visited,
-            &mut seen_cycles,
             &mut all_cycles,
         );
     }
@@ -202,9 +200,8 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
 
 /// DFS helper: explore from `current` looking for a back-edge to `start`.
 ///
-/// Only explores nodes with index ≥ `start` to enumerate each cycle once
-/// (the cycle is counted from its minimum-index node as the root).
-#[allow(clippy::too_many_arguments)]
+/// Only explores nodes with index > `start` (strict), so each cycle is
+/// reported exactly once — rooted at its minimum-index node.
 fn dfs<'s>(
     start: usize,
     current: usize,
@@ -212,45 +209,20 @@ fn dfs<'s>(
     path_nodes: &mut Vec<usize>,
     path_edges: &mut Vec<&'s str>,
     visited: &mut Vec<bool>,
-    seen_cycles: &mut HashSet<Vec<usize>>,
     all_cycles: &mut Vec<(Vec<usize>, Vec<&'s str>)>,
 ) {
     for &(next, edge_label) in &adj[current] {
         if next == start {
-            // Found a cycle back to the start node.
-            // Canonicalise by rotating so the minimum PD index is first.
-            let mut cycle = path_nodes.clone();
-            let min_pos = cycle
-                .iter()
-                .enumerate()
-                .min_by_key(|&(_, &v)| v)
-                .map_or(0, |(i, _)| i);
-            cycle.rotate_left(min_pos);
-
-            if seen_cycles.insert(cycle.clone()) {
-                // Rotate edges to match the rotated node order.
-                let mut edges = path_edges.clone();
-                edges.push(edge_label);
-                edges.rotate_left(min_pos);
-                all_cycles.push((cycle, edges));
-            }
+            // Back-edge to start: record the cycle.
+            let mut edges = path_edges.clone();
+            edges.push(edge_label);
+            all_cycles.push((path_nodes.clone(), edges));
         } else if next > start && !visited[next] {
-            // Only explore nodes with index > start to avoid counting the same
-            // cycle from multiple starting points.
             visited[next] = true;
             path_nodes.push(next);
             path_edges.push(edge_label);
 
-            dfs(
-                start,
-                next,
-                adj,
-                path_nodes,
-                path_edges,
-                visited,
-                seen_cycles,
-                all_cycles,
-            );
+            dfs(start, next, adj, path_nodes, path_edges, visited, all_cycles);
 
             path_nodes.pop();
             path_edges.pop();
@@ -359,7 +331,7 @@ mod tests {
     #[test]
     fn multiple_channels_same_pair_still_one_edge() {
         // Two channels in the same direction between A and B are a single dependency edge.
-        // B --> A twice: B still depends on A once; no cycle.
+        // A --> B twice: B still depends on A once; no cycle.
         let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);
              Chan c1 = A --> B; Chan c2 = A --> B;");
         assert!(check_wf2(&s).is_ok());

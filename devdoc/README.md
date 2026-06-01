@@ -1,6 +1,32 @@
-# Fiducia Compilation Pipeline
+# Fiducia — Developer Documentation
 
-## Pipeline
+This directory is the index for all design and reference material related to the Fiducia language and compiler.
+
+---
+
+## Language foundations
+
+Fiducia is a two-layer language.
+
+**Core syntax and semantics** are defined in the CoreFi paper ([corefi.pdf](corefi.pdf)). CoreFi is the communication-flow sublanguage: it models which channel events occur and in what order, leaving data-flow concerns to the implementation language (C, Rust, Pancake). A branch or operation belongs in CoreFi if and only if its outcome affects *which channel events occur, or in what order*.
+
+**Security type system** is developed in the Fiducia POPL paper (in progress). It layers an information-flow type system on top of CoreFi, tracking High/Low security labels across channel sends to rule out covert-channel leaks. Together, CoreFi plus the type system constitute the complete Fiducia language.
+
+### CoreFi design notes
+
+See [corefi-design.md](corefi-design.md) for the criterion distinguishing CoreFi constructs from implementation-language constructs, with worked examples from the datadiode case study.
+
+---
+
+## Language reference
+
+The user-facing language reference is maintained as an mdBook under [../book/](../book/). It covers surface syntax, declarations, channels, processes, mappings, and the information-flow type rules as they are implemented in the compiler.
+
+---
+
+## Compilation pipeline
+
+### Stages
 
 ```
 [syntax]
@@ -20,8 +46,6 @@
 [Verification]
 ```
 
-## Stage descriptions
-
 | Tag | Stage | Key files |
 |---|---|---|
 | `[syntax]` | Surface syntax — lexer, parser, grammar | `parser/lexer.rs`, `parser/*.rs` |
@@ -34,7 +58,7 @@
 | `[EIR]` | Elaboration IR — variable binding, channel payload resolution, lifetime scoping | _(planned)_ |
 | `[Runtime]` | Execution backend — seL4 binary emit, `Primitive.Channel` semantics | `lower.rs`, `xml.rs` |
 
-## Emit targets
+### Emit targets
 
 Invoked with `cargo run -- <input> --emit=<target>`.
 
@@ -47,13 +71,13 @@ Invoked with `cargo run -- <input> --emit=<target>`.
 | `dot` | Graphviz DOT | Emits a channel/PD topology graph. Used for visualisation and as the simulator target in the POC. |
 | `img` | bootable image | Compiles C stubs, links against the seL4 Microkit SDK, and produces a runnable image. Requires `MICROKIT_SDK`, `--board`, and `--build-profile`. |
 
-Planned targets (not yet implemented):
+Planned targets:
 
 | Target | Purpose |
 |---|---|
 | `uppaal` | Emit UPPAAL timed automata XML for model checking (`[Verification]` branch) |
 
-## Notes
+### Notes
 
 - `[syntax]` through `[TypeChecking]` are shared by both branches — issues here affect all backends
 - `[EIR]` is runtime-branch only — sits between `[TypeChecking]` and `[Runtime]`

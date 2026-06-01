@@ -18,6 +18,7 @@ use fic::resolve::resolve;
 use fic::typecheck::typecheck;
 use fic::uppaal::emit as emit_uppaal;
 use fic::validate::validate;
+use fic::parser::ast::System;
 use fic::welltyped::check_wf2;
 use fic::xml::write_system_xml;
 
@@ -189,6 +190,15 @@ fn compile(dir: &Path) -> Result<Fiducia> {
     Ok(fiducia)
 }
 
+/// Run WF2 unless the caller passed `--allow-wf2-cycles`.
+fn maybe_check_wf2(system: &System, skip: bool) -> Result<()> {
+    if !skip {
+        check_wf2(system)?;
+        eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_lines)]
 fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -229,10 +239,7 @@ fn main() -> Result<()> {
         }
         Some("ir") => {
             let fiducia = compile(input)?;
-            if !cli.allow_wf2_cycles {
-                check_wf2(&fiducia.system)?;
-                eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
-            }
+            maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_ir(&fiducia);
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
@@ -279,10 +286,7 @@ fn main() -> Result<()> {
                 sdk_dir,
             );
             let fiducia = compile(input)?;
-            if !cli.allow_wf2_cycles {
-                check_wf2(&fiducia.system)?;
-                eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
-            }
+            maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "img", cli.output.as_ref());
 
             let mut system = lower(config.as_ref().unwrap(), &fiducia);
@@ -315,10 +319,7 @@ fn main() -> Result<()> {
         }
         None => {
             let fiducia = compile(input)?;
-            if !cli.allow_wf2_cycles {
-                check_wf2(&fiducia.system)?;
-                eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
-            }
+            maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
         }
         Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, dot, uppaal, img)"),
     }

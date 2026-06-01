@@ -10,25 +10,23 @@ fn fic_bin() -> &'static str {
     env!("CARGO_BIN_EXE_fic")
 }
 
-fn run(fixture: &str) -> std::process::Output {
+fn run_with_args(fixture: &str, extra: &[&str]) -> std::process::Output {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/welltyped")
         .join(fixture);
     Command::new(fic_bin())
         .arg(dir.to_str().unwrap())
+        .args(extra)
         .output()
         .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))
 }
 
+fn run(fixture: &str) -> std::process::Output {
+    run_with_args(fixture, &[])
+}
+
 fn run_with_flag(fixture: &str, flag: &str) -> std::process::Output {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/welltyped")
-        .join(fixture);
-    Command::new(fic_bin())
-        .arg(dir.to_str().unwrap())
-        .arg(flag)
-        .output()
-        .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))
+    run_with_args(fixture, &[flag])
 }
 
 /// A linear A→B→C chain is acyclic and should compile cleanly.

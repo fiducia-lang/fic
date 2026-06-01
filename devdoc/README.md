@@ -14,7 +14,16 @@ Fiducia is a two-layer language.
 
 ### CoreFi design notes
 
-See [corefi-design.md](corefi-design.md) for the criterion distinguishing CoreFi constructs from implementation-language constructs, with worked examples from the datadiode case study.
+A branch or operation belongs in CoreFi if and only if its outcome affects *which channel events occur, or in what order*. If it only affects what data is written to memory — but the channel topology is identical regardless — it belongs in the implementation language.
+
+| Belongs in CoreFi | Belongs in C/Rust/Pancake |
+|---|---|
+| Conditional channel send (`[guard] c!pkt`) | Packet content construction |
+| Choice between reply paths that use different channels | ARP vs ping dispatch (same channel fires either way) |
+| Guard on whether a receive loop continues | Buffer index bookkeeping |
+| IRQ re-arm sequencing | DMA descriptor management |
+
+This is design guidance, not a parser constraint. Exposing a C-internal step in CoreFi is sometimes useful — for instance, `reset_buffer` is a pure buffer operation but is kept in CoreFi because it governs what the NIC sees in the packet buffer next, giving it indirect communication relevance.
 
 ---
 

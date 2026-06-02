@@ -44,8 +44,8 @@
 //! assert_eq!(program.constructor.len(), 2);
 //! ```
 
-use std::path::PathBuf;
 use std::ops::Range;
+use std::path::PathBuf;
 
 use serde::Serialize;
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};

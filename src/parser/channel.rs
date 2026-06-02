@@ -3,9 +3,9 @@
 //! This module parses `Chan`, `Async Chan`, and `Sync Chan` declarations from `.fis` files,
 //! including optional `via buf<Type>` buffer annotations for async channels.
 
+use serde::Serialize;
 use std::fmt;
 use std::ops::Range;
-use serde::Serialize;
 
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};

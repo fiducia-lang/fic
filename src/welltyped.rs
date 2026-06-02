@@ -11,7 +11,7 @@
 //!
 //! Edge construction:
 //! - `SyncUni` / `AsyncUni` (`A --> B`): one edge `pd_b → pd_a` (receiver waits for sender).
-//! - `AsyncBi` (`A <-> B`): two edges (`pd_a → pd_b` and `pd_b → pd_a`), making every
+//! - `AsyncBi` (`A <-> B`): two edges (`pd_b → pd_a` and `pd_a → pd_b`), making every
 //!   bidirectional channel a 2-cycle that fails WF2.
 //!
 //! Multiple channels between the same ordered pair are collapsed to a single edge
@@ -21,15 +21,15 @@
 //!
 //! ## Algorithm
 //!
-//! Depth-first search with cycle reporting. For each start node `s`, the DFS only
-//! follows edges to nodes with index strictly greater than `s`. This means every
-//! cycle is discovered exactly once — rooted at its minimum-index node — with no
-//! rotation or deduplication needed.
+//! Depth-first search with cycle reporting. For each start node `s`, back-edges that
+//! return to `s` are recorded as cycles; intermediate edges only follow nodes with
+//! index strictly greater than `s`. This means every cycle is discovered exactly
+//! once — rooted at its minimum-index node — with no rotation or deduplication needed.
 //! Complexity: O(n · (n + E)) where n = number of PDs and E = number of dependency
 //! edges. At embedded-system scales (typically n ≤ 20, E ≤ 50) this is well within
 //! budget; substitute Johnson's algorithm here if graphs ever grow substantially.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::ast::{ChannelKind, Declaration, System};
@@ -109,10 +109,11 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
         return Ok(());
     }
 
-    // --- 3. Build adjacency set: receiver → sender edges ---
-    // adj[u] = set of (v, channel_name) where u depends on v.
-    // Use BTreeSet for deterministic iteration order in cycle reporting.
-    let mut adj: Vec<BTreeSet<(usize, &str)>> = vec![BTreeSet::new(); n];
+    // --- 3. Build adjacency map: receiver → sender edges ---
+    // adj[u][v] = representative channel name for the u → v edge (u depends on v).
+    // BTreeMap gives deterministic (sorted) iteration and collapses parallel channels
+    // between the same PD pair to a single edge, matching the `dependsOn` relation.
+    let mut adj: Vec<BTreeMap<usize, &str>> = vec![BTreeMap::new(); n];
 
     for ch in &channels {
         // Skip channels whose PDs weren't declared (validate catches that separately).
@@ -127,13 +128,13 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
             // Unidirectional: pd_a is sender, pd_b is receiver.
             // Edge: receiver (pd_b) → sender (pd_a).
             ChannelKind::SyncUni | ChannelKind::AsyncUni => {
-                adj[b].insert((a, ch.name.as_str()));
+                adj[b].entry(a).or_insert(ch.name.as_str());
             }
             // Bidirectional: both PDs are sender and receiver.
             // Two edges: pd_b → pd_a and pd_a → pd_b.
             ChannelKind::AsyncBi => {
-                adj[b].insert((a, ch.name.as_str()));
-                adj[a].insert((b, ch.name.as_str()));
+                adj[b].entry(a).or_insert(ch.name.as_str());
+                adj[a].entry(b).or_insert(ch.name.as_str());
             }
         }
     }
@@ -201,18 +202,19 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
 
 /// DFS helper: explore from `current` looking for a back-edge to `start`.
 ///
-/// Only explores nodes with index > `start` (strict), so each cycle is
+/// Recurses only into nodes with index > `start` (strict); records a cycle
+/// when a back-edge directly to `start` is found. Each cycle is therefore
 /// reported exactly once — rooted at its minimum-index node.
 fn dfs<'s>(
     start: usize,
     current: usize,
-    adj: &[BTreeSet<(usize, &'s str)>],
+    adj: &[BTreeMap<usize, &'s str>],
     path_nodes: &mut Vec<usize>,
     path_edges: &mut Vec<&'s str>,
     visited: &mut Vec<bool>,
     all_cycles: &mut Vec<(Vec<usize>, Vec<&'s str>)>,
 ) {
-    for &(next, edge_label) in &adj[current] {
+    for (&next, &edge_label) in &adj[current] {
         if next == start {
             // Back-edge to start: record the cycle.
             let mut edges = path_edges.clone();

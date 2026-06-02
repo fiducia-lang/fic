@@ -21,12 +21,13 @@
 //!
 //! ## Algorithm
 //!
-//! Depth-first search with cycle reporting. All elementary cycles are enumerated,
-//! canonicalised by rotating so the minimum-index PD appears first, and deduplicated.
-//! Complexity: O(n + E + C·k) where n = number of PDs, E = number of dependency edges,
-//! C = number of elementary cycles, and k = average cycle length. At embedded-system
-//! scales (typically n ≤ 20, E ≤ 50) this is well within budget; the DFS start-node
-//! loop is the only place to substitute Johnson's full algorithm if graphs ever grow.
+//! Depth-first search with cycle reporting. For each start node `s`, the DFS only
+//! follows edges to nodes with index strictly greater than `s`. This means every
+//! cycle is discovered exactly once — rooted at its minimum-index node — with no
+//! rotation or deduplication needed.
+//! Complexity: O(n · (n + E)) where n = number of PDs and E = number of dependency
+//! edges. At embedded-system scales (typically n ≤ 20, E ≤ 50) this is well within
+//! budget; substitute Johnson's algorithm here if graphs ever grow substantially.
 
 use std::collections::{BTreeSet, HashMap};
 

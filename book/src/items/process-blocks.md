@@ -67,11 +67,11 @@ From loosest to tightest:
 Concrete consequences:
 
 ```text
-e -> P [] e2 -> Q                ≡ Choice([Prefix(e, P), Prefix(e2, Q)])
-e -> P ; Q                       ≡ (e -> P) ; Q
-[b] e -> P [] e2 -> Q            ≡ Choice([Guard(b, Prefix(e, P)), Prefix(e2, Q)])
-p1 ; p2 [] p3                    ≡ p1 ; (p2 [] p3)
-[b] (e -> P [] e2 -> Q)          ≡ Guard(b, Choice(...))   // outer-guard the choice
+e -> P() [] e2 -> Q()            ≡ Choice([Prefix(e, P()), Prefix(e2, Q())])
+e -> P() ; Q()                   ≡ (e -> P()) ; Q()
+[b] e -> P() [] e2 -> Q()        ≡ Choice([Guard(b, Prefix(e, P())), Prefix(e2, Q())])
+p1() ; p2() [] p3()              ≡ p1() ; (p2() [] p3())
+[b] (e -> P() [] e2 -> Q())      ≡ Guard(b, Choice(...))   // outer-guard the choice
 ```
 
 Parenthesisation cuts through: `(...)` re-enters at the top of the
@@ -88,8 +88,8 @@ only for `ProcessRef` (the validator follows the name).
 Common discriminator shapes:
 
 ```text
-e -> P                  // event prefix
-[b] P                   // guard
+e -> P()                // event prefix
+[b] P()                 // guard
 c?x -> ...              // channel-event prefix
 ```
 
@@ -184,7 +184,9 @@ proc Stuck() { Div; }
   restricted to identifiers. Channel-receive RHS accepts identifiers *or*
   integer literals (so `irq?159` parses).
 - Guards accept `[var]` / `[!var]` only.
-- Only variable declarations (`x: int;`) are permitted as `VarDecl` body
-  items. Assignments and external calls must live in `evt` declarations —
-  they carry side effects that the LTS must account for atomically.
+- Currently only variable declarations (`x: int;`) are permitted as inline
+  body items alongside process expressions. Assignment statements and external
+  calls must live in `evt` declarations. This restriction is planned to be
+  lifted: future versions will allow statements directly in `proc` bodies,
+  with flexible interleaving of statements and process expressions.
 - Recursion is modeled as a sub-process call by name.

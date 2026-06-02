@@ -44,10 +44,10 @@ or when the file ends. Single-statement bodies terminate at `;`.
 // Single-statement body — ends at ;
 evt setup_eth: eth.eth_setup();
 
-// Multi-statement body — ends at the next top-level item
+// Multi-statement body — ends at the next top-level item; size carrier used in alloc.
 evt handle_packet.|size: int|:
     local_buf: int;
-    local_buf = eth.alloc();
+    local_buf = eth.alloc(size);
     counter = counter + 1;
 
 evt next_event: ...   // body above ends here
@@ -61,20 +61,22 @@ evt ack.|chan: int, slot: int|:                 // grouped carriers
 evt ack.|chan: int|.|slot: int|:                // chained carriers (equivalent)
 ```
 
-*Carriers* are read-only inputs supplied by the invoking process. The
+*Carriers* are parameters supplied by the invoking process. The
 syntax uses pipes (`.|...|`) — chosen over parentheses so the visual
 boundary is distinct from sub-process parameter lists. Multiple carriers
 may be **grouped** in a single `.|x: int, y: int|` clause or **chained**
 across multiple `.|x: int|.|y: int|` clauses; both forms parse to the
 same `Vec<(Type, String)>` and behave identically.
 
-Carriers are *read-only* inside the body. Three kinds of variable names
-can appear in an event body:
+Inside the body, carriers are used like any other variable — passed to
+external calls (`eth.handle_rx(idx)`), read in expressions
+(`local_buf = eth.alloc(size)`), or updated by assignment. Three kinds of
+variable names can appear in an event body:
 
 | Kind    | Declared in                           | Writable |
 |---------|---------------------------------------|----------|
 | Global  | Top-level of the `.fi` file           | yes      |
-| Carrier | The event's `.|name: type|` clause    | **no**   |
+| Carrier | The event's `.|name: type|` clause    | yes      |
 | Local   | Inside the body via `Type name;`      | yes      |
 
 Name resolution searches in order: local → carrier → global. To carry

@@ -1,0 +1,26 @@
+// WF2 cycle fixture: symmetric 3-philosopher dining problem.
+//
+// Each philosopher waits to receive a fork from the next fork PD (right fork),
+// and each fork PD waits to receive a release signal from its owning philosopher.
+// This creates the circular dependency:
+//   Phil0 → Fork1 → Phil1 → Fork2 → Phil2 → Fork0 → Phil0
+//
+// The cycle is structural and fails WF2.
+// To allow it (e.g. when deadlock-freedom is proved externally by UPPAAL),
+// pass --allow-wf2-cycles.
+
+ProtectionDomain Phil0(10);
+ProtectionDomain Fork0(11);
+ProtectionDomain Phil1(20);
+ProtectionDomain Fork1(21);
+ProtectionDomain Phil2(30);
+ProtectionDomain Fork2(31);
+
+Chan right0   = Fork1 --> Phil0;
+Chan right1   = Fork2 --> Phil1;
+Chan right2   = Fork0 --> Phil2;
+Chan release0 = Phil0 --> Fork0;
+Chan release1 = Phil1 --> Fork1;
+Chan release2 = Phil2 --> Fork2;
+
+System = Phil0 ||| Fork0 ||| Phil1 ||| Fork1 ||| Phil2 ||| Fork2;

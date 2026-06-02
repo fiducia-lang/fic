@@ -13,12 +13,12 @@ use serde::Serialize;
 use fic::dot::write_dot;
 use fic::ir::lower as lower_ir;
 use fic::lower::lower;
+use fic::parser::ast::System;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::resolve::resolve;
 use fic::typecheck::typecheck;
 use fic::uppaal::emit as emit_uppaal;
 use fic::validate::validate;
-use fic::parser::ast::System;
 use fic::welltyped::check_wf2;
 use fic::xml::write_system_xml;
 

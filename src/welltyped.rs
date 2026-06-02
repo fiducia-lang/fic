@@ -222,7 +222,9 @@ fn dfs<'s>(
             path_nodes.push(next);
             path_edges.push(edge_label);
 
-            dfs(start, next, adj, path_nodes, path_edges, visited, all_cycles);
+            dfs(
+                start, next, adj, path_nodes, path_edges, visited, all_cycles,
+            );
 
             path_nodes.pop();
             path_edges.pop();

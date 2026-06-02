@@ -62,9 +62,9 @@ pub mod keyword {
     /// Struct definition keyword.
     pub const STRUCT: &str = "struct";
     /// Flat event declaration keyword (`evt name: body`).
-    pub const EVT: &str = "evt";
+    pub const EVENT: &str = "evt";
     /// Flat process definition keyword (`proc Name() { body }`).
-    pub const PROC: &str = "proc";
+    pub const PROCESS: &str = "proc";
     /// Skip (deadlock-free termination) keyword.
     pub const SKIP: &str = "Skip";
     /// Divergence (self loop) keyword, replacing `Omega` (Ω) from `CoreFi` paper.

@@ -13,8 +13,9 @@
 //!
 //! import_decl  ::= 'import' '"' path '"' 'as' ident ';'
 //! mapping_decl ::= label? 'Mapping' ident '(' ident (',' hex)? ',' string (',' bool)? ')' ';'
+//! gvar         ::= ident ':' Type ';'            -- top-level global variable declaration
 //! constructor  ::= '()' ':' '{' assign* '}'
-//! assign       ::= ident '=' rhs ';'
+//! assign       ::= ident '=' rhs ';'             -- constructor-block assignment
 //! rhs          ::= ident '.' ('vaddr'|'paddr'|'size')   -- MappingField -> SDF setvar
 //!                | <anything up to ';'>                  -- Opaque -> runtime init only
 //! evt_decl     ::= 'evt' ident carriers? ':' stmt*

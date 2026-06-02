@@ -35,10 +35,10 @@
 //!
 //! Process names use `UpperCamelCase`. The header is
 //! `proc Name(args)? { body }`, where `args` use the `name: Type` form.
-//! Bodies are enclosed in `{}` and may contain statements (variable
-//! declarations, assignments, external calls) as well as process
-//! expressions, separated by `;`. Statements self-terminate with `;`;
-//! process expressions use `;` as the body-item separator.
+//! Bodies are enclosed in `{}` and contain variable declarations (`x: Type;`)
+//! interleaved with process expressions, separated by `;`. Variable declarations
+//! self-terminate with `;`; process expressions use `;` as the body-item
+//! separator. Assignment statements and external calls belong in `evt` declarations.
 //!
 //! ## Operator precedence (loosest → tightest)
 //!

@@ -106,7 +106,10 @@ fn wf2_philosophers_three_fails() {
     );
     // All six PDs should be named in the error output.
     for pd in ["Phil0", "Fork0", "Phil1", "Fork1", "Phil2", "Fork2"] {
-        assert!(stderr.contains(pd), "expected '{pd}' in diagnostic:\n{stderr}");
+        assert!(
+            stderr.contains(pd),
+            "expected '{pd}' in diagnostic:\n{stderr}"
+        );
     }
 }
 

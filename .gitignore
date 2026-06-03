@@ -51,13 +51,20 @@ env.sh
 # Local cargo config (machine-specific paths)
 .cargo/config.toml
 
-# Build artifacts from fic emit targets (--emit=img/ir/dot) and tests
+# Build artifacts from fic emit targets (--emit=img/ir/dot/xta) and tests
 **/build/
 **/*.o
 **/*.elf
 **/*.img
 **/*.dot
 **/*.system
+# XTA / SDF emit outputs (generated; committed snapshots use expected.* naming)
+demo/**/*.xml
+demo/**/*.q
+tests/**/*.xml
+tests/**/*.q
+!tests/**/expected.xml
+!tests/**/expected.q
 
 # Compiler test outputs
 report.txt

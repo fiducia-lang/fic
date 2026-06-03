@@ -150,6 +150,36 @@ impl ProtectionDomainDecl {
 // ============================================================================
 // Declaration Parsers
 // ============================================================================
+
+/// Check alignment constraints on a parsed memory region.
+///
+/// Size must be a multiple of the page size; physical address, if given, must
+/// be page-aligned. Errors are appended to `errors` rather than returned so
+/// the caller can continue accumulating diagnostics.
+fn validate_memory_region(mr: &MemoryRegionDecl, src: &str, errors: &mut Vec<Diagnostic>) {
+    if !mr.size.is_aligned(mr.page_size) {
+        errors.push(Diagnostic::new(
+            format!(
+                "memory region '{}': size {:#x} is not a multiple of page size {}",
+                mr.name, mr.size, mr.page_size
+            ),
+            mr.span.clone(),
+            src.to_owned(),
+        ));
+    }
+    if let Some(phys) = mr.phys_addr {
+        if !phys.is_aligned(mr.page_size) {
+            errors.push(Diagnostic::new(
+                format!(
+                    "memory region '{}': phys_addr {} is not aligned to page size {}",
+                    mr.name, phys, mr.page_size
+                ),
+                mr.span.clone(),
+                src.to_owned(),
+            ));
+        }
+    }
+}
 /// Parse a memory region declaration
 /// secLabel? '`MemoryRegion`' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
 fn memory_region_decl<'i>(
@@ -287,29 +317,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         let matched: PResult<bool> = (|| {
             let _ = ws(&mut remaining);
             if let Some(mr) = opt(memory_region_decl(input)).parse_next(&mut remaining)? {
-                // Post-parse data validation for memory regions
-                if !mr.size.is_aligned(mr.page_size) {
-                    errors.push(Diagnostic::new(
-                        format!(
-                            "memory region '{}': size {:#x} is not a multiple of page size {}",
-                            mr.name, mr.size, mr.page_size
-                        ),
-                        mr.span.clone(),
-                        input.to_owned(),
-                    ));
-                }
-                if let Some(phys) = mr.phys_addr {
-                    if !phys.is_aligned(mr.page_size) {
-                        errors.push(Diagnostic::new(
-                            format!(
-                                "memory region '{}': phys_addr {} is not aligned to page size {}",
-                                mr.name, phys, mr.page_size
-                            ),
-                            mr.span.clone(),
-                            input.to_owned(),
-                        ));
-                    }
-                }
+                validate_memory_region(&mr, input, &mut errors);
                 sys.memory_regions.push(mr);
                 return Ok(true);
             }

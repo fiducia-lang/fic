@@ -48,8 +48,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use serde::Serialize;
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat};
-use winnow::combinator::{eof, seq, terminated};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::token;
@@ -372,10 +371,11 @@ fn constructor_block<'i>(
 }
 
 // ============================================================================
-// Program Item Parser
+// Top-level Parser
 // ============================================================================
 
-/// A program item that can appear at the top level.
+/// Dispatch type for the top-level `.fi` parser — separates parsing from
+/// mutation so that `alt()` branches don't need simultaneous `&mut Program` borrows.
 enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
@@ -383,64 +383,6 @@ enum ProgramItem {
     Gvar(VarDecl),
     Event(CompEventDecl),
     Process(ProcessDecl),
-}
-
-/// Parse a single program item.
-fn program_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProgramItem> + 'i {
-    move |input: &mut &'i str| {
-        delimited(
-            ws,
-            alt((
-                import_decl.map(ProgramItem::Import),
-                mapping_decl(full_input).map(ProgramItem::Mapping),
-                var_decl(full_input).map(ProgramItem::Gvar),
-                constructor_block(full_input).map(ProgramItem::Constructor),
-                parse_event_decl(full_input).map(ProgramItem::Event),
-                parse_process(full_input).map(ProgramItem::Process),
-            ))
-            .context(StrContext::Label("program item")),
-            ws,
-        )
-        .parse_next(input)
-    }
-}
-
-// ============================================================================
-// Top-level Parser
-// ============================================================================
-
-/// Parse an entire program (`.fi` file) without error recovery.
-pub fn program<'i>(input: &mut &'i str) -> PResult<Program> {
-    let full_input: &str = input;
-    terminated(repeat(0.., program_item(full_input)), eof)
-        .map(|items: Vec<ProgramItem>| {
-            let mut imports = Vec::new();
-            let mut mappings = Vec::new();
-            let mut constructor = Vec::new();
-            let mut vars = Vec::new();
-            let mut events = Vec::new();
-            let mut processes = Vec::new();
-            for item in items {
-                match item {
-                    ProgramItem::Import(i) => imports.push(i),
-                    ProgramItem::Mapping(m) => mappings.push(m),
-                    ProgramItem::Constructor(assigns) => constructor.extend(assigns),
-                    ProgramItem::Gvar(v) => vars.push(v),
-                    ProgramItem::Event(decl) => events.push(decl),
-                    ProgramItem::Process(decl) => processes.push(decl),
-                }
-            }
-            Program {
-                imports,
-                mappings,
-                vars,
-                constructor,
-                events,
-                processes,
-                filename: String::new(),
-            }
-        })
-        .parse_next(input)
 }
 
 /// Parse a `.fi` program implementation with error recovery.
@@ -474,7 +416,21 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
 
     while !remaining.is_empty() {
         let checkpoint = remaining;
-        match program_item(input).parse_next(&mut remaining) {
+        match delimited(
+            ws,
+            alt((
+                import_decl.map(ProgramItem::Import),
+                mapping_decl(input).map(ProgramItem::Mapping),
+                var_decl(input).map(ProgramItem::Gvar),
+                constructor_block(input).map(ProgramItem::Constructor),
+                parse_event_decl(input).map(ProgramItem::Event),
+                parse_process(input).map(ProgramItem::Process),
+            ))
+            .context(StrContext::Label("program item")),
+            ws,
+        )
+        .parse_next(&mut remaining)
+        {
             Ok(item) => match item {
                 ProgramItem::Import(i) => imports.push(i),
                 ProgramItem::Mapping(m) => mappings.push(m),

@@ -20,9 +20,7 @@
 
 use serde::Serialize;
 use std::ops::Range;
-use winnow::combinator::{
-    alt, cut_err, delimited, eof, opt, preceded, repeat, separated, seq, terminated,
-};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, separated, seq};
 use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextValue};
 
 use winnow::prelude::*;
@@ -274,61 +272,8 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 }
 
 // ============================================================================
-// Top-level Parsers
+// Top-level Parser
 // ============================================================================
-
-/// A single item that can appear at the top level of a `.fis` file.
-enum SystemItem {
-    MemoryRegion(MemoryRegionDecl),
-    ProtectionDomain(ProtectionDomainDecl),
-    Channel(ChannelDecl),
-    System(SystemDecl),
-}
-
-/// Parse a single system item.
-fn system_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<SystemItem> + 'i {
-    move |input: &mut &'i str| {
-        delimited(
-            ws,
-            alt((
-                memory_region_decl(full_input).map(SystemItem::MemoryRegion),
-                protection_domain_decl(full_input).map(SystemItem::ProtectionDomain),
-                parse_channel(full_input).map(SystemItem::Channel),
-                system_decl(full_input).map(SystemItem::System),
-            ))
-            .context(StrContext::Label("system item")),
-            ws,
-        )
-        .parse_next(input)
-    }
-}
-
-fn items_into_system(items: Vec<SystemItem>) -> System {
-    let mut sys = System {
-        memory_regions: Vec::new(),
-        protection_domains: Vec::new(),
-        channels: Vec::new(),
-        system: None,
-        filename: String::new(),
-    };
-    for item in items {
-        match item {
-            SystemItem::MemoryRegion(mr) => sys.memory_regions.push(mr),
-            SystemItem::ProtectionDomain(pd) => sys.protection_domains.push(pd),
-            SystemItem::Channel(ch) => sys.channels.push(ch),
-            SystemItem::System(s) => sys.system = Some(s),
-        }
-    }
-    sys
-}
-
-/// Parse a complete `.fis` file into a [`System`] AST (no error recovery).
-pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
-    let full_input: &str = input;
-    terminated(repeat(0.., system_item(full_input)), eof)
-        .map(items_into_system)
-        .parse_next(input)
-}
 
 /// Parse a `.fis` system description with error recovery.
 ///
@@ -347,16 +292,44 @@ pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
 /// assert!(result.is_err());
 /// ```
 pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
+    enum Item {
+        MemoryRegion(MemoryRegionDecl),
+        ProtectionDomain(ProtectionDomainDecl),
+        Channel(ChannelDecl),
+        System(SystemDecl),
+    }
+
     let mut remaining: &str = input;
-    let mut items = Vec::new();
+    let mut sys = System {
+        memory_regions: Vec::new(),
+        protection_domains: Vec::new(),
+        channels: Vec::new(),
+        system: None,
+        filename: String::new(),
+    };
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
 
     while !remaining.is_empty() {
         let checkpoint = remaining;
-        match system_item(input).parse_next(&mut remaining) {
-            Ok(item) => items.push(item),
+        match delimited(
+            ws,
+            alt((
+                memory_region_decl(input).map(Item::MemoryRegion),
+                protection_domain_decl(input).map(Item::ProtectionDomain),
+                parse_channel(input).map(Item::Channel),
+                system_decl(input).map(Item::System),
+            ))
+            .context(StrContext::Label("system item")),
+            ws,
+        )
+        .parse_next(&mut remaining)
+        {
+            Ok(Item::MemoryRegion(mr)) => sys.memory_regions.push(mr),
+            Ok(Item::ProtectionDomain(pd)) => sys.protection_domains.push(pd),
+            Ok(Item::Channel(ch)) => sys.channels.push(ch),
+            Ok(Item::System(s)) => sys.system = Some(s),
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
                 let error_byte = input.len() - remaining.len();
@@ -389,7 +362,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     }
 
     if errors.is_empty() {
-        Ok(items_into_system(items))
+        Ok(sys)
     } else {
         Err(errors)
     }

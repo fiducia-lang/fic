@@ -29,7 +29,7 @@ This is design guidance, not a parser constraint. Exposing a C-internal step in 
 
 ## Language reference
 
-The user-facing language reference is maintained as an mdBook under [../book/](../book/). It covers surface syntax, declarations, channels, processes, mappings, and the information-flow type rules as they are implemented in the compiler.
+The user-facing language reference is maintained as an mdBook under [../book/](../book/) and published at [fiducia-lang.github.io/docs/](https://fiducia-lang.github.io/docs/). It covers surface syntax, declarations, channels, processes, mappings, and the information-flow type rules as they are implemented in the compiler.
 
 ---
 

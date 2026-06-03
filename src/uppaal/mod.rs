@@ -17,8 +17,9 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
+use std::process::Command;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
 use crate::parser::Fiducia;
 
@@ -27,6 +28,79 @@ use self::ir::{Nta, Template};
 mod ir;
 mod lower;
 mod xml;
+
+/// Locate the `verifyta` binary.
+///
+/// Checks `$VERIFYTA` first, then falls back to `verifyta` on `$PATH`.
+fn find_verifyta() -> Result<std::path::PathBuf> {
+    if let Ok(path) = std::env::var("VERIFYTA") {
+        let p = std::path::PathBuf::from(path);
+        if p.exists() {
+            return Ok(p);
+        }
+    }
+    which::which("verifyta")
+        .context("verifyta not found — set $VERIFYTA=/path/to/verifyta or add it to PATH")
+}
+
+/// Emit a UPPAAL model, run `verifyta` on it, and pretty-print the results.
+///
+/// Requires `$VERIFYTA` env var or `verifyta` on `$PATH`.
+/// `query_path` overrides the default companion `.q` file.
+pub fn verify(fiducia: &Fiducia, xml_path: &str, query_path: Option<&Path>) -> Result<()> {
+    // Emit model + default query file.
+    emit(fiducia, xml_path)?;
+
+    let xml = Path::new(xml_path);
+    let default_q = xml.with_extension("q");
+    let q = query_path.unwrap_or(&default_q);
+
+    let verifyta = find_verifyta()?;
+    eprintln!("  ✓ Running verifyta: {}", verifyta.display());
+
+    let output = Command::new(&verifyta)
+        .arg(xml)
+        .arg(q)
+        .output()
+        .with_context(|| format!("failed to run {}", verifyta.display()))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    // Print warnings/errors from stderr, filtering ANSI cursor-clear sequences.
+    for line in stderr.lines() {
+        let clean = line.trim_start_matches("\x1b[2K");
+        if clean.contains("[warning]") || clean.contains("[error]") {
+            eprintln!("  {clean}");
+        }
+    }
+
+    // Parse and pretty-print per-query results from stdout.
+    let mut any_fail = false;
+    for line in stdout.lines() {
+        let clean = line.trim_start_matches("\x1b[2K");
+        if clean.starts_with("Verifying formula") {
+            // "Verifying formula N at path:line"
+            let formula_info = clean
+                .strip_prefix("Verifying formula ")
+                .and_then(|s| s.split_once(" at "))
+                .map_or_else(|| clean.to_owned(), |(n, loc)| format!("Q{n} ({loc})"));
+            print!("  {formula_info} … ");
+        } else if clean.contains("-- Formula is satisfied") {
+            println!("\x1b[32m✓ satisfied\x1b[0m");
+        } else if clean.contains("-- Formula is NOT satisfied") {
+            println!("\x1b[31m✗ NOT satisfied\x1b[0m");
+            any_fail = true;
+        } else if clean.contains("[error]") {
+            eprintln!("  {clean}");
+        }
+    }
+
+    if any_fail {
+        bail!("one or more queries failed");
+    }
+    Ok(())
+}
 
 /// Emit a UPPAAL model (`<output>.xml`) and a companion query file
 /// (`<output>.q`) for the given Fiducia project.
@@ -132,142 +206,158 @@ fn recv_target_name<'a>(template: &'a Template, chan: &str) -> Option<&'a str> {
 
 /// Build the `.q` query file contents from the lowered NTA.
 fn build_query_file(nta: &Nta) -> String {
+    // UPPAAL queries reference process *instance* names (snake_case, from the
+    // `system` section), not template names (CamelCase). Build the mapping once.
+    let inst: HashMap<&str, &str> = nta
+        .templates
+        .iter()
+        .zip(nta.system_processes.iter())
+        .map(|(t, i)| (t.name.as_str(), i.as_str()))
+        .collect();
+
+    // Convert template-keyed channel maps to instance-keyed maps for output.
+    let (senders_by_tmpl, receivers_by_tmpl) = channel_roles(nta);
+    let to_inst = |map: &HashMap<String, Vec<String>>| -> HashMap<String, Vec<String>> {
+        map.iter()
+            .map(|(chan, tmpls)| {
+                let insts = tmpls
+                    .iter()
+                    .filter_map(|t| inst.get(t.as_str()).map(|s| (*s).to_owned()))
+                    .collect();
+                (chan.clone(), insts)
+            })
+            .collect()
+    };
+    let senders = to_inst(&senders_by_tmpl);
+    let receivers = to_inst(&receivers_by_tmpl);
+    let channels = global_channels(nta);
+
     let mut q = String::new();
 
-    // ── Q1: Deadlock freedom ──────────────────────────────────────────────────
+    // Q1: Deadlock freedom
     q.push_str("/* Q1. Deadlock-freedom — the system never gets permanently stuck.\n");
     q.push_str("   NOTE: this query fails if any declared channel has a sender but no\n");
     q.push_str("   matching receiver in the process model (unmatched synchronisation). */\n");
     q.push_str("A[] not deadlock\n");
 
-    // ── Q2: Reachability — each PD's entry process ────────────────────────────
-    // Strip the pd_name prefix from the init location ID to recover
-    // the process name, then emit E<> Template.ProcessName.
+    // Q2: Reachability
     let reachability: Vec<(String, String)> = nta
         .templates
         .iter()
-        .filter_map(|t| {
-            // Init ID: "{pd_name}_{ProcessName}" → strip until first '_' ... but
-            // pd_names can themselves contain '_' (e.g. "eth_inner_Notified").
-            // Locate by reversing: find location whose id == init and return its name.
+        .zip(nta.system_processes.iter())
+        .filter_map(|(t, i)| {
             let name = loc_name(t, &t.init);
-            if name == t.init {
-                None // couldn't resolve
-            } else {
-                Some((t.name.clone(), name.to_owned()))
-            }
+            (name != t.init).then(|| (i.clone(), name.to_owned()))
         })
         .collect();
-
     if !reachability.is_empty() {
         q.push_str("\n/* Q2. Reachability — each PD can reach its entry process state.\n");
         q.push_str("   Rules out a vacuously deadlock-free model where no PD progresses. */\n");
-        for (template, proc_name) in &reachability {
-            writeln!(q, "E<> {template}.{proc_name}").unwrap();
+        for (i, p) in &reachability {
+            writeln!(q, "E<> {i}.{p}").unwrap();
         }
     }
 
-    // ── Q3: Diode integrity — pure-receiver analysis ──────────────────────────
-    let channels = global_channels(nta);
-    let (senders, receivers) = channel_roles(nta);
-    let sender_set: HashSet<&str> = senders.values().flatten().map(String::as_str).collect();
+    // Q3: Diode integrity
+    append_diode_queries(&mut q, nta, &channels, &senders, &receivers);
 
-    let mut diode_lines: Vec<String> = Vec::new();
+    // Q4: Liveness
+    append_liveness_queries(&mut q, nta, &channels, &senders, &receivers);
 
-    for chan in &channels {
-        let Some(chan_receivers) = receivers.get(chan.as_str()) else {
+    q
+}
+
+/// Append Q3 per-channel pure-receiver reachability queries.
+fn append_diode_queries(
+    q: &mut String,
+    nta: &Nta,
+    channels: &[String],
+    senders: &HashMap<String, Vec<String>>,
+    receivers: &HashMap<String, Vec<String>>,
+) {
+    let mut lines: Vec<String> = Vec::new();
+    for chan in channels {
+        let Some(chan_recv) = receivers.get(chan.as_str()) else {
             continue;
         };
-        let chan_senders = senders.get(chan.as_str()).cloned().unwrap_or_default();
-
-        // Pure receivers: have c? but not c!
-        let pure_receivers: Vec<&String> = chan_receivers
-            .iter()
-            .filter(|r| !chan_senders.contains(*r))
-            .collect();
-
-        for recv_tmpl_name in pure_receivers {
-            let Some(tmpl) = nta.templates.iter().find(|t| &t.name == recv_tmpl_name) else {
+        let chan_send = senders.get(chan.as_str()).cloned().unwrap_or_default();
+        for recv_inst in chan_recv.iter().filter(|r| !chan_send.contains(*r)) {
+            let tmpl_idx = nta.system_processes.iter().position(|s| s == recv_inst);
+            let Some(tmpl) = tmpl_idx.and_then(|i| nta.templates.get(i)) else {
                 continue;
             };
-            let Some(recv_state) = recv_target_name(tmpl, chan) else {
+            let Some(state) = recv_target_name(tmpl, chan) else {
                 continue;
             };
-
-            // Find the sender template(s) for this channel.
-            let sender_names = chan_senders.join(", ");
-
-            diode_lines.push(format!(
-                "/* Channel {chan}: {sender_names} → {recv_tmpl_name} (one-way).\n\
-                 *  {recv_tmpl_name} has no {chan}! transitions — it is a pure receiver.\n\
+            let senders_str = chan_send.join(", ");
+            lines.push(format!(
+                "/* Channel {chan}: {senders_str} → {recv_inst} (one-way).\n\
+                 *  {recv_inst} has no {chan}! transitions — it is a pure receiver.\n\
                  *  Structural guarantee: information cannot flow back on this channel. */\n\
-                 E<> {recv_tmpl_name}.{recv_state}"
+                 E<> {recv_inst}.{state}"
             ));
         }
     }
-
-    if !diode_lines.is_empty() {
+    if !lines.is_empty() {
         q.push_str("\n/* Q3. Channel direction / diode integrity.\n");
         q.push_str("   Each query confirms the pure-receiver endpoint can synchronise;\n");
         q.push_str("   the comment documents the structural no-backflow guarantee. */\n");
-        for line in &diode_lines {
-            q.push_str(line);
+        for l in &lines {
+            q.push_str(l);
             q.push('\n');
         }
     }
+}
 
-    // ── Q4: Liveness — entry process of sender leads to entry of receiver ─────
-    // For each channel c: first process of sender --> first process of receiver.
-    // Expected to FAIL without explicit fairness — UPPAAL's interleaving
-    // semantics admits starvation. Included to document the liveness gap.
-    let mut liveness_lines: Vec<String> = Vec::new();
-
-    for chan in &channels {
-        let Some(chan_senders_list) = senders.get(chan.as_str()) else {
+/// Append Q4 liveness queries (`sender.entry --> receiver.recv_state`).
+fn append_liveness_queries(
+    q: &mut String,
+    nta: &Nta,
+    channels: &[String],
+    senders: &HashMap<String, Vec<String>>,
+    receivers: &HashMap<String, Vec<String>>,
+) {
+    let sender_set: HashSet<&str> = senders.values().flatten().map(String::as_str).collect();
+    let mut lines: Vec<String> = Vec::new();
+    for chan in channels {
+        let Some(send_list) = senders.get(chan.as_str()) else {
             continue;
         };
-        let Some(chan_receivers_list) = receivers.get(chan.as_str()) else {
+        let Some(recv_list) = receivers.get(chan.as_str()) else {
             continue;
         };
-
-        for sender_name in chan_senders_list {
-            // Skip templates that are also receivers (bidirectional) for liveness
-            if sender_set.contains(sender_name.as_str())
-                && chan_receivers_list.contains(sender_name)
-            {
-                continue;
+        for send_inst in send_list {
+            if sender_set.contains(send_inst.as_str()) && recv_list.contains(send_inst) {
+                continue; // skip bidirectional
             }
-            let Some(send_tmpl) = nta.templates.iter().find(|t| &t.name == sender_name) else {
+            let sidx = nta.system_processes.iter().position(|s| s == send_inst);
+            let Some(stmpl) = sidx.and_then(|i| nta.templates.get(i)) else {
                 continue;
             };
-            let send_entry = loc_name(send_tmpl, &send_tmpl.init);
-
-            for recv_name in chan_receivers_list {
-                let Some(recv_tmpl) = nta.templates.iter().find(|t| &t.name == recv_name) else {
+            let send_entry = loc_name(stmpl, &stmpl.init);
+            for recv_inst in recv_list {
+                let ridx = nta.system_processes.iter().position(|s| s == recv_inst);
+                let Some(rtmpl) = ridx.and_then(|i| nta.templates.get(i)) else {
                     continue;
                 };
-                let Some(recv_state) = recv_target_name(recv_tmpl, chan) else {
+                let Some(recv_state) = recv_target_name(rtmpl, chan) else {
                     continue;
                 };
-
-                liveness_lines.push(format!(
-                    "/* {sender_name} sends on {chan}; {recv_name} should eventually receive. */\n\
-                     {sender_name}.{send_entry} --> {recv_name}.{recv_state}"
+                lines.push(format!(
+                    "/* {send_inst} sends on {chan}; {recv_inst} should eventually receive. */\n\
+                     {send_inst}.{send_entry} --> {recv_inst}.{recv_state}"
                 ));
             }
         }
     }
-
-    if !liveness_lines.is_empty() {
+    if !lines.is_empty() {
         q.push_str("\n/* Q4. Liveness — messages sent on each channel eventually arrive.\n");
         q.push_str("   EXPECTED TO FAIL without process fairness annotations:\n");
         q.push_str("   UPPAAL's interleaving semantics admits starvation of any single PD.\n");
         q.push_str("   These queries document the gap; fairness needs scheduler modelling. */\n");
-        for line in &liveness_lines {
-            q.push_str(line);
+        for l in &lines {
+            q.push_str(l);
             q.push('\n');
         }
     }
-
-    q
 }

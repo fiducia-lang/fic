@@ -5,96 +5,96 @@ A[] not deadlock
 
 /* Q2. Reachability — each PD can reach its entry process state.
    Rules out a vacuously deadlock-free model where no PD progresses. */
-E<> Phil0.Phil
-E<> Phil1.Phil
-E<> Phil2.Phil
-E<> Phil3.Phil
-E<> Phil4.Phil
-E<> Phil5.Phil
-E<> Fork0.Fork
-E<> Fork1.Fork
-E<> Fork2.Fork
-E<> Fork3.Fork
-E<> Fork4.Fork
-E<> Fork5.Fork
+E<> phil0.Phil
+E<> phil1.Phil
+E<> phil2.Phil
+E<> phil3.Phil
+E<> phil4.Phil
+E<> phil5.Phil
+E<> fork0.Fork
+E<> fork1.Fork
+E<> fork2.Fork
+E<> fork3.Fork
+E<> fork4.Fork
+E<> fork5.Fork
 
 /* Q3. Channel direction / diode integrity.
    Each query confirms the pure-receiver endpoint can synchronise;
    the comment documents the structural no-backflow guarantee. */
-/* Channel p0_left: Phil0 → Fork0 (one-way).
-*  Fork0 has no p0_left! transitions — it is a pure receiver.
+/* Channel p0_left: phil0 → fork0 (one-way).
+*  fork0 has no p0_left! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork0.L0
-/* Channel p0_right: Phil0 → Fork1 (one-way).
-*  Fork1 has no p0_right! transitions — it is a pure receiver.
+E<> fork0.L0
+/* Channel p0_right: phil0 → fork1 (one-way).
+*  fork1 has no p0_right! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork1.L2
-/* Channel p1_left: Phil1 → Fork1 (one-way).
-*  Fork1 has no p1_left! transitions — it is a pure receiver.
+E<> fork1.L2
+/* Channel p1_left: phil1 → fork1 (one-way).
+*  fork1 has no p1_left! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork1.L0
-/* Channel p1_right: Phil1 → Fork2 (one-way).
-*  Fork2 has no p1_right! transitions — it is a pure receiver.
+E<> fork1.L0
+/* Channel p1_right: phil1 → fork2 (one-way).
+*  fork2 has no p1_right! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork2.L2
-/* Channel p2_left: Phil2 → Fork2 (one-way).
-*  Fork2 has no p2_left! transitions — it is a pure receiver.
+E<> fork2.L2
+/* Channel p2_left: phil2 → fork2 (one-way).
+*  fork2 has no p2_left! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork2.L0
-/* Channel p2_right: Phil2 → Fork3 (one-way).
-*  Fork3 has no p2_right! transitions — it is a pure receiver.
+E<> fork2.L0
+/* Channel p2_right: phil2 → fork3 (one-way).
+*  fork3 has no p2_right! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork3.L2
-/* Channel p3_left: Phil3 → Fork3 (one-way).
-*  Fork3 has no p3_left! transitions — it is a pure receiver.
+E<> fork3.L2
+/* Channel p3_left: phil3 → fork3 (one-way).
+*  fork3 has no p3_left! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork3.L0
-/* Channel p3_right: Phil3 → Fork4 (one-way).
-*  Fork4 has no p3_right! transitions — it is a pure receiver.
+E<> fork3.L0
+/* Channel p3_right: phil3 → fork4 (one-way).
+*  fork4 has no p3_right! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork4.L2
-/* Channel p4_left: Phil4 → Fork4 (one-way).
-*  Fork4 has no p4_left! transitions — it is a pure receiver.
+E<> fork4.L2
+/* Channel p4_left: phil4 → fork4 (one-way).
+*  fork4 has no p4_left! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork4.L0
-/* Channel p4_right: Phil4 → Fork5 (one-way).
-*  Fork5 has no p4_right! transitions — it is a pure receiver.
+E<> fork4.L0
+/* Channel p4_right: phil4 → fork5 (one-way).
+*  fork5 has no p4_right! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork5.L2
-/* Channel p5_left: Phil5 → Fork5 (one-way).
-*  Fork5 has no p5_left! transitions — it is a pure receiver.
+E<> fork5.L2
+/* Channel p5_left: phil5 → fork5 (one-way).
+*  fork5 has no p5_left! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork5.L0
-/* Channel p5_right: Phil5 → Fork0 (one-way).
-*  Fork0 has no p5_right! transitions — it is a pure receiver.
+E<> fork5.L0
+/* Channel p5_right: phil5 → fork0 (one-way).
+*  fork0 has no p5_right! transitions — it is a pure receiver.
 *  Structural guarantee: information cannot flow back on this channel. */
-E<> Fork0.L2
+E<> fork0.L2
 
 /* Q4. Liveness — messages sent on each channel eventually arrive.
    EXPECTED TO FAIL without process fairness annotations:
    UPPAAL's interleaving semantics admits starvation of any single PD.
    These queries document the gap; fairness needs scheduler modelling. */
-/* Phil0 sends on p0_left; Fork0 should eventually receive. */
-Phil0.Phil --> Fork0.L0
-/* Phil0 sends on p0_right; Fork1 should eventually receive. */
-Phil0.Phil --> Fork1.L2
-/* Phil1 sends on p1_left; Fork1 should eventually receive. */
-Phil1.Phil --> Fork1.L0
-/* Phil1 sends on p1_right; Fork2 should eventually receive. */
-Phil1.Phil --> Fork2.L2
-/* Phil2 sends on p2_left; Fork2 should eventually receive. */
-Phil2.Phil --> Fork2.L0
-/* Phil2 sends on p2_right; Fork3 should eventually receive. */
-Phil2.Phil --> Fork3.L2
-/* Phil3 sends on p3_left; Fork3 should eventually receive. */
-Phil3.Phil --> Fork3.L0
-/* Phil3 sends on p3_right; Fork4 should eventually receive. */
-Phil3.Phil --> Fork4.L2
-/* Phil4 sends on p4_left; Fork4 should eventually receive. */
-Phil4.Phil --> Fork4.L0
-/* Phil4 sends on p4_right; Fork5 should eventually receive. */
-Phil4.Phil --> Fork5.L2
-/* Phil5 sends on p5_left; Fork5 should eventually receive. */
-Phil5.Phil --> Fork5.L0
-/* Phil5 sends on p5_right; Fork0 should eventually receive. */
-Phil5.Phil --> Fork0.L2
+/* phil0 sends on p0_left; fork0 should eventually receive. */
+phil0.Phil --> fork0.L0
+/* phil0 sends on p0_right; fork1 should eventually receive. */
+phil0.Phil --> fork1.L2
+/* phil1 sends on p1_left; fork1 should eventually receive. */
+phil1.Phil --> fork1.L0
+/* phil1 sends on p1_right; fork2 should eventually receive. */
+phil1.Phil --> fork2.L2
+/* phil2 sends on p2_left; fork2 should eventually receive. */
+phil2.Phil --> fork2.L0
+/* phil2 sends on p2_right; fork3 should eventually receive. */
+phil2.Phil --> fork3.L2
+/* phil3 sends on p3_left; fork3 should eventually receive. */
+phil3.Phil --> fork3.L0
+/* phil3 sends on p3_right; fork4 should eventually receive. */
+phil3.Phil --> fork4.L2
+/* phil4 sends on p4_left; fork4 should eventually receive. */
+phil4.Phil --> fork4.L0
+/* phil4 sends on p4_right; fork5 should eventually receive. */
+phil4.Phil --> fork5.L2
+/* phil5 sends on p5_left; fork5 should eventually receive. */
+phil5.Phil --> fork5.L0
+/* phil5 sends on p5_right; fork0 should eventually receive. */
+phil5.Phil --> fork0.L2

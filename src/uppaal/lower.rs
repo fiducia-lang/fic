@@ -38,9 +38,11 @@ pub fn lower(fiducia: &Fiducia) -> Nta {
     for pd in &fiducia.system.protection_domains {
         let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
         let template = lower_pd(pd, program);
+        // Sanitize: avoid UPPAAL 5 reserved words as instance names.
+        let instance = uppaal_safe_name(&pd.name);
         nta.instances
-            .push(format!("{} = {}();", pd.name, template.name));
-        nta.system_processes.push(pd.name.clone());
+            .push(format!("{instance} = {}();", template.name));
+        nta.system_processes.push(instance);
         nta.templates.push(template);
     }
 
@@ -68,6 +70,37 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl) {
     }
 }
 
+/// Collect all `Process::Decl` nodes reachable from `p`, walking
+/// recursively into `Seq`, `Choice`, `Guard`, and `Prefix`.
+fn collect_proc_decls(p: &Process) -> Vec<&VarDecl> {
+    let mut out = Vec::new();
+    collect_proc_decls_inner(p, &mut out);
+    out
+}
+
+fn collect_proc_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
+    match p {
+        Process::Decl(v) => out.push(v),
+        Process::Seq(items) => {
+            for i in items {
+                collect_proc_decls_inner(i, out);
+            }
+        }
+        Process::Choice { branches, default } => {
+            for b in branches {
+                collect_proc_decls_inner(b, out);
+            }
+            if let Some(d) = default {
+                collect_proc_decls_inner(d, out);
+            }
+        }
+        Process::Guard(_, inner) | Process::Prefix(_, inner) => {
+            collect_proc_decls_inner(inner, out);
+        }
+        Process::Skip | Process::Div | Process::ProcessRef { .. } => {}
+    }
+}
+
 /// Lower one Fiducia `ProtectionDomain` into a UPPAAL template,
 /// walking the matching `Process:` declarations to populate locations
 /// and transitions.
@@ -88,15 +121,31 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
         None => &[],
     };
 
-    // Top-level vars become template-local declarations with a default
-    // initialiser (UPPAAL bools default to false; ints to 0).
-    for v in vars {
-        builder.declarations.push(format!(
+    // Top-level vars become template-local declarations.
+    // Process-body Decl nodes (e.g. `rx1: bool;` inside a proc) are also
+    // hoisted here — they have no control-flow impact but are referenced
+    // by guard expressions on transitions.
+    let mut seen_vars: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let fmt_var = |v: &VarDecl| {
+        format!(
             "{} {} = {};",
             uppaal_type(&v.type_name),
             v.var_name,
             uppaal_default(&v.type_name)
-        ));
+        )
+    };
+
+    for v in vars {
+        if seen_vars.insert(v.var_name.as_str()) {
+            builder.declarations.push(fmt_var(v));
+        }
+    }
+    for proc in processes {
+        for v in collect_proc_decls(&proc.body) {
+            if seen_vars.insert(v.var_name.as_str()) {
+                builder.declarations.push(fmt_var(v));
+            }
+        }
     }
 
     // Computation events become template-local functions; transitions
@@ -446,6 +495,51 @@ fn uppaal_default(t: &Type) -> &'static str {
     match t {
         Type::Primitive(PrimitiveType::Bool) => "false",
         _ => "0",
+    }
+}
+
+/// Return a UPPAAL-safe instance name for a PD, appending `_pd` when
+/// the raw name is a UPPAAL 5 reserved keyword (e.g. `simulate`).
+fn uppaal_safe_name(pd_name: &str) -> String {
+    // UPPAAL 5 keywords that are illegal as process/instance identifiers.
+    const UPPAAL_KEYWORDS: &[&str] = &[
+        "simulate",
+        "system",
+        "process",
+        "state",
+        "init",
+        "trans",
+        "guard",
+        "sync",
+        "assign",
+        "urgent",
+        "committed",
+        "broadcast",
+        "chan",
+        "clock",
+        "int",
+        "bool",
+        "void",
+        "const",
+        "meta",
+        "for",
+        "while",
+        "do",
+        "if",
+        "else",
+        "return",
+        "true",
+        "false",
+        "deadlock",
+        "not",
+        "and",
+        "or",
+        "imply",
+    ];
+    if UPPAAL_KEYWORDS.contains(&pd_name) {
+        format!("{pd_name}_pd")
+    } else {
+        pd_name.to_owned()
     }
 }
 

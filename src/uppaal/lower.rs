@@ -424,6 +424,7 @@ fn translate_expr(e: &Expr) -> String {
         Expr::Bool(BExpr::Lit(true)) => "true".to_string(),
         Expr::Bool(BExpr::Lit(false)) => "false".to_string(),
         Expr::Call(c) => format!("/* {}.{}() */ 0", c.alias, c.fn_name),
+        Expr::Var(name) => name.clone(),
         Expr::Arith(_) | Expr::Logic(_) => "/* unsupported expression */ 0".to_string(),
     }
 }

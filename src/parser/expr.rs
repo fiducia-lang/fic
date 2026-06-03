@@ -1,6 +1,6 @@
 //! Expression AST nodes for the Fiducia expression language.
 
-use winnow::combinator::{alt, seq, terminated};
+use winnow::combinator::{alt, separated, seq, terminated};
 use winnow::Parser;
 
 use crate::parser::lexer::{bool_literal, identifier, ws};
@@ -17,6 +17,9 @@ pub enum Expr {
     Bool(BExpr),
     /// Function calls.
     Call(CExpr),
+    /// Variable reference (identifier). Used as call arguments until
+    /// the full expression grammar (#105) lands.
+    Var(String),
 }
 
 // ============================================================================
@@ -72,28 +75,32 @@ pub enum BExpr {
 /// Function call expression: `alias '.' fn_name '(' args ')'`.
 ///
 /// All callables are functions defined in imported C/Rust files, so the
-/// alias is required — there are no local callables. Argument parsing is
-/// deferred until the rest of the expression grammar lands.
+/// alias is required — there are no local callables. Arguments are
+/// parsed as comma-separated expressions.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct CExpr {
     /// Module/import alias prefix (the `as` name from an `import` declaration).
     pub alias: String,
     /// Function name being called.
     pub fn_name: String,
-    /// Argument expressions, in order. Currently always empty.
+    /// Argument expressions, in order.
     pub args: Vec<Expr>,
 }
 
-/// Parse a call expression: `alias '.' fn_name '(' ')'`.
+/// Parse a call expression: `alias '.' fn_name '(' args ')'`.
 ///
-/// Argument parsing is deferred; `args` is currently always empty.
-pub fn call_expr<'i>(_full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> + 'i {
+/// Arguments are comma-separated expressions. Full arithmetic/logical
+/// arguments will be added once the expression grammar (#105) lands;
+/// currently only boolean literals, calls, and variable references are
+/// supported.
+pub fn call_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> + 'i {
     move |input: &mut &'i str| {
         seq!(CExpr {
             alias: terminated(identifier, '.'),
             fn_name: identifier,
-            _: ('(', ws, ')'),
-            args: "".value(Vec::new()),
+            _: ('(', ws),
+            args: separated(0.., parse(full_input), (ws, ',', ws)),
+            _: (ws, ')'),
         })
         .parse_next(input)
     }
@@ -106,15 +113,15 @@ pub fn bool_expr<'i>(input: &mut &'i str) -> PResult<BExpr> {
 
 /// Parse an expression.
 ///
-/// Currently supports boolean literals (`true` / `false`) and call
-/// expressions. Arithmetic and logical expressions will be added once
-/// their grammars land.
+/// Dispatch order: call expression (requires `.` and `()`), boolean
+/// literal, variable reference (bare identifier). Arithmetic and
+/// logical expressions will be added once their grammars land (#105).
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
     move |input: &mut &'i str| {
-        // TODO: extend with AExpr / LExpr alternatives.
         alt((
-            bool_expr.map(Expr::Bool),
             call_expr(full_input).map(Expr::Call),
+            bool_expr.map(Expr::Bool),
+            identifier.map(Expr::Var),
         ))
         .parse_next(input)
     }
@@ -136,12 +143,35 @@ mod tests {
     }
 
     #[test]
+    fn test_call_expr_single_arg() {
+        let input = "eth.handle_irq(eth)";
+        let mut remaining = input;
+        let cexpr = call_expr(input)(&mut remaining).unwrap();
+        assert_eq!(cexpr.alias, "eth");
+        assert_eq!(cexpr.fn_name, "handle_irq");
+        assert_eq!(cexpr.args, vec![Expr::Var("eth".to_string())]);
+    }
+
+    #[test]
+    fn test_call_expr_multiple_args() {
+        let input = "ethc.reply(req, len, resp)";
+        let mut remaining = input;
+        let cexpr = call_expr(input)(&mut remaining).unwrap();
+        assert_eq!(cexpr.fn_name, "reply");
+        assert_eq!(cexpr.args.len(), 3);
+        assert_eq!(cexpr.args[0], Expr::Var("req".to_string()));
+        assert_eq!(cexpr.args[1], Expr::Var("len".to_string()));
+        assert_eq!(cexpr.args[2], Expr::Var("resp".to_string()));
+    }
+
+    #[test]
     fn test_call_expr_inside_parens_whitespace() {
         let input = "drv.start(   )";
         let mut remaining = input;
         let cexpr = call_expr(input)(&mut remaining).unwrap();
         assert_eq!(cexpr.alias, "drv");
         assert_eq!(cexpr.fn_name, "start");
+        assert!(cexpr.args.is_empty());
     }
 
     #[test]
@@ -197,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_still_dispatches_call() {
+    fn test_parse_dispatches_call() {
         let input = "eth.send()";
         let mut remaining = input;
         let expr = parse(input)(&mut remaining).unwrap();
@@ -208,5 +238,13 @@ mod tests {
             }
             _ => panic!("expected Expr::Call"),
         }
+    }
+
+    #[test]
+    fn test_parse_dispatches_var() {
+        let input = "my_var";
+        let mut remaining = input;
+        let expr = parse(input)(&mut remaining).unwrap();
+        assert_eq!(expr, Expr::Var("my_var".to_string()));
     }
 }

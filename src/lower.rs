@@ -328,7 +328,7 @@ mod tests {
     use super::*;
     use crate::parser::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
-    use crate::validate::validate;
+    use crate::pass::validate::validate;
 
     fn config() -> Config {
         let sdk_env = std::env::var("MICROKIT_SDK");

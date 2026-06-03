@@ -46,7 +46,7 @@ use crate::parser::types::Address;
 /// ```
 /// use fic::parser::{parse_system, parse_program};
 /// use fic::parser::ast::PdProgram;
-/// use fic::validate::validate;
+/// use fic::pass::validate::validate;
 ///
 /// let system = parse_system("ProtectionDomain pd1(100);").unwrap();
 /// assert!(validate(&system, &mut []).is_ok());
@@ -57,7 +57,7 @@ use crate::parser::types::Address;
 /// ```
 /// use fic::parser::{parse_system, parse_program};
 /// use fic::parser::ast::PdProgram;
-/// use fic::validate::validate;
+/// use fic::pass::validate::validate;
 ///
 /// let system = parse_system("Chan ch = pd1 <-> pd2;").unwrap();
 /// assert!(validate(&system, &mut []).is_err());

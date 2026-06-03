@@ -21,8 +21,8 @@ use tower_lsp::{Client, LanguageServer, LspService, Server};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::ast::PdProgram;
 use crate::parser::{parse_program, parse_system};
-use crate::typecheck::typecheck;
-use crate::validate::validate;
+use crate::pass::typecheck::typecheck;
+use crate::pass::validate::validate;
 
 type LspDiagnostic = tower_lsp::lsp_types::Diagnostic;
 

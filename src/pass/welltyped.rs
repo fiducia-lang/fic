@@ -45,7 +45,7 @@ use crate::parser::ast::{ChannelKind, System};
 ///
 /// ```
 /// use fic::parser::parse_system;
-/// use fic::welltyped::check_wf2;
+/// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
 ///     ProtectionDomain A(10);
@@ -62,7 +62,7 @@ use crate::parser::ast::{ChannelKind, System};
 ///
 /// ```
 /// use fic::parser::parse_system;
-/// use fic::welltyped::check_wf2;
+/// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
 ///     ProtectionDomain A(10);

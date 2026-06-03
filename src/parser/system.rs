@@ -288,13 +288,11 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
             let _ = ws(&mut remaining);
             if let Some(mr) = opt(memory_region_decl(input)).parse_next(&mut remaining)? {
                 // Post-parse data validation for memory regions
-                let size = mr.size.value();
-                let page = mr.page_size.value();
-                if size % page != 0 {
+                if !mr.size.is_aligned(mr.page_size) {
                     errors.push(Diagnostic::new(
                         format!(
                             "memory region '{}': size {:#x} is not a multiple of page size {}",
-                            mr.name, size, mr.page_size
+                            mr.name, mr.size, mr.page_size
                         ),
                         mr.span.clone(),
                         input.to_owned(),

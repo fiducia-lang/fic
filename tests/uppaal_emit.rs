@@ -1,15 +1,15 @@
-//! Integration tests for `--emit=uppaal`.
+//! Integration tests for `--emit=xta`.
 //!
 //! Two layers:
 //!
-//! 1. **Snapshot tests (always run):** generate the UPPAAL XML for each
+//! 1. **Snapshot tests (always run):** generate the UPPAAL XTA model for each
 //!    philosophers variant via the CLI and assert byte-equality with
 //!    the committed `tests/uppaal/<variant>/expected.{xml,q}` files.
 //!    To regenerate after an intentional change, set
 //!    `UPDATE_EXPECTED=1`:
 //!
 //!    ```text
-//!    UPDATE_EXPECTED=1 cargo test test_philosophers_uppaal_snapshot
+//!    UPDATE_EXPECTED=1 cargo test test_philosophers_xta_snapshot
 //!    ```
 //!
 //! 2. **`verifyta` tests (env-gated):** if the `FIC_VERIFYTA` env var
@@ -30,20 +30,24 @@ fn fic_bin() -> &'static str {
     env!("CARGO_BIN_EXE_fic")
 }
 
-/// Path to a self-contained variant fixture
-/// (`tests/uppaal/<variant>/`) holding the `.fi` / `.fis` sources and
-/// the committed `expected.xml` / `expected.q` snapshots.
-fn fixture(variant: &str) -> PathBuf {
+/// Source directory for a philosophers variant (`demo/<variant>/`).
+fn source(variant: &str) -> PathBuf {
+    manifest_dir().join("demo").join(variant)
+}
+
+/// Snapshot directory for a philosophers variant (`tests/uppaal/<variant>/`).
+/// Contains only `expected.xml` and `expected.q` — no source files.
+fn snapshot_dir(variant: &str) -> PathBuf {
     manifest_dir().join("tests/uppaal").join(variant)
 }
 
-/// Run `fic <input> --emit=uppaal -o <out>` and return the captured
+/// Run `fic <input> --emit=xta -o <out>` and return the captured
 /// stderr (for diagnostics on failure). Asserts the exit status is
 /// success.
-fn run_emit_uppaal(input: &Path, out_xml: &Path) -> String {
+fn run_emit_xta(input: &Path, out_xml: &Path) -> String {
     let output = Command::new(fic_bin())
         .arg(input.as_os_str())
-        .arg("--emit=uppaal")
+        .arg("--emit=xta")
         .arg("-o")
         .arg(out_xml.as_os_str())
         .output()
@@ -52,26 +56,25 @@ fn run_emit_uppaal(input: &Path, out_xml: &Path) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(
         output.status.success(),
-        "fic --emit=uppaal failed: {stderr}"
+        "fic --emit=xta failed: {stderr}"
     );
     stderr
 }
 
 /// Common snapshot harness for one philosophers variant.
 ///
-/// Each variant lives self-contained under `tests/uppaal/<variant>/`:
-/// the `.fi` / `.fis` source files, an `expected.xml` UPPAAL model and
-/// an `expected.q` query file. We run `fic --emit=uppaal` against the
-/// fixture directory and assert byte-equality with the committed
-/// snapshots.
+/// Sources live under `demo/<variant>/`; committed snapshots live under
+/// `tests/uppaal/<variant>/expected.{xml,q}`. We run `fic --emit=xta`
+/// against the demo directory and assert byte-equality with the snapshots.
 fn snapshot_check(variant: &str) {
-    let dir = fixture(variant);
-    let exp_xml = dir.join("expected.xml");
-    let exp_q = dir.join("expected.q");
-    let out_xml = env::temp_dir().join(format!("fic-uppaal-{variant}.xml"));
+    let src = source(variant);
+    let snap = snapshot_dir(variant);
+    let exp_xml = snap.join("expected.xml");
+    let exp_q = snap.join("expected.q");
+    let out_xml = env::temp_dir().join(format!("fic-xta-{variant}.xml"));
     let out_q = out_xml.with_extension("q");
 
-    run_emit_uppaal(&dir, &out_xml);
+    run_emit_xta(&src, &out_xml);
     let gen_xml = fs::read_to_string(&out_xml).expect("read generated XML");
     let gen_q = fs::read_to_string(&out_q).expect("read generated query file");
 
@@ -81,7 +84,7 @@ fn snapshot_check(variant: &str) {
         eprintln!(
             "UPDATE_EXPECTED=1 set — wrote new snapshots to {} and {}",
             exp_xml.display(),
-            exp_q.display()
+            exp_q.display(),
         );
         return;
     }
@@ -90,7 +93,7 @@ fn snapshot_check(variant: &str) {
         .unwrap_or_else(|err| panic!("read expected {}: {err}", exp_xml.display()));
     assert_eq!(
         gen_xml, want_xml,
-        "XML snapshot mismatch for {variant} — \
+        "XTA XML snapshot mismatch for {variant} — \
          set UPDATE_EXPECTED=1 to refresh after intentional changes"
     );
 
@@ -98,18 +101,18 @@ fn snapshot_check(variant: &str) {
         .unwrap_or_else(|err| panic!("read expected {}: {err}", exp_q.display()));
     assert_eq!(
         gen_q, want_q,
-        "query snapshot mismatch for {variant} — \
+        "XTA query snapshot mismatch for {variant} — \
          set UPDATE_EXPECTED=1 to refresh after intentional changes"
     );
 }
 
 #[test]
-fn test_philosophers_uppaal_snapshot() {
+fn test_philosophers_xta_snapshot() {
     snapshot_check("philosophers");
 }
 
 #[test]
-fn test_philosophers_asymmetric_uppaal_snapshot() {
+fn test_philosophers_asymmetric_xta_snapshot() {
     snapshot_check("philosophers-asymmetric");
 }
 
@@ -152,9 +155,9 @@ fn run_verifyta(model: &Path, query: &Path, query_index: Option<u32>) -> std::pr
 }
 
 fn emit_to_temp(variant: &str) -> (PathBuf, PathBuf) {
-    let dir = fixture(variant);
-    let xml_out = env::temp_dir().join(format!("fic-uppaal-{variant}-verifyta.xml"));
-    run_emit_uppaal(&dir, &xml_out);
+    let dir = source(variant);
+    let xml_out = env::temp_dir().join(format!("fic-xta-{variant}-verifyta.xml"));
+    run_emit_xta(&dir, &xml_out);
     let q_out = xml_out.with_extension("q");
     assert!(
         q_out.exists(),

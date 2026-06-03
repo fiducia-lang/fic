@@ -142,10 +142,9 @@ pub struct SystemDecl {
 
 impl ProtectionDomainDecl {
     /// Default scheduling budget in microseconds, used when omitted in the `.fis` declaration.
+    ///
+    /// Period has no fixed default — it defaults to whatever budget is set to.
     pub const DEFAULT_BUDGET: u32 = 1_000;
-    /// Default scheduling period in microseconds — equals [`Self::DEFAULT_BUDGET`] when both
-    /// budget and period are omitted; otherwise equals the declared budget.
-    pub const DEFAULT_PERIOD: u32 = Self::DEFAULT_BUDGET;
 }
 
 // ============================================================================
@@ -447,7 +446,7 @@ mod tests {
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
         assert_eq!(r.budget, ProtectionDomainDecl::DEFAULT_BUDGET);
-        assert_eq!(r.period, ProtectionDomainDecl::DEFAULT_PERIOD);
+        assert_eq!(r.period, ProtectionDomainDecl::DEFAULT_BUDGET);
     }
 
     #[test]

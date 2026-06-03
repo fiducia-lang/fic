@@ -10,10 +10,10 @@ use fic::compile::{compile_c_file, generate_image};
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
+use fic::codegen::lower;
 use fic::emit::dot::write_dot;
 use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
-use fic::codegen::lower;
 use fic::parser::ast::System;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::pass::resolve::resolve;

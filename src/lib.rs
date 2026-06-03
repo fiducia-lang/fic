@@ -104,10 +104,10 @@
 pub mod compile;
 pub mod config;
 
+pub mod codegen;
 pub mod emit;
 pub mod error;
 pub mod eval;
-pub mod codegen;
 #[cfg(feature = "lsp")]
 pub mod lsp;
 pub mod parser;

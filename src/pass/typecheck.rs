@@ -37,7 +37,7 @@ use crate::parser::ast::{MemoryRegionDecl, PdProgram, System};
 /// Detects illegal downward flows where a `High` memory region is accessed
 /// through a `Low` mapping, which would leak confidential data.
 ///
-/// Missing MR references are skipped (already caught by [`crate::validate`]).
+/// Missing MR references are skipped (already caught by [`crate::pass::validate`]).
 ///
 /// # Examples
 ///
@@ -46,7 +46,7 @@ use crate::parser::ast::{MemoryRegionDecl, PdProgram, System};
 /// ```
 /// use fic::parser::{parse_system, parse_program};
 /// use fic::parser::ast::PdProgram;
-/// use fic::typecheck::typecheck;
+/// use fic::pass::typecheck::typecheck;
 ///
 /// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();
 /// let mut program = parse_program(r#"High Mapping m(secret, "rw");"#).unwrap();
@@ -60,7 +60,7 @@ use crate::parser::ast::{MemoryRegionDecl, PdProgram, System};
 /// ```
 /// use fic::parser::{parse_system, parse_program};
 /// use fic::parser::ast::PdProgram;
-/// use fic::typecheck::typecheck;
+/// use fic::pass::typecheck::typecheck;
 ///
 /// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();
 /// let mut program = parse_program(r#"Low Mapping m(secret, "rw");"#).unwrap();

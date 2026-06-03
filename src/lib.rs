@@ -112,11 +112,8 @@ pub mod lower;
 #[cfg(feature = "lsp")]
 pub mod lsp;
 pub mod parser;
-pub mod resolve;
-pub mod typecheck;
+pub mod pass;
 pub mod uppaal;
-pub mod validate;
-pub mod welltyped;
 
 pub use emit::sdf::*;
 pub use parser::allocator::{ChannelIdAllocator, SystemVAddrAllocator};

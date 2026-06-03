@@ -58,15 +58,16 @@ When asked to address PR review comments:
 - **Working directory**: repo root for both `cargo` and `git` commands
 
 ## Compiler Architecture (`src/`)
-Pipeline: `discover → parse → validate → typecheck → lower → emit`
+Pipeline: `discover → parse → pass → codegen → emit`
 
-| File | Role |
-|------|------|
+| File/Dir | Role |
+|----------|------|
 | `main.rs` | CLI (`clap`), pipeline orchestration |
 | `error.rs` | `Diagnostic` / `Diagnostics` — compiler-wide error types |
+| `config.rs` | Compiler configuration types |
 | `parser/` | winnow 0.7 parsers for `.fis` and `.fi` files |
 | `parser/mod.rs` | Re-exports; public API for the parser subsystem |
-| `parser/ast.rs` | AST: `System`, `Program`, `Declaration`, `Fiducia` |
+| `parser/ast.rs` | AST: `System`, `Program`, `Fiducia` |
 | `parser/allocator.rs` | `VAddrAllocator`, `ChannelIdAllocator` |
 | `parser/channel.rs` | Channel declaration parser (`Chan`, `Sync Chan`, `Async Chan`) |
 | `parser/expr.rs` | Expression language stubs |
@@ -75,11 +76,15 @@ Pipeline: `discover → parse → validate → typecheck → lower → emit`
 | `parser/program.rs` | Grammar for `.fi` files |
 | `parser/system.rs` | Grammar for `.fis` files |
 | `parser/types.rs` | `Address`, `PageSize`, `Permission`, language types |
-| `validate.rs` | Cross-ref checks, vaddr alignment/overlap, auto-allocation |
-| `typecheck.rs` | Information-flow: no High→Low leaks via channels |
-| `sdf.rs` | SDF IR types (seL4 Microkit target) |
-| `lower.rs` | AST → SDF IR |
-| `xml.rs` | SDF IR → XML output |
-| `dot.rs` | Graphviz DOT graph generation (`--emit=dot`) |
+| `pass/resolve.rs` | Name resolution — identifier clash detection |
+| `pass/validate.rs` | Cross-ref checks, vaddr alignment/overlap, auto-allocation |
+| `pass/typecheck.rs` | Information-flow: no High→Low leaks via channels |
+| `pass/welltyped.rs` | WF2 acyclicity check on channel dependency graph |
+| `codegen.rs` | AST → `microkit_tool::SystemDescription` (drives `--emit=img`) |
+| `compile.rs` | C file compilation + Microkit image generation |
+| `emit/sdf.rs` | SDF IR types + `lower()` (AST → SDF IR, used by `--emit=sdf`) |
+| `emit/xml.rs` | SDF IR → XML output (`--emit=sdf`) |
+| `emit/dot.rs` | Graphviz DOT graph generation (`--emit=dot`) |
+| `uppaal/` | UPPAAL XTA model emit (`--emit=xta`) + future `fic verify` |
 
 Key libraries: **winnow 0.7** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only)

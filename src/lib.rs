@@ -104,7 +104,7 @@
 pub mod compile;
 pub mod config;
 
-pub mod dot;
+pub mod emit;
 pub mod error;
 pub mod eval;
 pub mod ir;
@@ -115,10 +115,8 @@ pub mod parser;
 pub mod resolve;
 pub mod sdf;
 pub mod typecheck;
-pub mod uppaal;
 pub mod validate;
 pub mod welltyped;
-pub mod xml;
 
 pub use parser::allocator::{ChannelIdAllocator, SystemVAddrAllocator};
 pub use sdf::*;

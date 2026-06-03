@@ -37,14 +37,14 @@ struct Cli {
     #[arg(
         long,
         value_name = "FORMAT",
-        help = "FORMAT: rawast | ast | ir | dot | img (see --help for details)",
+        help = "FORMAT: rawast | ast | ir | dot | xta | img (see --help for details)",
         long_help = "FORMAT:\n\n  \
             rawast  parsed AST as JSON (before validation)\n  \
             ast     validated AST as JSON\n  \
             ir      SDF IR as XML              (default: <project>.system)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
                     render with: dot -Tpng <project>.dot -o <project>.png\n  \
-            uppaal  UPPAAL timed-automata model (default: <project>.xml,\n            \
+            xta     UPPAAL XTA model           (default: <project>.xml,\n            \
                     plus a sibling <project>.q with `A[] not deadlock`)\n  \
             img     Microkit bootable image     (not yet implemented, see issue #74)"
     )]
@@ -172,7 +172,7 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 
 /// Full compilation pipeline: parse → resolve → validate → typecheck.
 ///
-/// WF2 (acyclicity) is **not** run here because some emit paths (e.g. `--emit=uppaal`)
+/// WF2 (acyclicity) is **not** run here because some emit paths (e.g. `--emit=xta`)
 /// intentionally operate on cyclic systems for formal verification purposes.
 /// Call [`check_wf2`] explicitly in emit paths that target the Microkit runtime.
 fn compile(dir: &Path) -> Result<Fiducia> {
@@ -252,7 +252,7 @@ fn main() -> Result<()> {
             write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
-        Some("uppaal") => {
+        Some("xta") => {
             let fiducia = compile(input)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
@@ -321,7 +321,7 @@ fn main() -> Result<()> {
             let fiducia = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
         }
-        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, dot, uppaal, img)"),
+        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, dot, xta, img)"),
     }
 
     Ok(())

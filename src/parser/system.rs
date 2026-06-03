@@ -20,9 +20,7 @@
 
 use serde::Serialize;
 use std::ops::Range;
-use winnow::combinator::{
-    alt, cut_err, delimited, eof, opt, preceded, repeat, separated, seq, terminated,
-};
+use winnow::combinator::{cut_err, opt, preceded, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
@@ -33,7 +31,6 @@ use super::parse_channel;
 use super::types::{Address, PageSize};
 
 use super::ast::System;
-use super::channel::ChannelDecl;
 use super::lexer::{
     hex, identifier, integer_literal, keyword, offset_of, reserved, symbol, ws, PResult,
 };
@@ -246,59 +243,6 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 // Top-level Parsers
 // ============================================================================
 
-/// Internal dispatch type for parsing — not part of the public API.
-enum Decl {
-    MemoryRegion(MemoryRegionDecl),
-    ProtectionDomain(ProtectionDomainDecl),
-    Channel(ChannelDecl),
-    System(SystemDecl),
-}
-
-/// Parse a single declaration.
-fn declaration<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Decl> + 'i {
-    move |input: &mut &'i str| {
-        delimited(
-            ws,
-            alt((
-                memory_region_decl(full_input).map(Decl::MemoryRegion),
-                protection_domain_decl(full_input).map(Decl::ProtectionDomain),
-                parse_channel(full_input).map(Decl::Channel),
-                system_decl(full_input).map(Decl::System),
-            ))
-            .context(StrContext::Label("declaration")),
-            ws,
-        )
-        .parse_next(input)
-    }
-}
-
-fn decls_into_system(decls: Vec<Decl>) -> System {
-    let mut sys = System {
-        memory_regions: Vec::new(),
-        protection_domains: Vec::new(),
-        channels: Vec::new(),
-        system: None,
-        filename: String::new(),
-    };
-    for decl in decls {
-        match decl {
-            Decl::MemoryRegion(mr) => sys.memory_regions.push(mr),
-            Decl::ProtectionDomain(pd) => sys.protection_domains.push(pd),
-            Decl::Channel(ch) => sys.channels.push(ch),
-            Decl::System(s) => sys.system = Some(s),
-        }
-    }
-    sys
-}
-
-/// Parse a complete `.fis` file into a [`System`] AST (no error recovery).
-pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
-    let full_input: &str = input;
-    terminated(repeat(0.., declaration(full_input)), eof)
-        .map(decls_into_system)
-        .parse_next(input)
-}
-
 /// Parse a `.fis` system description with error recovery.
 ///
 /// On parse errors, skips to the next `;` and continues collecting
@@ -330,64 +274,77 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
 
     while !remaining.is_empty() {
         let checkpoint = remaining;
-        match declaration(input).parse_next(&mut remaining) {
-            Ok(decl) => {
-                match decl {
-                    Decl::MemoryRegion(mr) => {
-                        // Post-parse data validation
-                        let size = mr.size.value();
-                        let page = mr.page_size.value();
-                        if size % page != 0 {
-                            errors.push(Diagnostic::new(
-                                format!(
-                                    "memory region '{}': size {:#x} is not a multiple of page size {}",
-                                    mr.name, size, mr.page_size
-                                ),
-                                mr.span.clone(),
-                                input.to_owned(),
-                            ));
-                        }
-                        if let Some(phys) = mr.phys_addr {
-                            if !phys.is_aligned(mr.page_size) {
-                                errors.push(Diagnostic::new(
-                                    format!(
-                                        "memory region '{}': phys_addr {} is not aligned to page size {}",
-                                        mr.name, phys, mr.page_size
-                                    ),
-                                    mr.span.clone(),
-                                    input.to_owned(),
-                                ));
-                            }
-                        }
-                        sys.memory_regions.push(mr);
+
+        // Try each item kind with opt(): backtracks on no-match, propagates cut errors.
+        // Returns Ok(true) if something was parsed, Ok(false) if nothing matched,
+        // or Err if a parser committed and then failed.
+        let matched: PResult<bool> = (|| {
+            let _ = ws(&mut remaining);
+            if let Some(mr) = opt(memory_region_decl(input)).parse_next(&mut remaining)? {
+                // Post-parse data validation for memory regions
+                let size = mr.size.value();
+                let page = mr.page_size.value();
+                if size % page != 0 {
+                    errors.push(Diagnostic::new(
+                        format!(
+                            "memory region '{}': size {:#x} is not a multiple of page size {}",
+                            mr.name, size, mr.page_size
+                        ),
+                        mr.span.clone(),
+                        input.to_owned(),
+                    ));
+                }
+                if let Some(phys) = mr.phys_addr {
+                    if !phys.is_aligned(mr.page_size) {
+                        errors.push(Diagnostic::new(
+                            format!(
+                                "memory region '{}': phys_addr {} is not aligned to page size {}",
+                                mr.name, phys, mr.page_size
+                            ),
+                            mr.span.clone(),
+                            input.to_owned(),
+                        ));
                     }
-                    Decl::ProtectionDomain(pd) => sys.protection_domains.push(pd),
-                    Decl::Channel(ch) => sys.channels.push(ch),
-                    Decl::System(s) => sys.system = Some(s),
                 }
+                sys.memory_regions.push(mr);
+                return Ok(true);
             }
-            Err(err) => {
-                let ctx_err = err.into_inner().expect("complete input");
+            if let Some(pd) = opt(protection_domain_decl(input)).parse_next(&mut remaining)? {
+                sys.protection_domains.push(pd);
+                return Ok(true);
+            }
+            if let Some(ch) = opt(parse_channel(input)).parse_next(&mut remaining)? {
+                sys.channels.push(ch);
+                return Ok(true);
+            }
+            if let Some(s) = opt(system_decl(input)).parse_next(&mut remaining)? {
+                sys.system = Some(s);
+                return Ok(true);
+            }
+            Ok(false)
+        })();
 
-                // On Backtrack: remaining == checkpoint (rewound)
-                // On Cut: remaining is near the failure point
-                let error_byte = input.len() - remaining.len();
-                let start_byte = input.len() - checkpoint.len();
-                let span_start = error_byte.max(start_byte);
-                let span_end = (span_start + 1).min(input.len());
-
-                errors.push(Diagnostic::new(
-                    ctx_err.to_string(),
-                    span_start..span_end,
-                    input.to_owned(),
-                ));
-
-                // Recovery: skip to next ';' from checkpoint
-                remaining = checkpoint;
-                match remaining.find(';') {
-                    Some(pos) => remaining = &remaining[pos + 1..],
-                    None => break,
-                }
+        let error_message: Option<String> = match matched {
+            Ok(true) => None,
+            Ok(false) => {
+                Some("expected MemoryRegion, ProtectionDomain, Chan, or System".to_string())
+            }
+            Err(err) => Some(
+                err.into_inner()
+                    .map_or_else(|_| "parse error".to_string(), |e| e.to_string()),
+            ),
+        };
+        if let Some(msg) = error_message {
+            let error_byte = input.len() - remaining.len();
+            let start_byte = input.len() - checkpoint.len();
+            let span_start = error_byte.max(start_byte);
+            let span_end = (span_start + 1).min(input.len());
+            errors.push(Diagnostic::new(msg, span_start..span_end, input.to_owned()));
+            // Recovery: skip to next ';' from checkpoint
+            remaining = checkpoint;
+            match remaining.find(';') {
+                Some(pos) => remaining = &remaining[pos + 1..],
+                None => break,
             }
         }
         let _ = ws(&mut remaining);

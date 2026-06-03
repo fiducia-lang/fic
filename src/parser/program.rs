@@ -403,12 +403,15 @@ enum ProgramItem {
 /// ```
 pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut remaining: &str = input;
-    let mut imports = Vec::new();
-    let mut mappings = Vec::new();
-    let mut constructor = Vec::new();
-    let mut vars = Vec::new();
-    let mut events = Vec::new();
-    let mut processes = Vec::new();
+    let mut prog = Program {
+        imports: Vec::new(),
+        mappings: Vec::new(),
+        constructor: Vec::new(),
+        vars: Vec::new(),
+        events: Vec::new(),
+        processes: Vec::new(),
+        filename: String::new(),
+    };
     let mut errors = Vec::new();
     let mut seen_proc = false;
 
@@ -432,10 +435,10 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         .parse_next(&mut remaining)
         {
             Ok(item) => match item {
-                ProgramItem::Import(i) => imports.push(i),
-                ProgramItem::Mapping(m) => mappings.push(m),
-                ProgramItem::Constructor(assigns) => constructor.extend(assigns),
-                ProgramItem::Gvar(v) => vars.push(v),
+                ProgramItem::Import(i) => prog.imports.push(i),
+                ProgramItem::Mapping(m) => prog.mappings.push(m),
+                ProgramItem::Constructor(assigns) => prog.constructor.extend(assigns),
+                ProgramItem::Gvar(v) => prog.vars.push(v),
                 ProgramItem::Event(decl) => {
                     if seen_proc {
                         let offset = input.len() - remaining.len();
@@ -448,11 +451,11 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
                             input.to_owned(),
                         ));
                     }
-                    events.push(decl);
+                    prog.events.push(decl);
                 }
                 ProgramItem::Process(decl) => {
                     seen_proc = true;
-                    processes.push(decl);
+                    prog.processes.push(decl);
                 }
             },
             Err(err) => {
@@ -489,15 +492,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
     }
 
     if errors.is_empty() {
-        Ok(Program {
-            imports,
-            mappings,
-            vars,
-            constructor,
-            events,
-            processes,
-            filename: String::new(),
-        })
+        Ok(prog)
     } else {
         Err(errors)
     }

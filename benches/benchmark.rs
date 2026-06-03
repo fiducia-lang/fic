@@ -1,9 +1,9 @@
 use criterion::{criterion_group, criterion_main, Criterion};
 use fic::compile::{compile_c_file, generate_image};
-use fic::lower::lower;
+use fic::codegen::lower;
 use fic::parser::{parse_program, parse_system, PdProgram};
-use fic::typecheck::typecheck;
-use fic::validate::validate;
+use fic::pass::typecheck::typecheck;
+use fic::pass::validate::validate;
 use microkit_tool::sel4::Config;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs;

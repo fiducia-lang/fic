@@ -9,7 +9,7 @@
 
 use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::{ChannelDecl, ChannelKind, Fiducia};
-use crate::sdf::{
+use crate::emit::sdf::{
     Channel as SdfChannel, ChannelEnd as SdfChannelEnd, Irq as SdfIrq, IrqTrigger,
     Mapping as SdfMapping, MemoryRegion as SdfMemoryRegion, ProtectionDomain as SdfPD, SDF,
 };

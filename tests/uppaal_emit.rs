@@ -54,10 +54,7 @@ fn run_emit_xta(input: &Path, out_xml: &Path) -> String {
         .expect("failed to run fic");
 
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert!(
-        output.status.success(),
-        "fic --emit=xta failed: {stderr}"
-    );
+    assert!(output.status.success(), "fic --emit=xta failed: {stderr}");
     stderr
 }
 

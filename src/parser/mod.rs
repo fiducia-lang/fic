@@ -24,7 +24,7 @@
 //!
 //! ```
 //! let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
-//! assert_eq!(system.declarations.len(), 1);
+//! assert_eq!(system.protection_domains.len(), 1);
 //! ```
 //!
 //! Parse a program implementation (`.fi`):

@@ -5,7 +5,7 @@
 //! - [`crate::lower`] — AST → `microkit_tool::SystemDescription`, current path (to be deprecated)
 //!
 //! The [`SDF`] IR is target-independent and can be serialised to XML via
-//! [`crate::xml::write_system_xml`] or used for inspection with `--emit=ir`.
+//! [`crate::emit::xml::write_system_xml`] or used for inspection with `--emit=sdf`.
 
 use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::{ChannelDecl, ChannelKind, Fiducia};

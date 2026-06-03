@@ -180,9 +180,9 @@ fn test_emit_img() {
     );
 }
 
-/// Integration test: --emit=ir produces a valid SDF XML file
+/// Integration test: --emit=sdf produces a valid SDF XML file
 #[test]
-fn test_emit_ir_xml() {
+fn test_emit_sdf_xml() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");
     let out = std::env::temp_dir().join("datadiode_test.system");
@@ -191,7 +191,7 @@ fn test_emit_ir_xml() {
         .args([
             dir.to_str().unwrap(),
             "--emit",
-            "ir",
+            "sdf",
             "-o",
             out.to_str().unwrap(),
         ])
@@ -200,7 +200,7 @@ fn test_emit_ir_xml() {
 
     assert!(
         output.status.success(),
-        "fic --emit=ir exited with error: {}",
+        "fic --emit=sdf exited with error: {}",
         String::from_utf8_lossy(&output.stderr)
     );
 

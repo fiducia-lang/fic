@@ -72,7 +72,7 @@ The user-facing language reference is maintained as an mdBook under [../book/](.
 | `[VIR-LLTS]` | Low-level timed system IR | _(planned)_ |
 | `[VIR-ALTS]` | Abstract-level timed system IR | _(planned)_ |
 | `[Verification]` | Model checking backend — UPPAAL TA emit | _(planned)_ |
-| `[EIR]` | Elaboration IR — variable binding, channel payload resolution, lifetime scoping | _(planned)_ |
+| `[EIR]` | Execution IR — intermediate language for execution binary generation (cf. VIR for verification) | _(planned)_ |
 | `[Runtime]` | Execution backend — seL4 binary emit, `Primitive.Channel` semantics | `lower.rs`, `xml.rs` |
 
 ### Emit targets

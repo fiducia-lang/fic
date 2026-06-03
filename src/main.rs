@@ -294,33 +294,36 @@ fn main() -> Result<()> {
                 );
                 std::process::exit(1);
             }
-            let config = Config::from_board_profile(
-                cli.board.as_ref().unwrap(),
-                cli.build_profile.as_ref().unwrap(),
-                sdk_dir,
-            );
+            let board = cli
+                .board
+                .ok_or_else(|| anyhow!("--emit=img requires --board <BOARD>"))?;
+            let build_profile = cli
+                .build_profile
+                .ok_or_else(|| anyhow!("--emit=img requires --build-profile <PROFILE>"))?;
+
+            let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
+                .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
             let fiducia = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "img", cli.output.as_ref());
 
-            let mut system = lower(config.as_ref().unwrap(), &fiducia);
+            let mut system = lower(&config, &fiducia);
             let build_path = input.join("build");
-            if !build_path.exists() {
-                fs::create_dir(&build_path).unwrap();
-            }
+            fs::create_dir_all(&build_path)
+                .with_context(|| format!("failed to create {}", build_path.display()))?;
 
             for pd in system.protection_domains.as_slice() {
                 compile_c_file(
                     input.join(format!("{}.c", pd.name)).as_path(),
-                    cli.board.as_ref().unwrap(),
-                    cli.build_profile.as_ref().unwrap(),
+                    &board,
+                    &build_profile,
                 )?;
             }
             let search_paths = vec![input.join("build")];
             generate_image(
-                config.as_ref().unwrap(),
-                &cli.board.unwrap(),
-                &cli.build_profile.unwrap(),
+                &config,
+                &board,
+                &build_profile,
                 &mut system,
                 search_paths,
                 &out.to_string_lossy().to_string(),

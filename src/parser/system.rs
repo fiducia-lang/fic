@@ -348,13 +348,7 @@ pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
 /// ```
 pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     let mut remaining: &str = input;
-    let mut sys = System {
-        memory_regions: Vec::new(),
-        protection_domains: Vec::new(),
-        channels: Vec::new(),
-        system: None,
-        filename: String::new(),
-    };
+    let mut items = Vec::new();
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
@@ -362,12 +356,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     while !remaining.is_empty() {
         let checkpoint = remaining;
         match system_item(input).parse_next(&mut remaining) {
-            Ok(item) => match item {
-                SystemItem::MemoryRegion(mr) => sys.memory_regions.push(mr),
-                SystemItem::ProtectionDomain(pd) => sys.protection_domains.push(pd),
-                SystemItem::Channel(ch) => sys.channels.push(ch),
-                SystemItem::System(s) => sys.system = Some(s),
-            },
+            Ok(item) => items.push(item),
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
                 let error_byte = input.len() - remaining.len();
@@ -400,7 +389,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     }
 
     if errors.is_empty() {
-        Ok(sys)
+        Ok(items_into_system(items))
     } else {
         Err(errors)
     }

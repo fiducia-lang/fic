@@ -22,8 +22,8 @@
 //! proc_decl    ::= 'proc' UIdent '(' params? ')' '{' process_body '}'
 //! ```
 //!
-//! `evt` declarations must precede all `proc` definitions within a file;
-//! a diagnostic is emitted if an `evt` appears after a `proc`.
+//! `evt` and `proc` declarations may appear in any order; forward references
+//! are resolved during name resolution.
 //!
 //! # Example
 //!
@@ -413,7 +413,6 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         filename: String::new(),
     };
     let mut errors = Vec::new();
-    let mut seen_proc = false;
 
     let _ = ws(&mut remaining);
 
@@ -439,24 +438,8 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
                 ProgramItem::Mapping(m) => prog.mappings.push(m),
                 ProgramItem::Constructor(assigns) => prog.constructor.extend(assigns),
                 ProgramItem::Gvar(v) => prog.vars.push(v),
-                ProgramItem::Event(decl) => {
-                    if seen_proc {
-                        let offset = input.len() - remaining.len();
-                        errors.push(Diagnostic::new(
-                            format!(
-                                "evt `{}` declared after a proc — all evt declarations must precede proc definitions",
-                                decl.name
-                            ),
-                            offset.saturating_sub(decl.name.len() + 4)..offset,
-                            input.to_owned(),
-                        ));
-                    }
-                    prog.events.push(decl);
-                }
-                ProgramItem::Process(decl) => {
-                    seen_proc = true;
-                    prog.processes.push(decl);
-                }
+                ProgramItem::Event(decl) => prog.events.push(decl),
+                ProgramItem::Process(decl) => prog.processes.push(decl),
             },
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
@@ -851,19 +834,17 @@ proc Handle_eth() { handle_irq -> Skip; }
     }
 
     #[test]
-    fn test_parse_evt_after_proc_rejected() {
+    fn test_parse_evt_after_proc_allowed() {
+        // Forward references are fine — ordering is resolved during name resolution.
         let input = r#"
 proc Foo() { Skip; }
 evt bad_order: eth.go();
 "#;
         let result = parse(input);
-        assert!(result.is_err(), "expected ordering error, got success");
-        let errs = result.unwrap_err();
-        assert!(
-            errs.iter().any(|e| e.to_string().contains("proc")),
-            "expected ordering diagnostic; got: {:?}",
-            errs
-        );
+        assert!(result.is_ok());
+        let prog = result.unwrap();
+        assert_eq!(prog.processes.len(), 1);
+        assert_eq!(prog.events.len(), 1);
     }
 
     #[test]

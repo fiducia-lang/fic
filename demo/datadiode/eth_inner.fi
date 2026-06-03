@@ -5,43 +5,43 @@ High Mapping packet_buffer(packet_buffer_inner, 0x2_400_000, "rw");
 High Mapping eth_register(eth1, 0x2_000_000, "rw", false);
 
 (): {
-    eth = eth_register.vaddr; // eth interrup register
+    eth_vaddr = eth_register.vaddr; // eth interrupt register
     rbd = ring_buffer.vaddr; // receive buffer descriptor
     tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT); //transmit buffer descriptors
 
-    eth.set_eth(eth, ring_buffer.paddr);
-    eth.set_rbd(rbd, packet_buffer.paddr);
-    eth.set_tbd(tbd, packet_buffer.paddr)
+    // eth.set_eth(eth, ring_buffer.paddr);
+    // eth.set_rbd(rbd, packet_buffer.paddr);
+    // eth.set_tbd(tbd, packet_buffer.paddr)
 }
 
 evt handle_irq: eth.handle_eth();
 
-evt send_frame.|pkt: Msg|: eth.send_frame(pkt);  
+evt send_frame.|pkt: int|: eth.send_frame(pkt);
 
-evt restart_engine: eth.restart_engine(eth);
+evt restart_engine: eth.restart_engine(eth_vaddr);
 
 evt reset_buffer: eth.make_buffer_available(rbd, rbd_index);
 
 proc Notified() {
-    irq?self.irq -> Handle_eth()
+    irq?155 -> Handle_eth()
  [] d2i?pkt -> send_frame.pkt -> Skip;
     Notified();
 }
 
 proc Handle_eth() {
-    bool rx1; //TODO(#105): eir & (1 << 25)
-    bool rx2; //TODO(#105): eir & (1 << 27)
+    rx1: bool; //TODO(#105): eir & (1 << 25)
+    rx2: bool; //TODO(#105): eir & (1 << 27)
 
     handle_irq -> Skip;
     [rx1] Handle_rx()
  [] [rx2] Skip
  default Skip;
-    irq!self.irq -> Skip;
+    irq!155 -> Skip;
 }
 
 proc Handle_rx() {
-    bool restart; //TODO(#105): flags & (1 << 15)
-    bool error;   //TODO(#105): pkt_len == 0 || r != 0
+    restart: bool; //TODO(#105): flags & (1 << 15)
+    error: bool;   //TODO(#105): pkt_len == 0 || r != 0
 
     [restart] restart_engine -> Skip
  [] [error]   Div

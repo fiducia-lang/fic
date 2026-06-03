@@ -9,34 +9,34 @@ Low Mapping eth_register(eth0, 0x2_000_000, "rw");
     rbd = ring_buffer.vaddr; // receive buffer descriptor
     tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT); //transmit buffer descriptors
 
-    ethc.set_eth(eth, ring_buffer.paddr);
-    ethc.set_rbd(rbd, packet_buffer.paddr);
-    ethc.set_tbd(tbd, packet_buffer.paddr);
+    // ethc.set_eth(eth, ring_buffer.paddr);
+    // ethc.set_rbd(rbd, packet_buffer.paddr);
+    // ethc.set_tbd(tbd, packet_buffer.paddr);
 }
 
 evt setup_eth: ethc.eth_setup();
 evt handle_irq: ethc.handle_irq(eth);
 evt restart_engine: ethc.restart_engine(eth);
 evt reset_buffer.|idx: int|: ethc.make_buffer_available(rbd, idx);
-evt reply.|req: Msg, resp: Msg|: ethc.reply(req, len, resp);
-evt read_frame.|frame: Msg|: ethc.handle_rx();   // TODO(#154): type inferred from channel payload
-evt send_frame.|frame: Msg|: ethc.send_frame();  // TODO(#154): type inferred from channel payload
+evt reply.|req: int, resp: int|: ethc.reply(req, len, resp);
+evt read_frame.|frame: int|: ethc.handle_rx();   // TODO(#154): type inferred from channel payload
+evt send_frame.|frame: int|: ethc.send_frame();  // TODO(#154): type inferred from channel payload
 
 proc Notified() {
-    irq?self.irq -> Handle_eth();
+    irq?159 -> Handle_eth();
     Notified();
 }
 
 proc Handle_eth() {
     // uint32 eir = eth -> eir
-    bool rx1; //TODO(#105): eir & (1 << 25)
-    bool rx2; //TODO(#105): eir & (1 << 27)
+    rx1: bool; //TODO(#105): eir & (1 << 25)
+    rx2: bool; //TODO(#105): eir & (1 << 27)
 
     handle_irq -> Skip;
     [rx1] Handle_rx()
  [] [rx2] Skip
  default Skip;
-    irq!self.irq -> Skip;
+    irq!159 -> Skip;
 }
 
 proc Handle_rx() {
@@ -44,8 +44,8 @@ proc Handle_rx() {
     // uint16 len = rbd[rbd_index].data_length;
     // void * pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
     // int r = eth.get_r(pkt, pkt_len);
-    bool restart; //TODO(#105): flags & (1 << 15)
-    bool error;   //TODO(#105): len == 0 || r != 0
+    restart: bool; //TODO(#105): flags & (1 << 15)
+    error: bool;   //TODO(#105): len == 0 || r != 0
 
     [restart] restart_engine -> Skip
  [] [error]   Div
@@ -56,9 +56,9 @@ proc Handle_rx() {
 
 // TODO(#135): pkt/len need process args once process arguments land.
 proc ProcessPkt() {
-    bool passthrough; //TODO(#105): ethc.isforward(hdr)
-    // int rbd_index;
-    // Msg resp;
+    passthrough: bool; //TODO(#105): ethc.isforward(hdr)
+    // rbd_index: int;
+    // resp: int;
     [passthrough]  o2d!pkt -> reset_buffer.rbd_index -> Skip
  [] [!passthrough] reply.pkt.resp -> send_frame.resp -> reset_buffer.rbd_index -> Skip;
 }

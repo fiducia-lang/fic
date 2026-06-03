@@ -15,7 +15,7 @@
 //! "#;
 //!
 //! let system = fic::parser::parse_system(input).unwrap();
-//! assert_eq!(system.declarations.len(), 5);
+//! assert_eq!(system.protection_domains.len(), 2);
 //! ```
 
 use serde::Serialize;
@@ -32,7 +32,8 @@ use super::infoflow::{security_label, SecurityLabel};
 use super::parse_channel;
 use super::types::{Address, PageSize};
 
-use super::ast::{Declaration, System};
+use super::ast::System;
+use super::channel::ChannelDecl;
 use super::lexer::{
     hex, identifier, integer_literal, keyword, offset_of, reserved, symbol, ws, PResult,
 };
@@ -245,16 +246,24 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 // Top-level Parsers
 // ============================================================================
 
+/// Internal dispatch type for parsing — not part of the public API.
+enum Decl {
+    MemoryRegion(MemoryRegionDecl),
+    ProtectionDomain(ProtectionDomainDecl),
+    Channel(ChannelDecl),
+    System(SystemDecl),
+}
+
 /// Parse a single declaration.
-fn declaration<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Declaration> + 'i {
+fn declaration<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Decl> + 'i {
     move |input: &mut &'i str| {
         delimited(
             ws,
             alt((
-                memory_region_decl(full_input).map(Declaration::MemoryRegion),
-                protection_domain_decl(full_input).map(Declaration::ProtectionDomain),
-                parse_channel(full_input).map(Declaration::Channel),
-                system_decl(full_input).map(Declaration::System),
+                memory_region_decl(full_input).map(Decl::MemoryRegion),
+                protection_domain_decl(full_input).map(Decl::ProtectionDomain),
+                parse_channel(full_input).map(Decl::Channel),
+                system_decl(full_input).map(Decl::System),
             ))
             .context(StrContext::Label("declaration")),
             ws,
@@ -263,14 +272,30 @@ fn declaration<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<D
     }
 }
 
+fn decls_into_system(decls: Vec<Decl>) -> System {
+    let mut sys = System {
+        memory_regions: Vec::new(),
+        protection_domains: Vec::new(),
+        channels: Vec::new(),
+        system: None,
+        filename: String::new(),
+    };
+    for decl in decls {
+        match decl {
+            Decl::MemoryRegion(mr) => sys.memory_regions.push(mr),
+            Decl::ProtectionDomain(pd) => sys.protection_domains.push(pd),
+            Decl::Channel(ch) => sys.channels.push(ch),
+            Decl::System(s) => sys.system = Some(s),
+        }
+    }
+    sys
+}
+
 /// Parse a complete `.fis` file into a [`System`] AST (no error recovery).
 pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
     let full_input: &str = input;
     terminated(repeat(0.., declaration(full_input)), eof)
-        .map(|declarations| System {
-            declarations,
-            filename: String::new(),
-        })
+        .map(decls_into_system)
         .parse_next(input)
 }
 
@@ -283,7 +308,7 @@ pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
 ///
 /// ```
 /// let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
-/// assert_eq!(system.declarations.len(), 1);
+/// assert_eq!(system.protection_domains.len(), 1);
 /// ```
 ///
 /// ```
@@ -292,7 +317,13 @@ pub fn system<'i>(input: &mut &'i str) -> PResult<System> {
 /// ```
 pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     let mut remaining: &str = input;
-    let mut declarations = Vec::new();
+    let mut sys = System {
+        memory_regions: Vec::new(),
+        protection_domains: Vec::new(),
+        channels: Vec::new(),
+        system: None,
+        filename: String::new(),
+    };
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
@@ -301,34 +332,39 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         let checkpoint = remaining;
         match declaration(input).parse_next(&mut remaining) {
             Ok(decl) => {
-                // Post-parse data validation for memory regions
-                if let Declaration::MemoryRegion(ref mr) = decl {
-                    let size = mr.size.value();
-                    let page = mr.page_size.value();
-                    if size % page != 0 {
-                        errors.push(Diagnostic::new(
-                            format!(
-                                "memory region '{}': size {:#x} is not a multiple of page size {}",
-                                mr.name, size, mr.page_size
-                            ),
-                            mr.span.clone(),
-                            input.to_owned(),
-                        ));
-                    }
-                    if let Some(phys) = mr.phys_addr {
-                        if !phys.is_aligned(mr.page_size) {
+                match decl {
+                    Decl::MemoryRegion(mr) => {
+                        // Post-parse data validation
+                        let size = mr.size.value();
+                        let page = mr.page_size.value();
+                        if size % page != 0 {
                             errors.push(Diagnostic::new(
                                 format!(
-                                    "memory region '{}': phys_addr {} is not aligned to page size {}",
-                                    mr.name, phys, mr.page_size
+                                    "memory region '{}': size {:#x} is not a multiple of page size {}",
+                                    mr.name, size, mr.page_size
                                 ),
                                 mr.span.clone(),
                                 input.to_owned(),
                             ));
                         }
+                        if let Some(phys) = mr.phys_addr {
+                            if !phys.is_aligned(mr.page_size) {
+                                errors.push(Diagnostic::new(
+                                    format!(
+                                        "memory region '{}': phys_addr {} is not aligned to page size {}",
+                                        mr.name, phys, mr.page_size
+                                    ),
+                                    mr.span.clone(),
+                                    input.to_owned(),
+                                ));
+                            }
+                        }
+                        sys.memory_regions.push(mr);
                     }
+                    Decl::ProtectionDomain(pd) => sys.protection_domains.push(pd),
+                    Decl::Channel(ch) => sys.channels.push(ch),
+                    Decl::System(s) => sys.system = Some(s),
                 }
-                declarations.push(decl);
             }
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
@@ -367,10 +403,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     }
 
     if errors.is_empty() {
-        Ok(System {
-            declarations,
-            filename: String::new(),
-        })
+        Ok(sys)
     } else {
         Err(errors)
     }
@@ -554,7 +587,10 @@ mod tests {
     #[test]
     fn test_parse_empty_system() {
         let result = parse("").unwrap();
-        assert!(result.declarations.is_empty());
+        assert!(result.memory_regions.is_empty());
+        assert!(result.protection_domains.is_empty());
+        assert!(result.channels.is_empty());
+        assert!(result.system.is_none());
     }
 
     #[test]
@@ -566,17 +602,10 @@ Chan ch = pd1 <-> pd2;
 System = pd1 ||| pd2;
 "#;
         let result = parse(input).unwrap();
-        assert_eq!(result.declarations.len(), 4);
-        assert!(matches!(
-            result.declarations[0],
-            Declaration::MemoryRegion(_)
-        ));
-        assert!(matches!(
-            result.declarations[1],
-            Declaration::ProtectionDomain(_)
-        ));
-        assert!(matches!(result.declarations[2], Declaration::Channel(_)));
-        assert!(matches!(result.declarations[3], Declaration::System(_)));
+        assert_eq!(result.memory_regions.len(), 1);
+        assert_eq!(result.protection_domains.len(), 1);
+        assert_eq!(result.channels.len(), 1);
+        assert!(result.system.is_some());
     }
 
     #[test]
@@ -588,7 +617,7 @@ ProtectionDomain pd1(100);
 ProtectionDomain pd2(200);
 "#;
         let result = parse(input).unwrap();
-        assert_eq!(result.declarations.len(), 2);
+        assert_eq!(result.protection_domains.len(), 2);
     }
 
     #[test]
@@ -643,8 +672,12 @@ ProtectionDomain pd2(200);
                         .collect::<Vec<_>>()
                         .join("\n")
                 );
+                let result = result.unwrap();
                 assert!(
-                    !result.unwrap().declarations.is_empty(),
+                    !result.protection_domains.is_empty()
+                        || !result.memory_regions.is_empty()
+                        || !result.channels.is_empty()
+                        || result.system.is_some(),
                     "{}: no declarations",
                     path.display()
                 );

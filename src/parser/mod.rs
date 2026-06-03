@@ -51,7 +51,7 @@ pub mod system;
 
 pub use crate::error::{format_errors, Diagnostic, Diagnostics};
 pub use ast::{
-    ChannelDecl, ChannelKind, Declaration, Fiducia, Import, MappingDecl, MemoryRegionDecl,
+    ChannelBuffer, ChannelDecl, ChannelKind, Fiducia, Import, MappingDecl, MemoryRegionDecl,
     PdProgram, Program, ProtectionDomainDecl, System, SystemDecl,
 };
 pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};

@@ -173,21 +173,21 @@ fn lower_channel(
     allocator: &mut ChannelIdAllocator,
     decl: &ChannelDecl,
 ) {
-    if let Some(id_a) = allocator.allocate_for_pd(&decl.pd_a) {
-        if let Some(id_b) = allocator.allocate_for_pd(&decl.pd_b) {
+    if let Some(id_a) = allocator.allocate_for_pd(&decl.sender) {
+        if let Some(id_b) = allocator.allocate_for_pd(&decl.receiver) {
             let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
             let pd_a_id = sdf
                 .protection_domains
                 .iter()
                 .position(|protection_domain: &ProtectionDomain| {
-                    protection_domain.name == decl.pd_a
+                    protection_domain.name == decl.sender
                 })
                 .unwrap();
             let pd_b_id = sdf
                 .protection_domains
                 .iter()
                 .position(|protection_domain: &ProtectionDomain| {
-                    protection_domain.name == decl.pd_b
+                    protection_domain.name == decl.receiver
                 })
                 .unwrap();
             let channel = Channel {

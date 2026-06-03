@@ -117,10 +117,10 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
 
     for ch in &channels {
         // Skip channels whose PDs weren't declared (validate catches that separately).
-        let Some(&a) = pd_index.get(ch.pd_a.as_str()) else {
+        let Some(&a) = pd_index.get(ch.sender.as_str()) else {
             continue;
         };
-        let Some(&b) = pd_index.get(ch.pd_b.as_str()) else {
+        let Some(&b) = pd_index.get(ch.receiver.as_str()) else {
             continue;
         };
 

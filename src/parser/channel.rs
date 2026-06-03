@@ -24,9 +24,9 @@ use super::types::Type;
 ///
 /// | Form | Syntax | Direction | Delivery |
 /// |------|--------|-----------|---------|
-/// | Async bidirectional | `[Async] Chan name = pdA <-> pdB;` | both ways | async notify |
-/// | Async unidirectional | `[Async] Chan name = pdA --> pdB;` | A → B only | async notify |
-/// | Sync unidirectional | `Sync Chan name = pdA --> pdB;` | A → B only | sync call/reply |
+/// | Async bidirectional | `[Async] Chan name = sender <-> receiver;` | both ways | async notify |
+/// | Async unidirectional | `[Async] Chan name = sender --> receiver;` | sender → receiver only | async notify |
+/// | Sync unidirectional | `Sync Chan name = sender --> receiver;` | sender → receiver only | sync call/reply |
 ///
 /// The `Async` keyword is optional for async channels; `Chan` without `Sync` is always async.
 /// The trailing `;` is optional.
@@ -43,20 +43,29 @@ pub struct ChannelDecl {
     pub kind: ChannelKind,
     /// Channel name.
     pub name: String,
-    /// Left channel end.
-    pub pd_a: String,
-    /// Byte offset of `pd_a` identifier in the source.
-    pub pd_a_offset: usize,
-    /// Right channel end.
-    pub pd_b: String,
-    /// Byte offset of `pd_b` identifier in the source.
-    pub pd_b_offset: usize,
-    /// Optional backing memory region for async channels, with an optional slot type.
+    /// Sender (left) endpoint.
     ///
-    /// `Some((region_name, None))` — raw buffer, one untyped slot.
-    /// `Some((region_name, Some(T)))` — typed buffer; slots are sized by `sizeof(T)`.
+    /// For `SyncUni`/`AsyncUni`, this PD initiates the communication.
+    /// For `AsyncBi`, this is the left-hand PD in the declaration.
+    pub sender: String,
+    /// Receiver (right) endpoint.
+    ///
+    /// For `SyncUni`/`AsyncUni`, this PD receives the communication.
+    /// For `AsyncBi`, this is the right-hand PD in the declaration.
+    pub receiver: String,
+    /// Backing memory region name for async channels with a `via buf` clause.
+    ///
     /// `None` — signal only, no shared memory.
-    pub buffer: Option<(String, Option<Type>)>,
+    pub buffer: Option<String>,
+    /// Slot type for a typed buffer (`via buf<Type>`).
+    ///
+    /// `Some(T)` — slots are sized by `sizeof(T)`.
+    /// `None` — raw buffer (when `buffer` is `Some`) or not applicable (when `buffer` is `None`).
+    pub payload: Option<Type>,
+    /// Byte offset of `sender` identifier in the source.
+    pub sender_offset: usize,
+    /// Byte offset of `receiver` identifier in the source.
+    pub receiver_offset: usize,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
 }
@@ -105,16 +114,17 @@ fn sync_channel_decl<'i>(
                     .context(StrContext::Label("channel name")),
                 _: cut_err((ws, '=', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                pd_a_offset: offset_of(full_input),
-                pd_a: cut_err(identifier)
+                sender_offset: offset_of(full_input),
+                sender: cut_err(identifier)
                     .context(StrContext::Label("source protection domain")),
                 _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
-                pd_b_offset: offset_of(full_input),
-                pd_b: cut_err(identifier)
+                receiver_offset: offset_of(full_input),
+                receiver: cut_err(identifier)
                     .context(StrContext::Label("target protection domain")),
                 buffer: "".value(None),
+                payload: "".value(None),
                 _: opt((";", ws)),
                 span: "".value(0..0usize),
             }
@@ -154,8 +164,8 @@ fn async_channel_decl<'i>(
                     .context(StrContext::Label("channel name")),
                 _: cut_err((ws, '=', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                pd_a_offset: offset_of(full_input),
-                pd_a: cut_err(identifier)
+                sender_offset: offset_of(full_input),
+                sender: cut_err(identifier)
                     .context(StrContext::Label("first protection domain")),
                 kind: cut_err(delimited(ws, alt((
                     reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
@@ -163,12 +173,14 @@ fn async_channel_decl<'i>(
                 )), ws))
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
-                pd_b_offset: offset_of(full_input),
-                pd_b: cut_err(identifier)
+                receiver_offset: offset_of(full_input),
+                receiver: cut_err(identifier)
                     .context(StrContext::Label("second protection domain")),
                 _: ws,
-                buffer: opt(preceded((reserved(keyword::VIA),ws), (identifier, opt(delimited(('<',ws), parse_types, (ws, '>'))))))
-                    .context(StrContext::Label("channel buffer with optional payload format")),
+                buffer: opt(preceded((reserved(keyword::VIA), ws), identifier))
+                    .context(StrContext::Label("channel buffer region")),
+                payload: opt(delimited(('<', ws), parse_types, (ws, '>')))
+                    .context(StrContext::Label("channel payload type")),
                 _: opt((";", ws)),
                 span: "".value(0..0usize),
             }
@@ -202,8 +214,8 @@ mod tests {
         let r = sync_channel_decl(input)(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::SyncUni);
         assert_eq!(r.name, "notify");
-        assert_eq!(r.pd_a, "producer");
-        assert_eq!(r.pd_b, "consumer");
+        assert_eq!(r.sender, "producer");
+        assert_eq!(r.receiver, "consumer");
     }
 
     #[test]
@@ -216,9 +228,10 @@ mod tests {
             let mut remaining = *input;
             let r = async_channel_decl(input)(&mut remaining).unwrap();
             assert_eq!(r.kind, ChannelKind::AsyncBi);
-            assert_eq!(r.pd_a, "pd_a");
-            assert_eq!(r.pd_b, "pd_b");
+            assert_eq!(r.sender, "pd_a");
+            assert_eq!(r.receiver, "pd_b");
             assert_eq!(r.buffer, None);
+            assert_eq!(r.payload, None);
         }
     }
 
@@ -229,9 +242,10 @@ mod tests {
         let r = async_channel_decl(input)(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::AsyncUni);
         assert_eq!(r.name, "tx");
-        assert_eq!(r.pd_a, "sender");
-        assert_eq!(r.pd_b, "receiver");
+        assert_eq!(r.sender, "sender");
+        assert_eq!(r.receiver, "receiver");
         assert_eq!(r.buffer, None);
+        assert_eq!(r.payload, None);
     }
 
     #[test]
@@ -239,7 +253,8 @@ mod tests {
         let input = "Chan c = pd1 --> pd2 via buf;";
         let mut remaining = input;
         let r = async_channel_decl(input)(&mut remaining).unwrap();
-        assert_eq!(r.buffer, Some(("buf".to_string(), None)));
+        assert_eq!(r.buffer, Some("buf".to_string()));
+        assert_eq!(r.payload, None);
     }
 
     #[test]
@@ -247,13 +262,8 @@ mod tests {
         let input = "Chan c = pd1 --> pd2 via buf<uint32>;";
         let mut remaining = input;
         let r = async_channel_decl(input)(&mut remaining).unwrap();
-        assert_eq!(
-            r.buffer,
-            Some((
-                "buf".to_string(),
-                Some(Type::Primitive(PrimitiveType::UInt32))
-            ))
-        );
+        assert_eq!(r.buffer, Some("buf".to_string()));
+        assert_eq!(r.payload, Some(Type::Primitive(PrimitiveType::UInt32)));
     }
 
     #[test]
@@ -262,13 +272,8 @@ mod tests {
         let input = "Chan c = pd1 --> pd2 via ring_buf<Packet>;";
         let mut remaining = input;
         let r = async_channel_decl(input)(&mut remaining).unwrap();
-        assert_eq!(
-            r.buffer,
-            Some((
-                "ring_buf".to_string(),
-                Some(Type::Struct("Packet".to_string()))
-            ))
-        );
+        assert_eq!(r.buffer, Some("ring_buf".to_string()));
+        assert_eq!(r.payload, Some(Type::Struct("Packet".to_string())));
     }
 
     #[test]
@@ -278,9 +283,7 @@ mod tests {
         let mut remaining = input;
         let r = async_channel_decl(input)(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::AsyncBi);
-        assert_eq!(
-            r.buffer,
-            Some(("buf".to_string(), Some(Type::Struct("Packet".to_string()))))
-        );
+        assert_eq!(r.buffer, Some("buf".to_string()));
+        assert_eq!(r.payload, Some(Type::Struct("Packet".to_string())));
     }
 }

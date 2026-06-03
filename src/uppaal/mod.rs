@@ -43,63 +43,256 @@ fn find_verifyta() -> Result<std::path::PathBuf> {
         .context("verifyta not found — set $VERIFYTA=/path/to/verifyta or add it to PATH")
 }
 
+// ── Verify output types ──────────────────────────────────────────────────────
+
+struct QueryResult {
+    index: usize,
+    text: String,
+    satisfied: bool,
+    /// Compact transition steps from the witness/counterexample trace.
+    /// Empty when verifyta produced no trace (e.g. unsatisfiable E<>).
+    trace: Vec<String>,
+    /// Final locations in the last state (for deadlock display).
+    final_state: Option<String>,
+}
+
+// ── Emit + verify ────────────────────────────────────────────────────────────
+
 /// Emit a UPPAAL model, run `verifyta` on it, and pretty-print the results.
 ///
 /// Requires `$VERIFYTA` env var or `verifyta` on `$PATH`.
 /// `query_path` overrides the default companion `.q` file.
 pub fn verify(fiducia: &Fiducia, xml_path: &str, query_path: Option<&Path>) -> Result<()> {
-    // Emit model + default query file.
     emit(fiducia, xml_path)?;
 
     let xml = Path::new(xml_path);
     let default_q = xml.with_extension("q");
-    let q = query_path.unwrap_or(&default_q);
+    let q_path = query_path.unwrap_or(&default_q);
+
+    let q_content = std::fs::read_to_string(q_path)
+        .with_context(|| format!("failed to read {}", q_path.display()))?;
+    let query_texts = extract_query_texts(&q_content);
 
     let verifyta = find_verifyta()?;
     eprintln!("  ✓ Running verifyta: {}", verifyta.display());
 
+    // -t 0 requests "some trace" (counterexample / witness path).
     let output = Command::new(&verifyta)
+        .arg("-t")
+        .arg("0")
         .arg(xml)
-        .arg(q)
+        .arg(q_path)
         .output()
         .with_context(|| format!("failed to run {}", verifyta.display()))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
 
-    // Print warnings/errors from stderr, filtering ANSI cursor-clear sequences.
+    // Emit only model errors from stderr (suppress warnings about no-op guards).
     for line in stderr.lines() {
-        let clean = line.trim_start_matches("\x1b[2K");
-        if clean.contains("[warning]") || clean.contains("[error]") {
+        let clean = strip_ansi(line);
+        if clean.contains("[error]") {
             eprintln!("  {clean}");
         }
     }
 
-    // Parse and pretty-print per-query results from stdout.
-    let mut any_fail = false;
-    for line in stdout.lines() {
-        let clean = line.trim_start_matches("\x1b[2K");
-        if clean.starts_with("Verifying formula") {
-            // "Verifying formula N at path:line"
-            let formula_info = clean
-                .strip_prefix("Verifying formula ")
-                .and_then(|s| s.split_once(" at "))
-                .map_or_else(|| clean.to_owned(), |(n, loc)| format!("Q{n} ({loc})"));
-            print!("  {formula_info} … ");
-        } else if clean.contains("-- Formula is satisfied") {
-            println!("\x1b[32m✓ satisfied\x1b[0m");
-        } else if clean.contains("-- Formula is NOT satisfied") {
-            println!("\x1b[31m✗ NOT satisfied\x1b[0m");
-            any_fail = true;
-        } else if clean.contains("[error]") {
-            eprintln!("  {clean}");
-        }
-    }
+    let results = parse_verifyta_output(&stdout, &query_texts);
+    display_results(&results);
 
-    if any_fail {
+    if results.iter().any(|r| !r.satisfied) {
         bail!("one or more queries failed");
     }
     Ok(())
+}
+
+// ── Query text extraction ────────────────────────────────────────────────────
+
+/// Extract the CTL expressions from a `.q` file, skipping `/* */` comments.
+fn extract_query_texts(q: &str) -> Vec<String> {
+    let mut texts = Vec::new();
+    let mut in_block = false;
+    for line in q.lines() {
+        let t = line.trim();
+        if in_block {
+            if t.contains("*/") {
+                in_block = false;
+            }
+            continue;
+        }
+        if t.starts_with("/*") {
+            if !t.contains("*/") {
+                in_block = true;
+            }
+            continue;
+        }
+        if t.starts_with('*') || t.starts_with("//") || t.is_empty() {
+            continue;
+        }
+        texts.push(t.to_owned());
+    }
+    texts
+}
+
+// ── verifyta output parsing ───────────────────────────────────────────────────
+
+fn strip_ansi(s: &str) -> &str {
+    s.trim_start_matches("\x1b[2K")
+}
+
+/// Parse verifyta stdout into one `QueryResult` per formula.
+fn parse_verifyta_output(stdout: &str, query_texts: &[String]) -> Vec<QueryResult> {
+    let mut results: Vec<QueryResult> = Vec::new();
+    let mut cur_index: Option<usize> = None;
+    let mut cur_satisfied = false;
+    let mut cur_trace: Vec<String> = Vec::new();
+    let mut cur_final: Option<String> = None;
+
+    // Trace parsing micro-states:
+    //   0 = not in a trace
+    //   1 = in trace, waiting for "State:"
+    //   2 = in trace, saw "State:", waiting for "( locations )" line
+    //   3 = in trace, have locations, waiting for variable line to pass
+    //   4 = in trace, saw "Transition:", waiting for "src->tgt" line
+    let mut trace_state: u8 = 0;
+
+    macro_rules! flush {
+        () => {
+            if let Some(idx) = cur_index {
+                let text = query_texts
+                    .get(idx.saturating_sub(1))
+                    .cloned()
+                    .unwrap_or_else(|| format!("formula {idx}"));
+                results.push(QueryResult {
+                    index: idx,
+                    text,
+                    satisfied: cur_satisfied,
+                    trace: std::mem::take(&mut cur_trace),
+                    final_state: cur_final.take(),
+                });
+            }
+        };
+    }
+
+    for raw in stdout.lines() {
+        let line = strip_ansi(raw);
+        let trimmed = line.trim();
+
+        if let Some(rest) = line.strip_prefix("Verifying formula ") {
+            flush!();
+            cur_index = rest
+                .split_once(" at ")
+                .and_then(|(n, _)| n.trim().parse().ok());
+            cur_satisfied = false;
+            cur_trace.clear();
+            cur_final = None;
+            trace_state = 0;
+        } else if line.contains("Formula is satisfied") {
+            cur_satisfied = true;
+            trace_state = 0;
+        } else if line.contains("Formula is NOT satisfied") {
+            cur_satisfied = false;
+            trace_state = 0;
+        } else if line.contains("Showing witness trace") || line.contains("Showing counterexample")
+        {
+            trace_state = 1; // entering trace
+        } else {
+            match trace_state {
+                1 if trimmed == "State:" => trace_state = 2,
+                2 if trimmed.starts_with('(') => {
+                    // Every State: block updates cur_final; the last one is
+                    // the deadlock / witness state at the end of the trace.
+                    cur_final = Some(trimmed.to_owned());
+                    trace_state = 3;
+                }
+                3 if !trimmed.is_empty() => {
+                    // Variable line — skip it, then watch for Transition: or State:
+                    trace_state = 1;
+                }
+                1 if trimmed == "Transition:" => trace_state = 4,
+                4 if trimmed.contains("->") && trimmed.contains('{') => {
+                    if let Some(step) = format_transition(line) {
+                        cur_trace.push(step);
+                    }
+                    trace_state = 1; // back to waiting for next State:
+                }
+                _ => {}
+            }
+        }
+    }
+    // cur_final already holds the last State: locations block.
+    flush!();
+    results
+}
+
+/// Format one verifyta transition line into a compact human-readable string.
+///
+/// Input: `  eth_outer.Handle_eth->eth_outer.L1 { 1, tau, handle_irq() }`
+/// Output: `eth_outer.Handle_eth → eth_outer.L1   [handle_irq()]`
+fn format_transition(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    let (edge, meta) = trimmed.split_once(" {")?;
+    let meta = meta.trim_end_matches('}').trim();
+    let (src, tgt) = edge.split_once("->")?;
+
+    // meta is "priority, sync_or_tau, update_or_1"
+    let parts: Vec<&str> = meta.splitn(3, ',').map(str::trim).collect();
+    let sync = parts.get(1).copied().unwrap_or("tau");
+    let update = parts.get(2).copied().unwrap_or("1");
+
+    let mut annotation = String::new();
+    if sync != "tau" {
+        annotation = format!("  [{sync}]");
+    }
+    if update != "1" {
+        if annotation.is_empty() {
+            annotation = format!("  [{update}]");
+        } else {
+            annotation.push_str(", ");
+            annotation.push_str(update);
+        }
+    }
+
+    Some(format!("{src} → {tgt}{annotation}"))
+}
+
+// ── Display ───────────────────────────────────────────────────────────────────
+
+const GREEN: &str = "\x1b[32m";
+const RED: &str = "\x1b[31m";
+const RESET: &str = "\x1b[0m";
+const DIM: &str = "\x1b[2m";
+
+fn display_results(results: &[QueryResult]) {
+    eprintln!();
+    let width = 55usize;
+    for r in results {
+        let label = format!("Q{}  {}", r.index, r.text);
+        // Pad to align pass/fail column.
+        let padding = width.saturating_sub(label.len());
+        let (badge, colour) = if r.satisfied {
+            ("PASS", GREEN)
+        } else {
+            ("FAIL", RED)
+        };
+        eprintln!("  {label}{:padding$}  {colour}{badge}{RESET}", "");
+
+        if !r.satisfied {
+            if r.trace.is_empty() {
+                eprintln!("  {DIM}  (property unreachable — no counterexample trace){RESET}");
+            } else {
+                eprintln!("  {DIM}  Trace ({} steps):{RESET}", r.trace.len());
+                for step in &r.trace {
+                    eprintln!("  {DIM}    {step}{RESET}");
+                }
+                if let Some(ref state) = r.final_state {
+                    // Strip outer parens: "( a b c )" → "a b c"
+                    let locs = state.trim_start_matches('(').trim_end_matches(')').trim();
+                    eprintln!("  {DIM}    ↯ stuck at: {locs}{RESET}");
+                }
+            }
+        }
+    }
+    eprintln!();
 }
 
 /// Emit a UPPAAL model (`<output>.xml`) and a companion query file

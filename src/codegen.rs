@@ -1,7 +1,5 @@
-//! Lowering pass — converts a parsed AST into the SDF intermediate representation.
-//!
-//! Takes a [`System`] AST (from parsing a `.fis` file) and produces an [`SDF`]
-//! IR that can be serialized to XML by the [`xml`](crate::xml) module.
+//! Code generation — lowers a parsed AST to a `microkit_tool::SystemDescription`
+//! for Microkit image generation (`--emit=img`).
 //!
 //! # Example
 //!
@@ -28,7 +26,7 @@
 //!     &"debug".to_string(),
 //!     &sdk_dir,
 //! ).unwrap();
-//! let sdf = fic::lower::lower(&config, &fiducia);
+//! let sdf = fic::codegen::lower(&config, &fiducia);
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);

@@ -80,7 +80,7 @@
 //!     &sdk_dir,
 //! ).unwrap();
 //!
-//! let sdf = fic::lower::lower(&config, &fiducia);
+//! let sdf = fic::codegen::lower(&config, &fiducia);
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.memory_regions[0].name, "buf");
 //! ```
@@ -107,7 +107,7 @@ pub mod config;
 pub mod emit;
 pub mod error;
 pub mod eval;
-pub mod lower;
+pub mod codegen;
 #[cfg(feature = "lsp")]
 pub mod lsp;
 pub mod parser;

@@ -203,7 +203,7 @@ impl ProtectionDomain {
 /// that make up a Microkit system.
 ///
 /// ```
-/// let sdf = fic::sdf::SDF::new();
+/// let sdf = fic::emit::sdf::SDF::new();
 /// assert!(sdf.memory_regions.is_empty());
 /// assert!(sdf.protection_domains.is_empty());
 /// assert!(sdf.channels.is_empty());

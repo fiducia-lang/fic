@@ -113,11 +113,10 @@ pub mod lower;
 pub mod lsp;
 pub mod parser;
 pub mod resolve;
-pub mod sdf;
 pub mod typecheck;
 pub mod uppaal;
 pub mod validate;
 pub mod welltyped;
 
+pub use emit::sdf::*;
 pub use parser::allocator::{ChannelIdAllocator, SystemVAddrAllocator};
-pub use sdf::*;

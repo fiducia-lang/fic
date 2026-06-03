@@ -11,8 +11,8 @@ use microkit_tool::sel4::Config;
 use serde::Serialize;
 
 use fic::emit::dot::write_dot;
-use fic::emit::uppaal::emit as emit_uppaal;
 use fic::emit::xml::write_system_xml;
+use fic::uppaal::emit as emit_uppaal;
 use fic::ir::lower as lower_ir;
 use fic::lower::lower;
 use fic::parser::ast::System;

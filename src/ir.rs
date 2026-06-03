@@ -85,17 +85,17 @@ pub fn lower(fiducia: &Fiducia) -> SDF {
 }
 
 fn lower_channel(sdf: &mut SDF, allocator: &mut ChannelIdAllocator, ch: &ChannelDecl) {
-    if let Some(id_a) = allocator.allocate_for_pd(&ch.pd_a) {
-        if let Some(id_b) = allocator.allocate_for_pd(&ch.pd_b) {
+    if let Some(id_a) = allocator.allocate_for_pd(&ch.sender) {
+        if let Some(id_b) = allocator.allocate_for_pd(&ch.receiver) {
             let is_sync = matches!(ch.kind, ChannelKind::SyncUni);
             sdf.channels.push(SdfChannel {
                 end_a: SdfChannelEnd {
-                    pd: ch.pd_a.clone(),
+                    pd: ch.sender.clone(),
                     id: id_a,
                     pp: is_sync,
                 },
                 end_b: SdfChannelEnd {
-                    pd: ch.pd_b.clone(),
+                    pd: ch.receiver.clone(),
                     id: id_b,
                     pp: is_sync,
                 },

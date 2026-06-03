@@ -204,7 +204,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
                 out,
                 "    {:?} -> {:?} [xlabel=\"{}{}\", style=solid, dir={dir}, \
                  color=\"#333333\", penwidth=1.5, constraint=false];",
-                ch.pd_a, ch.pd_b, ch.name, suffix,
+                ch.sender, ch.receiver, ch.name, suffix,
             )?;
         }
     }

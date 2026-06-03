@@ -18,8 +18,8 @@
 //! assert_eq!(system.declarations.len(), 5);
 //! ```
 
-use std::ops::Range;
 use serde::Serialize;
+use std::ops::Range;
 use winnow::combinator::{
     alt, cut_err, delimited, eof, opt, preceded, repeat, separated, seq, terminated,
 };

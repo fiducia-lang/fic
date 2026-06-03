@@ -84,23 +84,23 @@ pub fn validate(system: &System, programs: &mut [PdProgram]) -> Result<(), Diagn
     // Validate channel PD references
     for decl in &system.declarations {
         if let Declaration::Channel(ch) = decl {
-            if !pd_names.contains(&ch.pd_a.as_str()) {
+            if !pd_names.contains(&ch.sender.as_str()) {
                 errors.push(Diagnostic::at(
                     format!(
                         "channel '{}': protection domain '{}' is not declared",
-                        ch.name, ch.pd_a
+                        ch.name, ch.sender
                     ),
-                    ch.pd_a_offset..ch.pd_a_offset + ch.pd_a.len(),
+                    ch.sender_offset..ch.sender_offset + ch.sender.len(),
                     system.filename.clone(),
                 ));
             }
-            if !pd_names.contains(&ch.pd_b.as_str()) {
+            if !pd_names.contains(&ch.receiver.as_str()) {
                 errors.push(Diagnostic::at(
                     format!(
                         "channel '{}': protection domain '{}' is not declared",
-                        ch.name, ch.pd_b
+                        ch.name, ch.receiver
                     ),
-                    ch.pd_b_offset..ch.pd_b_offset + ch.pd_b.len(),
+                    ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
                     system.filename.clone(),
                 ));
             }

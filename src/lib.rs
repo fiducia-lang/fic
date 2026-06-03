@@ -58,7 +58,7 @@
 //! "#;
 //!
 //! let system = fic::parser::parse_system(input).unwrap();
-//! assert_eq!(system.declarations.len(), 5);
+//! assert_eq!(system.protection_domains.len(), 2);
 //! ```
 //!
 //! Lower to SDF IR and inspect:

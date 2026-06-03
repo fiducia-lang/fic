@@ -18,40 +18,32 @@ pub use super::system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
 // FIS AST Types (System Description)
 // ============================================================================
 
-/// A parsed `.fis` system description — a collection of top-level declarations.
+/// A parsed `.fis` system description.
 ///
 /// Produced by [`super::system::parse`].
 ///
 /// ```
 /// let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
-/// assert_eq!(system.declarations.len(), 1);
+/// assert_eq!(system.protection_domains.len(), 1);
 /// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct System {
-    /// The ordered list of declarations in the system file.
-    pub declarations: Vec<Declaration>,
+    /// Shared memory region declarations, in source order.
+    pub memory_regions: Vec<MemoryRegionDecl>,
+    /// Protection domain declarations, in source order.
+    pub protection_domains: Vec<ProtectionDomainDecl>,
+    /// Channel declarations, in source order.
+    pub channels: Vec<ChannelDecl>,
+    /// System composition declaration, if present.
+    ///
+    /// `None` means the default composition: all declared PDs run in parallel.
+    ///
+    /// TODO: treat an absent `System =` as `System = pd1 ||| pd2 ||| ...` over all
+    /// declared PDs (interleaving semantics for Microkit).
+    pub system: Option<SystemDecl>,
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
-}
-
-/// A top-level declaration in a `.fis` file.
-///
-/// Each variant wraps a specific declaration type:
-/// - `MemoryRegion` — shared memory region
-/// - `ProtectionDomain` — isolated execution domain
-/// - `Channel` — inter-PD communication channel
-/// - `System` — system composition (which PDs run in parallel)
-#[derive(Debug, Clone, Serialize)]
-pub enum Declaration {
-    /// A memory region declaration.
-    MemoryRegion(MemoryRegionDecl),
-    /// A protection domain declaration.
-    ProtectionDomain(ProtectionDomainDecl),
-    /// A channel declaration (sync or async).
-    Channel(ChannelDecl),
-    /// A system composition declaration.
-    System(SystemDecl),
 }
 
 // ============================================================================

@@ -39,7 +39,7 @@ use std::path::Path;
 use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::ast::{AssignRhs, ConstructorAssign, VarField};
 use crate::parser::{
-    ChannelDecl, ChannelKind, Declaration, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
+    ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
 };
 use microkit_tool::sdf::{
@@ -63,26 +63,19 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     };
     let mut channel_id_allocator = ChannelIdAllocator::new();
 
-    for decl in &fiducia.system.declarations {
-        match decl {
-            Declaration::MemoryRegion(mr) => {
-                lower_memory_region(&mut system_description, mr);
-            }
-            Declaration::ProtectionDomain(pd) => {
-                lower_protection_domain(
-                    config,
-                    &mut system_description,
-                    &mut channel_id_allocator,
-                    pd,
-                );
-            }
-            Declaration::Channel(ch) => {
-                lower_channel(&mut system_description, &mut channel_id_allocator, ch);
-            }
-            Declaration::System(_) => {
-                // System declaration is informational; PDs are already added
-            }
-        }
+    for mr in &fiducia.system.memory_regions {
+        lower_memory_region(&mut system_description, mr);
+    }
+    for pd in &fiducia.system.protection_domains {
+        lower_protection_domain(
+            config,
+            &mut system_description,
+            &mut channel_id_allocator,
+            pd,
+        );
+    }
+    for ch in &fiducia.system.channels {
+        lower_channel(&mut system_description, &mut channel_id_allocator, ch);
     }
 
     for program in &fiducia.programs {

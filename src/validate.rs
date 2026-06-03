@@ -32,7 +32,7 @@ use std::ops::Range;
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::allocator::VAddrAllocator;
-use crate::parser::ast::{AssignRhs, Declaration, MemoryRegionDecl, PdProgram, Program, System};
+use crate::parser::ast::{AssignRhs, MemoryRegionDecl, PdProgram, Program, System};
 use crate::parser::types::Address;
 
 /// Validate cross-references and semantic constraints across a project.
@@ -66,58 +66,50 @@ pub fn validate(system: &System, programs: &mut [PdProgram]) -> Result<(), Diagn
     let mut errors = Vec::new();
 
     // Collect declared names
-    let mut pd_names: Vec<&str> = Vec::new();
-    let mut mr_names: HashMap<&str, &MemoryRegionDecl> = HashMap::new();
-
-    for decl in &system.declarations {
-        match decl {
-            Declaration::ProtectionDomain(pd) => {
-                pd_names.push(&pd.name);
-            }
-            Declaration::MemoryRegion(mr) => {
-                mr_names.insert(&mr.name, mr);
-            }
-            _ => {}
-        }
-    }
+    let pd_names: Vec<&str> = system
+        .protection_domains
+        .iter()
+        .map(|pd| pd.name.as_str())
+        .collect();
+    let mr_names: HashMap<&str, &MemoryRegionDecl> = system
+        .memory_regions
+        .iter()
+        .map(|mr| (mr.name.as_str(), mr))
+        .collect();
 
     // Validate channel PD references
-    for decl in &system.declarations {
-        if let Declaration::Channel(ch) = decl {
-            if !pd_names.contains(&ch.sender.as_str()) {
-                errors.push(Diagnostic::at(
-                    format!(
-                        "channel '{}': protection domain '{}' is not declared",
-                        ch.name, ch.sender
-                    ),
-                    ch.sender_offset..ch.sender_offset + ch.sender.len(),
-                    system.filename.clone(),
-                ));
-            }
-            if !pd_names.contains(&ch.receiver.as_str()) {
-                errors.push(Diagnostic::at(
-                    format!(
-                        "channel '{}': protection domain '{}' is not declared",
-                        ch.name, ch.receiver
-                    ),
-                    ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
-                    system.filename.clone(),
-                ));
-            }
+    for ch in &system.channels {
+        if !pd_names.contains(&ch.sender.as_str()) {
+            errors.push(Diagnostic::at(
+                format!(
+                    "channel '{}': protection domain '{}' is not declared",
+                    ch.name, ch.sender
+                ),
+                ch.sender_offset..ch.sender_offset + ch.sender.len(),
+                system.filename.clone(),
+            ));
+        }
+        if !pd_names.contains(&ch.receiver.as_str()) {
+            errors.push(Diagnostic::at(
+                format!(
+                    "channel '{}': protection domain '{}' is not declared",
+                    ch.name, ch.receiver
+                ),
+                ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
+                system.filename.clone(),
+            ));
         }
     }
 
     // Validate system composition PD references
-    for decl in &system.declarations {
-        if let Declaration::System(sys) = decl {
-            for (name, offset) in &sys.pds {
-                if !pd_names.contains(&name.as_str()) {
-                    errors.push(Diagnostic::at(
-                        format!("system composition: protection domain '{name}' is not declared"),
-                        *offset..*offset + name.len(),
-                        system.filename.clone(),
-                    ));
-                }
+    if let Some(sys) = &system.system {
+        for (name, offset) in &sys.pds {
+            if !pd_names.contains(&name.as_str()) {
+                errors.push(Diagnostic::at(
+                    format!("system composition: protection domain '{name}' is not declared"),
+                    *offset..*offset + name.len(),
+                    system.filename.clone(),
+                ));
             }
         }
     }

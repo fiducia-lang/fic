@@ -30,7 +30,7 @@
 use std::collections::HashMap;
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::parser::ast::{Declaration, MemoryRegionDecl, PdProgram, System};
+use crate::parser::ast::{MemoryRegionDecl, PdProgram, System};
 
 /// Check information flow constraints across a project.
 ///
@@ -72,12 +72,11 @@ pub fn typecheck(system: &System, programs: &[PdProgram]) -> Result<(), Diagnost
     let mut errors = Vec::new();
 
     // Collect declared memory regions by name
-    let mut mr_map: HashMap<&str, &MemoryRegionDecl> = HashMap::new();
-    for decl in &system.declarations {
-        if let Declaration::MemoryRegion(mr) = decl {
-            mr_map.insert(&mr.name, mr);
-        }
-    }
+    let mr_map: HashMap<&str, &MemoryRegionDecl> = system
+        .memory_regions
+        .iter()
+        .map(|mr| (mr.name.as_str(), mr))
+        .collect();
 
     // Check each program's mappings for information flow violations
     for pd in programs {

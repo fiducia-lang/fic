@@ -21,7 +21,7 @@ use crate::parser::expr::{BExpr, Expr, LExpr};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
-use crate::parser::{ChannelDecl, Declaration, Fiducia, ProtectionDomainDecl};
+use crate::parser::{ChannelDecl, Fiducia, ProtectionDomainDecl};
 
 use super::ir::{Location, Nta, Template, Transition};
 
@@ -30,22 +30,18 @@ pub fn lower(fiducia: &Fiducia) -> Nta {
     let mut nta = Nta::default();
 
     // Pass 1: channels → global declarations.
-    for decl in &fiducia.system.declarations {
-        if let Declaration::Channel(ch) = decl {
-            lower_channel(&mut nta, ch);
-        }
+    for ch in &fiducia.system.channels {
+        lower_channel(&mut nta, ch);
     }
 
     // Pass 2: PDs → templates.
-    for decl in &fiducia.system.declarations {
-        if let Declaration::ProtectionDomain(pd) = decl {
-            let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
-            let template = lower_pd(pd, program);
-            nta.instances
-                .push(format!("{} = {}();", pd.name, template.name));
-            nta.system_processes.push(pd.name.clone());
-            nta.templates.push(template);
-        }
+    for pd in &fiducia.system.protection_domains {
+        let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
+        let template = lower_pd(pd, program);
+        nta.instances
+            .push(format!("{} = {}();", pd.name, template.name));
+        nta.system_processes.push(pd.name.clone());
+        nta.templates.push(template);
     }
 
     nta

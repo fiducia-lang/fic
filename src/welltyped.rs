@@ -32,7 +32,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::parser::ast::{ChannelKind, Declaration, System};
+use crate::parser::ast::{ChannelKind, System};
 
 /// Check WF2: the channel dependency graph must be acyclic.
 ///
@@ -74,17 +74,7 @@ use crate::parser::ast::{ChannelKind, Declaration, System};
 /// ```
 pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
     // --- 1. Collect all channels ---
-    let channels: Vec<_> = system
-        .declarations
-        .iter()
-        .filter_map(|d| {
-            if let Declaration::Channel(ch) = d {
-                Some(ch)
-            } else {
-                None
-            }
-        })
-        .collect();
+    let channels: Vec<_> = system.channels.iter().collect();
 
     if channels.is_empty() {
         return Ok(());
@@ -95,12 +85,10 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
     let mut pd_names: Vec<&str> = Vec::new();
 
     // Collect PDs in declaration order for deterministic output.
-    for decl in &system.declarations {
-        if let Declaration::ProtectionDomain(pd) = decl {
-            if !pd_index.contains_key(pd.name.as_str()) {
-                pd_index.insert(pd.name.as_str(), pd_names.len());
-                pd_names.push(pd.name.as_str());
-            }
+    for pd in &system.protection_domains {
+        if !pd_index.contains_key(pd.name.as_str()) {
+            pd_index.insert(pd.name.as_str(), pd_names.len());
+            pd_names.push(pd.name.as_str());
         }
     }
 

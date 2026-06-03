@@ -20,7 +20,7 @@
 
 use serde::Serialize;
 use std::ops::Range;
-use winnow::combinator::{cut_err, opt, preceded, separated, seq};
+use winnow::combinator::{alt, cut_err, opt, preceded, separated, seq};
 use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextValue};
 use winnow::prelude::*;
 
@@ -30,7 +30,7 @@ use super::infoflow::{security_label, SecurityLabel};
 use super::parse_channel;
 use super::types::{Address, PageSize};
 
-use super::ast::System;
+use super::ast::{ChannelDecl, System};
 use super::lexer::{
     hex, identifier, integer_literal, keyword, offset_of, reserved, symbol, ws, PResult,
 };
@@ -291,6 +291,14 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 /// assert!(result.is_err());
 /// ```
 pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
+    // Local dispatch type — private to this function.
+    enum FisItem {
+        MemoryRegion(MemoryRegionDecl),
+        ProtectionDomain(ProtectionDomainDecl),
+        Channel(ChannelDecl),
+        System(SystemDecl),
+    }
+
     let mut remaining: &str = input;
     let mut sys = System {
         memory_regions: Vec::new(),
@@ -306,51 +314,37 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     while !remaining.is_empty() {
         let checkpoint = remaining;
 
-        // Try each item kind with opt(): backtracks on no-match, propagates cut errors.
-        // Returns Ok(true) if something was parsed, Ok(false) if nothing matched,
-        // or Err if a parser committed and then failed.
-        let matched: PResult<bool> = (|| {
-            let _ = ws(&mut remaining);
-            if let Some(mr) = opt(memory_region_decl(input)).parse_next(&mut remaining)? {
-                sys.memory_regions.push(mr);
-                return Ok(true);
-            }
-            if let Some(pd) = opt(protection_domain_decl(input)).parse_next(&mut remaining)? {
-                sys.protection_domains.push(pd);
-                return Ok(true);
-            }
-            if let Some(ch) = opt(parse_channel(input)).parse_next(&mut remaining)? {
-                sys.channels.push(ch);
-                return Ok(true);
-            }
-            if let Some(s) = opt(system_decl(input)).parse_next(&mut remaining)? {
-                sys.system = Some(s);
-                return Ok(true);
-            }
-            Ok(false)
-        })();
-
-        let error_message: Option<String> = match matched {
-            Ok(true) => None,
-            Ok(false) => {
-                Some("expected MemoryRegion, ProtectionDomain, Chan, or System".to_string())
-            }
-            Err(err) => Some(
-                err.into_inner()
-                    .map_or_else(|_| "parse error".to_string(), |e| e.to_string()),
-            ),
-        };
-        if let Some(msg) = error_message {
-            let error_byte = input.len() - remaining.len();
-            let start_byte = input.len() - checkpoint.len();
-            let span_start = error_byte.max(start_byte);
-            let span_end = (span_start + 1).min(input.len());
-            errors.push(Diagnostic::new(msg, span_start..span_end, input.to_owned()));
-            // Recovery: skip to next ';' from checkpoint
-            remaining = checkpoint;
-            match remaining.find(';') {
-                Some(pos) => remaining = &remaining[pos + 1..],
-                None => break,
+        match alt((
+            memory_region_decl(input).map(FisItem::MemoryRegion),
+            protection_domain_decl(input).map(FisItem::ProtectionDomain),
+            parse_channel(input).map(FisItem::Channel),
+            system_decl(input).map(FisItem::System),
+        ))
+        .parse_next(&mut remaining)
+        {
+            Ok(FisItem::MemoryRegion(mr)) => sys.memory_regions.push(mr),
+            Ok(FisItem::ProtectionDomain(pd)) => sys.protection_domains.push(pd),
+            Ok(FisItem::Channel(ch)) => sys.channels.push(ch),
+            Ok(FisItem::System(s)) => sys.system = Some(s),
+            Err(err) => {
+                let msg = match &err {
+                    ErrMode::Backtrack(_) => {
+                        "expected MemoryRegion, ProtectionDomain, Chan, or System".to_string()
+                    }
+                    ErrMode::Cut(e) => e.to_string(),
+                    _ => "parse error".to_string(),
+                };
+                let error_byte = input.len() - remaining.len();
+                let start_byte = input.len() - checkpoint.len();
+                let span_start = error_byte.max(start_byte);
+                let span_end = (span_start + 1).min(input.len());
+                errors.push(Diagnostic::new(msg, span_start..span_end, input.to_owned()));
+                // Recovery: skip to next ';' from checkpoint
+                remaining = checkpoint;
+                match remaining.find(';') {
+                    Some(pos) => remaining = &remaining[pos + 1..],
+                    None => break,
+                }
             }
         }
         let _ = ws(&mut remaining);

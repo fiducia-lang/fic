@@ -115,6 +115,7 @@ pub mod parser;
 pub mod resolve;
 pub mod sdf;
 pub mod typecheck;
+pub mod uppaal;
 pub mod validate;
 pub mod welltyped;
 

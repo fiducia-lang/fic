@@ -324,4 +324,30 @@ mod tests {
         assert_eq!(r.buffer, Some("buf".to_string()));
         assert_eq!(r.payload, Some(Type::Struct("Packet".to_string())));
     }
+
+    // Guard: payload requires a buffer — `<Type>` without `via buf` must not be silently
+    // captured. The channel parses successfully up to `pd2`, leaves `<uint32>` unconsumed,
+    // and the outer parser would then reject the leftover token.
+    #[test]
+    fn test_payload_without_buffer_not_captured() {
+        let input = "Chan c = pd1 --> pd2 <uint32>";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(r.buffer, None);
+        assert_eq!(r.payload, None);
+        assert_eq!(remaining, "<uint32>"); // left unconsumed, not silently swallowed
+    }
+
+    // Guard: `via` without a following identifier must backtrack cleanly — the whole
+    // `via <Type>` sequence is left unconsumed rather than partially consumed or
+    // mistakenly producing `payload = Some`.
+    #[test]
+    fn test_via_without_identifier_backtracks() {
+        let input = "Chan c = pd1 --> pd2 via <uint32>";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(r.buffer, None);
+        assert_eq!(r.payload, None);
+        assert_eq!(remaining, "via <uint32>"); // backtracked fully, nothing consumed
+    }
 }

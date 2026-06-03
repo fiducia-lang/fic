@@ -153,41 +153,79 @@ fn async_channel_decl<'i>(
 ) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
     move |input: &mut &'i str| {
         let start = full_input.len() - input.len();
-        let mut decl = seq! {
-            ChannelDecl {
-                _: (ws, opt(reserved(keyword::ASYNC)), ws),
-                _: reserved(keyword::CHAN),
-                _: ws,
 
-                // After Chan keyword, commit
-                name: cut_err(identifier)
-                    .context(StrContext::Label("channel name")),
-                _: cut_err((ws, '=', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                sender_offset: offset_of(full_input),
-                sender: cut_err(identifier)
-                    .context(StrContext::Label("first protection domain")),
-                kind: cut_err(delimited(ws, alt((
-                    reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
-                    reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
-                )), ws))
-                    .context(StrContext::Label("channel notation"))
-                    .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
-                receiver_offset: offset_of(full_input),
-                receiver: cut_err(identifier)
-                    .context(StrContext::Label("second protection domain")),
-                _: ws,
-                buffer: opt(preceded((reserved(keyword::VIA), ws), identifier))
-                    .context(StrContext::Label("channel buffer region")),
-                payload: opt(delimited(('<', ws), parse_types, (ws, '>')))
-                    .context(StrContext::Label("channel payload type")),
-                _: opt((";", ws)),
-                span: "".value(0..0usize),
-            }
-        }
+        (
+            ws,
+            opt(reserved(keyword::ASYNC)),
+            ws,
+            reserved(keyword::CHAN),
+            ws,
+        )
+            .parse_next(input)?;
+
+        // After Chan keyword, commit
+        let name = cut_err(identifier)
+            .context(StrContext::Label("channel name"))
+            .parse_next(input)?;
+        cut_err((ws, '=', ws))
+            .context(StrContext::Expected(StrContextValue::CharLiteral('=')))
+            .parse_next(input)?;
+
+        let sender_offset = offset_of(full_input).parse_next(input)?;
+        let sender = cut_err(identifier)
+            .context(StrContext::Label("first protection domain"))
+            .parse_next(input)?;
+        let kind = cut_err(delimited(
+            ws,
+            alt((
+                reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
+                reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
+            )),
+            ws,
+        ))
+        .context(StrContext::Label("channel notation"))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "'<->' or '-->'",
+        )))
         .parse_next(input)?;
-        decl.span = start..(full_input.len() - input.len());
-        Ok(decl)
+        let receiver_offset = offset_of(full_input).parse_next(input)?;
+        let receiver = cut_err(identifier)
+            .context(StrContext::Label("second protection domain"))
+            .parse_next(input)?;
+
+        // Parse the via clause atomically so buffer and payload are always consistent:
+        // payload is only Some when buffer is also Some.
+        ws.parse_next(input)?;
+        let via = opt(preceded(
+            (reserved(keyword::VIA), ws),
+            (
+                identifier,
+                opt(delimited(('<', ws), parse_types, (ws, '>'))),
+            ),
+        ))
+        .context(StrContext::Label(
+            "channel buffer with optional payload type",
+        ))
+        .parse_next(input)?;
+        let (buffer, payload) = match via {
+            Some((buf, pay)) => (Some(buf), pay),
+            None => (None, None),
+        };
+
+        opt((";", ws)).parse_next(input)?;
+        let span = start..(full_input.len() - input.len());
+
+        Ok(ChannelDecl {
+            kind,
+            name,
+            sender,
+            receiver,
+            buffer,
+            payload,
+            sender_offset,
+            receiver_offset,
+            span,
+        })
     }
 }
 

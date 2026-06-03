@@ -14,7 +14,7 @@ High Mapping packet_buffer_outer(packet_buffer_outer, 0x2400000, "rw");
     packet_buffer_paddr = packet_buffer_outer.paddr;
 }
 
-evt gen_packet.|pkt: Msg|: sim.gen_packet(pkt);
+evt gen_packet.|pkt: int|: sim.gen_packet(pkt);
 
 // TODO(#105): guard on packet-type distribution (ping / data / forward).
 proc Simulate() {

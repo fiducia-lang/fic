@@ -10,7 +10,7 @@ use crate::parser::process::ProcessDecl;
 use super::event::CompEventDecl;
 use super::statement::VarDecl;
 
-pub use super::channel::{ChannelDecl, ChannelKind};
+pub use super::channel::{ChannelBuffer, ChannelDecl, ChannelKind};
 pub use super::program::{AssignRhs, ConstructorAssign, Import, MappingDecl, VarField};
 pub use super::system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
 

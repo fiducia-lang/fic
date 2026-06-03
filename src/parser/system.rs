@@ -21,7 +21,7 @@
 use serde::Serialize;
 use std::ops::Range;
 use winnow::combinator::{cut_err, opt, preceded, separated, seq};
-use winnow::error::{StrContext, StrContextValue};
+use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use crate::error::Diagnostic;
@@ -151,35 +151,6 @@ impl ProtectionDomainDecl {
 // Declaration Parsers
 // ============================================================================
 
-/// Check alignment constraints on a parsed memory region.
-///
-/// Size must be a multiple of the page size; physical address, if given, must
-/// be page-aligned. Errors are appended to `errors` rather than returned so
-/// the caller can continue accumulating diagnostics.
-fn validate_memory_region(mr: &MemoryRegionDecl, src: &str, errors: &mut Vec<Diagnostic>) {
-    if !mr.size.is_aligned(mr.page_size) {
-        errors.push(Diagnostic::new(
-            format!(
-                "memory region '{}': size {:#x} is not a multiple of page size {}",
-                mr.name, mr.size, mr.page_size
-            ),
-            mr.span.clone(),
-            src.to_owned(),
-        ));
-    }
-    if let Some(phys) = mr.phys_addr {
-        if !phys.is_aligned(mr.page_size) {
-            errors.push(Diagnostic::new(
-                format!(
-                    "memory region '{}': phys_addr {} is not aligned to page size {}",
-                    mr.name, phys, mr.page_size
-                ),
-                mr.span.clone(),
-                src.to_owned(),
-            ));
-        }
-    }
-}
 /// Parse a memory region declaration
 /// secLabel? '`MemoryRegion`' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
 fn memory_region_decl<'i>(
@@ -210,6 +181,30 @@ fn memory_region_decl<'i>(
         }
         .parse_next(input)?;
         decl.span = start..(full_input.len() - input.len());
+
+        if !decl.size.is_aligned(decl.page_size) {
+            return Err(ErrMode::Cut(ContextError::new().add_context(
+                input,
+                &input.checkpoint(),
+                StrContext::Label(match decl.page_size {
+                    PageSize::Small => "size must be a multiple of 0x1000 (4 KiB)",
+                    PageSize::Large => "size must be a multiple of 0x200000 (2 MiB)",
+                }),
+            )));
+        }
+        if let Some(phys) = decl.phys_addr {
+            if !phys.is_aligned(decl.page_size) {
+                return Err(ErrMode::Cut(ContextError::new().add_context(
+                    input,
+                    &input.checkpoint(),
+                    StrContext::Label(match decl.page_size {
+                        PageSize::Small => "phys_addr must be aligned to 0x1000 (4 KiB)",
+                        PageSize::Large => "phys_addr must be aligned to 0x200000 (2 MiB)",
+                    }),
+                )));
+            }
+        }
+
         Ok(decl)
     }
 }
@@ -317,7 +312,6 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         let matched: PResult<bool> = (|| {
             let _ = ws(&mut remaining);
             if let Some(mr) = opt(memory_region_decl(input)).parse_next(&mut remaining)? {
-                validate_memory_region(&mr, input, &mut errors);
                 sys.memory_regions.push(mr);
                 return Ok(true);
             }
@@ -603,9 +597,7 @@ ProtectionDomain pd2(200);
         let result = parse(input);
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors[0]
-            .to_string()
-            .contains("not a multiple of page size"));
+        assert!(errors[0].to_string().contains("multiple of 0x1000 (4 KiB)"));
     }
 
     #[test]
@@ -614,7 +606,7 @@ ProtectionDomain pd2(200);
         let result = parse(input);
         assert!(result.is_err());
         let errors = result.unwrap_err();
-        assert!(errors[0].to_string().contains("not aligned to page size"));
+        assert!(errors[0].to_string().contains("aligned to 0x1000 (4 KiB)"));
     }
 
     /// Parse all `.fis` fixture files in `tests/` and verify they parse without errors.

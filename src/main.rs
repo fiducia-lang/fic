@@ -37,11 +37,12 @@ struct Cli {
     #[arg(
         long,
         value_name = "FORMAT",
-        help = "FORMAT: rawast | ast | ir | dot | xta | img (see --help for details)",
+        help = "FORMAT: rawast | ast | sdf | dot | xta | img (see --help for details)",
         long_help = "FORMAT:\n\n  \
             rawast  parsed AST as JSON (before validation)\n  \
             ast     validated AST as JSON\n  \
-            ir      SDF IR as XML              (default: <project>.system)\n  \
+            sdf     SDF IR as XML — debug bridge for Microkit developers\n            \
+                    (default: <project>.system)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
                     render with: dot -Tpng <project>.dot -o <project>.png\n  \
             xta     UPPAAL XTA model           (default: <project>.xml,\n            \
@@ -237,13 +238,13 @@ fn main() -> Result<()> {
             validate(&fiducia.system, &mut fiducia.programs)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
-        Some("ir") => {
+        Some("sdf") => {
             let fiducia = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_ir(&fiducia);
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
-            eprintln!("  \u{2713} IR written to {}", out.display());
+            eprintln!("  \u{2713} SDF IR written to {}", out.display());
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
@@ -321,7 +322,7 @@ fn main() -> Result<()> {
             let fiducia = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
         }
-        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, ir, dot, xta, img)"),
+        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, sdf, dot, xta, img)"),
     }
 
     Ok(())

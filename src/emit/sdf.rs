@@ -1,10 +1,12 @@
 //! Internal representation (IR) for seL4 Microkit system descriptions.
 //!
 //! These types mirror the [System Description Format (SDF)](https://trustworthy.systems/projects/microkit/)
-//! XML schema. The parser produces AST nodes; the [lowering pass](crate::lower) converts
-//! them into this IR; the [XML writer](crate::xml) serializes the IR to SDF XML.
+//! XML schema. The [lowering pass](lower) converts a parsed [`Fiducia`](crate::parser::Fiducia)
+//! into this IR; the [XML writer](crate::emit::xml) serializes it to SDF XML (`--emit=sdf`).
 
+use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::types::{PageSize, Permission};
+use crate::parser::{ChannelDecl, ChannelKind, Fiducia};
 use serde::{Deserialize, Serialize};
 
 /// IRQ trigger type (edge-triggered or level-triggered).
@@ -281,5 +283,88 @@ mod tests {
         let pd = ProtectionDomain::new("test".to_string(), 100, "test.elf".to_string(), 1000, 1000);
         const USER_TOP: u64 = 0x80000000;
         assert_eq!(pd.max_vaddr(USER_TOP), USER_TOP - 4096);
+    }
+}
+
+/// Lower a parsed [`Fiducia`] to the [`SDF`] IR.
+///
+/// Config-free — does not require `MICROKIT_SDK`. The result can be
+/// serialised to SDF XML via [`crate::emit::xml::write_system_xml`]
+/// or inspected with `--emit=sdf`.
+pub fn lower(fiducia: &Fiducia) -> SDF {
+    let mut sdf = SDF::new();
+    let mut channel_id_allocator = ChannelIdAllocator::new();
+
+    for mr in &fiducia.system.memory_regions {
+        let page_count = mr.size.value() / mr.page_size.value();
+        let phys_addr = mr.phys_addr.map(|a| a.value());
+        sdf.memory_regions.push(MemoryRegion::new(
+            mr.name.clone(),
+            page_count,
+            mr.page_size,
+            phys_addr,
+        ));
+    }
+    for pd in &fiducia.system.protection_domains {
+        let mut sdf_pd = ProtectionDomain::new(
+            pd.name.clone(),
+            u32::from(pd.priority),
+            format!("{}.elf", pd.name),
+            pd.budget,
+            pd.period,
+        );
+        if let Some(irq) = pd.irq {
+            let id = channel_id_allocator.allocate_for_pd(&pd.name);
+            if let Some(id) = id {
+                sdf_pd.irqs.push(Irq {
+                    irq: u32::from(irq),
+                    id,
+                    trigger: IrqTrigger::Level,
+                });
+            }
+        }
+        sdf.protection_domains.push(sdf_pd);
+    }
+    for ch in &fiducia.system.channels {
+        lower_channel(&mut sdf, &mut channel_id_allocator, ch);
+    }
+    for program in &fiducia.programs {
+        let pd = sdf
+            .protection_domains
+            .iter_mut()
+            .find(|p| p.name == program.pd_name);
+        if let Some(pd) = pd {
+            for mapping in &program.program.mappings {
+                if let Some(vaddr) = mapping.vaddr {
+                    pd.maps.push(Mapping {
+                        mr: mapping.mem_region.clone(),
+                        vaddr: vaddr.value(),
+                        perms: mapping.perms,
+                        cached: mapping.cached,
+                    });
+                }
+            }
+        }
+    }
+    sdf
+}
+
+fn lower_channel(sdf: &mut SDF, allocator: &mut ChannelIdAllocator, ch: &ChannelDecl) {
+    if let Some(id_a) = allocator.allocate_for_pd(&ch.sender) {
+        if let Some(id_b) = allocator.allocate_for_pd(&ch.receiver) {
+            let is_sync = matches!(ch.kind, ChannelKind::SyncUni);
+            sdf.channels.push(Channel {
+                end_a: ChannelEnd {
+                    pd: ch.sender.clone(),
+                    id: id_a,
+                    pp: is_sync,
+                },
+                end_b: ChannelEnd {
+                    pd: ch.receiver.clone(),
+                    id: id_b,
+                    pp: is_sync,
+                },
+            });
+        }
     }
 }

@@ -11,8 +11,8 @@ use microkit_tool::sel4::Config;
 use serde::Serialize;
 
 use fic::emit::dot::write_dot;
+use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
-use fic::ir::lower as lower_ir;
 use fic::lower::lower;
 use fic::parser::ast::System;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
@@ -242,7 +242,7 @@ fn main() -> Result<()> {
             let fiducia = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
-            let ir = lower_ir(&fiducia);
+            let ir = lower_sdf(&fiducia);
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} SDF IR written to {}", out.display());
         }

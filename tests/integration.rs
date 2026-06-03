@@ -62,8 +62,12 @@ fn test_emit_ast_json() {
         serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
 
     assert!(
-        json["system"]["declarations"].is_array(),
-        "Missing 'system.declarations' array in AST JSON"
+        json["system"]["protection_domains"].is_array(),
+        "Missing 'system.protection_domains' array in AST JSON"
+    );
+    assert!(
+        json["system"]["channels"].is_array(),
+        "Missing 'system.channels' array in AST JSON"
     );
     assert!(
         json["programs"].is_array(),

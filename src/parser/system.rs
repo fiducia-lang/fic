@@ -140,6 +140,12 @@ pub struct SystemDecl {
     pub span: Range<usize>,
 }
 
+impl ProtectionDomainDecl {
+    /// Default scheduling budget (and period) in microseconds, used when the
+    /// `.fis` declaration omits those parameters.
+    pub const DEFAULT_BUDGET: u32 = 1_000;
+}
+
 // ============================================================================
 // Declaration Parsers
 // ============================================================================
@@ -179,7 +185,6 @@ fn memory_region_decl<'i>(
 
 /// Parse a protection domain declaration
 /// '`ProtectionDomain`' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
-const DEFAULT_BUDGET: u32 = 1_000;
 fn protection_domain_decl<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<ProtectionDomainDecl> + 'i {
@@ -199,7 +204,7 @@ fn protection_domain_decl<'i>(
                     .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
                 irq: opt(preceded((ws, ",", ws), opt(integer_literal::<u16>))).map(Option::flatten),
-                budget: opt(preceded((ws, ",", ws), opt(integer_literal::<u32>))).map(move |v| v.flatten().unwrap_or(DEFAULT_BUDGET)),
+                budget: opt(preceded((ws, ",", ws), opt(integer_literal::<u32>))).map(move |v| v.flatten().unwrap_or(ProtectionDomainDecl::DEFAULT_BUDGET)),
                 period: opt(preceded((ws, ",", ws), opt(integer_literal::<u32>))).map(move |v| v.flatten().unwrap_or(budget)),
 
                 _: cut_err((ws, ")", ws, ";", ws))
@@ -439,8 +444,8 @@ mod tests {
         assert_eq!(r.name, "pd1");
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
-        assert_eq!(r.budget, DEFAULT_BUDGET);
-        assert_eq!(r.period, DEFAULT_BUDGET);
+        assert_eq!(r.budget, ProtectionDomainDecl::DEFAULT_BUDGET);
+        assert_eq!(r.period, ProtectionDomainDecl::DEFAULT_BUDGET);
     }
 
     #[test]
@@ -451,7 +456,7 @@ mod tests {
         assert_eq!(r.name, "driver");
         assert_eq!(r.priority, 200);
         assert_eq!(r.irq, Some(33));
-        assert_eq!(r.budget, DEFAULT_BUDGET);
+        assert_eq!(r.budget, ProtectionDomainDecl::DEFAULT_BUDGET);
     }
 
     #[test]
@@ -513,7 +518,7 @@ mod tests {
         let r = protection_domain_decl(input)(&mut remaining).unwrap();
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
-        assert_eq!(r.budget, DEFAULT_BUDGET);
+        assert_eq!(r.budget, ProtectionDomainDecl::DEFAULT_BUDGET);
         assert_eq!(r.period, 2000);
     }
 

@@ -275,6 +275,15 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 // Top-level Parser
 // ============================================================================
 
+/// Dispatch type for the top-level `.fis` parser — separates parsing from
+/// mutation so that `alt()` branches don't need simultaneous `&mut System` borrows.
+enum Item {
+    MemoryRegion(MemoryRegionDecl),
+    ProtectionDomain(ProtectionDomainDecl),
+    Channel(ChannelDecl),
+    System(SystemDecl),
+}
+
 /// Parse a `.fis` system description with error recovery.
 ///
 /// On parse errors, skips to the next `;` and continues collecting
@@ -292,13 +301,6 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 /// assert!(result.is_err());
 /// ```
 pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
-    enum Item {
-        MemoryRegion(MemoryRegionDecl),
-        ProtectionDomain(ProtectionDomainDecl),
-        Channel(ChannelDecl),
-        System(SystemDecl),
-    }
-
     let mut remaining: &str = input;
     let mut sys = System {
         memory_regions: Vec::new(),

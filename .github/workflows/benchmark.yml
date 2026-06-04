@@ -77,7 +77,11 @@ jobs:
       # and exits with "Unrecognized option: 'save-baseline'".
       - name: Save main baseline
         run: |
+          # Preserve the PR's bench file so the baseline runs the same
+          # benchmark code as the PR branch (main's copy may be stale).
+          cp benches/benchmark.rs /tmp/benchmark_pr.rs
           git checkout main
+          cp /tmp/benchmark_pr.rs benches/benchmark.rs
           # Capture main's criterion output so we can extract main-side
           # times and peak-heap numbers for the side-by-side comparison.
           nix develop --command bash -c '
@@ -100,7 +104,7 @@ jobs:
           # cargo bench / build may rewrite Cargo.lock during dependency
           # resolution; discard those changes so `git checkout -` can
           # return to the PR branch cleanly.
-          git restore Cargo.lock
+          git restore Cargo.lock benches/benchmark.rs
           git checkout -
 
       - name: Benchmark PR branch

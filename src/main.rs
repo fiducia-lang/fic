@@ -10,7 +10,7 @@ use fic::compile::{compile_c_file, generate_image};
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
-use fic::codegen::{lower, prune_missing_setvars};
+use fic::codegen::lower;
 use fic::emit::dot::write_dot;
 use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
@@ -318,10 +318,6 @@ fn main() -> Result<()> {
                     &build_profile,
                 )?;
             }
-            // Auto-emitted mapping setvars are candidates; keep only those whose
-            // symbol exists in the compiled ELF (the loader errors on missing symbols).
-            prune_missing_setvars(&mut system, &build_path)
-                .map_err(|e| anyhow!("failed to prune setvars: {e}"))?;
             let search_paths = vec![input.join("build")];
             generate_image(
                 &config,

@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Result};
 use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
 
+use crate::codegen::prune_missing_setvars;
+
 /// Compile a C source file and link it into a bare-metal ELF for the given Microkit board.
 ///
 /// Invokes the `AArch64` cross-compiler (`$GCC`) and linker (`$LD`) against the
@@ -164,6 +166,9 @@ pub fn generate_image(
         Ok(ref value) => Path::new(value),
         Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
     };
+    // Auto-emitted mapping setvars are candidates; keep only those whose
+    // symbol exists in the compiled ELF (the loader errors on missing symbols).
+    prune_missing_setvars(system, &search_paths).map_err(anyhow::Error::msg)?;
     build(
         kernel_config,
         board,

@@ -71,7 +71,6 @@ struct Cli {
     /// authority — typically `verifyta` on the emitted UPPAAL model.
     #[arg(long)]
     allow_wf2_cycles: bool,
-
 }
 
 fn output_path(input: &Path, ext: &str, override_path: Option<&PathBuf>) -> PathBuf {

@@ -360,7 +360,10 @@ impl PrimitiveType {
     /// Get the size in bytes, or `None` for arbitrary-precision / platform-width types.
     pub fn size_bytes(&self) -> Option<usize> {
         match self {
-            PrimitiveType::Int8 | PrimitiveType::UInt8 | PrimitiveType::Bool | PrimitiveType::Byte => Some(1),
+            PrimitiveType::Int8
+            | PrimitiveType::UInt8
+            | PrimitiveType::Bool
+            | PrimitiveType::Byte => Some(1),
             PrimitiveType::Int16 | PrimitiveType::UInt16 => Some(2),
             PrimitiveType::Int32 | PrimitiveType::UInt32 => Some(4),
             PrimitiveType::Int64 | PrimitiveType::UInt64 => Some(8),

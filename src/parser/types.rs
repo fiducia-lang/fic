@@ -32,7 +32,7 @@
 //!
 //! ## Variable Types
 //!
-//! Types are used in variable declarations inside constructor blocks.
+//! Types are used in top-level variable declarations and process bodies.
 //!
 //! **Primitive types:**
 //!

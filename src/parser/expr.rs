@@ -203,6 +203,13 @@ pub enum Expr {
         /// Right-hand side (heap-allocated, spanned).
         rhs: SExpr,
     },
+    /// Field access: `expr.field`.
+    Field {
+        /// The expression being accessed.
+        expr: SExpr,
+        /// The field name.
+        field: String,
+    },
 }
 
 // ============================================================================
@@ -387,19 +394,31 @@ fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> P
         let mut lhs_end = full_input.len() - input.len();
 
         loop {
-            // Skip whitespace before trying to read an operator.
-            let checkpoint = *input;
+            let pre_ws = *input;
             let _ = ws.parse_next(input);
 
+            // Postfix field access: `expr.field` — tighter than any binary op.
+            if let Ok(field) = preceded(('.', ws), identifier).parse_next(input) {
+                let new_end = full_input.len() - input.len();
+                lhs_node = Expr::Field {
+                    expr: Box::new(Spanned {
+                        node: lhs_node,
+                        span: lhs_start..lhs_end,
+                    }),
+                    field,
+                };
+                lhs_end = new_end;
+                continue;
+            }
+
+            // Binary operator — check precedence.
             let Ok(op) = binary_op.parse_next(input) else {
-                // No operator — restore the whitespace we consumed.
-                *input = checkpoint;
+                *input = pre_ws;
                 break;
             };
 
             if op.prec() < min_prec {
-                // Operator is too loose — put back everything we consumed.
-                *input = checkpoint;
+                *input = pre_ws;
                 break;
             }
 
@@ -408,7 +427,6 @@ fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> P
             let rhs_node = pratt(full_input, op.prec() + 1).parse_next(input)?;
             let rhs_end = full_input.len() - input.len();
 
-            let new_end = rhs_end;
             lhs_node = Expr::Binary {
                 op,
                 lhs: Box::new(Spanned {
@@ -420,7 +438,7 @@ fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> P
                     span: rhs_start..rhs_end,
                 }),
             };
-            lhs_end = new_end;
+            lhs_end = rhs_end;
         }
 
         Ok(lhs_node)
@@ -887,5 +905,26 @@ mod tests {
             }
             _ => panic!("expected Add, got {e:?}"),
         }
+    }
+
+    // --- Field access ---
+
+    #[test]
+    fn test_field_access() {
+        let e = parse_expr("ring_buf.vaddr");
+        match e {
+            Expr::Field { expr, field } => {
+                assert_eq!(field, "vaddr");
+                assert_eq!(expr.node, Expr::Var("ring_buf".to_string()));
+            }
+            _ => panic!("expected Field, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn test_field_access_in_binary() {
+        // ring_buf.vaddr + offset
+        let e = parse_expr("ring_buf.vaddr + offset");
+        assert!(matches!(e, Expr::Binary { op: BinaryOp::Add, .. }));
     }
 }

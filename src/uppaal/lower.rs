@@ -471,6 +471,7 @@ fn translate_expr(e: &Expr) -> String {
             };
             format!("{sym}({})", translate_expr(&operand.node))
         }
+        Expr::Field { expr, field } => format!("({}).{}", translate_expr(&expr.node), field),
         Expr::Binary { op, lhs, rhs } => {
             use crate::parser::expr::BinaryOp;
             let sym = match op {

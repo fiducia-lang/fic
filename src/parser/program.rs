@@ -147,7 +147,6 @@ pub struct MappingDecl {
     pub span: Range<usize>,
 }
 
-
 /// One assignment inside the `(): { ... }` constructor block.
 ///
 /// ## Constructor Block (`.fi`)
@@ -260,7 +259,8 @@ fn constructor_assign<'i>(
         let (var, _, rhs) = (
             identifier,
             (ws, '=', ws),
-            cut_err(parse_expr(full_input)).context(StrContext::Label("assignment right-hand side")),
+            cut_err(parse_expr(full_input))
+                .context(StrContext::Label("assignment right-hand side")),
         )
             .parse_next(input)?;
         cut_err((ws, ';'))
@@ -638,7 +638,10 @@ Mapping ring_buffer(mr1, 0x1000, "rw");
         assert_eq!(result.constructor.len(), 1);
         assert!(matches!(
             &result.constructor[0].rhs,
-            Expr::Binary { op: crate::parser::expr::BinaryOp::Add, .. }
+            Expr::Binary {
+                op: crate::parser::expr::BinaryOp::Add,
+                ..
+            }
         ));
     }
 

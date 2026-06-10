@@ -59,20 +59,12 @@ fire --version
 
 ```toml
 [project]
-name = "datadiode"     # used as the output image stem: build/<name>.img
+name = "datadiode"     # used as the output stem: build/<name>.img / build/<name>.xml
 src  = "."             # dir with .fis/.fi files, relative to this file
 
-[target]
-board   = "qemu_virt_aarch64"   # Microkit board identifier
-profile = "debug"               # debug | release
-
 [run]
-mode = "qemu"          # qemu | hardware (hardware is not yet implemented)
-
-[qemu]
-# Full argument list for qemu-system-aarch64.
-# {img} is substituted with the absolute path to the built image at runtime.
-args = [
+mode = "qemu"          # qemu | hardware (hardware not yet implemented)
+args = [               # arguments for qemu-system-aarch64; {img} → image path
     "-machine", "virt,virtualization=on",
     "-cpu",     "cortex-a53",
     "-serial",  "mon:stdio",
@@ -80,6 +72,18 @@ args = [
     "-m",       "size=2G",
     "-nographic",
 ]
+
+[run.target]
+board   = "qemu_virt_aarch64"   # Microkit board identifier
+profile = "debug"               # debug | release
+# sdk = "/path/to/microkit-sdk" # optional — falls back to $MICROKIT_SDK
+# gcc = "/usr/bin/aarch64-gcc"  # optional — falls back to $GCC
+# ld  = "/usr/bin/aarch64-ld"   # optional — falls back to $LD
+
+[verify]
+mode = "verifyta"               # verifyta (future: spin, prism, …)
+# path = "/path/to/verifyta"    # optional — falls back to $VERIFYTA / PATH
+# args = []                     # optional extra flags
 ```
 
 ### Environment variables
@@ -87,9 +91,9 @@ args = [
 | Variable       | Subcommand | Description |
 |----------------|------------|-------------|
 | `FIRE_FIC`     | both       | Override the path to the `fic` binary |
-| `MICROKIT_SDK` | `run`      | Path to the Microkit SDK (required by fic) |
-| `GCC` / `LD`   | `run`      | AArch64 cross-compiler/linker binaries |
-| `VERIFYTA`     | `verify`   | Path to the `verifyta` binary (falls back to PATH) |
+| `MICROKIT_SDK` | `run`      | Fallback when `[run.target] sdk` is not set |
+| `GCC` / `LD`   | `run`      | Fallback when `[run.target] gcc` / `ld` are not set |
+| `VERIFYTA`     | `verify`   | Fallback when `[verify] path` is not set |
 
 ## Language Reference
 

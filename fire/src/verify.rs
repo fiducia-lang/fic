@@ -14,7 +14,15 @@ use crate::fic::{find_fic, invoke_fic_xta};
 ///
 /// `xml_out` is the path written by `fic --emit=xta` (e.g. `build/foo.xml`).
 /// `query_path` overrides the default companion `.q` file.
-pub fn run_verify(src: &Path, xml_out: &Path, query_path: Option<&Path>) -> Result<()> {
+/// `verifyta_path` overrides `$VERIFYTA` / PATH lookup.
+/// `extra_args` are appended after the model and query file arguments.
+pub fn run_verify(
+    src: &Path,
+    xml_out: &Path,
+    query_path: Option<&Path>,
+    verifyta_path: Option<&str>,
+    extra_args: &[String],
+) -> Result<()> {
     let fic_bin = find_fic();
     invoke_fic_xta(&fic_bin, src, xml_out)?;
 
@@ -25,7 +33,7 @@ pub fn run_verify(src: &Path, xml_out: &Path, query_path: Option<&Path>) -> Resu
         .with_context(|| format!("failed to read {}", q_path.display()))?;
     let query_texts = extract_query_texts(&q_content);
 
-    let verifyta = find_verifyta()?;
+    let verifyta = find_verifyta(verifyta_path)?;
     eprintln!("  ✓ Running verifyta: {}", verifyta.display());
 
     // -t 0 requests "some trace" (counterexample / witness path).
@@ -34,6 +42,7 @@ pub fn run_verify(src: &Path, xml_out: &Path, query_path: Option<&Path>) -> Resu
         .arg("0")
         .arg(xml_out)
         .arg(q_path)
+        .args(extra_args)
         .output()
         .with_context(|| format!("failed to run {}", verifyta.display()))?;
 
@@ -58,7 +67,13 @@ pub fn run_verify(src: &Path, xml_out: &Path, query_path: Option<&Path>) -> Resu
 
 // ── verifyta discovery ────────────────────────────────────────────────────────
 
-fn find_verifyta() -> Result<std::path::PathBuf> {
+/// Locate the `verifyta` binary.
+///
+/// Resolution order: `toml_path` (from `[verify] path`) → `$VERIFYTA` → PATH.
+fn find_verifyta(toml_path: Option<&str>) -> Result<std::path::PathBuf> {
+    if let Some(p) = toml_path {
+        return Ok(std::path::PathBuf::from(p));
+    }
     if let Ok(path) = std::env::var("VERIFYTA") {
         let p = std::path::PathBuf::from(path);
         if p.exists() {
@@ -66,7 +81,7 @@ fn find_verifyta() -> Result<std::path::PathBuf> {
         }
     }
     which::which("verifyta")
-        .context("verifyta not found — set $VERIFYTA=/path/to/verifyta or add it to PATH")
+        .context("verifyta not found — set `path` in [verify], $VERIFYTA, or add it to PATH")
 }
 
 // ── Query text extraction ─────────────────────────────────────────────────────

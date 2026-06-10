@@ -5,52 +5,78 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize)]
 pub struct ProjectConfig {
     pub project: ProjectSection,
-    pub target: TargetSection,
     pub run: RunSection,
-    pub qemu: Option<QemuSection>,
+    pub verify: Option<VerifySection>,
 }
 
 /// `[project]` — project identity and source location.
 #[derive(Debug, Deserialize)]
 pub struct ProjectSection {
-    /// Short name used for the output image filename.
+    /// Short name used for the output image / model filename stem.
     pub name: String,
     /// Directory containing `.fis`/`.fi` files, relative to `project.toml`.
     pub src: String,
 }
 
-/// `[target]` — board and build profile.
+/// `[run]` — execution mode and arguments for `fire run`.
+///
+/// Example:
+/// ```toml
+/// [run]
+/// mode = "qemu"
+/// args = [
+///     "-machine", "virt,virtualization=on",
+///     "-cpu",     "cortex-a53",
+///     "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+/// ]
+///
+/// [run.target]
+/// board   = "qemu_virt_aarch64"
+/// profile = "debug"
+/// ```
+#[derive(Debug, Deserialize)]
+pub struct RunSection {
+    /// Execution mode: `qemu` or `hardware`.
+    pub mode: String,
+    /// Arguments passed verbatim to the executor (e.g. `qemu-system-aarch64`).
+    /// The placeholder `{img}` is substituted with the absolute image path.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// `[run.target]` — hardware target and build toolchain.
+    pub target: TargetSection,
+}
+
+/// `[run.target]` — hardware target and build toolchain for `fire run`.
 #[derive(Debug, Deserialize)]
 pub struct TargetSection {
     /// Microkit board identifier (e.g. `qemu_virt_aarch64`, `kria_k26`).
     pub board: String,
     /// Build profile: `debug` or `release`.
     pub profile: String,
+    /// Path to the Microkit SDK root. Optional — falls back to `$MICROKIT_SDK`.
+    pub sdk: Option<String>,
+    /// AArch64 cross-compiler binary. Optional — falls back to `$GCC`.
+    pub gcc: Option<String>,
+    /// AArch64 cross-linker binary. Optional — falls back to `$LD`.
+    pub ld: Option<String>,
 }
 
-/// `[run]` — how to execute the built image.
-#[derive(Debug, Deserialize)]
-pub struct RunSection {
-    /// Execution mode: `qemu` or `hardware`.
-    pub mode: String,
-}
-
-/// `[qemu]` — QEMU invocation arguments.
-///
-/// Each string in `args` is passed directly to `qemu-system-aarch64`.
-/// The placeholder `{img}` is substituted with the absolute path to the
-/// built `.img` file at runtime.
+/// `[verify]` — formal verification configuration for `fire verify`.
 ///
 /// Example:
 /// ```toml
-/// [qemu]
-/// args = [
-///     "-machine", "virt,virtualization=on",
-///     "-cpu",     "cortex-a53",
-///     "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
-/// ]
+/// [verify]
+/// mode = "verifyta"
+/// path = "/opt/uppaal/verifyta"  # optional
+/// args = []                      # optional extra flags
 /// ```
 #[derive(Debug, Deserialize)]
-pub struct QemuSection {
+pub struct VerifySection {
+    /// Verification engine: `verifyta` (future: `spin`, `prism`, …).
+    pub mode: String,
+    /// Path to the verifier binary. Optional — falls back to `$VERIFYTA` / PATH.
+    pub path: Option<String>,
+    /// Extra flags passed to the verifier after the model and query arguments.
+    #[serde(default)]
     pub args: Vec<String>,
 }

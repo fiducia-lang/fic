@@ -1,19 +1,14 @@
 # Fiducia project manifest for the data-diode demo.
-# Run with: fire demo/datadiode/
+# Build and run: fire run demo/datadiode/
+# Verify:        fire verify demo/datadiode/
 
 [project]
 name = "datadiode"
 # Source directory containing datadiode.fis and the .fi / .c files.
 src = "."
 
-[target]
-board   = "qemu_virt_aarch64"
-profile = "debug"
-
 [run]
 mode = "qemu"
-
-[qemu]
 # Full argument list for qemu-system-aarch64.
 # {img} is substituted with the absolute path to the built .img file.
 args = [
@@ -26,3 +21,15 @@ args = [
     "-netdev",  "user,id=mynet0",
     "-device",  "virtio-net-device,netdev=mynet0,mac=52:55:00:d1:55:01",
 ]
+
+[run.target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+# sdk = "/path/to/microkit-sdk"   # optional — falls back to $MICROKIT_SDK
+# gcc = "/usr/bin/aarch64-gcc"    # optional — falls back to $GCC
+# ld  = "/usr/bin/aarch64-ld"     # optional — falls back to $LD
+
+[verify]
+mode = "verifyta"
+# path = "/path/to/verifyta"      # optional — falls back to $VERIFYTA / PATH
+# args = []                       # optional extra flags

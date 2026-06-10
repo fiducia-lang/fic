@@ -12,9 +12,8 @@ import "device.c" as impl;
 
 Low Mapping regs (eth_regs, 0x2_000_000, "rw");
 
-(): {
-    regs_vaddr = regs.vaddr;
-}
+// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.),
+// patched by the Microkit loader when the symbol is declared in C.
 
 handler {
     loop {

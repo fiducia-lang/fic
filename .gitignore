@@ -33,6 +33,7 @@ editors/vscode/vscode
 
 # mdBook generated output
 book/book/
+manual/book/
 
 # Office
 *.pptx

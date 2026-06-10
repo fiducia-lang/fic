@@ -20,7 +20,7 @@ use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
 use fic::pass::welltyped::check_wf2;
-use fic::uppaal::{emit as emit_uppaal, verify as verify_uppaal};
+use fic::uppaal::emit as emit_uppaal;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -72,18 +72,6 @@ struct Cli {
     #[arg(long)]
     allow_wf2_cycles: bool,
 
-    /// Run verifyta on the emitted UPPAAL model and pretty-print results.
-    ///
-    /// Emits the XTA model (same as --emit=xta), then invokes `verifyta`.
-    /// Specify an optional query file; defaults to the companion .q written
-    /// alongside the model. Requires $VERIFYTA to point to the verifyta
-    /// binary, or verifyta on PATH.
-    ///
-    ///   fic demo/datadiode --verify
-    ///   fic demo/datadiode --verify path/to/custom.q
-    #[allow(clippy::option_option)]
-    #[arg(long, value_name = "QUERY_FILE")]
-    verify: Option<Option<PathBuf>>,
 }
 
 fn output_path(input: &Path, ext: &str, override_path: Option<&PathBuf>) -> PathBuf {
@@ -335,20 +323,8 @@ fn main() -> Result<()> {
             )?;
         }
         None => {
-            if let Some(ref query_arg) = cli.verify {
-                // --verify [QUERY_FILE]: emit XTA then run verifyta.
-                let fiducia = compile(input)?;
-                let out = output_path(input, "xml", cli.output.as_ref());
-                let query_path = query_arg.as_ref().map(PathBuf::as_path);
-                verify_uppaal(
-                    &fiducia,
-                    out.to_str().context("invalid output path")?,
-                    query_path,
-                )?;
-            } else {
-                let fiducia = compile(input)?;
-                maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
-            }
+            let fiducia = compile(input)?;
+            maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
         }
         Some(other) => bail!("Unknown emit type '{other}' (expected: ast, sdf, dot, xta, img)"),
     }

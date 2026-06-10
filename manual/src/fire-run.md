@@ -1,1 +1,76 @@
-# fire-run
+# Building and Running: `fire run`
+
+`fire run` compiles a project to a bootable Microkit image and
+launches it as configured in [`project.toml`](project-toml.md).
+
+> 🚧 The `run` subcommand lands with
+> [PR #174](https://github.com/fiducia-lang/fic/pull/174). On earlier
+> versions the same behaviour is the bare `fire <PROJECT_DIR>`
+> invocation.
+
+## Usage
+
+```bash
+fire run [PROJECT_DIR] [--build-only] [-o <IMG>]
+```
+
+| Argument / flag | Description |
+|-----------------|-------------|
+| `PROJECT_DIR` | Directory containing `project.toml`. Defaults to the current directory. |
+| `--build-only` | Compile the image but do not run it. |
+| `-o, --output <IMG>` | Override the output `.img` path (default: `<src>/build/<name>.img`). |
+
+## What it does
+
+1. Reads `project.toml` from `PROJECT_DIR` and resolves the source
+   directory (`project.src`).
+2. Invokes `fic <src> --emit=img --board <board> --build-profile
+   <profile>`, with the toolchain from `[run.target]` (or the
+   `MICROKIT_SDK` / `GCC` / `LD` environment). This compiles each PD's
+   C file, patches the mapping setvars, and packs the loader, seL4
+   kernel, and PD ELFs into `build/<name>.img`.
+3. In `mode = "qemu"`, launches `qemu-system-aarch64` with the
+   `[run] args`, substituting `{img}` with the built image path.
+   `mode = "hardware"` is reserved and not yet implemented.
+
+## Walkthrough: the data-diode demo
+
+```console
+$ fire run demo/datadiode/
+fire: building datadiode for qemu_virt_aarch64 (debug)
+  ✓ Parsed 1 system + 4 program files
+  ✓ Resolved names
+  ✓ Validated cross-references
+  ✓ Type-checked information flow
+  ✓ Checked channel dependency acyclicity (WF2)
+MICROKIT|CAPDL SPEC: number of root objects = 141, spec footprint = 20.61 KiB
+MICROKIT|INITIAL TASK: memory size = 432 KiB
+MICROKIT|LOADER: image file size = 2.61 MiB
+fire: launching QEMU ...
+```
+
+QEMU then boots the image; with `-serial mon:stdio` the PDs' serial
+output appears in your terminal. Exit QEMU with `Ctrl-A x`.
+
+To produce the image without launching:
+
+```bash
+fire run demo/datadiode/ --build-only
+ls demo/datadiode/build/datadiode.img
+```
+
+A Microkit build report is written next to the image at
+`build/report.txt` — useful for inspecting the memory layout and the
+setvar patches applied to each PD.
+
+## Troubleshooting
+
+| Symptom | Likely cause / fix |
+|---------|--------------------|
+| `could not read .../project.toml` | `PROJECT_DIR` doesn't contain a manifest; pass the project directory, not the repo root. |
+| `Could not read MICROKIT_SDK environment variable` | Set `$MICROKIT_SDK` or `[run.target] sdk`. Same pattern for `GCC` / `LD`. |
+| `board path '...' does not exist` | `[run.target] board`/`profile` doesn't match a directory under `<sdk>/board/`. |
+| `fic: command not found` | Install `fic` on `PATH` or set `$FIRE_FIC` to the binary. |
+| `could not patch symbol '...' ... no symbol named '...'` | A channel declared in the `.fis` has no matching `uint64_t <chan>;` symbol in the PD's C file. Mapping symbols (`<mapping>_vaddr` …) are emitted only when declared, but channel-ID symbols are required. |
+| C compile errors | `fic` compiles each `<pd>.c` with `-Wall -Werror`; fix the warning or build the file out-of-band. |
+| QEMU exits immediately | Check the `[run] args` device/loader address against the board; the demo uses `addr=0x70000000` for `qemu_virt_aarch64`. |

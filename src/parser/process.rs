@@ -153,7 +153,7 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Pro
         seq! {
             ProcessDecl {
                 _: (ws, reserved(keyword::PROC), ws),
-                name: cut_err(upper_identifier)
+                name: cut_err(process_name)
                     .context(StrContext::Label("process name")),
                 _: ws,
                 params: param_list,
@@ -230,6 +230,15 @@ fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
     identifier
         .verify(|s: &&str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
         .map(str::to_string)
+        .parse_next(input)
+}
+
+/// Parse a process name in declaration position: an `UpperCamelCase`
+/// identifier, or the conventionally-named `init` boot process — the
+/// model-level counterpart of Microkit's `void init(void)` entrypoint.
+fn process_name<'i>(input: &mut &'i str) -> PResult<String> {
+    identifier
+        .verify(|s: &str| s == "init" || s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
         .parse_next(input)
 }
 
@@ -503,6 +512,20 @@ mod tests {
         assert_eq!(sp.name, "Done");
         assert!(sp.params.is_empty());
         assert!(matches!(sp.body, Process::Skip));
+    }
+
+    #[test]
+    fn test_process_init_name_allowed() {
+        let sp = parse_one_process("proc init() { notify_peer!1 -> Skip; }");
+        assert_eq!(sp.name, "init");
+        assert!(sp.params.is_empty());
+    }
+
+    #[test]
+    fn test_process_lowercase_name_rejected() {
+        let input = "proc handler() { Skip; }";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
     }
 
     #[test]

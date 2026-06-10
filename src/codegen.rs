@@ -35,7 +35,8 @@
 use std::path::Path;
 
 use crate::parser::allocator::ChannelIdAllocator;
-use crate::parser::ast::{AssignRhs, ConstructorAssign, VarField};
+use crate::parser::ast::ConstructorAssign;
+use crate::parser::expr::Expr;
 use crate::parser::{
     ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
@@ -259,63 +260,61 @@ fn lower_assignment(
     program: &PdProgram,
     decl: &ConstructorAssign,
 ) {
-    if let AssignRhs::MappingField {
-        mapping: map,
-        field,
-    } = &decl.rhs
-    {
-        let setvar_kind = match field {
-            VarField::Vaddr => {
-                let address = &program
-                    .program
-                    .mappings
-                    .iter()
-                    .find(|mapping| mapping.name == map.clone())
-                    .unwrap()
-                    .vaddr;
-                SysSetVarKind::Vaddr {
-                    address: address.unwrap().value(),
+    if let Expr::Field { expr, field } = &decl.rhs {
+        if let Expr::Var(map) = &expr.node {
+            let setvar_kind = match field.as_str() {
+                "vaddr" => {
+                    let address = &program
+                        .program
+                        .mappings
+                        .iter()
+                        .find(|mapping| &mapping.name == map)
+                        .unwrap()
+                        .vaddr;
+                    SysSetVarKind::Vaddr {
+                        address: address.unwrap().value(),
+                    }
                 }
-            }
-            VarField::Paddr => {
-                let name = &program
-                    .program
-                    .mappings
-                    .iter()
-                    .find(|mapping| mapping.name == map.clone())
-                    .unwrap()
-                    .mem_region;
-                SysSetVarKind::Paddr {
-                    region: name.clone(),
+                "paddr" => {
+                    let name = &program
+                        .program
+                        .mappings
+                        .iter()
+                        .find(|mapping| &mapping.name == map)
+                        .unwrap()
+                        .mem_region;
+                    SysSetVarKind::Paddr {
+                        region: name.clone(),
+                    }
                 }
-            }
-            VarField::Size => {
-                let name = &program
-                    .program
-                    .mappings
-                    .iter()
-                    .find(|mapping| mapping.name == map.clone())
-                    .unwrap()
-                    .mem_region;
-                SysSetVarKind::Size { mr: name.clone() }
-            }
-        };
-        let set_var = SysSetVar {
-            symbol: decl.var.clone(),
-            kind: setvar_kind,
-        };
-
-        let index = system_description
-            .protection_domains
-            .iter()
-            .position(|pd| pd.name == program.pd_name)
-            .unwrap();
-        system_description
-            .protection_domains
-            .get_mut(index)
-            .unwrap()
-            .setvars
-            .push(set_var);
+                "size" => {
+                    let name = &program
+                        .program
+                        .mappings
+                        .iter()
+                        .find(|mapping| &mapping.name == map)
+                        .unwrap()
+                        .mem_region;
+                    SysSetVarKind::Size { mr: name.clone() }
+                }
+                _ => return, // unknown field — not a setvar
+            };
+            let set_var = SysSetVar {
+                symbol: decl.var.clone(),
+                kind: setvar_kind,
+            };
+            let index = system_description
+                .protection_domains
+                .iter()
+                .position(|pd| pd.name == program.pd_name)
+                .unwrap();
+            system_description
+                .protection_domains
+                .get_mut(index)
+                .unwrap()
+                .setvars
+                .push(set_var);
+        }
     }
 }
 

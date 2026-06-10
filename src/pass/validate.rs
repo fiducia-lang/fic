@@ -32,7 +32,8 @@ use std::ops::Range;
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::allocator::VAddrAllocator;
-use crate::parser::ast::{AssignRhs, MemoryRegionDecl, PdProgram, Program, System};
+use crate::parser::ast::{MemoryRegionDecl, PdProgram, Program, System};
+use crate::parser::expr::Expr;
 use crate::parser::types::Address;
 
 /// Validate cross-references and semantic constraints across a project.
@@ -229,15 +230,19 @@ fn validate_mappings(
 
     check_vaddr_overlaps(pd_name, program, &ranges, errors);
 
-    // Validate constructor: each MappingField must reference a declared mapping
+    // Validate constructor: each bare mapping.field access must reference a declared mapping.
     for assign in &program.constructor {
-        if let AssignRhs::MappingField { mapping, .. } = &assign.rhs {
-            if !program.mappings.iter().any(|m| m.name == *mapping) {
-                errors.push(Diagnostic::at(
-                    format!("constructor in PD '{pd_name}': mapping '{mapping}' is not declared"),
-                    assign.span.clone(),
-                    program.filename.clone(),
-                ));
+        if let Expr::Field { expr, .. } = &assign.rhs {
+            if let Expr::Var(mapping) = &expr.node {
+                if !program.mappings.iter().any(|m| &m.name == mapping) {
+                    errors.push(Diagnostic::at(
+                        format!(
+                            "constructor in PD '{pd_name}': mapping '{mapping}' is not declared"
+                        ),
+                        assign.span.clone(),
+                        program.filename.clone(),
+                    ));
+                }
             }
         }
     }

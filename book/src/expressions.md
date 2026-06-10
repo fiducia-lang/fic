@@ -3,8 +3,7 @@
 This chapter describes the expression grammar designed for Fiducia and
 the subset that today's parser actually accepts. Expressions appear as:
 
-- the right-hand side of assignments inside event bodies and the
-  constructor block;
+- the right-hand side of assignments inside event bodies;
 - the payload of a [channel send](items/event-blocks.md#channel-events) (`c!e`);
 - the body of a [guard](items/process-blocks.md#guards) (`[b]`);
 - arguments to sub-process calls and computation-event references.
@@ -104,7 +103,6 @@ accepts a narrow stand-in so existing fixtures continue to parse:
 | `irq?N` / `irq!N` IRQ number        | integer literal                         |
 | Computation-event carrier args      | identifier                              |
 | Sub-process call args               | identifier                              |
-| Constructor RHS                     | `mapping.field` or opaque text to `;`   |
 | Guard expression                    | `var` or `!var`                         |
 
 These accept-narrow / reject-everything-else windows keep the parser

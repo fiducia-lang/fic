@@ -40,9 +40,9 @@ cached      ::= bool_literal               // default: false
 ```
 
 A *mapping declaration* installs a `MemoryRegion` into the PD's address
-space. The mapping's name becomes a globally-visible symbol inside the PD;
-the [Constructor block](constructor-block.md) can then reference its
-`.vaddr`, `.paddr`, or `.size`.
+space. The mapping's name derives the auto-emitted setvar symbols
+(`<mapping>_vaddr`, `_paddr`, `_size`) patched into the PD's ELF — see
+[Boot Initialisation](init-process.md).
 
 ### Fields
 

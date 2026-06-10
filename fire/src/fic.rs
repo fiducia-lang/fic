@@ -32,32 +32,45 @@ pub fn find_fic() -> PathBuf {
 
 /// Invoke `fic --emit=img` and wait for it to finish.
 ///
-/// Inherits stdout/stderr so the compiler's diagnostics stream directly to the
-/// terminal.  Returns an error if `fic` exits non-zero.
+/// `sdk`, `gcc`, `ld` are set as environment variables on the child process
+/// when provided; they override any values already in the environment.
+/// Inherits stdout/stderr. Returns an error if `fic` exits non-zero.
 pub fn invoke_fic(
     fic: &Path,
     src: &Path,
     board: &str,
     profile: &str,
     out_img: &Path,
+    sdk: Option<&str>,
+    gcc: Option<&str>,
+    ld: Option<&str>,
 ) -> Result<()> {
-    let status = Command::new(fic)
-        .args([
-            src.to_str().context("src path is not valid UTF-8")?,
-            "--emit=img",
-            &format!("--board={board}"),
-            &format!("--build-profile={profile}"),
-            "--output",
-            out_img.to_str().context("output path is not valid UTF-8")?,
-        ])
-        .status()
-        .with_context(|| {
-            format!(
-                "failed to launch fic ({}) — is it installed? \
+    let mut cmd = Command::new(fic);
+    cmd.args([
+        src.to_str().context("src path is not valid UTF-8")?,
+        "--emit=img",
+        &format!("--board={board}"),
+        &format!("--build-profile={profile}"),
+        "--output",
+        out_img.to_str().context("output path is not valid UTF-8")?,
+    ]);
+    if let Some(v) = sdk {
+        cmd.env("MICROKIT_SDK", v);
+    }
+    if let Some(v) = gcc {
+        cmd.env("GCC", v);
+    }
+    if let Some(v) = ld {
+        cmd.env("LD", v);
+    }
+
+    let status = cmd.status().with_context(|| {
+        format!(
+            "failed to launch fic ({}) — is it installed? \
                  Set $FIRE_FIC or run `cargo install --path fic`",
-                fic.display()
-            )
-        })?;
+            fic.display()
+        )
+    })?;
 
     if !status.success() {
         bail!("fic exited with {status}");

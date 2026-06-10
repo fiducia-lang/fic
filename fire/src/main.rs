@@ -125,10 +125,19 @@ fn main() -> Result<()> {
 
             eprintln!(
                 "fire: building {} for {} ({})",
-                cfg.project.name, cfg.target.board, cfg.target.profile
+                cfg.project.name, cfg.run.target.board, cfg.run.target.profile
             );
             let fic_bin = fic::find_fic();
-            fic::invoke_fic(&fic_bin, &src, &cfg.target.board, &cfg.target.profile, &img)?;
+            fic::invoke_fic(
+                &fic_bin,
+                &src,
+                &cfg.run.target.board,
+                &cfg.run.target.profile,
+                &img,
+                cfg.run.target.sdk.as_deref(),
+                cfg.run.target.gcc.as_deref(),
+                cfg.run.target.ld.as_deref(),
+            )?;
             eprintln!("  \u{2713} image: {}", img.display());
 
             if build_only {
@@ -137,12 +146,8 @@ fn main() -> Result<()> {
 
             match cfg.run.mode.as_str() {
                 "qemu" => {
-                    let qemu_cfg = cfg
-                        .qemu
-                        .as_ref()
-                        .context("run.mode = \"qemu\" requires a [qemu] section in project.toml")?;
                     eprintln!("fire: launching qemu-system-aarch64");
-                    qemu::run_qemu(&qemu_cfg.args, &img)?;
+                    qemu::run_qemu(&cfg.run.args, &img)?;
                 }
                 "hardware" => {
                     bail!("hardware deployment is not yet implemented");
@@ -174,7 +179,11 @@ fn main() -> Result<()> {
             let query_path = query.as_deref();
 
             eprintln!("fire: verifying {}", cfg.project.name);
-            verify::run_verify(&src, &xml_out, query_path)?;
+            let (verifyta_path, extra_args) = match cfg.verify.as_ref() {
+                Some(v) => (v.path.as_deref(), v.args.as_slice()),
+                None => (None, [].as_slice()),
+            };
+            verify::run_verify(&src, &xml_out, query_path, verifyta_path, extra_args)?;
         }
     }
 

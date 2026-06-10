@@ -48,16 +48,9 @@ A minimal `project.toml`:
 name = "datadiode"
 src  = "."                    # dir with .fis/.fi files, relative to this file
 
-[target]
-board   = "qemu_virt_aarch64"
-profile = "debug"
-
 [run]
 mode = "qemu"
-
-[qemu]
-# {img} is substituted with the built image path at runtime
-args = [
+args = [                      # {img} is substituted with the built image path
     "-machine", "virt,virtualization=on",
     "-cpu",     "cortex-a53",
     "-serial",  "mon:stdio",
@@ -65,6 +58,15 @@ args = [
     "-m",       "size=2G",
     "-nographic",
 ]
+
+[run.target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+# sdk / gcc / ld — optional, fall back to $MICROKIT_SDK / $GCC / $LD
+
+[verify]
+mode = "verifyta"
+# path / args — optional, fall back to $VERIFYTA / PATH
 ```
 
 #### `fic` — compiler

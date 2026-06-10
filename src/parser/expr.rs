@@ -225,32 +225,6 @@ pub struct CExpr {
 }
 
 // ============================================================================
-// Legacy guard / boolean types (kept for process.rs and eval stubs)
-// ============================================================================
-
-/// Logical/relational expression used in process guards.
-///
-/// Currently only `var` and `!var` are supported. The full boolean
-/// expression grammar will land when guards are migrated to `Expr` (#113).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub enum LExpr {
-    /// `var` (`negated == false`) or `!var` (`negated == true`).
-    Var {
-        /// Identifier of the guarded variable.
-        name: String,
-        /// `true` when the use site was `[!var]`.
-        negated: bool,
-    },
-}
-
-/// Boolean expression (kept for eval stubs; will be replaced by `Expr` in #113).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub enum BExpr {
-    /// Boolean literal: `true` or `false`.
-    Lit(bool),
-}
-
-// ============================================================================
 // Parsers
 // ============================================================================
 
@@ -425,15 +399,6 @@ fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> P
 
         Ok(lhs_node)
     }
-}
-
-/// Parse a boolean expression.
-///
-/// Kept for backward compatibility with statement and event parsers that
-/// expect a boolean literal at specific sites. Delegates to the full
-/// expression parser.
-pub fn bool_expr<'i>(input: &mut &'i str) -> PResult<BExpr> {
-    bool_literal.map(BExpr::Lit).parse_next(input)
 }
 
 /// Parse a full expression.
@@ -831,22 +796,6 @@ mod tests {
         let mut remaining = input;
         let expr = parse(input)(&mut remaining).unwrap();
         assert_eq!(expr, Expr::Var("my_var".to_string()));
-    }
-
-    #[test]
-    fn test_bool_expr_true() {
-        let input = "true";
-        let mut remaining = input;
-        let bexpr = bool_expr(&mut remaining).unwrap();
-        assert_eq!(bexpr, BExpr::Lit(true));
-    }
-
-    #[test]
-    fn test_bool_expr_false() {
-        let input = "false";
-        let mut remaining = input;
-        let bexpr = bool_expr(&mut remaining).unwrap();
-        assert_eq!(bexpr, BExpr::Lit(false));
     }
 
     #[test]

@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use crate::parser::ast::PdProgram;
 use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event};
-use crate::parser::expr::{Expr, LExpr, Lit};
+use crate::parser::expr::{Expr, Lit};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
@@ -350,8 +350,8 @@ impl<'a> TemplateBuilder<'a> {
                 // hit `Returned` and stop.
                 WalkResult::Returned
             }
-            Process::Guard(lexpr, inner) => {
-                let g = lexpr_to_guard(lexpr);
+            Process::Guard(expr, inner) => {
+                let g = translate_expr(expr);
                 let combined = combine_guards(pending, Some(g));
                 self.walk(current, inner, combined)
             }
@@ -369,20 +369,6 @@ fn combine_guards(a: Option<String>, b: Option<String>) -> Option<String> {
         (None, None) => None,
         (Some(x), None) | (None, Some(x)) => Some(x),
         (Some(a), Some(b)) => Some(format!("({a}) && ({b})")),
-    }
-}
-
-/// Translate an `LExpr` (currently a single `[var]` / `[!var]`) into
-/// a UPPAAL guard expression.
-fn lexpr_to_guard(lexpr: &LExpr) -> String {
-    match lexpr {
-        LExpr::Var { name, negated } => {
-            if *negated {
-                format!("{name} == false")
-            } else {
-                format!("{name} == true")
-            }
-        }
     }
 }
 
@@ -411,7 +397,7 @@ fn default_guard(branches: &[Process]) -> Option<String> {
 /// it), or `None` if the process is unguarded at its head.
 fn head_guard(p: &Process) -> Option<String> {
     match p {
-        Process::Guard(lexpr, _) => Some(lexpr_to_guard(lexpr)),
+        Process::Guard(expr, _) => Some(translate_expr(expr)),
         _ => None,
     }
 }

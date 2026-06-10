@@ -1,3 +1,3 @@
-//! Evaluation rules for boolean expressions ([`crate::parser::expr::BExpr`]).
+//! Evaluation rules for boolean expressions.
 
-// TODO: implement boolean expression evaluator
+// TODO (#111): implement boolean expression evaluator

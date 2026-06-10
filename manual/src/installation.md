@@ -1,1 +1,108 @@
-# installation
+# Installation
+
+Fiducia ships two binaries: `fic` (the compiler) and `fire` (the
+project runner). They are not yet published to crates.io — install
+from GitHub Releases or build from source.
+
+## Pre-built binaries (recommended)
+
+Pre-built binaries are published monthly, and on manual dispatch, to
+[GitHub Releases](https://github.com/fiducia-lang/fic/releases).
+Available platforms: `linux-x86-64`, `macos-arm64`.
+
+```bash
+# Download and extract (replace <version> and <platform> accordingly)
+curl -fsSL -o fic.tar.gz \
+  https://github.com/fiducia-lang/fic/releases/download/v<version>/fic-<platform>-<version>.tar.gz
+tar -xzf fic.tar.gz
+
+# Move to a directory in your PATH
+sudo mv fic /usr/local/bin/
+# Or for user-local installation
+mv fic ~/.local/bin/
+
+# Verify installation
+fic --version
+```
+
+> ℹ️ `cargo install fic fire` will become available once the project
+> is published to crates.io after the language design stabilises.
+
+## Building from source
+
+```bash
+git clone https://github.com/fiducia-lang/fic
+cd fic
+cargo install --path .       # fic
+cargo install --path fire    # fire
+```
+
+The repository also provides a Nix flake (`nix develop`) that supplies
+the full toolchain — Rust, the Microkit SDK, and the cross-compiler —
+with no manual setup. See
+[CONTRIBUTING.md](https://github.com/fiducia-lang/fic/blob/main/CONTRIBUTING.md).
+
+## Prerequisites for building images
+
+Compiling a project to a bootable image (`fire run`, or
+`fic --emit=img`) needs the seL4 Microkit SDK and an AArch64
+bare-metal cross-compiler.
+
+### Microkit SDK
+
+```bash
+# macOS (Apple Silicon):
+curl -fsSL -o microkit-sdk.tar.gz \
+  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-macos-aarch64.tar.gz
+# Linux (x86-64):
+curl -fsSL -o microkit-sdk.tar.gz \
+  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-linux-x86-64.tar.gz
+
+tar -xzf microkit-sdk.tar.gz
+```
+
+### ARM GNU toolchain
+
+```bash
+# macOS (Apple Silicon):
+curl -fsSL -o arm-gnu-toolchain.tar.xz \
+  https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-darwin-arm64-aarch64-none-elf.tar.xz
+# Linux (x86-64):
+curl -fsSL -o arm-gnu-toolchain.tar.xz \
+  https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-aarch64-none-elf.tar.xz
+
+tar -xJf arm-gnu-toolchain.tar.xz
+```
+
+### QEMU (for `fire run` in QEMU mode)
+
+Install `qemu-system-aarch64` from your package manager
+(`brew install qemu`, `apt install qemu-system-arm`, …).
+
+### UPPAAL (for `fire verify`)
+
+`fire verify` runs the [UPPAAL](https://uppaal.org/) command-line
+model checker `verifyta`. Download UPPAAL and either put `verifyta`
+on your `PATH`, set `$VERIFYTA`, or point to it from
+[`project.toml`](project-toml.md#verify--formal-verification).
+UPPAAL requires a (free academic) licence.
+
+## Environment variables
+
+| Variable | Needed by | Description |
+|----------|-----------|-------------|
+| `MICROKIT_SDK` | `fire run`, `fic --emit=img` | Path to the extracted Microkit SDK. Fallback when `[run.target] sdk` is not set. |
+| `GCC` | `fire run`, `fic --emit=img` | Full path to the AArch64 cross-compiler binary. Fallback for `[run.target] gcc`. |
+| `LD` | `fire run`, `fic --emit=img` | Full path to the AArch64 cross-linker binary. Fallback for `[run.target] ld`. |
+| `VERIFYTA` | `fire verify` | Path to the `verifyta` binary (falls back to `PATH`). |
+| `FIRE_FIC` | `fire` | Override the path to the `fic` binary. |
+
+```bash
+# Set once — add to your shell profile
+export MICROKIT_SDK=<path-to-microkit-sdk>
+export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
+export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
+```
+
+Projects can instead pin these per-project in
+[`project.toml`'s `[run.target]` section](project-toml.md#runtarget--board-and-toolchain).

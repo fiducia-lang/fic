@@ -39,6 +39,7 @@ use crate::parser::{
     ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
 };
+use microkit_tool::elf::ElfFile;
 use microkit_tool::sdf::{
     Channel, ChannelEnd, CpuCore, ProtectionDomain, SysIrq, SysMap, SysMemoryRegion,
     SysMemoryRegionPaddr, SysSetVar, SysSetVarKind, SystemDescription, PD_DEFAULT_STACK_SIZE,
@@ -78,6 +79,7 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     for program in &fiducia.programs {
         for mem_mapping in &program.program.mappings {
             lower_memory_map(config, &mut system_description, program, mem_mapping);
+            lower_mapping_setvars(&mut system_description, program, mem_mapping);
         }
     }
 
@@ -250,6 +252,69 @@ fn lower_memory_map(
     }
 }
 
+/// Auto-emit `setvar` candidates for one mapping, by naming convention.
+///
+/// For a mapping named `m`, the Microkit loader can patch the ELF symbols
+/// `m_vaddr`, `m_paddr`, and `m_size` with the mapping's virtual address and
+/// its region's physical address and size. These are *candidates*: before
+/// image generation, `prune_missing_setvars` drops any whose symbol is not
+/// present in the PD's compiled ELF (the loader hard-errors on a missing
+/// symbol, and most C files only declare the symbols they use).
+fn lower_mapping_setvars(
+    system_description: &mut SystemDescription,
+    program: &PdProgram,
+    decl: &MappingDecl,
+) {
+    let Some(vaddr) = decl.vaddr else { return };
+    let Some(pd) = system_description
+        .protection_domains
+        .iter_mut()
+        .find(|pd| pd.name == program.pd_name)
+    else {
+        return;
+    };
+    pd.setvars.extend([
+        SysSetVar {
+            symbol: format!("{}_vaddr", decl.name),
+            kind: SysSetVarKind::Vaddr {
+                address: vaddr.value(),
+            },
+        },
+        SysSetVar {
+            symbol: format!("{}_paddr", decl.name),
+            kind: SysSetVarKind::Paddr {
+                region: decl.mem_region.clone(),
+            },
+        },
+        SysSetVar {
+            symbol: format!("{}_size", decl.name),
+            kind: SysSetVarKind::Size {
+                mr: decl.mem_region.clone(),
+            },
+        },
+    ]);
+}
+
+/// Drop mapping-derived setvar candidates whose symbol does not exist in the
+/// PD's compiled ELF.
+///
+/// Channel-ID setvars (`SysSetVarKind::Id`) are kept unconditionally — they
+/// are required by the generated event-dispatch code, so a missing symbol
+/// there should still fail loudly in `microkit_tool::build`.
+pub fn prune_missing_setvars(
+    system_description: &mut SystemDescription,
+    build_dir: &Path,
+) -> Result<(), String> {
+    for pd in &mut system_description.protection_domains {
+        let elf_path = build_dir.join(format!("{}.elf", pd.name));
+        let elf = ElfFile::from_path(&elf_path)?;
+        pd.setvars.retain(|sv| {
+            matches!(sv.kind, SysSetVarKind::Id { .. }) || elf.find_symbol(&sv.symbol).is_ok()
+        });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::process::exit;
@@ -374,5 +439,31 @@ mod tests {
         assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
         assert!(!sdf.protection_domains[0].maps[0].cached);
         assert_eq!(sdf.protection_domains[0].maps[0].perms, 0b11);
+    }
+
+    #[test]
+    fn test_lower_mapping_setvar_candidates() {
+        let config = config();
+        let system =
+            parse_system("ProtectionDomain pd1(100);\nLow MemoryRegion mr1(0x1000);").unwrap();
+        let pd_program = parse_program(r#"Low Mapping buffer(mr1, 0x2_000_000, "rw");"#).unwrap();
+        let mut programs = vec![crate::parser::ast::PdProgram {
+            pd_name: "pd1".to_string(),
+            program: pd_program,
+        }];
+        let _ = validate(&system, &mut programs);
+        let fiducia = Fiducia { system, programs };
+        let sdf = lower(&config, &fiducia);
+
+        let setvars = &sdf.protection_domains[0].setvars;
+        assert_eq!(setvars.len(), 3);
+        assert_eq!(setvars[0].symbol, "buffer_vaddr");
+        assert!(
+            matches!(setvars[0].kind, SysSetVarKind::Vaddr { address } if address == 0x2_000_000)
+        );
+        assert_eq!(setvars[1].symbol, "buffer_paddr");
+        assert!(matches!(setvars[1].kind, SysSetVarKind::Paddr { ref region } if region == "mr1"));
+        assert_eq!(setvars[2].symbol, "buffer_size");
+        assert!(matches!(setvars[2].kind, SysSetVarKind::Size { ref mr } if mr == "mr1"));
     }
 }

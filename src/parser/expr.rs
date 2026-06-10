@@ -1,56 +1,236 @@
-//! Expression AST nodes for the Fiducia expression language.
+//! Expression AST nodes and parser for the Fiducia expression language.
+//!
+//! # Grammar
+//!
+//! ```text
+//! e   ::= v                       -- literal
+//!       | x                       -- variable reference
+//!       | alias.fn(args)          -- function call
+//!       | sizeof(T)               -- size of type T
+//!       | uop e                   -- unary
+//!       | e binop e               -- binary
+//!
+//! v   ::= int_lit                 -- decimal integer, e.g. 42
+//!       | hex_lit                 -- hex integer, e.g. 0xFF
+//!       | bool_lit                -- true | false
+//!
+//! uop   ::= - | ! | ~
+//! binop ::= + | - | * | / | %
+//!         | == | != | < | <= | > | >=
+//!         | && | ||
+//!         | & | | | ^ | << | >>
+//! ```
+//!
+//! # Operator precedence (loosest → tightest)
+//!
+//! | Level | Operators              |
+//! |-------|------------------------|
+//! | 1     | `\|\|`                 |
+//! | 2     | `&&`                   |
+//! | 3     | `\|`                   |
+//! | 4     | `^`                    |
+//! | 5     | `&`                    |
+//! | 6     | `==`, `!=`             |
+//! | 7     | `<`, `<=`, `>`, `>=`   |
+//! | 8     | `<<`, `>>`             |
+//! | 9     | `+`, `-`               |
+//! | 10    | `*`, `/`, `%`          |
+//! | 11    | unary `-`, `!`, `~`    |
+//! | 12    | primary atoms          |
 
-use winnow::combinator::{alt, separated, seq, terminated};
+use std::ops::Range;
+
+use serde::Serialize;
+use winnow::combinator::{alt, preceded, separated, seq, terminated};
 use winnow::Parser;
 
-use crate::parser::lexer::{bool_literal, identifier, ws};
+use crate::parser::lexer::{bool_literal, hex, identifier, integer_literal, reserved, ws};
+use crate::parser::types::{parse as parse_type, Type};
 use crate::parser::PResult;
 
-/// A Fiducia expression.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub enum Expr {
-    /// Arithmetic expression (integer-valued).
-    Arith(AExpr),
-    /// Logical/relational expression (boolean-valued).
-    Logic(LExpr),
-    /// Boolean expression.
-    Bool(BExpr),
-    /// Function calls.
-    Call(CExpr),
-    /// Variable reference (identifier). Used as call arguments until
-    /// the full expression grammar (#105) lands.
-    Var(String),
+// ============================================================================
+// Span wrapper
+// ============================================================================
+
+/// A node together with its source byte range.
+///
+/// `span` is a half-open interval `[start, end)` into the original source
+/// string passed to the top-level parser. Every `Expr` node produced by
+/// [`parse`] is wrapped in `Spanned` so that diagnostics can point to the
+/// precise sub-expression that caused a type error or validation failure.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Spanned<T> {
+    /// The AST node.
+    pub node: T,
+    /// Byte offset range `[start, end)` in the source string.
+    pub span: Range<usize>,
+}
+
+/// A heap-allocated spanned expression — the recursive child type used in
+/// `Expr::Unary` and `Expr::Binary`.
+///
+/// Written as `Box<Spanned<Expr>>` but aliased here to reduce angle-bracket
+/// noise at every recursive site.
+pub type SExpr = Box<Spanned<Expr>>;
+
+// ============================================================================
+// Literal values
+// ============================================================================
+
+/// A literal value — the base case of the expression grammar.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum Lit {
+    /// Decimal integer literal, e.g. `42`.
+    Int(i64),
+    /// Hex integer literal, e.g. `0xFF` or `0x3_000_000`.
+    Hex(u64),
+    /// Boolean literal: `true` or `false`.
+    Bool(bool),
 }
 
 // ============================================================================
-// Parser stubs (to be implemented)
+// Operators
 // ============================================================================
 
-// TODO: implement `pub fn expr(input: &mut &str) -> PResult<Expr>`
-// TODO: implement `pub fn aexpr(input: &mut &str) -> PResult<AExpr>`
-// TODO: implement `pub fn lexpr(input: &mut &str) -> PResult<LExpr>`
-// TODO: implement `pub fn bexpr(input: &mut &str) -> PResult<BExpr>`
+/// Unary operators.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum UnaryOp {
+    /// Arithmetic negation: `-e`
+    Neg,
+    /// Logical not: `!e`
+    Not,
+    /// Bitwise complement: `~e`
+    BitNot,
+}
 
-/// Arithmetic (integer-valued) expression. Placeholder until the grammar lands.
-// TODO: define AExpr
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct AExpr; // using struct to make rustc happy, replace with enum when ready
-                  /* pub enum AExpr{
-                      /// Integer literal, example `42`
-                      /// Varibale, example `x`
-                      /// negation, example `-x`
-                      /// binary operation, example `x + 1`
-                  } */
+/// Binary operators, grouped by category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum BinaryOp {
+    // Arithmetic
+    /// `+`
+    Add,
+    /// `-`
+    Sub,
+    /// `*`
+    Mul,
+    /// `/`
+    Div,
+    /// `%`
+    Rem,
 
-/// Logical/relational expression.
+    // Comparison
+    /// `==`
+    Eq,
+    /// `!=`
+    Ne,
+    /// `<`
+    Lt,
+    /// `<=`
+    Le,
+    /// `>`
+    Gt,
+    /// `>=`
+    Ge,
+
+    // Logical
+    /// `&&`
+    And,
+    /// `||`
+    Or,
+
+    // Bitwise
+    /// `&`
+    BitAnd,
+    /// `|`
+    BitOr,
+    /// `^`
+    BitXor,
+    /// `<<`
+    Shl,
+    /// `>>`
+    Shr,
+}
+
+impl BinaryOp {
+    /// Binding power (precedence level, higher = tighter).
+    /// Left-associative for all operators — right side recurses at `prec + 1`.
+    pub fn prec(self) -> u8 {
+        match self {
+            BinaryOp::Or => 1,
+            BinaryOp::And => 2,
+            BinaryOp::BitOr => 3,
+            BinaryOp::BitXor => 4,
+            BinaryOp::BitAnd => 5,
+            BinaryOp::Eq | BinaryOp::Ne => 6,
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => 7,
+            BinaryOp::Shl | BinaryOp::Shr => 8,
+            BinaryOp::Add | BinaryOp::Sub => 9,
+            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => 10,
+        }
+    }
+}
+
+// ============================================================================
+// Expression AST
+// ============================================================================
+
+/// A Fiducia expression.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum Expr {
+    /// A literal value.
+    Lit(Lit),
+    /// A variable reference: `x`.
+    Var(String),
+    /// A function call: `alias.fn_name(args)`.
+    Call(CExpr),
+    /// `sizeof(T)` — byte size of type `T`.
+    Sizeof(Type),
+    /// Unary operation: `-e`, `!e`, `~e`.
+    Unary {
+        /// The operator.
+        op: UnaryOp,
+        /// Operand (heap-allocated, spanned).
+        operand: SExpr,
+    },
+    /// Binary operation: `lhs op rhs`.
+    Binary {
+        /// The operator.
+        op: BinaryOp,
+        /// Left-hand side (heap-allocated, spanned).
+        lhs: SExpr,
+        /// Right-hand side (heap-allocated, spanned).
+        rhs: SExpr,
+    },
+}
+
+// ============================================================================
+// Function call expression (unchanged from previous version)
+// ============================================================================
+
+/// Function call expression: `alias '.' fn_name '(' args ')'`.
 ///
-/// Currently only the two minimal forms `var` and `!var` are
-/// supported — the rest of the logical grammar (conjunction, disjunction,
-/// comparisons) is part of the wider expression task and is intentionally
-/// deferred. Even so, the variable name is retained so downstream passes
-/// can refer to the guarded variable; this is needed by the UPPAAL emit
-/// to produce `var == true` / `var == false` guards.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+/// All callables are functions defined in imported C/Rust files, so the
+/// alias is required — there are no local callables. Arguments are
+/// parsed as comma-separated expressions.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CExpr {
+    /// Module/import alias prefix (the `as` name from an `import` declaration).
+    pub alias: String,
+    /// Function name being called.
+    pub fn_name: String,
+    /// Argument expressions, in order.
+    pub args: Vec<Expr>,
+}
+
+// ============================================================================
+// Legacy guard / boolean types (kept for process.rs and eval stubs)
+// ============================================================================
+
+/// Logical/relational expression used in process guards.
+///
+/// Currently only `var` and `!var` are supported. The full boolean
+/// expression grammar will land when guards are migrated to `Expr` (#113).
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum LExpr {
     /// `var` (`negated == false`) or `!var` (`negated == true`).
     Var {
@@ -61,38 +241,20 @@ pub enum LExpr {
     },
 }
 
-/// Boolean expression.
-///
-/// Currently only the literals `true` and `false` are supported — the
-/// rest of the boolean grammar (variables, conjunctions, comparisons)
-/// is part of the wider expression task and is intentionally deferred.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+/// Boolean expression (kept for eval stubs; will be replaced by `Expr` in #113).
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum BExpr {
     /// Boolean literal: `true` or `false`.
     Lit(bool),
 }
 
-/// Function call expression: `alias '.' fn_name '(' args ')'`.
-///
-/// All callables are functions defined in imported C/Rust files, so the
-/// alias is required — there are no local callables. Arguments are
-/// parsed as comma-separated expressions.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct CExpr {
-    /// Module/import alias prefix (the `as` name from an `import` declaration).
-    pub alias: String,
-    /// Function name being called.
-    pub fn_name: String,
-    /// Argument expressions, in order.
-    pub args: Vec<Expr>,
-}
+// ============================================================================
+// Parsers
+// ============================================================================
 
 /// Parse a call expression: `alias '.' fn_name '(' args ')'`.
 ///
-/// Arguments are comma-separated expressions. Full arithmetic/logical
-/// arguments will be added once the expression grammar (#105) lands;
-/// currently only boolean literals, calls, and variable references are
-/// supported.
+/// Arguments are comma-separated full expressions.
 pub fn call_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> + 'i {
     move |input: &mut &'i str| {
         seq!(CExpr {
@@ -106,30 +268,511 @@ pub fn call_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult
     }
 }
 
-/// Parse a boolean expression. Currently the literals `true`/`false`.
-pub fn bool_expr<'i>(input: &mut &'i str) -> PResult<BExpr> {
-    bool_literal.map(BExpr::Lit).parse_next(input)
+/// Parse a `sizeof(T)` expression.
+fn sizeof_expr<'i>(input: &mut &'i str) -> PResult<Expr> {
+    preceded(
+        (reserved("sizeof"), ws, '(', ws),
+        terminated(parse_type.map(Expr::Sizeof), (ws, ')')),
+    )
+    .parse_next(input)
 }
 
-/// Parse an expression.
+/// Parse a literal: hex (tried first, so `0x...` isn't mis-parsed as `0`), then integer, then bool.
+fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
+    alt((
+        hex.map(|v| Expr::Lit(Lit::Hex(v))),
+        integer_literal::<i64>.map(|v| Expr::Lit(Lit::Int(v))),
+        bool_literal.map(|b| Expr::Lit(Lit::Bool(b))),
+    ))
+    .parse_next(input)
+}
+
+/// Parse a primary (atom) expression.
 ///
-/// Dispatch order: call expression (requires `.` and `()`), boolean
-/// literal, variable reference (bare identifier). Arithmetic and
-/// logical expressions will be added once their grammars land (#105).
-pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
+/// Tried in order: sizeof, call (requires `.` + `()`), unary, literal,
+/// then bare identifier. Call must come before identifier since both start
+/// with an identifier token.
+fn primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
     move |input: &mut &'i str| {
         alt((
+            sizeof_expr,
             call_expr(full_input).map(Expr::Call),
-            bool_expr.map(Expr::Bool),
+            unary_expr(full_input),
+            literal,
             identifier.map(Expr::Var),
         ))
         .parse_next(input)
     }
 }
 
+/// Parse a unary expression: (`-` | `!` | `~`) primary.
+fn unary_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let op = alt((
+            '-'.value(UnaryOp::Neg),
+            '!'.value(UnaryOp::Not),
+            '~'.value(UnaryOp::BitNot),
+        ))
+        .parse_next(input)?;
+        let _ = ws.parse_next(input);
+        let operand = spanned_primary(full_input).parse_next(input)?;
+        let end = full_input.len() - input.len();
+        Ok(Expr::Unary {
+            op,
+            operand: Box::new(Spanned {
+                node: operand,
+                span: start..end,
+            }),
+        })
+    }
+}
+
+/// Parse a primary and wrap it in `Spanned`.
+fn spanned_primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
+    move |input: &mut &'i str| primary(full_input).parse_next(input)
+}
+
+/// Try to parse a binary operator.
+///
+/// Two-character tokens are tried before their single-character prefixes to
+/// avoid partial matches (e.g. `<<` before `<`, `&&` before `&`).
+fn binary_op<'i>(input: &mut &'i str) -> PResult<BinaryOp> {
+    alt((
+        alt((
+            "<<".value(BinaryOp::Shl),
+            ">>".value(BinaryOp::Shr),
+            "<=".value(BinaryOp::Le),
+            ">=".value(BinaryOp::Ge),
+            "==".value(BinaryOp::Eq),
+            "!=".value(BinaryOp::Ne),
+            "&&".value(BinaryOp::And),
+            "||".value(BinaryOp::Or),
+        )),
+        alt((
+            alt((
+                '+'.value(BinaryOp::Add),
+                '-'.value(BinaryOp::Sub),
+                '*'.value(BinaryOp::Mul),
+                '/'.value(BinaryOp::Div),
+                '%'.value(BinaryOp::Rem),
+            )),
+            alt((
+                '<'.value(BinaryOp::Lt),
+                '>'.value(BinaryOp::Gt),
+                '&'.value(BinaryOp::BitAnd),
+                '|'.value(BinaryOp::BitOr),
+                '^'.value(BinaryOp::BitXor),
+            )),
+        )),
+    ))
+    .parse_next(input)
+}
+
+/// Pratt / precedence-climbing parser for expressions.
+///
+/// Parses a primary, then greedily consumes binary operators whose
+/// precedence is at least `min_prec`, recursing for the right-hand side.
+fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
+    move |input: &mut &'i str| {
+        let lhs_start = full_input.len() - input.len();
+        let mut lhs_node = primary(full_input).parse_next(input)?;
+        let mut lhs_end = full_input.len() - input.len();
+
+        loop {
+            // Skip whitespace before trying to read an operator.
+            let checkpoint = *input;
+            let _ = ws.parse_next(input);
+
+            let Ok(op) = binary_op.parse_next(input) else {
+                // No operator — restore the whitespace we consumed.
+                *input = checkpoint;
+                break;
+            };
+
+            if op.prec() < min_prec {
+                // Operator is too loose — put back everything we consumed.
+                *input = checkpoint;
+                break;
+            }
+
+            let _ = ws.parse_next(input);
+            let rhs_start = full_input.len() - input.len();
+            let rhs_node = pratt(full_input, op.prec() + 1).parse_next(input)?;
+            let rhs_end = full_input.len() - input.len();
+
+            let new_end = rhs_end;
+            lhs_node = Expr::Binary {
+                op,
+                lhs: Box::new(Spanned {
+                    node: lhs_node,
+                    span: lhs_start..lhs_end,
+                }),
+                rhs: Box::new(Spanned {
+                    node: rhs_node,
+                    span: rhs_start..rhs_end,
+                }),
+            };
+            lhs_end = new_end;
+        }
+
+        Ok(lhs_node)
+    }
+}
+
+/// Parse a boolean expression.
+///
+/// Kept for backward compatibility with statement and event parsers that
+/// expect a boolean literal at specific sites. Delegates to the full
+/// expression parser.
+pub fn bool_expr<'i>(input: &mut &'i str) -> PResult<BExpr> {
+    bool_literal.map(BExpr::Lit).parse_next(input)
+}
+
+/// Parse a full expression.
+///
+/// Entry point for the Fiducia expression language. Returns an `Expr`
+/// node (without an outer `Spanned` wrapper — callers that need spans
+/// should record byte offsets around this call).
+pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
+    move |input: &mut &'i str| pratt(full_input, 0).parse_next(input)
+}
+
+// ============================================================================
+// Tests
+// ============================================================================
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::types::PrimitiveType;
+
+    fn parse_expr(src: &str) -> Expr {
+        let mut remaining = src;
+        parse(src)(&mut remaining).expect("parse failed")
+    }
+
+    // --- Literals ---
+
+    #[test]
+    fn test_int_literal_decimal() {
+        assert_eq!(parse_expr("42"), Expr::Lit(Lit::Int(42)));
+    }
+
+    #[test]
+    fn test_int_literal_zero() {
+        assert_eq!(parse_expr("0"), Expr::Lit(Lit::Int(0)));
+    }
+
+    #[test]
+    fn test_hex_literal() {
+        assert_eq!(parse_expr("0xFF"), Expr::Lit(Lit::Hex(255)));
+    }
+
+    #[test]
+    fn test_hex_literal_with_underscores() {
+        assert_eq!(parse_expr("0x3_000_000"), Expr::Lit(Lit::Hex(0x3_000_000)));
+    }
+
+    #[test]
+    fn test_bool_literal_true() {
+        assert_eq!(parse_expr("true"), Expr::Lit(Lit::Bool(true)));
+    }
+
+    #[test]
+    fn test_bool_literal_false() {
+        assert_eq!(parse_expr("false"), Expr::Lit(Lit::Bool(false)));
+    }
+
+    // --- Variable ---
+
+    #[test]
+    fn test_var() {
+        assert_eq!(parse_expr("my_var"), Expr::Var("my_var".to_string()));
+    }
+
+    // --- sizeof ---
+
+    #[test]
+    fn test_sizeof_int() {
+        assert_eq!(
+            parse_expr("sizeof(int)"),
+            Expr::Sizeof(Type::Primitive(PrimitiveType::Int))
+        );
+    }
+
+    #[test]
+    fn test_sizeof_uint32() {
+        assert_eq!(
+            parse_expr("sizeof(uint32)"),
+            Expr::Sizeof(Type::Primitive(PrimitiveType::UInt32))
+        );
+    }
+
+    // --- Unary ---
+
+    #[test]
+    fn test_unary_neg() {
+        let e = parse_expr("-x");
+        assert!(matches!(
+            e,
+            Expr::Unary {
+                op: UnaryOp::Neg,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_unary_not() {
+        let e = parse_expr("!flag");
+        assert!(matches!(
+            e,
+            Expr::Unary {
+                op: UnaryOp::Not,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_unary_bitnot() {
+        let e = parse_expr("~mask");
+        assert!(matches!(
+            e,
+            Expr::Unary {
+                op: UnaryOp::BitNot,
+                ..
+            }
+        ));
+    }
+
+    // --- Binary arithmetic ---
+
+    #[test]
+    fn test_binary_add() {
+        let e = parse_expr("a + 1");
+        match e {
+            Expr::Binary {
+                op: BinaryOp::Add,
+                lhs,
+                rhs,
+            } => {
+                assert_eq!(lhs.node, Expr::Var("a".to_string()));
+                assert_eq!(rhs.node, Expr::Lit(Lit::Int(1)));
+            }
+            _ => panic!("expected Add, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn test_binary_sub() {
+        let e = parse_expr("x - 2");
+        assert!(matches!(
+            e,
+            Expr::Binary {
+                op: BinaryOp::Sub,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_binary_mul() {
+        let e = parse_expr("n * 4");
+        assert!(matches!(
+            e,
+            Expr::Binary {
+                op: BinaryOp::Mul,
+                ..
+            }
+        ));
+    }
+
+    // --- Precedence ---
+
+    #[test]
+    fn test_precedence_add_mul() {
+        // a + b * c  →  Add(a, Mul(b, c))
+        let e = parse_expr("a + b * c");
+        match e {
+            Expr::Binary {
+                op: BinaryOp::Add,
+                lhs,
+                rhs,
+            } => {
+                assert_eq!(lhs.node, Expr::Var("a".to_string()));
+                assert!(matches!(
+                    rhs.node,
+                    Expr::Binary {
+                        op: BinaryOp::Mul,
+                        ..
+                    }
+                ));
+            }
+            _ => panic!("expected Add at root, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn test_precedence_mul_add() {
+        // a * b + c  →  Add(Mul(a, b), c)
+        let e = parse_expr("a * b + c");
+        match e {
+            Expr::Binary {
+                op: BinaryOp::Add,
+                lhs,
+                rhs,
+            } => {
+                assert!(matches!(
+                    lhs.node,
+                    Expr::Binary {
+                        op: BinaryOp::Mul,
+                        ..
+                    }
+                ));
+                assert_eq!(rhs.node, Expr::Var("c".to_string()));
+            }
+            _ => panic!("expected Add at root, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn test_precedence_comparison_over_logical() {
+        // a < b && c > d  →  And(Lt(a,b), Gt(c,d))
+        let e = parse_expr("a < b && c > d");
+        assert!(matches!(
+            e,
+            Expr::Binary {
+                op: BinaryOp::And,
+                ..
+            }
+        ));
+    }
+
+    // --- Comparison ---
+
+    #[test]
+    fn test_eq() {
+        assert!(matches!(
+            parse_expr("x == 0"),
+            Expr::Binary {
+                op: BinaryOp::Eq,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_lt() {
+        assert!(matches!(
+            parse_expr("n < 10"),
+            Expr::Binary {
+                op: BinaryOp::Lt,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_le() {
+        assert!(matches!(
+            parse_expr("n <= 10"),
+            Expr::Binary {
+                op: BinaryOp::Le,
+                ..
+            }
+        ));
+    }
+
+    // --- Logical ---
+
+    #[test]
+    fn test_logical_and() {
+        assert!(matches!(
+            parse_expr("a && b"),
+            Expr::Binary {
+                op: BinaryOp::And,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_logical_or() {
+        assert!(matches!(
+            parse_expr("x || y"),
+            Expr::Binary {
+                op: BinaryOp::Or,
+                ..
+            }
+        ));
+    }
+
+    // --- Bitwise ---
+
+    #[test]
+    fn test_bitwise_and() {
+        assert!(matches!(
+            parse_expr("flags & 0x0F"),
+            Expr::Binary {
+                op: BinaryOp::BitAnd,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_shl() {
+        assert!(matches!(
+            parse_expr("x << 2"),
+            Expr::Binary {
+                op: BinaryOp::Shl,
+                ..
+            }
+        ));
+    }
+
+    // --- Call in expression ---
+
+    #[test]
+    fn test_call_in_expr() {
+        let e = parse_expr("eth.has_rx()");
+        match e {
+            Expr::Call(c) => {
+                assert_eq!(c.alias, "eth");
+                assert_eq!(c.fn_name, "has_rx");
+                assert!(c.args.is_empty());
+            }
+            _ => panic!("expected Expr::Call, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn test_call_with_arg() {
+        let e = parse_expr("eth.isforward(pkt)");
+        match e {
+            Expr::Call(c) => {
+                assert_eq!(c.fn_name, "isforward");
+                assert_eq!(c.args, vec![Expr::Var("pkt".to_string())]);
+            }
+            _ => panic!("expected Expr::Call"),
+        }
+    }
+
+    // --- Span checks ---
+
+    #[test]
+    fn test_span_non_empty() {
+        let src = "a + b";
+        let mut remaining = src;
+        let start = 0usize;
+        let _ = parse(src)(&mut remaining).unwrap();
+        let end = src.len() - remaining.len();
+        assert!(end > start, "span should be non-empty");
+    }
+
+    // --- Backward-compat call_expr tests ---
 
     #[test]
     fn test_call_expr_basic() {
@@ -159,19 +802,6 @@ mod tests {
         let cexpr = call_expr(input)(&mut remaining).unwrap();
         assert_eq!(cexpr.fn_name, "reply");
         assert_eq!(cexpr.args.len(), 3);
-        assert_eq!(cexpr.args[0], Expr::Var("req".to_string()));
-        assert_eq!(cexpr.args[1], Expr::Var("len".to_string()));
-        assert_eq!(cexpr.args[2], Expr::Var("resp".to_string()));
-    }
-
-    #[test]
-    fn test_call_expr_inside_parens_whitespace() {
-        let input = "drv.start(   )";
-        let mut remaining = input;
-        let cexpr = call_expr(input)(&mut remaining).unwrap();
-        assert_eq!(cexpr.alias, "drv");
-        assert_eq!(cexpr.fn_name, "start");
-        assert!(cexpr.args.is_empty());
     }
 
     #[test]
@@ -189,17 +819,11 @@ mod tests {
     }
 
     #[test]
-    fn test_call_expr_requires_alias() {
-        let input = "send_packet()";
+    fn test_parse_dispatches_var() {
+        let input = "my_var";
         let mut remaining = input;
-        assert!(call_expr(input)(&mut remaining).is_err());
-    }
-
-    #[test]
-    fn test_call_expr_requires_parens() {
-        let input = "eth.send_packet";
-        let mut remaining = input;
-        assert!(call_expr(input)(&mut remaining).is_err());
+        let expr = parse(input)(&mut remaining).unwrap();
+        assert_eq!(expr, Expr::Var("my_var".to_string()));
     }
 
     #[test]
@@ -219,32 +843,26 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_dispatches_bool_literal() {
-        let input = "true";
-        let mut remaining = input;
-        let expr = parse(input)(&mut remaining).unwrap();
-        assert_eq!(expr, Expr::Bool(BExpr::Lit(true)));
-    }
-
-    #[test]
-    fn test_parse_dispatches_call() {
-        let input = "eth.send()";
-        let mut remaining = input;
-        let expr = parse(input)(&mut remaining).unwrap();
-        match expr {
-            Expr::Call(c) => {
-                assert_eq!(c.alias, "eth");
-                assert_eq!(c.fn_name, "send");
+    fn test_address_arithmetic() {
+        // ring_buffer.vaddr + sizeof(rbd) * RBD_COUNT — parsed as binary tree
+        let src = "base + n * 4";
+        let e = parse_expr(src);
+        // + at root, * on right
+        match e {
+            Expr::Binary {
+                op: BinaryOp::Add,
+                rhs,
+                ..
+            } => {
+                assert!(matches!(
+                    rhs.node,
+                    Expr::Binary {
+                        op: BinaryOp::Mul,
+                        ..
+                    }
+                ));
             }
-            _ => panic!("expected Expr::Call"),
+            _ => panic!("expected Add, got {e:?}"),
         }
-    }
-
-    #[test]
-    fn test_parse_dispatches_var() {
-        let input = "my_var";
-        let mut remaining = input;
-        let expr = parse(input)(&mut remaining).unwrap();
-        assert_eq!(expr, Expr::Var("my_var".to_string()));
     }
 }

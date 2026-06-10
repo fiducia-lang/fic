@@ -26,16 +26,19 @@ fic --version
 
 See [CHEATSHEET.md](CHEATSHEET.md) for a full command reference.
 
-#### `fire` — build and run
+#### `fire` — build, run, and verify
 
-`fire` reads a `project.toml` manifest, compiles the project to a Microkit bootable image via `fic`, and launches it in QEMU (or stubs out hardware deployment):
+`fire` reads a `project.toml` manifest and dispatches to a subcommand:
 
 ```bash
 # Build and run the data-diode demo in QEMU
-fire demo/datadiode/
+fire run demo/datadiode/
 
 # Build only (no QEMU launch)
-fire --build-only demo/datadiode/
+fire run --build-only demo/datadiode/
+
+# Emit UPPAAL model and verify with verifyta
+fire verify demo/datadiode/
 ```
 
 A minimal `project.toml`:
@@ -85,17 +88,16 @@ fic path/to/project/ --emit=ir -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
-# Emit a UPPAAL timed-automata model + companion query file and verify
-fic path/to/project/ --emit=uppaal -o path/to/project/system.xml
-verifyta path/to/project/system.xml path/to/project/system.q
+# Emit a UPPAAL timed-automata model + companion query file
+fic path/to/project/ --emit=xta
+
+# Emit and verify in one step (requires verifyta on PATH or $VERIFYTA)
+fire verify path/to/project/
 
 # Worked example — the Dining Philosophers (CSP §2.5). The symmetric
-# variant deadlocks (verifyta exhibits the trace); Hoare's right-handed
-# fix is deadlock-free.
-fic tests/uppaal/philosophers --emit=uppaal -o /tmp/phil.xml
-verifyta /tmp/phil.xml /tmp/phil.q
-fic tests/uppaal/philosophers-asymmetric --emit=uppaal -o /tmp/asym.xml
-verifyta /tmp/asym.xml /tmp/asym.q
+# variant deadlocks; Hoare's right-handed fix is deadlock-free.
+fic tests/uppaal/philosophers --emit=xta -o /tmp/phil.xml
+fic tests/uppaal/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
 
 # Generate a bootable Microkit image (not yet implemented)
 fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img

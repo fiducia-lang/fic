@@ -20,22 +20,38 @@ mv fic ~/.local/bin/
 fic --version
 ```
 
-## `fire` — Build and Run
+## `fire` — Build, Run, and Verify
 
-`fire` reads a `project.toml` manifest, compiles via `fic --emit=img`, and launches the result in QEMU.
+`fire` reads a `project.toml` manifest and dispatches to one of two subcommands.
+
+### `fire run` — build and launch
 
 ```bash
 # Build and run in QEMU (requires MICROKIT_SDK, GCC, LD, qemu-system-aarch64)
-fire demo/datadiode/
+fire run demo/datadiode/
 
 # Build only — produce the .img without launching QEMU
-fire --build-only demo/datadiode/
+fire run --build-only demo/datadiode/
 
 # Override the output image path
-fire --output /tmp/my.img demo/datadiode/
+fire run -o /tmp/my.img demo/datadiode/
+```
 
+### `fire verify` — emit UPPAAL model and run verifyta
+
+```bash
+# Emit XTA model + query file, then run verifyta and print per-query results
+fire verify demo/datadiode/
+
+# Use a custom query file instead of the generated one
+fire verify demo/datadiode/ -q path/to/custom.q
+```
+
+```bash
 # Help & version
 fire --help
+fire run --help
+fire verify --help
 fire --version
 ```
 
@@ -68,11 +84,12 @@ args = [
 
 ### Environment variables
 
-| Variable   | Description |
-|------------|-------------|
-| `FIRE_FIC` | Override the path to the `fic` binary |
-
-All `fic` environment variables (`MICROKIT_SDK`, `GCC`, `LD`) are also required.
+| Variable       | Subcommand | Description |
+|----------------|------------|-------------|
+| `FIRE_FIC`     | both       | Override the path to the `fic` binary |
+| `MICROKIT_SDK` | `run`      | Path to the Microkit SDK (required by fic) |
+| `GCC` / `LD`   | `run`      | AArch64 cross-compiler/linker binaries |
+| `VERIFYTA`     | `verify`   | Path to the `verifyta` binary (falls back to PATH) |
 
 ## Language Reference
 
@@ -117,20 +134,22 @@ fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
 # Emit a UPPAAL timed-automata model (.xml) plus a sibling query
-# file (.q) — deadlock-freedom + per-PD reachability/fairness — then
-# verify with verifyta:
-fic path/to/project/ --emit=uppaal -o path/to/project/system.xml
-verifyta path/to/project/system.xml path/to/project/system.q
+# file (.q) — deadlock-freedom + per-PD reachability/liveness
+fic path/to/project/ --emit=xta
+
+# Emit and verify in one step (requires verifyta on PATH or $VERIFYTA):
+fire verify path/to/project/
+
+# Use a custom query file:
+fire verify path/to/project/ -q path/to/custom.q
 
 # Worked example — the Dining Philosophers (Hoare CSP §2.5).
 #   tests/uppaal/philosophers/             — symmetric; deadlocks (canonical)
 #   tests/uppaal/philosophers-asymmetric/  — Hoare's right-handed fix; deadlock-free
 # Each fixture ships its own expected.{xml,q} snapshots, so you can
 # read a known-good UPPAAL model without first running the tool.
-fic tests/uppaal/philosophers --emit=uppaal -o /tmp/phil.xml
-verifyta /tmp/phil.xml /tmp/phil.q     # `A[] not deadlock` NOT satisfied
-fic tests/uppaal/philosophers-asymmetric --emit=uppaal -o /tmp/asym.xml
-verifyta /tmp/asym.xml /tmp/asym.q     # `A[] not deadlock` satisfied
+fic tests/uppaal/philosophers --emit=xta -o /tmp/phil.xml
+fic tests/uppaal/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
 
 # Generate a bootable Microkit image (not yet implemented)
 fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img

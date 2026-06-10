@@ -32,7 +32,7 @@
 //! assert_eq!(sdf.channels.len(), 1);
 //! ```
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::{
@@ -296,17 +296,27 @@ fn lower_mapping_setvars(
 }
 
 /// Drop mapping-derived setvar candidates whose symbol does not exist in the
-/// PD's compiled ELF.
+/// PD's compiled ELF, located via `search_paths`.
 ///
 /// Channel-ID setvars (`SysSetVarKind::Id`) are kept unconditionally — they
 /// are required by the generated event-dispatch code, so a missing symbol
 /// there should still fail loudly in `microkit_tool::build`.
 pub fn prune_missing_setvars(
     system_description: &mut SystemDescription,
-    build_dir: &Path,
+    search_paths: &[PathBuf],
 ) -> Result<(), String> {
     for pd in &mut system_description.protection_domains {
-        let elf_path = build_dir.join(format!("{}.elf", pd.name));
+        let elf_path = search_paths
+            .iter()
+            .map(|p| p.join(&pd.program_image))
+            .find(|p| p.exists())
+            .ok_or_else(|| {
+                format!(
+                    "program image '{}' for PD '{}' not found in search paths",
+                    pd.program_image.display(),
+                    pd.name
+                )
+            })?;
         let elf = ElfFile::from_path(&elf_path)?;
         pd.setvars.retain(|sv| {
             matches!(sv.kind, SysSetVarKind::Id { .. }) || elf.find_symbol(&sv.symbol).is_ok()

@@ -419,6 +419,7 @@ dependencies = [
  "clap",
  "serde",
  "toml",
+ "which",
 ]
 
 [[package]]

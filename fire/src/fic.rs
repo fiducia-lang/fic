@@ -64,3 +64,30 @@ pub fn invoke_fic(
     }
     Ok(())
 }
+
+/// Invoke `fic --emit=xta` and wait for it to finish.
+///
+/// Emits a UPPAAL XTA model and companion `.q` query file to `out_xml`.
+/// Inherits stdout/stderr. Returns an error if `fic` exits non-zero.
+pub fn invoke_fic_xta(fic: &Path, src: &Path, out_xml: &Path) -> Result<()> {
+    let status = Command::new(fic)
+        .args([
+            src.to_str().context("src path is not valid UTF-8")?,
+            "--emit=xta",
+            "--output",
+            out_xml.to_str().context("output path is not valid UTF-8")?,
+        ])
+        .status()
+        .with_context(|| {
+            format!(
+                "failed to launch fic ({}) — is it installed? \
+                 Set $FIRE_FIC or run `cargo install --path fic`",
+                fic.display()
+            )
+        })?;
+
+    if !status.success() {
+        bail!("fic exited with {status}");
+    }
+    Ok(())
+}

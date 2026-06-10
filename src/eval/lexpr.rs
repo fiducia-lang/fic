@@ -1,3 +1,3 @@
-//! Evaluation rules for logical/relational expressions ([`crate::parser::expr::LExpr`]).
+//! Evaluation rules for logical/relational expressions.
 
-// TODO: implement logical expression evaluator
+// TODO (#111): implement logical expression evaluator

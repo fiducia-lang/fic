@@ -187,8 +187,7 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
 ///   (paper §4.1 Wf1). Recover the pattern by binding then guarding:
 ///   `c?msg -> [msg == ACK] handle_ack -> ... [] [msg == NACK] ...`.
 /// - **Send payload excludes `CExpr`.** `e` may be a literal, variable,
-///   arithmetic ([`AExpr`](super::expr::AExpr)) or logical
-///   ([`LExpr`](super::expr::LExpr)) expression — but never a call
+///   arithmetic or boolean [`Expr`](super::expr::Expr) — but never a call
 ///   ([`CExpr`](super::expr::CExpr)). External calls belong inside
 ///   computation events, keeping channel events as pure communication
 ///   atoms in the LTS. Bind in a computation event first, then send

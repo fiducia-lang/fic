@@ -71,9 +71,7 @@
 //!
 //! Argument lists for process invocations and computation event
 //! references are currently restricted to identifiers (and integer
-//! literals for IRQ-style channel events). Guard expressions are
-//! restricted to `var` or `!var`. These will broaden when the full
-//! expression grammar (#105) lands.
+//! literals for IRQ-style channel events).
 
 use serde::Serialize;
 use winnow::combinator::{
@@ -88,7 +86,7 @@ use crate::parser::typed_param;
 use super::event::{self, Event};
 #[cfg(test)]
 use super::event::{CommEvent, CommKind, IrqKind};
-use super::expr::LExpr;
+use super::expr::{parse as parse_expr, Expr};
 use super::lexer::{identifier, keyword, reserved, symbol, ws, PResult};
 use super::statement::{var_decl, VarDecl};
 use super::types::Type;
@@ -131,7 +129,7 @@ pub enum Process {
         default: Option<Box<Process>>,
     },
     /// `[guard] ρ` — guarded process.
-    Guard(LExpr, Box<Process>),
+    Guard(Expr, Box<Process>),
     /// `Name(args)?` — reference to another process, by name.
     ProcessRef {
         /// Target name.
@@ -247,26 +245,6 @@ fn param_list<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
     .parse_next(input)
 }
 
-/// Parse a guard expression: `ident` or `'!' ident`.
-///
-/// Retains the identifier and the negation flag so downstream passes
-/// (notably the UPPAAL emit) can lower `[var]` / `[!var]` to a real
-/// boolean guard. The wider logical-expression grammar (conjunctions,
-/// comparisons) lands with #105.
-fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
-    alt((
-        preceded(('!', ws), identifier).map(|name| LExpr::Var {
-            name: name.to_string(),
-            negated: true,
-        }),
-        identifier.map(|name| LExpr::Var {
-            name: name.to_string(),
-            negated: false,
-        }),
-    ))
-    .parse_next(input)
-}
-
 // ---------------------------------------------------------------------------
 // Process expression parsers, top-down by precedence.
 //
@@ -276,7 +254,7 @@ fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
 //     process_choice   → process_guarded ('[]' process_guarded)*
 //                        ('default' process_guarded)?                (Choice with optional default;
 //                                                                     all branches must be prefix-led)
-//     process_guarded  → ('[' lexpr ']')? process_prefix             (Guard)
+//     process_guarded  → ('[' expr ']')? process_prefix              (Guard)
 //     process_prefix   → event '->' process_prefix                   (Prefix, right-associative)
 //                      | process_atom                                (fall through)
 //     process_atom     → 'Skip' | 'Div' | '(' process ')'
@@ -399,12 +377,12 @@ fn is_valid_choice_branch(p: &Process) -> bool {
     }
 }
 
-/// Parse a guarded expression: `('[' guard_expr ']')? prefix`.
+/// Parse a guarded process: `('[' expr ']')? prefix`.
 fn guard<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         alt((
             seq!(Process::Guard(
-                delimited((ws, '[', ws), guard_expr, (ws, ']')),
+                delimited((ws, '[', ws), parse_expr(full_input), (ws, ']')),
                 prefixed(full_input).map(Box::new),
             )),
             prefixed(full_input),

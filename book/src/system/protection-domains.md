@@ -17,7 +17,7 @@ Each `ProtectionDomain` listed in a `.fis` system file pairs with one
 ## Fields
 
 - **Name** — `snake_case` identifier. The matching `<name>.fi` file holds
-  the PD's mappings, constructor block, events, and processes.
+  the PD's mappings, events, and processes.
 - **Priority** — required, range `0..=254`. Out-of-range values are
   rejected with a parse-time error. Higher numbers run first under the
   Microkit fixed-priority scheduler.

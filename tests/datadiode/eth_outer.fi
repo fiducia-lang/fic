@@ -1,23 +1,16 @@
 // eth_outer PD implementation
 import "eth.c" as eth;
 
-Low Mapping ring_buffer_outer(ring_buffer_outer, 0x3_000_000, "rw");
-Low Mapping packet_buffer_outer(packet_buffer_outer, 0x2_400_000, "rw", true);
+// Mapping names drive the auto-emitted setvar symbols:
+// <mapping>_vaddr / <mapping>_paddr / <mapping>_size, patched into the
+// PD's ELF by the Microkit loader when the symbol is declared in C.
+Low Mapping ring_buffer(ring_buffer_outer, 0x3_000_000, "rw");
+Low Mapping packet_buffer(packet_buffer_outer, 0x2_400_000, "rw", true);
 Low Mapping eth0(eth0, 0x2_000_000, "rw");
 High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
 
-Low Mapping eth_outer_output(eth_outer_output, 0x3_600_000, "rw");
-Low Mapping eth_outer_input(eth_outer_input, 0x3_a00_000, "rw");
-
-(): {
-    ring_buffer_vaddr = ring_buffer_outer.vaddr;
-    packet_buffer_vaddr = packet_buffer_outer.vaddr;
-    output_buffer_vaddr = eth_outer_output.vaddr;
-    input_buffer_vaddr = eth_outer_input.vaddr;
-
-    ring_buffer_paddr = ring_buffer_outer.paddr;
-    packet_buffer_paddr = packet_buffer_outer.paddr;
-}
+Low Mapping output_buffer(eth_outer_output, 0x3_600_000, "rw");
+Low Mapping input_buffer(eth_outer_input, 0x3_a00_000, "rw");
 
 // Bring the ethernet device up. Called once during PD init.
 evt setup_eth: eth.eth_setup();
@@ -32,3 +25,8 @@ evt send_frame.|pkt: int|: eth.send_frame();
 
 // Top-level IRQ entry point — called when the ethernet IRQ fires.
 evt handle_irq: eth.handle_eth();
+
+// Boot-time entrypoint — models Microkit's void init(void).
+proc init() {
+    setup_eth -> Skip;
+}

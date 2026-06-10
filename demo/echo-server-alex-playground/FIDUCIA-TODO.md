@@ -18,7 +18,8 @@ the gap.
 ## 1. Surface language extensions
 
 - [ ] `[lang]` **Handler block grammar in `.fi`.** Today every `.fi`
-  file ends with an init binding `(): { ... }` and delegates the
+  file binds mapping addresses via the auto-emitted setvar convention
+  (`<mapping>_vaddr` etc., #168) and delegates the
   handler body to imported C/Pancake. The CoreFi process language
   (`c!e`, `c?x`, `[b] ρ`, `ρ ⊓ ρ'`, `μX. ρ`, `;`, `√`) needs a
   surface form. Suggested grammar (used in this folder):

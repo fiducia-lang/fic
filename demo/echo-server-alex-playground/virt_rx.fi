@@ -12,20 +12,14 @@
 
 import "virt_rx.c" as impl;     // performance-critical buffer manipulation
 
-Low Mapping eth_rx_active_q(eth_rx_active_buf,  0x3_000_000, "rw");
-Low Mapping eth_rx_free_q  (eth_rx_free_buf,    0x3_001_000, "rw");
-Low Mapping virt_rx_active_q(virt_rx_active_buf, 0x3_002_000, "rw");
-Low Mapping virt_rx_free_q (virt_rx_free_buf,   0x3_003_000, "rw");
-Low Mapping packets        (packet_buffer,      0x4_000_000, "rw", true);
+Low Mapping eth_active(eth_rx_active_buf,  0x3_000_000, "rw");
+Low Mapping eth_free  (eth_rx_free_buf,    0x3_001_000, "rw");
+Low Mapping out_active(virt_rx_active_buf, 0x3_002_000, "rw");
+Low Mapping out_free (virt_rx_free_buf,   0x3_003_000, "rw");
+Low Mapping pkt        (packet_buffer,      0x4_000_000, "rw", true);
 
-// Init binding (current Fiducia syntax)
-(): {
-    eth_active_vaddr = eth_rx_active_q.vaddr;
-    eth_free_vaddr   = eth_rx_free_q.vaddr;
-    out_active_vaddr = virt_rx_active_q.vaddr;
-    out_free_vaddr   = virt_rx_free_q.vaddr;
-    pkt_vaddr        = packets.vaddr;
-}
+// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.),
+// patched by the Microkit loader when the symbol is declared in C.
 
 // *NEW* handler block — process term in CoreFi syntax.  Not parsed by
 // today's `fic`; FIDUCIA-TODO.md item §1 covers the grammar work.

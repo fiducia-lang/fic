@@ -8,19 +8,14 @@
 
 import "client.c" as impl;
 
-Low Mapping copy_active_q   (copy_active_buf,   0x3_000_000, "r" );
-Low Mapping copy_free_q     (copy_free_buf,     0x3_001_000, "rw");
-Low Mapping client_tx_q     (client_tx_buf,     0x3_002_000, "rw");
-Low Mapping virt_tx_done_q  (virt_tx_done_buf,  0x3_003_000, "rw");
-Low Mapping packets         (packet_buffer,     0x4_000_000, "rw", true);
+Low Mapping in_rx   (copy_active_buf,   0x3_000_000, "r" );
+Low Mapping rx_free     (copy_free_buf,     0x3_001_000, "rw");
+Low Mapping out_tx     (client_tx_buf,     0x3_002_000, "rw");
+Low Mapping tx_done  (virt_tx_done_buf,  0x3_003_000, "rw");
+Low Mapping pkt         (packet_buffer,     0x4_000_000, "rw", true);
 
-(): {
-    in_rx_vaddr      = copy_active_q.vaddr;
-    rx_free_vaddr    = copy_free_q.vaddr;
-    out_tx_vaddr     = client_tx_q.vaddr;
-    tx_done_vaddr    = virt_tx_done_q.vaddr;
-    pkt_vaddr        = packets.vaddr;
-}
+// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.),
+// patched by the Microkit loader when the symbol is declared in C.
 
 handler {
     loop {

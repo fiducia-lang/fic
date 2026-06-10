@@ -1,2 +1,1 @@
-// Minimal PD implementation — no mappings or events needed for WF2 test.
-(): {}
+// Minimal PD implementation — nothing needed for the WF2 test.

@@ -12,8 +12,8 @@ reserved but not yet parsed.
 
 > 🚧 *Initialiser syntax (`= expr`) is reserved but unparsed — see
 > [#105]. For now, initialise locals from inside the body, and globals
-> from the [Constructor block](constructor-block.md) or the imported
-> source's `init()` function.*
+> from the imported source's `init()` function (see
+> [Boot Initialisation](init-process.md)).*
 
 [#105]: https://github.com/fiducia-lang/fic/issues/105
 
@@ -23,7 +23,7 @@ Variables can appear in two positions inside a `.fi` file:
 
 - **Global** — at the top level of the file, alongside `Mapping` and
   `import` declarations. Globals are visible everywhere in the PD,
-  read/write inside event bodies and the constructor.
+  read/write inside event bodies.
 - **Local** — inside a computation [event body](event-blocks.md), between
   the `:` and `end`. Locals shadow globals of the same name. Their scope
   ends with the `end` of the enclosing event.

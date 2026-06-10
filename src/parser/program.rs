@@ -15,9 +15,7 @@
 //! mapping_decl ::= label? 'Mapping' ident '(' ident (',' hex)? ',' string (',' bool)? ')' ';'
 //! gvar         ::= ident ':' Type ';'            -- top-level global variable declaration
 //! constructor  ::= '()' ':' '{' assign* '}'
-//! assign       ::= ident '=' rhs ';'             -- constructor-block assignment
-//! rhs          ::= ident '.' ('vaddr'|'paddr'|'size')   -- MappingField -> SDF setvar
-//!                | <anything up to ';'>                  -- Opaque -> runtime init only
+//! assign       ::= ident '=' expr ';'            -- constructor-block assignment
 //! evt_decl     ::= 'evt' ident carriers? ':' stmt*
 //! proc_decl    ::= 'proc' UIdent '(' params? ')' '{' process_body '}'
 //! ```
@@ -34,7 +32,7 @@
 //! Mapping packet_buffer(packet_buffer_outer, "rw");
 //! (): {
 //!     rbd = ring_buffer.vaddr;
-//!     tbd = ring_buffer.vaddr + OFFSET; // Opaque — not a setvar
+//!     tbd = ring_buffer.vaddr + OFFSET; // runtime-only — not a setvar
 //! }
 //! "#;
 //!
@@ -51,10 +49,10 @@ use serde::Serialize;
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
-use winnow::token;
 
 use super::ast::Program;
 use super::event::CompEventDecl;
+use super::expr::{parse as parse_expr, Expr};
 use super::infoflow::{security_label, SecurityLabel};
 use super::lexer::keyword;
 use super::lexer::{
@@ -149,30 +147,6 @@ pub struct MappingDecl {
     pub span: Range<usize>,
 }
 
-/// Which field of a mapping is referenced in a constructor assignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum VarField {
-    /// Virtual base address of the mapping.
-    Vaddr,
-    /// Physical base address of the underlying memory region.
-    Paddr,
-    /// Size in bytes of the underlying memory region.
-    Size,
-}
-
-/// Right-hand side of a constructor assignment.
-#[derive(Debug, Clone, Serialize)]
-pub enum AssignRhs {
-    /// `mapping_name.vaddr` / `.paddr` / `.size` — lowered to a SDF `setvar`.
-    MappingField {
-        /// Name of the mapping being accessed.
-        mapping: String,
-        /// Which address/size field is referenced.
-        field: VarField,
-    },
-    /// Complex or unrecognised expression — parsed but not lowered.
-    Opaque,
-}
 
 /// One assignment inside the `(): { ... }` constructor block.
 ///
@@ -182,41 +156,23 @@ pub enum AssignRhs {
 ///
 /// ```text
 /// (): {
-///     varName = mapping.vaddr;
-///     varName = mapping.paddr;
-///     varName = mapping.size;
-///     varName = <expr>;        // opaque — arbitrary runtime expression
+///     ring_base  = ring_buf.vaddr;          // setvar — patched by Microkit loader
+///     ring_phys  = ring_buf.paddr;          // setvar
+///     ring_size  = ring_buf.size;           // setvar
+///     tbd        = ring_buf.vaddr + 0x400;  // runtime-only expression
 /// }
 /// ```
 ///
-/// Assignments whose right-hand side is exactly `mapping.field` (with no arithmetic)
-/// are lowered to SDF `setvar` entries — the Microkit loader patches the named ELF
-/// symbol before the PD starts, so the variable holds the correct address at `main()`.
-///
-/// | Field          | Value |
-/// |----------------|-------|
-/// | `mapping.vaddr` | virtual base address of the mapping |
-/// | `mapping.paddr` | physical base address of the underlying region |
-/// | `mapping.size`  | size in bytes of the underlying region |
-///
-/// Any expression beyond a bare field access (e.g. `buf.vaddr + offset`) is treated
-/// as **opaque** — it is not emitted as a `setvar` and must be handled by the PD's
-/// own initialisation code.
-///
-/// ```text
-/// (): {
-///     ring_base  = ring_buf.vaddr;              // setvar
-///     ring_phys  = ring_buf.paddr;              // setvar
-///     ring_size  = ring_buf.size;               // setvar
-///     tbd        = ring_buf.vaddr + 0x400;      // opaque — runtime only
-/// }
-/// ```
+/// Assignments whose right-hand side is `mapping.vaddr`, `mapping.paddr`, or
+/// `mapping.size` (bare field access, no arithmetic) are lowered to SDF `setvar`
+/// entries by the codegen pass. Any other expression is emitted as runtime-only
+/// initialisation code.
 #[derive(Debug, Clone, Serialize)]
 pub struct ConstructorAssign {
     /// ELF symbol name to patch.
     pub var: String,
     /// Right-hand side expression.
-    pub rhs: AssignRhs,
+    pub rhs: Expr,
     /// Byte span of this statement in the source.
     pub span: Range<usize>,
 }
@@ -295,43 +251,7 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 // Constructor Block Parser
 // ============================================================================
 
-/// Parse the field suffix of a mapping access: `.vaddr`, `.paddr`, or `.size`.
-fn var_field<'i>(input: &mut &'i str) -> PResult<VarField> {
-    preceded(
-        ('.', ws),
-        alt((
-            "vaddr".value(VarField::Vaddr),
-            "paddr".value(VarField::Paddr),
-            "size".value(VarField::Size),
-        )),
-    )
-    .parse_next(input)
-}
-
-/// Parse the RHS of a constructor assignment.
-///
-/// Classifies as `MappingField` only when the RHS is exactly `name.field`
-/// with nothing between the field and the terminating `;`. Any expression
-/// that continues beyond the field (e.g. `ring_buffer.vaddr + offset`) is
-/// classified as `Opaque` and consumed verbatim up to `;`.
-fn assign_rhs<'i>(input: &mut &'i str) -> PResult<AssignRhs> {
-    use winnow::combinator::{peek, terminated as term};
-    alt((
-        // MappingField only if followed immediately by optional ws then ';'
-        term(
-            seq!(AssignRhs::MappingField {
-                mapping: identifier.map(str::to_string),
-                field: var_field,
-            }),
-            (ws, peek(';')),
-        ),
-        // Opaque: consume until ';' (exclusive), ignore the content.
-        token::take_till(0.., |c| c == ';').value(AssignRhs::Opaque),
-    ))
-    .parse_next(input)
-}
-
-/// Parse one assignment statement: `var = rhs ;`
+/// Parse one assignment statement: `var = expr ;`
 fn constructor_assign<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<ConstructorAssign> + 'i {
@@ -340,7 +260,7 @@ fn constructor_assign<'i>(
         let (var, _, rhs) = (
             identifier,
             (ws, '=', ws),
-            cut_err(assign_rhs).context(StrContext::Label("assignment right-hand side")),
+            cut_err(parse_expr(full_input)).context(StrContext::Label("assignment right-hand side")),
         )
             .parse_next(input)?;
         cut_err((ws, ';'))
@@ -692,36 +612,34 @@ Mapping ring_buffer(mr1, 0x1000, "rw");
         assert_eq!(result.constructor[0].var, "rbd");
         assert!(matches!(
             &result.constructor[0].rhs,
-            AssignRhs::MappingField { mapping, field: VarField::Vaddr }
-            if mapping == "ring_buffer"
+            Expr::Field { expr, field }
+            if matches!(expr.node, Expr::Var(ref n) if n == "ring_buffer")
+                && field == "vaddr"
         ));
         assert!(matches!(
             &result.constructor[1].rhs,
-            AssignRhs::MappingField {
-                field: VarField::Size,
-                ..
-            }
+            Expr::Field { field, .. } if field == "size"
         ));
         assert!(matches!(
             &result.constructor[2].rhs,
-            AssignRhs::MappingField {
-                field: VarField::Paddr,
-                ..
-            }
+            Expr::Field { field, .. } if field == "paddr"
         ));
     }
 
     #[test]
-    fn test_parse_constructor_opaque_rhs() {
+    fn test_parse_constructor_arithmetic_rhs() {
         let input = r#"
 Mapping ring_buffer(mr1, 0x1000, "rw");
 (): {
-    tbd = ring_buffer.vaddr + (sizeof(struct rbd) * RBD_COUNT);
+    tbd = ring_buffer.vaddr + 0x400;
 }
 "#;
         let result = parse(input).unwrap();
         assert_eq!(result.constructor.len(), 1);
-        assert!(matches!(&result.constructor[0].rhs, AssignRhs::Opaque));
+        assert!(matches!(
+            &result.constructor[0].rhs,
+            Expr::Binary { op: crate::parser::expr::BinaryOp::Add, .. }
+        ));
     }
 
     #[test]

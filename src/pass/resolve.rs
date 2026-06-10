@@ -21,7 +21,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::parser::ast::{AssignRhs, PdProgram};
+use crate::parser::ast::PdProgram;
+use crate::parser::expr::Expr;
 
 /// Run the name resolution pass over all PD programs.
 ///
@@ -78,8 +79,8 @@ fn resolve_pd(pd: &PdProgram, errors: &mut Vec<Diagnostic>) {
     // ── 3. Duplicate constructor symbols + alias clash ───────────────────────
     let mut seen_setvars: HashMap<&str, usize> = HashMap::new();
     for assign in &program.constructor {
-        // Only MappingField assignments produce ELF symbols; skip Opaque.
-        if !matches!(assign.rhs, AssignRhs::MappingField { .. }) {
+        // Only bare mapping.field assignments produce ELF symbols; skip other exprs.
+        if !matches!(&assign.rhs, Expr::Field { expr, .. } if matches!(expr.node, Expr::Var(_))) {
             continue;
         }
 

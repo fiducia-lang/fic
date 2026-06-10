@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use crate::parser::ast::PdProgram;
 use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event};
-use crate::parser::expr::{BExpr, Expr, LExpr};
+use crate::parser::expr::{Expr, LExpr, Lit};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
@@ -470,11 +470,50 @@ fn translate_stmt(s: &Statement) -> String {
 
 fn translate_expr(e: &Expr) -> String {
     match e {
-        Expr::Bool(BExpr::Lit(true)) => "true".to_string(),
-        Expr::Bool(BExpr::Lit(false)) => "false".to_string(),
-        Expr::Call(c) => format!("/* {}.{}() */ 0", c.alias, c.fn_name),
+        Expr::Lit(Lit::Bool(b)) => b.to_string(),
+        Expr::Lit(Lit::Int(n)) => n.to_string(),
+        Expr::Lit(Lit::Hex(n)) => format!("{n:#x}"),
         Expr::Var(name) => name.clone(),
-        Expr::Arith(_) | Expr::Logic(_) => "/* unsupported expression */ 0".to_string(),
+        Expr::Call(c) => format!("/* {}.{}() */ 0", c.alias, c.fn_name),
+        Expr::Sizeof(_) => "/* sizeof */ 0".to_string(),
+        Expr::Unary { op, operand } => {
+            use crate::parser::expr::UnaryOp;
+            let sym = match op {
+                UnaryOp::Neg => "-",
+                UnaryOp::Not => "!",
+                UnaryOp::BitNot => "~",
+            };
+            format!("{sym}{}", translate_expr(&operand.node))
+        }
+        Expr::Binary { op, lhs, rhs } => {
+            use crate::parser::expr::BinaryOp;
+            let sym = match op {
+                BinaryOp::Add => "+",
+                BinaryOp::Sub => "-",
+                BinaryOp::Mul => "*",
+                BinaryOp::Div => "/",
+                BinaryOp::Rem => "%",
+                BinaryOp::Eq => "==",
+                BinaryOp::Ne => "!=",
+                BinaryOp::Lt => "<",
+                BinaryOp::Le => "<=",
+                BinaryOp::Gt => ">",
+                BinaryOp::Ge => ">=",
+                BinaryOp::And => "&&",
+                BinaryOp::Or => "||",
+                BinaryOp::BitAnd => "&",
+                BinaryOp::BitOr => "|",
+                BinaryOp::BitXor => "^",
+                BinaryOp::Shl => "<<",
+                BinaryOp::Shr => ">>",
+            };
+            format!(
+                "({}) {} ({})",
+                translate_expr(&lhs.node),
+                sym,
+                translate_expr(&rhs.node)
+            )
+        }
     }
 }
 

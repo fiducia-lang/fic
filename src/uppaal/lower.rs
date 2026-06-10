@@ -484,7 +484,7 @@ fn translate_expr(e: &Expr) -> String {
 fn uppaal_type(t: &Type) -> &'static str {
     match t {
         Type::Primitive(PrimitiveType::Bool) => "bool",
-        Type::Primitive(_) | Type::Pointer(_) | Type::Struct(_) => "int",
+        Type::Primitive(_) | Type::Struct(_) => "int",
     }
 }
 

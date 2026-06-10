@@ -102,15 +102,15 @@ pub mod keyword {
     /// 64-bit signed integer type.
     pub const INT64: &str = "int64";
 
-    // Pointer types
-    /// Pointer type keyword.
-    pub const PTR: &str = "ptr";
+    // Pointer types (removed — Fiducia has no pointer types)
     /// Void type keyword.
     pub const VOID: &str = "void";
 
-    // Byte types
+    // Scalar types
     /// Byte type keyword.
     pub const BYTE: &str = "byte";
+    /// Address type keyword (platform-width virtual/physical address).
+    pub const ADDRESS: &str = "Address";
 }
 
 // ============================================================================

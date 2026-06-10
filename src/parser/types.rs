@@ -48,12 +48,14 @@
 //! | `uint16` | 16-bit | no     |
 //! | `uint32` | 32-bit | no     |
 //! | `uint64` | 64-bit | no     |
-//! | `bool`   | 1-byte | —      |
-//! | `void`   | —      | —      |
-//!
-//! **Pointer type:** `ptr<T>` — e.g. `ptr<uint8>`, `ptr<void>`
+//! | `bool`   | 1-byte | —         |
+//! | `byte`   | 1-byte | no        |
+//! | `Address`| platform-width | — |
 //!
 //! **Struct type:** any identifier not matching a primitive — e.g. `MyStruct`
+//!
+//! Pointer types (`ptr<T>`) are intentionally absent — all memory access goes
+//! through named, declared `Mapping`s.
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::fmt::{self, Display, Formatter};
@@ -323,7 +325,7 @@ impl From<Address> for u64 {
 
 /// A primitive type in Fiducia.
 ///
-/// Covers signed/unsigned integers of various widths, booleans, and void.
+/// Covers signed/unsigned integers of various widths, booleans, `byte`, and `Address`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub enum PrimitiveType {
     /// Arbitrary-precision signed integer.
@@ -348,19 +350,21 @@ pub enum PrimitiveType {
     UInt64,
     /// Boolean type.
     Bool,
-    /// Void type (used as pointer target).
-    Void,
+    /// 8-bit unsigned byte (register values, single-byte flags).
+    Byte,
+    /// Platform-width virtual/physical address; arithmetic is defined on it.
+    Address,
 }
 
 impl PrimitiveType {
-    /// Get the size in bytes, or `None` for arbitrary-precision / void types.
+    /// Get the size in bytes, or `None` for arbitrary-precision / platform-width types.
     pub fn size_bytes(&self) -> Option<usize> {
         match self {
-            PrimitiveType::Int8 | PrimitiveType::UInt8 | PrimitiveType::Bool => Some(1),
+            PrimitiveType::Int8 | PrimitiveType::UInt8 | PrimitiveType::Bool | PrimitiveType::Byte => Some(1),
             PrimitiveType::Int16 | PrimitiveType::UInt16 => Some(2),
             PrimitiveType::Int32 | PrimitiveType::UInt32 => Some(4),
             PrimitiveType::Int64 | PrimitiveType::UInt64 => Some(8),
-            PrimitiveType::Int | PrimitiveType::UInt | PrimitiveType::Void => None,
+            PrimitiveType::Int | PrimitiveType::UInt | PrimitiveType::Address => None,
         }
     }
 
@@ -390,43 +394,29 @@ impl Display for PrimitiveType {
             PrimitiveType::UInt16 => write!(f, "uint16"),
             PrimitiveType::UInt32 => write!(f, "uint32"),
             PrimitiveType::UInt64 => write!(f, "uint64"),
-            PrimitiveType::Void => write!(f, "void"),
             PrimitiveType::Bool => write!(f, "bool"),
+            PrimitiveType::Byte => write!(f, "byte"),
+            PrimitiveType::Address => write!(f, "Address"),
         }
     }
 }
 
-/// A complete type in Fiducia — primitive, pointer, or struct.
+/// A complete type in Fiducia — primitive or named struct.
+///
+/// Pointer types (`ptr<T>`) are intentionally excluded from the Fiducia type
+/// system. All memory access goes through named, declared mappings.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub enum Type {
-    /// A primitive type like `int32` or `bool`.
+    /// A primitive type like `int32`, `bool`, `byte`, or `Address`.
     Primitive(PrimitiveType),
-    /// A pointer type: `ptr<inner>`.
-    Pointer(Box<Type>),
     /// A named struct type.
     Struct(String),
-}
-
-impl Type {
-    /// Returns `true` if this is a pointer type.
-    pub fn is_pointer(&self) -> bool {
-        matches!(self, Type::Pointer(_))
-    }
-
-    /// Dereference a pointer type, returning the inner type.
-    pub fn deref(&self) -> Option<&Type> {
-        match self {
-            Type::Pointer(inner) => Some(inner),
-            _ => None,
-        }
-    }
 }
 
 impl Display for Type {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Type::Primitive(prim) => write!(f, "{prim}"),
-            Type::Pointer(inner) => write!(f, "ptr<{inner}>"),
             Type::Struct(name) => write!(f, "{name}"),
         }
     }
@@ -449,17 +439,13 @@ pub fn typed_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
 
 /// Parse a type expression.
 ///
-/// Accepts all primitive types (`int`, `uint32`, `bool`, etc.).
-/// User-defined struct types and pointer types (`ptr<T>`) are not yet supported.
-///
 /// ```text
 /// int | int8 | int16 | int32 | int64
 /// uint | uint8 | uint16 | uint32 | uint64
-/// bool
+/// bool | byte | Address
 /// ```
 pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
-    // Primitive types
-    let val_type = alt((
+    alt((
         alt((
             reserved(keyword::INT).value(Type::Primitive(PrimitiveType::Int)),
             reserved(keyword::INT8).value(Type::Primitive(PrimitiveType::Int8)),
@@ -479,11 +465,12 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
         reserved(keyword::BOOL)
             .value(Type::Primitive(PrimitiveType::Bool))
             .context(StrContext::Label("bool type")),
-        //TODO: pointer type, reserved(keyword::VOID).value(Type::Primitive(PrimitiveType::Void)),
-        // TODO: Struct type: any identifier not matching a primitive
-        //cut_err(identifier).context(StrContext::Label("struct type name")).map(Type::Struct),
+        reserved(keyword::BYTE)
+            .value(Type::Primitive(PrimitiveType::Byte))
+            .context(StrContext::Label("byte type")),
+        reserved(keyword::ADDRESS)
+            .value(Type::Primitive(PrimitiveType::Address))
+            .context(StrContext::Label("Address type")),
     ))
-    .parse_next(input)?;
-
-    Ok(val_type)
+    .parse_next(input)
 }

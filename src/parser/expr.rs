@@ -41,7 +41,7 @@
 use std::ops::Range;
 
 use serde::Serialize;
-use winnow::combinator::{alt, delimited, preceded, separated, seq, terminated};
+use winnow::combinator::{alt, delimited, not, peek, preceded, separated, seq, terminated};
 use winnow::Parser;
 
 use winnow::ascii::dec_uint;
@@ -366,7 +366,8 @@ fn binary_op<'i>(input: &mut &'i str) -> PResult<BinaryOp> {
         alt((
             alt((
                 '+'.value(BinaryOp::Add),
-                '-'.value(BinaryOp::Sub),
+                // `-` must not consume the `->` process arrow.
+                terminated('-', not(peek('>'))).value(BinaryOp::Sub),
                 '*'.value(BinaryOp::Mul),
                 '/'.value(BinaryOp::Div),
                 '%'.value(BinaryOp::Mod),
@@ -925,6 +926,12 @@ mod tests {
     fn test_field_access_in_binary() {
         // ring_buf.vaddr + offset
         let e = parse_expr("ring_buf.vaddr + offset");
-        assert!(matches!(e, Expr::Binary { op: BinaryOp::Add, .. }));
+        assert!(matches!(
+            e,
+            Expr::Binary {
+                op: BinaryOp::Add,
+                ..
+            }
+        ));
     }
 }

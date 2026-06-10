@@ -11,7 +11,7 @@ use super::event::CompEventDecl;
 use super::statement::VarDecl;
 
 pub use super::channel::{ChannelBuffer, ChannelDecl, ChannelKind};
-pub use super::program::{ConstructorAssign, Import, MappingDecl};
+pub use super::program::{Import, MappingDecl};
 pub use super::system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
 
 // ============================================================================
@@ -92,8 +92,6 @@ pub struct Program {
     pub mappings: Vec<MappingDecl>,
     /// Global variable declarations.
     pub vars: Vec<VarDecl>,
-    /// Assignments in the `(): { ... }` constructor block.
-    pub constructor: Vec<ConstructorAssign>,
     /// Computation event declarations from one or more `Events:` sections.
     pub events: Vec<CompEventDecl>,
     /// Sub-process declarations from one or more `Process:` sections.

@@ -1,1 +1,93 @@
-# fic-reference
+# The `fic` Compiler
+
+`fic` is the Fiducia compiler. `fire` drives it for the common
+build-and-run / verify workflows; invoke it directly to validate a
+project or to inspect any intermediate representation.
+
+```bash
+fic <PROJECT_DIR> [--emit=<FORMAT>] [-o <PATH>] [options]
+```
+
+`PROJECT_DIR` is a directory containing exactly one `.fis` file and
+one `.fi` file per protection domain (bound by filename: `eth_outer.fi`
+implements PD `eth_outer`).
+
+With no `--emit`, `fic` runs the full front-end — parse, name
+resolution, cross-reference validation, information-flow typecheck,
+WF2 acyclicity — and reports diagnostics without writing any output:
+
+```console
+$ fic demo/datadiode/
+  ✓ Parsed 1 system + 4 program files
+  ✓ Resolved names
+  ✓ Validated cross-references
+  ✓ Type-checked information flow
+  ✓ Checked channel dependency acyclicity (WF2)
+```
+
+## `--emit` formats
+
+| Format | Output (default path) | Description |
+|--------|----------------------|-------------|
+| `rawast` | stdout / `-o` | Parsed AST as JSON, before validation. |
+| `ast` | stdout / `-o` | Validated AST as JSON (vaddrs allocated, names resolved). |
+| `sdf` | `<project>.system` | SDF IR as XML — debug bridge for Microkit developers. |
+| `dot` | `<project>.dot` | Graphviz topology graph. Render with `dot -Tpng <project>.dot -o topology.png`. |
+| `xta` | `<project>.xml` + `<project>.q` | UPPAAL XTA model plus companion query file (`A[] not deadlock` + per-PD properties). Used by [`fire verify`](fire-verify.md). |
+| `img` | `<project>.img` | Bootable Microkit image. Requires `--board` and `--build-profile`; compiles each PD's C file and patches setvars. Used by [`fire run`](fire-run.md). |
+
+The inspection formats (`rawast`, `ast`, `sdf`, `dot`) skip the WF2
+check — they have no deployment target. `xta` exists precisely to
+analyse cyclic systems, so it also skips WF2; `img` enforces it.
+
+## Options
+
+### `-o, --output <PATH>`
+
+Override the default output path for the chosen emit mode.
+
+### `--board <BOARD>`, `--build-profile <PROFILE>`
+
+Required by `--emit=img`: the Microkit board identifier (e.g.
+`qemu_virt_aarch64`, `kria_k26`) and build profile (`debug` /
+`release`). Must match a directory under `$MICROKIT_SDK/board/`.
+
+### `--allow-wf2-cycles`
+
+Skip the WF2 acyclic-channel-dependency check.
+
+WF2 is a structural over-approximation: it rejects any cyclic channel
+dependency graph, including programs that are deadlock-free under a
+fair scheduler (e.g. the asymmetric dining philosophers, Hoare CSP
+§2.5.4). Use this flag when deadlock-freedom is established by an
+external authority — typically [`fire verify`](fire-verify.md) on the
+emitted UPPAAL model.
+
+### `--lsp`
+
+Start the Language Server Protocol server over stdio. Only available
+in builds compiled with `--features lsp`; used by the editor
+integrations under `editors/`.
+
+## Environment variables
+
+| Variable | Needed by | Description |
+|----------|-----------|-------------|
+| `MICROKIT_SDK` | `--emit=img` | Path to the extracted Microkit SDK. |
+| `GCC` | `--emit=img` | AArch64 cross-compiler binary. |
+| `LD` | `--emit=img` | AArch64 cross-linker binary. |
+| `RUST_LOG` | debugging | Log verbosity (`debug`, `info`, `warn`). |
+| `RUST_BACKTRACE` | debugging | Show backtraces on panic (`1` or `full`). |
+
+## Diagnostics
+
+Errors are rendered as annotated source snippets with the offending
+span highlighted — parse errors, duplicate names, undeclared
+references, vaddr misalignment / overlaps, information-flow
+violations, and WF2 cycles all point back to the `.fis` / `.fi`
+source location.
+
+## Exit status
+
+`fic` exits `0` on success and non-zero when any pipeline stage
+reports diagnostics, making it safe to use in scripts and CI.

@@ -20,6 +20,7 @@ use winnow::combinator::{alt, cut_err, delimited, preceded, repeat, separated, s
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
+use crate::parser::expr::{parse as parse_expr, Expr};
 use crate::parser::lexer::{identifier, keyword, reserved, ws};
 use crate::parser::{parse_statement, typed_param, PResult};
 
@@ -148,28 +149,30 @@ pub fn parse_event_decl<'i>(
 /// `c?x` / `c!e` → [`Event::CMEvent`]; `name.x.y` → [`Event::CPEvent`].
 /// Sub-process calls (`Name(args)`) are handled by process.rs — they
 /// are a process-level concept with deliberately distinct syntax.
-pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
-    alt((
-        seq! { Event::IRQEvent {
-            _: (reserved(keyword::IRQ), ws),
-            kind: alt((
-                '?'.value(IrqKind::Await),
-                '!'.value(IrqKind::Ack),
-            )),
-            _: ws,
-            irq: cut_err(digit1.try_map(|s: &str| s.parse::<u32>()))
-                .context(StrContext::Label("IRQ number"))
-                .context(StrContext::Expected(StrContextValue::Description(
-                    "integer literal",
-                ))),
-        }},
-        chan_event.map(Event::CMEvent),
-        seq! { Event::CPEvent {
-            name: identifier.map(str::to_string),
-            carriers: repeat(0.., preceded((ws, '.', ws), identifier.map(str::to_string))),
-        }},
-    ))
-    .parse_next(input)
+pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Event> + 'i {
+    move |input: &mut &'i str| {
+        alt((
+            seq! { Event::IRQEvent {
+                _: (reserved(keyword::IRQ), ws),
+                kind: alt((
+                    '?'.value(IrqKind::Await),
+                    '!'.value(IrqKind::Ack),
+                )),
+                _: ws,
+                irq: cut_err(digit1.try_map(|s: &str| s.parse::<u32>()))
+                    .context(StrContext::Label("IRQ number"))
+                    .context(StrContext::Expected(StrContextValue::Description(
+                        "integer literal",
+                    ))),
+            }},
+            chan_event(full_input).map(Event::CMEvent),
+            seq! { Event::CPEvent {
+                name: identifier.map(str::to_string),
+                carriers: repeat(0.., preceded((ws, '.', ws), identifier.map(str::to_string))),
+            }},
+        ))
+        .parse_next(input)
+    }
 }
 
 /// A PD-to-PD channel event — `c?x` (receive) or `c!e` (send).
@@ -208,29 +211,27 @@ pub enum CommKind {
         /// Local variable receiving the value.
         var: String,
     },
-    /// `c!e` — send. `expr` is the payload's source text (identifier
-    /// or integer literal) until the expression grammar lands.
+    /// `c!e` — send.
     Send {
-        /// Source-text placeholder for the send payload.
-        expr: String,
+        /// Payload expression.
+        expr: Expr,
     },
 }
 
-/// Parse an inline channel event. Payload is `ident | int` on both
-/// sides — the integer form is a stopgap until the expression grammar
-/// lands.
-pub fn chan_event<'i>(input: &mut &'i str) -> PResult<CommEvent> {
-    seq! { CommEvent {
-        channel: identifier.map(str::to_string),
-        _: ws,
-        kind: alt(
-            (preceded(('?', ws), identifier)
-            .map(|var| CommKind::Recv { var: var.to_string() }),
-            preceded(('!', ws), identifier)
-            .map(|expr| CommKind::Send { expr: expr.to_string() }),
-        )),
-    }}
-    .parse_next(input)
+/// Parse an inline channel event: `c?x` (receive) or `c!e` (send).
+pub fn chan_event<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CommEvent> + 'i {
+    move |input: &mut &'i str| {
+        seq! { CommEvent {
+            channel: identifier.map(str::to_string),
+            _: ws,
+            kind: alt((
+                preceded(('?', ws), identifier)
+                    .map(|var| CommKind::Recv { var: var.to_string() }),
+                preceded(('!', ws), parse_expr(full_input)).map(|expr| CommKind::Send { expr }),
+            )),
+        }}
+        .parse_next(input)
+    }
 }
 
 #[cfg(test)]

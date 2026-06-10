@@ -445,7 +445,7 @@ fn prefixed<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proc
             alt((
                 atom(full_input),
                 seq!(Process::Prefix(
-                    event::parse,
+                    event::parse(full_input),
                     _: (ws, "->", ws),
                     prefixed(full_input).map(Box::new),
                 )),
@@ -551,7 +551,7 @@ mod tests {
                 _,
             ) => {
                 assert_eq!(channel, "o2d");
-                assert_eq!(expr, "pkt");
+                assert_eq!(expr, &Expr::Var("pkt".to_string()));
             }
             other => panic!("expected channel-send prefix, got {:?}", other),
         }

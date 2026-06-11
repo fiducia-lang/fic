@@ -26,6 +26,10 @@ fic --version
 fire --version
 ```
 
+Each release also attaches `fiducia-manual-<version>.tar.gz` — this
+manual as standalone HTML, for offline reading (`tar -xzf`, then open
+`index.html`).
+
 > ℹ️ `cargo install fic fire` will become available once the project
 > is published to crates.io after the language design stabilises.
 

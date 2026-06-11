@@ -89,6 +89,7 @@ profile = "debug"               # debug | release
 # sdk = "/path/to/microkit-sdk" # optional — falls back to $MICROKIT_SDK
 # gcc = "/usr/bin/aarch64-gcc"  # optional — falls back to $GCC
 # ld  = "/usr/bin/aarch64-ld"   # optional — falls back to $LD
+# allow_wf2_cycles = true       # skip WF2; use when `fire verify` establishes deadlock-freedom
 
 [verify]
 mode = "verifyta"               # verifyta (future: spin, prism, …)

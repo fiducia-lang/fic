@@ -39,7 +39,7 @@ profile = "debug"               # debug | release
 
 [verify]
 mode = "verifyta"               # verification engine
-# path / query / args — optional; path falls back to $VERIFYTA / PATH
+# path / args — optional; path falls back to $VERIFYTA / PATH
 ```
 
 ## `[project]` — identity and sources
@@ -79,7 +79,6 @@ Optional section; configures [`fire verify`](fire-verify.md).
 |-------|----------|-------------|
 | `mode` | yes | Verification engine. Currently `verifyta` (UPPAAL); `spin`, `prism`, … may follow. |
 | `path` | no | Path to the verifier binary. Falls back to `$VERIFYTA`, then to `verifyta` on `PATH`. |
-| `query` | no | Query file, relative to `project.toml`. Overridden by the `-q/--query` flag; defaults to the companion `.q` emitted by `fic`. |
 | `args` | no | Extra flags appended after the model and query arguments. |
 
 ## Worked example

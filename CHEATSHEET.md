@@ -52,7 +52,6 @@ fire run -o /tmp/my.img demo/datadiode/
 fire verify demo/datadiode/
 
 # Use a custom query file instead of the generated one
-# (-q flag > [verify] query in project.toml > generated .q)
 fire verify demo/datadiode/ -q path/to/custom.q
 ```
 
@@ -94,7 +93,6 @@ profile = "debug"               # debug | release
 [verify]
 mode = "verifyta"               # verifyta (future: spin, prism, …)
 # path = "/path/to/verifyta"    # optional — falls back to $VERIFYTA / PATH
-# query = "path/to/custom.q"    # optional — overridden by -q; defaults to generated .q
 # args = []                     # optional extra flags
 ```
 

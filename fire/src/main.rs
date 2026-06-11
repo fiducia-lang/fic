@@ -74,8 +74,7 @@ enum Command {
         /// Directory containing `project.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
 
-        /// Override the query file (takes precedence over `[verify] query`;
-        /// defaults to the companion `.q` emitted by fic)
+        /// Override the query file (defaults to the companion `.q` emitted by fic)
         #[arg(short, long, value_name = "QUERY_FILE")]
         query: Option<PathBuf>,
     },
@@ -226,15 +225,6 @@ fn main() -> Result<()> {
 
             let xml_out = build_dir.join(format!("{}.xml", cfg.project.name));
 
-            // Query resolution: -q flag > [verify] query (relative to
-            // project.toml) > companion .q emitted alongside the model.
-            let toml_query = cfg
-                .verify
-                .as_ref()
-                .and_then(|v| v.query.as_ref())
-                .map(|q| project_dir.join(q));
-            let query_path = query.or(toml_query);
-
             eprintln!("fire: verifying {}", cfg.project.name);
             let (verifyta_path, extra_args) = match cfg.verify.as_ref() {
                 Some(v) if v.mode != "verifyta" => {
@@ -243,13 +233,7 @@ fn main() -> Result<()> {
                 Some(v) => (v.path.as_deref(), v.args.as_slice()),
                 None => (None, [].as_slice()),
             };
-            verify::run_verify(
-                &src,
-                &xml_out,
-                query_path.as_deref(),
-                verifyta_path,
-                extra_args,
-            )?;
+            verify::run_verify(&src, &xml_out, query.as_deref(), verifyta_path, extra_args)?;
         }
     }
 

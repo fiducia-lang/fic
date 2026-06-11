@@ -10,7 +10,7 @@ Download the pre-built binary from the [GitHub Releases](https://github.com/fidu
 # Download and extract (replace <version> and <platform> accordingly)
 # Platforms: linux-x86-64, macos-arm64
 curl -fsSL -o fic.tar.gz \
-  https://github.com/fiducia-lang/fic/releases/download/v<version>/fic-<platform>-<version>.tar.gz
+  https://fiducia-lang.github.io/releases/v<version>/fic-<platform>-<version>.tar.gz
 tar -xzf fic.tar.gz
 
 # Move to a directory in your PATH (the tarball contains both binaries)

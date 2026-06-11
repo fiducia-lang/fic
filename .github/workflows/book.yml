@@ -1,4 +1,4 @@
-name: Deploy Language Reference
+name: Deploy Documentation
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'book/**'
+      - 'manual/**'
       - 'fic/tests/**'
 
 # Allow only one concurrent deployment
@@ -15,7 +16,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Build and deploy mdBook
+    name: Build and deploy mdBooks
     runs-on: ubuntu-latest
 
     permissions:
@@ -35,7 +36,10 @@ jobs:
       - name: Build language reference
         run: mdbook build book/
 
-      - name: Deploy to fiducia-lang.github.io
+      - name: Build user manual
+        run: mdbook build manual/
+
+      - name: Deploy language reference to fiducia-lang.github.io
         uses: peaceiris/actions-gh-pages@v4
         with:
           personal_token: ${{ secrets.PAGES_TOKEN }}
@@ -43,3 +47,12 @@ jobs:
           publish_dir: book/book
           destination_dir: docs/lang-spec
           commit_message: "deploy: update language reference"
+
+      - name: Deploy user manual to fiducia-lang.github.io
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          personal_token: ${{ secrets.PAGES_TOKEN }}
+          external_repository: fiducia-lang/fiducia-lang.github.io
+          publish_dir: manual/book
+          destination_dir: docs/manual
+          commit_message: "deploy: update user manual"

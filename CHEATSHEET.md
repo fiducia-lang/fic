@@ -2,13 +2,13 @@
 
 ## Installation (for users)
 
-Pre-built binaries are published monthly and on manual dispatch to [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
+Pre-built binaries are published monthly (and on manual dispatch) to the [website](https://fiducia-lang.github.io/releases/) — the public download channel while the source repository is private. Collaborators can also use [GitHub Releases](https://github.com/fiducia-lang/fic/releases).
 
 ```bash
 # Download and extract (replace <version> and <platform> accordingly)
 # Platforms: linux-x86-64, macos-arm64
 curl -fsSL -o fic.tar.gz \
-  https://github.com/fiducia-lang/fic/releases/download/v<version>/fic-<platform>-<version>.tar.gz
+  https://fiducia-lang.github.io/releases/v<version>/fic-<platform>-<version>.tar.gz
 tar -xzf fic.tar.gz
 
 # Move to a directory in your PATH (the tarball contains both binaries)

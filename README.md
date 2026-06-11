@@ -35,7 +35,7 @@ See [CHEATSHEET.md](CHEATSHEET.md) for a full command reference.
 fire run demo/datadiode/
 
 # Build only (no QEMU launch)
-fire run --build-only demo/datadiode/
+fire build demo/datadiode/
 
 # Emit UPPAAL model and verify with verifyta
 fire verify demo/datadiode/

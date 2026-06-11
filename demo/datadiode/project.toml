@@ -1,4 +1,5 @@
 # Fiducia project manifest for the data-diode demo.
+# Build:         fire build demo/datadiode/
 # Build and run: fire run demo/datadiode/
 # Verify:        fire verify demo/datadiode/
 
@@ -32,4 +33,5 @@ profile = "debug"
 [verify]
 mode = "verifyta"
 # path = "/path/to/verifyta"      # optional — falls back to $VERIFYTA / PATH
+# query = "path/to/custom.q"      # optional — overridden by -q; defaults to generated .q
 # args = []                       # optional extra flags

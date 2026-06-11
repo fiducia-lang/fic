@@ -22,16 +22,24 @@ fic --version
 
 ## `fire` — Build, Run, and Verify
 
-`fire` reads a `project.toml` manifest and dispatches to one of two subcommands.
+`fire` reads a `project.toml` manifest and dispatches to a subcommand —
+`build`, `run`, or `verify` (mimicking the `cargo` tools).
+
+### `fire build` — produce the image
+
+```bash
+# Build the .img without launching (requires MICROKIT_SDK, GCC, LD)
+fire build demo/datadiode/
+
+# Override the output image path
+fire build -o /tmp/my.img demo/datadiode/
+```
 
 ### `fire run` — build and launch
 
 ```bash
-# Build and run in QEMU (requires MICROKIT_SDK, GCC, LD, qemu-system-aarch64)
+# Build and run in QEMU (additionally requires qemu-system-aarch64)
 fire run demo/datadiode/
-
-# Build only — produce the .img without launching QEMU
-fire run --build-only demo/datadiode/
 
 # Override the output image path
 fire run -o /tmp/my.img demo/datadiode/
@@ -44,12 +52,14 @@ fire run -o /tmp/my.img demo/datadiode/
 fire verify demo/datadiode/
 
 # Use a custom query file instead of the generated one
+# (-q flag > [verify] query in project.toml > generated .q)
 fire verify demo/datadiode/ -q path/to/custom.q
 ```
 
 ```bash
 # Help & version
 fire --help
+fire build --help
 fire run --help
 fire verify --help
 fire --version
@@ -83,17 +93,22 @@ profile = "debug"               # debug | release
 [verify]
 mode = "verifyta"               # verifyta (future: spin, prism, …)
 # path = "/path/to/verifyta"    # optional — falls back to $VERIFYTA / PATH
+# query = "path/to/custom.q"    # optional — overridden by -q; defaults to generated .q
 # args = []                     # optional extra flags
 ```
 
 ### Environment variables
 
-| Variable       | Subcommand | Description |
-|----------------|------------|-------------|
-| `FIRE_FIC`     | both       | Override the path to the `fic` binary |
-| `MICROKIT_SDK` | `run`      | Fallback when `[run.target] sdk` is not set |
-| `GCC` / `LD`   | `run`      | Fallback when `[run.target] gcc` / `ld` are not set |
-| `VERIFYTA`     | `verify`   | Fallback when `[verify] path` is not set |
+All toolchain paths in `project.toml` (`[run.target] sdk/gcc/ld`,
+`[verify] path`) are optional. As an alternative, leave them unset and
+configure the toolchain once via these environment variables:
+
+| Variable       | Subcommand       | Description |
+|----------------|------------------|-------------|
+| `FIRE_FIC`     | all              | Override the path to the `fic` binary |
+| `MICROKIT_SDK` | `build` / `run`  | Fallback when `[run.target] sdk` is not set |
+| `GCC` / `LD`   | `build` / `run`  | Fallback when `[run.target] gcc` / `ld` are not set |
+| `VERIFYTA`     | `verify`         | Fallback when `[verify] path` is not set |
 
 ## Language Reference
 

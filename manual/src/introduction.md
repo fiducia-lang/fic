@@ -23,7 +23,7 @@ installing, configuring, running, and verifying projects day-to-day.
 | Tool | Role |
 |------|------|
 | `fic` | The compiler: parses, validates, and type-checks a project; emits ASTs, SDF XML, topology graphs, UPPAAL models, or a bootable Microkit image. |
-| `fire` | The project runner: reads `project.toml` and drives `fic` — `fire run` builds and launches the image on QEMU or hardware, `fire verify` model-checks the UPPAAL model with `verifyta`. |
+| `fire` | The project runner: reads `project.toml` and drives `fic` — `fire build` produces the image, `fire run` builds and launches it on QEMU or hardware, `fire verify` model-checks the UPPAAL model with `verifyta`. |
 
 ## A Fiducia project
 

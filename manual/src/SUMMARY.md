@@ -13,7 +13,7 @@
 
 # Workflows
 
-- [Building and Running: `fire run`](fire-run.md)
+- [Building and Running: `fire build` / `fire run`](fire-run.md)
 - [Verifying: `fire verify`](fire-verify.md)
 
 ---

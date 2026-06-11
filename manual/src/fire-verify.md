@@ -19,19 +19,39 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>]
 | Argument / flag | Description |
 |-----------------|-------------|
 | `PROJECT_DIR` | Directory containing `project.toml`. Defaults to the current directory. |
-| `-q, --query <QUERY_FILE>` | Override the query file (defaults to the companion `.q` emitted alongside the model). |
+| `-q, --query <QUERY_FILE>` | Query file to check (defaults to the hand-written `<src>/<name>.q` next to the sources). |
+
+## Writing queries
+
+Queries are **user-authored** — which properties matter is
+application-dependent, so `fic` emits only the model and you state the
+properties. Write a [UPPAAL query file](https://docs.uppaal.org/language-reference/requirements-specification/)
+named `<name>.q` next to your sources (it is part of the project, so
+commit it). The customary first line is deadlock-freedom:
+
+```text
+/* the system never gets permanently stuck */
+A[] not deadlock
+
+/* the diode can complete a forward */
+E<> dd.L1
+```
+
+Queries reference the process *instance* names from the emitted model
+(the PD names, snake_case) and template location names — inspect
+`build/<name>.xml` (or open it in the UPPAAL GUI) to find them.
 
 ## What it does
 
 1. Reads `project.toml` and resolves the source directory.
 2. Invokes `fic <src> --emit=xta`, writing `build/<name>.xml` (the
-   UPPAAL model) and a companion `build/<name>.q` query file. The
-   default queries are deadlock-freedom (`A[] not deadlock`) plus
-   per-PD reachability and fairness properties.
-3. Locates `verifyta` — `[verify] path` → `$VERIFYTA` → `PATH` — and
+   UPPAAL model).
+3. Locates the query file: the `-q` flag, or `<src>/<name>.q`. Errors
+   if neither exists.
+4. Locates `verifyta` — `[verify] path` → `$VERIFYTA` → `PATH` — and
    runs it with `-t 0` (request a counterexample / witness trace),
    the model, the query file, and any `[verify] args`.
-4. Parses the output and prints one PASS / FAIL line per query.
+5. Parses the output and prints one PASS / FAIL line per query.
    Exits non-zero if any query fails.
 
 ## Reading the output
@@ -64,28 +84,26 @@ trace)* means the named location can never be entered.
 ## Worked example: dining philosophers
 
 The repository ships Hoare's dining philosophers (CSP §2.5) as two
-fixtures — the canonical symmetric version, which deadlocks, and the
-asymmetric "right-handed philosopher" fix, which does not:
+demos — the canonical symmetric version, which deadlocks, and the
+asymmetric "right-handed philosopher" fix, which does not. Each ships
+a hand-written `<variant>.q`:
 
 ```bash
-fire verify tests/uppaal/philosophers            # A[] not deadlock → FAIL
-fire verify tests/uppaal/philosophers-asymmetric # A[] not deadlock → PASS
+verifyta /tmp/phil.xml demo/philosophers/philosophers.q           # FAIL
+verifyta /tmp/asym.xml demo/philosophers-asymmetric/philosophers-asymmetric.q  # PASS
 ```
 
-Each fixture ships `expected.xml` / `expected.q` snapshots so you can
-read a known-good UPPAAL model without running the tool.
+(Model snapshots live in `tests/uppaal/<variant>/expected.xml` so you
+can read a known-good UPPAAL model without running the tool.)
 
-## Custom queries
+## Ad-hoc queries
 
-Write your own [UPPAAL query file](https://docs.uppaal.org/language-reference/requirements-specification/)
-and pass it with `-q`:
+Pass a different query file for a one-off check — a per-invocation
+input, like a `cargo test` filter:
 
 ```bash
 fire verify demo/datadiode -q queries/liveness.q
 ```
-
-A custom query file is a per-invocation input — like a `cargo test`
-filter — so it lives on the command line, not in the manifest.
 
 ## Relationship to the WF2 check
 

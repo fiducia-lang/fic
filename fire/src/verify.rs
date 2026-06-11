@@ -13,21 +13,18 @@ use crate::fic::{find_fic, invoke_fic_xta};
 /// `verifyta` on it and pretty-print per-query results.
 ///
 /// `xml_out` is the path written by `fic --emit=xta` (e.g. `build/foo.xml`).
-/// `query_path` overrides the default companion `.q` file.
+/// `q_path` is the user-authored query file to check.
 /// `verifyta_path` overrides `$VERIFYTA` / PATH lookup.
 /// `extra_args` are appended after the model and query file arguments.
 pub fn run_verify(
     src: &Path,
     xml_out: &Path,
-    query_path: Option<&Path>,
+    q_path: &Path,
     verifyta_path: Option<&str>,
     extra_args: &[String],
 ) -> Result<()> {
     let fic_bin = find_fic();
     invoke_fic_xta(&fic_bin, src, xml_out)?;
-
-    let default_q = xml_out.with_extension("q");
-    let q_path = query_path.unwrap_or(&default_q);
 
     let q_content = std::fs::read_to_string(q_path)
         .with_context(|| format!("failed to read {}", q_path.display()))?;

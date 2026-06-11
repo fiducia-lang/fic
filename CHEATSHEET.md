@@ -47,11 +47,14 @@ fire run -o /tmp/my.img demo/datadiode/
 
 ### `fire verify` — emit UPPAAL model and run verifyta
 
+Queries are user-authored (application-dependent): `fire verify` checks
+`<src>/<name>.q` next to the sources, or the file passed with `-q`.
+
 ```bash
-# Emit XTA model + query file, then run verifyta and print per-query results
+# Emit the XTA model, then run verifyta on <src>/<name>.q
 fire verify demo/datadiode/
 
-# Use a custom query file instead of the generated one
+# Check a different query file
 fire verify demo/datadiode/ -q path/to/custom.q
 ```
 
@@ -151,23 +154,22 @@ fic path/to/project/ --emit=sdf -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
-# Emit a UPPAAL timed-automata model (.xml) plus a sibling query
-# file (.q) — deadlock-freedom + per-PD reachability/liveness
+# Emit a UPPAAL timed-automata model (.xml); write your own query
+# file (.q) against the emitted automata (e.g. `A[] not deadlock`)
 fic path/to/project/ --emit=xta
 
-# Emit and verify in one step (requires verifyta on PATH or $VERIFYTA):
+# Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);
+# checks <src>/<name>.q, or the file passed with -q:
 fire verify path/to/project/
-
-# Use a custom query file:
 fire verify path/to/project/ -q path/to/custom.q
 
 # Worked example — the Dining Philosophers (Hoare CSP §2.5).
-#   tests/uppaal/philosophers/             — symmetric; deadlocks (canonical)
-#   tests/uppaal/philosophers-asymmetric/  — Hoare's right-handed fix; deadlock-free
-# Each fixture ships its own expected.{xml,q} snapshots, so you can
-# read a known-good UPPAAL model without first running the tool.
-fic tests/uppaal/philosophers --emit=xta -o /tmp/phil.xml
-fic tests/uppaal/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
+#   demo/philosophers/             — symmetric; deadlocks (canonical)
+#   demo/philosophers-asymmetric/  — Hoare's right-handed fix; deadlock-free
+# Each ships a hand-written <variant>.q; model snapshots live in
+# tests/uppaal/<variant>/expected.xml.
+fic demo/philosophers --emit=xta -o /tmp/phil.xml
+fic demo/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
 
 # Generate a bootable Microkit image (fic's default mode)
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img

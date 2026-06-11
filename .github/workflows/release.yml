@@ -63,7 +63,7 @@ jobs:
         with:
           key: release-${{ matrix.target }}
 
-      - name: Build release binary
+      - name: Build release binaries
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package tarball
@@ -71,7 +71,7 @@ jobs:
           VERSION=${{ needs.resolve-tag.outputs.tag }}
           VERSION=${VERSION#v}
           TARBALL="${{ matrix.artifact }}-${VERSION}.tar.gz"
-          tar -czf "${TARBALL}" -C target/${{ matrix.target }}/release fic
+          tar -czf "${TARBALL}" -C target/${{ matrix.target }}/release fic fire
           echo "TARBALL=${TARBALL}" >> $GITHUB_ENV
 
       - name: Upload artifact

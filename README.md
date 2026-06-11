@@ -90,10 +90,11 @@ fic path/to/project/ --emit=sdf -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
-# Emit a UPPAAL timed-automata model + companion query file
+# Emit a UPPAAL timed-automata model; queries are user-authored
 fic path/to/project/ --emit=xta
 
-# Emit and verify in one step (requires verifyta on PATH or $VERIFYTA)
+# Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);
+# checks the hand-written <src>/<name>.q, or the file passed with -q
 fire verify path/to/project/
 
 # Worked example — the Dining Philosophers (CSP §2.5). The symmetric

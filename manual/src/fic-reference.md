@@ -47,7 +47,7 @@ representation:
 | `ast` | stdout / `-o` | Validated AST as JSON (vaddrs allocated, names resolved). |
 | `sdf` | `<project>.system` | SDF IR as XML — debug bridge for Microkit developers. |
 | `dot` | `<project>.dot` | Graphviz topology graph. Render with `dot -Tpng <project>.dot -o topology.png`. |
-| `xta` | `<project>.xml` + `<project>.q` | UPPAAL XTA model plus companion query file (`A[] not deadlock` + per-PD properties). Used by [`fire verify`](fire-verify.md). |
+| `xta` | `<project>.xml` | UPPAAL XTA model. Queries are user-authored — see [`fire verify`](fire-verify.md#writing-queries). |
 
 The inspection formats (`rawast`, `ast`, `dot`) skip the WF2 check —
 they have no deployment target. `xta` exists precisely to analyse

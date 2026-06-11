@@ -47,8 +47,8 @@ struct Cli {
                     (default: <project>.system)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
                     render with: dot -Tpng <project>.dot -o <project>.png\n  \
-            xta     UPPAAL XTA model           (default: <project>.xml,\n            \
-                    plus a sibling <project>.q with `A[] not deadlock`)\n\n\
+            xta     UPPAAL XTA model           (default: <project>.xml;\n            \
+                    write your own .q query file against the emitted automata)\n\n\
             Without --emit, fic compiles to a Microkit bootable image\n\
             (default: <project>.img; requires --board and --build-profile)."
     )]
@@ -275,10 +275,6 @@ fn main() -> Result<()> {
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
-            eprintln!(
-                "  \u{2713} UPPAAL queries written to {}",
-                out.with_extension("q").display()
-            );
         }
         // Default: compile to a Microkit bootable image.
         None => {

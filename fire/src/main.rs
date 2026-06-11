@@ -68,13 +68,13 @@ enum Command {
     /// Emit a UPPAAL model via `fic --emit=xta` and run `verifyta` on it.
     ///
     /// Reads `project.toml` from PROJECT_DIR to locate the source directory,
-    /// emits `build/<name>.xml` + `build/<name>.q`, then runs verifyta and
-    /// pretty-prints per-query PASS/FAIL results.
+    /// emits `build/<name>.xml`, then runs verifyta on the user-authored
+    /// query file and pretty-prints per-query PASS/FAIL results.
     Verify {
         /// Directory containing `project.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
 
-        /// Override the query file (defaults to the companion `.q` emitted by fic)
+        /// Query file to check (defaults to `<src>/<name>.q` next to the sources)
         #[arg(short, long, value_name = "QUERY_FILE")]
         query: Option<PathBuf>,
     },
@@ -225,6 +225,22 @@ fn main() -> Result<()> {
 
             let xml_out = build_dir.join(format!("{}.xml", cfg.project.name));
 
+            // Queries are user-authored (application-dependent): -q flag,
+            // or the conventional <src>/<name>.q next to the sources.
+            let query = match query {
+                Some(q) => q,
+                None => {
+                    let conventional = src.join(format!("{}.q", cfg.project.name));
+                    if !conventional.exists() {
+                        bail!(
+                            "no query file found: write {} or pass -q <QUERY_FILE>",
+                            conventional.display()
+                        );
+                    }
+                    conventional
+                }
+            };
+
             eprintln!("fire: verifying {}", cfg.project.name);
             let (verifyta_path, extra_args) = match cfg.verify.as_ref() {
                 Some(v) if v.mode != "verifyta" => {
@@ -233,7 +249,7 @@ fn main() -> Result<()> {
                 Some(v) => (v.path.as_deref(), v.args.as_slice()),
                 None => (None, [].as_slice()),
             };
-            verify::run_verify(&src, &xml_out, query.as_deref(), verifyta_path, extra_args)?;
+            verify::run_verify(&src, &xml_out, &query, verifyta_path, extra_args)?;
         }
     }
 

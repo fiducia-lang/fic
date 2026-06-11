@@ -59,13 +59,11 @@ env.sh
 **/*.img
 **/*.dot
 **/*.system
-# XTA / SDF emit outputs (generated; committed snapshots use expected.* naming)
+# XTA / SDF emit outputs (generated; committed snapshots use expected.* naming).
+# .q query files are user-authored sources — never ignored.
 demo/**/*.xml
-demo/**/*.q
 tests/**/*.xml
-tests/**/*.q
 !tests/**/expected.xml
-!tests/**/expected.q
 
 # Compiler test outputs
 report.txt

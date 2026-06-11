@@ -68,6 +68,7 @@ pub struct TargetSection {
 /// [verify]
 /// mode = "verifyta"
 /// path = "/opt/uppaal/verifyta"  # optional
+/// query = "queries/liveness.q"   # optional custom query file
 /// args = []                      # optional extra flags
 /// ```
 #[derive(Debug, Deserialize)]
@@ -76,6 +77,9 @@ pub struct VerifySection {
     pub mode: String,
     /// Path to the verifier binary. Optional — falls back to `$VERIFYTA` / PATH.
     pub path: Option<String>,
+    /// Query file, relative to `project.toml`. Optional — the `-q/--query`
+    /// flag takes precedence; defaults to the companion `.q` emitted by `fic`.
+    pub query: Option<String>,
     /// Extra flags passed to the verifier after the model and query arguments.
     #[serde(default)]
     pub args: Vec<String>,

@@ -15,7 +15,7 @@ fn run_with_args(fixture: &str, extra: &[&str]) -> std::process::Output {
         .join("tests/welltyped")
         .join(fixture);
     Command::new(fic_bin())
-        .arg(dir.to_str().unwrap())
+        .args([dir.to_str().unwrap(), "--check"])
         .args(extra)
         .output()
         .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))

@@ -83,8 +83,8 @@ fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
 
 # Emit SDF IR as XML (seL4 Microkit system description)
-fic path/to/project/ --emit=ir
-fic path/to/project/ --emit=ir -o system.xml
+fic path/to/project/ --emit=sdf
+fic path/to/project/ --emit=sdf -o system.xml
 
 # Emit a Graphviz DOT topology graph and render it
 fic path/to/project/ --emit=dot
@@ -101,8 +101,11 @@ fire verify path/to/project/
 fic tests/uppaal/philosophers --emit=xta -o /tmp/phil.xml
 fic tests/uppaal/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
 
-# Generate a bootable Microkit image (not yet implemented)
-fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
+# Generate a bootable Microkit image (fic's default mode)
+fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
+
+# Front-end check only — no artifact (the `cargo check` of Fiducia)
+fic path/to/project/ --check
 
 # Help
 fic --help

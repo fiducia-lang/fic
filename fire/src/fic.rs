@@ -32,7 +32,8 @@ pub fn find_fic() -> PathBuf {
     PathBuf::from("fic")
 }
 
-/// Invoke `fic --emit=img` and wait for it to finish.
+/// Invoke `fic` (image generation is its default mode) and wait for it
+/// to finish.
 ///
 /// `target.sdk` / `gcc` / `ld` are set as environment variables on the child
 /// process when provided; they override any values already in the environment.
@@ -41,7 +42,6 @@ pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection
     let mut cmd = Command::new(fic);
     cmd.args([
         src.to_str().context("src path is not valid UTF-8")?,
-        "--emit=img",
         &format!("--board={}", target.board),
         &format!("--build-profile={}", target.profile),
         "--output",

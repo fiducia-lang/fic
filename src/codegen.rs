@@ -1,5 +1,5 @@
 //! Code generation — lowers a parsed AST to a `microkit_tool::SystemDescription`
-//! for Microkit image generation (`--emit=img`).
+//! for Microkit image generation (fic's default emit mode).
 //!
 //! # Example
 //!

@@ -34,10 +34,12 @@ struct Cli {
     #[arg(short, long)]
     output: Option<PathBuf>,
 
+    /// Emit an intermediate representation instead of the default
+    /// Microkit bootable image
     #[arg(
         long,
         value_name = "FORMAT",
-        help = "FORMAT: rawast | ast | sdf | dot | xta | img (see --help for details)",
+        help = "FORMAT: rawast | ast | sdf | dot | xta (see --help for details)",
         long_help = "FORMAT:\n\n  \
             rawast  parsed AST as JSON (before validation)\n  \
             ast     validated AST as JSON\n  \
@@ -46,14 +48,22 @@ struct Cli {
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
                     render with: dot -Tpng <project>.dot -o <project>.png\n  \
             xta     UPPAAL XTA model           (default: <project>.xml,\n            \
-                    plus a sibling <project>.q with `A[] not deadlock`)\n  \
-            img     Microkit bootable image     (not yet implemented, see issue #74)"
+                    plus a sibling <project>.q with `A[] not deadlock`)\n\n\
+            Without --emit, fic compiles to a Microkit bootable image\n\
+            (default: <project>.img; requires --board and --build-profile)."
     )]
     emit: Option<String>,
 
+    /// Run the front-end only (parse, resolve, validate, typecheck, WF2)
+    /// without producing any artifact
+    #[arg(long, conflicts_with = "emit")]
+    check: bool,
+
+    /// Microkit board identifier (required for image generation)
     #[arg(long)]
     board: Option<String>,
 
+    /// Microkit build profile: debug | release (required for image generation)
     #[arg(long)]
     build_profile: Option<String>,
 
@@ -226,6 +236,13 @@ fn main() -> Result<()> {
         );
     }
 
+    // --check: front-end only, no artifact.
+    if cli.check {
+        let fiducia = compile(input)?;
+        maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
+        return Ok(());
+    }
+
     match cli.emit.as_deref() {
         Some("rawast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
@@ -263,30 +280,29 @@ fn main() -> Result<()> {
                 out.with_extension("q").display()
             );
         }
-        Some("img") => {
-            let sdk_env = std::env::var("MICROKIT_SDK");
+        // Default: compile to a Microkit bootable image.
+        None => {
+            let board = cli.board.ok_or_else(|| {
+                anyhow!(
+                    "image generation requires --board <BOARD> \
+                     (use --check to validate without building)"
+                )
+            })?;
+            let build_profile = cli.build_profile.ok_or_else(|| {
+                anyhow!(
+                    "image generation requires --build-profile <PROFILE> \
+                     (use --check to validate without building)"
+                )
+            })?;
 
+            let sdk_env = std::env::var("MICROKIT_SDK");
             let sdk_dir = match sdk_env {
                 Ok(ref value) => Path::new(value),
-                Err(err) => {
-                    println!("Could not read MICROKIT_SDK environment variable: {err}");
-                    return Ok(());
-                }
+                Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
             };
-
             if !sdk_dir.exists() {
-                eprintln!(
-                    "Error: SDK directory '{}' does not exist.",
-                    sdk_dir.display()
-                );
-                std::process::exit(1);
+                bail!("SDK directory '{}' does not exist.", sdk_dir.display());
             }
-            let board = cli
-                .board
-                .ok_or_else(|| anyhow!("--emit=img requires --board <BOARD>"))?;
-            let build_profile = cli
-                .build_profile
-                .ok_or_else(|| anyhow!("--emit=img requires --build-profile <PROFILE>"))?;
 
             let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
@@ -321,11 +337,7 @@ fn main() -> Result<()> {
                     .to_string(),
             )?;
         }
-        None => {
-            let fiducia = compile(input)?;
-            maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
-        }
-        Some(other) => bail!("Unknown emit type '{other}' (expected: ast, sdf, dot, xta, img)"),
+        Some(other) => bail!("Unknown emit type '{other}' (expected: rawast, ast, sdf, dot, xta)"),
     }
 
     Ok(())

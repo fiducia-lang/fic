@@ -45,7 +45,7 @@ with no manual setup. See
 ## Prerequisites for building images
 
 Compiling a project to a bootable image (`fire build`, `fire run`, or
-`fic --emit=img`) needs the seL4 Microkit SDK and an AArch64
+bare `fic` — image generation is its default mode) needs the seL4 Microkit SDK and an AArch64
 bare-metal cross-compiler.
 
 ### Microkit SDK
@@ -91,9 +91,9 @@ UPPAAL requires a (free academic) licence.
 
 | Variable | Needed by | Description |
 |----------|-----------|-------------|
-| `MICROKIT_SDK` | `fire build` / `run`, `fic --emit=img` | Path to the extracted Microkit SDK. Fallback when `[run.target] sdk` is not set. |
-| `GCC` | `fire build` / `run`, `fic --emit=img` | Full path to the AArch64 cross-compiler binary. Fallback for `[run.target] gcc`. |
-| `LD` | `fire build` / `run`, `fic --emit=img` | Full path to the AArch64 cross-linker binary. Fallback for `[run.target] ld`. |
+| `MICROKIT_SDK` | `fire build` / `run`, `fic` image generation | Path to the extracted Microkit SDK. Fallback when `[run.target] sdk` is not set. |
+| `GCC` | `fire build` / `run`, `fic` image generation | Full path to the AArch64 cross-compiler binary. Fallback for `[run.target] gcc`. |
+| `LD` | `fire build` / `run`, `fic` image generation | Full path to the AArch64 cross-linker binary. Fallback for `[run.target] ld`. |
 | `VERIFYTA` | `fire verify` | Path to the `verifyta` binary (falls back to `PATH`). |
 | `FIRE_FIC` | `fire` | Override the path to the `fic` binary. |
 

@@ -1,7 +1,7 @@
 //! Integration tests requiring external dependencies (compiled `fic` binary).
 //!
 //! CLI tests invoke `fic` via `CARGO_BIN_EXE_fic`. Tests that require
-//! `MICROKIT_SDK` and an unfinished feature (e.g. `--emit=img`) are marked
+//! `MICROKIT_SDK` and the cross-compiler toolchain are marked
 //! `#[ignore]`; CI downloads the SDK automatically for all other tests.
 //!
 //! Lower-pass tests live in `src/lower.rs` and run with `MICROKIT_SDK` set.
@@ -12,14 +12,14 @@
 use std::path::Path;
 use std::process::Command;
 
-/// Integration test: compile a project directory via the CLI
+/// Integration test: check a project directory via the CLI (front-end only)
 #[test]
 fn test_project_compile() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");
 
     let output = Command::new(bin)
-        .arg(dir.to_str().unwrap())
+        .args([dir.to_str().unwrap(), "--check"])
         .output()
         .expect("Failed to run fic");
 
@@ -143,12 +143,10 @@ fn test_emit_ast_json() {
     );
 }
 
-/// Integration test: --emit=img runs the full pipeline through the lower pass
+/// Integration test: image generation (fic's default mode) runs the full
+/// pipeline — parse → validate → typecheck → WF2 → lower → C compile → pack.
 ///
-/// Currently only verifies the pipeline succeeds (parse → validate → typecheck → lower).
-/// File output is not yet implemented (see issue #74).
-///
-/// Marked `#[ignore]` because the `--emit=img` path invokes the AArch64
+/// Marked `#[ignore]` because image generation invokes the AArch64
 /// cross-compiler via the `GCC` / `LD` env vars (see CONTRIBUTING.md);
 /// CI doesn't install that toolchain. Run locally with
 /// `cargo test -- --include-ignored test_emit_img`.
@@ -161,8 +159,6 @@ fn test_emit_img() {
     let output = Command::new(bin)
         .args([
             dir.to_str().unwrap(),
-            "--emit",
-            "img",
             "--board",
             "qemu_virt_aarch64",
             "--build-profile",
@@ -175,7 +171,7 @@ fn test_emit_img() {
 
     assert!(
         output.status.success(),
-        "fic --emit=img exited with error: {}",
+        "fic image generation exited with error: {}",
         String::from_utf8_lossy(&output.stderr)
     );
 }

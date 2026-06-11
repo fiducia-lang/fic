@@ -109,6 +109,9 @@ jobs:
           name: fiducia-vsix
           path: editors/vscode/${{ env.VSIX_NAME }}
 
+  # INTERIM: remove this job (and its entry in publish/notify-failure `needs`)
+  # once the manual is deployed to the website alongside the language
+  # reference — the release artifact exists only until then.
   manual:
     name: build (manual)
     needs: resolve-tag

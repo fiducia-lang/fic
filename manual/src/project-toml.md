@@ -2,11 +2,11 @@
 
 `fire` reads a `project.toml` manifest from the project directory.
 It names the project, locates the sources, and configures how
-`fire run` executes the built image and how `fire verify` invokes
+`fire build` / `fire run` build and execute the image and how `fire verify` invokes
 the model checker.
 
 > 🚧 This page documents the manifest schema introduced with the
-> `fire run` / `fire verify` subcommands
+> `fire build` / `fire run` / `fire verify` subcommands
 > ([PR #174](https://github.com/fiducia-lang/fic/pull/174)). Until
 > that lands on a release, the previous `[target]` / `[qemu]` layout
 > applies — see the `CHEATSHEET.md` of your installed version.
@@ -38,14 +38,14 @@ profile = "debug"               # debug | release
 
 [verify]
 mode = "verifyta"               # verification engine
-# path / args — optional, fall back to $VERIFYTA / PATH
+# path / query / args — optional; path falls back to $VERIFYTA / PATH
 ```
 
 ## `[project]` — identity and sources
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `name` | yes | Short name used as the output filename stem: `fire run` writes `build/<name>.img`, `fire verify` writes `build/<name>.xml` + `build/<name>.q`. |
+| `name` | yes | Short name used as the output filename stem: `fire build` / `fire run` write `build/<name>.img`, `fire verify` writes `build/<name>.xml` + `build/<name>.q`. |
 | `src` | yes | Directory containing the `.fis` / `.fi` files, relative to `project.toml`. Build artifacts go to `<src>/build/`. |
 
 ## `[run]` — execution mode and arguments
@@ -77,6 +77,7 @@ Optional section; configures [`fire verify`](fire-verify.md).
 |-------|----------|-------------|
 | `mode` | yes | Verification engine. Currently `verifyta` (UPPAAL); `spin`, `prism`, … may follow. |
 | `path` | no | Path to the verifier binary. Falls back to `$VERIFYTA`, then to `verifyta` on `PATH`. |
+| `query` | no | Query file, relative to `project.toml`. Overridden by the `-q/--query` flag; defaults to the companion `.q` emitted by `fic`. |
 | `args` | no | Extra flags appended after the model and query arguments. |
 
 ## Worked example

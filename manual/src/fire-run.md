@@ -1,9 +1,10 @@
-# Building and Running: `fire run`
+# Building and Running: `fire build` / `fire run`
 
-`fire run` compiles a project to a bootable Microkit image and
-launches it as configured in [`project.toml`](project-toml.md).
+`fire build` compiles a project to a bootable Microkit image;
+`fire run` builds and then launches it as configured in
+[`project.toml`](project-toml.md) — mimicking the `cargo` tools.
 
-> 🚧 The `run` subcommand lands with
+> 🚧 The `build` / `run` subcommands land with
 > [PR #174](https://github.com/fiducia-lang/fic/pull/174). On earlier
 > versions the same behaviour is the bare `fire <PROJECT_DIR>`
 > invocation.
@@ -11,13 +12,13 @@ launches it as configured in [`project.toml`](project-toml.md).
 ## Usage
 
 ```bash
-fire run [PROJECT_DIR] [--build-only] [-o <IMG>]
+fire build [PROJECT_DIR] [-o <IMG>]   # produce the image only
+fire run   [PROJECT_DIR] [-o <IMG>]   # build, then launch
 ```
 
 | Argument / flag | Description |
 |-----------------|-------------|
 | `PROJECT_DIR` | Directory containing `project.toml`. Defaults to the current directory. |
-| `--build-only` | Compile the image but do not run it. |
 | `-o, --output <IMG>` | Override the output `.img` path (default: `<src>/build/<name>.img`). |
 
 ## What it does
@@ -55,7 +56,7 @@ output appears in your terminal. Exit QEMU with `Ctrl-A x`.
 To produce the image without launching:
 
 ```bash
-fire run demo/datadiode/ --build-only
+fire build demo/datadiode/
 ls demo/datadiode/build/datadiode.img
 ```
 

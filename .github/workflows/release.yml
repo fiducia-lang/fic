@@ -72,7 +72,9 @@ jobs:
           key: release-${{ matrix.target }}
 
       - name: Build release binaries
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        # --workspace: plain `cargo build` at the root builds only the root
+        # package (fic); fire is a workspace member and must be built too.
+        run: cargo build --workspace --release --locked --target ${{ matrix.target }}
 
       - name: Package tarball
         run: |
@@ -108,6 +110,7 @@ jobs:
           VERSION=${VERSION#v}
           cd editors/vscode
           npm install
+          npm run compile
           npx vsce package --out "fiducia-${VERSION}.vsix"
           echo "VSIX_NAME=fiducia-${VERSION}.vsix" >> $GITHUB_ENV
 

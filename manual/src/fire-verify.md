@@ -19,7 +19,7 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>]
 | Argument / flag | Description |
 |-----------------|-------------|
 | `PROJECT_DIR` | Directory containing `project.toml`. Defaults to the current directory. |
-| `-q, --query <QUERY_FILE>` | Override the query file. Resolution order: this flag > `[verify] query` in `project.toml` > the companion `.q` emitted alongside the model. |
+| `-q, --query <QUERY_FILE>` | Override the query file (defaults to the companion `.q` emitted alongside the model). |
 
 ## What it does
 
@@ -84,14 +84,8 @@ and pass it with `-q`:
 fire verify demo/datadiode -q queries/liveness.q
 ```
 
-Or pin it in the manifest so every `fire verify` uses it
-(paths resolve relative to `project.toml`):
-
-```toml
-[verify]
-mode  = "verifyta"
-query = "queries/liveness.q"
-```
+A custom query file is a per-invocation input — like a `cargo test`
+filter — so it lives on the command line, not in the manifest.
 
 ## Relationship to the WF2 check
 

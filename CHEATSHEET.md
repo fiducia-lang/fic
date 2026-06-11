@@ -135,8 +135,8 @@ automatically — no manual deploy step is needed.
 ## User Commands
 
 ```bash
-# Validate a project (parse, validate, WF2 acyclicity check, typecheck — no output file)
-fic path/to/project/
+# Check a project (parse, validate, typecheck, WF2 — no output file)
+fic path/to/project/ --check
 
 # Emit the raw parsed AST as JSON (before validation)
 fic path/to/project/ --emit=rawast
@@ -146,8 +146,8 @@ fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
 
 # Emit SDF IR as XML (seL4 Microkit system description)
-fic path/to/project/ --emit=ir
-fic path/to/project/ --emit=ir -o system.xml
+fic path/to/project/ --emit=sdf
+fic path/to/project/ --emit=sdf -o system.xml
 
 # Emit a Graphviz DOT topology graph and render it
 fic path/to/project/ --emit=dot
@@ -171,8 +171,8 @@ fire verify path/to/project/ -q path/to/custom.q
 fic tests/uppaal/philosophers --emit=xta -o /tmp/phil.xml
 fic tests/uppaal/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
 
-# Generate a bootable Microkit image (not yet implemented)
-fic path/to/project/ --emit=img --board=qemu_virt_aarch64 --profile=debug -o output.img
+# Generate a bootable Microkit image (fic's default mode)
+fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
 # Start the LSP server (requires --features lsp build)
 fic --lsp
@@ -239,9 +239,9 @@ tar -xJf arm-gnu-toolchain.tar.xz
 
 | Variable | Required for | Description |
 |----------|-------------|-------------|
-| `MICROKIT_SDK` | integration tests, `--emit=img` | Path to the extracted Microkit SDK |
-| `GCC` | `--emit=img` | Full path to the AArch64 cross-compiler binary |
-| `LD` | `--emit=img` | Full path to the AArch64 cross-linker binary |
+| `MICROKIT_SDK` | integration tests, image generation | Path to the extracted Microkit SDK |
+| `GCC` | image generation | Full path to the AArch64 cross-compiler binary |
+| `LD` | image generation | Full path to the AArch64 cross-linker binary |
 | `RUST_LOG` | debugging | Log verbosity (`debug`, `info`, `warn`) |
 | `RUST_BACKTRACE` | debugging | Show backtraces on panic (`1` or `full`) |
 
@@ -266,7 +266,7 @@ cargo check && cargo test && cargo fmt && cargo clippy
 ### Full Build & Test
 
 ```bash
-cargo clean && cargo build --release && cargo test && fic tests/datadiode/ --emit=ir
+cargo clean && cargo build --release && cargo test && fic tests/datadiode/ --emit=sdf
 ```
 
 ### Install After Changes

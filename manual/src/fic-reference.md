@@ -1,23 +1,34 @@
 # The `fic` Compiler
 
 `fic` is the Fiducia compiler. `fire` drives it for the common
-build-and-run / verify workflows; invoke it directly to validate a
-project or to inspect any intermediate representation.
+build-and-run / verify workflows; invoke it directly to check a
+project, build an image with explicit flags, or inspect any
+intermediate representation.
 
 ```bash
-fic <PROJECT_DIR> [--emit=<FORMAT>] [-o <PATH>] [options]
+fic <PROJECT_DIR> --board <BOARD> --build-profile <PROFILE> [-o <IMG>]   # image (default)
+fic <PROJECT_DIR> --check                                               # front-end only
+fic <PROJECT_DIR> --emit=<FORMAT> [-o <PATH>]                           # inspection emits
 ```
 
 `PROJECT_DIR` is a directory containing exactly one `.fis` file and
 one `.fi` file per protection domain (bound by filename: `eth_outer.fi`
 implements PD `eth_outer`).
 
-With no `--emit`, `fic` runs the full front-end — parse, name
+By default — like `rustc`, whose default output is a binary — `fic`
+compiles the project to a bootable Microkit image: it runs the full
+front-end, lowers to SDF, cross-compiles each PD's C file, patches the
+setvars, and packs the loader, seL4 kernel, and PD ELFs into
+`<project>.img`. This requires `--board` / `--build-profile` and the
+`MICROKIT_SDK` / `GCC` / `LD` environment.
+
+With `--check`, `fic` stops after the front-end — parse, name
 resolution, cross-reference validation, information-flow typecheck,
-WF2 acyclicity — and reports diagnostics without writing any output:
+WF2 acyclicity — and reports diagnostics without writing any output
+(the `cargo check` of Fiducia):
 
 ```console
-$ fic demo/datadiode/
+$ fic demo/datadiode/ --check
   ✓ Parsed 1 system + 4 program files
   ✓ Resolved names
   ✓ Validated cross-references
@@ -27,6 +38,9 @@ $ fic demo/datadiode/
 
 ## `--emit` formats
 
+`--emit` replaces the default image output with an intermediate
+representation:
+
 | Format | Output (default path) | Description |
 |--------|----------------------|-------------|
 | `rawast` | stdout / `-o` | Parsed AST as JSON, before validation. |
@@ -34,23 +48,28 @@ $ fic demo/datadiode/
 | `sdf` | `<project>.system` | SDF IR as XML — debug bridge for Microkit developers. |
 | `dot` | `<project>.dot` | Graphviz topology graph. Render with `dot -Tpng <project>.dot -o topology.png`. |
 | `xta` | `<project>.xml` + `<project>.q` | UPPAAL XTA model plus companion query file (`A[] not deadlock` + per-PD properties). Used by [`fire verify`](fire-verify.md). |
-| `img` | `<project>.img` | Bootable Microkit image. Requires `--board` and `--build-profile`; compiles each PD's C file and patches setvars. Used by [`fire run`](fire-run.md). |
 
-The inspection formats (`rawast`, `ast`, `sdf`, `dot`) skip the WF2
-check — they have no deployment target. `xta` exists precisely to
-analyse cyclic systems, so it also skips WF2; `img` enforces it.
+The inspection formats (`rawast`, `ast`, `dot`) skip the WF2 check —
+they have no deployment target. `xta` exists precisely to analyse
+cyclic systems, so it also skips WF2; image generation (the default)
+and `sdf` enforce it.
 
 ## Options
 
+### `--check`
+
+Run the front-end only; produce no artifact. Conflicts with `--emit`.
+
 ### `-o, --output <PATH>`
 
-Override the default output path for the chosen emit mode.
+Override the default output path for the image or the chosen emit mode.
 
 ### `--board <BOARD>`, `--build-profile <PROFILE>`
 
-Required by `--emit=img`: the Microkit board identifier (e.g.
-`qemu_virt_aarch64`, `kria_k26`) and build profile (`debug` /
-`release`). Must match a directory under `$MICROKIT_SDK/board/`.
+Required for image generation (the default mode): the Microkit board
+identifier (e.g. `qemu_virt_aarch64`, `kria_k26`) and build profile
+(`debug` / `release`). Must match a directory under
+`$MICROKIT_SDK/board/`.
 
 ### `--allow-wf2-cycles`
 
@@ -73,9 +92,9 @@ integrations under `editors/`.
 
 | Variable | Needed by | Description |
 |----------|-----------|-------------|
-| `MICROKIT_SDK` | `--emit=img` | Path to the extracted Microkit SDK. |
-| `GCC` | `--emit=img` | AArch64 cross-compiler binary. |
-| `LD` | `--emit=img` | AArch64 cross-linker binary. |
+| `MICROKIT_SDK` | image generation | Path to the extracted Microkit SDK. |
+| `GCC` | image generation | AArch64 cross-compiler binary. |
+| `LD` | image generation | AArch64 cross-linker binary. |
 | `RUST_LOG` | debugging | Log verbosity (`debug`, `info`, `warn`). |
 | `RUST_BACKTRACE` | debugging | Show backtraces on panic (`1` or `full`). |
 

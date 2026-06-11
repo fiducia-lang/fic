@@ -71,7 +71,7 @@ export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 cargo build
 cargo install --path .
 cd demo
-fic datadiode --emit=img
+fic datadiode --board=qemu_virt_aarch64 --build-profile=debug
 ```
 
 If the compiler runs without errors, your setup is working. See [STRUCTURE.md](STRUCTURE.md) for an overview of the codebase.
@@ -126,8 +126,8 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
    | Variable        | Used by                | Purpose |
    | --------------- | ---------------------- | ------- |
-   | `MICROKIT_SDK`  | `--emit=img` tests     | Path to the extracted Microkit SDK |
-   | `GCC` / `LD`    | `--emit=img` tests     | Cross-compiler binaries |
+   | `MICROKIT_SDK`  | image-generation tests | Path to the extracted Microkit SDK |
+   | `GCC` / `LD`    | image-generation tests | Cross-compiler binaries |
    | `FIC_VERIFYTA`  | `--emit=xta` tests     | Path to the UPPAAL `verifyta` binary (or just `verifyta` if on PATH). When unset, the deadlock-verdict tests print a notice and skip; the always-run snapshot tests don't depend on this. |
 
 8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.

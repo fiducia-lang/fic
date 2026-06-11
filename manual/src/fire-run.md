@@ -28,8 +28,9 @@ fire run   [PROJECT_DIR] [-o <IMG>]   # build, then launch
 2. Builds the image — incrementally, like `cargo`: when
    `build/<name>.img` is already newer than every source file and
    `project.toml`, the rebuild is skipped (`✓ image up to date`).
-   Otherwise it invokes `fic <src> --emit=img --board <board>
-   --build-profile <profile>`, with the toolchain from `[run.target]`
+   Otherwise it invokes `fic <src> --board <board>
+   --build-profile <profile>` (image generation is fic's default
+   mode), with the toolchain from `[run.target]`
    (or the `MICROKIT_SDK` / `GCC` / `LD` environment). This compiles
    each PD's C file, patches the mapping setvars, and packs the
    loader, seL4 kernel, and PD ELFs into `build/<name>.img`. The

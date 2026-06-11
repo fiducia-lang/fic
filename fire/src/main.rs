@@ -41,7 +41,7 @@ struct Cli {
 enum Command {
     /// Build a Microkit image without running it.
     ///
-    /// Reads `project.toml` from PROJECT_DIR and compiles via `fic --emit=img`
+    /// Reads `project.toml` from PROJECT_DIR and compiles via `fic`
     /// to `build/<name>.img`.
     Build {
         /// Directory containing `project.toml` (defaults to current directory)
@@ -54,7 +54,7 @@ enum Command {
 
     /// Build a Microkit image and launch it on QEMU or hardware.
     ///
-    /// Reads `project.toml` from PROJECT_DIR, compiles via `fic --emit=img`,
+    /// Reads `project.toml` from PROJECT_DIR, compiles via `fic`,
     /// then launches on QEMU or hardware as configured.
     Run {
         /// Directory containing `project.toml` (defaults to current directory)

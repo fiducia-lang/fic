@@ -5,6 +5,8 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
+use crate::config::TargetSection;
+
 /// Resolve the path to the `fic` binary.
 ///
 /// Resolution order:
@@ -32,35 +34,29 @@ pub fn find_fic() -> PathBuf {
 
 /// Invoke `fic --emit=img` and wait for it to finish.
 ///
-/// `sdk`, `gcc`, `ld` are set as environment variables on the child process
-/// when provided; they override any values already in the environment.
+/// `target.sdk` / `gcc` / `ld` are set as environment variables on the child
+/// process when provided; they override any values already in the environment.
 /// Inherits stdout/stderr. Returns an error if `fic` exits non-zero.
-pub fn invoke_fic(
-    fic: &Path,
-    src: &Path,
-    board: &str,
-    profile: &str,
-    out_img: &Path,
-    sdk: Option<&str>,
-    gcc: Option<&str>,
-    ld: Option<&str>,
-) -> Result<()> {
+pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection) -> Result<()> {
     let mut cmd = Command::new(fic);
     cmd.args([
         src.to_str().context("src path is not valid UTF-8")?,
         "--emit=img",
-        &format!("--board={board}"),
-        &format!("--build-profile={profile}"),
+        &format!("--board={}", target.board),
+        &format!("--build-profile={}", target.profile),
         "--output",
         out_img.to_str().context("output path is not valid UTF-8")?,
     ]);
-    if let Some(v) = sdk {
+    if target.allow_wf2_cycles {
+        cmd.arg("--allow-wf2-cycles");
+    }
+    if let Some(v) = target.sdk.as_deref() {
         cmd.env("MICROKIT_SDK", v);
     }
-    if let Some(v) = gcc {
+    if let Some(v) = target.gcc.as_deref() {
         cmd.env("GCC", v);
     }
-    if let Some(v) = ld {
+    if let Some(v) = target.ld.as_deref() {
         cmd.env("LD", v);
     }
 

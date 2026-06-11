@@ -25,14 +25,20 @@ fire run   [PROJECT_DIR] [-o <IMG>]   # build, then launch
 
 1. Reads `project.toml` from `PROJECT_DIR` and resolves the source
    directory (`project.src`).
-2. Invokes `fic <src> --emit=img --board <board> --build-profile
-   <profile>`, with the toolchain from `[run.target]` (or the
-   `MICROKIT_SDK` / `GCC` / `LD` environment). This compiles each PD's
-   C file, patches the mapping setvars, and packs the loader, seL4
-   kernel, and PD ELFs into `build/<name>.img`.
-3. In `mode = "qemu"`, launches `qemu-system-aarch64` with the
-   `[run] args`, substituting `{img}` with the built image path.
-   `mode = "hardware"` is reserved and not yet implemented.
+2. Builds the image — incrementally, like `cargo`: when
+   `build/<name>.img` is already newer than every source file and
+   `project.toml`, the rebuild is skipped (`✓ image up to date`).
+   Otherwise it invokes `fic <src> --emit=img --board <board>
+   --build-profile <profile>`, with the toolchain from `[run.target]`
+   (or the `MICROKIT_SDK` / `GCC` / `LD` environment). This compiles
+   each PD's C file, patches the mapping setvars, and packs the
+   loader, seL4 kernel, and PD ELFs into `build/<name>.img`. The
+   freshness check is mtime-based — coarser than cargo's fingerprints,
+   but any source edit triggers a rebuild.
+3. (`fire run` only) In `mode = "qemu"`, launches
+   `qemu-system-aarch64` with the `[run] args`, substituting `{img}`
+   with the built image path. `mode = "hardware"` is reserved and not
+   yet implemented.
 
 ## Walkthrough: the data-diode demo
 
@@ -73,5 +79,6 @@ setvar patches applied to each PD.
 | `board path '...' does not exist` | `[run.target] board`/`profile` doesn't match a directory under `<sdk>/board/`. |
 | `fic: command not found` | Install `fic` on `PATH` or set `$FIRE_FIC` to the binary. |
 | `could not patch symbol '...' ... no symbol named '...'` | A channel declared in the `.fis` has no matching `uint64_t <chan>;` symbol in the PD's C file. Mapping symbols (`<mapping>_vaddr` …) are emitted only when declared, but channel-ID symbols are required. |
+| `WF2 violation: channel dependency graph contains a cycle` | The topology is cyclic. Either restructure the channels, or establish deadlock-freedom with [`fire verify`](fire-verify.md) and set `allow_wf2_cycles = true` in `[run.target]`. |
 | C compile errors | `fic` compiles each `<pd>.c` with `-Wall -Werror`; fix the warning or build the file out-of-band. |
 | QEMU exits immediately | Check the `[run] args` device/loader address against the board; the demo uses `addr=0x70000000` for `qemu_virt_aarch64`. |

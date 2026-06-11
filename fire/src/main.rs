@@ -116,9 +116,45 @@ fn resolve_src(project_dir: &Path, cfg: &ProjectConfig) -> Result<(PathBuf, Path
     Ok((src, build_dir))
 }
 
+/// Latest modification time among the project sources: every file under
+/// `src` except the `build/` output directory, plus `project.toml` itself
+/// (board/profile changes must trigger a rebuild).
+fn latest_source_mtime(project_dir: &Path, src: &Path) -> Result<std::time::SystemTime> {
+    fn walk(dir: &Path, latest: &mut std::time::SystemTime) -> Result<()> {
+        for entry in
+            fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
+        {
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|n| n == "build") {
+                    continue;
+                }
+                walk(&path, latest)?;
+            } else if let Ok(mtime) = entry.metadata().and_then(|m| m.modified()) {
+                *latest = (*latest).max(mtime);
+            }
+        }
+        Ok(())
+    }
+
+    let mut latest = std::time::SystemTime::UNIX_EPOCH;
+    walk(src, &mut latest)?;
+    if let Ok(mtime) = fs::metadata(project_dir.join("project.toml")).and_then(|m| m.modified()) {
+        latest = latest.max(mtime);
+    }
+    Ok(latest)
+}
+
 /// Compile the project to a Microkit image; returns the image path.
+///
+/// Like `cargo`, the build step always runs but is incremental: when the
+/// image is already newer than every source file (and `project.toml`), the
+/// rebuild is skipped. The check is mtime-based — coarser than cargo's
+/// fingerprints, but safe: any source edit triggers a rebuild.
 fn build_image(
     cfg: &ProjectConfig,
+    project_dir: &Path,
     src: &Path,
     build_dir: &Path,
     output: Option<PathBuf>,
@@ -134,21 +170,19 @@ fn build_image(
         None => build_dir.join(format!("{}.img", cfg.project.name)),
     };
 
+    if let Ok(img_mtime) = fs::metadata(&img).and_then(|m| m.modified()) {
+        if img_mtime >= latest_source_mtime(project_dir, src)? {
+            eprintln!("  \u{2713} image up to date: {}", img.display());
+            return Ok(img);
+        }
+    }
+
     eprintln!(
         "fire: building {} for {} ({})",
         cfg.project.name, cfg.run.target.board, cfg.run.target.profile
     );
     let fic_bin = fic::find_fic();
-    fic::invoke_fic(
-        &fic_bin,
-        src,
-        &cfg.run.target.board,
-        &cfg.run.target.profile,
-        &img,
-        cfg.run.target.sdk.as_deref(),
-        cfg.run.target.gcc.as_deref(),
-        cfg.run.target.ld.as_deref(),
-    )?;
+    fic::invoke_fic(&fic_bin, src, &img, &cfg.run.target)?;
     eprintln!("  \u{2713} image: {}", img.display());
     Ok(img)
 }
@@ -163,7 +197,7 @@ fn main() -> Result<()> {
         } => {
             let (project_dir, cfg) = resolve_project(project_dir)?;
             let (src, build_dir) = resolve_src(&project_dir, &cfg)?;
-            build_image(&cfg, &src, &build_dir, output)?;
+            build_image(&cfg, &project_dir, &src, &build_dir, output)?;
         }
 
         Command::Run {
@@ -172,7 +206,7 @@ fn main() -> Result<()> {
         } => {
             let (project_dir, cfg) = resolve_project(project_dir)?;
             let (src, build_dir) = resolve_src(&project_dir, &cfg)?;
-            let img = build_image(&cfg, &src, &build_dir, output)?;
+            let img = build_image(&cfg, &project_dir, &src, &build_dir, output)?;
 
             match cfg.run.mode.as_str() {
                 "qemu" => {

@@ -59,6 +59,12 @@ pub struct TargetSection {
     pub gcc: Option<String>,
     /// AArch64 cross-linker binary. Optional — falls back to `$LD`.
     pub ld: Option<String>,
+    /// Pass `--allow-wf2-cycles` to `fic`: skip the structural WF2
+    /// acyclicity check. Use when deadlock-freedom is established by
+    /// `fire verify` instead (WF2 rejects cyclic topologies even when
+    /// they are deadlock-free under a fair scheduler).
+    #[serde(default)]
+    pub allow_wf2_cycles: bool,
 }
 
 /// `[verify]` — formal verification configuration for `fire verify`.

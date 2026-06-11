@@ -1,6 +1,7 @@
 name: Deploy Documentation
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -44,6 +45,7 @@ jobs:
         with:
           personal_token: ${{ secrets.PAGES_TOKEN }}
           external_repository: fiducia-lang/fiducia-lang.github.io
+          publish_branch: main  # the site serves Pages from main, not gh-pages
           publish_dir: book/book
           destination_dir: docs/lang-spec
           commit_message: "deploy: update language reference"
@@ -53,6 +55,7 @@ jobs:
         with:
           personal_token: ${{ secrets.PAGES_TOKEN }}
           external_repository: fiducia-lang/fiducia-lang.github.io
+          publish_branch: main
           publish_dir: manual/book
           destination_dir: docs/manual
           commit_message: "deploy: update user manual"

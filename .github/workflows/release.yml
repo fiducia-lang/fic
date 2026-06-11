@@ -138,12 +138,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.resolve-tag.outputs.tag }}
         run: |
-          gh release create "${TAG}" \
-            --repo "${{ github.repository }}" \
-            --title "${TAG}" \
-            --generate-notes \
-            --latest \
-            artifacts/*/*
+          if gh release view "${TAG}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "release ${TAG} already exists — uploading any missing assets"
+            gh release upload "${TAG}" --repo "${{ github.repository }}" --clobber artifacts/*/*
+          else
+            gh release create "${TAG}" \
+              --repo "${{ github.repository }}" \
+              --title "${TAG}" \
+              --generate-notes \
+              --latest \
+              artifacts/*/*
+          fi
 
   # Public distribution: the source repo is private, so GitHub Releases are
   # collaborator-only. Binaries are additionally published to the (public)
@@ -173,6 +178,7 @@ jobs:
         with:
           personal_token: ${{ secrets.PAGES_TOKEN }}
           external_repository: fiducia-lang/fiducia-lang.github.io
+          publish_branch: main  # the site serves Pages from main, not gh-pages
           publish_dir: site
           destination_dir: releases
           keep_files: true

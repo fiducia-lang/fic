@@ -2,18 +2,18 @@
 
 Fiducia ships two binaries: `fic` (the compiler) and `fire` (the
 project runner). They are not yet published to crates.io — install
-from GitHub Releases or build from source.
+the pre-built binaries from the website.
 
 ## Pre-built binaries (recommended)
 
-Pre-built binaries are published monthly, and on manual dispatch, to
-[GitHub Releases](https://github.com/fiducia-lang/fic/releases).
+Pre-built binaries are published monthly (and on manual dispatch) to
+[fiducia-lang.github.io/releases](https://fiducia-lang.github.io/releases/).
 Available platforms: `linux-x86-64`, `macos-arm64`.
 
 ```bash
 # Download and extract (replace <version> and <platform> accordingly)
 curl -fsSL -o fic.tar.gz \
-  https://github.com/fiducia-lang/fic/releases/download/v<version>/fic-<platform>-<version>.tar.gz
+  https://fiducia-lang.github.io/releases/v<version>/fic-<platform>-<version>.tar.gz
 tar -xzf fic.tar.gz
 
 # Move to a directory in your PATH (the tarball contains both binaries)
@@ -26,14 +26,18 @@ fic --version
 fire --version
 ```
 
-Each release also attaches `fiducia-manual-<version>.tar.gz` — this
-manual as standalone HTML, for offline reading (`tar -xzf`, then open
-`index.html`).
+This manual and the
+[language reference](https://fiducia-lang.github.io/docs/lang-spec) are
+published at [fiducia-lang.github.io/docs/manual](https://fiducia-lang.github.io/docs/manual).
 
 > ℹ️ `cargo install fic fire` will become available once the project
 > is published to crates.io after the language design stabilises.
 
 ## Building from source
+
+> ℹ️ The source repository is private while the language is under
+> development; building from source currently requires collaborator
+> access.
 
 ```bash
 git clone https://github.com/fiducia-lang/fic

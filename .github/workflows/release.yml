@@ -109,49 +109,9 @@ jobs:
           name: fiducia-vsix
           path: editors/vscode/${{ env.VSIX_NAME }}
 
-  # INTERIM: remove this job (and its entry in publish/notify-failure `needs`)
-  # once the manual is deployed to the website alongside the language
-  # reference — the release artifact exists only until then.
-  manual:
-    name: build (manual)
-    needs: resolve-tag
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.resolve-tag.outputs.tag }}
-
-      - name: Install mdBook
-        env:
-          MDBOOK_VERSION: 0.5.2
-        run: |
-          curl -sSL \
-            "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
-            | tar -xz --directory=/usr/local/bin
-
-      - name: Build user manual
-        run: |
-          VERSION=${{ needs.resolve-tag.outputs.tag }}
-          VERSION=${VERSION#v}
-          # Guard for workflow_dispatch on tags that predate manual/.
-          if [ -d manual ]; then
-            mdbook build manual/
-            tar -czf "fiducia-manual-${VERSION}.tar.gz" -C manual/book .
-          else
-            echo "manual/ not present at this tag — skipping"
-          fi
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: fiducia-manual
-          path: fiducia-manual-*.tar.gz
-          if-no-files-found: warn
-
   publish:
     name: Publish GitHub Release
-    needs: [resolve-tag, build, vsix, manual]
+    needs: [resolve-tag, build, vsix]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -174,9 +134,42 @@ jobs:
             --latest \
             artifacts/*/*
 
+  # Public distribution: the source repo is private, so GitHub Releases are
+  # collaborator-only. Binaries are additionally published to the (public)
+  # website so users can download and try the toolchain without source access.
+  publish-website:
+    name: Publish binaries to website
+    needs: [resolve-tag, build]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download binary artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: fic-*
+          path: artifacts
+
+      - name: Stage downloads
+        env:
+          TAG: ${{ needs.resolve-tag.outputs.tag }}
+        run: |
+          mkdir -p "site/${TAG}"
+          cp artifacts/*/*.tar.gz "site/${TAG}/"
+          ls -l "site/${TAG}/"
+
+      - name: Deploy to fiducia-lang.github.io
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          personal_token: ${{ secrets.PAGES_TOKEN }}
+          external_repository: fiducia-lang/fiducia-lang.github.io
+          publish_dir: site
+          destination_dir: releases
+          keep_files: true
+          commit_message: "release: publish binaries ${{ needs.resolve-tag.outputs.tag }}"
+
   notify-failure:
     name: Notify on failure
-    needs: [resolve-tag, build, vsix, manual, publish]
+    needs: [resolve-tag, build, vsix, publish, publish-website]
     if: failure()
     runs-on: ubuntu-latest
     permissions:

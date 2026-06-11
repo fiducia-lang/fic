@@ -16,13 +16,14 @@ curl -fsSL -o fic.tar.gz \
   https://github.com/fiducia-lang/fic/releases/download/v<version>/fic-<platform>-<version>.tar.gz
 tar -xzf fic.tar.gz
 
-# Move to a directory in your PATH
-sudo mv fic /usr/local/bin/
+# Move to a directory in your PATH (the tarball contains both binaries)
+sudo mv fic fire /usr/local/bin/
 # Or for user-local installation
-mv fic ~/.local/bin/
+mv fic fire ~/.local/bin/
 
-# Verify installation
+# Verify installation — fic and fire share one toolchain version
 fic --version
+fire --version
 ```
 
 > ℹ️ `cargo install fic fire` will become available once the project

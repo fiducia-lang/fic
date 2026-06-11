@@ -48,7 +48,10 @@ jobs:
 
       - name: Read new version and commit
         run: |
-          VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          # Version lives in [workspace.package]; read it via cargo metadata
+          # (fic and fire inherit it, so either package reports the same value).
+          VERSION=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "fic") | .version')
           cargo generate-lockfile
           git add -u
           git commit -m "bump version: v${VERSION}"

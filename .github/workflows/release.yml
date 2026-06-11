@@ -17,15 +17,23 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
 
     steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
       - name: Resolve tag
         id: tag
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event.inputs.tag }}"
           if [ -z "${TAG}" ]; then
-            TAG=$(gh release list --repo "${{ github.repository }}" --json tagName --jq '.[0].tagName' 2>/dev/null || \
-                  git ls-remote --tags --sort=-version:refname origin 'refs/tags/v*' | head -1 | sed 's|.*refs/tags/||')
+            # Latest version tag — NOT the latest GitHub release: releases lag
+            # tags (that indirection resolved v1.2.0 while tags were at v1.12.1
+            # and broke every scheduled release since).
+            TAG=$(git tag --list 'v*' --sort=-version:refname | head -1)
+          fi
+          if [ -z "${TAG}" ]; then
+            echo "no version tag found" >&2
+            exit 1
           fi
           echo "tag=${TAG}" >> $GITHUB_OUTPUT
 

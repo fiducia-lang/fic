@@ -1,21 +1,15 @@
-import "eth.c" as eth;
+import "eth.c" as ethc;
 
 High Mapping ring_buffer(ring_buffer_inner, 0x3_000_000, "rw", false);
 High Mapping packet_buffer(packet_buffer_inner, 0x2_400_000, "rw");
 High Mapping eth_register(eth1, 0x2_000_000, "rw", false);
 
-// Mapping names drive the auto-emitted setvar symbols: ring_buffer_vaddr,
-// packet_buffer_vaddr, eth_register_vaddr, ... are patched by the Microkit
-// loader when declared in C. Derived values (rbd, tbd offsets) are computed
-// in C init — or in `proc init` once expression evaluation (#111) lands.
+eir: uint32;
 
-evt handle_irq: eth.handle_eth();
-
-evt send_frame.|pkt: int|: eth.send_frame(pkt);
-
-evt restart_engine: eth.restart_engine(eth_vaddr);
-
-evt reset_buffer: eth.make_buffer_available(rbd, rbd_index);
+evt read_status: eir = ethc.read_eir();
+evt handle_irq: ethc.handle_irq();
+evt restart_engine: ethc.restart_engine();
+evt send_frame.|pkt: int|: ethc.send_frame(pkt);
 
 @bind(microkit.notified)
 proc Notified() {
@@ -25,21 +19,9 @@ proc Notified() {
 }
 
 proc Handle_eth() {
-    rx1: bool; //TODO(#105): eir & (1 << 25)
-    rx2: bool; //TODO(#105): eir & (1 << 27)
-
-    handle_irq -> Skip;
-    [rx1] Handle_rx()
- [] [rx2] Skip
+    read_status -> Skip;
+    [(eir & (1 << 27)) != 0] restart_engine -> Skip
  default Skip;
+    handle_irq -> Skip;
     irq!155 -> Skip;
-}
-
-proc Handle_rx() {
-    restart: bool; //TODO(#105): flags & (1 << 15)
-    error: bool;   //TODO(#105): pkt_len == 0 || r != 0
-
-    [restart] restart_engine -> Skip
- [] [error]   Div
- default   reset_buffer -> Handle_rx();
 }

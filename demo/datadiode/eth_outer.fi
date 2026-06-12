@@ -4,62 +4,56 @@ Low Mapping ring_buffer(ring_buffer_outer, 0x3_000_000, "rw");
 Low Mapping packet_buffer(packet_buffer_outer, 0x2_400_000, "rw", true);
 Low Mapping eth_register(eth0, 0x2_000_000, "rw");
 
-// Mapping names drive the auto-emitted setvar symbols: ring_buffer_vaddr,
-// packet_buffer_vaddr, eth_register_vaddr, ... are patched by the Microkit
-// loader when declared in C. Derived values (rbd, tbd offsets) are computed
-// in C init — or in `proc init` once expression evaluation (#111) lands.
+// PD-global machine state: device status and the RX ring cursor.
+eir: uint32;
+flags: uint16;
+rbd_index: int;
+fwd: bool;
 
 evt setup_eth: ethc.eth_setup();
-evt handle_irq: ethc.handle_irq(eth);
-evt restart_engine: ethc.restart_engine(eth);
-evt reset_buffer.|idx: int|: ethc.make_buffer_available(rbd, idx);
-evt reply.|req: int, resp: int|: ethc.reply(req, len, resp);
-evt read_frame.|frame: int|: ethc.handle_rx();   // TODO(#154): type inferred from channel payload
-evt send_frame.|frame: int|: ethc.send_frame();  // TODO(#154): type inferred from channel payload
+evt read_status: eir = ethc.read_eir();
+evt handle_irq: ethc.handle_irq();
+evt restart_engine: ethc.restart_engine();
+evt read_frame: flags = ethc.read_flags(rbd_index);
+evt classify: fwd = ethc.classify(rbd_index);
+evt advance:
+    ethc.clear_slot(rbd_index);
+    rbd_index = (rbd_index + 1) % RBD_COUNT;
 
 // Boot-time entrypoint — models Microkit's void init(void).
 proc init() {
     setup_eth -> Skip;
 }
 
+// The simulator channel s2o stands in for the receive interrupt on
+// boards without the i.MX NIC (QEMU): both paths run the same handler.
 @bind(microkit.notified)
 proc Notified() {
-    irq?159 -> Handle_eth();
+    irq?159 -> Handle_eth()
+ [] s2o?go -> Handle_eth();
     Notified();
 }
 
 proc Handle_eth() {
-    // uint32 eir = eth -> eir
-    rx1: bool; //TODO(#105): eir & (1 << 25)
-    rx2: bool; //TODO(#105): eir & (1 << 27)
-
-    handle_irq -> Skip;
-    [rx1] Handle_rx()
- [] [rx2] Skip
+    read_status -> Skip;
+    [(eir & (1 << 25)) != 0] Handle_rx()
+ [] [(eir & (1 << 27)) != 0] restart_engine -> Skip
  default Skip;
+    handle_irq -> Skip;
     irq!159 -> Skip;
 }
 
+// Drain the descriptor ring; when empty, ack the simulator so it can
+// inject the next packet.
 proc Handle_rx() {
-    // uint16 flags = rbd[rbd_index].flags; // Get buffer status flags
-    // uint16 len = rbd[rbd_index].data_length;
-    // void * pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
-    // int r = eth.get_r(pkt, pkt_len);
-    restart: bool; //TODO(#105): flags & (1 << 15)
-    error: bool;   //TODO(#105): len == 0 || r != 0
-
-    [restart] restart_engine -> Skip
- [] [error]   Div
- default       ProcessPkt(pkt, len); 
- 
-    Handle_rx();
+    read_frame -> Skip;
+    [flags == 0] s2o!rbd_index -> Skip
+ [] [(flags & (1 << 15)) != 0] restart_engine -> Skip
+ default (ProcessPkt() ; Handle_rx());
 }
 
-// TODO(#135): pkt/len need process args once process arguments land.
 proc ProcessPkt() {
-    passthrough: bool; //TODO(#105): ethc.isforward(hdr)
-    // rbd_index: int;
-    // resp: int;
-    [passthrough]  o2d!pkt -> reset_buffer.rbd_index -> Skip
- [] [!passthrough] reply.pkt.resp -> send_frame.resp -> reset_buffer.rbd_index -> Skip;
+    classify -> Skip;
+    [fwd] o2d!rbd_index -> advance -> Skip
+ default advance -> Skip;
 }

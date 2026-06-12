@@ -390,7 +390,7 @@ fn is_valid_choice_branch(p: &Process) -> bool {
 fn is_boolean_shaped(e: &Expr) -> bool {
     use super::expr::{BinaryOp, Lit, UnaryOp};
     match e {
-        Expr::Lit(Lit::Bool(_)) | Expr::Var(_) | Expr::Call(_) => true,
+        Expr::Lit(Lit::Bool(_)) | Expr::Var(_) | Expr::Call(_) | Expr::Field { .. } => true,
         Expr::Lit(_) | Expr::Sizeof(_) => false,
         Expr::Unary { op, .. } => matches!(op, UnaryOp::Not),
         Expr::Binary { op, .. } => matches!(

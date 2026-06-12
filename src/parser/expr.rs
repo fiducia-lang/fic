@@ -406,7 +406,7 @@ fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> P
                         node: lhs_node,
                         span: lhs_start..lhs_end,
                     }),
-                    field,
+                    field: field.to_string(),
                 };
                 lhs_end = new_end;
                 continue;

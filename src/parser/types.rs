@@ -357,6 +357,30 @@ pub enum PrimitiveType {
 }
 
 impl PrimitiveType {
+    /// Inclusive value range for integer-family types, in the const-fold
+    /// domain (`i64`). `None` for `Bool` (not integer-valued).
+    ///
+    /// Used to validate folded constants — including negated ones — against
+    /// the declared type: literals are unsigned (`dec_uint`), negation is
+    /// the unary operator, and the *declared type* is what bounds the final
+    /// value (e.g. `const X: int8 = -128;` is in range, `-129` is not).
+    /// Arbitrary-precision `int` spans the full fold domain; unsigned types
+    /// wider than the fold domain (`uint64`, `uint`, `Address`) are bounded
+    /// above by `i64::MAX` until the folder grows a wider domain.
+    pub fn value_range(self) -> Option<(i64, i64)> {
+        match self {
+            Self::Int | Self::Int64 => Some((i64::MIN, i64::MAX)),
+            Self::Int8 => Some((i64::from(i8::MIN), i64::from(i8::MAX))),
+            Self::Int16 => Some((i64::from(i16::MIN), i64::from(i16::MAX))),
+            Self::Int32 => Some((i64::from(i32::MIN), i64::from(i32::MAX))),
+            Self::UInt | Self::UInt64 | Self::Address => Some((0, i64::MAX)),
+            Self::UInt8 | Self::Byte => Some((0, i64::from(u8::MAX))),
+            Self::UInt16 => Some((0, i64::from(u16::MAX))),
+            Self::UInt32 => Some((0, i64::from(u32::MAX))),
+            Self::Bool => None,
+        }
+    }
+
     /// Get the size in bytes, or `None` for arbitrary-precision / platform-width types.
     pub fn size_bytes(&self) -> Option<usize> {
         match self {

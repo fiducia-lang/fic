@@ -167,22 +167,50 @@ fn check_consts(
         let lookup = |name: &str| sizes.get(name).copied();
         match fold_const(&c.value, &consts, &lookup) {
             Ok(v) => {
-                let is_bool_ty = matches!(c.ty, Type::Primitive(PrimitiveType::Bool));
-                let type_ok = match v {
-                    ConstValue::Bool(_) => is_bool_ty,
-                    ConstValue::Int(_) => !is_bool_ty && matches!(c.ty, Type::Primitive(_)),
-                };
-                if type_ok {
-                    consts.insert(c.name.clone(), v);
-                } else {
-                    errors.push(Diagnostic::at(
-                        format!(
-                            "constant '{}': value {v:?} does not match declared type '{}'",
-                            c.name, c.ty
-                        ),
-                        c.span.clone(),
-                        src.clone(),
-                    ));
+                // The folded value — negation included — is checked against
+                // the declared type: kind (bool vs integer-family) and, for
+                // integers, the declared width's value range. Literals are
+                // unsigned at the lexical level; the declared type is what
+                // bounds the final value (`const X: int8 = -128;` ✓, -129 ✗).
+                match (&c.ty, v) {
+                    (Type::Primitive(PrimitiveType::Bool), ConstValue::Bool(_)) => {
+                        consts.insert(c.name.clone(), v);
+                    }
+                    (Type::Primitive(p), ConstValue::Int(n)) => match p.value_range() {
+                        Some((lo, hi)) if (lo..=hi).contains(&n) => {
+                            consts.insert(c.name.clone(), v);
+                        }
+                        Some((lo, hi)) => {
+                            errors.push(Diagnostic::at(
+                                    format!(
+                                        "constant '{}': value {n} is out of range for {p} ({lo}..={hi})",
+                                        c.name
+                                    ),
+                                    c.span.clone(),
+                                    src.clone(),
+                                ));
+                        }
+                        None => {
+                            errors.push(Diagnostic::at(
+                                    format!(
+                                        "constant '{}': integer value {n} does not match declared type '{}'",
+                                        c.name, c.ty
+                                    ),
+                                    c.span.clone(),
+                                    src.clone(),
+                                ));
+                        }
+                    },
+                    _ => {
+                        errors.push(Diagnostic::at(
+                            format!(
+                                "constant '{}': value {v:?} does not match declared type '{}'",
+                                c.name, c.ty
+                            ),
+                            c.span.clone(),
+                            src.clone(),
+                        ));
+                    }
                 }
             }
             Err(msg) => {
@@ -331,6 +359,26 @@ const RING_BYTES: int = RBD_COUNT * sizeof(Header);
         assert!(err.0[0]
             .to_string()
             .contains("does not match declared type"));
+    }
+
+    #[test]
+    fn negation_checked_against_declared_width() {
+        // -128 fits int8; -129 does not. Literals are unsigned; the
+        // declared type bounds the folded (possibly negated) value.
+        let ok = check_data(&sys("const MIN: int8 = -128;")).unwrap();
+        assert_eq!(ok.const_values["MIN"], ConstValue::Int(-128));
+
+        let err = check_data(&sys("const TOO_SMALL: int8 = -129;")).unwrap_err();
+        assert!(err.0[0].to_string().contains("out of range for int8"));
+    }
+
+    #[test]
+    fn unsigned_width_checked() {
+        let err = check_data(&sys("const BIG: uint8 = 300;")).unwrap_err();
+        assert!(err.0[0].to_string().contains("out of range for uint8"));
+
+        let err = check_data(&sys("const NEG: uint = -1;")).unwrap_err();
+        assert!(err.0[0].to_string().contains("out of range for uint"));
     }
 
     #[test]

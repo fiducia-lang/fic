@@ -117,18 +117,18 @@ fn sync_channel_decl<'i>(
                 _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
 
                 // After Sync Chan, commit
-                name: cut_err(identifier)
+                name: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("channel name")),
                 _: cut_err((ws, '=', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
                 sender_offset: offset_of(full_input),
-                sender: cut_err(identifier)
+                sender: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("source protection domain")),
                 _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
                 receiver_offset: offset_of(full_input),
-                receiver: cut_err(identifier)
+                receiver: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("target protection domain")),
                 buffer: "".value(None),
                 _: opt((";", ws)),
@@ -166,12 +166,12 @@ fn async_channel_decl<'i>(
                 _: ws,
 
                 // After Chan keyword, commit
-                name: cut_err(identifier)
+                name: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("channel name")),
                 _: cut_err((ws, '=', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
                 sender_offset: offset_of(full_input),
-                sender: cut_err(identifier)
+                sender: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("first protection domain")),
                 kind: cut_err(delimited(ws, alt((
                     reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
@@ -180,13 +180,13 @@ fn async_channel_decl<'i>(
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
                 receiver_offset: offset_of(full_input),
-                receiver: cut_err(identifier)
+                receiver: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("second protection domain")),
                 _: ws,
                 buffer: opt(preceded(
                     (reserved(keyword::VIA), ws),
                     seq!(ChannelBuffer {
-                        region: identifier,
+                        region: identifier.map(str::to_string),
                         payload: opt(delimited(('<', ws), parse_types, (ws, '>'))),
                     }),
                 ))

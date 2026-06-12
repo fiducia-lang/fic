@@ -235,7 +235,7 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
             .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c or .rs)"))),
          _: cut_err((ws, reserved(keyword::AS), ws))
             .context(StrContext::Expected(StrContextValue::StringLiteral("as"))),
-         cut_err(identifier)
+         cut_err(identifier.map(str::to_string))
             .context(StrContext::Label("import alias")),
          _: cut_err((ws, ';', ws))
             .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
@@ -264,12 +264,12 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 _: (ws, reserved(keyword::MAPPING), ws),
 
                 // After Mapping keyword, commit
-                name: cut_err(identifier)
+                name: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("mapping name")),
                 _: cut_err((ws, '(', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
                 mem_region_offset: offset_of(full_input),
-                mem_region: cut_err(identifier)
+                mem_region: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("region name")),
                 vaddr_offset: offset_of(full_input),
                 vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
@@ -320,7 +320,7 @@ fn assign_rhs<'i>(input: &mut &'i str) -> PResult<AssignRhs> {
         // MappingField only if followed immediately by optional ws then ';'
         term(
             seq!(AssignRhs::MappingField {
-                mapping: identifier,
+                mapping: identifier.map(str::to_string),
                 field: var_field,
             }),
             (ws, peek(';')),
@@ -348,7 +348,7 @@ fn constructor_assign<'i>(
             .parse_next(input)?;
         let end = full_input.len() - input.len();
         Ok(ConstructorAssign {
-            var,
+            var: var.to_string(),
             rhs,
             span: start..end,
         })

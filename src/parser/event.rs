@@ -131,7 +131,7 @@ pub fn parse_event_decl<'i>(
         seq! {
             CompEventDecl {
                 _: (ws, reserved(keyword::EVT), ws),
-                name: cut_err(identifier).context(StrContext::Label("event name")),
+                name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("event name")),
                 carriers: carriers,
                 _: cut_err((ws, ':', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
@@ -165,8 +165,8 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Event> {
         }},
         chan_event.map(Event::CMEvent),
         seq! { Event::CPEvent {
-            name: identifier,
-            carriers: repeat(0.., preceded((ws, '.', ws), identifier)),
+            name: identifier.map(str::to_string),
+            carriers: repeat(0.., preceded((ws, '.', ws), identifier.map(str::to_string))),
         }},
     ))
     .parse_next(input)
@@ -222,13 +222,13 @@ pub enum CommKind {
 /// lands.
 pub fn chan_event<'i>(input: &mut &'i str) -> PResult<CommEvent> {
     seq! { CommEvent {
-        channel: identifier,
+        channel: identifier.map(str::to_string),
         _: ws,
         kind: alt(
             (preceded(('?', ws), identifier)
-            .map(|var| CommKind::Recv { var }),
+            .map(|var| CommKind::Recv { var: var.to_string() }),
             preceded(('!', ws), identifier)
-            .map(|expr| CommKind::Send { expr }),
+            .map(|expr| CommKind::Send { expr: expr.to_string() }),
         )),
     }}
     .parse_next(input)

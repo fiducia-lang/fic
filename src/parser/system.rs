@@ -165,7 +165,7 @@ fn memory_region_decl<'i>(
                 _: (ws, reserved(keyword::MEMORY_REGION), ws),
 
                 // After MemoryRegion keyword, commit
-                name: cut_err(identifier)
+                name: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("memory region name")),
                 _: cut_err((ws, '(', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
@@ -222,7 +222,7 @@ fn protection_domain_decl<'i>(
                 _: (reserved(keyword::PROTECTION_DOMAIN), ws),
 
                 // After ProtectionDomain keyword, commit
-                name: cut_err(identifier)
+                name: cut_err(identifier.map(str::to_string))
                     .context(StrContext::Label("protection domain name")),
                 _: cut_err(('(', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
@@ -258,7 +258,7 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
                 _: cut_err('=')
                     .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
                 _: ws,
-                pds: cut_err(separated(1.., (offset_of(full_input), identifier).map(|(off, name)| (name, off)), (ws, reserved(symbol::INTERLEAVE), ws)))
+                pds: cut_err(separated(1.., (offset_of(full_input), identifier).map(|(off, name)| (name.to_string(), off)), (ws, reserved(symbol::INTERLEAVE), ws)))
                     .context(StrContext::Label("system composition")),
                 _: cut_err((ws, ';', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),

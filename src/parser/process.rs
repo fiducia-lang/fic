@@ -230,7 +230,8 @@ fn process_body<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 /// for process names and for the body-boundary lookahead.
 fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
     identifier
-        .verify(|s: &str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .verify(|s: &&str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .map(str::to_string)
         .parse_next(input)
 }
 
@@ -255,11 +256,11 @@ fn param_list<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
 fn guard_expr<'i>(input: &mut &'i str) -> PResult<LExpr> {
     alt((
         preceded(('!', ws), identifier).map(|name| LExpr::Var {
-            name,
+            name: name.to_string(),
             negated: true,
         }),
         identifier.map(|name| LExpr::Var {
-            name,
+            name: name.to_string(),
             negated: false,
         }),
     ))
@@ -455,7 +456,7 @@ fn ref_proc<'i>(input: &mut &'i str) -> PResult<Process> {
         name: upper_identifier,
         params: delimited(
             (ws, '(', ws),
-            separated(0.., identifier, (ws, ',', ws)),
+            separated(0.., identifier.map(str::to_string), (ws, ',', ws)),
             (ws, ')'),
         ),
     }}

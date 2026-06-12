@@ -219,13 +219,16 @@ fn block_comment<'i>(input: &mut &'i str) -> PResult<()> {
 // ============================================================================
 
 /// Parse an identifier: `[a-zA-Z_][a-zA-Z0-9_]*`.
-pub fn identifier<'i>(input: &mut &'i str) -> PResult<String> {
+///
+/// Returns the borrowed slice — no allocation on parse (or on backtrack).
+/// Call sites that store the name in the AST take ownership there with
+/// `.map(str::to_string)`.
+pub fn identifier<'i>(input: &mut &'i str) -> PResult<&'i str> {
     (
         take_while(1, |c: char| c.is_ascii_alphabetic() || c == '_'),
         take_while(0.., |c: char| c.is_ascii_alphanumeric() || c == '_'),
     )
         .take()
-        .map(|s: &str| s.to_string())
         .parse_next(input)
 }
 

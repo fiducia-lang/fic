@@ -260,8 +260,8 @@ pub enum BExpr {
 pub fn call_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> + 'i {
     move |input: &mut &'i str| {
         seq!(CExpr {
-            alias: terminated(identifier, '.'),
-            fn_name: identifier,
+            alias: terminated(identifier.map(str::to_string), '.'),
+            fn_name: identifier.map(str::to_string),
             _: ('(', ws),
             args: separated(0.., parse(full_input), (ws, ',', ws)),
             _: (ws, ')'),
@@ -297,7 +297,7 @@ fn sizeof_expr<'i>(input: &mut &'i str) -> PResult<Expr> {
 /// plus `Neg`, so each integer expression has a unique representation
 /// (no `Lit(-5)` vs `Neg(Lit 5)` equivalence obligations), inductions
 /// have one fewer case, and the grammar stays constructor-for-constructor
-/// faithful to CoreFi's `aop` rules (numerals nonnegative, negation an
+/// faithful to `CoreFi`’s `aop` rules (numerals nonnegative, negation an
 /// operator) — mirroring how Lean/Coq construct their own integers.
 ///
 /// Range checking against a declared type (e.g. `const X: int8 = -128`)
@@ -326,7 +326,7 @@ fn primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr>
             call_expr(full_input).map(Expr::Call),
             unary_expr(full_input),
             literal,
-            identifier.map(Expr::Var),
+            identifier.map(|s| Expr::Var(s.to_string())),
         ))
         .parse_next(input)
     }

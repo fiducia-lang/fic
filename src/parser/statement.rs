@@ -87,7 +87,7 @@ pub fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
         let start = full_input.len() - input.len();
         let mut decl = seq! {
             VarDecl {
-                var_name: terminated(identifier, (ws, ':', ws)),
+                var_name: terminated(identifier.map(str::to_string), (ws, ':', ws)),
                 type_name: parse_type,
                 _: (ws, ';'),
                 span: "".value(0..0usize),
@@ -103,7 +103,7 @@ pub fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 fn assign<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Assign> + 'i {
     move |input: &mut &'i str| {
         seq! ( Assign {
-            var_name: terminated(identifier,(ws, '=' , ws)),
+            var_name: terminated(identifier.map(str::to_string),(ws, '=' , ws)),
             rhs: parse_expr(full_input),
             _: (ws, ';'),
         })

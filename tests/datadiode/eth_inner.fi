@@ -1,12 +1,27 @@
-// eth_inner PD implementation
-import "eth.c" as eth;
+import "eth.c" as ethc;
 
-// Mapping names drive the auto-emitted setvar symbols:
-// <mapping>_vaddr / <mapping>_paddr / <mapping>_size.
-High Mapping ring_buffer(ring_buffer_inner, 0x3_000_000, "rw");
-High Mapping packet_buffer(packet_buffer_inner, 0x2_400_000, "rw", true);
-High Mapping eth1(eth1, 0x2_000_000, "rw");
-High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
+High Mapping ring_buffer(ring_buffer_inner, 0x3_000_000, "rw", false);
+High Mapping packet_buffer(packet_buffer_inner, 0x2_400_000, "rw");
+High Mapping eth_register(eth1, 0x2_000_000, "rw", false);
 
-High Mapping output_buffer(eth_inner_output, 0x3_600_000, "rw");
-High Mapping input_buffer(eth_inner_input, 0x3_a00_000, "rw");
+eir: uint32;
+
+evt read_status: eir = ethc.read_eir();
+evt handle_irq: ethc.handle_irq();
+evt restart_engine: ethc.restart_engine();
+evt send_frame.|pkt: int|: ethc.send_frame(pkt);
+
+@bind(microkit.notified)
+proc Notified() {
+    irq?155 -> Handle_eth()
+ [] d2i?pkt -> send_frame.pkt -> Skip;
+    Notified();
+}
+
+proc Handle_eth() {
+    read_status -> Skip;
+    [(eir & (1 << 27)) != 0] restart_engine -> Skip
+ default Skip;
+    handle_irq -> Skip;
+    irq!155 -> Skip;
+}

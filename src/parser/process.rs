@@ -239,6 +239,7 @@ fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
 fn process_name<'i>(input: &mut &'i str) -> PResult<String> {
     identifier
         .verify(|s: &str| s == "init" || s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .map(str::to_string)
         .parse_next(input)
 }
 

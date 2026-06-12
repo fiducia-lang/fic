@@ -14,10 +14,12 @@ use crate::codegen::prune_missing_setvars;
 ///
 /// # Pipeline
 ///
-/// 1. Compile `file` → `<parent>/build/<stem>.o` using `-mcpu`, `-nostdlib`,
-///    `-ffreestanding`, and the SDK include path for the board.
+/// 1. Compile `file` → `<out_dir>/<stem>.o` using `-mcpu`, `-nostdlib`,
+///    `-ffreestanding`, the SDK include path for the board, and one `-I`
+///    per entry in `include_dirs` (the project directory, so generated
+///    units can `#include` imported driver sources and headers).
 /// 2. Link the object against `libmicrokit` using `microkit.ld` →
-///    `<parent>/build/<stem>.elf`.
+///    `<out_dir>/<stem>.elf`.
 ///
 /// # Environment variables
 ///
@@ -32,7 +34,13 @@ use crate::codegen::prune_missing_setvars;
 /// Returns an error if any environment variable is missing, the SDK board path
 /// does not exist, the compiler exits non-zero, or the linker exits non-zero.
 #[allow(clippy::too_many_lines)]
-pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<()> {
+pub fn compile_c_file(
+    file: &Path,
+    board: &String,
+    config: &String,
+    include_dirs: &[&Path],
+    out_dir: &Path,
+) -> Result<()> {
     let cc_env = std::env::var("GCC");
     let ld_env = std::env::var("LD");
 
@@ -70,8 +78,12 @@ pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<()
         bail!("board path '{}' does not exist.", board_path.display());
     }
 
-    let compiled = std::process::Command::new(cc_dir)
-        .arg(format!("-mcpu={cpu}"))
+    let stem = file.file_stem().unwrap().display();
+    let object = format!("{}/{stem}.o", out_dir.display());
+    let elf = format!("{}/{stem}.elf", out_dir.display());
+
+    let mut cc = std::process::Command::new(cc_dir);
+    cc.arg(format!("-mcpu={cpu}"))
         .arg("-mstrict-align")
         .arg("-nostdlib")
         .arg("-ffreestanding")
@@ -81,19 +93,15 @@ pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<()
         .arg("-Wno-unused-variable")
         .arg("-Wno-unused-function")
         .arg("-Werror")
-        .arg(format!("-I{}/include", board_path.display()))
+        .arg(format!("-I{}/include", board_path.display()));
+    for dir in include_dirs {
+        cc.arg(format!("-I{}", dir.display()));
+    }
+    let compiled = cc
         .arg(format!("-DBOARD_{board}"))
         .arg(format!("{}", file.display()))
         .arg("-c")
-        .args([
-            "-o",
-            format!(
-                "{}/build/{}.o",
-                file.parent().unwrap().display(),
-                file.file_stem().unwrap().display()
-            )
-            .as_str(),
-        ])
+        .args(["-o", object.as_str()])
         .spawn()
         .map_err(anyhow::Error::new)?
         .wait()
@@ -105,25 +113,10 @@ pub fn compile_c_file(file: &Path, board: &String, config: &String) -> Result<()
 
     let linked = std::process::Command::new(ld_dir)
         .arg(format!("-L{}/lib", board_path.display()))
-        .arg(
-            format!(
-                "{}/build/{}.o",
-                file.parent().unwrap().display(),
-                file.file_stem().unwrap().display()
-            )
-            .as_str(),
-        )
+        .arg(object.as_str())
         .arg("-lmicrokit")
         .arg("-Tmicrokit.ld")
-        .args([
-            "-o",
-            format!(
-                "{}/build/{}.elf",
-                file.parent().unwrap().display(),
-                file.file_stem().unwrap().display()
-            )
-            .as_str(),
-        ])
+        .args(["-o", elf.as_str()])
         .spawn()
         .map_err(anyhow::Error::new)?
         .wait()

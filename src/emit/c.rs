@@ -313,7 +313,10 @@ fn pd_unit(
         for import in &p.imports {
             match import {
                 Import::CFile { path, .. } => {
-                    let _ = writeln!(out, "#include \"{}\"", path.display());
+                    // Angle form: resolved against -I (the project
+                    // directory), never against the generated-sources
+                    // directory — an import may share the PD's name.
+                    let _ = writeln!(out, "#include <{}>", path.display());
                 }
                 Import::RustFile { path, .. } => {
                     bail!(
@@ -1288,7 +1291,7 @@ mod tests {
         assert!(c.contains("fic_hang();"));
         assert!(c.contains("fic_evt_probe();"));
         assert!(c.contains("rx = poll();"));
-        assert!(c.contains("#include \"ext.c\""));
+        assert!(c.contains("#include <ext.c>"));
         // Handle terminates; the Seq continues into the recursion
         // (rendered inside the dispatch arm, hence indented).
         assert!(c.contains("fic_proc_Handle();"));

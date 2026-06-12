@@ -146,7 +146,7 @@ fn test_emit_ast_json() {
 /// Integration test: image generation (fic's default mode) runs the full
 /// pipeline — parse → validate → typecheck → WF2 → lower → C compile → pack.
 ///
-/// Marked `#[ignore]` because image generation invokes the AArch64
+/// Marked `#[ignore]` because image generation invokes the `AArch64`
 /// cross-compiler via the `GCC` / `LD` env vars (see CONTRIBUTING.md);
 /// CI doesn't install that toolchain. Run locally with
 /// `cargo test -- --include-ignored test_emit_img`.

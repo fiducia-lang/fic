@@ -1,7 +1,9 @@
 use criterion::{criterion_group, criterion_main, Criterion};
 use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image};
+use fic::emit::c::generate as generate_c;
 use fic::parser::{parse_program, parse_system, PdProgram};
+use fic::pass::data::check_data;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
 use microkit_tool::sel4::Config;
@@ -201,13 +203,20 @@ fn bench_checkpoint_img(c: &mut Criterion) {
         validate(&system, &mut programs).unwrap();
         typecheck(&system, &programs).unwrap();
         let fiducia = fic::parser::Fiducia { system, programs };
+        let env = check_data(&fiducia.system).unwrap();
         let mut sdf = lower(&config, &fiducia);
-        fs::create_dir_all(dir.join("build")).unwrap();
+        let gen_dir = dir.join("build/gen");
+        fs::create_dir_all(&gen_dir).unwrap();
+        for f in generate_c(&fiducia, &env, Some("microkit")).unwrap() {
+            fs::write(gen_dir.join(&f.name), &f.content).unwrap();
+        }
         for pd in sdf.protection_domains.as_slice() {
             compile_c_file(
-                dir.join(format!("{}.c", pd.name)).as_path(),
+                gen_dir.join(format!("{}.c", pd.name)).as_path(),
                 &board,
                 &profile,
+                &[dir.as_path(), gen_dir.as_path()],
+                dir.join("build").as_path(),
             )
             .unwrap();
         }
@@ -234,13 +243,20 @@ fn bench_checkpoint_img(c: &mut Criterion) {
             validate(black_box(&system), black_box(&mut programs)).unwrap();
             typecheck(black_box(&system), black_box(&programs)).unwrap();
             let fiducia = fic::parser::Fiducia { system, programs };
+            let env = check_data(&fiducia.system).unwrap();
             let mut sdf = lower(black_box(&config), black_box(&fiducia));
-            fs::create_dir_all(dir.join("build")).unwrap();
+            let gen_dir = dir.join("build/gen");
+            fs::create_dir_all(&gen_dir).unwrap();
+            for f in generate_c(&fiducia, &env, Some("microkit")).unwrap() {
+                fs::write(gen_dir.join(&f.name), &f.content).unwrap();
+            }
             for pd in sdf.protection_domains.as_slice() {
                 compile_c_file(
-                    dir.join(format!("{}.c", pd.name)).as_path(),
+                    gen_dir.join(format!("{}.c", pd.name)).as_path(),
                     &board,
                     &profile,
+                    &[dir.as_path(), gen_dir.as_path()],
+                    dir.join("build").as_path(),
                 )
                 .unwrap();
             }

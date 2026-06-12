@@ -28,6 +28,16 @@ Multiple imports are allowed, and they may interleave with mappings —
 order does not matter for parsing. Each alias must be unique within the
 file.
 
+**Compilation model.** The alias is a Fiducia-level namespace only: at
+the C level, `eth.send_frame(...)` calls the function `send_frame`
+defined in `eth.c`. When fic builds an image, each imported C file is
+`#include`d into the PD's *generated* translation unit (the state
+machine lowered from the `proc` declarations), so driver functions are
+type-checked against their real definitions and need no hand-written
+prototypes. Imported code may freely use the data layer (`fic_types.h`)
+and the mapping setvar symbols below. Rust imports parse but are not
+yet accepted by the C backend.
+
 ## Mappings
 
 ```text

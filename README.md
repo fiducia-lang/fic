@@ -91,6 +91,10 @@ fic path/to/project/ --emit=sdf -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
+# Emit the generated C state machines (one per PD + fic_types.h)
+# without building an image — written to <project>/build/gen/
+fic path/to/project/ --emit=c
+
 # Emit a UPPAAL timed-automata model; queries are user-authored
 fic path/to/project/ --emit=xta
 
@@ -103,7 +107,8 @@ fire verify path/to/project/
 fic tests/uppaal/philosophers --emit=xta -o /tmp/phil.xml
 fic tests/uppaal/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
 
-# Generate a bootable Microkit image (fic's default mode)
+# Generate a bootable Microkit image (fic's default mode) — each PD's
+# event loop is C generated from its .fi; imports are linked in
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
 # Front-end check only — no artifact (the `cargo check` of Fiducia)

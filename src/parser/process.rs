@@ -377,12 +377,55 @@ fn is_valid_choice_branch(p: &Process) -> bool {
     }
 }
 
+/// Is `e` structurally capable of being boolean-valued?
+///
+/// Guards must evaluate to `bool` (`CoreFi`'s `[b : B]`). The final
+/// authority is the type checker (#107/#117) — a bare `[flag]` needs the
+/// type environment, and a call's return type needs #116 — but an `Expr`
+/// whose **top node** is arithmetic/bitwise (`a + b`, `x << 2`), an
+/// integer literal, or `sizeof` can never be boolean, so those are
+/// rejected at parse time with a precise span. Arithmetic *inside* a
+/// comparison (`[a + b == c]`) is of course fine — only the top node is
+/// judged here.
+fn is_boolean_shaped(e: &Expr) -> bool {
+    use super::expr::{BinaryOp, Lit, UnaryOp};
+    match e {
+        Expr::Lit(Lit::Bool(_)) | Expr::Var(_) | Expr::Call(_) => true,
+        Expr::Lit(_) | Expr::Sizeof(_) => false,
+        Expr::Unary { op, .. } => matches!(op, UnaryOp::Not),
+        Expr::Binary { op, .. } => matches!(
+            op,
+            BinaryOp::Eq
+                | BinaryOp::Ne
+                | BinaryOp::Lt
+                | BinaryOp::Le
+                | BinaryOp::Gt
+                | BinaryOp::Ge
+                | BinaryOp::And
+                | BinaryOp::Or
+        ),
+    }
+}
+
 /// Parse a guarded process: `('[' expr ']')? prefix`.
 fn guard<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
         alt((
             seq!(Process::Guard(
-                delimited((ws, '[', ws), parse_expr(full_input), (ws, ']')),
+                delimited(
+                    (ws, '[', ws),
+                    cut_err(
+                        parse_expr(full_input)
+                            .verify(is_boolean_shaped)
+                            .context(StrContext::Label("guard"))
+                            .context(StrContext::Expected(StrContextValue::Description(
+                                "a boolean-valued expression (comparison, &&, ||, !, \
+                                 boolean variable or call) — arithmetic like `a + b` \
+                                 is not a guard",
+                            ))),
+                    ),
+                    (ws, ']')
+                ),
                 prefixed(full_input).map(Box::new),
             )),
             prefixed(full_input),
@@ -643,6 +686,37 @@ mod tests {
         let input = "proc Foo() { (Skip; Bar()) [] Qux(); }";
         let mut remaining = input;
         assert!(parse(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_guard_rejects_arithmetic_top_node() {
+        // [a + b] can never be boolean — rejected at parse time.
+        for bad in [
+            "proc F() { [a + b] Skip; }",
+            "proc F() { [42] Skip; }",
+            "proc F() { [x << 2] Skip; }",
+            "proc F() { [sizeof(uint8)] Skip; }",
+            "proc F() { [-x] Skip; }",
+        ] {
+            let mut remaining = bad;
+            assert!(parse(bad)(&mut remaining).is_err(), "should reject {bad}");
+        }
+    }
+
+    #[test]
+    fn test_guard_accepts_boolean_shapes() {
+        // Arithmetic inside a comparison is fine; bare vars and calls are
+        // presumed boolean until the type checker (#107) judges them.
+        for ok in [
+            "proc F() { [a + b == c] Skip; }",
+            "proc F() { [eir % 2 == 1] Skip; }",
+            "proc F() { [!flag && ready] Skip; }",
+            "proc F() { [eth.isforward()] Skip; }",
+            "proc F() { [true] Skip; }",
+        ] {
+            let mut remaining = ok;
+            assert!(parse(ok)(&mut remaining).is_ok(), "should accept {ok}");
+        }
     }
 
     #[test]

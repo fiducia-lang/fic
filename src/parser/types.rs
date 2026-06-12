@@ -501,7 +501,7 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
         // Fallback: any other identifier is a named struct type, resolved
         // against the `.fis` struct declarations during validation (#124).
         identifier
-            .map(Type::Struct)
+            .map(|name: &str| Type::Struct(name.to_string()))
             .context(StrContext::Label("struct type name")),
     ))
     .parse_next(input)

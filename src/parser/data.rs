@@ -109,7 +109,7 @@ fn struct_field<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
             .parse_next(input)?;
         let end = full_input.len() - input.len();
         Ok(StructField {
-            name,
+            name: name.to_string(),
             ty,
             span: start..end,
         })
@@ -126,7 +126,7 @@ fn struct_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
         let mut decl = seq! {
             StructDecl {
                 _: ws,
-                name: cut_err(identifier).context(StrContext::Label("struct name")),
+                name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("struct name")),
                 _: cut_err((ws, '{'))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('{'))),
                 fields: repeat(0.., struct_field(full_input)),
@@ -151,7 +151,7 @@ fn const_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Co
         let mut decl = seq! {
             ConstDecl {
                 _: ws,
-                name: cut_err(identifier).context(StrContext::Label("constant name")),
+                name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("constant name")),
                 _: cut_err((ws, ':', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
                 ty: cut_err(parse_type).context(StrContext::Label("constant type")),

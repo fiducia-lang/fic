@@ -474,6 +474,11 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
         reserved(keyword::ADDRESS)
             .value(Type::Primitive(PrimitiveType::Address))
             .context(StrContext::Label("Address type")),
+        // Fallback: any other identifier is a named struct type, resolved
+        // against the `.fis` struct declarations during validation (#124).
+        identifier
+            .map(Type::Struct)
+            .context(StrContext::Label("struct type name")),
     ))
     .parse_next(input)
 }

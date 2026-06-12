@@ -56,8 +56,10 @@ pub mod keyword {
     pub const MAPPING: &str = "Mapping";
     /// IRQ keyword.
     pub const IRQ: &str = "irq";
-    /// Struct definition keyword.
+    /// Struct type declaration keyword (`.fis`).
     pub const STRUCT: &str = "struct";
+    /// Constant declaration keyword (`.fis`).
+    pub const CONST: &str = "const";
     /// Flat event declaration keyword (`evt name: body`).
     pub const EVT: &str = "evt";
     /// Flat process definition keyword (`proc Name() { body }`).

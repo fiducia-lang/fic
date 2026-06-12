@@ -41,7 +41,7 @@
 use std::ops::Range;
 
 use serde::Serialize;
-use winnow::combinator::{alt, preceded, separated, seq, terminated};
+use winnow::combinator::{alt, delimited, preceded, separated, seq, terminated};
 use winnow::Parser;
 
 use winnow::ascii::dec_uint;
@@ -290,12 +290,18 @@ fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
 
 /// Parse a primary (atom) expression.
 ///
-/// Tried in order: sizeof, call (requires `.` + `()`), unary, literal,
-/// then bare identifier. Call must come before identifier since both start
-/// with an identifier token.
+/// Tried in order: grouping parens, sizeof, call (requires `.` + `()`),
+/// unary, literal, then bare identifier. Call must come before identifier
+/// since both start with an identifier token.
+///
+/// Grouping `(e)` re-enters the precedence climb at the top and yields
+/// the inner expression — no AST node. Needed wherever C precedence
+/// works against the intent, e.g. the bitmask-test idiom
+/// `(eir & (1 << 25)) != 0` (`&` binds looser than `!=`).
 fn primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
     move |input: &mut &'i str| {
         alt((
+            delimited(('(', ws), pratt(full_input, 0), (ws, ')')),
             sizeof_expr,
             call_expr(full_input).map(Expr::Call),
             unary_expr(full_input),
@@ -438,6 +444,47 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Exp
 mod tests {
     use super::*;
     use crate::parser::types::PrimitiveType;
+
+    #[test]
+    fn test_grouping_parens() {
+        // Parens override precedence and add no AST node.
+        let e = parse_expr("(a + b) * c");
+        let Expr::Binary {
+            op: BinaryOp::Mul,
+            lhs,
+            ..
+        } = e
+        else {
+            panic!("expected Mul at top")
+        };
+        assert!(matches!(
+            lhs.node,
+            Expr::Binary {
+                op: BinaryOp::Add,
+                ..
+            }
+        ));
+
+        // The C-precedence bitmask idiom is now writable.
+        let e = parse_expr("(eir & (1 << 25)) != 0");
+        assert!(matches!(
+            e,
+            Expr::Binary {
+                op: BinaryOp::Ne,
+                ..
+            }
+        ));
+
+        // Nested + redundant parens collapse to the inner expression.
+        let e = parse_expr("((x))");
+        assert!(matches!(e, Expr::Var(ref n) if n == "x"));
+    }
+
+    #[test]
+    fn test_unclosed_paren_rejected() {
+        let mut remaining = "(a + b";
+        assert!(parse("(a + b")(&mut remaining).is_err());
+    }
 
     fn parse_expr(src: &str) -> Expr {
         let mut remaining = src;

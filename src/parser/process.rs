@@ -710,6 +710,7 @@ mod tests {
         for ok in [
             "proc F() { [a + b == c] Skip; }",
             "proc F() { [eir % 2 == 1] Skip; }",
+            "proc F() { [(eir & (1 << 25)) != 0] Skip; }",
             "proc F() { [!flag && ready] Skip; }",
             "proc F() { [eth.isforward()] Skip; }",
             "proc F() { [true] Skip; }",

@@ -1,0 +1,319 @@
+//! Data-layer validation (#69, #124) — struct types and constants from the
+//! `.fis` file.
+//!
+//! Checks, in order:
+//! - duplicate struct names / duplicate fields within a struct
+//! - every struct field type resolves (primitive, or a declared struct)
+//! - no recursive structs (direct or indirect) — required so `sizeof` is
+//!   always computable at compile time
+//! - constants: duplicate names, RHS folds in the const subset (literals,
+//!   earlier consts, `sizeof`, arithmetic — see `eval::fold`), and the
+//!   folded value matches the declared type (int-family vs bool)
+//!
+//! Produces a [`DataEnv`] of struct sizes and folded const values for
+//! later passes (typed channel buffers #122, layout validation).
+
+use std::collections::HashMap;
+
+use crate::error::{Diagnostic, Diagnostics};
+use crate::eval::fold::{fold_const, ConstValue};
+use crate::parser::ast::{StructDecl, System};
+use crate::parser::types::{PrimitiveType, Type};
+
+/// Resolved data layer: struct sizes and folded constant values.
+#[derive(Debug, Default)]
+pub struct DataEnv {
+    /// Byte size of each declared struct (fields packed in declaration
+    /// order; alignment/padding is tracked separately under #122).
+    pub struct_sizes: HashMap<String, u64>,
+    /// Folded value of each declared constant.
+    pub const_values: HashMap<String, ConstValue>,
+}
+
+/// Validate the data layer and produce the resolved [`DataEnv`].
+pub fn check_data(system: &System) -> Result<DataEnv, Diagnostics> {
+    let mut errors = Vec::new();
+    let src = &system.filename;
+
+    // ── Struct registry + duplicate detection ────────────────────────────────
+    let mut structs: HashMap<&str, &StructDecl> = HashMap::new();
+    for s in &system.structs {
+        if structs.insert(&s.name, s).is_some() {
+            errors.push(Diagnostic::at(
+                format!("struct '{}' declared more than once", s.name),
+                s.span.clone(),
+                src.clone(),
+            ));
+        }
+        let mut seen = HashMap::new();
+        for f in &s.fields {
+            if seen.insert(f.name.as_str(), ()).is_some() {
+                errors.push(Diagnostic::at(
+                    format!("struct '{}': duplicate field '{}'", s.name, f.name),
+                    f.span.clone(),
+                    src.clone(),
+                ));
+            }
+        }
+    }
+
+    // ── Field type resolution + recursion check + sizes ──────────────────────
+    let mut sizes: HashMap<String, u64> = HashMap::new();
+    for s in &system.structs {
+        // Resolve field types.
+        for f in &s.fields {
+            if let Type::Struct(name) = &f.ty {
+                if !structs.contains_key(name.as_str()) {
+                    errors.push(Diagnostic::at(
+                        format!(
+                            "struct '{}': field '{}' has unknown type '{name}'",
+                            s.name, f.name
+                        ),
+                        f.span.clone(),
+                        src.clone(),
+                    ));
+                }
+            }
+        }
+        // Size with cycle detection (DFS; `visiting` is the current path).
+        let mut visiting = Vec::new();
+        match struct_size(s, &structs, &mut sizes, &mut visiting) {
+            Ok(n) => {
+                sizes.insert(s.name.clone(), n);
+            }
+            Err(SizeError::Recursive(path)) => {
+                errors.push(Diagnostic::at(
+                    format!(
+                        "recursive struct: {} — a struct may not contain itself \
+                         (directly or indirectly)",
+                        path.join(" → ")
+                    ),
+                    s.span.clone(),
+                    src.clone(),
+                ));
+            }
+            Err(SizeError::Unsized(field, ty)) => {
+                errors.push(Diagnostic::at(
+                    format!(
+                        "struct '{}': field '{field}' has type '{ty}' with no \
+                         fixed size — use a sized type (e.g. int32, not int)",
+                        s.name
+                    ),
+                    s.span.clone(),
+                    src.clone(),
+                ));
+            }
+            Err(SizeError::Unknown) => {} // already reported above
+        }
+    }
+
+    // ── Channel buffer payload types resolve against declared structs ────────
+    for ch in &system.channels {
+        if let Some(buffer) = &ch.buffer {
+            if let Some(Type::Struct(name)) = &buffer.payload {
+                if !structs.contains_key(name.as_str()) {
+                    errors.push(Diagnostic::at(
+                        format!(
+                            "channel '{}': buffer payload type '{name}' is not a declared struct",
+                            ch.name
+                        ),
+                        ch.span.clone(),
+                        src.clone(),
+                    ));
+                }
+            }
+        }
+    }
+
+    // ── Constants: duplicates, folding, type agreement ───────────────────────
+    let mut consts: HashMap<String, ConstValue> = HashMap::new();
+    for c in &system.consts {
+        if consts.contains_key(&c.name) {
+            errors.push(Diagnostic::at(
+                format!("constant '{}' declared more than once", c.name),
+                c.span.clone(),
+                src.clone(),
+            ));
+            continue;
+        }
+        let lookup = |name: &str| sizes.get(name).copied();
+        match fold_const(&c.value, &consts, &lookup) {
+            Ok(v) => {
+                let type_ok = match (&c.ty, v) {
+                    (Type::Primitive(PrimitiveType::Bool), ConstValue::Bool(_)) => true,
+                    (Type::Primitive(PrimitiveType::Bool), ConstValue::Int(_))
+                    | (_, ConstValue::Bool(_)) => false,
+                    (Type::Primitive(_), ConstValue::Int(_)) => true,
+                    (Type::Struct(_), _) => false,
+                };
+                if type_ok {
+                    consts.insert(c.name.clone(), v);
+                } else {
+                    errors.push(Diagnostic::at(
+                        format!(
+                            "constant '{}': value {v:?} does not match declared type '{}'",
+                            c.name, c.ty
+                        ),
+                        c.span.clone(),
+                        src.clone(),
+                    ));
+                }
+            }
+            Err(msg) => {
+                errors.push(Diagnostic::at(
+                    format!("constant '{}': {msg}", c.name),
+                    c.span.clone(),
+                    src.clone(),
+                ));
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(DataEnv {
+            struct_sizes: sizes,
+            const_values: consts,
+        })
+    } else {
+        let mut diags = Diagnostics(errors);
+        diags.resolve_sources();
+        Err(diags)
+    }
+}
+
+enum SizeError {
+    Recursive(Vec<String>),
+    Unsized(String, String),
+    Unknown,
+}
+
+/// Packed byte size of a struct, recursing into struct-typed fields.
+fn struct_size(
+    s: &StructDecl,
+    structs: &HashMap<&str, &StructDecl>,
+    memo: &mut HashMap<String, u64>,
+    visiting: &mut Vec<String>,
+) -> Result<u64, SizeError> {
+    if visiting.contains(&s.name) {
+        let mut path = visiting.clone();
+        path.push(s.name.clone());
+        return Err(SizeError::Recursive(path));
+    }
+    if let Some(&n) = memo.get(&s.name) {
+        return Ok(n);
+    }
+    visiting.push(s.name.clone());
+    let mut total = 0u64;
+    for f in &s.fields {
+        total += match &f.ty {
+            Type::Primitive(p) => p.size_bytes().map(|n| n as u64).ok_or_else(|| {
+                SizeError::Unsized(f.name.clone(), p.to_string())
+            })?,
+            Type::Struct(name) => {
+                let inner = structs.get(name.as_str()).ok_or(SizeError::Unknown)?;
+                struct_size(inner, structs, memo, visiting)?
+            }
+        };
+    }
+    visiting.pop();
+    memo.insert(s.name.clone(), total);
+    Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse_system;
+
+    #[test]
+    fn channel_payload_resolution() {
+        let ok = check_data(&sys(r#"
+struct Packet { id: uint32; }
+Low MemoryRegion ring(0x1000);
+ProtectionDomain pd1(100);
+ProtectionDomain pd2(200);
+Async Chan c = pd1 --> pd2 via ring<Packet>;
+"#));
+        assert!(ok.is_ok());
+
+        let err = check_data(&sys(r#"
+Low MemoryRegion ring(0x1000);
+ProtectionDomain pd1(100);
+ProtectionDomain pd2(200);
+Async Chan c = pd1 --> pd2 via ring<Mystery>;
+"#))
+        .unwrap_err();
+        assert!(err.0[0].to_string().contains("not a declared struct"));
+    }
+
+    fn sys(src: &str) -> System {
+        let mut s = parse_system(src).unwrap();
+        s.filename = "test.fis".into();
+        s
+    }
+
+    #[test]
+    fn sizes_and_consts_resolve() {
+        let env = check_data(&sys(r#"
+struct Packet { id: uint32; length: uint16; flag: uint8; }
+struct Header { packet: Packet; kind: uint8; }
+const RBD_COUNT: int = 64;
+const RING_BYTES: int = RBD_COUNT * sizeof(Header);
+"#))
+        .unwrap();
+        assert_eq!(env.struct_sizes["Packet"], 7);
+        assert_eq!(env.struct_sizes["Header"], 8);
+        assert_eq!(env.const_values["RING_BYTES"], ConstValue::Int(512));
+    }
+
+    #[test]
+    fn recursive_struct_rejected() {
+        let err = check_data(&sys("struct A { b: B; }\nstruct B { a: A; }")).unwrap_err();
+        assert!(err.0[0].to_string().contains("recursive struct"));
+    }
+
+    #[test]
+    fn self_recursive_struct_rejected() {
+        let err = check_data(&sys("struct A { next: A; }")).unwrap_err();
+        assert!(err.0[0].to_string().contains("recursive struct"));
+    }
+
+    #[test]
+    fn unknown_field_type_rejected() {
+        let err = check_data(&sys("struct A { p: Mystery; }")).unwrap_err();
+        assert!(err.0[0].to_string().contains("unknown type 'Mystery'"));
+    }
+
+    #[test]
+    fn unsized_field_rejected() {
+        let err = check_data(&sys("struct A { n: int; }")).unwrap_err();
+        assert!(err.0[0].to_string().contains("no fixed size"));
+    }
+
+    #[test]
+    fn duplicate_struct_and_field_rejected() {
+        let err = check_data(&sys("struct A { x: uint8; x: uint8; }\nstruct A { y: uint8; }"))
+            .unwrap_err();
+        let all = err.0.iter().map(ToString::to_string).collect::<String>();
+        assert!(all.contains("declared more than once"));
+        assert!(all.contains("duplicate field"));
+    }
+
+    #[test]
+    fn forward_const_reference_rejected() {
+        let err = check_data(&sys("const A: int = B + 1;\nconst B: int = 2;")).unwrap_err();
+        assert!(err.0[0].to_string().contains("not a declared constant"));
+    }
+
+    #[test]
+    fn const_type_mismatch_rejected() {
+        let err = check_data(&sys("const FLAG: bool = 42;")).unwrap_err();
+        assert!(err.0[0].to_string().contains("does not match declared type"));
+    }
+
+    #[test]
+    fn bool_const_ok() {
+        let env = check_data(&sys("const ON: bool = true;")).unwrap();
+        assert_eq!(env.const_values["ON"], ConstValue::Bool(true));
+    }
+}

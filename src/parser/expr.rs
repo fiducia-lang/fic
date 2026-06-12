@@ -280,9 +280,29 @@ fn sizeof_expr<'i>(input: &mut &'i str) -> PResult<Expr> {
 }
 
 /// Parse a literal: hex (tried first, so `0x...` isn't mis-parsed as `0`),
-/// then unsigned decimal (winnow's `dec_uint` — digits only; `-` in
-/// expression position is the unary negation operator, tried before
-/// literals in `primary`), then bool.
+/// then unsigned decimal (winnow's `dec_uint`), then bool.
+///
+/// Literals are deliberately unsigned (`dec_uint`, not `dec_int`):
+/// negation is a semantic operation, not a lexical one. `-` in expression
+/// position is the unary `Neg` operator, tried before literals in
+/// `primary`.
+///
+/// Compilation: keeps the tokenizer deterministic (`-` is always an
+/// operator — it also prefixes `->` and `-->`), avoids the C-style
+/// `INT_MIN` literal wart (the magnitude either fits or errors), and
+/// gives constant folding and codegen a single checked path for negative
+/// values (`Unary(Neg, e)` covers `-1`, `-x`, `-CONST` alike).
+///
+/// Formalisation: the term algebra has one literal constructor over ℕ
+/// plus `Neg`, so each integer expression has a unique representation
+/// (no `Lit(-5)` vs `Neg(Lit 5)` equivalence obligations), inductions
+/// have one fewer case, and the grammar stays constructor-for-constructor
+/// faithful to CoreFi's `aop` rules (numerals nonnegative, negation an
+/// operator) — mirroring how Lean/Coq construct their own integers.
+///
+/// Range checking against a declared type (e.g. `const X: int8 = -128`)
+/// happens after folding, in `pass/data.rs`, where the declared width is
+/// known.
 fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
     alt((
         hex.map(|v| Expr::Lit(Lit::Hex(v))),

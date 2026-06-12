@@ -32,7 +32,9 @@ use super::parse_channel;
 use super::types::{Address, PageSize};
 
 use super::ast::{ChannelDecl, System};
-use super::lexer::{decimal, hex, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
+use winnow::ascii::dec_uint;
+
+use super::lexer::{hex, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 
 /// Memory region declaration.
 ///
@@ -224,13 +226,13 @@ fn protection_domain_decl<'i>(
                     .context(StrContext::Label("protection domain name")),
                 _: cut_err(('(', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
-                priority: cut_err(decimal::<u8>.verify(|&val| val < 255))
+                priority: cut_err(dec_uint::<_, u8, _>.verify(|&val| val < 255))
                     .context(StrContext::Label("priority"))
                     .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
-                irq: opt(preceded((ws, ",", ws), opt(decimal::<u16>))).map(Option::flatten),
-                budget: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(ProtectionDomainDecl::DEFAULT_BUDGET)),
-                period: opt(preceded((ws, ",", ws), opt(decimal::<u32>))).map(move |v| v.flatten().unwrap_or(budget)),
+                irq: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u16, _>))).map(Option::flatten),
+                budget: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(ProtectionDomainDecl::DEFAULT_BUDGET)),
+                period: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(budget)),
 
                 _: cut_err((ws, ")", ws, ";", ws))
                     .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),

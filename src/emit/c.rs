@@ -1022,6 +1022,15 @@ fn walk_comp(
             Ok(out)
         }
         Process::ProcessRef { name, .. } if name == &decl.name => {
+            // The back-edge replaces the continuation, so it is only
+            // sound where the continuation is the function epilogue.
+            if !k.is_empty() && k != "return;\n" {
+                bail!(
+                    "{}: process `{name}` recurses on itself in non-tail \
+                     position (inlining is deferred to the EFSM IR, #190)",
+                    ctx.pd_name
+                );
+            }
             *looped = true;
             Ok("continue;\n".to_string())
         }

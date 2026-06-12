@@ -175,9 +175,9 @@ fn bind_annotation<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<BindAnnotation> + 'i {
     move |input: &mut &'i str| {
-        let _ = ws.parse_next(input)?;
+        ws.parse_next(input)?;
         let start = full_input.len() - input.len();
-        let _ = "@bind".parse_next(input)?;
+        "@bind".parse_next(input)?;
         // After the @bind keyword, commit.
         let (platform, _, entry) = cut_err(delimited(
             ('(', ws),

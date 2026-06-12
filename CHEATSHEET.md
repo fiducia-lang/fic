@@ -89,6 +89,7 @@ args = [               # arguments for qemu-system-aarch64; {img} → image path
 [run.target]
 board   = "qemu_virt_aarch64"   # Microkit board identifier
 profile = "debug"               # debug | release
+# platform = "microkit"         # @bind resolution — [platform.*] in fic.toml
 # sdk = "/path/to/microkit-sdk" # optional — falls back to $MICROKIT_SDK
 # gcc = "/usr/bin/aarch64-gcc"  # optional — falls back to $GCC
 # ld  = "/usr/bin/aarch64-ld"   # optional — falls back to $LD
@@ -173,6 +174,7 @@ fic demo/philosophers --emit=xta -o /tmp/phil.xml
 fic demo/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
 
 # Generate a bootable Microkit image (fic's default mode)
+# (--platform <NAME> additionally required if any process has @bind)
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
 # Start the LSP server (requires --features lsp build)

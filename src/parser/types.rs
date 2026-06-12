@@ -437,7 +437,7 @@ impl Display for Type {
 /// ```
 pub fn typed_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
     let (name, _, ty) = (identifier, (ws, ':', ws), parse).parse_next(input)?;
-    Ok((ty, name))
+    Ok((ty, name.to_string()))
 }
 
 /// Parse a type expression.

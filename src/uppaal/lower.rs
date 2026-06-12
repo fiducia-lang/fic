@@ -15,6 +15,7 @@
 
 use std::collections::HashMap;
 
+use crate::eval::fold::ConstValue;
 use crate::parser::ast::PdProgram;
 use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event};
 use crate::parser::expr::{Expr, Lit};
@@ -22,12 +23,29 @@ use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
 use crate::parser::{ChannelDecl, Fiducia, ProtectionDomainDecl};
+use crate::pass::data::check_data;
 
 use super::ir::{Location, Nta, Template, Transition};
 
 /// Lower a validated Fiducia project to a UPPAAL NTA.
 pub fn lower(fiducia: &Fiducia) -> Nta {
     let mut nta = Nta::default();
+
+    // Pass 0: data-layer constants → global declarations, folded to
+    // their values (guard expressions reference them by name).
+    if let Ok(env) = check_data(&fiducia.system) {
+        for c in &fiducia.system.consts {
+            match env.const_values.get(&c.name) {
+                Some(ConstValue::Int(v)) => nta
+                    .global_declarations
+                    .push(format!("const int {} = {v};", c.name)),
+                Some(ConstValue::Bool(b)) => nta
+                    .global_declarations
+                    .push(format!("const bool {} = {b};", c.name)),
+                None => {}
+            }
+        }
+    }
 
     // Pass 1: channels → global declarations.
     for ch in &fiducia.system.channels {
@@ -161,7 +179,7 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
         let head_id = format!("{}_{}", pd.name, decl.name);
         builder.locations.push(Location {
             id: head_id.clone(),
-            name: decl.name.clone(),
+            name: uppaal_safe_location(&decl.name),
         });
         builder.process_heads.insert(decl.name.clone(), head_id);
     }
@@ -524,48 +542,60 @@ fn uppaal_default(t: &Type) -> &'static str {
     }
 }
 
+/// UPPAAL 5 keywords that are illegal as process/instance/location
+/// identifiers.
+const UPPAAL_KEYWORDS: &[&str] = &[
+    "simulate",
+    "system",
+    "process",
+    "state",
+    "init",
+    "trans",
+    "guard",
+    "sync",
+    "assign",
+    "urgent",
+    "committed",
+    "broadcast",
+    "chan",
+    "clock",
+    "int",
+    "bool",
+    "void",
+    "const",
+    "meta",
+    "for",
+    "while",
+    "do",
+    "if",
+    "else",
+    "return",
+    "true",
+    "false",
+    "deadlock",
+    "not",
+    "and",
+    "or",
+    "imply",
+];
+
 /// Return a UPPAAL-safe instance name for a PD, appending `_pd` when
 /// the raw name is a UPPAAL 5 reserved keyword (e.g. `simulate`).
 fn uppaal_safe_name(pd_name: &str) -> String {
-    // UPPAAL 5 keywords that are illegal as process/instance identifiers.
-    const UPPAAL_KEYWORDS: &[&str] = &[
-        "simulate",
-        "system",
-        "process",
-        "state",
-        "init",
-        "trans",
-        "guard",
-        "sync",
-        "assign",
-        "urgent",
-        "committed",
-        "broadcast",
-        "chan",
-        "clock",
-        "int",
-        "bool",
-        "void",
-        "const",
-        "meta",
-        "for",
-        "while",
-        "do",
-        "if",
-        "else",
-        "return",
-        "true",
-        "false",
-        "deadlock",
-        "not",
-        "and",
-        "or",
-        "imply",
-    ];
     if UPPAAL_KEYWORDS.contains(&pd_name) {
         format!("{pd_name}_pd")
     } else {
         pd_name.to_owned()
+    }
+}
+
+/// Return a UPPAAL-safe location display name: `proc init`'s head
+/// location would otherwise render as the keyword `init`.
+fn uppaal_safe_location(name: &str) -> String {
+    if UPPAAL_KEYWORDS.contains(&name) {
+        upper_camel(name)
+    } else {
+        name.to_owned()
     }
 }
 

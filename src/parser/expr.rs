@@ -44,7 +44,7 @@ use serde::Serialize;
 use winnow::combinator::{alt, preceded, separated, seq, terminated};
 use winnow::Parser;
 
-use crate::parser::lexer::{bool_literal, hex, identifier, integer_literal, reserved, ws};
+use crate::parser::lexer::{bool_literal, decimal, hex, identifier, reserved, ws};
 use crate::parser::types::{parse as parse_type, Type};
 use crate::parser::PResult;
 
@@ -116,7 +116,7 @@ pub enum BinaryOp {
     /// `/`
     Div,
     /// `%`
-    Rem,
+    Mod,
 
     // Comparison
     /// `==`
@@ -165,7 +165,7 @@ impl BinaryOp {
             BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => 7,
             BinaryOp::Shl | BinaryOp::Shr => 8,
             BinaryOp::Add | BinaryOp::Sub => 9,
-            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => 10,
+            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => 10,
         }
     }
 }
@@ -277,11 +277,14 @@ fn sizeof_expr<'i>(input: &mut &'i str) -> PResult<Expr> {
     .parse_next(input)
 }
 
-/// Parse a literal: hex (tried first, so `0x...` isn't mis-parsed as `0`), then integer, then bool.
+/// Parse a literal: hex (tried first, so `0x...` isn't mis-parsed as `0`),
+/// then unsigned decimal, then bool. Both numeric parsers come from the
+/// shared lexer. Decimal is unsigned here: `-` in expression position is
+/// the unary negation operator (tried before literals in `primary`).
 fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
     alt((
         hex.map(|v| Expr::Lit(Lit::Hex(v))),
-        integer_literal::<i64>.map(|v| Expr::Lit(Lit::Int(v))),
+        decimal::<i64>.map(|v| Expr::Lit(Lit::Int(v))),
         bool_literal.map(|b| Expr::Lit(Lit::Bool(b))),
     ))
     .parse_next(input)
@@ -355,7 +358,7 @@ fn binary_op<'i>(input: &mut &'i str) -> PResult<BinaryOp> {
                 '-'.value(BinaryOp::Sub),
                 '*'.value(BinaryOp::Mul),
                 '/'.value(BinaryOp::Div),
-                '%'.value(BinaryOp::Rem),
+                '%'.value(BinaryOp::Mod),
             )),
             alt((
                 '<'.value(BinaryOp::Lt),

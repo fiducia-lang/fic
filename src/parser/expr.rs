@@ -44,7 +44,9 @@ use serde::Serialize;
 use winnow::combinator::{alt, preceded, separated, seq, terminated};
 use winnow::Parser;
 
-use crate::parser::lexer::{bool_literal, decimal, hex, identifier, reserved, ws};
+use winnow::ascii::dec_uint;
+
+use crate::parser::lexer::{bool_literal, hex, identifier, reserved, ws};
 use crate::parser::types::{parse as parse_type, Type};
 use crate::parser::PResult;
 
@@ -278,13 +280,15 @@ fn sizeof_expr<'i>(input: &mut &'i str) -> PResult<Expr> {
 }
 
 /// Parse a literal: hex (tried first, so `0x...` isn't mis-parsed as `0`),
-/// then unsigned decimal, then bool. Both numeric parsers come from the
-/// shared lexer. Decimal is unsigned here: `-` in expression position is
-/// the unary negation operator (tried before literals in `primary`).
+/// then unsigned decimal (winnow's `dec_uint` — digits only; `-` in
+/// expression position is the unary negation operator, tried before
+/// literals in `primary`), then bool.
 fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
     alt((
         hex.map(|v| Expr::Lit(Lit::Hex(v))),
-        decimal::<i64>.map(|v| Expr::Lit(Lit::Int(v))),
+        dec_uint::<_, u64, _>
+            .try_map(i64::try_from)
+            .map(|v| Expr::Lit(Lit::Int(v))),
         bool_literal.map(|b| Expr::Lit(Lit::Bool(b))),
     ))
     .parse_next(input)

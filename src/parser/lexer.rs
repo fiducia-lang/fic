@@ -4,10 +4,7 @@
 //! keywords, identifiers, numeric/string/boolean literals, file paths,
 //! whitespace, and comment handling.
 
-use std::error::Error;
-use std::fmt::{Debug, Display};
 use std::path::PathBuf;
-use std::str::FromStr;
 
 use winnow::ascii::{multispace1, till_line_ending};
 use winnow::combinator::{alt, delimited, not, preceded, repeat, terminated};
@@ -234,7 +231,9 @@ pub fn identifier<'i>(input: &mut &'i str) -> PResult<String> {
 
 /// Parse a hex literal: `0x[0-9a-fA-F][0-9a-fA-F_]*`.
 ///
-/// Underscores are allowed as visual separators (e.g., `0xFE00_0000`).
+/// Underscores are allowed as visual separators (e.g., `0xFE00_0000`) —
+/// addresses are where grouping pays. Plain decimal positions use
+/// `winnow::ascii::dec_uint` directly (digits only, no separators).
 pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
     preceded(
         "0x",
@@ -253,34 +252,6 @@ pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
         "0x followed by hex digits",
     )))
     .parse_next(input)
-}
-
-/// Parse an unsigned decimal literal with underscores: `[0-9][0-9_]*`.
-/// Generic over the output type `T`.
-///
-/// This is the only decimal literal parser: negative values exist solely
-/// at the expression level, as unary negation (`-e`) over a literal —
-/// there are no signed literal positions in the grammar.
-///
-/// Not `winnow::ascii::dec_uint`: that accepts plain digits only, while
-/// Fiducia allows `_` as a visual separator (`1_000_000`), matching the
-/// `hex` parser (`0xFE00_0000`).
-pub fn decimal<'i, T>(input: &mut &'i str) -> PResult<T>
-where
-    T: FromStr,
-    T::Err: Display + Debug + Error + Send + Sync + 'static,
-{
-    (
-        one_of(|c: char| c.is_ascii_digit()),
-        take_while(0.., |c: char| c.is_ascii_digit() || c == '_'),
-    )
-        .take()
-        .try_map(|s: &str| {
-            let clean: String = s.chars().filter(|&c| c != '_').collect();
-            clean.parse::<T>()
-        })
-        .context(StrContext::Label("decimal literal"))
-        .parse_next(input)
 }
 
 /// Parse a double-quoted string literal: `"..."`.
@@ -395,39 +366,6 @@ mod tests {
     fn test_identifier_rejects_leading_digit() {
         let mut input = "123abc";
         assert!(identifier(&mut input).is_err());
-    }
-
-    // --- Decimal Literals ---
-    #[test]
-    fn test_decimal_basic() {
-        let mut input = "42 rest";
-        assert_eq!(decimal::<u8>(&mut input).unwrap(), 42);
-        assert_eq!(input, " rest");
-    }
-
-    #[test]
-    fn test_decimal_rejects_sign() {
-        // Negation is expression-level (unary `-e`); literals are unsigned.
-        let mut input = "-42 rest";
-        assert!(decimal::<i8>(&mut input).is_err());
-    }
-
-    #[test]
-    fn test_decimal_with_underscores() {
-        let mut input = "1_000_000 rest";
-        assert_eq!(decimal::<u32>(&mut input).unwrap(), 1_000_000);
-        assert_eq!(input, " rest");
-    }
-    #[test]
-    fn test_decimal_rejects_non_digits() {
-        let mut input = "abc";
-        assert!(decimal::<u32>(&mut input).is_err());
-    }
-
-    #[test]
-    fn test_decimal_rejects_leading_underscore() {
-        let mut input = "_1000";
-        assert!(decimal::<u32>(&mut input).is_err());
     }
 
     // --- Hex ---

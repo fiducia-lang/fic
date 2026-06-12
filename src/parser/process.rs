@@ -194,8 +194,8 @@ fn bind_annotation<'i>(
         .parse_next(input)?;
         let end = full_input.len() - input.len();
         Ok(BindAnnotation {
-            platform,
-            entry,
+            platform: platform.to_string(),
+            entry: entry.to_string(),
             span: start..end,
         })
     }

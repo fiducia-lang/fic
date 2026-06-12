@@ -13,7 +13,7 @@
 //! Produces a [`DataEnv`] of struct sizes and folded const values for
 //! later passes (typed channel buffers #122, layout validation).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::eval::fold::{fold_const, ConstValue};
@@ -33,6 +33,25 @@ pub struct DataEnv {
 /// Validate the data layer and produce the resolved [`DataEnv`].
 pub fn check_data(system: &System) -> Result<DataEnv, Diagnostics> {
     let mut errors = Vec::new();
+
+    let sizes = check_structs(system, &mut errors);
+    let consts = check_consts(system, &sizes, &mut errors);
+
+    if errors.is_empty() {
+        Ok(DataEnv {
+            struct_sizes: sizes,
+            const_values: consts,
+        })
+    } else {
+        let mut diags = Diagnostics(errors);
+        diags.resolve_sources();
+        Err(diags)
+    }
+}
+
+/// Struct registry, duplicate/unknown-field detection, recursion check,
+/// sizes; also resolves channel buffer payload types.
+fn check_structs(system: &System, errors: &mut Vec<Diagnostic>) -> HashMap<String, u64> {
     let src = &system.filename;
 
     // ── Struct registry + duplicate detection ────────────────────────────────
@@ -45,9 +64,9 @@ pub fn check_data(system: &System) -> Result<DataEnv, Diagnostics> {
                 src.clone(),
             ));
         }
-        let mut seen = HashMap::new();
+        let mut seen = HashSet::new();
         for f in &s.fields {
-            if seen.insert(f.name.as_str(), ()).is_some() {
+            if !seen.insert(f.name.as_str()) {
                 errors.push(Diagnostic::at(
                     format!("struct '{}': duplicate field '{}'", s.name, f.name),
                     f.span.clone(),
@@ -125,7 +144,16 @@ pub fn check_data(system: &System) -> Result<DataEnv, Diagnostics> {
         }
     }
 
-    // ── Constants: duplicates, folding, type agreement ───────────────────────
+    sizes
+}
+
+/// Constants: duplicates, const folding, declared-type agreement.
+fn check_consts(
+    system: &System,
+    sizes: &HashMap<String, u64>,
+    errors: &mut Vec<Diagnostic>,
+) -> HashMap<String, ConstValue> {
+    let src = &system.filename;
     let mut consts: HashMap<String, ConstValue> = HashMap::new();
     for c in &system.consts {
         if consts.contains_key(&c.name) {
@@ -139,12 +167,10 @@ pub fn check_data(system: &System) -> Result<DataEnv, Diagnostics> {
         let lookup = |name: &str| sizes.get(name).copied();
         match fold_const(&c.value, &consts, &lookup) {
             Ok(v) => {
-                let type_ok = match (&c.ty, v) {
-                    (Type::Primitive(PrimitiveType::Bool), ConstValue::Bool(_)) => true,
-                    (Type::Primitive(PrimitiveType::Bool), ConstValue::Int(_))
-                    | (_, ConstValue::Bool(_)) => false,
-                    (Type::Primitive(_), ConstValue::Int(_)) => true,
-                    (Type::Struct(_), _) => false,
+                let is_bool_ty = matches!(c.ty, Type::Primitive(PrimitiveType::Bool));
+                let type_ok = match v {
+                    ConstValue::Bool(_) => is_bool_ty,
+                    ConstValue::Int(_) => !is_bool_ty && matches!(c.ty, Type::Primitive(_)),
                 };
                 if type_ok {
                     consts.insert(c.name.clone(), v);
@@ -169,16 +195,7 @@ pub fn check_data(system: &System) -> Result<DataEnv, Diagnostics> {
         }
     }
 
-    if errors.is_empty() {
-        Ok(DataEnv {
-            struct_sizes: sizes,
-            const_values: consts,
-        })
-    } else {
-        let mut diags = Diagnostics(errors);
-        diags.resolve_sources();
-        Err(diags)
-    }
+    consts
 }
 
 enum SizeError {
@@ -206,9 +223,10 @@ fn struct_size(
     let mut total = 0u64;
     for f in &s.fields {
         total += match &f.ty {
-            Type::Primitive(p) => p.size_bytes().map(|n| n as u64).ok_or_else(|| {
-                SizeError::Unsized(f.name.clone(), p.to_string())
-            })?,
+            Type::Primitive(p) => p
+                .size_bytes()
+                .map(|n| n as u64)
+                .ok_or_else(|| SizeError::Unsized(f.name.clone(), p.to_string()))?,
             Type::Struct(name) => {
                 let inner = structs.get(name.as_str()).ok_or(SizeError::Unknown)?;
                 struct_size(inner, structs, memo, visiting)?
@@ -292,8 +310,10 @@ const RING_BYTES: int = RBD_COUNT * sizeof(Header);
 
     #[test]
     fn duplicate_struct_and_field_rejected() {
-        let err = check_data(&sys("struct A { x: uint8; x: uint8; }\nstruct A { y: uint8; }"))
-            .unwrap_err();
+        let err = check_data(&sys(
+            "struct A { x: uint8; x: uint8; }\nstruct A { y: uint8; }",
+        ))
+        .unwrap_err();
         let all = err.0.iter().map(ToString::to_string).collect::<String>();
         assert!(all.contains("declared more than once"));
         assert!(all.contains("duplicate field"));
@@ -308,7 +328,9 @@ const RING_BYTES: int = RBD_COUNT * sizeof(Header);
     #[test]
     fn const_type_mismatch_rejected() {
         let err = check_data(&sys("const FLAG: bool = 42;")).unwrap_err();
-        assert!(err.0[0].to_string().contains("does not match declared type"));
+        assert!(err.0[0]
+            .to_string()
+            .contains("does not match declared type"));
     }
 
     #[test]

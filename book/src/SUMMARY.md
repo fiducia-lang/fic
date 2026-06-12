@@ -7,6 +7,7 @@
 
 # System (`.fis`) Items
 
+- [Data Layer: Structs and Constants](system/data-layer.md)
 - [Memory Region Declarations](system/memory-regions.md)
 - [Protection Domain Declarations](system/protection-domains.md)
 - [Channel Declarations](system/channels.md)

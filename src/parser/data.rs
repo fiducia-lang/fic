@@ -96,12 +96,11 @@ pub enum DataDecl {
 /// Parse one struct field: `name ':' Type ';'`.
 fn struct_field<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<StructField> + 'i {
     move |input: &mut &'i str| {
-        let _ = ws.parse_next(input)?;
+        ws.parse_next(input)?;
         let start = full_input.len() - input.len();
         let (name, _, ty) = (
             identifier,
-            cut_err((ws, ':', ws))
-                .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+            cut_err((ws, ':', ws)).context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
             cut_err(parse_type).context(StrContext::Label("field type")),
         )
             .parse_next(input)?;
@@ -120,9 +119,9 @@ fn struct_field<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
 /// Parse a struct declaration: `'struct' Name '{' field* '}'`.
 fn struct_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<StructDecl> + 'i {
     move |input: &mut &'i str| {
-        let _ = ws.parse_next(input)?;
+        ws.parse_next(input)?;
         let start = full_input.len() - input.len();
-        let _ = reserved(keyword::STRUCT).parse_next(input)?;
+        reserved(keyword::STRUCT).parse_next(input)?;
         // After the struct keyword, commit.
         let mut decl = seq! {
             StructDecl {
@@ -145,9 +144,9 @@ fn struct_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 /// Parse a constant declaration: `'const' NAME ':' Type '=' expr ';'`.
 fn const_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ConstDecl> + 'i {
     move |input: &mut &'i str| {
-        let _ = ws.parse_next(input)?;
+        ws.parse_next(input)?;
         let start = full_input.len() - input.len();
-        let _ = reserved(keyword::CONST).parse_next(input)?;
+        reserved(keyword::CONST).parse_next(input)?;
         // After the const keyword, commit.
         let mut decl = seq! {
             ConstDecl {

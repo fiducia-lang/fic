@@ -30,6 +30,7 @@ pub enum ConstValue {
 /// `consts` holds previously folded constants (declaration order — forward
 /// references are errors). `struct_size` resolves `sizeof` for named struct
 /// types; primitive sizes come from [`Type`] itself.
+#[allow(clippy::implicit_hasher)]
 pub fn fold_const(
     expr: &Expr,
     consts: &HashMap<String, ConstValue>,
@@ -71,9 +72,7 @@ pub fn fold_const(
         }
 
         Expr::Call(_) => Err("function calls are not allowed in const expressions".to_string()),
-        Expr::Field { .. } => {
-            Err("field access is not allowed in const expressions".to_string())
-        }
+        Expr::Field { .. } => Err("field access is not allowed in const expressions".to_string()),
     }
 }
 
@@ -92,7 +91,7 @@ pub fn sizeof(ty: &Type, struct_size: &dyn Fn(&str) -> Option<u64>) -> Result<u6
 
 fn fold_binary(op: BinaryOp, l: ConstValue, r: ConstValue) -> Result<ConstValue, String> {
     use BinaryOp::{
-        Add, And, BitAnd, BitOr, BitXor, Div, Eq, Ge, Gt, Le, Lt, Mul, Ne, Or, Rem, Shl, Shr, Sub,
+        Add, And, BitAnd, BitOr, BitXor, Div, Eq, Ge, Gt, Le, Lt, Mod, Mul, Ne, Or, Shl, Shr, Sub,
     };
     use ConstValue::{Bool, Int};
     match (op, l, r) {
@@ -100,7 +99,7 @@ fn fold_binary(op: BinaryOp, l: ConstValue, r: ConstValue) -> Result<ConstValue,
         (Sub, Int(a), Int(b)) => a.checked_sub(b).map(Int).ok_or_else(overflow),
         (Mul, Int(a), Int(b)) => a.checked_mul(b).map(Int).ok_or_else(overflow),
         (Div, Int(a), Int(b)) => a.checked_div(b).map(Int).ok_or_else(|| div_zero(b)),
-        (Rem, Int(a), Int(b)) => a.checked_rem(b).map(Int).ok_or_else(|| div_zero(b)),
+        (Mod, Int(a), Int(b)) => a.checked_rem(b).map(Int).ok_or_else(|| div_zero(b)),
         (BitAnd, Int(a), Int(b)) => Ok(Int(a & b)),
         (BitOr, Int(a), Int(b)) => Ok(Int(a | b)),
         (BitXor, Int(a), Int(b)) => Ok(Int(a ^ b)),
@@ -175,7 +174,9 @@ mod tests {
         let env = HashMap::new();
         assert_eq!(fold("sizeof(uint32)", &env), Ok(ConstValue::Int(4)));
         assert_eq!(fold("sizeof(Packet)", &env), Ok(ConstValue::Int(8)));
-        assert!(fold("sizeof(Unknown)", &env).unwrap_err().contains("unknown struct"));
+        assert!(fold("sizeof(Unknown)", &env)
+            .unwrap_err()
+            .contains("unknown struct"));
     }
 
     #[test]
@@ -188,10 +189,14 @@ mod tests {
     #[test]
     fn rejected_forms() {
         let env = HashMap::new();
-        assert!(fold("x + 1", &env).unwrap_err().contains("not a declared constant"));
+        assert!(fold("x + 1", &env)
+            .unwrap_err()
+            .contains("not a declared constant"));
         assert!(fold("eth.read()", &env)
             .unwrap_err()
             .contains("function calls are not allowed"));
-        assert!(fold("4 / 0", &env).unwrap_err().contains("division by zero"));
+        assert!(fold("4 / 0", &env)
+            .unwrap_err()
+            .contains("division by zero"));
     }
 }

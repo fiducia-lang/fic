@@ -1,12 +1,15 @@
 //! Parser for Fiducia System Description (`.fis`) files.
 //!
 //! Implements grammar rules for parsing `.fis` files, which define system-level
-//! declarations: memory regions, protection domains, channels, and system composition.
+//! declarations: the data layer (struct types and constants, #69), memory
+//! regions, protection domains, channels, and system composition.
 //!
 //! # Example
 //!
 //! ```
 //! let input = r#"
+//! struct Packet { id: uint32; length: uint16; }
+//! const RBD_COUNT: int = 64;
 //! MemoryRegion uart(0x1000, 0x1000, 0xFE00_0000);
 //! ProtectionDomain driver(200, 33);
 //! ProtectionDomain app(100);
@@ -16,6 +19,8 @@
 //!
 //! let system = fic::parser::parse_system(input).unwrap();
 //! assert_eq!(system.protection_domains.len(), 2);
+//! assert_eq!(system.structs.len(), 1);
+//! assert_eq!(system.consts.len(), 1);
 //! ```
 
 use serde::Serialize;

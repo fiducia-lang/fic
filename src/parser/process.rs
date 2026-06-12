@@ -607,7 +607,8 @@ mod tests {
 
     #[test]
     fn test_bind_annotation_multiple_platforms() {
-        let src = "@bind(microkit.notified)\n@bind(cheri.interrupt_handler)\nproc Notified() { Skip; }";
+        let src =
+            "@bind(microkit.notified)\n@bind(cheri.interrupt_handler)\nproc Notified() { Skip; }";
         let sp = parse_one_process(src);
         assert_eq!(sp.binds.len(), 2);
         assert_eq!(sp.binds[0].platform, "microkit");

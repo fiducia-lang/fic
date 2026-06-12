@@ -492,7 +492,7 @@ fn translate_expr(e: &Expr) -> String {
                 BinaryOp::Sub => "-",
                 BinaryOp::Mul => "*",
                 BinaryOp::Div => "/",
-                BinaryOp::Rem => "%",
+                BinaryOp::Mod => "%",
                 BinaryOp::Eq => "==",
                 BinaryOp::Ne => "!=",
                 BinaryOp::Lt => "<",

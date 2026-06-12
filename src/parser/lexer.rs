@@ -255,6 +255,28 @@ pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
     .parse_next(input)
 }
 
+/// Parse an unsigned decimal literal with underscores: `[0-9][0-9_]*`.
+/// Generic over the output type `T`. Use this in positions where a sign
+/// is handled separately (e.g. expression literals, where `-` is the
+/// unary negation operator).
+pub fn decimal<'i, T>(input: &mut &'i str) -> PResult<T>
+where
+    T: FromStr,
+    T::Err: Display + Debug + Error + Send + Sync + 'static,
+{
+    (
+        one_of(|c: char| c.is_ascii_digit()),
+        take_while(0.., |c: char| c.is_ascii_digit() || c == '_'),
+    )
+        .take()
+        .try_map(|s: &str| {
+            let clean: String = s.chars().filter(|&c| c != '_').collect();
+            clean.parse::<T>()
+        })
+        .context(StrContext::Label("decimal literal"))
+        .parse_next(input)
+}
+
 /// Parse a integer literal with optional sign and underscores: `-?[0-9][0-9_]*`.
 /// Generic over the output type `T` (e.g., `i8`, `i16`, `i32`, `u8`, `u16`, `u32`).
 pub fn integer_literal<'i, T>(input: &mut &'i str) -> PResult<T>

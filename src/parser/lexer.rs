@@ -261,6 +261,10 @@ pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
 /// This is the only decimal literal parser: negative values exist solely
 /// at the expression level, as unary negation (`-e`) over a literal —
 /// there are no signed literal positions in the grammar.
+///
+/// Not `winnow::ascii::dec_uint`: that accepts plain digits only, while
+/// Fiducia allows `_` as a visual separator (`1_000_000`), matching the
+/// `hex` parser (`0xFE00_0000`).
 pub fn decimal<'i, T>(input: &mut &'i str) -> PResult<T>
 where
     T: FromStr,

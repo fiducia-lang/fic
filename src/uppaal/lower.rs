@@ -469,7 +469,7 @@ fn translate_expr(e: &Expr) -> String {
                 UnaryOp::Not => "!",
                 UnaryOp::BitNot => "~",
             };
-            format!("{sym}{}", translate_expr(&operand.node))
+            format!("{sym}({})", translate_expr(&operand.node))
         }
         Expr::Binary { op, lhs, rhs } => {
             use crate::parser::expr::BinaryOp;

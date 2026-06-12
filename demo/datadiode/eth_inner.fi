@@ -17,6 +17,7 @@ evt restart_engine: eth.restart_engine(eth_vaddr);
 
 evt reset_buffer: eth.make_buffer_available(rbd, rbd_index);
 
+@bind(microkit.notified)
 proc Notified() {
     irq?155 -> Handle_eth()
  [] d2i?pkt -> send_frame.pkt -> Skip;

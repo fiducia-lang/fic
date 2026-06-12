@@ -24,8 +24,9 @@ args = [
 ]
 
 [run.target]
-board   = "qemu_virt_aarch64"
-profile = "debug"
+board    = "qemu_virt_aarch64"
+profile  = "debug"
+platform = "microkit"   # selects the [platform.microkit] entry points in fic.toml
 # sdk = "/path/to/microkit-sdk"   # optional — falls back to $MICROKIT_SDK
 # gcc = "/usr/bin/aarch64-gcc"    # optional — falls back to $GCC
 # ld  = "/usr/bin/aarch64-ld"     # optional — falls back to $LD

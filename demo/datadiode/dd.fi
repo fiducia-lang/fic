@@ -1,4 +1,5 @@
 // Main loop: forward messages from eth_outer to eth_inner across the diode.
+@bind(microkit.notified)
 proc Notified() {
     o2d?pkt -> d2i!pkt -> Notified();
 }

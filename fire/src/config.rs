@@ -59,6 +59,9 @@ pub struct TargetSection {
     pub gcc: Option<String>,
     /// AArch64 cross-linker binary. Optional — falls back to `$LD`.
     pub ld: Option<String>,
+    /// Active platform for `@bind` resolution — passed to `fic` as
+    /// `--platform`. Required when any process carries a `@bind`.
+    pub platform: Option<String>,
     /// Pass `--allow-wf2-cycles` to `fic`: skip the structural WF2
     /// acyclicity check. Use when deadlock-freedom is established by
     /// `fire verify` instead (WF2 rejects cyclic topologies even when

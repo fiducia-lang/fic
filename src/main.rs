@@ -16,12 +16,10 @@ use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
 use fic::parser::ast::System;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
-use fic::pass::bind::{check_binds, explicit_bind_count};
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
 use fic::pass::welltyped::check_wf2;
-use fic::platform as platform_spec;
 use fic::uppaal::emit as emit_uppaal;
 
 #[derive(ClapParser)]
@@ -64,12 +62,6 @@ struct Cli {
     /// Microkit board identifier (required for image generation)
     #[arg(long)]
     board: Option<String>,
-
-    /// Active platform for @bind resolution (a `[platform.<NAME>]` section
-    /// in the project's fic.toml). Required for image generation when any
-    /// process carries a @bind annotation.
-    #[arg(long, value_name = "NAME")]
-    platform: Option<String>,
 
     /// Microkit build profile: debug | release (required for image generation)
     #[arg(long)]
@@ -189,14 +181,13 @@ fn parse(dir: &Path) -> Result<Fiducia> {
     Ok(Fiducia { system, programs })
 }
 
-/// Full compilation pipeline: parse → resolve → validate → typecheck → binds.
+/// Full compilation pipeline: parse → resolve → validate → typecheck.
 ///
-/// `platform` is the `--platform` selection, resolved against the project's
-/// `fic.toml` (if either exists). WF2 (acyclicity) is **not** run here because
-/// some emit paths (e.g. `--emit=xta`) intentionally operate on cyclic systems
-/// for formal verification purposes. Call [`check_wf2`] explicitly in emit
-/// paths that target the Microkit runtime.
-fn compile(dir: &Path, platform: Option<&str>) -> Result<Fiducia> {
+/// WF2 (acyclicity) is **not** run here because some emit paths (e.g.
+/// `--emit=xta`) intentionally operate on cyclic systems for formal
+/// verification purposes. Call [`check_wf2`] explicitly in emit paths that
+/// target the Microkit runtime.
+fn compile(dir: &Path) -> Result<Fiducia> {
     let mut fiducia = parse(dir)?;
 
     resolve(&fiducia.programs)?;
@@ -207,12 +198,6 @@ fn compile(dir: &Path, platform: Option<&str>) -> Result<Fiducia> {
 
     typecheck(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Type-checked information flow");
-
-    let spec = platform_spec::load(dir)?;
-    check_binds(&fiducia.programs, spec.as_ref(), platform)?;
-    if explicit_bind_count(&fiducia.programs) > 0 || platform.is_some() {
-        eprintln!("  \u{2713} Resolved @bind annotations");
-    }
 
     Ok(fiducia)
 }
@@ -254,7 +239,7 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let fiducia = compile(input, cli.platform.as_deref())?;
+        let fiducia = compile(input)?;
         maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
         return Ok(());
     }
@@ -272,7 +257,7 @@ fn main() -> Result<()> {
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("sdf") => {
-            let fiducia = compile(input, cli.platform.as_deref())?;
+            let fiducia = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_sdf(&fiducia);
@@ -281,13 +266,13 @@ fn main() -> Result<()> {
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let fiducia = compile(input, cli.platform.as_deref())?;
+            let fiducia = compile(input)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let fiducia = compile(input, cli.platform.as_deref())?;
+            let fiducia = compile(input)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
@@ -318,13 +303,7 @@ fn main() -> Result<()> {
 
             let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
-            let fiducia = compile(input, cli.platform.as_deref())?;
-            if cli.platform.is_none() && explicit_bind_count(&fiducia.programs) > 0 {
-                bail!(
-                    "project uses @bind annotations — select the target platform \
-                     for this build with --platform <NAME>"
-                );
-            }
+            let fiducia = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "img", cli.output.as_ref());
 

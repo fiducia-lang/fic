@@ -96,36 +96,33 @@ pub enum DataDecl {
 /// Parse one struct field: `name ':' Type ';'`.
 fn struct_field<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<StructField> + 'i {
     move |input: &mut &'i str| {
-        ws.parse_next(input)?;
         let start = full_input.len() - input.len();
-        let (name, _, ty) = (
-            identifier,
-            cut_err((ws, ':', ws)).context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
-            cut_err(parse_type).context(StrContext::Label("field type")),
-        )
-            .parse_next(input)?;
-        cut_err((ws, ';'))
-            .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
-            .parse_next(input)?;
-        let end = full_input.len() - input.len();
-        Ok(StructField {
-            name: name.to_string(),
-            ty,
-            span: start..end,
-        })
+        let mut field = seq! {
+            StructField {
+                _: ws,
+                name: identifier.map(str::to_string),
+                _: cut_err((ws, ':', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+                ty: cut_err(parse_type).context(StrContext::Label("field type")),
+                _: cut_err((ws, ';'))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
+                span: "".value(0..0usize),
+            }
+        }
+        .parse_next(input)?;
+        field.span = start..(full_input.len() - input.len());
+        Ok(field)
     }
 }
 
 /// Parse a struct declaration: `'struct' Name '{' field* '}'`.
 fn struct_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<StructDecl> + 'i {
     move |input: &mut &'i str| {
-        ws.parse_next(input)?;
         let start = full_input.len() - input.len();
-        reserved(keyword::STRUCT).parse_next(input)?;
-        // After the struct keyword, commit.
         let mut decl = seq! {
             StructDecl {
-                _: ws,
+                // The `struct` keyword disambiguates; everything after commits.
+                _: (ws, reserved(keyword::STRUCT), ws),
                 name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("struct name")),
                 _: cut_err((ws, '{'))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('{'))),
@@ -144,13 +141,11 @@ fn struct_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 /// Parse a constant declaration: `'const' NAME ':' Type '=' expr ';'`.
 fn const_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ConstDecl> + 'i {
     move |input: &mut &'i str| {
-        ws.parse_next(input)?;
         let start = full_input.len() - input.len();
-        reserved(keyword::CONST).parse_next(input)?;
-        // After the const keyword, commit.
         let mut decl = seq! {
             ConstDecl {
-                _: ws,
+                // The `const` keyword disambiguates; everything after commits.
+                _: (ws, reserved(keyword::CONST), ws),
                 name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("constant name")),
                 _: cut_err((ws, ':', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),

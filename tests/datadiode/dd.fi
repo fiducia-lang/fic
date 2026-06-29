@@ -11,6 +11,7 @@ High Mapping inner_input(eth_inner_input, "rw");
 evt forward.|slot: int|: dd.forward_packet();
 
 // Boot-time entrypoint — models Microkit's void init(void).
+@bind(microkit.init)
 proc Init() {
     Skip;
 }

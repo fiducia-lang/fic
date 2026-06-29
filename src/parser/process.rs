@@ -173,7 +173,8 @@ pub enum Process {
 /// Parse one `platform.entry` pair inside an `@bind(...)` group.
 fn bind_pair<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<BindAnnotation> + 'i {
     move |input: &mut &'i str| {
-        ws.parse_next(input)?;
+        // Leading whitespace is consumed by the `@bind(` prefix / `,` separator
+        // in `bind_group`, so `start` already points at the pair itself.
         let start = full_input.len() - input.len();
         let mut ann = seq! {
             BindAnnotation {
@@ -198,17 +199,18 @@ fn bind_group<'i>(
     full_input: &'i str,
 ) -> impl FnMut(&mut &'i str) -> PResult<Vec<BindAnnotation>> + 'i {
     move |input: &mut &'i str| {
-        ws.parse_next(input)?;
-        "@bind".parse_next(input)?;
-        // After the @bind keyword, commit.
-        cut_err(delimited(
-            ('(', ws),
-            separated(1.., bind_pair(full_input), (ws, ',', ws)),
-            (ws, ')'),
-        ))
-        .context(StrContext::Expected(StrContextValue::Description(
-            "@bind(platform.entry, ...), e.g. @bind(microkit.notified)",
-        )))
+        preceded(
+            (ws, "@bind", ws),
+            // Commit once the `@bind` keyword is seen.
+            cut_err(delimited(
+                ('(', ws),
+                separated(1.., bind_pair(full_input), (ws, ',', ws)),
+                (ws, ')'),
+            ))
+            .context(StrContext::Expected(StrContextValue::Description(
+                "@bind(platform.entry, ...), e.g. @bind(microkit.notified)",
+            ))),
+        )
         .parse_next(input)
     }
 }

@@ -29,7 +29,7 @@ See [CHEATSHEET.md](CHEATSHEET.md) for a full command reference.
 
 #### `fire` — build, run, and verify
 
-`fire` reads a `project.toml` manifest and dispatches to a subcommand:
+`fire` reads a `fire.toml` manifest and dispatches to a subcommand:
 
 ```bash
 # Build and run the data-diode demo in QEMU
@@ -42,7 +42,7 @@ fire build demo/datadiode/
 fire verify demo/datadiode/
 ```
 
-A minimal `project.toml`:
+A minimal `fire.toml`:
 
 ```toml
 [project]

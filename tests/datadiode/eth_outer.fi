@@ -32,7 +32,7 @@ proc Init() {
     setup_eth -> Skip;
 }
 
-// Kernel notification entrypoint, bound via fic.toml's platform spec.
+// Kernel notification entrypoint; @bind target resolved by the project layer.
 @bind(microkit.notified)
 proc Notified() {
     handle_irq -> Notified();

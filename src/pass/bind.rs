@@ -10,7 +10,7 @@
 //!
 //! Active-platform checks (when `--platform <p>` is selected):
 //! - `p` must exist in the spec
-//! - a `proc init` is implicitly bound to `p.init` (#181 sugar), so `init`
+//! - a `proc Init` is implicitly bound to `p.init` (#181 sugar), so `init`
 //!   must be a declared entry point of `p`
 //!
 //! Processes with no `@bind` are *internal* — not kernel-callable — and are
@@ -125,16 +125,16 @@ pub fn check_binds(
             }
         }
 
-        // Implicit init sugar: with an active platform, `proc init` binds to
+        // Implicit init sugar: with an active platform, `proc Init` binds to
         // `<active>.init`, which must therefore be declared.
         if let (Some(platform), Some(spec)) = (active, spec) {
-            if pd.program.processes.iter().any(|p| p.name == "init")
+            if pd.program.processes.iter().any(|p| p.name == "Init")
                 && spec.platform.contains_key(platform)
                 && !spec.declares(platform, "init")
             {
                 errors.push(Diagnostic::at(
                     format!(
-                        "PD '{}': `proc init` is implicitly bound to {platform}.init, \
+                        "PD '{}': `proc Init` is implicitly bound to {platform}.init, \
                          but [platform.{platform}] declares no 'init' entry point",
                         pd.pd_name
                     ),
@@ -232,7 +232,7 @@ entrypoints = ["init", "notified", "protected"]
     fn init_sugar_requires_declared_init() {
         let spec: PlatformSpec =
             toml::from_str("[platform.bare]\nentrypoints = [\"notified\"]").unwrap();
-        let pds = pd("proc init() { Skip; }");
+        let pds = pd("proc Init() { Skip; }");
         let err = check_binds(&pds, Some(&spec), Some("bare")).unwrap_err();
         assert!(err.0[0]
             .to_string()

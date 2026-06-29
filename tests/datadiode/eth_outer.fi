@@ -28,7 +28,7 @@ evt handle_irq: eth.handle_eth();
 
 // Boot-time entrypoint — models Microkit's void init(void).
 // (Implicitly bound to <platform>.init when a platform is selected.)
-proc init() {
+proc Init() {
     setup_eth -> Skip;
 }
 

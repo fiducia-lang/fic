@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "b=$(git rev-parse --abbrev-ref HEAD 2>/dev/null); if [ \"$b\" = \"main\" ]; then echo \"On branch 'main' — fic work belongs on a feature branch. Create one before committing (CLAUDE.md workflow).\" >&2; exit 2; fi"
+          }
+        ]
+      }
+    ]
+  }
+}

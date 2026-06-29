@@ -18,10 +18,12 @@ evt read_frame.|frame: int|: ethc.handle_rx();   // TODO(#154): type inferred fr
 evt send_frame.|frame: int|: ethc.send_frame();  // TODO(#154): type inferred from channel payload
 
 // Boot-time entrypoint — models Microkit's void init(void).
+@bind(microkit.init)
 proc Init() {
     setup_eth -> Skip;
 }
 
+@bind(microkit.notified)
 proc Notified() {
     irq?159 -> Handle_eth();
     Notified();

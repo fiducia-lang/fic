@@ -23,7 +23,7 @@ installing, configuring, running, and verifying projects day-to-day.
 | Tool | Role |
 |------|------|
 | `fic` | The compiler: parses, validates, and type-checks a project; emits ASTs, SDF XML, topology graphs, UPPAAL models, or a bootable Microkit image. |
-| `fire` | The project runner: reads `project.toml` and drives `fic` — `fire build` produces the image, `fire run` builds and launches it on QEMU or hardware, `fire verify` model-checks the UPPAAL model with `verifyta`. |
+| `fire` | The project runner: reads `fire.toml` and drives `fic` — `fire build` produces the image, `fire run` builds and launches it on QEMU or hardware, `fire verify` model-checks the UPPAAL model with `verifyta`. |
 
 ## A Fiducia project
 
@@ -36,8 +36,8 @@ A project is a directory containing:
   process definitions (the file `eth_outer.fi` implements the PD named
   `eth_outer`);
 - the imported **`.c` / `.rs`** implementation files;
-- a **`project.toml`** manifest telling `fire` how to build and run it
-  (see [The Project Manifest](project-toml.md)).
+- a **`fire.toml`** manifest telling `fire` how to build and run it
+  (see [The Project Manifest](fire-toml.md)).
 
 The compiler pipeline is:
 
@@ -52,7 +52,7 @@ cycles (a structural deadlock-freedom condition).
 ## Where to go next
 
 1. [Install the tools](installation.md).
-2. [Write or copy a `project.toml`](project-toml.md).
+2. [Write or copy a `fire.toml`](fire-toml.md).
 3. [Build and run on QEMU](fire-run.md) — the
    `demo/datadiode/` project in the repository is a complete worked
    example.

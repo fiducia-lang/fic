@@ -74,6 +74,8 @@
 //! literals for IRQ-style channel events).
 
 use serde::Serialize;
+use std::ops::Range;
+
 use winnow::combinator::{
     alt, cut_err, delimited, eof, fail, not, opt, peek, preceded, separated, seq, terminated,
 };
@@ -95,7 +97,23 @@ use super::types::Type;
 // AST
 // ============================================================================
 
-/// A named process declaration: `proc Name(params) { body }`.
+/// One `platform.entry` pair from a process's `@bind(...)` annotation.
+///
+/// Maps the process to a platform's kernel entry point (e.g.
+/// `microkit.notified`). `fic` only *records* these — resolving them to a
+/// concrete entry point, and rejecting unknown or conflicting targets, is the
+/// project layer's job (`fire`) and lands with the binding work (#190).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BindAnnotation {
+    /// Platform namespace (e.g. `microkit`, `cheri`).
+    pub platform: String,
+    /// Entry point name within the platform (e.g. `notified`).
+    pub entry: String,
+    /// Byte span of the `platform.entry` pair in the source.
+    pub span: Range<usize>,
+}
+
+/// A named process declaration: `@bind(...)?  proc Name(params) { body }`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ProcessDecl {
     /// Process name (`UpperCamelCase` by convention).
@@ -106,6 +124,11 @@ pub struct ProcessDecl {
     /// Process body — a single process expression. Sequential
     /// composition (`;`) inside the body is captured by [`Process::Seq`].
     pub body: Process,
+    /// Platform entry-point bindings from a single `@bind(...)` annotation
+    /// (empty if absent). A process with no binding is *internal* — not
+    /// directly callable by the kernel. `fic` records these only; resolving
+    /// them is deferred to the project layer (`fire`, #190).
+    pub binds: Vec<BindAnnotation>,
 }
 
 /// A process expression.
@@ -147,10 +170,66 @@ pub enum Process {
 // Parsers
 // ============================================================================
 
-/// Parse a process declaration: `'proc' Name(params) '{' body '}'`.
+/// Parse one `platform.entry` pair inside an `@bind(...)` group.
+fn bind_pair<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<BindAnnotation> + 'i {
+    move |input: &mut &'i str| {
+        // Leading whitespace is consumed by the `@bind(` prefix / `,` separator
+        // in `bind_group`, so `start` already points at the pair itself.
+        let start = full_input.len() - input.len();
+        let mut ann = seq! {
+            BindAnnotation {
+                platform: identifier.map(str::to_string)
+                    .context(StrContext::Label("platform name")),
+                _: '.',
+                entry: cut_err(identifier.map(str::to_string))
+                    .context(StrContext::Label("entry point name")),
+                span: "".value(0..0usize),
+            }
+        }
+        .parse_next(input)?;
+        ann.span = start..(full_input.len() - input.len());
+        Ok(ann)
+    }
+}
+
+/// Parse a `@bind(p1.e1, p2.e2, ...)` annotation: one or more
+/// `platform.entry` pairs in a single group. `fic` records the pairs;
+/// resolving them to kernel entry points is the project layer's job (`fire`).
+fn bind_group<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<Vec<BindAnnotation>> + 'i {
+    move |input: &mut &'i str| {
+        preceded(
+            (ws, "@bind", ws),
+            // Commit once the `@bind` keyword is seen.
+            cut_err(delimited(
+                ('(', ws),
+                separated(1.., bind_pair(full_input), (ws, ',', ws)),
+                (ws, ')'),
+            ))
+            .context(StrContext::Expected(StrContextValue::Description(
+                "@bind(platform.entry, ...), e.g. @bind(microkit.notified)",
+            ))),
+        )
+        .parse_next(input)
+    }
+}
+
+/// Parse a process declaration: `@bind(...)?  'proc' Name(params) '{' body '}'`.
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
     move |input: &mut &'i str| {
-        seq! {
+        let binds: Vec<BindAnnotation> = opt(bind_group(full_input))
+            .parse_next(input)?
+            .unwrap_or_default();
+        if !binds.is_empty() {
+            // The annotation only attaches to a process declaration — commit.
+            cut_err(peek((ws, reserved(keyword::PROC))))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "`proc` declaration after the @bind annotation",
+                )))
+                .parse_next(input)?;
+        }
+        let mut decl = seq! {
             ProcessDecl {
                 _: (ws, reserved(keyword::PROC), ws),
                 name: cut_err(process_name)
@@ -162,9 +241,12 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Pro
                 body: process_body(full_input),
                 _: cut_err((ws, '}'))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('}'))),
+                binds: "".value(Vec::new()),
             }
         }
-        .parse_next(input)
+        .parse_next(input)?;
+        decl.binds = binds;
+        Ok(decl)
     }
 }
 
@@ -530,6 +612,72 @@ mod tests {
     #[test]
     fn test_process_lowercase_name_rejected() {
         let input = "proc handler() { Skip; }";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_bind_annotation_single() {
+        let sp = parse_one_process("@bind(microkit.notified)\nproc Notified() { Skip; }");
+        assert_eq!(sp.name, "Notified");
+        assert_eq!(sp.binds.len(), 1);
+        assert_eq!(sp.binds[0].platform, "microkit");
+        assert_eq!(sp.binds[0].entry, "notified");
+    }
+
+    #[test]
+    fn test_bind_group_multiple_platforms() {
+        // One @bind(...) groups several platform.entry pairs on a single line.
+        let src = "@bind(microkit.notified, cheri.interrupt_handler)\nproc Notified() { Skip; }";
+        let sp = parse_one_process(src);
+        assert_eq!(sp.binds.len(), 2);
+        assert_eq!(sp.binds[0].platform, "microkit");
+        assert_eq!(sp.binds[0].entry, "notified");
+        assert_eq!(sp.binds[1].platform, "cheri");
+        assert_eq!(sp.binds[1].entry, "interrupt_handler");
+    }
+
+    #[test]
+    fn test_stacked_bind_lines_rejected() {
+        // Bindings must be one group; stacking multiple @bind lines is rejected.
+        let input = "@bind(microkit.notified)\n@bind(cheri.interrupt_handler)\nproc N() { Skip; }";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_bind_pair_span_bounds() {
+        // Each pair's span covers just the `platform.entry` text.
+        let src = "@bind(microkit.notified)\nproc Notified() { Skip; }";
+        let sp = parse_one_process(src);
+        let span = sp.binds[0].span.clone();
+        assert_eq!(&src[span], "microkit.notified");
+    }
+
+    #[test]
+    fn test_bind_on_init_allowed() {
+        // Explicit bind on the boot process coexists with the name convention.
+        let sp = parse_one_process("@bind(cheri.init)\nproc Init() { Skip; }");
+        assert_eq!(sp.name, "Init");
+        assert_eq!(sp.binds[0].entry, "init");
+    }
+
+    #[test]
+    fn test_unannotated_process_has_no_binds() {
+        let sp = parse_one_process("proc Done() { Skip; }");
+        assert!(sp.binds.is_empty());
+    }
+
+    #[test]
+    fn test_bind_missing_dot_rejected() {
+        let input = "@bind(microkit notified)\nproc Notified() { Skip; }";
+        let mut remaining = input;
+        assert!(parse(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_bind_without_proc_rejected() {
+        let input = "@bind(microkit.notified)\nevt handle: eth.go();";
         let mut remaining = input;
         assert!(parse(input)(&mut remaining).is_err());
     }

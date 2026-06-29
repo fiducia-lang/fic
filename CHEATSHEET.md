@@ -23,7 +23,7 @@ fire --version
 
 ## `fire` — Build, Run, and Verify
 
-`fire` reads a `project.toml` manifest and dispatches to a subcommand —
+`fire` reads a `fire.toml` manifest and dispatches to a subcommand —
 `build`, `run`, or `verify` (mimicking the `cargo` tools).
 
 ### `fire build` — produce the image
@@ -68,7 +68,7 @@ fire verify --help
 fire --version
 ```
 
-### `project.toml` reference
+### `fire.toml` reference
 
 ```toml
 [project]
@@ -102,7 +102,7 @@ mode = "verifyta"               # verifyta (future: spin, prism, …)
 
 ### Environment variables
 
-All toolchain paths in `project.toml` (`[run.target] sdk/gcc/ld`,
+All toolchain paths in `fire.toml` (`[run.target] sdk/gcc/ld`,
 `[verify] path`) are optional. As an alternative, leave them unset and
 configure the toolchain once via these environment variables:
 

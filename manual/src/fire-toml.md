@@ -1,6 +1,6 @@
-# The Project Manifest (`project.toml`)
+# The Project Manifest (`fire.toml`)
 
-`fire` reads a `project.toml` manifest from the project directory.
+`fire` reads a `fire.toml` manifest from the project directory.
 It names the project, locates the sources, and configures how
 `fire build` / `fire run` build and execute the image and how `fire verify` invokes
 the model checker.
@@ -47,7 +47,7 @@ mode = "verifyta"               # verification engine
 | Field | Required | Description |
 |-------|----------|-------------|
 | `name` | yes | Short name used as the output filename stem: `fire build` / `fire run` write `build/<name>.img`, `fire verify` writes `build/<name>.xml` and reads the hand-written `<src>/<name>.q`. |
-| `src` | yes | Directory containing the `.fis` / `.fi` files, relative to `project.toml`. Build artifacts go to `<src>/build/`. |
+| `src` | yes | Directory containing the `.fis` / `.fi` files, relative to `fire.toml`. Build artifacts go to `<src>/build/`. |
 
 ## `[run]` — execution mode and arguments
 
@@ -83,7 +83,7 @@ Optional section; configures [`fire verify`](fire-verify.md).
 
 ## Worked example
 
-The repository's `demo/datadiode/project.toml` is a complete,
+The repository's `demo/datadiode/fire.toml` is a complete,
 runnable manifest for the data-diode demo — four protection domains
 (`eth_outer`, `dd`, `eth_inner`, `simulate`) built into one image and
 launched on `qemu_virt_aarch64` with a user-mode network device.

@@ -1,4 +1,4 @@
-//! `project.toml` schema and deserialisation.
+//! `fire.toml` schema and deserialisation.
 
 use serde::Deserialize;
 
@@ -14,7 +14,7 @@ pub struct ProjectConfig {
 pub struct ProjectSection {
     /// Short name used for the output image / model filename stem.
     pub name: String,
-    /// Directory containing `.fis`/`.fi` files, relative to `project.toml`.
+    /// Directory containing `.fis`/`.fi` files, relative to `fire.toml`.
     pub src: String,
 }
 

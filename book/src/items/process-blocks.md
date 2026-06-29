@@ -1,7 +1,8 @@
 # Process Definitions
 
 ```text
-ProcessDecl ::= 'proc' UIdent '(' (Param (',' Param)*)? ')' '{' ProcessBody '}'
+ProcessDecl ::= Bind? 'proc' UIdent '(' (Param (',' Param)*)? ')' '{' ProcessBody '}'
+Bind        ::= '@bind' '(' ident '.' ident (',' ident '.' ident)* ')'
 Param       ::= ident ':' Type
 
 ProcessBody ::= BodyItem (';' BodyItem)* ';'?
@@ -51,6 +52,29 @@ parse time:
 - `send_frame.pkt` — computation-event reference (`snake_case`, dot carrier syntax).
 
 The disambiguation happens on the leading character of the identifier.
+The boot process is named `Init` and follows the same convention (see
+[Boot Initialisation](init-process.md)).
+
+## Annotations (`@bind`)
+
+A process may carry a single `@bind(...)` annotation mapping it to one or
+more platform entry points, without hardcoding kernel terminology into
+process names. Group the targets — one `platform.entry` pair per platform —
+on one line:
+
+```text
+@bind(microkit.notified, cheri.interrupt_handler)
+proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
+```
+
+- A process with no `@bind` is *internal* — not directly callable by the
+  kernel.
+- `fic` only *records* `@bind` pairs in the model. Resolving them to a
+  platform's kernel entry points — and rejecting unknown, duplicate, or
+  conflicting targets — is the project layer's job (`fire`, configured in
+  `fire.toml`) and lands with the binding work ([#190]).
+
+[#190]: https://github.com/fiducia-lang/fic/issues/190
 
 ## Operator precedence
 

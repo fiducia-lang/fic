@@ -183,9 +183,10 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 
 /// Full compilation pipeline: parse → resolve → validate → typecheck.
 ///
-/// WF2 (acyclicity) is **not** run here because some emit paths (e.g. `--emit=xta`)
-/// intentionally operate on cyclic systems for formal verification purposes.
-/// Call [`check_wf2`] explicitly in emit paths that target the Microkit runtime.
+/// WF2 (acyclicity) is **not** run here because some emit paths (e.g.
+/// `--emit=xta`) intentionally operate on cyclic systems for formal
+/// verification purposes. Call [`check_wf2`] explicitly in emit paths that
+/// target the Microkit runtime.
 fn compile(dir: &Path) -> Result<Fiducia> {
     let mut fiducia = parse(dir)?;
 

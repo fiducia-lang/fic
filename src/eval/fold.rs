@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 
 use crate::parser::expr::{BinaryOp, Expr, Lit, UnaryOp};
-use crate::parser::types::Type;
+use crate::parser::types::{ArraySize, Type};
 
 /// A folded constant value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +50,7 @@ pub fn fold_const(
             )
         }),
 
-        Expr::Sizeof(ty) => sizeof(ty, struct_size).map(|n| {
+        Expr::Sizeof(ty) => sizeof(ty, consts, struct_size).map(|n| {
             #[allow(clippy::cast_possible_wrap)]
             Int(n as i64)
         }),
@@ -76,8 +76,14 @@ pub fn fold_const(
     }
 }
 
-/// `sizeof(T)` over a resolved type.
-pub fn sizeof(ty: &Type, struct_size: &dyn Fn(&str) -> Option<u64>) -> Result<u64, String> {
+/// `sizeof(T)` over a resolved type, including fixed-size arrays
+/// (`sizeof(T[N]) = N * sizeof(T)`).
+#[allow(clippy::implicit_hasher)]
+pub fn sizeof(
+    ty: &Type,
+    consts: &HashMap<String, ConstValue>,
+    struct_size: &dyn Fn(&str) -> Option<u64>,
+) -> Result<u64, String> {
     match ty {
         Type::Primitive(p) => p
             .size_bytes()
@@ -86,6 +92,32 @@ pub fn sizeof(ty: &Type, struct_size: &dyn Fn(&str) -> Option<u64>) -> Result<u6
         Type::Struct(name) => {
             struct_size(name).ok_or_else(|| format!("unknown struct type '{name}' in sizeof"))
         }
+        Type::Array { elem, size } => {
+            let len = array_len(size, consts)?;
+            let elem = sizeof(elem, consts, struct_size)?;
+            len.checked_mul(elem)
+                .ok_or_else(|| "array size overflow".to_string())
+        }
+    }
+}
+
+/// Resolve a fixed-size array length to a concrete element count: an integer
+/// literal, or a declared non-negative integer `const`.
+#[allow(clippy::implicit_hasher)]
+pub fn array_len(size: &ArraySize, consts: &HashMap<String, ConstValue>) -> Result<u64, String> {
+    match size {
+        ArraySize::Lit(n) => Ok(*n),
+        ArraySize::Named(name) => match consts.get(name) {
+            #[allow(clippy::cast_sign_loss)]
+            Some(ConstValue::Int(v)) if *v >= 0 => Ok(*v as u64),
+            Some(ConstValue::Int(v)) => Err(format!("array length '{name}' is negative ({v})")),
+            Some(ConstValue::Bool(_)) => {
+                Err(format!("array length '{name}' is a bool, not an integer"))
+            }
+            None => Err(format!(
+                "array length '{name}' is not a declared constant (declare it before the array)"
+            )),
+        },
     }
 }
 

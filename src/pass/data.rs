@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::eval::fold::{fold_const, ConstValue};
+use crate::eval::fold::{array_len, fold_const, ConstValue};
 use crate::parser::ast::{StructDecl, System};
 use crate::parser::types::{PrimitiveType, Type};
 
@@ -31,11 +31,16 @@ pub struct DataEnv {
 }
 
 /// Validate the data layer and produce the resolved [`DataEnv`].
+///
+/// Order matters: constants fold first (so array lengths like `byte[CAP]` can
+/// reference them), with `sizeof` resolving struct sizes on demand; then the
+/// authoritative struct-size sweep runs with the full constant environment.
 pub fn check_data(system: &System) -> Result<DataEnv, Diagnostics> {
     let mut errors = Vec::new();
 
-    let sizes = check_structs(system, &mut errors);
-    let consts = check_consts(system, &sizes, &mut errors);
+    let structs = check_structs(system, &mut errors);
+    let consts = check_consts(system, &structs, &mut errors);
+    let sizes = check_sizes(system, &structs, &consts, &mut errors);
 
     if errors.is_empty() {
         Ok(DataEnv {
@@ -49,9 +54,13 @@ pub fn check_data(system: &System) -> Result<DataEnv, Diagnostics> {
     }
 }
 
-/// Struct registry, duplicate/unknown-field detection, recursion check,
-/// sizes; also resolves channel buffer payload types.
-fn check_structs(system: &System, errors: &mut Vec<Diagnostic>) -> HashMap<String, u64> {
+/// Build the struct registry and report duplicate names/fields, unknown field
+/// types, and unresolved channel-buffer payload types. Sizing is deferred to
+/// [`check_sizes`] (it needs the folded constants for array lengths).
+fn check_structs<'a>(
+    system: &'a System,
+    errors: &mut Vec<Diagnostic>,
+) -> HashMap<&'a str, &'a StructDecl> {
     let src = &system.filename;
 
     // ── Struct registry + duplicate detection ────────────────────────────────
@@ -76,53 +85,19 @@ fn check_structs(system: &System, errors: &mut Vec<Diagnostic>) -> HashMap<Strin
         }
     }
 
-    // ── Field type resolution + recursion check + sizes ──────────────────────
-    let mut sizes: HashMap<String, u64> = HashMap::new();
+    // ── Field type resolution (struct names, including array elements) ───────
     for s in &system.structs {
-        // Resolve field types.
         for f in &s.fields {
-            if let Type::Struct(name) = &f.ty {
-                if !structs.contains_key(name.as_str()) {
-                    errors.push(Diagnostic::at(
-                        format!(
-                            "struct '{}': field '{}' has unknown type '{name}'",
-                            s.name, f.name
-                        ),
-                        f.span.clone(),
-                        src.clone(),
-                    ));
-                }
-            }
-        }
-        // Size with cycle detection (DFS; `visiting` is the current path).
-        let mut visiting = Vec::new();
-        match struct_size(s, &structs, &mut sizes, &mut visiting) {
-            Ok(n) => {
-                sizes.insert(s.name.clone(), n);
-            }
-            Err(SizeError::Recursive(path)) => {
+            if let Some(name) = unresolved_struct(&f.ty, &structs) {
                 errors.push(Diagnostic::at(
                     format!(
-                        "recursive struct: {} — a struct may not contain itself \
-                         (directly or indirectly)",
-                        path.join(" → ")
+                        "struct '{}': field '{}' has unknown type '{name}'",
+                        s.name, f.name
                     ),
-                    s.span.clone(),
+                    f.span.clone(),
                     src.clone(),
                 ));
             }
-            Err(SizeError::Unsized(field, ty)) => {
-                errors.push(Diagnostic::at(
-                    format!(
-                        "struct '{}': field '{field}' has type '{ty}' with no \
-                         fixed size — use a sized type (e.g. int32, not int)",
-                        s.name
-                    ),
-                    s.span.clone(),
-                    src.clone(),
-                ));
-            }
-            Err(SizeError::Unknown) => {} // already reported above
         }
     }
 
@@ -144,13 +119,69 @@ fn check_structs(system: &System, errors: &mut Vec<Diagnostic>) -> HashMap<Strin
         }
     }
 
+    structs
+}
+
+/// The first undeclared struct name reachable from a field type (peeling array
+/// element types), or `None` if every named type resolves.
+fn unresolved_struct<'a>(ty: &'a Type, structs: &HashMap<&str, &StructDecl>) -> Option<&'a str> {
+    match ty {
+        Type::Struct(name) => (!structs.contains_key(name.as_str())).then_some(name.as_str()),
+        Type::Array { elem, .. } => unresolved_struct(elem, structs),
+        Type::Primitive(_) => None,
+    }
+}
+
+/// Authoritative struct sizes, with array lengths resolved against `consts`.
+fn check_sizes(
+    system: &System,
+    structs: &HashMap<&str, &StructDecl>,
+    consts: &HashMap<String, ConstValue>,
+    errors: &mut Vec<Diagnostic>,
+) -> HashMap<String, u64> {
+    let src = &system.filename;
+    let mut sizes: HashMap<String, u64> = HashMap::new();
+    for s in &system.structs {
+        match size_struct(&s.name, structs, consts) {
+            Ok(n) => {
+                sizes.insert(s.name.clone(), n);
+            }
+            Err(SizeError::Recursive(path)) => errors.push(Diagnostic::at(
+                format!(
+                    "recursive struct: {} — a struct may not contain itself \
+                     (directly or indirectly)",
+                    path.join(" → ")
+                ),
+                s.span.clone(),
+                src.clone(),
+            )),
+            Err(SizeError::Unsized(field, ty)) => errors.push(Diagnostic::at(
+                format!(
+                    "struct '{}': field '{field}' has type '{ty}' with no \
+                     fixed size — use a sized type (e.g. int32, not int)",
+                    s.name
+                ),
+                s.span.clone(),
+                src.clone(),
+            )),
+            Err(SizeError::Array(msg)) => errors.push(Diagnostic::at(
+                format!("struct '{}': {msg}", s.name),
+                s.span.clone(),
+                src.clone(),
+            )),
+            Err(SizeError::Unknown) => {} // unknown field type already reported
+        }
+    }
     sizes
 }
 
-/// Constants: duplicates, const folding, declared-type agreement.
+/// Constants: duplicates, const folding, declared-type agreement. Folds in
+/// declaration order (forward references error); `sizeof` resolves struct
+/// sizes on demand, best-effort — precise size diagnostics come from
+/// [`check_sizes`].
 fn check_consts(
     system: &System,
-    sizes: &HashMap<String, u64>,
+    structs: &HashMap<&str, &StructDecl>,
     errors: &mut Vec<Diagnostic>,
 ) -> HashMap<String, ConstValue> {
     let src = &system.filename;
@@ -164,7 +195,7 @@ fn check_consts(
             ));
             continue;
         }
-        let lookup = |name: &str| sizes.get(name).copied();
+        let lookup = |name: &str| size_struct(name, structs, &consts).ok();
         match fold_const(&c.value, &consts, &lookup) {
             Ok(v) => {
                 // The folded value — negation included — is checked against
@@ -229,41 +260,72 @@ fn check_consts(
 enum SizeError {
     Recursive(Vec<String>),
     Unsized(String, String),
+    Array(String),
     Unknown,
 }
 
-/// Packed byte size of a struct, recursing into struct-typed fields.
-fn struct_size(
+/// Packed byte size of a named struct, with cycle detection. Array lengths are
+/// resolved against `consts`. Struct counts are tiny, so sizes are recomputed
+/// rather than memoised — this keeps the function a pure read over immutable
+/// inputs, callable from const folding's `sizeof`.
+fn size_struct(
+    name: &str,
+    structs: &HashMap<&str, &StructDecl>,
+    consts: &HashMap<String, ConstValue>,
+) -> Result<u64, SizeError> {
+    let s = structs.get(name).ok_or(SizeError::Unknown)?;
+    size_rec(s, structs, consts, &mut Vec::new())
+}
+
+fn size_rec(
     s: &StructDecl,
     structs: &HashMap<&str, &StructDecl>,
-    memo: &mut HashMap<String, u64>,
+    consts: &HashMap<String, ConstValue>,
     visiting: &mut Vec<String>,
 ) -> Result<u64, SizeError> {
-    if visiting.contains(&s.name) {
+    if visiting.iter().any(|v| v == &s.name) {
         let mut path = visiting.clone();
         path.push(s.name.clone());
         return Err(SizeError::Recursive(path));
     }
-    if let Some(&n) = memo.get(&s.name) {
-        return Ok(n);
-    }
     visiting.push(s.name.clone());
     let mut total = 0u64;
     for f in &s.fields {
-        total += match &f.ty {
-            Type::Primitive(p) => p
-                .size_bytes()
-                .map(|n| n as u64)
-                .ok_or_else(|| SizeError::Unsized(f.name.clone(), p.to_string()))?,
-            Type::Struct(name) => {
-                let inner = structs.get(name.as_str()).ok_or(SizeError::Unknown)?;
-                struct_size(inner, structs, memo, visiting)?
-            }
-        };
+        let field = field_size(&f.ty, &f.name, structs, consts, visiting)?;
+        total = total
+            .checked_add(field)
+            .ok_or_else(|| SizeError::Array(format!("size of '{}' overflows", s.name)))?;
     }
     visiting.pop();
-    memo.insert(s.name.clone(), total);
     Ok(total)
+}
+
+/// Byte size of one field type: primitive width, nested struct, or
+/// `len * sizeof(element)` for a fixed-size array.
+fn field_size(
+    ty: &Type,
+    field: &str,
+    structs: &HashMap<&str, &StructDecl>,
+    consts: &HashMap<String, ConstValue>,
+    visiting: &mut Vec<String>,
+) -> Result<u64, SizeError> {
+    match ty {
+        Type::Primitive(p) => p
+            .size_bytes()
+            .map(|n| n as u64)
+            .ok_or_else(|| SizeError::Unsized(field.to_string(), p.to_string())),
+        Type::Struct(name) => {
+            let inner = structs.get(name.as_str()).ok_or(SizeError::Unknown)?;
+            size_rec(inner, structs, consts, visiting)
+        }
+        Type::Array { elem, size } => {
+            let len = array_len(size, consts)
+                .map_err(|msg| SizeError::Array(format!("field '{field}': {msg}")))?;
+            let elem = field_size(elem, field, structs, consts, visiting)?;
+            len.checked_mul(elem)
+                .ok_or_else(|| SizeError::Array(format!("field '{field}': array size overflows")))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -385,5 +447,46 @@ const RING_BYTES: int = RBD_COUNT * sizeof(Header);
     fn bool_const_ok() {
         let env = check_data(&sys("const ON: bool = true;")).unwrap();
         assert_eq!(env.const_values["ON"], ConstValue::Bool(true));
+    }
+
+    #[test]
+    fn array_field_literal_size() {
+        let env = check_data(&sys("struct Buf { tag: uint16; data: byte[4]; }")).unwrap();
+        assert_eq!(env.struct_sizes["Buf"], 2 + 4);
+    }
+
+    #[test]
+    fn array_field_const_size() {
+        // Array length references a const declared earlier; a later const can
+        // take `sizeof` of the array-bearing struct.
+        let env = check_data(&sys(r#"
+const PACKET_BUFFER_SIZE: int = 2 * 1024;
+struct Packet { length: uint16; payload: byte[PACKET_BUFFER_SIZE]; }
+const RING_BYTES: int = 4 * sizeof(Packet);
+"#))
+        .unwrap();
+        assert_eq!(env.struct_sizes["Packet"], 2 + 2048);
+        assert_eq!(env.const_values["RING_BYTES"], ConstValue::Int(4 * 2050));
+    }
+
+    #[test]
+    fn array_of_struct_size() {
+        let env = check_data(&sys(
+            "struct Cell { v: uint32; }\nstruct Grid { cells: Cell[3]; }",
+        ))
+        .unwrap();
+        assert_eq!(env.struct_sizes["Grid"], 3 * 4);
+    }
+
+    #[test]
+    fn array_unknown_size_const_rejected() {
+        let err = check_data(&sys("struct Buf { data: byte[NOPE]; }")).unwrap_err();
+        assert!(err.0[0].to_string().contains("not a declared constant"));
+    }
+
+    #[test]
+    fn array_of_unknown_element_rejected() {
+        let err = check_data(&sys("struct Buf { items: Mystery[4]; }")).unwrap_err();
+        assert!(err.0[0].to_string().contains("unknown type 'Mystery'"));
     }
 }

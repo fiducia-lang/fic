@@ -216,8 +216,9 @@ fn bind_group<'i>(
 /// Parse a process declaration: `@bind(...)?  'proc' Name(params) '{' body '}'`.
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
     move |input: &mut &'i str| {
-        let binds: Vec<BindAnnotation> =
-            opt(bind_group(full_input)).parse_next(input)?.unwrap_or_default();
+        let binds: Vec<BindAnnotation> = opt(bind_group(full_input))
+            .parse_next(input)?
+            .unwrap_or_default();
         if !binds.is_empty() {
             // The annotation only attaches to a process declaration — commit.
             cut_err(peek((ws, reserved(keyword::PROC))))

@@ -1,8 +1,8 @@
 # Process Definitions
 
 ```text
-ProcessDecl ::= Bind* 'proc' ('init' | UIdent) '(' (Param (',' Param)*)? ')' '{' ProcessBody '}'
-Bind        ::= '@bind' '(' ident '.' ident ')'
+ProcessDecl ::= Bind? 'proc' UIdent '(' (Param (',' Param)*)? ')' '{' ProcessBody '}'
+Bind        ::= '@bind' '(' ident '.' ident (',' ident '.' ident)* ')'
 Param       ::= ident ':' Type
 
 ProcessBody ::= BodyItem (';' BodyItem)* ';'?
@@ -52,35 +52,29 @@ parse time:
 - `send_frame.pkt` — computation-event reference (`snake_case`, dot carrier syntax).
 
 The disambiguation happens on the leading character of the identifier.
-
-The single exception is `init`: the conventionally-named boot process
-(see [Boot Initialisation](init-process.md)) is the only process name
-that may start with a lowercase letter.
+The boot process is named `Init` and follows the same convention (see
+[Boot Initialisation](init-process.md)).
 
 ## Annotations (`@bind`)
 
-A process may carry `@bind(platform.entry)` annotations mapping it to a
-kernel entry point, without hardcoding kernel terminology into process
-names:
+A process may carry a single `@bind(...)` annotation mapping it to one or
+more platform entry points, without hardcoding kernel terminology into
+process names. Group the targets — one `platform.entry` pair per platform —
+on one line:
 
 ```text
-@bind(microkit.notified)
-@bind(cheri.interrupt_handler)
+@bind(microkit.notified, cheri.interrupt_handler)
 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
 ```
 
-- Entry points are declared per platform in the project's `fic.toml`
-  (`[platform.<name>] entrypoints = [...]`); the compiler rejects a
-  `@bind` whose platform or entry is undeclared.
-- One annotation per platform per process; one process per
-  `(platform, entry)` within a PD.
-- The active platform is selected per build (`fic --platform <NAME>`, or
-  `[run.target] platform` in `project.toml` for `fire`). Image builds
-  require a platform selection when any `@bind` is present.
 - A process with no `@bind` is *internal* — not directly callable by the
   kernel.
-- `proc init` is implicitly bound to the active platform's `init` entry;
-  no annotation needed.
+- `fic` only *records* `@bind` pairs in the model. Resolving them to a
+  platform's kernel entry points — and rejecting unknown, duplicate, or
+  conflicting targets — is the project layer's job (`fire`, configured in
+  `fire.toml`) and lands with the binding work ([#190]).
+
+[#190]: https://github.com/fiducia-lang/fic/issues/190
 
 ## Operator precedence
 

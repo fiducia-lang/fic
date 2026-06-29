@@ -7,7 +7,7 @@
 # Getting Started
 
 - [Installation](installation.md)
-- [The Project Manifest (`project.toml`)](project-toml.md)
+- [The Project Manifest (`fire.toml`)](fire-toml.md)
 
 ---
 

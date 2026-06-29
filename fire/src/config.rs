@@ -1,4 +1,4 @@
-//! `project.toml` schema and deserialisation.
+//! `fire.toml` schema and deserialisation.
 
 use serde::Deserialize;
 
@@ -14,7 +14,7 @@ pub struct ProjectConfig {
 pub struct ProjectSection {
     /// Short name used for the output image / model filename stem.
     pub name: String,
-    /// Directory containing `.fis`/`.fi` files, relative to `project.toml`.
+    /// Directory containing `.fis`/`.fi` files, relative to `fire.toml`.
     pub src: String,
 }
 
@@ -59,9 +59,6 @@ pub struct TargetSection {
     pub gcc: Option<String>,
     /// AArch64 cross-linker binary. Optional — falls back to `$LD`.
     pub ld: Option<String>,
-    /// Active platform for `@bind` resolution — passed to `fic` as
-    /// `--platform`. Required when any process carries a `@bind`.
-    pub platform: Option<String>,
     /// Pass `--allow-wf2-cycles` to `fic`: skip the structural WF2
     /// acyclicity check. Use when deadlock-freedom is established by
     /// `fire verify` instead (WF2 rejects cyclic topologies even when

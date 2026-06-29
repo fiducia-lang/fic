@@ -41,10 +41,10 @@ struct Cli {
 enum Command {
     /// Build a Microkit image without running it.
     ///
-    /// Reads `project.toml` from PROJECT_DIR and compiles via `fic`
+    /// Reads `fire.toml` from PROJECT_DIR and compiles via `fic`
     /// to `build/<name>.img`.
     Build {
-        /// Directory containing `project.toml` (defaults to current directory)
+        /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
 
         /// Override the output `.img` path
@@ -54,10 +54,10 @@ enum Command {
 
     /// Build a Microkit image and launch it on QEMU or hardware.
     ///
-    /// Reads `project.toml` from PROJECT_DIR, compiles via `fic`,
+    /// Reads `fire.toml` from PROJECT_DIR, compiles via `fic`,
     /// then launches on QEMU or hardware as configured.
     Run {
-        /// Directory containing `project.toml` (defaults to current directory)
+        /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
 
         /// Override the output `.img` path
@@ -67,11 +67,11 @@ enum Command {
 
     /// Emit a UPPAAL model via `fic --emit=xta` and run `verifyta` on it.
     ///
-    /// Reads `project.toml` from PROJECT_DIR to locate the source directory,
+    /// Reads `fire.toml` from PROJECT_DIR to locate the source directory,
     /// emits `build/<name>.xml`, then runs verifyta on the user-authored
     /// query file and pretty-prints per-query PASS/FAIL results.
     Verify {
-        /// Directory containing `project.toml` (defaults to current directory)
+        /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
 
         /// Query file to check (defaults to `<src>/<name>.q` next to the sources)
@@ -86,7 +86,7 @@ fn resolve_project(project_dir: Option<PathBuf>) -> Result<(PathBuf, ProjectConf
         .canonicalize()
         .with_context(|| format!("project directory not found: {}", project_dir.display()))?;
 
-    let toml_path = project_dir.join("project.toml");
+    let toml_path = project_dir.join("fire.toml");
     let toml_str = fs::read_to_string(&toml_path)
         .with_context(|| format!("could not read {}", toml_path.display()))?;
     let cfg: ProjectConfig =
@@ -116,7 +116,7 @@ fn resolve_src(project_dir: &Path, cfg: &ProjectConfig) -> Result<(PathBuf, Path
 }
 
 /// Latest modification time among the project sources: every file under
-/// `src` except the `build/` output directory, plus `project.toml` itself
+/// `src` except the `build/` output directory, plus `fire.toml` itself
 /// (board/profile changes must trigger a rebuild).
 fn latest_source_mtime(project_dir: &Path, src: &Path) -> Result<std::time::SystemTime> {
     fn walk(dir: &Path, latest: &mut std::time::SystemTime) -> Result<()> {
@@ -139,7 +139,7 @@ fn latest_source_mtime(project_dir: &Path, src: &Path) -> Result<std::time::Syst
 
     let mut latest = std::time::SystemTime::UNIX_EPOCH;
     walk(src, &mut latest)?;
-    if let Ok(mtime) = fs::metadata(project_dir.join("project.toml")).and_then(|m| m.modified()) {
+    if let Ok(mtime) = fs::metadata(project_dir.join("fire.toml")).and_then(|m| m.modified()) {
         latest = latest.max(mtime);
     }
     Ok(latest)
@@ -148,7 +148,7 @@ fn latest_source_mtime(project_dir: &Path, src: &Path) -> Result<std::time::Syst
 /// Compile the project to a Microkit image; returns the image path.
 ///
 /// Like `cargo`, the build step always runs but is incremental: when the
-/// image is already newer than every source file (and `project.toml`), the
+/// image is already newer than every source file (and `fire.toml`), the
 /// rebuild is skipped. The check is mtime-based — coarser than cargo's
 /// fingerprints, but safe: any source edit triggers a rebuild.
 fn build_image(

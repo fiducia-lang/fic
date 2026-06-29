@@ -93,7 +93,7 @@ Install `qemu-system-aarch64` from your package manager
 `fire verify` runs the [UPPAAL](https://uppaal.org/) command-line
 model checker `verifyta`. Download UPPAAL and either put `verifyta`
 on your `PATH`, set `$VERIFYTA`, or point to it from
-[`project.toml`](project-toml.md#verify--formal-verification).
+[`fire.toml`](fire-toml.md#verify--formal-verification).
 UPPAAL requires a (free academic) licence.
 
 ## Environment variables
@@ -114,4 +114,4 @@ export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 ```
 
 Projects can instead pin these per-project in
-[`project.toml`'s `[run.target]` section](project-toml.md#runtarget--board-and-toolchain).
+[`fire.toml`'s `[run.target]` section](fire-toml.md#runtarget--board-and-toolchain).

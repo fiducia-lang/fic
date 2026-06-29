@@ -27,12 +27,12 @@ evt send_frame.|pkt: int|: eth.send_frame();
 evt handle_irq: eth.handle_eth();
 
 // Boot-time entrypoint — models Microkit's void init(void).
-// (Implicitly bound to <platform>.init when a platform is selected.)
-proc init() {
+@bind(microkit.init)
+proc Init() {
     setup_eth -> Skip;
 }
 
-// Kernel notification entrypoint, bound via fic.toml's platform spec.
+// Kernel notification entrypoint; @bind target resolved by the project layer.
 @bind(microkit.notified)
 proc Notified() {
     handle_irq -> Notified();

@@ -14,8 +14,8 @@
 //! mapping_decl ::= label? 'Mapping' ident '(' ident (',' hex)? ',' string (',' bool)? ')' ';'
 //! gvar         ::= ident ':' Type ';'            -- top-level global variable declaration
 //! evt_decl     ::= 'evt' ident carriers? ':' stmt*
-//! proc_decl    ::= bind* 'proc' ('init' | UIdent) '(' params? ')' '{' process_body '}'
-//! bind         ::= '@bind' '(' ident '.' ident ')'
+//! proc_decl    ::= bind? 'proc' UIdent '(' params? ')' '{' process_body '}'
+//! bind         ::= '@bind' '(' ident '.' ident (',' ident '.' ident)* ')'
 //! ```
 //!
 //! `evt` and `proc` declarations may appear in any order; forward references

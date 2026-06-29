@@ -23,7 +23,7 @@ fire --version
 
 ## `fire` — Build, Run, and Verify
 
-`fire` reads a `project.toml` manifest and dispatches to a subcommand —
+`fire` reads a `fire.toml` manifest and dispatches to a subcommand —
 `build`, `run`, or `verify` (mimicking the `cargo` tools).
 
 ### `fire build` — produce the image
@@ -68,7 +68,7 @@ fire verify --help
 fire --version
 ```
 
-### `project.toml` reference
+### `fire.toml` reference
 
 ```toml
 [project]
@@ -89,7 +89,6 @@ args = [               # arguments for qemu-system-aarch64; {img} → image path
 [run.target]
 board   = "qemu_virt_aarch64"   # Microkit board identifier
 profile = "debug"               # debug | release
-# platform = "microkit"         # @bind resolution — [platform.*] in fic.toml
 # sdk = "/path/to/microkit-sdk" # optional — falls back to $MICROKIT_SDK
 # gcc = "/usr/bin/aarch64-gcc"  # optional — falls back to $GCC
 # ld  = "/usr/bin/aarch64-ld"   # optional — falls back to $LD
@@ -103,7 +102,7 @@ mode = "verifyta"               # verifyta (future: spin, prism, …)
 
 ### Environment variables
 
-All toolchain paths in `project.toml` (`[run.target] sdk/gcc/ld`,
+All toolchain paths in `fire.toml` (`[run.target] sdk/gcc/ld`,
 `[verify] path`) are optional. As an alternative, leave them unset and
 configure the toolchain once via these environment variables:
 
@@ -174,7 +173,6 @@ fic demo/philosophers --emit=xta -o /tmp/phil.xml
 fic demo/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
 
 # Generate a bootable Microkit image (fic's default mode)
-# (--platform <NAME> additionally required if any process has @bind)
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
 # Start the LSP server (requires --features lsp build)

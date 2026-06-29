@@ -47,9 +47,6 @@ pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection
         "--output",
         out_img.to_str().context("output path is not valid UTF-8")?,
     ]);
-    if let Some(p) = target.platform.as_deref() {
-        cmd.arg(format!("--platform={p}"));
-    }
     if target.allow_wf2_cycles {
         cmd.arg("--allow-wf2-cycles");
     }

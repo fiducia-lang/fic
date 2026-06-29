@@ -7,7 +7,7 @@ Low Mapping eth_register(eth0, 0x2_000_000, "rw");
 // Mapping names drive the auto-emitted setvar symbols: ring_buffer_vaddr,
 // packet_buffer_vaddr, eth_register_vaddr, ... are patched by the Microkit
 // loader when declared in C. Derived values (rbd, tbd offsets) are computed
-// in C init — or in `proc init` once expression evaluation (#111) lands.
+// in C init — or in `proc Init` once expression evaluation (#111) lands.
 
 evt setup_eth: ethc.eth_setup();
 evt handle_irq: ethc.handle_irq(eth);
@@ -18,7 +18,7 @@ evt read_frame.|frame: int|: ethc.handle_rx();   // TODO(#154): type inferred fr
 evt send_frame.|frame: int|: ethc.send_frame();  // TODO(#154): type inferred from channel payload
 
 // Boot-time entrypoint — models Microkit's void init(void).
-proc init() {
+proc Init() {
     setup_eth -> Skip;
 }
 

@@ -14,12 +14,14 @@ use crate::codegen::prune_missing_setvars;
 ///
 /// # Pipeline
 ///
-/// 1. Compile `file` → `<out_dir>/<stem>.o` using `-mcpu`, `-nostdlib`,
-///    `-ffreestanding`, the SDK include path for the board, and one `-I`
-///    per entry in `include_dirs` (the project directory, so generated
-///    units can `#include` imported driver sources and headers).
-/// 2. Link the object against `libmicrokit` using `microkit.ld` →
-///    `<out_dir>/<stem>.elf`.
+/// 1. Compile `file` and each of `extra_sources` → `<out_dir>/<stem>.o`
+///    using `-mcpu`, `-nostdlib`, `-ffreestanding`, the SDK include path
+///    for the board, and one `-I` per entry in `include_dirs` (the project
+///    directory, so generated units can `#include` imported driver headers
+///    and sources). `extra_sources` are the separate-driver `.c` files
+///    paired with a PD's `.h` imports (e.g. `eth.c` paired with `eth.h`).
+/// 2. Link `file`'s object plus every `extra_sources` object against
+///    `libmicrokit` using `microkit.ld` → `<out_dir>/<stem>.elf`.
 ///
 /// # Environment variables
 ///
@@ -40,6 +42,7 @@ pub fn compile_c_file(
     config: &String,
     include_dirs: &[&Path],
     out_dir: &Path,
+    extra_sources: &[PathBuf],
 ) -> Result<()> {
     let cc_env = std::env::var("GCC");
     let ld_env = std::env::var("LD");
@@ -78,42 +81,55 @@ pub fn compile_c_file(
         bail!("board path '{}' does not exist.", board_path.display());
     }
 
-    let stem = file.file_stem().unwrap().display();
-    let object = format!("{}/{stem}.o", out_dir.display());
+    let stem = file.file_stem().unwrap().display().to_string();
     let elf = format!("{}/{stem}.elf", out_dir.display());
 
-    let mut cc = std::process::Command::new(cc_dir);
-    cc.arg(format!("-mcpu={cpu}"))
-        .arg("-mstrict-align")
-        .arg("-nostdlib")
-        .arg("-ffreestanding")
-        .arg("-g")
-        .arg("-Wall")
-        .arg("-Wno-array-bounds")
-        .arg("-Wno-unused-variable")
-        .arg("-Wno-unused-function")
-        .arg("-Werror")
-        .arg(format!("-I{}/include", board_path.display()));
-    for dir in include_dirs {
-        cc.arg(format!("-I{}", dir.display()));
-    }
-    let compiled = cc
-        .arg(format!("-DBOARD_{board}"))
-        .arg(format!("{}", file.display()))
-        .arg("-c")
-        .args(["-o", object.as_str()])
-        .spawn()
-        .map_err(anyhow::Error::new)?
-        .wait()
-        .map_err(anyhow::Error::new)?;
+    // Compile the generated PD unit and every paired driver source, each to
+    // its own object file. The PD object name is keyed by the PD's stem; each
+    // driver object is keyed by its own stem (e.g. eth.c → eth.o). They are
+    // all linked together into the one ELF.
+    let mut objects: Vec<String> = Vec::new();
+    for source in std::iter::once(file).chain(extra_sources.iter().map(PathBuf::as_path)) {
+        let src_stem = source.file_stem().unwrap().display();
+        let object = format!("{}/{src_stem}.o", out_dir.display());
 
-    if !compiled.success() {
-        bail!("failed to compile {}", file.display());
+        let mut cc = std::process::Command::new(cc_dir);
+        cc.arg(format!("-mcpu={cpu}"))
+            .arg("-mstrict-align")
+            .arg("-nostdlib")
+            .arg("-ffreestanding")
+            .arg("-g")
+            .arg("-Wall")
+            .arg("-Wno-array-bounds")
+            .arg("-Wno-unused-variable")
+            .arg("-Wno-unused-function")
+            .arg("-Werror")
+            .arg(format!("-I{}/include", board_path.display()));
+        for dir in include_dirs {
+            cc.arg(format!("-I{}", dir.display()));
+        }
+        let compiled = cc
+            .arg(format!("-DBOARD_{board}"))
+            .arg(format!("{}", source.display()))
+            .arg("-c")
+            .args(["-o", object.as_str()])
+            .spawn()
+            .map_err(anyhow::Error::new)?
+            .wait()
+            .map_err(anyhow::Error::new)?;
+
+        if !compiled.success() {
+            bail!("failed to compile {}", source.display());
+        }
+        objects.push(object);
     }
 
-    let linked = std::process::Command::new(ld_dir)
-        .arg(format!("-L{}/lib", board_path.display()))
-        .arg(object.as_str())
+    let mut ld = std::process::Command::new(ld_dir);
+    ld.arg(format!("-L{}/lib", board_path.display()));
+    for object in &objects {
+        ld.arg(object.as_str());
+    }
+    let linked = ld
         .arg("-lmicrokit")
         .arg("-Tmicrokit.ld")
         .args(["-o", elf.as_str()])

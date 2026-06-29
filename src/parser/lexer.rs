@@ -273,9 +273,9 @@ pub fn bool_literal<'i>(input: &mut &'i str) -> PResult<bool> {
     .parse_next(input)
 }
 
-/// Parse a file path: `name.ext` where ext is `c` or `rs`.
+/// Parse a file path: `name.ext` where ext is `c`, `h`, or `rs`.
 pub fn file_path<'i>(input: &mut &'i str) -> PResult<PathBuf> {
-    (take_till(1.., '.'), ".", alt(("c", "rs")))
+    (take_till(1.., '.'), ".", alt(("c", "h", "rs")))
         .take()
         .map(PathBuf::from)
         .parse_next(input)

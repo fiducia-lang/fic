@@ -15,7 +15,7 @@ use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
-use fic::parser::ast::System;
+use fic::parser::ast::{Import, System};
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::pass::data::{check_data, DataEnv};
 use fic::pass::resolve::resolve;
@@ -245,6 +245,27 @@ fn write_generated_c(
     Ok(gen_dir)
 }
 
+/// Driver `.c` sources to compile and link alongside a PD's generated unit.
+///
+/// For each `.h` (separate-driver) import the PD declares, the paired sibling
+/// `.c` in the project directory is returned (`eth.h` → `<input>/eth.c`).
+/// `.c` imports are inlined into the generated unit, so they are not paired.
+fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> Vec<PathBuf> {
+    let Some(program) = fiducia.programs.iter().find(|p| p.pd_name == pd_name) else {
+        return Vec::new();
+    };
+    let mut sources = Vec::new();
+    for import in &program.program.imports {
+        if let Import::CHeader { path, .. } = import {
+            let c = input.join(path).with_extension("c");
+            if !sources.contains(&c) {
+                sources.push(c);
+            }
+        }
+    }
+    sources
+}
+
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
 fn maybe_check_wf2(system: &System, skip: bool) -> Result<()> {
     if !skip {
@@ -359,17 +380,22 @@ fn main() -> Result<()> {
             fs::create_dir_all(&build_path)
                 .with_context(|| format!("failed to create {}", build_path.display()))?;
 
-            // Each PD's program is the generated state machine; imported
-            // driver C is #include'd into it (single translation unit),
-            // so the project directory joins the include path.
+            // Each PD's program is the generated state machine. A `.c`
+            // import is #include'd into the generated unit (single
+            // translation unit); a `.h` import is the separate-driver form —
+            // the unit #includes the header and the paired sibling `.c`
+            // (e.g. eth.h → eth.c) is compiled and linked alongside. The
+            // project directory joins the include path either way.
             let gen_dir = write_generated_c(input, &fiducia, &data_env, None)?;
             for pd in system.protection_domains.as_slice() {
+                let driver_sources = paired_driver_sources(&fiducia, &pd.name, input);
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),
                     &board,
                     &build_profile,
                     &[input, &gen_dir],
                     &build_path,
+                    &driver_sources,
                 )?;
             }
             let search_paths = vec![input.join("build")];

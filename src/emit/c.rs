@@ -308,13 +308,21 @@ fn pd_unit(
     out.push_str(&prototypes(&p.events, &p.processes, &ctx, &machine));
 
     if !p.imports.is_empty() {
-        out.push_str("/* ── Imported driver code (single translation unit) ── */\n");
+        out.push_str("/* ── Imported driver ── */\n");
         for import in &p.imports {
             match import {
+                Import::CHeader { path, .. } => {
+                    // Separate-driver form: include the header (declarations
+                    // only); the sibling .c is compiled and linked alongside.
+                    // Quote form: resolved against -I (the project directory).
+                    let _ = writeln!(out, "#include \"{}\"", path.display());
+                }
                 Import::CFile { path, .. } => {
-                    // Angle form: resolved against -I (the project
-                    // directory), never against the generated-sources
-                    // directory — an import may share the PD's name.
+                    // Legacy inlined form: textually include the driver
+                    // source into this translation unit. Angle form:
+                    // resolved against -I (the project directory), never
+                    // against the generated-sources directory — an import
+                    // may share the PD's name.
                     let _ = writeln!(out, "#include <{}>", path.display());
                 }
                 Import::RustFile { path, .. } => {

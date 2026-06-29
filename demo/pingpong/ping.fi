@@ -1,0 +1,20 @@
+import "pingpong.h" as io;
+
+// Round counter; bounded by ROUNDS (from the data layer).
+rounds: int;
+
+evt say_ping: io.say_ping();
+evt tally:    rounds = rounds + 1;
+
+// Serve the first ball to pong.
+proc Init() {
+    ball!0 -> Skip;
+}
+
+// Each time pong returns the ball: log and count, then serve again until
+// ROUNDS — after which the machine parks and pong stops being notified.
+proc Notified() {
+    ball?x -> say_ping -> tally -> Skip;
+    [rounds < ROUNDS] ball!0 -> Notified()
+ default Skip;
+}

@@ -1,0 +1,18 @@
+// Ping-pong: two protection domains bounce a notification back and forth a
+// bounded number of times. A minimal end-to-end exercise of the C backend
+// (each `proc` lowers to a `.c` state machine) and the separate-driver import
+// model (`import "pingpong.h"`: the generated unit includes the header and the
+// paired `pingpong.c` is compiled and linked alongside it).
+
+// Data layer (#69): a shared layout constant, emitted into fic_types.h and
+// referenced by the ping guard below.
+const ROUNDS: int = 5;
+
+ProtectionDomain ping(100);
+ProtectionDomain pong(101);
+
+// One bidirectional channel: each side notifies the other (no payload — a
+// bare Microkit signal).
+Chan ball = ping <-> pong;
+
+System = ping ||| pong;

@@ -1,0 +1,30 @@
+# Fiducia project manifest for the ping-pong demo.
+# Build:         fire build demo/pingpong/
+# Build and run: fire run demo/pingpong/
+
+[project]
+name = "pingpong"
+# Source directory containing pingpong.fis and the .fi / .c / .h files.
+src = "."
+
+[run]
+mode = "qemu"
+# {img} is substituted with the absolute path to the built .img file.
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+
+[run.target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+# sdk = "/path/to/microkit-sdk"            # optional — falls back to $MICROKIT_SDK
+# gcc = "/path/to/aarch64-none-elf-gcc"    # optional — falls back to $GCC
+# ld  = "/path/to/aarch64-none-elf-ld"     # optional — falls back to $LD
+# ping<->pong is a 2-cycle in the channel graph; WF2 rejects it. The bounce is
+# bounded (ROUNDS) so it terminates; deadlock-freedom checked via `fire verify`.
+allow_wf2_cycles = true

@@ -27,6 +27,6 @@ evt send_frame.|pkt: int|: eth.send_frame();
 evt handle_irq: eth.handle_eth();
 
 // Boot-time entrypoint — models Microkit's void init(void).
-proc init() {
+proc Init() {
     setup_eth -> Skip;
 }

@@ -59,7 +59,8 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::fmt::{self, Display, Formatter};
-use winnow::combinator::alt;
+use winnow::ascii::dec_uint;
+use winnow::combinator::{alt, delimited, opt};
 use winnow::error::StrContext;
 use winnow::Parser;
 
@@ -357,6 +358,30 @@ pub enum PrimitiveType {
 }
 
 impl PrimitiveType {
+    /// Inclusive value range for integer-family types, in the const-fold
+    /// domain (`i64`). `None` for `Bool` (not integer-valued).
+    ///
+    /// Used to validate folded constants — including negated ones — against
+    /// the declared type: literals are unsigned (`dec_uint`), negation is
+    /// the unary operator, and the *declared type* is what bounds the final
+    /// value (e.g. `const X: int8 = -128;` is in range, `-129` is not).
+    /// Arbitrary-precision `int` spans the full fold domain; unsigned types
+    /// wider than the fold domain (`uint64`, `uint`, `Address`) are bounded
+    /// above by `i64::MAX` until the folder grows a wider domain.
+    pub fn value_range(self) -> Option<(i64, i64)> {
+        match self {
+            Self::Int | Self::Int64 => Some((i64::MIN, i64::MAX)),
+            Self::Int8 => Some((i64::from(i8::MIN), i64::from(i8::MAX))),
+            Self::Int16 => Some((i64::from(i16::MIN), i64::from(i16::MAX))),
+            Self::Int32 => Some((i64::from(i32::MIN), i64::from(i32::MAX))),
+            Self::UInt | Self::UInt64 | Self::Address => Some((0, i64::MAX)),
+            Self::UInt8 | Self::Byte => Some((0, i64::from(u8::MAX))),
+            Self::UInt16 => Some((0, i64::from(u16::MAX))),
+            Self::UInt32 => Some((0, i64::from(u32::MAX))),
+            Self::Bool => None,
+        }
+    }
+
     /// Get the size in bytes, or `None` for arbitrary-precision / platform-width types.
     pub fn size_bytes(&self) -> Option<usize> {
         match self {
@@ -404,7 +429,27 @@ impl Display for PrimitiveType {
     }
 }
 
-/// A complete type in Fiducia — primitive or named struct.
+/// The length of a fixed-size array type: an integer literal or a reference to
+/// a declared integer `const`. Resolved to a concrete count during data-layer
+/// validation (`pass/data.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub enum ArraySize {
+    /// An integer literal, e.g. `byte[1024]`.
+    Lit(u64),
+    /// A reference to a declared `const`, e.g. `byte[PACKET_BUFFER_SIZE]`.
+    Named(String),
+}
+
+impl Display for ArraySize {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            ArraySize::Lit(n) => write!(f, "{n}"),
+            ArraySize::Named(name) => write!(f, "{name}"),
+        }
+    }
+}
+
+/// A complete type in Fiducia — primitive, named struct, or fixed-size array.
 ///
 /// Pointer types (`ptr<T>`) are intentionally excluded from the Fiducia type
 /// system. All memory access goes through named, declared mappings.
@@ -414,6 +459,15 @@ pub enum Type {
     Primitive(PrimitiveType),
     /// A named struct type.
     Struct(String),
+    /// A fixed-size array `T[N]` — `N` contiguous elements of `T`. `N` is a
+    /// compile-time constant (literal or declared `const`), so `sizeof` stays
+    /// statically computable (`sizeof(T[N]) = N * sizeof(T)`).
+    Array {
+        /// Element type.
+        elem: Box<Type>,
+        /// Element count.
+        size: ArraySize,
+    },
 }
 
 impl Display for Type {
@@ -421,6 +475,7 @@ impl Display for Type {
         match self {
             Type::Primitive(prim) => write!(f, "{prim}"),
             Type::Struct(name) => write!(f, "{name}"),
+            Type::Array { elem, size } => write!(f, "{elem}[{size}]"),
         }
     }
 }
@@ -440,14 +495,44 @@ pub fn typed_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
     Ok((ty, name.to_string()))
 }
 
-/// Parse a type expression.
+/// Parse a type expression, including an optional fixed-size array suffix.
 ///
 /// ```text
-/// int | int8 | int16 | int32 | int64
-/// uint | uint8 | uint16 | uint32 | uint64
-/// bool | byte | Address
+/// Type     ::= BaseType ('[' ArrayLen ']')?
+/// BaseType ::= int | int8 | int16 | int32 | int64
+///            | uint | uint8 | uint16 | uint32 | uint64
+///            | bool | byte | Address | StructName
+/// ArrayLen ::= integer-literal | const-name
 /// ```
 pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
+    (
+        base_type,
+        opt(delimited((ws, '[', ws), array_size, (ws, ']'))),
+    )
+        .map(|(base, size)| match size {
+            Some(size) => Type::Array {
+                elem: Box::new(base),
+                size,
+            },
+            None => base,
+        })
+        .parse_next(input)
+}
+
+/// Parse a fixed-size array length: an integer literal or a `const` name.
+fn array_size<'i>(input: &mut &'i str) -> PResult<ArraySize> {
+    alt((
+        dec_uint.map(ArraySize::Lit),
+        identifier.map(|name: &str| ArraySize::Named(name.to_string())),
+    ))
+    .context(StrContext::Label(
+        "array length (integer literal or const name)",
+    ))
+    .parse_next(input)
+}
+
+/// Parse a base (non-array) type expression.
+fn base_type<'i>(input: &mut &'i str) -> PResult<Type> {
     alt((
         alt((
             reserved(keyword::INT).value(Type::Primitive(PrimitiveType::Int)),
@@ -474,6 +559,46 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
         reserved(keyword::ADDRESS)
             .value(Type::Primitive(PrimitiveType::Address))
             .context(StrContext::Label("Address type")),
+        // Fallback: any other identifier is a named struct type, resolved
+        // against the `.fis` struct declarations during validation (#124).
+        identifier
+            .map(|name: &str| Type::Struct(name.to_string()))
+            .context(StrContext::Label("struct type name")),
     ))
     .parse_next(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ty(src: &str) -> Type {
+        let mut input = src;
+        parse(&mut input).expect("parse type")
+    }
+
+    #[test]
+    fn parses_scalar_types() {
+        assert_eq!(ty("uint32"), Type::Primitive(PrimitiveType::UInt32));
+        assert_eq!(ty("byte"), Type::Primitive(PrimitiveType::Byte));
+        assert_eq!(ty("Packet"), Type::Struct("Packet".to_string()));
+    }
+
+    #[test]
+    fn parses_fixed_size_array() {
+        assert_eq!(
+            ty("byte[16]"),
+            Type::Array {
+                elem: Box::new(Type::Primitive(PrimitiveType::Byte)),
+                size: ArraySize::Lit(16),
+            }
+        );
+        assert_eq!(
+            ty("byte[PACKET_BUFFER_SIZE]"),
+            Type::Array {
+                elem: Box::new(Type::Primitive(PrimitiveType::Byte)),
+                size: ArraySize::Named("PACKET_BUFFER_SIZE".to_string()),
+            }
+        );
+    }
 }

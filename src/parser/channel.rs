@@ -285,7 +285,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Struct type resolution not yet implemented"]
     fn test_parse_async_channel_typed_buffer_struct() {
         let input = "Chan c = pd1 --> pd2 via ring_buf<Packet>;";
         let mut remaining = input;
@@ -300,7 +299,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Struct type resolution not yet implemented"]
     fn test_parse_async_channel_bidirectional_typed_buffer() {
         let input = "Chan c = pd1 <-> pd2 via buf<Packet>;";
         let mut remaining = input;

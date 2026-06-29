@@ -1,5 +1,16 @@
 // Data diode system: eth_outer → dd → eth_inner
 
+// Data layer (#69): system-wide packet vocabulary and layout constants,
+// shared by every PD and (via generated headers, future) the C sources.
+struct Rbd {
+    flags: uint16;
+    length: uint16;
+    addr: uint32;
+}
+
+const RBD_COUNT: int = 64;
+const RING_BYTES: int = RBD_COUNT * sizeof(Rbd);
+
 Low MemoryRegion eth_outer_register(0x1000, 0x1000, 0xf000000);
 Low MemoryRegion eth_outer_input(0x200000, 0x200000);
 Low MemoryRegion eth_outer_output(0x200000, 0x200000);

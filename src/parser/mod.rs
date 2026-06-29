@@ -44,6 +44,7 @@ pub mod statement;
 pub mod types;
 
 pub mod channel;
+pub mod data;
 pub mod event;
 pub mod process;
 pub mod program;
@@ -64,6 +65,7 @@ pub use types::typed_param;
 pub use types::{Address, PageSize, Permission};
 
 pub use channel::parse as parse_channel;
+pub use data::parse as parse_data;
 pub use event::parse as parse_event;
 pub use event::parse_event_decl;
 pub use process::parse as parse_process;

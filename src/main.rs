@@ -16,6 +16,7 @@ use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
 use fic::parser::ast::System;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
+use fic::pass::data::check_data;
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
@@ -189,6 +190,15 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 /// target the Microkit runtime.
 fn compile(dir: &Path) -> Result<Fiducia> {
     let mut fiducia = parse(dir)?;
+
+    let data_env = check_data(&fiducia.system)?;
+    if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
+        eprintln!(
+            "  \u{2713} Resolved data layer ({} structs, {} consts)",
+            data_env.struct_sizes.len(),
+            data_env.const_values.len()
+        );
+    }
 
     resolve(&fiducia.programs)?;
     eprintln!("  \u{2713} Resolved names");

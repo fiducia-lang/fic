@@ -11,6 +11,7 @@ use super::event::CompEventDecl;
 use super::statement::VarDecl;
 
 pub use super::channel::{ChannelBuffer, ChannelDecl, ChannelKind};
+pub use super::data::{ConstDecl, DataDecl, StructDecl, StructField};
 pub use super::program::{Import, MappingDecl};
 pub use super::system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
 
@@ -28,6 +29,10 @@ pub use super::system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
 /// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct System {
+    /// Struct type declarations (the data layer, #69), in source order.
+    pub structs: Vec<StructDecl>,
+    /// Constant declarations (the data layer, #69), in source order.
+    pub consts: Vec<ConstDecl>,
     /// Shared memory region declarations, in source order.
     pub memory_regions: Vec<MemoryRegionDecl>,
     /// Protection domain declarations, in source order.

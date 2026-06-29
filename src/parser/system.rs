@@ -1,12 +1,15 @@
 //! Parser for Fiducia System Description (`.fis`) files.
 //!
 //! Implements grammar rules for parsing `.fis` files, which define system-level
-//! declarations: memory regions, protection domains, channels, and system composition.
+//! declarations: the data layer (struct types and constants, #69), memory
+//! regions, protection domains, channels, and system composition.
 //!
 //! # Example
 //!
 //! ```
 //! let input = r#"
+//! struct Packet { id: uint32; length: uint16; }
+//! const RBD_COUNT: int = 64;
 //! MemoryRegion uart(0x1000, 0x1000, 0xFE00_0000);
 //! ProtectionDomain driver(200, 33);
 //! ProtectionDomain app(100);
@@ -16,6 +19,8 @@
 //!
 //! let system = fic::parser::parse_system(input).unwrap();
 //! assert_eq!(system.protection_domains.len(), 2);
+//! assert_eq!(system.structs.len(), 1);
+//! assert_eq!(system.consts.len(), 1);
 //! ```
 
 use serde::Serialize;
@@ -31,10 +36,11 @@ use super::infoflow::{security_label, SecurityLabel};
 use super::parse_channel;
 use super::types::{Address, PageSize};
 
-use super::ast::{ChannelDecl, System};
 use winnow::ascii::dec_uint;
 
+use super::ast::{ChannelDecl, DataDecl, System};
 use super::lexer::{hex, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
+use super::parse_data;
 
 /// Memory region declaration.
 ///
@@ -278,6 +284,7 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 /// Dispatch type for the top-level `.fis` parser — separates parsing from
 /// mutation so that `alt()` branches don't need simultaneous `&mut System` borrows.
 enum Item {
+    Data(DataDecl),
     MemoryRegion(MemoryRegionDecl),
     ProtectionDomain(ProtectionDomainDecl),
     Channel(ChannelDecl),
@@ -303,6 +310,8 @@ enum Item {
 pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     let mut remaining: &str = input;
     let mut sys = System {
+        structs: Vec::new(),
+        consts: Vec::new(),
         memory_regions: Vec::new(),
         protection_domains: Vec::new(),
         channels: Vec::new(),
@@ -318,6 +327,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         match delimited(
             ws,
             alt((
+                parse_data(input).map(Item::Data),
                 memory_region_decl(input).map(Item::MemoryRegion),
                 protection_domain_decl(input).map(Item::ProtectionDomain),
                 parse_channel(input).map(Item::Channel),
@@ -328,6 +338,8 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         )
         .parse_next(&mut remaining)
         {
+            Ok(Item::Data(DataDecl::Struct(s))) => sys.structs.push(s),
+            Ok(Item::Data(DataDecl::Const(c))) => sys.consts.push(c),
             Ok(Item::MemoryRegion(mr)) => sys.memory_regions.push(mr),
             Ok(Item::ProtectionDomain(pd)) => sys.protection_domains.push(pd),
             Ok(Item::Channel(ch)) => sys.channels.push(ch),

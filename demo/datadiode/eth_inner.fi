@@ -11,7 +11,6 @@ evt handle_irq: ethc.handle_irq();
 evt restart_engine: ethc.restart_engine();
 evt send_frame.|pkt: int|: ethc.send_frame(pkt);
 
-@bind(microkit.notified)
 proc Notified() {
     irq?155 -> Handle_eth()
  [] d2i?pkt -> send_frame.pkt -> Skip;

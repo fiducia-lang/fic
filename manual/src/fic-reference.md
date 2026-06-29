@@ -87,22 +87,6 @@ identifier (e.g. `qemu_virt_aarch64`, `kria_k26`) and build profile
 (`debug` / `release`). Must match a directory under
 `$MICROKIT_SDK/board/`.
 
-### `--platform <NAME>`
-
-Selects the active platform for `@bind` resolution — a
-`[platform.<NAME>]` section in the project's `fic.toml` (which lives
-next to the `.fis` and declares each platform's kernel entry points):
-
-```toml
-[platform.microkit]
-entrypoints = ["init", "notified", "protected"]
-```
-
-Required for image generation when any process carries a `@bind`
-annotation; inspection emits and `--check` validate annotations
-structurally without it. `fire` forwards `[run.target] platform` from
-`project.toml`.
-
 ### `--allow-wf2-cycles`
 
 Skip the WF2 acyclic-channel-dependency check.

@@ -144,13 +144,20 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
     // hoisted here — they have no control-flow impact but are referenced
     // by guard expressions on transitions.
     let mut seen_vars: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    let fmt_var = |v: &VarDecl| {
-        format!(
+    let fmt_var = |v: &VarDecl| match &v.type_name {
+        // Arrays declare without a scalar initialiser: `int buf[16];`.
+        Type::Array { .. } => format!(
+            "{} {}{};",
+            uppaal_type(&v.type_name),
+            v.var_name,
+            array_suffix(&v.type_name)
+        ),
+        _ => format!(
             "{} {} = {};",
             uppaal_type(&v.type_name),
             v.var_name,
             uppaal_default(&v.type_name)
-        )
+        ),
     };
 
     for v in vars {
@@ -466,7 +473,12 @@ fn translate_event_function(ev: &CompEventDecl) -> String {
 
 fn translate_stmt(s: &Statement) -> String {
     match s {
-        Statement::Decl(d) => format!("{} {};", uppaal_type(&d.type_name), d.var_name),
+        Statement::Decl(d) => format!(
+            "{} {}{};",
+            uppaal_type(&d.type_name),
+            d.var_name,
+            array_suffix(&d.type_name)
+        ),
         Statement::Assign(a) => format!("{} = {};", a.var_name, translate_expr(&a.rhs)),
         Statement::Call(c) => format!("// {}.{}();", c.alias, c.fn_name),
     }
@@ -529,6 +541,18 @@ fn uppaal_type(t: &Type) -> &'static str {
     match t {
         Type::Primitive(PrimitiveType::Bool) => "bool",
         Type::Primitive(_) | Type::Struct(_) => "int",
+        // UPPAAL has arrays (`int a[N]`); the element type is the scalar here
+        // and the `[N]` dimension is emitted on the declarator (`array_suffix`).
+        Type::Array { elem, .. } => uppaal_type(elem),
+    }
+}
+
+/// UPPAAL array dimension suffix for the declarator (`[N]`), or empty for a
+/// scalar. `byte buf[16]` in Fiducia becomes `int buf[16];` in UPPAAL.
+fn array_suffix(t: &Type) -> String {
+    match t {
+        Type::Array { size, .. } => format!("[{size}]"),
+        _ => String::new(),
     }
 }
 

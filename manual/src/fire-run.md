@@ -2,7 +2,7 @@
 
 `fire build` compiles a project to a bootable Microkit image;
 `fire run` builds and then launches it as configured in
-[`project.toml`](project-toml.md) — mimicking the `cargo` tools.
+[`fire.toml`](fire-toml.md) — mimicking the `cargo` tools.
 
 > 🚧 The `build` / `run` subcommands land with
 > [PR #174](https://github.com/fiducia-lang/fic/pull/174). On earlier
@@ -18,16 +18,16 @@ fire run   [PROJECT_DIR] [-o <IMG>]   # build, then launch
 
 | Argument / flag | Description |
 |-----------------|-------------|
-| `PROJECT_DIR` | Directory containing `project.toml`. Defaults to the current directory. |
+| `PROJECT_DIR` | Directory containing `fire.toml`. Defaults to the current directory. |
 | `-o, --output <IMG>` | Override the output `.img` path (default: `<src>/build/<name>.img`). |
 
 ## What it does
 
-1. Reads `project.toml` from `PROJECT_DIR` and resolves the source
+1. Reads `fire.toml` from `PROJECT_DIR` and resolves the source
    directory (`project.src`).
 2. Builds the image — incrementally, like `cargo`: when
    `build/<name>.img` is already newer than every source file and
-   `project.toml`, the rebuild is skipped (`✓ image up to date`).
+   `fire.toml`, the rebuild is skipped (`✓ image up to date`).
    Otherwise it invokes `fic <src> --board <board>
    --build-profile <profile>` (image generation is fic's default
    mode), with the toolchain from `[run.target]`
@@ -75,7 +75,7 @@ setvar patches applied to each PD.
 
 | Symptom | Likely cause / fix |
 |---------|--------------------|
-| `could not read .../project.toml` | `PROJECT_DIR` doesn't contain a manifest; pass the project directory, not the repo root. |
+| `could not read .../fire.toml` | `PROJECT_DIR` doesn't contain a manifest; pass the project directory, not the repo root. |
 | `Could not read MICROKIT_SDK environment variable` | Set `$MICROKIT_SDK` or `[run.target] sdk`. Same pattern for `GCC` / `LD`. |
 | `board path '...' does not exist` | `[run.target] board`/`profile` doesn't match a directory under `<sdk>/board/`. |
 | `fic: command not found` | Install `fic` on `PATH` or set `$FIRE_FIC` to the binary. |

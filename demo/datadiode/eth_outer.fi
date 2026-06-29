@@ -21,13 +21,12 @@ evt advance:
     rbd_index = (rbd_index + 1) % RBD_COUNT;
 
 // Boot-time entrypoint — models Microkit's void init(void).
-proc init() {
+proc Init() {
     setup_eth -> Skip;
 }
 
 // The simulator channel s2o stands in for the receive interrupt on
 // boards without the i.MX NIC (QEMU): both paths run the same handler.
-@bind(microkit.notified)
 proc Notified() {
     irq?159 -> Handle_eth()
  [] s2o?go -> Handle_eth();

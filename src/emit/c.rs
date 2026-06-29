@@ -15,8 +15,8 @@
 //!
 //! | Fiducia construct | C |
 //! |---|---|
-//! | `proc init { ... }` | body of `void init(void)` |
-//! | bound/entry process | location enum + `void notified(microkit_channel)` dispatch |
+//! | `proc Init { ... }` | body of `void init(void)` |
+//! | `proc Notified` / entry process | location enum + `void notified(microkit_channel)` dispatch |
 //! | `c?x -> ρ` | location; on `notified(ch == c)`: bind, run ρ to the next location |
 //! | `c!e -> ρ` | `microkit_notify(c)` inline (async send never blocks) |
 //! | `irq?N -> ρ` | location; dispatch on the PD's `irq_ch` |
@@ -86,18 +86,18 @@ pub struct CFile {
 /// translation unit per protection domain, plus `fic_types.h` when the
 /// system declares a data layer.
 ///
-/// `platform` is the active `--platform` selection; it picks which
-/// `@bind` annotation names the `notified` handler. Without binds the
-/// first declared process is the handler (same convention as the XTA
-/// backend).
+/// The C target is platform-agnostic: kernel entry points follow process
+/// **names** — `proc Init` → `init()`, `proc Notified` → `notified()`.
+/// `@bind` is not consulted here; it's reserved for multi-platform work
+/// (only Microkit is targeted for now).
 ///
 /// # Errors
 ///
 /// Returns an error on constructs outside the interim subset (see the
 /// module docs): non-tail calls to blocking processes, mixed
-/// blocking/computational choices, receives in `proc init`, or Rust
+/// blocking/computational choices, receives in `proc Init`, or Rust
 /// imports.
-pub fn generate(fiducia: &Fiducia, env: &DataEnv, platform: Option<&str>) -> Result<Vec<CFile>> {
+pub fn generate(fiducia: &Fiducia, env: &DataEnv) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
 
     let has_data = !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty();
@@ -111,7 +111,7 @@ pub fn generate(fiducia: &Fiducia, env: &DataEnv, platform: Option<&str>) -> Res
     for pd in &fiducia.system.protection_domains {
         let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
         let content = match program {
-            Some(p) => pd_unit(pd, p, &fiducia.system, platform, has_data)?,
+            Some(p) => pd_unit(pd, p, &fiducia.system, has_data)?,
             None => stub_unit(&pd.name, has_data),
         };
         files.push(CFile {
@@ -139,7 +139,7 @@ fn types_header(system: &System, env: &DataEnv) -> String {
     for s in &system.structs {
         let _ = writeln!(out, "struct {} {{", s.name);
         for f in &s.fields {
-            let _ = writeln!(out, "    {} {};", c_type(&f.ty), f.name);
+            let _ = writeln!(out, "    {};", c_decl(&f.ty, &f.name));
         }
         out.push_str("};\n");
         // The compiler computed the packed size (pass/data.rs); if the C
@@ -256,7 +256,6 @@ fn pd_unit(
     pd: &ProtectionDomainDecl,
     program: &PdProgram,
     system: &System,
-    platform: Option<&str>,
     has_data: bool,
 ) -> Result<String> {
     let p = &program.program;
@@ -267,8 +266,8 @@ fn pd_unit(
     };
 
     // ── Walk the processes into machine + computational functions ──────
-    let init_proc = ctx.procs.get("init").copied();
-    let entry = entry_process(&p.processes, platform);
+    let init_proc = ctx.procs.get("Init").copied();
+    let entry = entry_process(&p.processes);
 
     let mut machine = Machine::default();
     if let Some(entry) = entry {
@@ -279,7 +278,7 @@ fn pd_unit(
 
     let mut comp_fns = String::new();
     for decl in &p.processes {
-        if decl.name == "init" || ctx.blocking.contains(&decl.name) {
+        if decl.name == "Init" || ctx.blocking.contains(&decl.name) {
             continue;
         }
         comp_fns.push_str(&comp_fn(&ctx, &mut machine, decl)?);
@@ -402,13 +401,13 @@ fn machine_state(machine: &Machine, p: &Program) -> String {
     let mut seen: HashSet<&str> = HashSet::new();
     for v in &p.vars {
         if seen.insert(&v.var_name) {
-            let _ = writeln!(out, "static {} {};", c_type(&v.type_name), v.var_name);
+            let _ = writeln!(out, "static {};", c_decl(&v.type_name, &v.var_name));
         }
     }
     for decl in &p.processes {
         for v in collect_decls(&decl.body) {
             if seen.insert(&v.var_name) {
-                let _ = writeln!(out, "static {} {};", c_type(&v.type_name), v.var_name);
+                let _ = writeln!(out, "static {};", c_decl(&v.type_name, &v.var_name));
             }
         }
     }
@@ -484,7 +483,7 @@ fn prototypes(
         let _ = writeln!(out, "static void fic_evt_{}({});", ev.name, params(ev));
     }
     for decl in processes {
-        if decl.name != "init" && !ctx.blocking.contains(&decl.name) {
+        if decl.name != "Init" && !ctx.blocking.contains(&decl.name) {
             let _ = writeln!(out, "static void fic_proc_{}(void);", decl.name);
         }
     }
@@ -504,10 +503,15 @@ fn evt_fn(ev: &CompEventDecl) -> String {
     let mut body = String::new();
     for stmt in &ev.body {
         let line = match stmt {
-            Statement::Decl(d) => match &d.type_name {
-                Type::Struct(_) => format!("{} {} = {{0}};", c_type(&d.type_name), d.var_name),
-                Type::Primitive(_) => format!("{} {} = 0;", c_type(&d.type_name), d.var_name),
-            },
+            Statement::Decl(d) => {
+                // Aggregates (structs, arrays) zero-init with `{0}`; scalars `0`.
+                let init = if matches!(d.type_name, Type::Primitive(_)) {
+                    "0"
+                } else {
+                    "{0}"
+                };
+                format!("{} = {init};", c_decl(&d.type_name, &d.var_name))
+            }
             Statement::Assign(a) => format!("{} = {};", a.var_name, c_expr(&a.rhs)),
             Statement::Call(c) => format!("{};", c_call(c)),
         };
@@ -532,7 +536,7 @@ fn params(ev: &CompEventDecl) -> String {
     }
     ev.carriers
         .iter()
-        .map(|(ty, name)| format!("{} {name}", c_type(ty)))
+        .map(|(ty, name)| c_decl(ty, name))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -604,23 +608,15 @@ fn refs_inner<'a>(p: &'a Process, out: &mut Vec<&'a str>) {
     }
 }
 
-/// Pick the process that implements `notified`: the one bound to the
-/// active platform's `notified` entry, else the first declared process
-/// other than `init` (the XTA backend's convention).
-fn entry_process<'a>(
-    processes: &'a [ProcessDecl],
-    platform: Option<&str>,
-) -> Option<&'a ProcessDecl> {
-    if let Some(p) = platform {
-        if let Some(bound) = processes.iter().find(|d| {
-            d.binds
-                .iter()
-                .any(|b| b.platform == p && b.entry == "notified")
-        }) {
-            return Some(bound);
-        }
-    }
-    processes.iter().find(|d| d.name != "init")
+/// Pick the process that implements `notified`: by convention the one named
+/// `Notified`, else the first declared process other than `Init` (the XTA
+/// backend's fallback). Platform binding (`@bind`) is intentionally not
+/// consulted — the C target maps entry points by process name.
+fn entry_process(processes: &[ProcessDecl]) -> Option<&ProcessDecl> {
+    processes
+        .iter()
+        .find(|d| d.name == "Notified")
+        .or_else(|| processes.iter().find(|d| d.name != "Init"))
 }
 
 /// Collect all `Process::Decl` nodes (hoisted to static state).
@@ -766,8 +762,8 @@ fn walk(ctx: &PdCtx, machine: &mut Machine, cur: &str, p: &Process, k: &str) -> 
             walk_choice(ctx, machine, cur, branches, default.as_deref(), k)
         }
         Process::ProcessRef { name, .. } => {
-            if name == "init" {
-                bail!("{}: `init` cannot be invoked as a process", ctx.pd_name);
+            if name == "Init" {
+                bail!("{}: `Init` cannot be invoked as a process", ctx.pd_name);
             }
             if ctx.blocking.contains(name.as_str()) {
                 if !k.is_empty() && k != DONE {
@@ -1038,7 +1034,7 @@ fn walk_comp(
     }
 }
 
-/// Render `void init(void)`: the `proc init` body (straight-line, no
+/// Render `void init(void)`: the `proc Init` body (straight-line, no
 /// receives), then arm the entry process's machine.
 fn init_entry(
     ctx: &PdCtx,
@@ -1048,14 +1044,14 @@ fn init_entry(
 ) -> Result<String> {
     let mut body = format!("microkit_dbg_puts(\"{}: init\\n\");\n", ctx.pd_name);
     if let Some(decl) = init_proc {
-        if ctx.blocking.contains("init") {
+        if ctx.blocking.contains("Init") {
             bail!(
-                "{}: `proc init` must not contain channel receives or IRQ awaits \
+                "{}: `proc Init` must not contain channel receives or IRQ awaits \
                  (Microkit init runs before any event delivery)",
                 ctx.pd_name
             );
         }
-        body.push_str(&walk(ctx, machine, "init", &decl.body, "")?);
+        body.push_str(&walk(ctx, machine, "Init", &decl.body, "")?);
     }
     if let Some(entry) = entry {
         if ctx.blocking.contains(&entry.name) {
@@ -1128,6 +1124,19 @@ fn c_type(t: &Type) -> String {
         }
         .to_string(),
         Type::Struct(name) => format!("struct {name}"),
+        // Valid inside `sizeof(...)`; declarations use `c_decl` so the
+        // dimension lands on the declarator.
+        Type::Array { elem, size } => format!("{}[{size}]", c_type(elem)),
+    }
+}
+
+/// Render a C declarator `<type> <name>`, placing any fixed-size array
+/// dimension after the name: `byte buf[N]` → `uint8_t buf[N]`. A `Named`
+/// length emits the constant name, which `fic_types.h` `#define`s.
+fn c_decl(ty: &Type, name: &str) -> String {
+    match ty {
+        Type::Array { elem, size } => format!("{}[{size}]", c_decl(elem, name)),
+        _ => format!("{} {name}", c_type(ty)),
     }
 }
 
@@ -1243,7 +1252,7 @@ mod tests {
                 "proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
             )],
         );
-        let files = generate(&fiducia, &env, None).unwrap();
+        let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "dd.c");
 
         // One location for the receive; dispatch + re-arm.
@@ -1264,7 +1273,7 @@ mod tests {
     #[test]
     fn pd_without_program_gets_stub() {
         let (fiducia, env) = project(FORWARDER_FIS, &[]);
-        let files = generate(&fiducia, &env, None).unwrap();
+        let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "a.c");
         assert!(c.contains("no .fi program"));
         assert!(c.contains("void notified(microkit_channel ch)"));
@@ -1291,7 +1300,7 @@ mod tests {
                  }",
             )],
         );
-        let files = generate(&fiducia, &env, None).unwrap();
+        let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "dd.c");
 
         assert!(c.contains("static void fic_proc_Handle(void)"));
@@ -1321,7 +1330,7 @@ mod tests {
                  }",
             )],
         );
-        let files = generate(&fiducia, &env, None).unwrap();
+        let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("for (;;) {"));
         assert!(c.contains("continue;"));
@@ -1340,7 +1349,7 @@ mod tests {
                  }",
             )],
         );
-        let files = generate(&fiducia, &env, None).unwrap();
+        let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("if (ch == (microkit_channel)o2d)"));
         assert!(c.contains("if (ch == (microkit_channel)d2i)"));
@@ -1358,7 +1367,7 @@ mod tests {
                  proc Wait() { o2d?x -> Skip; }",
             )],
         );
-        let err = generate(&fiducia, &env, None).unwrap_err().to_string();
+        let err = generate(&fiducia, &env).unwrap_err().to_string();
         assert!(err.contains("tail position"), "got: {err}");
     }
 
@@ -1371,7 +1380,7 @@ mod tests {
              ProtectionDomain a(10);",
             &[],
         );
-        let files = generate(&fiducia, &env, None).unwrap();
+        let files = generate(&fiducia, &env).unwrap();
         let h = unit(&files, "fic_types.h");
         assert!(h.contains("struct Rbd {"));
         assert!(h.contains("    uint16_t flags;"));
@@ -1383,22 +1392,20 @@ mod tests {
     }
 
     #[test]
-    fn bind_selects_entry() {
+    fn name_selects_entry() {
+        // The process named `Notified` is the notification handler by
+        // convention, even when another process is declared first; `@bind`
+        // is not consulted by the C backend.
         let (fiducia, env) = project(
             FORWARDER_FIS,
             &[(
                 "dd",
                 "proc Other() { o2d?x -> Other(); }\n\
-                 @bind(microkit.notified)\n\
                  proc Notified() { d2i?y -> Notified(); }",
             )],
         );
-        let files = generate(&fiducia, &env, Some("microkit")).unwrap();
-        let c = unit(&files, "dd.c");
-        assert!(c.contains("fic_run_Notified();"));
-        // Without a platform, the first declared process wins.
-        let files = generate(&fiducia, &env, None).unwrap();
-        assert!(unit(&files, "dd.c").contains("fic_run_Other();"));
+        let files = generate(&fiducia, &env).unwrap();
+        assert!(unit(&files, "dd.c").contains("fic_run_Notified();"));
     }
 
     #[test]
@@ -1412,7 +1419,7 @@ mod tests {
                 "proc Notified() { irq?42 -> o2d!1 -> irq!42 -> Notified(); }",
             )],
         );
-        let files = generate(&fiducia, &env, None).unwrap();
+        let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "eth.c");
         assert!(c.contains("uint64_t irq_ch; /* IRQ channel id */"));
         assert!(c.contains("if (ch == (microkit_channel)irq_ch)"));

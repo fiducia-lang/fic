@@ -11,11 +11,10 @@ evt gen_packet:
 evt done: sim.report(sent);
 
 // Inject the first packet at boot; then one per ack until five are out.
-proc init() {
+proc Init() {
     gen_packet -> s2o!0 -> Skip;
 }
 
-@bind(microkit.notified)
 proc Simulate() {
     s2o?ack -> Gen();
     Simulate();

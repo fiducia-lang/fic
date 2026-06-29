@@ -1,6 +1,0 @@
-# Platform specification — entry points that @bind annotations resolve
-# against. The active platform is selected per build (`fic --platform`,
-# or [run.target] platform in project.toml for fire).
-
-[platform.microkit]
-entrypoints = ["init", "notified", "protected"]

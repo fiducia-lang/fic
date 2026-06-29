@@ -5,7 +5,7 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-/// Spawn `qemu-system-aarch64` with the arguments from `project.toml`.
+/// Spawn `qemu-system-aarch64` with the arguments from `fire.toml`.
 ///
 /// Every occurrence of the literal string `{img}` in any argument is replaced
 /// with the absolute path to the built Microkit image before the process is

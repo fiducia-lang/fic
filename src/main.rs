@@ -17,13 +17,11 @@ use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
 use fic::parser::ast::System;
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
-use fic::pass::bind::{check_binds, explicit_bind_count};
 use fic::pass::data::{check_data, DataEnv};
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
 use fic::pass::welltyped::check_wf2;
-use fic::platform as platform_spec;
 use fic::uppaal::emit as emit_uppaal;
 
 #[derive(ClapParser)]
@@ -68,12 +66,6 @@ struct Cli {
     /// Microkit board identifier (required for image generation)
     #[arg(long)]
     board: Option<String>,
-
-    /// Active platform for @bind resolution (a `[platform.<NAME>]` section
-    /// in the project's fic.toml). Required for image generation when any
-    /// process carries a @bind annotation.
-    #[arg(long, value_name = "NAME")]
-    platform: Option<String>,
 
     /// Microkit build profile: debug | release (required for image generation)
     #[arg(long)]
@@ -193,14 +185,16 @@ fn parse(dir: &Path) -> Result<Fiducia> {
     Ok(Fiducia { system, programs })
 }
 
-/// Full compilation pipeline: parse → resolve → validate → typecheck → binds.
+/// Full compilation pipeline: parse → resolve → validate → typecheck.
 ///
-/// `platform` is the `--platform` selection, resolved against the project's
-/// `fic.toml` (if either exists). WF2 (acyclicity) is **not** run here because
-/// some emit paths (e.g. `--emit=xta`) intentionally operate on cyclic systems
-/// for formal verification purposes. Call [`check_wf2`] explicitly in emit
-/// paths that target the Microkit runtime.
-fn compile(dir: &Path, platform: Option<&str>) -> Result<(Fiducia, DataEnv)> {
+/// WF2 (acyclicity) is **not** run here because some emit paths (e.g.
+/// `--emit=xta`) intentionally operate on cyclic systems for formal
+/// verification purposes. Call [`check_wf2`] explicitly in emit paths that
+/// target the Microkit runtime.
+///
+/// Returns the validated [`Fiducia`] and the resolved data-layer [`DataEnv`]
+/// (the C backend needs the struct sizes / const values).
+fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
     let mut fiducia = parse(dir)?;
 
     let data_env = check_data(&fiducia.system)?;
@@ -221,40 +215,24 @@ fn compile(dir: &Path, platform: Option<&str>) -> Result<(Fiducia, DataEnv)> {
     typecheck(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Type-checked information flow");
 
-    let spec = platform_spec::load(dir)?;
-    check_binds(&fiducia.programs, spec.as_ref(), platform)?;
-    if explicit_bind_count(&fiducia.programs) > 0 || platform.is_some() {
-        eprintln!("  \u{2713} Resolved @bind annotations");
-    }
-
     Ok((fiducia, data_env))
-}
-
-/// `@bind` annotations make the `notified` handler platform-dependent:
-/// generating C without a selected platform would silently guess.
-fn require_platform_for_binds(fiducia: &Fiducia, platform: Option<&str>) -> Result<()> {
-    if platform.is_none() && explicit_bind_count(&fiducia.programs) > 0 {
-        bail!(
-            "project uses @bind annotations — select the target platform \
-             for this build with --platform <NAME>"
-        );
-    }
-    Ok(())
 }
 
 /// Write the generated C sources to `<dir>/build/gen/` (or `out_dir`)
 /// and return the directory they were written to.
+///
+/// The C target is intermediate and platform-agnostic: `@bind` is ignored,
+/// and the kernel entry points follow the process names (`Init`, `Notified`).
 fn write_generated_c(
     dir: &Path,
     fiducia: &Fiducia,
     env: &DataEnv,
-    platform: Option<&str>,
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    let files = generate_c(fiducia, env, platform)?;
+    let files = generate_c(fiducia, env)?;
     for f in &files {
         write(gen_dir.join(&f.name), &f.content)
             .with_context(|| format!("failed to write {}", gen_dir.join(&f.name).display()))?;
@@ -304,7 +282,7 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let (fiducia, _) = compile(input, cli.platform.as_deref())?;
+        let (fiducia, _) = compile(input)?;
         maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
         return Ok(());
     }
@@ -322,18 +300,11 @@ fn main() -> Result<()> {
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("c") => {
-            let (fiducia, data_env) = compile(input, cli.platform.as_deref())?;
-            require_platform_for_binds(&fiducia, cli.platform.as_deref())?;
-            write_generated_c(
-                input,
-                &fiducia,
-                &data_env,
-                cli.platform.as_deref(),
-                cli.output.as_ref(),
-            )?;
+            let (fiducia, data_env) = compile(input)?;
+            write_generated_c(input, &fiducia, &data_env, cli.output.as_ref())?;
         }
         Some("sdf") => {
-            let (fiducia, _) = compile(input, cli.platform.as_deref())?;
+            let (fiducia, _) = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_sdf(&fiducia);
@@ -342,13 +313,13 @@ fn main() -> Result<()> {
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, _) = compile(input, cli.platform.as_deref())?;
+            let (fiducia, _) = compile(input)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let (fiducia, _) = compile(input, cli.platform.as_deref())?;
+            let (fiducia, _) = compile(input)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
@@ -379,8 +350,7 @@ fn main() -> Result<()> {
 
             let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
-            let (fiducia, data_env) = compile(input, cli.platform.as_deref())?;
-            require_platform_for_binds(&fiducia, cli.platform.as_deref())?;
+            let (fiducia, data_env) = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "img", cli.output.as_ref());
 
@@ -392,8 +362,7 @@ fn main() -> Result<()> {
             // Each PD's program is the generated state machine; imported
             // driver C is #include'd into it (single translation unit),
             // so the project directory joins the include path.
-            let gen_dir =
-                write_generated_c(input, &fiducia, &data_env, cli.platform.as_deref(), None)?;
+            let gen_dir = write_generated_c(input, &fiducia, &data_env, None)?;
             for pd in system.protection_domains.as_slice() {
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),

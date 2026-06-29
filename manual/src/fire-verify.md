@@ -18,7 +18,7 @@ fire verify [PROJECT_DIR] [-q <QUERY_FILE>]
 
 | Argument / flag | Description |
 |-----------------|-------------|
-| `PROJECT_DIR` | Directory containing `project.toml`. Defaults to the current directory. |
+| `PROJECT_DIR` | Directory containing `fire.toml`. Defaults to the current directory. |
 | `-q, --query <QUERY_FILE>` | Query file to check (defaults to the hand-written `<src>/<name>.q` next to the sources). |
 
 ## Writing queries
@@ -43,7 +43,7 @@ Queries reference the process *instance* names from the emitted model
 
 ## What it does
 
-1. Reads `project.toml` and resolves the source directory.
+1. Reads `fire.toml` and resolves the source directory.
 2. Invokes `fic <src> --emit=xta`, writing `build/<name>.xml` (the
    UPPAAL model).
 3. Locates the query file: the `-q` flag, or `<src>/<name>.q`. Errors

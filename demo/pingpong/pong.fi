@@ -4,5 +4,5 @@ evt say_pong: io.say_pong();
 
 // Return every ball ping serves.
 proc Notified() {
-    serve?x -> say_pong -> back!0 -> Notified();
+    ball?x -> say_pong -> ball!0 -> Notified();
 }

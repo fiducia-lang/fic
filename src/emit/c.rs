@@ -203,6 +203,9 @@ struct PdCtx<'a> {
     blocking: HashSet<String>,
     /// Name of the process bound to `microkit.init` (the `init()` body).
     init_name: &'a str,
+    /// Channel name → declared payload type (`via buf<T>`). Receives and
+    /// sends on these channels are typed `T` rather than scalar (#201).
+    payloads: HashMap<&'a str, &'a Type>,
 }
 
 /// The state machine accumulated while walking blocking processes.
@@ -258,6 +261,20 @@ impl Trigger {
 }
 
 /// Generate the full C translation unit for one PD.
+/// Map channel name → declared payload type, for channels that carry a
+/// typed payload (`via buf<T>`). Receive binders on these channels are
+/// typed `T` instead of the default `uint64_t` (#201, resolves #154).
+fn channel_payloads(system: &System) -> HashMap<&str, &Type> {
+    system
+        .channels
+        .iter()
+        .filter_map(|c| {
+            let payload = c.buffer.as_ref()?.payload.as_ref()?;
+            Some((c.name.as_str(), payload))
+        })
+        .collect()
+}
+
 fn pd_unit(
     pd: &ProtectionDomainDecl,
     program: &PdProgram,
@@ -279,6 +296,7 @@ fn pd_unit(
         procs: p.processes.iter().map(|d| (d.name.as_str(), d)).collect(),
         blocking: classify_blocking(&p.processes),
         init_name: &init_proc.name,
+        payloads: channel_payloads(system),
     };
 
     // ── Walk the processes into machine + computational functions ──────
@@ -315,7 +333,7 @@ fn pd_unit(
     out.push('\n');
 
     out.push_str(&loader_symbols(pd, program, system));
-    out.push_str(&machine_state(&machine, p));
+    out.push_str(&machine_state(&machine, p, &ctx.payloads));
     out.push_str(&runtime(&pd.name));
     out.push_str(&prototypes(&p.events, &p.processes, &ctx, &machine));
 
@@ -374,7 +392,7 @@ fn pd_unit(
     out.push_str("/* ── Microkit entry points ── */\n");
     out.push_str(&init_code);
     out.push('\n');
-    out.push_str(&notified_entry(&machine));
+    out.push_str(&notified_entry(&machine, &ctx.payloads));
 
     Ok(out)
 }
@@ -407,7 +425,7 @@ fn loader_symbols(pd: &ProtectionDomainDecl, program: &PdProgram, system: &Syste
 /// The location enum, current-location variable, and all static state:
 /// top-level variables, hoisted process-body declarations, and receive
 /// binders.
-fn machine_state(machine: &Machine, p: &Program) -> String {
+fn machine_state(machine: &Machine, p: &Program, payloads: &HashMap<&str, &Type>) -> String {
     let mut out = String::from("/* ── Machine state ── */\n");
 
     out.push_str("enum fic_loc_t { FIC_LOC_DONE");
@@ -432,9 +450,21 @@ fn machine_state(machine: &Machine, p: &Program) -> String {
         }
     }
     for decl in &p.processes {
-        for binder in collect_binders(&decl.body) {
+        for (chan, binder) in collect_binders(&decl.body) {
             if seen.insert(binder) {
-                let _ = writeln!(out, "static uint64_t {binder}; /* receive binder */");
+                match payloads.get(chan) {
+                    // Typed channel (`via buf<T>`): bind the binder to `T`.
+                    Some(ty) => {
+                        let _ = writeln!(
+                            out,
+                            "static {}; /* receive binder on {chan} */",
+                            c_decl(ty, binder)
+                        );
+                    }
+                    None => {
+                        let _ = writeln!(out, "static uint64_t {binder}; /* receive binder */");
+                    }
+                }
             }
         }
     }
@@ -590,7 +620,7 @@ fn classify_blocking(processes: &[ProcessDecl]) -> HashSet<String> {
 /// Does this process expression itself contain a receive or IRQ await?
 fn directly_blocks(p: &Process) -> bool {
     match p {
-        Process::Prefix(event, rest) => prefix_action(event).is_none() || directly_blocks(rest),
+        Process::Prefix(event, rest) => event_blocks(event) || directly_blocks(rest),
         Process::Seq(parts) => parts.iter().any(directly_blocks),
         Process::Choice { branches, default } => {
             branches.iter().any(directly_blocks) || default.as_deref().is_some_and(directly_blocks)
@@ -656,22 +686,23 @@ fn collect_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
     }
 }
 
-/// Collect all receive binder names (`c?x` → `x`).
-fn collect_binders(p: &Process) -> Vec<&str> {
+/// Collect all receive binders as `(channel, var)` pairs (`c?x` → `("c", "x")`).
+fn collect_binders(p: &Process) -> Vec<(&str, &str)> {
     let mut out = Vec::new();
     collect_binders_inner(p, &mut out);
     out
 }
 
-fn collect_binders_inner<'a>(p: &'a Process, out: &mut Vec<&'a str>) {
+fn collect_binders_inner<'a>(p: &'a Process, out: &mut Vec<(&'a str, &'a str)>) {
     match p {
         Process::Prefix(event, rest) => {
             if let Event::CMEvent(CommEvent {
+                channel,
                 kind: CommKind::Recv { var },
                 ..
             }) = event
             {
-                out.push(var);
+                out.push((channel, var));
             }
             collect_binders_inner(rest, out);
         }
@@ -731,7 +762,7 @@ fn walk(ctx: &PdCtx, machine: &mut Machine, cur: &str, p: &Process, k: &str) -> 
             Ok(code)
         }
         Process::Prefix(event, rest) => {
-            if let Some(action) = prefix_action(event) {
+            if let Some(action) = prefix_action(event, &ctx.payloads) {
                 let rest_code = walk(ctx, machine, cur, rest, k)?;
                 return Ok(format!("{action}{rest_code}"));
             }
@@ -797,18 +828,42 @@ fn walk(ctx: &PdCtx, machine: &mut Machine, cur: &str, p: &Process, k: &str) -> 
     }
 }
 
+/// Does this event block the run-to-completion step? A receive or IRQ
+/// await needs its own location; everything else renders inline.
+fn event_blocks(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::CMEvent(CommEvent {
+            kind: CommKind::Recv { .. },
+            ..
+        }) | Event::IRQEvent {
+            kind: IrqKind::Await,
+            ..
+        }
+    )
+}
+
 /// Render the inline C for a non-blocking event prefix, or `None` when
 /// the event blocks (receive / IRQ await) and needs a location.
-fn prefix_action(event: &Event) -> Option<String> {
+fn prefix_action(event: &Event, payloads: &HashMap<&str, &Type>) -> Option<String> {
     match event {
         Event::CMEvent(CommEvent {
             channel,
             kind: CommKind::Send { expr },
-        }) => Some(format!(
-            "fic_trace(FIC_EV_SEND, {channel}, (uint64_t)({}));\n\
-             microkit_notify((microkit_channel){channel});\n",
-            c_expr(expr)
-        )),
+        }) => {
+            // A typed channel carries a struct payload; it can't be traced
+            // as a scalar, and the ring copy is a #201 follow-up. Trace the
+            // event with 0 and just signal. Scalar channels keep the value.
+            let val = if payloads.contains_key(channel.as_str()) {
+                "0".to_string()
+            } else {
+                format!("(uint64_t)({})", c_expr(expr))
+            };
+            Some(format!(
+                "fic_trace(FIC_EV_SEND, {channel}, {val});\n\
+                 microkit_notify((microkit_channel){channel});\n"
+            ))
+        }
         Event::IRQEvent {
             irq,
             kind: IrqKind::Ack,
@@ -848,8 +903,7 @@ fn walk_choice(
     k: &str,
 ) -> Result<String> {
     let heads: Vec<(Option<&Expr>, &Process)> = branches.iter().map(strip_guard).collect();
-    let recv_headed =
-        |p: &Process| matches!(p, Process::Prefix(event, _) if prefix_action(event).is_none());
+    let recv_headed = |p: &Process| matches!(p, Process::Prefix(event, _) if event_blocks(event));
     let recv_count = heads.iter().filter(|(_, h)| recv_headed(h)).count();
 
     if recv_count == heads.len() {
@@ -991,7 +1045,7 @@ fn walk_comp(
             // The process is computational, so the event cannot block;
             // recurse through walk_comp so a tail self-reference in the
             // continuation still becomes a back-edge.
-            let action = prefix_action(event)
+            let action = prefix_action(event, &ctx.payloads)
                 .ok_or_else(|| anyhow!("{}: receive in a computational process", ctx.pd_name))?;
             let rest_code = walk_comp(ctx, machine, decl, rest, k, looped)?;
             Ok(format!("{action}{rest_code}"))
@@ -1075,7 +1129,7 @@ fn init_entry(
 
 /// Render `void notified(microkit_channel ch)`: dispatch on the current
 /// location, try each arm in order, fall through to the drop policy.
-fn notified_entry(machine: &Machine) -> String {
+fn notified_entry(machine: &Machine, payloads: &HashMap<&str, &Type>) -> String {
     let mut out = String::from("void notified(microkit_channel ch) {\n    switch (fic_loc) {\n");
     for loc in &machine.locations {
         let _ = writeln!(out, "    case {}:", loc.name);
@@ -1087,10 +1141,20 @@ fn notified_entry(machine: &Machine) -> String {
             let _ = writeln!(out, "        if ({test}) {{");
             match (&arm.trigger, &arm.binder) {
                 (Trigger::Chan(c), Some(var)) => {
-                    let _ = writeln!(
-                        out,
-                        "            {var} = 0; /* unbuffered channel: no payload (#190) */\n            fic_trace(FIC_EV_RECV, {c}, {var});"
-                    );
+                    if payloads.contains_key(c.as_str()) {
+                        // Typed channel: the binder is a struct living in the
+                        // shared region. No scalar `= 0`; transport (the ring
+                        // copy) is a #201 follow-up. Trace logs the event only.
+                        let _ = writeln!(
+                            out,
+                            "            /* payload transport pending (#201): {var} aliases the shared {c} payload */\n            fic_trace(FIC_EV_RECV, {c}, 0);"
+                        );
+                    } else {
+                        let _ = writeln!(
+                            out,
+                            "            {var} = 0; /* unbuffered channel: no payload (#190) */\n            fic_trace(FIC_EV_RECV, {c}, {var});"
+                        );
+                    }
                 }
                 (Trigger::Chan(c), None) => {
                     let _ = writeln!(out, "            fic_trace(FIC_EV_RECV, {c}, 0);");
@@ -1280,6 +1344,42 @@ mod tests {
         // Channel ids are loader-patched globals.
         assert!(c.contains("uint64_t o2d; /* channel id */"));
         assert!(c.contains("uint64_t d2i; /* channel id */"));
+    }
+
+    #[test]
+    fn typed_channel_payload_types_binder() {
+        // A channel declaring `via buf<Rbd>` types the receive binder as
+        // `struct Rbd` (resolves #154). Transport is a #201 follow-up, so
+        // the binder is neither zero-assigned (a struct can't take `= 0`)
+        // nor traced/cast as a scalar — both fall back to a 0 trace.
+        let fis = "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
+                   ProtectionDomain a(10);\n\
+                   ProtectionDomain b(20);\n\
+                   ProtectionDomain dd(30);\n\
+                   Chan o2d = a <-> dd via ring_a<Rbd>;\n\
+                   Chan d2i = dd <-> b via ring_b<Rbd>;";
+        let (fiducia, env) = project(
+            fis,
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
+            )],
+        );
+        let files = generate(&fiducia, &env).unwrap();
+        let c = unit(&files, "dd.c");
+
+        // Binder typed from the channel payload, not the scalar default.
+        assert!(c.contains("static struct Rbd pkt; /* receive binder on o2d */"));
+        assert!(!c.contains("static uint64_t pkt"));
+        // No scalar `= 0` on a struct binder; transport is deferred.
+        assert!(!c.contains("pkt = 0;"));
+        assert!(c.contains("payload transport pending (#201)"));
+        // Send on a typed channel traces 0 rather than casting the struct.
+        assert!(c.contains("fic_trace(FIC_EV_SEND, d2i, 0);"));
+        assert!(!c.contains("(uint64_t)(pkt)"));
     }
 
     #[test]

@@ -11,12 +11,13 @@ use microkit_tool::sel4::Config;
 use serde::Serialize;
 
 use fic::codegen::lower;
+use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
-use fic::parser::ast::System;
+use fic::parser::ast::{Import, System};
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
-use fic::pass::data::check_data;
+use fic::pass::data::{check_data, DataEnv};
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
@@ -40,10 +41,12 @@ struct Cli {
     #[arg(
         long,
         value_name = "FORMAT",
-        help = "FORMAT: rawast | ast | sdf | dot | xta (see --help for details)",
+        help = "FORMAT: rawast | ast | c | sdf | dot | xta (see --help for details)",
         long_help = "FORMAT:\n\n  \
             rawast  parsed AST as JSON (before validation)\n  \
             ast     validated AST as JSON\n  \
+            c       generated C state machines, one per protection domain\n            \
+                    (default: <project>/build/gen/; -o overrides the directory)\n  \
             sdf     SDF IR as XML — debug bridge for Microkit developers\n            \
                     (default: <project>.system)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
@@ -188,7 +191,10 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 /// `--emit=xta`) intentionally operate on cyclic systems for formal
 /// verification purposes. Call [`check_wf2`] explicitly in emit paths that
 /// target the Microkit runtime.
-fn compile(dir: &Path) -> Result<Fiducia> {
+///
+/// Returns the validated [`Fiducia`] and the resolved data-layer [`DataEnv`]
+/// (the C backend needs the struct sizes / const values).
+fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
     let mut fiducia = parse(dir)?;
 
     let data_env = check_data(&fiducia.system)?;
@@ -209,7 +215,55 @@ fn compile(dir: &Path) -> Result<Fiducia> {
     typecheck(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Type-checked information flow");
 
-    Ok(fiducia)
+    Ok((fiducia, data_env))
+}
+
+/// Write the generated C sources to `<dir>/build/gen/` (or `out_dir`)
+/// and return the directory they were written to.
+///
+/// The C target is intermediate and platform-agnostic: `@bind` is ignored,
+/// and the kernel entry points follow the process names (`Init`, `Notified`).
+fn write_generated_c(
+    dir: &Path,
+    fiducia: &Fiducia,
+    env: &DataEnv,
+    out_dir: Option<&PathBuf>,
+) -> Result<PathBuf> {
+    let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
+    fs::create_dir_all(&gen_dir)
+        .with_context(|| format!("failed to create {}", gen_dir.display()))?;
+    let files = generate_c(fiducia, env)?;
+    for f in &files {
+        write(gen_dir.join(&f.name), &f.content)
+            .with_context(|| format!("failed to write {}", gen_dir.join(&f.name).display()))?;
+    }
+    eprintln!(
+        "  \u{2713} Generated {} C file(s) in {}",
+        files.len(),
+        gen_dir.display()
+    );
+    Ok(gen_dir)
+}
+
+/// Driver `.c` sources to compile and link alongside a PD's generated unit.
+///
+/// For each `.h` (separate-driver) import the PD declares, the paired sibling
+/// `.c` in the project directory is returned (`eth.h` → `<input>/eth.c`).
+/// `.c` imports are inlined into the generated unit, so they are not paired.
+fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> Vec<PathBuf> {
+    let Some(program) = fiducia.programs.iter().find(|p| p.pd_name == pd_name) else {
+        return Vec::new();
+    };
+    let mut sources = Vec::new();
+    for import in &program.program.imports {
+        if let Import::CHeader { path, .. } = import {
+            let c = input.join(path).with_extension("c");
+            if !sources.contains(&c) {
+                sources.push(c);
+            }
+        }
+    }
+    sources
 }
 
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
@@ -249,7 +303,7 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let fiducia = compile(input)?;
+        let (fiducia, _) = compile(input)?;
         maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
         return Ok(());
     }
@@ -266,8 +320,12 @@ fn main() -> Result<()> {
             validate(&fiducia.system, &mut fiducia.programs)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
+        Some("c") => {
+            let (fiducia, data_env) = compile(input)?;
+            write_generated_c(input, &fiducia, &data_env, cli.output.as_ref())?;
+        }
         Some("sdf") => {
-            let fiducia = compile(input)?;
+            let (fiducia, _) = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_sdf(&fiducia);
@@ -276,13 +334,13 @@ fn main() -> Result<()> {
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let fiducia = compile(input)?;
+            let (fiducia, _) = compile(input)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let fiducia = compile(input)?;
+            let (fiducia, _) = compile(input)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
@@ -313,7 +371,7 @@ fn main() -> Result<()> {
 
             let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
-            let fiducia = compile(input)?;
+            let (fiducia, data_env) = compile(input)?;
             maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
             let out = output_path(input, "img", cli.output.as_ref());
 
@@ -322,11 +380,22 @@ fn main() -> Result<()> {
             fs::create_dir_all(&build_path)
                 .with_context(|| format!("failed to create {}", build_path.display()))?;
 
+            // Each PD's program is the generated state machine. A `.c`
+            // import is #include'd into the generated unit (single
+            // translation unit); a `.h` import is the separate-driver form —
+            // the unit #includes the header and the paired sibling `.c`
+            // (e.g. eth.h → eth.c) is compiled and linked alongside. The
+            // project directory joins the include path either way.
+            let gen_dir = write_generated_c(input, &fiducia, &data_env, None)?;
             for pd in system.protection_domains.as_slice() {
+                let driver_sources = paired_driver_sources(&fiducia, &pd.name, input);
                 compile_c_file(
-                    input.join(format!("{}.c", pd.name)).as_path(),
+                    gen_dir.join(format!("{}.c", pd.name)).as_path(),
                     &board,
                     &build_profile,
+                    &[input, &gen_dir],
+                    &build_path,
+                    &driver_sources,
                 )?;
             }
             let search_paths = vec![input.join("build")];
@@ -344,7 +413,9 @@ fn main() -> Result<()> {
                     .to_string(),
             )?;
         }
-        Some(other) => bail!("Unknown emit type '{other}' (expected: rawast, ast, sdf, dot, xta)"),
+        Some(other) => {
+            bail!("Unknown emit type '{other}' (expected: rawast, ast, c, sdf, dot, xta)")
+        }
     }
 
     Ok(())

@@ -64,21 +64,38 @@ use crate::parser::{parse_event_decl, parse_process};
 ///
 /// ```text
 /// import "path/to/file.c"  as alias;
+/// import "path/to/file.h"  as alias;
 /// import "path/to/file.rs" as alias;
 /// ```
 ///
-/// Only `.c` and `.rs` extensions are accepted.
+/// Only `.c`, `.h`, and `.rs` extensions are accepted.
 /// The alias is used to call functions from the imported file at runtime.
 ///
+/// A `.h` import is the *separate-driver* form: the generated translation
+/// unit `#include`s the header (declarations only) and the paired sibling
+/// `.c` (e.g. `eth.h` → `eth.c`) is compiled and linked alongside it. A
+/// `.c` import is the legacy *inlined* form: the driver source is textually
+/// `#include`d into the generated unit (single translation unit).
+///
 /// ```text
-/// import "eth.c"    as eth;
+/// import "eth.h"     as eth;   // separate driver: include eth.h, link eth.c
+/// import "eth.c"     as eth;   // inlined driver: #include <eth.c>
 /// import "driver.rs" as drv;
 /// ```
 #[derive(Debug, Clone, Serialize)]
 pub enum Import {
-    /// Import a C file: `import "eth.c" as eth`
+    /// Import a C file (inlined): `import "eth.c" as eth`
     CFile {
         /// Path to the C source file.
+        path: PathBuf,
+        /// Local alias for the import.
+        alias: String,
+    },
+    /// Import a C header (separate driver): `import "eth.h" as eth`.
+    /// The generated unit includes this header; the sibling `.c` is
+    /// compiled and linked alongside.
+    CHeader {
+        /// Path to the C header file.
         path: PathBuf,
         /// Local alias for the import.
         alias: String,
@@ -150,7 +167,7 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
          // After import keyword, commit
          cut_err(delimited("\"", file_path, "\""))
             .context(StrContext::Label("import path"))
-            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c or .rs)"))),
+            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c, .h, or .rs)"))),
          _: cut_err((ws, reserved(keyword::AS), ws))
             .context(StrContext::Expected(StrContextValue::StringLiteral("as"))),
          cut_err(identifier.map(str::to_string))
@@ -161,8 +178,9 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
     .map(|(path, alias): (PathBuf, String)| {
         match path.extension().and_then(|e| e.to_str()) {
             Some("c") => Import::CFile { path, alias },
+            Some("h") => Import::CHeader { path, alias },
             Some("rs") => Import::RustFile { path, alias },
-            _ => unreachable!("file_path parser only accepts .c and .rs"),
+            _ => unreachable!("file_path parser only accepts .c, .h, and .rs"),
         }
     })
     .parse_next(input)

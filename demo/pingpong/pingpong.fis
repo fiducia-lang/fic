@@ -11,8 +11,9 @@ const ROUNDS: int = 5;
 ProtectionDomain ping(100);
 ProtectionDomain pong(101);
 
-// One bidirectional channel: each side notifies the other (no payload — a
-// bare Microkit signal).
-Chan ball = ping <-> pong;
+// Two single-direction channels: ping serves on `serve`, pong returns on
+// `back` (no payload — bare Microkit signals).
+Chan serve = ping --> pong;
+Chan back  = pong --> ping;
 
 System = ping ||| pong;

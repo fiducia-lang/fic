@@ -1,26 +1,5 @@
-import "sim.c" as sim;
+// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.).
+Mapping output_buffer(eth_outer_input, 0x3a00000, "rw");
 
-High Mapping ring_buffer(ring_buffer_outer, 0x3_000_000, "rw");
-High Mapping packet_buffer(packet_buffer_outer, 0x2_400_000, "rw");
-
-sent: int;
-
-evt gen_packet:
-    sim.gen_packet(sent);
-    sent = sent + 1;
-evt done: sim.report(sent);
-
-// Inject the first packet at boot; then one per ack until five are out.
-proc Init() {
-    gen_packet -> s2o!0 -> Skip;
-}
-
-proc Simulate() {
-    s2o?ack -> Gen();
-    Simulate();
-}
-
-proc Gen() {
-    [sent < 5] gen_packet -> s2o!sent -> Skip
- default done -> Skip;
-}
+High Mapping ring_buffer(ring_buffer_outer, 0x3000000, "rw");
+High Mapping packet_buffer(packet_buffer_outer, 0x2400000, "rw");

@@ -18,11 +18,8 @@ fn test_project_compile() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");
 
-    // The diode topology trips WF2's structural over-approximation
-    // (deadlock-freedom is established by `fire verify` instead), same
-    // as the demo's project.toml `allow_wf2_cycles = true`.
     let output = Command::new(bin)
-        .args([dir.to_str().unwrap(), "--check", "--allow-wf2-cycles"])
+        .args([dir.to_str().unwrap(), "--check"])
         .output()
         .expect("Failed to run fic");
 
@@ -81,9 +78,8 @@ fn test_emit_ast_json() {
 
     // Each PD's parsed program carries an `events` array (possibly empty).
     // Events are *optional* in `.fi` files; the datadiode fixture is set up
-    // so both paths are exercised — `eth_outer`, `eth_inner`, and `simulate`
-    // declare events, while `dd` is a pure forwarder with none (its C is
-    // fully generated).
+    // so both paths are exercised — `dd` and `eth_outer` declare events,
+    // while `eth_inner` and `simulate` declare none.
     let mut events_by_pd = std::collections::HashMap::<String, usize>::new();
     for entry in programs {
         let pd_name = entry["pd_name"].as_str().expect("pd_name must be a string");
@@ -102,26 +98,41 @@ fn test_emit_ast_json() {
         "expected at least one PD with no events (events are optional); events_by_pd: {events_by_pd:?}"
     );
 
-    // dd is the zero-event PD; eth_inner has `send_frame` (with a carrier).
+    // dd has the `forward` event; eth_outer has `send_frame` (with a carrier).
     let dd_events = events_by_pd
         .get("dd")
         .copied()
         .expect("dd PD missing from programs");
-    assert_eq!(
-        dd_events, 0,
-        "expected dd to declare no events (pure forwarder), got {dd_events}"
+    assert!(
+        dd_events >= 1,
+        "expected dd to declare at least one Event, got {dd_events}"
     );
 
-    let eth_inner = programs
+    let dd_program = programs
         .iter()
-        .find(|p| p["pd_name"].as_str() == Some("eth_inner"))
-        .expect("eth_inner PD missing from programs");
-    let send_frame = eth_inner["program"]["events"]
+        .find(|p| p["pd_name"].as_str() == Some("dd"))
+        .expect("dd PD missing from programs");
+    let dd_event_names: Vec<&str> = dd_program["program"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["name"].as_str())
+        .collect();
+    assert!(
+        dd_event_names.contains(&"forward"),
+        "expected dd to declare `forward` event; got {dd_event_names:?}"
+    );
+
+    let eth_outer = programs
+        .iter()
+        .find(|p| p["pd_name"].as_str() == Some("eth_outer"))
+        .expect("eth_outer PD missing from programs");
+    let send_frame = eth_outer["program"]["events"]
         .as_array()
         .unwrap()
         .iter()
         .find(|e| e["name"].as_str() == Some("send_frame"))
-        .expect("expected eth_inner to declare `send_frame` event");
+        .expect("expected eth_outer to declare `send_frame` event");
     let carriers = send_frame["carriers"]
         .as_array()
         .expect("send_frame.carriers must be an array");
@@ -135,7 +146,7 @@ fn test_emit_ast_json() {
 /// Integration test: image generation (fic's default mode) runs the full
 /// pipeline — parse → validate → typecheck → WF2 → lower → C compile → pack.
 ///
-/// Marked `#[ignore]` because image generation invokes the `AArch64`
+/// Marked `#[ignore]` because image generation invokes the AArch64
 /// cross-compiler via the `GCC` / `LD` env vars (see CONTRIBUTING.md);
 /// CI doesn't install that toolchain. Run locally with
 /// `cargo test -- --include-ignored test_emit_img`.
@@ -152,9 +163,6 @@ fn test_emit_img() {
             "qemu_virt_aarch64",
             "--build-profile",
             "debug",
-            "--platform",
-            "microkit",
-            "--allow-wf2-cycles",
             "--output",
             "test.img",
         ])
@@ -180,7 +188,6 @@ fn test_emit_sdf_xml() {
             dir.to_str().unwrap(),
             "--emit",
             "sdf",
-            "--allow-wf2-cycles",
             "-o",
             out.to_str().unwrap(),
         ])

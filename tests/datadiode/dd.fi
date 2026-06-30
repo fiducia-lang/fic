@@ -1,4 +1,17 @@
-// Main loop: forward messages from eth_outer to eth_inner across the diode.
-proc Notified() {
-    o2d?pkt -> d2i!pkt -> Notified();
+// data diode PD implementation
+import "dd.c" as dd;
+
+// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.).
+Low Mapping outer_output(eth_outer_output, "r");
+High Mapping inner_input(eth_inner_input, "rw");
+
+// One forwarding step: copy a single packet slot from the read-only
+// outer-output mapping into the writable inner-input mapping.
+// Carrier is the descriptor slot the diode is handling this round.
+evt forward.|slot: int|: dd.forward_packet();
+
+// Boot-time entrypoint — models Microkit's void init(void).
+@bind(microkit.init)
+proc Init() {
+    Skip;
 }

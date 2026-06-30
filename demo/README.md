@@ -66,18 +66,12 @@ source demo/env.sh
 # 2. Build and install fic system-wide
 cd fic && cargo install --path . && cd ../demo
 
-# 3. Compile the data diode project to a bootable image. Every PD's
-#    init()/notified() C is generated from its .fi processes (inspect
-#    with --emit=c); eth.c / sim.c are driver shims linked in via import.
+# 3. Compile the data diode project to a bootable image
 fic datadiode/ \
+    --emit=img \
     --board=qemu_virt_aarch64 \
     --build-profile=debug \
-    --platform=microkit \
-    --allow-wf2-cycles \
     --output=demo.img
-
-# ... or let fire read board/platform from datadiode/project.toml:
-fire build datadiode/
 
 # 4. Run in QEMU (press Ctrl-A X to exit)
 qemu-system-aarch64 \
@@ -89,18 +83,6 @@ qemu-system-aarch64 \
     -nographic \
     -netdev user,id=mynet0 \
     -device virtio-net-device,netdev=mynet0,mac=52:55:00:d1:55:01
-```
-
-Expected serial output: the `simulate` PD injects five packets;
-`eth_outer` classifies each (even length → forward, odd → sink); the
-forwarded ones cross the diode (`o2d` → `dd` → `d2i`) and `eth_inner`
-prints `tx frame` for each:
-
-```text
-eth_outer: rx packet -> forward
-eth_inner: tx frame
-...
-simulate: all packets injected
 ```
 
 ## Demo using Nix

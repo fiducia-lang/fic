@@ -45,30 +45,14 @@ representation:
 |--------|----------------------|-------------|
 | `rawast` | stdout / `-o` | Parsed AST as JSON, before validation. |
 | `ast` | stdout / `-o` | Validated AST as JSON (vaddrs allocated, names resolved). |
-| `c` | `<project>/build/gen/` | Generated C state machines, one translation unit per protection domain, plus `fic_types.h` for the data layer. `-o` overrides the directory. |
 | `sdf` | `<project>.system` | SDF IR as XML — debug bridge for Microkit developers. |
 | `dot` | `<project>.dot` | Graphviz topology graph. Render with `dot -Tpng <project>.dot -o topology.png`. |
 | `xta` | `<project>.xml` | UPPAAL XTA model. Queries are user-authored — see [`fire verify`](fire-verify.md#writing-queries). |
 
-The inspection formats (`rawast`, `ast`, `c`, `dot`) skip the WF2
-check — they have no deployment target. `xta` exists precisely to
-analyse cyclic systems, so it also skips WF2; image generation (the
-default) and `sdf` enforce it.
-
-## Generated C
-
-Image generation does not compile hand-written per-PD C files.
-Instead, fic lowers each protection domain's `.fi` processes into a
-run-to-completion state machine — `init()` from `proc init`, and
-`notified()` dispatching on the current blocking point (channel
-receives, IRQ awaits) — written to `<project>/build/gen/<pd>.c`.
-Files named by `import "driver.c" as alias;` are `#include`d into
-that generated translation unit, so driver functions are called
-directly and type-checked against their real definitions. The system
-data layer (`struct` / `const` items in the `.fis`) is emitted once
-as `build/gen/fic_types.h`, shared by generated and driver code.
-Use `--emit=c` to inspect the generated sources without building an
-image.
+The inspection formats (`rawast`, `ast`, `dot`) skip the WF2 check —
+they have no deployment target. `xta` exists precisely to analyse
+cyclic systems, so it also skips WF2; image generation (the default)
+and `sdf` enforce it.
 
 ## Options
 

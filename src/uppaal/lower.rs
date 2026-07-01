@@ -24,6 +24,7 @@ use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
 use crate::parser::{ChannelDecl, Fiducia, ProtectionDomainDecl};
 use crate::pass::data::check_data;
+use crate::platform::microkit::EntryPoints;
 
 use super::ir::{Location, Nta, Template, Transition};
 
@@ -196,8 +197,9 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
     // Verification-only models with no bindings keep the legacy convention
     // (initial = first declared process), so their emitted models are
     // unchanged.
-    let init_proc = bound_to(processes, "microkit", "init");
-    let notified_proc = bound_to(processes, "microkit", "notified");
+    let entries = EntryPoints::resolve(processes);
+    let init_proc = entries.init;
+    let notified_proc = entries.notified;
 
     // Second pass: walk each body from its head. Composing init → notified:
     // when the `microkit.init` process terminates (√), wire its tail
@@ -241,19 +243,6 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
         init,
         transitions: builder.transitions,
     }
-}
-
-/// Find the process bound to `<platform>.<entry>` via `@bind(...)`, if any.
-fn bound_to<'a>(
-    processes: &'a [ProcessDecl],
-    platform: &str,
-    entry: &str,
-) -> Option<&'a ProcessDecl> {
-    processes.iter().find(|d| {
-        d.binds
-            .iter()
-            .any(|b| b.platform == platform && b.entry == entry)
-    })
 }
 
 /// Outcome of walking a sub-process from a given location.

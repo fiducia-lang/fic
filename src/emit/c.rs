@@ -67,6 +67,7 @@ use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
 use crate::parser::{Fiducia, ProtectionDomainDecl};
 use crate::pass::data::DataEnv;
+use crate::platform::microkit::EntryPoints;
 
 /// Continuation marking the termination of a handler process: the
 /// machine parks and subsequent events are dropped.
@@ -82,42 +83,18 @@ pub struct CFile {
     pub content: String,
 }
 
-/// Enforce the Microkit ABI requirement: every protection domain that has
-/// a `.fi` program must designate a boot entry point with
-/// `@bind(microkit.init)`. Microkit calls `init()` on every PD at startup,
-/// so the binding is mandatory for the C/image target.
-///
-/// Called from the emit path (not [`generate`]) so it gates real
-/// compilation while leaving `generate` callable on partial fixtures.
-///
-/// # Errors
-///
-/// Returns an error naming the first PD whose program lacks a
-/// `microkit.init` binding.
-pub fn require_microkit_entry(fiducia: &Fiducia) -> Result<()> {
-    for program in &fiducia.programs {
-        if bound_to(&program.program.processes, "microkit", "init").is_none() {
-            bail!(
-                "protection domain `{}` has no `@bind(microkit.init)` entry point \
-                 (required for the Microkit C target: every PD must declare a boot process)",
-                program.pd_name
-            );
-        }
-    }
-    Ok(())
-}
-
 /// Generate the C sources for a validated Fiducia project: one `.c`
 /// translation unit per protection domain, plus `fic_types.h` when the
 /// system declares a data layer.
 ///
-/// Kernel entry points are selected by `@bind`: the process bound to
-/// `microkit.init` becomes `init()`, and the one bound to
-/// `microkit.notified` becomes the `notified()` event loop. The process
-/// *name* is not special. A `microkit.init` binding is mandatory for the
-/// Microkit C target; the requirement is enforced by
-/// [`require_microkit_entry`] in the emit path (not here, so unit tests
-/// may call [`generate`] on partial fixtures).
+/// Kernel entry points are selected by `@bind` (see
+/// [`crate::platform::microkit`]): the process bound to `microkit.init`
+/// becomes `init()`, and the one bound to `microkit.notified` becomes the
+/// `notified()` event loop. The process *name* is not special. A
+/// `microkit.init` binding is mandatory for the Microkit C target; the
+/// requirement is enforced by [`crate::platform::microkit::require_init`]
+/// in the emit path (not here, so unit tests may call [`generate`] on
+/// partial fixtures).
 ///
 /// # Errors
 ///
@@ -292,8 +269,9 @@ fn pd_unit(
 
     // Entry points are selected by `@bind` (name-agnostic): `microkit.init`
     // is the boot body, `microkit.notified` is the event loop.
-    let init_proc = bound_to(&p.processes, "microkit", "init");
-    let entry = bound_to(&p.processes, "microkit", "notified");
+    let entries = EntryPoints::resolve(&p.processes);
+    let init_proc = entries.init;
+    let entry = entries.notified;
     let ctx = PdCtx {
         pd_name: &pd.name,
         procs: p.processes.iter().map(|d| (d.name.as_str(), d)).collect(),
@@ -648,20 +626,6 @@ fn refs_inner<'a>(p: &'a Process, out: &mut Vec<&'a str>) {
         }
         Process::Skip | Process::Div | Process::Decl(_) => {}
     }
-}
-
-/// Find the process bound to `<platform>.<entry>` via `@bind(...)`, if any.
-/// This is the authoritative entry-point selector for the C target.
-fn bound_to<'a>(
-    processes: &'a [ProcessDecl],
-    platform: &str,
-    entry: &str,
-) -> Option<&'a ProcessDecl> {
-    processes.iter().find(|d| {
-        d.binds
-            .iter()
-            .any(|b| b.platform == platform && b.entry == entry)
-    })
 }
 
 /// Collect all `Process::Decl` nodes (hoisted to static state).
@@ -1463,41 +1427,6 @@ mod tests {
         assert!(c.contains("fic_run_Handler();"));
         // The bound handler dispatches on its own channel (d2i), not `Other`'s.
         assert!(c.contains("if (ch == (microkit_channel)d2i)"));
-    }
-
-    #[test]
-    fn missing_init_bind_is_rejected() {
-        // Microkit ABI: a PD with a program must bind `microkit.init`.
-        // Enforced in the emit path, so `generate` still succeeds but
-        // `require_microkit_entry` rejects it.
-        let (fiducia, _) = project(
-            FORWARDER_FIS,
-            &[(
-                "dd",
-                "@bind(microkit.notified)\n\
-                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
-            )],
-        );
-        let err = require_microkit_entry(&fiducia).unwrap_err().to_string();
-        assert!(err.contains("microkit.init"), "got: {err}");
-        assert!(err.contains("dd"), "got: {err}");
-    }
-
-    #[test]
-    fn init_bind_satisfies_the_mandate() {
-        let (fiducia, _) = project(
-            FORWARDER_FIS,
-            &[(
-                "dd",
-                "@bind(microkit.init)\n\
-                 proc Init() { Skip; }\n\
-                 @bind(microkit.notified)\n\
-                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
-            )],
-        );
-        // `a` and `b` have no program (stub units) — the mandate applies
-        // only to PDs that declare a program, so this passes.
-        require_microkit_entry(&fiducia).unwrap();
     }
 
     #[test]

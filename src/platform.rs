@@ -13,7 +13,6 @@ pub mod microkit {
     use anyhow::{bail, Result};
 
     use crate::parser::process::ProcessDecl;
-    use crate::parser::Fiducia;
 
     /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
     const PLATFORM: &str = "microkit";
@@ -80,27 +79,11 @@ pub mod microkit {
         })
     }
 
-    /// Enforce Microkit entry-point conformance for a whole project: every PD
-    /// that has a program must resolve to a complete [`EntryPoints`].
-    ///
-    /// Called on the C / image emit path; pure verification (`--emit=xta`)
-    /// does not require kernel entry points and is intentionally exempt.
-    ///
-    /// # Errors
-    ///
-    /// If any PD's program is missing `microkit.init` or `microkit.notified`.
-    pub fn require_entry_points(fiducia: &Fiducia) -> Result<()> {
-        for program in &fiducia.programs {
-            EntryPoints::resolve(&program.pd_name, &program.program.processes)?;
-        }
-        Ok(())
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
         use crate::parser::ast::PdProgram;
-        use crate::parser::{parse_program, parse_system};
+        use crate::parser::{parse_program, parse_system, Fiducia};
 
         /// Build a `Fiducia` from an inline `.fis` and `(pd, .fi)` sources.
         fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
@@ -163,11 +146,6 @@ pub mod microkit {
                 .to_string();
             assert!(err.contains("microkit.init"), "got: {err}");
             assert!(err.contains("microkit.notified"), "got: {err}");
-        }
-
-        #[test]
-        fn require_entry_points_accepts_a_conforming_project() {
-            require_entry_points(&project(FIS, &[("dd", BOTH)])).unwrap();
         }
     }
 }

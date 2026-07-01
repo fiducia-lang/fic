@@ -22,7 +22,6 @@ use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
 use fic::pass::welltyped::check_wf2;
-use fic::platform::microkit::require_entry_points;
 use fic::uppaal::emit as emit_uppaal;
 
 #[derive(ClapParser)]
@@ -231,10 +230,9 @@ fn write_generated_c(
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
     // Microkit ABI: every PD with a program must bind both `microkit.init`
-    // and `microkit.notified`. Enforced here (the C/image emit path),
-    // mirroring `maybe_check_wf2` — pure verification paths (`--emit=xta`) do
-    // not require kernel entry points and are intentionally exempt.
-    require_entry_points(fiducia)?;
+    // and `microkit.notified`. `generate_c` enforces this per PD (its
+    // `EntryPoints::resolve` errors on a missing binding); pure verification
+    // paths (`--emit=xta`) go through the lenient lowering instead.
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;

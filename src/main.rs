@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
+use fic::emit::c::require_microkit_entry;
 use fic::emit::dot::write_dot;
 use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
@@ -229,6 +230,11 @@ fn write_generated_c(
     env: &DataEnv,
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
+    // Microkit ABI: every PD with a program must bind `microkit.init`.
+    // Enforced here (the C/image emit path), mirroring `maybe_check_wf2` —
+    // pure verification paths (`--emit=xta`) do not require kernel entry
+    // points and are intentionally exempt.
+    require_microkit_entry(fiducia)?;
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;

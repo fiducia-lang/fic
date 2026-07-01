@@ -8,18 +8,21 @@ High Mapping packet_buffer(packet_buffer_outer, 0x2400000, "rw");
 
 evt gen_packet.|pkt: int|: sim.gen_packet(pkt);
 
-// No boot-time work, but Microkit requires an init entry point on every PD.
+// Boot-time traffic source. The driver's init() emits a bounded burst of
+// packets to the outer NIC (timer-free — see simulate.c), so generation
+// belongs in init, which runs once to completion before any notification.
+// Modelled here as a single representative generate-and-send; the C driver
+// unrolls the full batch. TODO(#105): guard on packet-type distribution
+// (ping / data / forward).
 @bind(microkit.init)
 proc Init() {
-    Skip;
+    gen_packet.pkt -> s2o!pkt -> Skip;
 }
 
-// Traffic source. TODO(#105): guard on packet-type distribution
-// (ping / data / forward). NOTE: modelling a self-driven generator as a
-// kernel entry point is a placeholder — a real Microkit source PD needs a
-// timer or self-notification trigger; revisit with the datadiode redesign.
+// The outer NIC acknowledges over s2o; the acks are observed but need no
+// action. TODO: the driver also uses a second SIM_IRQ channel (s2o2) not
+// yet declared in the .fis — revisit with the datadiode redesign.
 @bind(microkit.notified)
-proc Simulate() {
-    // Msg pkt;
-    gen_packet.pkt -> s2o!pkt -> Simulate();
+proc Notified() {
+    s2o?ack -> Notified();
 }

@@ -17,6 +17,13 @@ evt restart_engine: eth.restart_engine(eth_vaddr);
 
 evt reset_buffer: eth.make_buffer_available(rbd, rbd_index);
 
+// Boot-time entrypoint — models Microkit's void init(void). Derived
+// buffer offsets are set up in the C init; no model-level boot work yet.
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
 @bind(microkit.notified)
 proc Notified() {
     irq?155 -> Handle_eth()

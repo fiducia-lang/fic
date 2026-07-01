@@ -1,7 +1,0 @@
-// Fork 4 — held alternately by phil4 (left side) and phil3 (right side).
-// See fork0.fi for the shape.
-
-proc Fork() {
-    p4_left?pick  -> p4_left?put  -> Fork()
- [] p3_right?pick -> p3_right?put -> Fork();
-}

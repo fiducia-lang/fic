@@ -15,6 +15,8 @@
 
 use std::collections::HashMap;
 
+use anyhow::Result;
+
 use crate::eval::fold::ConstValue;
 use crate::parser::ast::PdProgram;
 use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event};
@@ -24,11 +26,18 @@ use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
 use crate::parser::{ChannelDecl, Fiducia, ProtectionDomainDecl};
 use crate::pass::data::check_data;
+use crate::platform::microkit::EntryPoints;
 
 use super::ir::{Location, Nta, Template, Transition};
 
 /// Lower a validated Fiducia project to a UPPAAL NTA.
-pub fn lower(fiducia: &Fiducia) -> Nta {
+///
+/// # Errors
+///
+/// If a protection domain with a program does not bind both mandatory
+/// Microkit entry points (`microkit.init`, `microkit.notified`) — the same
+/// conformance the C backend enforces.
+pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
     let mut nta = Nta::default();
 
     // Pass 0: data-layer constants → global declarations, folded to
@@ -55,7 +64,7 @@ pub fn lower(fiducia: &Fiducia) -> Nta {
     // Pass 2: PDs → templates.
     for pd in &fiducia.system.protection_domains {
         let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
-        let template = lower_pd(pd, program);
+        let template = lower_pd(pd, program)?;
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances
@@ -64,7 +73,7 @@ pub fn lower(fiducia: &Fiducia) -> Nta {
         nta.templates.push(template);
     }
 
-    nta
+    Ok(nta)
 }
 
 /// Add the global declaration line(s) for one Fiducia channel.
@@ -122,7 +131,7 @@ fn collect_proc_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
 /// Lower one Fiducia `ProtectionDomain` into a UPPAAL template,
 /// walking the matching `Process:` declarations to populate locations
 /// and transitions.
-fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template {
+fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Result<Template> {
     let template_name = upper_camel(&pd.name);
     let mut builder = TemplateBuilder::new(template_name, &pd.name);
 
@@ -191,26 +200,44 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
         builder.process_heads.insert(decl.name.clone(), head_id);
     }
 
-    // Entry points are selected by `@bind` (name-agnostic): `microkit.init`
-    // is the boot process, `microkit.notified` is the event loop.
-    // Verification-only models with no bindings keep the legacy convention
-    // (initial = first declared process), so their emitted models are
-    // unchanged.
-    let init_proc = bound_to(processes, "microkit", "init");
-    let notified_proc = bound_to(processes, "microkit", "notified");
+    // A PD with no processes (declared in the `.fis` without a `.fi`, or a
+    // pure-mapping PD) has no entry points — emit a stub `Init` location so
+    // the template still loads, and stop.
+    if processes.is_empty() {
+        let id = format!("{}_init", pd.name);
+        builder.locations.push(Location {
+            id: id.clone(),
+            name: "Init".to_string(),
+        });
+        return Ok(Template {
+            name: builder.template_name,
+            declarations: builder.declarations,
+            locations: builder.locations,
+            init: id,
+            transitions: builder.transitions,
+        });
+    }
+
+    // Entry points are resolved strictly — the same conformance the C backend
+    // requires: a PD with a program must bind both `microkit.init` and
+    // `microkit.notified`. (Non-empty `processes` come from a program.)
+    let prog = &program
+        .expect("non-empty processes imply a program")
+        .program;
+    let entries = EntryPoints::resolve(&pd.name, prog)?;
 
     // Second pass: walk each body from its head. Composing init → notified:
-    // when the `microkit.init` process terminates (√), wire its tail
-    // location to the `microkit.notified` head so boot falls through into
-    // the event loop — mirroring the C backend, whose `init()` arms
-    // `notified()`. Without this edge the init branch dead-ends and the
-    // system deadlocks once the peer replies.
+    // when the `microkit.init` process terminates (√), wire its tail location
+    // to the `microkit.notified` head so boot falls through into the event
+    // loop — mirroring the C backend, whose `init()` arms `notified()`.
+    // Without this edge the init branch dead-ends and the system deadlocks
+    // once the peer replies.
     for decl in processes {
         let head = builder.process_heads[&decl.name].clone();
         let result = builder.walk(&head, &decl.body, None);
-        if Some(decl.name.as_str()) == init_proc.map(|d| d.name.as_str()) {
-            if let (WalkResult::Ended(tail), Some(n)) = (result, notified_proc) {
-                let notified_head = builder.process_heads[&n.name].clone();
+        if decl.name == entries.init.name {
+            if let WalkResult::Ended(tail) = result {
+                let notified_head = builder.process_heads[&entries.notified.name].clone();
                 builder.transitions.push(Transition {
                     source: tail,
                     target: notified_head,
@@ -220,39 +247,15 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
         }
     }
 
-    // The template's initial location is the `microkit.init` process head;
-    // else the first declared process (legacy). A PD with no `Process:`
-    // section gets a stub `Init` location so the template still loads.
-    let init = if let Some(d) = init_proc.or_else(|| processes.first()) {
-        builder.process_heads[&d.name].clone()
-    } else {
-        let id = format!("{}_init", pd.name);
-        builder.locations.push(Location {
-            id: id.clone(),
-            name: "Init".to_string(),
-        });
-        id
-    };
+    // The template's initial location is the `microkit.init` process head.
+    let init = builder.process_heads[&entries.init.name].clone();
 
-    Template {
+    Ok(Template {
         name: builder.template_name,
         declarations: builder.declarations,
         locations: builder.locations,
         init,
         transitions: builder.transitions,
-    }
-}
-
-/// Find the process bound to `<platform>.<entry>` via `@bind(...)`, if any.
-fn bound_to<'a>(
-    processes: &'a [ProcessDecl],
-    platform: &str,
-    entry: &str,
-) -> Option<&'a ProcessDecl> {
-    processes.iter().find(|d| {
-        d.binds
-            .iter()
-            .any(|b| b.platform == platform && b.entry == entry)
     })
 }
 

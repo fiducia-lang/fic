@@ -1,3 +1,9 @@
+// No boot-time work, but Microkit requires an init entry point on every PD.
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
 // Main loop: forward messages from eth_outer to eth_inner across the diode.
 @bind(microkit.notified)
 proc Notified() {

@@ -3,3 +3,15 @@ Mapping output_buffer(eth_outer_input, 0x3a00000, "rw");
 
 High Mapping ring_buffer(ring_buffer_outer, 0x3000000, "rw");
 High Mapping packet_buffer(packet_buffer_outer, 0x2400000, "rw");
+
+// Boot-time entrypoint — models Microkit's void init(void).
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+// Kernel notification entrypoint (mandatory alongside init).
+@bind(microkit.notified)
+proc Notified() {
+    Skip;
+}

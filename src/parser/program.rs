@@ -43,7 +43,7 @@ use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
-use super::ast::Program;
+use super::ast::{EntryBinding, Program};
 use super::event::CompEventDecl;
 use super::infoflow::{security_label, SecurityLabel};
 use super::lexer::keyword;
@@ -265,6 +265,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         vars: Vec::new(),
         events: Vec::new(),
         processes: Vec::new(),
+        entry_bindings: Vec::new(),
         filename: String::new(),
     };
     let mut errors = Vec::new();
@@ -292,7 +293,37 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
                 ProgramItem::Mapping(m) => prog.mappings.push(m),
                 ProgramItem::Gvar(v) => prog.vars.push(v),
                 ProgramItem::Event(decl) => prog.events.push(decl),
-                ProgramItem::Process(decl) => prog.processes.push(decl),
+                ProgramItem::Process(decl) => {
+                    // Bind each `@bind(platform.entry)` right away. A
+                    // `(platform, entry)` is bound by at most one process —
+                    // rejecting the second here means later stages just look
+                    // bindings up, never rescan processes.
+                    let idx = prog.processes.len();
+                    for b in &decl.binds {
+                        if let Some(prev) = prog
+                            .entry_bindings
+                            .iter()
+                            .find(|e| e.platform == b.platform && e.entry == b.entry)
+                        {
+                            errors.push(Diagnostic::new(
+                                format!(
+                                    "entry point '{}.{}' is bound by more than one process \
+                                     (already bound by '{}')",
+                                    b.platform, b.entry, prog.processes[prev.process].name
+                                ),
+                                b.span.clone(),
+                                input.to_owned(),
+                            ));
+                        } else {
+                            prog.entry_bindings.push(EntryBinding {
+                                platform: b.platform.clone(),
+                                entry: b.entry.clone(),
+                                process: idx,
+                            });
+                        }
+                    }
+                    prog.processes.push(decl);
+                }
             },
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
@@ -714,5 +745,36 @@ ready: bool;
                 );
             }
         }
+    }
+
+    #[test]
+    fn entry_bindings_recorded_while_parsing() {
+        let prog = parse(
+            "@bind(microkit.init)\nproc Boot() { Skip; }\n\
+             @bind(microkit.notified)\nproc Loop() { Skip; }",
+        )
+        .expect("parses");
+        assert_eq!(prog.entry_bindings.len(), 2);
+        let init = prog
+            .entry_bindings
+            .iter()
+            .find(|e| e.entry == "init")
+            .unwrap();
+        assert_eq!(prog.processes[init.process].name, "Boot");
+    }
+
+    #[test]
+    fn duplicate_entry_point_binding_is_rejected_at_parse() {
+        let errs = parse(
+            "@bind(microkit.notified)\nproc A() { Skip; }\n\
+             @bind(microkit.notified)\nproc B() { Skip; }",
+        )
+        .unwrap_err();
+        assert!(
+            errs.iter()
+                .any(|d| d.to_string().contains("bound by more than one process")),
+            "got: {:?}",
+            errs.iter().map(ToString::to_string).collect::<Vec<_>>()
+        );
     }
 }

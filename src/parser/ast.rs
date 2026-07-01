@@ -101,7 +101,24 @@ pub struct Program {
     pub events: Vec<CompEventDecl>,
     /// Sub-process declarations from one or more `Process:` sections.
     pub processes: Vec<ProcessDecl>,
+    /// Platform entry-point bindings, resolved to the owning process as each
+    /// `@bind`-annotated process is parsed (a `(platform, entry)` is bound by
+    /// at most one process — the parser rejects the second). Targets look
+    /// entry points up here instead of re-scanning [`Self::processes`].
+    pub entry_bindings: Vec<EntryBinding>,
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
+}
+
+/// One resolved platform entry-point binding: `@bind(<platform>.<entry>)` on
+/// the process at [`Self::process`] (an index into [`Program::processes`]).
+#[derive(Debug, Clone, Serialize)]
+pub struct EntryBinding {
+    /// Platform namespace, e.g. `microkit`.
+    pub platform: String,
+    /// Entry point within the platform, e.g. `init` / `notified`.
+    pub entry: String,
+    /// Index into [`Program::processes`] of the bound process.
+    pub process: usize,
 }

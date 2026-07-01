@@ -168,17 +168,19 @@ fic path/to/project/ --emit=xta
 fire verify path/to/project/
 fire verify path/to/project/ -q path/to/custom.q
 
-# Worked example — the Dining Philosophers (Hoare CSP §2.5).
-#   demo/philosophers/             — symmetric; deadlocks (canonical)
-#   demo/philosophers-asymmetric/  — Hoare's right-handed fix; deadlock-free
-# Each ships a hand-written <variant>.q; model snapshots live in
-# tests/uppaal/<variant>/expected.xml.
-fic demo/philosophers --emit=xta -o /tmp/phil.xml
-fic demo/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
+# Worked example — ping-pong (demo/pingpong/): two PDs bounce a bounded
+# notification. Ships a hand-written pingpong.q proving deadlock-freedom
+# until the rally completes; the model snapshot lives in
+# tests/uppaal/pingpong/expected.xml.
+fire verify demo/pingpong/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's
 # event loop is C generated from its .fi; imports are linked in
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
+
+# Target a platform explicitly (optional). Omit → compile whatever @bind
+# binds; a platform fic doesn't support is rejected.
+fic path/to/project/ --platform=microkit --emit=c
 
 # Start the LSP server (requires --features lsp build)
 fic --lsp

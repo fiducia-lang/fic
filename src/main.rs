@@ -12,7 +12,6 @@ use serde::Serialize;
 
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
-use fic::emit::c::require_microkit_entry;
 use fic::emit::dot::write_dot;
 use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
@@ -23,6 +22,7 @@ use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
 use fic::pass::welltyped::check_wf2;
+use fic::platform::require_supported;
 use fic::uppaal::emit as emit_uppaal;
 
 #[derive(ClapParser)]
@@ -86,6 +86,15 @@ struct Cli {
     /// authority — typically `verifyta` on the emitted UPPAAL model.
     #[arg(long)]
     allow_wf2_cycles: bool,
+
+    /// Target platform to compile for (e.g. `microkit`).
+    ///
+    /// Omit to compile whatever the `@bind(...)` annotations bind (platform
+    /// -agnostic). When given, the platform must be one `fic` supports, else
+    /// compilation is rejected. Entry points are not passed on the CLI — each
+    /// platform's are defined in `platform.rs`.
+    #[arg(long)]
+    platform: Option<String>,
 }
 
 fn output_path(input: &Path, ext: &str, override_path: Option<&PathBuf>) -> PathBuf {
@@ -222,19 +231,19 @@ fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
 /// Write the generated C sources to `<dir>/build/gen/` (or `out_dir`)
 /// and return the directory they were written to.
 ///
-/// The C target is intermediate and platform-agnostic: `@bind` is ignored,
-/// and the kernel entry points follow the process names (`Init`, `Notified`).
+/// The C target is Microkit: kernel entry points are selected by
+/// `@bind(microkit.init)` / `@bind(microkit.notified)` (see
+/// [`fic::platform::microkit`]), which `generate_c` resolves per PD.
 fn write_generated_c(
     dir: &Path,
     fiducia: &Fiducia,
     env: &DataEnv,
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
-    // Microkit ABI: every PD with a program must bind `microkit.init`.
-    // Enforced here (the C/image emit path), mirroring `maybe_check_wf2` —
-    // pure verification paths (`--emit=xta`) do not require kernel entry
-    // points and are intentionally exempt.
-    require_microkit_entry(fiducia)?;
+    // Microkit ABI: every PD with a program must bind both `microkit.init`
+    // and `microkit.notified`. `generate_c` enforces this per PD (its
+    // `EntryPoints::resolve` errors on a missing binding); pure verification
+    // paths (`--emit=xta`) go through the lenient lowering instead.
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;
@@ -305,6 +314,12 @@ fn main() -> Result<()> {
             "Input must be a Fiducia directory, got: {}",
             input.display()
         );
+    }
+
+    // An explicit --platform must name a platform fic supports; absent, we
+    // compile whatever the `@bind` annotations bind (#200).
+    if let Some(platform) = &cli.platform {
+        require_supported(platform)?;
     }
 
     // --check: front-end only, no artifact.

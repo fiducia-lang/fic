@@ -102,14 +102,19 @@ fic path/to/project/ --emit=xta
 # checks the hand-written <src>/<name>.q, or the file passed with -q
 fire verify path/to/project/
 
-# Worked example — the Dining Philosophers (CSP §2.5). The symmetric
-# variant deadlocks; Hoare's right-handed fix is deadlock-free.
-fic tests/uppaal/philosophers --emit=xta -o /tmp/phil.xml
-fic tests/uppaal/philosophers-asymmetric --emit=xta -o /tmp/asym.xml
+# Worked example — ping-pong (demo/pingpong/). Two PDs bounce a bounded
+# notification; `pingpong.q` proves it is deadlock-free until the rally
+# completes (ping<->pong is a channel cycle, so WF2 is bypassed via
+# `allow_wf2_cycles` in fire.toml, with `fire verify` as the authority).
+fire verify demo/pingpong/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's
 # event loop is C generated from its .fi; imports are linked in
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
+
+# Target a specific platform (optional; errors if unsupported). Omit to
+# compile whatever the @bind(...) annotations bind.
+fic path/to/project/ --platform=microkit --emit=c
 
 # Front-end check only — no artifact (the `cargo check` of Fiducia)
 fic path/to/project/ --check

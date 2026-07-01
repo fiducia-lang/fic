@@ -38,8 +38,10 @@ the generated C `init()` runs the boot body and then arms `notified()`.
 
 A `@bind(microkit.init)` process is **mandatory** for every PD that has a
 `.fi` program when targeting Microkit (`--emit=c` or image generation):
-the kernel calls `init()` on every PD at startup. A PD with no boot work
-still declares a no-op:
+the kernel calls `init()` on every PD at startup. It is mandatory in tandem
+with [`@bind(microkit.notified)`](process-blocks.md) — Microkit invokes
+both, so a conforming PD binds both (any other platform entry points are
+optional). A PD with no boot work still declares a no-op:
 
 ```text
 @bind(microkit.init)

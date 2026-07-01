@@ -75,10 +75,12 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   process name: the `microkit.init`-bound process becomes `init()` (the
   boot body) and the `microkit.notified`-bound process becomes the
   `notified()` event loop.
-- A `@bind(microkit.init)` process is **mandatory** for every PD with a
-  program when targeting Microkit (`--emit=c` or image generation) — see
-  [Boot Initialisation](init-process.md). `--emit=xta` (verification only)
-  does not require it.
+- Both a `@bind(microkit.init)` **and** a `@bind(microkit.notified)`
+  process are **mandatory** for every PD with a program when targeting
+  Microkit (`--emit=c` or image generation) — Microkit invokes both on
+  every PD. See [Boot Initialisation](init-process.md). `--emit=xta`
+  (verification only) does not require them. Other platform entry points
+  are optional.
 
 > Resolving bindings to a platform's concrete kernel symbols — and
 > rejecting unknown or conflicting targets across platforms — remains the

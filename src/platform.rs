@@ -67,11 +67,7 @@ pub mod microkit {
     }
 
     /// The process bound to `microkit.<entry>` via `@bind(...)`, if any.
-    ///
-    /// The lenient primitive, for targets that tolerate partial or absent
-    /// bindings — e.g. the UPPAAL lowering, which also verifies pure CSP
-    /// models that carry no kernel bindings at all.
-    pub fn bound<'a>(processes: &'a [ProcessDecl], entry: &str) -> Option<&'a ProcessDecl> {
+    fn bound<'a>(processes: &'a [ProcessDecl], entry: &str) -> Option<&'a ProcessDecl> {
         processes.iter().find(|d| {
             d.binds
                 .iter()

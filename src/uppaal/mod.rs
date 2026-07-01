@@ -28,7 +28,7 @@ mod xml;
 
 /// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project.
 pub fn emit(fiducia: &Fiducia, xml_path: &str) -> Result<()> {
-    let nta = lower::lower(fiducia);
+    let nta = lower::lower(fiducia)?;
     let xml_string = xml::serialize(&nta);
     std::fs::write(xml_path, xml_string)
         .with_context(|| format!("Failed to write UPPAAL XML to {xml_path}"))?;

@@ -15,8 +15,8 @@
 //!
 //! | Fiducia construct | C |
 //! |---|---|
-//! | `proc Init { ... }` | body of `void init(void)` |
-//! | `proc Notified` / entry process | location enum + `void notified(microkit_channel)` dispatch |
+//! | `@bind(microkit.init)` process | body of `void init(void)`, then arms the event loop |
+//! | `@bind(microkit.notified)` process | location enum + `void notified(microkit_channel)` dispatch |
 //! | `c?x -> ρ` | location; on `notified(ch == c)`: bind, run ρ to the next location |
 //! | `c!e -> ρ` | `microkit_notify(c)` inline (async send never blocks) |
 //! | `irq?N -> ρ` | location; dispatch on the PD's `irq_ch` |
@@ -82,20 +82,48 @@ pub struct CFile {
     pub content: String,
 }
 
+/// Enforce the Microkit ABI requirement: every protection domain that has
+/// a `.fi` program must designate a boot entry point with
+/// `@bind(microkit.init)`. Microkit calls `init()` on every PD at startup,
+/// so the binding is mandatory for the C/image target.
+///
+/// Called from the emit path (not [`generate`]) so it gates real
+/// compilation while leaving `generate` callable on partial fixtures.
+///
+/// # Errors
+///
+/// Returns an error naming the first PD whose program lacks a
+/// `microkit.init` binding.
+pub fn require_microkit_entry(fiducia: &Fiducia) -> Result<()> {
+    for program in &fiducia.programs {
+        if bound_to(&program.program.processes, "microkit", "init").is_none() {
+            bail!(
+                "protection domain `{}` has no `@bind(microkit.init)` entry point \
+                 (required for the Microkit C target: every PD must declare a boot process)",
+                program.pd_name
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Generate the C sources for a validated Fiducia project: one `.c`
 /// translation unit per protection domain, plus `fic_types.h` when the
 /// system declares a data layer.
 ///
-/// The C target is platform-agnostic: kernel entry points follow process
-/// **names** — `proc Init` → `init()`, `proc Notified` → `notified()`.
-/// `@bind` is not consulted here; it's reserved for multi-platform work
-/// (only Microkit is targeted for now).
+/// Kernel entry points are selected by `@bind`: the process bound to
+/// `microkit.init` becomes `init()`, and the one bound to
+/// `microkit.notified` becomes the `notified()` event loop. The process
+/// *name* is not special. A `microkit.init` binding is mandatory for the
+/// Microkit C target; the requirement is enforced by
+/// [`require_microkit_entry`] in the emit path (not here, so unit tests
+/// may call [`generate`] on partial fixtures).
 ///
 /// # Errors
 ///
 /// Returns an error on constructs outside the interim subset (see the
 /// module docs): non-tail calls to blocking processes, mixed
-/// blocking/computational choices, receives in `proc Init`, or Rust
+/// blocking/computational choices, receives in the boot process, or Rust
 /// imports.
 pub fn generate(fiducia: &Fiducia, env: &DataEnv) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
@@ -192,11 +220,13 @@ fn stub_unit(pd_name: &str, has_data: bool) -> String {
 /// Translation context for one protection domain.
 struct PdCtx<'a> {
     pd_name: &'a str,
-    /// Declared processes by name (including `init`).
+    /// Declared processes by name.
     procs: HashMap<&'a str, &'a ProcessDecl>,
     /// Names of processes that contain a receive or IRQ await,
     /// transitively through process references.
     blocking: HashSet<String>,
+    /// Name of the process bound to `microkit.init` (the `init()` body).
+    init_name: Option<&'a str>,
 }
 
 /// The state machine accumulated while walking blocking processes.
@@ -259,16 +289,19 @@ fn pd_unit(
     has_data: bool,
 ) -> Result<String> {
     let p = &program.program;
+
+    // Entry points are selected by `@bind` (name-agnostic): `microkit.init`
+    // is the boot body, `microkit.notified` is the event loop.
+    let init_proc = bound_to(&p.processes, "microkit", "init");
+    let entry = bound_to(&p.processes, "microkit", "notified");
     let ctx = PdCtx {
         pd_name: &pd.name,
         procs: p.processes.iter().map(|d| (d.name.as_str(), d)).collect(),
         blocking: classify_blocking(&p.processes),
+        init_name: init_proc.map(|d| d.name.as_str()),
     };
 
     // ── Walk the processes into machine + computational functions ──────
-    let init_proc = ctx.procs.get("Init").copied();
-    let entry = entry_process(&p.processes);
-
     let mut machine = Machine::default();
     if let Some(entry) = entry {
         if ctx.blocking.contains(&entry.name) {
@@ -278,7 +311,8 @@ fn pd_unit(
 
     let mut comp_fns = String::new();
     for decl in &p.processes {
-        if decl.name == "Init" || ctx.blocking.contains(&decl.name) {
+        // The init body is emitted inline in `init()`, not as a comp fn.
+        if ctx.init_name == Some(decl.name.as_str()) || ctx.blocking.contains(&decl.name) {
             continue;
         }
         comp_fns.push_str(&comp_fn(&ctx, &mut machine, decl)?);
@@ -491,7 +525,7 @@ fn prototypes(
         let _ = writeln!(out, "static void fic_evt_{}({});", ev.name, params(ev));
     }
     for decl in processes {
-        if decl.name != "Init" && !ctx.blocking.contains(&decl.name) {
+        if ctx.init_name != Some(decl.name.as_str()) && !ctx.blocking.contains(&decl.name) {
             let _ = writeln!(out, "static void fic_proc_{}(void);", decl.name);
         }
     }
@@ -616,15 +650,18 @@ fn refs_inner<'a>(p: &'a Process, out: &mut Vec<&'a str>) {
     }
 }
 
-/// Pick the process that implements `notified`: by convention the one named
-/// `Notified`, else the first declared process other than `Init` (the XTA
-/// backend's fallback). Platform binding (`@bind`) is intentionally not
-/// consulted — the C target maps entry points by process name.
-fn entry_process(processes: &[ProcessDecl]) -> Option<&ProcessDecl> {
-    processes
-        .iter()
-        .find(|d| d.name == "Notified")
-        .or_else(|| processes.iter().find(|d| d.name != "Init"))
+/// Find the process bound to `<platform>.<entry>` via `@bind(...)`, if any.
+/// This is the authoritative entry-point selector for the C target.
+fn bound_to<'a>(
+    processes: &'a [ProcessDecl],
+    platform: &str,
+    entry: &str,
+) -> Option<&'a ProcessDecl> {
+    processes.iter().find(|d| {
+        d.binds
+            .iter()
+            .any(|b| b.platform == platform && b.entry == entry)
+    })
 }
 
 /// Collect all `Process::Decl` nodes (hoisted to static state).
@@ -770,8 +807,11 @@ fn walk(ctx: &PdCtx, machine: &mut Machine, cur: &str, p: &Process, k: &str) -> 
             walk_choice(ctx, machine, cur, branches, default.as_deref(), k)
         }
         Process::ProcessRef { name, .. } => {
-            if name == "Init" {
-                bail!("{}: `Init` cannot be invoked as a process", ctx.pd_name);
+            if ctx.init_name == Some(name.as_str()) {
+                bail!(
+                    "{}: the `microkit.init` entry point `{name}` cannot be invoked as a process",
+                    ctx.pd_name
+                );
             }
             if ctx.blocking.contains(name.as_str()) {
                 if !k.is_empty() && k != DONE {
@@ -1042,8 +1082,8 @@ fn walk_comp(
     }
 }
 
-/// Render `void init(void)`: the `proc Init` body (straight-line, no
-/// receives), then arm the entry process's machine.
+/// Render `void init(void)`: the `microkit.init`-bound process body
+/// (straight-line, no receives), then arm the entry process's machine.
 fn init_entry(
     ctx: &PdCtx,
     machine: &mut Machine,
@@ -1052,14 +1092,15 @@ fn init_entry(
 ) -> Result<String> {
     let mut body = format!("microkit_dbg_puts(\"{}: init\\n\");\n", ctx.pd_name);
     if let Some(decl) = init_proc {
-        if ctx.blocking.contains("Init") {
+        if ctx.blocking.contains(&decl.name) {
             bail!(
-                "{}: `proc Init` must not contain channel receives or IRQ awaits \
-                 (Microkit init runs before any event delivery)",
-                ctx.pd_name
+                "{}: the `microkit.init` process `{}` must not contain channel receives \
+                 or IRQ awaits (Microkit init runs before any event delivery)",
+                ctx.pd_name,
+                decl.name
             );
         }
-        body.push_str(&walk(ctx, machine, "Init", &decl.body, "")?);
+        body.push_str(&walk(ctx, machine, &decl.name, &decl.body, "")?);
     }
     if let Some(entry) = entry {
         if ctx.blocking.contains(&entry.name) {
@@ -1257,7 +1298,8 @@ mod tests {
             FORWARDER_FIS,
             &[(
                 "dd",
-                "proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
+                "@bind(microkit.notified)\n\
+                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
             )],
         );
         let files = generate(&fiducia, &env).unwrap();
@@ -1296,6 +1338,7 @@ mod tests {
                 "rx: bool;\n\
                  evt probe: rx = extc.poll();\n\
                  import \"ext.c\" as extc;\n\
+                 @bind(microkit.notified)\n\
                  proc Notified() {\n\
                      o2d?pkt -> Handle();\n\
                      Notified();\n\
@@ -1350,7 +1393,8 @@ mod tests {
             FORWARDER_FIS,
             &[(
                 "dd",
-                "proc Notified() {\n\
+                "@bind(microkit.notified)\n\
+                 proc Notified() {\n\
                      o2d?x -> d2i!x -> Skip\n\
                   [] d2i?y -> o2d!y -> Skip;\n\
                      Notified();\n\
@@ -1371,7 +1415,8 @@ mod tests {
             FORWARDER_FIS,
             &[(
                 "dd",
-                "proc Notified() { Wait(); d2i!0 -> Skip; }\n\
+                "@bind(microkit.notified)\n\
+                 proc Notified() { Wait(); d2i!0 -> Skip; }\n\
                  proc Wait() { o2d?x -> Skip; }",
             )],
         );
@@ -1400,20 +1445,59 @@ mod tests {
     }
 
     #[test]
-    fn name_selects_entry() {
-        // The process named `Notified` is the notification handler by
-        // convention, even when another process is declared first; `@bind`
-        // is not consulted by the C backend.
+    fn bind_selects_entry() {
+        // `@bind(microkit.notified)` — not the process name or declaration
+        // order — selects the notification handler. Here the bound handler
+        // is declared second and named `Handler`.
         let (fiducia, env) = project(
             FORWARDER_FIS,
             &[(
                 "dd",
                 "proc Other() { o2d?x -> Other(); }\n\
-                 proc Notified() { d2i?y -> Notified(); }",
+                 @bind(microkit.notified)\n\
+                 proc Handler() { d2i?y -> Handler(); }",
             )],
         );
         let files = generate(&fiducia, &env).unwrap();
-        assert!(unit(&files, "dd.c").contains("fic_run_Notified();"));
+        let c = unit(&files, "dd.c");
+        assert!(c.contains("fic_run_Handler();"));
+        // The bound handler dispatches on its own channel (d2i), not `Other`'s.
+        assert!(c.contains("if (ch == (microkit_channel)d2i)"));
+    }
+
+    #[test]
+    fn missing_init_bind_is_rejected() {
+        // Microkit ABI: a PD with a program must bind `microkit.init`.
+        // Enforced in the emit path, so `generate` still succeeds but
+        // `require_microkit_entry` rejects it.
+        let (fiducia, _) = project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "@bind(microkit.notified)\n\
+                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
+            )],
+        );
+        let err = require_microkit_entry(&fiducia).unwrap_err().to_string();
+        assert!(err.contains("microkit.init"), "got: {err}");
+        assert!(err.contains("dd"), "got: {err}");
+    }
+
+    #[test]
+    fn init_bind_satisfies_the_mandate() {
+        let (fiducia, _) = project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
+            )],
+        );
+        // `a` and `b` have no program (stub units) — the mandate applies
+        // only to PDs that declare a program, so this passes.
+        require_microkit_entry(&fiducia).unwrap();
     }
 
     #[test]
@@ -1424,7 +1508,8 @@ mod tests {
              Chan o2d = eth <-> dd;",
             &[(
                 "eth",
-                "proc Notified() { irq?42 -> o2d!1 -> irq!42 -> Notified(); }",
+                "@bind(microkit.notified)\n\
+                 proc Notified() { irq?42 -> o2d!1 -> irq!42 -> Notified(); }",
             )],
         );
         let files = generate(&fiducia, &env).unwrap();

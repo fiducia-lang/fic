@@ -191,18 +191,40 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
         builder.process_heads.insert(decl.name.clone(), head_id);
     }
 
-    // Second pass: walk each body from its head.
+    // Entry points are selected by `@bind` (name-agnostic): `microkit.init`
+    // is the boot process, `microkit.notified` is the event loop.
+    // Verification-only models with no bindings keep the legacy convention
+    // (initial = first declared process), so their emitted models are
+    // unchanged.
+    let init_proc = bound_to(processes, "microkit", "init");
+    let notified_proc = bound_to(processes, "microkit", "notified");
+
+    // Second pass: walk each body from its head. Composing init → notified:
+    // when the `microkit.init` process terminates (√), wire its tail
+    // location to the `microkit.notified` head so boot falls through into
+    // the event loop — mirroring the C backend, whose `init()` arms
+    // `notified()`. Without this edge the init branch dead-ends and the
+    // system deadlocks once the peer replies.
     for decl in processes {
         let head = builder.process_heads[&decl.name].clone();
-        builder.walk(&head, &decl.body, None);
+        let result = builder.walk(&head, &decl.body, None);
+        if Some(decl.name.as_str()) == init_proc.map(|d| d.name.as_str()) {
+            if let (WalkResult::Ended(tail), Some(n)) = (result, notified_proc) {
+                let notified_head = builder.process_heads[&n.name].clone();
+                builder.transitions.push(Transition {
+                    source: tail,
+                    target: notified_head,
+                    ..Transition::default()
+                });
+            }
+        }
     }
 
-    // The template's initial location is the head of the first
-    // declared process (convention: each PD has one entry process).
-    // If the PD has no Process: section, use a stub Init location so
-    // the template still loads in UPPAAL.
-    let init = if let Some(first) = processes.first() {
-        builder.process_heads[&first.name].clone()
+    // The template's initial location is the `microkit.init` process head;
+    // else the first declared process (legacy). A PD with no `Process:`
+    // section gets a stub `Init` location so the template still loads.
+    let init = if let Some(d) = init_proc.or_else(|| processes.first()) {
+        builder.process_heads[&d.name].clone()
     } else {
         let id = format!("{}_init", pd.name);
         builder.locations.push(Location {
@@ -219,6 +241,19 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
         init,
         transitions: builder.transitions,
     }
+}
+
+/// Find the process bound to `<platform>.<entry>` via `@bind(...)`, if any.
+fn bound_to<'a>(
+    processes: &'a [ProcessDecl],
+    platform: &str,
+    entry: &str,
+) -> Option<&'a ProcessDecl> {
+    processes.iter().find(|d| {
+        d.binds
+            .iter()
+            .any(|b| b.platform == platform && b.entry == entry)
+    })
 }
 
 /// Outcome of walking a sub-process from a given location.

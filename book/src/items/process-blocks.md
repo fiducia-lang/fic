@@ -52,7 +52,8 @@ parse time:
 - `send_frame.pkt` — computation-event reference (`snake_case`, dot carrier syntax).
 
 The disambiguation happens on the leading character of the identifier.
-The boot process is named `Init` and follows the same convention (see
+The boot process is the one bound with `@bind(microkit.init)`; `Init` is a
+conventional name but carries no special meaning (see
 [Boot Initialisation](init-process.md)).
 
 ## Annotations (`@bind`)
@@ -69,10 +70,19 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
 
 - A process with no `@bind` is *internal* — not directly callable by the
   kernel.
-- `fic` only *records* `@bind` pairs in the model. Resolving them to a
-  platform's kernel entry points — and rejecting unknown, duplicate, or
-  conflicting targets — is the project layer's job (`fire`, configured in
-  `fire.toml`) and lands with the binding work ([#190]).
+- **`@bind` is authoritative for entry-point selection.** The C backend
+  and the UPPAAL lowering pick kernel entry points by binding, not by
+  process name: the `microkit.init`-bound process becomes `init()` (the
+  boot body) and the `microkit.notified`-bound process becomes the
+  `notified()` event loop.
+- A `@bind(microkit.init)` process is **mandatory** for every PD with a
+  program when targeting Microkit (`--emit=c` or image generation) — see
+  [Boot Initialisation](init-process.md). `--emit=xta` (verification only)
+  does not require it.
+
+> Resolving bindings to a platform's concrete kernel symbols — and
+> rejecting unknown or conflicting targets across platforms — remains the
+> project layer's job (`fire`, configured in `fire.toml`); see [#190].
 
 [#190]: https://github.com/fiducia-lang/fic/issues/190
 

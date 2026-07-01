@@ -1,4 +1,4 @@
-# Boot Initialisation: `Init` Process and Auto-Setvars
+# Boot Initialisation: the `microkit.init` Process and Auto-Setvars
 
 Boot-time behaviour of a protection domain is expressed in two ways:
 
@@ -7,9 +7,9 @@ Boot-time behaviour of a protection domain is expressed in two ways:
    a *naming convention* (the `setvar` mechanism below). No syntax is
    required.
 2. **Boot-time logic** is modelled by an ordinary
-   [process](process-blocks.md) conventionally named `Init` — the
-   model-level counterpart of Microkit's `void init(void)` entrypoint,
-   which the imported source file implements.
+   [process](process-blocks.md) bound to the platform's boot entry point
+   with `@bind(microkit.init)` — the model-level counterpart of Microkit's
+   `void init(void)` entrypoint, which the imported source file implements.
 
 > ℹ️ Earlier versions of Fiducia used a special `(): { ... }`
 > *constructor block* for both purposes. It was removed in [#168];
@@ -17,22 +17,37 @@ Boot-time behaviour of a protection domain is expressed in two ways:
 
 [#168]: https://github.com/fiducia-lang/fic/issues/168
 
-## The `Init` process
+## The boot process
 
-The boot process is conventionally named `Init`. It is an ordinary
-process — `UpperCamelCase` like every other, with no special casing:
+The boot process is the one annotated `@bind(microkit.init)`. Its *name*
+carries no meaning — `Init` is a common choice, but the binding, not the
+name, is what makes it the boot entry point:
 
 ```text
+@bind(microkit.init)
 proc Init() {
     setup_eth -> Skip;
 }
 ```
 
 Microkit calls the PD's entrypoint exactly once, before any event is
-delivered. Declaring `proc Init` documents and models that boot
-behaviour in the same CSP language used for event handlers; the
-imported `.c` / `.rs` file provides the matching `void init(void)`
-implementation.
+delivered, so the bound process **must not** contain channel receives or
+IRQ awaits. When it terminates (`Skip`), control falls through to the
+[`@bind(microkit.notified)`](process-blocks.md) event loop — exactly as
+the generated C `init()` runs the boot body and then arms `notified()`.
+
+A `@bind(microkit.init)` process is **mandatory** for every PD that has a
+`.fi` program when targeting Microkit (`--emit=c` or image generation):
+the kernel calls `init()` on every PD at startup. A PD with no boot work
+still declares a no-op:
+
+```text
+@bind(microkit.init)
+proc Init() { Skip; }
+```
+
+> The requirement is enforced on the C / image path only. Pure
+> verification models (`--emit=xta`) do not require kernel entry points.
 
 ## Auto-emitted setvars
 

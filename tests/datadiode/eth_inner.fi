@@ -16,3 +16,9 @@ High Mapping input_buffer(eth_inner_input, 0x3_a00_000, "rw");
 proc Init() {
     Skip;
 }
+
+// Kernel notification entrypoint (mandatory alongside init).
+@bind(microkit.notified)
+proc Notified() {
+    Skip;
+}

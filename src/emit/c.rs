@@ -67,7 +67,7 @@ use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
 use crate::parser::{Fiducia, ProtectionDomainDecl};
 use crate::pass::data::DataEnv;
-use crate::platform::microkit::EntryPoints;
+use crate::platform::microkit;
 
 /// Continuation marking the termination of a handler process: the
 /// machine parks and subsequent events are dropped.
@@ -90,11 +90,10 @@ pub struct CFile {
 /// Kernel entry points are selected by `@bind` (see
 /// [`crate::platform::microkit`]): the process bound to `microkit.init`
 /// becomes `init()`, and the one bound to `microkit.notified` becomes the
-/// `notified()` event loop. The process *name* is not special. A
-/// `microkit.init` binding is mandatory for the Microkit C target; the
-/// requirement is enforced by [`crate::platform::microkit::require_init`]
-/// in the emit path (not here, so unit tests may call [`generate`] on
-/// partial fixtures).
+/// `notified()` event loop. The process *name* is not special. Both are
+/// mandatory for the Microkit C target; the requirement is enforced by
+/// [`crate::platform::microkit::require_entry_points`] in the emit path
+/// (not here, so unit tests may call [`generate`] on partial fixtures).
 ///
 /// # Errors
 ///
@@ -268,10 +267,12 @@ fn pd_unit(
     let p = &program.program;
 
     // Entry points are selected by `@bind` (name-agnostic): `microkit.init`
-    // is the boot body, `microkit.notified` is the event loop.
-    let entries = EntryPoints::resolve(&p.processes);
-    let init_proc = entries.init;
-    let entry = entries.notified;
+    // is the boot body, `microkit.notified` is the event loop. Both are
+    // mandatory for a real build — enforced by `microkit::require_entry_points`
+    // on the emit path — but resolved leniently here so `generate` stays
+    // callable on the partial fixtures the unit tests build.
+    let init_proc = microkit::bound(&p.processes, "init");
+    let entry = microkit::bound(&p.processes, "notified");
     let ctx = PdCtx {
         pd_name: &pd.name,
         procs: p.processes.iter().map(|d| (d.name.as_str(), d)).collect(),

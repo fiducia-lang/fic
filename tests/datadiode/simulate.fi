@@ -9,3 +9,9 @@ High Mapping packet_buffer(packet_buffer_outer, 0x2400000, "rw");
 proc Init() {
     Skip;
 }
+
+// Kernel notification entrypoint (mandatory alongside init).
+@bind(microkit.notified)
+proc Notified() {
+    Skip;
+}

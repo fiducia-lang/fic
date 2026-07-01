@@ -24,7 +24,7 @@ use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
 use crate::parser::{ChannelDecl, Fiducia, ProtectionDomainDecl};
 use crate::pass::data::check_data;
-use crate::platform::microkit::EntryPoints;
+use crate::platform::microkit;
 
 use super::ir::{Location, Nta, Template, Transition};
 
@@ -192,14 +192,13 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Template 
         builder.process_heads.insert(decl.name.clone(), head_id);
     }
 
-    // Entry points are selected by `@bind` (name-agnostic): `microkit.init`
-    // is the boot process, `microkit.notified` is the event loop.
-    // Verification-only models with no bindings keep the legacy convention
-    // (initial = first declared process), so their emitted models are
-    // unchanged.
-    let entries = EntryPoints::resolve(processes);
-    let init_proc = entries.init;
-    let notified_proc = entries.notified;
+    // Entry points are selected leniently by `@bind`: the verification target
+    // also lowers pure CSP models that carry no bindings, so a missing
+    // `microkit.init` is *not* an error here (the C target enforces both via
+    // `microkit::require_entry_points`). A model with no init binding falls
+    // back to the first declared process as the initial location below.
+    let init_proc = microkit::bound(processes, "init");
+    let notified_proc = microkit::bound(processes, "notified");
 
     // Second pass: walk each body from its head. Composing init → notified:
     // when the `microkit.init` process terminates (√), wire its tail

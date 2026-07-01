@@ -273,7 +273,7 @@ fn pd_unit(
     let EntryPoints {
         init: init_proc,
         notified: entry,
-    } = EntryPoints::resolve(&pd.name, &p.processes)?;
+    } = EntryPoints::resolve(&pd.name, p)?;
     let ctx = PdCtx {
         pd_name: &pd.name,
         procs: p.processes.iter().map(|d| (d.name.as_str(), d)).collect(),

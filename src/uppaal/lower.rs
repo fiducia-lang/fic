@@ -220,8 +220,11 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Result<Te
 
     // Entry points are resolved strictly — the same conformance the C backend
     // requires: a PD with a program must bind both `microkit.init` and
-    // `microkit.notified`.
-    let entries = EntryPoints::resolve(&pd.name, processes)?;
+    // `microkit.notified`. (Non-empty `processes` come from a program.)
+    let prog = &program
+        .expect("non-empty processes imply a program")
+        .program;
+    let entries = EntryPoints::resolve(&pd.name, prog)?;
 
     // Second pass: walk each body from its head. Composing init → notified:
     // when the `microkit.init` process terminates (√), wire its tail location

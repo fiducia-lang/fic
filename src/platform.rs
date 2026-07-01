@@ -37,6 +37,7 @@ pub fn require_supported(name: &str) -> Result<()> {
 pub mod microkit {
     use anyhow::{bail, Result};
 
+    use crate::parser::ast::Program;
     use crate::parser::process::ProcessDecl;
 
     /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
@@ -60,44 +61,26 @@ pub mod microkit {
     }
 
     impl<'a> EntryPoints<'a> {
-        /// Resolve and validate one PD's Microkit entry points from its
-        /// processes' `@bind(microkit.*)` annotations. Different targets may
-        /// resolve differently, but every conforming result carries both
-        /// mandatory entry points — that is what this constructor guarantees.
+        /// Resolve a PD's Microkit entry points by looking them up in the
+        /// program's [`Program::entry_bindings`] (populated, and checked for
+        /// duplicates, at parse time). Different targets may resolve
+        /// differently, but every conforming result carries both mandatory
+        /// entry points — that is what this constructor guarantees.
         ///
         /// # Errors
         ///
-        /// If a `microkit.init` or `microkit.notified` entry point is bound by
-        /// more than one process, or if either mandatory one is unbound.
-        pub fn resolve(pd_name: &str, processes: &'a [ProcessDecl]) -> Result<Self> {
-            let mut init = None;
-            let mut notified = None;
+        /// If either mandatory entry point (`microkit.init`,
+        /// `microkit.notified`) is unbound.
+        pub fn resolve(pd_name: &str, program: &'a Program) -> Result<Self> {
+            let lookup = |entry: &str| -> Option<&'a ProcessDecl> {
+                program
+                    .entry_bindings
+                    .iter()
+                    .find(|e| e.platform == PLATFORM && e.entry == entry)
+                    .map(|e| &program.processes[e.process])
+            };
 
-            // Bind each entry point as it is encountered. Assigning a slot that
-            // is already bound means two processes claim the same entry point —
-            // reject it here rather than silently keeping the first.
-            for proc in processes {
-                for b in &proc.binds {
-                    if b.platform != PLATFORM {
-                        continue; // another platform's binding — not ours to resolve.
-                    }
-                    let slot = match b.entry.as_str() {
-                        "init" => &mut init,
-                        "notified" => &mut notified,
-                        _ => continue, // optional / unknown entry point.
-                    };
-                    if slot.is_some() {
-                        bail!(
-                            "protection domain `{pd_name}`: `microkit.{}` is bound by more \
-                             than one process (each entry point binds at most one process)",
-                            b.entry
-                        );
-                    }
-                    *slot = Some(proc);
-                }
-            }
-
-            match (init, notified) {
+            match (lookup("init"), lookup("notified")) {
                 (Some(init), Some(notified)) => Ok(Self { init, notified }),
                 (init, notified) => {
                     let mut missing = Vec::new();
@@ -152,7 +135,7 @@ pub mod microkit {
         #[test]
         fn resolves_both_entry_points_by_bind_not_name_or_order() {
             let f = project(FIS, &[("dd", BOTH)]);
-            let entries = EntryPoints::resolve("dd", &f.programs[0].program.processes).unwrap();
+            let entries = EntryPoints::resolve("dd", &f.programs[0].program).unwrap();
             assert_eq!(entries.init.name, "Boot");
             assert_eq!(entries.notified.name, "Handler");
         }
@@ -168,7 +151,7 @@ pub mod microkit {
                      proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
                 )],
             );
-            let err = EntryPoints::resolve("dd", &f.programs[0].program.processes)
+            let err = EntryPoints::resolve("dd", &f.programs[0].program)
                 .unwrap_err()
                 .to_string();
             assert!(err.contains("microkit.init"), "got: {err}");
@@ -179,31 +162,11 @@ pub mod microkit {
         #[test]
         fn resolve_lists_both_when_neither_is_bound() {
             let f = project(FIS, &[("dd", "proc P() { o2d?x -> P(); }")]);
-            let err = EntryPoints::resolve("dd", &f.programs[0].program.processes)
+            let err = EntryPoints::resolve("dd", &f.programs[0].program)
                 .unwrap_err()
                 .to_string();
             assert!(err.contains("microkit.init"), "got: {err}");
             assert!(err.contains("microkit.notified"), "got: {err}");
-        }
-
-        #[test]
-        fn two_processes_binding_the_same_entry_point_is_rejected() {
-            let f = project(
-                FIS,
-                &[(
-                    "dd",
-                    "@bind(microkit.init)\nproc Boot() { Skip; }\n\
-                     @bind(microkit.notified)\nproc A() { o2d?x -> A(); }\n\
-                     @bind(microkit.notified)\nproc B() { d2i?y -> B(); }",
-                )],
-            );
-            let err = EntryPoints::resolve("dd", &f.programs[0].program.processes)
-                .unwrap_err()
-                .to_string();
-            assert!(
-                err.contains("microkit.notified") && err.contains("more than one process"),
-                "got: {err}"
-            );
         }
     }
 }

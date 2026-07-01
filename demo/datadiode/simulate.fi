@@ -8,7 +8,17 @@ High Mapping packet_buffer(packet_buffer_outer, 0x2400000, "rw");
 
 evt gen_packet.|pkt: int|: sim.gen_packet(pkt);
 
-// TODO(#105): guard on packet-type distribution (ping / data / forward).
+// No boot-time work, but Microkit requires an init entry point on every PD.
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+// Traffic source. TODO(#105): guard on packet-type distribution
+// (ping / data / forward). NOTE: modelling a self-driven generator as a
+// kernel entry point is a placeholder — a real Microkit source PD needs a
+// timer or self-notification trigger; revisit with the datadiode redesign.
+@bind(microkit.notified)
 proc Simulate() {
     // Msg pkt;
     gen_packet.pkt -> s2o!pkt -> Simulate();

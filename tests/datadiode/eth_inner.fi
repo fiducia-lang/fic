@@ -10,3 +10,9 @@ High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
 
 High Mapping output_buffer(eth_inner_output, 0x3_600_000, "rw");
 High Mapping input_buffer(eth_inner_input, 0x3_a00_000, "rw");
+
+// Boot-time entrypoint — models Microkit's void init(void).
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}

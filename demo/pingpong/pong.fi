@@ -2,7 +2,16 @@ import "pingpong.h" as io;
 
 evt say_pong: io.say_pong();
 
+// No boot-time work, but Microkit still requires an init entry point, so
+// every PD binds one — here a no-op. `@bind(microkit.init)` is mandatory
+// for the C/image target.
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
 // Return every ball ping serves.
+@bind(microkit.notified)
 proc Notified() {
     ball?x -> say_pong -> ball!0 -> Notified();
 }

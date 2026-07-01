@@ -65,26 +65,30 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `main.rs` | CLI (`clap`), pipeline orchestration |
 | `error.rs` | `Diagnostic` / `Diagnostics` — compiler-wide error types |
 | `config.rs` | Compiler configuration types |
+| `platform.rs` | `@bind` → kernel entry points (`microkit::EntryPoints`); `init`+`notified` mandatory, resolved at parse time; `--platform` selection |
+| `eval/fold.rs` | Const-expression folding (const subset; seeds the #111 evaluator) |
 | `parser/` | winnow 0.7 parsers for `.fis` and `.fi` files |
 | `parser/mod.rs` | Re-exports; public API for the parser subsystem |
 | `parser/ast.rs` | AST: `System`, `Program`, `Fiducia` |
 | `parser/allocator.rs` | `VAddrAllocator`, `ChannelIdAllocator` |
 | `parser/channel.rs` | Channel declaration parser (`Chan`, `Sync Chan`, `Async Chan`) |
-| `parser/expr.rs` | Expression language stubs |
+| `parser/expr.rs` | Expression grammar: literals, arithmetic/bitwise ops, calls; guards are full `Expr` |
 | `parser/infoflow.rs` | `SecurityLabel` (High/Low) |
 | `parser/lexer.rs` | Shared primitives: `identifier`, `keyword`, `reserved`, `symbol`, `ws` |
 | `parser/program.rs` | Grammar for `.fi` files |
 | `parser/system.rs` | Grammar for `.fis` files |
 | `parser/types.rs` | `Address`, `PageSize`, `Permission`, language types |
+| `pass/data.rs` | Data layer: `.fis` structs/consts → `fic_types.h`; `sizeof`, struct sizing, const folding |
 | `pass/resolve.rs` | Name resolution — identifier clash detection |
 | `pass/validate.rs` | Cross-ref checks, vaddr alignment/overlap, auto-allocation |
 | `pass/typecheck.rs` | Information-flow: no High→Low leaks via channels |
 | `pass/welltyped.rs` | WF2 acyclicity check on channel dependency graph |
 | `codegen.rs` | AST → `microkit_tool::SystemDescription` (drives `--emit=img`) |
 | `compile.rs` | C file compilation + Microkit image generation |
+| `emit/c.rs` | AST → C state machine per PD (`--emit=c`): `init()` boot body + `notified()` event loop, entry points via `@bind` |
 | `emit/sdf.rs` | SDF IR types + `lower()` (AST → SDF IR, used by `--emit=sdf`) |
 | `emit/xml.rs` | SDF IR → XML output (`--emit=sdf`) |
 | `emit/dot.rs` | Graphviz DOT graph generation (`--emit=dot`) |
 | `uppaal/` | UPPAAL XTA model emit (`--emit=xta`) + future `fic verify` |
 
-Key libraries: **winnow 0.7** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only)
+Key libraries: **winnow 0.7** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only), **microkit-tool** (git dep — `SystemDescription`, image generation)

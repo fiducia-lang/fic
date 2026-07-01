@@ -306,6 +306,7 @@ fn bench_checkpoint_img(c: &mut Criterion) {
                 &profile,
                 &[dir.as_path(), gen_dir.as_path()],
                 dir.join("build").as_path(),
+                &[],
             )
             .unwrap();
         }
@@ -347,6 +348,7 @@ fn bench_checkpoint_img(c: &mut Criterion) {
                     &profile,
                     &[dir.as_path(), gen_dir.as_path()],
                     dir.join("build").as_path(),
+                    &[],
                 )
                 .unwrap();
             }

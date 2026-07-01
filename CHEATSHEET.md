@@ -178,6 +178,10 @@ fire verify demo/pingpong/
 # event loop is C generated from its .fi; imports are linked in
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
+# Target a platform explicitly (optional). Omit → compile whatever @bind
+# binds; a platform fic doesn't support is rejected.
+fic path/to/project/ --platform=microkit --emit=c
+
 # Start the LSP server (requires --features lsp build)
 fic --lsp
 

@@ -22,6 +22,7 @@ use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
 use fic::pass::welltyped::check_wf2;
+use fic::platform::require_supported;
 use fic::uppaal::emit as emit_uppaal;
 
 #[derive(ClapParser)]
@@ -85,6 +86,15 @@ struct Cli {
     /// authority — typically `verifyta` on the emitted UPPAAL model.
     #[arg(long)]
     allow_wf2_cycles: bool,
+
+    /// Target platform to compile for (e.g. `microkit`).
+    ///
+    /// Omit to compile whatever the `@bind(...)` annotations bind (platform
+    /// -agnostic). When given, the platform must be one `fic` supports, else
+    /// compilation is rejected. Entry points are not passed on the CLI — each
+    /// platform's are defined in `platform.rs`.
+    #[arg(long)]
+    platform: Option<String>,
 }
 
 fn output_path(input: &Path, ext: &str, override_path: Option<&PathBuf>) -> PathBuf {
@@ -221,8 +231,9 @@ fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
 /// Write the generated C sources to `<dir>/build/gen/` (or `out_dir`)
 /// and return the directory they were written to.
 ///
-/// The C target is intermediate and platform-agnostic: `@bind` is ignored,
-/// and the kernel entry points follow the process names (`Init`, `Notified`).
+/// The C target is Microkit: kernel entry points are selected by
+/// `@bind(microkit.init)` / `@bind(microkit.notified)` (see
+/// [`fic::platform::microkit`]), which `generate_c` resolves per PD.
 fn write_generated_c(
     dir: &Path,
     fiducia: &Fiducia,
@@ -303,6 +314,12 @@ fn main() -> Result<()> {
             "Input must be a Fiducia directory, got: {}",
             input.display()
         );
+    }
+
+    // An explicit --platform must name a platform fic supports; absent, we
+    // compile whatever the `@bind` annotations bind (#200).
+    if let Some(platform) = &cli.platform {
+        require_supported(platform)?;
     }
 
     // --check: front-end only, no artifact.

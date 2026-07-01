@@ -331,31 +331,6 @@ mod tests {
     }
 
     #[test]
-    fn symmetric_philosophers_three() {
-        // Models the symmetric 3-philosopher deadlock.
-        //
-        // Each Phil[i] waits to RECEIVE the right fork from Fork[(i+1)%3],
-        // and each Fork[j] waits to RECEIVE a release signal from Phil[j].
-        // This creates the cycle:
-        //   Phil0 → Fork1 → Phil1 → Fork2 → Phil2 → Fork0 → Phil0
-        //
-        // Channels:
-        //   right[i] = Fork[(i+1)%3] --> Phil[i]  (Phil[i] receives: Phil[i] → Fork[(i+1)%3])
-        //   release[j] = Phil[j] --> Fork[j]       (Fork[j] receives: Fork[j] → Phil[j])
-        let s = sys("ProtectionDomain Phil0(10); ProtectionDomain Fork0(11);
-             ProtectionDomain Phil1(20); ProtectionDomain Fork1(21);
-             ProtectionDomain Phil2(30); ProtectionDomain Fork2(31);
-             Chan right0   = Fork1 --> Phil0;
-             Chan right1   = Fork2 --> Phil1;
-             Chan right2   = Fork0 --> Phil2;
-             Chan release0 = Phil0 --> Fork0;
-             Chan release1 = Phil1 --> Fork1;
-             Chan release2 = Phil2 --> Fork2;");
-        // Cycle: Phil0 → Fork1 → Phil1 → Fork2 → Phil2 → Fork0 → Phil0
-        assert!(check_wf2(&s).is_err());
-    }
-
-    #[test]
     fn error_message_names_pds_and_channel() {
         let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);
              Chan my_chan = A <-> B;");

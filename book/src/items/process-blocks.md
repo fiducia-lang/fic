@@ -81,6 +81,13 @@ proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }
   every PD. See [Boot Initialisation](init-process.md). `--emit=xta`
   (verification only) does not require them. Other platform entry points
   are optional.
+- **Each entry point binds at most one process.** Two processes both
+  `@bind(microkit.notified)` is an error — resolution rejects the second
+  rather than silently keeping the first.
+
+The target platform is chosen with `--platform` (e.g. `--platform=microkit`);
+omit it to compile whatever the annotations bind. A platform `fic` does not
+support is rejected.
 
 > Resolving bindings to a platform's concrete kernel symbols — and
 > rejecting unknown or conflicting targets across platforms — remains the

@@ -199,7 +199,7 @@ jobs:
               ("parse",     "rawast"),
               ("validate",  "ast"),
               ("typecheck", "typecheck"),
-              ("image",     "img"),
+              ("codegen",   "codegen"),
           ]
 
           run_url = os.environ.get("RUN_URL", "")

@@ -1,6 +1,4 @@
 use criterion::{criterion_group, criterion_main, Criterion};
-use fic::codegen::lower;
-use fic::compile::{compile_c_file, generate_image};
 use fic::emit::c::generate as generate_c;
 use fic::parser::{parse_program, parse_system, Fiducia, PdProgram};
 use fic::pass::data::check_data;
@@ -8,7 +6,6 @@ use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
 use fic::uppaal::emit as emit_uppaal;
-use microkit_tool::sel4::Config;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs;
 use std::hint::black_box;
@@ -274,18 +271,12 @@ fn bench_checkpoint_xta(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: full image generation (equivalent to --emit=img)
-fn bench_checkpoint_img(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
-    let board = "qemu_virt_aarch64".to_string();
-    let profile = "debug".to_string();
-    let sdk_dir =
-        std::env::var("MICROKIT_SDK").expect("MICROKIT_SDK must be set for img benchmark");
-    let config = Config::from_board_profile(&board, &profile, std::path::Path::new(&sdk_dir))
-        .expect("failed to load Microkit config");
-    let out = dir.join("build/datadiode.img");
-    let report = dir.join("build/report.txt");
-
+/// Pipeline checkpoint: the full front-end plus C code generation
+/// (equivalent to `--emit=c`). This measures fic's own work end-to-end;
+/// the downstream `compile_c_file` / `generate_image` steps invoke the
+/// AArch64 cross-compiler and the Microkit tool, so they gauge the external
+/// toolchain rather than the compiler and are intentionally excluded.
+fn bench_checkpoint_codegen(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, mut programs) = parse_project();
         let env = check_data(&system).unwrap();
@@ -293,40 +284,14 @@ fn bench_checkpoint_img(c: &mut Criterion) {
         validate(&system, &mut programs).unwrap();
         typecheck(&system, &programs).unwrap();
         let fiducia = Fiducia { system, programs };
-        let mut sdf = lower(&config, &fiducia);
-        let gen_dir = dir.join("build/gen");
-        fs::create_dir_all(&gen_dir).unwrap();
-        for f in generate_c(&fiducia, &env).unwrap() {
-            fs::write(gen_dir.join(&f.name), &f.content).unwrap();
-        }
-        for pd in sdf.protection_domains.as_slice() {
-            compile_c_file(
-                gen_dir.join(format!("{}.c", pd.name)).as_path(),
-                &board,
-                &profile,
-                &[dir.as_path(), gen_dir.as_path()],
-                dir.join("build").as_path(),
-            )
-            .unwrap();
-        }
-        let search_paths = vec![dir.join("build")];
-        generate_image(
-            &config,
-            &board,
-            &profile,
-            &mut sdf,
-            search_paths,
-            &out.to_string_lossy().to_string(),
-            &report.to_string_lossy().to_string(),
-        )
-        .unwrap();
+        generate_c(&fiducia, &env).unwrap();
     });
     println!(
-        "checkpoint img        peak heap: {peak} bytes ({:.1} KB)",
+        "checkpoint codegen    peak heap: {peak} bytes ({:.1} KB)",
         peak as f64 / 1024.0
     );
 
-    c.bench_function("checkpoint: img (datadiode)", |b| {
+    c.bench_function("checkpoint: codegen (datadiode)", |b| {
         b.iter(|| {
             let (system, mut programs) = parse_project();
             let env = check_data(black_box(&system)).unwrap();
@@ -334,33 +299,7 @@ fn bench_checkpoint_img(c: &mut Criterion) {
             validate(black_box(&system), black_box(&mut programs)).unwrap();
             typecheck(black_box(&system), black_box(&programs)).unwrap();
             let fiducia = Fiducia { system, programs };
-            let mut sdf = lower(black_box(&config), black_box(&fiducia));
-            let gen_dir = dir.join("build/gen");
-            fs::create_dir_all(&gen_dir).unwrap();
-            for f in generate_c(&fiducia, &env).unwrap() {
-                fs::write(gen_dir.join(&f.name), &f.content).unwrap();
-            }
-            for pd in sdf.protection_domains.as_slice() {
-                compile_c_file(
-                    gen_dir.join(format!("{}.c", pd.name)).as_path(),
-                    &board,
-                    &profile,
-                    &[dir.as_path(), gen_dir.as_path()],
-                    dir.join("build").as_path(),
-                )
-                .unwrap();
-            }
-            let search_paths = vec![dir.join("build")];
-            generate_image(
-                black_box(&config),
-                black_box(&board),
-                black_box(&profile),
-                &mut sdf,
-                search_paths,
-                &out.to_string_lossy().to_string(),
-                &report.to_string_lossy().to_string(),
-            )
-            .unwrap();
+            generate_c(black_box(&fiducia), black_box(&env)).unwrap();
         });
     });
 }
@@ -373,6 +312,6 @@ criterion_group!(
     bench_checkpoint_ast,
     bench_checkpoint_typecheck,
     bench_checkpoint_xta,
-    bench_checkpoint_img,
+    bench_checkpoint_codegen,
 );
 criterion_main!(benches);

@@ -81,7 +81,7 @@ jobs:
           VERSION=${{ needs.resolve-tag.outputs.tag }}
           VERSION=${VERSION#v}
           TARBALL="${{ matrix.artifact }}-${VERSION}.tar.gz"
-          tar -czf "${TARBALL}" -C target/${{ matrix.target }}/release fic fire
+          tar -czf "${TARBALL}" -C target/${{ matrix.target }}/release fic fire fic-lsp
           echo "TARBALL=${TARBALL}" >> $GITHUB_ENV
 
       - name: Upload artifact

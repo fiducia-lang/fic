@@ -82,11 +82,12 @@ fair scheduler (e.g. the asymmetric dining philosophers, Hoare CSP
 external authority — typically [`fire verify`](fire-verify.md) on the
 emitted UPPAAL model.
 
-### `--lsp`
+## Language server
 
-Start the Language Server Protocol server over stdio. Only available
-in builds compiled with `--features lsp`; used by the editor
-integrations under `editors/`.
+The Language Server Protocol server is a separate binary, `fic-lsp`
+(analogous to `rust-analyzer` vs `rustc`), built from the `fic-lsp`
+workspace crate and used by the editor integrations under `editors/`.
+Install it with `cargo install --path fic-lsp`; it speaks LSP on stdio.
 
 ## Environment variables
 

@@ -28,7 +28,7 @@ devdoc/                         # Documentation and papers
 editors/
 └── vscode/                     # VSCode extension (syntax highlighting + LSP client)
     ├── package.json            # Extension manifest
-    ├── src/extension.ts        # LSP client (launches fic --lsp)
+    ├── src/extension.ts        # LSP client (launches the fic-lsp binary)
     ├── syntaxes/
     │   ├── fiducia-program.tmLanguage.json  # .fi grammar
     │   └── fiducia-system.tmLanguage.json   # .fis grammar
@@ -54,7 +54,6 @@ src/                            # Compiler crate source (Cargo root at repo root
 │   ├── ir.rs                   # Nta / Template / Location / Transition
 │   ├── lower.rs                # Fiducia AST → Nta
 │   └── xml.rs                  # Nta → flat-system-1.5 XML
-├── lsp.rs                      # LSP server (feature-gated, --features lsp)
 └── parser/
     ├── mod.rs
     ├── ast.rs                  # AST: System, Program, Declaration, Fiducia

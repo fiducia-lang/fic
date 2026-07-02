@@ -169,44 +169,27 @@ fn lower_channel(sdf: &mut SystemDescription, ids: &ChannelIds, decl: &ChannelDe
                     protection_domain.name == decl.receiver
                 })
                 .unwrap();
+            // The channel id is baked into the generated C as a compile-time
+            // constant (`emit::c::loader_symbols`, using this same `ids`
+            // table), not patched into the ELF at build time — Microkit SDK
+            // >=2.x auto-patches the `microkit_notifications` bitmask itself
+            // and has no per-channel-name symbol to patch.
             let channel = Channel {
                 end_a: ChannelEnd {
                     pd: pd_a_id,
                     id: u64::from(id_a),
                     pp: is_sync,
                     notify: true,
-                    setvar_id: Some(decl.name.clone()),
+                    setvar_id: None,
                 },
                 end_b: ChannelEnd {
                     pd: pd_b_id,
                     id: u64::from(id_b),
                     pp: is_sync,
                     notify: true,
-                    setvar_id: Some(decl.name.clone()),
+                    setvar_id: None,
                 },
             };
-
-            sdf.protection_domains
-                .get_mut(pd_a_id)
-                .unwrap()
-                .setvars
-                .push(SysSetVar {
-                    symbol: decl.name.clone(),
-                    kind: SysSetVarKind::Id {
-                        id: u64::from(id_a),
-                    },
-                });
-
-            sdf.protection_domains
-                .get_mut(pd_b_id)
-                .unwrap()
-                .setvars
-                .push(SysSetVar {
-                    symbol: decl.name.clone(),
-                    kind: SysSetVarKind::Id {
-                        id: u64::from(id_b),
-                    },
-                });
 
             sdf.channels.push(channel);
         }
@@ -288,9 +271,10 @@ fn lower_mapping_setvars(
 /// Drop mapping-derived setvar candidates whose symbol does not exist in the
 /// PD's compiled ELF, located via `search_paths`.
 ///
-/// Channel-ID setvars (`SysSetVarKind::Id`) are kept unconditionally — they
-/// are required by the generated event-dispatch code, so a missing symbol
-/// there should still fail loudly in `microkit_tool::build`.
+/// Channel and IRQ ids are no longer setvar candidates (baked into the
+/// generated C as compile-time constants instead — see
+/// `emit::c::loader_symbols`), so every remaining setvar here is a mapping
+/// vaddr/paddr/size candidate.
 pub fn prune_missing_setvars(
     system_description: &mut SystemDescription,
     search_paths: &[PathBuf],
@@ -308,9 +292,7 @@ pub fn prune_missing_setvars(
                 )
             })?;
         let elf = ElfFile::from_path(&elf_path)?;
-        pd.setvars.retain(|sv| {
-            matches!(sv.kind, SysSetVarKind::Id { .. }) || elf.find_symbol(&sv.symbol).is_ok()
-        });
+        pd.setvars.retain(|sv| elf.find_symbol(&sv.symbol).is_ok());
     }
     Ok(())
 }
@@ -417,6 +399,13 @@ mod tests {
         assert_eq!(sdf.channels.len(), 1);
         assert_eq!(sdf.channels[0].end_a.pd, 0);
         assert_eq!(sdf.channels[0].end_b.pd, 1);
+
+        // No per-channel-name setvar (#106 bug 3) — the id is baked into the
+        // generated C as a compile-time constant instead.
+        assert!(sdf.channels[0].end_a.setvar_id.is_none());
+        assert!(sdf.channels[0].end_b.setvar_id.is_none());
+        assert!(sdf.protection_domains[0].setvars.is_empty());
+        assert!(sdf.protection_domains[1].setvars.is_empty());
     }
 
     #[test]

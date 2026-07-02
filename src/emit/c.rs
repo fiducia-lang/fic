@@ -59,6 +59,7 @@ use std::fmt::Write as _;
 use anyhow::{anyhow, bail, Result};
 
 use crate::eval::fold::ConstValue;
+use crate::parser::allocator::compute_channel_ids;
 use crate::parser::ast::{Import, PdProgram, Program, System};
 use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event, IrqKind};
 use crate::parser::expr::{BinaryOp, CExpr, Expr, Lit, UnaryOp};
@@ -379,20 +380,33 @@ fn pd_unit(
     Ok(out)
 }
 
-/// Loader-patched globals: channel ids, the IRQ channel id, and mapping
-/// address/size symbols. Non-`static` so the Microkit loader can patch
-/// them; `<m>_paddr` is left to driver code to declare on demand
+/// Channel/IRQ id constants and loader-patched mapping address/size globals.
+///
+/// Channel and IRQ ids are deterministic and known at compile time (the same
+/// `compute_channel_ids` `codegen::lower` uses to build the SDF), so they're
+/// emitted as `#define` constants rather than loader-patched globals:
+/// Microkit SDK ≥2.x patches its own `microkit_irqs`/`microkit_notifications`
+/// bitmasks and has no per-channel or `irq_ch` ELF symbol to patch (#106).
+/// Mapping vaddr/size remain genuine loader-patched globals — those
+/// addresses are chosen by `microkit_tool`'s own allocator, not known here.
+/// `<m>_paddr` is left to driver code to declare on demand
 /// (`prune_missing_setvars` keeps only symbols present in the ELF).
 fn loader_symbols(pd: &ProtectionDomainDecl, program: &PdProgram, system: &System) -> String {
-    let mut out = String::from("/* ── Loader-patched symbols ── */\n");
+    let ids = compute_channel_ids(system);
+    let mut out = String::new();
     for ch in &system.channels {
         if ch.sender == pd.name || ch.receiver == pd.name {
-            let _ = writeln!(out, "uint64_t {}; /* channel id */", ch.name);
+            if let Some(id) = ids.channel_id(&pd.name, &ch.name) {
+                let _ = writeln!(out, "#define {} {id} /* channel id */", ch.name);
+            }
         }
     }
     if pd.irq.is_some() {
-        out.push_str("uint64_t irq_ch; /* IRQ channel id */\n");
+        if let Some(id) = ids.irq_id(&pd.name) {
+            let _ = writeln!(out, "#define irq_ch {id} /* IRQ channel id */");
+        }
     }
+    out.push_str("/* ── Loader-patched symbols ── */\n");
     for m in &program.program.mappings {
         let _ = writeln!(
             out,
@@ -1277,9 +1291,9 @@ mod tests {
         // init arms the machine.
         assert!(c.contains("void init(void)"));
         assert!(c.contains("fic_run_Notified();\n"));
-        // Channel ids are loader-patched globals.
-        assert!(c.contains("uint64_t o2d; /* channel id */"));
-        assert!(c.contains("uint64_t d2i; /* channel id */"));
+        // Channel ids are compile-time constants, not loader-patched globals.
+        assert!(c.contains("#define o2d 0 /* channel id */"));
+        assert!(c.contains("#define d2i 1 /* channel id */"));
     }
 
     #[test]
@@ -1454,7 +1468,7 @@ mod tests {
         );
         let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "eth.c");
-        assert!(c.contains("uint64_t irq_ch; /* IRQ channel id */"));
+        assert!(c.contains("#define irq_ch 0 /* IRQ channel id */"));
         assert!(c.contains("if (ch == (microkit_channel)irq_ch)"));
         assert!(c.contains("microkit_irq_ack((microkit_channel)irq_ch);"));
     }

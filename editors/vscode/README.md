@@ -50,13 +50,27 @@ If `fic` is not on your `PATH`, configure the binary location in settings:
 
 ## Color Scheme (theme-independent)
 
-| Token                                              | Color                          |
-| -------------------------------------------------- | ------------------------------ |
-| `High`                                             | **bold red** — classified data |
-| `Low`                                              | muted grey — public data       |
-| `<->`, `-->`, `\|\|\|`                             | orange — semantic operators    |
-| Keywords (`MemoryRegion`, `Chan`, `Mapping`, etc.) | blue                           |
-| Protection domain identifiers                      | cyan                           |
-| Memory region identifiers                          | green                          |
-| Channel names                                      | purple                         |
-| Mapping names                                      | yellow                         |
+These tokens carry a curated color regardless of theme (set in
+`package.json`); everything else (control keywords, numbers, strings,
+comments) is colored by the active theme.
+
+| Token                                                       | Color                          |
+| ----------------------------------------------------------- | ------------------------------ |
+| `High`                                                      | **bold red** — classified data |
+| `Low`                                                       | muted grey — public data       |
+| `<->`, `-->`, `\|\|\|`                                      | orange — semantic operators    |
+| Keywords (`MemoryRegion`, `Chan`, `Mapping`, `struct`, etc.)| blue                           |
+| `@bind(...)` annotation                                     | *italic orange*                |
+| Platform name (`microkit`)                                  | cyan                           |
+| Entry point (`init`, `notified`)                            | blue                           |
+| Protection domain identifiers                               | cyan                           |
+| Memory region identifiers                                   | green                          |
+| Channel names                                               | purple                         |
+| `proc` / `evt` names                                        | blue (`proc` **bold**)         |
+| `struct` / channel-payload type names                       | yellow                         |
+| `const` names                                               | orange                         |
+| Mapping names, import aliases                               | yellow                         |
+
+The grammars live in `syntaxes/` — `fiducia-program.tmLanguage.json`
+(`.fi`) and `fiducia-system.tmLanguage.json` (`.fis`). Keep them in sync
+with the lexer (`src/parser/lexer.rs`) when the language changes.

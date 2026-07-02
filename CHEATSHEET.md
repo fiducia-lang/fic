@@ -182,8 +182,8 @@ fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.i
 # binds; a platform fic doesn't support is rejected.
 fic path/to/project/ --platform=microkit --emit=c
 
-# Start the LSP server (requires --features lsp build)
-fic --lsp
+# Start the language server (separate binary; used by the editor extensions)
+fic-lsp
 
 # Help & version
 fic --help         # Show help with all --emit options

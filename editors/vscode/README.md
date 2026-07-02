@@ -14,9 +14,9 @@ code --install-extension fiducia-<version>.vsix
 
 To work on the extension itself:
 
-1. Build the compiler with LSP support:
+1. Build the language server:
    ```bash
-   cargo install --path . --features lsp
+   cargo install --path fic-lsp
    ```
 
 2. Install the extension's dependencies and compile:
@@ -40,12 +40,12 @@ To work on the extension itself:
 
 ## LSP Server
 
-The extension launches `fic --lsp` as a language server over stdio. On any file change the server re-runs the full pipeline (parse, validate, typecheck) and reports errors as red squiggles.
+The extension launches the standalone `fic-lsp` binary as a language server over stdio. On any file change the server re-runs the full pipeline (parse, validate, typecheck) and reports errors as red squiggles.
 
-If `fic` is not on your `PATH`, configure the binary location in settings:
+If `fic-lsp` is not on your `PATH`, configure the binary location in settings:
 
 ```json
-{ "fiducia.serverPath": "/path/to/fic" }
+{ "fiducia.serverPath": "/path/to/fic-lsp" }
 ```
 
 ## Color Scheme (theme-independent)

@@ -146,14 +146,14 @@ plus the deploy-on-`main` workflow.
 
 Syntax highlighting and real-time diagnostics for `.fis` and `.fi` files in VSCode and Cursor.
 
-1. Download `fic` and `fiducia-<version>.vsix` from the [latest release](https://github.com/fiducia-lang/fic/releases).
+1. Download `fic-lsp` and `fiducia-<version>.vsix` from the [latest release](https://github.com/fiducia-lang/fic/releases).
 2. Install the extension:
    ```bash
    code --install-extension fiducia-<version>.vsix
    ```
-3. Ensure `fic` is on your `PATH`, or set the binary path in settings:
+3. Ensure `fic-lsp` is on your `PATH`, or set the binary path in settings:
    ```json
-   { "fiducia.serverPath": "/path/to/fic" }
+   { "fiducia.serverPath": "/path/to/fic-lsp" }
    ```
 
 ## Publications

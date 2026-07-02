@@ -6,7 +6,11 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#security-labels" },
+    { "include": "#bind-annotation" },
+    { "include": "#import-declaration" },
     { "include": "#mapping-declaration" },
+    { "include": "#proc-declaration" },
+    { "include": "#evt-declaration" },
     { "include": "#control-keywords" },
     { "include": "#declaration-keywords" },
     { "include": "#booleans" },
@@ -55,7 +59,39 @@
         }
       ]
     },
+    "bind-annotation": {
+      "comment": "@bind(microkit.init, microkit.notified) — kernel entry-point binding",
+      "begin": "(@bind)\\s*(\\()",
+      "beginCaptures": {
+        "1": { "name": "storage.modifier.annotation.fiducia" },
+        "2": { "name": "punctuation.definition.parameters.begin.fiducia" }
+      },
+      "end": "\\)",
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.parameters.end.fiducia" }
+      },
+      "patterns": [
+        {
+          "match": "\\b([a-zA-Z_]\\w*)\\s*(\\.)\\s*([a-zA-Z_]\\w*)",
+          "captures": {
+            "1": { "name": "support.class.platform.fiducia" },
+            "2": { "name": "punctuation.accessor.fiducia" },
+            "3": { "name": "support.function.entry-point.fiducia" }
+          }
+        }
+      ]
+    },
+    "import-declaration": {
+      "comment": "import \"eth.c\" as eth;",
+      "match": "\\b(import)\\b(?:\\s+\"[^\"]*\")?\\s*(?:\\b(as)\\b\\s+([a-zA-Z_]\\w*))?",
+      "captures": {
+        "1": { "name": "keyword.other.declaration.fiducia" },
+        "2": { "name": "keyword.other.declaration.fiducia" },
+        "3": { "name": "fiducia.identifier.import-alias" }
+      }
+    },
     "mapping-declaration": {
+      "comment": "Mapping ring_buffer(ring_buffer_outer, ...);",
       "match": "\\b(Mapping)\\s+([a-zA-Z_]\\w*)\\s*\\(\\s*([a-zA-Z_]\\w*)",
       "captures": {
         "1": { "name": "keyword.other.declaration.fiducia" },
@@ -63,11 +99,27 @@
         "3": { "name": "fiducia.identifier.memory-region" }
       }
     },
+    "proc-declaration": {
+      "comment": "proc Notified() { ... } — highlights the process name",
+      "match": "\\b(proc)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.other.declaration.fiducia" },
+        "2": { "name": "entity.name.function.process.fiducia" }
+      }
+    },
+    "evt-declaration": {
+      "comment": "evt tally: rounds = rounds + 1; — highlights the event name",
+      "match": "\\b(evt)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.other.declaration.fiducia" },
+        "2": { "name": "entity.name.function.event.fiducia" }
+      }
+    },
     "control-keywords": {
       "patterns": [
         {
           "name": "keyword.control.fiducia",
-          "match": "\\b(Skip|init|otherwise|Notified)\\b"
+          "match": "\\b(Skip|Div|default|irq)\\b"
         }
       ]
     },
@@ -75,7 +127,7 @@
       "patterns": [
         {
           "name": "keyword.other.declaration.fiducia",
-          "match": "\\b(import|as|Mapping|Events|Event|Process|struct)\\b"
+          "match": "\\b(import|as|Mapping|evt|proc)\\b"
         }
       ]
     },
@@ -91,22 +143,33 @@
       "patterns": [
         {
           "name": "storage.type.fiducia",
-          "match": "\\b(uint64|uint32|uint16|uint8|uint|int64|int32|int16|int8|int|bool|ptr|void|byte)\\b"
+          "match": "\\b(uint64|uint32|uint16|uint8|uint|int64|int32|int16|int8|int|bool|void|byte|Address)\\b"
         }
       ]
     },
     "numbers": {
-      "patterns": []
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.fiducia",
+          "match": "\\b0x[0-9a-fA-F][0-9a-fA-F_]*\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.fiducia",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
     },
     "operators": {
       "patterns": [
         {
+          "comment": "channel send/receive and event prefix",
           "name": "fiducia.operator",
-          "match": "<->|-->"
+          "match": "<->|-->|->|\\|\\|\\||!|\\?"
         },
         {
-          "name": "fiducia.operator",
-          "match": "\\|\\|\\|"
+          "comment": "comparison, arithmetic, bitwise, logical",
+          "name": "keyword.operator.fiducia",
+          "match": "==|!=|<=|>=|<<|>>|&&|\\|\\||[-+*/%<>&\\|\\^!=]"
         }
       ]
     }

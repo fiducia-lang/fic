@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "fic-lsp"
-version = "2.5.2"
+version = "2.6.1"
 dependencies = [
  "dashmap 6.2.1",
  "fic",

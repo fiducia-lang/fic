@@ -2,7 +2,7 @@
   "name": "fiducia",
   "displayName": "Fiducia",
   "description": "Language support for the Fiducia language (.fis system descriptions and .fi program implementations)",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "fiducia-lang",
   "license": "MIT",
   "repository": {
@@ -38,8 +38,8 @@
       "properties": {
         "fiducia.serverPath": {
           "type": "string",
-          "default": "fic",
-          "description": "Path to the fic compiler binary (must be built with --features lsp)"
+          "default": "fic-lsp",
+          "description": "Path to the fic-lsp language server binary (install with `cargo install --path fic-lsp`)"
         }
       }
     },

@@ -10,6 +10,9 @@
 //!       | uop e                   -- unary
 //!       | e binop e               -- binary
 //!
+//!       | e.field                 -- field access (base restricted to
+//!                                    a variable, call, or field chain)
+//!
 //! v   ::= int_lit                 -- decimal integer, e.g. 42
 //!       | hex_lit                 -- hex integer, e.g. 0xFF
 //!       | bool_lit                -- true | false
@@ -41,7 +44,10 @@
 use std::ops::Range;
 
 use serde::Serialize;
-use winnow::combinator::{alt, delimited, not, peek, preceded, separated, seq, terminated};
+use winnow::combinator::{
+    alt, cut_err, delimited, fail, not, peek, preceded, separated, seq, terminated,
+};
+use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
 use winnow::ascii::dec_uint;
@@ -384,6 +390,42 @@ fn binary_op<'i>(input: &mut &'i str) -> PResult<BinaryOp> {
     .parse_next(input)
 }
 
+/// Is `e` a valid base for field access (`e.field`)?
+///
+/// Field access is only meaningful on something that can carry fields: a
+/// variable (`ring_buf`), a call returning a struct-typed value
+/// (`eth.get_buf()`), or a chain of prior field accesses (`a.b`, for `a.b.c`).
+/// A literal, `sizeof`, or an arithmetic/unary result has no fields. This is
+/// a structural property decidable without a type environment, so it's
+/// checked here at parse time — mirroring `is_boolean_shaped` in
+/// `src/parser/process.rs`, which rejects `Lit`/`Sizeof` top-nodes for
+/// guards the same way.
+fn is_fieldable(e: &Expr) -> bool {
+    matches!(e, Expr::Var(_) | Expr::Call(_) | Expr::Field { .. })
+}
+
+/// Static diagnostic text for a `.field` applied to a non-fieldable base.
+///
+/// `StrContextValue::Description` only accepts `&'static str`, so the
+/// message is chosen by shape rather than built dynamically.
+fn field_base_error_msg(e: &Expr) -> &'static str {
+    match e {
+        Expr::Lit(_) => "field access requires a variable or call on the left, found a literal",
+        Expr::Sizeof(_) => {
+            "field access requires a variable or call on the left, found `sizeof(...)`"
+        }
+        Expr::Unary { .. } => {
+            "field access requires a variable or call on the left, found a unary expression"
+        }
+        Expr::Binary { .. } => {
+            "field access requires a variable or call on the left, found a binary expression"
+        }
+        Expr::Var(_) | Expr::Call(_) | Expr::Field { .. } => {
+            unreachable!("is_fieldable bases never reach field_base_error_msg")
+        }
+    }
+}
+
 /// Pratt / precedence-climbing parser for expressions.
 ///
 /// Parses a primary, then greedily consumes binary operators whose
@@ -399,7 +441,16 @@ fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> P
             let _ = ws.parse_next(input);
 
             // Postfix field access: `expr.field` — tighter than any binary op.
-            if let Ok(field) = preceded(('.', ws), identifier).parse_next(input) {
+            if peek(('.', ws, identifier)).parse_next(input).is_ok() {
+                if !is_fieldable(&lhs_node) {
+                    return cut_err(fail::<_, Expr, _>)
+                        .context(StrContext::Label("field access"))
+                        .context(StrContext::Expected(StrContextValue::Description(
+                            field_base_error_msg(&lhs_node),
+                        )))
+                        .parse_next(input);
+                }
+                let field = preceded(('.', ws), identifier).parse_next(input)?;
                 let new_end = full_input.len() - input.len();
                 lhs_node = Expr::Field {
                     expr: Box::new(Spanned {
@@ -933,5 +984,60 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn test_field_access_rejects_int_literal() {
+        let mut remaining = "42.foo";
+        assert!(parse("42.foo")(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_field_access_rejects_sizeof() {
+        let mut remaining = "sizeof(int).foo";
+        assert!(parse("sizeof(int).foo")(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_field_access_rejects_binary() {
+        let mut remaining = "(a + b).foo";
+        assert!(parse("(a + b).foo")(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_field_access_rejects_unary() {
+        let mut remaining = "(-x).foo";
+        assert!(parse("(-x).foo")(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_field_access_chain_still_valid() {
+        // a.b.c chains: Field(Field(Var("a"), "b"), "c")
+        let e = parse_expr("a.b.c");
+        match e {
+            Expr::Field { expr, field } => {
+                assert_eq!(field, "c");
+                match expr.node {
+                    Expr::Field { expr, field } => {
+                        assert_eq!(field, "b");
+                        assert_eq!(expr.node, Expr::Var("a".to_string()));
+                    }
+                    other => panic!("expected inner Field, got {other:?}"),
+                }
+            }
+            other => panic!("expected Field, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_field_access_on_call_still_valid() {
+        let e = parse_expr("eth.get_buf().addr");
+        match e {
+            Expr::Field { expr, field } => {
+                assert_eq!(field, "addr");
+                assert!(matches!(expr.node, Expr::Call(_)));
+            }
+            other => panic!("expected Field, got {other:?}"),
+        }
     }
 }

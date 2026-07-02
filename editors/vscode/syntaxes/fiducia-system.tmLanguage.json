@@ -6,11 +6,14 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#security-labels" },
+    { "include": "#struct-declaration" },
+    { "include": "#const-declaration" },
     { "include": "#chan-declaration" },
     { "include": "#system-composition" },
     { "include": "#pd-declaration" },
     { "include": "#mr-declaration" },
     { "include": "#declaration-keywords" },
+    { "include": "#intrinsics" },
     { "include": "#booleans" },
     { "include": "#types" },
     { "include": "#numbers" },
@@ -57,6 +60,22 @@
         }
       ]
     },
+    "struct-declaration": {
+      "comment": "struct Rbd { flags: uint16; ... } — data layer (#69)",
+      "match": "\\b(struct)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.other.declaration.fiducia" },
+        "2": { "name": "entity.name.type.struct.fiducia" }
+      }
+    },
+    "const-declaration": {
+      "comment": "const RBD_COUNT: int = 64; — data layer (#69)",
+      "match": "\\b(const)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.other.declaration.fiducia" },
+        "2": { "name": "variable.other.constant.fiducia" }
+      }
+    },
     "pd-declaration": {
       "match": "\\b(ProtectionDomain)\\s+([a-zA-Z_]\\w*)",
       "captures": {
@@ -72,15 +91,34 @@
       }
     },
     "chan-declaration": {
-      "match": "\\b(?:(Sync|Async)\\s+)?(Chan)\\s+([a-zA-Z_]\\w*)\\s*=\\s*([a-zA-Z_]\\w*)\\s*(-->|<->)\\s*([a-zA-Z_]\\w*)",
-      "captures": {
+      "comment": "Chan o2d = a <-> dd via region<Rbd>;",
+      "begin": "\\b(?:(Sync|Async)\\s+)?(Chan)\\s+([a-zA-Z_]\\w*)\\s*=\\s*([a-zA-Z_]\\w*)\\s*(-->|<->)\\s*([a-zA-Z_]\\w*)",
+      "beginCaptures": {
         "1": { "name": "fiducia.keyword.declaration" },
         "2": { "name": "fiducia.keyword.declaration" },
         "3": { "name": "fiducia.identifier.channel" },
         "4": { "name": "fiducia.identifier.protection-domain" },
         "5": { "name": "fiducia.operator" },
         "6": { "name": "fiducia.identifier.protection-domain" }
-      }
+      },
+      "end": ";",
+      "endCaptures": {
+        "0": { "name": "punctuation.terminator.fiducia" }
+      },
+      "patterns": [
+        { "include": "#comments" },
+        {
+          "comment": "via region<Payload>",
+          "match": "\\b(via)\\s+([a-zA-Z_]\\w*)(?:\\s*(<)\\s*([a-zA-Z_]\\w*)\\s*(>))?",
+          "captures": {
+            "1": { "name": "keyword.other.declaration.fiducia" },
+            "2": { "name": "fiducia.identifier.memory-region" },
+            "3": { "name": "punctuation.definition.generic.begin.fiducia" },
+            "4": { "name": "entity.name.type.payload.fiducia" },
+            "5": { "name": "punctuation.definition.generic.end.fiducia" }
+          }
+        }
+      ]
     },
     "system-composition": {
       "begin": "\\b(System)\\s*=",
@@ -104,7 +142,16 @@
       "patterns": [
         {
           "name": "fiducia.keyword.declaration",
-          "match": "\\b(MemoryRegion|ProtectionDomain|System|Chan|Sync|Async)\\b"
+          "match": "\\b(MemoryRegion|ProtectionDomain|System|Chan|Sync|Async|struct|const|via)\\b"
+        }
+      ]
+    },
+    "intrinsics": {
+      "patterns": [
+        {
+          "comment": "sizeof(Rbd) in const expressions",
+          "name": "support.function.builtin.fiducia",
+          "match": "\\bsizeof\\b"
         }
       ]
     },
@@ -120,22 +167,31 @@
       "patterns": [
         {
           "name": "storage.type.fiducia",
-          "match": "\\b(uint64|uint32|uint16|uint8|uint|int64|int32|int16|int8|int|bool|ptr|void|byte)\\b"
+          "match": "\\b(uint64|uint32|uint16|uint8|uint|int64|int32|int16|int8|int|bool|void|byte|Address)\\b"
         }
       ]
     },
     "numbers": {
-      "patterns": []
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.fiducia",
+          "match": "\\b0x[0-9a-fA-F][0-9a-fA-F_]*\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.fiducia",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
     },
     "operators": {
       "patterns": [
         {
           "name": "fiducia.operator",
-          "match": "<->|-->"
+          "match": "<->|-->|\\|\\|\\|"
         },
         {
-          "name": "fiducia.operator",
-          "match": "\\|\\|\\|"
+          "name": "keyword.operator.fiducia",
+          "match": "==|!=|<=|>=|<<|>>|[-+*/%<>&\\|\\^]"
         }
       ]
     }

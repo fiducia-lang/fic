@@ -236,6 +236,61 @@ impl Default for ChannelIdAllocator {
     }
 }
 
+/// Per-PD channel/IRQ ids, computed once from a [`System`](crate::parser::ast::System)
+/// so [`codegen::lower`](crate::codegen::lower) and the C emitter
+/// ([`emit::c`](crate::emit::c)) always agree on numbering without either
+/// threading state to the other.
+#[derive(Debug, Default)]
+pub struct ChannelIds {
+    irq: HashMap<String, u32>,
+    channel: HashMap<(String, String), u32>,
+}
+
+impl ChannelIds {
+    /// The IRQ channel id for `pd_name`, if it has an IRQ.
+    pub fn irq_id(&self, pd_name: &str) -> Option<u32> {
+        self.irq.get(pd_name).copied()
+    }
+
+    /// The channel id `pd_name` uses for `channel_name`.
+    pub fn channel_id(&self, pd_name: &str, channel_name: &str) -> Option<u32> {
+        self.channel
+            .get(&(pd_name.to_string(), channel_name.to_string()))
+            .copied()
+    }
+}
+
+/// Compute ids for every PD/channel in `system`, in the same order
+/// [`codegen::lower`](crate::codegen::lower) walks them: IRQ ids first (one
+/// per PD with `irq` set, in `protection_domains` order), then channel ids
+/// (sender then receiver, in `channels` order). Both draw from a single
+/// shared [`ChannelIdAllocator`], so callers that only have a `System` (no
+/// `SystemDescription`) can still derive the exact ids `codegen::lower`
+/// will assign.
+pub fn compute_channel_ids(system: &crate::parser::ast::System) -> ChannelIds {
+    let mut allocator = ChannelIdAllocator::new();
+    let mut ids = ChannelIds::default();
+
+    for pd in &system.protection_domains {
+        if pd.irq.is_some() {
+            if let Some(id) = allocator.allocate_for_pd(&pd.name) {
+                ids.irq.insert(pd.name.clone(), id);
+            }
+        }
+    }
+    for ch in &system.channels {
+        if let Some(id) = allocator.allocate_for_pd(&ch.sender) {
+            ids.channel.insert((ch.sender.clone(), ch.name.clone()), id);
+        }
+        if let Some(id) = allocator.allocate_for_pd(&ch.receiver) {
+            ids.channel
+                .insert((ch.receiver.clone(), ch.name.clone()), id);
+        }
+    }
+
+    ids
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,5 +389,47 @@ mod tests {
 
         // Next allocation should fail
         assert_eq!(allocator.allocate_for_pd("pd1"), None);
+    }
+
+    #[test]
+    fn test_compute_channel_ids_matches_allocation_order() {
+        // pd1 has an IRQ, so its IRQ id (0) is allocated before either
+        // channel endpoint id — mirroring `codegen::lower`'s PD-then-channel
+        // walk order.
+        let system = crate::parser::parse_system(
+            "ProtectionDomain pd1(100, 32);\n\
+             ProtectionDomain pd2(200);\n\
+             Chan ch1 = pd1 <-> pd2;",
+        )
+        .unwrap();
+        let ids = compute_channel_ids(&system);
+
+        assert_eq!(ids.irq_id("pd1"), Some(0));
+        assert_eq!(ids.channel_id("pd1", "ch1"), Some(1));
+        assert_eq!(ids.channel_id("pd2", "ch1"), Some(0));
+        assert_eq!(ids.irq_id("pd2"), None);
+        assert_eq!(ids.channel_id("pd1", "nonexistent"), None);
+    }
+
+    #[test]
+    fn test_compute_channel_ids_deterministic() {
+        let system = crate::parser::parse_system(
+            "ProtectionDomain pd1(100, 32);\n\
+             ProtectionDomain pd2(200);\n\
+             Chan ch1 = pd1 <-> pd2;",
+        )
+        .unwrap();
+        let first = compute_channel_ids(&system);
+        let second = compute_channel_ids(&system);
+
+        assert_eq!(first.irq_id("pd1"), second.irq_id("pd1"));
+        assert_eq!(
+            first.channel_id("pd1", "ch1"),
+            second.channel_id("pd1", "ch1")
+        );
+        assert_eq!(
+            first.channel_id("pd2", "ch1"),
+            second.channel_id("pd2", "ch1")
+        );
     }
 }

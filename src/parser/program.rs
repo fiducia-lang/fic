@@ -124,7 +124,7 @@ pub enum Import {
 /// | `memRegion` | ident   | yes      | —       | Name of a `MemoryRegion` declared in the `.fis` file |
 /// | `vaddr`     | hex     | no       | auto    | Virtual address; auto-allocated if omitted |
 /// | `"perms"`   | string  | yes      | —       | Permission string: `"r"`, `"rw"`, `"rx"`, `"rwx"`, `"x"`, `"wx"` |
-/// | `cached`    | bool    | no       | false   | Whether the mapping uses the CPU cache |
+/// | `cached`    | bool    | no       | true    | Whether the mapping uses the CPU cache |
 ///
 /// The security label must be ≥ the mapped region's label (no `High`→`Low` downgrade).
 ///
@@ -213,7 +213,7 @@ fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
                 perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
                     .context(StrContext::Label("permissions"))
                     .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
-                cached: opt(preceded((ws, ",", ws), bool_literal)).map(Option::unwrap_or_default),
+                cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or(true)),
 
                 _: cut_err((ws, ')', ws, ';'))
                     .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
@@ -421,7 +421,7 @@ mod tests {
         assert_eq!(result.name, "packet_buffer");
         assert_eq!(result.mem_region, "packet_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
-        assert!(!result.cached);
+        assert!(result.cached);
     }
 
     #[test]

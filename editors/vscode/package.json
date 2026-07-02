@@ -2,7 +2,7 @@
   "name": "fiducia",
   "displayName": "Fiducia",
   "description": "Language support for the Fiducia language (.fis system descriptions and .fi program implementations)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "fiducia-lang",
   "license": "MIT",
   "repository": {
@@ -77,6 +77,38 @@
           {
             "scope": "fiducia.identifier.channel",
             "settings": { "foreground": "#c678dd" }
+          },
+          {
+            "scope": "fiducia.identifier.import-alias",
+            "settings": { "foreground": "#e5c07b" }
+          },
+          {
+            "scope": "storage.modifier.annotation.fiducia",
+            "settings": { "foreground": "#d19a66", "fontStyle": "italic" }
+          },
+          {
+            "scope": "support.class.platform.fiducia",
+            "settings": { "foreground": "#56b6c2" }
+          },
+          {
+            "scope": "support.function.entry-point.fiducia",
+            "settings": { "foreground": "#61afef" }
+          },
+          {
+            "scope": "entity.name.function.process.fiducia",
+            "settings": { "foreground": "#61afef", "fontStyle": "bold" }
+          },
+          {
+            "scope": "entity.name.function.event.fiducia",
+            "settings": { "foreground": "#61afef" }
+          },
+          {
+            "scope": "entity.name.type.struct.fiducia, entity.name.type.payload.fiducia",
+            "settings": { "foreground": "#e5c07b" }
+          },
+          {
+            "scope": "variable.other.constant.fiducia",
+            "settings": { "foreground": "#d19a66" }
           }
         ]
       }

@@ -9,11 +9,11 @@ let client: LanguageClient | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
   const config = vscode.workspace.getConfiguration("fiducia");
-  const serverPath = config.get<string>("serverPath", "fic");
+  const serverPath = config.get<string>("serverPath", "fic-lsp");
 
   const serverOptions: ServerOptions = {
     command: serverPath,
-    args: ["--lsp"],
+    args: [],
   };
 
   const clientOptions: LanguageClientOptions = {

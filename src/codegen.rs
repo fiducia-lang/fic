@@ -34,7 +34,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::parser::allocator::ChannelIdAllocator;
+use crate::parser::allocator::{compute_channel_ids, ChannelIds};
 use crate::parser::{
     ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
@@ -59,21 +59,16 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
         memory_regions: Vec::new(),
         channels: Vec::new(),
     };
-    let mut channel_id_allocator = ChannelIdAllocator::new();
+    let ids = compute_channel_ids(&fiducia.system);
 
     for mr in &fiducia.system.memory_regions {
         lower_memory_region(&mut system_description, mr);
     }
     for pd in &fiducia.system.protection_domains {
-        lower_protection_domain(
-            config,
-            &mut system_description,
-            &mut channel_id_allocator,
-            pd,
-        );
+        lower_protection_domain(config, &mut system_description, &ids, pd);
     }
     for ch in &fiducia.system.channels {
-        lower_channel(&mut system_description, &mut channel_id_allocator, ch);
+        lower_channel(&mut system_description, &ids, ch);
     }
 
     for program in &fiducia.programs {
@@ -106,28 +101,27 @@ fn lower_memory_region(system_description: &mut SystemDescription, decl: &Memory
 fn lower_protection_domain(
     config: &Config,
     sdf: &mut SystemDescription,
-    allocator: &mut ChannelIdAllocator,
+    ids: &ChannelIds,
     decl: &ProtectionDomainDecl,
 ) {
     let program_name = format!("{}.elf", decl.name);
     let program_image = Path::new(&program_name).to_path_buf();
 
-    let mut setvars = Vec::new();
+    let setvars = Vec::new();
 
+    // The IRQ channel id is baked into the generated C as a compile-time
+    // constant (`emit::c::loader_symbols`, using this same `ids` table), not
+    // patched into the ELF at build time — Microkit SDK ≥2.x auto-patches
+    // the `microkit_irqs` bitmask itself and has no `irq_ch` symbol to patch.
     let mut irqs = Vec::new();
     if let Some(irq) = decl.irq {
-        let id = allocator.allocate_for_pd(&decl.name);
-        if let Some(id) = id {
+        if let Some(id) = ids.irq_id(&decl.name) {
             irqs.push(SysIrq {
                 id: u64::from(id),
                 kind: microkit_tool::sdf::SysIrqKind::Conventional {
                     irq: u64::from(irq),
                     trigger: ArmRiscvIrqTrigger::Level,
                 },
-            });
-            setvars.push(SysSetVar {
-                symbol: "irq_ch".to_string(),
-                kind: SysSetVarKind::Id { id: u64::from(id) },
             });
         }
     }
@@ -157,13 +151,9 @@ fn lower_protection_domain(
     }
 }
 
-fn lower_channel(
-    sdf: &mut SystemDescription,
-    allocator: &mut ChannelIdAllocator,
-    decl: &ChannelDecl,
-) {
-    if let Some(id_a) = allocator.allocate_for_pd(&decl.sender) {
-        if let Some(id_b) = allocator.allocate_for_pd(&decl.receiver) {
+fn lower_channel(sdf: &mut SystemDescription, ids: &ChannelIds, decl: &ChannelDecl) {
+    if let Some(id_a) = ids.channel_id(&decl.sender, &decl.name) {
+        if let Some(id_b) = ids.channel_id(&decl.receiver, &decl.name) {
             let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
             let pd_a_id = sdf
                 .protection_domains
@@ -390,6 +380,24 @@ mod tests {
         assert_eq!(sdf.protection_domains[0].priority, 100);
         assert_eq!(sdf.protection_domains[0].budget, 1000);
         assert_eq!(sdf.protection_domains[0].period, 100000);
+    }
+
+    #[test]
+    fn test_lower_irq_pd_has_no_irq_ch_setvar() {
+        // Microkit SDK >=2.x patches the `microkit_irqs` bitmask itself and
+        // has no `irq_ch` ELF symbol to patch (#106 bug 2); the id is baked
+        // into the generated C as a compile-time constant instead
+        // (`emit::c::loader_symbols`).
+        let config = config();
+        let system = parse_system("ProtectionDomain pd1(100, 32);").unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let sdf = lower(&config, &fiducia);
+
+        assert_eq!(sdf.protection_domains[0].irqs.len(), 1);
+        assert!(sdf.protection_domains[0].setvars.is_empty());
     }
 
     #[test]

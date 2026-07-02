@@ -108,8 +108,6 @@ pub mod codegen;
 pub mod emit;
 pub mod error;
 pub mod eval;
-#[cfg(feature = "lsp")]
-pub mod lsp;
 pub mod parser;
 pub mod pass;
 pub mod platform;

@@ -72,11 +72,6 @@ struct Cli {
     #[arg(long)]
     build_profile: Option<String>,
 
-    /// Start the LSP server (Language Server Protocol over stdio)
-    #[cfg(feature = "lsp")]
-    #[arg(long)]
-    lsp: bool,
-
     /// Skip the WF2 acyclic channel dependency check.
     ///
     /// WF2 is a structural over-approximation: it rejects any cyclic channel
@@ -293,16 +288,6 @@ fn maybe_check_wf2(system: &System, skip: bool) -> Result<()> {
 #[allow(clippy::too_many_lines)]
 fn main() -> Result<()> {
     let cli = Cli::parse();
-
-    #[cfg(feature = "lsp")]
-    if cli.lsp {
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(fic::lsp::run());
-        return Ok(());
-    }
 
     let Some(input) = &cli.input else {
         Cli::command().print_help()?;

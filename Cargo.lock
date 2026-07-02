@@ -393,17 +393,24 @@ dependencies = [
  "anyhow",
  "clap",
  "criterion",
- "dashmap 6.2.1",
  "microkit-tool",
  "num-bigint",
  "quick-xml",
  "serde",
  "serde_json",
- "tokio",
  "toml",
- "tower-lsp",
  "which",
  "winnow",
+]
+
+[[package]]
+name = "fic-lsp"
+version = "2.5.2"
+dependencies = [
+ "dashmap 6.2.1",
+ "fic",
+ "tokio",
+ "tower-lsp",
 ]
 
 [[package]]

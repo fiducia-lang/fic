@@ -25,10 +25,6 @@ publish = false
 [lints]
 workspace = true
 
-[features]
-default = []
-lsp = ["tower-lsp", "tokio", "dashmap"]
-
 [[bin]]
 name = "fic"
 path = "src/main.rs"
@@ -43,9 +39,6 @@ toml = "1.1"
 serde_json = "1.0"
 num-bigint = "0.4.6"
 annotate-snippets = "0.12"
-tower-lsp = { version = "0.20", optional = true }
-tokio = { version = "1", features = ["io-std", "rt-multi-thread", "macros"], optional = true }
-dashmap = { version = "6", optional = true }
 microkit-tool = { git = "https://github.com/sfulham/microkit", rev = "d92d2b04396143a411c006050d15942debe1efbc"}
 which = "8.0.2"
 

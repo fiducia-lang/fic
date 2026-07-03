@@ -7,11 +7,10 @@ use serde::Serialize;
 
 use crate::parser::process::ProcessDecl;
 
-use super::allocator::ChannelIds;
 use super::event::CompEventDecl;
 use super::statement::VarDecl;
 
-pub use super::channel::{ChannelBuffer, ChannelDecl, ChannelKind};
+pub use super::channel::{ChannelBuffer, ChannelDecl, ChannelKind, Endpoint};
 pub use super::data::{ConstDecl, DataDecl, StructDecl, StructField};
 pub use super::program::{Import, MappingDecl};
 pub use super::system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
@@ -50,16 +49,6 @@ pub struct System {
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
-    /// Per-PD channel/IRQ ids, filled by the
-    /// [`allocate_channel_ids`](crate::pass::allocate::allocate_channel_ids)
-    /// pass once the AST is clean (empty until then).
-    ///
-    /// This is the single source of truth for id numbering: both
-    /// [`codegen::lower`](crate::codegen::lower) (SDF/image path) and the C
-    /// emitter ([`emit::c`](crate::emit::c)) read these rather than
-    /// re-deriving them, so the two paths can never disagree.
-    #[serde(skip)]
-    pub channel_ids: ChannelIds,
 }
 
 // ============================================================================

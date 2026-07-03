@@ -36,7 +36,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::parser::allocator::ChannelIds;
 use crate::parser::{
     ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
@@ -61,18 +60,16 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
         memory_regions: Vec::new(),
         channels: Vec::new(),
     };
-    // Channel/IRQ ids are allocated once at parse time and stored on the
-    // AST (`System::channel_ids`); read them here rather than re-deriving.
-    let ids = &fiducia.system.channel_ids;
-
+    // Channel/IRQ ids live on the AST endpoints (filled by `pass::allocate`);
+    // read them off each decl rather than re-deriving.
     for mr in &fiducia.system.memory_regions {
         lower_memory_region(&mut system_description, mr);
     }
     for pd in &fiducia.system.protection_domains {
-        lower_protection_domain(config, &mut system_description, ids, pd);
+        lower_protection_domain(config, &mut system_description, pd);
     }
     for ch in &fiducia.system.channels {
-        lower_channel(&mut system_description, ids, ch);
+        lower_channel(&mut system_description, ch);
     }
 
     for program in &fiducia.programs {
@@ -105,7 +102,6 @@ fn lower_memory_region(system_description: &mut SystemDescription, decl: &Memory
 fn lower_protection_domain(
     config: &Config,
     sdf: &mut SystemDescription,
-    ids: &ChannelIds,
     decl: &ProtectionDomainDecl,
 ) {
     let program_name = format!("{}.elf", decl.name);
@@ -115,13 +111,13 @@ fn lower_protection_domain(
 
     // No `irq_ch` setvar: the id is deterministic and known at compile time,
     // so it is baked into the generated C as a compile-time constant
-    // (`emit::c::loader_symbols`, from this same `ids` table) rather than
-    // patched into the ELF. The old `irq_ch` setvar named a fic-specific
-    // symbol that need not exist in the PD's ELF (e.g. prebuilt sDDF driver
-    // ELFs), which made image generation fail with "symbol not found".
+    // (`emit::c::loader_symbols`, from `decl.irq_id`) rather than patched into
+    // the ELF. The old `irq_ch` setvar named a fic-specific symbol that need
+    // not exist in the PD's ELF (e.g. prebuilt sDDF driver ELFs), which made
+    // image generation fail with "symbol not found".
     let mut irqs = Vec::new();
     if let Some(irq) = decl.irq {
-        if let Some(id) = ids.irq_id(&decl.name) {
+        if let Some(id) = decl.irq_id {
             irqs.push(SysIrq {
                 id: u64::from(id),
                 kind: microkit_tool::sdf::SysIrqKind::Conventional {
@@ -157,29 +153,29 @@ fn lower_protection_domain(
     }
 }
 
-fn lower_channel(sdf: &mut SystemDescription, ids: &ChannelIds, decl: &ChannelDecl) {
-    if let Some(id_a) = ids.channel_id(&decl.sender, &decl.name) {
-        if let Some(id_b) = ids.channel_id(&decl.receiver, &decl.name) {
+fn lower_channel(sdf: &mut SystemDescription, decl: &ChannelDecl) {
+    if let (Some(id_a), Some(id_b)) = (decl.sender.id, decl.receiver.id) {
+        {
             let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
             let pd_a_id = sdf
                 .protection_domains
                 .iter()
                 .position(|protection_domain: &ProtectionDomain| {
-                    protection_domain.name == decl.sender
+                    protection_domain.name == decl.sender.pd
                 })
                 .unwrap();
             let pd_b_id = sdf
                 .protection_domains
                 .iter()
                 .position(|protection_domain: &ProtectionDomain| {
-                    protection_domain.name == decl.receiver
+                    protection_domain.name == decl.receiver.pd
                 })
                 .unwrap();
             // The channel id is baked into the generated C as a compile-time
-            // constant (`emit::c::loader_symbols`, using this same `ids`
-            // table), not patched into the ELF at build time — Microkit SDK
-            // >=2.x auto-patches the `microkit_notifications` bitmask itself
-            // and has no per-channel-name symbol to patch.
+            // constant (`emit::c::loader_symbols`, reading the same endpoint
+            // ids), not patched into the ELF: the old per-channel-name setvar
+            // named a fic-specific symbol absent from prebuilt (e.g. sDDF)
+            // ELFs.
             let channel = Channel {
                 end_a: ChannelEnd {
                     pd: pd_a_id,

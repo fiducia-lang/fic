@@ -16,8 +16,9 @@
 use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::ast::System;
 
-/// Allocate per-PD channel and IRQ ids for `system`, storing them in
-/// [`System::channel_ids`].
+/// Allocate per-PD channel and IRQ ids, writing them onto the AST endpoints:
+/// each channel's `sender`/`receiver` [`Endpoint::id`](crate::parser::Endpoint)
+/// and each PD's [`ProtectionDomainDecl::irq_id`](crate::parser::ProtectionDomainDecl).
 ///
 /// Traversal order fixes the numbering and must stay stable, since ids are
 /// baked into generated artifacts: IRQ ids first (one per PD with `irq` set,
@@ -27,23 +28,17 @@ use crate::parser::ast::System;
 /// used before ids moved onto the AST.
 pub fn allocate_channel_ids(system: &mut System) {
     let mut allocator = ChannelIdAllocator::new();
-    let ids = &mut system.channel_ids;
-    ids.clear();
 
-    for pd in &system.protection_domains {
-        if pd.irq.is_some() {
-            if let Some(id) = allocator.allocate_for_pd(&pd.name) {
-                ids.set_irq(&pd.name, id);
-            }
-        }
+    for pd in &mut system.protection_domains {
+        pd.irq_id = if pd.irq.is_some() {
+            allocator.allocate_for_pd(&pd.name)
+        } else {
+            None
+        };
     }
-    for ch in &system.channels {
-        if let Some(id) = allocator.allocate_for_pd(&ch.sender) {
-            ids.set_channel(&ch.sender, &ch.name, id);
-        }
-        if let Some(id) = allocator.allocate_for_pd(&ch.receiver) {
-            ids.set_channel(&ch.receiver, &ch.name, id);
-        }
+    for ch in &mut system.channels {
+        ch.sender.id = allocator.allocate_for_pd(&ch.sender.pd);
+        ch.receiver.id = allocator.allocate_for_pd(&ch.receiver.pd);
     }
 }
 
@@ -68,13 +63,17 @@ mod tests {
              ProtectionDomain pd2(200);\n\
              Chan ch1 = pd1 <-> pd2;",
         );
-        let ids = &system.channel_ids;
+        let pd1 = &system.protection_domains[0];
+        let pd2 = &system.protection_domains[1];
+        let ch1 = &system.channels[0];
 
-        assert_eq!(ids.irq_id("pd1"), Some(0));
-        assert_eq!(ids.channel_id("pd1", "ch1"), Some(1));
-        assert_eq!(ids.channel_id("pd2", "ch1"), Some(0));
-        assert_eq!(ids.irq_id("pd2"), None);
-        assert_eq!(ids.channel_id("pd1", "nonexistent"), None);
+        assert_eq!(pd1.irq_id, Some(0));
+        assert_eq!(pd2.irq_id, None);
+        // ch1: pd1 is the sender (id 1, after its IRQ 0), pd2 the receiver (id 0).
+        assert_eq!(ch1.sender.pd, "pd1");
+        assert_eq!(ch1.sender.id, Some(1));
+        assert_eq!(ch1.receiver.pd, "pd2");
+        assert_eq!(ch1.receiver.id, Some(0));
     }
 
     #[test]
@@ -86,21 +85,18 @@ mod tests {
         let second = ids_of(src);
 
         assert_eq!(
-            first.channel_ids.irq_id("pd1"),
-            second.channel_ids.irq_id("pd1")
+            first.protection_domains[0].irq_id,
+            second.protection_domains[0].irq_id
         );
+        assert_eq!(first.channels[0].sender.id, second.channels[0].sender.id);
         assert_eq!(
-            first.channel_ids.channel_id("pd1", "ch1"),
-            second.channel_ids.channel_id("pd1", "ch1")
-        );
-        assert_eq!(
-            first.channel_ids.channel_id("pd2", "ch1"),
-            second.channel_ids.channel_id("pd2", "ch1")
+            first.channels[0].receiver.id,
+            second.channels[0].receiver.id
         );
     }
 
     #[test]
-    fn reallocation_clears_stale_ids() {
+    fn reallocation_does_not_shift_ids() {
         let mut system = parse_system(
             "ProtectionDomain pd1(100);\n\
              ProtectionDomain pd2(200);\n\
@@ -108,9 +104,9 @@ mod tests {
         )
         .unwrap();
         allocate_channel_ids(&mut system);
-        // Running again must not accumulate duplicates or shift ids.
+        // Running again (fresh allocator each call) must reproduce the ids.
         allocate_channel_ids(&mut system);
-        assert_eq!(system.channel_ids.channel_id("pd1", "ch1"), Some(0));
-        assert_eq!(system.channel_ids.channel_id("pd2", "ch1"), Some(0));
+        assert_eq!(system.channels[0].sender.id, Some(0));
+        assert_eq!(system.channels[0].receiver.id, Some(0));
     }
 }

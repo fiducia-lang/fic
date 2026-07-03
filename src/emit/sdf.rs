@@ -4,7 +4,6 @@
 //! XML schema. The [lowering pass](lower) converts a parsed [`Fiducia`](crate::parser::Fiducia)
 //! into this IR; the [XML writer](crate::emit::xml) serializes it to SDF XML (`--emit=sdf`).
 
-use crate::parser::allocator::ChannelIds;
 use crate::parser::types::{PageSize, Permission};
 use crate::parser::{ChannelDecl, ChannelKind, Fiducia};
 use serde::{Deserialize, Serialize};
@@ -293,10 +292,9 @@ mod tests {
 /// or inspected with `--emit=sdf`.
 pub fn lower(fiducia: &Fiducia) -> SDF {
     let mut sdf = SDF::new();
-    // Ids are allocated once onto the AST by `pass::allocate`; read them here
-    // rather than running a second allocator (which could diverge from the
-    // codegen/C paths).
-    let ids = &fiducia.system.channel_ids;
+    // Ids are allocated onto the AST endpoints by `pass::allocate`; read them
+    // off each decl rather than running a second allocator (which could
+    // diverge from the codegen/C paths).
 
     for mr in &fiducia.system.memory_regions {
         let page_count = mr.size.value() / mr.page_size.value();
@@ -317,7 +315,7 @@ pub fn lower(fiducia: &Fiducia) -> SDF {
             pd.period,
         );
         if let Some(irq) = pd.irq {
-            if let Some(id) = ids.irq_id(&pd.name) {
+            if let Some(id) = pd.irq_id {
                 sdf_pd.irqs.push(Irq {
                     irq: u32::from(irq),
                     id,
@@ -328,7 +326,7 @@ pub fn lower(fiducia: &Fiducia) -> SDF {
         sdf.protection_domains.push(sdf_pd);
     }
     for ch in &fiducia.system.channels {
-        lower_channel(&mut sdf, ids, ch);
+        lower_channel(&mut sdf, ch);
     }
     for program in &fiducia.programs {
         let pd = sdf
@@ -351,22 +349,20 @@ pub fn lower(fiducia: &Fiducia) -> SDF {
     sdf
 }
 
-fn lower_channel(sdf: &mut SDF, ids: &ChannelIds, ch: &ChannelDecl) {
-    if let Some(id_a) = ids.channel_id(&ch.sender, &ch.name) {
-        if let Some(id_b) = ids.channel_id(&ch.receiver, &ch.name) {
-            let is_sync = matches!(ch.kind, ChannelKind::SyncUni);
-            sdf.channels.push(Channel {
-                end_a: ChannelEnd {
-                    pd: ch.sender.clone(),
-                    id: id_a,
-                    pp: is_sync,
-                },
-                end_b: ChannelEnd {
-                    pd: ch.receiver.clone(),
-                    id: id_b,
-                    pp: is_sync,
-                },
-            });
-        }
+fn lower_channel(sdf: &mut SDF, ch: &ChannelDecl) {
+    if let (Some(id_a), Some(id_b)) = (ch.sender.id, ch.receiver.id) {
+        let is_sync = matches!(ch.kind, ChannelKind::SyncUni);
+        sdf.channels.push(Channel {
+            end_a: ChannelEnd {
+                pd: ch.sender.pd.clone(),
+                id: id_a,
+                pp: is_sync,
+            },
+            end_b: ChannelEnd {
+                pd: ch.receiver.pd.clone(),
+                id: id_b,
+                pp: is_sync,
+            },
+        });
     }
 }

@@ -27,6 +27,24 @@ pub struct ChannelBuffer {
     pub payload: Option<Type>,
 }
 
+/// One end of a channel: the protection domain at that end and the per-PD
+/// channel id it uses. Mirrors the SDF `ChannelEnd { pd, id }` shape.
+///
+/// `id` is `None` after parsing and filled by the
+/// [`allocate_channel_ids`](crate::pass::allocate::allocate_channel_ids) pass
+/// once the AST is clean. It is `#[serde(skip)]`ped: the `--emit=ast` dump runs
+/// before allocation, so a serialized id would always be `null`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Endpoint {
+    /// Protection domain at this end of the channel.
+    pub pd: String,
+    /// Per-PD channel id, assigned by the allocate pass (`None` until then).
+    #[serde(skip)]
+    pub id: Option<u32>,
+    /// Byte offset of the PD identifier in the source (for diagnostics).
+    pub offset: usize,
+}
+
 /// Channel declaration connecting two protection domains.
 ///
 /// ## `Chan` Declaration (`.fis`)
@@ -59,20 +77,16 @@ pub struct ChannelDecl {
     ///
     /// For `SyncUni`/`AsyncUni`, this PD initiates the communication.
     /// For `AsyncBi`, this is the left-hand PD in the declaration.
-    pub sender: String,
+    pub sender: Endpoint,
     /// Receiver (right) endpoint.
     ///
     /// For `SyncUni`/`AsyncUni`, this PD receives the communication.
     /// For `AsyncBi`, this is the right-hand PD in the declaration.
-    pub receiver: String,
+    pub receiver: Endpoint,
     /// Optional backing memory buffer (`via buf` / `via buf<Type>`).
     ///
     /// `None` — signal only, no shared memory.
     pub buffer: Option<ChannelBuffer>,
-    /// Byte offset of `sender` identifier in the source.
-    pub sender_offset: usize,
-    /// Byte offset of `receiver` identifier in the source.
-    pub receiver_offset: usize,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
 }
@@ -95,6 +109,22 @@ impl fmt::Display for ChannelKind {
             ChannelKind::AsyncUni => write!(f, "asynchronous unidirectional"),
             ChannelKind::AsyncBi => write!(f, "asynchronous bidirectional"),
         }
+    }
+}
+
+/// Parse a channel endpoint: the PD identifier plus its source offset,
+/// captured together into an [`Endpoint`]. `id` is left `None` — the
+/// allocate pass fills it once the AST is clean.
+fn endpoint<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Endpoint> + 'i {
+    move |input: &mut &'i str| {
+        let offset = offset_of(full_input).parse_next(input)?;
+        identifier
+            .map(move |pd: &str| Endpoint {
+                pd: pd.to_string(),
+                id: None,
+                offset,
+            })
+            .parse_next(input)
     }
 }
 
@@ -121,14 +151,12 @@ fn sync_channel_decl<'i>(
                     .context(StrContext::Label("channel name")),
                 _: cut_err((ws, '=', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                sender_offset: offset_of(full_input),
-                sender: cut_err(identifier.map(str::to_string))
+                sender: cut_err(endpoint(full_input))
                     .context(StrContext::Label("source protection domain")),
                 _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
-                receiver_offset: offset_of(full_input),
-                receiver: cut_err(identifier.map(str::to_string))
+                receiver: cut_err(endpoint(full_input))
                     .context(StrContext::Label("target protection domain")),
                 buffer: "".value(None),
                 _: opt((";", ws)),
@@ -170,8 +198,7 @@ fn async_channel_decl<'i>(
                     .context(StrContext::Label("channel name")),
                 _: cut_err((ws, '=', ws))
                     .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                sender_offset: offset_of(full_input),
-                sender: cut_err(identifier.map(str::to_string))
+                sender: cut_err(endpoint(full_input))
                     .context(StrContext::Label("first protection domain")),
                 kind: cut_err(delimited(ws, alt((
                     reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
@@ -179,8 +206,7 @@ fn async_channel_decl<'i>(
                 )), ws))
                     .context(StrContext::Label("channel notation"))
                     .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
-                receiver_offset: offset_of(full_input),
-                receiver: cut_err(identifier.map(str::to_string))
+                receiver: cut_err(endpoint(full_input))
                     .context(StrContext::Label("second protection domain")),
                 _: ws,
                 buffer: opt(preceded(
@@ -224,8 +250,8 @@ mod tests {
         let r = sync_channel_decl(input)(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::SyncUni);
         assert_eq!(r.name, "notify");
-        assert_eq!(r.sender, "producer");
-        assert_eq!(r.receiver, "consumer");
+        assert_eq!(r.sender.pd, "producer");
+        assert_eq!(r.receiver.pd, "consumer");
     }
 
     #[test]
@@ -238,8 +264,8 @@ mod tests {
             let mut remaining = *input;
             let r = async_channel_decl(input)(&mut remaining).unwrap();
             assert_eq!(r.kind, ChannelKind::AsyncBi);
-            assert_eq!(r.sender, "pd_a");
-            assert_eq!(r.receiver, "pd_b");
+            assert_eq!(r.sender.pd, "pd_a");
+            assert_eq!(r.receiver.pd, "pd_b");
             assert_eq!(r.buffer, None);
         }
     }
@@ -251,8 +277,8 @@ mod tests {
         let r = async_channel_decl(input)(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::AsyncUni);
         assert_eq!(r.name, "tx");
-        assert_eq!(r.sender, "sender");
-        assert_eq!(r.receiver, "receiver");
+        assert_eq!(r.sender.pd, "sender");
+        assert_eq!(r.receiver.pd, "receiver");
         assert_eq!(r.buffer, None);
     }
 

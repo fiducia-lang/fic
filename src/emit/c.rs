@@ -382,9 +382,10 @@ fn pd_unit(
 /// Channel/IRQ id constants and loader-patched mapping address/size globals.
 ///
 /// Channel and IRQ ids are deterministic and known at compile time (read
-/// from `System::channel_ids`, the same table `codegen::lower` uses to build
-/// the SDF), so they're emitted as `#define` constants rather than
-/// loader-patched globals. The old per-channel / `irq_ch` setvars named
+/// off the AST endpoints — `ch.sender/receiver.id` and `pd.irq_id` — the same
+/// ids `codegen::lower` uses to build the SDF), so they're emitted as
+/// `#define` constants rather than loader-patched globals. The old
+/// per-channel / `irq_ch` setvars named
 /// fic-specific symbols that need not exist in the PD's ELF (e.g. prebuilt
 /// sDDF driver ELFs), which made image generation fail with "symbol not
 /// found"; baking the ids removes that dependency (#106).
@@ -393,17 +394,22 @@ fn pd_unit(
 /// `<m>_paddr` is left to driver code to declare on demand
 /// (`prune_missing_setvars` keeps only symbols present in the ELF).
 fn loader_symbols(pd: &ProtectionDomainDecl, program: &PdProgram, system: &System) -> String {
-    let ids = &system.channel_ids;
     let mut out = String::new();
     for ch in &system.channels {
-        if ch.sender == pd.name || ch.receiver == pd.name {
-            if let Some(id) = ids.channel_id(&pd.name, &ch.name) {
-                let _ = writeln!(out, "#define {} {id} /* channel id */", ch.name);
-            }
+        // This PD's end of the channel carries the id it dispatches/notifies on.
+        let id = if ch.sender.pd == pd.name {
+            ch.sender.id
+        } else if ch.receiver.pd == pd.name {
+            ch.receiver.id
+        } else {
+            None
+        };
+        if let Some(id) = id {
+            let _ = writeln!(out, "#define {} {id} /* channel id */", ch.name);
         }
     }
     if pd.irq.is_some() {
-        if let Some(id) = ids.irq_id(&pd.name) {
+        if let Some(id) = pd.irq_id {
             let _ = writeln!(out, "#define irq_ch {id} /* IRQ channel id */");
         }
     }

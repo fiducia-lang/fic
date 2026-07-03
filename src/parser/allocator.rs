@@ -236,49 +236,6 @@ impl Default for ChannelIdAllocator {
     }
 }
 
-/// Per-PD channel/IRQ ids, computed once from a [`System`](crate::parser::ast::System)
-/// so [`codegen::lower`](crate::codegen::lower) and the C emitter
-/// ([`emit::c`](crate::emit::c)) always agree on numbering without either
-/// threading state to the other.
-#[derive(Debug, Default, Clone)]
-pub struct ChannelIds {
-    irq: HashMap<String, u32>,
-    channel: HashMap<(String, String), u32>,
-}
-
-impl ChannelIds {
-    /// The IRQ channel id for `pd_name`, if it has an IRQ.
-    pub fn irq_id(&self, pd_name: &str) -> Option<u32> {
-        self.irq.get(pd_name).copied()
-    }
-
-    /// The channel id `pd_name` uses for `channel_name`.
-    pub fn channel_id(&self, pd_name: &str, channel_name: &str) -> Option<u32> {
-        self.channel
-            .get(&(pd_name.to_string(), channel_name.to_string()))
-            .copied()
-    }
-
-    /// Record the IRQ channel id for `pd_name`
-    /// (used by the [`allocate_channel_ids`](crate::pass::allocate::allocate_channel_ids) pass).
-    pub fn set_irq(&mut self, pd_name: &str, id: u32) {
-        self.irq.insert(pd_name.to_string(), id);
-    }
-
-    /// Record the id `pd_name` uses for `channel_name`
-    /// (used by the [`allocate_channel_ids`](crate::pass::allocate::allocate_channel_ids) pass).
-    pub fn set_channel(&mut self, pd_name: &str, channel_name: &str, id: u32) {
-        self.channel
-            .insert((pd_name.to_string(), channel_name.to_string()), id);
-    }
-
-    /// Drop all recorded ids, so a re-run of the allocation pass starts clean.
-    pub fn clear(&mut self) {
-        self.irq.clear();
-        self.channel.clear();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

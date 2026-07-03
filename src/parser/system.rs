@@ -38,7 +38,6 @@ use super::types::{Address, PageSize};
 
 use winnow::ascii::dec_uint;
 
-use super::allocator::ChannelIds;
 use super::ast::{ChannelDecl, DataDecl, System};
 use super::lexer::{hex, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 use super::parse_data;
@@ -116,6 +115,11 @@ pub struct ProtectionDomainDecl {
     pub priority: u8,
     /// Optional hardware IRQ number.
     pub irq: Option<u16>,
+    /// Per-PD id of the IRQ channel, assigned by the
+    /// [`allocate_channel_ids`](crate::pass::allocate::allocate_channel_ids)
+    /// pass (`None` until then, and always `None` when [`irq`](Self::irq) is).
+    #[serde(skip)]
+    pub irq_id: Option<u32>,
     /// Scheduling budget in microseconds.
     pub budget: u32,
     /// Scheduling period in microseconds.
@@ -238,6 +242,7 @@ fn protection_domain_decl<'i>(
                     .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
                 irq: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u16, _>))).map(Option::flatten),
+                irq_id: "".value(None),
                 budget: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(ProtectionDomainDecl::DEFAULT_BUDGET)),
                 period: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(budget)),
 
@@ -318,7 +323,6 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         channels: Vec::new(),
         system: None,
         filename: String::new(),
-        channel_ids: ChannelIds::default(),
     };
     let mut errors = Vec::new();
 
@@ -378,9 +382,9 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     }
 
     if errors.is_empty() {
-        // Channel/IRQ ids are left empty here: they're allocated once the AST
-        // is clean, by the `pass::allocate::allocate_channel_ids` pass that
-        // runs after resolve/validate/typecheck.
+        // Channel/IRQ ids are left `None` on the endpoints here; they're
+        // filled once the AST is clean, by `pass::allocate::allocate_channel_ids`
+        // (which runs after resolve/validate/typecheck).
         Ok(sys)
     } else {
         Err(errors)

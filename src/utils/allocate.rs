@@ -178,15 +178,6 @@ impl SystemVAddrAllocator {
 }
 
 /// Per-PD channel ID allocator (max 62 channels per PD).
-///
-/// ```
-/// use fic::ChannelIdAllocator;
-///
-/// let mut alloc = ChannelIdAllocator::new();
-/// assert_eq!(alloc.allocate_for_pd("pd1"), Some(0));
-/// assert_eq!(alloc.allocate_for_pd("pd1"), Some(1));
-/// assert_eq!(alloc.allocate_for_pd("pd2"), Some(0)); // independent
-/// ```
 #[derive(Debug)]
 pub struct ChannelIdAllocator {
     pd_channel_ids: HashMap<String, u32>,

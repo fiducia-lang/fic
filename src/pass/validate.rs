@@ -31,9 +31,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::parser::allocator::VAddrAllocator;
 use crate::parser::ast::{MemoryRegionDecl, PdProgram, Program, System};
 use crate::parser::types::Address;
+use crate::utils::allocate::VAddrAllocator;
 
 /// Validate cross-references and semantic constraints across a project.
 ///

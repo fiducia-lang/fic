@@ -29,10 +29,11 @@
 //! edges. At embedded-system scales (typically n ≤ 20, E ≤ 50) this is well within
 //! budget; substitute Johnson's algorithm here if graphs ever grow substantially.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::ast::{ChannelKind, System};
+use crate::utilities::topology::SystemTopology;
 
 /// Check WF2: the channel dependency graph must be acyclic.
 ///
@@ -73,23 +74,15 @@ use crate::parser::ast::{ChannelKind, System};
 /// assert!(check_wf2(&system).is_err());
 /// ```
 pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
-    // --- 1. Collect all channels ---
-    let channels: Vec<_> = system.channels.iter().collect();
+    // --- 1. Collect PD names/index and channels in declaration order ---
+    let SystemTopology {
+        pd_names,
+        pd_index,
+        channels,
+    } = SystemTopology::from_system(system);
 
     if channels.is_empty() {
         return Ok(());
-    }
-
-    // --- 2. Assign stable indices to PD names ---
-    let mut pd_index: HashMap<&str, usize> = HashMap::new();
-    let mut pd_names: Vec<&str> = Vec::new();
-
-    // Collect PDs in declaration order for deterministic output.
-    for pd in &system.protection_domains {
-        if !pd_index.contains_key(pd.name.as_str()) {
-            pd_index.insert(pd.name.as_str(), pd_names.len());
-            pd_names.push(pd.name.as_str());
-        }
     }
 
     let n = pd_names.len();

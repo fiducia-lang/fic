@@ -1251,7 +1251,7 @@ mod tests {
         let env = check_data(&system).expect("data layer checks");
         // Emitters consume a complete AST; channel ids are assigned by the
         // allocate pass (in the real pipeline it runs after validate).
-        crate::pass::allocate::allocate_channel_ids(&mut system);
+        crate::pass::allocate::allocate_channel_ids(&mut system).unwrap();
         let programs = programs
             .iter()
             .map(|(pd, src)| PdProgram {

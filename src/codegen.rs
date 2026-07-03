@@ -12,7 +12,7 @@
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
 //! // Channel/IRQ ids are assigned by the allocate pass on the clean AST.
-//! fic::pass::allocate::allocate_channel_ids(&mut system);
+//! fic::pass::allocate::allocate_channel_ids(&mut system).unwrap();
 //! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
 //!
 //! let sdk_env = std::env::var("MICROKIT_SDK");
@@ -154,48 +154,42 @@ fn lower_protection_domain(
 }
 
 fn lower_channel(sdf: &mut SystemDescription, decl: &ChannelDecl) {
-    if let (Some(id_a), Some(id_b)) = (decl.sender.id, decl.receiver.id) {
-        {
-            let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
-            let pd_a_id = sdf
-                .protection_domains
-                .iter()
-                .position(|protection_domain: &ProtectionDomain| {
-                    protection_domain.name == decl.sender.pd
-                })
-                .unwrap();
-            let pd_b_id = sdf
-                .protection_domains
-                .iter()
-                .position(|protection_domain: &ProtectionDomain| {
-                    protection_domain.name == decl.receiver.pd
-                })
-                .unwrap();
-            // The channel id is baked into the generated C as a compile-time
-            // constant (`emit::c::loader_symbols`, reading the same endpoint
-            // ids), not patched into the ELF: the old per-channel-name setvar
-            // named a fic-specific symbol absent from prebuilt (e.g. sDDF)
-            // ELFs.
-            let channel = Channel {
-                end_a: ChannelEnd {
-                    pd: pd_a_id,
-                    id: u64::from(id_a),
-                    pp: is_sync,
-                    notify: true,
-                    setvar_id: None,
-                },
-                end_b: ChannelEnd {
-                    pd: pd_b_id,
-                    id: u64::from(id_b),
-                    pp: is_sync,
-                    notify: true,
-                    setvar_id: None,
-                },
-            };
+    let (Some(id_a), Some(id_b)) = (decl.sender.id, decl.receiver.id) else {
+        return;
+    };
+    let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
+    let pd_a_id = sdf
+        .protection_domains
+        .iter()
+        .position(|protection_domain: &ProtectionDomain| protection_domain.name == decl.sender.pd)
+        .unwrap();
+    let pd_b_id = sdf
+        .protection_domains
+        .iter()
+        .position(|protection_domain: &ProtectionDomain| protection_domain.name == decl.receiver.pd)
+        .unwrap();
+    // The channel id is baked into the generated C as a compile-time constant
+    // (`emit::c::loader_symbols`, reading the same endpoint ids), not patched
+    // into the ELF: the old per-channel-name setvar named a fic-specific
+    // symbol absent from prebuilt (e.g. sDDF) ELFs.
+    let channel = Channel {
+        end_a: ChannelEnd {
+            pd: pd_a_id,
+            id: u64::from(id_a),
+            pp: is_sync,
+            notify: true,
+            setvar_id: None,
+        },
+        end_b: ChannelEnd {
+            pd: pd_b_id,
+            id: u64::from(id_b),
+            pp: is_sync,
+            notify: true,
+            setvar_id: None,
+        },
+    };
 
-            sdf.channels.push(channel);
-        }
-    }
+    sdf.channels.push(channel);
 }
 
 fn lower_memory_map(
@@ -376,7 +370,7 @@ mod tests {
         // `.fis` (5th arg) — not allocated by the compiler.
         let config = config();
         let mut system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000, 0);").unwrap();
-        allocate_channel_ids(&mut system);
+        allocate_channel_ids(&mut system).unwrap();
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
@@ -394,7 +388,7 @@ mod tests {
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nChan ch1 = pd1 <-> pd2;",
         )
         .unwrap();
-        allocate_channel_ids(&mut system);
+        allocate_channel_ids(&mut system).unwrap();
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
@@ -421,7 +415,7 @@ mod tests {
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nSync Chan ch1 = pd1 --> pd2;",
         )
         .unwrap();
-        allocate_channel_ids(&mut system);
+        allocate_channel_ids(&mut system).unwrap();
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),

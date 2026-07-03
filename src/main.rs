@@ -221,10 +221,10 @@ fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
     typecheck(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Type-checked information flow");
 
-    // The AST is clean; allocate channel/IRQ ids last so no ids are handed
-    // out for a system that failed resolve/validate/typecheck. After this the
-    // AST is fully decided except physical addresses (chosen by microkit_tool).
-    allocate_channel_ids(&mut fiducia.system);
+    // The AST is clean; allocate channel ids last so no ids are handed out for
+    // a system that failed resolve/validate/typecheck. After this the AST is
+    // fully decided except physical addresses (chosen by microkit_tool).
+    allocate_channel_ids(&mut fiducia.system)?;
     eprintln!("  \u{2713} Allocated channel ids");
 
     Ok((fiducia, data_env))

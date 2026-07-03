@@ -293,7 +293,7 @@ fn bench_checkpoint_img(c: &mut Criterion) {
         resolve(&programs).unwrap();
         validate(&system, &mut programs).unwrap();
         typecheck(&system, &programs).unwrap();
-        allocate_channel_ids(&mut system);
+        allocate_channel_ids(&mut system).unwrap();
         let fiducia = Fiducia { system, programs };
         let mut sdf = lower(&config, &fiducia);
         let gen_dir = dir.join("build/gen");
@@ -336,7 +336,7 @@ fn bench_checkpoint_img(c: &mut Criterion) {
             resolve(black_box(&programs)).unwrap();
             validate(black_box(&system), black_box(&mut programs)).unwrap();
             typecheck(black_box(&system), black_box(&programs)).unwrap();
-            allocate_channel_ids(black_box(&mut system));
+            allocate_channel_ids(black_box(&mut system)).unwrap();
             let fiducia = Fiducia { system, programs };
             let mut sdf = lower(black_box(&config), black_box(&fiducia));
             let gen_dir = dir.join("build/gen");

@@ -1464,8 +1464,10 @@ mod tests {
 
     #[test]
     fn irq_await_and_ack() {
+        // eth's channel endpoint (o2d) takes id 0; the IRQ id is declared
+        // separately in the `.fis` (5th arg = 1) — not allocated.
         let (fiducia, env) = project(
-            "ProtectionDomain eth(99, 42);\n\
+            "ProtectionDomain eth(99, 42, 1000, 100000, 1);\n\
              ProtectionDomain dd(30);\n\
              Chan o2d = eth <-> dd;",
             &[(
@@ -1478,7 +1480,7 @@ mod tests {
         );
         let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "eth.c");
-        assert!(c.contains("#define irq_ch 0 /* IRQ channel id */"));
+        assert!(c.contains("#define irq_ch 1 /* IRQ channel id */"));
         assert!(c.contains("if (ch == (microkit_channel)irq_ch)"));
         assert!(c.contains("microkit_irq_ack((microkit_channel)irq_ch);"));
     }

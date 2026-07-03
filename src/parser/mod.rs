@@ -6,7 +6,6 @@
 //!
 //! # Module Organization
 //!
-//! - [`allocator`]: Virtual address and channel ID allocation
 //! - [`ast`]: Abstract Syntax Tree type definitions
 //! - [`channel`]: Channel declaration parser (`Chan`, `Sync Chan`, `Async Chan`)
 //! - [`expr`]: Expression language stubs
@@ -34,7 +33,6 @@
 //! assert_eq!(program.imports.len(), 1);
 //! ```
 
-pub mod allocator;
 pub mod ast;
 pub mod lexer;
 

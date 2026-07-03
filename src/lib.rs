@@ -114,4 +114,4 @@ pub mod platform;
 pub mod uppaal;
 
 pub use emit::sdf::*;
-pub use parser::allocator::{ChannelIdAllocator, SystemVAddrAllocator};
+pub use pass::allocate::{ChannelIdAllocator, SystemVAddrAllocator};

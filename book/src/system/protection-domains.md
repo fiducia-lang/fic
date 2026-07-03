@@ -1,11 +1,12 @@
 # Protection Domain Declarations
 
 ```text
-ProtectionDomainDecl ::= 'ProtectionDomain' ident '(' priority (',' irq)? (',' budget)? (',' period)? ')' ';'
+ProtectionDomainDecl ::= 'ProtectionDomain' ident '(' priority (',' irq)? (',' budget)? (',' period)? (',' irq_id)? ')' ';'
 priority             ::= integer_literal       // 0 ≤ p ≤ 254
 irq                  ::= integer_literal       // 0 ≤ irq ≤ 159
 budget               ::= integer_literal       // microseconds, default 1000
 period               ::= integer_literal       // microseconds, default = budget
+irq_id               ::= integer_literal       // per-PD channel id for the IRQ
 ```
 
 A *protection-domain declaration* introduces one named seL4 Microkit
@@ -30,9 +31,13 @@ Each `ProtectionDomain` listed in a `.fis` system file pairs with one
   `period`.
 - **Period** — optional, microseconds; defaults to whatever `budget` was
   set to. Setting `period > budget` produces a sub-rate scheduling policy.
+- **IRQ id** — optional, the per-PD channel id the IRQ is delivered on
+  (the id space it shares with notification channels). It is *declared*
+  here (or, in future, in a `Fire.toml`), **not** allocated by the
+  compiler; omit it and it stays unset. Only meaningful alongside `irq`.
 
 The trailing fields are positional: to pin only the period, both `irq`
-*and* `budget` must precede it.
+*and* `budget` must precede it (and `irq_id` follows `period`).
 
 ## Validation
 

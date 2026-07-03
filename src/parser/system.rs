@@ -115,10 +115,10 @@ pub struct ProtectionDomainDecl {
     pub priority: u8,
     /// Optional hardware IRQ number.
     pub irq: Option<u16>,
-    /// Per-PD id of the IRQ channel, assigned by the
-    /// [`allocate_channel_ids`](crate::pass::allocate::allocate_channel_ids)
-    /// pass (`None` until then, and always `None` when [`irq`](Self::irq) is).
-    #[serde(skip)]
+    /// Per-PD channel id of the IRQ, when declared. Supplied by the
+    /// declaration (an optional trailing `.fis` argument today, a `Fire.toml`
+    /// field in future) — **not** allocated by the compiler. `None` when the
+    /// `.fis` omits it.
     pub irq_id: Option<u32>,
     /// Scheduling budget in microseconds.
     pub budget: u32,
@@ -242,9 +242,11 @@ fn protection_domain_decl<'i>(
                     .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
                 irq: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u16, _>))).map(Option::flatten),
-                irq_id: "".value(None),
                 budget: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(ProtectionDomainDecl::DEFAULT_BUDGET)),
                 period: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(budget)),
+                // Optional trailing IRQ channel id: declared, not allocated
+                // (a future `Fire.toml` field). `None` when omitted.
+                irq_id: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(Option::flatten),
 
                 _: cut_err((ws, ")", ws, ";", ws))
                     .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),

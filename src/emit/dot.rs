@@ -14,7 +14,7 @@ use std::fmt::Write as FmtWrite;
 use anyhow::{Context, Result};
 
 use crate::parser::ast::{ChannelKind, Fiducia, MappingDecl};
-use crate::utilities::topology::SystemTopology;
+use crate::utils::topology::SystemTopology;
 
 /// Write a Graphviz DOT representation of `fiducia` to `path`.
 #[allow(clippy::too_many_lines)]

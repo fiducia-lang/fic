@@ -1,15 +1,17 @@
 //! Channel/IRQ id allocation pass.
 //!
-//! Runs after [`resolve`](super::resolve) and before [`validate`](super::validate):
-//! names are unambiguous by this point, so every PD and channel gets a stable
-//! per-PD id. The ids are written back into [`System::channel_ids`], completing
-//! the AST — after this pass everything is decided except physical addresses,
-//! which `microkit_tool` chooses at image-generation time.
+//! Runs **last** in the front-end — after [`resolve`](super::resolve),
+//! [`validate`](super::validate) and [`typecheck`](super::typecheck) — so ids
+//! are only handed out for a clean AST (no numbering of channels a check would
+//! reject). The ids are written into [`System::channel_ids`], completing the
+//! AST: after this pass everything is decided except physical addresses, which
+//! `microkit_tool` chooses at image-generation time.
 //!
-//! Both downstream consumers — [`codegen::lower`](crate::codegen::lower) (the
-//! SDF/image path) and the C emitter ([`emit::c`](crate::emit::c)) — read the
-//! allocated ids off the AST rather than re-deriving them, so the two paths can
-//! never disagree.
+//! All three downstream consumers read the allocated ids off the AST rather
+//! than re-deriving them, so they can never disagree:
+//! [`codegen::lower`](crate::codegen::lower) (SDF/image),
+//! [`emit::sdf::lower`](crate::emit::sdf) (SDF IR/XML) and the C emitter
+//! ([`emit::c`](crate::emit::c)).
 
 use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::ast::System;

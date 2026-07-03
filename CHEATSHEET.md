@@ -137,13 +137,13 @@ automatically — no manual deploy step is needed.
 ## User Commands
 
 ```bash
-# Check a project (parse, validate, typecheck, WF2 — no output file)
+# Check a project (parse, resolve, layout, typecheck, WF2 — no output file)
 fic path/to/project/ --check
 
-# Emit the raw parsed AST as JSON (before validation)
+# Emit the raw parsed AST as JSON (before name resolution)
 fic path/to/project/ --emit=rawast
 
-# Emit the validated AST as JSON
+# Emit the resolved AST as JSON (after name resolution, before layout)
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
 

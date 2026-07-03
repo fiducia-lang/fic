@@ -73,13 +73,13 @@ mode = "verifyta"
 #### `fic` — compiler
 
 ```bash
-# Validate a project (parse, validate, WF2 acyclicity check, typecheck — no output file)
-fic path/to/project/
+# Check a project (parse, resolve, layout, typecheck, WF2 — no output file)
+fic path/to/project/ --check
 
-# Emit the raw parsed AST as JSON (before validation)
+# Emit the raw parsed AST as JSON (before name resolution)
 fic path/to/project/ --emit=rawast
 
-# Emit the validated AST as JSON
+# Emit the resolved AST as JSON (after name resolution, before layout)
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
 

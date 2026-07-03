@@ -33,7 +33,7 @@ use std::collections::BTreeMap;
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::ast::{ChannelKind, System};
-use crate::utils::topology::SystemTopology;
+use crate::pass::layout::Layout;
 
 /// Check WF2: the channel dependency graph must be acyclic.
 ///
@@ -46,6 +46,8 @@ use crate::utils::topology::SystemTopology;
 ///
 /// ```
 /// use fic::parser::parse_system;
+/// use fic::parser::ast::Fiducia;
+/// use fic::pass::layout::Layout;
 /// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
@@ -56,13 +58,17 @@ use crate::utils::topology::SystemTopology;
 ///     Chan bc = B --> C;
 /// "#;
 /// let system = parse_system(src).unwrap();
-/// assert!(check_wf2(&system).is_ok());
+/// let fiducia = Fiducia { system, programs: Vec::new() };
+/// let layout = Layout::compute(&fiducia).unwrap();
+/// assert!(check_wf2(&fiducia.system, &layout).is_ok());
 /// ```
 ///
 /// A bidirectional channel produces a 2-cycle and fails:
 ///
 /// ```
 /// use fic::parser::parse_system;
+/// use fic::parser::ast::Fiducia;
+/// use fic::pass::layout::Layout;
 /// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
@@ -71,15 +77,15 @@ use crate::utils::topology::SystemTopology;
 ///     Chan ab = A <-> B;
 /// "#;
 /// let system = parse_system(src).unwrap();
-/// assert!(check_wf2(&system).is_err());
+/// let fiducia = Fiducia { system, programs: Vec::new() };
+/// let layout = Layout::compute(&fiducia).unwrap();
+/// assert!(check_wf2(&fiducia.system, &layout).is_err());
 /// ```
-pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
-    // --- 1. Collect PD names/index and channels in declaration order ---
-    let SystemTopology {
-        pd_names,
-        pd_index,
-        channels,
-    } = SystemTopology::from_system(system);
+pub fn check_wf2(system: &System, layout: &Layout) -> Result<(), Diagnostics> {
+    // --- 1. PD names/index and channels in declaration order (from `Layout`) ---
+    let pd_names = &layout.pd_names;
+    let pd_index = &layout.pd_index;
+    let channels = &layout.channels;
 
     if channels.is_empty() {
         return Ok(());
@@ -96,7 +102,7 @@ pub fn check_wf2(system: &System) -> Result<(), Diagnostics> {
     // between the same PD pair to a single edge, matching the `dependsOn` relation.
     let mut adj: Vec<BTreeMap<usize, &str>> = vec![BTreeMap::new(); n];
 
-    for ch in &channels {
+    for ch in channels.iter() {
         // Skip channels whose PDs weren't declared (validate catches that separately).
         let Some(&a) = pd_index.get(ch.sender.as_str()) else {
             continue;
@@ -220,10 +226,17 @@ fn dfs<'s>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::ast::Fiducia;
     use crate::parser::parse_system;
 
-    fn sys(src: &str) -> System {
-        parse_system(src).expect("parse failed in test")
+    fn wf2(src: &str) -> Result<(), Diagnostics> {
+        let system = parse_system(src).expect("parse failed in test");
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let layout = Layout::compute(&fiducia).expect("layout failed in test");
+        check_wf2(&fiducia.system, &layout)
     }
 
     // --- Passing cases ---
@@ -231,49 +244,51 @@ mod tests {
     #[test]
     fn acyclic_linear() {
         // A --> B --> C: two edges, no cycle.
-        let s = sys(
+        assert!(wf2(
             "ProtectionDomain A(10); ProtectionDomain B(20); ProtectionDomain C(30);
              Chan ab = A --> B; Chan bc = B --> C;",
-        );
-        assert!(check_wf2(&s).is_ok());
+        )
+        .is_ok());
     }
 
     #[test]
     fn single_pd_no_channels() {
-        let s = sys("ProtectionDomain A(10);");
-        assert!(check_wf2(&s).is_ok());
+        assert!(wf2("ProtectionDomain A(10);").is_ok());
     }
 
     #[test]
     fn isolated_pd_with_channels_elsewhere() {
         // D has no channels; the rest form a linear chain.
-        let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);
+        assert!(wf2(
+            "ProtectionDomain A(10); ProtectionDomain B(20);
              ProtectionDomain C(30); ProtectionDomain D(40);
-             Chan ab = A --> B; Chan bc = B --> C;");
-        assert!(check_wf2(&s).is_ok());
+             Chan ab = A --> B; Chan bc = B --> C;"
+        )
+        .is_ok());
     }
 
     #[test]
     fn no_channels() {
-        let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);");
-        assert!(check_wf2(&s).is_ok());
+        assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20);").is_ok());
     }
 
     #[test]
     fn fan_out_acyclic() {
         // A --> B and A --> C: no cycle.
-        let s = sys(
+        assert!(wf2(
             "ProtectionDomain A(10); ProtectionDomain B(20); ProtectionDomain C(30);
              Chan ab = A --> B; Chan ac = A --> C;",
-        );
-        assert!(check_wf2(&s).is_ok());
+        )
+        .is_ok());
     }
 
     #[test]
     fn sync_uni_acyclic() {
-        let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);
-             Sync Chan ab = A --> B;");
-        assert!(check_wf2(&s).is_ok());
+        assert!(wf2(
+            "ProtectionDomain A(10); ProtectionDomain B(20);
+             Sync Chan ab = A --> B;"
+        )
+        .is_ok());
     }
 
     // --- Failing cases ---
@@ -281,53 +296,63 @@ mod tests {
     #[test]
     fn bidir_channel_is_two_cycle() {
         // A <-> B produces edges A→B and B→A — a 2-cycle.
-        let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);
-             Chan ab = A <-> B;");
-        assert!(check_wf2(&s).is_err());
+        assert!(wf2(
+            "ProtectionDomain A(10); ProtectionDomain B(20);
+             Chan ab = A <-> B;"
+        )
+        .is_err());
     }
 
     #[test]
     fn two_async_uni_back_to_back_cycle() {
         // A --> B and B --> A: 2-cycle via two unidirectional channels.
-        let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);
-             Chan ab = A --> B; Chan ba = B --> A;");
-        assert!(check_wf2(&s).is_err());
+        assert!(wf2(
+            "ProtectionDomain A(10); ProtectionDomain B(20);
+             Chan ab = A --> B; Chan ba = B --> A;"
+        )
+        .is_err());
     }
 
     #[test]
     fn three_pd_cycle() {
         // A --> B --> C --> A.
-        let s = sys(
+        assert!(wf2(
             "ProtectionDomain A(10); ProtectionDomain B(20); ProtectionDomain C(30);
              Chan ab = A --> B; Chan bc = B --> C; Chan ca = C --> A;",
-        );
-        assert!(check_wf2(&s).is_err());
+        )
+        .is_err());
     }
 
     #[test]
     fn mixed_sync_async_cycle() {
         // One async A --> B and one sync B --> A: 2-cycle mixing channel kinds.
         // Mirrors the worked example in the Lean mechanisation (WellTyped.lean §Wf2 doc).
-        let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);
+        assert!(wf2(
+            "ProtectionDomain A(10); ProtectionDomain B(20);
              Chan async_ab = A --> B;
-             Sync Chan sync_ba = B --> A;");
-        assert!(check_wf2(&s).is_err());
+             Sync Chan sync_ba = B --> A;"
+        )
+        .is_err());
     }
 
     #[test]
     fn multiple_channels_same_pair_still_one_edge() {
         // Two channels in the same direction between A and B are a single dependency edge.
         // A --> B twice: B still depends on A once; no cycle.
-        let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);
-             Chan c1 = A --> B; Chan c2 = A --> B;");
-        assert!(check_wf2(&s).is_ok());
+        assert!(wf2(
+            "ProtectionDomain A(10); ProtectionDomain B(20);
+             Chan c1 = A --> B; Chan c2 = A --> B;"
+        )
+        .is_ok());
     }
 
     #[test]
     fn error_message_names_pds_and_channel() {
-        let s = sys("ProtectionDomain A(10); ProtectionDomain B(20);
-             Chan my_chan = A <-> B;");
-        let err = check_wf2(&s).unwrap_err();
+        let err = wf2(
+            "ProtectionDomain A(10); ProtectionDomain B(20);
+             Chan my_chan = A <-> B;",
+        )
+        .unwrap_err();
         let msg = format!("{err}");
         assert!(msg.contains("A"), "expected PD 'A' in message: {msg}");
         assert!(msg.contains("B"), "expected PD 'B' in message: {msg}");

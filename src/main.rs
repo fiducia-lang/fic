@@ -18,6 +18,7 @@ use fic::emit::xml::write_system_xml;
 use fic::parser::ast::{Import, System};
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
 use fic::pass::data::{check_data, DataEnv};
+use fic::pass::layout::Layout;
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::validate::validate;
@@ -277,9 +278,9 @@ fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> Vec<
 }
 
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
-fn maybe_check_wf2(system: &System, skip: bool) -> Result<()> {
+fn maybe_check_wf2(system: &System, layout: &Layout, skip: bool) -> Result<()> {
     if !skip {
-        check_wf2(system)?;
+        check_wf2(system, layout)?;
         eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
     }
     Ok(())
@@ -310,7 +311,8 @@ fn main() -> Result<()> {
     // --check: front-end only, no artifact.
     if cli.check {
         let (fiducia, _) = compile(input)?;
-        maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
+        let layout = Layout::compute(&fiducia)?;
+        maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
         return Ok(());
     }
 
@@ -332,7 +334,8 @@ fn main() -> Result<()> {
         }
         Some("sdf") => {
             let (fiducia, _) = compile(input)?;
-            maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
+            let layout = Layout::compute(&fiducia)?;
+            maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_sdf(&fiducia);
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
@@ -341,8 +344,9 @@ fn main() -> Result<()> {
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             let (fiducia, _) = compile(input)?;
+            let layout = Layout::compute(&fiducia)?;
             let out = output_path(input, "dot", cli.output.as_ref());
-            write_dot(&fiducia, out.to_str().context("invalid output path")?)?;
+            write_dot(&fiducia, &layout, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
@@ -378,7 +382,8 @@ fn main() -> Result<()> {
             let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
             let (fiducia, data_env) = compile(input)?;
-            maybe_check_wf2(&fiducia.system, cli.allow_wf2_cycles)?;
+            let layout = Layout::compute(&fiducia)?;
+            maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
             let out = output_path(input, "img", cli.output.as_ref());
 
             let mut system = lower(&config, &fiducia);

@@ -14,11 +14,11 @@ use std::fmt::Write as FmtWrite;
 use anyhow::{Context, Result};
 
 use crate::parser::ast::{ChannelKind, Fiducia, MappingDecl};
-use crate::utils::topology::SystemTopology;
+use crate::pass::layout::Layout;
 
 /// Write a Graphviz DOT representation of `fiducia` to `path`.
 #[allow(clippy::too_many_lines)]
-pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
+pub fn write_dot(fiducia: &Fiducia, layout: &Layout, path: &str) -> Result<()> {
     let mut out = String::new();
 
     // Build a map of pd_name -> mappings for easy lookup
@@ -48,10 +48,9 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
     writeln!(out, "    edge  [fontname=\"Helvetica\", fontsize=9];")?;
     writeln!(out)?;
 
-    // Collect PD names for rank alignment, and channels for the edge loop below.
-    let SystemTopology {
-        pd_names, channels, ..
-    } = SystemTopology::from_system(&fiducia.system);
+    // PD names for rank alignment, and channels for the edge loop below.
+    let pd_names = &layout.pd_names;
+    let channels = &layout.channels;
 
     // Protection domain nodes — HTML table showing virtual address space layout
     writeln!(out, "    // Protection Domains (virtual address space)")?;
@@ -181,7 +180,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
 
     // Channel edges — solid, between PD nodes, direction from ChannelKind
     writeln!(out, "    // Channels")?;
-    for ch in &channels {
+    for ch in channels.iter() {
         let (dir, suffix) = match ch.kind {
             ChannelKind::AsyncBi => ("both", ""),
             ChannelKind::AsyncUni => ("forward", ""),
@@ -255,10 +254,11 @@ mod tests {
             system,
             programs: Vec::new(),
         };
+        let layout = Layout::compute(&fiducia).unwrap();
         let path = std::env::temp_dir().join("fic_dot_test_write_dot_renders_pds.dot");
         let path_str = path.to_str().unwrap();
 
-        write_dot(&fiducia, path_str).unwrap();
+        write_dot(&fiducia, &layout, path_str).unwrap();
         let out = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
 

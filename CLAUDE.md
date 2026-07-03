@@ -70,7 +70,6 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `parser/` | winnow 0.7 parsers for `.fis` and `.fi` files |
 | `parser/mod.rs` | Re-exports; public API for the parser subsystem |
 | `parser/ast.rs` | AST: `System`, `Program`, `Fiducia` |
-| `parser/allocator.rs` | `VAddrAllocator`, `ChannelIdAllocator` |
 | `parser/channel.rs` | Channel declaration parser (`Chan`, `Sync Chan`, `Async Chan`) |
 | `parser/expr.rs` | Expression grammar: literals, arithmetic/bitwise ops, calls; guards are full `Expr` |
 | `parser/infoflow.rs` | `SecurityLabel` (High/Low) |
@@ -78,9 +77,10 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `parser/program.rs` | Grammar for `.fi` files |
 | `parser/system.rs` | Grammar for `.fis` files |
 | `parser/types.rs` | `Address`, `PageSize`, `Permission`, language types |
+| `utils/allocate.rs` | `VAddrAllocator`, `ChannelIdAllocator` — crate-private primitives driven by `pass/layout.rs` |
 | `pass/data.rs` | Data layer: `.fis` structs/consts → `fic_types.h`; `sizeof`, struct sizing, const folding |
-| `pass/resolve.rs` | Name resolution — identifier clash detection |
-| `pass/validate.rs` | Cross-ref checks, vaddr alignment/overlap, auto-allocation |
+| `pass/resolve.rs` | Name resolution — identifier clash detection, all reference-existence checks (channel/system-composition PD refs, mapping MR refs) |
+| `pass/layout.rs` | `Layout` — lowering-time channel/IRQ id allocation + mapping vaddr resolution (alignment/allocation/overlap), replacing `SystemTopology` (#151) |
 | `pass/typecheck.rs` | Information-flow: no High→Low leaks via channels |
 | `pass/welltyped.rs` | WF2 acyclicity check on channel dependency graph |
 | `codegen.rs` | AST → `microkit_tool::SystemDescription` (drives `--emit=img`) |

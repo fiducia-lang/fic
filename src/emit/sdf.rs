@@ -4,9 +4,9 @@
 //! XML schema. The [lowering pass](lower) converts a parsed [`Fiducia`](crate::parser::Fiducia)
 //! into this IR; the [XML writer](crate::emit::xml) serializes it to SDF XML (`--emit=sdf`).
 
-use crate::parser::allocator::ChannelIdAllocator;
 use crate::parser::types::{PageSize, Permission};
 use crate::parser::{ChannelDecl, ChannelKind, Fiducia};
+use crate::utils::allocate::ChannelIdAllocator;
 use serde::{Deserialize, Serialize};
 
 /// IRQ trigger type (edge-triggered or level-triggered).

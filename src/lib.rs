@@ -115,4 +115,3 @@ pub mod uppaal;
 mod utils;
 
 pub use emit::sdf::*;
-pub use parser::allocator::{ChannelIdAllocator, SystemVAddrAllocator};

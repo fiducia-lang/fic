@@ -34,7 +34,6 @@
 //! assert_eq!(program.imports.len(), 1);
 //! ```
 
-pub mod allocator;
 pub mod ast;
 pub mod lexer;
 

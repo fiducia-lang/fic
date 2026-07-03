@@ -34,7 +34,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::parser::allocator::ChannelIdAllocator;
+use crate::utils::allocate::ChannelIdAllocator;
 use crate::parser::{
     ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,

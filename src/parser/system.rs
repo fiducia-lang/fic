@@ -38,7 +38,7 @@ use super::types::{Address, PageSize};
 
 use winnow::ascii::dec_uint;
 
-use super::allocator::{compute_channel_ids, ChannelIds};
+use super::allocator::ChannelIds;
 use super::ast::{ChannelDecl, DataDecl, System};
 use super::lexer::{hex, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 use super::parse_data;
@@ -378,10 +378,9 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
     }
 
     if errors.is_empty() {
-        // Allocate channel/IRQ ids once, now that every PD and channel is
-        // parsed. Downstream stages (codegen::lower, emit::c) read these off
-        // the AST instead of re-deriving them — a single source of truth.
-        sys.channel_ids = compute_channel_ids(&sys);
+        // Channel/IRQ ids are left empty here: they're allocated once the AST
+        // is clean, by the `pass::allocate::allocate_channel_ids` pass that
+        // runs after resolve/validate/typecheck.
         Ok(sys)
     } else {
         Err(errors)

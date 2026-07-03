@@ -3,6 +3,7 @@ use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image};
 use fic::emit::c::generate as generate_c;
 use fic::parser::{parse_program, parse_system, Fiducia, PdProgram};
+use fic::pass::allocate::allocate_channel_ids;
 use fic::pass::data::check_data;
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
@@ -287,11 +288,12 @@ fn bench_checkpoint_img(c: &mut Criterion) {
     let report = dir.join("build/report.txt");
 
     let (_, peak) = measure_memory(|| {
-        let (system, mut programs) = parse_project();
+        let (mut system, mut programs) = parse_project();
         let env = check_data(&system).unwrap();
         resolve(&programs).unwrap();
         validate(&system, &mut programs).unwrap();
         typecheck(&system, &programs).unwrap();
+        allocate_channel_ids(&mut system);
         let fiducia = Fiducia { system, programs };
         let mut sdf = lower(&config, &fiducia);
         let gen_dir = dir.join("build/gen");
@@ -329,11 +331,12 @@ fn bench_checkpoint_img(c: &mut Criterion) {
 
     c.bench_function("checkpoint: img (datadiode)", |b| {
         b.iter(|| {
-            let (system, mut programs) = parse_project();
+            let (mut system, mut programs) = parse_project();
             let env = check_data(black_box(&system)).unwrap();
             resolve(black_box(&programs)).unwrap();
             validate(black_box(&system), black_box(&mut programs)).unwrap();
             typecheck(black_box(&system), black_box(&programs)).unwrap();
+            allocate_channel_ids(black_box(&mut system));
             let fiducia = Fiducia { system, programs };
             let mut sdf = lower(black_box(&config), black_box(&fiducia));
             let gen_dir = dir.join("build/gen");

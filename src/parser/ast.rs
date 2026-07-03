@@ -50,8 +50,9 @@ pub struct System {
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
-    /// Per-PD channel/IRQ ids, allocated once when the system is parsed
-    /// (see [`compute_channel_ids`](super::allocator::compute_channel_ids)).
+    /// Per-PD channel/IRQ ids, filled by the
+    /// [`allocate_channel_ids`](crate::pass::allocate::allocate_channel_ids)
+    /// pass once the AST is clean (empty until then).
     ///
     /// This is the single source of truth for id numbering: both
     /// [`codegen::lower`](crate::codegen::lower) (SDF/image path) and the C

@@ -17,6 +17,7 @@ use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
 use fic::parser::ast::{Import, System};
 use fic::parser::{format_errors, parse_program, parse_system, Fiducia, PdProgram};
+use fic::pass::allocate::allocate_channel_ids;
 use fic::pass::data::{check_data, DataEnv};
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
@@ -219,6 +220,12 @@ fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
 
     typecheck(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Type-checked information flow");
+
+    // The AST is clean; allocate channel/IRQ ids last so no ids are handed
+    // out for a system that failed resolve/validate/typecheck. After this the
+    // AST is fully decided except physical addresses (chosen by microkit_tool).
+    allocate_channel_ids(&mut fiducia.system);
+    eprintln!("  \u{2713} Allocated channel ids");
 
     Ok((fiducia, data_env))
 }

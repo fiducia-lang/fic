@@ -4,13 +4,15 @@
 //! # Example
 //!
 //! ```
-//! let system = fic::parser::parse_system(r#"
+//! let mut system = fic::parser::parse_system(r#"
 //!     MemoryRegion buf(0x1000);
 //!     ProtectionDomain pd1(100);
 //!     ProtectionDomain pd2(200);
 //!     Chan ch = pd1 <-> pd2;
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
+//! // Channel/IRQ ids are assigned by the allocate pass on the clean AST.
+//! fic::pass::allocate::allocate_channel_ids(&mut system);
 //! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
 //!
 //! let sdk_env = std::env::var("MICROKIT_SDK");
@@ -308,6 +310,7 @@ mod tests {
     use super::*;
     use crate::parser::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
+    use crate::pass::allocate::allocate_channel_ids;
     use crate::pass::validate::validate;
 
     fn config() -> Config {
@@ -370,12 +373,13 @@ mod tests {
 
     #[test]
     fn test_lower_irq_pd_has_no_irq_ch_setvar() {
-        // Microkit SDK >=2.x patches the `microkit_irqs` bitmask itself and
-        // has no `irq_ch` ELF symbol to patch (#106 bug 2); the id is baked
-        // into the generated C as a compile-time constant instead
+        // No `irq_ch` setvar (#106 bug 2): the `irq_ch` symbol was a
+        // fic-specific convention absent from real PD ELFs, so the id is
+        // baked into the generated C as a compile-time constant instead
         // (`emit::c::loader_symbols`).
         let config = config();
-        let system = parse_system("ProtectionDomain pd1(100, 32);").unwrap();
+        let mut system = parse_system("ProtectionDomain pd1(100, 32);").unwrap();
+        allocate_channel_ids(&mut system);
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
@@ -389,10 +393,11 @@ mod tests {
     #[test]
     fn test_lower_channel() {
         let config = config();
-        let system = parse_system(
+        let mut system = parse_system(
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nChan ch1 = pd1 <-> pd2;",
         )
         .unwrap();
+        allocate_channel_ids(&mut system);
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
@@ -415,10 +420,11 @@ mod tests {
     #[test]
     fn test_lower_sync_channel() {
         let config = config();
-        let system = parse_system(
+        let mut system = parse_system(
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nSync Chan ch1 = pd1 --> pd2;",
         )
         .unwrap();
+        allocate_channel_ids(&mut system);
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),

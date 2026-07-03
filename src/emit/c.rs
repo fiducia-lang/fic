@@ -1241,8 +1241,11 @@ mod tests {
 
     /// Build a Fiducia + DataEnv from inline sources.
     fn project(fis: &str, programs: &[(&str, &str)]) -> (Fiducia, DataEnv) {
-        let system = parse_system(fis).expect("fis parses");
+        let mut system = parse_system(fis).expect("fis parses");
         let env = check_data(&system).expect("data layer checks");
+        // Emitters consume a complete AST; channel ids are assigned by the
+        // allocate pass (in the real pipeline it runs after validate).
+        crate::pass::allocate::allocate_channel_ids(&mut system);
         let programs = programs
             .iter()
             .map(|(pd, src)| PdProgram {

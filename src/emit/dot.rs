@@ -14,6 +14,7 @@ use std::fmt::Write as FmtWrite;
 use anyhow::{Context, Result};
 
 use crate::parser::ast::{ChannelKind, Fiducia, MappingDecl};
+use crate::utilities::topology::SystemTopology;
 
 /// Write a Graphviz DOT representation of `fiducia` to `path`.
 #[allow(clippy::too_many_lines)]
@@ -47,13 +48,10 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
     writeln!(out, "    edge  [fontname=\"Helvetica\", fontsize=9];")?;
     writeln!(out)?;
 
-    // Collect PD names for rank alignment
-    let pd_names: Vec<&str> = fiducia
-        .system
-        .protection_domains
-        .iter()
-        .map(|pd| pd.name.as_str())
-        .collect();
+    // Collect PD names for rank alignment, and channels for the edge loop below.
+    let SystemTopology {
+        pd_names, channels, ..
+    } = SystemTopology::from_system(&fiducia.system);
 
     // Protection domain nodes — HTML table showing virtual address space layout
     writeln!(out, "    // Protection Domains (virtual address space)")?;
@@ -183,7 +181,7 @@ pub fn write_dot(fiducia: &Fiducia, path: &str) -> Result<()> {
 
     // Channel edges — solid, between PD nodes, direction from ChannelKind
     writeln!(out, "    // Channels")?;
-    for ch in &fiducia.system.channels {
+    for ch in &channels {
         let (dir, suffix) = match ch.kind {
             ChannelKind::AsyncBi => ("both", ""),
             ChannelKind::AsyncUni => ("forward", ""),
@@ -237,5 +235,35 @@ fn fmt_bytes(n: u64) -> String {
         format!("{:.1} KB", n as f64 / 1024.0)
     } else {
         format!("{n} B")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse_system;
+
+    #[test]
+    fn write_dot_renders_pds_and_channel_edges() {
+        let system = parse_system(
+            "ProtectionDomain a(10);\n\
+             ProtectionDomain b(20);\n\
+             Chan ch1 = a <-> b;",
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let path = std::env::temp_dir().join("fic_dot_test_write_dot_renders_pds.dot");
+        let path_str = path.to_str().unwrap();
+
+        write_dot(&fiducia, path_str).unwrap();
+        let out = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        assert!(out.contains("\"a\""));
+        assert!(out.contains("\"b\""));
+        assert!(out.contains("\"a\" -> \"b\" [xlabel=\"ch1\""));
     }
 }

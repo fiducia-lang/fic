@@ -44,8 +44,8 @@ struct Cli {
         value_name = "FORMAT",
         help = "FORMAT: rawast | ast | c | sdf | dot | xta (see --help for details)",
         long_help = "FORMAT:\n\n  \
-            rawast  parsed AST as JSON (before validation)\n  \
-            ast     validated AST as JSON\n  \
+            rawast  parsed AST as JSON (before name resolution)\n  \
+            ast     resolved AST as JSON (after name resolution)\n  \
             c       generated C state machines, one per protection domain\n            \
                     (default: <project>/build/gen/; -o overrides the directory)\n  \
             sdf     SDF IR as XML — debug bridge for Microkit developers\n            \
@@ -59,7 +59,7 @@ struct Cli {
     )]
     emit: Option<String>,
 
-    /// Run the front-end only (parse, resolve, validate, typecheck, WF2)
+    /// Run the front-end only (parse, resolve, layout, typecheck, WF2)
     /// without producing any artifact
     #[arg(long, conflicts_with = "emit")]
     check: bool,
@@ -190,23 +190,18 @@ fn parse(dir: &Path) -> Result<Fiducia> {
     Ok(Fiducia { system, programs })
 }
 
-/// Full compilation pipeline: parse → resolve → layout → typecheck.
+/// Build the fully resolved AST: parse → check data layer → resolve names.
 ///
-/// WF2 (acyclicity) is **not** run here because some emit paths (e.g.
-/// `--emit=xta`) intentionally operate on cyclic systems for formal
-/// verification purposes. Call [`check_wf2`] explicitly in emit paths that
-/// target the Microkit runtime.
+/// Stops right before layout — this is exactly what `--emit=ast` dumps.
+/// Layout and typecheck are separate, composable steps: callers that need
+/// them (most emit targets) call [`Layout::compute`] and [`typecheck`]
+/// explicitly afterward, in that order (layout is cheap structural
+/// bookkeeping; typecheck is the expensive semantic pass, so resource
+/// exhaustion/overlap errors surface before paying for it).
 ///
-/// Layout (channel/IRQ id + mapping vaddr resolution) is computed here only
-/// to surface its diagnostics (exhaustion, misalignment, overlap) uniformly
-/// for every target — callers that need the resolved values themselves
-/// (`sdf`/`dot`/image) compute their own [`Layout`] again right after this
-/// returns, since it borrows from the [`Fiducia`] this function returns and
-/// so can't be returned alongside it.
-///
-/// Returns the validated [`Fiducia`] and the resolved data-layer [`DataEnv`]
+/// Returns the resolved [`Fiducia`] and the resolved data-layer [`DataEnv`]
 /// (the C backend needs the struct sizes / const values).
-fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
+fn ast(dir: &Path) -> Result<(Fiducia, DataEnv)> {
     let fiducia = parse(dir)?;
 
     let data_env = check_data(&fiducia.system)?;
@@ -220,12 +215,6 @@ fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
 
     resolve(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Resolved names");
-
-    Layout::compute(&fiducia)?;
-    eprintln!("  \u{2713} Resolved channel/IRQ ids and mapping vaddrs");
-
-    typecheck(&fiducia.system, &fiducia.programs)?;
-    eprintln!("  \u{2713} Type-checked information flow");
 
     Ok((fiducia, data_env))
 }
@@ -292,6 +281,20 @@ fn maybe_check_wf2(system: &System, layout: &Layout, skip: bool) -> Result<()> {
     Ok(())
 }
 
+/// Resolve channel/IRQ ids and mapping vaddrs, printing the standard message.
+fn compute_layout(fiducia: &Fiducia) -> Result<Layout<'_>> {
+    let layout = Layout::compute(fiducia)?;
+    eprintln!("  \u{2713} Resolved channel/IRQ ids and mapping vaddrs");
+    Ok(layout)
+}
+
+/// Type-check information flow, printing the standard message.
+fn run_typecheck(fiducia: &Fiducia) -> Result<()> {
+    typecheck(&fiducia.system, &fiducia.programs)?;
+    eprintln!("  \u{2713} Type-checked information flow");
+    Ok(())
+}
+
 #[allow(clippy::too_many_lines)]
 fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -316,8 +319,9 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let (fiducia, _) = compile(input)?;
-        let layout = Layout::compute(&fiducia)?;
+        let (fiducia, _) = ast(input)?;
+        let layout = compute_layout(&fiducia)?;
+        run_typecheck(&fiducia)?;
         maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
         return Ok(());
     }
@@ -330,19 +334,20 @@ fn main() -> Result<()> {
         }
         Some("ast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            // Only `resolve` runs (reference/duplicate checks) — no layout, so the
-            // dumped AST shows exactly the vaddrs the user wrote, nothing derived.
-            let fiducia = parse(input)?;
-            resolve(&fiducia.system, &fiducia.programs)?;
+            // Stops at `ast()` — no layout, so the dumped AST shows exactly the
+            // vaddrs the user wrote, nothing derived.
+            let (fiducia, _) = ast(input)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("c") => {
-            let (fiducia, data_env) = compile(input)?;
+            let (fiducia, data_env) = ast(input)?;
+            run_typecheck(&fiducia)?;
             write_generated_c(input, &fiducia, &data_env, cli.output.as_ref())?;
         }
         Some("sdf") => {
-            let (fiducia, _) = compile(input)?;
-            let layout = Layout::compute(&fiducia)?;
+            let (fiducia, _) = ast(input)?;
+            let layout = compute_layout(&fiducia)?;
+            run_typecheck(&fiducia)?;
             maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
             let ir = lower_sdf(&fiducia, &layout);
@@ -351,8 +356,9 @@ fn main() -> Result<()> {
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, _) = compile(input)?;
-            let layout = Layout::compute(&fiducia)?;
+            let (fiducia, _) = ast(input)?;
+            let layout = compute_layout(&fiducia)?;
+            run_typecheck(&fiducia)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(
                 &fiducia,
@@ -362,7 +368,8 @@ fn main() -> Result<()> {
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let (fiducia, _) = compile(input)?;
+            let (fiducia, _) = ast(input)?;
+            run_typecheck(&fiducia)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
@@ -393,8 +400,9 @@ fn main() -> Result<()> {
 
             let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
-            let (fiducia, data_env) = compile(input)?;
-            let layout = Layout::compute(&fiducia)?;
+            let (fiducia, data_env) = ast(input)?;
+            let layout = compute_layout(&fiducia)?;
+            run_typecheck(&fiducia)?;
             maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
             let out = output_path(input, "img", cli.output.as_ref());
 

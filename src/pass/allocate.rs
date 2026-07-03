@@ -467,21 +467,26 @@ mod tests {
 
     #[test]
     fn declared_irq_id_is_reserved_so_channels_skip_it() {
-        // pd1 declares IRQ id 0 (5th arg); its channel endpoint must skip it
-        // and take id 1 — no collision between the IRQ id and a channel id.
-        let system = allocated(
-            "ProtectionDomain pd1(100, 32, 1000, 100000, 0);\n\
+        // pd1's IRQ id (0) is supplied by the declaration (future toml; set
+        // directly here). Its channel endpoint must skip it and take id 1 —
+        // no collision between the IRQ id and a channel id.
+        let mut system = parse_system(
+            "ProtectionDomain pd1(100, 32);\n\
              ProtectionDomain pd2(200);\n\
              Chan ch1 = pd1 <-> pd2;",
-        );
-        assert_eq!(system.protection_domains[0].irq_id, Some(0));
+        )
+        .unwrap();
+        system.protection_domains[0].irq_id = Some(0);
+        allocate_channel_ids(&mut system).unwrap();
+
         assert_eq!(system.channels[0].sender.id, Some(1)); // skipped 0
         assert_eq!(system.channels[0].receiver.id, Some(0)); // pd2 unaffected
     }
 
     #[test]
     fn irq_id_out_of_range_is_rejected() {
-        let mut system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000, 63);").unwrap();
+        let mut system = parse_system("ProtectionDomain pd1(100, 32);").unwrap();
+        system.protection_domains[0].irq_id = Some(63);
         let err = allocate_channel_ids(&mut system).unwrap_err();
         assert!(err.0[0].message().contains("IRQ id 63"));
     }

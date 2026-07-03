@@ -1464,10 +1464,11 @@ mod tests {
 
     #[test]
     fn irq_await_and_ack() {
-        // eth's channel endpoint (o2d) takes id 0; the IRQ id is declared
-        // separately in the `.fis` (5th arg = 1) — not allocated.
-        let (fiducia, env) = project(
-            "ProtectionDomain eth(99, 42, 1000, 100000, 1);\n\
+        // eth's channel endpoint (o2d) takes id 0; the IRQ id is supplied by
+        // the declaration (future toml) — here set directly to 1, distinct
+        // from the channel id.
+        let (mut fiducia, env) = project(
+            "ProtectionDomain eth(99, 42);\n\
              ProtectionDomain dd(30);\n\
              Chan o2d = eth <-> dd;",
             &[(
@@ -1478,6 +1479,7 @@ mod tests {
                  proc Notified() { irq?42 -> o2d!1 -> irq!42 -> Notified(); }",
             )],
         );
+        fiducia.system.protection_domains[0].irq_id = Some(1);
         let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "eth.c");
         assert!(c.contains("#define irq_ch 1 /* IRQ channel id */"));

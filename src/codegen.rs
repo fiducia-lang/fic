@@ -366,11 +366,12 @@ mod tests {
         // No `irq_ch` setvar (#106 bug 2): the `irq_ch` symbol was a
         // fic-specific convention absent from real PD ELFs, so the id is
         // baked into the generated C as a compile-time constant instead
-        // (`emit::c::loader_symbols`). The IRQ id (0) is declared in the
-        // `.fis` (5th arg) — not allocated by the compiler.
+        // (`emit::c::loader_symbols`). The IRQ id is supplied by the
+        // declaration (future toml) — not allocated; here we set it directly.
         let config = config();
-        let mut system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000, 0);").unwrap();
+        let mut system = parse_system("ProtectionDomain pd1(100, 32);").unwrap();
         allocate_channel_ids(&mut system).unwrap();
+        system.protection_domains[0].irq_id = Some(0);
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),

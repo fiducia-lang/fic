@@ -6,7 +6,7 @@
 
 use crate::parser::types::{PageSize, Permission};
 use crate::parser::{ChannelDecl, ChannelKind, Fiducia};
-use crate::utils::allocate::ChannelIdAllocator;
+use crate::pass::layout::Layout;
 use serde::{Deserialize, Serialize};
 
 /// IRQ trigger type (edge-triggered or level-triggered).
@@ -286,14 +286,14 @@ mod tests {
     }
 }
 
-/// Lower a parsed [`Fiducia`] to the [`SDF`] IR.
+/// Lower a parsed [`Fiducia`] to the [`SDF`] IR, using ids/vaddrs already
+/// resolved by [`Layout::compute`].
 ///
 /// Config-free — does not require `MICROKIT_SDK`. The result can be
 /// serialised to SDF XML via [`crate::emit::xml::write_system_xml`]
 /// or inspected with `--emit=sdf`.
-pub fn lower(fiducia: &Fiducia) -> SDF {
+pub fn lower(fiducia: &Fiducia, layout: &Layout) -> SDF {
     let mut sdf = SDF::new();
-    let mut channel_id_allocator = ChannelIdAllocator::new();
 
     for mr in &fiducia.system.memory_regions {
         let page_count = mr.size.value() / mr.page_size.value();
@@ -313,20 +313,17 @@ pub fn lower(fiducia: &Fiducia) -> SDF {
             pd.budget,
             pd.period,
         );
-        if let Some(irq) = pd.irq {
-            let id = channel_id_allocator.allocate_for_pd(&pd.name);
-            if let Some(id) = id {
-                sdf_pd.irqs.push(Irq {
-                    irq: u32::from(irq),
-                    id,
-                    trigger: IrqTrigger::Level,
-                });
-            }
+        if let (Some(irq), Some(&id)) = (pd.irq, layout.irq_ids.get(pd.name.as_str())) {
+            sdf_pd.irqs.push(Irq {
+                irq: u32::from(irq),
+                id,
+                trigger: IrqTrigger::Level,
+            });
         }
         sdf.protection_domains.push(sdf_pd);
     }
-    for ch in &fiducia.system.channels {
-        lower_channel(&mut sdf, &mut channel_id_allocator, ch);
+    for (ch, &(id_a, id_b)) in fiducia.system.channels.iter().zip(&layout.channel_ids) {
+        lower_channel(&mut sdf, ch, id_a, id_b);
     }
     for program in &fiducia.programs {
         let pd = sdf
@@ -335,10 +332,13 @@ pub fn lower(fiducia: &Fiducia) -> SDF {
             .find(|p| p.name == program.pd_name);
         if let Some(pd) = pd {
             for mapping in &program.program.mappings {
-                if let Some(vaddr) = mapping.vaddr {
+                if let Some(&vaddr) = layout
+                    .mapping_vaddrs
+                    .get(&(program.pd_name.as_str(), mapping.name.as_str()))
+                {
                     pd.maps.push(Mapping {
                         mr: mapping.mem_region.clone(),
-                        vaddr: vaddr.value(),
+                        vaddr,
                         perms: mapping.perms,
                         cached: mapping.cached,
                     });
@@ -349,22 +349,18 @@ pub fn lower(fiducia: &Fiducia) -> SDF {
     sdf
 }
 
-fn lower_channel(sdf: &mut SDF, allocator: &mut ChannelIdAllocator, ch: &ChannelDecl) {
-    if let Some(id_a) = allocator.allocate_for_pd(&ch.sender) {
-        if let Some(id_b) = allocator.allocate_for_pd(&ch.receiver) {
-            let is_sync = matches!(ch.kind, ChannelKind::SyncUni);
-            sdf.channels.push(Channel {
-                end_a: ChannelEnd {
-                    pd: ch.sender.clone(),
-                    id: id_a,
-                    pp: is_sync,
-                },
-                end_b: ChannelEnd {
-                    pd: ch.receiver.clone(),
-                    id: id_b,
-                    pp: is_sync,
-                },
-            });
-        }
-    }
+fn lower_channel(sdf: &mut SDF, ch: &ChannelDecl, id_a: u32, id_b: u32) {
+    let is_sync = matches!(ch.kind, ChannelKind::SyncUni);
+    sdf.channels.push(Channel {
+        end_a: ChannelEnd {
+            pd: ch.sender.clone(),
+            id: id_a,
+            pp: is_sync,
+        },
+        end_b: ChannelEnd {
+            pd: ch.receiver.clone(),
+            id: id_b,
+            pp: is_sync,
+        },
+    });
 }

@@ -32,8 +32,8 @@ fn test_project_compile() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("Parsed"), "Missing parse stage message");
     assert!(
-        stderr.contains("Validated"),
-        "Missing validate stage message"
+        stderr.contains("Resolved channel/IRQ ids and mapping vaddrs"),
+        "Missing layout stage message"
     );
     assert!(
         stderr.contains("Type-checked"),
@@ -144,7 +144,7 @@ fn test_emit_ast_json() {
 }
 
 /// Integration test: image generation (fic's default mode) runs the full
-/// pipeline — parse → validate → typecheck → WF2 → lower → C compile → pack.
+/// pipeline — parse → resolve → layout → typecheck → WF2 → lower → C compile → pack.
 ///
 /// Marked `#[ignore]` because image generation invokes the AArch64
 /// cross-compiler via the `GCC` / `LD` env vars (see CONTRIBUTING.md);

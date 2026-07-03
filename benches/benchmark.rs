@@ -4,9 +4,9 @@ use fic::compile::{compile_c_file, generate_image};
 use fic::emit::c::generate as generate_c;
 use fic::parser::{parse_program, parse_system, Fiducia, PdProgram};
 use fic::pass::data::check_data;
+use fic::pass::layout::Layout as FicLayout;
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
-use fic::pass::validate::validate;
 use fic::uppaal::emit as emit_uppaal;
 use microkit_tool::sel4::Config;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -172,7 +172,7 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         check_data(&system).unwrap();
-        resolve(&programs).unwrap();
+        resolve(&system, &programs).unwrap();
     });
     println!(
         "checkpoint resolve    peak heap: {peak} bytes ({:.1} KB)",
@@ -183,19 +183,18 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             check_data(black_box(&system)).unwrap();
-            resolve(black_box(&programs)).unwrap();
+            resolve(black_box(&system), black_box(&programs)).unwrap();
         });
     });
 }
 
-/// Pipeline checkpoint: parse + check_data + resolve + validate
-/// (equivalent to --emit=ast).
+/// Pipeline checkpoint: parse + check_data + resolve (equivalent to
+/// `--emit=ast`; stops before layout, so no derived ids/vaddrs).
 fn bench_checkpoint_ast(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
-        let (system, mut programs) = parse_project();
+        let (system, programs) = parse_project();
         check_data(&system).unwrap();
-        resolve(&programs).unwrap();
-        validate(&system, &mut programs).unwrap();
+        resolve(&system, &programs).unwrap();
     });
     println!(
         "checkpoint ast        peak heap: {peak} bytes ({:.1} KB)",
@@ -204,23 +203,49 @@ fn bench_checkpoint_ast(c: &mut Criterion) {
 
     c.bench_function("checkpoint: ast (datadiode)", |b| {
         b.iter(|| {
-            let (system, mut programs) = parse_project();
+            let (system, programs) = parse_project();
             check_data(black_box(&system)).unwrap();
-            resolve(black_box(&programs)).unwrap();
-            validate(black_box(&system), black_box(&mut programs)).unwrap();
+            resolve(black_box(&system), black_box(&programs)).unwrap();
         });
     });
 }
 
-/// Pipeline checkpoint: parse + check_data + resolve + validate + typecheck
+/// Pipeline checkpoint: parse + check_data + resolve + layout (channel/IRQ
+/// id allocation + mapping vaddr resolution).
+fn bench_checkpoint_layout(c: &mut Criterion) {
+    let (_, peak) = measure_memory(|| {
+        let (system, programs) = parse_project();
+        check_data(&system).unwrap();
+        resolve(&system, &programs).unwrap();
+        let fiducia = Fiducia { system, programs };
+        FicLayout::compute(&fiducia).unwrap();
+    });
+    println!(
+        "checkpoint layout     peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: layout (datadiode)", |b| {
+        b.iter(|| {
+            let (system, programs) = parse_project();
+            check_data(black_box(&system)).unwrap();
+            resolve(black_box(&system), black_box(&programs)).unwrap();
+            let fiducia = Fiducia { system, programs };
+            FicLayout::compute(black_box(&fiducia)).unwrap();
+        });
+    });
+}
+
+/// Pipeline checkpoint: parse + check_data + resolve + layout + typecheck
 /// (the full front-end, equivalent to `fic --check`).
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
-        let (system, mut programs) = parse_project();
+        let (system, programs) = parse_project();
         check_data(&system).unwrap();
-        resolve(&programs).unwrap();
-        validate(&system, &mut programs).unwrap();
-        typecheck(&system, &programs).unwrap();
+        resolve(&system, &programs).unwrap();
+        let fiducia = Fiducia { system, programs };
+        FicLayout::compute(&fiducia).unwrap();
+        typecheck(&fiducia.system, &fiducia.programs).unwrap();
     });
     println!(
         "checkpoint typecheck  peak heap: {peak} bytes ({:.1} KB)",
@@ -229,18 +254,19 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
 
     c.bench_function("checkpoint: typecheck (datadiode)", |b| {
         b.iter(|| {
-            let (system, mut programs) = parse_project();
+            let (system, programs) = parse_project();
             check_data(black_box(&system)).unwrap();
-            resolve(black_box(&programs)).unwrap();
-            validate(black_box(&system), black_box(&mut programs)).unwrap();
-            typecheck(black_box(&system), black_box(&programs)).unwrap();
+            resolve(black_box(&system), black_box(&programs)).unwrap();
+            let fiducia = Fiducia { system, programs };
+            FicLayout::compute(black_box(&fiducia)).unwrap();
+            typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
         });
     });
 }
 
 /// Emit checkpoint: full front-end + UPPAAL XTA model emission (--emit=xta).
 /// WF2 is intentionally skipped — the diode topology is cyclic and the timed
-/// model operates on it directly.
+/// model operates on it directly. No layout — uppaal doesn't touch ids/vaddrs.
 fn bench_checkpoint_xta(c: &mut Criterion) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     fs::create_dir_all(dir.join("build")).unwrap();
@@ -248,10 +274,9 @@ fn bench_checkpoint_xta(c: &mut Criterion) {
     let xml_path = xml.to_string_lossy().to_string();
 
     let (_, peak) = measure_memory(|| {
-        let (system, mut programs) = parse_project();
+        let (system, programs) = parse_project();
         check_data(&system).unwrap();
-        resolve(&programs).unwrap();
-        validate(&system, &mut programs).unwrap();
+        resolve(&system, &programs).unwrap();
         typecheck(&system, &programs).unwrap();
         let fiducia = Fiducia { system, programs };
         emit_uppaal(&fiducia, &xml_path).unwrap();
@@ -263,10 +288,9 @@ fn bench_checkpoint_xta(c: &mut Criterion) {
 
     c.bench_function("checkpoint: xta (datadiode)", |b| {
         b.iter(|| {
-            let (system, mut programs) = parse_project();
+            let (system, programs) = parse_project();
             check_data(black_box(&system)).unwrap();
-            resolve(black_box(&programs)).unwrap();
-            validate(black_box(&system), black_box(&mut programs)).unwrap();
+            resolve(black_box(&system), black_box(&programs)).unwrap();
             typecheck(black_box(&system), black_box(&programs)).unwrap();
             let fiducia = Fiducia { system, programs };
             emit_uppaal(black_box(&fiducia), &xml_path).unwrap();
@@ -287,13 +311,13 @@ fn bench_checkpoint_img(c: &mut Criterion) {
     let report = dir.join("build/report.txt");
 
     let (_, peak) = measure_memory(|| {
-        let (system, mut programs) = parse_project();
+        let (system, programs) = parse_project();
         let env = check_data(&system).unwrap();
-        resolve(&programs).unwrap();
-        validate(&system, &mut programs).unwrap();
-        typecheck(&system, &programs).unwrap();
+        resolve(&system, &programs).unwrap();
         let fiducia = Fiducia { system, programs };
-        let mut sdf = lower(&config, &fiducia);
+        let layout = FicLayout::compute(&fiducia).unwrap();
+        typecheck(&fiducia.system, &fiducia.programs).unwrap();
+        let mut sdf = lower(&config, &fiducia, &layout);
         let gen_dir = dir.join("build/gen");
         fs::create_dir_all(&gen_dir).unwrap();
         for f in generate_c(&fiducia, &env).unwrap() {
@@ -329,13 +353,13 @@ fn bench_checkpoint_img(c: &mut Criterion) {
 
     c.bench_function("checkpoint: img (datadiode)", |b| {
         b.iter(|| {
-            let (system, mut programs) = parse_project();
+            let (system, programs) = parse_project();
             let env = check_data(black_box(&system)).unwrap();
-            resolve(black_box(&programs)).unwrap();
-            validate(black_box(&system), black_box(&mut programs)).unwrap();
-            typecheck(black_box(&system), black_box(&programs)).unwrap();
+            resolve(black_box(&system), black_box(&programs)).unwrap();
             let fiducia = Fiducia { system, programs };
-            let mut sdf = lower(black_box(&config), black_box(&fiducia));
+            let layout = FicLayout::compute(black_box(&fiducia)).unwrap();
+            typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            let mut sdf = lower(black_box(&config), black_box(&fiducia), black_box(&layout));
             let gen_dir = dir.join("build/gen");
             fs::create_dir_all(&gen_dir).unwrap();
             for f in generate_c(&fiducia, &env).unwrap() {
@@ -373,6 +397,7 @@ criterion_group!(
     bench_checkpoint_data,
     bench_checkpoint_resolve,
     bench_checkpoint_ast,
+    bench_checkpoint_layout,
     bench_checkpoint_typecheck,
     bench_checkpoint_xta,
     bench_checkpoint_img,

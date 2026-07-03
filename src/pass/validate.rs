@@ -1,28 +1,18 @@
 //! Cross-reference and semantic validation for parsed Fiducia projects.
 //!
 //! Validates that:
-//! - Channel PD references name declared protection domains
-//! - System composition PD references name declared protection domains
-//! - Mapping memory region references name declared memory regions
 //! - Explicit virtual addresses are page-aligned
 //! - Virtual address ranges within a PD do not overlap
 //!
+//! Reference-existence checks (channel/system-composition PD references,
+//! mapping memory-region references) live in `pass::resolve` — this pass is
+//! left with only the checks that also require the vaddr-allocation
+//! machinery, and is slated for removal once that machinery moves fully to
+//! `pass::layout` (#228).
+//!
 //! ## Validation Rules
 //!
-//! The compiler enforces the following constraints after parsing:
-//!
-//! **Memory regions (`.fis`)**
-//! - `size` must be a multiple of `pageSize`
-//! - `physAddr`, if given, must be aligned to `pageSize`
-//!
-//! **Channels (`.fis`)**
-//! - Both PD names must be declared with `ProtectionDomain` in the same `.fis` file
-//!
-//! **System declaration (`.fis`)**
-//! - Every PD name must be declared with `ProtectionDomain` in the same `.fis` file
-//!
 //! **Mappings (`.fi`)**
-//! - The `memRegion` name must be declared with `MemoryRegion` in the `.fis` file
 //! - Explicit `vaddr`, if given, must be aligned to the region's `pageSize`
 //! - Virtual address ranges of all mappings within a PD must not overlap
 //!   (mappings without an explicit `vaddr` are auto-allocated to a non-overlapping address)
@@ -35,11 +25,10 @@ use crate::parser::ast::{MemoryRegionDecl, PdProgram, Program, System};
 use crate::parser::types::Address;
 use crate::utils::allocate::VAddrAllocator;
 
-/// Validate cross-references and semantic constraints across a project.
+/// Validate semantic constraints across a project not covered by `resolve`.
 ///
-/// Checks channels/system declarations in the `.fis` against declared PDs,
-/// and mapping declarations in `.fi` files against declared memory regions.
-/// Also allocates virtual addresses for mappings that omit them.
+/// Checks mapping vaddr alignment/overlap and allocates virtual addresses
+/// for mappings that omit them.
 ///
 /// # Examples
 ///
@@ -51,68 +40,14 @@ use crate::utils::allocate::VAddrAllocator;
 /// let system = parse_system("ProtectionDomain pd1(100);").unwrap();
 /// assert!(validate(&system, &mut []).is_ok());
 /// ```
-///
-/// Undeclared references produce diagnostics:
-///
-/// ```
-/// use fic::parser::{parse_system, parse_program};
-/// use fic::parser::ast::PdProgram;
-/// use fic::pass::validate::validate;
-///
-/// let system = parse_system("Chan ch = pd1 <-> pd2;").unwrap();
-/// assert!(validate(&system, &mut []).is_err());
-/// ```
 pub fn validate(system: &System, programs: &mut [PdProgram]) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
 
-    // Collect declared names
-    let pd_names: Vec<&str> = system
-        .protection_domains
-        .iter()
-        .map(|pd| pd.name.as_str())
-        .collect();
     let mr_names: HashMap<&str, &MemoryRegionDecl> = system
         .memory_regions
         .iter()
         .map(|mr| (mr.name.as_str(), mr))
         .collect();
-
-    // Validate channel PD references
-    for ch in &system.channels {
-        if !pd_names.contains(&ch.sender.as_str()) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "channel '{}': protection domain '{}' is not declared",
-                    ch.name, ch.sender
-                ),
-                ch.sender_offset..ch.sender_offset + ch.sender.len(),
-                system.filename.clone(),
-            ));
-        }
-        if !pd_names.contains(&ch.receiver.as_str()) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "channel '{}': protection domain '{}' is not declared",
-                    ch.name, ch.receiver
-                ),
-                ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
-                system.filename.clone(),
-            ));
-        }
-    }
-
-    // Validate system composition PD references
-    if let Some(sys) = &system.system {
-        for (name, offset) in &sys.pds {
-            if !pd_names.contains(&name.as_str()) {
-                errors.push(Diagnostic::at(
-                    format!("system composition: protection domain '{name}' is not declared"),
-                    *offset..*offset + name.len(),
-                    system.filename.clone(),
-                ));
-            }
-        }
-    }
 
     // Validate mapping references and allocate missing vaddrs in each program
     for pd in programs.iter_mut() {
@@ -130,27 +65,21 @@ pub fn validate(system: &System, programs: &mut [PdProgram]) -> Result<(), Diagn
 
 /// Validate mappings in a single PD program against declared memory regions.
 ///
-/// Checks that each mapping references a declared MR, that explicit virtual
-/// addresses are page-aligned, allocates missing vaddrs, and detects overlaps.
+/// Checks that explicit virtual addresses are page-aligned, allocates
+/// missing vaddrs, and detects overlaps. Undeclared memory-region
+/// references are `resolve`'s responsibility — a mapping whose MR isn't
+/// found is silently skipped here rather than re-reported.
 fn validate_mappings(
     pd_name: &str,
     program: &mut Program,
     mr_names: &HashMap<&str, &MemoryRegionDecl>,
     errors: &mut Vec<Diagnostic>,
 ) {
-    // First pass: validate references and alignment, collect info for allocation
+    // First pass: validate alignment, collect info for allocation
     let mut needs_allocation = false;
     for mapping in &program.mappings {
         let Some(mr) = mr_names.get(mapping.mem_region.as_str()) else {
-            errors.push(Diagnostic::at(
-                format!(
-                    "mapping '{}' in PD '{}': memory region '{}' is not declared",
-                    mapping.name, pd_name, mapping.mem_region
-                ),
-                mapping.mem_region_offset..mapping.mem_region_offset + mapping.mem_region.len(),
-                program.filename.clone(),
-            ));
-            continue;
+            continue; // undeclared reference — already reported by `resolve`
         };
 
         if let Some(vaddr) = mapping.vaddr {
@@ -291,42 +220,6 @@ System = pd1 ||| pd2;
 "#,
         );
         assert!(validate(&system, &mut []).is_ok());
-    }
-
-    #[test]
-    fn test_channel_references_undeclared_pd() {
-        let system = parsed_system(
-            r#"
-ProtectionDomain pd1(100);
-Chan ch = pd1 <-> missing;
-"#,
-        );
-        let errs = validate(&system, &mut []).unwrap_err();
-        assert_eq!(errs.0.len(), 1);
-        assert!(errs.0[0].to_string().contains("missing"));
-        assert!(errs.0[0].to_string().contains("not declared"));
-    }
-
-    #[test]
-    fn test_system_references_undeclared_pd() {
-        let system = parsed_system(
-            r#"
-ProtectionDomain pd1(100);
-System = pd1 ||| ghost;
-"#,
-        );
-        let errs = validate(&system, &mut []).unwrap_err();
-        assert_eq!(errs.0.len(), 1);
-        assert!(errs.0[0].to_string().contains("ghost"));
-    }
-
-    #[test]
-    fn test_mapping_references_undeclared_mr() {
-        let system = parsed_system("ProtectionDomain pd1(100);");
-        let mut pds = [parsed_program(r#"Mapping m(nonexistent, "rw");"#, "pd1")];
-        let errs = validate(&system, &mut pds).unwrap_err();
-        assert_eq!(errs.0.len(), 1);
-        assert!(errs.0[0].to_string().contains("nonexistent"));
     }
 
     #[test]

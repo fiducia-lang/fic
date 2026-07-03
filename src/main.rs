@@ -212,7 +212,7 @@ fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
         );
     }
 
-    resolve(&fiducia.programs)?;
+    resolve(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Resolved names");
 
     validate(&fiducia.system, &mut fiducia.programs)?;

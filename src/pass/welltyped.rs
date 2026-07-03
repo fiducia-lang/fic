@@ -102,7 +102,7 @@ pub fn check_wf2(system: &System, layout: &Layout) -> Result<(), Diagnostics> {
     // between the same PD pair to a single edge, matching the `dependsOn` relation.
     let mut adj: Vec<BTreeMap<usize, &str>> = vec![BTreeMap::new(); n];
 
-    for ch in channels.iter() {
+    for ch in channels {
         // Skip channels whose PDs weren't declared (validate catches that separately).
         let Some(&a) = pd_index.get(ch.sender.as_str()) else {
             continue;
@@ -259,11 +259,9 @@ mod tests {
     #[test]
     fn isolated_pd_with_channels_elsewhere() {
         // D has no channels; the rest form a linear chain.
-        assert!(wf2(
-            "ProtectionDomain A(10); ProtectionDomain B(20);
+        assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20);
              ProtectionDomain C(30); ProtectionDomain D(40);
-             Chan ab = A --> B; Chan bc = B --> C;"
-        )
+             Chan ab = A --> B; Chan bc = B --> C;")
         .is_ok());
     }
 
@@ -284,10 +282,8 @@ mod tests {
 
     #[test]
     fn sync_uni_acyclic() {
-        assert!(wf2(
-            "ProtectionDomain A(10); ProtectionDomain B(20);
-             Sync Chan ab = A --> B;"
-        )
+        assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20);
+             Sync Chan ab = A --> B;")
         .is_ok());
     }
 
@@ -296,20 +292,16 @@ mod tests {
     #[test]
     fn bidir_channel_is_two_cycle() {
         // A <-> B produces edges A→B and B→A — a 2-cycle.
-        assert!(wf2(
-            "ProtectionDomain A(10); ProtectionDomain B(20);
-             Chan ab = A <-> B;"
-        )
+        assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20);
+             Chan ab = A <-> B;")
         .is_err());
     }
 
     #[test]
     fn two_async_uni_back_to_back_cycle() {
         // A --> B and B --> A: 2-cycle via two unidirectional channels.
-        assert!(wf2(
-            "ProtectionDomain A(10); ProtectionDomain B(20);
-             Chan ab = A --> B; Chan ba = B --> A;"
-        )
+        assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20);
+             Chan ab = A --> B; Chan ba = B --> A;")
         .is_err());
     }
 
@@ -327,11 +319,9 @@ mod tests {
     fn mixed_sync_async_cycle() {
         // One async A --> B and one sync B --> A: 2-cycle mixing channel kinds.
         // Mirrors the worked example in the Lean mechanisation (WellTyped.lean §Wf2 doc).
-        assert!(wf2(
-            "ProtectionDomain A(10); ProtectionDomain B(20);
+        assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20);
              Chan async_ab = A --> B;
-             Sync Chan sync_ba = B --> A;"
-        )
+             Sync Chan sync_ba = B --> A;")
         .is_err());
     }
 
@@ -339,19 +329,15 @@ mod tests {
     fn multiple_channels_same_pair_still_one_edge() {
         // Two channels in the same direction between A and B are a single dependency edge.
         // A --> B twice: B still depends on A once; no cycle.
-        assert!(wf2(
-            "ProtectionDomain A(10); ProtectionDomain B(20);
-             Chan c1 = A --> B; Chan c2 = A --> B;"
-        )
+        assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20);
+             Chan c1 = A --> B; Chan c2 = A --> B;")
         .is_ok());
     }
 
     #[test]
     fn error_message_names_pds_and_channel() {
-        let err = wf2(
-            "ProtectionDomain A(10); ProtectionDomain B(20);
-             Chan my_chan = A <-> B;",
-        )
+        let err = wf2("ProtectionDomain A(10); ProtectionDomain B(20);
+             Chan my_chan = A <-> B;")
         .unwrap_err();
         let msg = format!("{err}");
         assert!(msg.contains("A"), "expected PD 'A' in message: {msg}");

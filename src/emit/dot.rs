@@ -60,9 +60,16 @@ pub fn write_dot(fiducia: &Fiducia, layout: &Layout, path: &str) -> Result<()> {
             .cloned()
             .unwrap_or_default();
 
+        let resolved_vaddr = |mapping: &MappingDecl| {
+            layout
+                .mapping_vaddrs
+                .get(&(pd.name.as_str(), mapping.name.as_str()))
+                .copied()
+        };
+
         // Sort mappings descending by vaddr (highest at top, like a memory diagram)
         let mut sorted = mappings.clone();
-        sorted.sort_by(|a, b| b.vaddr.map(|v| v.value()).cmp(&a.vaddr.map(|v| v.value())));
+        sorted.sort_by_key(|m| std::cmp::Reverse(resolved_vaddr(m)));
 
         writeln!(out, "    // PD: {}", pd.name)?;
         write!(
@@ -95,7 +102,7 @@ pub fn write_dot(fiducia: &Fiducia, layout: &Layout, path: &str) -> Result<()> {
                 .unwrap_or(0);
 
             // Boundary line: address = vaddr + size (top of this region)
-            let top_addr = mapping.vaddr.map(|v| format!("{:#x}", v.value() + mr_size));
+            let top_addr = resolved_vaddr(mapping).map(|v| format!("{:#x}", v + mr_size));
             let top_label = top_addr.as_deref().unwrap_or("");
             write!(
                 out,
@@ -120,7 +127,7 @@ pub fn write_dot(fiducia: &Fiducia, layout: &Layout, path: &str) -> Result<()> {
 
         // Final boundary row: vaddr of the lowest mapping
         if let Some(last) = sorted.last() {
-            let bottom = last.vaddr.map(|v| format!("{:#x}", v.value()));
+            let bottom = resolved_vaddr(last).map(|v| format!("{v:#x}"));
             let bottom_label = bottom.as_deref().unwrap_or("");
             write!(
                 out,
@@ -180,7 +187,7 @@ pub fn write_dot(fiducia: &Fiducia, layout: &Layout, path: &str) -> Result<()> {
 
     // Channel edges — solid, between PD nodes, direction from ChannelKind
     writeln!(out, "    // Channels")?;
-    for ch in channels.iter() {
+    for ch in channels {
         let (dir, suffix) = match ch.kind {
             ChannelKind::AsyncBi => ("both", ""),
             ChannelKind::AsyncUni => ("forward", ""),

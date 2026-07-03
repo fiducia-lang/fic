@@ -261,7 +261,12 @@ fn resolve_mapping_vaddrs<'s>(
         if let Some(&addr) = mapping_vaddrs.get(&(pd_name, mapping.name.as_str())) {
             if let Some(mr) = mr_names.get(mapping.mem_region.as_str()) {
                 let size = mr.size.value();
-                ranges.push((addr, addr + size, mapping.name.as_str(), mapping.span.clone()));
+                ranges.push((
+                    addr,
+                    addr + size,
+                    mapping.name.as_str(),
+                    mapping.span.clone(),
+                ));
             }
         }
     }
@@ -374,10 +379,12 @@ mod tests {
 
     #[test]
     fn too_many_channels_on_one_pd_is_an_error() {
+        use std::fmt::Write as _;
+
         let mut src = String::from("ProtectionDomain a(10);\n");
         for i in 0..=63 {
-            src.push_str(&format!("ProtectionDomain b{i}(20);\n"));
-            src.push_str(&format!("Chan ch{i} = a <-> b{i};\n"));
+            let _ = writeln!(src, "ProtectionDomain b{i}(20);");
+            let _ = writeln!(src, "Chan ch{i} = a <-> b{i};");
         }
         let f = fiducia(&src, vec![]);
         assert!(Layout::compute(&f).is_err());

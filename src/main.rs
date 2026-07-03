@@ -21,7 +21,6 @@ use fic::pass::data::{check_data, DataEnv};
 use fic::pass::layout::Layout;
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
-use fic::pass::validate::validate;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
 use fic::uppaal::emit as emit_uppaal;
@@ -191,17 +190,24 @@ fn parse(dir: &Path) -> Result<Fiducia> {
     Ok(Fiducia { system, programs })
 }
 
-/// Full compilation pipeline: parse → resolve → validate → typecheck.
+/// Full compilation pipeline: parse → resolve → layout → typecheck.
 ///
 /// WF2 (acyclicity) is **not** run here because some emit paths (e.g.
 /// `--emit=xta`) intentionally operate on cyclic systems for formal
 /// verification purposes. Call [`check_wf2`] explicitly in emit paths that
 /// target the Microkit runtime.
 ///
+/// Layout (channel/IRQ id + mapping vaddr resolution) is computed here only
+/// to surface its diagnostics (exhaustion, misalignment, overlap) uniformly
+/// for every target — callers that need the resolved values themselves
+/// (`sdf`/`dot`/image) compute their own [`Layout`] again right after this
+/// returns, since it borrows from the [`Fiducia`] this function returns and
+/// so can't be returned alongside it.
+///
 /// Returns the validated [`Fiducia`] and the resolved data-layer [`DataEnv`]
 /// (the C backend needs the struct sizes / const values).
 fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
-    let mut fiducia = parse(dir)?;
+    let fiducia = parse(dir)?;
 
     let data_env = check_data(&fiducia.system)?;
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
@@ -215,8 +221,8 @@ fn compile(dir: &Path) -> Result<(Fiducia, DataEnv)> {
     resolve(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Resolved names");
 
-    validate(&fiducia.system, &mut fiducia.programs)?;
-    eprintln!("  \u{2713} Validated cross-references");
+    Layout::compute(&fiducia)?;
+    eprintln!("  \u{2713} Resolved channel/IRQ ids and mapping vaddrs");
 
     typecheck(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Type-checked information flow");
@@ -324,8 +330,10 @@ fn main() -> Result<()> {
         }
         Some("ast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let mut fiducia = parse(input)?;
-            validate(&fiducia.system, &mut fiducia.programs)?;
+            // Only `resolve` runs (reference/duplicate checks) — no layout, so the
+            // dumped AST shows exactly the vaddrs the user wrote, nothing derived.
+            let fiducia = parse(input)?;
+            resolve(&fiducia.system, &fiducia.programs)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("c") => {
@@ -337,7 +345,7 @@ fn main() -> Result<()> {
             let layout = Layout::compute(&fiducia)?;
             maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
-            let ir = lower_sdf(&fiducia);
+            let ir = lower_sdf(&fiducia, &layout);
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} SDF IR written to {}", out.display());
         }
@@ -346,7 +354,11 @@ fn main() -> Result<()> {
             let (fiducia, _) = compile(input)?;
             let layout = Layout::compute(&fiducia)?;
             let out = output_path(input, "dot", cli.output.as_ref());
-            write_dot(&fiducia, &layout, out.to_str().context("invalid output path")?)?;
+            write_dot(
+                &fiducia,
+                &layout,
+                out.to_str().context("invalid output path")?,
+            )?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
@@ -386,7 +398,7 @@ fn main() -> Result<()> {
             maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
             let out = output_path(input, "img", cli.output.as_ref());
 
-            let mut system = lower(&config, &fiducia);
+            let mut system = lower(&config, &fiducia, &layout);
             let build_path = input.join("build");
             fs::create_dir_all(&build_path)
                 .with_context(|| format!("failed to create {}", build_path.display()))?;

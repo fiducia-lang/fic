@@ -12,6 +12,7 @@
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
 //! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
+//! let layout = fic::pass::layout::Layout::compute(&fiducia).unwrap();
 //!
 //! let sdk_env = std::env::var("MICROKIT_SDK");
 //! let sdk_dir = match sdk_env {
@@ -26,7 +27,7 @@
 //!     &"debug".to_string(),
 //!     &sdk_dir,
 //! ).unwrap();
-//! let sdf = fic::codegen::lower(&config, &fiducia);
+//! let sdf = fic::codegen::lower(&config, &fiducia, &layout);
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);
@@ -34,11 +35,11 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::utils::allocate::ChannelIdAllocator;
 use crate::parser::{
     ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
 };
+use crate::pass::layout::Layout;
 use microkit_tool::elf::ElfFile;
 use microkit_tool::sdf::{
     Channel, ChannelEnd, CpuCore, ProtectionDomain, SysIrq, SysMap, SysMemoryRegion,
@@ -46,40 +47,42 @@ use microkit_tool::sdf::{
 };
 use microkit_tool::sel4::{ArmRiscvIrqTrigger, Config};
 
-/// Lower a parsed [`System`] AST to the [`SDF`] IR.
+/// Lower a parsed [`System`] AST to the [`SDF`] IR, using ids/vaddrs already
+/// resolved by [`Layout::compute`].
 ///
 /// Converts each declaration type:
 /// - `MemoryRegion` -> computes `page_count` from `size / page_size`
 /// - `ProtectionDomain` -> generates `program_image` as `{name}.elf`
-/// - `Channel` -> allocates per-PD channel IDs, sets `pp` for sync channels
+/// - `Channel` -> looks up per-PD channel IDs from `layout`, sets `pp` for sync channels
 /// - `System` -> ignored (informational; PDs are already added individually)
-pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
+pub fn lower(config: &Config, fiducia: &Fiducia, layout: &Layout) -> SystemDescription {
     let mut system_description: SystemDescription = SystemDescription {
         protection_domains: Vec::new(),
         memory_regions: Vec::new(),
         channels: Vec::new(),
     };
-    let mut channel_id_allocator = ChannelIdAllocator::new();
 
     for mr in &fiducia.system.memory_regions {
         lower_memory_region(&mut system_description, mr);
     }
     for pd in &fiducia.system.protection_domains {
-        lower_protection_domain(
-            config,
-            &mut system_description,
-            &mut channel_id_allocator,
-            pd,
-        );
+        let irq_id = layout.irq_ids.get(pd.name.as_str()).copied();
+        lower_protection_domain(config, &mut system_description, irq_id, pd);
     }
-    for ch in &fiducia.system.channels {
-        lower_channel(&mut system_description, &mut channel_id_allocator, ch);
+    for (ch, &(id_a, id_b)) in fiducia.system.channels.iter().zip(&layout.channel_ids) {
+        lower_channel(&mut system_description, ch, id_a, id_b);
     }
 
     for program in &fiducia.programs {
         for mem_mapping in &program.program.mappings {
-            lower_memory_map(config, &mut system_description, program, mem_mapping);
-            lower_mapping_setvars(&mut system_description, program, mem_mapping);
+            lower_memory_map(
+                config,
+                &mut system_description,
+                program,
+                mem_mapping,
+                layout,
+            );
+            lower_mapping_setvars(&mut system_description, program, mem_mapping, layout);
         }
     }
 
@@ -106,7 +109,7 @@ fn lower_memory_region(system_description: &mut SystemDescription, decl: &Memory
 fn lower_protection_domain(
     config: &Config,
     sdf: &mut SystemDescription,
-    allocator: &mut ChannelIdAllocator,
+    irq_id: Option<u32>,
     decl: &ProtectionDomainDecl,
 ) {
     let program_name = format!("{}.elf", decl.name);
@@ -115,21 +118,18 @@ fn lower_protection_domain(
     let mut setvars = Vec::new();
 
     let mut irqs = Vec::new();
-    if let Some(irq) = decl.irq {
-        let id = allocator.allocate_for_pd(&decl.name);
-        if let Some(id) = id {
-            irqs.push(SysIrq {
-                id: u64::from(id),
-                kind: microkit_tool::sdf::SysIrqKind::Conventional {
-                    irq: u64::from(irq),
-                    trigger: ArmRiscvIrqTrigger::Level,
-                },
-            });
-            setvars.push(SysSetVar {
-                symbol: "irq_ch".to_string(),
-                kind: SysSetVarKind::Id { id: u64::from(id) },
-            });
-        }
+    if let (Some(irq), Some(id)) = (decl.irq, irq_id) {
+        irqs.push(SysIrq {
+            id: u64::from(id),
+            kind: microkit_tool::sdf::SysIrqKind::Conventional {
+                irq: u64::from(irq),
+                trigger: ArmRiscvIrqTrigger::Level,
+            },
+        });
+        setvars.push(SysSetVar {
+            symbol: "irq_ch".to_string(),
+            kind: SysSetVarKind::Id { id: u64::from(id) },
+        });
     }
 
     if let Ok(pd) = ProtectionDomain::new(
@@ -157,70 +157,58 @@ fn lower_protection_domain(
     }
 }
 
-fn lower_channel(
-    sdf: &mut SystemDescription,
-    allocator: &mut ChannelIdAllocator,
-    decl: &ChannelDecl,
-) {
-    if let Some(id_a) = allocator.allocate_for_pd(&decl.sender) {
-        if let Some(id_b) = allocator.allocate_for_pd(&decl.receiver) {
-            let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
-            let pd_a_id = sdf
-                .protection_domains
-                .iter()
-                .position(|protection_domain: &ProtectionDomain| {
-                    protection_domain.name == decl.sender
-                })
-                .unwrap();
-            let pd_b_id = sdf
-                .protection_domains
-                .iter()
-                .position(|protection_domain: &ProtectionDomain| {
-                    protection_domain.name == decl.receiver
-                })
-                .unwrap();
-            let channel = Channel {
-                end_a: ChannelEnd {
-                    pd: pd_a_id,
-                    id: u64::from(id_a),
-                    pp: is_sync,
-                    notify: true,
-                    setvar_id: Some(decl.name.clone()),
-                },
-                end_b: ChannelEnd {
-                    pd: pd_b_id,
-                    id: u64::from(id_b),
-                    pp: is_sync,
-                    notify: true,
-                    setvar_id: Some(decl.name.clone()),
-                },
-            };
+fn lower_channel(sdf: &mut SystemDescription, decl: &ChannelDecl, id_a: u32, id_b: u32) {
+    let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
+    let pd_a_id = sdf
+        .protection_domains
+        .iter()
+        .position(|protection_domain: &ProtectionDomain| protection_domain.name == decl.sender)
+        .unwrap();
+    let pd_b_id = sdf
+        .protection_domains
+        .iter()
+        .position(|protection_domain: &ProtectionDomain| protection_domain.name == decl.receiver)
+        .unwrap();
+    let channel = Channel {
+        end_a: ChannelEnd {
+            pd: pd_a_id,
+            id: u64::from(id_a),
+            pp: is_sync,
+            notify: true,
+            setvar_id: Some(decl.name.clone()),
+        },
+        end_b: ChannelEnd {
+            pd: pd_b_id,
+            id: u64::from(id_b),
+            pp: is_sync,
+            notify: true,
+            setvar_id: Some(decl.name.clone()),
+        },
+    };
 
-            sdf.protection_domains
-                .get_mut(pd_a_id)
-                .unwrap()
-                .setvars
-                .push(SysSetVar {
-                    symbol: decl.name.clone(),
-                    kind: SysSetVarKind::Id {
-                        id: u64::from(id_a),
-                    },
-                });
+    sdf.protection_domains
+        .get_mut(pd_a_id)
+        .unwrap()
+        .setvars
+        .push(SysSetVar {
+            symbol: decl.name.clone(),
+            kind: SysSetVarKind::Id {
+                id: u64::from(id_a),
+            },
+        });
 
-            sdf.protection_domains
-                .get_mut(pd_b_id)
-                .unwrap()
-                .setvars
-                .push(SysSetVar {
-                    symbol: decl.name.clone(),
-                    kind: SysSetVarKind::Id {
-                        id: u64::from(id_b),
-                    },
-                });
+    sdf.protection_domains
+        .get_mut(pd_b_id)
+        .unwrap()
+        .setvars
+        .push(SysSetVar {
+            symbol: decl.name.clone(),
+            kind: SysSetVarKind::Id {
+                id: u64::from(id_b),
+            },
+        });
 
-            sdf.channels.push(channel);
-        }
-    }
+    sdf.channels.push(channel);
 }
 
 fn lower_memory_map(
@@ -228,27 +216,32 @@ fn lower_memory_map(
     system_description: &mut SystemDescription,
     program: &PdProgram,
     decl: &MappingDecl,
+    layout: &Layout,
 ) {
-    if let Some(vaddr) = decl.vaddr {
-        let index = system_description
+    let Some(&addr) = layout
+        .mapping_vaddrs
+        .get(&(program.pd_name.as_str(), decl.name.as_str()))
+    else {
+        return;
+    };
+    let index = system_description
+        .protection_domains
+        .iter()
+        .position(|pd| pd.name == program.pd_name)
+        .unwrap();
+    if let Ok(sys_map) = SysMap::new(
+        decl.mem_region.clone(),
+        addr,
+        decl.perms.as_int(),
+        decl.cached,
+        config.pd_map_max_vaddr(PD_DEFAULT_STACK_SIZE),
+    ) {
+        system_description
             .protection_domains
-            .iter()
-            .position(|pd| pd.name == program.pd_name)
-            .unwrap();
-        if let Ok(sys_map) = SysMap::new(
-            decl.mem_region.clone(),
-            vaddr.value(),
-            decl.perms.as_int(),
-            decl.cached,
-            config.pd_map_max_vaddr(PD_DEFAULT_STACK_SIZE),
-        ) {
-            system_description
-                .protection_domains
-                .get_mut(index)
-                .unwrap()
-                .maps
-                .push(sys_map);
-        }
+            .get_mut(index)
+            .unwrap()
+            .maps
+            .push(sys_map);
     }
 }
 
@@ -264,8 +257,14 @@ fn lower_mapping_setvars(
     system_description: &mut SystemDescription,
     program: &PdProgram,
     decl: &MappingDecl,
+    layout: &Layout,
 ) {
-    let Some(vaddr) = decl.vaddr else { return };
+    let Some(&addr) = layout
+        .mapping_vaddrs
+        .get(&(program.pd_name.as_str(), decl.name.as_str()))
+    else {
+        return;
+    };
     let Some(pd) = system_description
         .protection_domains
         .iter_mut()
@@ -276,9 +275,7 @@ fn lower_mapping_setvars(
     pd.setvars.extend([
         SysSetVar {
             symbol: format!("{}_vaddr", decl.name),
-            kind: SysSetVarKind::Vaddr {
-                address: vaddr.value(),
-            },
+            kind: SysSetVarKind::Vaddr { address: addr },
         },
         SysSetVar {
             symbol: format!("{}_paddr", decl.name),
@@ -332,7 +329,6 @@ mod tests {
     use super::*;
     use crate::parser::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
-    use crate::pass::validate::validate;
 
     fn config() -> Config {
         let sdk_env = std::env::var("MICROKIT_SDK");
@@ -368,7 +364,8 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = lower(&config, &fiducia);
+        let layout = Layout::compute(&fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout);
 
         assert_eq!(sdf.memory_regions.len(), 1);
         assert_eq!(sdf.memory_regions[0].name, "mr1");
@@ -383,7 +380,8 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = lower(&config, &fiducia);
+        let layout = Layout::compute(&fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout);
 
         assert_eq!(sdf.protection_domains.len(), 1);
         assert_eq!(sdf.protection_domains[0].name, "pd1");
@@ -403,7 +401,8 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = lower(&config, &fiducia);
+        let layout = Layout::compute(&fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout);
 
         assert_eq!(sdf.protection_domains.len(), 2);
         assert_eq!(sdf.channels.len(), 1);
@@ -422,7 +421,8 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = lower(&config, &fiducia);
+        let layout = Layout::compute(&fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout);
 
         assert_eq!(sdf.channels.len(), 1);
         assert!(sdf.channels[0].end_a.pp, "Sync channel should have pp=true");
@@ -437,13 +437,13 @@ mod tests {
         )
         .unwrap();
         let pd_program = parse_program(r#"Low Mapping buffer(mr1, "rw", false);"#).unwrap();
-        let mut programs = vec![crate::parser::ast::PdProgram {
+        let programs = vec![crate::parser::ast::PdProgram {
             pd_name: "pd1".to_string(),
             program: pd_program,
         }];
-        let _ = validate(&system, &mut programs);
         let fiducia = Fiducia { system, programs };
-        let sdf = lower(&config, &fiducia);
+        let layout = Layout::compute(&fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout);
 
         assert_eq!(sdf.protection_domains[0].maps.len(), 1);
         assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
@@ -457,13 +457,13 @@ mod tests {
         let system =
             parse_system("ProtectionDomain pd1(100);\nLow MemoryRegion mr1(0x1000);").unwrap();
         let pd_program = parse_program(r#"Low Mapping buffer(mr1, 0x2_000_000, "rw");"#).unwrap();
-        let mut programs = vec![crate::parser::ast::PdProgram {
+        let programs = vec![crate::parser::ast::PdProgram {
             pd_name: "pd1".to_string(),
             program: pd_program,
         }];
-        let _ = validate(&system, &mut programs);
         let fiducia = Fiducia { system, programs };
-        let sdf = lower(&config, &fiducia);
+        let layout = Layout::compute(&fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout);
 
         let setvars = &sdf.protection_domains[0].setvars;
         assert_eq!(setvars.len(), 3);

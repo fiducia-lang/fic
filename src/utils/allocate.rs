@@ -2,7 +2,8 @@
 //!
 //! Provides bump allocators for virtual addresses (per-PD) and channel IDs,
 //! respecting seL4 Microkit constraints (max 62 channels per PD, page-aligned
-//! addresses, stack reservation).
+//! addresses, stack reservation). Internal primitives driven by
+//! `pass::layout::Layout::compute` — not part of the public crate API.
 
 use std::collections::HashMap;
 
@@ -19,16 +20,6 @@ impl VAddrRange {
         Self { start, end }
     }
 
-    /// Exclusive end of the range.
-    pub fn end(&self) -> u64 {
-        self.end
-    }
-
-    /// Size of the range in bytes.
-    pub fn size(&self) -> u64 {
-        self.end - self.start
-    }
-
     /// Check if this range overlaps with another.
     pub fn overlaps(&self, other: &VAddrRange) -> bool {
         !(self.end <= other.start || other.end <= self.start)
@@ -41,7 +32,6 @@ impl VAddrRange {
 /// `user_top - stack_size`.
 #[derive(Debug, Clone)]
 pub struct VAddrAllocator {
-    base_addr: u64,
     max_addr: u64,
     current_addr: u64,
     allocated_ranges: Vec<VAddrRange>,
@@ -58,7 +48,6 @@ impl VAddrAllocator {
     /// Create a new allocator for the given address space bounds.
     pub fn new(base_addr: u64, user_top: u64, stack_size: u64) -> Self {
         Self {
-            base_addr,
             max_addr: user_top - stack_size,
             current_addr: base_addr,
             allocated_ranges: Vec::new(),
@@ -102,78 +91,10 @@ impl VAddrAllocator {
         }
     }
 
-    /// Reset allocator to initial state.
-    pub fn reset(&mut self) {
-        self.current_addr = self.base_addr;
-        self.allocated_ranges.clear();
-    }
-
-    /// Total bytes currently allocated.
-    pub fn allocated_size(&self) -> u64 {
-        self.allocated_ranges.iter().map(VAddrRange::size).sum()
-    }
-
     /// Register an externally-specified range as occupied (for explicit vaddrs).
     pub fn register(&mut self, start: u64, size: u64) {
         self.allocated_ranges
             .push(VAddrRange::new(start, start + size));
-    }
-
-    /// Return the list of allocated ranges (for overlap checking).
-    pub fn ranges(&self) -> &[VAddrRange] {
-        &self.allocated_ranges
-    }
-}
-
-/// System-wide virtual address allocator managing per-PD allocators.
-///
-/// Each protection domain gets its own independent address space starting
-/// at [`BASE_ADDR`](Self::BASE_ADDR).
-#[derive(Debug)]
-pub struct SystemVAddrAllocator {
-    user_top: u64,
-    pd_allocators: HashMap<String, VAddrAllocator>,
-}
-
-impl SystemVAddrAllocator {
-    /// `AArch64` user address space limit (128 TB).
-    pub const USER_TOP_AARCH64: u64 = 0x8000_0000_0000;
-
-    /// Default base address for PD address spaces (3 MiB).
-    pub const BASE_ADDR: u64 = 0x0030_0000;
-
-    /// Create a new system allocator for the given architecture.
-    pub fn new(_arch: &str) -> Self {
-        // Currently only aarch64 is supported
-        Self {
-            user_top: Self::USER_TOP_AARCH64,
-            pd_allocators: HashMap::new(),
-        }
-    }
-
-    /// Allocate virtual address for a protection domain.
-    ///
-    /// Creates a per-PD allocator on first use. Subsequent calls for the
-    /// same PD continue from where the last allocation left off.
-    pub fn allocate_for_pd(
-        &mut self,
-        pd_name: &str,
-        _priority: u32,
-        size: u64,
-        alignment: u64,
-        stack_size: u64,
-    ) -> Option<u64> {
-        let allocator = self
-            .pd_allocators
-            .entry(pd_name.to_string())
-            .or_insert_with(|| VAddrAllocator::new(Self::BASE_ADDR, self.user_top, stack_size));
-
-        allocator.allocate(size, alignment)
-    }
-
-    /// Get allocator for a specific PD (for inspection).
-    pub fn get_allocator(&self, pd_name: &str) -> Option<&VAddrAllocator> {
-        self.pd_allocators.get(pd_name)
     }
 }
 
@@ -208,16 +129,6 @@ impl ChannelIdAllocator {
         *next_id += 1;
 
         Some(channel_id)
-    }
-
-    /// Current channel count for a PD.
-    pub fn get_count(&self, pd_name: &str) -> u32 {
-        self.pd_channel_ids.get(pd_name).copied().unwrap_or(0)
-    }
-
-    /// Reset all allocations.
-    pub fn reset(&mut self) {
-        self.pd_channel_ids.clear();
     }
 }
 
@@ -255,8 +166,6 @@ mod tests {
         // Allocate another 4KB page
         let vaddr2 = allocator.allocate(0x1000, 0x1000);
         assert_eq!(vaddr2, Some(0x201000));
-
-        assert_eq!(allocator.allocated_size(), 0x2000);
     }
 
     #[test]
@@ -282,23 +191,6 @@ mod tests {
     }
 
     #[test]
-    fn test_system_vaddr_allocator() {
-        let mut system_allocator = SystemVAddrAllocator::new("aarch64");
-
-        // Allocate for PD "pd1"
-        let vaddr1 = system_allocator.allocate_for_pd("pd1", 100, 0x1000, 0x1000, 4096);
-        assert_eq!(vaddr1, Some(0x300000));
-
-        // Allocate more for same PD
-        let vaddr2 = system_allocator.allocate_for_pd("pd1", 100, 0x1000, 0x1000, 4096);
-        assert_eq!(vaddr2, Some(0x301000));
-
-        // Allocate for different PD (should start from base again)
-        let vaddr3 = system_allocator.allocate_for_pd("pd2", 100, 0x1000, 0x1000, 4096);
-        assert_eq!(vaddr3, Some(0x300000));
-    }
-
-    #[test]
     fn test_channel_id_allocator() {
         let mut allocator = ChannelIdAllocator::new();
 
@@ -309,9 +201,6 @@ mod tests {
 
         // Allocate for different PD
         assert_eq!(allocator.allocate_for_pd("pd2"), Some(0));
-
-        assert_eq!(allocator.get_count("pd1"), 3);
-        assert_eq!(allocator.get_count("pd2"), 1);
     }
 
     #[test]

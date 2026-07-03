@@ -52,7 +52,8 @@ use microkit_tool::sel4::{ArmRiscvIrqTrigger, Config};
 /// Converts each declaration type:
 /// - `MemoryRegion` -> computes `page_count` from `size / page_size`
 /// - `ProtectionDomain` -> generates `program_image` as `{name}.elf`
-/// - `Channel` -> allocates per-PD channel IDs, sets `pp` for sync channels
+/// - `Channel` -> reads the allocated per-PD ids from the endpoints, sets `pp`
+///   for sync channels, and emits an `Id` setvar per PD to loader-patch them
 /// - `System` -> ignored (informational; PDs are already added individually)
 pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
     let mut system_description: SystemDescription = SystemDescription {
@@ -107,25 +108,27 @@ fn lower_protection_domain(
     let program_name = format!("{}.elf", decl.name);
     let program_image = Path::new(&program_name).to_path_buf();
 
-    let setvars = Vec::new();
+    // Channel-id setvars are added by `lower_channel`; the IRQ one (if any) is
+    // added below. Each patches a loader-patched `uint64_t` global the generated
+    // C declares (see `emit::c::loader_symbols`); `prune_missing_setvars` drops
+    // any whose symbol is absent from the PD's ELF (e.g. prebuilt sDDF ELFs).
+    let mut setvars = Vec::new();
 
-    // No `irq_ch` setvar: the id is deterministic and known at compile time,
-    // so it is baked into the generated C as a compile-time constant
-    // (`emit::c::loader_symbols`, from `decl.irq_id`) rather than patched into
-    // the ELF. The old `irq_ch` setvar named a fic-specific symbol that need
-    // not exist in the PD's ELF (e.g. prebuilt sDDF driver ELFs), which made
-    // image generation fail with "symbol not found".
     let mut irqs = Vec::new();
     if let Some(irq) = decl.irq {
-        if let Some(id) = decl.irq_id {
-            irqs.push(SysIrq {
-                id: u64::from(id),
-                kind: microkit_tool::sdf::SysIrqKind::Conventional {
-                    irq: u64::from(irq),
-                    trigger: ArmRiscvIrqTrigger::Level,
-                },
-            });
-        }
+        // The IRQ's channel id is `pd.irq` itself. The generated C reads it
+        // from a loader-patched `uint64_t irq_ch;` global, so patch that symbol.
+        irqs.push(SysIrq {
+            id: u64::from(irq),
+            kind: microkit_tool::sdf::SysIrqKind::Conventional {
+                irq: u64::from(irq),
+                trigger: ArmRiscvIrqTrigger::Level,
+            },
+        });
+        setvars.push(SysSetVar {
+            symbol: "irq_ch".to_string(),
+            kind: SysSetVarKind::Id { id: u64::from(irq) },
+        });
     }
 
     if let Ok(pd) = ProtectionDomain::new(
@@ -168,10 +171,25 @@ fn lower_channel(sdf: &mut SystemDescription, decl: &ChannelDecl) {
         .iter()
         .position(|protection_domain: &ProtectionDomain| protection_domain.name == decl.receiver.pd)
         .unwrap();
-    // The channel id is baked into the generated C as a compile-time constant
-    // (`emit::c::loader_symbols`, reading the same endpoint ids), not patched
-    // into the ELF: the old per-channel-name setvar named a fic-specific
-    // symbol absent from prebuilt (e.g. sDDF) ELFs.
+    // Each PD reads its own end's id from a loader-patched `uint64_t <chan>;`
+    // global the generated C declares (`emit::c::loader_symbols`); patch that
+    // symbol with the allocated id. `setvar_id` stays `None` — it is only
+    // honoured by the tool's SDF-XML parser, not our in-memory build; the
+    // patcher (`symbols.rs`) reads `pd.setvars`. `prune_missing_setvars` drops
+    // the setvar for a PD whose ELF lacks the symbol (prebuilt/sDDF ELFs).
+    sdf.protection_domains[pd_a_id].setvars.push(SysSetVar {
+        symbol: decl.name.clone(),
+        kind: SysSetVarKind::Id {
+            id: u64::from(id_a),
+        },
+    });
+    sdf.protection_domains[pd_b_id].setvars.push(SysSetVar {
+        symbol: decl.name.clone(),
+        kind: SysSetVarKind::Id {
+            id: u64::from(id_b),
+        },
+    });
+
     let channel = Channel {
         end_a: ChannelEnd {
             pd: pd_a_id,
@@ -267,10 +285,11 @@ fn lower_mapping_setvars(
 /// Drop mapping-derived setvar candidates whose symbol does not exist in the
 /// PD's compiled ELF, located via `search_paths`.
 ///
-/// Channel and IRQ ids are no longer setvar candidates (baked into the
-/// generated C as compile-time constants instead — see
-/// `emit::c::loader_symbols`), so every remaining setvar here is a mapping
-/// vaddr/paddr/size candidate.
+/// Drops setvars whose target symbol is absent from the PD's ELF. Every setvar
+/// is a candidate: mapping vaddr/paddr/size, channel-id (`<chan>`), and the IRQ
+/// (`irq_ch`) — the generated C declares all of these as loader-patched
+/// globals, but a PD backed by a prebuilt/imported ELF (e.g. an sDDF driver)
+/// may not, so those are pruned rather than erroring at image generation.
 pub fn prune_missing_setvars(
     system_description: &mut SystemDescription,
     search_paths: &[PathBuf],
@@ -362,16 +381,13 @@ mod tests {
     }
 
     #[test]
-    fn test_lower_irq_pd_has_no_irq_ch_setvar() {
-        // No `irq_ch` setvar (#106 bug 2): the `irq_ch` symbol was a
-        // fic-specific convention absent from real PD ELFs, so the id is
-        // baked into the generated C as a compile-time constant instead
-        // (`emit::c::loader_symbols`). The IRQ id is supplied by the
-        // declaration (future toml) — not allocated; here we set it directly.
+    fn test_lower_irq_emits_irq_ch_setvar() {
+        // A PD with a hardware IRQ gets a `SysIrq` and an `irq_ch` Id setvar,
+        // both keyed off `pd.irq` (the id is `pd.irq` itself). The generated C
+        // reads a loader-patched `uint64_t irq_ch;` global.
         let config = config();
         let mut system = parse_system("ProtectionDomain pd1(100, 32);").unwrap();
         allocate_channel_ids(&mut system).unwrap();
-        system.protection_domains[0].irq_id = Some(0);
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
@@ -379,7 +395,9 @@ mod tests {
         let sdf = lower(&config, &fiducia);
 
         assert_eq!(sdf.protection_domains[0].irqs.len(), 1);
-        assert!(sdf.protection_domains[0].setvars.is_empty());
+        assert!(sdf.protection_domains[0].setvars.iter().any(|sv| {
+            sv.symbol == "irq_ch" && matches!(sv.kind, SysSetVarKind::Id { id: 32 })
+        }));
     }
 
     #[test]
@@ -401,12 +419,23 @@ mod tests {
         assert_eq!(sdf.channels[0].end_a.pd, 0);
         assert_eq!(sdf.channels[0].end_b.pd, 1);
 
-        // No per-channel-name setvar (#106 bug 3) — the id is baked into the
-        // generated C as a compile-time constant instead.
+        // Each PD gets an `Id` setvar named for the channel, carrying its own
+        // end's id (loader-patches the `uint64_t ch1;` global in that PD's C).
+        // `setvar_id` stays None — we use explicit `pd.setvars`.
         assert!(sdf.channels[0].end_a.setvar_id.is_none());
         assert!(sdf.channels[0].end_b.setvar_id.is_none());
-        assert!(sdf.protection_domains[0].setvars.is_empty());
-        assert!(sdf.protection_domains[1].setvars.is_empty());
+        let id_a = sdf.channels[0].end_a.id;
+        let id_b = sdf.channels[0].end_b.id;
+        assert!(sdf.protection_domains[0]
+            .setvars
+            .iter()
+            .any(|sv| sv.symbol == "ch1"
+                && matches!(sv.kind, SysSetVarKind::Id { id } if id == id_a)));
+        assert!(sdf.protection_domains[1]
+            .setvars
+            .iter()
+            .any(|sv| sv.symbol == "ch1"
+                && matches!(sv.kind, SysSetVarKind::Id { id } if id == id_b)));
     }
 
     #[test]

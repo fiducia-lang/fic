@@ -193,10 +193,8 @@ impl SystemVAddrAllocator {
 }
 
 /// Per-PD channel ID allocator (ids `0..=MAX_CHANNEL_ID`, seL4 Microkit's
-/// per-PD limit). Tracks the set of ids in use per PD so that
-/// [`reserve`](Self::reserve)d ids (e.g. a declared IRQ id) are skipped by
-/// [`allocate_for_pd`](Self::allocate_for_pd) — a PD's IRQ id and its channel
-/// ids share one id space and must not collide.
+/// per-PD limit). Tracks the set of ids in use per PD and hands out the lowest
+/// free one.
 ///
 /// ```
 /// use fic::ChannelIdAllocator;
@@ -208,7 +206,7 @@ impl SystemVAddrAllocator {
 /// ```
 #[derive(Debug, Default)]
 pub struct ChannelIdAllocator {
-    /// Ids already taken (allocated or reserved) per PD.
+    /// Ids already allocated per PD.
     used: HashMap<String, HashSet<u32>>,
 }
 
@@ -221,19 +219,7 @@ impl ChannelIdAllocator {
         Self::default()
     }
 
-    /// Reserve a specific id for a PD (e.g. a declared IRQ id) so
-    /// [`allocate_for_pd`](Self::allocate_for_pd) will not hand it out.
-    ///
-    /// Returns `false` if `id` is out of range or already taken (a collision).
-    pub fn reserve(&mut self, pd_name: &str, id: u32) -> bool {
-        if id > Self::MAX_CHANNEL_ID {
-            return false;
-        }
-        self.used.entry(pd_name.to_string()).or_default().insert(id)
-    }
-
-    /// Allocate the lowest free channel ID for a protection domain, skipping
-    /// any reserved ids.
+    /// Allocate the lowest free channel ID for a protection domain.
     ///
     /// Returns `None` if the PD has no free id `<= MAX_CHANNEL_ID` left.
     pub fn allocate_for_pd(&mut self, pd_name: &str) -> Option<u32> {
@@ -243,7 +229,7 @@ impl ChannelIdAllocator {
         Some(id)
     }
 
-    /// Number of ids taken (allocated or reserved) for a PD.
+    /// Number of ids allocated for a PD.
     pub fn get_count(&self, pd_name: &str) -> usize {
         self.used.get(pd_name).map_or(0, HashSet::len)
     }
@@ -261,38 +247,17 @@ impl ChannelIdAllocator {
 /// baked into generated artifacts: channel endpoint ids in `channels` order,
 /// sender then receiver, each PD drawing from one shared [`ChannelIdAllocator`].
 ///
-/// IRQ ids are **not** allocated here — a PD's IRQ id is supplied by its
-/// declaration (`ProtectionDomainDecl::irq_id`, optionally given in the `.fis`,
-/// a `Fire.toml` field in future) and left `None` when omitted. Declared IRQ
-/// ids are *reserved* first so channel allocation skips them: a PD's IRQ id
-/// and its channel ids share one id space and must not collide.
+/// IRQ ids are **not** allocated here — a PD's IRQ channel id is `pd.irq`
+/// (the hardware number), applied directly by the emit stages.
 ///
 /// # Errors
 ///
-/// Returns diagnostics if a declared IRQ id is out of range (`> 62`), and if a
-/// PD needs more channel ids than the `0..=62` space allows.
+/// Returns diagnostics if a PD needs more channel ids than the `0..=62` space
+/// allows.
 pub fn allocate_channel_ids(system: &mut System) -> Result<(), Diagnostics> {
     let mut allocator = ChannelIdAllocator::new();
     let mut errors = Vec::new();
     let max = ChannelIdAllocator::MAX_CHANNEL_ID;
-
-    // Reserve declared IRQ ids first (they occupy the shared id space), so the
-    // channel allocation below can never collide with them.
-    for pd in &system.protection_domains {
-        if let Some(id) = pd.irq_id {
-            if !allocator.reserve(&pd.name, id) {
-                errors.push(Diagnostic::at(
-                    format!(
-                        "protection domain '{}': IRQ id {id} must be in 0..={max} \
-                         and not collide with another id",
-                        pd.name
-                    ),
-                    pd.span.clone(),
-                    system.filename.clone(),
-                ));
-            }
-        }
-    }
 
     // Number each channel endpoint from its PD's free ids.
     for ch in &mut system.channels {
@@ -412,17 +377,6 @@ mod tests {
         assert_eq!(allocator.allocate_for_pd("pd1"), None);
     }
 
-    #[test]
-    fn reserve_skips_id_and_reports_collision() {
-        let mut allocator = ChannelIdAllocator::new();
-        assert!(allocator.reserve("pd1", 0)); // reserve id 0
-        assert!(!allocator.reserve("pd1", 0)); // already taken -> collision
-        assert!(!allocator.reserve("pd1", 63)); // out of range
-                                                // Allocation skips the reserved id 0.
-        assert_eq!(allocator.allocate_for_pd("pd1"), Some(1));
-        assert_eq!(allocator.allocate_for_pd("pd1"), Some(2));
-    }
-
     // --- The allocation pass ---
 
     fn allocated(src: &str) -> System {
@@ -452,43 +406,15 @@ mod tests {
     }
 
     #[test]
-    fn irq_id_is_not_allocated() {
-        // A PD with a hardware IRQ but no declared IRQ id keeps `irq_id == None`
-        // (the pass never assigns it) and does not consume a channel id — the
-        // sole channel endpoint on pd1 is still 0.
+    fn irq_does_not_consume_a_channel_id() {
+        // A PD's hardware IRQ has no bearing on channel-id allocation (its
+        // channel id is `pd.irq`, applied at emit time, not allocated here).
         let system = allocated(
             "ProtectionDomain pd1(100, 32);\n\
              ProtectionDomain pd2(200);\n\
              Chan ch1 = pd1 <-> pd2;",
         );
-        assert_eq!(system.protection_domains[0].irq_id, None);
         assert_eq!(system.channels[0].sender.id, Some(0));
-    }
-
-    #[test]
-    fn declared_irq_id_is_reserved_so_channels_skip_it() {
-        // pd1's IRQ id (0) is supplied by the declaration (future toml; set
-        // directly here). Its channel endpoint must skip it and take id 1 —
-        // no collision between the IRQ id and a channel id.
-        let mut system = parse_system(
-            "ProtectionDomain pd1(100, 32);\n\
-             ProtectionDomain pd2(200);\n\
-             Chan ch1 = pd1 <-> pd2;",
-        )
-        .unwrap();
-        system.protection_domains[0].irq_id = Some(0);
-        allocate_channel_ids(&mut system).unwrap();
-
-        assert_eq!(system.channels[0].sender.id, Some(1)); // skipped 0
-        assert_eq!(system.channels[0].receiver.id, Some(0)); // pd2 unaffected
-    }
-
-    #[test]
-    fn irq_id_out_of_range_is_rejected() {
-        let mut system = parse_system("ProtectionDomain pd1(100, 32);").unwrap();
-        system.protection_domains[0].irq_id = Some(63);
-        let err = allocate_channel_ids(&mut system).unwrap_err();
-        assert!(err.0[0].message().contains("IRQ id 63"));
     }
 
     #[test]

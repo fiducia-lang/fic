@@ -34,10 +34,6 @@ Each `ProtectionDomain` listed in a `.fis` system file pairs with one
 The trailing fields are positional: to pin only the period, both `irq`
 *and* `budget` must precede it.
 
-> The per-PD channel id the IRQ is delivered on is **not** a constructor
-> argument — that would duplicate `irq`. It is supplied by a future
-> `Fire.toml` and is neither allocated by the compiler nor set here.
-
 ## Validation
 
 - `priority` must be in `0..=254`.

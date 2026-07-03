@@ -379,41 +379,41 @@ fn pd_unit(
     Ok(out)
 }
 
-/// Channel/IRQ id constants and loader-patched mapping address/size globals.
+/// Loader-patched globals: channel/IRQ ids and mapping address/size.
 ///
-/// Channel and IRQ ids are deterministic and known at compile time (read
-/// off the AST endpoints — `ch.sender/receiver.id` and `pd.irq_id` — the same
-/// ids `codegen::lower` uses to build the SDF), so they're emitted as
-/// `#define` constants rather than loader-patched globals. The old
-/// per-channel / `irq_ch` setvars named
-/// fic-specific symbols that need not exist in the PD's ELF (e.g. prebuilt
-/// sDDF driver ELFs), which made image generation fail with "symbol not
-/// found"; baking the ids removes that dependency (#106).
-/// Mapping vaddr/size remain genuine loader-patched globals — those
-/// addresses are chosen by `microkit_tool`'s own allocator, not known here.
-/// `<m>_paddr` is left to driver code to declare on demand
-/// (`prune_missing_setvars` keeps only symbols present in the ELF).
+/// Each channel a PD is an endpoint of gets a `uint64_t <chan>;` global, and a
+/// PD with an IRQ gets `uint64_t irq_ch;`. The **id value is not emitted** — the
+/// dispatch/notify code reads these globals, and `codegen` emits a matching
+/// setvar so the loader patches the real id (allocated by `pass::allocate`, or
+/// `pd.irq` for the IRQ) into the ELF at image generation. This means changing
+/// an id needs no C recompile, and the setvar targets a symbol the generated C
+/// actually declares — fixing the "symbol not found" failure (#106) for
+/// generated ELFs, while `prune_missing_setvars` skips PDs backed by prebuilt
+/// ELFs that lack the symbol. `uint64_t` is required: the tool only patches
+/// word-size symbols. Mapping vaddr/size are patched the same way; `<m>_paddr`
+/// is left to driver code to declare on demand.
 fn loader_symbols(pd: &ProtectionDomainDecl, program: &PdProgram, system: &System) -> String {
     let mut out = String::new();
+    out.push_str("/* ── Loader-patched symbols ── */\n");
+    // Channel/IRQ ids are patched into these globals at image generation
+    // (`codegen` emits the setvars), so the id value never appears in the C —
+    // re-numbering an id needs no recompile. `uint64_t` is required: the tool
+    // only patches word-size symbols.
     for ch in &system.channels {
-        // This PD's end of the channel carries the id it dispatches/notifies on.
-        let id = if ch.sender.pd == pd.name {
-            ch.sender.id
-        } else if ch.receiver.pd == pd.name {
-            ch.receiver.id
-        } else {
-            None
-        };
-        if let Some(id) = id {
-            let _ = writeln!(out, "#define {} {id} /* channel id */", ch.name);
+        if ch.sender.pd == pd.name || ch.receiver.pd == pd.name {
+            let _ = writeln!(
+                out,
+                "uint64_t {}; /* channel id (loader-patched) */",
+                ch.name
+            );
         }
     }
     if pd.irq.is_some() {
-        if let Some(id) = pd.irq_id {
-            let _ = writeln!(out, "#define irq_ch {id} /* IRQ channel id */");
-        }
+        let _ = writeln!(
+            out,
+            "uint64_t irq_ch; /* IRQ channel id (loader-patched) */"
+        );
     }
-    out.push_str("/* ── Loader-patched symbols ── */\n");
     for m in &program.program.mappings {
         let _ = writeln!(
             out,
@@ -1301,9 +1301,10 @@ mod tests {
         // init arms the machine.
         assert!(c.contains("void init(void)"));
         assert!(c.contains("fic_run_Notified();\n"));
-        // Channel ids are compile-time constants, not loader-patched globals.
-        assert!(c.contains("#define o2d 0 /* channel id */"));
-        assert!(c.contains("#define d2i 1 /* channel id */"));
+        // Channel ids are loader-patched globals (value patched at image-gen,
+        // not emitted here).
+        assert!(c.contains("uint64_t o2d; /* channel id (loader-patched) */"));
+        assert!(c.contains("uint64_t d2i; /* channel id (loader-patched) */"));
     }
 
     #[test]
@@ -1464,10 +1465,10 @@ mod tests {
 
     #[test]
     fn irq_await_and_ack() {
-        // eth's channel endpoint (o2d) takes id 0; the IRQ id is supplied by
-        // the declaration (future toml) — here set directly to 1, distinct
-        // from the channel id.
-        let (mut fiducia, env) = project(
+        // The channel id and IRQ id are loader-patched globals (no value in the
+        // C); `irq_ch` is declared because the PD has an IRQ, patched later with
+        // `pd.irq`.
+        let (fiducia, env) = project(
             "ProtectionDomain eth(99, 42);\n\
              ProtectionDomain dd(30);\n\
              Chan o2d = eth <-> dd;",
@@ -1479,10 +1480,9 @@ mod tests {
                  proc Notified() { irq?42 -> o2d!1 -> irq!42 -> Notified(); }",
             )],
         );
-        fiducia.system.protection_domains[0].irq_id = Some(1);
         let files = generate(&fiducia, &env).unwrap();
         let c = unit(&files, "eth.c");
-        assert!(c.contains("#define irq_ch 1 /* IRQ channel id */"));
+        assert!(c.contains("uint64_t irq_ch; /* IRQ channel id (loader-patched) */"));
         assert!(c.contains("if (ch == (microkit_channel)irq_ch)"));
         assert!(c.contains("microkit_irq_ack((microkit_channel)irq_ch);"));
     }

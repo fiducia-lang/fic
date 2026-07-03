@@ -115,11 +115,6 @@ pub struct ProtectionDomainDecl {
     pub priority: u8,
     /// Optional hardware IRQ number.
     pub irq: Option<u16>,
-    /// Per-PD channel id of the IRQ, when declared. Supplied by a future
-    /// `Fire.toml` — **not** a `ProtectionDomain` constructor argument (that
-    /// would duplicate `irq`) and **not** allocated by the compiler. `None`
-    /// until a toml provides it.
-    pub irq_id: Option<u32>,
     /// Scheduling budget in microseconds.
     pub budget: u32,
     /// Scheduling period in microseconds.
@@ -244,10 +239,6 @@ fn protection_domain_decl<'i>(
                 irq: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u16, _>))).map(Option::flatten),
                 budget: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(ProtectionDomainDecl::DEFAULT_BUDGET)),
                 period: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(budget)),
-                // The IRQ channel id is not a constructor argument (it would
-                // duplicate `irq`); it comes from a future `Fire.toml`. `None`
-                // until then.
-                irq_id: "".value(None),
 
                 _: cut_err((ws, ")", ws, ";", ws))
                     .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),

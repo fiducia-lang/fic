@@ -315,13 +315,12 @@ pub fn lower(fiducia: &Fiducia) -> SDF {
             pd.period,
         );
         if let Some(irq) = pd.irq {
-            if let Some(id) = pd.irq_id {
-                sdf_pd.irqs.push(Irq {
-                    irq: u32::from(irq),
-                    id,
-                    trigger: IrqTrigger::Level,
-                });
-            }
+            // The IRQ's channel id is `pd.irq` itself (no separate id).
+            sdf_pd.irqs.push(Irq {
+                irq: u32::from(irq),
+                id: u32::from(irq),
+                trigger: IrqTrigger::Level,
+            });
         }
         sdf.protection_domains.push(sdf_pd);
     }

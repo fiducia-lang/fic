@@ -112,7 +112,7 @@ pub mod parser;
 pub mod pass;
 pub mod platform;
 pub mod uppaal;
-mod utilities;
+mod utils;
 
 pub use emit::sdf::*;
 pub use parser::allocator::{ChannelIdAllocator, SystemVAddrAllocator};

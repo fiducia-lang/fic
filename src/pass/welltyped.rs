@@ -33,7 +33,7 @@ use std::collections::BTreeMap;
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::parser::ast::{ChannelKind, System};
-use crate::utilities::topology::SystemTopology;
+use crate::utils::topology::SystemTopology;
 
 /// Check WF2: the channel dependency graph must be acyclic.
 ///

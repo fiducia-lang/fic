@@ -59,7 +59,6 @@ use std::fmt::Write as _;
 use anyhow::{anyhow, bail, Result};
 
 use crate::eval::fold::ConstValue;
-use crate::parser::allocator::compute_channel_ids;
 use crate::parser::ast::{Import, PdProgram, Program, System};
 use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event, IrqKind};
 use crate::parser::expr::{BinaryOp, CExpr, Expr, Lit, UnaryOp};
@@ -382,17 +381,19 @@ fn pd_unit(
 
 /// Channel/IRQ id constants and loader-patched mapping address/size globals.
 ///
-/// Channel and IRQ ids are deterministic and known at compile time (the same
-/// `compute_channel_ids` `codegen::lower` uses to build the SDF), so they're
-/// emitted as `#define` constants rather than loader-patched globals:
-/// Microkit SDK ≥2.x patches its own `microkit_irqs`/`microkit_notifications`
-/// bitmasks and has no per-channel or `irq_ch` ELF symbol to patch (#106).
+/// Channel and IRQ ids are deterministic and known at compile time (read
+/// from `System::channel_ids`, the same table `codegen::lower` uses to build
+/// the SDF), so they're emitted as `#define` constants rather than
+/// loader-patched globals. The old per-channel / `irq_ch` setvars named
+/// fic-specific symbols that need not exist in the PD's ELF (e.g. prebuilt
+/// sDDF driver ELFs), which made image generation fail with "symbol not
+/// found"; baking the ids removes that dependency (#106).
 /// Mapping vaddr/size remain genuine loader-patched globals — those
 /// addresses are chosen by `microkit_tool`'s own allocator, not known here.
 /// `<m>_paddr` is left to driver code to declare on demand
 /// (`prune_missing_setvars` keeps only symbols present in the ELF).
 fn loader_symbols(pd: &ProtectionDomainDecl, program: &PdProgram, system: &System) -> String {
-    let ids = compute_channel_ids(system);
+    let ids = &system.channel_ids;
     let mut out = String::new();
     for ch in &system.channels {
         if ch.sender == pd.name || ch.receiver == pd.name {

@@ -240,7 +240,7 @@ impl Default for ChannelIdAllocator {
 /// so [`codegen::lower`](crate::codegen::lower) and the C emitter
 /// ([`emit::c`](crate::emit::c)) always agree on numbering without either
 /// threading state to the other.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ChannelIds {
     irq: HashMap<String, u32>,
     channel: HashMap<(String, String), u32>,

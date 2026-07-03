@@ -34,7 +34,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::parser::allocator::{compute_channel_ids, ChannelIds};
+use crate::parser::allocator::ChannelIds;
 use crate::parser::{
     ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
@@ -59,16 +59,18 @@ pub fn lower(config: &Config, fiducia: &Fiducia) -> SystemDescription {
         memory_regions: Vec::new(),
         channels: Vec::new(),
     };
-    let ids = compute_channel_ids(&fiducia.system);
+    // Channel/IRQ ids are allocated once at parse time and stored on the
+    // AST (`System::channel_ids`); read them here rather than re-deriving.
+    let ids = &fiducia.system.channel_ids;
 
     for mr in &fiducia.system.memory_regions {
         lower_memory_region(&mut system_description, mr);
     }
     for pd in &fiducia.system.protection_domains {
-        lower_protection_domain(config, &mut system_description, &ids, pd);
+        lower_protection_domain(config, &mut system_description, ids, pd);
     }
     for ch in &fiducia.system.channels {
-        lower_channel(&mut system_description, &ids, ch);
+        lower_channel(&mut system_description, ids, ch);
     }
 
     for program in &fiducia.programs {
@@ -109,10 +111,12 @@ fn lower_protection_domain(
 
     let setvars = Vec::new();
 
-    // The IRQ channel id is baked into the generated C as a compile-time
-    // constant (`emit::c::loader_symbols`, using this same `ids` table), not
-    // patched into the ELF at build time — Microkit SDK ≥2.x auto-patches
-    // the `microkit_irqs` bitmask itself and has no `irq_ch` symbol to patch.
+    // No `irq_ch` setvar: the id is deterministic and known at compile time,
+    // so it is baked into the generated C as a compile-time constant
+    // (`emit::c::loader_symbols`, from this same `ids` table) rather than
+    // patched into the ELF. The old `irq_ch` setvar named a fic-specific
+    // symbol that need not exist in the PD's ELF (e.g. prebuilt sDDF driver
+    // ELFs), which made image generation fail with "symbol not found".
     let mut irqs = Vec::new();
     if let Some(irq) = decl.irq {
         if let Some(id) = ids.irq_id(&decl.name) {

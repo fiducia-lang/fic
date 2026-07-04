@@ -4,3 +4,6 @@ pub mod layout;
 pub mod resolve;
 pub mod typecheck;
 pub mod welltyped;
+
+pub use resolve::resolve as resolve;
+pub use typecheck::typecheck as typecheck;

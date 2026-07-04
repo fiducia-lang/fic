@@ -113,6 +113,5 @@ pub mod parser;
 pub mod pass;
 pub mod platform;
 pub mod uppaal;
-mod utils;
 
 pub use emit::sdf::*;

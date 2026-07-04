@@ -87,7 +87,7 @@ use crate::parser::typed_param;
 
 use super::event::{self, Event};
 #[cfg(test)]
-use super::event::{CommEvent, CommKind, IrqKind};
+use super::event::{CommKind, IrqKind};
 use super::expr::{parse as parse_expr, Expr};
 use super::lexer::{identifier, keyword, reserved, symbol, ws, PResult};
 use super::statement::{var_decl, VarDecl};
@@ -700,7 +700,7 @@ mod tests {
         let sp = parse_one_process("proc Notified() { irq?159 -> Handle_eth(); }");
         match &sp.body {
             Process::Prefix(
-                Event::IRQEvent {
+                Event::IEVENT {
                     irq,
                     kind: IrqKind::Await,
                 },
@@ -721,10 +721,10 @@ mod tests {
         let sp = parse_one_process("proc Send() { o2d!pkt -> Skip; }");
         match &sp.body {
             Process::Prefix(
-                Event::CMEvent(CommEvent {
+                Event::CMEvent{
                     channel,
                     kind: CommKind::Send { expr },
-                }),
+                },
                 _,
             ) => {
                 assert_eq!(channel, "o2d");
@@ -739,7 +739,7 @@ mod tests {
         let sp = parse_one_process("proc AckIrq() { irq!42 -> Skip; }");
         match &sp.body {
             Process::Prefix(
-                Event::IRQEvent {
+                Event::IEVENT {
                     irq,
                     kind: IrqKind::Ack,
                 },

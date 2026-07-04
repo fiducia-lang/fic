@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::parser::process::ProcessDecl;
 
-use super::event::CompEventDecl;
+use super::event::CPEventDecl;
 use super::statement::VarDecl;
 
 pub use super::channel::{ChannelBuffer, ChannelDecl, ChannelKind};
@@ -98,7 +98,7 @@ pub struct Program {
     /// Global variable declarations.
     pub vars: Vec<VarDecl>,
     /// Computation event declarations from one or more `Events:` sections.
-    pub events: Vec<CompEventDecl>,
+    pub events: Vec<CPEventDecl>,
     /// Sub-process declarations from one or more `Process:` sections.
     pub processes: Vec<ProcessDecl>,
     /// Platform entry-point bindings, resolved to the owning process as each

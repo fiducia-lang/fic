@@ -113,7 +113,7 @@ pub enum IrqKind {
 ///     counter = counter + 1;
 /// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct CPEventDecl {
+pub struct EvtDecl {
     /// Event name (`snake_case`, lowercase by convention).
     pub name: String,
     /// Carriers in declaration order. Empty for events with no
@@ -147,10 +147,10 @@ fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
 /// at the next top-level keyword or end of file.
 pub fn parse_evt_decl<'i>(
     full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<CPEventDecl> + 'i {
+) -> impl FnMut(&mut &'i str) -> PResult<EvtDecl> + 'i {
     move |input: &mut &'i str| {
         seq! {
-            CPEventDecl {
+            EvtDecl {
                 _: (ws, reserved(keyword::EVT), ws),
                 name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("event name")),
                 carriers: carriers,

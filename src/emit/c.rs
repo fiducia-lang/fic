@@ -60,7 +60,7 @@ use anyhow::{anyhow, bail, Result};
 
 use crate::eval::fold::ConstValue;
 use crate::parser::ast::{Import, PdProgram, Program, System};
-use crate::parser::event::{CommKind, CPEventDecl, Event, IrqKind};
+use crate::parser::event::{CommKind, EvtDecl, Event, IrqKind};
 use crate::parser::expr::{BinaryOp, CExpr, Expr, Lit, UnaryOp};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
@@ -493,7 +493,7 @@ static void fic_hang(void) {{
 /// Forward declarations for every generated function, so definition
 /// order never matters (mutual process references, dispatch arms).
 fn prototypes(
-    events: &[CPEventDecl],
+    events: &[EvtDecl],
     processes: &[ProcessDecl],
     ctx: &PdCtx,
     machine: &Machine,
@@ -519,7 +519,7 @@ fn prototypes(
 
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
-fn evt_fn(ev: &CPEventDecl) -> String {
+fn evt_fn(ev: &EvtDecl) -> String {
     let mut body = String::new();
     for stmt in &ev.body {
         let line = match stmt {
@@ -550,7 +550,7 @@ fn evt_fn(ev: &CPEventDecl) -> String {
 }
 
 /// Render an event's carrier list as a C parameter list.
-fn params(ev: &CPEventDecl) -> String {
+fn params(ev: &EvtDecl) -> String {
     if ev.carriers.is_empty() {
         return "void".to_string();
     }

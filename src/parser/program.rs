@@ -44,7 +44,7 @@ use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use super::ast::{EntryBinding, Program};
-use super::event::CPEventDecl;
+use super::event::EvtDecl;
 use super::infoflow::{security_label, SecurityLabel};
 use super::lexer::keyword;
 use super::lexer::{
@@ -237,7 +237,7 @@ enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
     Gvar(VarDecl),
-    Event(CPEventDecl),
+    Event(EvtDecl),
     Process(ProcessDecl),
 }
 

@@ -19,7 +19,7 @@ use anyhow::Result;
 
 use crate::eval::fold::ConstValue;
 use crate::parser::ast::PdProgram;
-use crate::parser::event::{CommKind, CPEventDecl, Event};
+use crate::parser::event::{CommKind, EvtDecl, Event};
 use crate::parser::expr::{Expr, Lit};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
@@ -143,7 +143,7 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Result<Te
         Some(p) => &p.program.vars,
         None => &[],
     };
-    let events: &[CPEventDecl] = match program {
+    let events: &[EvtDecl] = match program {
         Some(p) => &p.program.events,
         None => &[],
     };
@@ -499,7 +499,7 @@ fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
 /// land as comments inside the function body so the algebra still
 /// records that the event fired but UPPAAL exhibits no semantic
 /// effect.
-fn translate_event_function(ev: &CPEventDecl) -> String {
+fn translate_event_function(ev: &EvtDecl) -> String {
     let mut body = String::new();
     for stmt in &ev.body {
         body.push_str("    ");

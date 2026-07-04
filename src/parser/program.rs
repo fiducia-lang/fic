@@ -44,7 +44,7 @@ use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use super::ast::{EntryBinding, Program};
-use super::event::CompEventDecl;
+use super::event::CPEventDecl;
 use super::infoflow::{security_label, SecurityLabel};
 use super::lexer::keyword;
 use super::lexer::{
@@ -54,7 +54,7 @@ use super::process::ProcessDecl;
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
 use crate::error::Diagnostic;
-use crate::parser::{parse_event_decl, parse_process};
+use crate::parser::{parse_evt_decl, parse_process};
 
 /// An import declaration referencing an external implementation file.
 ///
@@ -237,7 +237,7 @@ enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
     Gvar(VarDecl),
-    Event(CompEventDecl),
+    Event(CPEventDecl),
     Process(ProcessDecl),
 }
 
@@ -280,7 +280,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
                 import_decl.map(ProgramItem::Import),
                 mapping_decl(input).map(ProgramItem::Mapping),
                 var_decl(input).map(ProgramItem::Gvar),
-                parse_event_decl(input).map(ProgramItem::Event),
+                parse_evt_decl(input).map(ProgramItem::Event),
                 parse_process(input).map(ProgramItem::Process),
             ))
             .context(StrContext::Label("program item")),

@@ -66,7 +66,7 @@ pub use types::{Address, PageSize, Permission};
 pub use channel::parse as parse_channel;
 pub use data::parse as parse_data;
 pub use event::parse as parse_event;
-pub use event::parse_event_decl;
+pub use event::parse_evt_decl;
 pub use process::parse as parse_process;
 pub use program::parse as parse_program;
 pub use system::parse as parse_system;

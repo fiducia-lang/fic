@@ -42,10 +42,15 @@ pub enum Event {
         carriers: Vec<String>,
     },
     /// PD-to-PD channel I/O: `c?x` or `c!e`.
-    CMEvent(CommEvent),
+    CMEvent{
+        /// Channel name (resolved against `.fis` declarations).
+        channel: String,
+        /// Direction and direction-specific payload.
+        kind: CommKind,
+    },
     /// Hardware interrupt on the reserved `irq` channel: `irq?N` /
     /// `irq!N` with an integer IRQ number.
-    IRQEvent {
+    IEVENT {
         /// IRQ number.
         irq: u32,
         /// Direction.
@@ -53,7 +58,22 @@ pub enum Event {
     },
 }
 
-/// Direction of an [`Event::IRQEvent`].
+/// Direction of a [`CMEvent`].
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub enum CommKind {
+    /// `c?x` — receive, binding the value to `x`.
+    Recv {
+        /// Local variable receiving the value.
+        var: String,
+    },
+    /// `c!e` — send.
+    Send {
+        /// Payload expression.
+        expr: Expr,
+    },
+}
+
+/// Direction of an [`IEvent`].
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub enum IrqKind {
     /// `irq?N` — await.
@@ -93,7 +113,7 @@ pub enum IrqKind {
 ///     counter = counter + 1;
 /// ```
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct CompEventDecl {
+pub struct CPEventDecl {
     /// Event name (`snake_case`, lowercase by convention).
     pub name: String,
     /// Carriers in declaration order. Empty for events with no
@@ -125,12 +145,12 @@ fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
 ///
 /// The body ends implicitly when [`parse_statement`] can no longer match —
 /// at the next top-level keyword or end of file.
-pub fn parse_event_decl<'i>(
+pub fn parse_evt_decl<'i>(
     full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<CompEventDecl> + 'i {
+) -> impl FnMut(&mut &'i str) -> PResult<CPEventDecl> + 'i {
     move |input: &mut &'i str| {
         seq! {
-            CompEventDecl {
+            CPEventDecl {
                 _: (ws, reserved(keyword::EVT), ws),
                 name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("event name")),
                 carriers: carriers,
@@ -152,7 +172,7 @@ pub fn parse_event_decl<'i>(
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Event> + 'i {
     move |input: &mut &'i str| {
         alt((
-            seq! { Event::IRQEvent {
+            seq! { Event::IEVENT {
                 _: (reserved(keyword::IRQ), ws),
                 kind: alt((
                     '?'.value(IrqKind::Await),
@@ -165,71 +185,20 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Eve
                         "integer literal",
                     ))),
             }},
-            chan_event(full_input).map(Event::CMEvent),
+            seq! { Event::CMEvent {
+                channel: identifier.map(str::to_string),
+                _: ws,
+                kind: alt((
+                    preceded(('?', ws), identifier)
+                        .map(|var| CommKind::Recv { var: var.to_string() }),
+                    preceded(('!', ws), parse_expr(full_input)).map(|expr| CommKind::Send { expr }),
+                )),
+            }},
             seq! { Event::CPEvent {
                 name: identifier.map(str::to_string),
                 carriers: repeat(0.., preceded((ws, '.', ws), identifier.map(str::to_string))),
             }},
         ))
-        .parse_next(input)
-    }
-}
-
-/// A PD-to-PD channel event — `c?x` (receive) or `c!e` (send).
-///
-/// Syntax: `ident '?' ident` for receive, `ident '!' expr` for send.
-/// The channel name is resolved by the validator against the `.fis`
-/// declarations.
-///
-/// ## Design restrictions
-///
-/// - **No selective receive.** The RHS of `?` is always a single
-///   identifier (a binder), never a value pattern like `c?ACK`.
-///   Selective receive can deadlock if no sender produces the matching
-///   value, which conflicts with `CoreFi`'s deadlock-freedom story
-///   (paper §4.1 Wf1). Recover the pattern by binding then guarding:
-///   `c?msg -> [msg == ACK] handle_ack -> ... [] [msg == NACK] ...`.
-/// - **Send payload excludes `CExpr`.** `e` may be a literal, variable,
-///   arithmetic or boolean [`Expr`](super::expr::Expr) — but never a call
-///   ([`CExpr`](super::expr::CExpr)). External calls belong inside
-///   computation events, keeping channel events as pure communication
-///   atoms in the LTS. Bind in a computation event first, then send
-///   the bound variable.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct CommEvent {
-    /// Channel name (resolved against `.fis` declarations).
-    pub channel: String,
-    /// Direction and direction-specific payload.
-    pub kind: CommKind,
-}
-
-/// Direction of a [`CommEvent`].
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub enum CommKind {
-    /// `c?x` — receive, binding the value to `x`.
-    Recv {
-        /// Local variable receiving the value.
-        var: String,
-    },
-    /// `c!e` — send.
-    Send {
-        /// Payload expression.
-        expr: Expr,
-    },
-}
-
-/// Parse an inline channel event: `c?x` (receive) or `c!e` (send).
-pub fn chan_event<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CommEvent> + 'i {
-    move |input: &mut &'i str| {
-        seq! { CommEvent {
-            channel: identifier.map(str::to_string),
-            _: ws,
-            kind: alt((
-                preceded(('?', ws), identifier)
-                    .map(|var| CommKind::Recv { var: var.to_string() }),
-                preceded(('!', ws), parse_expr(full_input)).map(|expr| CommKind::Send { expr }),
-            )),
-        }}
         .parse_next(input)
     }
 }
@@ -243,7 +212,7 @@ mod tests {
     fn test_event_no_carrier_single_call() {
         let input = "evt handle_irq: eth.handle_irq();";
         let mut remaining = input;
-        let evt = parse_event_decl(input)(&mut remaining).unwrap();
+        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.name, "handle_irq");
         assert!(evt.carriers.is_empty());
         assert_eq!(evt.body.len(), 1);
@@ -260,7 +229,7 @@ mod tests {
     fn test_event_single_carrier_grouped() {
         let input = "evt send_frame.|pkt: int|: eth.send();";
         let mut remaining = input;
-        let evt = parse_event_decl(input)(&mut remaining).unwrap();
+        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.name, "send_frame");
         assert_eq!(evt.carriers.len(), 1);
         assert_eq!(evt.carriers[0].1, "pkt");
@@ -271,7 +240,7 @@ mod tests {
     fn test_event_multi_carrier_grouped() {
         let input = "evt two.|x: int, y: int|: eth.go();";
         let mut remaining = input;
-        let evt = parse_event_decl(input)(&mut remaining).unwrap();
+        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.carriers.len(), 2);
         assert_eq!(evt.carriers[0].1, "x");
         assert_eq!(evt.carriers[1].1, "y");
@@ -281,7 +250,7 @@ mod tests {
     fn test_event_multi_carrier_chained() {
         let input = "evt two.|x: int|.|y: int|: eth.go();";
         let mut remaining = input;
-        let evt = parse_event_decl(input)(&mut remaining).unwrap();
+        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.carriers.len(), 2);
         assert_eq!(evt.carriers[0].1, "x");
         assert_eq!(evt.carriers[1].1, "y");
@@ -294,7 +263,7 @@ mod tests {
             local_buf = eth.alloc();
         ";
         let mut remaining = input;
-        let evt = parse_event_decl(input)(&mut remaining).unwrap();
+        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.body.len(), 2);
     }
 
@@ -303,7 +272,7 @@ mod tests {
         // evt with no statements: body is empty, nothing to consume
         let input = "evt noop: ";
         let mut remaining = input;
-        let evt = parse_event_decl(input)(&mut remaining).unwrap();
+        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
         assert_eq!(evt.name, "noop");
         assert!(evt.body.is_empty());
     }

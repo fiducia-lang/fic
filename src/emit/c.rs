@@ -60,7 +60,7 @@ use anyhow::{anyhow, bail, Result};
 
 use crate::eval::fold::ConstValue;
 use crate::parser::ast::{Import, PdProgram, Program, System};
-use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event, IrqKind};
+use crate::parser::event::{CommKind, CPEventDecl, Event, IrqKind};
 use crate::parser::expr::{BinaryOp, CExpr, Expr, Lit, UnaryOp};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
@@ -493,7 +493,7 @@ static void fic_hang(void) {{
 /// Forward declarations for every generated function, so definition
 /// order never matters (mutual process references, dispatch arms).
 fn prototypes(
-    events: &[CompEventDecl],
+    events: &[CPEventDecl],
     processes: &[ProcessDecl],
     ctx: &PdCtx,
     machine: &Machine,
@@ -519,7 +519,7 @@ fn prototypes(
 
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
-fn evt_fn(ev: &CompEventDecl) -> String {
+fn evt_fn(ev: &CPEventDecl) -> String {
     let mut body = String::new();
     for stmt in &ev.body {
         let line = match stmt {
@@ -550,7 +550,7 @@ fn evt_fn(ev: &CompEventDecl) -> String {
 }
 
 /// Render an event's carrier list as a C parameter list.
-fn params(ev: &CompEventDecl) -> String {
+fn params(ev: &CPEventDecl) -> String {
     if ev.carriers.is_empty() {
         return "void".to_string();
     }
@@ -666,10 +666,10 @@ fn collect_binders(p: &Process) -> Vec<&str> {
 fn collect_binders_inner<'a>(p: &'a Process, out: &mut Vec<&'a str>) {
     match p {
         Process::Prefix(event, rest) => {
-            if let Event::CMEvent(CommEvent {
+            if let Event::CMEvent {
                 kind: CommKind::Recv { var },
                 ..
-            }) = event
+            } = event
             {
                 out.push(var);
             }
@@ -738,17 +738,17 @@ fn walk(ctx: &PdCtx, machine: &mut Machine, cur: &str, p: &Process, k: &str) -> 
             // Blocking event: close this activation into a location.
             let body = walk(ctx, machine, cur, rest, k)?;
             let arm = match event {
-                Event::CMEvent(CommEvent {
+                Event::CMEvent {
                     channel,
                     kind: CommKind::Recv { var },
-                }) => Arm {
+                } => Arm {
                     trigger: Trigger::Chan(channel.clone()),
                     guard: None,
                     binder: Some(var.clone()),
                     irq: None,
                     body,
                 },
-                Event::IRQEvent { irq, .. } => Arm {
+                Event::IEVENT { irq, .. } => Arm {
                     trigger: Trigger::Irq,
                     guard: None,
                     binder: None,
@@ -801,15 +801,15 @@ fn walk(ctx: &PdCtx, machine: &mut Machine, cur: &str, p: &Process, k: &str) -> 
 /// the event blocks (receive / IRQ await) and needs a location.
 fn prefix_action(event: &Event) -> Option<String> {
     match event {
-        Event::CMEvent(CommEvent {
+        Event::CMEvent {
             channel,
             kind: CommKind::Send { expr },
-        }) => Some(format!(
+        } => Some(format!(
             "fic_trace(FIC_EV_SEND, {channel}, (uint64_t)({}));\n\
              microkit_notify((microkit_channel){channel});\n",
             c_expr(expr)
         )),
-        Event::IRQEvent {
+        Event::IEVENT {
             irq,
             kind: IrqKind::Ack,
         } => Some(format!(
@@ -819,11 +819,11 @@ fn prefix_action(event: &Event) -> Option<String> {
         Event::CPEvent { name, carriers } => {
             Some(format!("fic_evt_{name}({});\n", carriers.join(", ")))
         }
-        Event::CMEvent(CommEvent {
+        Event::CMEvent{
             kind: CommKind::Recv { .. },
             ..
-        })
-        | Event::IRQEvent {
+        }
+        | Event::IEVENT {
             kind: IrqKind::Await,
             ..
         } => None,
@@ -869,17 +869,17 @@ fn walk_choice(
             };
             let body = walk(ctx, machine, cur, rest, k)?;
             let arm = match event {
-                Event::CMEvent(CommEvent {
+                Event::CMEvent {
                     channel,
                     kind: CommKind::Recv { var },
-                }) => Arm {
+                } => Arm {
                     trigger: Trigger::Chan(channel.clone()),
                     guard: guard.map(c_expr),
                     binder: Some(var.clone()),
                     irq: None,
                     body,
                 },
-                Event::IRQEvent { irq, .. } => Arm {
+                Event::IEVENT { irq, .. } => Arm {
                     trigger: Trigger::Irq,
                     guard: guard.map(c_expr),
                     binder: None,

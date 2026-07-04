@@ -25,8 +25,7 @@ use tower_lsp::{Client, LanguageServer, LspService, Server};
 use fic::error::{Diagnostic, Diagnostics};
 use fic::parser::ast::PdProgram;
 use fic::parser::{parse_program, parse_system};
-use fic::pass::typecheck::typecheck;
-use fic::pass::validate::validate;
+use fic::pass::{typecheck, resolve};
 
 type LspDiagnostic = tower_lsp::lsp_types::Diagnostic;
 
@@ -193,9 +192,9 @@ impl Backend {
             }
         }
 
-        // Run validate + typecheck if system parsed successfully
+        // Run resolution + typecheck if system parsed successfully
         if let Some(ref system) = system {
-            if let Err(ref diags) = validate(system, &mut programs) {
+            if let Err(ref diags) = resolve(system, &mut programs) {
                 collect_diagnostics(diags, &uri_map, &source_map, &mut file_diagnostics);
             }
             if let Err(ref diags) = typecheck(system, &programs) {

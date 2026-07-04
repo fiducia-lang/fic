@@ -19,7 +19,7 @@ use anyhow::Result;
 
 use crate::eval::fold::ConstValue;
 use crate::parser::ast::PdProgram;
-use crate::parser::event::{CommEvent, CommKind, CompEventDecl, Event};
+use crate::parser::event::{CommKind, CPEventDecl, Event};
 use crate::parser::expr::{Expr, Lit};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
@@ -143,7 +143,7 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Result<Te
         Some(p) => &p.program.vars,
         None => &[],
     };
-    let events: &[CompEventDecl] = match program {
+    let events: &[CPEventDecl] = match program {
         Some(p) => &p.program.events,
         None => &[],
     };
@@ -469,14 +469,14 @@ fn head_guard(p: &Process) -> Option<String> {
 /// `(synchronisation, update)`.
 fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
     match event {
-        Event::CMEvent(CommEvent {
+        Event::CMEvent{
             channel,
             kind: CommKind::Send { .. },
-        }) => (Some(format!("{channel}!")), None),
-        Event::CMEvent(CommEvent {
+        } => (Some(format!("{channel}!")), None),
+        Event::CMEvent{
             channel,
             kind: CommKind::Recv { .. },
-        }) => (Some(format!("{channel}?")), None),
+        } => (Some(format!("{channel}?")), None),
         Event::CPEvent { name, .. } => {
             // Computation events translate to a call into the
             // template-local function declared from the matching
@@ -485,7 +485,7 @@ fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
             // are expressions (not statements), so no trailing `;`.
             (None, Some(format!("{name}()")))
         }
-        Event::IRQEvent { .. } => {
+        Event::IEVENT { .. } => {
             // Not exercised by either philosophers variant; the
             // counter encoding lands alongside buffered channels.
             (None, None)
@@ -499,7 +499,7 @@ fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
 /// land as comments inside the function body so the algebra still
 /// records that the event fired but UPPAAL exhibits no semantic
 /// effect.
-fn translate_event_function(ev: &CompEventDecl) -> String {
+fn translate_event_function(ev: &CPEventDecl) -> String {
     let mut body = String::new();
     for stmt in &ev.body {
         body.push_str("    ");

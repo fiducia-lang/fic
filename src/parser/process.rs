@@ -67,7 +67,7 @@ use crate::parser::typed_param;
 
 use super::event;
 use super::expr::parse as parse_expr;
-use super::lexer::{identifier, keyword, reserved, symbol, ws, PResult};
+use super::lexer::{identifier, keyword, reserved, symbol, upper_identifier, ws, PResult};
 use super::statement::var_decl;
 
 // ============================================================================
@@ -215,16 +215,6 @@ fn process_body<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
             Process::Seq(items)
         })
     }
-}
-
-/// Parse an identifier whose first character is ASCII uppercase:
-/// `UpperCamelCase`. Used both for process names in declaration position
-/// (`proc Name(...)`) and for process references (`Name(args)`).
-fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
-    identifier
-        .verify(|s: &&str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
-        .map(str::to_string)
-        .parse_next(input)
 }
 
 /// Parse a parameter list `( ident ':' Type (',' ident ':' Type)* )?`.

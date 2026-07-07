@@ -234,6 +234,16 @@ pub fn identifier<'i>(input: &mut &'i str) -> PResult<&'i str> {
         .parse_next(input)
 }
 
+/// Parse an identifier whose first character is ASCII uppercase:
+/// `UpperCamelCase`. Used for process names in declaration position
+/// (`proc Name(...)`) and process references (`Name(args)`).
+pub fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
+    identifier
+        .verify(|s: &&str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .map(str::to_string)
+        .parse_next(input)
+}
+
 /// Parse a hex literal: `0x[0-9a-fA-F][0-9a-fA-F_]*`.
 ///
 /// Underscores are allowed as visual separators (e.g., `0xFE00_0000`) —
@@ -371,6 +381,19 @@ mod tests {
     fn test_identifier_rejects_leading_digit() {
         let mut input = "123abc";
         assert!(identifier(&mut input).is_err());
+    }
+
+    #[test]
+    fn test_upper_identifier_accepts_uppercase() {
+        let mut input = "Notified rest";
+        assert_eq!(upper_identifier(&mut input).unwrap(), "Notified");
+        assert_eq!(input, " rest");
+    }
+
+    #[test]
+    fn test_upper_identifier_rejects_lowercase() {
+        let mut input = "notified";
+        assert!(upper_identifier(&mut input).is_err());
     }
 
     // --- Hex ---

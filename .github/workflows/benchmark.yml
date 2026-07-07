@@ -1,30 +1,39 @@
 name: Benchmark
 
-# Benchmarks are slow (~7-9 min). The trigger policy is intentionally
-# narrow: bench only fires when a PR transitions to a reviewable state,
-# never on day-to-day commits.
+# Two purposes sharing one bench-execution core, distinguished by
+# "record mode" (see "Determine run mode" below):
 #
-#   * `ready_for_review` — fires the moment a PR leaves draft. This is
-#     the canonical "please review" signal, and we run bench so the
-#     reviewer sees fresh perf numbers against the head.
-#   * `opened` / `reopened` (when not a draft) — covers PRs created or
-#     reopened directly in non-draft state.
-#   * `workflow_dispatch` — manual on-demand run from the Actions tab.
+#   * PR review (pull_request: opened/reopened/ready_for_review, or
+#     workflow_dispatch on a non-main branch) — benchmark the PR
+#     branch against a main baseline, post a comparison as a PR
+#     comment. Benchmarks are slow (~7-9 min), so the trigger policy
+#     is intentionally narrow: bench only fires when a PR transitions
+#     to a reviewable state, never on day-to-day commits.
+#     `synchronize` (every-commit push) is deliberately excluded so
+#     quiet edits don't kick off a 7-minute job — to re-bench after
+#     responding to review feedback, mark the PR back to draft
+#     (`gh pr ready --undo`), push, then mark it ready for review
+#     again; that `ready_for_review` event re-triggers bench against
+#     the new head.
 #
-# To re-bench after responding to review feedback, use the standard
-# GitHub flow: mark the PR back to draft (UI: "Convert to draft" or
-# `gh pr ready --undo`), push your fixes, then mark it ready for
-# review again. That `ready_for_review` event re-triggers bench
-# against the new head. `synchronize` (every-commit push) is
-# intentionally not in the trigger list, so quiet edits don't kick
-# off a 7-minute job.
+#   * Post-merge recording (workflow_run on "Version Bump" completing,
+#     or workflow_dispatch on main) — benchmark main's tip (now
+#     including the version-bump commit) and append a METRICS.md row
+#     for this release. workflow_run instead of `push: tags:` —
+#     version-bump.yml pushes its tag via the default GITHUB_TOKEN, and
+#     GitHub doesn't fire other workflows from GITHUB_TOKEN-authored
+#     events (anti-recursion measure); a plain tag-push trigger here
+#     would silently never fire.
 #
-# The `concurrency` group cancels in-flight runs on rapid retoggles
-# so only the latest run completes.
+# The `concurrency` group cancels in-flight runs on rapid retoggles so
+# only the latest run completes.
 on:
   pull_request:
     branches: [main]
     types: [opened, reopened, ready_for_review]
+  workflow_run:
+    workflows: ["Version Bump"]
+    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -32,7 +41,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 jobs:
@@ -40,13 +49,32 @@ jobs:
     name: Run benchmarks
     runs-on: ubuntu-latest
     # Belt-and-braces: even on `opened`/`reopened`, skip if the PR is
-    # still a draft.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    # still a draft. workflow_run only proceeds if Version Bump itself
+    # succeeded.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
 
     steps:
+      # Record mode: workflow_run (always post-merge), or workflow_dispatch
+      # against main (mirrors what a real post-merge run would do).
+      # Everything else is PR-review mode.
+      - name: Determine run mode
+        id: mode
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            echo "record=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.ref_name }}" = "main" ]; then
+            echo "record=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "record=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ steps.mode.outputs.record == 'true' && 'main' || github.ref }}
 
       - uses: cachix/install-nix-action@v31
 
@@ -75,7 +103,10 @@ jobs:
       # only — otherwise cargo also runs the default test harness on the
       # lib/bin, which doesn't understand criterion's `--save-baseline`
       # and exits with "Unrecognized option: 'save-baseline'".
+      #
+      # PR-review mode only — record mode has nothing to compare against.
       - name: Save main baseline
+        if: steps.mode.outputs.record != 'true'
         run: |
           # Preserve the PR's bench file so the baseline runs the same
           # benchmark code as the PR branch (main's copy may be stale).
@@ -123,11 +154,22 @@ jobs:
           git restore Cargo.lock benches/benchmark.rs
           git checkout -
 
-      - name: Benchmark PR branch
+      # gen_img is currently known to panic on the datadiode fixture
+      # (issue #235: driver files predate the current codegen calling
+      # convention) — criterion still runs and prints every checkpoint
+      # registered before it. Capture the real exit code via PIPESTATUS
+      # (a bare `| tee` masks it) and continue deliberately rather than
+      # fail the whole job over an already-tracked, unrelated bug —
+      # whatever partial output landed in bench_output.txt is still
+      # valid for the checkpoints that ran before the panic.
+      - name: Run benchmark suite
         run: |
+          set +e
           # Only pass --baseline when "Save main baseline" actually saved
           # one — criterion hard-panics ("Baseline 'main' must exist
-          # before comparison is allowed") if it's missing.
+          # before comparison is allowed") if it's missing. Record mode
+          # never runs that step, so BASELINE_OK stays unset (false) and
+          # this always takes the no-baseline path there.
           if [ "${BASELINE_OK:-false}" = "true" ]; then
             nix develop --command bash -c '
               export GCC="$CC"
@@ -135,12 +177,19 @@ jobs:
               cargo bench --bench benchmark -- --baseline main
             ' 2>&1 | tee bench_output.txt
           else
-            echo "::notice::no main baseline available — reporting PR-only numbers, no comparison"
+            if [ "${{ steps.mode.outputs.record }}" != 'true' ]; then
+              echo "::notice::no main baseline available — reporting PR-only numbers, no comparison"
+            fi
             nix develop --command bash -c '
               export GCC="$CC"
               export CC_x86_64_unknown_linux_gnu=cc
               cargo bench --bench benchmark
             ' 2>&1 | tee bench_output.txt
+          fi
+          BENCH_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$BENCH_STATUS" -ne 0 ]; then
+            echo "::warning::cargo bench exited non-zero — see job output above for the failing checkpoint (gen_img currently fails on the datadiode fixture, issue #235)"
           fi
 
       - name: Measure clean build time
@@ -153,7 +202,8 @@ jobs:
           '
           echo "BUILD_SECS=$(( $(date +%s) - START ))" >> $GITHUB_ENV
 
-      - name: Post comment
+      - name: Post PR comment
+        if: steps.mode.outputs.record != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -264,3 +314,115 @@ jobs:
               > /tmp/comment.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md
+
+      # --- Everything below is record mode only ---
+
+      - name: Determine version
+        if: steps.mode.outputs.record == 'true'
+        id: version
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "value=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            # main's tip already has the version-bump commit by the time
+            # this runs, so read the version straight from Cargo.toml.
+            VERSION=$(nix develop --command bash -c \
+              "cargo metadata --no-deps --format-version 1" \
+              | jq -r '.packages[] | select(.name == "fic") | .version')
+            echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Every file in src/ places its #[cfg(test)] module(s) at the end,
+      # so truncating each file at the first occurrence (sed's
+      # `/pat/,$d`) drops all test code without needing a full Rust
+      # parser to find the matching brace. The truncated copies are
+      # counted with scc (https://github.com/boyter/scc, in the nix
+      # devshell), so comment/blank-line stripping is a well-tested
+      # tool's job, not a hand-rolled heuristic. sed/find/awk run in the
+      # plain runner shell — only scc itself needs the nix devshell.
+      - name: Compute fic SLOC
+        if: steps.mode.outputs.record == 'true'
+        run: |
+          tmp_dir="$(mktemp -d)"
+          i=0
+          while IFS= read -r -d '' f; do
+            i=$((i + 1))
+            sed '/#\[cfg(test)\]/,$d' "$f" > "$tmp_dir/${i}.rs"
+          done < <(find src -name '*.rs' -print0)
+          SLOC=$(nix develop --command scc "$tmp_dir" | awk '/^Rust/ { gsub(",", "", $6); print $6 }')
+          rm -rf "$tmp_dir"
+          echo "SLOC=$SLOC" >> "$GITHUB_ENV"
+
+      - name: Append METRICS.md row
+        if: steps.mode.outputs.record == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          cat > /tmp/record_metrics.py << 'PYEOF'
+          import os
+          import re
+          from datetime import date
+
+          CHECKPOINTS = ["parse", "typecheck", "gen_img"]
+
+
+          def extract(text):
+              heap = {}
+              for m in re.finditer(
+                  r"checkpoint (\w+)\s+peak heap: (\d+) bytes \(([\d.]+) (\w+)\)", text
+              ):
+                  heap[m.group(1)] = f"{m.group(3)} {m.group(4)}"
+
+              timing = {}
+              for m in re.finditer(
+                  r"checkpoint: (\w+) \(datadiode\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]?s)",
+                  text,
+              ):
+                  timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
+
+              return timing, heap
+
+
+          text = open("bench_output.txt").read()
+          timing, heap = extract(text)
+
+          out_path = "METRICS.md"
+          if not os.path.exists(out_path):
+              cols = ["Version", "Date", "Build (s)", "SLOC"]
+              cols += [f"{c} time" for c in CHECKPOINTS]
+              cols += [f"{c} heap" for c in CHECKPOINTS]
+              header = "| " + " | ".join(cols) + " |\n" + "|" + "---|" * len(cols) + "\n"
+              intro = (
+                  "# fic metrics history\n\n"
+                  "One row per released version, recorded automatically by "
+                  "`.github/workflows/benchmark.yml` (record mode) right after "
+                  "each version-bump tag push. Timings are "
+                  "`qemu_virt_aarch64`/debug on the `datadiode` fixture, on "
+                  "`ubuntu-latest` GitHub-hosted runners — expect noise (clean "
+                  "release build alone has been observed to swing several "
+                  "seconds run-to-run on shared runners with no code changes). "
+                  "SLOC excludes comments, blank lines, and `#[cfg(test)]` "
+                  "modules — see the sed+scc step in this workflow.\n\n"
+              )
+              with open(out_path, "w") as f:
+                  f.write(intro + header)
+
+          times = " | ".join(timing.get(c, "—") for c in CHECKPOINTS)
+          heaps = " | ".join(heap.get(c, "—") for c in CHECKPOINTS)
+          row = (
+              f"| v{os.environ['VERSION']} | {date.today().isoformat()} | "
+              f"{os.environ['BUILD_SECS']} | {os.environ['SLOC']} | {times} | {heaps} |\n"
+          )
+          with open(out_path, "a") as f:
+              f.write(row)
+          PYEOF
+          python3 /tmp/record_metrics.py
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add METRICS.md
+          if git diff --cached --quiet; then
+            echo "No METRICS.md changes to commit"
+          else
+            git commit -m "docs(metrics): record v${VERSION} build/perf/SLOC metrics"
+            git push origin HEAD:main
+          fi

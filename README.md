@@ -79,7 +79,8 @@ fic path/to/project/ --check
 # Emit the raw parsed AST as JSON (before name resolution)
 fic path/to/project/ --emit=rawast
 
-# Emit the resolved AST as JSON (after name resolution, before layout)
+# Emit the resolved AST as JSON (after name resolution + vaddr materialization,
+# which validates but never writes back — vaddrs shown are exactly what you wrote)
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
 

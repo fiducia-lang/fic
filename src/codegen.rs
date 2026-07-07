@@ -44,7 +44,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::ast::{
-    ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
+    ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram, Permission,
     ProtectionDomainDecl,
 };
 use crate::error::{Diagnostic, Diagnostics};
@@ -198,6 +198,10 @@ pub fn lower(
             );
             lower_mapping_setvars(&mut system_description, program, mem_mapping, layout);
         }
+    }
+
+    for ch in &fiducia.system.channels {
+        lower_buffer_maps(config, &mut system_description, ch, layout);
     }
 
     Ok(system_description)
@@ -406,6 +410,64 @@ fn lower_mapping_setvars(
     ]);
 }
 
+/// Map a channel's buffer region into both endpoint PDs (#239), at the
+/// vaddrs `materialize` allocated, with the region-name setvar candidates
+/// (`<region>_vaddr`/`_paddr`/`_size` — pruned like mapping setvars when
+/// the ELF doesn't reference them). Both ends get `rw`: the receive path
+/// also writes (slot flags are cleared on `read_next`).
+fn lower_buffer_maps(
+    config: &Config,
+    system_description: &mut SystemDescription,
+    ch: &ChannelDecl,
+    layout: &VaddrLayout,
+) {
+    let Some(buffer) = &ch.buffer else { return };
+    let region = buffer.region.as_str();
+    for pd_name in [ch.sender.as_str(), ch.receiver.as_str()] {
+        let Some(&addr) = layout.buffer_vaddrs.get(&(pd_name, region)) else {
+            continue; // self-loop second endpoint, or unresolved region
+        };
+        let Some(pd) = system_description
+            .protection_domains
+            .iter_mut()
+            .find(|pd| pd.name == pd_name)
+        else {
+            continue;
+        };
+        // A self-loop channel visits the PD twice; map once.
+        if pd.maps.iter().any(|m| m.mr == region) {
+            continue;
+        }
+        if let Ok(sys_map) = SysMap::new(
+            buffer.region.clone(),
+            addr,
+            Permission::RW.as_int(),
+            true,
+            config.pd_map_max_vaddr(PD_DEFAULT_STACK_SIZE),
+        ) {
+            pd.maps.push(sys_map);
+        }
+        pd.setvars.extend([
+            SysSetVar {
+                symbol: format!("{region}_vaddr"),
+                kind: SysSetVarKind::Vaddr { address: addr },
+            },
+            SysSetVar {
+                symbol: format!("{region}_paddr"),
+                kind: SysSetVarKind::Paddr {
+                    region: buffer.region.clone(),
+                },
+            },
+            SysSetVar {
+                symbol: format!("{region}_size"),
+                kind: SysSetVarKind::Size {
+                    mr: buffer.region.clone(),
+                },
+            },
+        ]);
+    }
+}
+
 /// Drop mapping-derived setvar candidates whose symbol does not exist in the
 /// PD's compiled ELF, located via `search_paths`.
 ///
@@ -597,6 +659,44 @@ mod tests {
         assert!(matches!(setvars[1].kind, SysSetVarKind::Paddr { ref region } if region == "mr1"));
         assert_eq!(setvars[2].symbol, "buffer_size");
         assert!(matches!(setvars[2].kind, SysSetVarKind::Size { ref mr } if mr == "mr1"));
+    }
+
+    #[test]
+    fn buffer_region_mapped_into_both_endpoints_with_setvars() {
+        let config = config();
+        let system = parse_system(
+            "MemoryRegion ring(0x1000);\n\
+             ProtectionDomain a(10);\n\
+             ProtectionDomain b(20);\n\
+             Chan c = a --> b via ring;",
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout).unwrap();
+
+        for pd in &sdf.protection_domains {
+            let map = pd
+                .maps
+                .iter()
+                .find(|m| m.mr == "ring")
+                .unwrap_or_else(|| panic!("{}: buffer region not mapped", pd.name));
+            assert_eq!(
+                map.vaddr,
+                *layout
+                    .buffer_vaddrs
+                    .get(&(pd.name.as_str(), "ring"))
+                    .unwrap()
+            );
+            let symbols: Vec<&str> = pd.setvars.iter().map(|s| s.symbol.as_str()).collect();
+            assert!(symbols.contains(&"ring_vaddr"), "{}: {symbols:?}", pd.name);
+            assert!(symbols.contains(&"ring_paddr"));
+            assert!(symbols.contains(&"ring_size"));
+        }
     }
 
     // --- Channel/IRQ id allocation (moved from pass::materialize — #233) ---

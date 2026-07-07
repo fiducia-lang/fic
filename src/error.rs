@@ -151,6 +151,22 @@ impl Diagnostics {
             d.resolve_source();
         }
     }
+
+    /// Turn a pass's accumulated errors into its result: `Ok(value)` if
+    /// `errors` is empty, else `Err` with sources resolved for rendering.
+    ///
+    /// Every pass follows the same shape — collect diagnostics into a
+    /// `Vec` as it walks the AST, then decide `Ok`/`Err` at the end — so
+    /// this replaces that boilerplate at each call site.
+    pub fn finish<T>(errors: Vec<Diagnostic>, value: T) -> Result<T, Self> {
+        if errors.is_empty() {
+            Ok(value)
+        } else {
+            let mut diags = Self(errors);
+            diags.resolve_sources();
+            Err(diags)
+        }
+    }
 }
 
 impl Display for Diagnostics {

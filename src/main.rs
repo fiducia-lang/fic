@@ -19,7 +19,7 @@ use fic::emit::xml::write_system_xml;
 use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::data::{check_data, DataEnv};
 use fic::pass::materialize::{materialize, VaddrLayout};
-use fic::pass::resolve::{resolve, SymbolTable};
+use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
@@ -192,16 +192,16 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 
 /// Parse and check the data layer: parse → check data layer.
 ///
-/// Name resolution is a separate step ([`resolve_names`]) rather than done
-/// here, because its result ([`SymbolTable`]) borrows from the `Fiducia`
-/// this function returns by value — a function can't return an owned value
-/// and a borrow of that value together, so callers resolve names themselves
-/// right after calling this, in the same scope:
+/// Name resolution and materialization are separate steps
+/// ([`resolve_and_materialize`]) rather than done here, because their
+/// result ([`fic::pass::resolve::SymbolTable`]/[`VaddrLayout`]) borrows from the `Fiducia`
+/// this function returns by value — a function can't return an owned
+/// value and a borrow of that value together, so callers resolve names
+/// themselves right after calling this, in the same scope:
 ///
 /// ```ignore
 /// let (fiducia, data_env) = ast(input)?;
-/// let symtab = resolve_names(&fiducia)?;
-/// let layout = compute_layout(&symtab, &fiducia)?;
+/// let layout = resolve_and_materialize(&fiducia)?;
 /// ```
 ///
 /// Returns the parsed [`Fiducia`] and the resolved data-layer [`DataEnv`]
@@ -221,11 +221,16 @@ fn ast(dir: &Path) -> Result<(Fiducia, DataEnv)> {
     Ok((fiducia, data_env))
 }
 
-/// Run name resolution, printing the standard message.
-fn resolve_names(fiducia: &Fiducia) -> Result<SymbolTable<'_>> {
+/// Resolve names and materialize mapping vaddrs, printing the standard
+/// messages. The intermediate `SymbolTable` is never needed past this
+/// point (every current call site only wants the final [`VaddrLayout`]),
+/// so it's built and dropped here rather than threaded back out.
+fn resolve_and_materialize(fiducia: &Fiducia) -> Result<VaddrLayout<'_>> {
     let symtab = resolve(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Resolved names");
-    Ok(symtab)
+    let layout = materialize(&symtab, fiducia)?;
+    eprintln!("  \u{2713} Resolved mapping vaddrs");
+    Ok(layout)
 }
 
 /// Write the generated C sources to `<dir>/build/gen/` (or `out_dir`)
@@ -290,13 +295,6 @@ fn maybe_check_wf2(system: &System, layout: &VaddrLayout, skip: bool) -> Result<
     Ok(())
 }
 
-/// Resolve mapping vaddrs, printing the standard message.
-fn compute_layout<'s>(symtab: &SymbolTable<'s>, fiducia: &'s Fiducia) -> Result<VaddrLayout<'s>> {
-    let layout = materialize(symtab, fiducia)?;
-    eprintln!("  \u{2713} Resolved mapping vaddrs");
-    Ok(layout)
-}
-
 /// Type-check information flow, printing the standard message.
 fn run_typecheck(fiducia: &Fiducia) -> Result<()> {
     typecheck(&fiducia.system, &fiducia.programs)?;
@@ -329,8 +327,7 @@ fn main() -> Result<()> {
     // --check: front-end only, no artifact.
     if cli.check {
         let (fiducia, _) = ast(input)?;
-        let symtab = resolve_names(&fiducia)?;
-        let layout = compute_layout(&symtab, &fiducia)?;
+        let layout = resolve_and_materialize(&fiducia)?;
         run_typecheck(&fiducia)?;
         maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
         return Ok(());
@@ -350,21 +347,18 @@ fn main() -> Result<()> {
             // results back onto the AST, so the dumped JSON always shows
             // exactly the vaddrs the user wrote, nothing derived.
             let (fiducia, _) = ast(input)?;
-            let symtab = resolve_names(&fiducia)?;
-            let _layout = compute_layout(&symtab, &fiducia)?;
+            let _layout = resolve_and_materialize(&fiducia)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("c") => {
             let (fiducia, data_env) = ast(input)?;
-            let symtab = resolve_names(&fiducia)?;
-            let _layout = compute_layout(&symtab, &fiducia)?;
+            let _layout = resolve_and_materialize(&fiducia)?;
             run_typecheck(&fiducia)?;
             write_generated_c(input, &fiducia, &data_env, cli.output.as_ref())?;
         }
         Some("sdf") => {
             let (fiducia, _) = ast(input)?;
-            let symtab = resolve_names(&fiducia)?;
-            let layout = compute_layout(&symtab, &fiducia)?;
+            let layout = resolve_and_materialize(&fiducia)?;
             run_typecheck(&fiducia)?;
             maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
@@ -375,8 +369,7 @@ fn main() -> Result<()> {
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             let (fiducia, _) = ast(input)?;
-            let symtab = resolve_names(&fiducia)?;
-            let layout = compute_layout(&symtab, &fiducia)?;
+            let layout = resolve_and_materialize(&fiducia)?;
             run_typecheck(&fiducia)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(
@@ -388,8 +381,7 @@ fn main() -> Result<()> {
         }
         Some("xta") => {
             let (fiducia, _) = ast(input)?;
-            let symtab = resolve_names(&fiducia)?;
-            let _layout = compute_layout(&symtab, &fiducia)?;
+            let _layout = resolve_and_materialize(&fiducia)?;
             run_typecheck(&fiducia)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
@@ -422,8 +414,7 @@ fn main() -> Result<()> {
             let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
             let (fiducia, data_env) = ast(input)?;
-            let symtab = resolve_names(&fiducia)?;
-            let layout = compute_layout(&symtab, &fiducia)?;
+            let layout = resolve_and_materialize(&fiducia)?;
             run_typecheck(&fiducia)?;
             maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
             let out = output_path(input, "img", cli.output.as_ref());

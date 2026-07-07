@@ -113,13 +113,7 @@ pub fn resolve<'s>(
 
     check_mr_exclusivity(&mr_claims, &mut errors);
 
-    if errors.is_empty() {
-        Ok(SymbolTable { mrs, mr_claims })
-    } else {
-        let mut diags = Diagnostics(errors);
-        diags.resolve_sources();
-        Err(diags)
-    }
+    Diagnostics::finish(errors, SymbolTable { mrs, mr_claims })
 }
 
 /// Check that every channel's sender/receiver names a declared PD.

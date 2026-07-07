@@ -1,39 +1,98 @@
-// eth_outer PD implementation
-import "eth_outer.c" as eth;
+// eth_outer PD: the Low-side NIC driver (reference eth_outer.fi flow).
+// Control flow lives here; eth.h/channel.h supply narrow helpers.
+import "eth.h" as eth;
+import "channel.h" as chan;
+import "ethtype.h" as ethtype;
+import "util.h" as util;
 
-// Mapping names drive the auto-emitted setvar symbols:
-// <mapping>_vaddr / <mapping>_paddr / <mapping>_size, patched into the
-// PD's ELF by the Microkit loader when the symbol is declared in C.
+// Device DMA ring descriptors — PD-internal program types (#239): they
+// never cross a channel. ethtype.h's C structs mirror these; the
+// generated eth_outer_types.h carries matching _Static_asserts.
+struct Rbd {
+    data_length: uint16;
+    flags: uint16;
+    addr: uint32;
+}
+
+struct Tbd {
+    data_length: uint16;
+    flags: uint16;
+    addr: uint32;
+}
+
+// Mapping names drive the loader symbols (<mapping>_vaddr / _size, and
+// _paddr when the driver declares it). eth_outer_output is NOT mapped
+// here — it is o2d's buffer region, mapped implicitly into both ends.
 Low Mapping ring_buffer(ring_buffer_outer, 0x3_000_000, "rw");
 Low Mapping packet_buffer(packet_buffer_outer, 0x2_400_000, "rw", true);
-Low Mapping eth0(eth0, 0x2_000_000, "rw");
+Low Mapping eth_register(eth0, 0x2_000_000, "rw");
 High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
-
-Low Mapping output_buffer(eth_outer_output, 0x3_600_000, "rw");
 Low Mapping input_buffer(eth_outer_input, 0x3_a00_000, "rw");
 
-// Bring the ethernet device up. Called once during PD init.
-evt setup_eth: eth.eth_setup();
+// Driver → model data, refreshed per frame by poll_rx.
+rx_flags: uint16;
+rx_len: uint16;
+pkt_kind: int;
+reply_len: uint16;
 
-// Drain one frame from the receive ring; the carrier is the
-// descriptor index the runtime hands us.
-evt read_frame.|idx: int|: eth.handle_rx();
-
-// Forward a buffered packet onto the wire; carrier is the packet
-// buffer slot to transmit.
-evt send_frame.|pkt: int|: eth.send_frame();
-
-// Top-level IRQ entry point — called when the ethernet IRQ fires.
-evt handle_irq: eth.handle_eth();
-
-// Boot-time entrypoint — models Microkit's void init(void).
 @bind(microkit.init)
 proc Init() {
     setup_eth -> Skip;
 }
 
-// Kernel notification entrypoint; @bind target resolved by the project layer.
+// The NIC IRQ and the simulator's two injection paths all land here.
 @bind(microkit.notified)
 proc Notified() {
-    handle_irq -> Notified();
+        irq?159 -> HandleEth()
+     [] s2o?req -> HandleEth()
+     [] s2o2?frame -> HandleEth();
+    Notified();
 }
+
+proc HandleEth() {
+    handle_irq -> Skip;
+        [eth.eth_rx_pending()] HandleRx()
+     default Skip;
+    irq!159 -> Skip;
+}
+
+// Walk the receive ring: restart on error flags, park on bad frames,
+// forward foreign frames across the diode, answer ARP/ping for us.
+proc HandleRx() {
+    poll_rx -> Skip;
+        [(rx_flags & 32768) != 0] restart -> Skip
+     [] [rx_len == 0] Park()
+     [] [pkt_kind == 1] stage_forward -> o2d!0 -> advance -> HandleRx()
+     [] [pkt_kind == 2 || pkt_kind == 3] make_reply -> send_frame.reply_len -> advance -> HandleRx()
+     default Skip;
+}
+
+proc Park() {
+    hang -> Park();
+}
+
+evt setup_eth: eth.eth_setup();
+
+evt handle_irq: eth.eth_clear_irq();
+
+// Snapshot the current descriptor + classification into model state.
+evt poll_rx:
+    rx_flags = eth.eth_rx_flags();
+    rx_len = eth.eth_rx_len();
+    pkt_kind = eth.eth_pkt_kind();
+
+evt restart: eth.eth_restart();
+
+evt hang: eth.eth_hang();
+
+evt advance: eth.eth_advance();
+
+// Pack the current frame into o2d's slot ring (the channel buffer).
+evt stage_forward: eth.eth_stage_forward();
+
+// Build the ARP/ping reply; its length flows back into the model.
+evt make_reply:
+    reply_len = eth.eth_make_reply();
+
+// Transmit the staged reply; carrier is the frame length.
+evt send_frame.|len: uint16|: eth.eth_send_frame(len);

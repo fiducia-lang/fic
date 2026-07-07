@@ -3,7 +3,8 @@ name: Record Metrics
 # Fires right after version-bump.yml tags a release, so every version
 # gets one row in METRICS.md: clean release build time, the
 # parse/typecheck/gen_img checkpoint timing + peak heap from
-# benches/benchmark.rs, and fic's own SLOC (scripts/sloc.sh).
+# benches/benchmark.rs, and fic's own SLOC (src/, test code excluded —
+# see the "Compute fic SLOC" step below).
 #
 # workflow_dispatch lets this be re-run manually (e.g. to backfill a
 # version, or re-record after a flaky run) without needing a new tag.
@@ -88,26 +89,97 @@ jobs:
           '
           echo "BUILD_SECS=$(( $(date +%s) - START ))" >> "$GITHUB_ENV"
 
+      # Every file in src/ places its #[cfg(test)] module(s) at the end,
+      # so truncating each file at the first occurrence (sed's
+      # `/pat/,$d`) drops all test code without needing a full Rust
+      # parser to find the matching brace. The truncated copies are
+      # counted with scc (https://github.com/boyter/scc, in the nix
+      # devshell), so comment/blank-line stripping is a well-tested
+      # tool's job, not a hand-rolled heuristic. sed/find/awk run in the
+      # plain runner shell — only scc itself needs the nix devshell.
       - name: Compute fic SLOC
         run: |
-          nix develop --command bash -c '
-            echo "SLOC=$(bash scripts/sloc.sh src)" >> "$GITHUB_ENV"
-          '
+          tmp_dir="$(mktemp -d)"
+          i=0
+          while IFS= read -r -d '' f; do
+            i=$((i + 1))
+            sed '/#\[cfg(test)\]/,$d' "$f" > "$tmp_dir/${i}.rs"
+          done < <(find src -name '*.rs' -print0)
+          SLOC=$(nix develop --command scc "$tmp_dir" | awk '/^Rust/ { gsub(",", "", $6); print $6 }')
+          rm -rf "$tmp_dir"
+          echo "SLOC=$SLOC" >> "$GITHUB_ENV"
 
+      # Same embedded-script pattern benchmark.yml already uses for its
+      # PR-comment parser: no separate checked-in file, just a heredoc.
       - name: Append METRICS.md row
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
         run: |
-          python3 scripts/record_metrics.py \
-            --version "${{ steps.version.outputs.value }}" \
-            --bench-log bench_metrics.txt \
-            --build-secs "$BUILD_SECS" \
-            --sloc "$SLOC" \
-            --out METRICS.md
+          cat > /tmp/record_metrics.py << 'PYEOF'
+          import os
+          import re
+          from datetime import date
+
+          CHECKPOINTS = ["parse", "typecheck", "gen_img"]
+
+
+          def extract(text):
+              heap = {}
+              for m in re.finditer(
+                  r"checkpoint (\w+)\s+peak heap: (\d+) bytes \(([\d.]+) (\w+)\)", text
+              ):
+                  heap[m.group(1)] = f"{m.group(3)} {m.group(4)}"
+
+              timing = {}
+              for m in re.finditer(
+                  r"checkpoint: (\w+) \(datadiode\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]?s)",
+                  text,
+              ):
+                  timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
+
+              return timing, heap
+
+
+          text = open("bench_metrics.txt").read()
+          timing, heap = extract(text)
+
+          out_path = "METRICS.md"
+          if not os.path.exists(out_path):
+              cols = ["Version", "Date", "Build (s)", "SLOC"]
+              cols += [f"{c} time" for c in CHECKPOINTS]
+              cols += [f"{c} heap" for c in CHECKPOINTS]
+              header = "| " + " | ".join(cols) + " |\n" + "|" + "---|" * len(cols) + "\n"
+              intro = (
+                  "# fic metrics history\n\n"
+                  "One row per released version, recorded automatically by "
+                  "`.github/workflows/metrics.yml` right after each version-bump "
+                  "tag push. Timings are `qemu_virt_aarch64`/debug on the "
+                  "`datadiode` fixture, on `ubuntu-latest` GitHub-hosted "
+                  "runners — expect noise (clean release build alone has been "
+                  "observed to swing several seconds run-to-run on shared "
+                  "runners with no code changes). SLOC excludes comments, blank "
+                  "lines, and `#[cfg(test)]` modules — see the sed+scc step in "
+                  "this workflow.\n\n"
+              )
+              with open(out_path, "w") as f:
+                  f.write(intro + header)
+
+          times = " | ".join(timing.get(c, "—") for c in CHECKPOINTS)
+          heaps = " | ".join(heap.get(c, "—") for c in CHECKPOINTS)
+          row = (
+              f"| v{os.environ['VERSION']} | {date.today().isoformat()} | "
+              f"{os.environ['BUILD_SECS']} | {os.environ['SLOC']} | {times} | {heaps} |\n"
+          )
+          with open(out_path, "a") as f:
+              f.write(row)
+          PYEOF
+          python3 /tmp/record_metrics.py
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add METRICS.md
           if git diff --cached --quiet; then
             echo "No METRICS.md changes to commit"
           else
-            git commit -m "docs(metrics): record v${{ steps.version.outputs.value }} build/perf/SLOC metrics"
+            git commit -m "docs(metrics): record v${VERSION} build/perf/SLOC metrics"
             git push origin HEAD:main
           fi

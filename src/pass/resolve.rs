@@ -27,9 +27,11 @@
 //! - Duplicate channel endpoint IDs within a PD (once explicit channel IDs are
 //!   supported in `.fi` syntax).
 //! - A non-buffer MR mapped by more than one PD should be rejected — plain
-//!   shared memory belongs behind a channel buffer instead. Blocked on
-//!   converting `tests/datadiode`'s directly-shared MRs to channel buffers,
-//!   and on deciding whether device MRs (`phys_addr` set) are exempt.
+//!   shared memory belongs behind a channel buffer instead. The diode
+//!   buffers converted in #239; `tests/datadiode` still shares directly:
+//!   simulate↔eth_outer's injection regions (`ring_buffer_outer`,
+//!   `packet_buffer_outer`, `eth_outer_input`) and the `eth_clk` device
+//!   MR — whether device MRs (`phys_addr` set) are exempt is still open.
 
 use std::collections::{HashMap, HashSet};
 
@@ -279,9 +281,9 @@ fn check_mr_exclusivity(mr_claims: &HashMap<&str, Vec<MrClaim>>, errors: &mut Ve
         }
         // TODO: a non-buffer MR mapped by more than one PD (`mapping_pds.len() > 1`)
         // should also be rejected — plain shared memory belongs behind a channel
-        // buffer instead. Not enforced yet: `tests/datadiode` maps several MRs
-        // (e.g. `ring_buffer_outer`, `eth_outer_output`) across PDs directly;
-        // that fixture needs converting to channel buffers first (separate PR).
+        // buffer instead. Not enforced yet: `tests/datadiode`'s simulate PD
+        // injects traffic by mapping eth_outer's regions directly
+        // (`ring_buffer_outer`, `packet_buffer_outer`, `eth_outer_input`).
         // Device MRs (`phys_addr` set, e.g. `eth_clk`) are a separate open
         // question — hardware sharing may need its own exemption rather than
         // going through a channel at all.
@@ -364,8 +366,8 @@ Mapping buf(mr2, 0x2000, "rw");
     }
 
     // A non-buffer MR mapped by more than one PD is not yet rejected — see
-    // the TODO in the module doc comment; `tests/datadiode` relies on this
-    // today for MRs it shares without going through a channel.
+    // the TODO in the module doc comment; `tests/datadiode`'s simulate PD
+    // relies on this to inject traffic into eth_outer's regions directly.
     #[test]
     fn test_mr_mapped_by_multiple_pds_currently_allowed() {
         let system = sys("MemoryRegion mr(0x1000);");

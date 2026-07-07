@@ -449,6 +449,15 @@ fn loader_symbols(pd: &ProtectionDomainDecl, program: &PdProgram, system: &Syste
     for ch in &system.channels {
         if ch.sender == pd.name || ch.receiver == pd.name {
             let _ = writeln!(out, "uint64_t {}; /* channel id */", ch.name);
+            // The buffer region is implicitly mapped into both endpoints
+            // (#239); its symbols are named after the region.
+            if let Some(buffer) = &ch.buffer {
+                let _ = writeln!(
+                    out,
+                    "uintptr_t {0}_vaddr; /* buffer of `{1}` */\nuint64_t {0}_size;",
+                    buffer.region, ch.name
+                );
+            }
         }
     }
     if pd.irq.is_some() {
@@ -1425,6 +1434,34 @@ mod tests {
         // Send on a typed channel traces 0 rather than casting the struct.
         assert!(c.contains("fic_trace(FIC_EV_SEND, d2i, 0);"));
         assert!(!c.contains("(uint64_t)(pkt)"));
+    }
+
+    #[test]
+    fn buffer_region_loader_symbols_on_endpoints_only() {
+        let fis = "struct Slot { flags: uint16; }\n\
+                   ProtectionDomain a(10);\n\
+                   ProtectionDomain dd(30);\n\
+                   ProtectionDomain other(40);\n\
+                   Chan o2d = a --> dd via ring<Slot>;\n\
+                   Chan x = dd --> other;";
+        let prog = "@bind(microkit.init)\n\
+                    proc Init() { Skip; }\n\
+                    @bind(microkit.notified)\n\
+                    proc Notified() { Skip; }";
+        let (fiducia, env) = project(fis, &[("a", prog), ("dd", prog), ("other", prog)]);
+        let files = generate(&fiducia, &env).unwrap();
+
+        for endpoint in ["a.c", "dd.c"] {
+            let c = unit(&files, endpoint);
+            assert!(
+                c.contains("uintptr_t ring_vaddr; /* buffer of `o2d` */"),
+                "{endpoint}"
+            );
+            assert!(c.contains("uint64_t ring_size;"), "{endpoint}");
+        }
+        // `other` is not an o2d endpoint; its unbuffered channel adds none.
+        let c = unit(&files, "other.c");
+        assert!(!c.contains("ring_vaddr"));
     }
 
     #[test]

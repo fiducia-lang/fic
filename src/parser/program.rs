@@ -8,11 +8,12 @@
 //!
 //! ```text
 //! program      ::= item*
-//! item         ::= import_decl | mapping_decl | gvar | evt_decl | proc_decl
+//! item         ::= import_decl | mapping_decl | gvar | struct_decl | evt_decl | proc_decl
 //!
 //! import_decl  ::= 'import' '"' path '"' 'as' ident ';'
 //! mapping_decl ::= label? 'Mapping' ident '(' ident (',' hex)? ',' string (',' bool)? ')' ';'
 //! gvar         ::= ident ':' Type ';'            -- top-level global variable declaration
+//! struct_decl  ::= 'struct' UIdent '{' (ident ':' Type ';')* '}'   -- program-local struct (#239)
 //! evt_decl     ::= 'evt' ident carriers? ':' stmt*
 //! proc_decl    ::= bind? 'proc' UIdent '(' params? ')' '{' process_body '}'
 //! bind         ::= '@bind' '(' ident '.' ident (',' ident '.' ident)* ')'
@@ -41,6 +42,7 @@ use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
+use super::data::struct_decl;
 use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
@@ -49,7 +51,8 @@ use super::recovery::parse_with_recovery;
 use super::statement::var_decl;
 use super::types::security_label;
 use crate::ast::{
-    Address, EntryBinding, EvtDecl, Import, MappingDecl, Permission, ProcessDecl, Program, VarDecl,
+    Address, EntryBinding, EvtDecl, Import, MappingDecl, Permission, ProcessDecl, Program,
+    StructDecl, VarDecl,
 };
 use crate::error::Diagnostic;
 use crate::parser::{parse_evt_decl, parse_process};
@@ -135,6 +138,7 @@ enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
     Gvar(VarDecl),
+    Struct(StructDecl),
     Event(EvtDecl),
     Process(ProcessDecl),
 }
@@ -198,6 +202,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         imports: Vec::new(),
         mappings: Vec::new(),
         vars: Vec::new(),
+        structs: Vec::new(),
         events: Vec::new(),
         processes: Vec::new(),
         entry_bindings: Vec::new(),
@@ -211,6 +216,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
             import_decl.map(ProgramItem::Import),
             mapping_decl(input).map(ProgramItem::Mapping),
             var_decl(input).map(ProgramItem::Gvar),
+            struct_decl(input).map(ProgramItem::Struct),
             parse_evt_decl(input).map(ProgramItem::Event),
             parse_process(input).map(ProgramItem::Process),
         ))
@@ -219,6 +225,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
             ProgramItem::Import(i) => prog.imports.push(i),
             ProgramItem::Mapping(m) => prog.mappings.push(m),
             ProgramItem::Gvar(v) => prog.vars.push(v),
+            ProgramItem::Struct(s) => prog.structs.push(s),
             ProgramItem::Event(decl) => prog.events.push(decl),
             ProgramItem::Process(decl) => record_process(&mut prog, decl, input, errors),
         },
@@ -569,6 +576,25 @@ ready: bool;
         assert_eq!(result.vars.len(), 2);
         assert_eq!(result.vars[0].var_name, "counter");
         assert_eq!(result.vars[1].var_name, "ready");
+    }
+
+    #[test]
+    fn test_parse_program_local_struct() {
+        let input = r#"
+import "eth.c" as eth;
+struct Rbd {
+    data_length: uint16;
+    flags: uint16;
+    addr: uint32;
+}
+ring: Rbd;
+"#;
+        let result = parse(input).unwrap();
+        assert_eq!(result.structs.len(), 1);
+        assert_eq!(result.structs[0].name, "Rbd");
+        assert_eq!(result.structs[0].fields.len(), 3);
+        assert_eq!(result.vars.len(), 1);
+        assert_eq!(result.vars[0].var_name, "ring");
     }
 
     #[test]

@@ -285,6 +285,37 @@ mod tests {
         const USER_TOP: u64 = 0x80000000;
         assert_eq!(pd.max_vaddr(USER_TOP), USER_TOP - 4096);
     }
+
+    #[test]
+    fn buffer_region_mapped_into_both_endpoints() {
+        use crate::parser::parse_system;
+        use crate::pass::materialize::materialize;
+        use crate::pass::resolve::resolve;
+
+        let system = parse_system(
+            "MemoryRegion ring(0x1000);\n\
+             ProtectionDomain a(10);\n\
+             ProtectionDomain b(20);\n\
+             Chan c = a --> b via ring;",
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
+        let sdf = lower(&fiducia, &layout).unwrap();
+
+        for pd in &sdf.protection_domains {
+            let map = pd
+                .maps
+                .iter()
+                .find(|m| m.mr == "ring")
+                .unwrap_or_else(|| panic!("{}: buffer region not mapped", pd.name));
+            assert_eq!(map.perms, Permission::RW);
+        }
+    }
 }
 
 /// Lower a parsed [`Fiducia`] to the [`SDF`] IR, using vaddrs already
@@ -351,6 +382,33 @@ pub fn lower(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<SDF, Diagnostics
                     });
                 }
             }
+        }
+    }
+    // Channel-buffer regions are implicitly mapped into both endpoint PDs
+    // (#239), rw: the receive path also writes (slot flags clear on read).
+    for ch in &fiducia.system.channels {
+        let Some(buffer) = &ch.buffer else { continue };
+        for pd_name in [ch.sender.as_str(), ch.receiver.as_str()] {
+            let Some(&vaddr) = layout.buffer_vaddrs.get(&(pd_name, buffer.region.as_str())) else {
+                continue;
+            };
+            let Some(pd) = sdf
+                .protection_domains
+                .iter_mut()
+                .find(|p| p.name == pd_name)
+            else {
+                continue;
+            };
+            // A self-loop channel visits the PD twice; map once.
+            if pd.maps.iter().any(|m| m.mr == buffer.region) {
+                continue;
+            }
+            pd.maps.push(Mapping {
+                mr: buffer.region.clone(),
+                vaddr,
+                perms: Permission::RW,
+                cached: true,
+            });
         }
     }
     Ok(sdf)

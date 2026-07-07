@@ -13,7 +13,7 @@ use std::fmt::Write as FmtWrite;
 
 use anyhow::{Context, Result};
 
-use crate::ast::{ChannelKind, Fiducia, MappingDecl};
+use crate::ast::{ChannelKind, Fiducia};
 use crate::pass::materialize::VaddrLayout;
 
 /// Write a Graphviz DOT representation of `fiducia` to `path`.
@@ -21,13 +21,44 @@ use crate::pass::materialize::VaddrLayout;
 pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<()> {
     let mut out = String::new();
 
-    // Build a map of pd_name -> mappings for easy lookup
-    let mut pd_mappings: HashMap<&str, Vec<&MappingDecl>> = HashMap::new();
+    // One row per mapped region in a PD's address space: explicit
+    // `Mapping`s plus channel-buffer regions (implicitly mapped into both
+    // endpoints, #239).
+    struct Row<'a> {
+        region: &'a str,
+        vaddr: Option<u64>,
+        perms: &'a str,
+    }
+    let mut pd_rows: HashMap<&str, Vec<Row>> = HashMap::new();
     for prog in &fiducia.programs {
-        pd_mappings
-            .entry(prog.pd_name.as_str())
-            .or_default()
-            .extend(prog.program.mappings.iter());
+        let rows = pd_rows.entry(prog.pd_name.as_str()).or_default();
+        for m in &prog.program.mappings {
+            rows.push(Row {
+                region: m.mem_region.as_str(),
+                vaddr: layout
+                    .mapping_vaddrs
+                    .get(&(prog.pd_name.as_str(), m.name.as_str()))
+                    .copied(),
+                perms: m.perms.as_str(),
+            });
+        }
+    }
+    for ch in &fiducia.system.channels {
+        let Some(buffer) = &ch.buffer else { continue };
+        for pd in [ch.sender.as_str(), ch.receiver.as_str()] {
+            let rows = pd_rows.entry(pd).or_default();
+            if rows.iter().any(|r| r.region == buffer.region) {
+                continue; // self-loop channel: one row is enough
+            }
+            rows.push(Row {
+                region: buffer.region.as_str(),
+                vaddr: layout
+                    .buffer_vaddrs
+                    .get(&(pd, buffer.region.as_str()))
+                    .copied(),
+                perms: "rw",
+            });
+        }
     }
 
     // Build a map of mr_name -> size (bytes) for vaddr range display
@@ -55,21 +86,12 @@ pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<
     // Protection domain nodes — HTML table showing virtual address space layout
     writeln!(out, "    // Protection Domains (virtual address space)")?;
     for pd in &fiducia.system.protection_domains {
-        let mappings = pd_mappings
+        // Sort rows descending by vaddr (highest at top, like a memory diagram)
+        let mut sorted: Vec<&Row> = pd_rows
             .get(pd.name.as_str())
-            .cloned()
+            .map(|rows| rows.iter().collect())
             .unwrap_or_default();
-
-        let resolved_vaddr = |mapping: &MappingDecl| {
-            layout
-                .mapping_vaddrs
-                .get(&(pd.name.as_str(), mapping.name.as_str()))
-                .copied()
-        };
-
-        // Sort mappings descending by vaddr (highest at top, like a memory diagram)
-        let mut sorted = mappings.clone();
-        sorted.sort_by_key(|m| std::cmp::Reverse(resolved_vaddr(m)));
+        sorted.sort_by_key(|r| std::cmp::Reverse(r.vaddr));
 
         writeln!(out, "    // PD: {}", pd.name)?;
         write!(
@@ -93,16 +115,13 @@ pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<
         //   boundary row  (end vaddr)
         //   content  row  (region name + perms, PORT here)
         // followed by one final boundary row (start vaddr of lowest region).
-        for (i, mapping) in sorted.iter().enumerate() {
+        for (i, row) in sorted.iter().enumerate() {
             let bgcolor = if i % 2 == 0 { "#eaf4fb" } else { "#d0e8f5" };
-            let port = mapping_port(&pd.name, mapping.mem_region.as_str());
-            let mr_size = mr_sizes
-                .get(mapping.mem_region.as_str())
-                .copied()
-                .unwrap_or(0);
+            let port = mapping_port(&pd.name, row.region);
+            let mr_size = mr_sizes.get(row.region).copied().unwrap_or(0);
 
             // Boundary line: address = vaddr + size (top of this region)
-            let top_addr = resolved_vaddr(mapping).map(|v| format!("{:#x}", v + mr_size));
+            let top_addr = row.vaddr.map(|v| format!("{:#x}", v + mr_size));
             let top_label = top_addr.as_deref().unwrap_or("");
             write!(
                 out,
@@ -121,13 +140,13 @@ pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<
                      <TD PORT=\"{port}\" BGCOLOR=\"{bgcolor}\" ALIGN=\"LEFT\" CELLPADDING=\"4\">\
                      <B>{}</B></TD>\
                      </TR>",
-                mapping.mem_region,
+                row.region,
             )?;
         }
 
         // Final boundary row: vaddr of the lowest mapping
         if let Some(last) = sorted.last() {
-            let bottom = resolved_vaddr(last).map(|v| format!("{v:#x}"));
+            let bottom = last.vaddr.map(|v| format!("{v:#x}"));
             let bottom_label = bottom.as_deref().unwrap_or("");
             write!(
                 out,
@@ -202,18 +221,20 @@ pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<
     }
     writeln!(out)?;
 
-    // Mapping edges — dashed, anchored from the specific port row in the PD table
+    // Mapping edges — dashed, anchored from the specific port row in the PD
+    // table. Covers explicit mappings and channel-buffer regions alike.
     writeln!(out, "    // Mappings")?;
-    for prog in &fiducia.programs {
-        for mapping in &prog.program.mappings {
-            let port = mapping_port(&prog.pd_name, mapping.mem_region.as_str());
+    for pd_name in pd_names {
+        let Some(rows) = pd_rows.get(pd_name) else {
+            continue;
+        };
+        for row in rows {
+            let port = mapping_port(pd_name, row.region);
             writeln!(
                 out,
-                "    {:?}:{port} -> {:?} [style=dashed, color=\"#888888\", arrowsize=0.7, \
+                "    {pd_name:?}:{port} -> {:?} [style=dashed, color=\"#888888\", arrowsize=0.7, \
                  xlabel=\"{}\", fontcolor=\"#666666\", fontsize=9];",
-                prog.pd_name,
-                mapping.mem_region,
-                mapping.perms.as_str(),
+                row.region, row.perms,
             )?;
         }
     }
@@ -275,5 +296,33 @@ mod tests {
         assert!(out.contains("\"a\""));
         assert!(out.contains("\"b\""));
         assert!(out.contains("\"a\" -> \"b\" [xlabel=\"ch1\""));
+    }
+
+    #[test]
+    fn buffer_region_rows_and_edges_in_both_endpoints() {
+        let system = parse_system(
+            "MemoryRegion ring(0x1000);\n\
+             ProtectionDomain a(10);\n\
+             ProtectionDomain b(20);\n\
+             Chan c = a --> b via ring;",
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
+        let path = std::env::temp_dir().join("fic_dot_test_buffer_rows.dot");
+        let path_str = path.to_str().unwrap();
+
+        write_dot(&fiducia, &layout, path_str).unwrap();
+        let out = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        // Both endpoints show the buffer region in their address space and
+        // a dashed mapping edge to it.
+        assert!(out.contains("\"a\":m_a_ring -> \"ring\""));
+        assert!(out.contains("\"b\":m_b_ring -> \"ring\""));
     }
 }

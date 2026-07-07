@@ -154,6 +154,7 @@
               ++ (commonArgs.buildInputs or [ ])
               ++ [
                 pkgs.rust-analyzer-unwrapped
+                pkgs.scc # SLOC counting for scripts/sloc.py, used by metrics.yml
               ];
 
             RUST_SRC_PATH = "${

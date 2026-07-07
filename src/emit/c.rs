@@ -1225,7 +1225,6 @@ mod tests {
     /// Build a Fiducia + DataEnv from inline sources.
     fn project(fis: &str, programs: &[(&str, &str)]) -> (Fiducia, DataEnv) {
         let system = parse_system(fis).expect("fis parses");
-        let env = check_data(&system).expect("data layer checks");
         let programs = programs
             .iter()
             .map(|(pd, src)| PdProgram {
@@ -1233,7 +1232,9 @@ mod tests {
                 program: parse_program(src).expect("fi parses"),
             })
             .collect();
-        (Fiducia { system, programs }, env)
+        let fiducia = Fiducia { system, programs };
+        let env = check_data(&fiducia).expect("data layer checks");
+        (fiducia, env)
     }
 
     fn unit<'a>(files: &'a [CFile], name: &str) -> &'a str {

@@ -1,5 +1,5 @@
-//! Data-layer validation (#69, #124) — struct types and constants from the
-//! `.fis` file.
+//! Data-layer validation (#69, #124, #239) — struct types and constants from
+//! the `.fis` file, plus program-local structs from each `.fi` file.
 //!
 //! Checks, in order:
 //! - duplicate struct names / duplicate fields within a struct
@@ -9,13 +9,17 @@
 //! - constants: duplicate names, RHS folds in the const subset (literals,
 //!   earlier consts, `sizeof`, arithmetic — see `eval::fold`), and the
 //!   folded value matches the declared type (int-family vs bool)
+//! - per program (#239): local struct names may not shadow a system struct;
+//!   fields resolve against the local ∪ system registry (a local struct may
+//!   contain a system struct, never the reverse); same duplicate/recursion
+//!   rules as system structs
 //!
 //! Produces a [`DataEnv`] of struct sizes and folded const values for
 //! later passes (typed channel buffers #122, layout validation).
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{PrimitiveType, StructDecl, System, Type};
+use crate::ast::{Fiducia, PdProgram, PrimitiveType, StructDecl, System, Type};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::eval::fold::{array_len, fold_const, ConstValue};
 
@@ -27,24 +31,39 @@ pub struct DataEnv {
     pub struct_sizes: HashMap<String, u64>,
     /// Folded value of each declared constant.
     pub const_values: HashMap<String, ConstValue>,
+    /// Byte sizes of program-local structs (#239), keyed by PD name then
+    /// struct name. PDs whose programs declare no structs have no entry.
+    pub local_struct_sizes: HashMap<String, HashMap<String, u64>>,
 }
 
 /// Validate the data layer and produce the resolved [`DataEnv`].
 ///
 /// Order matters: constants fold first (so array lengths like `byte[CAP]` can
 /// reference them), with `sizeof` resolving struct sizes on demand; then the
-/// authoritative struct-size sweep runs with the full constant environment.
-pub fn check_data(system: &System) -> Result<DataEnv, Diagnostics> {
+/// authoritative struct-size sweep runs with the full constant environment,
+/// and finally each program's local structs are checked against the system
+/// registry.
+pub fn check_data(fiducia: &Fiducia) -> Result<DataEnv, Diagnostics> {
+    let system = &fiducia.system;
     let mut errors = Vec::new();
 
     let structs = check_structs(system, &mut errors);
     let consts = check_consts(system, &structs, &mut errors);
     let sizes = check_sizes(system, &structs, &consts, &mut errors);
 
+    let mut local_struct_sizes = HashMap::new();
+    for pd in &fiducia.programs {
+        let local = check_program_structs(pd, &structs, &consts, &mut errors);
+        if !local.is_empty() {
+            local_struct_sizes.insert(pd.pd_name.clone(), local);
+        }
+    }
+
     if errors.is_empty() {
         Ok(DataEnv {
             struct_sizes: sizes,
             const_values: consts,
+            local_struct_sizes,
         })
     } else {
         let mut diags = Diagnostics(errors);
@@ -138,37 +157,127 @@ fn check_sizes(
     consts: &HashMap<String, ConstValue>,
     errors: &mut Vec<Diagnostic>,
 ) -> HashMap<String, u64> {
-    let src = &system.filename;
     let mut sizes: HashMap<String, u64> = HashMap::new();
     for s in &system.structs {
-        match size_struct(&s.name, structs, consts) {
-            Ok(n) => {
-                sizes.insert(s.name.clone(), n);
-            }
-            Err(SizeError::Recursive(path)) => errors.push(Diagnostic::at(
+        if let Some(n) = size_decl(s, structs, consts, &system.filename, errors) {
+            sizes.insert(s.name.clone(), n);
+        }
+    }
+    sizes
+}
+
+/// Size one struct declaration, reporting sizing failures (recursion,
+/// unsized field, array errors) as diagnostics against `src`.
+fn size_decl(
+    s: &StructDecl,
+    structs: &HashMap<&str, &StructDecl>,
+    consts: &HashMap<String, ConstValue>,
+    src: &str,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<u64> {
+    match size_struct(&s.name, structs, consts) {
+        Ok(n) => return Some(n),
+        Err(SizeError::Recursive(path)) => errors.push(Diagnostic::at(
+            format!(
+                "recursive struct: {} — a struct may not contain itself \
+                 (directly or indirectly)",
+                path.join(" → ")
+            ),
+            s.span.clone(),
+            src.to_owned(),
+        )),
+        Err(SizeError::Unsized(field, ty)) => errors.push(Diagnostic::at(
+            format!(
+                "struct '{}': field '{field}' has type '{ty}' with no \
+                 fixed size — use a sized type (e.g. int32, not int)",
+                s.name
+            ),
+            s.span.clone(),
+            src.to_owned(),
+        )),
+        Err(SizeError::Array(msg)) => errors.push(Diagnostic::at(
+            format!("struct '{}': {msg}", s.name),
+            s.span.clone(),
+            src.to_owned(),
+        )),
+        Err(SizeError::Unknown) => {} // unknown field type already reported
+    }
+    None
+}
+
+/// Validate one program's local structs (#239): no shadowing of a system
+/// struct, no duplicate local names or fields, field types resolve against
+/// the local ∪ system registry, and every local struct sizes (recursion
+/// rejected). Returns the local struct sizes; system consts are in scope
+/// for array lengths.
+fn check_program_structs(
+    pd: &PdProgram,
+    system_structs: &HashMap<&str, &StructDecl>,
+    consts: &HashMap<String, ConstValue>,
+    errors: &mut Vec<Diagnostic>,
+) -> HashMap<String, u64> {
+    let src = &pd.program.filename;
+
+    // ── Local registry: shadowing + duplicate detection ──────────────────────
+    let mut all = system_structs.clone();
+    let mut locals: HashSet<&str> = HashSet::new();
+    for s in &pd.program.structs {
+        if system_structs.contains_key(s.name.as_str()) {
+            errors.push(Diagnostic::at(
                 format!(
-                    "recursive struct: {} — a struct may not contain itself \
-                     (directly or indirectly)",
-                    path.join(" → ")
-                ),
-                s.span.clone(),
-                src.clone(),
-            )),
-            Err(SizeError::Unsized(field, ty)) => errors.push(Diagnostic::at(
-                format!(
-                    "struct '{}': field '{field}' has type '{ty}' with no \
-                     fixed size — use a sized type (e.g. int32, not int)",
+                    "struct '{}' shadows the system struct of the same name \
+                     (declared in the .fis)",
                     s.name
                 ),
                 s.span.clone(),
                 src.clone(),
-            )),
-            Err(SizeError::Array(msg)) => errors.push(Diagnostic::at(
-                format!("struct '{}': {msg}", s.name),
+            ));
+            continue;
+        }
+        if !locals.insert(&s.name) {
+            errors.push(Diagnostic::at(
+                format!("struct '{}' declared more than once", s.name),
                 s.span.clone(),
                 src.clone(),
-            )),
-            Err(SizeError::Unknown) => {} // unknown field type already reported
+            ));
+        }
+        all.insert(&s.name, s);
+        let mut seen = HashSet::new();
+        for f in &s.fields {
+            if !seen.insert(f.name.as_str()) {
+                errors.push(Diagnostic::at(
+                    format!("struct '{}': duplicate field '{}'", s.name, f.name),
+                    f.span.clone(),
+                    src.clone(),
+                ));
+            }
+        }
+    }
+
+    // ── Field type resolution (local structs may reference system structs) ───
+    for s in &pd.program.structs {
+        for f in &s.fields {
+            if let Some(name) = unresolved_struct(&f.ty, &all) {
+                errors.push(Diagnostic::at(
+                    format!(
+                        "struct '{}': field '{}' has unknown type '{name}'",
+                        s.name, f.name
+                    ),
+                    f.span.clone(),
+                    src.clone(),
+                ));
+            }
+        }
+    }
+
+    // ── Sizing (skips shadowing decls — reported above) ──────────────────────
+    let mut sizes: HashMap<String, u64> = HashMap::new();
+    for s in &pd.program.structs {
+        if !locals.contains(s.name.as_str()) {
+            continue;
+        }
+        if let Some(n) = size_decl(s, &all, consts, src, errors) {
+            sizes.insert(s.name.clone(), n);
         }
     }
     sizes
@@ -353,10 +462,25 @@ Async Chan c = pd1 --> pd2 via ring<Mystery>;
         assert!(err.0[0].to_string().contains("not a declared struct"));
     }
 
-    fn sys(src: &str) -> System {
+    fn sys(src: &str) -> Fiducia {
         let mut s = parse_system(src).unwrap();
         s.filename = "test.fis".into();
-        s
+        Fiducia {
+            system: s,
+            programs: Vec::new(),
+        }
+    }
+
+    /// A project with one PD program, for program-local struct tests (#239).
+    fn with_prog(fis: &str, fi: &str) -> Fiducia {
+        let mut fiducia = sys(fis);
+        let mut program = crate::parser::parse_program(fi).unwrap();
+        program.filename = "pd1.fi".into();
+        fiducia.programs.push(PdProgram {
+            pd_name: "pd1".into(),
+            program,
+        });
+        fiducia
     }
 
     #[test]
@@ -475,6 +599,73 @@ const RING_BYTES: int = 4 * sizeof(Packet);
         ))
         .unwrap();
         assert_eq!(env.struct_sizes["Grid"], 3 * 4);
+    }
+
+    #[test]
+    fn local_struct_sized_and_may_reference_system_struct() {
+        let env = check_data(&with_prog(
+            "struct Packet { id: uint32; }",
+            "struct Rbd { flags: uint16; pkt: Packet; }",
+        ))
+        .unwrap();
+        assert_eq!(env.local_struct_sizes["pd1"]["Rbd"], 2 + 4);
+        assert!(!env.struct_sizes.contains_key("Rbd"));
+    }
+
+    #[test]
+    fn local_struct_shadowing_system_struct_rejected() {
+        let err = check_data(&with_prog(
+            "struct Packet { id: uint32; }",
+            "struct Packet { id: uint64; }",
+        ))
+        .unwrap_err();
+        assert!(err.0[0].to_string().contains("shadows the system struct"));
+    }
+
+    #[test]
+    fn duplicate_local_struct_rejected() {
+        let err = check_data(&with_prog(
+            "",
+            "struct A { x: uint8; }\nstruct A { y: uint8; }",
+        ))
+        .unwrap_err();
+        assert!(err.0[0].to_string().contains("declared more than once"));
+    }
+
+    #[test]
+    fn local_struct_unknown_field_type_rejected() {
+        let err = check_data(&with_prog("", "struct A { p: Mystery; }")).unwrap_err();
+        assert!(err.0[0].to_string().contains("unknown type 'Mystery'"));
+    }
+
+    #[test]
+    fn recursive_local_struct_rejected() {
+        let err = check_data(&with_prog("", "struct A { next: A; }")).unwrap_err();
+        assert!(err.0[0].to_string().contains("recursive struct"));
+    }
+
+    #[test]
+    fn local_array_length_may_reference_system_const() {
+        let env = check_data(&with_prog(
+            "const RBD_COUNT: int = 4;",
+            "struct Ring { slots: uint32[RBD_COUNT]; }",
+        ))
+        .unwrap();
+        assert_eq!(env.local_struct_sizes["pd1"]["Ring"], 4 * 4);
+    }
+
+    #[test]
+    fn system_struct_scope_is_per_program_not_polluted() {
+        // A second program cannot see the first program's local struct.
+        let mut fiducia = with_prog("", "struct Rbd { flags: uint16; }");
+        let mut program = crate::parser::parse_program("struct Tbd { r: Rbd; }").unwrap();
+        program.filename = "pd2.fi".into();
+        fiducia.programs.push(PdProgram {
+            pd_name: "pd2".into(),
+            program,
+        });
+        let err = check_data(&fiducia).unwrap_err();
+        assert!(err.0[0].to_string().contains("unknown type 'Rbd'"));
     }
 
     #[test]

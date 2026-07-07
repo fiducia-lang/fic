@@ -1,9 +1,9 @@
 use criterion::{criterion_group, criterion_main, Criterion};
+use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image};
 use fic::emit::c::generate as generate_c;
 use fic::parser::{parse_program, parse_system};
-use fic::ast::{Fiducia, PdProgram};
 use fic::pass::data::check_data;
 use fic::pass::layout::Layout as FicLayout;
 use fic::pass::resolve::resolve;

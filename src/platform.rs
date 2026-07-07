@@ -37,8 +37,8 @@ pub fn require_supported(name: &str) -> Result<()> {
 pub mod microkit {
     use anyhow::{bail, Result};
 
+    use crate::ast::ProcessDecl;
     use crate::ast::Program;
-    use crate::parser::process::ProcessDecl;
 
     /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
     const PLATFORM: &str = "microkit";

@@ -1,0 +1,82 @@
+//! `.fis` data-layer AST nodes: struct types and constants (#69).
+//!
+//! The data layer is the system-wide vocabulary shared by every PD and by
+//! the C/Rust implementations: payload struct types (referenced by typed
+//! channel buffers, #122) and layout constants. Items are flat, C-like,
+//! top-level declarations in the `.fis` file:
+//!
+//! ```text
+//! struct Packet {
+//!     id: uint32;
+//!     length: uint16;
+//!     payload: uint8;
+//! }
+//!
+//! const RBD_COUNT: int = 64;
+//! const RING_BYTES: int = RBD_COUNT * sizeof(Packet);
+//! ```
+//!
+//! Const right-hand sides parse as full [`Expr`]; evaluation is restricted
+//! to the const-folding subset during validation (`pass/data.rs`):
+//! literals, references to other consts, `sizeof(T)`, and unary/binary
+//! arithmetic — calls and runtime variables are rejected in const position.
+
+use std::ops::Range;
+
+use serde::Serialize;
+
+use super::expr::Expr;
+use super::types::Type;
+
+/// One field of a struct declaration: `name: Type;`.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct StructField {
+    /// Field name.
+    pub name: String,
+    /// Field type — a primitive or another declared struct (no recursion).
+    pub ty: Type,
+    /// Byte span of the field in the source.
+    pub span: Range<usize>,
+}
+
+/// A struct type declaration: `struct Name { field: Type; ... }`.
+///
+/// Struct names use `UpperCamelCase` by convention. Fields are flat — no
+/// collection types, no pointers (#107); a field may be another declared
+/// struct, but recursion (direct or indirect) is rejected so `sizeof` is
+/// always computable at compile time.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct StructDecl {
+    /// Type name.
+    pub name: String,
+    /// Fields, in declaration (and layout) order.
+    pub fields: Vec<StructField>,
+    /// Byte span of the declaration in the source.
+    pub span: Range<usize>,
+}
+
+/// A constant declaration: `const NAME: Type = expr;`.
+///
+/// `NAME` uses `SCREAMING_SNAKE_CASE` by convention. The value is folded
+/// at compile time; it may reference previously declared constants and
+/// `sizeof` of declared types.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ConstDecl {
+    /// Constant name.
+    pub name: String,
+    /// Declared type.
+    pub ty: Type,
+    /// Right-hand side expression (const-folding subset).
+    pub value: Expr,
+    /// Byte span of the declaration in the source.
+    pub span: Range<usize>,
+}
+
+/// A data-layer item — dispatch type for the `.fis` top-level parser.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub enum DataDecl {
+    /// `struct Name { ... }`
+    Struct(StructDecl),
+    /// `const NAME: Type = expr;`
+    Const(ConstDecl),
+}

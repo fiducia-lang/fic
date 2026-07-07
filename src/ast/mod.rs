@@ -5,14 +5,27 @@
 
 use serde::Serialize;
 
-use crate::parser::event::EvtDecl;
-use crate::parser::process::ProcessDecl;
-use crate::parser::statement::VarDecl;
+pub mod channel;
+pub mod data;
+pub mod event;
+pub mod expr;
+pub mod infoflow;
+pub mod process;
+pub mod program;
+pub mod statement;
+pub mod system;
+pub mod types;
 
-pub use crate::parser::channel::{ChannelBuffer, ChannelDecl, ChannelKind};
-pub use crate::parser::data::{ConstDecl, DataDecl, StructDecl, StructField};
-pub use crate::parser::program::{Import, MappingDecl};
-pub use crate::parser::system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
+pub use channel::{ChannelBuffer, ChannelDecl, ChannelKind};
+pub use data::{ConstDecl, DataDecl, StructDecl, StructField};
+pub use event::{CommKind, Event, EvtDecl, IrqKind};
+pub use expr::{BinaryOp, CExpr, Expr, Lit, SExpr, Spanned, UnaryOp};
+pub use infoflow::SecurityLabel;
+pub use process::{BindAnnotation, Process, ProcessDecl};
+pub use program::{Import, MappingDecl};
+pub use statement::{Assign, Statement, VarDecl};
+pub use system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
+pub use types::{Address, ArraySize, InvalidPageSize, PageSize, Permission, PrimitiveType, Type};
 
 // ============================================================================
 // FIS AST Types (System Description)

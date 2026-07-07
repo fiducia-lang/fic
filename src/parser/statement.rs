@@ -3,67 +3,15 @@
 //! Currently supports variable declarations (`ident: Type ;`). Assignment
 //! and call statements are scaffolded but not yet implemented.
 
-use serde::Serialize;
-use std::ops::Range;
 use winnow::combinator::{alt, delimited, seq, terminated};
 use winnow::Parser;
 
+use crate::ast::{Assign, CExpr, Statement, VarDecl};
 use crate::parser::lexer::{identifier, ws};
 use crate::parser::{parse_expr, PResult};
 
-use super::expr::{call_expr, CExpr, Expr};
-use super::types::{parse as parse_type, Type};
-
-/// A statement in the Fiducia language.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub enum Statement {
-    /// Global variable declaration.
-    /// Syntax: `varname: Type (= expr);`
-    Decl(VarDecl),
-    /// Assignment to an existing variable. Parser TBD.
-    Assign(Assign),
-    /// Function call as a statement. Parser TBD.
-    Call(CExpr),
-}
-
-/// A variable declaration.
-///
-/// ## Syntax
-///
-/// ```text
-/// varname: Type [= expr] ;
-/// ```
-///
-/// When declared at the top level of a `.fi` file, the variable is a
-/// *global* — its scope is the entire file. The optional initialiser is
-/// reserved syntax; parsing of `= expr` is deferred until the expression
-/// grammar lands.
-///
-/// ```text
-/// counter: int;              // global declaration without initialiser
-/// ready: bool;               // boolean global
-/// frame_size: uint32 = 64;   // (initialiser TBD)
-/// ```
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct VarDecl {
-    /// The variable's type.
-    pub type_name: Type,
-    /// The variable's name.
-    pub var_name: String,
-    /// The optional initialiser.
-    //initial: Option<Expr>,
-    /// Error positioning.
-    pub span: Range<usize>,
-}
-
-/// Assignment AST node.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Assign {
-    /// The target variable's name.
-    pub var_name: String,
-    /// The right-hand side expression.
-    pub rhs: Expr,
-}
+use super::expr::call_expr;
+use super::types::parse as parse_type;
 
 /// Parse a single statement.
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Statement> + 'i {
@@ -123,7 +71,7 @@ fn call<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> +
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::types::PrimitiveType;
+    use crate::ast::{Expr, PrimitiveType, Type};
 
     #[test]
     fn test_var_decl_basic() {

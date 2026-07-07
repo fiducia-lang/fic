@@ -4,8 +4,7 @@
 //! XML schema. The [lowering pass](lower) converts a parsed [`Fiducia`](crate::ast::Fiducia)
 //! into this IR; the [XML writer](crate::emit::xml) serializes it to SDF XML (`--emit=sdf`).
 
-use crate::ast::{ChannelDecl, ChannelKind, Fiducia};
-use crate::parser::types::{PageSize, Permission};
+use crate::ast::{ChannelDecl, ChannelKind, Fiducia, PageSize, Permission};
 use crate::pass::layout::Layout;
 use serde::{Deserialize, Serialize};
 
@@ -249,7 +248,7 @@ mod tests {
 
     #[test]
     fn test_page_size_from_address() {
-        use crate::parser::types::Address;
+        use crate::ast::Address;
         assert_eq!(
             PageSize::try_from(Address::new(0x1000)),
             Ok(PageSize::Small)

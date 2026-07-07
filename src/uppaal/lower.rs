@@ -17,13 +17,11 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 
-use crate::ast::{ChannelDecl, Fiducia, PdProgram, ProtectionDomainDecl};
+use crate::ast::{
+    ChannelDecl, CommKind, Event, EvtDecl, Expr, Fiducia, Lit, PdProgram, PrimitiveType, Process,
+    ProcessDecl, ProtectionDomainDecl, Statement, Type, VarDecl,
+};
 use crate::eval::fold::ConstValue;
-use crate::parser::event::{CommKind, Event, EvtDecl};
-use crate::parser::expr::{Expr, Lit};
-use crate::parser::process::{Process, ProcessDecl};
-use crate::parser::statement::{Statement, VarDecl};
-use crate::parser::types::{PrimitiveType, Type};
 use crate::pass::data::check_data;
 use crate::platform::microkit::EntryPoints;
 
@@ -530,7 +528,7 @@ fn translate_expr(e: &Expr) -> String {
         Expr::Call(c) => format!("/* {}.{}() */ 0", c.alias, c.fn_name),
         Expr::Sizeof(_) => "/* sizeof */ 0".to_string(),
         Expr::Unary { op, operand } => {
-            use crate::parser::expr::UnaryOp;
+            use crate::ast::UnaryOp;
             let sym = match op {
                 UnaryOp::Neg => "-",
                 UnaryOp::Not => "!",
@@ -540,7 +538,7 @@ fn translate_expr(e: &Expr) -> String {
         }
         Expr::Field { expr, field } => format!("({}).{}", translate_expr(&expr.node), field),
         Expr::Binary { op, lhs, rhs } => {
-            use crate::parser::expr::BinaryOp;
+            use crate::ast::BinaryOp;
             let sym = match op {
                 BinaryOp::Add => "+",
                 BinaryOp::Sub => "-",

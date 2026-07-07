@@ -5,7 +5,9 @@
 //! into this IR; the [XML writer](crate::emit::xml) serializes it to SDF XML (`--emit=sdf`).
 
 use crate::ast::{ChannelDecl, ChannelKind, Fiducia, PageSize, Permission};
-use crate::pass::layout::Layout;
+use crate::codegen::allocate_channel_and_irq_ids;
+use crate::error::Diagnostics;
+use crate::pass::materialize::VaddrLayout;
 use serde::{Deserialize, Serialize};
 
 /// IRQ trigger type (edge-triggered or level-triggered).
@@ -285,13 +287,19 @@ mod tests {
     }
 }
 
-/// Lower a parsed [`Fiducia`] to the [`SDF`] IR, using ids/vaddrs already
-/// resolved by [`Layout::compute`].
+/// Lower a parsed [`Fiducia`] to the [`SDF`] IR, using vaddrs already
+/// resolved by [`materialize`](crate::pass::materialize::materialize) and
+/// channel/IRQ ids allocated here (via the same
+/// [`allocate_channel_and_irq_ids`](crate::codegen::allocate_channel_and_irq_ids)
+/// helper `codegen::lower` uses, so both SDF-shaped backends allocate
+/// identically).
 ///
 /// Config-free — does not require `MICROKIT_SDK`. The result can be
 /// serialised to SDF XML via [`crate::emit::xml::write_system_xml`]
 /// or inspected with `--emit=sdf`.
-pub fn lower(fiducia: &Fiducia, layout: &Layout) -> SDF {
+pub fn lower(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<SDF, Diagnostics> {
+    let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(fiducia)?;
+
     let mut sdf = SDF::new();
 
     for mr in &fiducia.system.memory_regions {
@@ -312,7 +320,7 @@ pub fn lower(fiducia: &Fiducia, layout: &Layout) -> SDF {
             pd.budget,
             pd.period,
         );
-        if let (Some(irq), Some(&id)) = (pd.irq, layout.irq_ids.get(pd.name.as_str())) {
+        if let (Some(irq), Some(&id)) = (pd.irq, irq_ids.get(pd.name.as_str())) {
             sdf_pd.irqs.push(Irq {
                 irq: u32::from(irq),
                 id,
@@ -321,7 +329,7 @@ pub fn lower(fiducia: &Fiducia, layout: &Layout) -> SDF {
         }
         sdf.protection_domains.push(sdf_pd);
     }
-    for (ch, &(id_a, id_b)) in fiducia.system.channels.iter().zip(&layout.channel_ids) {
+    for (ch, &(id_a, id_b)) in fiducia.system.channels.iter().zip(&channel_ids) {
         lower_channel(&mut sdf, ch, id_a, id_b);
     }
     for program in &fiducia.programs {
@@ -345,7 +353,7 @@ pub fn lower(fiducia: &Fiducia, layout: &Layout) -> SDF {
             }
         }
     }
-    sdf
+    Ok(sdf)
 }
 
 fn lower_channel(sdf: &mut SDF, ch: &ChannelDecl, id_a: u32, id_b: u32) {

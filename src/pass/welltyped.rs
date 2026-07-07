@@ -33,7 +33,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{ChannelKind, System};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::pass::layout::Layout;
+use crate::pass::materialize::VaddrLayout;
 
 /// Check WF2: the channel dependency graph must be acyclic.
 ///
@@ -47,7 +47,8 @@ use crate::pass::layout::Layout;
 /// ```
 /// use fic::parser::parse_system;
 /// use fic::ast::Fiducia;
-/// use fic::pass::layout::Layout;
+/// use fic::pass::resolve::resolve;
+/// use fic::pass::materialize::materialize;
 /// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
@@ -59,7 +60,8 @@ use crate::pass::layout::Layout;
 /// "#;
 /// let system = parse_system(src).unwrap();
 /// let fiducia = Fiducia { system, programs: Vec::new() };
-/// let layout = Layout::compute(&fiducia).unwrap();
+/// let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+/// let layout = materialize(&symtab, &fiducia).unwrap();
 /// assert!(check_wf2(&fiducia.system, &layout).is_ok());
 /// ```
 ///
@@ -68,7 +70,8 @@ use crate::pass::layout::Layout;
 /// ```
 /// use fic::parser::parse_system;
 /// use fic::ast::Fiducia;
-/// use fic::pass::layout::Layout;
+/// use fic::pass::resolve::resolve;
+/// use fic::pass::materialize::materialize;
 /// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
@@ -78,11 +81,12 @@ use crate::pass::layout::Layout;
 /// "#;
 /// let system = parse_system(src).unwrap();
 /// let fiducia = Fiducia { system, programs: Vec::new() };
-/// let layout = Layout::compute(&fiducia).unwrap();
+/// let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+/// let layout = materialize(&symtab, &fiducia).unwrap();
 /// assert!(check_wf2(&fiducia.system, &layout).is_err());
 /// ```
-pub fn check_wf2(system: &System, layout: &Layout) -> Result<(), Diagnostics> {
-    // --- 1. PD names/index and channels in declaration order (from `Layout`) ---
+pub fn check_wf2(system: &System, layout: &VaddrLayout) -> Result<(), Diagnostics> {
+    // --- 1. PD names/index and channels in declaration order (from `VaddrLayout`) ---
     let pd_names = &layout.pd_names;
     let pd_index = &layout.pd_index;
     let channels = &layout.channels;
@@ -228,6 +232,8 @@ mod tests {
     use super::*;
     use crate::ast::Fiducia;
     use crate::parser::parse_system;
+    use crate::pass::materialize::materialize;
+    use crate::pass::resolve::resolve;
 
     fn wf2(src: &str) -> Result<(), Diagnostics> {
         let system = parse_system(src).expect("parse failed in test");
@@ -235,7 +241,8 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let layout = Layout::compute(&fiducia).expect("layout failed in test");
+        let symtab = resolve(&fiducia.system, &fiducia.programs).expect("resolve failed in test");
+        let layout = materialize(&symtab, &fiducia).expect("layout failed in test");
         check_wf2(&fiducia.system, &layout)
     }
 

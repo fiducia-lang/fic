@@ -14,11 +14,11 @@ use std::fmt::Write as FmtWrite;
 use anyhow::{Context, Result};
 
 use crate::ast::{ChannelKind, Fiducia, MappingDecl};
-use crate::pass::layout::Layout;
+use crate::pass::materialize::VaddrLayout;
 
 /// Write a Graphviz DOT representation of `fiducia` to `path`.
 #[allow(clippy::too_many_lines)]
-pub fn write_dot(fiducia: &Fiducia, layout: &Layout, path: &str) -> Result<()> {
+pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<()> {
     let mut out = String::new();
 
     // Build a map of pd_name -> mappings for easy lookup
@@ -248,6 +248,8 @@ fn fmt_bytes(n: u64) -> String {
 mod tests {
     use super::*;
     use crate::parser::parse_system;
+    use crate::pass::materialize::materialize;
+    use crate::pass::resolve::resolve;
 
     #[test]
     fn write_dot_renders_pds_and_channel_edges() {
@@ -261,7 +263,8 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let layout = Layout::compute(&fiducia).unwrap();
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
         let path = std::env::temp_dir().join("fic_dot_test_write_dot_renders_pds.dot");
         let path_str = path.to_str().unwrap();
 

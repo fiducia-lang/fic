@@ -58,6 +58,12 @@ pub struct VaddrLayout<'s> {
     pub channels: Vec<&'s ChannelDecl>,
     /// `(pd name, mapping name)` -> resolved virtual address.
     pub mapping_vaddrs: HashMap<(&'s str, &'s str), u64>,
+    /// `(pd name, region name)` -> resolved virtual address for a
+    /// channel-buffer region (`via buf`), implicitly mapped into both
+    /// endpoint PDs (#239). Keyed by region name — a region backs at most
+    /// one channel and cannot also be explicitly mapped (`resolve`
+    /// enforces both), so the key cannot collide with a mapping.
+    pub buffer_vaddrs: HashMap<(&'s str, &'s str), u64>,
 }
 
 /// Resolve mapping vaddrs for `fiducia`, using the memory-region index
@@ -83,13 +89,48 @@ pub fn materialize<'s>(
     }
     let channels: Vec<&ChannelDecl> = fiducia.system.channels.iter().collect();
 
+    // Channel-buffer regions are implicitly mapped into both endpoint PDs
+    // (#239): collect each PD's buffers in channel declaration order so
+    // allocation is deterministic.
+    let mut pd_buffers: HashMap<&str, Vec<(&ChannelDecl, &MemoryRegionDecl)>> = HashMap::new();
+    for ch in &fiducia.system.channels {
+        let Some(buffer) = &ch.buffer else { continue };
+        let Some(mr) = symtab.mrs.get(buffer.region.as_str()) else {
+            continue; // undeclared reference — already reported by `resolve`
+        };
+        pd_buffers
+            .entry(ch.sender.as_str())
+            .or_default()
+            .push((ch, mr));
+        // A self-loop channel lists the same PD twice; map its buffer once.
+        if ch.receiver != ch.sender {
+            pd_buffers
+                .entry(ch.receiver.as_str())
+                .or_default()
+                .push((ch, mr));
+        }
+    }
+
     let mut mapping_vaddrs = HashMap::new();
-    for pd in &fiducia.programs {
-        resolve_mapping_vaddrs(
-            pd.pd_name.as_str(),
-            &pd.program,
+    let mut buffer_vaddrs = HashMap::new();
+    for pd_name in &pd_names {
+        let program = fiducia
+            .programs
+            .iter()
+            .find(|p| p.pd_name == *pd_name)
+            .map(|p| &p.program);
+        let buffers = pd_buffers.get(pd_name).map(Vec::as_slice).unwrap_or(&[]);
+        if program.is_none() && buffers.is_empty() {
+            continue;
+        }
+        resolve_pd_vaddrs(
+            pd_name,
+            program,
+            buffers,
+            &fiducia.system.filename,
             &symtab.mrs,
             &mut mapping_vaddrs,
+            &mut buffer_vaddrs,
             &mut errors,
         );
     }
@@ -101,22 +142,32 @@ pub fn materialize<'s>(
             pd_index,
             channels,
             mapping_vaddrs,
+            buffer_vaddrs,
         },
     )
 }
 
-/// Resolve vaddrs for one PD's mappings: check alignment of explicit
-/// vaddrs, allocate missing ones, and detect overlaps. Writes results into
-/// `mapping_vaddrs` rather than mutating the AST.
-fn resolve_mapping_vaddrs<'s>(
+/// Resolve vaddrs for one PD: check alignment of explicit mapping vaddrs,
+/// allocate missing ones plus the PD's channel-buffer regions, and detect
+/// overlaps. Writes results into `mapping_vaddrs`/`buffer_vaddrs` rather
+/// than mutating the AST. `program` is `None` for a PD declared in the
+/// `.fis` without a `.fi` — it can still be a channel endpoint, so its
+/// buffer regions are allocated regardless.
+#[allow(clippy::too_many_arguments)]
+fn resolve_pd_vaddrs<'s>(
     pd_name: &'s str,
-    program: &'s Program,
+    program: Option<&'s Program>,
+    buffers: &[(&'s ChannelDecl, &'s MemoryRegionDecl)],
+    fis_filename: &str,
     mr_names: &HashMap<&'s str, &'s MemoryRegionDecl>,
     mapping_vaddrs: &mut HashMap<(&'s str, &'s str), u64>,
+    buffer_vaddrs: &mut HashMap<(&'s str, &'s str), u64>,
     errors: &mut Vec<Diagnostic>,
 ) {
-    let mut needs_allocation = false;
-    for mapping in &program.mappings {
+    let mappings = program.map(|p| p.mappings.as_slice()).unwrap_or(&[]);
+
+    let mut needs_allocation = !buffers.is_empty();
+    for mapping in mappings {
         let Some(mr) = mr_names.get(mapping.mem_region.as_str()) else {
             continue; // undeclared reference — already reported by `resolve`
         };
@@ -129,7 +180,7 @@ fn resolve_mapping_vaddrs<'s>(
                         mapping.name, pd_name, vaddr, mr.page_size
                     ),
                     mapping.vaddr_offset..mapping.vaddr_offset + format!("{vaddr}").len(),
-                    program.filename.clone(),
+                    program.expect("mapping implies program").filename.clone(),
                 ));
             }
             mapping_vaddrs.insert((pd_name, mapping.name.as_str()), vaddr.value());
@@ -145,7 +196,7 @@ fn resolve_mapping_vaddrs<'s>(
             VAddrAllocator::DEFAULT_STACK_SIZE,
         );
 
-        for mapping in &program.mappings {
+        for mapping in mappings {
             if let Some(vaddr) = mapping.vaddr {
                 if let Some(mr) = mr_names.get(mapping.mem_region.as_str()) {
                     allocator.register(vaddr.value(), mr.size.value());
@@ -153,7 +204,7 @@ fn resolve_mapping_vaddrs<'s>(
             }
         }
 
-        for mapping in &program.mappings {
+        for mapping in mappings {
             if mapping.vaddr.is_some() {
                 continue;
             }
@@ -172,12 +223,32 @@ fn resolve_mapping_vaddrs<'s>(
                         mapping.name, pd_name
                     ),
                     mapping.span.clone(),
-                    program.filename.clone(),
+                    program.expect("mapping implies program").filename.clone(),
+                )),
+            }
+        }
+
+        // Channel-buffer regions, after explicit mappings so allocation
+        // never collides with them. Errors point at the channel decl in
+        // the `.fis` — there is no mapping to point at.
+        for (ch, mr) in buffers {
+            match allocator.allocate(mr.size.value(), mr.page_size.value()) {
+                Some(addr) => {
+                    buffer_vaddrs.insert((pd_name, mr.name.as_str()), addr);
+                }
+                None => errors.push(Diagnostic::at(
+                    format!(
+                        "channel '{}': failed to allocate vaddr for buffer region '{}' in PD '{pd_name}' (out of address space)",
+                        ch.name, mr.name
+                    ),
+                    ch.span.clone(),
+                    fis_filename.to_owned(),
                 )),
             }
         }
     }
 
+    let Some(program) = program else { return };
     let mut ranges: Vec<(u64, u64, &str, Range<usize>)> = Vec::new();
     for mapping in &program.mappings {
         if let Some(&addr) = mapping_vaddrs.get(&(pd_name, mapping.name.as_str())) {
@@ -474,6 +545,75 @@ mod tests {
         );
         let symtab = resolve(&f.system, &f.programs).unwrap();
         assert!(materialize(&symtab, &f).is_err());
+    }
+
+    // --- Channel-buffer regions (#239) ---
+
+    #[test]
+    fn buffer_region_allocated_in_both_endpoints() {
+        let f = fiducia(
+            "MemoryRegion ring(0x1000);\n\
+             ProtectionDomain a(10);\n\
+             ProtectionDomain b(20);\n\
+             Chan c = a --> b via ring;",
+            vec![],
+        );
+        let symtab = resolve(&f.system, &f.programs).unwrap();
+        let layout = materialize(&symtab, &f).unwrap();
+
+        // Both endpoints get a vaddr, even without .fi programs.
+        assert_eq!(
+            layout.buffer_vaddrs.get(&("a", "ring")),
+            Some(&VAddrAllocator::DEFAULT_BASE)
+        );
+        assert_eq!(
+            layout.buffer_vaddrs.get(&("b", "ring")),
+            Some(&VAddrAllocator::DEFAULT_BASE)
+        );
+    }
+
+    #[test]
+    fn buffer_allocation_avoids_explicit_mappings() {
+        let f = fiducia(
+            &format!(
+                "MemoryRegion ring(0x1000);\n\
+                 MemoryRegion scratch(0x1000);\n\
+                 ProtectionDomain a(10);\n\
+                 ProtectionDomain b(20);\n\
+                 Chan c = a --> b via ring;\n\
+                 // scratch pinned at the allocator base in a's space\n"
+            ),
+            vec![(
+                "a",
+                &format!(
+                    "Mapping s(scratch, {:#x}, \"rw\");",
+                    VAddrAllocator::DEFAULT_BASE
+                ),
+            )],
+        );
+        let symtab = resolve(&f.system, &f.programs).unwrap();
+        let layout = materialize(&symtab, &f).unwrap();
+
+        // a's buffer skips past the pinned mapping; b's starts at the base.
+        assert_eq!(
+            layout.buffer_vaddrs.get(&("a", "ring")),
+            Some(&(VAddrAllocator::DEFAULT_BASE + 0x1000))
+        );
+        assert_eq!(
+            layout.buffer_vaddrs.get(&("b", "ring")),
+            Some(&VAddrAllocator::DEFAULT_BASE)
+        );
+    }
+
+    #[test]
+    fn unbuffered_channel_allocates_nothing() {
+        let f = fiducia(
+            "ProtectionDomain a(10);\nProtectionDomain b(20);\nChan c = a --> b;",
+            vec![],
+        );
+        let symtab = resolve(&f.system, &f.programs).unwrap();
+        let layout = materialize(&symtab, &f).unwrap();
+        assert!(layout.buffer_vaddrs.is_empty());
     }
 
     // --- Explicit vaddr alignment (moved from pass::resolve — #233) ---

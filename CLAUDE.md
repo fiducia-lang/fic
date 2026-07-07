@@ -71,11 +71,10 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `parser/` | winnow 0.7 parsers for `.fis` and `.fi` files — grammar only; node types live in `ast/` |
 | `parser/mod.rs` | Re-exports; public API for the parser subsystem |
 | `parser/expr.rs` | Expression grammar: literals, arithmetic/bitwise ops, calls; guards are full `Expr` |
-| `parser/infoflow.rs` | `SecurityLabel` keyword grammar (High/Low) |
 | `parser/lexer.rs` | Shared primitives: `identifier`, `keyword`, `reserved`, `symbol`, `ws` |
 | `parser/program.rs` | Grammar for `.fi` files |
 | `parser/system.rs` | Grammar for `.fis` files — all top-level items (data layer, memory regions, protection domains, channels, system composition) in one file |
-| `parser/types.rs` | Type expression grammar (`Address`, `PageSize`, `Permission`, language types) |
+| `parser/types.rs` | Type expression grammar (`Address`, `PageSize`, `Permission`, language types) plus `SecurityLabel` keyword grammar (High/Low) |
 | `utils/allocate.rs` | `VAddrAllocator`, `ChannelIdAllocator` — crate-private primitives driven by `pass/layout.rs` |
 | `pass/data.rs` | Data layer: `.fis` structs/consts → `fic_types.h`; `sizeof`, struct sizing, const folding |
 | `pass/resolve.rs` | Name resolution — identifier clash detection, all reference-existence checks (channel/system-composition PD refs, mapping MR refs) |

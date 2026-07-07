@@ -26,18 +26,18 @@
 //! assert_eq!(system.consts.len(), 1);
 //! ```
 
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated, seq};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, separated, seq};
 use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextValue};
 
 use winnow::prelude::*;
 
 use crate::ast::{
-    Address, ChannelBuffer, ChannelDecl, ChannelKind, ConstDecl, DataDecl, MemoryRegionDecl,
-    PageSize, ProtectionDomainDecl, SecurityLabel, StructDecl, StructField, System, SystemDecl,
+    Address, ChannelBuffer, ChannelDecl, ChannelKind, DataDecl, MemoryRegionDecl, PageSize,
+    ProtectionDomainDecl, SecurityLabel, System, SystemDecl,
 };
 use crate::error::Diagnostic;
 
-use super::expr::parse as parse_expr;
+use super::data::data_decl;
 use super::recovery::parse_with_recovery;
 
 use winnow::ascii::dec_uint;
@@ -281,93 +281,6 @@ fn channel_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
         alt((
             sync_channel_decl(full_input),
             async_channel_decl(full_input),
-        ))
-        .parse_next(input)
-    }
-}
-
-// ============================================================================
-// Declaration Parsers — Data layer (struct / const)
-// ============================================================================
-
-/// Parse one struct field: `name ':' Type ';'`.
-fn struct_field<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<StructField> + 'i {
-    move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let mut field = seq! {
-            StructField {
-                _: ws,
-                name: identifier.map(str::to_string),
-                _: cut_err((ws, ':', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
-                ty: cut_err(parse_type).context(StrContext::Label("field type")),
-                _: cut_err((ws, ';'))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
-                span: "".value(0..0usize),
-            }
-        }
-        .parse_next(input)?;
-        field.span = start..(full_input.len() - input.len());
-        Ok(field)
-    }
-}
-
-/// Parse a struct declaration: `'struct' Name '{' field* '}'`.
-fn struct_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<StructDecl> + 'i {
-    move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let mut decl = seq! {
-            StructDecl {
-                // The `struct` keyword disambiguates; everything after commits.
-                _: (ws, reserved(keyword::STRUCT), ws),
-                name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("struct name")),
-                _: cut_err((ws, '{'))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('{'))),
-                fields: repeat(0.., struct_field(full_input)),
-                _: cut_err((ws, '}'))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('}'))),
-                span: "".value(0..0usize),
-            }
-        }
-        .parse_next(input)?;
-        decl.span = start..(full_input.len() - input.len());
-        Ok(decl)
-    }
-}
-
-/// Parse a constant declaration: `'const' NAME ':' Type '=' expr ';'`.
-fn const_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ConstDecl> + 'i {
-    move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let mut decl = seq! {
-            ConstDecl {
-                // The `const` keyword disambiguates; everything after commits.
-                _: (ws, reserved(keyword::CONST), ws),
-                name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("constant name")),
-                _: cut_err((ws, ':', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
-                ty: cut_err(parse_type).context(StrContext::Label("constant type")),
-                _: cut_err((ws, '=', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                value: cut_err(parse_expr(full_input))
-                    .context(StrContext::Label("constant value")),
-                _: cut_err((ws, ';'))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
-                span: "".value(0..0usize),
-            }
-        }
-        .parse_next(input)?;
-        decl.span = start..(full_input.len() - input.len());
-        Ok(decl)
-    }
-}
-
-/// Parse one data-layer item (struct or const declaration).
-fn data_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<DataDecl> + 'i {
-    move |input: &mut &'i str| {
-        alt((
-            struct_decl(full_input).map(DataDecl::Struct),
-            const_decl(full_input).map(DataDecl::Const),
         ))
         .parse_next(input)
     }

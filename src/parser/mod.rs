@@ -7,6 +7,8 @@
 //! # Module Organization
 //!
 //! - [`allocator`]: Virtual address and channel ID allocation
+//! - `data`: Data-layer grammar (struct/const declarations), shared by the
+//!   `.fis` and `.fi` surfaces
 //! - [`expr`]: Expression grammar
 //! - [`lexer`]: Shared lexer primitives (keywords, tokens, identifiers, comments)
 //! - [`program`]: Grammar rules for `.fi` files
@@ -39,6 +41,7 @@ pub mod expr;
 pub mod statement;
 pub mod types;
 
+mod data;
 mod recovery;
 
 pub mod event;

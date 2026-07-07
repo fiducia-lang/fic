@@ -66,7 +66,8 @@
 //! ```
 //! let system = fic::parser::parse_system("MemoryRegion buf(0x1000);").unwrap();
 //! let fiducia = fic::ast::Fiducia {system, programs: Vec::new()};
-//! let layout = fic::pass::layout::Layout::compute(&fiducia).unwrap();
+//! let symtab = fic::pass::resolve::resolve(&fiducia.system, &fiducia.programs).unwrap();
+//! let layout = fic::pass::materialize::materialize(&symtab, &fiducia).unwrap();
 //! let sdk_env = std::env::var("MICROKIT_SDK");
 //! let sdk_dir = match sdk_env {
 //!     Ok(ref value) => std::path::Path::new(value),
@@ -81,7 +82,7 @@
 //!     &sdk_dir,
 //! ).unwrap();
 //!
-//! let sdf = fic::codegen::lower(&config, &fiducia, &layout);
+//! let sdf = fic::codegen::lower(&config, &fiducia, &layout).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.memory_regions[0].name, "buf");
 //! ```

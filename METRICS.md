@@ -5,3 +5,4 @@ One row per released version, recorded automatically by `.github/workflows/bench
 | Version | Date | Build (s) | SLOC | parse time | typecheck time | gen_img time | parse heap | typecheck heap | gen_img heap |
 |---|---|---|---|---|---|---|---|---|---|
 | v2.7.5 | 2026-07-07 | 57 | 6262 | 93.822 µs | 162.74 µs | — | 5.6 KB | 21.5 KB | — |
+| v2.8.0 | 2026-07-07 | 59 | 6255 | 90.218 µs | 161.83 µs | — | 5.6 KB | 22.8 KB | — |

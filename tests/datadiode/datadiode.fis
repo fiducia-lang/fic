@@ -1,22 +1,31 @@
-// Data diode system: eth_outer → dd → eth_inner
+// Data diode system: eth_outer → dd → eth_inner, plus a `simulate` PD
+// injecting traffic on the outer side (QEMU stand-in for a real NIC peer).
+//
+// Semantically faithful to the reference implementation in `datadiode/`
+// (see #239): one-way dataflow Low → High, control flow in the `.fi`
+// programs, drivers as narrow parameter-matching helpers.
 
-// Data layer (#69): system-wide packet vocabulary and layout constants,
-// shared by every PD and (via generated headers, future) the C sources.
-struct Rbd {
-    flags: uint16;
+// Communication types (#201 two-tier): what actually crosses the diode's
+// o2d/d2i channels — the reference channel.h's message/slot pair.
+// `offset` replaces the C void* (fic structs have no pointers; it indexes
+// into the packet region behind the slot ring).
+struct Message {
     length: uint16;
-    addr: uint32;
+    offset: uint32;
 }
 
-const RBD_COUNT: int = 64;
-const RING_BYTES: int = RBD_COUNT * sizeof(Rbd);
+struct Slot {
+    flags: uint16;
+    msg: Message;
+}
 
-Low MemoryRegion eth_outer_register(0x1000, 0x1000, 0xf000000);
+const SLOT_SIZE: int = 2 * 1024;
+const RBD_COUNT: int = 64;
+
 Low MemoryRegion eth_outer_input(0x200000, 0x200000);
 Low MemoryRegion eth_outer_output(0x200000, 0x200000);
 
 High MemoryRegion eth_inner_input(0x200000, 0x200000);
-High MemoryRegion eth_inner_register(0x1000, 0x1000, 0xe000000);
 High MemoryRegion eth_inner_output(0x200000, 0x200000);
 
 High MemoryRegion ring_buffer_inner(0x1000, 0x1000);
@@ -35,9 +44,14 @@ ProtectionDomain dd(150);
 ProtectionDomain eth_inner(199, 155);
 ProtectionDomain simulate(50);
 
+// One-way diode. The Slot ring lives in the channel's buffer region,
+// implicitly mapped into both endpoints (loader symbols
+// `eth_outer_output_vaddr` / `eth_inner_input_vaddr`).
+Chan o2d = eth_outer --> dd via eth_outer_output<Slot>;
+Chan d2i = dd --> eth_inner via eth_inner_input<Slot>;
 
-Chan o2d = eth_outer --> dd;
-Chan d2i = dd --> eth_inner;
+// Traffic injection: s2o signals a frame placed in eth_outer's input
+// regions; s2o2 emulates the NIC receive interrupt path.
 Chan s2o = simulate --> eth_outer;
 Chan s2o2 = simulate --> eth_outer;
 

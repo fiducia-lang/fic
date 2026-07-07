@@ -1,7 +1,7 @@
 use criterion::{criterion_group, criterion_main, Criterion};
 use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
-use fic::compile::{compile_c_file, generate_image};
+use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::emit::sdf::lower as lower_sdf;
@@ -344,13 +344,14 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
             fs::write(gen_dir.join(&f.name), &f.content).unwrap();
         }
         for pd in sdf.protection_domains.as_slice() {
+            let driver_sources = paired_driver_sources(&fiducia, &pd.name, &dir);
             compile_c_file(
                 gen_dir.join(format!("{}.c", pd.name)).as_path(),
                 &board,
                 &profile,
                 &[dir.as_path(), gen_dir.as_path()],
                 dir.join("build").as_path(),
-                &[],
+                &driver_sources,
             )
             .unwrap();
         }
@@ -387,13 +388,14 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
                 fs::write(gen_dir.join(&f.name), &f.content).unwrap();
             }
             for pd in sdf.protection_domains.as_slice() {
+                let driver_sources = paired_driver_sources(&fiducia, &pd.name, &dir);
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),
                     &board,
                     &profile,
                     &[dir.as_path(), gen_dir.as_path()],
                     dir.join("build").as_path(),
-                    &[],
+                    &driver_sources,
                 )
                 .unwrap();
             }

@@ -6,11 +6,11 @@ use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
-use fic::compile::{compile_c_file, generate_image};
+use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
-use fic::ast::{Fiducia, Import, PdProgram, System};
+use fic::ast::{Fiducia, PdProgram, System};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
@@ -263,27 +263,6 @@ fn write_generated_c(
         gen_dir.display()
     );
     Ok(gen_dir)
-}
-
-/// Driver `.c` sources to compile and link alongside a PD's generated unit.
-///
-/// For each `.h` (separate-driver) import the PD declares, the paired sibling
-/// `.c` in the project directory is returned (`eth.h` → `<input>/eth.c`).
-/// `.c` imports are inlined into the generated unit, so they are not paired.
-fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> Vec<PathBuf> {
-    let Some(program) = fiducia.programs.iter().find(|p| p.pd_name == pd_name) else {
-        return Vec::new();
-    };
-    let mut sources = Vec::new();
-    for import in &program.program.imports {
-        if let Import::CHeader { path, .. } = import {
-            let c = input.join(path).with_extension("c");
-            if !sources.contains(&c) {
-                sources.push(c);
-            }
-        }
-    }
-    sources
 }
 
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.

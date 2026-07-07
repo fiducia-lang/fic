@@ -5,7 +5,29 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Result};
 use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
 
+use crate::ast::{Fiducia, Import};
 use crate::codegen::prune_missing_setvars;
+
+/// Driver `.c` sources to compile and link alongside a PD's generated unit.
+///
+/// For each `.h` (separate-driver) import the PD declares, the paired sibling
+/// `.c` in the project directory is returned (`eth.h` → `<input>/eth.c`).
+/// `.c` imports are inlined into the generated unit, so they are not paired.
+pub fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> Vec<PathBuf> {
+    let Some(program) = fiducia.programs.iter().find(|p| p.pd_name == pd_name) else {
+        return Vec::new();
+    };
+    let mut sources = Vec::new();
+    for import in &program.program.imports {
+        if let Import::CHeader { path, .. } = import {
+            let c = input.join(path).with_extension("c");
+            if !sources.contains(&c) {
+                sources.push(c);
+            }
+        }
+    }
+    sources
+}
 
 /// Compile a C source file and link it into a bare-metal ELF for the given Microkit board.
 ///

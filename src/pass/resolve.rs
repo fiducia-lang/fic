@@ -29,7 +29,7 @@
 //! - A non-buffer MR mapped by more than one PD should be rejected — plain
 //!   shared memory belongs behind a channel buffer instead. The diode
 //!   buffers converted in #239; `tests/datadiode` still shares directly:
-//!   simulate↔eth_outer's injection regions (`ring_buffer_outer`,
+//!   the simulate→`eth_outer` injection regions (`ring_buffer_outer`,
 //!   `packet_buffer_outer`, `eth_outer_input`) and the `eth_clk` device
 //!   MR — whether device MRs (`phys_addr` set) are exempt is still open.
 

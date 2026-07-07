@@ -1,25 +1,7 @@
 //! Parser for Fiducia processes.
 //!
-//! A *process* is the orchestration layer of a Fiducia protection
-//! domain — a CSP-style algebraic expression composed from events,
-//! guards, choices, and sequential composition. Following `CoreFi`
-//! paper §4.2:
-//!
-//! ```text
-//! Process ρ ::= Ω                       divergence
-//!            | Skip                     successful termination
-//!            | evnt → ρ                 event prefixing
-//!            | [b: B] ρ                 guarded process
-//!            | ρ₁ □ ρ₂                  external choice
-//!            | (ρ₁ □ ρ₂) default ρd     default external choice
-//!            | ρ₁ ; ρ₂                  sequential composition
-//!            | μX. ρ                    recursion (modeled as named
-//!                                       processes that recurse by
-//!                                       name)
-//! ```
-//!
 //! Processes appear in `.fi` files as flat declarations with the `proc`
-//! keyword:
+//! keyword. See [`crate::ast::process`] for the AST node documentation.
 //!
 //! ```text
 //! proc Notified()      { irq?159 -> Handle_eth(); Notified(); }
@@ -73,9 +55,6 @@
 //! references are currently restricted to identifiers (and integer
 //! literals for IRQ-style channel events).
 
-use serde::Serialize;
-use std::ops::Range;
-
 use winnow::combinator::{
     alt, cut_err, delimited, eof, fail, not, opt, peek, preceded, separated, seq, terminated,
 };
@@ -83,88 +62,13 @@ use winnow::error::{ErrMode, StrContext, StrContextValue};
 use winnow::stream::Stream;
 use winnow::Parser;
 
+use crate::ast::{BindAnnotation, Expr, Process, ProcessDecl, Type};
 use crate::parser::typed_param;
 
-use super::event::{self, Event};
-#[cfg(test)]
-use super::event::{CommKind, IrqKind};
-use super::expr::{parse as parse_expr, Expr};
+use super::event;
+use super::expr::parse as parse_expr;
 use super::lexer::{identifier, keyword, reserved, symbol, ws, PResult};
-use super::statement::{var_decl, VarDecl};
-use super::types::Type;
-
-// ============================================================================
-// AST
-// ============================================================================
-
-/// One `platform.entry` pair from a process's `@bind(...)` annotation.
-///
-/// Maps the process to a platform's kernel entry point (e.g.
-/// `microkit.notified`). `fic` only *records* these — resolving them to a
-/// concrete entry point, and rejecting unknown or conflicting targets, is the
-/// project layer's job (`fire`) and lands with the binding work (#190).
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct BindAnnotation {
-    /// Platform namespace (e.g. `microkit`, `cheri`).
-    pub platform: String,
-    /// Entry point name within the platform (e.g. `notified`).
-    pub entry: String,
-    /// Byte span of the `platform.entry` pair in the source.
-    pub span: Range<usize>,
-}
-
-/// A named process declaration: `@bind(...)?  proc Name(params) { body }`.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct ProcessDecl {
-    /// Process name (`UpperCamelCase` by convention).
-    pub name: String,
-    /// Parameter list. By convention processes carry at most a
-    /// single parameter, but the AST allows any number.
-    pub params: Vec<(Type, String)>,
-    /// Process body — a single process expression. Sequential
-    /// composition (`;`) inside the body is captured by [`Process::Seq`].
-    pub body: Process,
-    /// Platform entry-point bindings from a single `@bind(...)` annotation
-    /// (empty if absent). A process with no binding is *internal* — not
-    /// directly callable by the kernel. `fic` records these only; resolving
-    /// them is deferred to the project layer (`fire`, #190).
-    pub binds: Vec<BindAnnotation>,
-}
-
-/// A process expression.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub enum Process {
-    /// Successful termination.
-    Skip,
-    /// Divergence (Ω): infinite-loop terminal.
-    Div,
-    /// `evnt -> ρ` — event prefix.
-    Prefix(Event, Box<Process>),
-    /// `ρ₁ ; ρ₂ ; ... ; ρₙ` — sequential composition.
-    Seq(Vec<Process>),
-    /// `ρ₁ [] ρ₂ [] ... ρₙ` — external choice, with an optional
-    /// `default` arm taken when no branch's guard succeeds.
-    Choice {
-        /// The guarded branches.
-        branches: Vec<Process>,
-        /// The fallback when no branch's guard succeeds. `None` means
-        /// the choice has no default arm.
-        default: Option<Box<Process>>,
-    },
-    /// `[guard] ρ` — guarded process.
-    Guard(Expr, Box<Process>),
-    /// `Name(args)?` — reference to another process, by name.
-    ProcessRef {
-        /// Target name.
-        name: String,
-        /// Argument identifiers (will become `Vec<Expr>` once #105 lands).
-        params: Vec<String>,
-    },
-    /// A local variable declaration inside a process body: `ident ':' Type ';'`.
-    /// Assignments and external calls are not permitted in process bodies —
-    /// side effects belong exclusively in `evt` declarations.
-    Decl(VarDecl),
-}
+use super::statement::var_decl;
 
 // ============================================================================
 // Parsers
@@ -479,7 +383,7 @@ fn is_valid_choice_branch(p: &Process) -> bool {
 /// comparison (`[a + b == c]`) is of course fine — only the top node is
 /// judged here.
 fn is_boolean_shaped(e: &Expr) -> bool {
-    use super::expr::{BinaryOp, Lit, UnaryOp};
+    use crate::ast::{BinaryOp, Lit, UnaryOp};
     match e {
         Expr::Lit(Lit::Bool(_)) | Expr::Var(_) | Expr::Call(_) | Expr::Field { .. } => true,
         Expr::Lit(_) | Expr::Sizeof(_) => false,
@@ -582,6 +486,7 @@ fn ref_proc<'i>(input: &mut &'i str) -> PResult<Process> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::{CommKind, Event, IrqKind};
 
     fn parse_one_process(input: &str) -> ProcessDecl {
         let mut remaining = input;

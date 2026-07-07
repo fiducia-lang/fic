@@ -13,8 +13,7 @@
 
 use std::collections::HashMap;
 
-use crate::parser::expr::{BinaryOp, Expr, Lit, UnaryOp};
-use crate::parser::types::{ArraySize, Type};
+use crate::ast::{ArraySize, BinaryOp, Expr, Lit, Type, UnaryOp};
 
 /// A folded constant value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

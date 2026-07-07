@@ -58,13 +58,12 @@ use std::fmt::Write as _;
 
 use anyhow::{anyhow, bail, Result};
 
-use crate::ast::{Fiducia, Import, PdProgram, Program, ProtectionDomainDecl, System};
+use crate::ast::{
+    BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, Fiducia, Import, IrqKind, Lit, PdProgram,
+    PrimitiveType, Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, System, Type,
+    UnaryOp, VarDecl,
+};
 use crate::eval::fold::ConstValue;
-use crate::parser::event::{CommKind, Event, EvtDecl, IrqKind};
-use crate::parser::expr::{BinaryOp, CExpr, Expr, Lit, UnaryOp};
-use crate::parser::process::{Process, ProcessDecl};
-use crate::parser::statement::{Statement, VarDecl};
-use crate::parser::types::{PrimitiveType, Type};
 use crate::pass::data::DataEnv;
 use crate::platform::microkit::EntryPoints;
 

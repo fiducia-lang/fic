@@ -2,7 +2,10 @@
 //!
 //! Implements grammar rules for parsing `.fis` files, which define system-level
 //! declarations: the data layer (struct types and constants, #69), memory
-//! regions, protection domains, channels, and system composition.
+//! regions, protection domains, channels, and system composition. All of
+//! these are top-level items of the same `.fis` grammar surface, so their
+//! parsers live together in this one file (see [`crate::ast`] for the node
+//! type definitions themselves).
 //!
 //! # Example
 //!
@@ -23,139 +26,27 @@
 //! assert_eq!(system.consts.len(), 1);
 //! ```
 
-use serde::Serialize;
-use std::ops::Range;
-use winnow::combinator::{alt, cut_err, delimited, opt, preceded, separated, seq};
+use winnow::combinator::{alt, cut_err, delimited, opt, preceded, repeat, separated, seq};
 use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextValue};
 
 use winnow::prelude::*;
 
-use crate::ast::{ChannelDecl, DataDecl, System};
+use crate::ast::{
+    Address, ChannelBuffer, ChannelDecl, ChannelKind, ConstDecl, DataDecl, MemoryRegionDecl,
+    PageSize, ProtectionDomainDecl, SecurityLabel, StructDecl, StructField, System, SystemDecl,
+};
 use crate::error::Diagnostic;
 
-use super::infoflow::{security_label, SecurityLabel};
-use super::parse_channel;
-use super::types::{Address, PageSize};
+use super::expr::parse as parse_expr;
+use super::infoflow::security_label;
 
 use winnow::ascii::dec_uint;
 
 use super::lexer::{hex, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
-use super::parse_data;
-
-/// Memory region declaration.
-///
-/// ## `MemoryRegion` Declaration (`.fis`)
-///
-/// Declares a shared memory region available for mapping into one or more protection domains.
-///
-/// ```text
-/// [High|Low] MemoryRegion name(size [, pageSize] [, physAddr]);
-/// ```
-///
-/// | Parameter  | Type | Required | Description |
-/// |------------|------|----------|-------------|
-/// | `size`     | hex  | yes      | Total size in bytes; must be a multiple of `pageSize` |
-/// | `pageSize` | hex  | no       | `0x1000` (4 KiB, default) or `0x200000` (2 MiB); use `,` to skip and still provide `physAddr` |
-/// | `physAddr` | hex  | no       | Fixed physical address for MMIO; must be page-aligned |
-///
-/// ```text
-/// MemoryRegion buf(0x1000);                        // 4 KiB, Low
-/// High MemoryRegion secret(0x200000, 0x200000);    // 2 MiB large page, High
-/// MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);  // MMIO at fixed phys addr
-/// MemoryRegion dev(0x1000, , 0xFE00_0000);         // skip pageSize (default 4 KiB)
-/// ```
-#[derive(Debug, Clone, Serialize)]
-pub struct MemoryRegionDecl {
-    /// Information flow security label (defaults to `Low`).
-    pub security_label: SecurityLabel,
-    /// Region name (referenced by mappings).
-    pub name: String,
-    /// Total size in bytes.
-    pub size: Address,
-    /// Page granularity (defaults to 4KiB).
-    pub page_size: PageSize,
-    /// Optional fixed physical address for device MMIO.
-    pub phys_addr: Option<Address>,
-    /// Byte span of the entire declaration in the source.
-    pub span: Range<usize>,
-}
-
-/// Protection domain declaration.
-///
-/// ## `ProtectionDomain` Declaration (`.fis`)
-///
-/// Declares an isolated execution domain (seL4 protection domain).
-///
-/// ```text
-/// ProtectionDomain name(priority [, irq [, budget [, period]]]);
-/// ```
-///
-/// | Parameter  | Type    | Required | Default  | Description |
-/// |------------|---------|----------|----------|-------------|
-/// | `priority` | decimal | yes      | —        | Scheduling priority, 0–254 |
-/// | `irq`      | decimal | no       | none     | Hardware interrupt number |
-/// | `budget`   | decimal | no       | 1000     | Scheduling budget in microseconds |
-/// | `period`   | decimal | no       | = budget | Scheduling period in microseconds |
-///
-/// Any parameter except `priority` can be skipped by leaving its position empty
-/// (consecutive commas), allowing later parameters to be set without earlier ones:
-///
-/// ```text
-/// ProtectionDomain pd(100);                  // priority only
-/// ProtectionDomain driver(200, 33);          // priority + IRQ
-/// ProtectionDomain rt(250, 10, 500, 2000);   // all four
-/// ProtectionDomain pd(100, , 500);           // skip IRQ, set budget
-/// ProtectionDomain pd(100, , , 2000);        // skip IRQ and budget, set period
-/// ```
-#[derive(Debug, Clone, Serialize)]
-pub struct ProtectionDomainDecl {
-    /// Protection domain name.
-    pub name: String,
-    /// Scheduling priority (0–254).
-    pub priority: u8,
-    /// Optional hardware IRQ number.
-    pub irq: Option<u16>,
-    /// Scheduling budget in microseconds.
-    pub budget: u32,
-    /// Scheduling period in microseconds.
-    pub period: u32,
-    /// Byte span of the entire declaration in the source.
-    pub span: Range<usize>,
-}
-
-/// System composition declaration.
-///
-/// ## `System` Declaration (`.fis`)
-///
-/// Lists the protection domains that run in parallel.
-/// Every PD name referenced here must be declared with `ProtectionDomain`.
-///
-/// ```text
-/// System = pd1 ||| pd2 ||| pd3;
-/// ```
-///
-/// At least one PD is required. The `|||` operator is the parallel composition operator.
-///
-/// ```text
-/// System = eth_outer ||| dd ||| eth_inner;
-/// ```
-#[derive(Debug, Clone, Serialize)]
-pub struct SystemDecl {
-    /// Protection domain names with their byte offsets in the source.
-    pub pds: Vec<(String, usize)>,
-    /// Byte span of the entire declaration in the source.
-    pub span: Range<usize>,
-}
-
-impl ProtectionDomainDecl {
-    /// Default scheduling budget in microseconds, used when omitted in the `.fis` declaration.
-    ///
-    /// Period has no fixed default — it defaults to whatever budget is set to.
-    pub const DEFAULT_BUDGET: u32 = 1_000;
-}
+use super::types::parse as parse_type;
 
 // ============================================================================
-// Declaration Parsers
+// Declaration Parsers — Memory Region / Protection Domain / System
 // ============================================================================
 
 /// Parse a memory region declaration
@@ -278,6 +169,211 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 }
 
 // ============================================================================
+// Declaration Parsers — Channel
+// ============================================================================
+
+/// Parse a sync channel declaration (infix only).
+///
+/// ```text
+/// Sync Chan name = pdA --> pdB;
+/// ```
+///
+/// Sync channels carry synchronous call/reply semantics. Only unidirectional (`-->`) is supported.
+/// The trailing `;` is optional.
+fn sync_channel_decl<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let mut decl = seq! {
+            ChannelDecl {
+                kind: "".value(ChannelKind::SyncUni),
+                _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
+
+                // After Sync Chan, commit
+                name: cut_err(identifier.map(str::to_string))
+                    .context(StrContext::Label("channel name")),
+                _: cut_err((ws, '=', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+                sender_offset: offset_of(full_input),
+                sender: cut_err(identifier.map(str::to_string))
+                    .context(StrContext::Label("source protection domain")),
+                _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
+                    .context(StrContext::Label("channel notation"))
+                    .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
+                receiver_offset: offset_of(full_input),
+                receiver: cut_err(identifier.map(str::to_string))
+                    .context(StrContext::Label("target protection domain")),
+                buffer: "".value(None),
+                _: opt((";", ws)),
+                span: "".value(0..0usize),
+            }
+        }
+        .parse_next(input)?;
+        decl.span = start..(full_input.len() - input.len());
+        Ok(decl)
+    }
+}
+
+/// Parse an async channel declaration (uni or bidirectional, infix only).
+///
+/// ```text
+/// [Async] Chan name = pdA <-> pdB;                    // bidirectional, signal only
+/// [Async] Chan name = pdA --> pdB;                    // unidirectional, signal only
+/// [Async] Chan name = pdA --> pdB via buf;            // with raw buffer
+/// [Async] Chan name = pdA --> pdB via buf<Type>;      // with typed buffer
+/// ```
+///
+/// The `Async` keyword is optional — `Chan` without `Sync` is always async.
+/// The `via` clause is optional; when present it names the backing [`MemoryRegion`]
+/// and optionally a slot type that partitions the region into typed slots.
+/// The trailing `;` is optional.
+fn async_channel_decl<'i>(
+    full_input: &'i str,
+) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let mut decl = seq! {
+            ChannelDecl {
+                _: (ws, opt(reserved(keyword::ASYNC)), ws),
+                _: reserved(keyword::CHAN),
+                _: ws,
+
+                // After Chan keyword, commit
+                name: cut_err(identifier.map(str::to_string))
+                    .context(StrContext::Label("channel name")),
+                _: cut_err((ws, '=', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+                sender_offset: offset_of(full_input),
+                sender: cut_err(identifier.map(str::to_string))
+                    .context(StrContext::Label("first protection domain")),
+                kind: cut_err(delimited(ws, alt((
+                    reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
+                    reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
+                )), ws))
+                    .context(StrContext::Label("channel notation"))
+                    .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
+                receiver_offset: offset_of(full_input),
+                receiver: cut_err(identifier.map(str::to_string))
+                    .context(StrContext::Label("second protection domain")),
+                _: ws,
+                buffer: opt(preceded(
+                    (reserved(keyword::VIA), ws),
+                    seq!(ChannelBuffer {
+                        region: identifier.map(str::to_string),
+                        payload: opt(delimited(('<', ws), parse_type, (ws, '>'))),
+                    }),
+                ))
+                    .context(StrContext::Label("channel buffer with optional payload type")),
+                _: opt((";", ws)),
+                span: "".value(0..0usize),
+            }
+        }
+        .parse_next(input)?;
+        decl.span = start..(full_input.len() - input.len());
+        Ok(decl)
+    }
+}
+
+/// Parse any channel declaration — dispatches to sync or async based on the leading keyword.
+fn channel_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
+    move |input: &mut &'i str| {
+        alt((
+            sync_channel_decl(full_input),
+            async_channel_decl(full_input),
+        ))
+        .parse_next(input)
+    }
+}
+
+// ============================================================================
+// Declaration Parsers — Data layer (struct / const)
+// ============================================================================
+
+/// Parse one struct field: `name ':' Type ';'`.
+fn struct_field<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<StructField> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let mut field = seq! {
+            StructField {
+                _: ws,
+                name: identifier.map(str::to_string),
+                _: cut_err((ws, ':', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+                ty: cut_err(parse_type).context(StrContext::Label("field type")),
+                _: cut_err((ws, ';'))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
+                span: "".value(0..0usize),
+            }
+        }
+        .parse_next(input)?;
+        field.span = start..(full_input.len() - input.len());
+        Ok(field)
+    }
+}
+
+/// Parse a struct declaration: `'struct' Name '{' field* '}'`.
+fn struct_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<StructDecl> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let mut decl = seq! {
+            StructDecl {
+                // The `struct` keyword disambiguates; everything after commits.
+                _: (ws, reserved(keyword::STRUCT), ws),
+                name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("struct name")),
+                _: cut_err((ws, '{'))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('{'))),
+                fields: repeat(0.., struct_field(full_input)),
+                _: cut_err((ws, '}'))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('}'))),
+                span: "".value(0..0usize),
+            }
+        }
+        .parse_next(input)?;
+        decl.span = start..(full_input.len() - input.len());
+        Ok(decl)
+    }
+}
+
+/// Parse a constant declaration: `'const' NAME ':' Type '=' expr ';'`.
+fn const_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ConstDecl> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let mut decl = seq! {
+            ConstDecl {
+                // The `const` keyword disambiguates; everything after commits.
+                _: (ws, reserved(keyword::CONST), ws),
+                name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("constant name")),
+                _: cut_err((ws, ':', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+                ty: cut_err(parse_type).context(StrContext::Label("constant type")),
+                _: cut_err((ws, '=', ws))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+                value: cut_err(parse_expr(full_input))
+                    .context(StrContext::Label("constant value")),
+                _: cut_err((ws, ';'))
+                    .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
+                span: "".value(0..0usize),
+            }
+        }
+        .parse_next(input)?;
+        decl.span = start..(full_input.len() - input.len());
+        Ok(decl)
+    }
+}
+
+/// Parse one data-layer item (struct or const declaration).
+fn data_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<DataDecl> + 'i {
+    move |input: &mut &'i str| {
+        alt((
+            struct_decl(full_input).map(DataDecl::Struct),
+            const_decl(full_input).map(DataDecl::Const),
+        ))
+        .parse_next(input)
+    }
+}
+
+// ============================================================================
 // Top-level Parser
 // ============================================================================
 
@@ -327,10 +423,10 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         match delimited(
             ws,
             alt((
-                parse_data(input).map(Item::Data),
+                data_decl(input).map(Item::Data),
                 memory_region_decl(input).map(Item::MemoryRegion),
                 protection_domain_decl(input).map(Item::ProtectionDomain),
-                parse_channel(input).map(Item::Channel),
+                channel_decl(input).map(Item::Channel),
                 system_decl(input).map(Item::System),
             ))
             .context(StrContext::Label("system item")),
@@ -389,6 +485,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::{Expr, PrimitiveType, Type};
 
     // --- MemoryRegion ---
 
@@ -553,6 +650,210 @@ mod tests {
         assert_eq!(r.pds[0].0, "a");
         assert_eq!(r.pds[1].0, "b");
         assert_eq!(r.pds[2].0, "c");
+    }
+
+    // --- Channel ---
+
+    #[test]
+    fn test_parse_sync_channel() {
+        let input = "Sync Chan notify = producer --> consumer;";
+        let mut remaining = input;
+        let r = sync_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(r.kind, ChannelKind::SyncUni);
+        assert_eq!(r.name, "notify");
+        assert_eq!(r.sender, "producer");
+        assert_eq!(r.receiver, "consumer");
+    }
+
+    #[test]
+    fn test_parse_async_channel_bidirectional() {
+        // implicit and explicit Async keyword both accepted
+        for input in &[
+            "Chan ch1 = pd_a <-> pd_b;",
+            "Async Chan ch1 = pd_a <-> pd_b;",
+        ] {
+            let mut remaining = *input;
+            let r = async_channel_decl(input)(&mut remaining).unwrap();
+            assert_eq!(r.kind, ChannelKind::AsyncBi);
+            assert_eq!(r.sender, "pd_a");
+            assert_eq!(r.receiver, "pd_b");
+            assert_eq!(r.buffer, None);
+        }
+    }
+
+    #[test]
+    fn test_parse_async_channel_unidirectional() {
+        let input = "Chan tx = sender --> receiver;";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(r.kind, ChannelKind::AsyncUni);
+        assert_eq!(r.name, "tx");
+        assert_eq!(r.sender, "sender");
+        assert_eq!(r.receiver, "receiver");
+        assert_eq!(r.buffer, None);
+    }
+
+    #[test]
+    fn test_parse_async_channel_raw_buffer() {
+        let input = "Chan c = pd1 --> pd2 via buf;";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(
+            r.buffer,
+            Some(ChannelBuffer {
+                region: "buf".to_string(),
+                payload: None
+            })
+        );
+    }
+
+    #[test]
+    fn test_parse_async_channel_typed_buffer_primitive() {
+        let input = "Chan c = pd1 --> pd2 via buf<uint32>;";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(
+            r.buffer,
+            Some(ChannelBuffer {
+                region: "buf".to_string(),
+                payload: Some(Type::Primitive(PrimitiveType::UInt32)),
+            })
+        );
+    }
+
+    #[test]
+    fn test_parse_async_channel_typed_buffer_struct() {
+        let input = "Chan c = pd1 --> pd2 via ring_buf<Packet>;";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(
+            r.buffer,
+            Some(ChannelBuffer {
+                region: "ring_buf".to_string(),
+                payload: Some(Type::Struct("Packet".to_string())),
+            })
+        );
+    }
+
+    #[test]
+    fn test_parse_async_channel_bidirectional_typed_buffer() {
+        let input = "Chan c = pd1 <-> pd2 via buf<Packet>;";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(r.kind, ChannelKind::AsyncBi);
+        assert_eq!(
+            r.buffer,
+            Some(ChannelBuffer {
+                region: "buf".to_string(),
+                payload: Some(Type::Struct("Packet".to_string())),
+            })
+        );
+    }
+
+    // Guard: payload requires a buffer — `<Type>` without `via buf` must not be silently
+    // captured. The channel parses successfully up to `pd2`, leaves `<uint32>` unconsumed,
+    // and the outer parser would then reject the leftover token.
+    #[test]
+    fn test_payload_without_buffer_not_captured() {
+        let input = "Chan c = pd1 --> pd2 <uint32>";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(r.buffer, None);
+        assert_eq!(remaining, "<uint32>"); // left unconsumed, not silently swallowed
+    }
+
+    // Guard: `via` without a following identifier must backtrack cleanly — the whole
+    // `via <Type>` sequence is left unconsumed rather than partially consumed or
+    // mistakenly producing `payload = Some`.
+    #[test]
+    fn test_via_without_identifier_backtracks() {
+        let input = "Chan c = pd1 --> pd2 via <uint32>";
+        let mut remaining = input;
+        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        assert_eq!(r.buffer, None);
+        assert_eq!(remaining, "via <uint32>"); // backtracked fully, nothing consumed
+    }
+
+    // --- Data (struct / const) ---
+
+    fn parse_one_data(input: &str) -> DataDecl {
+        let mut remaining = input;
+        data_decl(input)(&mut remaining).unwrap()
+    }
+
+    #[test]
+    fn test_struct_basic() {
+        let DataDecl::Struct(s) =
+            parse_one_data("struct Packet {\n    id: uint32;\n    length: uint16;\n}")
+        else {
+            panic!("expected struct")
+        };
+        assert_eq!(s.name, "Packet");
+        assert_eq!(s.fields.len(), 2);
+        assert_eq!(s.fields[0].name, "id");
+        assert_eq!(s.fields[0].ty, Type::Primitive(PrimitiveType::UInt32));
+        assert_eq!(s.fields[1].name, "length");
+    }
+
+    #[test]
+    fn test_struct_empty() {
+        let DataDecl::Struct(s) = parse_one_data("struct Unit {}") else {
+            panic!("expected struct")
+        };
+        assert!(s.fields.is_empty());
+    }
+
+    #[test]
+    fn test_struct_nested_field_type() {
+        let DataDecl::Struct(s) = parse_one_data("struct Header { packet: Packet; flags: uint8; }")
+        else {
+            panic!("expected struct")
+        };
+        assert_eq!(s.fields[0].ty, Type::Struct("Packet".to_string()));
+    }
+
+    #[test]
+    fn test_struct_missing_semicolon_rejected() {
+        let input = "struct P { id: uint32 }";
+        let mut remaining = input;
+        assert!(data_decl(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_const_literal() {
+        let DataDecl::Const(c) = parse_one_data("const RBD_COUNT: int = 64;") else {
+            panic!("expected const")
+        };
+        assert_eq!(c.name, "RBD_COUNT");
+        assert_eq!(c.ty, Type::Primitive(PrimitiveType::Int));
+    }
+
+    #[test]
+    fn test_const_expression_rhs() {
+        // Full Expr grammar in const position: folding happens in the pass.
+        let DataDecl::Const(c) =
+            parse_one_data("const RING_BYTES: int = RBD_COUNT * sizeof(Packet);")
+        else {
+            panic!("expected const")
+        };
+        assert_eq!(c.name, "RING_BYTES");
+        assert!(matches!(c.value, Expr::Binary { .. }));
+    }
+
+    #[test]
+    fn test_const_missing_type_rejected() {
+        let input = "const N = 4;";
+        let mut remaining = input;
+        assert!(data_decl(input)(&mut remaining).is_err());
+    }
+
+    #[test]
+    fn test_struct_span_bounds() {
+        let src = "struct P { id: uint32; }";
+        let DataDecl::Struct(s) = parse_one_data(src) else {
+            panic!()
+        };
+        assert_eq!(&src[s.span.clone()], src);
     }
 
     // --- Top-level parse ---

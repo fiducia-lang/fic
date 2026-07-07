@@ -1,128 +1,18 @@
 //! Parser for Fiducia events.
 //!
 //! An *event* is one atomic step in a process — what appears on the
-//! left of `->` in a CSP-style prefix. `CoreFi` (paper §4.2) has three
-//! kinds, all atomic from the process algebra's point of view:
-//!
-//! - **Computation event** ([`CompEventDecl`] / [`Event::CPEvent`]):
-//!   a named block of assignments and external calls, declared at
-//!   the top level of a `.fi` file and referenced from a process by
-//!   `name` or `name.x.y` (carriers).
-//! - **Channel event** ([`CommEvent`] / [`Event::CMEvent`]): inline
-//!   PD-to-PD I/O — `c?x` (receive) or `c!e` (send).
-//! - **Hardware interrupt** ([`Event::IRQEvent`]): inline atom on the
-//!   reserved `irq` channel — `irq?N` (await) or `irq!N` (ack), with
-//!   an integer IRQ number.
+//! left of `->` in a CSP-style prefix. See [`crate::ast::event`] for the
+//! AST node documentation.
 
-use serde::Serialize;
 use winnow::ascii::digit1;
 use winnow::combinator::{alt, cut_err, delimited, preceded, repeat, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
-use crate::parser::expr::{parse as parse_expr, Expr};
+use crate::ast::{CommKind, Event, EvtDecl, IrqKind, Type};
+use crate::parser::expr::parse as parse_expr;
 use crate::parser::lexer::{identifier, keyword, reserved, ws};
 use crate::parser::{parse_statement, typed_param, PResult};
-
-use super::statement::Statement;
-use super::types::Type;
-
-/// An event at a process-prefix use site.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub enum Event {
-    /// Computation-event reference: `name` or `name.x.y`. The full
-    /// declaration ([`CompEventDecl`]) lives in an `Events:` section
-    /// and is resolved at validation time.
-    CPEvent {
-        /// Name of the referenced computation event.
-        name: String,
-        /// Carrier identifiers passed at the use site. Bare names for
-        /// now; will become `Vec<Expr>` once the expression grammar
-        /// lands.
-        carriers: Vec<String>,
-    },
-    /// PD-to-PD channel I/O: `c?x` or `c!e`.
-    CMEvent {
-        /// Channel name (resolved against `.fis` declarations).
-        channel: String,
-        /// Direction and direction-specific payload.
-        kind: CommKind,
-    },
-    /// Hardware interrupt on the reserved `irq` channel: `irq?N` /
-    /// `irq!N` with an integer IRQ number.
-    IEVENT {
-        /// IRQ number.
-        irq: u32,
-        /// Direction.
-        kind: IrqKind,
-    },
-}
-
-/// Direction of a [`CMEvent`].
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub enum CommKind {
-    /// `c?x` — receive, binding the value to `x`.
-    Recv {
-        /// Local variable receiving the value.
-        var: String,
-    },
-    /// `c!e` — send.
-    Send {
-        /// Payload expression.
-        expr: Expr,
-    },
-}
-
-/// Direction of an [`IEvent`].
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-pub enum IrqKind {
-    /// `irq?N` — await.
-    Await,
-    /// `irq!N` — acknowledge.
-    Ack,
-}
-
-/// A computation-event declaration.
-///
-/// Syntax:
-///
-/// ```text
-/// evt ident carriers? ':' stmt*
-/// carriers ::= ('.' '|' param (',' param)* '|')+
-/// param    ::= ident ':' type
-/// ```
-///
-/// Carriers are read-only inputs supplied by the invoking process.
-/// Multiple carriers may be grouped (`.|x: int, y: int|`) or chained
-/// (`.|x: int|.|y: int|`); both forms are equivalent. Names follow
-/// `snake_case` convention (lowercase first letter), distinguishing
-/// events visually from sub-processes.
-///
-/// The body ends implicitly at the next top-level keyword (`evt`,
-/// `proc`, `import`, `Mapping`, etc.) — no `end` terminator.
-/// Single-statement bodies use the `: stmt;` form; multi-statement
-/// bodies simply list statements after `:`, one per line.
-///
-/// ## Example
-///
-/// ```text
-/// evt handle_irq: eth.handle_irq();
-///
-/// evt handle_packet.|size: int|:
-///     local_buf = eth.alloc(size);
-///     counter = counter + 1;
-/// ```
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct EvtDecl {
-    /// Event name (`snake_case`, lowercase by convention).
-    pub name: String,
-    /// Carriers in declaration order. Empty for events with no
-    /// `.|...|` clause. Each entry is `(type, name)`.
-    pub carriers: Vec<(Type, String)>,
-    /// Event body — the sequence of assignments and call statements
-    /// between `:` and `end`.
-    pub body: Vec<Statement>,
-}
 
 /// Parse one carrier group: `'.' '|' param (',' param)* '|'`.
 fn carrier_group<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
@@ -206,7 +96,7 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Eve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::types::PrimitiveType;
+    use crate::ast::{PrimitiveType, Statement};
 
     #[test]
     fn test_event_no_carrier_single_call() {

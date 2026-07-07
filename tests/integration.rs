@@ -1,8 +1,9 @@
 //! Integration tests requiring external dependencies (compiled `fic` binary).
 //!
-//! CLI tests invoke `fic` via `CARGO_BIN_EXE_fic`. Tests that require
-//! `MICROKIT_SDK` and the cross-compiler toolchain are marked
-//! `#[ignore]`; CI downloads the SDK automatically for all other tests.
+//! CLI tests invoke `fic` via `CARGO_BIN_EXE_fic`. `test_emit_img`
+//! additionally needs the AArch64 cross toolchain (`GCC`/`LD` env vars)
+//! and skips with a message where it isn't configured; every other test
+//! only needs `MICROKIT_SDK`.
 //!
 //! Lower-pass tests live in `src/lower.rs` and run with `MICROKIT_SDK` set.
 //!
@@ -141,16 +142,21 @@ fn test_emit_ast_json() {
 /// Integration test: image generation (fic's default mode) runs the full
 /// pipeline — parse → resolve → layout → typecheck → WF2 → lower → C compile → pack.
 ///
-/// Marked `#[ignore]` because image generation invokes the AArch64
-/// cross-compiler via the `GCC` / `LD` env vars (see CONTRIBUTING.md);
-/// CI doesn't install that toolchain. Run locally with
-/// `cargo test -- --include-ignored test_emit_img`.
+/// Image generation invokes the AArch64 cross-compiler via the `GCC` /
+/// `LD` env vars (see CONTRIBUTING.md; `.cargo/config.toml` sets them for
+/// local runs, the nix flake for CI). Skips — loudly — where the
+/// toolchain isn't configured, so the test never fails on a machine
+/// without it.
 #[test]
-#[ignore = "requires GCC/LD cross-compiler env vars (CONTRIBUTING.md); not installed in CI"]
 fn test_emit_img() {
+    if std::env::var("GCC").is_err() || std::env::var("LD").is_err() {
+        eprintln!("test_emit_img: SKIPPED — GCC/LD cross-compiler env vars not set");
+        return;
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");
 
+    let img = std::env::temp_dir().join("fic_test_emit_img.img");
     let output = Command::new(bin)
         .args([
             dir.to_str().unwrap(),
@@ -159,7 +165,7 @@ fn test_emit_img() {
             "--build-profile",
             "debug",
             "--output",
-            "test.img",
+            img.to_str().unwrap(),
         ])
         .output()
         .expect("Failed to run fic");
@@ -169,6 +175,8 @@ fn test_emit_img() {
         "fic image generation exited with error: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    assert!(img.exists(), "image file not written: {}", img.display());
+    let _ = std::fs::remove_file(&img);
 }
 
 /// Integration test: --emit=sdf produces a valid SDF XML file

@@ -4,7 +4,7 @@
 Run by .github/workflows/metrics.yml right after each version-bump tag
 push. Records clean release build time, the parse/typecheck/gen_img
 checkpoint timings + peak heap from `cargo bench --bench benchmark`,
-and fic's own SLOC (see sloc.py). Other checkpoints (resolve, emit_sdf,
+and fic's own SLOC (see sloc.sh). Other checkpoints (resolve, emit_sdf,
 emit_dot, emit_xta) run as part of the same `cargo bench` invocation
 but aren't recorded here — these three are the pipeline stages that
 matter for tracking build/runtime health over time.
@@ -66,7 +66,7 @@ def main() -> int:
             "runners — expect noise (clean release build alone has been "
             "observed to swing several seconds run-to-run on shared "
             "runners with no code changes). SLOC excludes comments, blank "
-            "lines, and `#[cfg(test)]` modules — see `scripts/sloc.py`.\n\n"
+            "lines, and `#[cfg(test)]` modules — see `scripts/sloc.sh`.\n\n"
         )
         args.out.write_text(intro + build_header())
 

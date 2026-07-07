@@ -44,6 +44,13 @@ require the unidirectional `-->` form.
   backend types receive binders from it (`o2d?pkt` declares
   `static struct Slot pkt;`).
 
+  A buffer region is **implicitly mapped into both endpoint PDs** (`rw`,
+  cached) at compiler-allocated vaddrs — it must not also appear in an
+  explicit `Mapping`, and it may back only one channel. Each endpoint's
+  generated unit declares the loader-patched symbols
+  `<region>_vaddr` / `<region>_size` (and driver code may declare
+  `<region>_paddr` on demand), named after the *region*, not a mapping.
+
 The optional trailing semicolon is accepted but not required.
 
 ## Examples

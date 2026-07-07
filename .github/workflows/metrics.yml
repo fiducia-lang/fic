@@ -3,7 +3,7 @@ name: Record Metrics
 # Fires right after version-bump.yml tags a release, so every version
 # gets one row in METRICS.md: clean release build time, the
 # parse/typecheck/gen_img checkpoint timing + peak heap from
-# benches/benchmark.rs, and fic's own SLOC (scripts/sloc.py).
+# benches/benchmark.rs, and fic's own SLOC (scripts/sloc.sh).
 #
 # workflow_dispatch lets this be re-run manually (e.g. to backfill a
 # version, or re-record after a flaky run) without needing a new tag.
@@ -91,7 +91,7 @@ jobs:
       - name: Compute fic SLOC
         run: |
           nix develop --command bash -c '
-            echo "SLOC=$(python3 scripts/sloc.py src)" >> "$GITHUB_ENV"
+            echo "SLOC=$(bash scripts/sloc.sh src)" >> "$GITHUB_ENV"
           '
 
       - name: Append METRICS.md row

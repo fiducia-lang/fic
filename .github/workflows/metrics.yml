@@ -1,0 +1,113 @@
+name: Record Metrics
+
+# Fires right after version-bump.yml tags a release, so every version
+# gets one row in METRICS.md: clean release build time, the
+# parse/typecheck/gen_img checkpoint timing + peak heap from
+# benches/benchmark.rs, and fic's own SLOC (scripts/sloc.py).
+#
+# workflow_dispatch lets this be re-run manually (e.g. to backfill a
+# version, or re-record after a flaky run) without needing a new tag.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to record (defaults to the current Cargo.toml version)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  record:
+    name: Record build/perf/SLOC metrics
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - uses: cachix/install-nix-action@v31
+
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: metrics-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock') }}
+          restore-prefixes-first-match: metrics-${{ runner.os }}-
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "value=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            VERSION=$(nix develop --command bash -c \
+              "cargo metadata --no-deps --format-version 1" \
+              | jq -r '.packages[] | select(.name == "fic") | .version')
+            echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          fi
+
+      # See benchmark.yml for why GCC/LD/CC_x86_64_unknown_linux_gnu are
+      # rebranded/overridden this way for the cross-compile bench path.
+      #
+      # gen_img is currently known to panic (issue #235: the datadiode
+      # fixture's driver files predate the current codegen calling
+      # convention) — criterion still runs and prints parse/typecheck
+      # (and every checkpoint registered before gen_img) before that
+      # panic aborts the process. Capture the real exit code via
+      # PIPESTATUS (a bare `| tee` masks it, same trap fixed in
+      # benchmark.yml's baseline step) and continue deliberately rather
+      # than fail the whole job over an already-tracked, unrelated bug —
+      # whatever partial output landed in bench_metrics.txt is still
+      # valid for the checkpoints that ran before the panic.
+      - name: Run benchmark suite
+        run: |
+          set +e
+          nix develop --command bash -c '
+            export GCC="$CC"
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo bench --bench benchmark
+          ' 2>&1 | tee bench_metrics.txt
+          BENCH_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$BENCH_STATUS" -ne 0 ]; then
+            echo "::warning::cargo bench exited non-zero (gen_img currently fails — see #235); earlier checkpoint results above are still valid"
+          fi
+
+      - name: Measure clean release build time
+        run: |
+          nix develop --command cargo clean
+          START=$(date +%s)
+          nix develop --command bash -c '
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo build --release
+          '
+          echo "BUILD_SECS=$(( $(date +%s) - START ))" >> "$GITHUB_ENV"
+
+      - name: Compute fic SLOC
+        run: |
+          nix develop --command bash -c '
+            echo "SLOC=$(python3 scripts/sloc.py src)" >> "$GITHUB_ENV"
+          '
+
+      - name: Append METRICS.md row
+        run: |
+          python3 scripts/record_metrics.py \
+            --version "${{ steps.version.outputs.value }}" \
+            --bench-log bench_metrics.txt \
+            --build-secs "$BUILD_SECS" \
+            --sloc "$SLOC" \
+            --out METRICS.md
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add METRICS.md
+          if git diff --cached --quiet; then
+            echo "No METRICS.md changes to commit"
+          else
+            git commit -m "docs(metrics): record v${{ steps.version.outputs.value }} build/perf/SLOC metrics"
+            git push origin HEAD:main
+          fi

@@ -42,7 +42,7 @@ pub enum Event {
         carriers: Vec<String>,
     },
     /// PD-to-PD channel I/O: `c?x` or `c!e`.
-    CMEvent{
+    CMEvent {
         /// Channel name (resolved against `.fis` declarations).
         channel: String,
         /// Direction and direction-specific payload.

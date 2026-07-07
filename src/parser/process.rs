@@ -721,7 +721,7 @@ mod tests {
         let sp = parse_one_process("proc Send() { o2d!pkt -> Skip; }");
         match &sp.body {
             Process::Prefix(
-                Event::CMEvent{
+                Event::CMEvent {
                     channel,
                     kind: CommKind::Send { expr },
                 },

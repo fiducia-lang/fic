@@ -35,8 +35,14 @@ require the unidirectional `-->` form.
   the same `.fis` file.
 - **Buffer** (optional, after `via`) — the `MemoryRegion` that backs the
   channel's payload buffer, optionally annotated with a typed slot:
-  `via packet_buffer_outer<int>`. Without `via`, the channel is treated
-  as a pure synchronisation point with no shared payload buffer.
+  `via packet_buffer_outer<int>` or a declared
+  [data-layer struct](data-layer.md) (`via eth_outer_output<Slot>`).
+  Without `via`, the channel is treated as a pure synchronisation point
+  with no shared payload buffer. A struct payload is the channel's
+  **communication type**: it must be a system (`.fis`) struct — never a
+  [program-local struct](data-layer.md#program-local-structs) — and the C
+  backend types receive binders from it (`o2d?pkt` declares
+  `static struct Slot pkt;`).
 
 The optional trailing semicolon is accepted but not required.
 
@@ -70,9 +76,12 @@ for how channel events sit in a process expression.
 
 ## Limitations
 
-- Slot types in the `via` clause currently accept only [primitive types](../types/primitive-types.md);
-  struct slot types parse but are gated by the type-system work tracked
-  separately. The corresponding test is marked `#[ignore]`.
+- A struct payload types the receive binder in the generated C, but the
+  payload **transport** (the ring copy through the backing region) is not
+  generated yet — it is an explicit follow-up under the data-diode case
+  study (#201). The generated code marks the pending copy with a comment.
+- Send-site type checking (`c!e` against the declared payload) needs
+  expression typing and is tracked under the type-system work (#117).
 - The `Sync` modifier rejects bidirectional `<->` syntactically; sync
   bidirectional channels would require a richer call/reply protocol than
   the current implementation supports.

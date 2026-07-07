@@ -80,7 +80,9 @@ Scoping:
 
 - A local struct is visible **only within its own program** — other PDs
   and the `.fis` cannot reference it. Channel buffer payload types must
-  be system structs.
+  be system structs: system structs are the project's *communication
+  types* (what may cross a [channel](channels.md)), local structs are
+  *program types* (PD-internal state) — the two tiers of the data model.
 - A local struct may contain system structs in its fields; the reverse
   is impossible.
 - A local struct may **not** reuse the name of a system struct

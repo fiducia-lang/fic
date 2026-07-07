@@ -92,7 +92,8 @@ fic path/to/project/ --emit=sdf -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
-# Emit the generated C state machines (one per PD + fic_types.h)
+# Emit the generated C state machines (one per PD + fic_types.h
+# + <pd>_types.h for program-local structs)
 # without building an image — written to <project>/build/gen/
 fic path/to/project/ --emit=c
 

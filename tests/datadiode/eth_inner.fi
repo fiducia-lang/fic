@@ -1,5 +1,5 @@
 // eth_inner PD implementation
-import "eth.c" as eth;
+import "eth_inner.c" as eth;
 
 // Mapping names drive the auto-emitted setvar symbols:
 // <mapping>_vaddr / <mapping>_paddr / <mapping>_size.

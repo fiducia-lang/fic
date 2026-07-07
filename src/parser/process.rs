@@ -56,10 +56,10 @@
 //! literals for IRQ-style channel events).
 
 use winnow::combinator::{
-    alt, cut_err, delimited, eof, fail, not, opt, peek, preceded, separated, seq, terminated,
+    alt, cut_err, delimited, eof, fail, not, opt, peek, preceded, repeat, separated, seq,
+    terminated,
 };
-use winnow::error::{ErrMode, StrContext, StrContextValue};
-use winnow::stream::Stream;
+use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
 use crate::ast::{BindAnnotation, Expr, Process, ProcessDecl, Type};
@@ -154,46 +154,53 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Pro
     }
 }
 
+/// Parse one item of a process body: a [`VarDecl`] (self-terminated with
+/// `;`) or a process expression, which needs an explicit `;` separator
+/// unless it's the body's last item.
+///
+/// `choices` commits hard (`cut_err`) as soon as it starts matching, so it
+/// must never be attempted while sitting at the closing boundary (`)` or
+/// `}`) — the `not(at_process_boundary)` guard keeps that branch from ever
+/// firing there, leaving `alt` to backtrack cleanly out of the whole item
+/// instead.
+fn body_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
+    move |input: &mut &'i str| {
+        preceded(
+            ws,
+            alt((
+                var_decl(full_input).map(Process::Decl),
+                preceded(
+                    not(at_process_boundary),
+                    terminated(
+                        choices(full_input),
+                        (
+                            ws,
+                            alt((
+                                at_process_boundary.void(),
+                                cut_err(';').void().context(StrContext::Expected(
+                                    StrContextValue::CharLiteral(';'),
+                                )),
+                            )),
+                        ),
+                    ),
+                ),
+            )),
+        )
+        .parse_next(input)
+    }
+}
+
 /// Parse the `{...}` body of a process declaration.
 ///
-/// A body item is either a [`VarDecl`] (self-terminated with `;`) or a
-/// process expression (uses `;` as the item separator). The two forms may
-/// be freely interspersed. The body must contain at least one item.
+/// Items ([`VarDecl`]s and process expressions) may be freely interspersed;
+/// the body must contain at least one process expression (a body of only
+/// variable declarations is rejected).
 ///
 /// Only variable declarations are permitted as statements — assignments and
 /// external calls belong in `evt` declarations.
 fn process_body<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
     move |input: &mut &'i str| {
-        let mut items: Vec<Process> = Vec::new();
-        loop {
-            ws.parse_next(input)?;
-            if at_process_boundary(input).is_ok() {
-                break;
-            }
-            // Save position: var_decl may partially consume before failing.
-            let checkpoint = input.checkpoint();
-            match var_decl(full_input).parse_next(input) {
-                Ok(decl) => {
-                    // VarDecl self-terminates with ';' — no external separator needed.
-                    items.push(Process::Decl(decl));
-                }
-                Err(ErrMode::Backtrack(_)) => {
-                    // Restore to checkpoint — parse a process expression instead.
-                    input.reset(&checkpoint);
-                    let expr = choices(full_input)(input)?;
-                    items.push(expr);
-                    ws.parse_next(input)?;
-                    if at_process_boundary(input).is_ok() {
-                        break;
-                    }
-                    // More items follow: require the ';' separator.
-                    cut_err(';')
-                        .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
-                        .parse_next(input)?;
-                }
-                Err(e) => return Err(e),
-            }
-        }
+        let items: Vec<Process> = repeat(0.., body_item(full_input)).parse_next(input)?;
         let has_proc_expr = items.iter().any(|i| !matches!(i, Process::Decl(_)));
         if items.is_empty() || !has_proc_expr {
             return cut_err(fail)

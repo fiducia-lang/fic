@@ -16,19 +16,20 @@ use anyhow::{Context, Result};
 use crate::ast::{ChannelKind, Fiducia};
 use crate::pass::materialize::VaddrLayout;
 
+/// One row per mapped region in a PD's address-space table: explicit
+/// `Mapping`s plus channel-buffer regions (implicitly mapped into both
+/// endpoints, #239).
+struct Row<'a> {
+    region: &'a str,
+    vaddr: Option<u64>,
+    perms: &'a str,
+}
+
 /// Write a Graphviz DOT representation of `fiducia` to `path`.
 #[allow(clippy::too_many_lines)]
 pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<()> {
     let mut out = String::new();
 
-    // One row per mapped region in a PD's address space: explicit
-    // `Mapping`s plus channel-buffer regions (implicitly mapped into both
-    // endpoints, #239).
-    struct Row<'a> {
-        region: &'a str,
-        vaddr: Option<u64>,
-        perms: &'a str,
-    }
     let mut pd_rows: HashMap<&str, Vec<Row>> = HashMap::new();
     for prog in &fiducia.programs {
         let rows = pd_rows.entry(prog.pd_name.as_str()).or_default();

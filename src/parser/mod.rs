@@ -39,6 +39,8 @@ pub mod expr;
 pub mod statement;
 pub mod types;
 
+mod recovery;
+
 pub mod event;
 pub mod process;
 pub mod program;

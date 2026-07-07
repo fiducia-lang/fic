@@ -45,6 +45,7 @@ use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
+use super::recovery::parse_with_recovery;
 use super::statement::var_decl;
 use super::types::security_label;
 use crate::ast::{
@@ -138,6 +139,44 @@ enum ProgramItem {
     Process(ProcessDecl),
 }
 
+/// Push `decl` onto `prog.processes` and record its `@bind(...)` entry-point
+/// bindings. A `(platform, entry)` pair already bound by an earlier process
+/// is rejected with a [`Diagnostic`] pushed into `errors` instead of being
+/// recorded again — later stages look bindings up by `(platform, entry)`,
+/// never rescan `processes`, so at most one binding per pair must exist.
+fn record_process(
+    prog: &mut Program,
+    decl: ProcessDecl,
+    input: &str,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let idx = prog.processes.len();
+    for b in &decl.binds {
+        if let Some(prev) = prog
+            .entry_bindings
+            .iter()
+            .find(|e| e.platform == b.platform && e.entry == b.entry)
+        {
+            errors.push(Diagnostic::new(
+                format!(
+                    "entry point '{}.{}' is bound by more than one process \
+                     (already bound by '{}')",
+                    b.platform, b.entry, prog.processes[prev.process].name
+                ),
+                b.span.clone(),
+                input.to_owned(),
+            ));
+        } else {
+            prog.entry_bindings.push(EntryBinding {
+                platform: b.platform.clone(),
+                entry: b.entry.clone(),
+                process: idx,
+            });
+        }
+    }
+    prog.processes.push(decl);
+}
+
 /// Parse a `.fi` program implementation with error recovery.
 ///
 /// On parse errors, skips to the next `;` and continues collecting
@@ -155,7 +194,6 @@ enum ProgramItem {
 /// assert!(result.is_err());
 /// ```
 pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
-    let mut remaining: &str = input;
     let mut prog = Program {
         imports: Vec::new(),
         mappings: Vec::new(),
@@ -165,95 +203,26 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         entry_bindings: Vec::new(),
         filename: String::new(),
     };
-    let mut errors = Vec::new();
 
-    let _ = ws(&mut remaining);
-
-    while !remaining.is_empty() {
-        let checkpoint = remaining;
-        match delimited(
-            ws,
-            alt((
-                import_decl.map(ProgramItem::Import),
-                mapping_decl(input).map(ProgramItem::Mapping),
-                var_decl(input).map(ProgramItem::Gvar),
-                parse_evt_decl(input).map(ProgramItem::Event),
-                parse_process(input).map(ProgramItem::Process),
-            ))
-            .context(StrContext::Label("program item")),
-            ws,
-        )
-        .parse_next(&mut remaining)
-        {
-            Ok(item) => match item {
-                ProgramItem::Import(i) => prog.imports.push(i),
-                ProgramItem::Mapping(m) => prog.mappings.push(m),
-                ProgramItem::Gvar(v) => prog.vars.push(v),
-                ProgramItem::Event(decl) => prog.events.push(decl),
-                ProgramItem::Process(decl) => {
-                    // Bind each `@bind(platform.entry)` right away. A
-                    // `(platform, entry)` is bound by at most one process —
-                    // rejecting the second here means later stages just look
-                    // bindings up, never rescan processes.
-                    let idx = prog.processes.len();
-                    for b in &decl.binds {
-                        if let Some(prev) = prog
-                            .entry_bindings
-                            .iter()
-                            .find(|e| e.platform == b.platform && e.entry == b.entry)
-                        {
-                            errors.push(Diagnostic::new(
-                                format!(
-                                    "entry point '{}.{}' is bound by more than one process \
-                                     (already bound by '{}')",
-                                    b.platform, b.entry, prog.processes[prev.process].name
-                                ),
-                                b.span.clone(),
-                                input.to_owned(),
-                            ));
-                        } else {
-                            prog.entry_bindings.push(EntryBinding {
-                                platform: b.platform.clone(),
-                                entry: b.entry.clone(),
-                                process: idx,
-                            });
-                        }
-                    }
-                    prog.processes.push(decl);
-                }
-            },
-            Err(err) => {
-                let ctx_err = err.into_inner().expect("complete input");
-
-                let error_byte = input.len() - remaining.len();
-                let start_byte = input.len() - checkpoint.len();
-                let span_start = error_byte.max(start_byte);
-                let span_end = (span_start + 1).min(input.len());
-
-                errors.push(Diagnostic::new(
-                    ctx_err.to_string(),
-                    span_start..span_end,
-                    input.to_owned(),
-                ));
-
-                remaining = checkpoint;
-                match remaining.find(';') {
-                    Some(pos) => remaining = &remaining[pos + 1..],
-                    None => break,
-                }
-            }
-        }
-        let _ = ws(&mut remaining);
-    }
-
-    if !remaining.is_empty() && errors.is_empty() {
-        let offset = input.len() - remaining.len();
-        errors.push(Diagnostic::new(
-            "unexpected content after program items".to_string(),
-            offset..offset + 1,
-            input.to_owned(),
-        ));
-    }
+    let errors = parse_with_recovery(
+        input,
+        "unexpected content after program items",
+        alt((
+            import_decl.map(ProgramItem::Import),
+            mapping_decl(input).map(ProgramItem::Mapping),
+            var_decl(input).map(ProgramItem::Gvar),
+            parse_evt_decl(input).map(ProgramItem::Event),
+            parse_process(input).map(ProgramItem::Process),
+        ))
+        .context(StrContext::Label("program item")),
+        |item, errors| match item {
+            ProgramItem::Import(i) => prog.imports.push(i),
+            ProgramItem::Mapping(m) => prog.mappings.push(m),
+            ProgramItem::Gvar(v) => prog.vars.push(v),
+            ProgramItem::Event(decl) => prog.events.push(decl),
+            ProgramItem::Process(decl) => record_process(&mut prog, decl, input, errors),
+        },
+    );
 
     if errors.is_empty() {
         Ok(prog)

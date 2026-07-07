@@ -119,7 +119,7 @@ pub fn materialize<'s>(
             .iter()
             .find(|p| p.pd_name == *pd_name)
             .map(|p| &p.program);
-        let buffers = pd_buffers.get(pd_name).map(Vec::as_slice).unwrap_or(&[]);
+        let buffers = pd_buffers.get(pd_name).map_or(&[] as &[_], Vec::as_slice);
         if program.is_none() && buffers.is_empty() {
             continue;
         }
@@ -164,7 +164,7 @@ fn resolve_pd_vaddrs<'s>(
     buffer_vaddrs: &mut HashMap<(&'s str, &'s str), u64>,
     errors: &mut Vec<Diagnostic>,
 ) {
-    let mappings = program.map(|p| p.mappings.as_slice()).unwrap_or(&[]);
+    let mappings = program.map_or(&[] as &[_], |p| p.mappings.as_slice());
 
     let mut needs_allocation = !buffers.is_empty();
     for mapping in mappings {

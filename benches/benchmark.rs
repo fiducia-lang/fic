@@ -8,7 +8,7 @@ use fic::emit::sdf::lower as lower_sdf;
 use fic::emit::xml::write_system_xml;
 use fic::parser::{parse_program, parse_system};
 use fic::pass::data::check_data;
-use fic::pass::layout::Layout as FicLayout;
+use fic::pass::materialize::materialize;
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::uppaal::emit as emit_uppaal;
@@ -179,9 +179,9 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         check_data(&system).unwrap();
-        resolve(&system, &programs).unwrap();
         let fiducia = Fiducia { system, programs };
-        FicLayout::compute(&fiducia).unwrap();
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
     });
     println!(
@@ -193,9 +193,9 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             check_data(black_box(&system)).unwrap();
-            resolve(black_box(&system), black_box(&programs)).unwrap();
             let fiducia = Fiducia { system, programs };
-            FicLayout::compute(black_box(&fiducia)).unwrap();
+            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
         });
     });
@@ -214,11 +214,11 @@ fn bench_checkpoint_emit_sdf(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         check_data(&system).unwrap();
-        resolve(&system, &programs).unwrap();
         let fiducia = Fiducia { system, programs };
-        let layout = FicLayout::compute(&fiducia).unwrap();
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
-        let ir = lower_sdf(&fiducia, &layout);
+        let ir = lower_sdf(&fiducia, &layout).unwrap();
         write_system_xml(&ir, &out_path).unwrap();
     });
     println!(
@@ -230,11 +230,11 @@ fn bench_checkpoint_emit_sdf(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             check_data(black_box(&system)).unwrap();
-            resolve(black_box(&system), black_box(&programs)).unwrap();
             let fiducia = Fiducia { system, programs };
-            let layout = FicLayout::compute(black_box(&fiducia)).unwrap();
+            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
-            let ir = lower_sdf(black_box(&fiducia), black_box(&layout));
+            let ir = lower_sdf(black_box(&fiducia), black_box(&layout)).unwrap();
             write_system_xml(black_box(&ir), &out_path).unwrap();
         });
     });
@@ -253,9 +253,9 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         check_data(&system).unwrap();
-        resolve(&system, &programs).unwrap();
         let fiducia = Fiducia { system, programs };
-        let layout = FicLayout::compute(&fiducia).unwrap();
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
         write_dot(&fiducia, &layout, &out_path).unwrap();
     });
@@ -268,9 +268,9 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             check_data(black_box(&system)).unwrap();
-            resolve(black_box(&system), black_box(&programs)).unwrap();
             let fiducia = Fiducia { system, programs };
-            let layout = FicLayout::compute(black_box(&fiducia)).unwrap();
+            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             write_dot(black_box(&fiducia), black_box(&layout), &out_path).unwrap();
         });
@@ -278,8 +278,9 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
 }
 
 /// Emit checkpoint: full front-end + UPPAAL XTA model emission
-/// (equivalent to `--emit=xta`). No layout — UPPAAL doesn't touch
-/// ids/vaddrs.
+/// (equivalent to `--emit=xta`). Materialize now runs universally (#233),
+/// so this checkpoint includes it even though UPPAAL itself doesn't read
+/// the resulting `VaddrLayout`.
 fn bench_checkpoint_emit_xta(c: &mut Criterion) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     fs::create_dir_all(dir.join("build")).unwrap();
@@ -291,9 +292,10 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         check_data(&system).unwrap();
-        resolve(&system, &programs).unwrap();
-        typecheck(&system, &programs).unwrap();
         let fiducia = Fiducia { system, programs };
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        materialize(&symtab, &fiducia).unwrap();
+        typecheck(&fiducia.system, &fiducia.programs).unwrap();
         emit_uppaal(&fiducia, &out_path).unwrap();
     });
     println!(
@@ -305,9 +307,10 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             check_data(black_box(&system)).unwrap();
-            resolve(black_box(&system), black_box(&programs)).unwrap();
-            typecheck(black_box(&system), black_box(&programs)).unwrap();
             let fiducia = Fiducia { system, programs };
+            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
+            typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             emit_uppaal(black_box(&fiducia), &out_path).unwrap();
         });
     });
@@ -328,11 +331,11 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let env = check_data(&system).unwrap();
-        resolve(&system, &programs).unwrap();
         let fiducia = Fiducia { system, programs };
-        let layout = FicLayout::compute(&fiducia).unwrap();
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
-        let mut sdf = lower(&config, &fiducia, &layout);
+        let mut sdf = lower(&config, &fiducia, &layout).unwrap();
         let gen_dir = dir.join("build/gen");
         fs::create_dir_all(&gen_dir).unwrap();
         for f in generate_c(&fiducia, &env).unwrap() {
@@ -370,11 +373,12 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             let env = check_data(black_box(&system)).unwrap();
-            resolve(black_box(&system), black_box(&programs)).unwrap();
             let fiducia = Fiducia { system, programs };
-            let layout = FicLayout::compute(black_box(&fiducia)).unwrap();
+            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
-            let mut sdf = lower(black_box(&config), black_box(&fiducia), black_box(&layout));
+            let mut sdf =
+                lower(black_box(&config), black_box(&fiducia), black_box(&layout)).unwrap();
             let gen_dir = dir.join("build/gen");
             fs::create_dir_all(&gen_dir).unwrap();
             for f in generate_c(&fiducia, &env).unwrap() {

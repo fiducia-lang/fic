@@ -1,6 +1,12 @@
 //! Code generation — lowers a parsed AST to a `microkit_tool::SystemDescription`
 //! for Microkit image generation (fic's default emit mode).
 //!
+//! Also owns channel/IRQ id allocation (moved from `pass::materialize`,
+//! #233): only the SDF/image backends (this module and `emit::sdf`) need
+//! ids at all, so allocation happens here rather than as part of universal
+//! materialization. `emit::sdf::lower` calls the same
+//! [`allocate_channel_and_irq_ids`] helper rather than duplicating it.
+//!
 //! # Example
 //!
 //! ```
@@ -12,7 +18,8 @@
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
 //! let fiducia = fic::ast::Fiducia {system, programs: Vec::new()};
-//! let layout = fic::pass::layout::Layout::compute(&fiducia).unwrap();
+//! let symtab = fic::pass::resolve::resolve(&fiducia.system, &fiducia.programs).unwrap();
+//! let layout = fic::pass::materialize::materialize(&symtab, &fiducia).unwrap();
 //!
 //! let sdk_env = std::env::var("MICROKIT_SDK");
 //! let sdk_dir = match sdk_env {
@@ -27,19 +34,21 @@
 //!     &"debug".to_string(),
 //!     &sdk_dir,
 //! ).unwrap();
-//! let sdf = fic::codegen::lower(&config, &fiducia, &layout);
+//! let sdf = fic::codegen::lower(&config, &fiducia, &layout).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);
 //! ```
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::ast::{
     ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
 };
-use crate::pass::layout::Layout;
+use crate::error::{Diagnostic, Diagnostics};
+use crate::pass::materialize::VaddrLayout;
 use microkit_tool::elf::ElfFile;
 use microkit_tool::sdf::{
     Channel, ChannelEnd, CpuCore, ProtectionDomain, SysIrq, SysMap, SysMemoryRegion,
@@ -47,15 +56,126 @@ use microkit_tool::sdf::{
 };
 use microkit_tool::sel4::{ArmRiscvIrqTrigger, Config};
 
-/// Lower a parsed [`System`] AST to the [`SDF`] IR, using ids/vaddrs already
-/// resolved by [`Layout::compute`].
+/// Per-PD channel ID allocator (max 62 channels per PD).
+#[derive(Debug)]
+struct ChannelIdAllocator {
+    pd_channel_ids: HashMap<String, u32>,
+}
+
+impl ChannelIdAllocator {
+    /// Maximum channel ID (seL4 Microkit limitation).
+    const MAX_CHANNEL_ID: u32 = 62;
+
+    /// Create a new channel ID allocator.
+    fn new() -> Self {
+        Self {
+            pd_channel_ids: HashMap::new(),
+        }
+    }
+
+    /// Allocate the next channel ID for a protection domain.
+    ///
+    /// Returns `None` if the PD has exceeded [`MAX_CHANNEL_ID`](Self::MAX_CHANNEL_ID).
+    fn allocate_for_pd(&mut self, pd_name: &str) -> Option<u32> {
+        let next_id: &mut u32 = self.pd_channel_ids.entry(pd_name.to_string()).or_insert(0);
+
+        if *next_id > Self::MAX_CHANNEL_ID {
+            return None;
+        }
+
+        let channel_id = *next_id;
+        *next_id += 1;
+
+        Some(channel_id)
+    }
+}
+
+impl Default for ChannelIdAllocator {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// `(channel_ids, irq_ids)`: `channel_ids` is parallel to
+/// `fiducia.system.channels` (`(sender id, receiver id)` per channel);
+/// `irq_ids` maps PD name -> its IRQ slot, for PDs with `irq: Some`.
+type ChannelAndIrqIds<'s> = (Vec<(u32, u32)>, HashMap<&'s str, u32>);
+
+/// Allocate per-PD channel/IRQ notification slot ids for `fiducia`.
+///
+/// IRQ notification slots and channel endpoint ids share one id space per
+/// PD (both are just "slot N in this PD's notification table"), so they
+/// must be allocated from the same counter, in declaration order, to
+/// guarantee they never collide.
+pub(crate) fn allocate_channel_and_irq_ids(
+    fiducia: &Fiducia,
+) -> Result<ChannelAndIrqIds<'_>, Diagnostics> {
+    let mut errors = Vec::new();
+    let mut id_alloc = ChannelIdAllocator::new();
+    let mut irq_ids = HashMap::new();
+
+    for pd in &fiducia.system.protection_domains {
+        if pd.irq.is_some() {
+            match id_alloc.allocate_for_pd(&pd.name) {
+                Some(id) => {
+                    irq_ids.insert(pd.name.as_str(), id);
+                }
+                None => errors.push(Diagnostic::at(
+                    format!(
+                        "protection domain '{}': too many channels/IRQs (max {})",
+                        pd.name,
+                        ChannelIdAllocator::MAX_CHANNEL_ID + 1
+                    ),
+                    pd.span.clone(),
+                    fiducia.system.filename.clone(),
+                )),
+            }
+        }
+    }
+
+    let mut channel_ids = Vec::with_capacity(fiducia.system.channels.len());
+    for ch in &fiducia.system.channels {
+        let id_a = id_alloc.allocate_for_pd(&ch.sender);
+        let id_b = id_alloc.allocate_for_pd(&ch.receiver);
+        match (id_a, id_b) {
+            (Some(a), Some(b)) => channel_ids.push((a, b)),
+            _ => errors.push(Diagnostic::at(
+                format!(
+                    "channel '{}': too many channels/IRQs for a protection domain (max {})",
+                    ch.name,
+                    ChannelIdAllocator::MAX_CHANNEL_ID + 1
+                ),
+                ch.span.clone(),
+                fiducia.system.filename.clone(),
+            )),
+        }
+    }
+
+    if errors.is_empty() {
+        Ok((channel_ids, irq_ids))
+    } else {
+        let mut diags = Diagnostics(errors);
+        diags.resolve_sources();
+        Err(diags)
+    }
+}
+
+/// Lower a parsed [`System`] AST to the [`SDF`] IR, using vaddrs already
+/// resolved by [`materialize`](crate::pass::materialize::materialize) and
+/// channel/IRQ ids allocated here.
 ///
 /// Converts each declaration type:
 /// - `MemoryRegion` -> computes `page_count` from `size / page_size`
 /// - `ProtectionDomain` -> generates `program_image` as `{name}.elf`
-/// - `Channel` -> looks up per-PD channel IDs from `layout`, sets `pp` for sync channels
+/// - `Channel` -> looks up per-PD channel IDs, sets `pp` for sync channels
 /// - `System` -> ignored (informational; PDs are already added individually)
-pub fn lower(config: &Config, fiducia: &Fiducia, layout: &Layout) -> SystemDescription {
+pub fn lower(
+    config: &Config,
+    fiducia: &Fiducia,
+    layout: &VaddrLayout,
+) -> Result<SystemDescription, Diagnostics> {
+    let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(fiducia)?;
+
     let mut system_description: SystemDescription = SystemDescription {
         protection_domains: Vec::new(),
         memory_regions: Vec::new(),
@@ -66,10 +186,10 @@ pub fn lower(config: &Config, fiducia: &Fiducia, layout: &Layout) -> SystemDescr
         lower_memory_region(&mut system_description, mr);
     }
     for pd in &fiducia.system.protection_domains {
-        let irq_id = layout.irq_ids.get(pd.name.as_str()).copied();
+        let irq_id = irq_ids.get(pd.name.as_str()).copied();
         lower_protection_domain(config, &mut system_description, irq_id, pd);
     }
-    for (ch, &(id_a, id_b)) in fiducia.system.channels.iter().zip(&layout.channel_ids) {
+    for (ch, &(id_a, id_b)) in fiducia.system.channels.iter().zip(&channel_ids) {
         lower_channel(&mut system_description, ch, id_a, id_b);
     }
 
@@ -86,7 +206,7 @@ pub fn lower(config: &Config, fiducia: &Fiducia, layout: &Layout) -> SystemDescr
         }
     }
 
-    system_description
+    Ok(system_description)
 }
 
 fn lower_memory_region(system_description: &mut SystemDescription, decl: &MemoryRegionDecl) {
@@ -216,7 +336,7 @@ fn lower_memory_map(
     system_description: &mut SystemDescription,
     program: &PdProgram,
     decl: &MappingDecl,
-    layout: &Layout,
+    layout: &VaddrLayout,
 ) {
     let Some(&addr) = layout
         .mapping_vaddrs
@@ -257,7 +377,7 @@ fn lower_mapping_setvars(
     system_description: &mut SystemDescription,
     program: &PdProgram,
     decl: &MappingDecl,
-    layout: &Layout,
+    layout: &VaddrLayout,
 ) {
     let Some(&addr) = layout
         .mapping_vaddrs
@@ -329,6 +449,8 @@ mod tests {
     use super::*;
     use crate::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
+    use crate::pass::materialize::materialize;
+    use crate::pass::resolve::resolve;
 
     fn config() -> Config {
         let sdk_env = std::env::var("MICROKIT_SDK");
@@ -364,8 +486,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let layout = Layout::compute(&fiducia).unwrap();
-        let sdf = lower(&config, &fiducia, &layout);
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.memory_regions.len(), 1);
         assert_eq!(sdf.memory_regions[0].name, "mr1");
@@ -380,8 +503,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let layout = Layout::compute(&fiducia).unwrap();
-        let sdf = lower(&config, &fiducia, &layout);
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 1);
         assert_eq!(sdf.protection_domains[0].name, "pd1");
@@ -401,8 +525,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let layout = Layout::compute(&fiducia).unwrap();
-        let sdf = lower(&config, &fiducia, &layout);
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 2);
         assert_eq!(sdf.channels.len(), 1);
@@ -421,8 +546,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let layout = Layout::compute(&fiducia).unwrap();
-        let sdf = lower(&config, &fiducia, &layout);
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.channels.len(), 1);
         assert!(sdf.channels[0].end_a.pp, "Sync channel should have pp=true");
@@ -442,8 +568,9 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let layout = Layout::compute(&fiducia).unwrap();
-        let sdf = lower(&config, &fiducia, &layout);
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.protection_domains[0].maps.len(), 1);
         assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
@@ -462,8 +589,9 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let layout = Layout::compute(&fiducia).unwrap();
-        let sdf = lower(&config, &fiducia, &layout);
+        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let layout = materialize(&symtab, &fiducia).unwrap();
+        let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         let setvars = &sdf.protection_domains[0].setvars;
         assert_eq!(setvars.len(), 3);
@@ -475,5 +603,83 @@ mod tests {
         assert!(matches!(setvars[1].kind, SysSetVarKind::Paddr { ref region } if region == "mr1"));
         assert_eq!(setvars[2].symbol, "buffer_size");
         assert!(matches!(setvars[2].kind, SysSetVarKind::Size { ref mr } if mr == "mr1"));
+    }
+
+    // --- Channel/IRQ id allocation (moved from pass::materialize — #233) ---
+
+    #[test]
+    fn test_channel_id_allocator() {
+        let mut allocator = ChannelIdAllocator::new();
+
+        // Allocate for PD "pd1"
+        assert_eq!(allocator.allocate_for_pd("pd1"), Some(0));
+        assert_eq!(allocator.allocate_for_pd("pd1"), Some(1));
+        assert_eq!(allocator.allocate_for_pd("pd1"), Some(2));
+
+        // Allocate for different PD
+        assert_eq!(allocator.allocate_for_pd("pd2"), Some(0));
+    }
+
+    #[test]
+    fn test_channel_id_allocator_max() {
+        let mut allocator = ChannelIdAllocator::new();
+
+        // Allocate maximum channels
+        for i in 0..=ChannelIdAllocator::MAX_CHANNEL_ID {
+            assert_eq!(allocator.allocate_for_pd("pd1"), Some(i));
+        }
+
+        // Next allocation should fail
+        assert_eq!(allocator.allocate_for_pd("pd1"), None);
+    }
+
+    #[test]
+    fn allocates_channel_ids_independently_per_pd() {
+        let system = parse_system(
+            "ProtectionDomain a(10); ProtectionDomain b(20); ProtectionDomain c(30);
+             Chan ab = a <-> b; Chan ac = a <-> c;",
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let (channel_ids, _) = allocate_channel_and_irq_ids(&fiducia).unwrap();
+
+        assert_eq!(channel_ids, vec![(0, 0), (1, 0)]);
+    }
+
+    #[test]
+    fn irq_and_channel_ids_share_one_id_space_per_pd() {
+        let system = parse_system(
+            "ProtectionDomain a(10, 0); ProtectionDomain b(20);
+             Chan ab = a <-> b;",
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(&fiducia).unwrap();
+
+        assert_eq!(irq_ids.get("a"), Some(&0));
+        assert_eq!(channel_ids, vec![(1, 0)]);
+    }
+
+    #[test]
+    fn too_many_channels_on_one_pd_is_an_error() {
+        use std::fmt::Write as _;
+
+        let mut src = String::from("ProtectionDomain a(10);\n");
+        for i in 0..=63 {
+            let _ = writeln!(src, "ProtectionDomain b{i}(20);");
+            let _ = writeln!(src, "Chan ch{i} = a <-> b{i};");
+        }
+        let system = parse_system(&src).unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        assert!(allocate_channel_and_irq_ids(&fiducia).is_err());
     }
 }

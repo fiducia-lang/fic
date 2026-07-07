@@ -1,24 +1,60 @@
-// eth_inner PD implementation
-import "eth_inner.c" as eth;
+// eth_inner PD: the High-side NIC driver (reference eth_inner.fi flow).
+// Receives slots from the diode and transmits them; no reply logic.
+import "eth.h" as eth;
+import "channel.h" as chan;
+import "ethtype.h" as ethtype;
+import "util.h" as util;
 
-// Mapping names drive the auto-emitted setvar symbols:
-// <mapping>_vaddr / <mapping>_paddr / <mapping>_size.
+// Device DMA ring descriptors — PD-internal program types (#239),
+// mirrored by ethtype.h's C structs.
+struct Rbd {
+    data_length: uint16;
+    flags: uint16;
+    addr: uint32;
+}
+
+struct Tbd {
+    data_length: uint16;
+    flags: uint16;
+    addr: uint32;
+}
+
+// eth_inner_input is NOT mapped here — it is d2i's buffer region,
+// mapped implicitly into both endpoints.
 High Mapping ring_buffer(ring_buffer_inner, 0x3_000_000, "rw");
 High Mapping packet_buffer(packet_buffer_inner, 0x2_400_000, "rw", true);
-High Mapping eth1(eth1, 0x2_000_000, "rw");
+High Mapping eth_register(eth1, 0x2_000_000, "rw");
 High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
-
 High Mapping output_buffer(eth_inner_output, 0x3_600_000, "rw");
-High Mapping input_buffer(eth_inner_input, 0x3_a00_000, "rw");
 
-// Boot-time entrypoint — models Microkit's void init(void).
 @bind(microkit.init)
 proc Init() {
-    Skip;
+    setup_eth -> Skip;
 }
 
-// Kernel notification entrypoint (mandatory alongside init).
+// Either the NIC interrupts, or the diode delivered a slot on d2i.
 @bind(microkit.notified)
 proc Notified() {
-    Skip;
+        irq?155 -> HandleEth()
+     [] d2i?m -> Deliver();
+    Notified();
 }
+
+// Transmit the received slot's payload, then release the ring slot.
+// The carrier is the typed Slot binder from d2i.
+proc Deliver() {
+    send_slot.m -> next_msg -> Skip;
+}
+
+proc HandleEth() {
+    handle_irq -> Skip;
+    irq!155 -> Skip;
+}
+
+evt setup_eth: eth.eth_setup();
+
+evt handle_irq: eth.eth_clear_irq();
+
+evt send_slot.|m: Slot|: eth.eth_send_slot(m);
+
+evt next_msg: chan.d2i_read_next();

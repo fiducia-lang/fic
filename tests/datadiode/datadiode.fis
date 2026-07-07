@@ -9,13 +9,18 @@
 // o2d/d2i channels — the reference channel.h's message/slot pair.
 // `offset` replaces the C void* (fic structs have no pointers; it indexes
 // into the packet region behind the slot ring).
+// Field order keeps the packed fic layout identical to the natural C
+// layout (no padding), so the generated _Static_asserts hold (#122
+// tracks explicit layout control).
 struct Message {
     length: uint16;
+    kind: uint16;
     offset: uint32;
 }
 
 struct Slot {
     flags: uint16;
+    seq: uint16;
     msg: Message;
 }
 

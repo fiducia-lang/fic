@@ -1,23 +1,31 @@
-// data diode PD implementation
-import "dd.c" as dd;
+// The diode PD: forwards slots one way, o2d → d2i (reference dd.fi flow).
+import "channel.h" as chan;
+import "util.h" as util;
 
-// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.).
-Low Mapping outer_output(eth_outer_output, "r");
-High Mapping inner_input(eth_inner_input, "rw");
-
-// One forwarding step: copy a single packet slot from the read-only
-// outer-output mapping into the writable inner-input mapping.
-// Carrier is the descriptor slot the diode is handling this round.
-evt forward.|slot: int|: dd.forward_packet();
-
-// Boot-time entrypoint — models Microkit's void init(void).
 @bind(microkit.init)
 proc Init() {
-    Skip;
+    setup -> Skip;
 }
 
-// Kernel notification entrypoint (mandatory alongside init).
+// A notification on o2d means eth_outer produced at least one slot;
+// drain the ring, respecting downstream capacity, then wait again.
 @bind(microkit.notified)
 proc Notified() {
-    Skip;
+    o2d?pkt -> Drain();
+    Notified();
 }
+
+proc Drain() {
+        [chan.o2d_has_msg() && !chan.d2i_has_msg()] forward.pkt -> d2i!pkt -> next_msg -> Drain()
+     [] [chan.o2d_has_msg() && chan.d2i_has_msg()] Drain()
+     default Skip;
+}
+
+evt setup: chan.dd_setup();
+
+// Forward the current slot across the diode. The carrier is the typed
+// receive binder (struct Slot) — the communication type crossing into
+// the driver call.
+evt forward.|pkt: Slot|: chan.dd_forward(pkt);
+
+evt next_msg: chan.o2d_read_next();

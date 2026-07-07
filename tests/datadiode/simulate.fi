@@ -1,17 +1,25 @@
-// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.).
-Mapping output_buffer(eth_outer_input, 0x3a00000, "rw");
+// Traffic generator: injects synthetic frames into eth_outer's receive
+// ring at boot and signals both injection paths (QEMU stand-in for a
+// real NIC peer). Kept alongside the reference's 3-PD core as the
+// fixture's test harness.
+import "sim.h" as sim;
+import "ethtype.h" as ethtype;
+import "util.h" as util;
 
-High Mapping ring_buffer(ring_buffer_outer, 0x3000000, "rw");
-High Mapping packet_buffer(packet_buffer_outer, 0x2400000, "rw");
+// Simulate writes eth_outer's receive-side regions directly (same
+// mapping names, patched per PD).
+Mapping output_buffer(eth_outer_input, 0x3_a00_000, "rw");
+Low Mapping ring_buffer(ring_buffer_outer, 0x3_000_000, "rw");
+Low Mapping packet_buffer(packet_buffer_outer, 0x2_400_000, "rw");
 
-// Boot-time entrypoint — models Microkit's void init(void).
 @bind(microkit.init)
 proc Init() {
-    Skip;
+    gen -> Skip;
 }
 
-// Kernel notification entrypoint (mandatory alongside init).
 @bind(microkit.notified)
 proc Notified() {
     Skip;
 }
+
+evt gen: sim.sim_gen();

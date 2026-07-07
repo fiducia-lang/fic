@@ -156,8 +156,9 @@ fn bench_checkpoint_parse(c: &mut Criterion) {
 fn bench_checkpoint_resolve(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        check_data(&system).unwrap();
-        resolve(&system, &programs).unwrap();
+        let fiducia = Fiducia { system, programs };
+        check_data(&fiducia).unwrap();
+        resolve(&fiducia.system, &fiducia.programs).unwrap();
     });
     println!(
         "checkpoint resolve    peak heap: {peak} bytes ({:.1} KB)",
@@ -167,8 +168,9 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
     c.bench_function("checkpoint: resolve (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            check_data(black_box(&system)).unwrap();
-            resolve(black_box(&system), black_box(&programs)).unwrap();
+            let fiducia = Fiducia { system, programs };
+            check_data(black_box(&fiducia)).unwrap();
+            resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
         });
     });
 }
@@ -178,8 +180,8 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        check_data(&system).unwrap();
         let fiducia = Fiducia { system, programs };
+        check_data(&fiducia).unwrap();
         let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
         materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
@@ -192,8 +194,8 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
     c.bench_function("checkpoint: typecheck (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            check_data(black_box(&system)).unwrap();
             let fiducia = Fiducia { system, programs };
+            check_data(black_box(&fiducia)).unwrap();
             let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
@@ -213,8 +215,8 @@ fn bench_checkpoint_emit_sdf(c: &mut Criterion) {
 
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        check_data(&system).unwrap();
         let fiducia = Fiducia { system, programs };
+        check_data(&fiducia).unwrap();
         let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
         let layout = materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
@@ -229,8 +231,8 @@ fn bench_checkpoint_emit_sdf(c: &mut Criterion) {
     c.bench_function("checkpoint: emit_sdf (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            check_data(black_box(&system)).unwrap();
             let fiducia = Fiducia { system, programs };
+            check_data(black_box(&fiducia)).unwrap();
             let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
@@ -252,8 +254,8 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
 
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        check_data(&system).unwrap();
         let fiducia = Fiducia { system, programs };
+        check_data(&fiducia).unwrap();
         let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
         let layout = materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
@@ -267,8 +269,8 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
     c.bench_function("checkpoint: emit_dot (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            check_data(black_box(&system)).unwrap();
             let fiducia = Fiducia { system, programs };
+            check_data(black_box(&fiducia)).unwrap();
             let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
@@ -291,8 +293,8 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
 
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        check_data(&system).unwrap();
         let fiducia = Fiducia { system, programs };
+        check_data(&fiducia).unwrap();
         let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
         materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
@@ -306,8 +308,8 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
     c.bench_function("checkpoint: emit_xta (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            check_data(black_box(&system)).unwrap();
             let fiducia = Fiducia { system, programs };
+            check_data(black_box(&fiducia)).unwrap();
             let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
@@ -330,8 +332,8 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
 
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        let env = check_data(&system).unwrap();
         let fiducia = Fiducia { system, programs };
+        let env = check_data(&fiducia).unwrap();
         let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
         let layout = materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
@@ -372,8 +374,8 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
     c.bench_function("checkpoint: gen_img (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            let env = check_data(black_box(&system)).unwrap();
             let fiducia = Fiducia { system, programs };
+            let env = check_data(black_box(&fiducia)).unwrap();
             let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();

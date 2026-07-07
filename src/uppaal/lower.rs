@@ -39,7 +39,7 @@ pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
 
     // Pass 0: data-layer constants → global declarations, folded to
     // their values (guard expressions reference them by name).
-    if let Ok(env) = check_data(&fiducia.system) {
+    if let Ok(env) = check_data(fiducia) {
         for c in &fiducia.system.consts {
             match env.const_values.get(&c.name) {
                 Some(ConstValue::Int(v)) => nta

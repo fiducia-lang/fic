@@ -209,7 +209,7 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 fn ast(dir: &Path) -> Result<(Fiducia, DataEnv)> {
     let fiducia = parse(dir)?;
 
-    let data_env = check_data(&fiducia.system)?;
+    let data_env = check_data(&fiducia)?;
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
         eprintln!(
             "  \u{2713} Resolved data layer ({} structs, {} consts)",

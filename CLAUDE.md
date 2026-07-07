@@ -76,8 +76,8 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `parser/system.rs` | Grammar for `.fis` files — all top-level items (data layer, memory regions, protection domains, channels, system composition) in one file |
 | `parser/types.rs` | Type expression grammar (`Address`, `PageSize`, `Permission`, language types) plus `SecurityLabel` keyword grammar (High/Low) |
 | `pass/data.rs` | Data layer: `.fis` structs/consts → `fic_types.h`; `sizeof`, struct sizing, const folding |
-| `pass/resolve.rs` | Name resolution → `SymbolTable` (MR declarations + claims); identifier clash detection, all reference-existence checks (channel/system-composition PD refs, mapping MR refs), explicit-vaddr alignment (runs for every target, #233) |
-| `pass/materialize.rs` | `materialize()` → `VaddrLayout` — mapping vaddr allocation/overlap detection (`VAddrAllocator`, crate-private), plus the declaration-order PD/channel listing replacing `SystemTopology` (#151). Runs universally for every emit target (#233). Channel/IRQ id allocation lives in `codegen.rs` instead — only SDF-shaped backends need ids |
+| `pass/resolve.rs` | Name resolution → `SymbolTable` (MR declarations + claims); identifier clash detection, all reference-existence checks (channel/system-composition PD refs, mapping MR refs) |
+| `pass/materialize.rs` | `materialize()` → `VaddrLayout` — every check about a mapping's vaddr (alignment, allocation, overlap; `VAddrAllocator`, crate-private), plus the declaration-order PD/channel listing replacing `SystemTopology` (#151). Runs universally for every emit target (#233). Channel/IRQ id allocation lives in `codegen.rs` instead — only SDF-shaped backends need ids |
 | `pass/typecheck.rs` | Information-flow: no High→Low leaks via channels |
 | `pass/welltyped.rs` | WF2 acyclicity check on channel dependency graph |
 | `codegen.rs` | AST → `microkit_tool::SystemDescription` (drives `--emit=img`); also owns channel/IRQ id allocation (`allocate_channel_and_irq_ids`, `ChannelIdAllocator`), shared with `emit/sdf.rs` |

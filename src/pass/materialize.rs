@@ -19,12 +19,14 @@
 //! of that structural data already runs after a successful [`materialize`]
 //! in practice.
 //!
-//! Explicit-vaddr *alignment* checking lives in `pass::resolve` instead of
-//! here (#233) — it's a pure fact about a value already in the AST, no
-//! allocator needed, so it runs unconditionally for every target rather
-//! than only for the targets that call `materialize`. This module still
-//! owns *allocation* (missing vaddrs) and *overlap* detection, since both
-//! need the allocator's view of what's already claimed.
+//! This module owns every check about a mapping's vaddr — *alignment*,
+//! *allocation* (missing vaddrs), and *overlap* — since `materialize` now
+//! runs universally for every emit target (#233), the original reason to
+//! split alignment out into `pass::resolve` (so it wouldn't be skipped by
+//! targets that didn't call this pass) no longer applies. Keeping all
+//! three together also means one pass over a PD's mappings reports every
+//! vaddr problem at once, instead of stopping at the first `resolve`-time
+//! alignment error before a later `materialize`-time overlap is ever seen.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -46,6 +48,7 @@ use crate::pass::resolve::SymbolTable;
 /// let symtab = resolve(&fiducia.system, &fiducia.programs)?;
 /// let layout = materialize(&symtab, &fiducia)?;
 /// ```
+#[derive(Debug)]
 pub struct VaddrLayout<'s> {
     /// PD names in declaration order, deduplicated.
     pub pd_names: Vec<&'s str>,
@@ -102,11 +105,9 @@ pub fn materialize<'s>(
     )
 }
 
-/// Resolve vaddrs for one PD's mappings: allocate missing ones and detect
-/// overlaps. Writes results into `mapping_vaddrs` rather than mutating the
-/// AST. Alignment of explicit vaddrs is `pass::resolve`'s job, not this
-/// function's — by the time this runs, any misaligned explicit vaddr has
-/// already been reported.
+/// Resolve vaddrs for one PD's mappings: check alignment of explicit
+/// vaddrs, allocate missing ones, and detect overlaps. Writes results into
+/// `mapping_vaddrs` rather than mutating the AST.
 fn resolve_mapping_vaddrs<'s>(
     pd_name: &'s str,
     program: &'s Program,
@@ -116,11 +117,21 @@ fn resolve_mapping_vaddrs<'s>(
 ) {
     let mut needs_allocation = false;
     for mapping in &program.mappings {
-        let Some(_mr) = mr_names.get(mapping.mem_region.as_str()) else {
+        let Some(mr) = mr_names.get(mapping.mem_region.as_str()) else {
             continue; // undeclared reference — already reported by `resolve`
         };
 
         if let Some(vaddr) = mapping.vaddr {
+            if !vaddr.is_aligned(mr.page_size) {
+                errors.push(Diagnostic::at(
+                    format!(
+                        "mapping '{}' in PD '{}': vaddr {} is not aligned to page size {}",
+                        mapping.name, pd_name, vaddr, mr.page_size
+                    ),
+                    mapping.vaddr_offset..mapping.vaddr_offset + format!("{vaddr}").len(),
+                    program.filename.clone(),
+                ));
+            }
             mapping_vaddrs.insert((pd_name, mapping.name.as_str()), vaddr.value());
         } else {
             needs_allocation = true;
@@ -463,5 +474,28 @@ mod tests {
         );
         let symtab = resolve(&f.system, &f.programs).unwrap();
         assert!(materialize(&symtab, &f).is_err());
+    }
+
+    // --- Explicit vaddr alignment (moved from pass::resolve — #233) ---
+
+    #[test]
+    fn rejects_misaligned_explicit_vaddr() {
+        let f = fiducia(
+            "MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);",
+            vec![("pd1", "Mapping m(buf, 0x1001, \"rw\");")],
+        );
+        let symtab = resolve(&f.system, &f.programs).unwrap();
+        let err = materialize(&symtab, &f).unwrap_err();
+        assert!(err.0.iter().any(|d| d.to_string().contains("not aligned")));
+    }
+
+    #[test]
+    fn accepts_aligned_explicit_vaddr() {
+        let f = fiducia(
+            "MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);",
+            vec![("pd1", "Mapping m(buf, 0x1000, \"rw\");")],
+        );
+        let symtab = resolve(&f.system, &f.programs).unwrap();
+        assert!(materialize(&symtab, &f).is_ok());
     }
 }

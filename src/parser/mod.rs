@@ -8,13 +8,12 @@
 //!
 //! - [`allocator`]: Virtual address and channel ID allocation
 //! - [`expr`]: Expression grammar
-//! - [`infoflow`]: Security label keyword grammar
 //! - [`lexer`]: Shared lexer primitives (keywords, tokens, identifiers, comments)
 //! - [`program`]: Grammar rules for `.fi` files
 //! - [`statement`]: Statement grammar (variable declarations, assignments, calls)
 //! - [`system`]: Grammar rules for `.fis` files, including channel and data-layer
 //!   (struct/const) declarations — all top-level `.fis` items
-//! - [`types`]: Type expression grammar
+//! - [`types`]: Type expression grammar and information flow security label keywords
 //! - [`crate::ast`]: AST node type definitions
 //! - [`crate::error`]: Compiler diagnostics with source-annotated rendering
 //!
@@ -37,7 +36,6 @@
 pub mod lexer;
 
 pub mod expr;
-pub mod infoflow;
 pub mod statement;
 pub mod types;
 
@@ -50,9 +48,9 @@ pub use crate::error::{format_errors, Diagnostic, Diagnostics};
 pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 
 pub use expr::parse as parse_expr;
-pub use infoflow::security_label;
 pub use statement::parse as parse_statement;
 pub use types::parse as parse_types;
+pub use types::security_label;
 pub use types::typed_param;
 
 pub use event::parse as parse_event;

@@ -37,7 +37,7 @@ pub fn require_supported(name: &str) -> Result<()> {
 pub mod microkit {
     use anyhow::{bail, Result};
 
-    use crate::parser::ast::Program;
+    use crate::ast::Program;
     use crate::parser::process::ProcessDecl;
 
     /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
@@ -103,8 +103,8 @@ pub mod microkit {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::parser::ast::PdProgram;
-        use crate::parser::{parse_program, parse_system, Fiducia};
+        use crate::ast::{Fiducia, PdProgram};
+        use crate::parser::{parse_program, parse_system};
 
         /// Build a `Fiducia` from an inline `.fis` and `(pd, .fi)` sources.
         fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {

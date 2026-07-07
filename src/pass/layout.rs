@@ -18,8 +18,8 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::ast::{ChannelDecl, Fiducia, MemoryRegionDecl, Program};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::parser::ast::{ChannelDecl, Fiducia, MemoryRegionDecl, Program};
 
 /// What is bound to a given local channel/notification id within a PD.
 #[derive(Debug, Clone, Copy)]
@@ -514,7 +514,7 @@ mod allocate_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::ast::PdProgram;
+    use crate::ast::PdProgram;
     use crate::parser::{parse_program, parse_system};
 
     fn fiducia(sys_src: &str, programs: Vec<(&str, &str)>) -> Fiducia {

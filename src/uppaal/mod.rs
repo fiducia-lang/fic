@@ -20,7 +20,7 @@
 
 use anyhow::{Context, Result};
 
-use crate::parser::Fiducia;
+use crate::ast::Fiducia;
 
 mod ir;
 mod lower;

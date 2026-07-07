@@ -29,8 +29,8 @@
 
 use std::collections::HashMap;
 
+use crate::ast::{MemoryRegionDecl, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::parser::ast::{MemoryRegionDecl, PdProgram, System};
 
 /// Check information flow constraints across a project.
 ///
@@ -45,7 +45,7 @@ use crate::parser::ast::{MemoryRegionDecl, PdProgram, System};
 ///
 /// ```
 /// use fic::parser::{parse_system, parse_program};
-/// use fic::parser::ast::PdProgram;
+/// use fic::ast::PdProgram;
 /// use fic::pass::typecheck::typecheck;
 ///
 /// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();
@@ -59,7 +59,7 @@ use crate::parser::ast::{MemoryRegionDecl, PdProgram, System};
 ///
 /// ```
 /// use fic::parser::{parse_system, parse_program};
-/// use fic::parser::ast::PdProgram;
+/// use fic::ast::PdProgram;
 /// use fic::pass::typecheck::typecheck;
 ///
 /// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();

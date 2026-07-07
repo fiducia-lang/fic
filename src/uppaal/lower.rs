@@ -17,14 +17,13 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 
+use crate::ast::{ChannelDecl, Fiducia, PdProgram, ProtectionDomainDecl};
 use crate::eval::fold::ConstValue;
-use crate::parser::ast::PdProgram;
 use crate::parser::event::{CommKind, Event, EvtDecl};
 use crate::parser::expr::{Expr, Lit};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
 use crate::parser::types::{PrimitiveType, Type};
-use crate::parser::{ChannelDecl, Fiducia, ProtectionDomainDecl};
 use crate::pass::data::check_data;
 use crate::platform::microkit::EntryPoints;
 

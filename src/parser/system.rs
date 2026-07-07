@@ -30,6 +30,7 @@ use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextVal
 
 use winnow::prelude::*;
 
+use crate::ast::{ChannelDecl, DataDecl, System};
 use crate::error::Diagnostic;
 
 use super::infoflow::{security_label, SecurityLabel};
@@ -38,7 +39,6 @@ use super::types::{Address, PageSize};
 
 use winnow::ascii::dec_uint;
 
-use super::ast::{ChannelDecl, DataDecl, System};
 use super::lexer::{hex, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 use super::parse_data;
 

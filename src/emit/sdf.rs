@@ -1,11 +1,11 @@
 //! Internal representation (IR) for seL4 Microkit system descriptions.
 //!
 //! These types mirror the [System Description Format (SDF)](https://trustworthy.systems/projects/microkit/)
-//! XML schema. The [lowering pass](lower) converts a parsed [`Fiducia`](crate::parser::Fiducia)
+//! XML schema. The [lowering pass](lower) converts a parsed [`Fiducia`](crate::ast::Fiducia)
 //! into this IR; the [XML writer](crate::emit::xml) serializes it to SDF XML (`--emit=sdf`).
 
+use crate::ast::{ChannelDecl, ChannelKind, Fiducia};
 use crate::parser::types::{PageSize, Permission};
-use crate::parser::{ChannelDecl, ChannelKind, Fiducia};
 use crate::pass::layout::Layout;
 use serde::{Deserialize, Serialize};
 

@@ -32,9 +32,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::ast::{ChannelDecl, MappingDecl, MemoryRegionDecl, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::parser::ast::{PdProgram, System};
-use crate::parser::{ChannelDecl, MappingDecl, MemoryRegionDecl};
 
 /// A claim staked on a memory region, tracked so [`check_mr_exclusivity`] can
 /// tell channel-buffer claims from explicit-mapping claims apart.
@@ -272,7 +271,8 @@ fn check_mr_exclusivity(mr_claims: &HashMap<&str, Vec<MrClaim>>, errors: &mut Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{ast::PdProgram, parse_program, parse_system};
+    use crate::ast::PdProgram;
+    use crate::parser::{parse_program, parse_system};
 
     fn sys(src: &str) -> System {
         let mut system = parse_system(src).unwrap();

@@ -5,15 +5,14 @@
 
 use serde::Serialize;
 
+use crate::parser::event::EvtDecl;
 use crate::parser::process::ProcessDecl;
+use crate::parser::statement::VarDecl;
 
-use super::event::EvtDecl;
-use super::statement::VarDecl;
-
-pub use super::channel::{ChannelBuffer, ChannelDecl, ChannelKind};
-pub use super::data::{ConstDecl, DataDecl, StructDecl, StructField};
-pub use super::program::{Import, MappingDecl};
-pub use super::system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
+pub use crate::parser::channel::{ChannelBuffer, ChannelDecl, ChannelKind};
+pub use crate::parser::data::{ConstDecl, DataDecl, StructDecl, StructField};
+pub use crate::parser::program::{Import, MappingDecl};
+pub use crate::parser::system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
 
 // ============================================================================
 // FIS AST Types (System Description)

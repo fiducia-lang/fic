@@ -15,9 +15,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::ast::{StructDecl, System};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::eval::fold::{array_len, fold_const, ConstValue};
-use crate::parser::ast::{StructDecl, System};
 use crate::parser::types::{PrimitiveType, Type};
 
 /// Resolved data layer: struct sizes and folded constant values.

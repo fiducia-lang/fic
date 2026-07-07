@@ -11,7 +11,7 @@
 //!     Chan ch = pd1 <-> pd2;
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
-//! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
+//! let fiducia = fic::ast::Fiducia {system, programs: Vec::new()};
 //! let layout = fic::pass::layout::Layout::compute(&fiducia).unwrap();
 //!
 //! let sdk_env = std::env::var("MICROKIT_SDK");
@@ -35,7 +35,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::parser::{
+use crate::ast::{
     ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram,
     ProtectionDomainDecl,
 };
@@ -327,7 +327,7 @@ mod tests {
     use std::process::exit;
 
     use super::*;
-    use crate::parser::ast::Fiducia;
+    use crate::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
 
     fn config() -> Config {
@@ -437,7 +437,7 @@ mod tests {
         )
         .unwrap();
         let pd_program = parse_program(r#"Low Mapping buffer(mr1, "rw", false);"#).unwrap();
-        let programs = vec![crate::parser::ast::PdProgram {
+        let programs = vec![crate::ast::PdProgram {
             pd_name: "pd1".to_string(),
             program: pd_program,
         }];
@@ -457,7 +457,7 @@ mod tests {
         let system =
             parse_system("ProtectionDomain pd1(100);\nLow MemoryRegion mr1(0x1000);").unwrap();
         let pd_program = parse_program(r#"Low Mapping buffer(mr1, 0x2_000_000, "rw");"#).unwrap();
-        let programs = vec![crate::parser::ast::PdProgram {
+        let programs = vec![crate::ast::PdProgram {
             pd_name: "pd1".to_string(),
             program: pd_program,
         }];

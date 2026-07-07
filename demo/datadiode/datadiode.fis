@@ -8,6 +8,20 @@ struct Rbd {
     addr: uint32;
 }
 
+// Communication types (#201 two-tier, #239): what actually crosses the
+// diode's o2d/d2i channels — the reference channel.h's message/slot pair.
+// `offset` replaces the C void* (fic structs have no pointers; it indexes
+// into the packet buffer region).
+struct Message {
+    length: uint16;
+    offset: uint32;
+}
+
+struct Slot {
+    flags: uint16;
+    msg: Message;
+}
+
 const RBD_COUNT: int = 64;
 const RING_BYTES: int = RBD_COUNT * sizeof(Rbd);
 
@@ -35,8 +49,11 @@ ProtectionDomain dd(150);
 ProtectionDomain eth_inner(199, 155);
 ProtectionDomain simulate(50);
 
-Chan o2d = eth_outer <-> dd;
-Chan d2i = dd <-> eth_inner;
+// The diode's payload (a Slot) lives in the named shared region; the
+// channel is the rendezvous/signal. s2o stays untyped — simulate is not
+// part of the reference design, and its traffic is not diode payload.
+Chan o2d = eth_outer <-> dd via eth_outer_output<Slot>;
+Chan d2i = dd <-> eth_inner via eth_inner_input<Slot>;
 Chan s2o = simulate <-> eth_outer;
 
 System = eth_outer ||| dd ||| eth_inner ||| simulate;

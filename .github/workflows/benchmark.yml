@@ -113,6 +113,17 @@ jobs:
           cp benches/benchmark.rs /tmp/benchmark_pr.rs
           git checkout main
           cp /tmp/benchmark_pr.rs benches/benchmark.rs
+          # main-side SLOC for the comment's SLOC row, computed here while
+          # main is checked out (see the "Compute SLOC" step below for the
+          # sed+scc method).
+          tmp_dir="$(mktemp -d)"
+          i=0
+          while IFS= read -r -d '' f; do
+            i=$((i + 1))
+            sed '/#\[cfg(test)\]/,$d' "$f" > "$tmp_dir/${i}.rs"
+          done < <(find src -name '*.rs' -print0)
+          echo "MAIN_SLOC=$(nix develop --command scc "$tmp_dir" | awk '/^Rust/ { gsub(",", "", $6); print $6 }')" >> "$GITHUB_ENV"
+          rm -rf "$tmp_dir"
           # Capture main's criterion output so we can extract main-side
           # times and peak-heap numbers for the side-by-side comparison.
           #
@@ -132,10 +143,20 @@ jobs:
           ' 2>&1 | tee bench_main.txt
           BASELINE_STATUS=${PIPESTATUS[0]}
           set -e
-          if [ "$BASELINE_STATUS" -ne 0 ]; then
+          # gen_img is known to fail on the datadiode fixture (issue #235),
+          # which alone makes `cargo bench` exit non-zero — but every
+          # checkpoint that ran before it (parse/resolve/typecheck/
+          # emit_sdf/emit_dot/emit_xta) still got its baseline saved. Only
+          # treat the baseline as unusable if criterion produced no timing
+          # data at all (e.g. the PR's bench file doesn't even compile
+          # against main's current API); a lone missing gen_img entry is
+          # fine — it just renders as "—" for that one row later.
+          if [ "$BASELINE_STATUS" -ne 0 ] && ! grep -q 'checkpoint: parse (datadiode)' bench_main.txt; then
             echo "::warning::main baseline build/run failed (bench file likely incompatible with main's current API) — skipping baseline comparison for this run"
+            echo "BASELINE_OK=false" >> "$GITHUB_ENV"
+          else
+            echo "BASELINE_OK=true" >> "$GITHUB_ENV"
           fi
-          echo "BASELINE_OK=$([ "$BASELINE_STATUS" -eq 0 ] && echo true || echo false)" >> "$GITHUB_ENV"
           # Preserve the criterion baseline before cargo clean wipes target/.
           cp -r target/criterion /tmp/criterion-baseline 2>/dev/null || true
           # Clean-release build time on main, for the side-by-side build
@@ -202,6 +223,30 @@ jobs:
           '
           echo "BUILD_SECS=$(( $(date +%s) - START ))" >> $GITHUB_ENV
 
+      # Every file in src/ places its #[cfg(test)] module(s) at the end,
+      # so truncating each file at the first occurrence (sed's
+      # `/pat/,$d`) drops all test code without needing a full Rust
+      # parser to find the matching brace. The truncated copies are
+      # counted with scc (https://github.com/boyter/scc, in the nix
+      # devshell), so comment/blank-line stripping is a well-tested
+      # tool's job, not a hand-rolled heuristic. sed/find/awk run in the
+      # plain runner shell — only scc itself needs the nix devshell.
+      #
+      # Runs in both modes: record mode has main's tip checked out (this
+      # is the SLOC recorded to METRICS.md below); PR-review mode has the
+      # PR branch checked out (this is the comment's SLOC row).
+      - name: Compute SLOC
+        run: |
+          tmp_dir="$(mktemp -d)"
+          i=0
+          while IFS= read -r -d '' f; do
+            i=$((i + 1))
+            sed '/#\[cfg(test)\]/,$d' "$f" > "$tmp_dir/${i}.rs"
+          done < <(find src -name '*.rs' -print0)
+          SLOC=$(nix develop --command scc "$tmp_dir" | awk '/^Rust/ { gsub(",", "", $6); print $6 }')
+          rm -rf "$tmp_dir"
+          echo "SLOC=$SLOC" >> "$GITHUB_ENV"
+
       - name: Post PR comment
         if: steps.mode.outputs.record != 'true'
         env:
@@ -216,6 +261,8 @@ jobs:
           main_text = open(sys.argv[2]).read()
           pr_build_secs   = int(sys.argv[3])
           main_build_secs = int(sys.argv[4])
+          pr_sloc   = int(sys.argv[5])
+          main_sloc = int(sys.argv[6])
 
           # ---------------------------------------------------------------
           # Parse one criterion-output blob.
@@ -301,6 +348,7 @@ jobs:
           build_tbl  = "| Metric | main | PR | Δ |\n"
           build_tbl += "| ------ | ---- | -- | - |\n"
           build_tbl += f"| Clean release build | {main_build_secs}s | {pr_build_secs}s | {build_delta(main_build_secs, pr_build_secs)} |\n"
+          build_tbl += f"| SLOC (excl. tests/comments) | {main_sloc} | {pr_sloc} | {build_delta(main_sloc, pr_sloc)} |\n"
 
           print("## Benchmark Results\n")
           print(f"> `ubuntu-latest` (Linux x86-64) · [workflow run]({run_url})\n")
@@ -311,6 +359,7 @@ jobs:
           python3 /tmp/parse.py \
               bench_output.txt bench_main.txt \
               "$BUILD_SECS" "$MAIN_BUILD_SECS" \
+              "$SLOC" "$MAIN_SLOC" \
               > /tmp/comment.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md
@@ -331,27 +380,6 @@ jobs:
               | jq -r '.packages[] | select(.name == "fic") | .version')
             echo "value=$VERSION" >> "$GITHUB_OUTPUT"
           fi
-
-      # Every file in src/ places its #[cfg(test)] module(s) at the end,
-      # so truncating each file at the first occurrence (sed's
-      # `/pat/,$d`) drops all test code without needing a full Rust
-      # parser to find the matching brace. The truncated copies are
-      # counted with scc (https://github.com/boyter/scc, in the nix
-      # devshell), so comment/blank-line stripping is a well-tested
-      # tool's job, not a hand-rolled heuristic. sed/find/awk run in the
-      # plain runner shell — only scc itself needs the nix devshell.
-      - name: Compute fic SLOC
-        if: steps.mode.outputs.record == 'true'
-        run: |
-          tmp_dir="$(mktemp -d)"
-          i=0
-          while IFS= read -r -d '' f; do
-            i=$((i + 1))
-            sed '/#\[cfg(test)\]/,$d' "$f" > "$tmp_dir/${i}.rs"
-          done < <(find src -name '*.rs' -print0)
-          SLOC=$(nix develop --command scc "$tmp_dir" | awk '/^Rust/ { gsub(",", "", $6); print $6 }')
-          rm -rf "$tmp_dir"
-          echo "SLOC=$SLOC" >> "$GITHUB_ENV"
 
       - name: Append METRICS.md row
         if: steps.mode.outputs.record == 'true'

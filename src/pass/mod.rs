@@ -5,5 +5,5 @@ pub mod resolve;
 pub mod typecheck;
 pub mod welltyped;
 
-pub use resolve::resolve as resolve;
-pub use typecheck::typecheck as typecheck;
+pub use resolve::resolve;
+pub use typecheck::typecheck;

@@ -25,7 +25,7 @@ use tower_lsp::{Client, LanguageServer, LspService, Server};
 use fic::error::{Diagnostic, Diagnostics};
 use fic::parser::ast::PdProgram;
 use fic::parser::{parse_program, parse_system};
-use fic::pass::{typecheck, resolve};
+use fic::pass::{resolve, typecheck};
 
 type LspDiagnostic = tower_lsp::lsp_types::Diagnostic;
 

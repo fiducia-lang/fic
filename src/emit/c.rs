@@ -60,7 +60,7 @@ use anyhow::{anyhow, bail, Result};
 
 use crate::eval::fold::ConstValue;
 use crate::parser::ast::{Import, PdProgram, Program, System};
-use crate::parser::event::{CommKind, EvtDecl, Event, IrqKind};
+use crate::parser::event::{CommKind, Event, EvtDecl, IrqKind};
 use crate::parser::expr::{BinaryOp, CExpr, Expr, Lit, UnaryOp};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
@@ -819,7 +819,7 @@ fn prefix_action(event: &Event) -> Option<String> {
         Event::CPEvent { name, carriers } => {
             Some(format!("fic_evt_{name}({});\n", carriers.join(", ")))
         }
-        Event::CMEvent{
+        Event::CMEvent {
             kind: CommKind::Recv { .. },
             ..
         }

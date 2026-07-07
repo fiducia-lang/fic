@@ -19,7 +19,7 @@ use anyhow::Result;
 
 use crate::eval::fold::ConstValue;
 use crate::parser::ast::PdProgram;
-use crate::parser::event::{CommKind, EvtDecl, Event};
+use crate::parser::event::{CommKind, Event, EvtDecl};
 use crate::parser::expr::{Expr, Lit};
 use crate::parser::process::{Process, ProcessDecl};
 use crate::parser::statement::{Statement, VarDecl};
@@ -469,11 +469,11 @@ fn head_guard(p: &Process) -> Option<String> {
 /// `(synchronisation, update)`.
 fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
     match event {
-        Event::CMEvent{
+        Event::CMEvent {
             channel,
             kind: CommKind::Send { .. },
         } => (Some(format!("{channel}!")), None),
-        Event::CMEvent{
+        Event::CMEvent {
             channel,
             kind: CommKind::Recv { .. },
         } => (Some(format!("{channel}?")), None),

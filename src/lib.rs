@@ -65,7 +65,7 @@
 //!
 //! ```
 //! let system = fic::parser::parse_system("MemoryRegion buf(0x1000);").unwrap();
-//! let fiducia = fic::parser::ast::Fiducia {system, programs: Vec::new()};
+//! let fiducia = fic::ast::Fiducia {system, programs: Vec::new()};
 //! let layout = fic::pass::layout::Layout::compute(&fiducia).unwrap();
 //! let sdk_env = std::env::var("MICROKIT_SDK");
 //! let sdk_dir = match sdk_env {
@@ -105,6 +105,7 @@
 pub mod compile;
 pub mod config;
 
+pub mod ast;
 pub mod codegen;
 pub mod emit;
 pub mod error;

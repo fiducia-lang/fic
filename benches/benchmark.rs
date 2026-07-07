@@ -2,7 +2,8 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image};
 use fic::emit::c::generate as generate_c;
-use fic::parser::{parse_program, parse_system, Fiducia, PdProgram};
+use fic::parser::{parse_program, parse_system};
+use fic::ast::{Fiducia, PdProgram};
 use fic::pass::data::check_data;
 use fic::pass::layout::Layout as FicLayout;
 use fic::pass::resolve::resolve;
@@ -71,7 +72,7 @@ fn measure_memory<T>(f: impl FnOnce() -> T) -> (T, usize) {
     (result, peak - baseline)
 }
 
-fn parse_project() -> (fic::parser::ast::System, Vec<PdProgram>) {
+fn parse_project() -> (fic::ast::System, Vec<PdProgram>) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
     let fis_path = dir.join("datadiode.fis");
     let fis_input = fs::read_to_string(&fis_path).unwrap();

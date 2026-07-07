@@ -43,7 +43,6 @@ use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
-use super::ast::{EntryBinding, Program};
 use super::event::EvtDecl;
 use super::infoflow::{security_label, SecurityLabel};
 use super::lexer::keyword;
@@ -53,6 +52,7 @@ use super::lexer::{
 use super::process::ProcessDecl;
 use super::statement::{var_decl, VarDecl};
 use super::types::{Address, Permission};
+use crate::ast::{EntryBinding, Program};
 use crate::error::Diagnostic;
 use crate::parser::{parse_evt_decl, parse_process};
 

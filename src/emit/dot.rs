@@ -13,7 +13,7 @@ use std::fmt::Write as FmtWrite;
 
 use anyhow::{Context, Result};
 
-use crate::parser::ast::{ChannelKind, Fiducia, MappingDecl};
+use crate::ast::{ChannelKind, Fiducia, MappingDecl};
 use crate::pass::layout::Layout;
 
 /// Write a Graphviz DOT representation of `fiducia` to `path`.

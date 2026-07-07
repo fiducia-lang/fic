@@ -31,8 +31,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::ast::{ChannelKind, System};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::parser::ast::{ChannelKind, System};
 use crate::pass::layout::Layout;
 
 /// Check WF2: the channel dependency graph must be acyclic.
@@ -46,7 +46,7 @@ use crate::pass::layout::Layout;
 ///
 /// ```
 /// use fic::parser::parse_system;
-/// use fic::parser::ast::Fiducia;
+/// use fic::ast::Fiducia;
 /// use fic::pass::layout::Layout;
 /// use fic::pass::welltyped::check_wf2;
 ///
@@ -67,7 +67,7 @@ use crate::pass::layout::Layout;
 ///
 /// ```
 /// use fic::parser::parse_system;
-/// use fic::parser::ast::Fiducia;
+/// use fic::ast::Fiducia;
 /// use fic::pass::layout::Layout;
 /// use fic::pass::welltyped::check_wf2;
 ///
@@ -226,7 +226,7 @@ fn dfs<'s>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::ast::Fiducia;
+    use crate::ast::Fiducia;
     use crate::parser::parse_system;
 
     fn wf2(src: &str) -> Result<(), Diagnostics> {

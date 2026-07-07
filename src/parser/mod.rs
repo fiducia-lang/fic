@@ -7,7 +7,6 @@
 //! # Module Organization
 //!
 //! - [`allocator`]: Virtual address and channel ID allocation
-//! - [`ast`]: Abstract Syntax Tree type definitions
 //! - [`channel`]: Channel declaration parser (`Chan`, `Sync Chan`, `Async Chan`)
 //! - [`expr`]: Expression language stubs
 //! - [`infoflow`]: Security label types for information flow control
@@ -34,7 +33,6 @@
 //! assert_eq!(program.imports.len(), 1);
 //! ```
 
-pub mod ast;
 pub mod lexer;
 
 pub mod expr;
@@ -50,10 +48,6 @@ pub mod program;
 pub mod system;
 
 pub use crate::error::{format_errors, Diagnostic, Diagnostics};
-pub use ast::{
-    ChannelBuffer, ChannelDecl, ChannelKind, Fiducia, Import, MappingDecl, MemoryRegionDecl,
-    PdProgram, Program, ProtectionDomainDecl, System, SystemDecl,
-};
 pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
 
 pub use expr::parse as parse_expr;

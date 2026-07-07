@@ -136,7 +136,7 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Pro
         let mut decl = seq! {
             ProcessDecl {
                 _: (ws, reserved(keyword::PROC), ws),
-                name: cut_err(process_name)
+                name: cut_err(upper_identifier)
                     .context(StrContext::Label("process name")),
                 _: ws,
                 params: param_list,
@@ -217,20 +217,12 @@ fn process_body<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<
     }
 }
 
-/// Parse an identifier whose first character is ASCII uppercase. Used
-/// for process names and for the body-boundary lookahead.
+/// Parse an identifier whose first character is ASCII uppercase:
+/// `UpperCamelCase`. Used both for process names in declaration position
+/// (`proc Name(...)`) and for process references (`Name(args)`).
 fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
     identifier
         .verify(|s: &&str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
-        .map(str::to_string)
-        .parse_next(input)
-}
-
-/// Parse a process name in declaration position: an `UpperCamelCase`
-/// identifier.
-fn process_name<'i>(input: &mut &'i str) -> PResult<String> {
-    identifier
-        .verify(|s: &str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
         .map(str::to_string)
         .parse_next(input)
 }

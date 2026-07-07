@@ -38,6 +38,7 @@ use crate::ast::{
 use crate::error::Diagnostic;
 
 use super::expr::parse as parse_expr;
+use super::recovery::parse_with_recovery;
 
 use winnow::ascii::dec_uint;
 
@@ -403,7 +404,6 @@ enum Item {
 /// assert!(result.is_err());
 /// ```
 pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
-    let mut remaining: &str = input;
     let mut sys = System {
         structs: Vec::new(),
         consts: Vec::new(),
@@ -413,62 +413,27 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         system: None,
         filename: String::new(),
     };
-    let mut errors = Vec::new();
 
-    let _ = ws(&mut remaining);
-
-    while !remaining.is_empty() {
-        let checkpoint = remaining;
-        match delimited(
-            ws,
-            alt((
-                data_decl(input).map(Item::Data),
-                memory_region_decl(input).map(Item::MemoryRegion),
-                protection_domain_decl(input).map(Item::ProtectionDomain),
-                channel_decl(input).map(Item::Channel),
-                system_decl(input).map(Item::System),
-            ))
-            .context(StrContext::Label("system item")),
-            ws,
-        )
-        .parse_next(&mut remaining)
-        {
-            Ok(Item::Data(DataDecl::Struct(s))) => sys.structs.push(s),
-            Ok(Item::Data(DataDecl::Const(c))) => sys.consts.push(c),
-            Ok(Item::MemoryRegion(mr)) => sys.memory_regions.push(mr),
-            Ok(Item::ProtectionDomain(pd)) => sys.protection_domains.push(pd),
-            Ok(Item::Channel(ch)) => sys.channels.push(ch),
-            Ok(Item::System(s)) => sys.system = Some(s),
-            Err(err) => {
-                let ctx_err = err.into_inner().expect("complete input");
-                let error_byte = input.len() - remaining.len();
-                let start_byte = input.len() - checkpoint.len();
-                let span_start = error_byte.max(start_byte);
-                let span_end = (span_start + 1).min(input.len());
-                errors.push(Diagnostic::new(
-                    ctx_err.to_string(),
-                    span_start..span_end,
-                    input.to_owned(),
-                ));
-                // Recovery: skip to next ';' from checkpoint
-                remaining = checkpoint;
-                match remaining.find(';') {
-                    Some(pos) => remaining = &remaining[pos + 1..],
-                    None => break,
-                }
-            }
-        }
-        let _ = ws(&mut remaining);
-    }
-
-    if !remaining.is_empty() && errors.is_empty() {
-        let offset = input.len() - remaining.len();
-        errors.push(Diagnostic::new(
-            "unexpected content after declarations".to_string(),
-            offset..offset + 1,
-            input.to_owned(),
-        ));
-    }
+    let errors = parse_with_recovery(
+        input,
+        "unexpected content after declarations",
+        alt((
+            data_decl(input).map(Item::Data),
+            memory_region_decl(input).map(Item::MemoryRegion),
+            protection_domain_decl(input).map(Item::ProtectionDomain),
+            channel_decl(input).map(Item::Channel),
+            system_decl(input).map(Item::System),
+        ))
+        .context(StrContext::Label("system item")),
+        |item, _errors| match item {
+            Item::Data(DataDecl::Struct(s)) => sys.structs.push(s),
+            Item::Data(DataDecl::Const(c)) => sys.consts.push(c),
+            Item::MemoryRegion(mr) => sys.memory_regions.push(mr),
+            Item::ProtectionDomain(pd) => sys.protection_domains.push(pd),
+            Item::Channel(ch) => sys.channels.push(ch),
+            Item::System(s) => sys.system = Some(s),
+        },
+    );
 
     if errors.is_empty() {
         Ok(sys)

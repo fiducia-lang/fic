@@ -185,7 +185,7 @@ jobs:
               timing = {}
               # Median time from criterion's [low median high] line.
               for m in re.finditer(
-                  r'checkpoint: (\w+) \(datadiode\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]s)',
+                  r'checkpoint: (\w+) \(datadiode\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]?s)',
                   text,
               ):
                   timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"

@@ -91,18 +91,15 @@ pub fn materialize<'s>(
         );
     }
 
-    if errors.is_empty() {
-        Ok(VaddrLayout {
+    Diagnostics::finish(
+        errors,
+        VaddrLayout {
             pd_names,
             pd_index,
             channels,
             mapping_vaddrs,
-        })
-    } else {
-        let mut diags = Diagnostics(errors);
-        diags.resolve_sources();
-        Err(diags)
-    }
+        },
+    )
 }
 
 /// Resolve vaddrs for one PD's mappings: allocate missing ones and detect

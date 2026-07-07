@@ -151,13 +151,7 @@ pub(crate) fn allocate_channel_and_irq_ids(
         }
     }
 
-    if errors.is_empty() {
-        Ok((channel_ids, irq_ids))
-    } else {
-        let mut diags = Diagnostics(errors);
-        diags.resolve_sources();
-        Err(diags)
-    }
+    Diagnostics::finish(errors, (channel_ids, irq_ids))
 }
 
 /// Lower a parsed [`System`] AST to the [`SDF`] IR, using vaddrs already

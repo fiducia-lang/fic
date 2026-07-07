@@ -216,6 +216,9 @@ fn check_program_structs(
     consts: &HashMap<String, ConstValue>,
     errors: &mut Vec<Diagnostic>,
 ) -> HashMap<String, u64> {
+    if pd.program.structs.is_empty() {
+        return HashMap::new();
+    }
     let src = &pd.program.filename;
 
     // ── Local registry: shadowing + duplicate detection ──────────────────────

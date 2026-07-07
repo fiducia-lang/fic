@@ -1,9 +1,10 @@
 //! Name resolution pass — checks that every identifier reference names
 //! something declared, and that declarations within a scope are unambiguous.
 //!
-//! This pass runs after parsing and before layout/typecheck. It is the single
-//! home for name-resolution concerns; `pass::layout` then computes values
-//! (ids, vaddrs) for the names resolved here, assuming references are valid.
+//! This pass runs after parsing and before materialize/typecheck. It is the
+//! single home for name-resolution concerns; the [`SymbolTable`] it returns
+//! is `pass::materialize`'s input, so materialize never has to re-derive the
+//! memory-region declaration index resolve already built.
 //!
 //! # Checks performed
 //!
@@ -20,6 +21,11 @@
 //!   guarantees setvar symbol uniqueness too.
 //! - **Memory region exclusivity**: a region backing a channel buffer may
 //!   only be used by that channel, never by an explicit `Mapping`.
+//! - **Explicit vaddr alignment**: a user-given `vaddr` must align to its
+//!   region's page size. This is a pure fact about values already in the
+//!   AST — no allocator, no ordering dependency — so it runs here,
+//!   unconditionally for every target, rather than inside
+//!   `pass::materialize` (which only some emit targets used to call).
 //!
 //! # Future checks (TODO)
 //!
@@ -37,26 +43,51 @@ use crate::error::{Diagnostic, Diagnostics};
 
 /// A claim staked on a memory region, tracked so [`check_mr_exclusivity`] can
 /// tell channel-buffer claims from explicit-mapping claims apart.
-enum MrClaim<'s> {
+#[derive(Debug)]
+pub enum MrClaim<'s> {
     /// The region backs an async channel's `via buf`, mapped into both of the
     /// channel's endpoints.
     ChannelBuffer {
+        /// The channel declaration claiming the region.
         decl: &'s ChannelDecl,
+        /// Source file the claim comes from, for diagnostics.
         filename: &'s str,
     },
     /// The region is named by an explicit `Mapping` in a PD program.
     Mapping {
+        /// Name of the PD making the claim.
         pd: &'s str,
+        /// The mapping declaration claiming the region.
         decl: &'s MappingDecl,
+        /// Source file the claim comes from, for diagnostics.
         filename: &'s str,
     },
+}
+
+/// Declaration index built by [`resolve`], consumed by
+/// [`pass::materialize`](crate::pass::materialize) so it doesn't have to
+/// re-derive a memory-region lookup from scratch.
+///
+/// Borrows from the `System`/`[PdProgram]` `resolve` was called with, so —
+/// like [`materialize`](crate::pass::materialize::materialize)'s own
+/// output — it must be used in the same scope it was computed in.
+#[derive(Debug)]
+pub struct SymbolTable<'s> {
+    /// Memory region name -> declaration.
+    pub mrs: HashMap<&'s str, &'s MemoryRegionDecl>,
+    /// Memory region name -> every channel-buffer/mapping claim on it.
+    pub mr_claims: HashMap<&'s str, Vec<MrClaim<'s>>>,
 }
 
 /// Run the name resolution pass over a system description and its PD programs.
 ///
 /// Returns `Err` if any reference is undeclared or any clash is detected;
-/// the diagnostics point back to the offending source locations.
-pub fn resolve(system: &System, programs: &[PdProgram]) -> Result<(), Diagnostics> {
+/// the diagnostics point back to the offending source locations. On success,
+/// returns the [`SymbolTable`] built along the way.
+pub fn resolve<'s>(
+    system: &'s System,
+    programs: &'s [PdProgram],
+) -> Result<SymbolTable<'s>, Diagnostics> {
     let mut errors = Vec::new();
 
     let pd_names: HashSet<&str> = system
@@ -83,7 +114,7 @@ pub fn resolve(system: &System, programs: &[PdProgram]) -> Result<(), Diagnostic
     check_mr_exclusivity(&mr_claims, &mut errors);
 
     if errors.is_empty() {
-        Ok(())
+        Ok(SymbolTable { mrs, mr_claims })
     } else {
         let mut diags = Diagnostics(errors);
         diags.resolve_sources();
@@ -190,7 +221,7 @@ fn resolve_pd<'s>(
         }
 
         // ── Mapping memory region references ─────────────────────────────
-        if !mrs.contains_key(mapping.mem_region.as_str()) {
+        let Some(&mr) = mrs.get(mapping.mem_region.as_str()) else {
             errors.push(Diagnostic::at(
                 format!(
                     "mapping '{}' in PD '{}': memory region '{}' is not declared",
@@ -200,6 +231,23 @@ fn resolve_pd<'s>(
                 src.clone(),
             ));
             continue;
+        };
+
+        // ── Explicit vaddr alignment ──────────────────────────────────────
+        // Bounds/overlap checking still belongs to `pass::materialize`
+        // (needs the allocator to know what else claimed the address
+        // space); alignment is a standalone fact about this one value.
+        if let Some(vaddr) = mapping.vaddr {
+            if !vaddr.is_aligned(mr.page_size) {
+                errors.push(Diagnostic::at(
+                    format!(
+                        "mapping '{}' in PD '{}': vaddr {} is not aligned to page size {}",
+                        mapping.name, pd.pd_name, vaddr, mr.page_size
+                    ),
+                    mapping.vaddr_offset..mapping.vaddr_offset + format!("{vaddr}").len(),
+                    src.clone(),
+                ));
+            }
         }
 
         mr_claims
@@ -383,5 +431,31 @@ Chan ch = pd1 --> pd2 via mr;
             .0
             .iter()
             .any(|d| d.to_string().contains("cannot also be explicitly mapped")));
+    }
+
+    // --- Explicit vaddr alignment (moved from pass::materialize — #233) ---
+
+    #[test]
+    fn rejects_misaligned_explicit_vaddr() {
+        let system = sys("MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);");
+        let pds = [pd("Mapping m(buf, 0x1001, \"rw\");", "pd1")];
+        let err = resolve(&system, &pds).unwrap_err();
+        assert!(err.0.iter().any(|d| d.to_string().contains("not aligned")));
+    }
+
+    #[test]
+    fn accepts_aligned_explicit_vaddr() {
+        let system = sys("MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);");
+        let pds = [pd("Mapping m(buf, 0x1000, \"rw\");", "pd1")];
+        assert!(resolve(&system, &pds).is_ok());
+    }
+
+    #[test]
+    fn resolve_returns_symbol_table_with_mr_and_claims() {
+        let system = sys("MemoryRegion mr(0x1000);");
+        let pds = [pd(r#"Mapping m(mr, "rw");"#, "pd1")];
+        let symtab = resolve(&system, &pds).unwrap();
+        assert!(symtab.mrs.contains_key("mr"));
+        assert_eq!(symtab.mr_claims.get("mr").map(Vec::len), Some(1));
     }
 }

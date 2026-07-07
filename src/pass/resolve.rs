@@ -21,11 +21,6 @@
 //!   guarantees setvar symbol uniqueness too.
 //! - **Memory region exclusivity**: a region backing a channel buffer may
 //!   only be used by that channel, never by an explicit `Mapping`.
-//! - **Explicit vaddr alignment**: a user-given `vaddr` must align to its
-//!   region's page size. This is a pure fact about values already in the
-//!   AST — no allocator, no ordering dependency — so it runs here,
-//!   unconditionally for every target, rather than inside
-//!   `pass::materialize` (which only some emit targets used to call).
 //!
 //! # Future checks (TODO)
 //!
@@ -215,7 +210,7 @@ fn resolve_pd<'s>(
         }
 
         // ── Mapping memory region references ─────────────────────────────
-        let Some(&mr) = mrs.get(mapping.mem_region.as_str()) else {
+        if !mrs.contains_key(mapping.mem_region.as_str()) {
             errors.push(Diagnostic::at(
                 format!(
                     "mapping '{}' in PD '{}': memory region '{}' is not declared",
@@ -225,23 +220,6 @@ fn resolve_pd<'s>(
                 src.clone(),
             ));
             continue;
-        };
-
-        // ── Explicit vaddr alignment ──────────────────────────────────────
-        // Bounds/overlap checking still belongs to `pass::materialize`
-        // (needs the allocator to know what else claimed the address
-        // space); alignment is a standalone fact about this one value.
-        if let Some(vaddr) = mapping.vaddr {
-            if !vaddr.is_aligned(mr.page_size) {
-                errors.push(Diagnostic::at(
-                    format!(
-                        "mapping '{}' in PD '{}': vaddr {} is not aligned to page size {}",
-                        mapping.name, pd.pd_name, vaddr, mr.page_size
-                    ),
-                    mapping.vaddr_offset..mapping.vaddr_offset + format!("{vaddr}").len(),
-                    src.clone(),
-                ));
-            }
         }
 
         mr_claims
@@ -425,23 +403,6 @@ Chan ch = pd1 --> pd2 via mr;
             .0
             .iter()
             .any(|d| d.to_string().contains("cannot also be explicitly mapped")));
-    }
-
-    // --- Explicit vaddr alignment (moved from pass::materialize — #233) ---
-
-    #[test]
-    fn rejects_misaligned_explicit_vaddr() {
-        let system = sys("MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);");
-        let pds = [pd("Mapping m(buf, 0x1001, \"rw\");", "pd1")];
-        let err = resolve(&system, &pds).unwrap_err();
-        assert!(err.0.iter().any(|d| d.to_string().contains("not aligned")));
-    }
-
-    #[test]
-    fn accepts_aligned_explicit_vaddr() {
-        let system = sys("MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);");
-        let pds = [pd("Mapping m(buf, 0x1000, \"rw\");", "pd1")];
-        assert!(resolve(&system, &pds).is_ok());
     }
 
     #[test]

@@ -1,7 +1,13 @@
-//! Parser for the Fiducia type grammar.
+//! Parser for the Fiducia type grammar and information flow security labels.
 //!
 //! See [`crate::ast::types`] for the type system's AST node documentation
-//! (primitives, page sizes, permissions, addresses).
+//! (primitives, page sizes, permissions, addresses) and
+//! [`crate::ast::infoflow`] for the `SecurityLabel` type documentation.
+//!
+//! ```text
+//! High MemoryRegion secret(0x1000);   // confidential
+//! MemoryRegion public(0x1000);        // Low by default
+//! ```
 
 use winnow::ascii::dec_uint;
 use winnow::combinator::{alt, delimited, opt};
@@ -9,7 +15,16 @@ use winnow::error::StrContext;
 use winnow::Parser;
 
 use super::lexer::{identifier, keyword, reserved, ws, PResult};
-use crate::ast::{ArraySize, PrimitiveType, Type};
+use crate::ast::{ArraySize, PrimitiveType, SecurityLabel, Type};
+
+/// Parse a security label keyword (`High` or `Low`).
+pub fn security_label<'i>(input: &mut &'i str) -> PResult<SecurityLabel> {
+    alt((
+        reserved(keyword::HIGH).value(SecurityLabel::High),
+        reserved(keyword::LOW).value(SecurityLabel::Low),
+    ))
+    .parse_next(input)
+}
 
 /// Parse a single typed identifier in `ident: Type` form.
 ///

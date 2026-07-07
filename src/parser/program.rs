@@ -41,12 +41,12 @@ use winnow::combinator::{alt, cut_err, delimited, opt, preceded, seq};
 use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
-use super::infoflow::security_label;
 use super::lexer::keyword;
 use super::lexer::{
     bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
 };
 use super::statement::var_decl;
+use super::types::security_label;
 use crate::ast::{
     Address, EntryBinding, EvtDecl, Import, MappingDecl, Permission, ProcessDecl, Program, VarDecl,
 };

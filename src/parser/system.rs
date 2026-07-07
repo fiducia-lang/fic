@@ -38,12 +38,11 @@ use crate::ast::{
 use crate::error::Diagnostic;
 
 use super::expr::parse as parse_expr;
-use super::infoflow::security_label;
 
 use winnow::ascii::dec_uint;
 
 use super::lexer::{hex, identifier, keyword, offset_of, reserved, symbol, ws, PResult};
-use super::types::parse as parse_type;
+use super::types::{parse as parse_type, security_label};
 
 // ============================================================================
 // Declaration Parsers — Memory Region / Protection Domain / System

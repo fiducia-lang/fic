@@ -59,6 +59,39 @@ const RING_BYTES: int = 64 * sizeof(Packet);
 - The folded value must match the declared type (`bool` constants take
   boolean values; integer-family types take integers).
 
+## Program-local structs
+
+A `.fi` program may declare structs of its own, with the same grammar and
+rules as system structs. These are **PD-internal types** — device-ring
+descriptors, driver bookkeeping — that never cross a channel:
+
+```text
+// eth_outer.fi
+struct Rbd {
+    data_length: uint16;
+    flags:       uint16;
+    addr:        uint32;
+}
+
+ring: Rbd;
+```
+
+Scoping:
+
+- A local struct is visible **only within its own program** — other PDs
+  and the `.fis` cannot reference it. Channel buffer payload types must
+  be system structs.
+- A local struct may contain system structs in its fields; the reverse
+  is impossible.
+- A local struct may **not** reuse the name of a system struct
+  (shadowing is an error), so every type name means one thing across
+  the project.
+- Array lengths in local fields may reference system constants.
+
+The C backend emits each PD's local structs into a per-PD header,
+`<pd>_types.h` (e.g. `eth_outer_types.h`), included by the PD's
+generated unit and importable by that PD's hand-written driver code.
+
 ## Global state
 
 The data layer declares *types and constants*, not mutable state. In

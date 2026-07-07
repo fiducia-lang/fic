@@ -138,13 +138,18 @@
 
             # All tests — unit + integration + doc.
             # Requires MICROKIT_SDK (for lower::tests and the integration
-            # suite). `test_emit_img` is `#[ignore]`d because it shells
-            # out to the AArch64 cross-compiler via GCC/LD env vars.
+            # suite). `test_emit_img` shells out to the AArch64
+            # cross-compiler via the GCC/LD env vars — the cross cc and
+            # bintools are already in nativeBuildInputs, so bare names
+            # resolve on PATH (same rebranding benchmark.yml does with
+            # the dev shell's $CC). The test skips itself if unset.
             tests = craneLib.cargoTest (
               commonArgs
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 MICROKIT_SDK = mkSdk pkgs;
+                GCC = "aarch64-none-elf-gcc";
+                LD = "aarch64-none-elf-ld";
               }
             );
           };

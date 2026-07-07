@@ -84,11 +84,27 @@ jobs:
           cp /tmp/benchmark_pr.rs benches/benchmark.rs
           # Capture main's criterion output so we can extract main-side
           # times and peak-heap numbers for the side-by-side comparison.
+          #
+          # This overlay can legitimately fail to build: a PR that renames
+          # or moves a module the bench file imports (e.g. relocating
+          # `fic::ast`) produces a bench file main's own source can't
+          # satisfy. Without `pipefail`, that failure would otherwise be
+          # swallowed by `tee` and only surface later as an opaque
+          # criterion panic ("Baseline 'main' must exist") in the next
+          # step — capture the real exit code here instead and skip the
+          # baseline comparison rather than crash the job.
+          set +e
           nix develop --command bash -c '
             export GCC="$CC"
             export CC_x86_64_unknown_linux_gnu=cc
             cargo bench --bench benchmark -- --save-baseline main
           ' 2>&1 | tee bench_main.txt
+          BASELINE_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$BASELINE_STATUS" -ne 0 ]; then
+            echo "::warning::main baseline build/run failed (bench file likely incompatible with main's current API) — skipping baseline comparison for this run"
+          fi
+          echo "BASELINE_OK=$([ "$BASELINE_STATUS" -eq 0 ] && echo true || echo false)" >> "$GITHUB_ENV"
           # Preserve the criterion baseline before cargo clean wipes target/.
           cp -r target/criterion /tmp/criterion-baseline 2>/dev/null || true
           # Clean-release build time on main, for the side-by-side build
@@ -109,11 +125,23 @@ jobs:
 
       - name: Benchmark PR branch
         run: |
-          nix develop --command bash -c '
-            export GCC="$CC"
-            export CC_x86_64_unknown_linux_gnu=cc
-            cargo bench --bench benchmark -- --baseline main
-          ' 2>&1 | tee bench_output.txt
+          # Only pass --baseline when "Save main baseline" actually saved
+          # one — criterion hard-panics ("Baseline 'main' must exist
+          # before comparison is allowed") if it's missing.
+          if [ "${BASELINE_OK:-false}" = "true" ]; then
+            nix develop --command bash -c '
+              export GCC="$CC"
+              export CC_x86_64_unknown_linux_gnu=cc
+              cargo bench --bench benchmark -- --baseline main
+            ' 2>&1 | tee bench_output.txt
+          else
+            echo "::notice::no main baseline available — reporting PR-only numbers, no comparison"
+            nix develop --command bash -c '
+              export GCC="$CC"
+              export CC_x86_64_unknown_linux_gnu=cc
+              cargo bench --bench benchmark
+            ' 2>&1 | tee bench_output.txt
+          fi
 
       - name: Measure clean build time
         run: |
@@ -196,10 +224,13 @@ jobs:
               return f"{pct:+.2f}%"
 
           rows = [
-              ("parse",     "rawast"),
-              ("validate",  "ast"),
+              ("parse",     "parse"),
+              ("resolve",   "resolve"),
               ("typecheck", "typecheck"),
-              ("image",     "img"),
+              ("emit_sdf",  "emit_sdf"),
+              ("emit_dot",  "emit_dot"),
+              ("emit_xta",  "emit_xta"),
+              ("gen_img",   "gen_img"),
           ]
 
           run_url = os.environ.get("RUN_URL", "")

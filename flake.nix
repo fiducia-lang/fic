@@ -147,17 +147,25 @@
             # All tests — unit + integration + doc.
             # Requires MICROKIT_SDK (for lower::tests and the integration
             # suite). `test_emit_img` shells out to the AArch64
-            # cross-compiler via the GCC/LD env vars — the cross cc and
-            # bintools are already in nativeBuildInputs, so bare names
-            # resolve on PATH (same rebranding benchmark.yml does with
-            # the dev shell's $CC). The test skips itself if unset.
+            # cross-compiler via the GCC/LD env vars. Hardcoded to the
+            # cross package's absolute store paths rather than bare names:
+            # a bare `LD` collides with the name nixpkgs' own cc-wrapper
+            # setup hooks manage internally, and this derivation also
+            # needs a *native* toolchain to build the Rust test binaries —
+            # whichever cc-wrapper's hook runs last silently overwrites the
+            # derivation's `LD` with the host's own binutils, so the
+            # linker actually invoked at test time was the generic host
+            # `ld.bfd`, not the AArch64 cross linker (surfaced as "ld.bfd:
+            # ...: Relocations in generic ELF (EM: 183)"). Absolute paths
+            # bypass PATH lookup and the hook override entirely. The test
+            # skips itself if unset.
             tests = craneLib.cargoTest (
               commonArgs
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 MICROKIT_SDK = mkSdk pkgs;
-                GCC = "aarch64-none-elf-gcc";
-                LD = "aarch64-none-elf-ld";
+                GCC = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc}/bin/aarch64-none-elf-gcc";
+                LD = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld";
               }
             );
           };

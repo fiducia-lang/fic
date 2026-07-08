@@ -439,7 +439,9 @@ jobs:
               header = "| " + " | ".join(cols) + " |\n" + "|" + "---|" * len(cols) + "\n"
               intro = (
                   "# fic metrics history\n\n"
-                  "One row per released version, recorded automatically by "
+                  "One row per released minor series (x.y) — a patch release "
+                  "(x.y.z, z > 0) updates that series' row in place rather "
+                  "than adding a new one — recorded automatically by "
                   "`.github/workflows/benchmark.yml` (record mode) right after "
                   "each version-bump tag push. Timings are "
                   "`qemu_virt_aarch64`/debug on the `datadiode` fixture, on "
@@ -452,14 +454,36 @@ jobs:
               with open(out_path, "w") as f:
                   f.write(intro + header)
 
+          version = os.environ["VERSION"]
+          series = ".".join(version.split(".")[:2])
           times = " | ".join(timing.get(c, "—") for c in CHECKPOINTS)
           heaps = " | ".join(heap.get(c, "—") for c in CHECKPOINTS)
           row = (
-              f"| v{os.environ['VERSION']} | {date.today().isoformat()} | "
+              f"| v{version} | {date.today().isoformat()} | "
               f"{os.environ['BUILD_SECS']} | {os.environ['SLOC']} | {times} | {heaps} |\n"
           )
-          with open(out_path, "a") as f:
-              f.write(row)
+
+          with open(out_path) as f:
+              lines = f.readlines()
+
+          # A patch release (v2.5.2 after v2.5.1) replaces its series' row
+          # in place; a new minor/major series appends. Only the table's
+          # last data row is ever a candidate — METRICS.md has one row per
+          # series in chronological order, so an older row can't share a
+          # series with a version being recorded now.
+          row_re = re.compile(r"^\|\s*v(\d+\.\d+)\.\d+\s*\|")
+          last_idx = next(
+              (i for i in range(len(lines) - 1, -1, -1) if lines[i].startswith("|")),
+              None,
+          )
+          m = row_re.match(lines[last_idx]) if last_idx is not None else None
+          if m and m.group(1) == series:
+              lines[last_idx] = row
+              with open(out_path, "w") as f:
+                  f.writelines(lines)
+          else:
+              with open(out_path, "a") as f:
+                  f.write(row)
           PYEOF
           python3 /tmp/record_metrics.py
           git config user.name "github-actions[bot]"

@@ -66,6 +66,12 @@
           # used by the echo-server playground.
           xmlFileFilter = path: _type: builtins.match ".*\\.xml$" path != null;
           qFileFilter = path: _type: builtins.match ".*\\.q$" path != null;
+          # Hand-written C driver sources paired with a PD's `.h` import
+          # (e.g. eth.h/eth.c under tests/datadiode) — needed by
+          # `--emit=img`/`test_emit_img`, which cross-compiles and links
+          # them alongside the generated unit.
+          cFileFilter = path: _type: builtins.match ".*\\.c$" path != null;
+          hFileFilter = path: _type: builtins.match ".*\\.h$" path != null;
 
           fiduciaOrCargo =
             path: type:
@@ -73,6 +79,8 @@
             || (fisFileFilter path type)
             || (xmlFileFilter path type)
             || (qFileFilter path type)
+            || (cFileFilter path type)
+            || (hFileFilter path type)
             || (craneLib.filterCargoSources path type);
         in
         {

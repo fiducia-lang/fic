@@ -13,7 +13,7 @@ codegen-evaluation story (PLDI scoping).
 | source | `tests/datadiode` (.fis/.fi + narrow drivers) | `$DATADIODE_BASELINE` (default `~/Development/data-diode`) |
 | build | `fic … --board qemu_virt_aarch64 --build-profile debug` | `make build` |
 | entry points / dispatch | generated per-PD state machines | hand-written `init()`/`notified()` |
-| traffic | 10 seeded packets (same LCG + thresholds as baseline; fixed seed) | 10 seeded packets (seed perturbed by a link address) |
+| traffic | real frames from the host over two virtio-net dgram netdevs (`host/inject.py`) | 10 seeded packets from an in-guest simulate PD |
 
 ## Run
 
@@ -25,31 +25,33 @@ codegen-evaluation story (PLDI scoping).
 RUN_SECS=20 DATADIODE_BASELINE=/path ./experiments/datadiode/run.sh
 ```
 
-`run.sh` builds both images (timed), runs each in headless QEMU for
-`RUN_SECS`, and `analyze.py` parses both serial-log dialects into
-normalized events, checks the conformance invariants (exiting non-zero
-on any violation), and writes the report. A sample from a real run is
-committed as [`sample-report.md`](sample-report.md).
+`run.sh` builds both images (timed), runs the baseline headless (it
+self-generates traffic) and the fic image with two virtio-net dgram
+netdevs driven by `host/inject.py`, then `analyze.py` parses both
+serial-log dialects, folds in the host-observed forwarding result,
+checks the conformance invariants (exiting non-zero on any violation),
+and writes the report. A sample from a real run is committed as
+[`sample-report.md`](sample-report.md).
 
 ## Dimensions & metrics
 
-- **Execution conformance** — per side: every FORWARD injection is
-  staged, crosses the diode exactly once (pass+drop accounting), is
-  delivered inner-side in order with length preserved; PING/DATA
-  injections match outer-side transmissions; and the diode invariant —
-  no inner→outer flow — holds. Cross-side: the class-mix table.
-- **Performance** — fic per-FORWARD inject→deliver latency with
-  per-stage deltas (inject→forward→pass→deliver) from `cntpct_el0`
-  timestamps; baseline inner-side send spacing; clean build times.
+- **Execution conformance** — fic: black-box from the host (foreign
+  frames injected on the outer NIC arrive on the inner NIC; an
+  inner-side injection never reaches the outer NIC), cross-checked
+  against the serial pipeline log (forward → pass → deliver, length
+  preserved, every pass one-way). baseline: its own log invariants.
+- **Performance** — fic per-frame diode traversal (forward→deliver, with
+  pass/deliver deltas) from `cntpct_el0` timestamps; baseline inner-side
+  send spacing; clean build times.
 - **Code size** — SLOC (blank/comment-stripped) split into
   hand-authored (fic: model + drivers; baseline: C + `.system`) vs
   generated; per-PD ELF text/data/bss; image bytes.
 
 ## Caveats
 
-- Seeds differ (the baseline derives its PRNG seed from a link address,
-  which is not reproducible across builds), so runs are not
-  trace-identical; conformance is per-side invariants + mix comparison.
+- The fic side sees deterministic host traffic (virtio); the baseline
+  self-generates from a seeded PRNG. The two are compared by per-side
+  invariants, not trace-identically.
 - QEMU timing is indicative only.
 - The baseline logs no inject-side timestamps, so end-to-end latency is
   measured on the fic side only.

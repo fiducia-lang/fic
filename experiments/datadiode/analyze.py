@@ -123,53 +123,49 @@ def check(failures, ok, msg):
     return line
 
 
-def conformance_fic(ev, failures):
-    fwd, ping, data = klass(ev, "FORWARD"), klass(ev, "PING"), klass(ev, "DATA")
+def conformance_fic(ev, host_log, failures):
+    """Traffic is host-driven now (no in-guest simulator), so forwarding
+    conformance is observed from the host (inject.py) and cross-checked
+    against the serial pipeline log (forward → pass → deliver)."""
     forwards, passes = kinds(ev, "forward"), kinds(ev, "pass")
     drops, delivers = kinds(ev, "drop"), kinds(ev, "deliver")
-    inner_sent = [e for e in kinds(ev, "sent") if e[1] == "eth_inner"]
-    outer_sent = [e for e in kinds(ev, "sent") if e[1] == "eth_outer"]
 
-    lines = ["### fic-generated"]
+    lines = ["### fic-generated (virtio, host-driven)"]
+    # Serial-log pipeline invariants.
     lines.append(
         check(
             failures,
-            len(forwards) == len(fwd),
-            f"every FORWARD staged into o2d ({len(forwards)}/{len(fwd)})",
+            len(passes) + len(drops) == len(forwards) and len(forwards) > 0,
+            f"every staged forward crossed the diode: pass+drop = forward "
+            f"({len(passes)}+{len(drops)}/{len(forwards)})",
         )
     )
     lines.append(
         check(
             failures,
-            len(passes) + len(drops) == len(forwards),
-            f"diode pass+drop accounts for every forward ({len(passes)}+{len(drops)}/{len(forwards)})",
+            len(delivers) == len(passes),
+            f"every diode pass delivered inner-side ({len(passes)}/{len(delivers)})",
         )
     )
-    lines.append(
-        check(
-            failures,
-            len(delivers) == len(passes) == len(inner_sent),
-            f"every pass delivered and transmitted inner-side ({len(passes)}/{len(delivers)}/{len(inner_sent)})",
-        )
-    )
-    length_ok = all(
-        f[2] == p[2] == d[2] for f, p, d in zip(forwards, passes, delivers)
-    )
+    length_ok = all(f[2] == p[2] == d[2] for f, p, d in zip(forwards, passes, delivers))
     lines.append(
         check(failures, length_ok, "length preserved forward → pass → deliver (per frame, in order)")
     )
+    reverse = [e for e in passes if e[1] != "o2d->d2i"]
+    lines.append(
+        check(failures, not reverse, "diode invariant (log): every pass flows o2d → d2i")
+    )
+    # Host-observed, black-box.
+    host = host_log or ""
     lines.append(
         check(
             failures,
-            len(outer_sent) == len(ping) + len(data),
-            f"outer transmissions = PING replies + DATA sends ({len(outer_sent)}/{len(ping)}+{len(data)})",
+            "RESULT: PASS" in host,
+            "host-observed: forwarded frames arrive inner-side, no inner→outer leak "
+            f"({'PASS' if 'RESULT: PASS' in host else 'see fic-host.log'})",
         )
     )
-    reverse = [e for e in passes if e[1] != "o2d->d2i"]
-    lines.append(
-        check(failures, not reverse, "diode invariant: every pass flows o2d → d2i, none reverse")
-    )
-    return lines, {"FORWARD": len(fwd), "PING": len(ping), "DATA": len(data)}
+    return lines, {"forward": len(forwards), "pass": len(passes), "deliver": len(delivers)}
 
 
 def conformance_baseline(ev, failures):
@@ -211,21 +207,22 @@ def us(ticks):
 
 
 def perf_fic(ev):
-    fwd_injects = [e for e in ev if e[0] == "inject" and e[1] == "FORWARD"]
+    """Traffic is external now, so the measurable span is the diode
+    traversal forward → pass → deliver (all serial-log timestamps)."""
     forwards, passes, delivers = kinds(ev, "forward"), kinds(ev, "pass"), kinds(ev, "deliver")
     rows = []
-    for i, (inj, f, p, d) in enumerate(zip(fwd_injects, forwards, passes, delivers), 1):
+    for i, (f, p, d) in enumerate(zip(forwards, passes, delivers), 1):
         rows.append(
-            f"| {i} | {d[3] - inj[3]} ({us(d[3] - inj[3]):.0f} µs) "
-            f"| {f[3] - inj[3]} | {p[3] - f[3]} | {d[3] - p[3]} |"
+            f"| {i} | {d[3] - f[3]} ({us(d[3] - f[3]):.0f} µs) "
+            f"| {p[3] - f[3]} | {d[3] - p[3]} |"
         )
-    lat = [d[3] - i[3] for i, d in zip(fwd_injects, delivers)]
+    lat = [d[3] - f[3] for f, d in zip(forwards, delivers)]
     summary = ""
     if lat:
         summary = (
-            f"end-to-end inject→deliver: min {us(min(lat)):.0f} µs, "
+            f"diode traversal forward→deliver: min {us(min(lat)):.0f} µs, "
             f"median {us(sorted(lat)[len(lat) // 2]):.0f} µs, max {us(max(lat)):.0f} µs "
-            f"over {len(lat)} FORWARD frames"
+            f"over {len(lat)} forwarded frames"
         )
     return rows, summary
 
@@ -300,6 +297,7 @@ def main():
     ap.add_argument("--fic-root", type=Path, required=True)
     ap.add_argument("--baseline", type=Path, required=True)
     ap.add_argument("--fic-log", type=Path, required=True)
+    ap.add_argument("--fic-host-log", type=Path)
     ap.add_argument("--baseline-log", type=Path, required=True)
     ap.add_argument("--fic-build-ms", type=int, required=True)
     ap.add_argument("--baseline-build-ms", type=int, required=True)
@@ -308,9 +306,10 @@ def main():
 
     fic_ev = parse_fic(a.fic_log.read_text(errors="replace"))
     base_ev = parse_baseline(a.baseline_log.read_text(errors="replace"))
+    host_log = a.fic_host_log.read_text(errors="replace") if a.fic_host_log else ""
 
     failures = []
-    fic_conf, fic_mix = conformance_fic(fic_ev, failures)
+    fic_conf, fic_mix = conformance_fic(fic_ev, host_log, failures)
     base_conf, base_mix = conformance_baseline(base_ev, failures)
     fic_rows, fic_summary = perf_fic(fic_ev)
     base_perf = perf_baseline(base_ev)
@@ -330,7 +329,7 @@ def main():
     size_tool = find_size_tool()
     fic_elfs = elf_sizes(
         size_tool,
-        [fic_dir / "build" / f"{pd}.elf" for pd in ("eth_outer", "dd", "eth_inner", "simulate")],
+        [fic_dir / "build" / f"{pd}.elf" for pd in ("eth_outer", "dd", "eth_inner")],
     )
     base_elfs = elf_sizes(
         size_tool,
@@ -349,13 +348,15 @@ def main():
     r.append("# datadiode: fic-generated vs hand-written baseline")
     r.append(f"\n_Generated {date.today()} by experiments/datadiode/run.sh._\n")
     r.append("## Conformance\n")
-    r.append(f"Traffic mix (10 seeded injections each; independent seeds): "
-             f"fic {fic_mix} · baseline {base_mix}\n")
+    r.append(
+        f"fic: host-driven, {fic_mix['forward']} frames forwarded across the "
+        f"diode this run. baseline: self-generated, {base_mix} class mix.\n"
+    )
     r += fic_conf + [""] + base_conf
     r.append("\n## Performance (QEMU, indicative)\n")
-    r.append("fic per-FORWARD latency (cntpct ticks; stage deltas in ticks):\n")
-    r.append("| # | inject→deliver | →forward | →pass | →deliver |")
-    r.append("|---|---|---|---|---|")
+    r.append("fic per-frame diode traversal (cntpct ticks; stage deltas in ticks):\n")
+    r.append("| # | forward→deliver | →pass | →deliver |")
+    r.append("|---|---|---|---|")
     r += fic_rows
     r.append(f"\n{fic_summary}\n")
     r.append(f"baseline: {base_perf}\n")
@@ -388,18 +389,18 @@ def main():
              "*plus* the model front-end and C generation (sub-millisecond in "
              "release — see the criterion benches). The remaining gap is "
              "compilation fan-out, not the fic compiler: fic compiles each "
-             "driver TU once per importing PD and links one ELF per PD "
-             "(17 compiles + 4 links here), while make shares objects and "
-             "reuses `eth.elf` for both eth PDs (5 compiles + 3 links). "
-             "Per-invocation gcc/ld cost is the same on both sides; object "
-             "sharing in fic's compile step would close most of the gap.\n")
+             "driver TU once per importing PD and links one ELF per PD, while "
+             "`make` shares objects and reuses `eth.elf` for both eth PDs. "
+             "Per-invocation gcc/ld cost is the same on both sides; opt-in "
+             "object sharing (#247) would close most of the gap.\n")
     r.append("## Caveats\n")
-    r.append("- Seeds differ (the baseline perturbs its PRNG seed with a link "
-             "address), so conformance is per-side invariants plus the mix "
-             "table — not trace-identical runs.")
+    r.append("- The fic side is driven by real host traffic over virtio "
+             "(deterministic); the baseline self-generates from a seeded PRNG, "
+             "so the two runs are compared by per-side invariants, not "
+             "trace-identically.")
     r.append("- QEMU timing is indicative, not hardware-representative.")
-    r.append("- The baseline logs no inject-side timestamps; end-to-end latency "
-             "is fic-only.")
+    r.append("- The baseline logs no inject-side timestamps; the comparable "
+             "span is fic's forward→deliver diode traversal.")
 
     a.out.write_text("\n".join(r) + "\n")
     print(f"wrote {a.out}")

@@ -22,12 +22,12 @@ mkdir -p "$RESULTS"
 now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }
 
 echo "== building fic compiler =="
-(cd "$FIC_ROOT" && cargo build -q)
+(cd "$FIC_ROOT" && cargo build -q --release)
 
 echo "== building fic datadiode (timed) =="
 rm -rf "$FIC_ROOT/tests/datadiode/build" "$FIC_ROOT/tests/datadiode/datadiode.img"
 T0=$(now_ms)
-(cd "$FIC_ROOT" && ./target/debug/fic tests/datadiode --board $BOARD --build-profile debug) \
+(cd "$FIC_ROOT" && ./target/release/fic tests/datadiode --board $BOARD --build-profile debug) \
     > "$RESULTS/fic-build.log" 2>&1
 FIC_BUILD_MS=$(( $(now_ms) - T0 ))
 FIC_IMG="$FIC_ROOT/tests/datadiode/datadiode.img"

@@ -25,14 +25,14 @@ fic per-FORWARD latency (cntpct ticks; stage deltas in ticks):
 
 | # | inject→deliver | →forward | →pass | →deliver |
 |---|---|---|---|---|
-| 1 | 95000 (1520 µs) | 47875 | 25875 | 21250 |
-| 2 | 41187 (659 µs) | 19625 | 10812 | 10750 |
-| 3 | 35375 (566 µs) | 16750 | 8687 | 9938 |
-| 4 | 36937 (591 µs) | 17250 | 9750 | 9937 |
+| 1 | 89688 (1435 µs) | 45250 | 25438 | 19000 |
+| 2 | 34813 (557 µs) | 15813 | 9312 | 9688 |
+| 3 | 36750 (588 µs) | 17375 | 9000 | 10375 |
+| 4 | 35000 (560 µs) | 17125 | 8813 | 9062 |
 
-end-to-end inject→deliver: min 566 µs, median 659 µs, max 1520 µs over 4 FORWARD frames
+end-to-end inject→deliver: min 557 µs, median 588 µs, max 1435 µs over 4 FORWARD frames
 
-baseline: inner-side send-to-send spacing: min 4608781 µs, max 4608781 µs over 1 gaps (the baseline logs no inject-side timestamps, so end-to-end latency is not measurable there)
+baseline: inner-side send-to-send spacing: min 5421849 µs, max 5421849 µs over 1 gaps (the baseline logs no inject-side timestamps, so end-to-end latency is not measurable there)
 
 ## Code size
 
@@ -64,8 +64,10 @@ Image size: fic 2732128 bytes · baseline 2740520 bytes
 
 ## Build time (clean)
 
-- fic end-to-end (parse → passes → codegen → cross-compile → pack): 975 ms
-- baseline (`make clean && make build`): 233 ms
+- fic end-to-end (parse → passes → codegen → cross-compile → pack): 643 ms
+- baseline (`make clean && make build`): 220 ms
+
+Scope parity: both timings end at a bootable image — the baseline's figure includes its Microkit-tool run (hand-written `.system` → image, ~5 ms), fic's includes the equivalent in-process packing *plus* the model front-end and C generation (sub-millisecond in release — see the criterion benches). The remaining gap is compilation fan-out, not the fic compiler: fic compiles each driver TU once per importing PD and links one ELF per PD (17 compiles + 4 links here), while make shares objects and reuses `eth.elf` for both eth PDs (5 compiles + 3 links). Per-invocation gcc/ld cost is the same on both sides; object sharing in fic's compile step would close most of the gap.
 
 ## Caveats
 

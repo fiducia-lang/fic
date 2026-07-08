@@ -147,25 +147,35 @@
             # All tests — unit + integration + doc.
             # Requires MICROKIT_SDK (for lower::tests and the integration
             # suite). `test_emit_img` shells out to the AArch64
-            # cross-compiler via the GCC/LD env vars. Hardcoded to the
-            # cross package's absolute store paths rather than bare names:
-            # a bare `LD` collides with the name nixpkgs' own cc-wrapper
-            # setup hooks manage internally, and this derivation also
-            # needs a *native* toolchain to build the Rust test binaries —
-            # whichever cc-wrapper's hook runs last silently overwrites the
-            # derivation's `LD` with the host's own binutils, so the
-            # linker actually invoked at test time was the generic host
-            # `ld.bfd`, not the AArch64 cross linker (surfaced as "ld.bfd:
-            # ...: Relocations in generic ELF (EM: 183)"). Absolute paths
-            # bypass PATH lookup and the hook override entirely. The test
-            # skips itself if unset.
+            # cross-compiler via the GCC/LD env vars.
+            #
+            # Setting GCC/LD as plain derivation attrs doesn't survive to
+            # the actual test run, absolute path or not: this derivation
+            # also needs a *native* x86_64 toolchain to link the test
+            # binaries themselves, and that toolchain's cc-wrapper setup
+            # hook runs (during the generic build's setup phase, after
+            # derivation attrs are placed in the environment) an
+            # unconditional `export LD=<host ld>`, clobbering ours no
+            # matter its value. Observed as every test run linking against
+            # `.../binutils-2.46/bin/ld.bfd` (the generic host linker) and
+            # failing on AArch64 relocations it can't process
+            # ("Relocations in generic ELF (EM: 183)"), even after
+            # switching to an absolute cross-linker path.
+            #
+            # Fix: force the values via `preCheck`, which runs immediately
+            # before `checkPhase` (`cargo test`) — after every
+            # nativeBuildInput's setup hook has already run, so this
+            # export is the last word.
             tests = craneLib.cargoTest (
               commonArgs
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 MICROKIT_SDK = mkSdk pkgs;
-                GCC = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc}/bin/aarch64-none-elf-gcc";
-                LD = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld";
+                preCheck = ''
+                  export GCC="${pkgs.pkgsCross.aarch64-embedded.stdenv.cc}/bin/aarch64-none-elf-gcc"
+                  export LD="${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld"
+                  echo "fic-test preCheck: GCC=$GCC LD=$LD"
+                '';
               }
             );
           };

@@ -124,6 +124,12 @@ _Static_assert(sizeof(struct rbd) * RBD_COUNT + sizeof(struct tbd) * TBD_COUNT <
 _Static_assert((RBD_COUNT + TBD_COUNT) * PACKET_BUFFER_SIZE <= 0x200000,
                "rx+tx packet buffers fit one 2MB page");
 
+/* eth_outer's fixed identity (the baseline reads these from device
+ * registers; the fixture pins the same values so simulate can address
+ * ping traffic to it deterministically). */
+extern const uint8_t fic_eth_mac[6];
+extern const uint8_t fic_eth_ip[4];
+
 uint16_t swap16(uint16_t v);
 int mac_match(const uint8_t *a, const uint8_t *b);
 void set_mac(uint8_t *dst, const uint8_t *src);

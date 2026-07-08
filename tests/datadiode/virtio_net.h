@@ -23,15 +23,16 @@
  * region: rings + buffers for both queues. 2 MiB is ample. */
 #define VIRTIO_NET_DMA_SIZE (2 * 1024 * 1024)
 
-/* Scan the virtio-mmio window (32 slots x 0x200 at 0xa000000 on qemu
- * virt) for the n-th network device; returns the slot index or -1. */
-int virtio_net_scan(uintptr_t window_vaddr, unsigned nth);
+/* Number of virtio-mmio slots in one 4 KiB window page (0x200 stride). */
+#define VIRTIO_MMIO_SLOTS_PER_PAGE 8
 
-/* Bring the device at `regs_vaddr` up: reset, negotiate VERSION_1,
- * build the RX/TX virtqueues inside [dma_vaddr, +VIRTIO_NET_DMA_SIZE)
- * (device sees it at dma_paddr), pre-post all RX buffers, DRIVER_OK.
- * Returns 0 on success, negative on any handshake failure. */
-int virtio_net_init(uintptr_t regs_vaddr, uintptr_t dma_vaddr, uintptr_t dma_paddr);
+/* Bring up the `nth` virtio-net device found in the window page at
+ * `window_vaddr`: reset, negotiate VERSION_1, build the RX/TX virtqueues
+ * inside [dma_vaddr, +VIRTIO_NET_DMA_SIZE) (the device sees them at
+ * dma_paddr), pre-post all RX buffers, DRIVER_OK. Returns the slot index
+ * (0..7) on success, negative on no-such-device or handshake failure.
+ * Two PDs sharing one window page each pick a different `nth`. */
+int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uintptr_t dma_paddr);
 
 /* Pop one received frame into `dst` (>= VIRTIO_NET_BUF_SIZE), strip the
  * virtio-net header, re-post the buffer. False if nothing pending. */

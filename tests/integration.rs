@@ -77,9 +77,9 @@ fn test_emit_ast_json() {
     let programs = json["programs"].as_array().unwrap();
     assert!(!programs.is_empty(), "programs array is empty");
 
-    // The rewritten fixture (#239) has all four PDs driving their drivers
-    // through events; each parsed program carries an `events` array.
-    assert_eq!(programs.len(), 4, "datadiode declares four PDs");
+    // The virtio fixture (data-diode#4) is the reference's 3-PD topology
+    // — eth_outer, dd, eth_inner — each driving its driver through events.
+    assert_eq!(programs.len(), 3, "datadiode declares three PDs");
     let mut events_by_pd = std::collections::HashMap::<String, usize>::new();
     for entry in programs {
         let pd_name = entry["pd_name"].as_str().expect("pd_name must be a string");

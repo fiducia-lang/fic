@@ -60,15 +60,3 @@ uint16_t cksum(const uint8_t *d, size_t len)
     }
     return swap16((uint16_t)~sum);
 }
-
-/* Mark one receive descriptor as holding a frame — the simulator's
- * stand-in for hardware DMA reception. */
-void setup_rbd_entry(volatile struct rbd *rbd, unsigned index, unsigned max_count,
-                     uint16_t packet_length)
-{
-    rbd[index].data_length = packet_length;
-    rbd[index].flags = 0; /* clear empty bit — packet ready */
-    if (index == max_count - 1) {
-        rbd[index].flags |= (1 << 13); /* wrap */
-    }
-}

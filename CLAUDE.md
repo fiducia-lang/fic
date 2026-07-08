@@ -73,9 +73,10 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `parser/expr.rs` | Expression grammar: literals, arithmetic/bitwise ops, calls; guards are full `Expr` |
 | `parser/lexer.rs` | Shared primitives: `identifier`, `keyword`, `reserved`, `symbol`, `ws` |
 | `parser/program.rs` | Grammar for `.fi` files |
-| `parser/system.rs` | Grammar for `.fis` files — all top-level items (data layer, memory regions, protection domains, channels, system composition) in one file |
+| `parser/system.rs` | Grammar for `.fis` files — all top-level items (memory regions, protection domains, channels, system composition) in one file; data-layer grammar lives in `parser/data.rs` |
+| `parser/data.rs` | Data-layer grammar (struct/const declarations) — shared fragments used by both the `.fis` and `.fi` surfaces (#239) |
 | `parser/types.rs` | Type expression grammar (`Address`, `PageSize`, `Permission`, language types) plus `SecurityLabel` keyword grammar (High/Low) |
-| `pass/data.rs` | Data layer: `.fis` structs/consts → `fic_types.h`; `sizeof`, struct sizing, const folding |
+| `pass/data.rs` | Data layer: `.fis` structs/consts → `fic_types.h` plus program-local `.fi` structs → `<pd>_types.h` (#239); `sizeof`, struct sizing, const folding |
 | `pass/resolve.rs` | Name resolution → `SymbolTable` (MR declarations + claims); identifier clash detection, all reference-existence checks (channel/system-composition PD refs, mapping MR refs) |
 | `pass/materialize.rs` | `materialize()` → `VaddrLayout` — every check about a mapping's vaddr (alignment, allocation, overlap; `VAddrAllocator`, crate-private), plus the declaration-order PD/channel listing replacing `SystemTopology` (#151). Runs universally for every emit target (#233). Channel/IRQ id allocation lives in `codegen.rs` instead — only SDF-shaped backends need ids |
 | `pass/typecheck.rs` | Information-flow: no High→Low leaks via channels |

@@ -245,8 +245,11 @@ jobs:
           git add METRICS.md
           git commit -m "docs(metrics): backfill pre-v2.7.5 rows (2.x-series benchmarks, all-tag SLOC)"
           git push -u origin "$BRANCH"
+          # Repo settings may forbid Actions from creating PRs — the
+          # pushed branch is the deliverable either way.
           gh pr create \
             --title "docs(metrics): backfill METRICS.md history" \
             --body "Drafted by Lambda; reviewed and submitted by @yanliu18
 
-          Backfill produced by the one-off \`metrics-backfill\` workflow (run ${{ github.run_id }}): benchmark rows for the last tag of each 2.x minor series (v2.0.1, v2.1.0, v2.2.0, v2.3.0, v2.4.0, v2.5.2, v2.6.1, v2.7.4) measured on ubuntu-latest with era checkpoint-name remaps; Date + SLOC for every other tag. See the footnote appended to METRICS.md for method details."
+          Backfill produced by the one-off \`metrics-backfill\` workflow (run ${{ github.run_id }}): benchmark rows for the last tag of each 2.x minor series (v2.0.1, v2.1.0, v2.2.0, v2.3.0, v2.4.0, v2.5.2, v2.6.1, v2.7.4) measured on ubuntu-latest with era checkpoint-name remaps; Date + SLOC for every other tag. See the footnote appended to METRICS.md for method details." \
+            || echo "::warning::gh pr create failed (Actions may lack PR-create permission) — open a PR manually from branch $BRANCH"

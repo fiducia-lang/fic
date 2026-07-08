@@ -1,0 +1,14 @@
+// virtio-net spike (#data-diode#4 prep): one PD drives a QEMU
+// virtio-mmio network device and echoes every received frame.
+//
+// The window covers all 32 virtio-mmio slots on qemu virt (0xa000000,
+// 0x200 stride); the driver scans for the net device. IRQ = 48 + slot;
+// QEMU assigns devices from the top, so a single -device lands in
+// slot 31 → IRQ 79.
+
+Low MemoryRegion virtio_window(0x4000, 0x1000, 0xa000000);
+Low MemoryRegion virtio_dma(0x200000, 0x200000);
+
+ProtectionDomain probe(100, 79);
+
+System = probe;

@@ -1,0 +1,26 @@
+// Probe PD: init the virtio-net device, then echo frames on interrupt.
+import "probe_drv.h" as drv;
+import "virtio_net.h" as vio;
+
+Low Mapping virtio_window(virtio_window, 0x2_000_000, "rw", false);
+Low Mapping dma(virtio_dma, 0x2_400_000, "rw", false);
+
+@bind(microkit.init)
+proc Init() {
+    setup -> Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    irq?79 -> Handle();
+    Notified();
+}
+
+proc Handle() {
+    poll -> Skip;
+    irq!79 -> Skip;
+}
+
+evt setup: drv.probe_setup();
+
+evt poll: drv.probe_poll();

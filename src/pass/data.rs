@@ -672,6 +672,23 @@ const RING_BYTES: int = 4 * sizeof(Packet);
     }
 
     #[test]
+    fn local_struct_not_usable_as_channel_payload() {
+        // Channel buffer payload types resolve against system structs only —
+        // communication types stay system-wide (#239 item 2 revisits this).
+        let err = check_data(&with_prog(
+            r#"
+Low MemoryRegion ring(0x1000);
+ProtectionDomain pd1(100);
+ProtectionDomain pd2(200);
+Async Chan c = pd1 --> pd2 via ring<Rbd>;
+"#,
+            "struct Rbd { flags: uint16; }",
+        ))
+        .unwrap_err();
+        assert!(err.0[0].to_string().contains("not a declared struct"));
+    }
+
+    #[test]
     fn array_unknown_size_const_rejected() {
         let err = check_data(&sys("struct Buf { data: byte[NOPE]; }")).unwrap_err();
         assert!(err.0[0].to_string().contains("not a declared constant"));

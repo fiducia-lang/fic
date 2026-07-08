@@ -129,33 +129,50 @@ jobs:
           #
           # This overlay can legitimately fail to build: a PR that renames
           # or moves a module the bench file imports (e.g. relocating
-          # `fic::ast`) produces a bench file main's own source can't
-          # satisfy. Without `pipefail`, that failure would otherwise be
-          # swallowed by `tee` and only surface later as an opaque
-          # criterion panic ("Baseline 'main' must exist") in the next
-          # step — capture the real exit code here instead and skip the
-          # baseline comparison rather than crash the job.
-          set +e
-          nix develop --command bash -c '
-            export GCC="$CC"
-            export CC_x86_64_unknown_linux_gnu=cc
-            cargo bench --bench benchmark -- --save-baseline main
-          ' 2>&1 | tee bench_main.txt
-          BASELINE_STATUS=${PIPESTATUS[0]}
-          set -e
-          # gen_img is known to fail on the datadiode fixture (issue #235),
-          # which alone makes `cargo bench` exit non-zero — but every
-          # checkpoint that ran before it (parse/resolve/typecheck/
-          # emit_sdf/emit_dot/emit_xta) still got its baseline saved. Only
-          # treat the baseline as unusable if criterion produced no timing
-          # data at all (e.g. the PR's bench file doesn't even compile
-          # against main's current API); a lone missing gen_img entry is
-          # fine — it just renders as "—" for that one row later.
-          if [ "$BASELINE_STATUS" -ne 0 ] && ! grep -q 'checkpoint: parse (datadiode)' bench_main.txt; then
-            echo "::warning::main baseline build/run failed (bench file likely incompatible with main's current API) — skipping baseline comparison for this run"
-            echo "BASELINE_OK=false" >> "$GITHUB_ENV"
-          else
+          # `fic::ast`), or changes a lib API the bench calls (e.g. a
+          # pass signature), produces a bench file main's own source
+          # can't satisfy. Without `pipefail`, that failure would
+          # otherwise be swallowed by `tee` and only surface later as an
+          # opaque criterion panic ("Baseline 'main' must exist") in the
+          # next step — capture the real exit code here instead.
+          #
+          # gen_img is known to fail on the datadiode fixture (issue
+          # #235), which alone makes `cargo bench` exit non-zero — but
+          # every checkpoint that ran before it (parse/resolve/typecheck/
+          # emit_sdf/emit_dot/emit_xta) still got its baseline saved, so
+          # a run only counts as unusable if criterion produced no timing
+          # data at all; a lone missing gen_img entry just renders as "—"
+          # for that one row later.
+          bench_baseline() {
+            set +e
+            nix develop --command bash -c '
+              export GCC="$CC"
+              export CC_x86_64_unknown_linux_gnu=cc
+              cargo bench --bench benchmark -- --save-baseline main
+            ' 2>&1 | tee bench_main.txt
+            BASELINE_STATUS=${PIPESTATUS[0]}
+            set -e
+          }
+          baseline_usable() {
+            [ "$BASELINE_STATUS" -eq 0 ] || grep -q 'checkpoint: parse (datadiode)' bench_main.txt
+          }
+          bench_baseline
+          if ! baseline_usable; then
+            # Fall back to main's own bench file: criterion matches
+            # baselines by benchmark name, so as long as the checkpoint
+            # names agree the time comparison still works — and the heap
+            # extraction reads the same println!() format from both
+            # sides. Renamed/added checkpoints degrade to "—" rows
+            # instead of losing the whole baseline.
+            echo "::notice::PR bench file incompatible with main's lib API — retrying baseline with main's own bench file"
+            git restore benches/benchmark.rs
+            bench_baseline
+          fi
+          if baseline_usable; then
             echo "BASELINE_OK=true" >> "$GITHUB_ENV"
+          else
+            echo "::warning::main baseline build/run failed even with main's own bench file — skipping baseline comparison for this run"
+            echo "BASELINE_OK=false" >> "$GITHUB_ENV"
           fi
           # Preserve the criterion baseline before cargo clean wipes target/.
           cp -r target/criterion /tmp/criterion-baseline 2>/dev/null || true

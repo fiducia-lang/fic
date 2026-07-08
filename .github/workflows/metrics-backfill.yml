@@ -16,11 +16,6 @@ name: Metrics Backfill
 
 on:
   workflow_dispatch:
-  # Temporary: lets the first run start from this branch before the
-  # workflow lands on main (workflow_dispatch only resolves against the
-  # default branch). Remove after the initial backfill.
-  push:
-    branches: [feat/metrics-backfill]
 
 permissions:
   contents: write

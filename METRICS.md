@@ -73,3 +73,4 @@ One row per released version, recorded automatically by `.github/workflows/bench
 Backfilled rows (pre-v2.7.5) were recorded by `.github/workflows/metrics-backfill.yml` on `ubuntu-latest`: benchmarks only for the last tag of each 2.x minor series, with the era's checkpoint names remapped (`rawast`→parse, `img`→gen_img); other tags carry Date + SLOC only. gen_img is `—` wherever the datadiode fixture predates the #239 rework that made images buildable. SLOC for v0.5.0–v1.2.0 counts `fic/src/` (pre-lift layout); v0.2.x–v0.3.0 are the Python/ANTLR era (`—`).
 | v2.8.2 | 2026-07-08 | 56 | 6255 | 100.10 µs | 169.44 µs | — | 5.6 KB | 22.8 KB | — |
 | v2.9.0 | 2026-07-08 | 56 | 6396 | 94.228 µs | 162.25 µs | — | 5.6 KB | 22.9 KB | — |
+| v2.10.0 | 2026-07-08 | 60 | 6443 | 91.582 µs | 160.65 µs | — | 5.6 KB | 22.9 KB | — |

@@ -210,7 +210,11 @@ pub fn lower(
 fn lower_memory_region(system_description: &mut SystemDescription, decl: &MemoryRegionDecl) {
     let phys_addr = match decl.phys_addr {
         Some(a) => SysMemoryRegionPaddr::Specified(a.value()),
-        None => SysMemoryRegionPaddr::Unspecified,
+        // ToolAllocated (not Unspecified): the region gets one physically
+        // contiguous placement the tool knows about, so `<name>_paddr`
+        // setvars patch real addresses — required for DMA rings (virtio).
+        // With Unspecified, paddr setvars silently resolve to 0.
+        None => SysMemoryRegionPaddr::ToolAllocated(None),
     };
     if let Ok(mr) = SysMemoryRegion::new(
         decl.name.clone(),

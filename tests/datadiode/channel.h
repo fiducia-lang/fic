@@ -33,7 +33,9 @@ void o2d_read_next(void);
 /* d2i ring (producer: dd; consumer: eth_inner). */
 bool d2i_has_msg(void);
 void dd_forward(struct Slot pkt);
+void dd_drop_full(void);
 volatile const void *d2i_payload(struct Slot m);
+uint16_t d2i_current_len(void);
 void d2i_read_next(void);
 
 #endif /* CHANNEL_H */

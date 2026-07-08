@@ -12,6 +12,9 @@
 extern uintptr_t ring_buffer_vaddr;
 extern uintptr_t packet_buffer_vaddr;
 extern uintptr_t eth_register_vaddr;
+/* eth_outer's shared input ring (simulate → eth_outer; weak: eth_inner
+ * maps output_buffer instead and never calls eth_send_input). */
+extern uintptr_t input_buffer_vaddr __attribute__((weak));
 uintptr_t ring_buffer_paddr;
 uintptr_t packet_buffer_paddr;
 
@@ -19,6 +22,7 @@ static volatile struct regs *eth;
 static volatile struct rbd *rbd;
 static volatile struct tbd *tbd;
 static unsigned rbd_index;
+static unsigned input_index;
 static unsigned tbd_index;
 
 static uint8_t mac[6];
@@ -39,12 +43,8 @@ void eth_setup(void)
     rbd = (volatile struct rbd *)ring_buffer_vaddr;
     tbd = (volatile struct tbd *)(ring_buffer_vaddr + sizeof(struct rbd) * RBD_COUNT);
 
-    for (unsigned i = 0; i < 6; i++) {
-        mac[i] = (uint8_t)(0x52 + i); /* fixed test MAC */
-    }
-    for (unsigned i = 0; i < 4; i++) {
-        my_ip[i] = (uint8_t)(10 + i); /* fixed test IP */
-    }
+    set_mac(mac, fic_eth_mac);
+    set_ip(my_ip, fic_eth_ip);
 
     for (unsigned i = 0; i < RBD_COUNT; i++) {
         rbd[i].data_length = 0;
@@ -106,6 +106,12 @@ int eth_pkt_kind(void)
         return 0;
     }
     volatile struct eth_header *hdr = rx_packet();
+    microkit_dbg_puts(microkit_name);
+    microkit_dbg_puts(": Packet received len=");
+    puthex16(len);
+    microkit_dbg_puts(" ethertype=");
+    puthex16(swap16(hdr->ethertype));
+    microkit_dbg_puts("\n");
     /* Not addressed to us (nor broadcast): passes through the diode. */
     if (!(mac_match((const uint8_t *)hdr->dest_mac, mac) ||
           mac_match((const uint8_t *)hdr->dest_mac, broadcast_mac))) {
@@ -147,7 +153,41 @@ void eth_advance(void)
 
 void eth_stage_forward(void)
 {
-    o2d_push(rx_packet(), rbd[rbd_index].data_length);
+    /* Strip the 4-byte FCS like the baseline's pass-through path. */
+    uint16_t len = rbd[rbd_index].data_length;
+    if (len > 4) {
+        len = (uint16_t)(len - 4);
+    }
+    o2d_push(rx_packet(), len);
+    microkit_dbg_puts(microkit_name);
+    microkit_dbg_puts(": forward -> o2d len=");
+    puthex16(len);
+    microkit_dbg_puts(" t=");
+    puthex64(now());
+    microkit_dbg_puts("\n");
+}
+
+/* Drain the shared input ring and transmit each staged frame — the
+ * baseline's INPUT_CH path. */
+void eth_send_input(void)
+{
+    for (;;) {
+        volatile struct buffer_descriptor *bd =
+            (volatile struct buffer_descriptor *)(input_buffer_vaddr +
+                                                  (uintptr_t)BUFFER_SIZE * input_index);
+        if (bd->flags == 0) {
+            break;
+        }
+        uint16_t len = bd->data_length;
+        microkit_dbg_puts(microkit_name);
+        microkit_dbg_puts(": got input frame len=");
+        puthex16(len);
+        microkit_dbg_puts("\n");
+        mycpy(temp_pkt, (volatile const uint8_t *)bd + DATA_OFFSET, len);
+        eth_send_frame(len);
+        bd->flags = 0;
+        advance_buffer_index(&input_index, BUFFER_MAX);
+    }
 }
 
 /* Build the reply for the current ARP request / ICMP echo request into
@@ -205,6 +245,12 @@ void eth_send_frame(uint16_t len)
     tbd[tbd_index].data_length = len;
     tbd[tbd_index].flags = flags;
     eth->tdar = (1 << 24); /* trigger transmission */
+    microkit_dbg_puts(microkit_name);
+    microkit_dbg_puts(": Packet sent to network len=");
+    puthex16(len);
+    microkit_dbg_puts(" t=");
+    puthex64(now());
+    microkit_dbg_puts("\n");
     advance_buffer_index(&tbd_index, TBD_COUNT);
 }
 
@@ -212,7 +258,13 @@ void eth_send_frame(uint16_t len)
  * and transmit it. */
 void eth_send_slot(struct Slot m)
 {
-    uint16_t len = m.msg.length;
+    uint16_t len = d2i_current_len();
+    microkit_dbg_puts(microkit_name);
+    microkit_dbg_puts(": delivered len=");
+    puthex16(len);
+    microkit_dbg_puts(" t=");
+    puthex64(now());
+    microkit_dbg_puts("\n");
     mycpy(temp_pkt, d2i_payload(m), len);
     eth_send_frame(len);
 }

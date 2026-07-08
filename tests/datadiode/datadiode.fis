@@ -1,17 +1,11 @@
-// Data diode system: eth_outer → dd → eth_inner, plus a `simulate` PD
-// injecting traffic on the outer side (QEMU stand-in for a real NIC peer).
-//
-// Semantically faithful to the reference implementation in `datadiode/`
-// (see #239): one-way dataflow Low → High, control flow in the `.fi`
-// programs, drivers as narrow parameter-matching helpers.
+// Data diode system: eth_outer → dd → eth_inner. One-way dataflow,
+// Low → High, driven by real QEMU virtio-net devices (data-diode#4) —
+// no simulate PD, the reference's true 3-PD topology.
 
-// Communication types (#201 two-tier): what actually crosses the diode's
-// o2d/d2i channels — the reference channel.h's message/slot pair.
-// `offset` replaces the C void* (fic structs have no pointers; it indexes
-// into the packet region behind the slot ring).
-// Field order keeps the packed fic layout identical to the natural C
-// layout (no padding), so the generated _Static_asserts hold (#122
-// tracks explicit layout control).
+// Communication types (#201 two-tier): what crosses o2d/d2i — the
+// reference channel.h's message/slot pair. Field order keeps the packed
+// fic layout equal to natural C layout (the generated _Static_asserts
+// check this).
 struct Message {
     length: uint16;
     kind: uint16;
@@ -25,39 +19,29 @@ struct Slot {
 }
 
 const SLOT_SIZE: int = 2 * 1024;
-const RBD_COUNT: int = 64;
 
-Low MemoryRegion eth_outer_input(0x200000, 0x200000);
+// The diode's slot rings (channel buffers, implicitly mapped into both
+// endpoints — #242).
 Low MemoryRegion eth_outer_output(0x200000, 0x200000);
-
 High MemoryRegion eth_inner_input(0x200000, 0x200000);
-High MemoryRegion eth_inner_output(0x200000, 0x200000);
 
-High MemoryRegion ring_buffer_inner(0x1000, 0x1000);
-Low MemoryRegion ring_buffer_outer(0x1000, 0x1000);
+// virtio-mmio device window: one 4 KiB page covers slots 24..31, where
+// QEMU places the two -device virtio-net-device NICs (0xa003000). Both
+// eth PDs map it and each binds a different device (see the .fi nth).
+MemoryRegion virtio_window(0x1000, 0x1000, 0xa003000);
 
-High MemoryRegion packet_buffer_inner(0x200000, 0x200000);
-Low MemoryRegion packet_buffer_outer(0x200000, 0x200000);
+// Per-PD virtio DMA (rings + buffers); no fixed phys addr, so the tool
+// places each contiguously and patches <name>_paddr.
+Low MemoryRegion outer_dma(0x200000, 0x200000);
+High MemoryRegion inner_dma(0x200000, 0x200000);
 
-Low MemoryRegion eth0(0x10000, 0x10000, 0x5b040000);
-High MemoryRegion eth1(0x10000, 0x10000, 0x5b050000);
-
-High MemoryRegion eth_clk(0x1000, 0x1000, 0x5b200000);
-
-ProtectionDomain eth_outer(99, 159);
+// IRQ = 48 + mmio-slot. QEMU assigns the first -device to the highest
+// slot (31 → IRQ 79), the second to slot 30 → IRQ 78.
+ProtectionDomain eth_outer(99, 79);
 ProtectionDomain dd(150);
-ProtectionDomain eth_inner(199, 155);
-ProtectionDomain simulate(50);
+ProtectionDomain eth_inner(199, 78);
 
-// One-way diode. The Slot ring lives in the channel's buffer region,
-// implicitly mapped into both endpoints (loader symbols
-// `eth_outer_output_vaddr` / `eth_inner_input_vaddr`).
 Chan o2d = eth_outer --> dd via eth_outer_output<Slot>;
 Chan d2i = dd --> eth_inner via eth_inner_input<Slot>;
 
-// Traffic injection: s2o signals a frame placed in eth_outer's input
-// regions; s2o2 emulates the NIC receive interrupt path.
-Chan s2o = simulate --> eth_outer;
-Chan s2o2 = simulate --> eth_outer;
-
-System = eth_outer ||| dd ||| eth_inner ||| simulate;
+System = eth_outer ||| dd ||| eth_inner;

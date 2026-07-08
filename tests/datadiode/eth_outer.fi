@@ -1,109 +1,63 @@
-// eth_outer PD: the Low-side NIC driver (reference eth_outer.fi flow).
-// Control flow lives here; eth.h/channel.h supply narrow helpers.
+// eth_outer PD: the Low-side NIC driver. Receives from a QEMU virtio-net
+// device; frames not addressed to us are forwarded across the diode,
+// ARP/ping for us are answered locally. Control flow lives here; the
+// virtio driver behind eth.h is a narrow set of helpers (data-diode#4).
 import "eth.h" as eth;
 import "channel.h" as chan;
 import "ethtype.h" as ethtype;
 import "util.h" as util;
+import "virtio_net.h" as vio;
 
-// Device DMA ring descriptors — PD-internal program types (#239): they
-// never cross a channel. ethtype.h's C structs mirror these; the
-// generated eth_outer_types.h carries matching _Static_asserts.
-struct Rbd {
-    data_length: uint16;
-    flags: uint16;
-    addr: uint32;
-}
+// vwin: the shared virtio-mmio window (device registers). dma: this PD's
+// virtio ring/buffer region. Mapping names match eth_inner's so one
+// eth.c serves both PDs; the backing regions differ.
+Low Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
+Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);
 
-struct Tbd {
-    data_length: uint16;
-    flags: uint16;
-    addr: uint32;
-}
-
-// Mapping names drive the loader symbols (<mapping>_vaddr / _size, and
-// _paddr when the driver declares it). eth_outer_output is NOT mapped
-// here — it is o2d's buffer region, mapped implicitly into both ends.
-Low Mapping ring_buffer(ring_buffer_outer, 0x3_000_000, "rw");
-Low Mapping packet_buffer(packet_buffer_outer, 0x2_400_000, "rw", true);
-Low Mapping eth_register(eth0, 0x2_000_000, "rw");
-High Mapping eth_clk(eth_clk, 0x2_200_000, "rw");
-Low Mapping input_buffer(eth_outer_input, 0x3_a00_000, "rw");
-
-// Driver → model data, refreshed per frame by poll_rx.
-rx_flags: uint16;
-rx_len: uint16;
-pkt_kind: int;
+// Frame classification, refreshed per poll.
+got: int;
+kind: int;
 reply_len: uint16;
 
 @bind(microkit.init)
 proc Init() {
-    setup_eth -> Skip;
+    // nth=1: the first -device (outer NIC) lands in the higher mmio slot.
+    setup -> Skip;
 }
 
-// Dispatch mirrors the baseline's asymmetry: only the real hardware IRQ
-// consults the EIR register; the simulator's injection signal goes
-// straight to the receive-ring walk, and its shared-memory input signal
-// to the transmit path.
 @bind(microkit.notified)
 proc Notified() {
-        irq?159 -> HandleEth()
-     [] s2o?req -> HandleInput()
-     [] s2o2?frame -> HandleRx();
+    irq?79 -> HandleRx();
     Notified();
 }
 
-proc HandleEth() {
-    handle_irq -> Skip;
-        [eth.eth_rx_pending()] HandleRx()
-     default Skip;
-    irq!159 -> Skip;
-}
-
-// Frames simulate staged in the shared input ring: transmit each.
-proc HandleInput() {
-    do_input -> Skip;
-}
-
-// Walk the receive ring: restart on error flags, park on bad frames,
-// forward foreign frames across the diode, answer ARP/ping for us.
+// Drain the receive ring: forward foreign frames, answer ARP/ping for us,
+// until the ring is empty; then re-arm the interrupt.
 proc HandleRx() {
-    poll_rx -> Skip;
-        [(rx_flags & 32768) != 0] restart -> Skip
-     [] [rx_len == 0] Park()
-     [] [pkt_kind == 1] stage_forward -> o2d!0 -> advance -> HandleRx()
-     [] [pkt_kind == 2 || pkt_kind == 3] make_reply -> send_frame.reply_len -> advance -> HandleRx()
+    ack -> Skip;
+    Drain();
+    irq!79 -> Skip;
+}
+
+proc Drain() {
+    poll -> Skip;
+        [got == 1 && kind == 1] stage_forward -> o2d!0 -> Drain()
+     [] [got == 1 && (kind == 2 || kind == 3)] make_reply -> send_frame.reply_len -> Drain()
+     [] [got == 1 && kind == 0] Drain()
      default Skip;
 }
 
-proc Park() {
-    hang -> Park();
-}
+evt setup: eth.eth_setup(1);
 
-evt setup_eth: eth.eth_setup();
+evt ack: eth.eth_clear_irq();
 
-evt handle_irq: eth.eth_clear_irq();
+evt poll:
+    got = eth.eth_poll();
+    kind = eth.eth_pkt_kind();
 
-// Snapshot the current descriptor + classification into model state.
-evt poll_rx:
-    rx_flags = eth.eth_rx_flags();
-    rx_len = eth.eth_rx_len();
-    pkt_kind = eth.eth_pkt_kind();
-
-evt restart: eth.eth_restart();
-
-evt hang: eth.eth_hang();
-
-evt advance: eth.eth_advance();
-
-// Pack the current frame into o2d's slot ring (the channel buffer).
 evt stage_forward: eth.eth_stage_forward();
 
-// Drain the shared input ring and transmit each staged frame.
-evt do_input: eth.eth_send_input();
-
-// Build the ARP/ping reply; its length flows back into the model.
 evt make_reply:
     reply_len = eth.eth_make_reply();
 
-// Transmit the staged reply; carrier is the frame length.
 evt send_frame.|len: uint16|: eth.eth_send_frame(len);

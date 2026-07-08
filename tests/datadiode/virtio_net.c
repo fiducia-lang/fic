@@ -116,10 +116,10 @@ static inline void barrier(void)
     __sync_synchronize();
 }
 
-int virtio_net_scan(uintptr_t window_vaddr, unsigned nth)
+static int scan(uintptr_t window_vaddr, unsigned nth)
 {
     unsigned seen = 0;
-    for (int slot = 0; slot < 32; slot++) {
+    for (int slot = 0; slot < VIRTIO_MMIO_SLOTS_PER_PAGE; slot++) {
         virtio_mmio_regs_t *r = (virtio_mmio_regs_t *)(window_vaddr + 0x200u * slot);
         if (r->MagicValue == VIRTIO_MMIO_MAGIC && r->DeviceID == VIRTIO_DEVICE_ID_NET) {
             if (seen == nth) {
@@ -183,7 +183,7 @@ static void vq_install(unsigned sel, const struct vq *q, uintptr_t dma_vaddr, ui
     regs->QueueReady = 1;
 }
 
-int virtio_net_init(uintptr_t regs_vaddr, uintptr_t dma_vaddr, uintptr_t dma_paddr)
+static int virtio_net_init(uintptr_t regs_vaddr, uintptr_t dma_vaddr, uintptr_t dma_paddr)
 {
     regs = (virtio_mmio_regs_t *)regs_vaddr;
 
@@ -237,6 +237,16 @@ int virtio_net_init(uintptr_t regs_vaddr, uintptr_t dma_vaddr, uintptr_t dma_pad
     regs->Status = STATUS_ACKNOWLEDGE | STATUS_DRIVER | STATUS_FEATURES_OK | STATUS_DRIVER_OK;
     regs->QueueNotify = 0; /* kick RX so the device sees the buffers */
     return 0;
+}
+
+int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uintptr_t dma_paddr)
+{
+    int slot = scan(window_vaddr, nth);
+    if (slot < 0) {
+        return -100;
+    }
+    int rc = virtio_net_init(window_vaddr + 0x200u * (unsigned)slot, dma_vaddr, dma_paddr);
+    return rc == 0 ? slot : rc;
 }
 
 bool virtio_net_rx(uint8_t *dst, uint16_t *len)

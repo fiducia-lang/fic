@@ -382,6 +382,17 @@ def main():
     r.append(f"- fic end-to-end (parse → passes → codegen → cross-compile → pack): "
              f"{a.fic_build_ms} ms")
     r.append(f"- baseline (`make clean && make build`): {a.baseline_build_ms} ms\n")
+    r.append("Scope parity: both timings end at a bootable image — the baseline's "
+             "figure includes its Microkit-tool run (hand-written `.system` → "
+             "image, ~5 ms), fic's includes the equivalent in-process packing "
+             "*plus* the model front-end and C generation (sub-millisecond in "
+             "release — see the criterion benches). The remaining gap is "
+             "compilation fan-out, not the fic compiler: fic compiles each "
+             "driver TU once per importing PD and links one ELF per PD "
+             "(17 compiles + 4 links here), while make shares objects and "
+             "reuses `eth.elf` for both eth PDs (5 compiles + 3 links). "
+             "Per-invocation gcc/ld cost is the same on both sides; object "
+             "sharing in fic's compile step would close most of the gap.\n")
     r.append("## Caveats\n")
     r.append("- Seeds differ (the baseline perturbs its PRNG seed with a link "
              "address), so conformance is per-side invariants plus the mix "

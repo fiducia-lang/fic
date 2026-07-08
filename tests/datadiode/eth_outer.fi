@@ -40,12 +40,15 @@ proc Init() {
     setup_eth -> Skip;
 }
 
-// The NIC IRQ and the simulator's two injection paths all land here.
+// Dispatch mirrors the baseline's asymmetry: only the real hardware IRQ
+// consults the EIR register; the simulator's injection signal goes
+// straight to the receive-ring walk, and its shared-memory input signal
+// to the transmit path.
 @bind(microkit.notified)
 proc Notified() {
         irq?159 -> HandleEth()
-     [] s2o?req -> HandleEth()
-     [] s2o2?frame -> HandleEth();
+     [] s2o?req -> HandleInput()
+     [] s2o2?frame -> HandleRx();
     Notified();
 }
 
@@ -54,6 +57,11 @@ proc HandleEth() {
         [eth.eth_rx_pending()] HandleRx()
      default Skip;
     irq!159 -> Skip;
+}
+
+// Frames simulate staged in the shared input ring: transmit each.
+proc HandleInput() {
+    do_input -> Skip;
 }
 
 // Walk the receive ring: restart on error flags, park on bad frames,
@@ -89,6 +97,9 @@ evt advance: eth.eth_advance();
 
 // Pack the current frame into o2d's slot ring (the channel buffer).
 evt stage_forward: eth.eth_stage_forward();
+
+// Drain the shared input ring and transmit each staged frame.
+evt do_input: eth.eth_send_input();
 
 // Build the ARP/ping reply; its length flows back into the model.
 evt make_reply:

@@ -41,23 +41,13 @@ BASE_BUILD_MS=$(( $(now_ms) - T0 ))
 BASE_IMG="$BASELINE/build/loader.img"
 [ -f "$BASE_IMG" ] || { echo "baseline image missing"; exit 1; }
 
-# The baseline self-generates traffic (its simulate PD); the fic fixture
-# is driven from the host over two virtio-net dgram netdevs.
-run_baseline() {
+# Both sides are host-driven over two virtio-net dgram netdevs
+# (data-diode#4); inject.py sends frames into the outer NIC and observes
+# the inner NIC. Runs are sequential, so they reuse the same host ports.
+run_virtio() { # $1 image, $2 serial-log, $3 host-log, $4 inject.py
     qemu-system-aarch64 -machine virt,virtualization=on -cpu cortex-a53 \
-        -serial "file:$RESULTS/baseline-run.log" \
-        -device "loader,file=$BASE_IMG,addr=0x70000000,cpu-num=0" \
-        -m size=2G -display none -nographic &
-    local pid=$!
-    sleep "$RUN_SECS"
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
-}
-
-run_fic() {
-    qemu-system-aarch64 -machine virt,virtualization=on -cpu cortex-a53 \
-        -serial "file:$RESULTS/fic-run.log" \
-        -device "loader,file=$FIC_IMG,addr=0x70000000,cpu-num=0" \
+        -serial "file:$2" \
+        -device "loader,file=$1,addr=0x70000000,cpu-num=0" \
         -m size=2G -display none -nographic \
         -global virtio-mmio.force-legacy=false \
         -device virtio-net-device,netdev=o,mac=52:54:00:00:00:01 \
@@ -66,18 +56,19 @@ run_fic() {
         -netdev dgram,id=i,local.type=inet,local.host=127.0.0.1,local.port=5020,remote.type=inet,remote.host=127.0.0.1,remote.port=5021 &
     local pid=$!
     sleep 4
-    # Host-observed conformance: forwarding + the one-way property.
-    python3 "$FIC_ROOT/tests/datadiode/host/inject.py" > "$RESULTS/fic-host.log" 2>&1
-    echo "host-inject rc=$?" >> "$RESULTS/fic-host.log"
+    python3 "$4" > "$3" 2>&1
+    echo "host-inject rc=$?" >> "$3"
     sleep 1
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
 }
 
-echo "== running baseline image ($RUN_SECS s) =="
-run_baseline
+echo "== running baseline image (host-driven) =="
+run_virtio "$BASE_IMG" "$RESULTS/baseline-run.log" "$RESULTS/baseline-host.log" \
+    "$BASELINE/host/inject.py"
 echo "== running fic image (host-driven) =="
-run_fic
+run_virtio "$FIC_IMG" "$RESULTS/fic-run.log" "$RESULTS/fic-host.log" \
+    "$FIC_ROOT/tests/datadiode/host/inject.py"
 
 echo "== analyzing =="
 python3 "$HERE/analyze.py" \
@@ -86,6 +77,7 @@ python3 "$HERE/analyze.py" \
     --fic-log "$RESULTS/fic-run.log" \
     --fic-host-log "$RESULTS/fic-host.log" \
     --baseline-log "$RESULTS/baseline-run.log" \
+    --baseline-host-log "$RESULTS/baseline-host.log" \
     --fic-build-ms "$FIC_BUILD_MS" \
     --baseline-build-ms "$BASE_BUILD_MS" \
     --out "$RESULTS/report.md"

@@ -13,7 +13,7 @@ codegen-evaluation story (PLDI scoping).
 | source | `tests/datadiode` (.fis/.fi + narrow drivers) | `$DATADIODE_BASELINE` (default `~/Development/data-diode`) |
 | build | `fic … --board qemu_virt_aarch64 --build-profile debug` | `make build` |
 | entry points / dispatch | generated per-PD state machines | hand-written `init()`/`notified()` |
-| traffic | real frames from the host over two virtio-net dgram netdevs (`host/inject.py`) | 10 seeded packets from an in-guest simulate PD |
+| traffic | real frames from the host over two virtio-net dgram netdevs (`host/inject.py`) | same — the baseline is now virtio + host-driven too (data-diode#4) |
 
 ## Run
 
@@ -25,12 +25,12 @@ codegen-evaluation story (PLDI scoping).
 RUN_SECS=20 DATADIODE_BASELINE=/path ./experiments/datadiode/run.sh
 ```
 
-`run.sh` builds both images (timed), runs the baseline headless (it
-self-generates traffic) and the fic image with two virtio-net dgram
-netdevs driven by `host/inject.py`, then `analyze.py` parses both
-serial-log dialects, folds in the host-observed forwarding result,
-checks the conformance invariants (exiting non-zero on any violation),
-and writes the report. A sample from a real run is committed as
+`run.sh` builds both images (timed), then runs each with two virtio-net
+dgram netdevs driven by `host/inject.py` (data-diode#4 gave the baseline
+the same host-driven setup, so both see identical traffic), and
+`analyze.py` folds in the host-observed forwarding result, checks the
+conformance invariants (exiting non-zero on any violation), and writes
+the report. A sample from a real run is committed as
 [`sample-report.md`](sample-report.md).
 
 ## Dimensions & metrics
@@ -49,10 +49,11 @@ and writes the report. A sample from a real run is committed as
 
 ## Caveats
 
-- The fic side sees deterministic host traffic (virtio); the baseline
-  self-generates from a seeded PRNG. The two are compared by per-side
-  invariants, not trace-identically.
-- QEMU timing is indicative only.
+- Both sides see the same deterministic host traffic over virtio, run
+  sequentially against the same host ports.
+- QEMU timing is indicative only; the baseline emits no per-stage
+  timestamps, so only the fic pipeline's diode-traversal latency is
+  measured.
 - The baseline logs no inject-side timestamps, so end-to-end latency is
   measured on the fic side only.
 - The comparison is not adversarial about logging overhead: both sides

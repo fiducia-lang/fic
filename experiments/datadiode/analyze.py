@@ -71,37 +71,20 @@ def parse_fic(log: str):
 
 
 def parse_baseline(log: str):
-    """The hand-written baseline's dialect (data-diode repo)."""
+    """The hand-written baseline's dialect (data-diode repo), now virtio
+    and host-driven like the fic side — it emits the same forward/deliver
+    lines (via `ddiode` rather than `dd`, and without the dd-pass /
+    timestamp instrumentation)."""
     ev = []
-    inject_class = None
-    sender = None
     for line in log.splitlines():
-        m = re.match(r"simulate: packet_type=\d+ -> (\w+)", line)
-        if m:
-            inject_class = m.group(1)
-            continue
-        m = re.match(r"simulate: Generated (\w+) packet #(\d+)", line)
-        if m:
-            ev.append(("inject", inject_class, None, None))
-            continue
-        if re.match(r"eth_outer: Packet received", line):
-            ev.append(("rx", None, None, None))
-            continue
-        m = re.match(r"(\w+): sending -- tbd_index: 0x[0-9a-f]+ - 0x([0-9a-f]+)", line)
-        if m:
-            sender = m.group(1)
-            ev.append(("sent", sender, None, int(m.group(2), 16)))
-            continue
-        if re.match(r"eth_outer:\s+got input notification", line):
-            ev.append(("input", None, None, None))
-            continue
-        if line.startswith("PASS: outer can't pass buffer"):
+        if line.startswith("eth_outer: forward -> o2d"):
+            ev.append(("forward", None, None, None))
+        elif line.startswith("eth_inner: delivered"):
+            ev.append(("deliver", None, None, None))
+        elif line.startswith("eth_outer: replied"):
+            ev.append(("sent", "eth_outer", None, None))
+        elif "dropping packet, no space" in line:
             ev.append(("drop", None, None, None))
-            continue
-        if line.startswith("PASS: inner"):
-            ev.append(("reverse", None, None, None))
-        if "dropping packet, no space in channel buffer" in line:
-            ev.append(("fwd_drop", None, None, None))
     return ev
 
 
@@ -168,35 +151,30 @@ def conformance_fic(ev, host_log, failures):
     return lines, {"forward": len(forwards), "pass": len(passes), "deliver": len(delivers)}
 
 
-def conformance_baseline(ev, failures):
-    fwd, ping, data = klass(ev, "FORWARD"), klass(ev, "PING"), klass(ev, "DATA")
-    drops, fwd_drops = kinds(ev, "drop"), kinds(ev, "fwd_drop")
-    inner_sent = [e for e in kinds(ev, "sent") if e[1] == "eth_inner"]
-    outer_sent = [e for e in kinds(ev, "sent") if e[1] == "eth_outer"]
+def conformance_baseline(ev, host_log, failures):
+    """The baseline is now virtio + host-driven too (data-diode#4), so it
+    is checked the same way as the fic side."""
+    forwards, delivers, drops = kinds(ev, "forward"), kinds(ev, "deliver"), kinds(ev, "drop")
 
-    lines = ["### hand-written baseline"]
+    lines = ["### hand-written baseline (virtio, host-driven)"]
     lines.append(
         check(
             failures,
-            len(inner_sent) + len(drops) + len(fwd_drops) == len(fwd),
-            f"every FORWARD delivered inner-side or explicitly dropped ({len(inner_sent)}+{len(drops)}+{len(fwd_drops)}/{len(fwd)})",
+            len(delivers) + len(drops) == len(forwards) and len(forwards) > 0,
+            f"every forwarded frame delivered inner-side or dropped "
+            f"({len(delivers)}+{len(drops)}/{len(forwards)})",
         )
     )
+    host = host_log or ""
     lines.append(
         check(
             failures,
-            len(outer_sent) == len(ping) + len(data),
-            f"outer transmissions = PING replies + DATA sends ({len(outer_sent)}/{len(ping)}+{len(data)})",
+            "RESULT: PASS" in host,
+            "host-observed: forwarded frames arrive inner-side, no inner→outer leak "
+            f"({'PASS' if 'RESULT: PASS' in host else 'see baseline-host.log'})",
         )
     )
-    lines.append(
-        check(
-            failures,
-            not kinds(ev, "reverse"),
-            "diode invariant: no inner → outer pass events",
-        )
-    )
-    return lines, {"FORWARD": len(fwd), "PING": len(ping), "DATA": len(data)}
+    return lines, {"forward": len(forwards), "deliver": len(delivers)}
 
 
 # ── performance ─────────────────────────────────────────────────────────
@@ -228,15 +206,12 @@ def perf_fic(ev):
 
 
 def perf_baseline(ev):
-    inner_ts = [e[3] for e in kinds(ev, "sent") if e[1] == "eth_inner" and e[3]]
-    gaps = [b - a for a, b in zip(inner_ts, inner_ts[1:])]
-    if not gaps:
-        return "insufficient timestamped inner-side sends"
+    forwards, delivers = kinds(ev, "forward"), kinds(ev, "deliver")
     return (
-        f"inner-side send-to-send spacing: min {us(min(gaps)):.0f} µs, "
-        f"max {us(max(gaps)):.0f} µs over {len(gaps)} gaps "
-        "(the baseline logs no inject-side timestamps, so end-to-end latency "
-        "is not measurable there)"
+        f"{len(forwards)} forwarded / {len(delivers)} delivered. The "
+        "baseline emits no per-stage timestamps, so its diode-traversal "
+        "latency is not measured; the fic-side figures above characterise "
+        "the generated pipeline."
     )
 
 
@@ -299,6 +274,7 @@ def main():
     ap.add_argument("--fic-log", type=Path, required=True)
     ap.add_argument("--fic-host-log", type=Path)
     ap.add_argument("--baseline-log", type=Path, required=True)
+    ap.add_argument("--baseline-host-log", type=Path)
     ap.add_argument("--fic-build-ms", type=int, required=True)
     ap.add_argument("--baseline-build-ms", type=int, required=True)
     ap.add_argument("--out", type=Path, required=True)
@@ -307,10 +283,13 @@ def main():
     fic_ev = parse_fic(a.fic_log.read_text(errors="replace"))
     base_ev = parse_baseline(a.baseline_log.read_text(errors="replace"))
     host_log = a.fic_host_log.read_text(errors="replace") if a.fic_host_log else ""
+    base_host_log = (
+        a.baseline_host_log.read_text(errors="replace") if a.baseline_host_log else ""
+    )
 
     failures = []
     fic_conf, fic_mix = conformance_fic(fic_ev, host_log, failures)
-    base_conf, base_mix = conformance_baseline(base_ev, failures)
+    base_conf, base_mix = conformance_baseline(base_ev, base_host_log, failures)
     fic_rows, fic_summary = perf_fic(fic_ev)
     base_perf = perf_baseline(base_ev)
 
@@ -320,7 +299,7 @@ def main():
     ), sorted(list(fic_dir.glob("*.c")) + list(fic_dir.glob("*.h")))
     fic_gen = sorted((fic_dir / "build/gen").glob("*"))
     base_hand = sorted(
-        [a.baseline / f for f in ("eth.c", "ddiode.c", "simulate.c")]
+        [a.baseline / f for f in ("eth.c", "ddiode.c", "virtio_net.c", "virtio_net.h")]
         + list((a.baseline / "src").glob("*.c"))
         + list((a.baseline / "include").glob("*.h"))
     )
@@ -333,7 +312,7 @@ def main():
     )
     base_elfs = elf_sizes(
         size_tool,
-        [a.baseline / "build" / f"{n}.elf" for n in ("eth", "ddiode", "simulate")],
+        [a.baseline / "build" / f"{n}.elf" for n in ("eth", "ddiode")],
     )
 
     fic_img = (fic_dir / "datadiode.img").stat().st_size
@@ -349,8 +328,9 @@ def main():
     r.append(f"\n_Generated {date.today()} by experiments/datadiode/run.sh._\n")
     r.append("## Conformance\n")
     r.append(
-        f"fic: host-driven, {fic_mix['forward']} frames forwarded across the "
-        f"diode this run. baseline: self-generated, {base_mix} class mix.\n"
+        "Both sides are now driven by the same host traffic over virtio "
+        f"(data-diode#4): fic forwarded {fic_mix['forward']} frames, baseline "
+        f"{base_mix['forward']}, this run.\n"
     )
     r += fic_conf + [""] + base_conf
     r.append("\n## Performance (QEMU, indicative)\n")

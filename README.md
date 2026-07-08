@@ -144,6 +144,14 @@ mdbook serve book/
 See [CHEATSHEET.md](CHEATSHEET.md#language-reference) for the same incantation
 plus the deploy-on-`main` workflow.
 
+## Experiments
+
+[`experiments/datadiode/`](experiments/datadiode/README.md) compares the
+fic-generated data diode (`tests/datadiode`) against the original
+hand-written Microkit implementation — execution conformance, per-stage
+latency, code size, and build time — by running both images in QEMU and
+analyzing their event logs.
+
 ## Editor Support
 
 Syntax highlighting and real-time diagnostics for `.fis` and `.fi` files in VSCode and Cursor.

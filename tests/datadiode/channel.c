@@ -75,6 +75,18 @@ void dd_forward(struct Slot pkt)
     dst->msg.offset = (uint32_t)(d2i_write_index * SLOT_SIZE + SLOT_HEADER);
     dst->flags = 1;
     advance_buffer_index(&d2i_write_index, MAX_INDEX);
+    microkit_dbg_puts("dd: pass o2d -> d2i len=");
+    puthex16(len);
+    microkit_dbg_puts(" t=");
+    puthex64(now());
+    microkit_dbg_puts("\n");
+}
+
+/* Downstream ring full — the diode drops rather than blocking (the
+ * baseline's "PASS: outer can't pass buffer" case). */
+void dd_drop_full(void)
+{
+    microkit_dbg_puts("dd: can't pass buffer (no space for inner)\n");
 }
 
 volatile const void *d2i_payload(struct Slot m)
@@ -82,6 +94,13 @@ volatile const void *d2i_payload(struct Slot m)
     (void)m;
     return (volatile const uint8_t *)eth_inner_input_vaddr +
            ((uintptr_t)SLOT_SIZE * d2i_read_index) + SLOT_HEADER;
+}
+
+/* Length of the slot under the read cursor. The receive binder's copy
+ * is the #201 pending-transport gap, so consumers read the ring. */
+uint16_t d2i_current_len(void)
+{
+    return slot_at(eth_inner_input_vaddr, d2i_read_index)->msg.length;
 }
 
 void d2i_read_next(void)

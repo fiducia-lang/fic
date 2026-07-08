@@ -41,6 +41,10 @@ void eth_advance(void);
 /* Outer: pack the current frame into the o2d slot ring. */
 void eth_stage_forward(void);
 
+/* Outer: drain the shared input ring (frames simulate staged) and
+ * transmit each out the NIC (baseline INPUT_CH path). */
+void eth_send_input(void);
+
 /* Outer: build the ARP/ping reply into the scratch frame; returns its
  * length (assigned to the model's `reply_len`). */
 uint16_t eth_make_reply(void);

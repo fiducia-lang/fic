@@ -1,5 +1,9 @@
 #include "ethtype.h"
 
+/* Same values the baseline observes on QEMU, for log comparability. */
+const uint8_t fic_eth_mac[6] = {0x00, 0x16, 0x3e, 0x12, 0x34, 0x56};
+const uint8_t fic_eth_ip[4] = {10, 141, 2, 80};
+
 uint16_t swap16(uint16_t v)
 {
     return (uint16_t)(((v & 0xff) << 8) | (v >> 8));

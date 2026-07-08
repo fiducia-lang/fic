@@ -90,9 +90,13 @@ Scoping:
   the project.
 - Array lengths in local fields may reference system constants.
 
-The C backend emits each PD's local structs into a per-PD header,
+The C backend emits system structs and constants into a shared header
+named after the `.fis` file — `<project>_types.h` (e.g.
+`datadiode_types.h`) — and each PD's local structs into a per-PD header,
 `<pd>_types.h` (e.g. `eth_outer_types.h`), included by the PD's
 generated unit and importable by that PD's hand-written driver code.
+A PD may not share the project's name if it declares local structs (the
+two headers would collide).
 
 ## Global state
 

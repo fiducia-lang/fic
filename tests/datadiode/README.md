@@ -53,3 +53,25 @@ qemu-system-aarch64 -machine virt,virtualization=on \
 -m size=2G \
 -nographic
 ```
+
+## Observable events (serial log)
+
+`simulate` injects 10 seeded packets at boot (same LCG/thresholds as the
+hand-written baseline: <40 PING, <70 DATA, else FORWARD; fixed seed
+`0x12345678`). Each pipeline step logs one line with a generic-timer
+timestamp (`t=`):
+
+| Event | Line |
+|---|---|
+| inject | `simulate: packet_type=N -> PING\|DATA\|FORWARD` + `Generated … t=` |
+| receive | `eth_outer: Packet received len=… ethertype=…` |
+| forward | `eth_outer: forward -> o2d len=… t=…` (FCS stripped, −4) |
+| diode pass | `dd: pass o2d -> d2i len=… t=…` |
+| diode drop | `dd: can't pass buffer (no space for inner)` |
+| deliver | `eth_inner: delivered len=… t=…` |
+| transmit | `…: Packet sent to network len=… t=…` (replies, input, delivered) |
+| input | `eth_outer: got input frame len=…` (DATA path) |
+
+The diode property is observable: `dd: pass` lines only ever flow
+o2d → d2i, and nothing on the inner side produces traffic back to the
+outer side.

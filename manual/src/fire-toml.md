@@ -87,5 +87,5 @@ The repository's `demo/datadiode/fire.toml` is a complete,
 runnable manifest for the data-diode demo — three protection domains
 (`eth_outer`, `dd`, `eth_inner`) built into one image and launched on
 `qemu_virt_aarch64` with two virtio-net devices, driven from the host
-(`demo/datadiode/host/inject.py`) since a foreign-MAC diode needs raw
+(`demo/datadiode/inject.py`) since a foreign-MAC diode needs raw
 frames a NAT can't deliver.

@@ -2,14 +2,22 @@
 // the diode (d2i) and transmits them out its own virtio-net device. Its
 // own NIC receive path just drains+drops (the diode delivers no traffic
 // back toward the Low side). Control flow lives here (data-diode#4).
-import "c/header/eth.h" as eth;
-import "c/header/channel.h" as chan;
-import "c/header/util.h" as util;
-import "c/header/virtio_net.h" as vio;
+import "c/eth.h" as eth;
+import "c/channel.h" as chan;
+import "c/util.h" as util;
+import "c/virtio_net.h" as vio;
 
 // Mapping names match eth_outer's so one eth.c serves both PDs.
 High Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
 High Mapping dma(inner_dma, 0x2_400_000, "rw", false);
+
+evt setup: eth.eth_setup(0);
+
+evt ack: eth.eth_clear_irq();
+
+evt send_slot.|m: Slot|: eth.eth_send_slot(m);
+
+evt next_msg: chan.d2i_read_next();
 
 @bind(microkit.init)
 proc Init() {
@@ -35,11 +43,3 @@ proc DrainNic() {
     ack -> Skip;
     irq!78 -> Skip;
 }
-
-evt setup: eth.eth_setup(0);
-
-evt ack: eth.eth_clear_irq();
-
-evt send_slot.|m: Slot|: eth.eth_send_slot(m);
-
-evt next_msg: chan.d2i_read_next();

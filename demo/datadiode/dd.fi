@@ -1,6 +1,6 @@
 // The diode PD: forwards slots one way, o2d → d2i (reference dd.fi flow).
-import "c/header/channel.h" as chan;
-import "c/header/util.h" as util;
+import "c/channel.h" as chan;
+import "c/util.h" as util;
 
 @bind(microkit.init)
 proc Init() {

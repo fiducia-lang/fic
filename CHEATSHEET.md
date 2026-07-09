@@ -276,7 +276,7 @@ cargo check && cargo test && cargo fmt && cargo clippy
 ### Full Build & Test
 
 ```bash
-cargo clean && cargo build --release && cargo test && fic tests/datadiode/ --emit=sdf
+cargo clean && cargo build --release && cargo test && fic demo/datadiode/ --emit=sdf
 ```
 
 ### Install After Changes
@@ -357,6 +357,6 @@ cargo bench
 cargo build --release --timings
 
 # Runtime timing
-time ./target/release/fic tests/datadiode/
+time ./target/release/fic demo/datadiode/
 ```
 

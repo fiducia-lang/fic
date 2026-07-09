@@ -1,66 +1,63 @@
-import "eth.c" as ethc;
+// eth_outer PD: the Low-side NIC driver. Receives from a QEMU virtio-net
+// device; frames not addressed to us are forwarded across the diode,
+// ARP/ping for us are answered locally. Control flow lives here; the
+// virtio driver behind eth.h is a narrow set of helpers (data-diode#4).
+import "eth.h" as eth;
+import "channel.h" as chan;
+import "ethtype.h" as ethtype;
+import "util.h" as util;
+import "virtio_net.h" as vio;
 
-Low Mapping ring_buffer(ring_buffer_outer, 0x3_000_000, "rw");
-Low Mapping packet_buffer(packet_buffer_outer, 0x2_400_000, "rw", true);
-Low Mapping eth_register(eth0, 0x2_000_000, "rw");
+// vwin: the shared virtio-mmio window (device registers). dma: this PD's
+// virtio ring/buffer region. Mapping names match eth_inner's so one
+// eth.c serves both PDs; the backing regions differ.
+Low Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
+Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);
 
-// Mapping names drive the auto-emitted setvar symbols: ring_buffer_vaddr,
-// packet_buffer_vaddr, eth_register_vaddr, ... are patched by the Microkit
-// loader when declared in C. Derived values (rbd, tbd offsets) are computed
-// in C init — or in `proc Init` once expression evaluation (#111) lands.
+// Frame classification, refreshed per poll.
+got: int;
+kind: int;
+reply_len: uint16;
 
-evt setup_eth: ethc.eth_setup();
-evt handle_irq: ethc.handle_irq(eth);
-evt restart_engine: ethc.restart_engine(eth);
-evt reset_buffer.|idx: int|: ethc.make_buffer_available(rbd, idx);
-evt reply.|req: int, resp: int|: ethc.reply(req, len, resp);
-evt read_frame.|frame: int|: ethc.handle_rx();   // TODO(#154): type inferred from channel payload
-evt send_frame.|frame: int|: ethc.send_frame();  // TODO(#154): type inferred from channel payload
-
-// Boot-time entrypoint — models Microkit's void init(void).
 @bind(microkit.init)
 proc Init() {
-    setup_eth -> Skip;
+    // nth=1: the first -device (outer NIC) lands in the higher mmio slot.
+    setup -> Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
-    irq?159 -> Handle_eth();
+    irq?79 -> HandleRx();
     Notified();
 }
 
-proc Handle_eth() {
-    // uint32 eir = eth -> eir
-    rx1: bool; //TODO(#105): eir & (1 << 25)
-    rx2: bool; //TODO(#105): eir & (1 << 27)
-
-    handle_irq -> Skip;
-    [rx1] Handle_rx()
- [] [rx2] Skip
- default Skip;
-    irq!159 -> Skip;
+// Drain the receive ring: forward foreign frames, answer ARP/ping for us,
+// until the ring is empty; then re-arm the interrupt.
+proc HandleRx() {
+    ack -> Skip;
+    Drain();
+    irq!79 -> Skip;
 }
 
-proc Handle_rx() {
-    // uint16 flags = rbd[rbd_index].flags; // Get buffer status flags
-    // uint16 len = rbd[rbd_index].data_length;
-    // void * pkt = eth.get_packet(packet_buffer.vaddr, rbd_index);
-    // int r = eth.get_r(pkt, pkt_len);
-    restart: bool; //TODO(#105): flags & (1 << 15)
-    error: bool;   //TODO(#105): len == 0 || r != 0
-
-    [restart] restart_engine -> Skip
- [] [error]   Div
- default       ProcessPkt(pkt, len); 
- 
-    Handle_rx();
+proc Drain() {
+    poll -> Skip;
+        [got == 1 && kind == 1] stage_forward -> o2d!0 -> Drain()
+     [] [got == 1 && (kind == 2 || kind == 3)] make_reply -> send_frame.reply_len -> Drain()
+     [] [got == 1 && kind == 0] Drain()
+     default Skip;
 }
 
-// TODO(#135): pkt/len need process args once process arguments land.
-proc ProcessPkt() {
-    passthrough: bool; //TODO(#105): ethc.isforward(hdr)
-    // rbd_index: int;
-    // resp: int;
-    [passthrough]  o2d!pkt -> reset_buffer.rbd_index -> Skip
- [] [!passthrough] reply.pkt.resp -> send_frame.resp -> reset_buffer.rbd_index -> Skip;
-}
+evt setup: eth.eth_setup(1);
+
+evt ack: eth.eth_clear_irq();
+
+evt poll:
+    got = eth.eth_poll();
+    kind = eth.eth_pkt_kind();
+
+evt stage_forward: eth.eth_stage_forward();
+
+evt make_reply:
+    reply_len = eth.eth_make_reply();
+
+evt send_frame.|len: uint16|: eth.eth_send_frame(len);

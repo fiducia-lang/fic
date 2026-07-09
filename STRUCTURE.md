@@ -19,7 +19,7 @@ book/                           # Fiducia Language Reference (mdBook)
     ├── items/                  # .fi chapters
     └── expressions.md
 demo/                           # Demo projects
-└── datadiode/                  # Datadiode demo with simulation harness
+└── datadiode/                  # Data-diode demo (virtio-net, host-driven)
 devdoc/                         # Documentation and papers
 ├── corefi.pdf                  # CoreFi language specification
 ├── fiducia.pdf                 # Fiducia language tech report
@@ -71,7 +71,6 @@ tests/
 ├── comments.fis
 ├── program_1.fi
 ├── system_1.fis
-├── datadiode/                  # Test fixture (project-level parsing)
 ├── microkit_tutorial/          # Test fixture (Microkit tutorial project)
 └── uppaal/                     # --emit=uppaal fixtures + expected snapshots
     ├── philosophers/           # Hoare CSP §2.5 — symmetric, deadlocks

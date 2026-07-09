@@ -1,52 +1,46 @@
-import "eth.c" as eth;
+// eth_inner PD: the High-side NIC driver. Receives forwarded slots from
+// the diode (d2i) and transmits them out its own virtio-net device. Its
+// own NIC receive path just drains+drops (the diode delivers no traffic
+// back toward the Low side). Control flow lives here (data-diode#4).
+import "eth.h" as eth;
+import "channel.h" as chan;
+import "ethtype.h" as ethtype;
+import "util.h" as util;
+import "virtio_net.h" as vio;
 
-High Mapping ring_buffer(ring_buffer_inner, 0x3_000_000, "rw", false);
-High Mapping packet_buffer(packet_buffer_inner, 0x2_400_000, "rw");
-High Mapping eth_register(eth1, 0x2_000_000, "rw", false);
+// Mapping names match eth_outer's so one eth.c serves both PDs.
+High Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
+High Mapping dma(inner_dma, 0x2_400_000, "rw", false);
 
-// Mapping names drive the auto-emitted setvar symbols: ring_buffer_vaddr,
-// packet_buffer_vaddr, eth_register_vaddr, ... are patched by the Microkit
-// loader when declared in C. Derived values (rbd, tbd offsets) are computed
-// in C init — or in `proc Init` once expression evaluation (#111) lands.
-
-evt handle_irq: eth.handle_eth();
-
-evt send_frame.|pkt: int|: eth.send_frame(pkt);
-
-evt restart_engine: eth.restart_engine(eth_vaddr);
-
-evt reset_buffer: eth.make_buffer_available(rbd, rbd_index);
-
-// Boot-time entrypoint — models Microkit's void init(void). Derived
-// buffer offsets are set up in the C init; no model-level boot work yet.
 @bind(microkit.init)
 proc Init() {
-    Skip;
+    // nth=0: the second -device (inner NIC) lands in the lower mmio slot.
+    setup -> Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
-    irq?155 -> Handle_eth()
- [] d2i?pkt -> send_frame.pkt -> Skip;
+        irq?78 -> DrainNic()
+     [] d2i?m -> Deliver();
     Notified();
 }
 
-proc Handle_eth() {
-    rx1: bool; //TODO(#105): eir & (1 << 25)
-    rx2: bool; //TODO(#105): eir & (1 << 27)
-
-    handle_irq -> Skip;
-    [rx1] Handle_rx()
- [] [rx2] Skip
- default Skip;
-    irq!155 -> Skip;
+// Transmit the received slot's payload, then release the ring slot. The
+// carrier is the typed Slot binder from d2i.
+proc Deliver() {
+    send_slot.m -> next_msg -> Skip;
 }
 
-proc Handle_rx() {
-    restart: bool; //TODO(#105): flags & (1 << 15)
-    error: bool;   //TODO(#105): pkt_len == 0 || r != 0
-
-    [restart] restart_engine -> Skip
- [] [error]   Div
- default   reset_buffer -> Handle_rx();
+// Own-NIC interrupt: ack and drop (nothing flows inner → outer).
+proc DrainNic() {
+    ack -> Skip;
+    irq!78 -> Skip;
 }
+
+evt setup: eth.eth_setup(0);
+
+evt ack: eth.eth_clear_irq();
+
+evt send_slot.|m: Slot|: eth.eth_send_slot(m);
+
+evt next_msg: chan.d2i_read_next();

@@ -1,6 +1,6 @@
 # Experiment: fic-generated vs hand-written data diode
 
-Compares the fic-generated datadiode (`tests/datadiode`) against the
+Compares the fic-generated datadiode (`demo/datadiode`) against the
 original hand-written Microkit implementation
 (`~/Development/data-diode`) on execution conformance, performance, code
 size, and build time — plus the qualitative differences below. Feeds the
@@ -10,7 +10,7 @@ codegen-evaluation story (PLDI scoping).
 
 | | fic-generated | hand-written baseline |
 |---|---|---|
-| source | `tests/datadiode` (.fis/.fi + narrow drivers) | `$DATADIODE_BASELINE` (default `~/Development/data-diode`) |
+| source | `demo/datadiode` (.fis/.fi + narrow drivers) | `$DATADIODE_BASELINE` (default `~/Development/data-diode`) |
 | build | `fic … --board qemu_virt_aarch64 --build-profile debug` | `make build` |
 | entry points / dispatch | generated per-PD state machines | hand-written `init()`/`notified()` |
 | traffic | real frames from the host over two virtio-net dgram netdevs (`host/inject.py`) | same — the baseline is now virtio + host-driven too (data-diode#4) |

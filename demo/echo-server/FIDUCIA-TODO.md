@@ -78,8 +78,8 @@ the gap.
 - [ ] `[check]` **Wf1 (channel engagement).** For each channel `c` and
   each loop in `p_s(c)` / `p_r(c)`'s handler whose body involves `c`,
   the body contains at least one `c!` / `c?` and `N_c ≥ 1`. Implement
-  in `src/validate.rs` as a per-PD AST walk; emit a `Diagnostic`
-  pointing at the loop body when violated.
+  in `src/pass/welltyped.rs` (alongside WF2) as a per-PD AST walk; emit
+  a `Diagnostic` pointing at the loop body when violated.
 
 - [ ] `[check]` **Wf2 (acyclicity of channel dependency graph).** Build
   the graph `G = (P, {(p_r(c), p_s(c)) | c ∈ C})` and check it is a

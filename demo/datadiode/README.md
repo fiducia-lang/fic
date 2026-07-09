@@ -71,7 +71,7 @@ sends toward the outer side.
 ## Comparison against the hand-written baseline
 
 [`exp/`](exp/) compares this fic-generated system against the original
-hand-written Microkit implementation (`~/Development/data-diode`) on
+hand-written Microkit implementation (`https://github.com/fiducia-lang/data-diode`) on
 execution conformance, performance, code size, and build time.
 
 ```bash

@@ -57,23 +57,21 @@ dot -Tpng demo/datadiode/datadiode.dot -o demo/topology.png
 
 ## Demo using local machine
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md) for prerequisites and build instructions.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for prerequisites, including the
+`MICROKIT_SDK`/`GCC`/`LD` environment variables this demo needs.
 
 ```bash
-# 1. Set environment variables (edit demo/env.sh first with correct paths)
-source demo/env.sh
+# 1. Build and install fic system-wide
+cargo install --path .
 
-# 2. Build and install fic system-wide
-cd fic && cargo install --path . && cd ../demo
-
-# 3. Compile the data diode project to a bootable image
-fic datadiode/ \
-    --emit=img \
+# 2. Compile the data diode project to a bootable image (image generation
+#    is fic's default mode — no --emit flag needed)
+fic demo/datadiode/ \
     --board=qemu_virt_aarch64 \
     --build-profile=debug \
-    --output=demo.img
+    --output=demo/demo.img
 
-# 4. Run in QEMU (press Ctrl-A X to exit)
+# 3. Run in QEMU (press Ctrl-A X to exit)
 qemu-system-aarch64 \
     -machine virt,virtualization=on \
     -cpu cortex-a53 \
@@ -91,7 +89,7 @@ qemu-system-aarch64 \
 nix develop
 ```
 
-This opens a shell with `fic`, `MICROKIT_SDK`, `GCC`, `LD`, and `qemu-system-aarch64` all configured. Then follow steps 2–4 above.
+This opens a shell with `fic`, `MICROKIT_SDK`, `GCC`, `LD`, and `qemu-system-aarch64` all configured. Then follow steps 2–3 above.
 
 ## Expected output
 

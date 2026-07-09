@@ -256,7 +256,7 @@ tar -xJf arm-gnu-toolchain.tar.xz
 | `RUST_BACKTRACE` | debugging | Show backtraces on panic (`1` or `full`) |
 
 ```bash
-# Set once — add to your shell profile (or source env.sh)
+# Set once — add to your shell profile
 export MICROKIT_SDK=<path-to-microkit-sdk>
 export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
 export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld

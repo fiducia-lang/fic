@@ -67,10 +67,6 @@ benches/
 tests/
 ├── integration.rs
 ├── uppaal_emit.rs              # --emit=uppaal snapshot + verifyta tests
-├── comments.fi
-├── comments.fis
-├── program_1.fi
-├── system_1.fis
 ├── microkit_tutorial/          # Test fixture (Microkit tutorial project)
 └── uppaal/                     # --emit=uppaal fixtures + expected snapshots
     ├── philosophers/           # Hoare CSP §2.5 — symmetric, deadlocks

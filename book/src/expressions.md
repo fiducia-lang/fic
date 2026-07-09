@@ -1,21 +1,52 @@
 # Expressions
 
-This chapter describes the expression grammar designed for Fiducia and
-the subset that today's parser actually accepts. Expressions appear as:
+This chapter describes the expression grammar `fic` actually parses.
+Expressions appear as:
 
 - the right-hand side of assignments inside event bodies;
 - the payload of a [channel send](items/event-blocks.md#channel-events) (`c!e`);
 - the body of a [guard](items/process-blocks.md#guards) (`[b]`);
-- arguments to sub-process calls and computation-event references.
+- arguments to calls, sub-process calls, and computation-event
+  carriers.
 
-The grammar is divided into four sub-languages: arithmetic (integer-
-valued), logical (boolean / relational), boolean (lifted), and call
-expressions. Only call expressions are fully implemented today. The
-others are flagged 🚧 below.
+One grammar (`Expr`) covers literals, variables, calls, `sizeof`, unary
+and binary operators, and field access. There's no separate arithmetic
+vs. logical vs. boolean sub-grammar — a boolean-*shaped* subset of
+`Expr` is what's required in guard position (see below), not a
+different grammar.
 
 ```text
-Expr  ::= AExpr | LExpr | BExpr | CExpr
+Expr    ::= Lit | ident | CExpr | 'sizeof' '(' Type ')'
+          | UnOp Expr | Expr BinOp Expr
+          | FieldBase '.' ident           -- field access
+FieldBase ::= ident | CExpr | FieldBase '.' ident  -- var, call, or field chain
+
+Lit     ::= int_lit | hex_lit | bool_lit
+UnOp    ::= '-' | '!' | '~'
+BinOp   ::= '+' | '-' | '*' | '/' | '%'
+          | '==' | '!=' | '<' | '<=' | '>' | '>='
+          | '&&' | '||'
+          | '&' | '|' | '^' | '<<' | '>>'
 ```
+
+## Operator precedence
+
+Loosest to tightest:
+
+| Level | Operators              |
+|-------|------------------------|
+| 1     | `\|\|`                 |
+| 2     | `&&`                   |
+| 3     | `\|`                   |
+| 4     | `^`                    |
+| 5     | `&`                    |
+| 6     | `==`, `!=`             |
+| 7     | `<`, `<=`, `>`, `>=`   |
+| 8     | `<<`, `>>`             |
+| 9     | `+`, `-`               |
+| 10    | `*`, `/`, `%`          |
+| 11    | unary `-`, `!`, `~`    |
+| 12    | primary atoms          |
 
 ## Call expressions ([`CExpr`])
 
@@ -23,8 +54,8 @@ Expr  ::= AExpr | LExpr | BExpr | CExpr
 CExpr ::= ident '.' ident '(' (Expr (',' Expr)*)? ')'
 ```
 
-A *call expression* invokes a function defined in an imported `.c` /
-`.rs` file, prefixed with the import alias chosen at the
+A *call expression* invokes a function defined in an imported `.c`
+file, prefixed with the import alias chosen at the
 [`import` declaration](items/imports-and-mappings.md#imports). The alias
 is **required** — there are no local callables in Fiducia, only
 externally-implemented functions reached through an alias.
@@ -34,78 +65,27 @@ whitespace is permitted around the `.` or before the `(`:
 
 ```text
 eth.send_frame()                  // OK
-drv.start()                       // OK
+eth.send_frame(pkt, len)          // OK — arguments are full Expr, comma-separated
 drv .start()                      // rejected — whitespace before '.'
 drv. start()                      // rejected — whitespace after '.'
 drv.start ()                      // rejected — whitespace before '('
 ```
 
-### Argument lists
-
-Argument parsing is currently a stub: the parser accepts an empty `(...)`
-argument list and stores `Vec::new()` for the args. Once the rest of the
-expression grammar lands, arguments will be `Vec<Expr>` and the call site
-shape (`eth.send_frame(pkt)`) will parse as expected.
-
-> 🚧 *Argument parsing for call expressions is gated on the broader
-> expression grammar — see [#105]. Today, only `()` is accepted; calls
-> with arguments parse only inside places that do their own
-> identifier-list handling (sub-process calls, computation-event
-> carriers).*
-
 [`CExpr`]: https://github.com/fiducia-lang/fic/blob/main/src/parser/expr.rs
 
-## Arithmetic expressions ([`AExpr`])
+## Guard expressions
 
-> 🚧 *Not yet implemented — see [#105].*
->
-> The designed grammar covers integer literals, variables, unary negation,
-> and the standard binary arithmetic operators (`+`, `-`, `*`, `/`, `%`).
-> Until the grammar lands, integer values appear in source only as
-> literals at fixed positions (IRQ numbers, page sizes, sizes / phys-addrs
-> in [`MemoryRegion`](system/memory-regions.md)).
+A [guard](items/process-blocks.md#guards) (`[b] P`) requires a
+*boolean-shaped* `Expr` — arithmetic like `[a + b]` is rejected at parse
+time, since a guard must denote a yes/no decision, not a value. Boolean-shaped means:
+a boolean literal, a variable, a call, a field access, a `!`-negated
+boolean-shaped expression, or a comparison/`&&`/`||` combination of
+boolean-shaped expressions.
 
-[`AExpr`]: https://github.com/fiducia-lang/fic/blob/main/src/parser/expr.rs
-
-## Logical expressions ([`LExpr`])
-
-> 🚧 *Not yet implemented — see [#105].*
->
-> The designed grammar covers comparison (`==`, `!=`, `<`, `<=`, `>`,
-> `>=`) and boolean composition (`&&`, `||`, `!`). Until the grammar
-> lands, [guards](items/process-blocks.md#guards) accept only `[var]` and
-> `[!var]`.
-
-[`LExpr`]: https://github.com/fiducia-lang/fic/blob/main/src/parser/expr.rs
-
-## Boolean expressions ([`BExpr`])
-
-> 🚧 *Not yet implemented — see [#105].*
->
-> A lifted boolean form for use as a payload type, distinct from
-> `LExpr` which composes other relations. Likely to merge into `LExpr`
-> in the final grammar — tracked under [#105].
-
-[`BExpr`]: https://github.com/fiducia-lang/fic/blob/main/src/parser/expr.rs
-
-[#105]: https://github.com/fiducia-lang/fic/issues/105
-
-## Stand-ins for unimplemented forms
-
-Where the grammar currently lacks a construct, the surrounding parser
-accepts a narrow stand-in so existing fixtures continue to parse:
-
-| Position                            | Stand-in accepted                       |
-|-------------------------------------|-----------------------------------------|
-| `MemoryRegion` size / page / phys   | hex literal only                        |
-| Mapping `vaddr`                     | hex literal only                        |
-| `c!e` send payload                  | identifier                              |
-| `irq?N` / `irq!N` IRQ number        | integer literal                         |
-| Computation-event carrier args      | identifier                              |
-| Sub-process call args               | identifier                              |
-| Guard expression                    | `var` or `!var`                         |
-
-These accept-narrow / reject-everything-else windows keep the parser
-honest: every position where an expression *should* go either has a
-fully-typed `Expr` (via `CExpr`) today, or accepts a clearly-restricted
-shape that surfaces an error if you reach for an un-implemented form.
+```text
+[a + b == c]              // OK — comparison of arithmetic is boolean-shaped
+[eth.is_forward()]         // OK — call
+[!flag && ready]           // OK — negation + conjunction
+[true]                     // OK
+[a + b]                    // rejected — arithmetic isn't boolean-shaped
+```

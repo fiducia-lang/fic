@@ -16,7 +16,8 @@ ProcessExpr ::= 'Skip'
              |  ProcessRef
              |  '(' ProcessExpr (';' ProcessExpr)* ';'? ')'
 ProcessRef  ::= UIdent '(' (ident (',' ident)*)? ')'
-Guard       ::= ident | '!' ident
+Guard       ::= Expr   -- boolean-shaped: comparison, &&/||/!, boolean
+                        -- variable/call/field access; not arithmetic
 ```
 
 A *process definition* is the orchestration layer of a Fiducia protection

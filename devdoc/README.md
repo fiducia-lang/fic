@@ -68,25 +68,21 @@ The user-facing language reference is maintained as an mdBook under [../book/](.
 | `[Verification]` | Model checking backend — UPPAAL TA emit + `fire verify` | `src/uppaal/{ir,lower,xml}.rs` |
 | `[Runtime]` | Execution backend — seL4 Microkit codegen, C/SDF/DOT emit | `src/codegen.rs`, `src/emit/{c,sdf,xml,dot}.rs`, `src/compile.rs` |
 
-See `CLAUDE.md`'s "Compiler Architecture" table for the full, actively-maintained file-by-file breakdown — this table only sketches which stage each tag maps to.
-
 ### Emit targets
 
-Invoked with `fic <input> --emit=<target>` (or `cargo run -- <input> --emit=<target>` from the repo).
+Invoked with `cargo run -- <input> --emit=<target>`.
 
 | Target | Output | Purpose |
 |---|---|---|
-| _(none)_ | bootable image | Default mode: runs the full pipeline (parse → resolve → materialize → typecheck → WF2 → codegen) and compiles/links a bootable Microkit image. Requires `MICROKIT_SDK`, `GCC`/`LD`, `--board`, and `--build-profile`. |
-| `--check` | _(no file)_ | Front-end only — parse → resolve → materialize → typecheck → WF2, no codegen/image. Used to check a project for errors without building anything. |
-| `rawast` | JSON | Dumps the parsed AST before name resolution. Useful for debugging the parser. |
-| `ast` | JSON | Dumps the AST after name resolution and vaddr materialization. Useful for debugging resolution/layout. |
-| `c` | C sources | Emits the generated per-PD C state machines (plus `<project>_types.h`/`<pd>_types.h`) without building an image. |
-| `sdf` | XML | Lowers to the seL4 Microkit System Description Format. Primary deployment artifact besides the image itself. |
-| `dot` | Graphviz DOT | Emits a channel/PD topology graph. |
-| `xta` | XML | Emits a UPPAAL timed-automata model (`[Verification]` branch); pair with a hand-written `.q` query and `fire verify` to run `verifyta`. |
+| _(none)_ | validates only | Runs parse → validate → typecheck; no file written. Used to check a project for errors. |
+| `rawast` | JSON | Dumps the parsed AST before validation. Useful for debugging the parser. |
+| `ast` | JSON | Dumps the AST after validation and typechecking. Useful for debugging the validator and type checker. |
+| `ir` | SDF XML | Lowers the validated AST to the seL4 Microkit System Description Format. Primary output for deployment. |
+| `dot` | Graphviz DOT | Emits a channel/PD topology graph. Used for visualisation and as the simulator target in the POC. |
+| `img` | bootable image | Compiles C stubs, links against the seL4 Microkit SDK, and produces a runnable image. Requires `MICROKIT_SDK`, `--board`, and `--build-profile`. |
 
-### Notes
+Planned targets:
 
-- `[syntax]` through `[TypeChecking]` are shared by both branches — issues here affect all backends
-- `[Verification]` and `[Runtime]` tags are intentionally coarse for now; subdivide when each backend accumulates enough issues to warrant it
-- Every GitHub issue should carry the tag of the pass it primarily affects (e.g. `[syntax]`, `[Runtime]`)
+| Target | Purpose |
+|---|---|
+| `uppaal` | Emit UPPAAL timed automata XML for model checking (`[Verification]` branch) |

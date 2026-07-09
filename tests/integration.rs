@@ -16,7 +16,7 @@ use std::process::Command;
 /// Integration test: check a project directory via the CLI (front-end only)
 #[test]
 fn test_project_compile() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");
 
     let output = Command::new(bin)
@@ -45,7 +45,7 @@ fn test_project_compile() {
 /// Integration test: --emit=ast on a project directory produces valid JSON
 #[test]
 fn test_emit_ast_json() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");
 
     let output = Command::new(bin)
@@ -153,7 +153,7 @@ fn test_emit_img() {
         eprintln!("test_emit_img: SKIPPED — GCC/LD cross-compiler env vars not set");
         return;
     }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");
 
     let img = std::env::temp_dir().join("fic_test_emit_img.img");
@@ -182,7 +182,7 @@ fn test_emit_img() {
 /// Integration test: --emit=sdf produces a valid SDF XML file
 #[test]
 fn test_emit_sdf_xml() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let bin = env!("CARGO_BIN_EXE_fic");
     let out = std::env::temp_dir().join("datadiode_test.system");
 

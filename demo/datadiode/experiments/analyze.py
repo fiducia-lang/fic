@@ -22,7 +22,7 @@ CNT_HZ = 62_500_000  # qemu virt generic timer (cntfrq_el0)
 
 
 def parse_fic(log: str):
-    """The fic fixture's dialect (tests/datadiode README event table)."""
+    """The fic fixture's dialect (demo/datadiode README event table)."""
     ev = []
     inject_class = None
     for line in log.splitlines():
@@ -293,7 +293,7 @@ def main():
     fic_rows, fic_summary = perf_fic(fic_ev)
     base_perf = perf_baseline(base_ev)
 
-    fic_dir = a.fic_root / "tests/datadiode"
+    fic_dir = a.fic_root / "demo/datadiode"
     fic_hand = sorted(
         list(fic_dir.glob("*.fis")) + list(fic_dir.glob("*.fi"))
     ), sorted(list(fic_dir.glob("*.c")) + list(fic_dir.glob("*.h")))

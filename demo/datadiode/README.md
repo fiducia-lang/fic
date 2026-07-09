@@ -27,7 +27,7 @@ host ──virtio──▶ eth_outer ──o2d──▶ dd ──d2i──▶ et
 ## Build
 
 ```bash
-./target/debug/fic tests/datadiode --board qemu_virt_aarch64 \
+./target/debug/fic demo/datadiode --board qemu_virt_aarch64 \
     --build-profile debug
 ```
 
@@ -38,13 +38,13 @@ Launch QEMU with two virtio-net devices on dgram netdevs, then drive it:
 ```bash
 qemu-system-aarch64 -machine virt,virtualization=on -cpu cortex-a53 \
   -serial mon:stdio -m size=2G -nographic \
-  -device loader,file=tests/datadiode/datadiode.img,addr=0x70000000,cpu-num=0 \
+  -device loader,file=demo/datadiode/datadiode.img,addr=0x70000000,cpu-num=0 \
   -global virtio-mmio.force-legacy=false \
   -device virtio-net-device,netdev=o,mac=52:54:00:00:00:01 \
   -netdev dgram,id=o,local.type=inet,local.host=127.0.0.1,local.port=5010,remote.type=inet,remote.host=127.0.0.1,remote.port=5011 \
   -device virtio-net-device,netdev=i,mac=52:54:00:00:00:02 \
   -netdev dgram,id=i,local.type=inet,local.host=127.0.0.1,local.port=5020,remote.type=inet,remote.host=127.0.0.1,remote.port=5021 &
-python3 tests/datadiode/host/inject.py
+python3 demo/datadiode/host/inject.py
 ```
 
 `inject.py` sends foreign-destination frames into eth_outer's NIC and

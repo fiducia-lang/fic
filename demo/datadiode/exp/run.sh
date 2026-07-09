@@ -20,25 +20,42 @@ command -v qemu-system-aarch64 >/dev/null || { echo "qemu-system-aarch64 not fou
 mkdir -p "$RESULTS"
 
 now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }
+median() { python3 -c 'import sys,statistics; print(int(statistics.median([int(x) for x in sys.argv[1:]])))' "$@"; }
+
+# A single timed build is noisy on a shared/laptop host (cold caches,
+# background load can spike one sample by 10x). BUILD_REPS clean builds are
+# timed and the median is reported; the *last* build's artifacts are what
+# the rest of the script runs in QEMU.
+BUILD_REPS="${BUILD_REPS:-5}"
 
 echo "== building fic compiler =="
 (cd "$FIC_ROOT" && cargo build -q --release)
 
-echo "== building fic datadiode (timed) =="
-rm -rf "$FIC_ROOT/demo/datadiode/build" "$FIC_ROOT/demo/datadiode/datadiode.img"
-T0=$(now_ms)
-(cd "$FIC_ROOT" && ./target/release/fic demo/datadiode --board $BOARD --build-profile debug) \
-    > "$RESULTS/fic-build.log" 2>&1
-FIC_BUILD_MS=$(( $(now_ms) - T0 ))
+echo "== building fic datadiode (timed x$BUILD_REPS) =="
 FIC_IMG="$FIC_ROOT/demo/datadiode/datadiode.img"
+fic_times=()
+for i in $(seq 1 "$BUILD_REPS"); do
+    rm -rf "$FIC_ROOT/demo/datadiode/build" "$FIC_IMG"
+    T0=$(now_ms)
+    (cd "$FIC_ROOT" && ./target/release/fic demo/datadiode --board $BOARD --build-profile debug) \
+        > "$RESULTS/fic-build.log" 2>&1
+    fic_times+=($(( $(now_ms) - T0 )))
+done
+FIC_BUILD_MS=$(median "${fic_times[@]}")
+echo "  samples: ${fic_times[*]} ms — median ${FIC_BUILD_MS} ms"
 [ -f "$FIC_IMG" ] || { echo "fic image missing"; exit 1; }
 
-echo "== building baseline (timed) =="
-T0=$(now_ms)
-(cd "$BASELINE" && [ -f env.sh ] && source env.sh; cd "$BASELINE" && make clean && make build) \
-    > "$RESULTS/baseline-build.log" 2>&1
-BASE_BUILD_MS=$(( $(now_ms) - T0 ))
+echo "== building baseline (timed x$BUILD_REPS) =="
 BASE_IMG="$BASELINE/build/loader.img"
+base_times=()
+for i in $(seq 1 "$BUILD_REPS"); do
+    T0=$(now_ms)
+    (cd "$BASELINE" && [ -f env.sh ] && source env.sh; cd "$BASELINE" && make clean && make build) \
+        > "$RESULTS/baseline-build.log" 2>&1
+    base_times+=($(( $(now_ms) - T0 )))
+done
+BASE_BUILD_MS=$(median "${base_times[@]}")
+echo "  samples: ${base_times[*]} ms — median ${BASE_BUILD_MS} ms"
 [ -f "$BASE_IMG" ] || { echo "baseline image missing"; exit 1; }
 
 # Both sides are host-driven over two virtio-net dgram netdevs

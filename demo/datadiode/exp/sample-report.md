@@ -1,6 +1,6 @@
 # datadiode: fic-generated vs hand-written baseline
 
-_Sample report, generated 2026-07-08 on an Apple M-series host by experiments/datadiode/run.sh._
+_Sample report, generated 2026-07-09 on an Apple M-series host by demo/datadiode/exp/run.sh._
 
 ## Conformance
 
@@ -23,12 +23,12 @@ fic per-frame diode traversal (cntpct ticks; stage deltas in ticks):
 
 | # | forward→deliver | →pass | →deliver |
 |---|---|---|---|
-| 1 | 75125 (1202 µs) | 40875 | 34250 |
-| 2 | 25375 (406 µs) | 12063 | 13312 |
-| 3 | 30000 (480 µs) | 11750 | 18250 |
-| 4 | 24688 (395 µs) | 12563 | 12125 |
+| 1 | 62125 (994 µs) | 33188 | 28937 |
+| 2 | 21000 (336 µs) | 10812 | 10188 |
+| 3 | 20375 (326 µs) | 10375 | 10000 |
+| 4 | 18937 (303 µs) | 8937 | 10000 |
 
-diode traversal forward→deliver: min 395 µs, median 480 µs, max 1202 µs over 4 forwarded frames
+diode traversal forward→deliver: min 303 µs, median 336 µs, max 994 µs over 4 forwarded frames
 
 baseline: 4 forwarded / 4 delivered. The baseline emits no per-stage timestamps, so its diode-traversal latency is not measured; the fic-side figures above characterise the generated pipeline.
 
@@ -36,32 +36,34 @@ baseline: 4 forwarded / 4 delivered. The baseline emits no per-stage timestamps,
 
 | bucket | SLOC |
 |---|---|
-| fic: model (.fis + .fi) | 110 |
-| fic: hand-written drivers (.c/.h) | 685 |
-| **fic: total hand-authored** | **795** |
-| fic: generated C (build/gen) | 373 |
-| baseline: hand-written C (.c/.h) | 1049 |
-| baseline: hand-written SDF (.system) | 41 |
-| **baseline: total hand-authored** | **1090** |
+| fic: model (.fis + .fi) | 108 |
+| fic: hand-written drivers (.c/.h) | 679 |
+| **fic: total hand-authored** | **787** |
+| fic: generated C (build/gen) | 371 |
+| baseline: hand-written C (.c/.h) | 1047 |
+| baseline: hand-written SDF (.system) | 51 |
+| **baseline: total hand-authored** | **1098** |
 
 Per-PD ELF sizes (bytes):
 
 | side | PD | text | data | bss |
 |---|---|---|---|---|
-| fic | eth_outer | 13149 | 56 | 4456 |
-| fic | dd | 6593 | 56 | 216 |
-| fic | eth_inner | 12653 | 56 | 4456 |
+| fic | eth_outer | 13153 | 56 | 4456 |
+| fic | dd | 7269 | 56 | 216 |
+| fic | eth_inner | 12657 | 56 | 4456 |
 | baseline | eth | 13425 | 48 | 4376 |
-| baseline | ddiode | 6326 | 16 | 152 |
+| baseline | ddiode | 6326 | 8 | 152 |
 
 (baseline's `eth.elf` serves both eth PDs; fic emits one ELF per PD.)
 
-Image size: fic 2719888 bytes · baseline 2719600 bytes
+Image size: fic 2719888 bytes · baseline 2725016 bytes
 
-## Build time (clean)
+## Build time (clean, median of 5 runs)
 
-- fic end-to-end (parse → passes → codegen → cross-compile → pack): 885 ms
-- baseline (`make clean && make build`): 205 ms
+- fic end-to-end (parse → passes → codegen → cross-compile → pack): 268 ms
+- baseline (`make clean && make build`): 226 ms
+
+A single sample is noisy on a shared host (cold caches / background load can spike one run well above the rest); both figures are the median of 5 consecutive clean builds (`run.sh`'s `BUILD_REPS`).
 
 Scope parity: both timings end at a bootable image — the baseline's figure includes its Microkit-tool run (hand-written `.system` → image, ~5 ms), fic's includes the equivalent in-process packing *plus* the model front-end and C generation (sub-millisecond in release — see the criterion benches). The remaining gap is compilation fan-out, not the fic compiler: fic compiles each driver TU once per importing PD and links one ELF per PD, while `make` shares objects and reuses `eth.elf` for both eth PDs. Per-invocation gcc/ld cost is the same on both sides; opt-in object sharing (#247) would close most of the gap.
 

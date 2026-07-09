@@ -325,7 +325,7 @@ def main():
 
     r = []
     r.append("# datadiode: fic-generated vs hand-written baseline")
-    r.append(f"\n_Generated {date.today()} by experiments/datadiode/run.sh._\n")
+    r.append(f"\n_Generated {date.today()} by demo/datadiode/exp/run.sh._\n")
     r.append("## Conformance\n")
     r.append(
         "Both sides are now driven by the same host traffic over virtio "

@@ -102,7 +102,7 @@ qemu-system-aarch64 \
 # 4. Inject traffic: sends foreign-destination frames into eth_outer's NIC
 #    and checks they emerge on eth_inner's NIC (forwarding), and that a
 #    frame injected on the inner NIC never reaches the outer NIC.
-python3 demo/datadiode/host/inject.py
+python3 demo/datadiode/inject.py
 ```
 
 ## Demo using Nix

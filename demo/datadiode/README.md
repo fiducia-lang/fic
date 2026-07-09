@@ -44,7 +44,7 @@ qemu-system-aarch64 -machine virt,virtualization=on -cpu cortex-a53 \
   -netdev dgram,id=o,local.type=inet,local.host=127.0.0.1,local.port=5010,remote.type=inet,remote.host=127.0.0.1,remote.port=5011 \
   -device virtio-net-device,netdev=i,mac=52:54:00:00:00:02 \
   -netdev dgram,id=i,local.type=inet,local.host=127.0.0.1,local.port=5020,remote.type=inet,remote.host=127.0.0.1,remote.port=5021 &
-python3 demo/datadiode/host/inject.py
+python3 demo/datadiode/inject.py
 ```
 
 `inject.py` sends foreign-destination frames into eth_outer's NIC and
@@ -67,3 +67,33 @@ Each pipeline step logs one line with a generic-timer timestamp (`t=`):
 
 `dd: pass` lines only ever flow o2d → d2i; nothing on the inner side
 sends toward the outer side.
+
+## Comparison against the hand-written baseline
+
+[`exp/`](exp/) compares this fic-generated system against the original
+hand-written Microkit implementation (`~/Development/data-diode`) on
+execution conformance, performance, code size, and build time.
+
+```bash
+# needs: qemu-system-aarch64, MICROKIT_SDK, GCC/LD, and the baseline
+# repo checked out (default ~/Development/data-diode).
+./demo/datadiode/exp/run.sh          # writes exp/results/report.md
+RUN_SECS=20 DATADIODE_BASELINE=/path ./demo/datadiode/exp/run.sh
+```
+
+`run.sh` builds both images (timed), runs each against identical
+host-driven virtio-net traffic (`inject.py`), then `analyze.py` checks
+conformance invariants and writes the report — a sample from a real run
+is committed as [`exp/sample-report.md`](exp/sample-report.md).
+
+Headline findings: several defects in the hand-written baseline (a
+`.fis`/buffer mixup, an undefined-index read, silent struct-layout
+divergence, topology cycles, High→Low leaks, a busy-wait livelock) are
+either unrepresentable or caught at build time in the fic version. The
+fic side hand-writes ~175 lines of model + ~760 lines of narrow driver
+helpers versus the baseline's ~1350 lines of hand-written dispatch,
+protocol, and SDF.
+
+QEMU timing is indicative only, and both sides log one line per
+measured event — the comparison isn't adversarial about logging
+overhead.

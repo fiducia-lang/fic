@@ -1,5 +1,0 @@
-ProtectionDomain serial_server(254);
-
-High MemoryRegion uart(0x4000, 0x4000, 0x9000000);
-
-System = serial_server;

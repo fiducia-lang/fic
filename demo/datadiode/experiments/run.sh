@@ -9,7 +9,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-FIC_ROOT="$(cd "$HERE/../.." && pwd)"
+FIC_ROOT="$(cd "$HERE/../../.." && pwd)"
 BASELINE="${DATADIODE_BASELINE:-$HOME/Development/data-diode}"
 RESULTS="$HERE/results"
 RUN_SECS="${RUN_SECS:-12}"

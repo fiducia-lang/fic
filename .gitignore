@@ -68,4 +68,4 @@ tests/**/*.xml
 # Compiler test outputs
 report.txt
 test.img
-experiments/datadiode/results/
+demo/datadiode/experiments/results/

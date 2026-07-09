@@ -1,11 +1,10 @@
-#include "eth.h"
+#include "header/eth.h"
 
 #include <microkit.h>
 
-#include "channel.h"
-#include "ethtype.h"
-#include "util.h"
-#include "virtio_net.h"
+#include "header/channel.h"
+#include "header/util.h"
+#include "header/virtio_net.h"
 
 /* Loader-patched mapping symbols (same names in both eth PDs; the
  * backing regions differ per PD). `_paddr` is patched only when

@@ -6,8 +6,8 @@ README with the full walkthrough.
 | Demo | Focus | Highlight |
 |---|---|---|
 | `datadiode/` (this README) | information-flow types | one-way data flow proven by Fiducia's type-checker |
-| [`tests/uppaal/philosophers/`](../tests/uppaal/philosophers/) (+ `-asymmetric/`) | process algebra → UPPAAL verification | Hoare CSP §2.5 — `fic --emit=uppaal` produces a model that `verifyta` deadlock-checks; the symmetric variant finds the textbook deadlock, the right-handed fix proves `A[] not deadlock` |
-| `echo-server-alex-playground/` | hand-written UPPAAL reference | the seed sDDF translation that `--emit=uppaal` mechanises; kept for comparison |
+| [`pingpong/`](pingpong/) | process algebra → UPPAAL verification | two PDs bounce a bounded notification; `fic --emit=xta` produces a model that `verifyta` deadlock-checks against a hand-written `pingpong.q`, proving deadlock-freedom until the rally completes |
+| `echo-server/` | hand-written UPPAAL reference | the seed sDDF translation that `--emit=xta` mechanises; kept for comparison |
 
 The remainder of this file walks through the data diode demo.
 
@@ -16,7 +16,16 @@ The remainder of this file walks through the data diode demo.
 # Demo: Data Diode Case Study
 
 This demo compiles a Fiducia data diode system to a bootable seL4 Microkit image
-and runs it on a simulated AArch64 board (QEMU).
+and runs it on a simulated AArch64 board (QEMU), reference-faithful to the
+hand-written Microkit implementation: frames enter on the Low side, cross a
+single forwarding PD, and exit on the High side — never the reverse. Traffic
+is real, driven from the host through QEMU virtio-net devices; there is no
+in-guest traffic simulator.
+
+```
+host ──virtio──▶ eth_outer ──o2d──▶ dd ──d2i──▶ eth_inner ──virtio──▶ host
+ (untrusted)      (Low NIC)       (diode)       (High NIC)      (trusted)
+```
 
 ## What is a data diode?
 
@@ -32,19 +41,20 @@ Fiducia assigns every memory region a security label — `Low` or `High` — and
 type-checks information flow across channels.  The type checker rejects any
 program where a `High`-labeled value can leak to a `Low` context.
 
-In this system the `dd` (data diode) protection domain maps the `eth_outer`
-output buffer as `Low` (read-only) and the `eth_inner` input buffer as `High`
-(read-write).  Fiducia's type checker statically proves that data moves only
-from `Low` to `High` — the diode property holds by construction.
+In this system the `eth_outer_output` memory region is `Low` and the
+`eth_inner_input` memory region is `High`; the `dd` (data diode) protection
+domain forwards slots one way, `o2d → d2i`.  Fiducia's type checker statically
+proves that data moves only from `Low` to `High` — the diode property holds
+by construction.
 
 ```
-// dd.fi
-Low  Mapping input_buf(eth_outer_output, "r");   // outer side — Low, read-only
-High Mapping output_buf(eth_inner_input, "rw");  // inner side — High, read-write
+// datadiode.fis
+Low MemoryRegion eth_outer_output(0x200000, 0x200000);
+High MemoryRegion eth_inner_input(0x200000, 0x200000);
 ```
 
-Any attempt to map the inner buffer as `Low` or to send data back through a
-channel in the wrong direction would be rejected at compile time.
+Any attempt to send data back through a channel in the wrong direction would
+be rejected at compile time.
 
 ## System topology
 
@@ -71,7 +81,11 @@ fic demo/datadiode/ \
     --build-profile=debug \
     --output=demo/demo.img
 
-# 3. Run in QEMU (press Ctrl-A X to exit)
+# 3. Run in QEMU (press Ctrl-A X to exit), then drive it from the host.
+#    Two virtio-net NICs on dgram netdevs — not QEMU user-mode
+#    networking, since a foreign-MAC diode needs raw frames a NAT
+#    can't deliver. Device order matters: the outer NIC must be the
+#    FIRST -device (see eth_outer.fi/eth_inner.fi's nth comments).
 qemu-system-aarch64 \
     -machine virt,virtualization=on \
     -cpu cortex-a53 \
@@ -79,8 +93,16 @@ qemu-system-aarch64 \
     -device loader,file=demo/demo.img,addr=0x70000000,cpu-num=0 \
     -m size=2G \
     -nographic \
-    -netdev user,id=mynet0 \
-    -device virtio-net-device,netdev=mynet0,mac=52:55:00:d1:55:01
+    -global virtio-mmio.force-legacy=false \
+    -device virtio-net-device,netdev=o,mac=52:54:00:00:00:01 \
+    -netdev dgram,id=o,local.type=inet,local.host=127.0.0.1,local.port=5010,remote.type=inet,remote.host=127.0.0.1,remote.port=5011 \
+    -device virtio-net-device,netdev=i,mac=52:54:00:00:00:02 \
+    -netdev dgram,id=i,local.type=inet,local.host=127.0.0.1,local.port=5020,remote.type=inet,remote.host=127.0.0.1,remote.port=5021 &
+
+# 4. Inject traffic: sends foreign-destination frames into eth_outer's NIC
+#    and checks they emerge on eth_inner's NIC (forwarding), and that a
+#    frame injected on the inner NIC never reaches the outer NIC.
+python3 demo/datadiode/host/inject.py
 ```
 
 ## Demo using Nix
@@ -89,24 +111,20 @@ qemu-system-aarch64 \
 nix develop
 ```
 
-This opens a shell with `fic`, `MICROKIT_SDK`, `GCC`, `LD`, and `qemu-system-aarch64` all configured. Then follow steps 2–3 above.
+This opens a shell with `fic`, `MICROKIT_SDK`, `GCC`, `LD`, and `qemu-system-aarch64` all configured. Then follow steps 2–4 above.
 
 ## Expected output
 
-The `simulate` protection domain generates 10 packets at startup and prints a
-log for each one.  You should see output similar to:
+Each pipeline step logs one line with a generic-timer timestamp (`t=`):
 
-```
-simulate: Simple network traffic simulator initialized
-simulate: packet_type=23 -> PING
-simulate: Generated PING packet #1 (ICMP echo request)
-simulate: packet_type=67 -> DATA
-simulate: Generated DATA packet #2 (UDP via shared memory)
-simulate: packet_type=82 -> FORWARD
-simulate: Generated FORWARD packet #3 for data diode forwarding
-...
-```
+| Event | Line |
+|---|---|
+| receive | `eth_outer: Packet received len=… ethertype=…` |
+| forward | `eth_outer: forward -> o2d len=… t=…` |
+| diode pass | `dd: pass o2d -> d2i len=… t=…` |
+| diode drop | `dd: can't pass buffer (no space for inner)` |
+| deliver | `eth_inner: delivered len=… t=…` |
+| reply/tx | `eth_outer: Packet sent to network len=… t=…` |
 
-Packets typed `PING` and `DATA` stay on the outer (Low) side.  Only `FORWARD`
-packets cross the diode to `eth_inner` on the inner (High) side — exactly the
-one-way guarantee Fiducia enforces.
+`dd: pass` lines only ever flow o2d → d2i; nothing on the inner side sends
+toward the outer side — exactly the one-way guarantee Fiducia enforces.

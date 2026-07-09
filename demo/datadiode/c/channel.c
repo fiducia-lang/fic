@@ -1,8 +1,8 @@
-#include "channel.h"
+#include "header/channel.h"
 
 #include <microkit.h>
 
-#include "util.h"
+#include "header/util.h"
 
 /* Loader-patched buffer symbols, defined by the generated unit of every
  * endpoint PD. Weak: a PD that touches only one ring (eth_outer → o2d,

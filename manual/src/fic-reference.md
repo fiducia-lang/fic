@@ -22,16 +22,17 @@ setvars, and packs the loader, seL4 kernel, and PD ELFs into
 `<project>.img`. This requires `--board` / `--build-profile` and the
 `MICROKIT_SDK` / `GCC` / `LD` environment.
 
-With `--check`, `fic` stops after the front-end — parse, name
-resolution, cross-reference validation, information-flow typecheck,
-WF2 acyclicity — and reports diagnostics without writing any output
-(the `cargo check` of Fiducia):
+With `--check`, `fic` stops after the front-end — parse, data-layer
+resolution, name resolution, vaddr materialization, information-flow
+typecheck, WF2 acyclicity — and reports diagnostics without writing
+any output (the `cargo check` of Fiducia):
 
 ```console
 $ fic demo/datadiode/ --check
-  ✓ Parsed 1 system + 4 program files
+  ✓ Parsed 1 system + 3 program files
+  ✓ Resolved data layer (2 structs, 1 consts)
   ✓ Resolved names
-  ✓ Validated cross-references
+  ✓ Resolved mapping vaddrs
   ✓ Type-checked information flow
   ✓ Checked channel dependency acyclicity (WF2)
 ```
@@ -45,11 +46,12 @@ representation:
 |--------|----------------------|-------------|
 | `rawast` | stdout / `-o` | Parsed AST as JSON, before validation. |
 | `ast` | stdout / `-o` | Validated AST as JSON (vaddrs allocated, names resolved). |
+| `c` | `<project>/build/gen/` | Generated per-PD C state machines plus `<project>_types.h`/`<pd>_types.h`. No image is built. |
 | `sdf` | `<project>.system` | SDF IR as XML — debug bridge for Microkit developers. |
 | `dot` | `<project>.dot` | Graphviz topology graph. Render with `dot -Tpng <project>.dot -o topology.png`. |
 | `xta` | `<project>.xml` | UPPAAL XTA model. Queries are user-authored — see [`fire verify`](fire-verify.md#writing-queries). |
 
-The inspection formats (`rawast`, `ast`, `dot`) skip the WF2 check —
+The inspection formats (`rawast`, `ast`, `c`, `dot`) skip the WF2 check —
 they have no deployment target. `xta` exists precisely to analyse
 cyclic systems, so it also skips WF2; image generation (the default)
 and `sdf` enforce it.

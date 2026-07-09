@@ -296,7 +296,9 @@ def main():
     fic_dir = a.fic_root / "demo/datadiode"
     fic_hand = sorted(
         list(fic_dir.glob("*.fis")) + list(fic_dir.glob("*.fi"))
-    ), sorted(list(fic_dir.glob("*.c")) + list(fic_dir.glob("*.h")))
+    ), sorted(
+        list(fic_dir.glob("c/*.h")) + list(fic_dir.glob("c/src/*.c"))
+    )
     fic_gen = sorted((fic_dir / "build/gen").glob("*"))
     base_hand = sorted(
         [a.baseline / f for f in ("eth.c", "ddiode.c")]

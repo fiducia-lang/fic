@@ -1,3 +1,0 @@
-// The mapping name drives the auto-emitted setvar symbol:
-// uart_base_vaddr is patched by the Microkit loader.
-High Mapping uart_base(uart, 0x4000000, "rw");

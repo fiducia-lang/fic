@@ -1,5 +1,6 @@
 //! C file compilation and Microkit image generation.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
@@ -42,6 +43,11 @@ pub fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> 
 ///    directory, so generated units can `#include` imported driver headers
 ///    and sources). `extra_sources` are the separate-driver `.c` files
 ///    paired with a PD's `.h` imports (e.g. `eth.c` paired with `eth.h`).
+///    A source already present in `compiled` (from an earlier call in the
+///    same build — driver TUs are commonly imported by several PDs) is
+///    skipped; its object from that earlier compile is reused as-is.
+///    Safe because per-PD compilation is otherwise uniform (same flags, no
+///    per-PD defines) — reconsider if that ever changes.
 /// 2. Link `file`'s object plus every `extra_sources` object against
 ///    `libmicrokit` using `microkit.ld` → `<out_dir>/<stem>.elf`.
 ///
@@ -57,7 +63,7 @@ pub fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> 
 ///
 /// Returns an error if any environment variable is missing, the SDK board path
 /// does not exist, the compiler exits non-zero, or the linker exits non-zero.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::implicit_hasher)]
 pub fn compile_c_file(
     file: &Path,
     board: &String,
@@ -65,6 +71,7 @@ pub fn compile_c_file(
     include_dirs: &[&Path],
     out_dir: &Path,
     extra_sources: &[PathBuf],
+    compiled: &mut HashSet<PathBuf>,
 ) -> Result<()> {
     let cc_env = std::env::var("GCC");
     let ld_env = std::env::var("LD");
@@ -115,33 +122,35 @@ pub fn compile_c_file(
         let src_stem = source.file_stem().unwrap().display();
         let object = format!("{}/{src_stem}.o", out_dir.display());
 
-        let mut cc = std::process::Command::new(cc_dir);
-        cc.arg(format!("-mcpu={cpu}"))
-            .arg("-mstrict-align")
-            .arg("-nostdlib")
-            .arg("-ffreestanding")
-            .arg("-g")
-            .arg("-Wall")
-            .arg("-Wno-array-bounds")
-            .arg("-Wno-unused-variable")
-            .arg("-Wno-unused-function")
-            .arg("-Werror")
-            .arg(format!("-I{}/include", board_path.display()));
-        for dir in include_dirs {
-            cc.arg(format!("-I{}", dir.display()));
-        }
-        let compiled = cc
-            .arg(format!("-DBOARD_{board}"))
-            .arg(format!("{}", source.display()))
-            .arg("-c")
-            .args(["-o", object.as_str()])
-            .spawn()
-            .map_err(anyhow::Error::new)?
-            .wait()
-            .map_err(anyhow::Error::new)?;
+        if compiled.insert(source.to_path_buf()) {
+            let mut cc = std::process::Command::new(cc_dir);
+            cc.arg(format!("-mcpu={cpu}"))
+                .arg("-mstrict-align")
+                .arg("-nostdlib")
+                .arg("-ffreestanding")
+                .arg("-g")
+                .arg("-Wall")
+                .arg("-Wno-array-bounds")
+                .arg("-Wno-unused-variable")
+                .arg("-Wno-unused-function")
+                .arg("-Werror")
+                .arg(format!("-I{}/include", board_path.display()));
+            for dir in include_dirs {
+                cc.arg(format!("-I{}", dir.display()));
+            }
+            let status = cc
+                .arg(format!("-DBOARD_{board}"))
+                .arg(format!("{}", source.display()))
+                .arg("-c")
+                .args(["-o", object.as_str()])
+                .spawn()
+                .map_err(anyhow::Error::new)?
+                .wait()
+                .map_err(anyhow::Error::new)?;
 
-        if !compiled.success() {
-            bail!("failed to compile {}", source.display());
+            if !status.success() {
+                bail!("failed to compile {}", source.display());
+            }
         }
         objects.push(object);
     }

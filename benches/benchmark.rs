@@ -14,6 +14,7 @@ use fic::pass::typecheck::typecheck;
 use fic::uppaal::emit as emit_uppaal;
 use microkit_tool::sel4::Config;
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::collections::HashSet;
 use std::fs;
 use std::hint::black_box;
 use std::path::Path;
@@ -343,6 +344,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
         for f in generate_c(&fiducia, &env).unwrap() {
             fs::write(gen_dir.join(&f.name), &f.content).unwrap();
         }
+        let mut compiled = HashSet::new();
         for pd in sdf.protection_domains.as_slice() {
             let driver_sources = paired_driver_sources(&fiducia, &pd.name, &dir);
             compile_c_file(
@@ -352,6 +354,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
                 &[dir.as_path(), gen_dir.as_path()],
                 dir.join("build").as_path(),
                 &driver_sources,
+                &mut compiled,
             )
             .unwrap();
         }
@@ -387,6 +390,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
             for f in generate_c(&fiducia, &env).unwrap() {
                 fs::write(gen_dir.join(&f.name), &f.content).unwrap();
             }
+            let mut compiled = HashSet::new();
             for pd in sdf.protection_domains.as_slice() {
                 let driver_sources = paired_driver_sources(&fiducia, &pd.name, &dir);
                 compile_c_file(
@@ -396,6 +400,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
                     &[dir.as_path(), gen_dir.as_path()],
                     dir.join("build").as_path(),
                     &driver_sources,
+                    &mut compiled,
                 )
                 .unwrap();
             }

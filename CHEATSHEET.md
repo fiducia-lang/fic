@@ -325,12 +325,11 @@ rustup update
 
 ## Git CI Workflow
 
-CI runs on PRs to `main` via two jobs in `.github/workflows/firs.yml`:
+CI runs on PRs to `main` via one job in `.github/workflows/firs.yml`:
 
 | Job | Runs on | Steps |
 |-----|---------|-------|
-| `cargo` | ubuntu | `cargo test` → `cargo clippy -- -D warnings` → `cargo fmt --check` |
-| `nix` | ubuntu | `nix flake check -L` (runs only if cargo passes) |
+| `nix (ubuntu)` | ubuntu | `nix flake check -L` — runs `cargo test`, `cargo clippy -- -D warnings`, and `cargo fmt --check` as flake checks (`flake.nix`'s `tests`/`clippy`/`fmt` outputs) in a hermetic Nix sandbox |
 
 ### Replicate CI locally
 
@@ -338,12 +337,12 @@ CI runs on PRs to `main` via two jobs in `.github/workflows/firs.yml`:
 # Set MICROKIT_SDK (required for cargo test — add to your shell profile)
 export MICROKIT_SDK=<path-to-microkit-sdk>
 
-# Replicate the cargo job
+# Replicate the underlying checks directly (faster than the full Nix sandbox)
 cargo test
 cargo clippy -- -D warnings
 cargo fmt --check
 
-# Replicate the nix job
+# Or replicate the nix job exactly
 nix flake check -L
 ```
 

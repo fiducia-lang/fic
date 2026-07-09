@@ -3,7 +3,7 @@
  * The o2d ring lives in `eth_outer_output`, the d2i ring in
  * `eth_inner_input` — both loader-patched as `<region>_vaddr` into each
  * endpoint PD (the channels declare `via <region><Slot>`). Each 2 KiB
- * slot starts with the communication type `struct Slot` (fic_types.h);
+ * slot starts with the communication type `struct Slot` (datadiode_types.h);
  * the payload bytes follow the header inside the same slot, and
  * `msg.offset` records the payload's byte offset from the region base.
  *
@@ -17,7 +17,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "fic_types.h"
+#include "datadiode_types.h"
 
 #define SLOT_HEADER ((uint32_t)sizeof(struct Slot))
 #define MAX_INDEX 1024 /* 0x200000 region / SLOT_SIZE slots */

@@ -2,8 +2,8 @@
 
 ```text
 ProtectionDomainDecl ::= 'ProtectionDomain' ident '(' priority (',' irq)? (',' budget)? (',' period)? ')' ';'
-priority             ::= integer_literal       // 0 ≤ p ≤ 254
-irq                  ::= integer_literal       // 0 ≤ irq ≤ 159
+priority             ::= integer_literal       // 0 ≤ p ≤ 254, enforced
+irq                  ::= integer_literal       // fits u16; range not enforced
 budget               ::= integer_literal       // microseconds, default 1000
 period               ::= integer_literal       // microseconds, default = budget
 ```
@@ -21,7 +21,9 @@ Each `ProtectionDomain` listed in a `.fis` system file pairs with one
 - **Priority** — required, range `0..=254`. Out-of-range values are
   rejected with a parse-time error. Higher numbers run first under the
   Microkit fixed-priority scheduler.
-- **IRQ** — optional, range `0..=159`. When present, the PD is wired to
+- **IRQ** — optional; any value fitting a `u16` parses (no range check is
+  enforced by the compiler — pick a number the target board's IRQ
+  controller actually has). When present, the PD is wired to
   receive that hardware interrupt on the reserved `irq` channel and can
   observe it via [`irq?N` / `irq!N`](../items/event-blocks.md#hardware-interrupt-events)
   events.

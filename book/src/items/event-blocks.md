@@ -141,21 +141,22 @@ binding then guarding:
 c?msg -> [msg == ACK] handle_ack -> Skip [] [msg == NACK] handle_nack -> Skip
 ```
 
-### Send-payload restriction
+### Send-payload style
 
-The RHS of `!` is restricted to value-producing, side-effect-free
-expressions: literals, variable references, arithmetic, and logical
-expressions. *Call expressions* (`eth.get_pkt()`) are deliberately
-**rejected** as a send payload — external calls must happen inside a
-[computation event](#computation-events), which preserves the rule that
-channel events stay pure-communication atoms in the LTS. To send the
-result of a call, bind it in a computation event first:
+The RHS of `!` accepts any `Expr` — the parser does not reject a call
+expression there today. The **recommended** style is still to keep
+channel events as pure-communication atoms: bind a call's result in a
+[computation event](#computation-events) first, then send the bound
+variable, rather than calling directly in send position. This keeps
+side-effecting work legible as its own step in the process algebra,
+even though the grammar itself doesn't enforce it:
 
 ```text
-// Rejected
+// Discouraged (parses, but buries a side-effecting call in a
+// communication event):
 // c!eth.get_packet()
 
-// Accepted: bind, then send (pkt is a global variable).
+// Recommended: bind, then send (pkt is a global variable).
 evt get_pkt: pkt = eth.get_packet();
 proc P() { get_pkt -> c!pkt -> ... }
 ```

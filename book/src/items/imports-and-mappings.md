@@ -36,7 +36,7 @@ MappingDecl ::= SecurityLabel? 'Mapping' ident '(' region (',' vaddr)? ',' perms
 region      ::= ident                      // a MemoryRegion declared in .fis
 vaddr       ::= hex                        // explicit virtual address (optional)
 perms       ::= string_literal             // 'r', 'rw', 'rx', 'rwx', 'x', 'wx'
-cached      ::= bool_literal               // default: false
+cached      ::= bool_literal               // default: true
 ```
 
 A *mapping declaration* installs a `MemoryRegion` into the PD's address
@@ -49,7 +49,7 @@ space. The mapping's name derives the auto-emitted setvar symbols
 - **Security label** — `High` or `Low` prefix, default `Low`. The mapping
   inherits the region's confidentiality; the type-checker rejects a `Low`
   mapping over a `High` region. See
-  [Information-Flow Labels](information-flow-labels) below.
+  [Information-flow labels](#information-flow-labels) below.
 - **Name** — the mapping's own identifier. Distinct from the region's name;
   one region can have multiple mappings under different names.
 - **Region** — the `MemoryRegion` declared in the `.fis` file.
@@ -59,8 +59,8 @@ space. The mapping's name derives the auto-emitted setvar symbols
   case are insensitive: `"rw"` and `"WR"` are equivalent. Write-only is
   rejected; at least `r` or `x` must be present. The accepted set is
   `r`, `rw`, `rx`, `rwx`, `x`, `wx`.
-- **Cached** (optional, default `false`) — whether the mapping is cached
-  in the CPU MMU. Device MMIO regions are typically `false`.
+- **Cached** (optional, default `true`) — whether the mapping is cached
+  in the CPU MMU. Device MMIO regions should be set `false` explicitly.
 
 ### Examples
 
@@ -68,7 +68,7 @@ space. The mapping's name derives the auto-emitted setvar symbols
 // Anonymous shared buffer at allocator-chosen vaddr, read-write, uncached.
 Low Mapping ring_buffer(ring_buffer_outer, "rw", false);
 
-// Same region, default cached flag (false).
+// Same region, default cached flag (true).
 Mapping packet_buffer(packet_buffer_outer, "rw");
 
 // Pinned vaddr — useful for debugging or for binding two PDs to a

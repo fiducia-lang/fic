@@ -20,14 +20,14 @@ they are pure topology and carry no per-PD program logic.
 - **Security label** (optional, defaults to `Low`). Tags information-flow
   level. `High` regions can be mapped only into PDs that themselves carry
   flow restrictions consistent with the `flows_to` lattice — see
-  [Information-Flow Labels](../types/information-flow-labels.md).
+  [Information-flow labels](../items/imports-and-mappings.md#information-flow-labels).
 - **Name** — `snake_case` identifier; the same name is referenced from
   `Mapping` declarations in `.fi` files.
 - **Size** — required, hex literal, in bytes. Must be a multiple of the
   region's page size (validation runs post-parse and reports a `size not
   aligned` error if not).
 - **Page size** — optional, defaults to `0x1000` (4 KiB). The other accepted
-  value is `0x200000` (2 MiB / Large). See [Page sizes](../types/primitive-types.md#page-sizes).
+  value is `0x200000` (2 MiB / Large).
 - **Physical address** — optional. When present, must be aligned to the
   region's page size. Used for device MMIO regions (clock controller,
   ethernet registers) where the seL4 loader maps a fixed physical frame

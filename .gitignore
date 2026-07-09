@@ -64,6 +64,7 @@ env.sh
 demo/**/*.xml
 tests/**/*.xml
 !tests/**/expected.xml
+!**/uppaal/*.xml
 
 # Compiler test outputs
 report.txt

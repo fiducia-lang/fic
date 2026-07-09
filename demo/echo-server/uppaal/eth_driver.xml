@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
+<nta>
+<declaration>// eth_driver — singleton view (mirrors eth_driver.fi)
+//
+// Four-way external choice over distinct channels. Open the simulator
+// and pump the four input buffers (irq_rx_buf, irq_tx_buf,
+// eth_tx_active_buf, eth_rx_free_buf) to enable each branch.
+const int CAP_IRQ = 1;
+const int CAP_Q   = 2;
+int[0, CAP_IRQ] irq_rx_buf = 0;
+int[0, CAP_IRQ] irq_tx_buf = 0;
+int[0, CAP_Q] eth_rx_active_buf = 0;
+int[0, CAP_Q] eth_rx_free_buf   = 0;
+int[0, CAP_Q] eth_tx_active_buf = 0;
+int[0, CAP_Q] eth_tx_free_buf   = 0;
+</declaration>
+
+<template>
+<name>EthDriver</name>
+<location id="e0"  x="0"   y="0"  ><name x="-16" y="-32">Loop</name></location>
+<location id="eTx" x="240" y="0"  ><name x="224" y="-32">AfterIrqTx</name></location>
+<location id="eRx" x="0"   y="240"><name x="-16" y="256">AfterIrqRx</name></location>
+<init ref="e0"/>
+
+<transition>
+  <source ref="e0"/><target ref="e0"/>
+  <label kind="guard"      x="-280" y="-80">eth_tx_active_buf &gt; 0</label>
+  <label kind="assignment" x="-280" y="-64">eth_tx_active_buf--</label>
+  <nail x="-200" y="-80"/><nail x="-80" y="-80"/>
+</transition>
+<transition>
+  <source ref="e0"/><target ref="e0"/>
+  <label kind="guard"      x="-280" y="40">eth_rx_free_buf &gt; 0</label>
+  <label kind="assignment" x="-280" y="56">eth_rx_free_buf--</label>
+  <nail x="-200" y="80"/><nail x="-80" y="80"/>
+</transition>
+
+<transition>
+  <source ref="e0"/><target ref="eTx"/>
+  <label kind="guard"      x="40" y="-32">irq_tx_buf &gt; 0</label>
+  <label kind="assignment" x="40" y="-16">irq_tx_buf--</label>
+</transition>
+<transition>
+  <source ref="eTx"/><target ref="e0"/>
+  <label kind="guard"      x="40" y="40">eth_tx_free_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="56">eth_tx_free_buf++</label>
+  <nail x="120" y="80"/>
+</transition>
+<transition>
+  <source ref="eTx"/><target ref="e0"/>
+  <nail x="120" y="-80"/>
+</transition>
+
+<transition>
+  <source ref="e0"/><target ref="eRx"/>
+  <label kind="guard"      x="-160" y="80">irq_rx_buf &gt; 0</label>
+  <label kind="assignment" x="-160" y="96">irq_rx_buf--</label>
+</transition>
+<transition>
+  <source ref="eRx"/><target ref="e0"/>
+  <label kind="guard"      x="40" y="160">eth_rx_active_buf &lt; CAP_Q</label>
+  <label kind="assignment" x="40" y="176">eth_rx_active_buf++</label>
+  <nail x="120" y="240"/>
+</transition>
+<transition>
+  <source ref="eRx"/><target ref="e0"/>
+  <nail x="-120" y="200"/>
+</transition>
+</template>
+
+<system>eth_driver = EthDriver();
+system eth_driver;
+</system>
+</nta>

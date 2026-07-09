@@ -46,14 +46,15 @@ fire run   [PROJECT_DIR] [-o <IMG>]   # build, then launch
 ```console
 $ fire run demo/datadiode/
 fire: building datadiode for qemu_virt_aarch64 (debug)
-  ✓ Parsed 1 system + 4 program files
+  ✓ Parsed 1 system + 3 program files
+  ✓ Resolved data layer (2 structs, 1 consts)
   ✓ Resolved names
-  ✓ Validated cross-references
+  ✓ Resolved mapping vaddrs
   ✓ Type-checked information flow
   ✓ Checked channel dependency acyclicity (WF2)
-MICROKIT|CAPDL SPEC: number of root objects = 141, spec footprint = 20.61 KiB
-MICROKIT|INITIAL TASK: memory size = 432 KiB
-MICROKIT|LOADER: image file size = 2.61 MiB
+MICROKIT|CAPDL SPEC: number of root objects = 84, spec footprint = 12.44 KiB
+MICROKIT|INITIAL TASK: memory size = 412 KiB
+MICROKIT|LOADER: image file size = 2.59 MiB
 fire: launching QEMU ...
 ```
 

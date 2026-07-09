@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
+<nta>
+<declaration>// device — singleton view (mirrors device.fi)
+//
+// In isolation this PD will not deadlock: both transitions are always
+// enabled while the corresponding irq buffer has spare capacity.
+// To play a meaningful trace, open the simulator and drain irq_rx_buf
+// or irq_tx_buf manually.
+const int CAP_IRQ = 1;
+int[0, CAP_IRQ] irq_rx_buf = 0;
+int[0, CAP_IRQ] irq_tx_buf = 0;
+</declaration>
+
+<template>
+<name>Device</name>
+<location id="d0" x="0" y="0"><name x="-16" y="-32">Idle</name></location>
+<init ref="d0"/>
+<transition>
+  <source ref="d0"/><target ref="d0"/>
+  <label kind="guard"      x="-160" y="-8">irq_rx_buf &lt; CAP_IRQ</label>
+  <label kind="assignment" x="-160" y="8">irq_rx_buf++</label>
+  <nail x="-120" y="-40"/><nail x="-120" y="40"/>
+</transition>
+<transition>
+  <source ref="d0"/><target ref="d0"/>
+  <label kind="guard"      x="40" y="-8">irq_tx_buf &lt; CAP_IRQ</label>
+  <label kind="assignment" x="40" y="8">irq_tx_buf++</label>
+  <nail x="120" y="-40"/><nail x="120" y="40"/>
+</transition>
+</template>
+
+<system>device = Device();
+system device;
+</system>
+</nta>

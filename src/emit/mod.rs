@@ -2,4 +2,3 @@
 pub mod c;
 pub mod dot;
 pub mod sdf;
-pub mod xml;

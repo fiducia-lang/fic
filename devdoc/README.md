@@ -68,6 +68,14 @@ The user-facing language reference is maintained as an mdBook under [../book/](.
 | `[Verification]` | Model checking backend — UPPAAL TA emit + `fire verify` | `src/uppaal/{ir,lower,xml}.rs` |
 | `[Runtime]` | Execution backend — seL4 Microkit codegen, C/SDF/DOT emit | `src/codegen.rs`, `src/emit/{c,sdf,xml,dot}.rs`, `src/compile.rs` |
 
+Planned intermediate stages — guidance for future development, not built yet (today both branches go straight from `[TypeChecking]` to their current direct emit):
+
+| Tag | Stage | Purpose |
+|---|---|---|
+| `[VIR-LLTS]` | Low-level timed system IR | Refines `[Verification]`: a typed IR between the AST and the UPPAAL emit, replacing today's direct AST → NTA lowering |
+| `[VIR-ALTS]` | Abstract-level timed system IR | Refines `[Verification]`: sits above `[VIR-LLTS]`, closer to the CoreFi process algebra, for model-checking properties that don't need the low-level detail |
+| `[EIR]` | Execution IR | Refines `[Runtime]`: an intermediate language between the AST and generated C, analogous to `[VIR-*]` on the verification side |
+
 ### Emit targets
 
 Invoked with `cargo run -- <input> --emit=<target>`.

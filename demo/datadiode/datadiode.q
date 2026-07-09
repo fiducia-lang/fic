@@ -2,14 +2,15 @@
    `fire verify demo/datadiode/` (this file is the conventional
    <src>/<name>.q that fire verify picks up).
 
-   STATUS: both queries currently FAIL — the demo's process models are
-   still guard-stubbed (TODO #105/#135), so the modelled system gets
-   stuck where a guard should branch. They state the target properties
-   and will light up as the models are completed.
-
-   Deadlock-freedom — required: the diode topology is cyclic
-   (dd <-> eth_inner), so WF2 is bypassed via [run.target]
-   allow_wf2_cycles and this query is the deadlock authority. */
+   STATUS: not yet re-verified against the ported (data-diode#4)
+   content — the diode topology is now one-way (-->, WF2-acyclic;
+   demo/datadiode/fire.toml sets no allow_wf2_cycles), which changes
+   what's provable and what the location names below refer to
+   compared to when this file was last authored. The UPPAAL backend
+   also doesn't yet translate buffered channels or opaque C guards
+   (see #262), which blocks re-authoring this properly. Queries below
+   are aspirational placeholders, not verified against the current
+   model. */
 A[] not deadlock
 
 /* The diode can complete a forward: dd reaches L1 — the state after

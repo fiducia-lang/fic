@@ -32,10 +32,11 @@ A project is a directory containing:
 - one **`.fis`** file — the *system description*: memory regions,
   protection domains, channels, and the system composition;
 - one **`.fi`** file *per protection domain* — the PD implementation:
-  imports of C / Rust sources, memory mappings, event declarations, and
+  imports of C sources, memory mappings, event declarations, and
   process definitions (the file `eth_outer.fi` implements the PD named
   `eth_outer`);
-- the imported **`.c` / `.rs`** implementation files;
+- the imported **`.c`** implementation files (`.rs` imports parse but
+  aren't runnable yet — the C backend rejects them; see `--emit=c`);
 - a **`fire.toml`** manifest telling `fire` how to build and run it
   (see [The Project Manifest](fire-toml.md)).
 

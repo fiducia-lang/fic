@@ -18,7 +18,6 @@ book/                           # Fiducia Language Reference (mdBook)
     ├── system/                 # .fis chapters
     ├── items/                  # .fi chapters
     └── expressions.md
-datadiode/                      # Standalone datadiode reference implementation
 demo/                           # Demo projects
 └── datadiode/                  # Datadiode demo with simulation harness
 devdoc/                         # Documentation and papers

@@ -1,5 +1,6 @@
 //! Fiducia Compiler CLI
 
+use std::collections::HashSet;
 use std::fs::{self, read_dir, read_to_string, write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
@@ -410,6 +411,7 @@ fn main() -> Result<()> {
             // (e.g. eth.h → eth.c) is compiled and linked alongside. The
             // project directory joins the include path either way.
             let gen_dir = write_generated_c(input, &fiducia, &data_env, None)?;
+            let mut compiled = HashSet::new();
             for pd in system.protection_domains.as_slice() {
                 let driver_sources = paired_driver_sources(&fiducia, &pd.name, input);
                 compile_c_file(
@@ -419,6 +421,7 @@ fn main() -> Result<()> {
                     &[input, &gen_dir],
                     &build_path,
                     &driver_sources,
+                    &mut compiled,
                 )?;
             }
             let search_paths = vec![input.join("build")];

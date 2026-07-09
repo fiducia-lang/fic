@@ -2,11 +2,10 @@
 // device; frames not addressed to us are forwarded across the diode,
 // ARP/ping for us are answered locally. Control flow lives here; the
 // virtio driver behind eth.h is a narrow set of helpers (data-diode#4).
-import "eth.h" as eth;
-import "channel.h" as chan;
-import "ethtype.h" as ethtype;
-import "util.h" as util;
-import "virtio_net.h" as vio;
+import "c/header/eth.h" as eth;
+import "c/header/channel.h" as chan;
+import "c/header/util.h" as util;
+import "c/header/virtio_net.h" as vio;
 
 // vwin: the shared virtio-mmio window (device registers). dma: this PD's
 // virtio ring/buffer region. Mapping names match eth_inner's so one

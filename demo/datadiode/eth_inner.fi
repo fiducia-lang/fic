@@ -2,11 +2,10 @@
 // the diode (d2i) and transmits them out its own virtio-net device. Its
 // own NIC receive path just drains+drops (the diode delivers no traffic
 // back toward the Low side). Control flow lives here (data-diode#4).
-import "eth.h" as eth;
-import "channel.h" as chan;
-import "ethtype.h" as ethtype;
-import "util.h" as util;
-import "virtio_net.h" as vio;
+import "c/header/eth.h" as eth;
+import "c/header/channel.h" as chan;
+import "c/header/util.h" as util;
+import "c/header/virtio_net.h" as vio;
 
 // Mapping names match eth_outer's so one eth.c serves both PDs.
 High Mapping vwin(virtio_window, 0x2_000_000, "rw", false);

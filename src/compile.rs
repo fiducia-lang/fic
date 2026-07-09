@@ -9,11 +9,30 @@ use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
 use crate::ast::{Fiducia, Import};
 use crate::codegen::prune_missing_setvars;
 
+/// Resolve a `.h` import path to its paired `.c` source path.
+///
+/// Two conventions are supported:
+/// - Flat: the `.c` is a sibling of the `.h` (`eth.h` → `eth.c`).
+/// - `header/` subfolder: a `.h` living in a directory named `header` pairs
+///   with the `.c` in that directory's parent (`c/header/eth.h` → `c/eth.c`),
+///   the common-C-practice split of public headers from implementation.
+fn source_for_header(header_path: &Path) -> PathBuf {
+    match header_path.parent() {
+        Some(parent) if parent.file_name() == Some(std::ffi::OsStr::new("header")) => {
+            let sibling_dir = parent.parent().unwrap_or_else(|| Path::new(""));
+            let stem = header_path.file_stem().unwrap_or_default();
+            sibling_dir.join(stem).with_extension("c")
+        }
+        _ => header_path.with_extension("c"),
+    }
+}
+
 /// Driver `.c` sources to compile and link alongside a PD's generated unit.
 ///
-/// For each `.h` (separate-driver) import the PD declares, the paired sibling
-/// `.c` in the project directory is returned (`eth.h` → `<input>/eth.c`).
-/// `.c` imports are inlined into the generated unit, so they are not paired.
+/// For each `.h` (separate-driver) import the PD declares, the paired `.c`
+/// in the project directory is returned — see [`source_for_header`] for the
+/// two supported layouts. `.c` imports are inlined into the generated unit,
+/// so they are not paired.
 pub fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> Vec<PathBuf> {
     let Some(program) = fiducia.programs.iter().find(|p| p.pd_name == pd_name) else {
         return Vec::new();
@@ -21,7 +40,7 @@ pub fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> 
     let mut sources = Vec::new();
     for import in &program.program.imports {
         if let Import::CHeader { path, .. } = import {
-            let c = input.join(path).with_extension("c");
+            let c = input.join(source_for_header(path));
             if !sources.contains(&c) {
                 sources.push(c);
             }

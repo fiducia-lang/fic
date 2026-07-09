@@ -36,7 +36,7 @@ the gap.
                       |  { <pt> ; <pt> ; ... } // sequencing
                       |  <impl-call> ; <pt>
 
-  Affects `src/parser/program.rs`, `src/parser/ast.rs`, `STRUCTURE.md`.
+  Affects `src/parser/program.rs`, `src/ast/`.
 
 - [ ] `[lang]` **Unidirectional channel arrow `Chan c = p1 -> p2;`.**
   Current Fiducia uses bidirectional `<->`. CoreFi requires unique

@@ -4,8 +4,7 @@ use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
-use fic::emit::sdf::lower as lower_sdf;
-use fic::emit::xml::write_system_xml;
+use fic::emit::sdf::{no_sdk_config, write_system_xml};
 use fic::parser::{parse_program, parse_system};
 use fic::pass::data::check_data;
 use fic::pass::materialize::materialize;
@@ -221,7 +220,7 @@ fn bench_checkpoint_emit_sdf(c: &mut Criterion) {
         let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
         let layout = materialize(&symtab, &fiducia).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
-        let ir = lower_sdf(&fiducia, &layout).unwrap();
+        let ir = lower(&no_sdk_config(), &fiducia, &layout).unwrap();
         write_system_xml(&ir, &out_path).unwrap();
     });
     println!(
@@ -237,7 +236,7 @@ fn bench_checkpoint_emit_sdf(c: &mut Criterion) {
             let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
-            let ir = lower_sdf(black_box(&fiducia), black_box(&layout)).unwrap();
+            let ir = lower(&no_sdk_config(), black_box(&fiducia), black_box(&layout)).unwrap();
             write_system_xml(black_box(&ir), &out_path).unwrap();
         });
     });

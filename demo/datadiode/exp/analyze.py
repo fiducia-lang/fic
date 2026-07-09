@@ -361,10 +361,13 @@ def main():
         r.append(f"| baseline | {name} | {t} | {d} | {b} |")
     r.append("\n(baseline's `eth.elf` serves both eth PDs; fic emits one ELF per PD.)\n")
     r.append(f"Image size: fic {fic_img} bytes · baseline {base_img} bytes\n")
-    r.append("## Build time (clean)\n")
+    r.append("## Build time (clean, median of 5 runs)\n")
     r.append(f"- fic end-to-end (parse → passes → codegen → cross-compile → pack): "
              f"{a.fic_build_ms} ms")
     r.append(f"- baseline (`make clean && make build`): {a.baseline_build_ms} ms\n")
+    r.append("A single sample is noisy on a shared host (cold caches / background "
+             "load can spike one run well above the rest); both figures are the "
+             "median of 5 consecutive clean builds (`run.sh`'s `BUILD_REPS`).\n")
     r.append("Scope parity: both timings end at a bootable image — the baseline's "
              "figure includes its Microkit-tool run (hand-written `.system` → "
              "image, ~5 ms), fic's includes the equivalent in-process packing "

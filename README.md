@@ -147,7 +147,7 @@ plus the deploy-on-`main` workflow.
 ## Experiments
 
 [`demo/datadiode/experiments/`](demo/datadiode/experiments/README.md) compares the
-fic-generated data diode (`tests/datadiode`) against the original
+fic-generated data diode (`demo/datadiode`) against the original
 hand-written Microkit implementation — execution conformance, per-stage
 latency, code size, and build time — by running both images in QEMU and
 analyzing their event logs.

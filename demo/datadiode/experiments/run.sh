@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare the fic-generated datadiode (tests/datadiode) against the
+# Compare the fic-generated datadiode (demo/datadiode) against the
 # hand-written baseline (~/Development/data-diode): build both, run both
 # in QEMU, analyze conformance / size / performance into results/report.md.
 #
@@ -25,12 +25,12 @@ echo "== building fic compiler =="
 (cd "$FIC_ROOT" && cargo build -q --release)
 
 echo "== building fic datadiode (timed) =="
-rm -rf "$FIC_ROOT/tests/datadiode/build" "$FIC_ROOT/tests/datadiode/datadiode.img"
+rm -rf "$FIC_ROOT/demo/datadiode/build" "$FIC_ROOT/demo/datadiode/datadiode.img"
 T0=$(now_ms)
-(cd "$FIC_ROOT" && ./target/release/fic tests/datadiode --board $BOARD --build-profile debug) \
+(cd "$FIC_ROOT" && ./target/release/fic demo/datadiode --board $BOARD --build-profile debug) \
     > "$RESULTS/fic-build.log" 2>&1
 FIC_BUILD_MS=$(( $(now_ms) - T0 ))
-FIC_IMG="$FIC_ROOT/tests/datadiode/datadiode.img"
+FIC_IMG="$FIC_ROOT/demo/datadiode/datadiode.img"
 [ -f "$FIC_IMG" ] || { echo "fic image missing"; exit 1; }
 
 echo "== building baseline (timed) =="
@@ -68,7 +68,7 @@ run_virtio "$BASE_IMG" "$RESULTS/baseline-run.log" "$RESULTS/baseline-host.log" 
     "$BASELINE/host/inject.py"
 echo "== running fic image (host-driven) =="
 run_virtio "$FIC_IMG" "$RESULTS/fic-run.log" "$RESULTS/fic-host.log" \
-    "$FIC_ROOT/tests/datadiode/host/inject.py"
+    "$FIC_ROOT/demo/datadiode/host/inject.py"
 
 echo "== analyzing =="
 python3 "$HERE/analyze.py" \

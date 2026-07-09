@@ -77,7 +77,7 @@ fn measure_memory<T>(f: impl FnOnce() -> T) -> (T, usize) {
 }
 
 fn parse_project() -> (fic::ast::System, Vec<PdProgram>) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let fis_path = dir.join("datadiode.fis");
     let fis_input = fs::read_to_string(&fis_path).unwrap();
     let mut system = parse_system(&fis_input).unwrap();
@@ -110,7 +110,7 @@ fn parse_project() -> (fic::ast::System, Vec<PdProgram>) {
 
 /// Pipeline checkpoint: parse .fis + all .fi files (equivalent to --emit=rawast).
 fn bench_checkpoint_parse(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let fis_path = dir.join("datadiode.fis");
     let fis_input = fs::read_to_string(&fis_path).unwrap();
     let fi_contents: Vec<_> = {
@@ -207,7 +207,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
 /// Emit checkpoint: full front-end + layout + typecheck + SDF XML emission
 /// (equivalent to `--emit=sdf`).
 fn bench_checkpoint_emit_sdf(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     fs::create_dir_all(dir.join("build")).unwrap();
     let out_path = dir
         .join("build/datadiode-sdf.xml")
@@ -246,7 +246,7 @@ fn bench_checkpoint_emit_sdf(c: &mut Criterion) {
 /// Emit checkpoint: full front-end + layout + typecheck + DOT graph
 /// emission (equivalent to `--emit=dot`).
 fn bench_checkpoint_emit_dot(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     fs::create_dir_all(dir.join("build")).unwrap();
     let out_path = dir
         .join("build/datadiode.dot")
@@ -285,7 +285,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
 /// so this checkpoint includes it even though UPPAAL itself doesn't read
 /// the resulting `VaddrLayout`.
 fn bench_checkpoint_emit_xta(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     fs::create_dir_all(dir.join("build")).unwrap();
     let out_path = dir
         .join("build/datadiode.xml")
@@ -321,7 +321,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
 
 /// Pipeline checkpoint: full image generation (equivalent to --emit=img)
 fn bench_checkpoint_gen_img(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let board = "qemu_virt_aarch64".to_string();
     let profile = "debug".to_string();
     let sdk_dir =

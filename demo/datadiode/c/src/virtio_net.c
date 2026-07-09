@@ -1,4 +1,4 @@
-#include "header/virtio_net.h"
+#include "c/virtio_net.h"
 
 #include <microkit.h>
 

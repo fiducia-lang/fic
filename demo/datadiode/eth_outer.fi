@@ -2,10 +2,10 @@
 // device; frames not addressed to us are forwarded across the diode,
 // ARP/ping for us are answered locally. Control flow lives here; the
 // virtio driver behind eth.h is a narrow set of helpers (data-diode#4).
-import "c/header/eth.h" as eth;
-import "c/header/channel.h" as chan;
-import "c/header/util.h" as util;
-import "c/header/virtio_net.h" as vio;
+import "c/eth.h" as eth;
+import "c/channel.h" as chan;
+import "c/util.h" as util;
+import "c/virtio_net.h" as vio;
 
 // vwin: the shared virtio-mmio window (device registers). dma: this PD's
 // virtio ring/buffer region. Mapping names match eth_inner's so one
@@ -17,6 +17,21 @@ Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);
 got: int;
 kind: int;
 reply_len: uint16;
+
+evt setup: eth.eth_setup(1);
+
+evt ack: eth.eth_clear_irq();
+
+evt poll:
+    got = eth.eth_poll();
+    kind = eth.eth_pkt_kind();
+
+evt stage_forward: eth.eth_stage_forward();
+
+evt make_reply:
+    reply_len = eth.eth_make_reply();
+
+evt send_frame.|len: uint16|: eth.eth_send_frame(len);
 
 @bind(microkit.init)
 proc Init() {
@@ -45,18 +60,3 @@ proc Drain() {
      [] [got == 1 && kind == 0] Drain()
      default Skip;
 }
-
-evt setup: eth.eth_setup(1);
-
-evt ack: eth.eth_clear_irq();
-
-evt poll:
-    got = eth.eth_poll();
-    kind = eth.eth_pkt_kind();
-
-evt stage_forward: eth.eth_stage_forward();
-
-evt make_reply:
-    reply_len = eth.eth_make_reply();
-
-evt send_frame.|len: uint16|: eth.eth_send_frame(len);

@@ -16,7 +16,6 @@ edition.workspace = true
 rust-version.workspace = true
 authors = ["Fiducia Lang Contributors"]
 description = "Fiducia language compiler for seL4 Microkit systems"
-license = "MIT"
 repository = "https://github.com/fiducia-lang/fic"
 homepage = "https://github.com/fiducia-lang/fic"
 documentation = "https://docs.rs/fic"

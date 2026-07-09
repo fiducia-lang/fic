@@ -11,11 +11,12 @@ import "c/virtio_net.h" as vio;
 High Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
 High Mapping dma(inner_dma, 0x2_400_000, "rw", false);
 
+// Event names follow the paper's running example (§3/§5).
 evt setup: eth.eth_setup(0);
 
-evt ack: eth.eth_clear_irq();
+evt handle_irq: eth.eth_clear_irq();
 
-evt send_slot.|m: Slot|: eth.eth_send_slot(m);
+evt send_frame.|m: Slot|: eth.eth_send_slot(m);
 
 evt next_msg: chan.d2i_read_next();
 
@@ -35,11 +36,11 @@ proc Notified() {
 // Transmit the received slot's payload, then release the ring slot. The
 // carrier is the typed Slot binder from d2i.
 proc Deliver() {
-    send_slot.m -> next_msg -> Skip;
+    send_frame.m -> next_msg -> Skip;
 }
 
 // Own-NIC interrupt: ack and drop (nothing flows inner → outer).
 proc DrainNic() {
-    ack -> Skip;
+    handle_irq -> Skip;
     irq!78 -> Skip;
 }

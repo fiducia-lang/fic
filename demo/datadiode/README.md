@@ -86,14 +86,18 @@ host-driven virtio-net traffic (`inject.py`), then `analyze.py` checks
 conformance invariants and writes the report — a sample from a real run
 is committed as [`exp/sample-report.md`](exp/sample-report.md).
 
-Headline findings: several defects in the hand-written baseline (a
-`.fis`/buffer mixup, an undefined-index read, silent struct-layout
-divergence, topology cycles, High→Low leaks, a busy-wait livelock) are
-either unrepresentable or caught at build time in the fic version. The
-fic side hand-writes ~175 lines of model + ~760 lines of narrow driver
-helpers versus the baseline's ~1350 lines of hand-written dispatch,
-protocol, and SDF.
+Headline findings: the fic-generated system matches the hand-written
+baseline's observable behaviour (conformance invariants below) while
+its model is far smaller — 108 lines of `.fis`/`.fi` plus 679 lines of
+narrow driver helpers (787 total hand-authored) versus the baseline's
+1098 lines of hand-written dispatch, protocol, and SDF — see
+[`exp/sample-report.md`](exp/sample-report.md) for the full,
+reproducible breakdown (code size, per-PD ELF/image size, conformance,
+per-frame diode-traversal latency, and build time).
 
 QEMU timing is indicative only, and both sides log one line per
 measured event — the comparison isn't adversarial about logging
-overhead.
+overhead. Build-time figures are the median of 5 consecutive clean
+builds (`run.sh`'s `BUILD_REPS`): a single sample is noisy on a
+shared/laptop host, where cold caches or background load can spike one
+run several times above the rest.

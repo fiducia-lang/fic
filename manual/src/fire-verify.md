@@ -71,9 +71,9 @@ counterexample trace:
 ```console
   A[] not deadlock                          FAIL
     Trace (12 steps):
-      Phil0.Thinking → Phil0.HasLeft
+      pd0.State0 → pd0.State1
       ...
-      ↯ stuck at: Phil0.HasLeft, Phil1.HasLeft, ...
+      ↯ stuck at: pd0.State1, pd1.State2, ...
 ```
 
 The `↯ stuck at` line lists each automaton's location in the deadlocked
@@ -81,20 +81,29 @@ state — usually enough to spot the circular wait. A `FAIL` on a
 reachability query with *(property unreachable — no counterexample
 trace)* means the named location can never be entered.
 
-## Worked example: dining philosophers
+## Worked example: ping-pong
 
-The repository ships Hoare's dining philosophers (CSP §2.5) as two
-demos — the canonical symmetric version, which deadlocks, and the
-asymmetric "right-handed philosopher" fix, which does not. Each ships
-a hand-written `<variant>.q`:
+`demo/pingpong/` ships two PDs (`ping`/`pong`) that bounce a bounded
+notification `ROUNDS` times over a genuinely cyclic channel
+(`ping <-> pong`), then go quiescent — a real case where WF2's
+over-approximation would reject a topology that's actually
+deadlock-free. Its hand-written `pingpong.q` states that, verified
+against the real emitted model (see `tests/uppaal/pingpong/expected.xml`
+for a known-good snapshot):
 
 ```bash
-verifyta /tmp/phil.xml demo/philosophers/philosophers.q           # FAIL
-verifyta /tmp/asym.xml demo/philosophers-asymmetric/philosophers-asymmetric.q  # PASS
+fire verify demo/pingpong/
+#   A[] (deadlock imply ping.rounds == ROUNDS)   PASS
+#   E<> ping.rounds == ROUNDS                    PASS
+#   A[] ping.rounds <= ROUNDS                    PASS
+#   E<> pong.L1                                  PASS
 ```
 
-(Model snapshots live in `tests/uppaal/<variant>/expected.xml` so you
-can read a known-good UPPAAL model without running the tool.)
+The first query is deadlock-freedom *modulo intended termination*: the
+only reachable quiescent state is the completed rally, so a blanket
+`A[] not deadlock` would itself report a false "deadlock" at the
+correct terminal state — see the header comment in
+`demo/pingpong/pingpong.q` for the full reasoning.
 
 ## Ad-hoc queries
 
@@ -110,8 +119,8 @@ fire verify demo/datadiode -q queries/liveness.q
 `fic` always runs **WF2**, a structural acyclicity check on the
 channel dependency graph, before emitting a deployable image. WF2 is
 an over-approximation: it rejects every cyclic topology, including
-systems that are deadlock-free under a fair scheduler (the asymmetric
-philosophers, for instance). When `fire verify` establishes
+systems that are deadlock-free under a fair scheduler (`demo/pingpong`'s
+`ping <-> pong`, for instance). When `fire verify` establishes
 deadlock-freedom, you can build such systems anyway with
 `fic --allow-wf2-cycles` — see the
 [`fic` reference](fic-reference.md#--allow-wf2-cycles).

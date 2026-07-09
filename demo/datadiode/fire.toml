@@ -13,7 +13,7 @@ mode = "qemu"
 # Full argument list for qemu-system-aarch64.
 # {img} is substituted with the absolute path to the built .img file.
 # Two virtio-net NICs on dgram netdevs (data-diode#4) — host-driven via
-# demo/datadiode/host/inject.py, not QEMU user-mode networking, since a
+# demo/datadiode/inject.py, not QEMU user-mode networking, since a
 # foreign-MAC diode needs raw frames a NAT can't deliver. Device order
 # matters: the outer NIC must be the FIRST -device (it lands in the
 # higher virtio-mmio slot; see eth_outer.fi/eth_inner.fi's nth comments).

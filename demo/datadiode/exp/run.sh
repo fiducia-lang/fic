@@ -65,10 +65,10 @@ run_virtio() { # $1 image, $2 serial-log, $3 host-log, $4 inject.py
 
 echo "== running baseline image (host-driven) =="
 run_virtio "$BASE_IMG" "$RESULTS/baseline-run.log" "$RESULTS/baseline-host.log" \
-    "$BASELINE/host/inject.py"
+    "$BASELINE/inject.py"
 echo "== running fic image (host-driven) =="
 run_virtio "$FIC_IMG" "$RESULTS/fic-run.log" "$RESULTS/fic-host.log" \
-    "$FIC_ROOT/demo/datadiode/host/inject.py"
+    "$FIC_ROOT/demo/datadiode/inject.py"
 
 echo "== analyzing =="
 python3 "$HERE/analyze.py" \

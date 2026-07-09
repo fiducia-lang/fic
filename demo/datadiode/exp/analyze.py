@@ -299,7 +299,7 @@ def main():
     ), sorted(list(fic_dir.glob("*.c")) + list(fic_dir.glob("*.h")))
     fic_gen = sorted((fic_dir / "build/gen").glob("*"))
     base_hand = sorted(
-        [a.baseline / f for f in ("eth.c", "ddiode.c", "virtio_net.c", "virtio_net.h")]
+        [a.baseline / f for f in ("eth.c", "ddiode.c")]
         + list((a.baseline / "src").glob("*.c"))
         + list((a.baseline / "include").glob("*.h"))
     )

@@ -15,8 +15,7 @@ use fic::ast::{Fiducia, PdProgram, System};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
-use fic::emit::sdf::lower as lower_sdf;
-use fic::emit::xml::write_system_xml;
+use fic::emit::sdf::{no_sdk_config, write_system_xml};
 use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::data::{check_data, DataEnv};
 use fic::pass::materialize::{materialize, VaddrLayout};
@@ -342,7 +341,7 @@ fn main() -> Result<()> {
             run_typecheck(&fiducia)?;
             maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
             let out = output_path(input, "system", cli.output.as_ref());
-            let ir = lower_sdf(&fiducia, &layout)?;
+            let ir = lower(&no_sdk_config(), &fiducia, &layout)?;
             write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} SDF IR written to {}", out.display());
         }

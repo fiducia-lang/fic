@@ -74,7 +74,7 @@ cd demo
 fic datadiode --board=qemu_virt_aarch64 --build-profile=debug
 ```
 
-If the compiler runs without errors, your setup is working. See [STRUCTURE.md](STRUCTURE.md) for an overview of the codebase.
+If the compiler runs without errors, your setup is working. See [CLAUDE.md](CLAUDE.md#compiler-architecture-src) for an overview of the codebase.
 
 ## Editor Support
 
@@ -111,7 +111,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    git checkout - && git stash pop && cargo bench -- --baseline main
    ```
 
-6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `STRUCTURE.md` for structural changes, `editors/vscode/README.md` for editor-related changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).
+6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `CLAUDE.md`'s architecture table for structural changes, `editors/vscode/README.md` for editor-related changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).
 
 7. **Submit for review** — run the full check locally, then mark the PR ready, confirm all CI checks pass, and request reviewers.
 

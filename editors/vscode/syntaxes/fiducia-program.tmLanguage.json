@@ -11,8 +11,10 @@
     { "include": "#mapping-declaration" },
     { "include": "#proc-declaration" },
     { "include": "#evt-declaration" },
+    { "include": "#struct-declaration" },
     { "include": "#control-keywords" },
     { "include": "#declaration-keywords" },
+    { "include": "#intrinsics" },
     { "include": "#booleans" },
     { "include": "#types" },
     { "include": "#numbers" },
@@ -115,6 +117,14 @@
         "2": { "name": "entity.name.function.event.fiducia" }
       }
     },
+    "struct-declaration": {
+      "comment": "struct Rbd { flags: uint16; ... } — program-local struct (#239)",
+      "match": "\\b(struct)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.other.declaration.fiducia" },
+        "2": { "name": "entity.name.type.struct.fiducia" }
+      }
+    },
     "control-keywords": {
       "patterns": [
         {
@@ -128,6 +138,15 @@
         {
           "name": "keyword.other.declaration.fiducia",
           "match": "\\b(import|as|Mapping|evt|proc)\\b"
+        }
+      ]
+    },
+    "intrinsics": {
+      "patterns": [
+        {
+          "comment": "sizeof(uint8) in expressions/guards",
+          "name": "support.function.builtin.fiducia",
+          "match": "\\bsizeof\\b"
         }
       ]
     },

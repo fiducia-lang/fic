@@ -16,6 +16,8 @@
 //! - [`system`]: Grammar rules for `.fis` files, including channel and data-layer
 //!   (struct/const) declarations — all top-level `.fis` items
 //! - [`types`]: Type expression grammar and information flow security label keywords
+//! - [`tokenize`]: Standalone lexical scan (keywords/operators/literals) for
+//!   editor semantic highlighting — reuses [`lexer`]'s tables, not the AST
 //! - [`crate::ast`]: AST node type definitions
 //! - [`crate::error`]: Compiler diagnostics with source-annotated rendering
 //!
@@ -48,9 +50,11 @@ pub mod event;
 pub mod process;
 pub mod program;
 pub mod system;
+pub mod tokenize;
 
 pub use crate::error::{format_errors, Diagnostic, Diagnostics};
 pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
+pub use tokenize::{tokenize, Token, TokenKind};
 
 pub use expr::parse as parse_expr;
 pub use statement::parse as parse_statement;

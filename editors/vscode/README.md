@@ -44,6 +44,8 @@ The extension launches the standalone `fic-lsp` binary as a language server over
 
 `fic-lsp` also serves `textDocument/semanticTokens/full`: highlighting is classified by `fic-lsp`'s own tokenizer (`fic-lsp/src/tokenize.rs`), which reuses the compiler's keyword/symbol tables (`src/parser/lexer.rs`) instead of a second hand-maintained grammar. Semantic tokens layer on top of (and can override, depending on your theme) the static TextMate grammars below.
 
+`fic-lsp` also serves hover: hovering a channel endpoint, a `System = ...` PD reference, or a mapping's memory-region argument resolves to the *referenced* declaration's info (security label, priority/budget, etc.); hovering a declaration itself shows its own info.
+
 If `fic-lsp` is not on your `PATH`, configure the binary location in settings:
 
 ```json

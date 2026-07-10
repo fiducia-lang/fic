@@ -16,19 +16,20 @@ use dashmap::DashMap;
 use tower_lsp::jsonrpc;
 use tower_lsp::lsp_types::{
     DiagnosticSeverity, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, DidSaveTextDocumentParams, InitializeParams, InitializeResult,
-    InitializedParams, MessageType, Position, Range, SemanticTokensFullOptions,
-    SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
-    SemanticTokensServerCapabilities, ServerCapabilities, TextDocumentSyncCapability,
-    TextDocumentSyncKind, Url,
+    DidOpenTextDocumentParams, DidSaveTextDocumentParams, Hover, HoverContents, HoverParams,
+    HoverProviderCapability, InitializeParams, InitializeResult, InitializedParams, MarkedString,
+    MessageType, Position, Range, SemanticTokensFullOptions, SemanticTokensOptions,
+    SemanticTokensParams, SemanticTokensResult, SemanticTokensServerCapabilities,
+    ServerCapabilities, TextDocumentSyncCapability, TextDocumentSyncKind, Url,
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
-use fic::ast::PdProgram;
+use fic::ast::{PdProgram, System};
 use fic::error::{Diagnostic, Diagnostics};
 use fic::parser::{parse_program, parse_system};
 use fic::pass::{resolve, typecheck};
 
+mod hover;
 mod semantic_tokens;
 mod tokenize;
 
@@ -48,6 +49,20 @@ fn byte_offset_to_position(source: &str, offset: usize) -> Position {
     let line_start = before.rfind('\n').map_or(0, |i| i + 1);
     let col = (offset - line_start) as u32;
     Position::new(line, col)
+}
+
+/// Convert an LSP `Position` (0-based line and column) to a byte offset in source text.
+fn position_to_byte_offset(source: &str, position: Position) -> usize {
+    let mut offset = 0;
+    for (i, line) in source.split('\n').enumerate() {
+        #[allow(clippy::cast_possible_truncation)]
+        if i as u32 == position.line {
+            #[allow(clippy::cast_possible_truncation)]
+            return offset + (position.character as usize).min(line.len());
+        }
+        offset += line.len() + 1;
+    }
+    source.len()
 }
 
 /// Convert a compiler [`Diagnostic`] to an LSP diagnostic using the given source text.
@@ -115,6 +130,35 @@ impl Backend {
             return Some(entry.value().clone());
         }
         fs::read_to_string(path).ok()
+    }
+
+    /// Parse every file in a project directory, ignoring diagnostics —
+    /// used by hover, which only needs a best-effort AST to resolve against.
+    fn parse_project(&self, project_dir: &Path) -> Option<(System, Vec<PdProgram>)> {
+        let (fis_path, fi_paths) = discover_files(project_dir)?;
+
+        let fis_source = self.get_source(&fis_path)?;
+        let mut system = parse_system(&fis_source).ok()?;
+        system.filename = fis_path.display().to_string();
+
+        let mut programs = Vec::new();
+        for fi_path in &fi_paths {
+            let Some(fi_source) = self.get_source(fi_path) else {
+                continue;
+            };
+            let Ok(mut program) = parse_program(&fi_source) else {
+                continue;
+            };
+            program.filename = fi_path.display().to_string();
+            let pd_name = fi_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("unknown")
+                .to_string();
+            programs.push(PdProgram { pd_name, program });
+        }
+
+        Some((system, programs))
     }
 
     /// Run the full pipeline and publish diagnostics for all project files.
@@ -231,6 +275,7 @@ impl LanguageServer for Backend {
                         },
                     ),
                 ),
+                hover_provider: Some(HoverProviderCapability::Simple(true)),
                 ..Default::default()
             },
             ..Default::default()
@@ -287,6 +332,35 @@ impl LanguageServer for Backend {
                 data,
             },
         )))
+    }
+
+    async fn hover(&self, params: HoverParams) -> jsonrpc::Result<Option<Hover>> {
+        let uri = params.text_document_position_params.text_document.uri;
+        let Ok(file_path) = uri.to_file_path() else {
+            return Ok(None);
+        };
+        let Some(project_dir) = file_path.parent() else {
+            return Ok(None);
+        };
+        let Some((system, programs)) = self.parse_project(project_dir) else {
+            return Ok(None);
+        };
+        let Some(source) = self.get_source(&file_path) else {
+            return Ok(None);
+        };
+
+        let filename = file_path.display().to_string();
+        let offset =
+            position_to_byte_offset(&source, params.text_document_position_params.position);
+
+        let Some(text) = hover::hover_at(&system, &programs, &filename, offset) else {
+            return Ok(None);
+        };
+
+        Ok(Some(Hover {
+            contents: HoverContents::Scalar(MarkedString::String(text)),
+            range: None,
+        }))
     }
 }
 

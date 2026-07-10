@@ -17,8 +17,10 @@ use tower_lsp::jsonrpc;
 use tower_lsp::lsp_types::{
     DiagnosticSeverity, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DidSaveTextDocumentParams, InitializeParams, InitializeResult,
-    InitializedParams, MessageType, Position, Range, ServerCapabilities,
-    TextDocumentSyncCapability, TextDocumentSyncKind, Url,
+    InitializedParams, MessageType, Position, Range, SemanticTokensFullOptions,
+    SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
+    SemanticTokensServerCapabilities, ServerCapabilities, TextDocumentSyncCapability,
+    TextDocumentSyncKind, Url,
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
@@ -26,6 +28,8 @@ use fic::ast::PdProgram;
 use fic::error::{Diagnostic, Diagnostics};
 use fic::parser::{parse_program, parse_system};
 use fic::pass::{resolve, typecheck};
+
+mod semantic_tokens;
 
 type LspDiagnostic = tower_lsp::lsp_types::Diagnostic;
 
@@ -194,7 +198,7 @@ impl Backend {
 
         // Run resolution + typecheck if system parsed successfully
         if let Some(ref system) = system {
-            if let Err(ref diags) = resolve(system, &mut programs) {
+            if let Err(ref diags) = resolve(system, &programs) {
                 collect_diagnostics(diags, &uri_map, &source_map, &mut file_diagnostics);
             }
             if let Err(ref diags) = typecheck(system, &programs) {
@@ -217,6 +221,15 @@ impl LanguageServer for Backend {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
                     TextDocumentSyncKind::FULL,
                 )),
+                semantic_tokens_provider: Some(
+                    SemanticTokensServerCapabilities::SemanticTokensOptions(
+                        SemanticTokensOptions {
+                            legend: semantic_tokens::legend(),
+                            full: Some(SemanticTokensFullOptions::Bool(true)),
+                            ..Default::default()
+                        },
+                    ),
+                ),
                 ..Default::default()
             },
             ..Default::default()
@@ -254,6 +267,25 @@ impl LanguageServer for Backend {
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         self.documents.remove(&params.text_document.uri);
+    }
+
+    async fn semantic_tokens_full(
+        &self,
+        params: SemanticTokensParams,
+    ) -> jsonrpc::Result<Option<SemanticTokensResult>> {
+        let Ok(path) = params.text_document.uri.to_file_path() else {
+            return Ok(None);
+        };
+        let Some(source) = self.get_source(&path) else {
+            return Ok(None);
+        };
+        let data = semantic_tokens::semantic_tokens(&source);
+        Ok(Some(SemanticTokensResult::Tokens(
+            tower_lsp::lsp_types::SemanticTokens {
+                result_id: None,
+                data,
+            },
+        )))
     }
 }
 

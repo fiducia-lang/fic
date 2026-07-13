@@ -91,3 +91,13 @@ impl fmt::Display for ChannelKind {
         }
     }
 }
+
+impl fmt::Display for ChannelDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "kind: {}, {} → {}",
+            self.kind, self.sender, self.receiver
+        )
+    }
+}

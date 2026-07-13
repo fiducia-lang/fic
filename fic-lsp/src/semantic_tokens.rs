@@ -18,11 +18,6 @@ pub fn legend() -> SemanticTokensLegend {
     }
 }
 
-/// Not a standard LSP token type (there's no built-in "security label")
-/// — clients that don't recognize a custom type in the legend simply skip
-/// styling it, so this degrades gracefully to unstyled text.
-const SECURITY_LABEL: SemanticTokenType = SemanticTokenType::new("securityLabel");
-
 const TOKEN_TYPES: &[SemanticTokenType] = &[
     SemanticTokenType::KEYWORD,
     SemanticTokenType::TYPE,
@@ -31,7 +26,10 @@ const TOKEN_TYPES: &[SemanticTokenType] = &[
     SemanticTokenType::STRING,
     SemanticTokenType::COMMENT,
     SemanticTokenType::VARIABLE,
-    SECURITY_LABEL,
+    // Not a standard LSP token type (there's no built-in "security label") —
+    // clients that don't recognize a custom type in the legend simply skip
+    // styling it, so this degrades gracefully to unstyled text.
+    SemanticTokenType::new("securityLabel"),
 ];
 
 fn token_type_index(kind: TokenKind) -> u32 {
@@ -137,7 +135,7 @@ mod tests {
         );
         assert_eq!(
             TOKEN_TYPES[token_type_index(TokenKind::SecurityLabel) as usize],
-            SECURITY_LABEL
+            SemanticTokenType::new("securityLabel")
         );
     }
 }

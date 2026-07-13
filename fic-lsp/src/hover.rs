@@ -21,7 +21,7 @@ fn contains(span: &Range<usize>, offset: usize) -> bool {
 
 fn describe_mr(mr: &MemoryRegionDecl) -> String {
     let mut s = format!(
-        "**MemoryRegion** `{}`\n\nsecurity: `{:?}`, size: `{:#x}`, page size: `{:?}`",
+        "**MemoryRegion** `{}`\n\nsecurity: `{}`, size: `{:#x}`, page size: `{}`",
         mr.name, mr.security_label, mr.size, mr.page_size
     );
     if let Some(phys) = &mr.phys_addr {
@@ -43,7 +43,7 @@ fn describe_pd(pd: &ProtectionDomainDecl) -> String {
 
 fn describe_channel(ch: &ChannelDecl) -> String {
     format!(
-        "**Chan** `{}`\n\nkind: `{:?}`, {} → {}",
+        "**Chan** `{}`\n\nkind: `{}`, {} → {}",
         ch.name, ch.kind, ch.sender, ch.receiver
     )
 }
@@ -52,19 +52,23 @@ fn describe_struct(s: &StructDecl) -> String {
     let fields: Vec<String> = s
         .fields
         .iter()
-        .map(|f| format!("{}: {:?}", f.name, f.ty))
+        .map(|f| format!("{}: {}", f.name, f.ty))
         .collect();
     format!("**struct** `{}`\n\n{}", s.name, fields.join("; "))
 }
 
 fn describe_const(c: &ConstDecl) -> String {
-    format!("**const** `{}`: `{:?}`", c.name, c.ty)
+    format!("**const** `{}`: `{}`", c.name, c.ty)
 }
 
 fn describe_mapping(m: &MappingDecl) -> String {
     format!(
-        "**Mapping** `{}`\n\nregion: `{}`, security: `{:?}`, perms: `{:?}`, cached: `{}`",
-        m.name, m.mem_region, m.security_label, m.perms, m.cached
+        "**Mapping** `{}`\n\nregion: `{}`, security: `{}`, perms: `{}`, cached: `{}`",
+        m.name,
+        m.mem_region,
+        m.security_label,
+        m.perms.as_str(),
+        m.cached
     )
 }
 

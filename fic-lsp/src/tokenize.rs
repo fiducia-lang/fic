@@ -20,8 +20,12 @@ use fic::parser::{keyword, symbol};
 /// Coarse token classification for editor semantic highlighting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenKind {
-    /// A reserved word other than a type name (`MemoryRegion`, `High`, `struct`, ...).
+    /// A reserved word other than a type name or security label (`MemoryRegion`, `struct`, ...).
     Keyword,
+    /// A security label (`High`, `Low`) — split out from `Keyword` so themes
+    /// can style it distinctly, matching the curated coloring the `TextMate`
+    /// grammars already give these (see `editors/vscode/README.md`).
+    SecurityLabel,
     /// A type-name keyword (`uint8`, `bool`, `Address`, ...).
     Type,
     /// An operator or punctuation symbol (`<->`, `&&`, `;`, ...).
@@ -63,12 +67,14 @@ const TYPE_KEYWORDS: &[&str] = &[
     keyword::ADDRESS,
 ];
 
+/// `High`/`Low` security labels — kept separate from [`GENERAL_KEYWORDS`] so
+/// they classify as [`TokenKind::SecurityLabel`] instead of [`TokenKind::Keyword`].
+const SECURITY_LABEL_KEYWORDS: &[&str] = &[keyword::HIGH, keyword::LOW];
+
 /// All other reserved words. `sizeof` is parsed via `reserved("sizeof")` in
 /// `parser/expr.rs` rather than a `keyword::` constant, so it's listed here
 /// directly.
 const GENERAL_KEYWORDS: &[&str] = &[
-    keyword::HIGH,
-    keyword::LOW,
     keyword::MEMORY_REGION,
     keyword::PROTECTION_DOMAIN,
     keyword::SYSTEM,
@@ -96,6 +102,14 @@ const GENERAL_KEYWORDS: &[&str] = &[
 /// prefix of a longer one (`|` before `||` before `|||`) must come *after*
 /// the longer form so the greedy scan in [`tokenize`] matches the longest
 /// operator first.
+///
+/// Single-character operators/punctuation — arithmetic (`+ - * / %`),
+/// bitwise (`& | ^`), comparison (`< >`), channel send/receive (`! ?`),
+/// struct field access (`.`), sequencing (`;`), brackets, etc. — are *not*
+/// listed here: none of them are a prefix of a shorter operator that needs
+/// disambiguating, so [`tokenize`]'s final catch-all (any unmatched
+/// character becomes a one-byte [`TokenKind::Operator`]) already classifies
+/// them correctly without needing an explicit entry.
 const OPERATORS: &[&str] = &[
     symbol::CHANNEL_UNI,   // "-->"
     symbol::CHANNEL_BI,    // "<->"
@@ -170,6 +184,8 @@ pub fn tokenize(src: &str) -> Vec<Token> {
             let word = &src[start..i];
             let kind = if TYPE_KEYWORDS.contains(&word) {
                 TokenKind::Type
+            } else if SECURITY_LABEL_KEYWORDS.contains(&word) {
+                TokenKind::SecurityLabel
             } else if GENERAL_KEYWORDS.contains(&word) {
                 TokenKind::Keyword
             } else {
@@ -233,8 +249,27 @@ mod tests {
     #[test]
     fn test_tokenize_keyword() {
         assert_eq!(kinds("MemoryRegion"), vec![TokenKind::Keyword]);
-        assert_eq!(kinds("High"), vec![TokenKind::Keyword]);
         assert_eq!(kinds("struct"), vec![TokenKind::Keyword]);
+    }
+
+    #[test]
+    fn test_tokenize_security_label() {
+        assert_eq!(kinds("High"), vec![TokenKind::SecurityLabel]);
+        assert_eq!(kinds("Low"), vec![TokenKind::SecurityLabel]);
+    }
+
+    #[test]
+    fn test_tokenize_single_char_arithmetic_operators() {
+        assert_eq!(
+            kinds("+ - * / %"),
+            vec![
+                TokenKind::Operator,
+                TokenKind::Operator,
+                TokenKind::Operator,
+                TokenKind::Operator,
+                TokenKind::Operator,
+            ]
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! `.fi` program AST nodes: imports and memory mappings.
 
+use std::fmt;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -106,4 +107,14 @@ pub struct MappingDecl {
     pub vaddr_offset: usize,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
+}
+
+impl fmt::Display for MappingDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "region: {}, security: {}, perms: {}, cached: {}",
+            self.mem_region, self.security_label, self.perms, self.cached
+        )
+    }
 }

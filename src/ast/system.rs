@@ -2,6 +2,7 @@
 //! domains, and system composition.
 
 use serde::Serialize;
+use std::fmt;
 use std::ops::Range;
 
 use super::infoflow::SecurityLabel;
@@ -117,4 +118,32 @@ impl ProtectionDomainDecl {
     ///
     /// Period has no fixed default — it defaults to whatever budget is set to.
     pub const DEFAULT_BUDGET: u32 = 1_000;
+}
+
+impl fmt::Display for MemoryRegionDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "security: {}, size: {}, page size: {}",
+            self.security_label, self.size, self.page_size
+        )?;
+        if let Some(phys) = &self.phys_addr {
+            write!(f, ", phys addr: {phys}")?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for ProtectionDomainDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "priority: {}, budget: {}us, period: {}us",
+            self.priority, self.budget, self.period
+        )?;
+        if let Some(irq) = self.irq {
+            write!(f, ", irq: {irq}")?;
+        }
+        Ok(())
+    }
 }

@@ -42,7 +42,7 @@ To work on the extension itself:
 
 The extension launches the standalone `fic-lsp` binary as a language server over stdio. On any file change the server re-runs the full pipeline (parse, validate, typecheck) and reports errors as red squiggles.
 
-`fic-lsp` also serves `textDocument/semanticTokens/full`: highlighting is classified by `fic::parser::tokenize`, which shares the compiler's own keyword/symbol tables (`src/parser/lexer.rs`) instead of a second hand-maintained grammar. Semantic tokens layer on top of (and can override, depending on your theme) the static TextMate grammars below.
+`fic-lsp` also serves `textDocument/semanticTokens/full`: highlighting is classified by `fic-lsp`'s own tokenizer (`fic-lsp/src/tokenize.rs`), which reuses the compiler's keyword/symbol tables (`src/parser/lexer.rs`) instead of a second hand-maintained grammar. Semantic tokens layer on top of (and can override, depending on your theme) the static TextMate grammars below.
 
 If `fic-lsp` is not on your `PATH`, configure the binary location in settings:
 

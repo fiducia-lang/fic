@@ -30,6 +30,7 @@ use fic::parser::{parse_program, parse_system};
 use fic::pass::{resolve, typecheck};
 
 mod semantic_tokens;
+mod tokenize;
 
 type LspDiagnostic = tower_lsp::lsp_types::Diagnostic;
 

@@ -7,10 +7,15 @@
 //! scan over raw text (not a winnow parse): it doesn't need to build an AST,
 //! just classify spans, so it's simpler and more tolerant of in-progress
 //! (currently invalid) edits than reusing the winnow parsers directly.
+//!
+//! Lives in `fic-lsp` rather than `fic::parser` because nothing in the
+//! compiler's own `discover -> parse -> pass -> codegen -> emit` pipeline
+//! uses it — it's purely editor tooling, same reasoning as keeping the
+//! async/LSP dependency stack out of the `fic` binary (see `main.rs`).
 
 use std::ops::Range;
 
-use super::lexer::{keyword, symbol};
+use fic::parser::{keyword, symbol};
 
 /// Coarse token classification for editor semantic highlighting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

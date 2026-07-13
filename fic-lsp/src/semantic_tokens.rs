@@ -1,12 +1,13 @@
 //! Semantic tokens for the Fiducia language server (#265/#272).
 //!
-//! Classification comes from `fic::parser::tokenize`, which scans raw text
+//! Classification comes from [`crate::tokenize`], which scans raw text
 //! against the compiler's own keyword/symbol tables — the same source of
 //! truth the winnow parsers use — so highlighting can't drift from the
 //! grammar the way the hand-maintained `TextMate` grammars could.
 
-use fic::parser::{tokenize, TokenKind};
 use tower_lsp::lsp_types::{SemanticToken, SemanticTokenType, SemanticTokensLegend};
+
+use crate::tokenize::{tokenize, TokenKind};
 
 /// Token-type legend advertised in `initialize` and referenced by index from
 /// every [`SemanticToken::token_type`].

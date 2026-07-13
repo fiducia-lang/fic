@@ -7,69 +7,24 @@
 //! that declaration's own info. Returns `None` for anything else (keywords,
 //! whitespace, punctuation) — no hover shown.
 
-use std::fmt::Write as _;
+use std::fmt;
 use std::ops::Range;
 
-use fic::ast::{
-    ChannelDecl, ConstDecl, MappingDecl, MemoryRegionDecl, PdProgram, ProtectionDomainDecl,
-    StructDecl, System,
-};
+use fic::ast::{MemoryRegionDecl, PdProgram, ProtectionDomainDecl, System};
 
 fn contains(span: &Range<usize>, offset: usize) -> bool {
     span.start <= offset && offset < span.end
 }
 
-fn describe_mr(mr: &MemoryRegionDecl) -> String {
-    let mut s = format!(
-        "**MemoryRegion** `{}`\n\nsecurity: `{}`, size: `{:#x}`, page size: `{}`",
-        mr.name, mr.security_label, mr.size, mr.page_size
-    );
-    if let Some(phys) = &mr.phys_addr {
-        let _ = write!(s, ", phys addr: `{phys:#x}`");
-    }
-    s
-}
-
-fn describe_pd(pd: &ProtectionDomainDecl) -> String {
-    let mut s = format!(
-        "**ProtectionDomain** `{}`\n\npriority: `{}`, budget: `{}`us, period: `{}`us",
-        pd.name, pd.priority, pd.budget, pd.period
-    );
-    if let Some(irq) = pd.irq {
-        let _ = write!(s, ", irq: `{irq}`");
-    }
-    s
-}
-
-fn describe_channel(ch: &ChannelDecl) -> String {
-    format!(
-        "**Chan** `{}`\n\nkind: `{}`, {} → {}",
-        ch.name, ch.kind, ch.sender, ch.receiver
-    )
-}
-
-fn describe_struct(s: &StructDecl) -> String {
-    let fields: Vec<String> = s
-        .fields
-        .iter()
-        .map(|f| format!("{}: {}", f.name, f.ty))
-        .collect();
-    format!("**struct** `{}`\n\n{}", s.name, fields.join("; "))
-}
-
-fn describe_const(c: &ConstDecl) -> String {
-    format!("**const** `{}`: `{}`", c.name, c.ty)
-}
-
-fn describe_mapping(m: &MappingDecl) -> String {
-    format!(
-        "**Mapping** `{}`\n\nregion: `{}`, security: `{}`, perms: `{}`, cached: `{}`",
-        m.name,
-        m.mem_region,
-        m.security_label,
-        m.perms.as_str(),
-        m.cached
-    )
+/// Render a hover card for any AST decl type that implements `Display` —
+/// `MemoryRegionDecl`, `ProtectionDomainDecl`, `ChannelDecl`, `StructDecl`,
+/// `ConstDecl`, and `MappingDecl` all do (see `fic::ast`), each producing its
+/// own field summary. This is the *only* place that adds hover-specific
+/// Markdown; the compiler's `Display` impls stay plain text so they're
+/// reusable outside the LSP (diagnostics, debug printing, etc.) — same
+/// "single source of truth" principle as the tokenizer (#265/#272).
+fn describe<T: fmt::Display>(kind: &str, name: &str, decl: &T) -> String {
+    format!("**{kind}** `{name}`\n\n{decl}")
 }
 
 /// Resolve hover info for a byte `offset` in the file named `filename`.
@@ -95,6 +50,14 @@ fn find_pd<'s>(system: &'s System, name: &str) -> Option<&'s ProtectionDomainDec
 
 fn find_mr<'s>(system: &'s System, name: &str) -> Option<&'s MemoryRegionDecl> {
     system.memory_regions.iter().find(|mr| mr.name == name)
+}
+
+fn describe_pd(pd: &ProtectionDomainDecl) -> String {
+    describe("ProtectionDomain", &pd.name, pd)
+}
+
+fn describe_mr(mr: &MemoryRegionDecl) -> String {
+    describe("MemoryRegion", &mr.name, mr)
 }
 
 fn hover_in_system(system: &System, offset: usize) -> Option<String> {
@@ -134,17 +97,17 @@ fn hover_in_system(system: &System, offset: usize) -> Option<String> {
     }
     for ch in &system.channels {
         if contains(&ch.span, offset) {
-            return Some(describe_channel(ch));
+            return Some(describe("Chan", &ch.name, ch));
         }
     }
     for s in &system.structs {
         if contains(&s.span, offset) {
-            return Some(describe_struct(s));
+            return Some(describe("struct", &s.name, s));
         }
     }
     for c in &system.consts {
         if contains(&c.span, offset) {
-            return Some(describe_const(c));
+            return Some(describe("const", &c.name, c));
         }
     }
     None
@@ -159,12 +122,12 @@ fn hover_in_program(system: &System, pd: &PdProgram, offset: usize) -> Option<St
             return find_mr(system, &mapping.mem_region).map(describe_mr);
         }
         if contains(&mapping.span, offset) {
-            return Some(describe_mapping(mapping));
+            return Some(describe("Mapping", &mapping.name, mapping));
         }
     }
     for s in &pd.program.structs {
         if contains(&s.span, offset) {
-            return Some(describe_struct(s));
+            return Some(describe("struct", &s.name, s));
         }
     }
     None
@@ -207,7 +170,7 @@ mod tests {
         let sender_offset = src.find("pd1 <->").unwrap();
         let hover = hover_at(&system, &[], "test.fis", sender_offset).unwrap();
         assert!(hover.contains("ProtectionDomain"));
-        assert!(hover.contains("priority: `100`"));
+        assert!(hover.contains("priority: 100"));
     }
 
     #[test]
@@ -216,7 +179,7 @@ mod tests {
         let system = sys(src);
         let ref_offset = src.rfind("pd1").unwrap();
         let hover = hover_at(&system, &[], "test.fis", ref_offset).unwrap();
-        assert!(hover.contains("priority: `100`"));
+        assert!(hover.contains("priority: 100"));
     }
 
     #[test]

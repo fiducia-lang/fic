@@ -31,6 +31,18 @@ on:
   pull_request:
     branches: [main]
     types: [opened, reopened, ready_for_review]
+    # Skip docs/editor-only PRs — nothing here affects the benchmarked
+    # pipeline (parse/resolve/typecheck/emit/codegen/img on demo/datadiode),
+    # so an 11-minute bench run buys no signal. demo/** is deliberately NOT
+    # ignored: benches/benchmark.rs reads its fixtures straight from
+    # demo/datadiode.
+    paths-ignore:
+      - "**/*.md"
+      - "editors/**"
+      - "book/**"
+      - "devdoc/**"
+      - "manual/**"
+      - "fic-lsp/**"
   workflow_run:
     workflows: ["Version Bump"]
     types: [completed]

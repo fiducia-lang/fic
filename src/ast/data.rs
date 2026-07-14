@@ -21,7 +21,7 @@
 //! literals, references to other consts, `sizeof(T)`, and unary/binary
 //! arithmetic — calls and runtime variables are rejected in const position.
 
-use std::fmt;
+use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
 use serde::Serialize;
@@ -82,8 +82,8 @@ pub enum DataDecl {
     Const(ConstDecl),
 }
 
-impl fmt::Display for StructDecl {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for StructDecl {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let fields: Vec<String> = self
             .fields
             .iter()
@@ -93,8 +93,8 @@ impl fmt::Display for StructDecl {
     }
 }
 
-impl fmt::Display for ConstDecl {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for ConstDecl {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "type: {}", self.ty)
     }
 }

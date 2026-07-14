@@ -52,14 +52,6 @@ fn find_mr<'s>(system: &'s System, name: &str) -> Option<&'s MemoryRegionDecl> {
     system.memory_regions.iter().find(|mr| mr.name == name)
 }
 
-fn describe_pd(pd: &ProtectionDomainDecl) -> String {
-    describe("ProtectionDomain", &pd.name, pd)
-}
-
-fn describe_mr(mr: &MemoryRegionDecl) -> String {
-    describe("MemoryRegion", &mr.name, mr)
-}
-
 fn hover_in_system(system: &System, offset: usize) -> Option<String> {
     // Reference sites resolve to the referenced declaration first.
     for ch in &system.channels {
@@ -67,19 +59,21 @@ fn hover_in_system(system: &System, offset: usize) -> Option<String> {
             &(ch.sender_offset..ch.sender_offset + ch.sender.len()),
             offset,
         ) {
-            return find_pd(system, &ch.sender).map(describe_pd);
+            return find_pd(system, &ch.sender)
+                .map(|pd| describe("ProtectionDomain", &pd.name, pd));
         }
         if contains(
             &(ch.receiver_offset..ch.receiver_offset + ch.receiver.len()),
             offset,
         ) {
-            return find_pd(system, &ch.receiver).map(describe_pd);
+            return find_pd(system, &ch.receiver)
+                .map(|pd| describe("ProtectionDomain", &pd.name, pd));
         }
     }
     if let Some(sys) = &system.system {
         for (name, sys_offset) in &sys.pds {
             if contains(&(*sys_offset..*sys_offset + name.len()), offset) {
-                return find_pd(system, name).map(describe_pd);
+                return find_pd(system, name).map(|pd| describe("ProtectionDomain", &pd.name, pd));
             }
         }
     }
@@ -87,12 +81,12 @@ fn hover_in_system(system: &System, offset: usize) -> Option<String> {
     // Otherwise, self-describe the smallest containing declaration.
     for mr in &system.memory_regions {
         if contains(&mr.span, offset) {
-            return Some(describe_mr(mr));
+            return Some(describe("MemoryRegion", &mr.name, mr));
         }
     }
     for pd in &system.protection_domains {
         if contains(&pd.span, offset) {
-            return Some(describe_pd(pd));
+            return Some(describe("ProtectionDomain", &pd.name, pd));
         }
     }
     for ch in &system.channels {
@@ -119,7 +113,8 @@ fn hover_in_program(system: &System, pd: &PdProgram, offset: usize) -> Option<St
             &(mapping.mem_region_offset..mapping.mem_region_offset + mapping.mem_region.len()),
             offset,
         ) {
-            return find_mr(system, &mapping.mem_region).map(describe_mr);
+            return find_mr(system, &mapping.mem_region)
+                .map(|mr| describe("MemoryRegion", &mr.name, mr));
         }
         if contains(&mapping.span, offset) {
             return Some(describe("Mapping", &mapping.name, mapping));

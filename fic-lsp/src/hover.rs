@@ -7,7 +7,7 @@
 //! that declaration's own info. Returns `None` for anything else (keywords,
 //! whitespace, punctuation) — no hover shown.
 
-use std::fmt;
+use std::fmt::Display;
 use std::ops::Range;
 
 use fic::ast::{MemoryRegionDecl, PdProgram, ProtectionDomainDecl, System};
@@ -23,7 +23,7 @@ fn contains(span: &Range<usize>, offset: usize) -> bool {
 /// Markdown; the compiler's `Display` impls stay plain text so they're
 /// reusable outside the LSP (diagnostics, debug printing, etc.) — same
 /// "single source of truth" principle as the tokenizer (#265/#272).
-fn describe<T: fmt::Display>(kind: &str, name: &str, decl: &T) -> String {
+fn describe<T: Display>(kind: &str, name: &str, decl: &T) -> String {
     format!("**{kind}** `{name}`\n\n{decl}")
 }
 

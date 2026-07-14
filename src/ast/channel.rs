@@ -4,7 +4,7 @@
 //! including optional `via buf<Type>` buffer annotations for async channels.
 
 use serde::Serialize;
-use std::fmt;
+use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
 use super::types::Type;
@@ -82,8 +82,8 @@ pub enum ChannelKind {
     AsyncBi,
 }
 
-impl fmt::Display for ChannelKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for ChannelKind {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             ChannelKind::SyncUni => write!(f, "synchronous unidirectional"),
             ChannelKind::AsyncUni => write!(f, "asynchronous unidirectional"),
@@ -92,8 +92,8 @@ impl fmt::Display for ChannelKind {
     }
 }
 
-impl fmt::Display for ChannelDecl {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for ChannelDecl {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(
             f,
             "kind: {}, {} → {}",

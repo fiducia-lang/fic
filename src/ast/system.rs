@@ -2,7 +2,7 @@
 //! domains, and system composition.
 
 use serde::Serialize;
-use std::fmt;
+use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
 use super::infoflow::SecurityLabel;
@@ -120,8 +120,8 @@ impl ProtectionDomainDecl {
     pub const DEFAULT_BUDGET: u32 = 1_000;
 }
 
-impl fmt::Display for MemoryRegionDecl {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for MemoryRegionDecl {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(
             f,
             "security: {}, size: {}, page size: {}",
@@ -134,8 +134,8 @@ impl fmt::Display for MemoryRegionDecl {
     }
 }
 
-impl fmt::Display for ProtectionDomainDecl {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for ProtectionDomainDecl {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(
             f,
             "priority: {}, budget: {}us, period: {}us",

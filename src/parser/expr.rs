@@ -42,9 +42,10 @@
 //! | 12    | primary atoms          |
 
 use winnow::combinator::{
-    alt, cut_err, delimited, fail, not, peek, preceded, separated, seq, terminated,
+    alt, delimited, expression, not, peek, preceded, separated, seq, terminated, Infix, Postfix,
+    Prefix,
 };
-use winnow::error::{StrContext, StrContextValue};
+use winnow::error::{ContextError, ErrMode, StrContext, StrContextValue};
 use winnow::Parser;
 
 use winnow::ascii::dec_uint;
@@ -118,56 +119,52 @@ fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
     .parse_next(input)
 }
 
-/// Parse a primary (atom) expression.
+/// Parse a primary (atom) expression, wrapped in `Spanned`.
 ///
 /// Tried in order: grouping parens, sizeof, call (requires `.` + `()`),
-/// unary, literal, then bare identifier. Call must come before identifier
-/// since both start with an identifier token.
+/// literal, then bare identifier. Call must come before identifier
+/// since both start with an identifier token. Unary and binary operators
+/// and postfix field access are no longer handled here — they're
+/// registered directly on the `expression()` combinator in [`expr_parser`].
 ///
 /// Grouping `(e)` re-enters the precedence climb at the top and yields
 /// the inner expression — no AST node. Needed wherever C precedence
 /// works against the intent, e.g. the bitmask-test idiom
 /// `(eir & (1 << 25)) != 0` (`&` binds looser than `!=`).
-fn primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
+fn atom<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Spanned<Expr>> + 'i {
     move |input: &mut &'i str| {
-        alt((
-            delimited(('(', ws), pratt(full_input, 0), (ws, ')')),
+        // `expression()` doesn't skip whitespace between tokens itself —
+        // unlike the old hand-written pratt() loop, which called `ws`
+        // between every lhs/operator/rhs step, each piece registered on
+        // `expression()` has to consume its own leading whitespace.
+        let _ = ws.parse_next(input);
+        let start = full_input.len() - input.len();
+        let node = alt((
+            delimited(('(', ws), expr_parser(full_input), (ws, ')')).map(|s| s.node),
             sizeof_expr,
             call_expr(full_input).map(Expr::Call),
-            unary_expr(full_input),
             literal,
             identifier.map(|s| Expr::Var(s.to_string())),
         ))
-        .parse_next(input)
-    }
-}
-
-/// Parse a unary expression: (`-` | `!` | `~`) primary.
-fn unary_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
-    move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let op = alt((
-            '-'.value(UnaryOp::Neg),
-            '!'.value(UnaryOp::Not),
-            '~'.value(UnaryOp::BitNot),
-        ))
         .parse_next(input)?;
-        let _ = ws.parse_next(input);
-        let operand = spanned_primary(full_input).parse_next(input)?;
         let end = full_input.len() - input.len();
-        Ok(Expr::Unary {
-            op,
-            operand: Box::new(Spanned {
-                node: operand,
-                span: start..end,
-            }),
+        Ok(Spanned {
+            node,
+            span: start..end,
         })
     }
 }
 
-/// Parse a primary and wrap it in `Spanned`.
-fn spanned_primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
-    move |input: &mut &'i str| primary(full_input).parse_next(input)
+/// Parse a unary operator token: `-`, `!`, or `~`.
+///
+/// `-` must not consume the `->` process arrow.
+fn unary_op_token<'i>(input: &mut &'i str) -> PResult<UnaryOp> {
+    alt((
+        terminated('-', not(peek('>'))).value(UnaryOp::Neg),
+        '!'.value(UnaryOp::Not),
+        '~'.value(UnaryOp::BitNot),
+    ))
+    .parse_next(input)
 }
 
 /// Try to parse a binary operator.
@@ -207,6 +204,197 @@ fn binary_op<'i>(input: &mut &'i str) -> PResult<BinaryOp> {
     .parse_next(input)
 }
 
+/// Binding power for postfix field access — tighter than every unary/binary
+/// operator (level 11 in the doc table), so `.field` always applies first.
+const FIELD_ACCESS_PREC: i64 = 20;
+
+/// Binding power for unary operators (level 11 in the doc table).
+const UNARY_PREC: i64 = 11;
+
+/// Build a `cut_err`-equivalent `ContextError` for an invalid `.field` base,
+/// for use inside a postfix-operator closure (which returns a plain
+/// `Result<O, ContextError>`, not a sub-parser `cut_err` can wrap).
+fn field_base_error(e: &Expr) -> ErrMode<ContextError> {
+    let mut err = ContextError::new();
+    err.push(StrContext::Label("field access"));
+    err.push(StrContext::Expected(StrContextValue::Description(
+        field_base_error_msg(e),
+    )));
+    ErrMode::Cut(err)
+}
+
+/// Build a unary node — shared by the three per-variant wrapper `fn`s below.
+/// Never fails (unlike [`apply_field`]), so it returns the node directly;
+/// the wrapper `fn`s below are the ones with the `Result`-returning
+/// signature `Prefix` requires.
+fn apply_unary(op: UnaryOp, operand: Spanned<Expr>) -> Spanned<Expr> {
+    let span = operand.span.clone();
+    Spanned {
+        node: Expr::Unary {
+            op,
+            operand: Box::new(operand),
+        },
+        span,
+    }
+}
+
+/// One non-capturing `fn` per `UnaryOp` variant — same reason as
+/// `binary_wrapper!` below: `Prefix`'s slot can't carry "which operator"
+/// as captured data, only as a hardcoded literal per function.
+#[allow(clippy::unnecessary_wraps)] // must match Prefix's required fn(&mut I, O) -> Result<O, E> signature
+fn prefix_neg(
+    _input: &mut &str,
+    operand: Spanned<Expr>,
+) -> Result<Spanned<Expr>, ErrMode<ContextError>> {
+    Ok(apply_unary(UnaryOp::Neg, operand))
+}
+#[allow(clippy::unnecessary_wraps)]
+fn prefix_not(
+    _input: &mut &str,
+    operand: Spanned<Expr>,
+) -> Result<Spanned<Expr>, ErrMode<ContextError>> {
+    Ok(apply_unary(UnaryOp::Not, operand))
+}
+#[allow(clippy::unnecessary_wraps)]
+fn prefix_bitnot(
+    _input: &mut &str,
+    operand: Spanned<Expr>,
+) -> Result<Spanned<Expr>, ErrMode<ContextError>> {
+    Ok(apply_unary(UnaryOp::BitNot, operand))
+}
+
+fn prefix_entry<'i>(op: UnaryOp) -> Prefix<&'i str, Spanned<Expr>, ErrMode<ContextError>> {
+    match op {
+        UnaryOp::Neg => Prefix(UNARY_PREC, prefix_neg),
+        UnaryOp::Not => Prefix(UNARY_PREC, prefix_not),
+        UnaryOp::BitNot => Prefix(UNARY_PREC, prefix_bitnot),
+    }
+}
+
+/// Build a binary node — same never-fails shape as [`apply_unary`].
+fn apply_binary(op: BinaryOp, lhs: Spanned<Expr>, rhs: Spanned<Expr>) -> Spanned<Expr> {
+    let span = lhs.span.start..rhs.span.end;
+    Spanned {
+        node: Expr::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        },
+        span,
+    }
+}
+
+/// Generate one non-capturing `fn` per concrete operator variant, each just
+/// forwarding a compile-time-constant `BinaryOp`/`UnaryOp` to the shared
+/// builder — required because `winnow::combinator::expression`'s
+/// `Prefix`/`Infix`/`Postfix` slots demand a plain `fn` pointer with the
+/// signature `fn(&mut I, ...) -> Result<O, E>`. There is no way to pass
+/// "which operator matched" as data into a single shared function — the
+/// selector's matched value is discarded; only the raw stream (for further
+/// custom parsing) and the operand(s) are available. So each operator needs
+/// its own hardcoded, capture-free function, dispatched on by matching the
+/// literal token text before choosing which wrapper's `Infix`/`Prefix` value
+/// to hand back — one macro-generated function per operator, in place of
+/// the single generic `op.prec()`-driven construction the old `pratt()` used.
+macro_rules! binary_wrapper {
+    ($name:ident, $variant:ident) => {
+        #[allow(clippy::unnecessary_wraps)] // must match Infix's required fn signature
+        fn $name(
+            _input: &mut &str,
+            lhs: Spanned<Expr>,
+            rhs: Spanned<Expr>,
+        ) -> Result<Spanned<Expr>, ErrMode<ContextError>> {
+            Ok(apply_binary(BinaryOp::$variant, lhs, rhs))
+        }
+    };
+}
+
+binary_wrapper!(infix_add, Add);
+binary_wrapper!(infix_sub, Sub);
+binary_wrapper!(infix_mul, Mul);
+binary_wrapper!(infix_div, Div);
+binary_wrapper!(infix_mod, Mod);
+binary_wrapper!(infix_eq, Eq);
+binary_wrapper!(infix_ne, Ne);
+binary_wrapper!(infix_lt, Lt);
+binary_wrapper!(infix_le, Le);
+binary_wrapper!(infix_gt, Gt);
+binary_wrapper!(infix_ge, Ge);
+binary_wrapper!(infix_and, And);
+binary_wrapper!(infix_or, Or);
+binary_wrapper!(infix_bitand, BitAnd);
+binary_wrapper!(infix_bitor, BitOr);
+binary_wrapper!(infix_bitxor, BitXor);
+binary_wrapper!(infix_shl, Shl);
+binary_wrapper!(infix_shr, Shr);
+
+fn infix_entry<'i>(op: BinaryOp) -> Infix<&'i str, Spanned<Expr>, ErrMode<ContextError>> {
+    let prec = i64::from(op.prec());
+    match op {
+        BinaryOp::Add => Infix::Left(prec, infix_add),
+        BinaryOp::Sub => Infix::Left(prec, infix_sub),
+        BinaryOp::Mul => Infix::Left(prec, infix_mul),
+        BinaryOp::Div => Infix::Left(prec, infix_div),
+        BinaryOp::Mod => Infix::Left(prec, infix_mod),
+        BinaryOp::Eq => Infix::Left(prec, infix_eq),
+        BinaryOp::Ne => Infix::Left(prec, infix_ne),
+        BinaryOp::Lt => Infix::Left(prec, infix_lt),
+        BinaryOp::Le => Infix::Left(prec, infix_le),
+        BinaryOp::Gt => Infix::Left(prec, infix_gt),
+        BinaryOp::Ge => Infix::Left(prec, infix_ge),
+        BinaryOp::And => Infix::Left(prec, infix_and),
+        BinaryOp::Or => Infix::Left(prec, infix_or),
+        BinaryOp::BitAnd => Infix::Left(prec, infix_bitand),
+        BinaryOp::BitOr => Infix::Left(prec, infix_bitor),
+        BinaryOp::BitXor => Infix::Left(prec, infix_bitxor),
+        BinaryOp::Shl => Infix::Left(prec, infix_shl),
+        BinaryOp::Shr => Infix::Left(prec, infix_shr),
+    }
+}
+
+/// Apply postfix field access.
+///
+/// Unlike the binary/unary cases, the field *name* is data the framework
+/// has nowhere to carry through a capture-free fn — so the selector only
+/// recognizes the leading `.`, and the identifier itself is parsed here,
+/// using the `&mut I` stream access every operator function gets (the same
+/// mechanism a real prefix/postfix operator would use to consume more than
+/// one fixed token).
+fn apply_field<'i>(
+    input: &mut &'i str,
+    operand: Spanned<Expr>,
+) -> Result<Spanned<Expr>, ErrMode<ContextError>> {
+    if !is_fieldable(&operand.node) {
+        return Err(field_base_error(&operand.node));
+    }
+    let field = preceded(ws, identifier).parse_next(input)?;
+    let span = operand.span.clone();
+    Ok(Spanned {
+        node: Expr::Field {
+            expr: Box::new(operand),
+            field: field.to_string(),
+        },
+        span,
+    })
+}
+
+/// Expression parser built on winnow's `expression()` Pratt combinator.
+///
+/// The value threaded through prefix/infix/postfix operators is
+/// `Spanned<Expr>` itself (not bare `Expr`) — `expression()`'s operand type
+/// is fully generic, so spans ride along for free: each operator closure
+/// combines its operands' `span`s into the new node's span, rather than
+/// hand-tracking offsets around a recursive `pratt()` call as before.
+fn expr_parser<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Spanned<Expr>> + 'i {
+    move |input: &mut &'i str| {
+        expression(atom(full_input))
+            .prefix(preceded(ws, unary_op_token).map(prefix_entry))
+            .infix(preceded(ws, binary_op).map(infix_entry))
+            .postfix(preceded(ws, '.').value(Postfix(FIELD_ACCESS_PREC, apply_field)))
+            .parse_next(input)
+    }
+}
+
 /// Is `e` a valid base for field access (`e.field`)?
 ///
 /// Field access is only meaningful on something that can carry fields: a
@@ -243,84 +431,13 @@ fn field_base_error_msg(e: &Expr) -> &'static str {
     }
 }
 
-/// Pratt / precedence-climbing parser for expressions.
-///
-/// Parses a primary, then greedily consumes binary operators whose
-/// precedence is at least `min_prec`, recursing for the right-hand side.
-fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
-    move |input: &mut &'i str| {
-        let lhs_start = full_input.len() - input.len();
-        let mut lhs_node = primary(full_input).parse_next(input)?;
-        let mut lhs_end = full_input.len() - input.len();
-
-        loop {
-            let pre_ws = *input;
-            let _ = ws.parse_next(input);
-
-            // Postfix field access: `expr.field` — tighter than any binary op.
-            if peek(('.', ws, identifier)).parse_next(input).is_ok() {
-                if !is_fieldable(&lhs_node) {
-                    return cut_err(fail::<_, Expr, _>)
-                        .context(StrContext::Label("field access"))
-                        .context(StrContext::Expected(StrContextValue::Description(
-                            field_base_error_msg(&lhs_node),
-                        )))
-                        .parse_next(input);
-                }
-                let field = preceded(('.', ws), identifier).parse_next(input)?;
-                let new_end = full_input.len() - input.len();
-                lhs_node = Expr::Field {
-                    expr: Box::new(Spanned {
-                        node: lhs_node,
-                        span: lhs_start..lhs_end,
-                    }),
-                    field: field.to_string(),
-                };
-                lhs_end = new_end;
-                continue;
-            }
-
-            // Binary operator — check precedence.
-            let Ok(op) = binary_op.parse_next(input) else {
-                *input = pre_ws;
-                break;
-            };
-
-            if op.prec() < min_prec {
-                *input = pre_ws;
-                break;
-            }
-
-            let _ = ws.parse_next(input);
-            let rhs_start = full_input.len() - input.len();
-            let rhs_node = pratt(full_input, op.prec() + 1).parse_next(input)?;
-            let rhs_end = full_input.len() - input.len();
-
-            lhs_node = Expr::Binary {
-                op,
-                lhs: Box::new(Spanned {
-                    node: lhs_node,
-                    span: lhs_start..lhs_end,
-                }),
-                rhs: Box::new(Spanned {
-                    node: rhs_node,
-                    span: rhs_start..rhs_end,
-                }),
-            };
-            lhs_end = rhs_end;
-        }
-
-        Ok(lhs_node)
-    }
-}
-
 /// Parse a full expression.
 ///
 /// Entry point for the Fiducia expression language. Returns an `Expr`
 /// node (without an outer `Spanned` wrapper — callers that need spans
 /// should record byte offsets around this call).
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
-    move |input: &mut &'i str| pratt(full_input, 0).parse_next(input)
+    move |input: &mut &'i str| expr_parser(full_input).parse_next(input).map(|s| s.node)
 }
 
 // ============================================================================

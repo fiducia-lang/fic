@@ -9,6 +9,7 @@ pub mod channel;
 pub mod data;
 pub mod event;
 pub mod expr;
+pub mod ids;
 pub mod infoflow;
 pub mod process;
 pub mod program;
@@ -18,6 +19,7 @@ pub mod types;
 
 pub use channel::{ChannelBuffer, ChannelDecl, ChannelKind};
 pub use data::{ConstDecl, DataDecl, StructDecl, StructField};
+pub use ids::{ChanId, MrId, PdId};
 pub use event::{CommKind, Event, EvtDecl, IrqKind};
 pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
 pub use infoflow::SecurityLabel;

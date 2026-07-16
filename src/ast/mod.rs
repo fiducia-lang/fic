@@ -19,9 +19,9 @@ pub mod types;
 
 pub use channel::{ChannelBuffer, ChannelDecl, ChannelKind};
 pub use data::{ConstDecl, DataDecl, StructDecl, StructField};
-pub use ids::{ChanId, MrId, PdId};
 pub use event::{CommKind, Event, EvtDecl, IrqKind};
 pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
+pub use ids::{ChanId, MrId, PdId};
 pub use infoflow::SecurityLabel;
 pub use process::{BindAnnotation, Process, ProcessDecl};
 pub use program::{Import, MappingDecl};

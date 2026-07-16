@@ -2,9 +2,9 @@
 //! declaration vectors, for use by [`crate::pass::typecheck`] and future
 //! type-resolution work (issue #279).
 //!
-//! Mirrors the `PDId`/`ChanId`/`RegionId` newtypes in the CoreFi Lean4
-//! formalization (`Lean4Corefi/CoreFi/Syntax.lean`), which are looked up via
-//! `Finmap`s rather than by name. Unlike that formalization (and unlike an
+//! Mirrors the `PDId`/`ChanId`/`RegionId` newtypes in the `CoreFi` `Lean4`
+//! formalization (`Lean4Corefi/CoreFi/Syntax.lean`), which are looked up
+//! via `Finmap`s rather than by name. Unlike that formalization (and unlike an
 //! earlier draft of this design), these ids are **not** stored as fields on
 //! the `Decl` structs themselves: `System::memory_regions`,
 //! `protection_domains`, and `channels` are already `Vec`s in strict
@@ -72,13 +72,13 @@ mod tests {
 
     fn sample_system() -> System {
         parse_system(
-            r#"
+            "
             MemoryRegion buf(0x1000);
             MemoryRegion buf2(0x1000);
             ProtectionDomain client(100);
             ProtectionDomain server(200);
             Chan link = client <-> server;
-            "#,
+            ",
         )
         .unwrap()
     }

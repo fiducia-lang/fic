@@ -1,5 +1,6 @@
 //! Compilation passes: analysis and checking over the parsed AST.
 pub mod data;
+pub mod ids;
 pub mod materialize;
 pub mod resolve;
 pub mod typecheck;

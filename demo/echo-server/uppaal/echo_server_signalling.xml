@@ -1,53 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.6//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd'>
 <nta>
-	<declaration>// Place global declarations here.
-
-const int N_CLI = 2;
-int[0,N_CLI] len;
-typedef int[0,N_CLI-1] cli_id;
+	<declaration>// Place global declarations here. 
+const int N_CLI = 2; 
+int[0,N_CLI] len; 
+typedef int[0,N_CLI-1] cli_id; 
 
 /* shared queues: neighbours share active and free queues
-Abstraction: The queue is represented as an int with the upper bound of N_CLI,
-denoting the size of the shared queue
-Assumptions: Clients wait for their messsage to be echoed before sending another message
-*/
-
-int[0,N_CLI] tx_eth_active;
+		Abstraction: The queue is represented as an int with the upper bound of N_CLI, denoting the
+		size of the shared queue Assumptions: Clients wait for their messsage to be echoed before
+		sending another message */ 
+int[0,N_CLI] tx_eth_active; 
 int[0,N_CLI] tx_eth_free = 2;
-int[0,N_CLI] tx_client_free = 2;
-int[0,N_CLI] tx_client_active;
+int[0,N_CLI] tx_client_free = 2; 
+int[0,N_CLI] tx_client_active; 
 int[0,N_CLI*4] tx_data;
-int[0,N_CLI] rx_eth_active;
-int[0,N_CLI] rx_eth_free = 2;
+int[0,N_CLI] rx_eth_active; 
+int[0,N_CLI] rx_eth_free = 2; 
 int[0,N_CLI*4] rx_data;
-int[0,N_CLI] rx_copy_free = 2;
-int[0,N_CLI] rx_copy_active;
-int[0,N_CLI] client_copy_free = 2;
-int[0,N_CLI] client_copy_active;
-
-// signal_&lt;consumer&gt;_&lt;producer&gt;_type;
-
-bool signal_cli_txvirt_free;
-bool signal_txvirt_cli_active;
-bool signal_txvirt_drv_free;
-bool signal_drv_txvirt_active;
-
-bool drv_signalled_rxvirt;
-bool rxvirt_signalled_copy;
-bool copy_signalled_client;
-
-
-//clients &lt;-&gt; tx virtualizer
-chan client_tx[N_CLI],
-//clients &lt;-&gt; copy
-copy_client[N_CLI],
-//copy &lt;-&gt; rx virtualizer
-rx_copy[N_CLI],
-//tx_virt &lt;-&gt; driver
-tx_eth[N_CLI],
-//rx_virt &lt;-&gt; driver
-eth_rx[N_CLI];</declaration>
+int[0,N_CLI] rx_copy_free = 2; 
+int[0,N_CLI] rx_copy_active; 
+int[0,N_CLI] client_copy_free =2; 
+int[0,N_CLI] client_copy_active; // signal_&lt;consumer&gt;_&lt;producer&gt;_type; 
+bool signal_cli_txvirt_free; 
+bool signal_txvirt_cli_active; 
+bool signal_txvirt_drv_free; 
+bool signal_drv_txvirt_active; 
+bool drv_signalled_rxvirt; 
+bool rxvirt_signalled_copy; 
+bool copy_signalled_client; //clients &lt;-&gt; tx virtualizer 
+chan client_tx[N_CLI], //clients &lt;-&gt; copy 
+     copy_client[N_CLI], //copy &lt;-&gt; rx virtualizer 
+     rx_copy[N_CLI], //tx_virt &lt;-&gt; driver 
+     tx_eth[N_CLI], //rx_virt &lt;-&gt; driver 
+     eth_rx[N_CLI];</declaration>
 	<template>
 		<name>Client</name>
 		<parameter>const cli_id c</parameter>
@@ -83,65 +69,27 @@ eth_rx[N_CLI];</declaration>
 			<source ref="id1"/>
 			<target ref="id0"/>
 			<label kind="synchronisation" x="-331" y="-187">client_tx[c]!</label>
-			<label kind="assignment" x="-348" y="-153">tx_client_active++,
-tx_client_free--,
-signal_cli_txvirt_free = true</label>
+			<label kind="assignment" x="-348" y="-153">tx_client_active++, tx_client_free--,
+				signal_cli_txvirt_free = true</label>
 			<nail x="-93" y="-161"/>
 		</transition>
 	</template>
 	<template>
 		<name x="5" y="5">TxVirt</name>
-		<declaration>bool rp, enq;
-int[0,N_CLI] client, this_c;
-
-bool notify_clients[N_CLI];
-
-cli_id list[N_CLI+1];
-int[0,N_CLI] len;
-
-
-void tx_return() {
-    // link to the code
-    rp = true;
-    for(i : int[0, N_CLI-1]) {
-        notify_clients[i] = false;
-    }
-    //client:= 0;
-}
-
-void event_reg_return() {
-    signal_txvirt_drv_free = true; // indicate to ethernet driver (producer of free queue) that tx virtualizer (consumer) requires signalling
-    rp = false;
-}
-
-void double_check_return() {
-      if(tx_eth_free&gt;0) {
-          signal_txvirt_drv_free = false; //indicate to ethernet driver (producer) that tx virtualizer (consumer) has been signalled
-          rp = true;
-      }
-}
-
-void process_provide() {
-       /*
-          TODO?: tx_client_free++ if the client's data is malformed
-       */
-       tx_client_active--;
-       tx_eth_active++;
-}
-
-void event_reg_provide() {
-    signal_txvirt_cli_active = true; // indicate to client (producer) that tx virtualizer (consumer) requires signalling
-    rp = false;
-}
-
-
-void double_check_provide() {
-      if(tx_client_active&gt;0) {
-          
-          signal_txvirt_cli_active = false; //indicate to client (producer) that tx virtualizer (consumer) has been signalled
-          rp = true;
-      }
-}</declaration>
+		<declaration>bool rp, enq; int[0,N_CLI] client, this_c; bool notify_clients[N_CLI]; cli_id
+			list[N_CLI+1]; int[0,N_CLI] len; void tx_return() { // link to the code rp = true; for(i
+			: int[0, N_CLI-1]) { notify_clients[i] = false; } //client:= 0; } void
+			event_reg_return() { signal_txvirt_drv_free = true; // indicate to ethernet driver
+			(producer of free queue) that tx virtualizer (consumer) requires signalling rp = false;
+			} void double_check_return() { if(tx_eth_free&gt;0) { signal_txvirt_drv_free = false;
+			//indicate to ethernet driver (producer) that tx virtualizer (consumer) has been
+			signalled rp = true; } } void process_provide() { /* TODO?: tx_client_free++ if the
+			client's data is malformed */ tx_client_active--; tx_eth_active++; } void
+			event_reg_provide() { signal_txvirt_cli_active = true; // indicate to client (producer)
+			that tx virtualizer (consumer) requires signalling rp = false; } void
+			double_check_provide() { if(tx_client_active&gt;0) { signal_txvirt_cli_active = false;
+			//indicate to client (producer) that tx virtualizer (consumer) has been signalled rp =
+			true; } }</declaration>
 		<location id="id8" x="-272" y="756">
 			<committed/>
 		</location>
@@ -226,13 +174,13 @@ void double_check_provide() {
 		<transition id="id28">
 			<source ref="id10"/>
 			<target ref="id14"/>
-			<label kind="assignment" x="17" y="238">tx_eth_free--,
-tx_client_free++</label>
+			<label kind="assignment" x="17" y="238">tx_eth_free--, tx_client_free++</label>
 		</transition>
 		<transition id="id29">
 			<source ref="id14"/>
 			<target ref="id10"/>
-			<label kind="guard" x="-153" y="170">tx_eth_free&gt;0 &amp;&amp; tx_client_free &lt; N_CLI</label>
+			<label kind="guard" x="-153" y="170">tx_eth_free&gt;0 &amp;&amp; tx_client_free &lt;
+				N_CLI</label>
 			<nail x="-153" y="195"/>
 		</transition>
 		<transition id="id30">
@@ -323,72 +271,23 @@ tx_client_free++</label>
 	</template>
 	<template>
 		<name>RxVirt</name>
-		<declaration>bool rp, enq;
-cli_id client;
-bool notify_clients[N_CLI];
-
-void rx_return() {
-    // link to the code
-    rp = true;
-    for(i : int[0, N_CLI-1]) {
-        notify_clients[i] = false;
-    }
-    client:= 0;
-}
-
-void process_return() {
-    /*
-    TODO (refine): if (client == BROADCAST_ID), we need to notify all clients - only send the free buffer to the driver once all clients have consumed the buffer
-    if (client &gt;= 0) : notify specific client
-    else rx_eth_free++
-    */
-    rx_eth_active--;
-    rx_data++;
-    rx_eth_free++;
-}
-
-void event_reg_return() {
-    /*
-          TODO: indicate to ethernet driver (producer of active queue) that rx virtualizer (consumer) requires signalling
-          net_request_signal_active(&amp;state.rx_queue_drv);
-          */
-    rp = false;
-}
-
-void double_check_return() {
-      if(rx_eth_active&gt;0) {
-      /*
-        TODO: indicate to ethernet driver (producer) that rx virtualizer (consumer) has been signalled
-        net_cancel_signal_active(&amp;state.rx_queue_drv);
-      */
-        rp = true;
-      }
-}
-
-
-
-void process_provide() {
-    rx_copy_free--;
-    rx_eth_free++;
-}
-
-void event_reg_provide() {
-          /*
-          TODO: indicate to copy (producer of free queue) that rx virtualizer (consumer) requires signalling
-          net_request_signal_free(&amp;state.rx_queue_client);
-          */
-    rp = false;
-}
-
-void double_check_provide() {
-      if(rx_copy_active&gt;0) {
-          /*
-          TODO: indicate to copy (producer) that rx virtualizer (consumer) has been signalled
-          net_cancel_signal_free(&amp;state.rx_queue_client);
-          */
-          rp = true;
-      }
-}</declaration>
+		<declaration>bool rp, enq; cli_id client; bool notify_clients[N_CLI]; void rx_return() { //
+			link to the code rp = true; for(i : int[0, N_CLI-1]) { notify_clients[i] = false; }
+			client:= 0; } void process_return() { /* TODO (refine): if (client == BROADCAST_ID), we
+			need to notify all clients - only send the free buffer to the driver once all clients
+			have consumed the buffer if (client &gt;= 0) : notify specific client else rx_eth_free++
+			*/ rx_eth_active--; rx_data++; rx_eth_free++; } void event_reg_return() { /* TODO:
+			indicate to ethernet driver (producer of active queue) that rx virtualizer (consumer)
+			requires signalling net_request_signal_active(&amp;state.rx_queue_drv); */ rp = false; }
+			void double_check_return() { if(rx_eth_active&gt;0) { /* TODO: indicate to ethernet
+			driver (producer) that rx virtualizer (consumer) has been signalled
+			net_cancel_signal_active(&amp;state.rx_queue_drv); */ rp = true; } } void
+			process_provide() { rx_copy_free--; rx_eth_free++; } void event_reg_provide() { /* TODO:
+			indicate to copy (producer of free queue) that rx virtualizer (consumer) requires
+			signalling net_request_signal_free(&amp;state.rx_queue_client); */ rp = false; } void
+			double_check_provide() { if(rx_copy_active&gt;0) { /* TODO: indicate to copy (producer)
+			that rx virtualizer (consumer) has been signalled
+			net_cancel_signal_free(&amp;state.rx_queue_client); */ rp = true; } }</declaration>
 		<location id="id45" x="663" y="365">
 		</location>
 		<location id="id46" x="1181" y="272">
@@ -489,8 +388,7 @@ void double_check_provide() {
 			<source ref="id50"/>
 			<target ref="id51"/>
 			<label kind="synchronisation" x="76" y="51">rx_copy[client]!</label>
-			<label kind="assignment" x="493" y="34">client:=0,
-enq:=false</label>
+			<label kind="assignment" x="493" y="34">client:=0, enq:=false</label>
 			<nail x="36" y="77"/>
 		</transition>
 		<transition id="id69">
@@ -580,8 +478,7 @@ enq:=false</label>
 			<source ref="id84"/>
 			<target ref="id82"/>
 			<label kind="synchronisation" x="-561" y="68">copy_client[client]?</label>
-			<label kind="assignment" x="-561" y="93">client_copy_active--,
-client_copy_free++</label>
+			<label kind="assignment" x="-561" y="93">client_copy_active--, client_copy_free++</label>
 		</transition>
 		<transition id="id86">
 			<source ref="id83"/>
@@ -593,16 +490,13 @@ client_copy_free++</label>
 			<target ref="id83"/>
 			<label kind="select" x="-442" y="-229">c:cli_id</label>
 			<label kind="synchronisation" x="-442" y="-212">rx_copy[c]?</label>
-			<label kind="assignment" x="-442" y="-187">client:=c,
-rx_data--,
-client_copy_active++,
-client_copy_free--</label>
+			<label kind="assignment" x="-442" y="-187">client:=c, rx_data--, client_copy_active++,
+				client_copy_free--</label>
 		</transition>
 	</template>
 	<template>
 		<name>Driver</name>
-		<declaration>int[0,N_CLI] client;
-</declaration>
+		<declaration>int[0,N_CLI] client; </declaration>
 		<location id="id88" x="-629" y="-42">
 			<name x="-639" y="-76">Idle</name>
 		</location>
@@ -631,9 +525,7 @@ client_copy_free--</label>
 		<transition id="id96">
 			<source ref="id93"/>
 			<target ref="id92"/>
-			<label kind="assignment" x="-280" y="178">rx_eth_free--,
-tx_data--,
-rx_eth_active++</label>
+			<label kind="assignment" x="-280" y="178">rx_eth_free--, tx_data--, rx_eth_active++</label>
 			<nail x="-357" y="170"/>
 			<nail x="-59" y="170"/>
 		</transition>
@@ -667,9 +559,7 @@ rx_eth_active++</label>
 			<source ref="id89"/>
 			<target ref="id90"/>
 			<label kind="guard" x="127" y="-17">tx_eth_active &gt;0</label>
-			<label kind="assignment" x="127" y="8">tx_eth_active--,
-tx_data++,
-tx_eth_free++</label>
+			<label kind="assignment" x="127" y="8">tx_eth_active--, tx_data++, tx_eth_free++</label>
 		</transition>
 		<transition id="id103">
 			<source ref="id88"/>
@@ -680,25 +570,9 @@ tx_eth_free++</label>
 			<label kind="comments" x="-323" y="-153">Received notification for tx active buffer</label>
 		</transition>
 	</template>
-	<system>
-/*
-queue tx_cli1_active;
-queue tx_cli1_free;
-queue tx_cli2_active;
-queue tx_cli2_free;
-
-Client1 = Client(1);
-Client2 = Client(2);
-Copy1 = Copy(1);
-Copy2 = Copy(2);
-Tx = TxVirt();
-Rx = RxVirt();
-Eth = Driver();
-*/
-
-
-system Client, Copy, TxVirt, RxVirt, Driver;
-</system>
+	<system> /* queue tx_cli1_active; queue tx_cli1_free; queue tx_cli2_active; queue tx_cli2_free;
+		Client1 = Client(1); Client2 = Client(2); Copy1 = Copy(1); Copy2 = Copy(2); Tx = TxVirt();
+		Rx = RxVirt(); Eth = Driver(); */ system Client, Copy, TxVirt, RxVirt, Driver; </system>
 	<queries>
 		<query>
 			<formula>A[] !deadlock</formula>
@@ -721,7 +595,8 @@ system Client, Copy, TxVirt, RxVirt, Driver;
 			</result>
 		</query>
 		<query>
-			<formula>A[] rx_eth_active &lt;= N_CLI &amp;&amp; rx_eth_free &lt;= N_CLI &amp;&amp; tx_client_active &lt;= N_CLI</formula>
+			<formula>A[] rx_eth_active &lt;= N_CLI &amp;&amp; rx_eth_free &lt;= N_CLI &amp;&amp;
+				tx_client_active &lt;= N_CLI</formula>
 			<comment/>
 			<result outcome="success" type="quality" timestamp="2026-07-12 22:16:55 +1000">
 			</result>

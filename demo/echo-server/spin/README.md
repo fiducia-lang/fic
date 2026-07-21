@@ -6,38 +6,11 @@
 
 # Spin models
 
-This directory contains a set of
-[Spin](https://spinroot.com/spin/whatispin.html) models of each of the
-networking components in the echo server system. They are written in Spin's
-modelling language PROMELA. These models were created during the development of
-the [signalling protocol](/docs/developing.md#signalling-protocol) which
-dictates when components are required to notify their neighbours.
+See the [parent README](../README.md) for what these models are and where
+they came from, and [mc_cheatsheet.md](../mc_cheatsheet.md) for installing
+and running Spin.
 
-The signalling protocol used in the networking subsystem is optimised to
-minimise the number unnecessary notifications, while the protocol itself, as
-represented in the models, is proven to be deadlock free.
-
-## Quick-start guide
-
-This guide assumes you have installed Spin and GCC to be usable from command
-line - for example, Homebrew includes such a Spin package. For a more in-depth
-guide, see the [Basic Spin Manual](https://spinroot.com/spin/Man/Manual.html).
-
-For each PROMELA model file `mymodel.pml`, use the following sequence of shell
-commands to build and run a binary from command line verifying the absence of
-assertion failures or deadlocks in the model by exhaustive search.
-
-    spin -a mymodel.pml # produces pan.c
-    gcc -o mybinary pan.c # produces verification binary
-    ./mybinary -m10000000 # runs with specified max depth 10000000
-
-Note, Spin's default depth limit of 10000 (used if no `-m` argument is given)
-may not be enough to verify a given model by exhaustive search - if you see an
-`error: max search depth too small` followed by depths that repeatedly cap out
-at the (specified depth limit - 1) then the search will not be exhaustive, in
-which case you'll need to try again with an increased depth limit.
-
-At current time of writing,
+## Files
 - `copy/RxOnly.pml` and `virt_tx/TxOnly.pml`
   require a depth limit of 10000000
 - `client/RxTx.pml` and `virt_rx/RxOnly.pml`

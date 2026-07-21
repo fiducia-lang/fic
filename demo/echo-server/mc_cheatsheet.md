@@ -77,6 +77,24 @@ For help:
 spin -H
 ```
 
+### Exhaustive verification with a depth limit
+
+For each PROMELA model file `mymodel.pml`, use the following sequence of shell
+commands to build and run a binary from command line verifying the absence of
+assertion failures or deadlocks in the model by exhaustive search:
+
+```bash
+spin -a mymodel.pml # produces pan.c
+gcc -o mybinary pan.c # produces verification binary
+./mybinary -m10000000 # runs with specified max depth 10000000
+```
+
+Spin's default depth limit of 10000 (used if no `-m` argument is given) may
+not be enough to verify a given model by exhaustive search - if you see an
+`error: max search depth too small` followed by depths that repeatedly cap out
+at the (specified depth limit - 1) then the search will not be exhaustive, in
+which case you'll need to try again with an increased depth limit.
+
 ## UPPAAL
 
 ### Installation

@@ -5,7 +5,7 @@ Echo server is an important example of demonstrating the network subsystem in Li
 1. [Echo Server Documentation and Codebase](https://github.com/au-ts/sddf/tree/main/examples/echo_server)
 2. [Network Signling Protocol](https://github.com/au-ts/sddf/blob/main/docs/network/network.md#network-signalling-protocol)
 3. [sDDF Signaling Protocol](https://github.com/au-ts/sddf/blob/main/docs/developing.md#signalling-protocol)
-4. [Spin Model of Signaling Protocol](https://github.com/au-ts/sddf/tree/main/examples/echo_server/models)
+4. Spin Model of Signaling Protocol: vendored at [`spin/`](spin/), snapshotted from [au-ts/sddf@5f5b7a1](https://github.com/au-ts/sddf/tree/5f5b7a132ae62b85c17e592c6cfb80f45c4287fd/examples/echo_server/models) (2026-07-01) — see upstream for the live version
 5. [Using Model Checking to Develop and Verify Inter-Component Signalling Protocols — Courtney Darville](https://www.youtube.com/watch?v=4ESGgf80lcg)
 
 ### Tools Used
@@ -76,13 +76,13 @@ A[] rx_eth_active <= N_CLI && rx_eth_free <= N_CLI && tx_client_active <= N_CLI
 
 | Model                                                           | Components                                        | Result      | States | Memory | Speed      |
 |------------------------------------------------------------------|-----------------------------------------------------|-------------|--------|--------|------------|
-| `virt_rx/RxOnly-SetLoop` (1 client) / <span style="color:green">`echo_signalling_rxvirt`</span>    | Copy0, copy1, virt_rx, eth / <span style="color:green">Driver, RxVirt, Copy</span>    | pass / <span style="color:green">pass</span> | / |  / | 84.2 s / <span style="color:green">—</span> |
-| `virt_tx/TxOnly-SetLoop` (1 client) / <span style="color:green">`echo_signalling_txvirt`</span>    | Client0, virt_tx, eth / <span style="color:green">Client, TxVirt, Driver</span>       | pass / <span style="color:green">pass</span> | / |  / | 7.08 s / <span style="color:green">—</span> |
-| `client/RxTx-SetLoop`                                           | Client, copy, virt_tx                                | pass        |        |        | 54.3 s     |
-| `copy/RxOnly-SetLoop`                                           | Client, copy, virt_rx                                | pass        |        |        | 7.76 s     |
-| `driver/RxTx-SetLoop` (RX path)                                 | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 0.24 s     |
-| `driver/RxTx-SetLoop` (TX path)                                 | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 0.15 s     |
-| `driver/RxTx-SetLoop` (full, BITSTATE)                          | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 263 s      |
+| `virt_rx/RxOnly` (1 client) / <span style="color:green">`echo_signalling_rxvirt`</span>    | Copy0, copy1, virt_rx, eth / <span style="color:green">Driver, RxVirt, Copy</span>    | pass / <span style="color:green">pass</span> | / |  / | 84.2 s / <span style="color:green">—</span> |
+| `virt_tx/TxOnly` (1 client) / <span style="color:green">`echo_signalling_txvirt`</span>    | Client0, virt_tx, eth / <span style="color:green">Client, TxVirt, Driver</span>       | pass / <span style="color:green">pass</span> | / |  / | 7.08 s / <span style="color:green">—</span> |
+| `client/RxTx`                                           | Client, copy, virt_tx                                | pass        |        |        | 54.3 s     |
+| `copy/RxOnly`                                           | Client, copy, virt_rx                                | pass        |        |        | 7.76 s     |
+| `driver/RxTx` (RX path)                                 | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 0.24 s     |
+| `driver/RxTx` (TX path)                                 | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 0.15 s     |
+| `driver/RxTx` (full, BITSTATE)                          | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 263 s      |
 | <span style="color:green">`echo_server_signalling` (Q1, full system)</span> | <span style="color:green">Client, Copy, TxVirt, RxVirt, Driver</span> | <span style="color:green">pass</span> |        |        |            |
 
 The last five SPIN models (`client`, `copy`, `driver`) have no isolated

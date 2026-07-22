@@ -64,14 +64,28 @@ splits the signalling protocol along the same RX/TX boundary; the remaining
 UPPAAL models (`client`, `copy`, `driver` equivalents) are only checked as
 part of the full-system model, [`echo_server_signalling.xml`](uppaal/echo_server_signalling.xml).
 
-| Spin model | Uppaal model | Components modelled | C implementation | Key functions |
-|---|---|---|---|---|
-| [`driver/RxTx.pml`](spin/driver/RxTx.pml) | *(none isolated — see full system)* | virt tx, virt rx, eth driver, device | [drivers/network/virtio/common/ethernet.c](/drivers/network/virtio/common/ethernet.c) | `notified()` ([:457](/drivers/network/virtio/common/ethernet.c#L457)), `init()` ([:411](/drivers/network/virtio/common/ethernet.c#L411)); RX signal to virt_rx at [:189-191](/drivers/network/virtio/common/ethernet.c#L189-L191), TX signal to virt_tx at [:289-291](/drivers/network/virtio/common/ethernet.c#L289-L291) |
-| [`virt_rx/RxOnly.pml`](spin/virt_rx/RxOnly.pml) | [`echo_signalling_rxvirt.xml`](uppaal/echo_signalling_rxvirt.xml) (templates `Copy`, `RxVirt`, `Driver`) | copy0, copy1, virt rx, eth | [network/components/virt_rx.c](/network/components/virt_rx.c) | `notified()` ([:178](/network/components/virt_rx.c#L178)), `init()` ([:184](/network/components/virt_rx.c#L184)); per-client notify at [:123-125](/network/components/virt_rx.c#L123-L125), notify-driver-free at [:171](/network/components/virt_rx.c#L171) |
-| [`virt_tx/TxOnly.pml`](spin/virt_tx/TxOnly.pml) | [`echo_signalling_txvirt.xml`](uppaal/echo_signalling_txvirt.xml) (templates `Client`, `TxVirt`, `Driver`) | client0, virt tx, eth | [network/components/virt_tx.c](/network/components/virt_tx.c) | `notified()` ([:132](/network/components/virt_tx.c#L132)), `init()` ([:138](/network/components/virt_tx.c#L138)); notify-driver-active at [:89](/network/components/virt_tx.c#L89), per-client notify at [:125-127](/network/components/virt_tx.c#L125-L127) |
-| [`copy/RxOnly.pml`](spin/copy/RxOnly.pml) | *(none isolated — see full system)* | client, copy, virt rx | [network/components/copy.c](/network/components/copy.c) | `notified()` ([:92](/network/components/copy.c#L92)), `init()` ([:97](/network/components/copy.c#L97)); notify-client at [:81-83](/network/components/copy.c#L81-L83), notify-virt(free) at [:86](/network/components/copy.c#L86) |
-| [`client/RxTx.pml`](spin/client/RxTx.pml) | *(none isolated — see full system)* | client, copy, virt tx | [examples/echo_server/echo.c](/examples/echo_server/echo.c) | `notified()` ([:82](/examples/echo_server/echo.c#L82)), `init()` ([:59](/examples/echo_server/echo.c#L59)) |
-| *(no isolated Spin model)* | [`echo_server_signalling.xml`](uppaal/echo_server_signalling.xml) (templates `Client`, `Copy`, `TxVirt`, `RxVirt`, `Driver`) | client, copy, virt tx, virt rx, eth driver, device | all of the above | full-system composition of the components/functions listed in the rows above |
+### Components
+
+| Component | C implementation | Key functions |
+|---|---|---|
+| `eth driver` | [drivers/network/virtio/common/ethernet.c](/drivers/network/virtio/common/ethernet.c) | `notified()` ([:457](/drivers/network/virtio/common/ethernet.c#L457)), `init()` ([:411](/drivers/network/virtio/common/ethernet.c#L411)); RX signal to virt_rx at [:189-191](/drivers/network/virtio/common/ethernet.c#L189-L191), TX signal to virt_tx at [:289-291](/drivers/network/virtio/common/ethernet.c#L289-L291) |
+| `virt rx` | [network/components/virt_rx.c](/network/components/virt_rx.c) | `notified()` ([:178](/network/components/virt_rx.c#L178)), `init()` ([:184](/network/components/virt_rx.c#L184)); per-client notify at [:123-125](/network/components/virt_rx.c#L123-L125), notify-driver-free at [:171](/network/components/virt_rx.c#L171) |
+| `virt tx` | [network/components/virt_tx.c](/network/components/virt_tx.c) | `notified()` ([:132](/network/components/virt_tx.c#L132)), `init()` ([:138](/network/components/virt_tx.c#L138)); notify-driver-active at [:89](/network/components/virt_tx.c#L89), per-client notify at [:125-127](/network/components/virt_tx.c#L125-L127) |
+| `copy` | [network/components/copy.c](/network/components/copy.c) | `notified()` ([:92](/network/components/copy.c#L92)), `init()` ([:97](/network/components/copy.c#L97)); notify-client at [:81-83](/network/components/copy.c#L81-L83), notify-virt(free) at [:86](/network/components/copy.c#L86) |
+| `client` | [examples/echo_server/echo.c](/examples/echo_server/echo.c) | `notified()` ([:82](/examples/echo_server/echo.c#L82)), `init()` ([:59](/examples/echo_server/echo.c#L59)) |
+
+### Spin/Uppaal models to components
+
+Components modelled reference the rows in the [Components](#components) table above.
+
+| Spin model | Uppaal model | Components modelled |
+|---|---|---|
+| [`driver/RxTx.pml`](spin/driver/RxTx.pml) | | `virt tx`, `virt rx`, `eth driver`, device |
+| [`virt_rx/RxOnly.pml`](spin/virt_rx/RxOnly.pml) | | copy0, copy1, `virt rx`, `eth driver` |
+| [`virt_tx/TxOnly.pml`](spin/virt_tx/TxOnly.pml) | | client0, `virt tx`, `eth driver` |
+| [`copy/RxOnly.pml`](spin/copy/RxOnly.pml) | | `client`, `copy`, `virt rx` |
+| [`client/RxTx.pml`](spin/client/RxTx.pml) | | `client`, `copy`, `virt tx` |
+| *(no isolated Spin model)* | | `client`, `copy`, `virt tx`, `virt rx`, `eth driver`, device — full-system composition of all rows above |
 
 ## Notes
 
@@ -96,50 +110,51 @@ part of the full-system model, [`echo_server_signalling.xml`](uppaal/echo_server
 
 ### Deadlock-freedom
 
-| Model                                                           | Components                                        | Result      | States | Memory | Speed      |
-|------------------------------------------------------------------|-----------------------------------------------------|-------------|--------|--------|------------|
-| `virt_rx/RxOnly` (1 client) / <span style="color:green">`echo_signalling_rxvirt`</span>    | Copy0, copy1, virt_rx, eth / <span style="color:green">Driver, RxVirt, Copy</span>    | pass / <span style="color:green">pass</span> | / |  / | 84.2 s / <span style="color:green">—</span> |
-| `virt_tx/TxOnly` (1 client) / <span style="color:green">`echo_signalling_txvirt`</span>    | Client0, virt_tx, eth / <span style="color:green">Client, TxVirt, Driver</span>       | pass / <span style="color:green">pass</span> | / |  / | 7.08 s / <span style="color:green">—</span> |
+| Model                     | Components                                        | Result      | States | Memory | Speed      |
+|---------------------------|-----------------------------------------------------|-------------|--------|--------|------------|
+| `virt_rx/RxOnly` (1 client) | Copy0, copy1, virt_rx, eth    | pass        |        |        | 84.2 s     |
+| `virt_tx/TxOnly` (1 client) | Client0, virt_tx, eth         | pass        |        |        | 7.08 s     |
 | `client/RxTx`                                           | Client, copy, virt_tx                                | pass        |        |        | 54.3 s     |
 | `copy/RxOnly`                                           | Client, copy, virt_rx                                | pass        |        |        | 7.76 s     |
 | `driver/RxTx` (RX path)                                 | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 0.24 s     |
 | `driver/RxTx` (TX path)                                 | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 0.15 s     |
 | `driver/RxTx` (full, BITSTATE)                          | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 263 s      |
-| <span style="color:green">`echo_server_signalling` (Q1, full system)</span> | <span style="color:green">Client, Copy, TxVirt, RxVirt, Driver</span> | <span style="color:green">pass</span> |        |        |            |
+
+UPPAAL results for this query are omitted for now (models pending refactor).
 
 The last five SPIN models (`client`, `copy`, `driver`) have no isolated
 UPPAAL counterpart — their nearest match is the full-system model.
 
 ### Reachability (Q2)
 
-| Checker | Model                     | Result | States | Memory | Speed |
-|---------|---------------------------|--------|--------|--------|-------|
-| UPPAAL  | `echo_server_signalling`  | pass   |        |        |       |
+| Checker | Model | Result | States | Memory | Speed |
+|---------|-------|--------|--------|--------|-------|
+| UPPAAL  |       |        |        |        |       |
 
 No SPIN equivalent — the SPIN models check deadlock-freedom only.
 
 ### Cycle-with-bounded-buffers / Wf2 (Q3)
 
-| Checker | Model                     | Result | States | Memory | Speed |
-|---------|---------------------------|--------|--------|--------|-------|
-| UPPAAL  | `echo_server_signalling`  | fail   |        |        |       |
+| Checker | Model | Result | States | Memory | Speed |
+|---------|-------|--------|--------|--------|-------|
+| UPPAAL  |       |        |        |        |       |
 
 No SPIN equivalent.
 
 ### Buffer bounds (Q4)
 
-| Checker | Model                     | Result | States | Memory | Speed |
-|---------|---------------------------|--------|--------|--------|-------|
-| UPPAAL  | `echo_server_signalling`  | pass   |        |        |       |
+| Checker | Model | Result | States | Memory | Speed |
+|---------|-------|--------|--------|--------|-------|
+| UPPAAL  |       |        |        |        |       |
 
 No SPIN equivalent.
 
 ### Conservation invariant
 
-| Checker | Model                     | Result | States | Memory | Speed |
-|---------|---------------------------|--------|--------|--------|-------|
-| UPPAAL  | `echo_signalling_rxvirt`  | pass   |        |        |       |
-| UPPAAL  | `echo_signalling_txvirt`  | pass   |        |        |       |
+| Checker | Model | Result | States | Memory | Speed |
+|---------|-------|--------|--------|--------|-------|
+| UPPAAL  |       |        |        |        |       |
+| UPPAAL  |       |        |        |        |       |
 
 No SPIN equivalent.
 

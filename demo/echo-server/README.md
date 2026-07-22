@@ -14,25 +14,6 @@ Echo server is an important example of demonstrating the network subsystem in Li
 
 Installation and usage instructions for both: [mc_cheatsheet.md](mc_cheatsheet.md).
 
-## Files
-
-| File                            | Purpose                                                                                          |
-|----------------------------------|---------------------------------------------------------------------------------------------------|
-| `echo_server_signalling.xml`     | Full system: `Client`, `Copy`, `TxVirt`, `RxVirt`, `Driver` composed. The artefact for verification. `Driver` folds together the NIC (`device.fi`) and the driver (`eth_driver.fi`). |
-| `echo_signalling_rxvirt.xml`     | Focused sub-model: `Driver`, `RxVirt`, `Copy` only — isolates the RX virtualiser's queue/notification-suppression logic (mirrors `virt_rx.fi`). |
-| `echo_signalling_txvirt.xml`     | Focused sub-model: `Client`, `TxVirt`, `Driver` only — isolates the TX virtualiser's queue/notification-suppression logic (mirrors `virt_tx.fi`). |
-
-The two sub-models use a `head`/`tail`/`signalled` queue struct, closer
-to the real descriptor-ring + notification-flag implementation, for
-comparison against the equivalent SPIN models (see "Cross-checking
-against SPIN"). `echo_server_signalling.xml` uses a plain bounded
-counter plus a `signal_*` boolean per channel — enough detail for the
-application-layer composition property.
-
-Queries are embedded in each XML's `<queries>` block — no separate
-`.q` file to keep in sync. See [mc_cheatsheet.md](mc_cheatsheet.md)
-for running the GUI / `verifyta`.
-
 ## What you can check
 
 `echo_server_signalling.xml` embeds
@@ -69,6 +50,47 @@ No queue ever exceeds its declared capacity.
 ```
 A[] rx_eth_active <= N_CLI && rx_eth_free <= N_CLI && tx_client_active <= N_CLI
 ```
+
+## Model to Implementation Correspondance
+
+Each Promela model in this directory abstracts the **signalling protocol**
+(queue head/tail bookkeeping, `notify`/signal-on-transfer decisions) of a
+neighbouring pair (or triple) of networking components in the echo server
+system, as built for `qemu_virt_aarch64`. This table maps each model to the
+C source it corresponds to.
+
+Each Promela model has an isolated UPPAAL counterpart only where UPPAAL
+splits the signalling protocol along the same RX/TX boundary; the remaining
+UPPAAL models (`client`, `copy`, `driver` equivalents) are only checked as
+part of the full-system model, [`echo_server_signalling.xml`](uppaal/echo_server_signalling.xml).
+
+| Spin model | Uppaal model | Components modelled | C implementation | Key functions |
+|---|---|---|---|---|
+| [`driver/RxTx.pml`](spin/driver/RxTx.pml) | *(none isolated — see full system)* | virt tx, virt rx, eth driver, device | [drivers/network/virtio/common/ethernet.c](/drivers/network/virtio/common/ethernet.c) | `notified()` ([:457](/drivers/network/virtio/common/ethernet.c#L457)), `init()` ([:411](/drivers/network/virtio/common/ethernet.c#L411)); RX signal to virt_rx at [:189-191](/drivers/network/virtio/common/ethernet.c#L189-L191), TX signal to virt_tx at [:289-291](/drivers/network/virtio/common/ethernet.c#L289-L291) |
+| [`virt_rx/RxOnly.pml`](spin/virt_rx/RxOnly.pml) | [`echo_signalling_rxvirt.xml`](uppaal/echo_signalling_rxvirt.xml) (templates `Copy`, `RxVirt`, `Driver`) | copy0, copy1, virt rx, eth | [network/components/virt_rx.c](/network/components/virt_rx.c) | `notified()` ([:178](/network/components/virt_rx.c#L178)), `init()` ([:184](/network/components/virt_rx.c#L184)); per-client notify at [:123-125](/network/components/virt_rx.c#L123-L125), notify-driver-free at [:171](/network/components/virt_rx.c#L171) |
+| [`virt_tx/TxOnly.pml`](spin/virt_tx/TxOnly.pml) | [`echo_signalling_txvirt.xml`](uppaal/echo_signalling_txvirt.xml) (templates `Client`, `TxVirt`, `Driver`) | client0, virt tx, eth | [network/components/virt_tx.c](/network/components/virt_tx.c) | `notified()` ([:132](/network/components/virt_tx.c#L132)), `init()` ([:138](/network/components/virt_tx.c#L138)); notify-driver-active at [:89](/network/components/virt_tx.c#L89), per-client notify at [:125-127](/network/components/virt_tx.c#L125-L127) |
+| [`copy/RxOnly.pml`](spin/copy/RxOnly.pml) | *(none isolated — see full system)* | client, copy, virt rx | [network/components/copy.c](/network/components/copy.c) | `notified()` ([:92](/network/components/copy.c#L92)), `init()` ([:97](/network/components/copy.c#L97)); notify-client at [:81-83](/network/components/copy.c#L81-L83), notify-virt(free) at [:86](/network/components/copy.c#L86) |
+| [`client/RxTx.pml`](spin/client/RxTx.pml) | *(none isolated — see full system)* | client, copy, virt tx | [examples/echo_server/echo.c](/examples/echo_server/echo.c) | `notified()` ([:82](/examples/echo_server/echo.c#L82)), `init()` ([:59](/examples/echo_server/echo.c#L59)) |
+| *(no isolated Spin model)* | [`echo_server_signalling.xml`](uppaal/echo_server_signalling.xml) (templates `Client`, `Copy`, `TxVirt`, `RxVirt`, `Driver`) | client, copy, virt tx, virt rx, eth driver, device | all of the above | full-system composition of the components/functions listed in the rows above |
+
+## Notes
+
+- All signal decisions in the C code funnel through `net_require_signal_active()`
+  / `net_require_signal_free()` (defined in the shared queue library), which
+  is exactly the condition the models check before transitioning on a
+  `notification` channel — this is the piece of logic the models exist to
+  verify is deadlock-free.
+- The system-wide `<channel>` graph in
+  [`build/echo_server.system`](build/echo_server.system) is the concrete
+  instantiation of the same neighbour relationships the models abstract
+  (e.g. `ethernet_driver` &harr; `net_virt_rx`/`net_virt_tx` &harr;
+  `client*_net_copier` &harr; `client*`).
+- `eth_driver.elf` is built from `drivers/network/virtio/mmio` +
+  `drivers/network/virtio/common` for this board (`qemu_virt_aarch64`); other
+  boards substitute a different driver directory under `drivers/network/`,
+  but the signalling protocol — and thus the `driver/RxTx-SetLoop.pml` model
+  — is shared across all of them via the common queue library.
+
 
 ## Compare with SPIN
 

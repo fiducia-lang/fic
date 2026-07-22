@@ -50,7 +50,7 @@ use winnow::Parser;
 use winnow::ascii::dec_uint;
 
 use crate::ast::{BinaryOp, CExpr, Expr, Lit, Spanned, UnaryOp};
-use crate::parser::lexer::{bool_literal, hex, identifier, reserved, ws};
+use crate::parser::lexer::{bool_literal, hex, identifier, reserved, spanned, ws};
 use crate::parser::types::parse as parse_type;
 use crate::parser::PResult;
 
@@ -130,21 +130,19 @@ fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
 /// `(eir & (1 << 25)) != 0` (`&` binds looser than `!=`).
 fn primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Spanned<Expr>> + 'i {
     move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let node = alt((
-            delimited(('(', ws), pratt(full_input, 0), (ws, ')')).map(|s| s.node),
-            sizeof_expr,
-            call_expr(full_input).map(Expr::Call),
-            unary_expr(full_input),
-            literal,
-            identifier.map(|s| Expr::Var(s.to_string())),
-        ))
-        .parse_next(input)?;
-        let end = full_input.len() - input.len();
-        Ok(Spanned {
-            node,
-            span: start..end,
-        })
+        spanned(
+            full_input,
+            alt((
+                delimited(('(', ws), pratt(full_input, 0), (ws, ')')).map(|s| s.node),
+                sizeof_expr,
+                call_expr(full_input).map(Expr::Call),
+                unary_expr(full_input),
+                literal,
+                identifier.map(|s| Expr::Var(s.to_string())),
+            )),
+        )
+        .map(|(node, span)| Spanned { node, span })
+        .parse_next(input)
     }
 }
 

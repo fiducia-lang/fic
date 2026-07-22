@@ -7,7 +7,7 @@ use winnow::combinator::{alt, delimited, seq, terminated};
 use winnow::Parser;
 
 use crate::ast::{Assign, CExpr, Statement, VarDecl};
-use crate::parser::lexer::{identifier, ws};
+use crate::parser::lexer::{identifier, spanned, ws};
 use crate::parser::{parse_expr, PResult};
 
 use super::expr::call_expr;
@@ -32,18 +32,19 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Sta
 /// Parse a variable declaration: `ident ':' Type ';'`.
 pub fn var_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<VarDecl> + 'i {
     move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let mut decl = seq! {
-            VarDecl {
-                var_name: terminated(identifier.map(str::to_string), (ws, ':', ws)),
-                type_name: parse_type,
-                _: (ws, ';'),
-                span: "".value(0..0usize),
-            }
-        }
+        let (mut decl, span) = spanned(
+            full_input,
+            seq! {
+                VarDecl {
+                    var_name: terminated(identifier.map(str::to_string), (ws, ':', ws)),
+                    type_name: parse_type,
+                    _: (ws, ';'),
+                    span: "".value(0..0usize),
+                }
+            },
+        )
         .parse_next(input)?;
-        let end = full_input.len() - input.len();
-        decl.span = start..end;
+        decl.span = span;
         Ok(decl)
     }
 }

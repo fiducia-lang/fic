@@ -14,11 +14,11 @@ use winnow::combinator::{alt, delimited, opt};
 use winnow::error::StrContext;
 use winnow::Parser;
 
-use super::lexer::{identifier, keyword, reserved, ws, PResult};
+use super::lexer::{identifier, keyword, reserved, ws, Input, PResult};
 use crate::ast::{ArraySize, PrimitiveType, SecurityLabel, Type};
 
 /// Parse a security label keyword (`High` or `Low`).
-pub fn security_label<'i>(input: &mut &'i str) -> PResult<SecurityLabel> {
+pub fn security_label(input: &mut Input<'_>) -> PResult<SecurityLabel> {
     alt((
         reserved(keyword::HIGH).value(SecurityLabel::High),
         reserved(keyword::LOW).value(SecurityLabel::Low),
@@ -36,7 +36,7 @@ pub fn security_label<'i>(input: &mut &'i str) -> PResult<SecurityLabel> {
 /// x: int        →  (Type::Primitive(Int), "x")
 /// pkt: uint32   →  (Type::Primitive(UInt32), "pkt")
 /// ```
-pub fn typed_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
+pub fn typed_param(input: &mut Input<'_>) -> PResult<(Type, String)> {
     let (name, _, ty) = (identifier, (ws, ':', ws), parse).parse_next(input)?;
     Ok((ty, name.to_string()))
 }
@@ -50,7 +50,7 @@ pub fn typed_param<'i>(input: &mut &'i str) -> PResult<(Type, String)> {
 ///            | bool | byte | Address | StructName
 /// ArrayLen ::= integer-literal | const-name
 /// ```
-pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
+pub fn parse(input: &mut Input<'_>) -> PResult<Type> {
     (
         base_type,
         opt(delimited((ws, '[', ws), array_size, (ws, ']'))),
@@ -66,7 +66,7 @@ pub fn parse<'i>(input: &mut &'i str) -> PResult<Type> {
 }
 
 /// Parse a fixed-size array length: an integer literal or a `const` name.
-fn array_size<'i>(input: &mut &'i str) -> PResult<ArraySize> {
+fn array_size(input: &mut Input<'_>) -> PResult<ArraySize> {
     alt((
         dec_uint.map(ArraySize::Lit),
         identifier.map(|name: &str| ArraySize::Named(name.to_string())),
@@ -78,7 +78,7 @@ fn array_size<'i>(input: &mut &'i str) -> PResult<ArraySize> {
 }
 
 /// Parse a base (non-array) type expression.
-fn base_type<'i>(input: &mut &'i str) -> PResult<Type> {
+fn base_type(input: &mut Input<'_>) -> PResult<Type> {
     alt((
         alt((
             reserved(keyword::INT).value(Type::Primitive(PrimitiveType::Int)),
@@ -119,7 +119,7 @@ mod tests {
     use super::*;
 
     fn ty(src: &str) -> Type {
-        let mut input = src;
+        let mut input = winnow::stream::LocatingSlice::new(src);
         parse(&mut input).expect("parse type")
     }
 

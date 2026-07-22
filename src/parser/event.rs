@@ -11,11 +11,11 @@ use winnow::Parser;
 
 use crate::ast::{CommKind, Event, EvtDecl, IrqKind, Type};
 use crate::parser::expr::parse as parse_expr;
-use crate::parser::lexer::{identifier, keyword, reserved, ws};
+use crate::parser::lexer::{identifier, keyword, reserved, ws, Input};
 use crate::parser::{parse_statement, typed_param, PResult};
 
 /// Parse one carrier group: `'.' '|' param (',' param)* '|'`.
-fn carrier_group<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
+fn carrier_group(input: &mut Input<'_>) -> PResult<Vec<(Type, String)>> {
     delimited(
         ('.', ws, '|', ws),
         separated(1.., typed_param, (ws, ',', ws)),
@@ -25,7 +25,7 @@ fn carrier_group<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
 }
 
 /// Parse zero or more chained carrier groups, flattening into one Vec.
-fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
+fn carriers(input: &mut Input<'_>) -> PResult<Vec<(Type, String)>> {
     repeat(0.., preceded(ws, carrier_group))
         .map(|groups: Vec<Vec<(Type, String)>>| groups.into_iter().flatten().collect())
         .parse_next(input)
@@ -35,22 +35,18 @@ fn carriers<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
 ///
 /// The body ends implicitly when [`parse_statement`] can no longer match —
 /// at the next top-level keyword or end of file.
-pub fn parse_evt_decl<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<EvtDecl> + 'i {
-    move |input: &mut &'i str| {
-        seq! {
-            EvtDecl {
-                _: (ws, reserved(keyword::EVT), ws),
-                name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("event name")),
-                carriers: carriers,
-                _: cut_err((ws, ':', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
-                body: repeat(0.., parse_statement(full_input)),
-            }
+pub fn parse_evt_decl(input: &mut Input<'_>) -> PResult<EvtDecl> {
+    seq! {
+        EvtDecl {
+            _: (ws, reserved(keyword::EVT), ws),
+            name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("event name")),
+            carriers: carriers,
+            _: cut_err((ws, ':', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
+            body: repeat(0.., parse_statement),
         }
-        .parse_next(input)
     }
+    .parse_next(input)
 }
 
 /// Parse an [`Event`] — the LHS of a process prefix.
@@ -59,50 +55,49 @@ pub fn parse_evt_decl<'i>(
 /// `c?x` / `c!e` → [`Event::CMEvent`]; `name.x.y` → [`Event::CPEvent`].
 /// Sub-process calls (`Name(args)`) are handled by process.rs — they
 /// are a process-level concept with deliberately distinct syntax.
-pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Event> + 'i {
-    move |input: &mut &'i str| {
-        alt((
-            seq! { Event::IEVENT {
-                _: (reserved(keyword::IRQ), ws),
-                kind: alt((
-                    '?'.value(IrqKind::Await),
-                    '!'.value(IrqKind::Ack),
-                )),
-                _: ws,
-                irq: cut_err(digit1.try_map(|s: &str| s.parse::<u32>()))
-                    .context(StrContext::Label("IRQ number"))
-                    .context(StrContext::Expected(StrContextValue::Description(
-                        "integer literal",
-                    ))),
-            }},
-            seq! { Event::CMEvent {
-                channel: identifier.map(str::to_string),
-                _: ws,
-                kind: alt((
-                    preceded(('?', ws), identifier)
-                        .map(|var| CommKind::Recv { var: var.to_string() }),
-                    preceded(('!', ws), parse_expr(full_input)).map(|expr| CommKind::Send { expr }),
-                )),
-            }},
-            seq! { Event::CPEvent {
-                name: identifier.map(str::to_string),
-                carriers: repeat(0.., preceded((ws, '.', ws), identifier.map(str::to_string))),
-            }},
-        ))
-        .parse_next(input)
-    }
+pub fn parse(input: &mut Input<'_>) -> PResult<Event> {
+    alt((
+        seq! { Event::IEVENT {
+            _: (reserved(keyword::IRQ), ws),
+            kind: alt((
+                '?'.value(IrqKind::Await),
+                '!'.value(IrqKind::Ack),
+            )),
+            _: ws,
+            irq: cut_err(digit1.try_map(|s: &str| s.parse::<u32>()))
+                .context(StrContext::Label("IRQ number"))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "integer literal",
+                ))),
+        }},
+        seq! { Event::CMEvent {
+            channel: identifier.map(str::to_string),
+            _: ws,
+            kind: alt((
+                preceded(('?', ws), identifier)
+                    .map(|var| CommKind::Recv { var: var.to_string() }),
+                preceded(('!', ws), parse_expr).map(|expr| CommKind::Send { expr }),
+            )),
+        }},
+        seq! { Event::CPEvent {
+            name: identifier.map(str::to_string),
+            carriers: repeat(0.., preceded((ws, '.', ws), identifier.map(str::to_string))),
+        }},
+    ))
+    .parse_next(input)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ast::{PrimitiveType, Statement};
+    use winnow::stream::LocatingSlice;
 
     #[test]
     fn test_event_no_carrier_single_call() {
         let input = "evt handle_irq: eth.handle_irq();";
-        let mut remaining = input;
-        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.name, "handle_irq");
         assert!(evt.carriers.is_empty());
         assert_eq!(evt.body.len(), 1);
@@ -118,8 +113,8 @@ mod tests {
     #[test]
     fn test_event_single_carrier_grouped() {
         let input = "evt send_frame.|pkt: int|: eth.send();";
-        let mut remaining = input;
-        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.name, "send_frame");
         assert_eq!(evt.carriers.len(), 1);
         assert_eq!(evt.carriers[0].1, "pkt");
@@ -129,8 +124,8 @@ mod tests {
     #[test]
     fn test_event_multi_carrier_grouped() {
         let input = "evt two.|x: int, y: int|: eth.go();";
-        let mut remaining = input;
-        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.carriers.len(), 2);
         assert_eq!(evt.carriers[0].1, "x");
         assert_eq!(evt.carriers[1].1, "y");
@@ -139,8 +134,8 @@ mod tests {
     #[test]
     fn test_event_multi_carrier_chained() {
         let input = "evt two.|x: int|.|y: int|: eth.go();";
-        let mut remaining = input;
-        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.carriers.len(), 2);
         assert_eq!(evt.carriers[0].1, "x");
         assert_eq!(evt.carriers[1].1, "y");
@@ -152,8 +147,8 @@ mod tests {
             local_buf: int;
             local_buf = eth.alloc();
         ";
-        let mut remaining = input;
-        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.body.len(), 2);
     }
 
@@ -161,8 +156,8 @@ mod tests {
     fn test_event_empty_body() {
         // evt with no statements: body is empty, nothing to consume
         let input = "evt noop: ";
-        let mut remaining = input;
-        let evt = parse_evt_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.name, "noop");
         assert!(evt.body.is_empty());
     }

@@ -67,7 +67,7 @@ use crate::parser::typed_param;
 
 use super::event;
 use super::expr::parse as parse_expr;
-use super::lexer::{identifier, keyword, reserved, spanned, symbol, upper_identifier, ws, PResult};
+use super::lexer::{identifier, keyword, reserved, symbol, upper_identifier, ws, Input, PResult};
 use super::statement::var_decl;
 
 // ============================================================================
@@ -78,83 +78,71 @@ use super::statement::var_decl;
 ///
 /// Leading whitespace is consumed by the `@bind(` prefix / `,` separator in
 /// `bind_group`, so the span here already starts at the pair itself.
-fn bind_pair<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<BindAnnotation> + 'i {
-    move |input: &mut &'i str| {
-        let (mut ann, span) = spanned(
-            full_input,
-            seq! {
-                BindAnnotation {
-                    platform: identifier.map(str::to_string)
-                        .context(StrContext::Label("platform name")),
-                    _: '.',
-                    entry: cut_err(identifier.map(str::to_string))
-                        .context(StrContext::Label("entry point name")),
-                    span: "".value(0..0usize),
-                }
-            },
-        )
-        .parse_next(input)?;
-        ann.span = span;
-        Ok(ann)
+fn bind_pair(input: &mut Input<'_>) -> PResult<BindAnnotation> {
+    let (mut ann, span) = seq! {
+        BindAnnotation {
+            platform: identifier.map(str::to_string)
+                .context(StrContext::Label("platform name")),
+            _: '.',
+            entry: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("entry point name")),
+            span: "".value(0..0usize),
+        }
     }
+    .with_span()
+    .parse_next(input)?;
+    ann.span = span;
+    Ok(ann)
 }
 
 /// Parse a `@bind(p1.e1, p2.e2, ...)` annotation: one or more
 /// `platform.entry` pairs in a single group. `fic` records the pairs;
 /// resolving them to kernel entry points is the project layer's job (`fire`).
-fn bind_group<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<Vec<BindAnnotation>> + 'i {
-    move |input: &mut &'i str| {
-        preceded(
-            (ws, "@bind", ws),
-            // Commit once the `@bind` keyword is seen.
-            cut_err(delimited(
-                ('(', ws),
-                separated(1.., bind_pair(full_input), (ws, ',', ws)),
-                (ws, ')'),
-            ))
-            .context(StrContext::Expected(StrContextValue::Description(
-                "@bind(platform.entry, ...), e.g. @bind(microkit.notified)",
-            ))),
-        )
-        .parse_next(input)
-    }
+fn bind_group(input: &mut Input<'_>) -> PResult<Vec<BindAnnotation>> {
+    preceded(
+        (ws, "@bind", ws),
+        // Commit once the `@bind` keyword is seen.
+        cut_err(delimited(
+            ('(', ws),
+            separated(1.., bind_pair, (ws, ',', ws)),
+            (ws, ')'),
+        ))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "@bind(platform.entry, ...), e.g. @bind(microkit.notified)",
+        ))),
+    )
+    .parse_next(input)
 }
 
 /// Parse a process declaration: `@bind(...)?  'proc' Name(params) '{' body '}'`.
-pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ProcessDecl> + 'i {
-    move |input: &mut &'i str| {
-        let binds: Vec<BindAnnotation> = opt(bind_group(full_input))
-            .parse_next(input)?
-            .unwrap_or_default();
-        if !binds.is_empty() {
-            // The annotation only attaches to a process declaration — commit.
-            cut_err(peek((ws, reserved(keyword::PROC))))
-                .context(StrContext::Expected(StrContextValue::Description(
-                    "`proc` declaration after the @bind annotation",
-                )))
-                .parse_next(input)?;
-        }
-        let mut decl = seq! {
-            ProcessDecl {
-                _: (ws, reserved(keyword::PROC), ws),
-                name: cut_err(upper_identifier)
-                    .context(StrContext::Label("process name")),
-                _: ws,
-                params: param_list,
-                _: cut_err((ws, '{', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('{'))),
-                body: process_body(full_input),
-                _: cut_err((ws, '}'))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('}'))),
-                binds: "".value(Vec::new()),
-            }
-        }
-        .parse_next(input)?;
-        decl.binds = binds;
-        Ok(decl)
+pub fn parse(input: &mut Input<'_>) -> PResult<ProcessDecl> {
+    let binds: Vec<BindAnnotation> = opt(bind_group).parse_next(input)?.unwrap_or_default();
+    if !binds.is_empty() {
+        // The annotation only attaches to a process declaration — commit.
+        cut_err(peek((ws, reserved(keyword::PROC))))
+            .context(StrContext::Expected(StrContextValue::Description(
+                "`proc` declaration after the @bind annotation",
+            )))
+            .parse_next(input)?;
     }
+    let mut decl = seq! {
+        ProcessDecl {
+            _: (ws, reserved(keyword::PROC), ws),
+            name: cut_err(upper_identifier)
+                .context(StrContext::Label("process name")),
+            _: ws,
+            params: param_list,
+            _: cut_err((ws, '{', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('{'))),
+            body: process_body,
+            _: cut_err((ws, '}'))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('}'))),
+            binds: "".value(Vec::new()),
+        }
+    }
+    .parse_next(input)?;
+    decl.binds = binds;
+    Ok(decl)
 }
 
 /// Parse one item of a process body: a [`VarDecl`] (self-terminated with
@@ -166,31 +154,29 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Pro
 /// `}`) — the `not(at_process_boundary)` guard keeps that branch from ever
 /// firing there, leaving `alt` to backtrack cleanly out of the whole item
 /// instead.
-fn body_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
-    move |input: &mut &'i str| {
-        preceded(
-            ws,
-            alt((
-                var_decl(full_input).map(Process::Decl),
-                preceded(
-                    not(at_process_boundary),
-                    terminated(
-                        choices(full_input),
-                        (
-                            ws,
-                            alt((
-                                at_process_boundary.void(),
-                                cut_err(';').void().context(StrContext::Expected(
-                                    StrContextValue::CharLiteral(';'),
-                                )),
-                            )),
-                        ),
+fn body_item(input: &mut Input<'_>) -> PResult<Process> {
+    preceded(
+        ws,
+        alt((
+            var_decl.map(Process::Decl),
+            preceded(
+                not(at_process_boundary),
+                terminated(
+                    choices,
+                    (
+                        ws,
+                        alt((
+                            at_process_boundary.void(),
+                            cut_err(';')
+                                .void()
+                                .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
+                        )),
                     ),
                 ),
-            )),
-        )
-        .parse_next(input)
-    }
+            ),
+        )),
+    )
+    .parse_next(input)
 }
 
 /// Parse the `{...}` body of a process declaration.
@@ -201,28 +187,26 @@ fn body_item<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Pro
 ///
 /// Only variable declarations are permitted as statements — assignments and
 /// external calls belong in `evt` declarations.
-fn process_body<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
-    move |input: &mut &'i str| {
-        let items: Vec<Process> = repeat(0.., body_item(full_input)).parse_next(input)?;
-        let has_proc_expr = items.iter().any(|i| !matches!(i, Process::Decl(_)));
-        if items.is_empty() || !has_proc_expr {
-            return cut_err(fail)
-                .context(StrContext::Label(
-                    "process body must contain at least one process expression",
-                ))
-                .parse_next(input);
-        }
-        Ok(if items.len() == 1 {
-            items.into_iter().next().unwrap()
-        } else {
-            Process::Seq(items)
-        })
+fn process_body(input: &mut Input<'_>) -> PResult<Process> {
+    let items: Vec<Process> = repeat(0.., body_item).parse_next(input)?;
+    let has_proc_expr = items.iter().any(|i| !matches!(i, Process::Decl(_)));
+    if items.is_empty() || !has_proc_expr {
+        return cut_err(fail)
+            .context(StrContext::Label(
+                "process body must contain at least one process expression",
+            ))
+            .parse_next(input);
     }
+    Ok(if items.len() == 1 {
+        items.into_iter().next().unwrap()
+    } else {
+        Process::Seq(items)
+    })
 }
 
 /// Parse a parameter list `( ident ':' Type (',' ident ':' Type)* )?`.
 /// Empty parens or omitted parens both yield an empty Vec.
-fn param_list<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
+fn param_list(input: &mut Input<'_>) -> PResult<Vec<(Type, String)>> {
     opt(delimited(
         ('(', ws),
         separated(0.., typed_param, (ws, ',', ws)),
@@ -261,19 +245,17 @@ fn param_list<'i>(input: &mut &'i str) -> PResult<Vec<(Type, String)>> {
 /// only consumes `;` when another item follows; if the next thing is
 /// a declaration terminator (end-of-input, `)`, or the next process
 /// declaration), the `;` stays for the outer parser to consume.
-fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
-    move |input: &mut &'i str| {
-        let sep = terminated(
-            (ws, reserved(symbol::SEQUENTIAL), ws),
-            not(alt((preceded(ws, eof).value(()), at_process_boundary))),
-        );
-        let items: Vec<Process> = separated(1.., choices(full_input), sep).parse_next(input)?;
-        Ok(if items.len() == 1 {
-            items.into_iter().next().unwrap()
-        } else {
-            Process::Seq(items)
-        })
-    }
+fn process(input: &mut Input<'_>) -> PResult<Process> {
+    let sep = terminated(
+        (ws, reserved(symbol::SEQUENTIAL), ws),
+        not(alt((preceded(ws, eof).value(()), at_process_boundary))),
+    );
+    let items: Vec<Process> = separated(1.., choices, sep).parse_next(input)?;
+    Ok(if items.len() == 1 {
+        items.into_iter().next().unwrap()
+    } else {
+        Process::Seq(items)
+    })
 }
 
 /// Peek-only stop signal for the `process` loop. Succeeds without
@@ -281,7 +263,7 @@ fn process<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Proce
 ///
 /// - A closing paren `)` — we're inside a parenthesised group.
 /// - A closing brace `}` — we're at the end of a `proc { }` body.
-fn at_process_boundary<'i>(input: &mut &'i str) -> PResult<()> {
+fn at_process_boundary(input: &mut Input<'_>) -> PResult<()> {
     alt((peek((ws, ')')).value(()), peek((ws, '}')).value(()))).parse_next(input)
 }
 
@@ -293,31 +275,29 @@ fn at_process_boundary<'i>(input: &mut &'i str) -> PResult<()> {
 /// compounds (`Seq`'s first element, nested `Choice`'s already-
 /// validated branches). The only deferred case is `ProcessRef`,
 /// which the validator must resolve against the symbol table.
-fn choices<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
+fn choices(input: &mut Input<'_>) -> PResult<Process> {
     type Parts = (Vec<Process>, Option<Box<Process>>);
-    move |input: &mut &'i str| {
-        cut_err(
-            (
-                separated(1.., guard(full_input), (ws, '[', ws, ']')),
-                opt(preceded(
-                    (ws, reserved(keyword::DEFAULT)),
-                    guard(full_input).map(Box::new),
-                )),
-            )
-                .verify(|(b, d): &Parts| choice_branches_valid(b, d.is_some())),
+    cut_err(
+        (
+            separated(1.., guard, (ws, '[', ws, ']')),
+            opt(preceded(
+                (ws, reserved(keyword::DEFAULT)),
+                guard.map(Box::new),
+            )),
         )
-        .context(StrContext::Label(
-            "choice branches must be guarded, prefix-led, or a process reference",
-        ))
-        .map(|(branches, default): Parts| {
-            if branches.len() == 1 && default.is_none() {
-                branches.into_iter().next().unwrap()
-            } else {
-                Process::Choice { branches, default }
-            }
-        })
-        .parse_next(input)
-    }
+            .verify(|(b, d): &Parts| choice_branches_valid(b, d.is_some())),
+    )
+    .context(StrContext::Label(
+        "choice branches must be guarded, prefix-led, or a process reference",
+    ))
+    .map(|(branches, default): Parts| {
+        if branches.len() == 1 && default.is_none() {
+            branches.into_iter().next().unwrap()
+        } else {
+            Process::Choice { branches, default }
+        }
+    })
+    .parse_next(input)
 }
 
 /// True iff the parsed branches are admissible as a choice. The
@@ -395,71 +375,65 @@ fn is_boolean_shaped(e: &Expr) -> bool {
 }
 
 /// Parse a guarded process: `('[' expr ']')? prefix`.
-fn guard<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
-    move |input: &mut &'i str| {
-        alt((
-            seq!(Process::Guard(
-                delimited(
-                    (ws, '[', ws),
-                    cut_err(
-                        parse_expr(full_input)
-                            .verify(is_boolean_shaped)
-                            .context(StrContext::Label("guard"))
-                            .context(StrContext::Expected(StrContextValue::Description(
-                                "a boolean-valued expression (comparison, &&, ||, !, \
-                                 boolean variable or call) — arithmetic like `a + b` \
-                                 is not a guard",
-                            ))),
-                    ),
-                    (ws, ']')
+fn guard(input: &mut Input<'_>) -> PResult<Process> {
+    alt((
+        seq!(Process::Guard(
+            delimited(
+                (ws, '[', ws),
+                cut_err(
+                    parse_expr
+                        .verify(is_boolean_shaped)
+                        .context(StrContext::Label("guard"))
+                        .context(StrContext::Expected(StrContextValue::Description(
+                            "a boolean-valued expression (comparison, &&, ||, !, \
+                             boolean variable or call) — arithmetic like `a + b` \
+                             is not a guard",
+                        ))),
                 ),
-                prefixed(full_input).map(Box::new),
-            )),
-            prefixed(full_input),
-        ))
-        .parse_next(input)
-    }
+                (ws, ']')
+            ),
+            prefixed.map(Box::new),
+        )),
+        prefixed,
+    ))
+    .parse_next(input)
 }
 
 /// Parse a prefix expression: `event '->' prefix` (right-associative)
 /// or fall through to an atom. Atoms are tried first — `Skip`, `Div`,
 /// parens, and `Name(args)` are unambiguous and don't take an event
 /// prefix. Leading whitespace is consumed once here for both branches.
-fn prefixed<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
-    move |input: &mut &'i str| {
-        preceded(
-            ws,
-            alt((
-                atom(full_input),
-                seq!(Process::Prefix(
-                    event::parse(full_input),
-                    _: (ws, "->", ws),
-                    prefixed(full_input).map(Box::new),
-                )),
+fn prefixed(input: &mut Input<'_>) -> PResult<Process> {
+    preceded(
+        ws,
+        alt((
+            atom,
+            seq!(Process::Prefix(
+                event::parse,
+                _: (ws, "->", ws),
+                prefixed.map(Box::new),
             )),
-        )
-        .parse_next(input)
-    }
+        )),
+    )
+    .parse_next(input)
 }
 
 /// Parse an atomic process: `Skip`, `Div`, parens, or `Name(args)`.
 /// Caller is responsible for leading whitespace.
-fn atom<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Process> + 'i {
-    move |input: &mut &'i str| {
-        alt((
-            delimited(('(', ws), process(full_input), (ws, ')')),
-            reserved(keyword::SKIP).value(Process::Skip),
-            reserved(keyword::DIV).value(Process::Div),
-            ref_proc,
-        ))
-        .parse_next(input)
-    }
+fn atom(input: &mut Input<'_>) -> PResult<Process> {
+    alt((
+        delimited(('(', ws), process, (ws, ')')),
+        reserved(keyword::SKIP).value(Process::Skip),
+        reserved(keyword::DIV).value(Process::Div),
+        ref_proc,
+    ))
+    .parse_next(input)
 }
 
 /// Parse a process reference: `UIdent '(' (ident (',' ident)*)? ')'`.
 /// The name must begin with an ASCII uppercase letter — this distinguishes
 /// process references from computation-event names at parse time.
-fn ref_proc<'i>(input: &mut &'i str) -> PResult<Process> {
+fn ref_proc(input: &mut Input<'_>) -> PResult<Process> {
     seq! { Process::ProcessRef {
         name: upper_identifier,
         params: delimited(
@@ -479,10 +453,11 @@ fn ref_proc<'i>(input: &mut &'i str) -> PResult<Process> {
 mod tests {
     use super::*;
     use crate::ast::{CommKind, Event, IrqKind};
+    use winnow::stream::LocatingSlice;
 
     fn parse_one_process(input: &str) -> ProcessDecl {
-        let mut remaining = input;
-        parse(input)(&mut remaining).unwrap()
+        let mut remaining = LocatingSlice::new(input);
+        parse(&mut remaining).unwrap()
     }
 
     #[test]
@@ -502,15 +477,15 @@ mod tests {
         assert!(sp.params.is_empty());
 
         let input = "proc init() { notify_peer!1 -> Skip; }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_process_lowercase_name_rejected() {
         let input = "proc handler() { Skip; }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
@@ -538,8 +513,8 @@ mod tests {
     fn test_stacked_bind_lines_rejected() {
         // Bindings must be one group; stacking multiple @bind lines is rejected.
         let input = "@bind(microkit.notified)\n@bind(cheri.interrupt_handler)\nproc N() { Skip; }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
@@ -568,15 +543,15 @@ mod tests {
     #[test]
     fn test_bind_missing_dot_rejected() {
         let input = "@bind(microkit notified)\nproc Notified() { Skip; }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_bind_without_proc_rejected() {
         let input = "@bind(microkit.notified)\nevt handle: eth.go();";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
@@ -606,10 +581,10 @@ mod tests {
                 assert_eq!(*irq, 159);
                 match rest.as_ref() {
                     Process::ProcessRef { name, .. } => assert_eq!(name, "Handle_eth"),
-                    other => panic!("expected ProcessRef, got {:?}", other),
+                    other => panic!("expected ProcessRef, got {other:?}"),
                 }
             }
-            other => panic!("expected channel-recv prefix, got {:?}", other),
+            other => panic!("expected channel-recv prefix, got {other:?}"),
         }
     }
 
@@ -627,7 +602,7 @@ mod tests {
                 assert_eq!(channel, "o2d");
                 assert_eq!(expr, &Expr::Var("pkt".to_string()));
             }
-            other => panic!("expected channel-send prefix, got {:?}", other),
+            other => panic!("expected channel-send prefix, got {other:?}"),
         }
     }
 
@@ -644,7 +619,7 @@ mod tests {
             ) => {
                 assert_eq!(*irq, 42);
             }
-            other => panic!("expected IRQ ack prefix, got {:?}", other),
+            other => panic!("expected IRQ ack prefix, got {other:?}"),
         }
     }
 
@@ -652,8 +627,8 @@ mod tests {
     fn test_irq_non_integer_payload_rejected() {
         // `irq` is reserved: payload must be an integer literal.
         let input = "proc Foo() { irq?bad -> Skip; }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
@@ -664,7 +639,7 @@ mod tests {
                 assert_eq!(name, "handle_irq");
                 assert!(carriers.is_empty());
             }
-            other => panic!("expected computation prefix, got {:?}", other),
+            other => panic!("expected computation prefix, got {other:?}"),
         }
     }
 
@@ -676,7 +651,7 @@ mod tests {
                 assert_eq!(name, "handle_packet");
                 assert_eq!(carriers, &vec!["size".to_string()]);
             }
-            other => panic!("expected computation prefix, got {:?}", other),
+            other => panic!("expected computation prefix, got {other:?}"),
         }
     }
 
@@ -688,7 +663,7 @@ mod tests {
                 assert_eq!(name, "handle_two");
                 assert_eq!(carriers, &vec!["x".to_string(), "y".to_string()]);
             }
-            other => panic!("expected computation prefix, got {:?}", other),
+            other => panic!("expected computation prefix, got {other:?}"),
         }
     }
 
@@ -703,7 +678,7 @@ mod tests {
             } => {
                 assert_eq!(branches.len(), 2);
             }
-            other => panic!("expected Choice, got {:?}", other),
+            other => panic!("expected Choice, got {other:?}"),
         }
     }
 
@@ -711,8 +686,8 @@ mod tests {
     fn test_choice_unguarded_skip_rejected() {
         // Bare `Skip` / `Div` aren't admissible branches.
         let input = "proc Foo() { Skip [] Skip; }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
@@ -723,7 +698,7 @@ mod tests {
                 branches,
                 default: None,
             } => assert_eq!(branches.len(), 2),
-            other => panic!("expected Choice, got {:?}", other),
+            other => panic!("expected Choice, got {other:?}"),
         }
     }
 
@@ -735,7 +710,7 @@ mod tests {
                 branches,
                 default: None,
             } => assert_eq!(branches.len(), 2),
-            other => panic!("expected Choice, got {:?}", other),
+            other => panic!("expected Choice, got {other:?}"),
         }
     }
 
@@ -751,15 +726,15 @@ mod tests {
                 assert!(matches!(branches[0], Process::Seq(_)));
                 assert!(matches!(branches[1], Process::ProcessRef { .. }));
             }
-            other => panic!("expected Choice, got {:?}", other),
+            other => panic!("expected Choice, got {other:?}"),
         }
     }
 
     #[test]
     fn test_choice_seq_branch_with_skip_first_rejected() {
         let input = "proc Foo() { (Skip; Bar()) [] Qux(); }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
@@ -772,8 +747,8 @@ mod tests {
             "proc F() { [sizeof(uint8)] Skip; }",
             "proc F() { [-x] Skip; }",
         ] {
-            let mut remaining = bad;
-            assert!(parse(bad)(&mut remaining).is_err(), "should reject {bad}");
+            let mut remaining = LocatingSlice::new(bad);
+            assert!(parse(&mut remaining).is_err(), "should reject {bad}");
         }
     }
 
@@ -789,8 +764,8 @@ mod tests {
             "proc F() { [eth.isforward()] Skip; }",
             "proc F() { [true] Skip; }",
         ] {
-            let mut remaining = ok;
-            assert!(parse(ok)(&mut remaining).is_ok(), "should accept {ok}");
+            let mut remaining = LocatingSlice::new(ok);
+            assert!(parse(&mut remaining).is_ok(), "should accept {ok}");
         }
     }
 
@@ -799,7 +774,7 @@ mod tests {
         let sp = parse_one_process("proc Foo() { [rx] Skip; }");
         match &sp.body {
             Process::Guard(_, _) => {}
-            other => panic!("expected Guard, got {:?}", other),
+            other => panic!("expected Guard, got {other:?}"),
         }
     }
 
@@ -811,7 +786,7 @@ mod tests {
                 assert_eq!(name, "Notified");
                 assert!(params.is_empty());
             }
-            other => panic!("expected ProcessRef, got {:?}", other),
+            other => panic!("expected ProcessRef, got {other:?}"),
         }
     }
 
@@ -819,8 +794,8 @@ mod tests {
     fn test_process_ref_lowercase_rejected() {
         // Lowercase names are computation events, not process references.
         let input = "proc Foo() { notified(); }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
@@ -831,7 +806,7 @@ mod tests {
                 assert_eq!(name, "Reply");
                 assert_eq!(params, &vec!["pkt".to_string()]);
             }
-            other => panic!("expected ProcessRef, got {:?}", other),
+            other => panic!("expected ProcessRef, got {other:?}"),
         }
     }
 
@@ -840,7 +815,7 @@ mod tests {
         let sp = parse_one_process("proc Notified() { irq?159 -> Handle_eth(); Notified(); }");
         match sp.body {
             Process::Seq(items) => assert_eq!(items.len(), 2),
-            other => panic!("expected Seq, got {:?}", other),
+            other => panic!("expected Seq, got {other:?}"),
         }
     }
 
@@ -855,7 +830,7 @@ mod tests {
                 assert_eq!(branches.len(), 2);
                 assert!(matches!(**d, Process::Skip));
             }
-            other => panic!("expected Choice with default, got {:?}", other),
+            other => panic!("expected Choice with default, got {other:?}"),
         }
     }
 
@@ -869,7 +844,7 @@ mod tests {
                 assert!(matches!(items[0], Process::Decl(_)));
                 assert!(matches!(items[1], Process::Prefix(_, _)));
             }
-            other => panic!("expected Seq, got {:?}", other),
+            other => panic!("expected Seq, got {other:?}"),
         }
     }
 
@@ -877,36 +852,36 @@ mod tests {
     fn test_decl_only_body_rejected() {
         // A body of only variable declarations is rejected (no process expression).
         let input = "proc Foo() { x: int; }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_call_stmt_in_body_rejected() {
         // Function calls are not allowed directly in a proc body.
         let input = "proc Foo() { eth.go(); }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_missing_proc_keyword_rejected() {
         let input = "Foo() = Skip;";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_empty_body_rejected() {
         let input = "proc Foo() { }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_lowercase_name_rejected() {
         let input = "proc foo() { Skip; }";
-        let mut remaining = input;
-        assert!(parse(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(parse(&mut remaining).is_err());
     }
 }

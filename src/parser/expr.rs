@@ -45,12 +45,13 @@ use winnow::combinator::{
     alt, cut_err, delimited, fail, not, peek, preceded, separated, seq, terminated,
 };
 use winnow::error::{StrContext, StrContextValue};
+use winnow::stream::Location;
 use winnow::Parser;
 
 use winnow::ascii::dec_uint;
 
 use crate::ast::{BinaryOp, CExpr, Expr, Lit, Spanned, UnaryOp};
-use crate::parser::lexer::{bool_literal, hex, identifier, reserved, spanned, ws};
+use crate::parser::lexer::{bool_literal, hex, identifier, reserved, ws, Input};
 use crate::parser::types::parse as parse_type;
 use crate::parser::PResult;
 
@@ -61,21 +62,19 @@ use crate::parser::PResult;
 /// Parse a call expression: `alias '.' fn_name '(' args ')'`.
 ///
 /// Arguments are comma-separated full expressions.
-pub fn call_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<CExpr> + 'i {
-    move |input: &mut &'i str| {
-        seq!(CExpr {
-            alias: terminated(identifier.map(str::to_string), '.'),
-            fn_name: identifier.map(str::to_string),
-            _: ('(', ws),
-            args: separated(0.., parse(full_input), (ws, ',', ws)),
-            _: (ws, ')'),
-        })
-        .parse_next(input)
-    }
+pub fn call_expr(input: &mut Input<'_>) -> PResult<CExpr> {
+    seq!(CExpr {
+        alias: terminated(identifier.map(str::to_string), '.'),
+        fn_name: identifier.map(str::to_string),
+        _: ('(', ws),
+        args: separated(0.., parse, (ws, ',', ws)),
+        _: (ws, ')'),
+    })
+    .parse_next(input)
 }
 
 /// Parse a `sizeof(T)` expression.
-fn sizeof_expr<'i>(input: &mut &'i str) -> PResult<Expr> {
+fn sizeof_expr(input: &mut Input<'_>) -> PResult<Expr> {
     preceded(
         (reserved("sizeof"), ws, '(', ws),
         terminated(parse_type.map(Expr::Sizeof), (ws, ')')),
@@ -107,7 +106,7 @@ fn sizeof_expr<'i>(input: &mut &'i str) -> PResult<Expr> {
 /// Range checking against a declared type (e.g. `const X: int8 = -128`)
 /// happens after folding, in `pass/data.rs`, where the declared width is
 /// known.
-fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
+fn literal(input: &mut Input<'_>) -> PResult<Expr> {
     alt((
         hex.map(|v| Expr::Lit(Lit::Hex(v))),
         dec_uint::<_, u64, _>
@@ -128,51 +127,45 @@ fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
 /// the inner expression — no AST node. Needed wherever C precedence
 /// works against the intent, e.g. the bitmask-test idiom
 /// `(eir & (1 << 25)) != 0` (`&` binds looser than `!=`).
-fn primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Spanned<Expr>> + 'i {
-    move |input: &mut &'i str| {
-        spanned(
-            full_input,
-            alt((
-                delimited(('(', ws), pratt(full_input, 0), (ws, ')')).map(|s| s.node),
-                sizeof_expr,
-                call_expr(full_input).map(Expr::Call),
-                unary_expr(full_input),
-                literal,
-                identifier.map(|s| Expr::Var(s.to_string())),
-            )),
-        )
-        .map(|(node, span)| Spanned { node, span })
-        .parse_next(input)
-    }
+fn primary(input: &mut Input<'_>) -> PResult<Spanned<Expr>> {
+    alt((
+        delimited(('(', ws), pratt(0), (ws, ')')).map(|s| s.node),
+        sizeof_expr,
+        call_expr.map(Expr::Call),
+        unary_expr,
+        literal,
+        identifier.map(|s| Expr::Var(s.to_string())),
+    ))
+    .with_span()
+    .map(|(node, span)| Spanned { node, span })
+    .parse_next(input)
 }
 
 /// Parse a unary expression: (`-` | `!` | `~`) primary.
-fn unary_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
-    move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let op = alt((
-            '-'.value(UnaryOp::Neg),
-            '!'.value(UnaryOp::Not),
-            '~'.value(UnaryOp::BitNot),
-        ))
-        .parse_next(input)?;
-        let _ = ws.parse_next(input);
-        let operand = primary(full_input).parse_next(input)?;
-        Ok(Expr::Unary {
-            op,
-            operand: Box::new(Spanned {
-                span: start..operand.span.end,
-                node: operand.node,
-            }),
-        })
-    }
+fn unary_expr(input: &mut Input<'_>) -> PResult<Expr> {
+    let start = input.current_token_start();
+    let op = alt((
+        '-'.value(UnaryOp::Neg),
+        '!'.value(UnaryOp::Not),
+        '~'.value(UnaryOp::BitNot),
+    ))
+    .parse_next(input)?;
+    let _ = ws.parse_next(input);
+    let operand = primary.parse_next(input)?;
+    Ok(Expr::Unary {
+        op,
+        operand: Box::new(Spanned {
+            span: start..operand.span.end,
+            node: operand.node,
+        }),
+    })
 }
 
 /// Try to parse a binary operator.
 ///
 /// Two-character tokens are tried before their single-character prefixes to
 /// avoid partial matches (e.g. `<<` before `<`, `&&` before `&`).
-fn binary_op<'i>(input: &mut &'i str) -> PResult<BinaryOp> {
+fn binary_op(input: &mut Input<'_>) -> PResult<BinaryOp> {
     alt((
         alt((
             "<<".value(BinaryOp::Shl),
@@ -249,12 +242,9 @@ fn field_base_error_msg(e: &Expr) -> &'static str {
 /// The field identifier in postfix `.field` access is a raw token, not
 /// itself a `Spanned` sub-result, so its end offset needs one manual read
 /// (`new_end` below); `lhs`/`rhs` elsewhere already carry their own spans.
-fn pratt<'i>(
-    full_input: &'i str,
-    min_prec: u8,
-) -> impl FnMut(&mut &'i str) -> PResult<Spanned<Expr>> + 'i {
-    move |input: &mut &'i str| {
-        let mut lhs = primary(full_input).parse_next(input)?;
+fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr>> + 'i {
+    move |input: &mut Input<'i>| {
+        let mut lhs = primary.parse_next(input)?;
 
         loop {
             let pre_ws = *input;
@@ -271,7 +261,7 @@ fn pratt<'i>(
                         .parse_next(input);
                 }
                 let field = preceded(('.', ws), identifier).parse_next(input)?;
-                let new_end = full_input.len() - input.len();
+                let new_end = input.current_token_start();
                 let start = lhs.span.start;
                 lhs = Spanned {
                     node: Expr::Field {
@@ -295,7 +285,7 @@ fn pratt<'i>(
             }
 
             let _ = ws.parse_next(input);
-            let rhs = pratt(full_input, op.prec() + 1).parse_next(input)?;
+            let rhs = pratt(op.prec() + 1).parse_next(input)?;
 
             let span = lhs.span.start..rhs.span.end;
             lhs = Spanned {
@@ -317,8 +307,8 @@ fn pratt<'i>(
 /// Entry point for the Fiducia expression language. Returns an `Expr`
 /// node (without an outer `Spanned` wrapper — callers that need spans
 /// should record byte offsets around this call).
-pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
-    move |input: &mut &'i str| pratt(full_input, 0).parse_next(input).map(|s| s.node)
+pub fn parse(input: &mut Input<'_>) -> PResult<Expr> {
+    pratt(0).parse_next(input).map(|s| s.node)
 }
 
 // ============================================================================
@@ -329,6 +319,7 @@ pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Exp
 mod tests {
     use super::*;
     use crate::ast::{PrimitiveType, Type};
+    use winnow::stream::LocatingSlice;
 
     #[test]
     fn test_grouping_parens() {
@@ -367,13 +358,13 @@ mod tests {
 
     #[test]
     fn test_unclosed_paren_rejected() {
-        let mut remaining = "(a + b";
-        assert!(parse("(a + b")(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new("(a + b");
+        assert!(parse(&mut remaining).is_err());
     }
 
     fn parse_expr(src: &str) -> Expr {
-        let mut remaining = src;
-        parse(src)(&mut remaining).expect("parse failed")
+        let mut remaining = LocatingSlice::new(src);
+        parse(&mut remaining).expect("parse failed")
     }
 
     // --- Literals ---
@@ -689,10 +680,10 @@ mod tests {
     #[test]
     fn test_span_non_empty() {
         let src = "a + b";
-        let mut remaining = src;
+        let mut remaining = LocatingSlice::new(src);
         let start = 0usize;
-        let _ = parse(src)(&mut remaining).unwrap();
-        let end = src.len() - remaining.len();
+        let _ = parse(&mut remaining).unwrap();
+        let end = remaining.current_token_start();
         assert!(end > start, "span should be non-empty");
     }
 
@@ -700,20 +691,18 @@ mod tests {
 
     #[test]
     fn test_call_expr_basic() {
-        let input = "eth.send_packet()";
-        let mut remaining = input;
-        let cexpr = call_expr(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new("eth.send_packet()");
+        let cexpr = call_expr(&mut remaining).unwrap();
         assert_eq!(cexpr.alias, "eth");
         assert_eq!(cexpr.fn_name, "send_packet");
         assert!(cexpr.args.is_empty());
-        assert_eq!(remaining, "");
+        assert_eq!(*remaining, "");
     }
 
     #[test]
     fn test_call_expr_single_arg() {
-        let input = "eth.handle_irq(eth)";
-        let mut remaining = input;
-        let cexpr = call_expr(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new("eth.handle_irq(eth)");
+        let cexpr = call_expr(&mut remaining).unwrap();
         assert_eq!(cexpr.alias, "eth");
         assert_eq!(cexpr.fn_name, "handle_irq");
         assert_eq!(cexpr.args, vec![Expr::Var("eth".to_string())]);
@@ -721,32 +710,28 @@ mod tests {
 
     #[test]
     fn test_call_expr_multiple_args() {
-        let input = "ethc.reply(req, len, resp)";
-        let mut remaining = input;
-        let cexpr = call_expr(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new("ethc.reply(req, len, resp)");
+        let cexpr = call_expr(&mut remaining).unwrap();
         assert_eq!(cexpr.fn_name, "reply");
         assert_eq!(cexpr.args.len(), 3);
     }
 
     #[test]
     fn test_call_expr_rejects_ws_around_dot() {
-        let input = "drv . start()";
-        let mut remaining = input;
-        assert!(call_expr(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new("drv . start()");
+        assert!(call_expr(&mut remaining).is_err());
     }
 
     #[test]
     fn test_call_expr_rejects_ws_before_paren() {
-        let input = "drv.start ()";
-        let mut remaining = input;
-        assert!(call_expr(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new("drv.start ()");
+        assert!(call_expr(&mut remaining).is_err());
     }
 
     #[test]
     fn test_parse_dispatches_var() {
-        let input = "my_var";
-        let mut remaining = input;
-        let expr = parse(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new("my_var");
+        let expr = parse(&mut remaining).unwrap();
         assert_eq!(expr, Expr::Var("my_var".to_string()));
     }
 
@@ -803,26 +788,26 @@ mod tests {
 
     #[test]
     fn test_field_access_rejects_int_literal() {
-        let mut remaining = "42.foo";
-        assert!(parse("42.foo")(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new("42.foo");
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_field_access_rejects_sizeof() {
-        let mut remaining = "sizeof(int).foo";
-        assert!(parse("sizeof(int).foo")(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new("sizeof(int).foo");
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_field_access_rejects_binary() {
-        let mut remaining = "(a + b).foo";
-        assert!(parse("(a + b).foo")(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new("(a + b).foo");
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_field_access_rejects_unary() {
-        let mut remaining = "(-x).foo";
-        assert!(parse("(-x).foo")(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new("(-x).foo");
+        assert!(parse(&mut remaining).is_err());
     }
 
     #[test]

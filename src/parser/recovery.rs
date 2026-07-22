@@ -8,9 +8,10 @@
 //! combinator for this; it has to be a small driver instead.
 
 use crate::error::Diagnostic;
-use crate::parser::lexer::ws;
+use crate::parser::lexer::{ws, Input};
 use winnow::combinator::delimited;
 use winnow::error::{ContextError, ErrMode};
+use winnow::stream::{Location, Stream};
 use winnow::Parser;
 
 /// Parse `input` as a sequence of items using `item`, routing each success
@@ -22,10 +23,10 @@ use winnow::Parser;
 pub fn parse_with_recovery<'i, T>(
     input: &'i str,
     unexpected_content_msg: &'static str,
-    mut item: impl Parser<&'i str, T, ErrMode<ContextError>>,
+    mut item: impl Parser<Input<'i>, T, ErrMode<ContextError>>,
     mut on_item: impl FnMut(T, &mut Vec<Diagnostic>),
 ) -> Vec<Diagnostic> {
-    let mut remaining: &str = input;
+    let mut remaining = Input::new(input);
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);
@@ -36,8 +37,8 @@ pub fn parse_with_recovery<'i, T>(
             Ok(parsed) => on_item(parsed, &mut errors),
             Err(err) => {
                 let ctx_err = err.into_inner().expect("complete input");
-                let error_byte = input.len() - remaining.len();
-                let start_byte = input.len() - checkpoint.len();
+                let error_byte = remaining.current_token_start();
+                let start_byte = checkpoint.current_token_start();
                 let span_start = error_byte.max(start_byte);
                 let span_end = (span_start + 1).min(input.len());
                 errors.push(Diagnostic::new(
@@ -48,7 +49,9 @@ pub fn parse_with_recovery<'i, T>(
                 // Recovery: skip to next ';' from checkpoint
                 remaining = checkpoint;
                 match remaining.find(';') {
-                    Some(pos) => remaining = &remaining[pos + 1..],
+                    Some(pos) => {
+                        remaining.next_slice(pos + 1);
+                    }
                     None => break,
                 }
             }
@@ -57,7 +60,7 @@ pub fn parse_with_recovery<'i, T>(
     }
 
     if !remaining.is_empty() && errors.is_empty() {
-        let offset = input.len() - remaining.len();
+        let offset = remaining.current_token_start();
         errors.push(Diagnostic::new(
             unexpected_content_msg.to_string(),
             offset..offset + 1,

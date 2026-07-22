@@ -50,7 +50,7 @@ pub mod program;
 pub mod system;
 
 pub use crate::error::{format_errors, Diagnostic, Diagnostics};
-pub use lexer::{identifier, keyword, offset_of, reserved, symbol, ws, PResult};
+pub use lexer::{identifier, keyword, reserved, symbol, ws, Input, PResult};
 
 pub use expr::parse as parse_expr;
 pub use statement::parse as parse_statement;

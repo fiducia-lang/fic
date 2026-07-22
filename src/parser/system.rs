@@ -42,7 +42,7 @@ use super::recovery::parse_with_recovery;
 
 use winnow::ascii::dec_uint;
 
-use super::lexer::{hex, identifier, keyword, offset_of, reserved, spanned, symbol, ws, PResult};
+use super::lexer::{hex, identifier, keyword, offset, reserved, symbol, ws, Input, PResult};
 use super::types::{parse as parse_type, security_label};
 
 // ============================================================================
@@ -51,127 +51,111 @@ use super::types::{parse as parse_type, security_label};
 
 /// Parse a memory region declaration
 /// secLabel? '`MemoryRegion`' ID '(' size (',' pageSize)? (',' physAddr)? ')' ';'
-fn memory_region_decl<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<MemoryRegionDecl> + 'i {
-    move |input: &mut &'i str| {
-        let (mut decl, span) = spanned(
-            full_input,
-            seq! {
-                MemoryRegionDecl {
-                    security_label: opt(security_label).map(|o| o.unwrap_or(SecurityLabel::Low)),
-                    _: (ws, reserved(keyword::MEMORY_REGION), ws),
+fn memory_region_decl(input: &mut Input<'_>) -> PResult<MemoryRegionDecl> {
+    let (mut decl, span) = seq! {
+        MemoryRegionDecl {
+            security_label: opt(security_label).map(|o| o.unwrap_or(SecurityLabel::Low)),
+            _: (ws, reserved(keyword::MEMORY_REGION), ws),
 
-                    // After MemoryRegion keyword, commit
-                    name: cut_err(identifier.map(str::to_string))
-                        .context(StrContext::Label("memory region name")),
-                    _: cut_err((ws, '(', ws))
-                        .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
-                    size: cut_err(hex.map(Address::from))
-                        .context(StrContext::Label("memory region size")),
+            // After MemoryRegion keyword, commit
+            name: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("memory region name")),
+            _: cut_err((ws, '(', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
+            size: cut_err(hex.map(Address::from))
+                .context(StrContext::Label("memory region size")),
 
-                    page_size: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
-                    phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(Option::flatten),
+            page_size: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(|o| o.flatten().and_then(|addr| PageSize::try_from(addr).ok()).unwrap_or_default()),
+            phys_addr: opt(preceded((ws, ",", ws), opt(hex.map(Address::from)))).map(Option::flatten),
 
-                    _: cut_err((ws, ')', ws, ';', ws))
-                        .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
-                    span: "".value(0..0usize),
-                }
-            },
-        )
-        .parse_next(input)?;
-        decl.span = span;
+            _: cut_err((ws, ')', ws, ';', ws))
+                .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
+            span: "".value(0..0usize),
+        }
+    }
+    .with_span()
+    .parse_next(input)?;
+    decl.span = span;
 
-        if !decl.size.is_aligned(decl.page_size) {
+    if !decl.size.is_aligned(decl.page_size) {
+        return Err(ErrMode::Cut(ContextError::new().add_context(
+            input,
+            &input.checkpoint(),
+            StrContext::Label(match decl.page_size {
+                PageSize::Small => "size must be a multiple of 0x1000 (4 KiB)",
+                PageSize::Large => "size must be a multiple of 0x200000 (2 MiB)",
+            }),
+        )));
+    }
+    if let Some(phys) = decl.phys_addr {
+        if !phys.is_aligned(decl.page_size) {
             return Err(ErrMode::Cut(ContextError::new().add_context(
                 input,
                 &input.checkpoint(),
                 StrContext::Label(match decl.page_size {
-                    PageSize::Small => "size must be a multiple of 0x1000 (4 KiB)",
-                    PageSize::Large => "size must be a multiple of 0x200000 (2 MiB)",
+                    PageSize::Small => "phys_addr must be aligned to 0x1000 (4 KiB)",
+                    PageSize::Large => "phys_addr must be aligned to 0x200000 (2 MiB)",
                 }),
             )));
         }
-        if let Some(phys) = decl.phys_addr {
-            if !phys.is_aligned(decl.page_size) {
-                return Err(ErrMode::Cut(ContextError::new().add_context(
-                    input,
-                    &input.checkpoint(),
-                    StrContext::Label(match decl.page_size {
-                        PageSize::Small => "phys_addr must be aligned to 0x1000 (4 KiB)",
-                        PageSize::Large => "phys_addr must be aligned to 0x200000 (2 MiB)",
-                    }),
-                )));
-            }
-        }
-
-        Ok(decl)
     }
+
+    Ok(decl)
 }
 
 /// Parse a protection domain declaration
 /// '`ProtectionDomain`' ID '(' priority (',' irq (',' budget (',' period)?)?)? ')' ';'
-fn protection_domain_decl<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ProtectionDomainDecl> + 'i {
-    move |input: &mut &'i str| {
-        let (mut decl, span) = spanned(
-            full_input,
-            seq! {
-                ProtectionDomainDecl {
-                    _: (reserved(keyword::PROTECTION_DOMAIN), ws),
+fn protection_domain_decl(input: &mut Input<'_>) -> PResult<ProtectionDomainDecl> {
+    let (mut decl, span) = seq! {
+        ProtectionDomainDecl {
+            _: (reserved(keyword::PROTECTION_DOMAIN), ws),
 
-                    // After ProtectionDomain keyword, commit
-                    name: cut_err(identifier.map(str::to_string))
-                        .context(StrContext::Label("protection domain name")),
-                    _: cut_err(('(', ws))
-                        .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
-                    priority: cut_err(dec_uint::<_, u8, _>.verify(|&val| val < 255))
-                        .context(StrContext::Label("priority"))
-                        .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
+            // After ProtectionDomain keyword, commit
+            name: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("protection domain name")),
+            _: cut_err(('(', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
+            priority: cut_err(dec_uint::<_, u8, _>.verify(|&val| val < 255))
+                .context(StrContext::Label("priority"))
+                .context(StrContext::Expected(StrContextValue::Description("integer 0-254"))),
 
-                    irq: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u16, _>))).map(Option::flatten),
-                    budget: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(ProtectionDomainDecl::DEFAULT_BUDGET)),
-                    period: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(budget)),
+            irq: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u16, _>))).map(Option::flatten),
+            budget: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(ProtectionDomainDecl::DEFAULT_BUDGET)),
+            period: opt(preceded((ws, ",", ws), opt(dec_uint::<_, u32, _>))).map(move |v| v.flatten().unwrap_or(budget)),
 
-                    _: cut_err((ws, ")", ws, ";", ws))
-                        .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
-                    span: "".value(0..0usize),
-                }
-            },
-        )
-        .parse_next(input)?;
-        decl.span = span;
-        Ok(decl)
+            _: cut_err((ws, ")", ws, ";", ws))
+                .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
+            span: "".value(0..0usize),
+        }
     }
+    .with_span()
+    .parse_next(input)?;
+    decl.span = span;
+    Ok(decl)
 }
 
 /// Parse a system declaration
 /// 'System' '=' pdId ('|||' pdId)* ';'
-fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<SystemDecl> + 'i {
-    move |input: &mut &'i str| {
-        let (mut decl, span) = spanned(
-            full_input,
-            seq! {
-                SystemDecl {
-                    _: (ws, reserved(keyword::SYSTEM), ws),
+fn system_decl(input: &mut Input<'_>) -> PResult<SystemDecl> {
+    let (mut decl, span) = seq! {
+        SystemDecl {
+            _: (ws, reserved(keyword::SYSTEM), ws),
 
-                    // After System keyword, commit
-                    _: cut_err('=')
-                        .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                    _: ws,
-                    pds: cut_err(separated(1.., (offset_of(full_input), identifier).map(|(off, name)| (name.to_string(), off)), (ws, reserved(symbol::INTERLEAVE), ws)))
-                        .context(StrContext::Label("system composition")),
-                    _: cut_err((ws, ';', ws))
-                        .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
-                    span: "".value(0..0usize),
-                }
-            },
-        )
-        .parse_next(input)?;
-        decl.span = span;
-        Ok(decl)
+            // After System keyword, commit
+            _: cut_err('=')
+                .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+            _: ws,
+            pds: cut_err(separated(1.., (offset, identifier).map(|(off, name)| (name.to_string(), off)), (ws, reserved(symbol::INTERLEAVE), ws)))
+                .context(StrContext::Label("system composition")),
+            _: cut_err((ws, ';', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral(';'))),
+            span: "".value(0..0usize),
+        }
     }
+    .with_span()
+    .parse_next(input)?;
+    decl.span = span;
+    Ok(decl)
 }
 
 // ============================================================================
@@ -186,41 +170,35 @@ fn system_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<S
 ///
 /// Sync channels carry synchronous call/reply semantics. Only unidirectional (`-->`) is supported.
 /// The trailing `;` is optional.
-fn sync_channel_decl<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
-    move |input: &mut &'i str| {
-        let (mut decl, span) = spanned(
-            full_input,
-            seq! {
-                ChannelDecl {
-                    kind: "".value(ChannelKind::SyncUni),
-                    _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
+fn sync_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
+    let (mut decl, span) = seq! {
+        ChannelDecl {
+            kind: "".value(ChannelKind::SyncUni),
+            _: (reserved(keyword::SYNC), ws, reserved(keyword::CHAN), ws),
 
-                    // After Sync Chan, commit
-                    name: cut_err(identifier.map(str::to_string))
-                        .context(StrContext::Label("channel name")),
-                    _: cut_err((ws, '=', ws))
-                        .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                    sender_offset: offset_of(full_input),
-                    sender: cut_err(identifier.map(str::to_string))
-                        .context(StrContext::Label("source protection domain")),
-                    _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
-                        .context(StrContext::Label("channel notation"))
-                        .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
-                    receiver_offset: offset_of(full_input),
-                    receiver: cut_err(identifier.map(str::to_string))
-                        .context(StrContext::Label("target protection domain")),
-                    buffer: "".value(None),
-                    _: opt((";", ws)),
-                    span: "".value(0..0usize),
-                }
-            },
-        )
-        .parse_next(input)?;
-        decl.span = span;
-        Ok(decl)
+            // After Sync Chan, commit
+            name: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("channel name")),
+            _: cut_err((ws, '=', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+            sender_offset: offset,
+            sender: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("source protection domain")),
+            _: cut_err((ws, reserved(symbol::CHANNEL_UNI), ws))
+                .context(StrContext::Label("channel notation"))
+                .context(StrContext::Expected(StrContextValue::StringLiteral("-->"))),
+            receiver_offset: offset,
+            receiver: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("target protection domain")),
+            buffer: "".value(None),
+            _: opt((";", ws)),
+            span: "".value(0..0usize),
+        }
     }
+    .with_span()
+    .parse_next(input)?;
+    decl.span = span;
+    Ok(decl)
 }
 
 /// Parse an async channel declaration (uni or bidirectional, infix only).
@@ -236,64 +214,52 @@ fn sync_channel_decl<'i>(
 /// The `via` clause is optional; when present it names the backing [`MemoryRegion`]
 /// and optionally a slot type that partitions the region into typed slots.
 /// The trailing `;` is optional.
-fn async_channel_decl<'i>(
-    full_input: &'i str,
-) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
-    move |input: &mut &'i str| {
-        let (mut decl, span) = spanned(
-            full_input,
-            seq! {
-                ChannelDecl {
-                    _: (ws, opt(reserved(keyword::ASYNC)), ws),
-                    _: reserved(keyword::CHAN),
-                    _: ws,
+fn async_channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
+    let (mut decl, span) = seq! {
+        ChannelDecl {
+            _: (ws, opt(reserved(keyword::ASYNC)), ws),
+            _: reserved(keyword::CHAN),
+            _: ws,
 
-                    // After Chan keyword, commit
-                    name: cut_err(identifier.map(str::to_string))
-                        .context(StrContext::Label("channel name")),
-                    _: cut_err((ws, '=', ws))
-                        .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
-                    sender_offset: offset_of(full_input),
-                    sender: cut_err(identifier.map(str::to_string))
-                        .context(StrContext::Label("first protection domain")),
-                    kind: cut_err(delimited(ws, alt((
-                        reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
-                        reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
-                    )), ws))
-                        .context(StrContext::Label("channel notation"))
-                        .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
-                    receiver_offset: offset_of(full_input),
-                    receiver: cut_err(identifier.map(str::to_string))
-                        .context(StrContext::Label("second protection domain")),
-                    _: ws,
-                    buffer: opt(preceded(
-                        (reserved(keyword::VIA), ws),
-                        seq!(ChannelBuffer {
-                            region: identifier.map(str::to_string),
-                            payload: opt(delimited(('<', ws), parse_type, (ws, '>'))),
-                        }),
-                    ))
-                        .context(StrContext::Label("channel buffer with optional payload type")),
-                    _: opt((";", ws)),
-                    span: "".value(0..0usize),
-                }
-            },
-        )
-        .parse_next(input)?;
-        decl.span = span;
-        Ok(decl)
+            // After Chan keyword, commit
+            name: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("channel name")),
+            _: cut_err((ws, '=', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('='))),
+            sender_offset: offset,
+            sender: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("first protection domain")),
+            kind: cut_err(delimited(ws, alt((
+                reserved(symbol::CHANNEL_BI).value(ChannelKind::AsyncBi),
+                reserved(symbol::CHANNEL_UNI).value(ChannelKind::AsyncUni),
+            )), ws))
+                .context(StrContext::Label("channel notation"))
+                .context(StrContext::Expected(StrContextValue::Description("'<->' or '-->'"))),
+            receiver_offset: offset,
+            receiver: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("second protection domain")),
+            _: ws,
+            buffer: opt(preceded(
+                (reserved(keyword::VIA), ws),
+                seq!(ChannelBuffer {
+                    region: identifier.map(str::to_string),
+                    payload: opt(delimited(('<', ws), parse_type, (ws, '>'))),
+                }),
+            ))
+                .context(StrContext::Label("channel buffer with optional payload type")),
+            _: opt((";", ws)),
+            span: "".value(0..0usize),
+        }
     }
+    .with_span()
+    .parse_next(input)?;
+    decl.span = span;
+    Ok(decl)
 }
 
 /// Parse any channel declaration — dispatches to sync or async based on the leading keyword.
-fn channel_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<ChannelDecl> + 'i {
-    move |input: &mut &'i str| {
-        alt((
-            sync_channel_decl(full_input),
-            async_channel_decl(full_input),
-        ))
-        .parse_next(input)
-    }
+fn channel_decl(input: &mut Input<'_>) -> PResult<ChannelDecl> {
+    alt((sync_channel_decl, async_channel_decl)).parse_next(input)
 }
 
 // ============================================================================
@@ -341,11 +307,11 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
         input,
         "unexpected content after declarations",
         alt((
-            data_decl(input).map(Item::Data),
-            memory_region_decl(input).map(Item::MemoryRegion),
-            protection_domain_decl(input).map(Item::ProtectionDomain),
-            channel_decl(input).map(Item::Channel),
-            system_decl(input).map(Item::System),
+            data_decl.map(Item::Data),
+            memory_region_decl.map(Item::MemoryRegion),
+            protection_domain_decl.map(Item::ProtectionDomain),
+            channel_decl.map(Item::Channel),
+            system_decl.map(Item::System),
         ))
         .context(StrContext::Label("system item")),
         |item, _errors| match item {
@@ -373,14 +339,15 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
 mod tests {
     use super::*;
     use crate::ast::{Expr, PrimitiveType, Type};
+    use winnow::stream::LocatingSlice;
 
     // --- MemoryRegion ---
 
     #[test]
     fn test_parse_memory_region_basic() {
         let input = "MemoryRegion uart(0x1000);";
-        let mut remaining = input;
-        let r = memory_region_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.name, "uart");
         assert_eq!(r.size, Address::new(0x1000));
         assert_eq!(r.security_label, SecurityLabel::Low);
@@ -392,8 +359,8 @@ mod tests {
     #[test]
     fn test_parse_memory_region_with_security_label() {
         let input = "High MemoryRegion secret(0x200000);";
-        let mut remaining = input;
-        let r = memory_region_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.name, "secret");
         assert_eq!(r.security_label, SecurityLabel::High);
     }
@@ -401,8 +368,8 @@ mod tests {
     #[test]
     fn test_parse_memory_region_with_page_size() {
         let input = "MemoryRegion buf(0x200000, 0x200000);";
-        let mut remaining = input;
-        let r = memory_region_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.size, Address::new(0x200000));
         assert_eq!(r.page_size, PageSize::Large);
         assert_eq!(r.phys_addr, None);
@@ -411,8 +378,8 @@ mod tests {
     #[test]
     fn test_parse_memory_region_with_phys_addr() {
         let input = "MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);";
-        let mut remaining = input;
-        let r = memory_region_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.size, Address::new(0x1000));
         assert_eq!(r.page_size, PageSize::Small);
         assert_eq!(r.phys_addr, Some(Address::new(0xFE00_0000)));
@@ -422,8 +389,8 @@ mod tests {
     fn test_parse_memory_region_skip_page_size() {
         // Skip page_size with empty slot, provide phys_addr
         let input = "MemoryRegion mmio(0x1000, , 0xFE00_0000);";
-        let mut remaining = input;
-        let r = memory_region_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.size, Address::new(0x1000));
         assert_eq!(r.page_size, PageSize::Small); // default
         assert_eq!(r.phys_addr, Some(Address::new(0xFE00_0000)));
@@ -434,8 +401,8 @@ mod tests {
     #[test]
     fn test_parse_pd_priority_only() {
         let input = "ProtectionDomain pd1(100);";
-        let mut remaining = input;
-        let r = protection_domain_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.name, "pd1");
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
@@ -446,8 +413,8 @@ mod tests {
     #[test]
     fn test_parse_pd_with_irq() {
         let input = "ProtectionDomain driver(200, 33);";
-        let mut remaining = input;
-        let r = protection_domain_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.name, "driver");
         assert_eq!(r.priority, 200);
         assert_eq!(r.irq, Some(33));
@@ -457,16 +424,16 @@ mod tests {
     #[test]
     fn test_parse_pd_with_large_irq() {
         let input = "ProtectionDomain pd(100, 159);";
-        let mut remaining = input;
-        let r = protection_domain_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.irq, Some(159));
     }
 
     #[test]
     fn test_parse_pd_with_budget_and_period() {
         let input = "ProtectionDomain rt(250, 10, 500, 2000);";
-        let mut remaining = input;
-        let r = protection_domain_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.priority, 250);
         assert_eq!(r.irq, Some(10));
         assert_eq!(r.budget, 500);
@@ -476,8 +443,8 @@ mod tests {
     #[test]
     fn test_parse_pd_period_defaults_to_budget() {
         let input = "ProtectionDomain rt(250, 10, 500);";
-        let mut remaining = input;
-        let r = protection_domain_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.budget, 500);
         assert_eq!(r.period, 500);
     }
@@ -486,8 +453,8 @@ mod tests {
     fn test_parse_pd_skip_irq_set_budget() {
         // Skip IRQ with empty slot, provide budget
         let input = "ProtectionDomain pd(100, , 500);";
-        let mut remaining = input;
-        let r = protection_domain_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
         assert_eq!(r.budget, 500);
@@ -497,8 +464,8 @@ mod tests {
     #[test]
     fn test_parse_pd_skip_irq_set_budget_and_period() {
         let input = "ProtectionDomain pd(100, , 500, 2000);";
-        let mut remaining = input;
-        let r = protection_domain_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
         assert_eq!(r.budget, 500);
@@ -509,8 +476,8 @@ mod tests {
     fn test_parse_pd_skip_irq_and_budget() {
         // Skip both IRQ and budget, provide period
         let input = "ProtectionDomain pd(100, , , 2000);";
-        let mut remaining = input;
-        let r = protection_domain_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
         assert_eq!(r.budget, ProtectionDomainDecl::DEFAULT_BUDGET);
@@ -522,8 +489,8 @@ mod tests {
     #[test]
     fn test_parse_system_single_pd() {
         let input = "System = main;";
-        let mut remaining = input;
-        let r = system_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = system_decl(&mut remaining).unwrap();
         assert_eq!(r.pds.len(), 1);
         assert_eq!(r.pds[0].0, "main");
     }
@@ -531,8 +498,8 @@ mod tests {
     #[test]
     fn test_parse_system_multiple_pds() {
         let input = "System = a ||| b ||| c;";
-        let mut remaining = input;
-        let r = system_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = system_decl(&mut remaining).unwrap();
         assert_eq!(r.pds.len(), 3);
         assert_eq!(r.pds[0].0, "a");
         assert_eq!(r.pds[1].0, "b");
@@ -544,8 +511,8 @@ mod tests {
     #[test]
     fn test_parse_sync_channel() {
         let input = "Sync Chan notify = producer --> consumer;";
-        let mut remaining = input;
-        let r = sync_channel_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = sync_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::SyncUni);
         assert_eq!(r.name, "notify");
         assert_eq!(r.sender, "producer");
@@ -559,8 +526,8 @@ mod tests {
             "Chan ch1 = pd_a <-> pd_b;",
             "Async Chan ch1 = pd_a <-> pd_b;",
         ] {
-            let mut remaining = *input;
-            let r = async_channel_decl(input)(&mut remaining).unwrap();
+            let mut remaining = LocatingSlice::new(*input);
+            let r = async_channel_decl(&mut remaining).unwrap();
             assert_eq!(r.kind, ChannelKind::AsyncBi);
             assert_eq!(r.sender, "pd_a");
             assert_eq!(r.receiver, "pd_b");
@@ -571,8 +538,8 @@ mod tests {
     #[test]
     fn test_parse_async_channel_unidirectional() {
         let input = "Chan tx = sender --> receiver;";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::AsyncUni);
         assert_eq!(r.name, "tx");
         assert_eq!(r.sender, "sender");
@@ -583,8 +550,8 @@ mod tests {
     #[test]
     fn test_parse_async_channel_raw_buffer() {
         let input = "Chan c = pd1 --> pd2 via buf;";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(
             r.buffer,
             Some(ChannelBuffer {
@@ -597,8 +564,8 @@ mod tests {
     #[test]
     fn test_parse_async_channel_typed_buffer_primitive() {
         let input = "Chan c = pd1 --> pd2 via buf<uint32>;";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(
             r.buffer,
             Some(ChannelBuffer {
@@ -611,8 +578,8 @@ mod tests {
     #[test]
     fn test_parse_async_channel_typed_buffer_struct() {
         let input = "Chan c = pd1 --> pd2 via ring_buf<Packet>;";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(
             r.buffer,
             Some(ChannelBuffer {
@@ -625,8 +592,8 @@ mod tests {
     #[test]
     fn test_parse_async_channel_bidirectional_typed_buffer() {
         let input = "Chan c = pd1 <-> pd2 via buf<Packet>;";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::AsyncBi);
         assert_eq!(
             r.buffer,
@@ -643,10 +610,10 @@ mod tests {
     #[test]
     fn test_payload_without_buffer_not_captured() {
         let input = "Chan c = pd1 --> pd2 <uint32>";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.buffer, None);
-        assert_eq!(remaining, "<uint32>"); // left unconsumed, not silently swallowed
+        assert_eq!(*remaining, "<uint32>"); // left unconsumed, not silently swallowed
     }
 
     // Guard: `via` without a following identifier must backtrack cleanly — the whole
@@ -655,17 +622,17 @@ mod tests {
     #[test]
     fn test_via_without_identifier_backtracks() {
         let input = "Chan c = pd1 --> pd2 via <uint32>";
-        let mut remaining = input;
-        let r = async_channel_decl(input)(&mut remaining).unwrap();
+        let mut remaining = LocatingSlice::new(input);
+        let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.buffer, None);
-        assert_eq!(remaining, "via <uint32>"); // backtracked fully, nothing consumed
+        assert_eq!(*remaining, "via <uint32>"); // backtracked fully, nothing consumed
     }
 
     // --- Data (struct / const) ---
 
     fn parse_one_data(input: &str) -> DataDecl {
-        let mut remaining = input;
-        data_decl(input)(&mut remaining).unwrap()
+        let mut remaining = LocatingSlice::new(input);
+        data_decl(&mut remaining).unwrap()
     }
 
     #[test]
@@ -702,8 +669,8 @@ mod tests {
     #[test]
     fn test_struct_missing_semicolon_rejected() {
         let input = "struct P { id: uint32 }";
-        let mut remaining = input;
-        assert!(data_decl(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(data_decl(&mut remaining).is_err());
     }
 
     #[test]
@@ -730,8 +697,8 @@ mod tests {
     #[test]
     fn test_const_missing_type_rejected() {
         let input = "const N = 4;";
-        let mut remaining = input;
-        assert!(data_decl(input)(&mut remaining).is_err());
+        let mut remaining = LocatingSlice::new(input);
+        assert!(data_decl(&mut remaining).is_err());
     }
 
     #[test]
@@ -756,12 +723,12 @@ mod tests {
 
     #[test]
     fn test_parse_full_system() {
-        let input = r#"
+        let input = r"
 Low MemoryRegion buf(0x1000);
 ProtectionDomain pd1(100);
 Chan ch = pd1 <-> pd2;
 System = pd1 ||| pd2;
-"#;
+";
         let result = parse(input).unwrap();
         assert_eq!(result.memory_regions.len(), 1);
         assert_eq!(result.protection_domains.len(), 1);
@@ -771,12 +738,12 @@ System = pd1 ||| pd2;
 
     #[test]
     fn test_parse_system_with_comments() {
-        let input = r#"
+        let input = r"
 // Line comment
 ProtectionDomain pd1(100);
 /* Block comment */
 ProtectionDomain pd2(200);
-"#;
+";
         let result = parse(input).unwrap();
         assert_eq!(result.protection_domains.len(), 2);
     }
@@ -816,7 +783,7 @@ ProtectionDomain pd2(200);
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
         for entry in fs::read_dir(&dir).expect("failed to read tests/") {
             let path = entry.unwrap().path();
-            if path.extension().map_or(false, |e| e == "fis") {
+            if path.extension().is_some_and(|e| e == "fis") {
                 let src = fs::read_to_string(&path)
                     .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
                 let result = parse(&src);
@@ -827,7 +794,7 @@ ProtectionDomain pd2(200);
                     result
                         .unwrap_err()
                         .iter()
-                        .map(|diag| diag.to_string())
+                        .map(std::string::ToString::to_string)
                         .collect::<Vec<_>>()
                         .join("\n")
                 );

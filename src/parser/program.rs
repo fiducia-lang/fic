@@ -45,7 +45,7 @@ use winnow::prelude::*;
 use super::data::struct_decl;
 use super::lexer::keyword;
 use super::lexer::{
-    bool_literal, file_path, hex, identifier, offset_of, reserved, string_literal, ws, PResult,
+    bool_literal, file_path, hex, identifier, offset, reserved, string_literal, ws, Input, PResult,
 };
 use super::recovery::parse_with_recovery;
 use super::statement::var_decl;
@@ -62,7 +62,7 @@ use crate::parser::{parse_evt_decl, parse_process};
 // ============================================================================
 /// Parse external implementation and its alias declaration
 /// Differentiates between `CFile` (.c) and `RustFile` (.rs) based on extension
-fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
+fn import_decl(input: &mut Input<'_>) -> PResult<Import> {
     seq!(
          _: (ws, reserved(keyword::IMPORT), ws),
          // After import keyword, commit
@@ -92,40 +92,38 @@ fn import_decl<'i>(input: &mut &'i str) -> PResult<Import> {
 // ============================================================================
 /// Parse a mapping declaration
 /// [High|Low]? 'Mapping' ID '(' memRegion (',' address)? ',' STRING (',' BOOL)? ')' ';'
-fn mapping_decl<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<MappingDecl> + 'i {
-    move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let mut decl = seq! {
-            MappingDecl {
-                security_label: opt(security_label).map(Option::unwrap_or_default),
-                _: (ws, reserved(keyword::MAPPING), ws),
+fn mapping_decl(input: &mut Input<'_>) -> PResult<MappingDecl> {
+    let (mut decl, span) = seq! {
+        MappingDecl {
+            security_label: opt(security_label).map(Option::unwrap_or_default),
+            _: (ws, reserved(keyword::MAPPING), ws),
 
-                // After Mapping keyword, commit
-                name: cut_err(identifier.map(str::to_string))
-                    .context(StrContext::Label("mapping name")),
-                _: cut_err((ws, '(', ws))
-                    .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
-                mem_region_offset: offset_of(full_input),
-                mem_region: cut_err(identifier.map(str::to_string))
-                    .context(StrContext::Label("region name")),
-                vaddr_offset: offset_of(full_input),
-                vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
-                _: (ws, ",", ws),
-                perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
-                    .context(StrContext::Label("permissions"))
-                    .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
-                cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or(true)),
+            // After Mapping keyword, commit
+            name: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("mapping name")),
+            _: cut_err((ws, '(', ws))
+                .context(StrContext::Expected(StrContextValue::CharLiteral('('))),
+            mem_region_offset: offset,
+            mem_region: cut_err(identifier.map(str::to_string))
+                .context(StrContext::Label("region name")),
+            vaddr_offset: offset,
+            vaddr: opt(preceded((ws, ",", ws), hex.map(Address::from))),
+            _: (ws, ",", ws),
+            perms: cut_err(string_literal.map(|s| Permission::from_str(s).unwrap()))
+                .context(StrContext::Label("permissions"))
+                .context(StrContext::Expected(StrContextValue::Description("permission string like \"rw\""))),
+            cached: opt(preceded((ws, ",", ws), bool_literal)).map(|o| o.unwrap_or(true)),
 
-                _: cut_err((ws, ')', ws, ';'))
-                    .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
-                span: "".value(0..0usize),
-            }
+            _: cut_err((ws, ')', ws, ';'))
+                .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
+            span: "".value(0..0usize),
         }
-        .parse_next(input)?;
-        decl.span = start..(full_input.len() - input.len());
-        let _ = ws.parse_next(input);
-        Ok(decl)
     }
+    .with_span()
+    .parse_next(input)?;
+    decl.span = span;
+    let _ = ws.parse_next(input);
+    Ok(decl)
 }
 
 // ============================================================================
@@ -214,11 +212,11 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         "unexpected content after program items",
         alt((
             import_decl.map(ProgramItem::Import),
-            mapping_decl(input).map(ProgramItem::Mapping),
-            var_decl(input).map(ProgramItem::Gvar),
-            struct_decl(input).map(ProgramItem::Struct),
-            parse_evt_decl(input).map(ProgramItem::Event),
-            parse_process(input).map(ProgramItem::Process),
+            mapping_decl.map(ProgramItem::Mapping),
+            var_decl.map(ProgramItem::Gvar),
+            struct_decl.map(ProgramItem::Struct),
+            parse_evt_decl.map(ProgramItem::Event),
+            parse_process.map(ProgramItem::Process),
         ))
         .context(StrContext::Label("program item")),
         |item, errors| match item {
@@ -250,7 +248,7 @@ mod tests {
     #[test]
     fn test_parse_import_c_file() {
         let input = r#"import "eth.c" as eth;"#;
-        let mut input = input;
+        let mut input = winnow::stream::LocatingSlice::new(input);
         let result = import_decl(&mut input).unwrap();
         match result {
             Import::CFile { path, alias } => {
@@ -264,7 +262,7 @@ mod tests {
     #[test]
     fn test_parse_import_rust_file() {
         let input = r#"import "driver.rs" as driver;"#;
-        let mut input = input;
+        let mut input = winnow::stream::LocatingSlice::new(input);
         let result = import_decl(&mut input).unwrap();
         match result {
             Import::RustFile { path, alias } => {
@@ -278,8 +276,8 @@ mod tests {
     #[test]
     fn test_parse_mapping_with_cached() {
         let input = r#"Mapping ring_buffer(ring_buffer_outer, "rw", false);"#;
-        let mut remaining = input;
-        let result = mapping_decl(input)(&mut remaining).unwrap();
+        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.name, "ring_buffer");
         assert_eq!(result.mem_region, "ring_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
@@ -290,8 +288,8 @@ mod tests {
     #[test]
     fn test_parse_mapping_without_cached() {
         let input = r#"Mapping packet_buffer(packet_buffer_outer, "rw");"#;
-        let mut remaining = input;
-        let result = mapping_decl(input)(&mut remaining).unwrap();
+        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.name, "packet_buffer");
         assert_eq!(result.mem_region, "packet_buffer_outer");
         assert_eq!(result.perms, Permission::RW);
@@ -301,8 +299,8 @@ mod tests {
     #[test]
     fn test_parse_mapping_with_security_label() {
         let input = r#"High Mapping secret_buffer(secret_region, "r");"#;
-        let mut remaining = input;
-        let result = mapping_decl(input)(&mut remaining).unwrap();
+        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.name, "secret_buffer");
         assert_eq!(result.security_label, SecurityLabel::High);
     }
@@ -396,8 +394,8 @@ import "gpio.c" as gpio;
         ];
 
         for (input, expected) in inputs.iter().zip(expected_perms.iter()) {
-            let mut remaining = *input;
-            let result = mapping_decl(input)(&mut remaining).unwrap();
+            let mut remaining = winnow::stream::LocatingSlice::new(*input);
+            let result = mapping_decl(&mut remaining).unwrap();
             assert_eq!(result.perms, *expected, "failed for: {input}");
         }
     }
@@ -405,16 +403,16 @@ import "gpio.c" as gpio;
     #[test]
     fn test_parse_mapping_cached_true() {
         let input = r#"Mapping buffer(region, "rw", true);"#;
-        let mut remaining = input;
-        let result = mapping_decl(input)(&mut remaining).unwrap();
+        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let result = mapping_decl(&mut remaining).unwrap();
         assert!(result.cached);
     }
 
     #[test]
     fn test_parse_low_security_label() {
         let input = r#"Low Mapping buffer(region, "rw");"#;
-        let mut remaining = input;
-        let result = mapping_decl(input)(&mut remaining).unwrap();
+        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.security_label, SecurityLabel::Low);
     }
 
@@ -460,11 +458,11 @@ evt handle_irq: eth.handle_irq();
 
     #[test]
     fn test_parse_evt_multiple_events() {
-        let input = r#"
+        let input = r"
 evt handle_irq: eth.handle_irq();
 evt reset_buffer.|idx: int|: eth.reset();
 evt send_frame.|pkt: int|: eth.send_frame();
-"#;
+";
         let result = parse(input).unwrap();
         assert_eq!(result.events.len(), 3);
         assert_eq!(result.events[0].name, "handle_irq");
@@ -503,11 +501,11 @@ proc Notified() { irq?159 -> Skip; }
 
     #[test]
     fn test_parse_proc_multiple_processes() {
-        let input = r#"
+        let input = r"
 proc Notified()      { irq?159 -> Handle_eth(); Notified(); }
 proc Handle_eth()    { handle_irq -> Skip; }
 proc Reply(pkt: int) { o2d!pkt -> Skip; }
-"#;
+";
         let result = parse(input).unwrap();
         assert_eq!(result.processes.len(), 3);
         assert_eq!(result.processes[0].name, "Notified");
@@ -538,10 +536,10 @@ proc Handle_eth() { handle_irq -> Skip; }
     #[test]
     fn test_parse_evt_after_proc_allowed() {
         // Forward references are fine — ordering is resolved during name resolution.
-        let input = r#"
+        let input = r"
 proc Foo() { Skip; }
 evt bad_order: eth.go();
-"#;
+";
         let result = parse(input);
         assert!(result.is_ok());
         let prog = result.unwrap();
@@ -600,8 +598,8 @@ ring: Rbd;
     #[test]
     fn test_parse_mapping_with_underscores() {
         let input = r#"Mapping ring_buffer_outer(memory_region_1, "rw", false);"#;
-        let mut remaining = input;
-        let result = mapping_decl(input)(&mut remaining).unwrap();
+        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.name, "ring_buffer_outer");
         assert_eq!(result.mem_region, "memory_region_1");
     }
@@ -615,7 +613,7 @@ ring: Rbd;
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
         for entry in fs::read_dir(&dir).expect("failed to read tests/") {
             let path = entry.unwrap().path();
-            if path.extension().map_or(false, |e| e == "fi") {
+            if path.extension().is_some_and(|e| e == "fi") {
                 let src = fs::read_to_string(&path)
                     .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
                 let result = parse(&src);
@@ -626,7 +624,7 @@ ring: Rbd;
                     result
                         .unwrap_err()
                         .iter()
-                        .map(|diag| diag.to_string())
+                        .map(std::string::ToString::to_string)
                         .collect::<Vec<_>>()
                         .join("\n")
                 );

@@ -173,8 +173,8 @@ mod tests {
     use super::*;
 
     fn fold(src: &str, consts: &HashMap<String, ConstValue>) -> Result<ConstValue, String> {
-        let mut input = src;
-        let expr = crate::parser::expr::parse(src)(&mut input).expect("parse");
+        let mut input = winnow::stream::LocatingSlice::new(src);
+        let expr = crate::parser::expr::parse(&mut input).expect("parse");
         fold_const(&expr, consts, &|name| (name == "Packet").then_some(8))
     }
 

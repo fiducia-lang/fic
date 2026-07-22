@@ -4,19 +4,25 @@
 //! keywords, identifiers, numeric/string/boolean literals, file paths,
 //! whitespace, and comment handling.
 
-use std::ops::Range;
 use std::path::PathBuf;
 
 use winnow::ascii::{multispace1, till_line_ending};
 use winnow::combinator::{alt, delimited, not, preceded, repeat, terminated};
-use winnow::error::{ContextError, ErrMode, ModalResult, StrContext, StrContextValue};
+use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
+use winnow::stream::{LocatingSlice, Location};
 use winnow::token::{literal, one_of, take_till, take_until, take_while};
 
 /// Result type alias for parser functions.
 ///
 /// Wraps winnow's `ModalResult` with `ContextError` for rich diagnostics.
 pub type PResult<T> = ModalResult<T, ContextError>;
+
+/// Parser input type: a `&str` that tracks its own byte offset
+/// (`winnow::stream::Location`), so spans and error positions come from
+/// winnow's own `Parser::span()`/`with_span()` instead of a hand-threaded
+/// second `full_input` reference.
+pub type Input<'i> = LocatingSlice<&'i str>;
 
 // ============================================================================
 // Keywords
@@ -203,17 +209,17 @@ pub mod symbol {
 /// Skip whitespace and comments (zero or more).
 ///
 /// Handles spaces, tabs, newlines, `// line` comments, and `/* block */` comments.
-pub fn ws<'i>(input: &mut &'i str) -> PResult<()> {
+pub fn ws(input: &mut Input<'_>) -> PResult<()> {
     repeat(0.., alt((multispace1.void(), line_comment, block_comment))).parse_next(input)
 }
 
 /// Parse a line comment: `// ...`
-fn line_comment<'i>(input: &mut &'i str) -> PResult<()> {
+fn line_comment(input: &mut Input<'_>) -> PResult<()> {
     ("//", till_line_ending).void().parse_next(input)
 }
 
 /// Parse a block comment: `/* ... */`
-fn block_comment<'i>(input: &mut &'i str) -> PResult<()> {
+fn block_comment(input: &mut Input<'_>) -> PResult<()> {
     ("/*", take_until(0.., "*/"), "*/").void().parse_next(input)
 }
 
@@ -226,7 +232,7 @@ fn block_comment<'i>(input: &mut &'i str) -> PResult<()> {
 /// Returns the borrowed slice — no allocation on parse (or on backtrack).
 /// Call sites that store the name in the AST take ownership there with
 /// `.map(str::to_string)`.
-pub fn identifier<'i>(input: &mut &'i str) -> PResult<&'i str> {
+pub fn identifier<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
     (
         take_while(1, |c: char| c.is_ascii_alphabetic() || c == '_'),
         take_while(0.., |c: char| c.is_ascii_alphanumeric() || c == '_'),
@@ -238,7 +244,7 @@ pub fn identifier<'i>(input: &mut &'i str) -> PResult<&'i str> {
 /// Parse an identifier whose first character is ASCII uppercase:
 /// `UpperCamelCase`. Used for process names in declaration position
 /// (`proc Name(...)`) and process references (`Name(args)`).
-pub fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
+pub fn upper_identifier(input: &mut Input<'_>) -> PResult<String> {
     identifier
         .verify(|s: &&str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
         .map(str::to_string)
@@ -250,7 +256,7 @@ pub fn upper_identifier<'i>(input: &mut &'i str) -> PResult<String> {
 /// Underscores are allowed as visual separators (e.g., `0xFE00_0000`) —
 /// addresses are where grouping pays. Plain decimal positions use
 /// `winnow::ascii::dec_uint` directly (digits only, no separators).
-pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
+pub fn hex(input: &mut Input<'_>) -> PResult<u64> {
     preceded(
         "0x",
         (
@@ -271,12 +277,12 @@ pub fn hex<'i>(input: &mut &'i str) -> PResult<u64> {
 }
 
 /// Parse a double-quoted string literal: `"..."`.
-pub fn string_literal<'i>(input: &mut &'i str) -> PResult<&'i str> {
+pub fn string_literal<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
     delimited('"', take_till(0.., '"'), '"').parse_next(input)
 }
 
 /// Parse a boolean literal (`true` or `false`).
-pub fn bool_literal<'i>(input: &mut &'i str) -> PResult<bool> {
+pub fn bool_literal(input: &mut Input<'_>) -> PResult<bool> {
     alt((
         reserved(keyword::TRUE).value(true),
         reserved(keyword::FALSE).value(false),
@@ -285,7 +291,7 @@ pub fn bool_literal<'i>(input: &mut &'i str) -> PResult<bool> {
 }
 
 /// Parse a file path: `name.ext` where ext is `c`, `h`, or `rs`.
-pub fn file_path<'i>(input: &mut &'i str) -> PResult<PathBuf> {
+pub fn file_path(input: &mut Input<'_>) -> PResult<PathBuf> {
     (take_till(1.., '.'), ".", alt(("c", "h", "rs")))
         .take()
         .map(PathBuf::from)
@@ -297,8 +303,8 @@ pub fn file_path<'i>(input: &mut &'i str) -> PResult<PathBuf> {
 // ============================================================================
 
 /// Parse a reserved token (keyword or symbol) as an exact literal match.
-pub fn reserved<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i str> {
-    move |input: &mut &'i str| {
+pub fn reserved<'i>(s: &'static str) -> impl FnMut(&mut Input<'i>) -> PResult<&'i str> {
+    move |input: &mut Input<'i>| {
         terminated(
             literal(s),
             not(one_of(|c: char| c.is_ascii_alphanumeric() || c == '_')),
@@ -307,23 +313,11 @@ pub fn reserved<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i 
     }
 }
 
-/// Zero-consuming parser that returns the current byte offset relative to `full_input`.
-pub fn offset_of<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<usize> + 'i {
-    move |input: &mut &'i str| Ok(full_input.len() - input.len())
-}
-
-/// Wrap `inner`, returning `(value, span)` — `span` is the byte range `inner`
-/// consumed out of `full_input`.
-pub fn spanned<'i, O>(
-    full_input: &'i str,
-    mut inner: impl Parser<&'i str, O, ErrMode<ContextError>> + 'i,
-) -> impl FnMut(&mut &'i str) -> PResult<(O, Range<usize>)> + 'i {
-    move |input: &mut &'i str| {
-        let start = full_input.len() - input.len();
-        let value = inner.parse_next(input)?;
-        let end = full_input.len() - input.len();
-        Ok((value, start..end))
-    }
+/// Zero-consuming parser returning the current byte offset — used to record
+/// a reference site's offset (e.g. a channel's `sender`/`receiver`, a
+/// mapping's region name) alongside its own span.
+pub fn offset(input: &mut Input<'_>) -> PResult<usize> {
+    Ok(input.current_token_start())
 }
 
 // ============================================================================
@@ -338,76 +332,76 @@ mod tests {
 
     #[test]
     fn test_ws_empty() {
-        let mut input = "hello";
+        let mut input = LocatingSlice::new("hello");
         ws(&mut input).unwrap();
-        assert_eq!(input, "hello");
+        assert_eq!(*input, "hello");
     }
 
     #[test]
     fn test_ws_spaces_and_newlines() {
-        let mut input = "  \n\t rest";
+        let mut input = LocatingSlice::new("  \n\t rest");
         ws(&mut input).unwrap();
-        assert_eq!(input, "rest");
+        assert_eq!(*input, "rest");
     }
 
     #[test]
     fn test_ws_line_comment() {
-        let mut input = "// comment\nrest";
+        let mut input = LocatingSlice::new("// comment\nrest");
         ws(&mut input).unwrap();
-        assert_eq!(input, "rest");
+        assert_eq!(*input, "rest");
     }
 
     #[test]
     fn test_ws_block_comment() {
-        let mut input = "/* block */rest";
+        let mut input = LocatingSlice::new("/* block */rest");
         ws(&mut input).unwrap();
-        assert_eq!(input, "rest");
+        assert_eq!(*input, "rest");
     }
 
     #[test]
     fn test_ws_mixed() {
-        let mut input = "  // line\n  /* block */ \n rest";
+        let mut input = LocatingSlice::new("  // line\n  /* block */ \n rest");
         ws(&mut input).unwrap();
-        assert_eq!(input, "rest");
+        assert_eq!(*input, "rest");
     }
 
     // --- Identifiers ---
 
     #[test]
     fn test_identifier_simple() {
-        let mut input = "foo rest";
+        let mut input = LocatingSlice::new("foo rest");
         assert_eq!(identifier(&mut input).unwrap(), "foo");
-        assert_eq!(input, " rest");
+        assert_eq!(*input, " rest");
     }
 
     #[test]
     fn test_identifier_with_underscores() {
-        let mut input = "ring_buffer_1";
+        let mut input = LocatingSlice::new("ring_buffer_1");
         assert_eq!(identifier(&mut input).unwrap(), "ring_buffer_1");
     }
 
     #[test]
     fn test_identifier_leading_underscore() {
-        let mut input = "_private";
+        let mut input = LocatingSlice::new("_private");
         assert_eq!(identifier(&mut input).unwrap(), "_private");
     }
 
     #[test]
     fn test_identifier_rejects_leading_digit() {
-        let mut input = "123abc";
+        let mut input = LocatingSlice::new("123abc");
         assert!(identifier(&mut input).is_err());
     }
 
     #[test]
     fn test_upper_identifier_accepts_uppercase() {
-        let mut input = "Notified rest";
+        let mut input = LocatingSlice::new("Notified rest");
         assert_eq!(upper_identifier(&mut input).unwrap(), "Notified");
-        assert_eq!(input, " rest");
+        assert_eq!(*input, " rest");
     }
 
     #[test]
     fn test_upper_identifier_rejects_lowercase() {
-        let mut input = "notified";
+        let mut input = LocatingSlice::new("notified");
         assert!(upper_identifier(&mut input).is_err());
     }
 
@@ -415,31 +409,31 @@ mod tests {
 
     #[test]
     fn test_hex_basic() {
-        let mut input = "0x1000";
+        let mut input = LocatingSlice::new("0x1000");
         assert_eq!(hex(&mut input).unwrap(), 0x1000);
     }
 
     #[test]
     fn test_hex_rejects_starting_underscore() {
-        let mut input = "0x_1000";
+        let mut input = LocatingSlice::new("0x_1000");
         assert!(hex(&mut input).is_err());
     }
 
     #[test]
     fn test_hex_with_underscores() {
-        let mut input = "0xFE00_0000";
+        let mut input = LocatingSlice::new("0xFE00_0000");
         assert_eq!(hex(&mut input).unwrap(), 0xFE00_0000);
     }
 
     #[test]
     fn test_hex_uppercase() {
-        let mut input = "0xDEAD_BEEF";
+        let mut input = LocatingSlice::new("0xDEAD_BEEF");
         assert_eq!(hex(&mut input).unwrap(), 0xDEAD_BEEF);
     }
 
     #[test]
     fn test_hex_rejects_decimal() {
-        let mut input = "1000";
+        let mut input = LocatingSlice::new("1000");
         assert!(hex(&mut input).is_err());
     }
 
@@ -447,14 +441,14 @@ mod tests {
 
     #[test]
     fn test_string_literal_basic() {
-        let mut input = r#""rw" rest"#;
+        let mut input = LocatingSlice::new(r#""rw" rest"#);
         assert_eq!(string_literal(&mut input).unwrap(), "rw");
-        assert_eq!(input, " rest");
+        assert_eq!(*input, " rest");
     }
 
     #[test]
     fn test_string_literal_empty() {
-        let mut input = r#""""#;
+        let mut input = LocatingSlice::new(r#""""#);
         assert_eq!(string_literal(&mut input).unwrap(), "");
     }
 
@@ -462,19 +456,19 @@ mod tests {
 
     #[test]
     fn test_bool_true() {
-        let mut input = "true";
-        assert_eq!(bool_literal(&mut input).unwrap(), true);
+        let mut input = LocatingSlice::new("true");
+        assert!(bool_literal(&mut input).unwrap());
     }
 
     #[test]
     fn test_bool_false() {
-        let mut input = "false";
-        assert_eq!(bool_literal(&mut input).unwrap(), false);
+        let mut input = LocatingSlice::new("false");
+        assert!(!bool_literal(&mut input).unwrap());
     }
 
     #[test]
     fn test_bool_rejects_other() {
-        let mut input = "yes";
+        let mut input = LocatingSlice::new("yes");
         assert!(bool_literal(&mut input).is_err());
     }
 
@@ -482,19 +476,19 @@ mod tests {
 
     #[test]
     fn test_file_path_c() {
-        let mut input = "eth.c";
+        let mut input = LocatingSlice::new("eth.c");
         assert_eq!(file_path(&mut input).unwrap(), PathBuf::from("eth.c"));
     }
 
     #[test]
     fn test_file_path_rs() {
-        let mut input = "driver.rs";
+        let mut input = LocatingSlice::new("driver.rs");
         assert_eq!(file_path(&mut input).unwrap(), PathBuf::from("driver.rs"));
     }
 
     #[test]
     fn test_file_path_rejects_other_ext() {
-        let mut input = "foo.py";
+        let mut input = LocatingSlice::new("foo.py");
         assert!(file_path(&mut input).is_err());
     }
 
@@ -502,27 +496,27 @@ mod tests {
 
     #[test]
     fn test_reserved_keyword() {
-        let mut input = "Mapping rest";
+        let mut input = LocatingSlice::new("Mapping rest");
         assert_eq!(
             reserved(keyword::MAPPING).parse_next(&mut input).unwrap(),
             "Mapping"
         );
-        assert_eq!(input, " rest");
+        assert_eq!(*input, " rest");
     }
 
     #[test]
     fn test_reserved_symbol() {
-        let mut input = "<-> rest";
+        let mut input = LocatingSlice::new("<-> rest");
         assert_eq!(
             reserved(symbol::CHANNEL_BI).parse_next(&mut input).unwrap(),
             "<->"
         );
-        assert_eq!(input, " rest");
+        assert_eq!(*input, " rest");
     }
 
     #[test]
     fn test_reserved_mismatch() {
-        let mut input = "Chan";
+        let mut input = LocatingSlice::new("Chan");
         assert!(reserved(keyword::SYSTEM).parse_next(&mut input).is_err());
     }
 }

@@ -4,11 +4,12 @@
 //! keywords, identifiers, numeric/string/boolean literals, file paths,
 //! whitespace, and comment handling.
 
+use std::ops::Range;
 use std::path::PathBuf;
 
 use winnow::ascii::{multispace1, till_line_ending};
 use winnow::combinator::{alt, delimited, not, preceded, repeat, terminated};
-use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
+use winnow::error::{ContextError, ErrMode, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::token::{literal, one_of, take_till, take_until, take_while};
 
@@ -309,6 +310,20 @@ pub fn reserved<'i>(s: &'static str) -> impl FnMut(&mut &'i str) -> PResult<&'i 
 /// Zero-consuming parser that returns the current byte offset relative to `full_input`.
 pub fn offset_of<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<usize> + 'i {
     move |input: &mut &'i str| Ok(full_input.len() - input.len())
+}
+
+/// Wrap `inner`, returning `(value, span)` — `span` is the byte range `inner`
+/// consumed out of `full_input`.
+pub fn spanned<'i, O>(
+    full_input: &'i str,
+    mut inner: impl Parser<&'i str, O, ErrMode<ContextError>> + 'i,
+) -> impl FnMut(&mut &'i str) -> PResult<(O, Range<usize>)> + 'i {
+    move |input: &mut &'i str| {
+        let start = full_input.len() - input.len();
+        let value = inner.parse_next(input)?;
+        let end = full_input.len() - input.len();
+        Ok((value, start..end))
+    }
 }
 
 // ============================================================================

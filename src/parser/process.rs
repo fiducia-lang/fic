@@ -67,7 +67,7 @@ use crate::parser::typed_param;
 
 use super::event;
 use super::expr::parse as parse_expr;
-use super::lexer::{identifier, keyword, reserved, symbol, upper_identifier, ws, PResult};
+use super::lexer::{identifier, keyword, reserved, spanned, symbol, upper_identifier, ws, PResult};
 use super::statement::var_decl;
 
 // ============================================================================
@@ -75,23 +75,26 @@ use super::statement::var_decl;
 // ============================================================================
 
 /// Parse one `platform.entry` pair inside an `@bind(...)` group.
+///
+/// Leading whitespace is consumed by the `@bind(` prefix / `,` separator in
+/// `bind_group`, so the span here already starts at the pair itself.
 fn bind_pair<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<BindAnnotation> + 'i {
     move |input: &mut &'i str| {
-        // Leading whitespace is consumed by the `@bind(` prefix / `,` separator
-        // in `bind_group`, so `start` already points at the pair itself.
-        let start = full_input.len() - input.len();
-        let mut ann = seq! {
-            BindAnnotation {
-                platform: identifier.map(str::to_string)
-                    .context(StrContext::Label("platform name")),
-                _: '.',
-                entry: cut_err(identifier.map(str::to_string))
-                    .context(StrContext::Label("entry point name")),
-                span: "".value(0..0usize),
-            }
-        }
+        let (mut ann, span) = spanned(
+            full_input,
+            seq! {
+                BindAnnotation {
+                    platform: identifier.map(str::to_string)
+                        .context(StrContext::Label("platform name")),
+                    _: '.',
+                    entry: cut_err(identifier.map(str::to_string))
+                        .context(StrContext::Label("entry point name")),
+                    span: "".value(0..0usize),
+                }
+            },
+        )
         .parse_next(input)?;
-        ann.span = start..(full_input.len() - input.len());
+        ann.span = span;
         Ok(ann)
     }
 }

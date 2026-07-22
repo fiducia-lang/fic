@@ -111,19 +111,24 @@ Components modelled reference the rows in the [Components](#components) table ab
 ### Deadlock-freedom
 
 All 5 configs below are now one file, [`spin/echo_server.pml`](spin/echo_server.pml),
-selected via `-DMODEL_*` (see [spin/README.md](spin/README.md) for exact
-commands and the conformance check against the original per-file numbers
-this table used to cite). Speed figures are fresh measurements on this
-environment's Spin (6.5.2), not the historical per-file numbers.
+selected via `-DMODEL_*`. See [spin/README.md](spin/README.md) for exact
+commands and the full conformance breakdown — Table 1 there covers the 4
+configs verified with a plain deterministic/exact search (`MODEL_CLIENT`,
+`MODEL_COPY`, `MODEL_VIRT_RX`, `MODEL_VIRT_TX`), all now confirmed **exact**
+matches against their original file (same state-vector width, same DFS
+depth, same total states stored — not just "close"). Table 2 covers
+`MODEL_DRIVER` and `MODEL_FULL`, which need `-DBITSTATE` (a probabilistic
+technique) because their state spaces are too large for exact search to
+finish in practical time/memory on this machine.
 
-| Model                     | Components                                        | Result      | States | Memory | Speed      |
-|---------------------------|-----------------------------------------------------|-------------|--------|--------|------------|
-| `-DMODEL_VIRT_RX` (1 client) | Copy0, copy1, virt_rx, eth    | pass        |        |        | 718 s     |
-| `-DMODEL_VIRT_TX` (1 client) | Client0, virt_tx, eth         | pass        |        |        | 35 s      |
-| `-DMODEL_CLIENT`                                           | Client, copy, virt_tx                                | pass        |        |        | 781 s     |
-| `-DMODEL_COPY`                                           | Client, copy, virt_rx                                | pass        | 21.7M  |        | 14.2 s    |
-| `-DMODEL_DRIVER` (full, BITSTATE)                          | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 677 s     |
-| *(no flag)* `MODEL_FULL` (new, BITSTATE)                   | client, copy, virt_tx, virt_rx, eth driver, device    | **fail — invalid end state** | 241 (at fail) |     |       |
+| Model                     | Components                                        | Result      | States (merged = original) |
+|---------------------------|-----------------------------------------------------|-------------|--------|
+| `-DMODEL_COPY`            | Client, copy, virt_rx                                | pass, exact match | 9,375,030 |
+| `-DMODEL_VIRT_TX` (1 client) | Client0, virt_tx, eth                              | pass, exact match | 9,289,340 |
+| `-DMODEL_CLIENT`          | Client, copy, virt_tx                                | pass, exact match | 48,706,577 |
+| `-DMODEL_VIRT_RX` (1 client) | Copy0, copy1, virt_rx, eth                         | pass, exact match | 71,518,735 |
+| `-DMODEL_DRIVER` (BITSTATE) | virt_tx, virt_rx, eth driver, device               | pass (both, this run) | 74,462,202 |
+| *(no flag)* `MODEL_FULL` (new, BITSTATE) | client, copy, virt_tx, virt_rx, eth driver, device | **fail — invalid end state** | 241 (at fail; no original to compare) |
 
 `MODEL_DRIVER`'s separate RX-path-only / TX-path-only splits (previously
 0.24 s / 0.15 s, via manually commenting out lines in the old `driver/RxTx.pml`)

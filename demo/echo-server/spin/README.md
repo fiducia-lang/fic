@@ -55,35 +55,90 @@ corresponding original `.pml` file it replaces, at the same depth limit, on
 this environment's Spin (6.5.2), so the comparison is apples-to-apples
 rather than cited from old numbers.
 
-| Config | Original result | Merged result | Match |
-|---|---|---|---|
-| `MODEL_DRIVER` | pass, 672 s | pass, 677 s — identical unreached-state shape (52/44/87/18 across VIRT_RX/VIRT_TX/ETH/DEV) | ✓ |
-| `MODEL_CLIENT` | pass, 250 s | pass, 781 s — identical unreached-state shape (86/37/44 across CLIENT/COPY/VIRT_TX) | ✓ |
-| `MODEL_COPY` | pass, 5.3 s | pass, 14.2 s — identical unreached-state shape (34/51/44 across CLIENT/COPY/VIRT_RX) | ✓ |
-| `MODEL_VIRT_RX` | pass, 655 s | pass, 718 s — identical unreached-state shape (31/69/51 across COPY/VIRT_RX/ETH) | ✓ |
-| `MODEL_VIRT_TX` | pass, 4.8 s | pass, 35 s — identical unreached-state shape (51/60/45 across CLIENT/VIRT_TX/ETH) | ✓ |
+### Table 1 — deterministic (no `-DBITSTATE`, no POR-disabling/other search
+techniques), exact state-space match
 
-All 5 configs match: pass/fail result identical, and each proctype's
-*local* automaton is unchanged (identical count of reachable control-flow
-states, down to which single `-end-` state stays unreached in each).
+`MODEL_CLIENT`, `MODEL_COPY`, `MODEL_VIRT_RX`, and `MODEL_VIRT_TX` all
+compile as plain exhaustive searches (`gcc -O2 -o pan pan.c`, no special
+flags) — no probabilistic hashing, so the reported state count is exact,
+not approximate, and a genuine mismatch here would mean a real behavioral
+difference.
 
-Merged runs do explore more total combined states in every case (e.g.
-`MODEL_COPY`: 21,720,201 stored vs. the original's 9,375,030). An earlier
-version of this note attributed that to the `CLIENT_NUM`-indexed channel
-arrays widening the state vector — checked properly, that explanation was
-wrong: the state-vector byte size is identical between the two (84 bytes,
-confirmed for `MODEL_COPY`). The real, verified cause is
-`active [CLIENT_NUM] proctype ...(byte id)` plus array-indexed channels
-themselves: converting `MODEL_COPY`'s extracted body back to plain
-`active proctype ...()` with scalar (non-array) channels — same logic,
-same renames, nothing else changed — reproduces the original's state count
-*exactly* (9,375,030, confirmed). So parameterizing over `CLIENT_NUM` (even
-at `CLIENT_NUM=1`) genuinely enlarges the raw reachable-state graph
-Spin explores; it is not a data-equivalence gap. The scalar-conversion test
-is the actual proof of behavioral equivalence here — matching per-proctype
-automaton shape alone doesn't establish it, since that only reflects
-compiled control-flow structure, not the full data-value reachability
-space.
+| Config | Original: states stored | Merged: states stored | State-vector | Depth reached | Match |
+|---|---|---|---|---|---|
+| `MODEL_COPY` | 9,375,030 | 9,375,030 | 84 byte = 84 byte | 2,394,601 = 2,394,601 | exact ✓ |
+| `MODEL_VIRT_TX` | 9,289,340 | 9,289,340 | 88 byte = 88 byte | 1,005,332 = 1,005,332 | exact ✓ |
+| `MODEL_CLIENT` | 48,706,577 | 48,706,577 | 84 byte = 84 byte | 11,265,113 = 11,265,113 | exact ✓ |
+| `MODEL_VIRT_RX` | 71,518,735 | 71,518,735 | 88 byte = 88 byte | 18,501,541 = 18,501,541 | exact ✓ |
+
+All four are **bit-for-bit identical**: same state-vector width, same DFS
+depth reached, same total states stored, zero errors on either side. This
+took three real fixes to achieve (an earlier version of this table showed
+mismatches of up to ~2.3× more states on the merged side, wrongly blamed on
+"array channels widening the state vector" — that explanation was checked
+and was false):
+
+1. **Dropped `CLIENT_NUM` array/`(byte id)` parameterization.** `CLIENT`
+   and `COPY` were originally written as `active [CLIENT_NUM] proctype
+   ...(byte id)` with `queue X[CLIENT_NUM]` channels, anticipating future
+   multi-client scale-out. Verified directly that this — not vector
+   width, which was already identical — genuinely enlarges the reachable
+   state graph even at `CLIENT_NUM=1` (converting a config's body back to
+   plain `active proctype ...()` with scalar channels, nothing else
+   changed, reproduced the original's state count exactly). Since
+   `CLIENT_NUM` was already hard-locked to 1 by a compile-time guard (the
+   real multi-client routing in `VIRT_RX`/`VIRT_TX` was never
+   implemented), the parameterization wasn't providing any working
+   functionality yet — dropped it back to plain scalar proctypes/channels,
+   matching the originals, until multi-client support is actually built.
+2. **Per-config `init` statement order.** `init` is *not* atomic relative
+   to the other proctypes during exhaustive verification — every
+   assignment in it is its own interleaving point, so which order
+   independent globals get initialized in is part of the model, not
+   incidental. The 5 originals disagreed with each other on this (e.g.
+   `driver/RxTx.pml` set `ETH_TX_free` before `ETH_TX_active`;
+   `virt_tx/TxOnly.pml` set them in the opposite order), so one shared
+   `init` block can't reproduce both. Rewrote `init` as one `#if
+   defined(MODEL_X) ... #elif ...` branch per config, each with its
+   original's exact literal statement order.
+3. **`notify_client` kept as a literal size-1 array.** `VIRT_RX`'s and
+   `VIRT_TX`'s full/real bodies declare `bit notify_client[CLIENT_NUM] =
+   {0};` in the originals. Converting this specific local variable to a
+   scalar (`bit notify_client = 0;`) — a seemingly-inert simplification —
+   was verified (via a direct `pan.c` diff) to change the generated state
+   machine and the reachable-state count. Reverted it back to a literal
+   `bit notify_client[1] = {0};`, indexed `[0]` throughout, even though
+   `CLIENT_NUM` itself is gone.
+
+### Table 2 — advanced/approximate techniques (`-DBITSTATE` today; POR
+variants are a future TODO)
+
+`MODEL_DRIVER` and `MODEL_FULL`'s state spaces are large enough that plain
+exhaustive/exact search is not practical here: a genuine attempt at exact
+mode for `MODEL_DRIVER` was run and killed after 100+ CPU-minutes with no
+sign of completing (climbing past several GB of resident memory with no
+end in sight) — this is exactly why the original `driver/RxTx.pml`'s own
+header comment already called for `gcc -DBITSTATE`, not a shortfall
+introduced by merging.
+
+| Config | Technique | Original: states stored | Merged: states stored | Result | Match |
+|---|---|---|---|---|---|
+| `MODEL_DRIVER` | `-DBITSTATE` | 74,462,202 | 74,462,202 | pass (both) | matched this run ✓ |
+| `MODEL_FULL` | `-DBITSTATE` | *(no original — new coverage)* | 241 (search stops at the first violation) | **fail — invalid end state at depth 239** | n/a, see below |
+
+`-DBITSTATE` is a probabilistic hash-compaction technique, not an exact
+search — demonstrated earlier in this investigation that two separate
+fresh compile+run invocations of the *same unchanged* `driver/RxTx.pml`
+gave different totals (74,482,477 vs 74,462,202) purely from hash-collision
+nondeterminism across process invocations (same compiled binary rerun
+twice is fully deterministic; it's specifically fresh `spin`/`gcc`
+invocations that vary). So exact numeric equality between merged and
+original isn't a meaningful bar for this row the way it is in Table 1 —
+matching within that noise band (or, as this run happened to land, matching
+exactly) plus an identical pass/fail result and unreached-state shape is
+the right signal here. Trying **partial-order-reduction options** (real
+POR, not just varying hash seeds) as a further technique for these two
+configs is noted as future work, not yet attempted.
 
 ### `MODEL_FULL` — new coverage, currently fails
 

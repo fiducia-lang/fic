@@ -118,7 +118,7 @@ fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
     .parse_next(input)
 }
 
-/// Parse a primary (atom) expression.
+/// Parse a primary (atom) expression, wrapped in `Spanned`.
 ///
 /// Tried in order: grouping parens, sizeof, call (requires `.` + `()`),
 /// unary, literal, then bare identifier. Call must come before identifier
@@ -128,17 +128,27 @@ fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
 /// the inner expression — no AST node. Needed wherever C precedence
 /// works against the intent, e.g. the bitmask-test idiom
 /// `(eir & (1 << 25)) != 0` (`&` binds looser than `!=`).
-fn primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
+///
+/// Returning `Spanned<Expr>` here (rather than bare `Expr`) lets every
+/// caller build up further spans from `.span` fields directly instead of
+/// re-deriving byte offsets by hand.
+fn primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Spanned<Expr>> + 'i {
     move |input: &mut &'i str| {
-        alt((
-            delimited(('(', ws), pratt(full_input, 0), (ws, ')')),
+        let start = full_input.len() - input.len();
+        let node = alt((
+            delimited(('(', ws), pratt(full_input, 0), (ws, ')')).map(|s| s.node),
             sizeof_expr,
             call_expr(full_input).map(Expr::Call),
             unary_expr(full_input),
             literal,
             identifier.map(|s| Expr::Var(s.to_string())),
         ))
-        .parse_next(input)
+        .parse_next(input)?;
+        let end = full_input.len() - input.len();
+        Ok(Spanned {
+            node,
+            span: start..end,
+        })
     }
 }
 
@@ -153,21 +163,18 @@ fn unary_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Ex
         ))
         .parse_next(input)?;
         let _ = ws.parse_next(input);
-        let operand = spanned_primary(full_input).parse_next(input)?;
-        let end = full_input.len() - input.len();
+        // `operand` is already `Spanned`, so its own end offset needs no
+        // recomputation here — only the leading `start`, captured before
+        // the operator token, is still tracked locally.
+        let operand = primary(full_input).parse_next(input)?;
         Ok(Expr::Unary {
             op,
             operand: Box::new(Spanned {
-                node: operand,
-                span: start..end,
+                span: start..operand.span.end,
+                node: operand.node,
             }),
         })
     }
-}
-
-/// Parse a primary and wrap it in `Spanned`.
-fn spanned_primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
-    move |input: &mut &'i str| primary(full_input).parse_next(input)
 }
 
 /// Try to parse a binary operator.
@@ -247,11 +254,19 @@ fn field_base_error_msg(e: &Expr) -> &'static str {
 ///
 /// Parses a primary, then greedily consumes binary operators whose
 /// precedence is at least `min_prec`, recursing for the right-hand side.
-fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
+///
+/// `lhs`/`rhs` are threaded through as `Spanned<Expr>`, so each step
+/// builds its new span from the operands' existing `.span` fields
+/// (`lhs.span.start..rhs.span.end`) instead of hand-tracking separate
+/// `_start`/`_end` locals in sync with the node. The one exception is
+/// field access: the field identifier is a raw token, not itself a
+/// `Spanned` sub-result, so its end offset still needs one manual read.
+fn pratt<'i>(
+    full_input: &'i str,
+    min_prec: u8,
+) -> impl FnMut(&mut &'i str) -> PResult<Spanned<Expr>> + 'i {
     move |input: &mut &'i str| {
-        let lhs_start = full_input.len() - input.len();
-        let mut lhs_node = primary(full_input).parse_next(input)?;
-        let mut lhs_end = full_input.len() - input.len();
+        let mut lhs = primary(full_input).parse_next(input)?;
 
         loop {
             let pre_ws = *input;
@@ -259,24 +274,24 @@ fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> P
 
             // Postfix field access: `expr.field` — tighter than any binary op.
             if peek(('.', ws, identifier)).parse_next(input).is_ok() {
-                if !is_fieldable(&lhs_node) {
-                    return cut_err(fail::<_, Expr, _>)
+                if !is_fieldable(&lhs.node) {
+                    return cut_err(fail::<_, Spanned<Expr>, _>)
                         .context(StrContext::Label("field access"))
                         .context(StrContext::Expected(StrContextValue::Description(
-                            field_base_error_msg(&lhs_node),
+                            field_base_error_msg(&lhs.node),
                         )))
                         .parse_next(input);
                 }
                 let field = preceded(('.', ws), identifier).parse_next(input)?;
                 let new_end = full_input.len() - input.len();
-                lhs_node = Expr::Field {
-                    expr: Box::new(Spanned {
-                        node: lhs_node,
-                        span: lhs_start..lhs_end,
-                    }),
-                    field: field.to_string(),
+                let start = lhs.span.start;
+                lhs = Spanned {
+                    node: Expr::Field {
+                        expr: Box::new(lhs),
+                        field: field.to_string(),
+                    },
+                    span: start..new_end,
                 };
-                lhs_end = new_end;
                 continue;
             }
 
@@ -292,25 +307,20 @@ fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> P
             }
 
             let _ = ws.parse_next(input);
-            let rhs_start = full_input.len() - input.len();
-            let rhs_node = pratt(full_input, op.prec() + 1).parse_next(input)?;
-            let rhs_end = full_input.len() - input.len();
+            let rhs = pratt(full_input, op.prec() + 1).parse_next(input)?;
 
-            lhs_node = Expr::Binary {
-                op,
-                lhs: Box::new(Spanned {
-                    node: lhs_node,
-                    span: lhs_start..lhs_end,
-                }),
-                rhs: Box::new(Spanned {
-                    node: rhs_node,
-                    span: rhs_start..rhs_end,
-                }),
+            let span = lhs.span.start..rhs.span.end;
+            lhs = Spanned {
+                node: Expr::Binary {
+                    op,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                },
+                span,
             };
-            lhs_end = rhs_end;
         }
 
-        Ok(lhs_node)
+        Ok(lhs)
     }
 }
 
@@ -320,7 +330,7 @@ fn pratt<'i>(full_input: &'i str, min_prec: u8) -> impl FnMut(&mut &'i str) -> P
 /// node (without an outer `Spanned` wrapper — callers that need spans
 /// should record byte offsets around this call).
 pub fn parse<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Expr> + 'i {
-    move |input: &mut &'i str| pratt(full_input, 0).parse_next(input)
+    move |input: &mut &'i str| pratt(full_input, 0).parse_next(input).map(|s| s.node)
 }
 
 // ============================================================================

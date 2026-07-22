@@ -1,0 +1,1234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.6//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd'>
+<nta>
+	<declaration>const int N_CLI = 1;
+const int CAP = 2;
+
+
+typedef struct {
+    int head;
+    int tail;
+    bool signalled;
+}queue; //line 45-54 in queue.h
+
+
+/*
+Index       Queue (&lt;prod&gt;_&lt;cons&gt;_&lt;type&gt;)    Signal
+
+
+0           txvirt_drv_active               drv_request/cancel_active
+1           drv_txvirt_free                 tx_request/cancel_free
+2           drv_rxvirt_active               rx_request/cancel_active
+3           rxvirt_drv_free                 drv_request/cancel_free
+
+4+cli_id    client(cli_id)_txvirt_active    tx_request/cancel_active
+4+N_CLI+
+cli_id      txvirt_client(cli_id)_free      client(cli_id)_request/cancel_free
+
+4+2*N_CLI+
+cli_id      rxvirt_copy(cli_id)_active      copy(cli_id)_request/cancel_active
+4+3*N_CLI+ 
+cli_id      copy(cli_id)_rxvirt_free        rx_request/cancel_free
+
+4+4*N_CLI+
+cli_id      copy_client_active              client_request/cancel_active
+4+5*N_CLI+
+cli_id      client_copy_free                copy_request/cancel_free
+
+*/
+
+queue shared[4+6*N_CLI];
+
+typedef struct {
+    int head;
+    int tail;
+    int next;
+}data;
+
+data eth_hw[2]; //0: tx, 1: rx
+
+/*
+    Channels
+*/
+
+//clients &lt;-&gt; tx virtualizer
+chan client_tx[N_CLI],
+//copy &lt;-&gt; clients
+copy_client[N_CLI],
+//rx virtualizer &lt;-&gt; copy
+rx_copy[N_CLI],
+//tx_virt &lt;-&gt; driver
+tx_eth[N_CLI],
+//driver &lt;-&gt; rx_virt
+eth_rx[N_CLI],
+//IRQ
+eth_hw_tx, eth_hw_rx;
+
+/*
+    Queue operations
+*/
+
+void enqueue(int i) {
+    shared[i].tail = (shared[i].tail+1)%CAP;
+}
+
+void dequeue(int i) {
+    shared[i].head = (shared[i].head+1)%CAP;
+}
+
+void processBuf(int i) {
+   eth_hw[i].next = (eth_hw[i].next+1)%CAP;
+}
+
+int size(int i) {
+    return ((shared[i].tail - shared[i].head)%CAP + CAP)%CAP;
+}
+
+bool isEmpty(int i) {
+   return size(i) == 0;
+}
+
+bool isFull(int i) {
+   return size(i) == CAP-1;
+}
+
+void enqueueEth(int i) {
+    eth_hw[i].tail = (eth_hw[i].tail+1)%CAP;
+}
+
+void dequeueEth(int i) {
+    eth_hw[i].head = (eth_hw[i].head+1)%CAP;
+}
+
+bool isEmptyEth(int i) {
+   return ((eth_hw[i].tail - eth_hw[i].head)%CAP + CAP)%CAP == 0;
+}
+
+bool isAvailable(int i) {
+   return eth_hw[i].next != eth_hw[i].tail;
+}
+
+
+bool isProcessed(int i) {
+   return eth_hw[i].next != eth_hw[i].head;
+}
+
+// Indicate to producer of the queue that consumer requires signalling.
+void signal_request(int i) {
+    shared[i].signalled = true;
+}
+
+// Consumer of the queue requires signalling.
+bool signal_require(int i) {
+    return shared[i].signalled;
+}
+
+// Indicate to producer of the queue that consumer has been signalled.
+void signal_cancel(int i) {
+    shared[i].signalled = false;
+}
+
+int get_client_active(int c) {
+    return 4+c;
+}
+
+int get_client_free(int c) {
+    return 4+N_CLI+c;
+}
+
+int get_copy_rx_active(int c) {
+    return 4 + 2*N_CLI + c;
+}
+
+int get_copy_rx_free(int c) {
+    return 4 + 3*N_CLI + c;
+}
+
+int get_copy_cli_active(int c) {
+    return 4 + 4*N_CLI + c;
+}
+
+int get_copy_cli_free(int c) {
+    return 4 + 5*N_CLI + c;
+}</declaration>
+	<template>
+		<name>Device</name>
+		<location id="id0" x="-918" y="-340">
+			<name x="-994" y="-365">Process</name>
+		</location>
+		<init ref="id0"/>
+		<transition id="id1">
+			<source ref="id0"/>
+			<target ref="id0"/>
+			<label kind="guard" x="-688" y="-484">!isEmptyEth(0) &amp;&amp;
+isAvailable(0)</label>
+			<label kind="synchronisation" x="-688" y="-442">eth_hw_tx!</label>
+			<label kind="assignment" x="-688" y="-425">processBuf(0)</label>
+			<nail x="-909" y="-348"/>
+			<nail x="-688" y="-484"/>
+			<nail x="-918" y="-484"/>
+		</transition>
+		<transition id="id2">
+			<source ref="id0"/>
+			<target ref="id0"/>
+			<label kind="guard" x="-680" y="-272">!isEmptyEth(1) &amp;&amp;
+isAvailable(1)</label>
+			<label kind="synchronisation" x="-680" y="-229">eth_hw_rx!</label>
+			<label kind="assignment" x="-680" y="-212">processBuf(1)</label>
+			<nail x="-918" y="-195"/>
+			<nail x="-688" y="-195"/>
+		</transition>
+	</template>
+	<template>
+		<name x="5" y="5">Driver</name>
+		<declaration>int[0,N_CLI] client;
+int[0, CAP] hw_tx, hw_rx;
+
+bool notify_tx, notify_rx;
+
+void init_driver() {
+    //set tx-free queue to full
+    
+    eth_hw[0].tail = CAP-1;
+    eth_hw[1].tail = CAP-1;
+    shared[1].tail = CAP-1;
+    
+    signal_request(0);
+    signal_request(3);
+}</declaration>
+		<location id="id3" x="-1343" y="-212">
+			<name x="-1353" y="-246">Init</name>
+			<committed/>
+		</location>
+		<location id="id4" x="-518" y="-212">
+			<name x="-603" y="-246">ProcessTx</name>
+		</location>
+		<location id="id5" x="-518" y="-8">
+			<name x="-603" y="-42">ProcessRx</name>
+		</location>
+		<location id="id6" x="-518" y="263">
+			<name x="-620" y="229">HandleIRQTx</name>
+		</location>
+		<location id="id7" x="-518" y="476">
+			<name x="-620" y="442">HandleIRQRx</name>
+		</location>
+		<location id="id8" x="-85" y="-212">
+			<name x="-68" y="-204">DoubleCheckTx</name>
+		</location>
+		<location id="id9" x="-85" y="-8">
+			<name x="-68" y="-8">DoubleCheckRx</name>
+		</location>
+		<location id="id10" x="-85" y="263">
+			<name x="-68" y="263">NotifyTx</name>
+		</location>
+		<location id="id11" x="-85" y="476">
+			<name x="-68" y="476">NotifyRx</name>
+		</location>
+		<location id="id12" x="-841" y="-212">
+			<name x="-875" y="-246">Idle</name>
+		</location>
+		<init ref="id3"/>
+		<transition id="id13">
+			<source ref="id11"/>
+			<target ref="id5"/>
+			<label kind="guard" x="51" y="391">!notify_rx &amp;&amp;
+!signal_require(2)</label>
+			<nail x="42" y="477"/>
+			<nail x="42" y="59"/>
+			<nail x="-569" y="59"/>
+		</transition>
+		<transition id="id14">
+			<source ref="id10"/>
+			<target ref="id4"/>
+			<label kind="guard" x="93" y="-144">!notify_tx ||
+!signal_require(1)</label>
+			<nail x="51" y="263"/>
+			<nail x="85" y="263"/>
+			<nail x="85" y="-144"/>
+			<nail x="-561" y="-144"/>
+		</transition>
+		<transition id="id15">
+			<source ref="id11"/>
+			<target ref="id5"/>
+			<label kind="guard" x="-1079" y="178">notify_rx &amp;&amp;
+signal_require(2)</label>
+			<label kind="synchronisation" x="-1079" y="221">eth_rx[client]!</label>
+			<label kind="assignment" x="-1079" y="246">signal_cancel(2),
+notify_rx:=0</label>
+			<nail x="-34" y="476"/>
+			<nail x="-34" y="313"/>
+			<nail x="-935" y="314"/>
+			<nail x="-935" y="59"/>
+			<nail x="-671" y="59"/>
+		</transition>
+		<transition id="id16">
+			<source ref="id10"/>
+			<target ref="id4"/>
+			<label kind="guard" x="-1275" y="-1">notify_tx &amp;&amp;
+signal_require(1)</label>
+			<label kind="synchronisation" x="-1275" y="42">tx_eth[client]!</label>
+			<label kind="assignment" x="-1275" y="58">signal_cancel(1),
+notify_tx:=0</label>
+			<nail x="-42" y="263"/>
+			<nail x="-42" y="136"/>
+			<nail x="-1113" y="136"/>
+			<nail x="-1113" y="-144"/>
+			<nail x="-646" y="-144"/>
+		</transition>
+		<transition id="id17">
+			<source ref="id9"/>
+			<target ref="id12"/>
+			<label kind="guard" x="-204" y="-127">isEmpty(3)</label>
+			<nail x="-42" y="-8"/>
+			<nail x="-42" y="-102"/>
+			<nail x="-782" y="-102"/>
+		</transition>
+		<transition id="id18">
+			<source ref="id8"/>
+			<target ref="id12"/>
+			<label kind="guard" x="-212" y="-331">isEmpty(0)</label>
+			<nail x="-42" y="-212"/>
+			<nail x="-42" y="-306"/>
+			<nail x="-782" y="-306"/>
+		</transition>
+		<transition id="id19">
+			<source ref="id3"/>
+			<target ref="id12"/>
+			<label kind="assignment" x="-1173" y="-238">init_driver()</label>
+		</transition>
+		<transition id="id20">
+			<source ref="id9"/>
+			<target ref="id5"/>
+			<label kind="guard" x="-314" y="-9">!isEmpty(3)</label>
+			<label kind="assignment" x="-314" y="8">signal_cancel(3)</label>
+			<nail x="-85" y="26"/>
+			<nail x="-518" y="26"/>
+		</transition>
+		<transition id="id21">
+			<source ref="id8"/>
+			<target ref="id4"/>
+			<label kind="guard" x="-314" y="-212">!isEmpty(0)</label>
+			<label kind="assignment" x="-314" y="-195">signal_cancel(0)</label>
+			<nail x="-85" y="-178"/>
+			<nail x="-518" y="-178"/>
+		</transition>
+		<transition id="id22">
+			<source ref="id7"/>
+			<target ref="id11"/>
+			<label kind="guard" x="-374" y="374">isEmptyEth(1) || !isProcessed(1)</label>
+			<nail x="-518" y="408"/>
+			<nail x="-85" y="408"/>
+		</transition>
+		<transition id="id23">
+			<source ref="id6"/>
+			<target ref="id10"/>
+			<label kind="guard" x="-374" y="161">isEmptyEth(0) || !isProcessed(0)</label>
+			<nail x="-518" y="195"/>
+			<nail x="-85" y="195"/>
+		</transition>
+		<transition id="id24">
+			<source ref="id5"/>
+			<target ref="id9"/>
+			<label kind="guard" x="-212" y="-93">isEmpty(3)</label>
+			<label kind="assignment" x="-238" y="-76">signal_request(3)</label>
+			<nail x="-518" y="-76"/>
+			<nail x="-85" y="-76"/>
+		</transition>
+		<transition id="id25">
+			<source ref="id4"/>
+			<target ref="id8"/>
+			<label kind="guard" x="-212" y="-297">isEmpty(0)</label>
+			<label kind="assignment" x="-246" y="-280">signal_request(0)</label>
+			<nail x="-518" y="-280"/>
+			<nail x="-85" y="-280"/>
+			<nail x="-85" y="-238"/>
+		</transition>
+		<transition id="id26">
+			<source ref="id7"/>
+			<target ref="id7"/>
+			<label kind="guard" x="-399" y="417">!isEmptyEth(1) &amp;&amp; 
+isProcessed(1)</label>
+			<label kind="assignment" x="-399" y="460">dequeueEth(1),
+enqueue(2),
+notify_rx:=1</label>
+			<nail x="-407" y="416"/>
+			<nail x="-407" y="476"/>
+		</transition>
+		<transition id="id27">
+			<source ref="id12"/>
+			<target ref="id7"/>
+			<label kind="select" x="-790" y="433">c : int[0,N_CLI-1]</label>
+			<label kind="synchronisation" x="-773" y="450">eth_hw_rx?</label>
+			<label kind="assignment" x="-773" y="476">client:=c</label>
+			<nail x="-841" y="476"/>
+		</transition>
+		<transition id="id28">
+			<source ref="id6"/>
+			<target ref="id6"/>
+			<label kind="guard" x="-391" y="204">!isEmptyEth(0) &amp;&amp; 
+isProcessed(0)</label>
+			<label kind="assignment" x="-391" y="245">dequeueEth(0),
+enqueue(1),
+notify_tx:=1</label>
+			<nail x="-399" y="204"/>
+			<nail x="-399" y="263"/>
+		</transition>
+		<transition id="id29">
+			<source ref="id5"/>
+			<target ref="id5"/>
+			<label kind="guard" x="-391" y="-67">!isEmpty(3)</label>
+			<label kind="assignment" x="-391" y="-50">dequeue(3),
+enqueueEth(1)</label>
+			<nail x="-399" y="-67"/>
+			<nail x="-399" y="-8"/>
+		</transition>
+		<transition id="id30">
+			<source ref="id4"/>
+			<target ref="id4"/>
+			<label kind="guard" x="-391" y="-272">!isEmpty(0)</label>
+			<label kind="assignment" x="-391" y="-255">dequeue(0),
+enqueueEth(0)</label>
+			<nail x="-399" y="-272"/>
+			<nail x="-399" y="-212"/>
+		</transition>
+		<transition id="id31">
+			<source ref="id12"/>
+			<target ref="id6"/>
+			<label kind="select" x="-773" y="220">c : int[0,N_CLI-1]</label>
+			<label kind="synchronisation" x="-773" y="238">eth_hw_tx?</label>
+			<label kind="assignment" x="-773" y="262">client:=c</label>
+			<label kind="comments" x="-1164" y="348">At this point the driver/device shouldn't care about the client, but I use non-deterministic choice so we know who to Rx to</label>
+			<nail x="-841" y="263"/>
+		</transition>
+		<transition id="id32">
+			<source ref="id12"/>
+			<target ref="id5"/>
+			<label kind="select" x="-782" y="-51">c : int[0,N_CLI-1]</label>
+			<label kind="synchronisation" x="-782" y="-34">eth_rx[c]?</label>
+			<label kind="assignment" x="-782" y="-9">client:=c</label>
+			<nail x="-841" y="-8"/>
+		</transition>
+		<transition id="id33">
+			<source ref="id12"/>
+			<target ref="id4"/>
+			<label kind="select" x="-799" y="-255">c : int[0,N_CLI-1]</label>
+			<label kind="synchronisation" x="-799" y="-238">tx_eth[c]?</label>
+			<label kind="assignment" x="-799" y="-212">client:=c</label>
+		</transition>
+	</template>
+	<template>
+		<name x="5" y="5">TxVirt</name>
+		<declaration>int[0,N_CLI] client;
+int[0, 4+6*N_CLI] cli_free, cli_active;
+
+bool notify_eth;
+bool notify_clients[N_CLI];
+
+
+int[0,N_CLI] len;
+
+
+void tx_return_process_queues(int client) {
+    dequeue(1);
+    enqueue(cli_free);
+    notify_clients[client] = true;
+}
+
+int find_first_unprocessed_client() {
+	    for(i : int[0, N_CLI-1]) {
+	        int c = get_client_active(i);
+	        if(!isEmpty(c)) return c;
+    }
+    return -1;
+}
+
+void tx_provide_process_queues(int client) {
+    dequeue(cli_active);
+    // here, if the client buffer/offset is invalid, we must return the free buffer to the client 
+    // for now, assume valid buffers
+    enqueue(0);
+    notify_eth = true;
+    
+}
+
+void init_tx() {
+    signal_request(1);
+    for(i: int[4, 4+N_CLI-1]) { //all client-tx active buffers are signalled by txVirt
+        signal_request(i);
+    }
+    
+    for(i: int[4+N_CLI, 3+2*N_CLI]) { //all client-tx free buffers are initially full
+        shared[i].tail = CAP-1;
+    }   
+    
+    notify_eth = false;
+    notify_clients[client] = false;
+
+}</declaration>
+		<location id="id34" x="-306" y="153">
+			<name x="-408" y="161">ProcessFree</name>
+		</location>
+		<location id="id35" x="-782" y="892">
+			<name x="-765" y="909">NotifyDriver</name>
+		</location>
+		<location id="id36" x="-153" y="756">
+			<name x="-127" y="748">DoubleCheckActive</name>
+		</location>
+		<location id="id37" x="-654" y="586">
+			<name x="-646" y="552">TxProvide</name>
+		</location>
+		<location id="id38" x="-782" y="-85">
+			<name x="-833" y="-119">Idle</name>
+		</location>
+		<location id="id39" x="-306" y="-85">
+			<name x="-289" y="-110">TxReturn</name>
+		</location>
+		<location id="id40" x="-153" y="314">
+			<name x="-136" y="323">DoubleCheckFree</name>
+		</location>
+		<location id="id41" x="-493" y="306">
+			<name x="-518" y="264">NotifyClient</name>
+		</location>
+		<location id="id42" x="-1079" y="-85">
+			<name x="-1089" y="-119">Init</name>
+			<committed/>
+		</location>
+		<init ref="id42"/>
+		<transition id="id43">
+			<source ref="id35"/>
+			<target ref="id38"/>
+			<label kind="guard" x="-1156" y="153">!notify_eth ||
+!signal_require(0)</label>
+			<nail x="-994" y="892"/>
+			<nail x="-994" y="85"/>
+		</transition>
+		<transition id="id44">
+			<source ref="id35"/>
+			<target ref="id39"/>
+			<label kind="select" x="-765" y="952">c:int[0, N_CLI-1]</label>
+			<label kind="synchronisation" x="-764" y="969">tx_eth[c]?</label>
+			<label kind="assignment" x="-764" y="986">client:=c</label>
+			<nail x="-782" y="986"/>
+			<nail x="127" y="986"/>
+			<nail x="127" y="-85"/>
+		</transition>
+		<transition id="id45">
+			<source ref="id42"/>
+			<target ref="id38"/>
+			<label kind="assignment" x="-1020" y="-110">init_tx()</label>
+		</transition>
+		<transition id="id46">
+			<source ref="id34"/>
+			<target ref="id40"/>
+			<label kind="guard" x="-212" y="204">isEmpty(1)</label>
+			<label kind="assignment" x="-212" y="221">signal_request(1)</label>
+		</transition>
+		<transition id="id47">
+			<source ref="id37"/>
+			<target ref="id36"/>
+			<label kind="guard" x="-476" y="620">isEmpty(cli_active)</label>
+			<label kind="assignment" x="-476" y="637">signal_request(cli_active)</label>
+			<nail x="-493" y="663"/>
+			<nail x="-153" y="663"/>
+		</transition>
+		<transition id="id48">
+			<source ref="id35"/>
+			<target ref="id38"/>
+			<label kind="guard" x="-935" y="382">notify_eth &amp;&amp; 
+signal_require(0)</label>
+			<label kind="synchronisation" x="-935" y="425">tx_eth[client]!</label>
+			<label kind="assignment" x="-935" y="442">signal_cancel(0),
+notify_eth:=0</label>
+		</transition>
+		<transition id="id49">
+			<source ref="id36"/>
+			<target ref="id35"/>
+			<label kind="guard" x="-646" y="867">isEmpty(cli_active)</label>
+			<nail x="-153" y="892"/>
+		</transition>
+		<transition id="id50">
+			<source ref="id36"/>
+			<target ref="id37"/>
+			<label kind="guard" x="-476" y="714">!isEmpty(cli_active)</label>
+			<label kind="assignment" x="-476" y="731">signal_cancel(cli_active)</label>
+			<nail x="-493" y="756"/>
+		</transition>
+		<transition id="id51">
+			<source ref="id41"/>
+			<target ref="id37"/>
+			<label kind="guard" x="-748" y="263">!notify_clients[client] ||
+!signal_require(cli_free)</label>
+			<nail x="-722" y="306"/>
+			<nail x="-722" y="586"/>
+		</transition>
+		<transition id="id52">
+			<source ref="id38"/>
+			<target ref="id39"/>
+			<label kind="select" x="-595" y="-212">c:int[0,N_CLI-1]</label>
+			<label kind="synchronisation" x="-595" y="-186">tx_eth[c]?</label>
+			<nail x="-782" y="-161"/>
+			<nail x="-306" y="-161"/>
+		</transition>
+		<transition id="id53">
+			<source ref="id37"/>
+			<target ref="id37"/>
+			<label kind="guard" x="-527" y="544">!isEmpty(cli_active)</label>
+			<label kind="assignment" x="-527" y="561">tx_provide_process_queues(client)</label>
+			<nail x="-535" y="586"/>
+			<nail x="-535" y="527"/>
+		</transition>
+		<transition id="id54">
+			<source ref="id41"/>
+			<target ref="id37"/>
+			<label kind="guard" x="-603" y="416">notify_clients[client] &amp;&amp; 
+signal_require(cli_free)</label>
+			<label kind="synchronisation" x="-603" y="459">client_tx[client]!</label>
+			<label kind="assignment" x="-603" y="476">notify_clients[client]:=0</label>
+			<nail x="-654" y="459"/>
+		</transition>
+		<transition id="id55">
+			<source ref="id40"/>
+			<target ref="id41"/>
+			<label kind="guard" x="-382" y="357">isEmpty(1)</label>
+			<nail x="-153" y="382"/>
+			<nail x="-493" y="382"/>
+		</transition>
+		<transition id="id56">
+			<source ref="id40"/>
+			<target ref="id34"/>
+			<label kind="guard" x="-297" y="289">!isEmpty(1)</label>
+			<label kind="assignment" x="-306" y="314">signal_cancel(1)</label>
+			<nail x="-306" y="314"/>
+		</transition>
+		<transition id="id57">
+			<source ref="id34"/>
+			<target ref="id34"/>
+			<label kind="guard" x="-178" y="119">!isEmpty(1)</label>
+			<label kind="assignment" x="-178" y="136">tx_return_process_queues(client)</label>
+			<nail x="-187" y="110"/>
+			<nail x="-187" y="153"/>
+		</transition>
+		<transition id="id58">
+			<source ref="id39"/>
+			<target ref="id34"/>
+			<label kind="assignment" x="-297" y="-8">cli_free = get_client_free(client),
+cli_active = get_client_active(client)</label>
+		</transition>
+		<transition id="id59">
+			<source ref="id38"/>
+			<target ref="id39"/>
+			<label kind="select" x="-595" y="-76">c : int[0,N_CLI-1]</label>
+			<label kind="synchronisation" x="-595" y="-59">client_tx[c]?</label>
+			<label kind="assignment" x="-595" y="-42">client:=c</label>
+		</transition>
+	</template>
+	<template>
+		<name x="5" y="5">RxVirt</name>
+		<declaration>int[0,N_CLI] copy;
+bool notify_eth;
+bool notify[N_CLI];
+int[0, 4+6*N_CLI] cpy_free, cpy_active;
+
+
+int[0,N_CLI] len;
+
+void init_rx() {
+    signal_request(2); //request active buffers from driver
+    for(i: int[4+3*N_CLI, 3+4*N_CLI]) { //request free buffers from copies
+        signal_request(i);
+    }
+    shared[3].tail = CAP-1; // start with all free buffers
+    notify_eth = false;
+    notify[copy] = false;
+
+}
+
+/*
+Todo: handling broadcast packets
+*/
+</declaration>
+		<location id="id60" x="-306" y="153">
+			<name x="-408" y="161">ProcessFree</name>
+		</location>
+		<location id="id61" x="-782" y="892">
+			<name x="-765" y="909">NotifyDriver</name>
+		</location>
+		<location id="id62" x="-153" y="756">
+			<name x="-127" y="748">DoubleCheckFree</name>
+		</location>
+		<location id="id63" x="-654" y="586">
+			<name x="-612" y="561">RxProvide</name>
+		</location>
+		<location id="id64" x="-782" y="-85">
+			<name x="-833" y="-119">Idle</name>
+		</location>
+		<location id="id65" x="-306" y="-85">
+			<name x="-289" y="-110">RxReturn</name>
+		</location>
+		<location id="id66" x="-153" y="314">
+			<name x="-136" y="323">DoubleCheckActive</name>
+		</location>
+		<location id="id67" x="-493" y="306">
+			<name x="-518" y="264">Notify</name>
+		</location>
+		<location id="id68" x="-1079" y="-85">
+			<name x="-1089" y="-119">Init</name>
+			<committed/>
+		</location>
+		<init ref="id68"/>
+		<transition id="id69">
+			<source ref="id67"/>
+			<target ref="id65"/>
+			<label kind="select" x="-552" y="76">c : int[0, N_CLI-1]</label>
+			<label kind="synchronisation" x="-518" y="93">rx_copy[c]?</label>
+			<label kind="assignment" x="-518" y="110">copy:=c</label>
+		</transition>
+		<transition id="id70">
+			<source ref="id60"/>
+			<target ref="id60"/>
+			<label kind="guard" x="-170" y="144">!isEmpty(2)</label>
+			<label kind="assignment" x="-170" y="161">dequeue(2),
+enqueue(3),
+notify_eth = 1</label>
+			<nail x="-212" y="212"/>
+			<nail x="-187" y="161"/>
+		</transition>
+		<transition id="id71">
+			<source ref="id60"/>
+			<target ref="id60"/>
+			<label kind="guard" x="-170" y="42">!isEmpty(2) &amp;&amp; !isEmpty(3)</label>
+			<label kind="assignment" x="-170" y="59">dequeue(3),
+enqueue(cpy_active),
+notify[copy] = 1</label>
+			<nail x="-187" y="127"/>
+			<nail x="-212" y="76"/>
+		</transition>
+		<transition id="id72">
+			<source ref="id61"/>
+			<target ref="id64"/>
+			<label kind="guard" x="-1156" y="153">!notify_eth ||
+!signal_require(3)</label>
+			<nail x="-994" y="892"/>
+			<nail x="-994" y="85"/>
+		</transition>
+		<transition id="id73">
+			<source ref="id61"/>
+			<target ref="id65"/>
+			<label kind="select" x="-765" y="952">c:int[0, N_CLI-1]</label>
+			<label kind="synchronisation" x="-764" y="969">eth_rx[c]?</label>
+			<label kind="assignment" x="-765" y="986">copy:=c</label>
+			<nail x="-782" y="986"/>
+			<nail x="127" y="986"/>
+			<nail x="127" y="-85"/>
+		</transition>
+		<transition id="id74">
+			<source ref="id68"/>
+			<target ref="id64"/>
+			<label kind="assignment" x="-1011" y="-110">init_rx()</label>
+		</transition>
+		<transition id="id75">
+			<source ref="id60"/>
+			<target ref="id66"/>
+			<label kind="guard" x="-178" y="246">isEmpty(2)</label>
+			<label kind="assignment" x="-170" y="263">signal_request(2)</label>
+		</transition>
+		<transition id="id76">
+			<source ref="id63"/>
+			<target ref="id62"/>
+			<label kind="guard" x="-476" y="620">isEmpty(cpy_free)</label>
+			<label kind="assignment" x="-476" y="637">signal_request(cpy_free)</label>
+			<nail x="-493" y="663"/>
+			<nail x="-153" y="663"/>
+		</transition>
+		<transition id="id77">
+			<source ref="id61"/>
+			<target ref="id64"/>
+			<label kind="guard" x="-935" y="382">notify_eth &amp;&amp; 
+signal_require(3)</label>
+			<label kind="synchronisation" x="-935" y="425">eth_rx[copy]!</label>
+			<label kind="assignment" x="-935" y="442">signal_cancel(3),
+notify_eth:=0</label>
+		</transition>
+		<transition id="id78">
+			<source ref="id62"/>
+			<target ref="id61"/>
+			<label kind="guard" x="-646" y="867">isEmpty(cpy_free)</label>
+			<nail x="-153" y="892"/>
+		</transition>
+		<transition id="id79">
+			<source ref="id62"/>
+			<target ref="id63"/>
+			<label kind="guard" x="-476" y="714">!isEmpty(cpy_free)</label>
+			<label kind="assignment" x="-476" y="731">signal_cancel(cpy_free)</label>
+			<nail x="-493" y="756"/>
+		</transition>
+		<transition id="id80">
+			<source ref="id67"/>
+			<target ref="id63"/>
+			<label kind="guard" x="-748" y="263">!notify[copy] ||
+!signal_require(cpy_active)</label>
+			<nail x="-722" y="306"/>
+			<nail x="-722" y="586"/>
+		</transition>
+		<transition id="id81">
+			<source ref="id64"/>
+			<target ref="id65"/>
+			<label kind="select" x="-595" y="-212">c:int[0,N_CLI-1]</label>
+			<label kind="synchronisation" x="-595" y="-186">eth_rx[c]?</label>
+			<nail x="-782" y="-161"/>
+			<nail x="-306" y="-161"/>
+		</transition>
+		<transition id="id82">
+			<source ref="id63"/>
+			<target ref="id63"/>
+			<label kind="guard" x="-527" y="518">!isEmpty(cpy_free)</label>
+			<label kind="assignment" x="-527" y="535">dequeue(cpy_free),
+enqueue(2),
+notify_eth:=1</label>
+			<nail x="-535" y="586"/>
+			<nail x="-535" y="527"/>
+		</transition>
+		<transition id="id83">
+			<source ref="id67"/>
+			<target ref="id63"/>
+			<label kind="guard" x="-603" y="416">notify[copy] &amp;&amp; 
+signal_require(cpy_active)</label>
+			<label kind="synchronisation" x="-603" y="459">rx_copy[copy]!</label>
+			<label kind="assignment" x="-603" y="476">signal_cancel(cpy_active)</label>
+			<nail x="-654" y="459"/>
+		</transition>
+		<transition id="id84">
+			<source ref="id66"/>
+			<target ref="id67"/>
+			<label kind="guard" x="-382" y="357">isEmpty(2)</label>
+			<nail x="-153" y="382"/>
+			<nail x="-493" y="382"/>
+		</transition>
+		<transition id="id85">
+			<source ref="id66"/>
+			<target ref="id60"/>
+			<label kind="guard" x="-297" y="289">!isEmpty(2)</label>
+			<label kind="assignment" x="-306" y="314">signal_cancel(2)</label>
+			<nail x="-306" y="314"/>
+		</transition>
+		<transition id="id86">
+			<source ref="id65"/>
+			<target ref="id60"/>
+			<label kind="assignment" x="-289" y="-51">cpy_free = get_copy_rx_free(copy),
+cpy_active = get_copy_rx_active(copy)</label>
+		</transition>
+		<transition id="id87">
+			<source ref="id64"/>
+			<target ref="id65"/>
+			<label kind="select" x="-595" y="-76">c : int[0,N_CLI-1]</label>
+			<label kind="synchronisation" x="-595" y="-59">rx_copy[c]?</label>
+			<label kind="assignment" x="-595" y="-42">copy:=c</label>
+		</transition>
+	</template>
+	<template>
+		<name>Copy</name>
+		<parameter>const int[0,N_CLI-1] c</parameter>
+		<declaration>const int rx_free = get_copy_rx_free(c);
+const int rx_active = get_copy_rx_active(c);
+const int cli_free = get_copy_cli_free(c);
+const int cli_active = get_copy_cli_active(c);
+
+bool notify_rx=false;
+bool enqueued=false;
+
+void init_copy() {
+    signal_request(rx_active);
+    shared[rx_free].tail = CAP-1;
+}</declaration>
+		<location id="id88" x="255" y="-204">
+			<name x="272" y="-213">EnqueueActive</name>
+		</location>
+		<location id="id89" x="-340" y="-374">
+			<name x="-399" y="-399">Copy</name>
+		</location>
+		<location id="id90" x="-773" y="-374">
+			<name x="-867" y="-408">EnqueueWork</name>
+		</location>
+		<location id="id91" x="-340" y="-42">
+			<name x="-323" y="-25">Notify</name>
+		</location>
+		<location id="id92" x="-1147" y="-374">
+			<name x="-1157" y="-408">Init</name>
+			<committed/>
+		</location>
+		<location id="id93" x="-17" y="-204">
+			<name x="-51" y="-246">DoubleCheckCli</name>
+		</location>
+		<init ref="id92"/>
+		<transition id="id94">
+			<source ref="id91"/>
+			<target ref="id89"/>
+			<label kind="synchronisation" x="-442" y="-263">rx_copy[c]?</label>
+		</transition>
+		<transition id="id95">
+			<source ref="id91"/>
+			<target ref="id90"/>
+			<label kind="guard" x="-705" y="-263">enqueued &amp;&amp;
+signal_require(cli_active)</label>
+			<label kind="synchronisation" x="-705" y="-221">copy_client[c]!</label>
+			<label kind="assignment" x="-705" y="-195">signal_cancel(cli_active),
+enqueued:=0</label>
+		</transition>
+		<transition id="id96">
+			<source ref="id88"/>
+			<target ref="id93"/>
+			<label kind="guard" x="8" y="-229">!isEmpty(rx_active)</label>
+			<label kind="assignment" x="1" y="-204">signal_request(cli_free)</label>
+		</transition>
+		<transition id="id97">
+			<source ref="id93"/>
+			<target ref="id91"/>
+			<label kind="guard" x="-314" y="-85">isEmpty(rx_active) ||
+isEmpty(cli_free)</label>
+			<nail x="-144" y="-42"/>
+		</transition>
+		<transition id="id98">
+			<source ref="id90"/>
+			<target ref="id89"/>
+			<label kind="synchronisation" x="-629" y="-399">rx_copy[c]?</label>
+			<label kind="assignment" x="-629" y="-374">enqueued:=0</label>
+		</transition>
+		<transition id="id99">
+			<source ref="id93"/>
+			<target ref="id89"/>
+			<label kind="guard" x="-297" y="-246">!isEmpty(rx_active) &amp;&amp; 
+!isEmpty(cli_free)</label>
+			<label kind="assignment" x="-306" y="-204">signal_cancel(rx_active),
+signal_cancel(cli_free)</label>
+			<nail x="-34" y="-204"/>
+			<nail x="-306" y="-204"/>
+		</transition>
+		<transition id="id100">
+			<source ref="id92"/>
+			<target ref="id90"/>
+			<label kind="assignment" x="-1037" y="-399">init_copy()</label>
+		</transition>
+		<transition id="id101">
+			<source ref="id88"/>
+			<target ref="id93"/>
+			<label kind="guard" x="8" y="-161">isEmpty(rx_active)</label>
+			<label kind="assignment" x="-8" y="-136">signal_cancel(cli_free)</label>
+			<nail x="187" y="-136"/>
+			<nail x="-17" y="-136"/>
+		</transition>
+		<transition id="id102">
+			<source ref="id91"/>
+			<target ref="id90"/>
+			<label kind="guard" x="-841" y="85">!enqueued ||
+(!signal_require(rx_free) &amp;&amp; !signal_require(cli_active))</label>
+			<label kind="assignment" x="-841" y="127">enqueued:=0</label>
+			<nail x="-340" y="76"/>
+			<nail x="-850" y="76"/>
+			<nail x="-850" y="-297"/>
+		</transition>
+		<transition id="id103">
+			<source ref="id91"/>
+			<target ref="id90"/>
+			<label kind="guard" x="-756" y="-93">enqueued &amp;&amp;
+signal_require(rx_free)</label>
+			<label kind="synchronisation" x="-756" y="-42">rx_copy[c]!</label>
+			<label kind="assignment" x="-756" y="-25">notify_rx = 0,
+enqueued:=0,
+signal_cancel(rx_free)</label>
+			<nail x="-773" y="-42"/>
+			<nail x="-773" y="-119"/>
+		</transition>
+		<transition id="id104">
+			<source ref="id89"/>
+			<target ref="id88"/>
+			<label kind="guard" x="25" y="-518">isEmpty(rx_active) ||
+isEmpty(cli_free)</label>
+			<label kind="assignment" x="25" y="-484">signal_request(rx_active)</label>
+			<nail x="-255" y="-459"/>
+			<nail x="331" y="-459"/>
+			<nail x="331" y="-280"/>
+		</transition>
+		<transition id="id105">
+			<source ref="id89"/>
+			<target ref="id89"/>
+			<label kind="guard" x="0" y="-416">!isEmpty(rx_active) &amp;&amp; 
+!isEmpty(cli_free)</label>
+			<label kind="assignment" x="0" y="-374">dequeue(rx_active),
+enqueue(rx_free),
+dequeue(cli_free),
+enqueue(cli_active),
+enqueued:=1</label>
+			<nail x="255" y="-374"/>
+			<nail x="255" y="-272"/>
+			<nail x="-263" y="-272"/>
+		</transition>
+		<transition id="id106">
+			<source ref="id90"/>
+			<target ref="id89"/>
+			<label kind="synchronisation" x="-629" y="-484">copy_client[c]?</label>
+			<label kind="assignment" x="-629" y="-459">enqueued:=0</label>
+			<nail x="-688" y="-459"/>
+			<nail x="-416" y="-459"/>
+		</transition>
+	</template>
+	<template>
+		<name>Client</name>
+		<parameter>const int[0,N_CLI-1] c</parameter>
+		<declaration>
+bool notify_tx=false;
+bool notify_rx=false;
+int[0,N_CLI] client;
+int[0, 4+6*N_CLI] cpy_free = get_copy_cli_free(c);
+int[0, 4+6*N_CLI] cpy_active = get_copy_cli_active(c);
+int[0, 4+6*N_CLI] cli_free = get_client_free(c);
+int[0, 4+6*N_CLI] cli_active = get_client_active(c);
+
+int[0,CAP] stored;
+
+void init_client() {
+    shared[cpy_free].tail=CAP-1;
+    signal_request(cpy_active);
+}</declaration>
+		<location id="id107" x="-340" y="-374">
+			<name x="-425" y="-408">Transmit</name>
+		</location>
+		<location id="id108" x="-773" y="-374">
+			<name x="-875" y="-408">EnqueueWork</name>
+		</location>
+		<location id="id109" x="-459" y="68">
+			<name x="-544" y="76">NotifyRx</name>
+		</location>
+		<location id="id110" x="-1368" y="-374">
+			<name x="-1378" y="-408">Init</name>
+			<committed/>
+		</location>
+		<location id="id111" x="-340" y="-178">
+			<name x="-366" y="-221">Receive</name>
+		</location>
+		<location id="id112" x="527" y="68">
+		</location>
+		<location id="id113" x="-340" y="68">
+			<name x="-315" y="42">DoubleCheckRx</name>
+		</location>
+		<location id="id114" x="-1079" y="-110">
+			<name x="-1089" y="-144">NotifyTx</name>
+		</location>
+		<location id="id115" x="527" y="-178">
+		</location>
+		<location id="id116" x="127" y="-297">
+			<name x="102" y="-280">DoubleCheckTx</name>
+		</location>
+		<location id="id117" x="365" y="-561">
+			<name x="374" y="-586">SignalTx</name>
+		</location>
+		<init ref="id110"/>
+		<transition id="id118">
+			<source ref="id115"/>
+			<target ref="id113"/>
+			<label kind="guard" x="-68" y="-42">isEmpty(cli_free) &amp;&amp;
+stored == CAP</label>
+		</transition>
+		<transition id="id119">
+			<source ref="id117"/>
+			<target ref="id116"/>
+			<label kind="guard" x="603" y="-518">stored &gt; 0 &amp;&amp; 
+isEmpty(cli_free)</label>
+			<label kind="assignment" x="603" y="-476">signal_request(cli_free)</label>
+			<nail x="595" y="-561"/>
+			<nail x="595" y="-297"/>
+		</transition>
+		<transition id="id120">
+			<source ref="id117"/>
+			<target ref="id116"/>
+			<label kind="guard" x="374" y="-518">stored == 0 ||
+!isEmpty(cli_free)</label>
+			<label kind="assignment" x="374" y="-476">signal_cancel(cli_free)</label>
+			<nail x="365" y="-297"/>
+		</transition>
+		<transition id="id121">
+			<source ref="id114"/>
+			<target ref="id107"/>
+			<label kind="synchronisation" x="-858" y="-697">client_tx[c]?</label>
+			<nail x="-1079" y="-671"/>
+			<nail x="-408" y="-671"/>
+		</transition>
+		<transition id="id122">
+			<source ref="id116"/>
+			<target ref="id111"/>
+			<label kind="guard" x="-221" y="-255">isEmpty(cli_free) ||
+stored == 0</label>
+		</transition>
+		<transition id="id123">
+			<source ref="id108"/>
+			<target ref="id107"/>
+			<label kind="guard" x="-629" y="-493">isFull(cli_free)</label>
+			<label kind="assignment" x="-629" y="-476">stored:=size(cli_free)</label>
+			<nail x="-773" y="-450"/>
+			<nail x="-416" y="-450"/>
+		</transition>
+		<transition id="id124">
+			<source ref="id109"/>
+			<target ref="id107"/>
+			<label kind="synchronisation" x="-450" y="-348">client_tx[c]?</label>
+			<nail x="-459" y="-297"/>
+		</transition>
+		<transition id="id125">
+			<source ref="id109"/>
+			<target ref="id111"/>
+			<label kind="synchronisation" x="-510" y="-85">copy_client[c]?</label>
+		</transition>
+		<transition id="id126">
+			<source ref="id112"/>
+			<target ref="id113"/>
+			<label kind="guard" x="-17" y="42">isEmpty(cpy_active)</label>
+			<label kind="assignment" x="-17" y="76">signal_request(cpy_active)</label>
+		</transition>
+		<transition id="id127">
+			<source ref="id115"/>
+			<target ref="id112"/>
+			<label kind="guard" x="459" y="-85">isEmpty(cli_free) &amp;&amp;
+stored &lt; CAP</label>
+			<label kind="assignment" x="459" y="-51">signal_request(cli_free),
+dequeue(cpy_active),
+stored++</label>
+		</transition>
+		<transition id="id128">
+			<source ref="id115"/>
+			<target ref="id112"/>
+			<label kind="guard" x="714" y="-68">!isEmpty(cli_free)</label>
+			<label kind="assignment" x="722" y="-51">dequeue(cli_free),
+enqueue(cli_active),
+dequeue(cpy_active),
+enqueue(cpy_free),
+notify_tx:=1,
+notify_rx:=1</label>
+			<nail x="705" y="68"/>
+		</transition>
+		<transition id="id129">
+			<source ref="id114"/>
+			<target ref="id108"/>
+			<label kind="guard" x="-901" y="-161">!notify_tx ||
+!signal_require(cli_active)</label>
+			<nail x="-773" y="-110"/>
+		</transition>
+		<transition id="id130">
+			<source ref="id114"/>
+			<target ref="id108"/>
+			<label kind="guard" x="-1062" y="-314">notify_tx &amp;&amp;
+signal_require(cli_active)</label>
+			<label kind="synchronisation" x="-1062" y="-272">client_tx[c]!</label>
+			<label kind="assignment" x="-1062" y="-255">notify_tx:=0,
+signal_cancel(cli_active)</label>
+		</transition>
+		<transition id="id131">
+			<source ref="id113"/>
+			<target ref="id109"/>
+			<label kind="guard" x="-493" y="93">isEmpty(cpy_active) || 
+isEmpty(cli_free)</label>
+		</transition>
+		<transition id="id132">
+			<source ref="id113"/>
+			<target ref="id115"/>
+			<label kind="guard" x="-153" y="-144">!isEmpty(cpy_active)</label>
+			<label kind="assignment" x="-161" y="-102">signal_cancel(cpy_active)</label>
+			<nail x="-178" y="-102"/>
+		</transition>
+		<transition id="id133">
+			<source ref="id111"/>
+			<target ref="id113"/>
+			<label kind="guard" x="-365" y="-110">isEmpty(cpy_active)</label>
+		</transition>
+		<transition id="id134">
+			<source ref="id112"/>
+			<target ref="id115"/>
+			<label kind="guard" x="246" y="-68">!isEmpty(cpy_active)</label>
+			<nail x="348" y="17"/>
+		</transition>
+		<transition id="id135">
+			<source ref="id109"/>
+			<target ref="id114"/>
+			<label kind="guard" x="-901" y="-51">!notify_rx ||
+!signal_require(cpy_free)</label>
+		</transition>
+		<transition id="id136">
+			<source ref="id110"/>
+			<target ref="id108"/>
+			<label kind="assignment" x="-1045" y="-399">init_client()</label>
+		</transition>
+		<transition id="id137">
+			<source ref="id107"/>
+			<target ref="id117"/>
+			<label kind="guard" x="8" y="-697">stored==0 || isEmpty(cli_free)</label>
+			<label kind="assignment" x="8" y="-663">signal_cancel(cli_free)</label>
+			<nail x="-340" y="-671"/>
+			<nail x="365" y="-671"/>
+			<nail x="365" y="-578"/>
+		</transition>
+		<transition id="id138">
+			<source ref="id109"/>
+			<target ref="id108"/>
+			<label kind="guard" x="-756" y="-263">!notify_tx ||
+!signal_require(cli_active)</label>
+		</transition>
+		<transition id="id139">
+			<source ref="id109"/>
+			<target ref="id114"/>
+			<label kind="guard" x="-901" y="25">notify_rx &amp;&amp;
+signal_require(cpy_free)</label>
+			<label kind="synchronisation" x="-901" y="68">copy_client[c]!</label>
+			<label kind="assignment" x="-901" y="85">notify_rx = 0,
+signal_cancel(cpy_free)</label>
+			<nail x="-1079" y="68"/>
+		</transition>
+		<transition id="id140">
+			<source ref="id107"/>
+			<target ref="id107"/>
+			<label kind="guard" x="0" y="-552">stored&gt;0 &amp;&amp;
+!isEmpty(cli_free)</label>
+			<label kind="assignment" x="0" y="-493">dequeue(cli_free),
+enqueue(cli_active),
+enqueue(cpy_free),
+stored--,
+notify_tx:=1,
+notify_rx:=1</label>
+			<nail x="-238" y="-501"/>
+			<nail x="314" y="-501"/>
+			<nail x="314" y="-374"/>
+		</transition>
+		<transition id="id141">
+			<source ref="id116"/>
+			<target ref="id107"/>
+			<label kind="guard" x="-221" y="-340">!isEmpty(cli_free) &amp;&amp;
+stored &gt; 0</label>
+			<label kind="assignment" x="-221" y="-297">signal_cancel(cli_free)</label>
+			<nail x="-238" y="-297"/>
+		</transition>
+		<transition id="id142">
+			<source ref="id108"/>
+			<target ref="id111"/>
+			<label kind="synchronisation" x="-629" y="-297">copy_client[c]?</label>
+		</transition>
+		<transition id="id143">
+			<source ref="id108"/>
+			<target ref="id107"/>
+			<label kind="synchronisation" x="-612" y="-399">client_tx[c]?</label>
+		</transition>
+		<transition id="id144">
+			<source ref="id111"/>
+			<target ref="id115"/>
+			<label kind="guard" x="68" y="-204">!isEmpty(cpy_active)</label>
+		</transition>
+	</template>
+	<system>system Client, TxVirt, Driver, RxVirt, Copy, Device;
+</system>
+	<queries>
+		<query>
+			<formula>A[] !deadlock</formula>
+			<comment/>
+			<option key="--diagnostic" value="1"/>
+			<result outcome="failure" type="quality" timestamp="2026-07-21 12:45:25 +1000">
+				<option key="--diagnostic" value="1"/>
+			</result>
+		</query>
+	</queries>
+</nta>

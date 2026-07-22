@@ -1,0 +1,1438 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.6//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd'>
+<nta>
+	<declaration>const int N_CLI = 1;
+const int CAP = 1;
+
+const int cli_tx_active = 4;
+const int cli_tx_free = 5;
+const int cpy_rx_active = 6;
+const int cpy_rx_free = 7;
+const int cli_cpy_active = 8;
+const int cli_cpy_free = 9;
+
+typedef struct {
+    int[0,CAP] size;
+    bool signalled;
+}queue; //queue.h: 45-54
+
+int[0, CAP] virtio_tx_avail = 0, virtio_tx_used = 0, virtio_rx_avail = 0, virtio_rx_used = 0;
+
+/*
+Index       Queue (&lt;prod&gt;_&lt;cons&gt;_&lt;type&gt;)    Signal
+
+
+0           txvirt_eth_active               eth_request/cancel_active
+1           eth_txvirt_free                 tx_request/cancel_free
+2           eth_rxvirt_active               rx_request/cancel_active
+3           rxvirt_eth_free                 eth_request/cancel_free
+
+4+cli_id    client(cli_id)_txvirt_active    tx_request/cancel_active
+4+N_CLI+
+cli_id      txvirt_client(cli_id)_free      client(cli_id)_request/cancel_free
+
+4+2*N_CLI+
+cli_id      rxvirt_copy(cli_id)_active      copy(cli_id)_request/cancel_active
+4+3*N_CLI+ 
+cli_id      copy(cli_id)_rxvirt_free        rx_request/cancel_free
+
+4+4*N_CLI+
+cli_id      copy_client_active              client_request/cancel_active
+4+5*N_CLI+
+cli_id      client_copy_free                copy_request/cancel_free
+
+*/
+
+queue shared[10];
+
+/*
+    Channels
+*/
+
+//clients &lt;-&gt; tx virtualizer
+chan client_tx_a, tx_client_f,
+//copy &lt;-&gt; clients
+copy_client_a, client_copy_f,
+//rx virtualizer &lt;-&gt; copy
+rx_copy_a, copy_rx_f,
+//tx_virt &lt;-&gt; driver
+tx_eth_a, eth_tx_f,
+//driver &lt;-&gt; rx_virt
+eth_rx_a, rx_eth_f,
+//driver &lt;-&gt; device
+irq, eth_virtio,
+client_tx_a_c, tx_client_f_c,
+//copy &lt;-&gt; clients
+copy_client_a_c, client_copy_f_c,
+//rx virtualizer &lt;-&gt; copy
+rx_copy_a_c, copy_rx_f_c,
+//tx_virt &lt;-&gt; driver
+tx_eth_a_c, eth_tx_f_c,
+//driver &lt;-&gt; rx_virt
+eth_rx_a_c, rx_eth_f_c,
+irq_c, eth_virtio_c;
+
+/*
+chan priority 
+// the channel prioritizes scheduling PDs in the order Client &lt; Copy &lt; RxVirt &lt; TxVirt &lt; Driver &lt; Device
+
+//copy_client_a_c, tx_client_f_c &lt; client_copy_f_c, rx_copy_a_c  &lt; copy_rx_f_c, eth_rx_a_c &lt; client_tx_a_c, eth_tx_f_c &lt; this causes starvtion
+//rx_eth_f_c, tx_eth_a_c, irq_c  &lt; eth_virtio_tx_c, eth_virtio_rx_c, irq_ack_c &lt;
+
+copy_client_a_c, tx_client_f_c, client_copy_f_c, rx_copy_a_c, copy_rx_f_c, eth_rx_a_c, client_tx_a_c, eth_tx_f_c,
+rx_eth_f_c, tx_eth_a_c, eth_virtio_c, irq_c, 
+
+default, client_tx_a, client_copy_f, copy_client_a, copy_rx_f,
+rx_copy_a, rx_eth_f, tx_eth_a, tx_client_f,
+eth_rx_a, eth_tx_f, eth_virtio &lt; irq; 
+*/
+
+/*
+    Queue operations
+*/
+
+bool isEmpty(int i) {
+   return shared[i].size == 0;
+}
+
+// Indicate to producer of the queue that consumer requires signalling.
+void signal_request(int i) {
+    shared[i].signalled = true;
+}
+
+// Consumer of the queue requires signalling.
+bool signal_require(int i) {
+    return shared[i].signalled;
+}
+
+// Indicate to producer of the queue that consumer has been signalled.
+void signal_cancel(int i) {
+    shared[i].signalled = false;
+}
+
+int get_queue_size() {
+    int s = 0;
+    for (i: int[0,9]) {
+        s += shared[i].size;
+    }
+    s += virtio_tx_avail + virtio_tx_used + virtio_rx_avail + virtio_rx_used;
+    return s;
+}
+
+
+</declaration>
+	<template>
+		<name>Device</name>
+		<declaration>bool has_irq;
+
+void process_bufs() {
+    
+    while(virtio_tx_avail &gt; 0 &amp;&amp; virtio_tx_used &lt; CAP) {
+        virtio_tx_avail--;
+        virtio_tx_used++;
+    }
+    
+    while(virtio_rx_avail &gt; 0 &amp;&amp; virtio_rx_used &lt; CAP) {
+        virtio_rx_avail--;
+        virtio_rx_used++;
+    }
+    has_irq:=1;
+}</declaration>
+		<location id="id0" x="0" y="0">
+			<name x="-51" y="-34">Work</name>
+		</location>
+		<init ref="id0"/>
+		<transition id="id1">
+			<source ref="id0"/>
+			<target ref="id0"/>
+			<label kind="guard" x="178" y="0">has_irq</label>
+			<label kind="synchronisation" x="178" y="17">irq!</label>
+			<label kind="assignment" x="178" y="34">has_irq:=0</label>
+			<nail x="170" y="68"/>
+			<nail x="170" y="-34"/>
+		</transition>
+		<transition id="id2">
+			<source ref="id0"/>
+			<target ref="id0"/>
+			<label kind="synchronisation" x="-280" y="0">eth_virtio?</label>
+			<label kind="assignment" x="-297" y="17">process_bufs()</label>
+			<nail x="-170" y="68"/>
+			<nail x="-170" y="-34"/>
+		</transition>
+	</template>
+	<template>
+		<name>Client</name>
+		<declaration>bool notify_tx;
+
+void receive() {
+        shared[cli_cpy_active].size--;
+        shared[cli_cpy_free].size++;
+}
+
+void transmit() {
+        shared[cli_tx_free].size--;
+        shared[cli_tx_active].size++;
+        notify_tx:=1;
+}
+
+void notify_txvirt() {
+    notify_tx := 0;
+    signal_cancel(cli_tx_active);
+}
+
+/*
+This is part of echo.c sddf_lwip_maybe_notify() but will never trigger since copy never requests a free buffer. Thus, not including this for now.
+void notify_copy() {
+    if(notify_cpy &amp;&amp; signal_require(cli_cpy_free) &amp;&amp; !hasNotified(cli_tx_active)) {
+        transmitted := 0;
+        signal_cancel(cli_tx_active);
+        notify(cli_tx_active);
+    }
+}
+*/</declaration>
+		<location id="id3" x="-782" y="-374">
+			<name x="-858" y="-399">CliIdle</name>
+		</location>
+		<location id="id4" x="-374" y="68">
+			<name x="-416" y="76">CliReceive</name>
+			<committed/>
+		</location>
+		<location id="id5" x="136" y="68">
+			<name x="153" y="59">CliDoubleCheck</name>
+		</location>
+		<location id="id6" x="-102" y="-136">
+			<label kind="comments" x="-144" y="-289">If the client tries to transmit and fails due to the Tx-cli free queue being empty,
+it frees the pbuf and tries to notify the TxVirt.
+This only happens if the TxVirt has signalled the client active queue.
+If it hasn't the client drops the buffer.</label>
+			<committed/>
+		</location>
+		<init ref="id3"/>
+		<transition id="id7">
+			<source ref="id6"/>
+			<target ref="id4"/>
+			<label kind="guard" x="0" y="-85">isEmpty(cli_tx_free) &amp;&amp; (!notify_tx || !signal_require(cli_tx_active))</label>
+			<nail x="-17" y="-68"/>
+		</transition>
+		<transition id="id8">
+			<source ref="id4"/>
+			<target ref="id5"/>
+			<label kind="guard" x="0" y="-25">isEmpty(cli_cpy_active)</label>
+			<label kind="assignment" x="0" y="-8">signal_request(cli_cpy_active)</label>
+			<nail x="-59" y="0"/>
+		</transition>
+		<transition id="id9">
+			<source ref="id6"/>
+			<target ref="id4"/>
+			<label kind="guard" x="-8" y="-187">isEmpty(cli_tx_free) &amp;&amp; notify_tx &amp;&amp; signal_require(cli_tx_active)</label>
+			<label kind="synchronisation" x="0" y="-127">client_tx_a!</label>
+			<label kind="assignment" x="0" y="-170">notify_txvirt()</label>
+			<nail x="-8" y="-136"/>
+		</transition>
+		<transition id="id10">
+			<source ref="id6"/>
+			<target ref="id4"/>
+			<label kind="guard" x="-357" y="-102">!isEmpty(cli_tx_free)</label>
+			<label kind="assignment" x="-297" y="-85">transmit()</label>
+		</transition>
+		<transition id="id11">
+			<source ref="id5"/>
+			<target ref="id3"/>
+			<label kind="guard" x="-382" y="127">isEmpty(cli_cpy_active) &amp;&amp; (!notify_tx
+|| !signal_require(cli_tx_active))</label>
+			<nail x="-34" y="170"/>
+			<nail x="-782" y="170"/>
+		</transition>
+		<transition id="id12">
+			<source ref="id5"/>
+			<target ref="id4"/>
+			<label kind="guard" x="-238" y="76">!isEmpty(cli_cpy_active)</label>
+			<label kind="assignment" x="-238" y="93">signal_cancel(cli_cpy_active)</label>
+		</transition>
+		<transition id="id13">
+			<source ref="id5"/>
+			<target ref="id3"/>
+			<label kind="guard" x="144" y="102">isEmpty(cli_cpy_active) &amp;&amp; notify_tx
+&amp;&amp; signal_require(cli_tx_active)</label>
+			<label kind="synchronisation" x="144" y="170">client_tx_a!</label>
+			<label kind="assignment" x="144" y="144">notify_txvirt()</label>
+			<nail x="136" y="204"/>
+			<nail x="-884" y="204"/>
+		</transition>
+		<transition id="id14">
+			<source ref="id4"/>
+			<target ref="id6"/>
+			<label kind="guard" x="-382" y="-178">!isEmpty(cli_cpy_active)</label>
+			<label kind="assignment" x="-374" y="-161">receive()</label>
+			<nail x="-374" y="-136"/>
+		</transition>
+		<transition id="id15">
+			<source ref="id3"/>
+			<target ref="id4"/>
+			<label kind="synchronisation" x="-450" y="-365">copy_client_a_c?</label>
+			<nail x="-476" y="-374"/>
+		</transition>
+		<transition id="id16">
+			<source ref="id3"/>
+			<target ref="id4"/>
+			<label kind="synchronisation" x="-646" y="-102">tx_client_f_c?</label>
+		</transition>
+	</template>
+	<template>
+		<name x="5" y="5">TxVirt</name>
+		<declaration>bool notify_eth;
+bool notify_client;
+
+void notify_cli() {
+    notify_client := 0;
+    signal_cancel(cli_tx_free);
+}
+
+void notify_driver() {
+    signal_cancel(0);
+    notify_eth:=0;
+}
+
+void process_return() {
+    while(!isEmpty(1)){
+        shared[1].size--;
+        shared[cli_tx_free].size++;
+        notify_client = true;
+    }
+    signal_request(1);
+}
+
+void process_provide() {
+    while(!isEmpty(cli_tx_active)) {
+        shared[cli_tx_active].size--;
+        shared[0].size++;
+        notify_eth = true;
+    }
+    signal_request(cli_tx_active);
+}</declaration>
+		<location id="id17" x="-136" y="68">
+			<name x="-119" y="59">TxvirtDoubleCheckActive</name>
+		</location>
+		<location id="id18" x="-646" y="-34">
+			<name x="-637" y="-59">TxvirtProvide</name>
+			<committed/>
+		</location>
+		<location id="id19" x="-782" y="-578">
+			<name x="-884" y="-612">TxvirtIdle</name>
+		</location>
+		<location id="id20" x="-170" y="-204">
+			<name x="-153" y="-195">TxvirtDoubleCheckFree</name>
+		</location>
+		<location id="id21" x="-170" y="-510">
+			<name x="-161" y="-501">TxvirtReturn</name>
+			<committed/>
+		</location>
+		<init ref="id19"/>
+		<transition id="id22">
+			<source ref="id20"/>
+			<target ref="id18"/>
+			<label kind="guard" x="-748" y="-212">(isEmpty(1)) &amp;&amp;
+(!notify_client || !signal_require(cli_tx_free))</label>
+			<nail x="-204" y="-170"/>
+			<nail x="-748" y="-170"/>
+		</transition>
+		<transition id="id23">
+			<source ref="id17"/>
+			<target ref="id19"/>
+			<label kind="guard" x="-705" y="153">(isEmpty(cli_tx_active)) &amp;&amp;
+(!notify_eth || !signal_require(0))</label>
+			<nail x="-204" y="204"/>
+			<nail x="-884" y="204"/>
+		</transition>
+		<transition id="id24">
+			<source ref="id17"/>
+			<target ref="id19"/>
+			<label kind="guard" x="-646" y="246">(isEmpty(cli_tx_active)) &amp;&amp;
+notify_eth &amp;&amp; signal_require(0)</label>
+			<label kind="synchronisation" x="-646" y="306">tx_eth_a!</label>
+			<label kind="assignment" x="-646" y="289">notify_driver()</label>
+			<nail x="-136" y="238"/>
+			<nail x="-986" y="238"/>
+		</transition>
+		<transition id="id25">
+			<source ref="id17"/>
+			<target ref="id18"/>
+			<label kind="guard" x="-467" y="25">!isEmpty(cli_tx_active)</label>
+			<label kind="assignment" x="-467" y="42">signal_cancel(cli_tx_active)</label>
+			<nail x="-578" y="68"/>
+		</transition>
+		<transition id="id26">
+			<source ref="id19"/>
+			<target ref="id21"/>
+			<label kind="synchronisation" x="-646" y="-705">eth_tx_f_c?</label>
+			<label kind="comments" x="-646" y="-663">Eth driver has free buffers</label>
+			<nail x="-782" y="-680"/>
+			<nail x="-170" y="-680"/>
+		</transition>
+		<transition id="id27">
+			<source ref="id18"/>
+			<target ref="id17"/>
+			<label kind="assignment" x="-510" y="-68">process_provide()</label>
+			<nail x="-136" y="-34"/>
+		</transition>
+		<transition id="id28">
+			<source ref="id20"/>
+			<target ref="id18"/>
+			<label kind="guard" x="-493" y="-161">(isEmpty(1) ) &amp;&amp;
+notify_client &amp;&amp; signal_require(cli_tx_free)</label>
+			<label kind="synchronisation" x="-442" y="-110">tx_client_f!</label>
+			<label kind="assignment" x="-442" y="-127">notify_cli()</label>
+			<nail x="-170" y="-136"/>
+			<nail x="-646" y="-136"/>
+		</transition>
+		<transition id="id29">
+			<source ref="id20"/>
+			<target ref="id21"/>
+			<label kind="guard" x="-323" y="-255">!isEmpty(1)</label>
+			<label kind="assignment" x="-323" y="-229">signal_cancel(1)</label>
+			<nail x="-340" y="-204"/>
+			<nail x="-340" y="-510"/>
+		</transition>
+		<transition id="id30">
+			<source ref="id21"/>
+			<target ref="id20"/>
+			<label kind="assignment" x="-161" y="-357">process_return()</label>
+		</transition>
+		<transition id="id31">
+			<source ref="id19"/>
+			<target ref="id21"/>
+			<label kind="synchronisation" x="-646" y="-552">client_tx_a_c?</label>
+			<label kind="comments" x="-646" y="-603">Client has active buffers</label>
+			<nail x="-204" y="-578"/>
+		</transition>
+	</template>
+	<template>
+		<name x="5" y="5">RxVirt</name>
+		<declaration>bool notify_eth;
+bool notify_copy;
+
+void notify_cpy() {
+    signal_cancel(cpy_rx_active);
+    notify_copy:=0;
+}
+
+void notify_driver() {
+    if(notify_eth &amp;&amp; signal_require(3)) {
+        signal_cancel(3);
+        notify_eth:=0;
+    }
+}
+
+void process_return() {
+    while(!isEmpty(2)){
+        shared[2].size--;
+        shared[cpy_rx_active].size++;
+        notify_copy = 1;
+    }
+    signal_request(2);
+}
+
+void process_provide() {
+    while(!isEmpty(cpy_rx_free)) {
+        shared[cpy_rx_free].size--;
+        shared[3].size++;
+        notify_eth:=1;
+    }
+    signal_request(cpy_rx_free);
+}</declaration>
+		<location id="id32" x="-272" y="-408">
+			<name x="-399" y="-425">RxvirtReturn</name>
+			<committed/>
+		</location>
+		<location id="id33" x="-170" y="102">
+			<name x="-144" y="93">RxvirtDoubleCheckFree</name>
+		</location>
+		<location id="id34" x="-680" y="0">
+			<name x="-637" y="-25">RxvirtProvide</name>
+			<committed/>
+		</location>
+		<location id="id35" x="-816" y="-612">
+			<name x="-867" y="-646">RxvirtIdle</name>
+		</location>
+		<location id="id36" x="-272" y="-238">
+			<name x="-255" y="-229">RxvirtDoubleCheckActive</name>
+		</location>
+		<init ref="id35"/>
+		<transition id="id37">
+			<source ref="id36"/>
+			<target ref="id34"/>
+			<label kind="guard" x="-765" y="-221">(isEmpty(2)) &amp;&amp;
+(!notify_copy || !signal_require(cpy_rx_active))</label>
+			<nail x="-306" y="-204"/>
+			<nail x="-782" y="-204"/>
+		</transition>
+		<transition id="id38">
+			<source ref="id33"/>
+			<target ref="id35"/>
+			<label kind="guard" x="-799" y="127">(isEmpty(cpy_rx_free)) &amp;&amp;
+(!notify_eth || !signal_require(3))</label>
+			<nail x="-272" y="170"/>
+			<nail x="-816" y="170"/>
+		</transition>
+		<transition id="id39">
+			<source ref="id32"/>
+			<target ref="id36"/>
+			<label kind="assignment" x="-263" y="-323">process_return()</label>
+		</transition>
+		<transition id="id40">
+			<source ref="id33"/>
+			<target ref="id35"/>
+			<label kind="guard" x="-620" y="195">(isEmpty(cpy_rx_free)) &amp;&amp;
+notify_eth &amp;&amp; signal_require(3)</label>
+			<label kind="synchronisation" x="-620" y="255">rx_eth_f!</label>
+			<label kind="assignment" x="-620" y="238">notify_driver()</label>
+			<nail x="-170" y="238"/>
+			<nail x="-918" y="238"/>
+		</transition>
+		<transition id="id41">
+			<source ref="id33"/>
+			<target ref="id34"/>
+			<label kind="guard" x="-442" y="76">!isEmpty(cpy_rx_free)</label>
+			<label kind="assignment" x="-442" y="102">signal_cancel(cpy_rx_free)</label>
+			<nail x="-544" y="102"/>
+		</transition>
+		<transition id="id42">
+			<source ref="id35"/>
+			<target ref="id32"/>
+			<label kind="synchronisation" x="-646" y="-773">eth_rx_a_c?</label>
+			<label kind="comments" x="-646" y="-841">Eth driver has active buffers</label>
+			<nail x="-816" y="-748"/>
+			<nail x="-272" y="-748"/>
+		</transition>
+		<transition id="id43">
+			<source ref="id34"/>
+			<target ref="id33"/>
+			<label kind="assignment" x="-442" y="-26">process_provide()</label>
+			<nail x="-170" y="0"/>
+		</transition>
+		<transition id="id44">
+			<source ref="id36"/>
+			<target ref="id34"/>
+			<label kind="guard" x="-680" y="-144">(isEmpty(2)) &amp;&amp;
+notify_copy &amp;&amp; signal_require(cpy_rx_active)</label>
+			<label kind="synchronisation" x="-569" y="-102">rx_copy_a!</label>
+			<label kind="assignment" x="-569" y="-85">notify_cpy()</label>
+			<nail x="-272" y="-102"/>
+			<nail x="-680" y="-102"/>
+		</transition>
+		<transition id="id45">
+			<source ref="id36"/>
+			<target ref="id32"/>
+			<label kind="guard" x="-442" y="-263">!isEmpty(2)</label>
+			<label kind="assignment" x="-442" y="-238">signal_cancel(2)</label>
+			<nail x="-484" y="-238"/>
+		</transition>
+		<transition id="id46">
+			<source ref="id35"/>
+			<target ref="id32"/>
+			<label kind="synchronisation" x="-646" y="-569">copy_rx_f_c?</label>
+			<label kind="comments" x="-637" y="-637">Copy has free buffers</label>
+			<nail x="-374" y="-612"/>
+		</transition>
+	</template>
+	<template>
+		<name>Copy</name>
+		<declaration>bool enqueued;
+bool notify_rx;
+
+void process_rx() {
+    while(!isEmpty(cpy_rx_active)){
+        if(!isEmpty(cli_cpy_free) &amp;&amp; shared[cli_cpy_active].size &lt; CAP) {
+            shared[cli_cpy_free].size--;
+            shared[cpy_rx_active].size--;
+            shared[cli_cpy_active].size++;
+            shared[cpy_rx_free].size++;
+            enqueued:=1;
+            notify_rx:=1;
+        }
+        else {
+            shared[cpy_rx_active].size--;
+            shared[cpy_rx_free].size++;
+            notify_rx:=1;
+        }
+    }
+}
+
+void notify_cli() {
+        signal_cancel(cli_cpy_active);
+        enqueued:=0;
+}
+
+void notify_rxvirt() {
+        notify_rx = 0;
+        signal_cancel(cpy_rx_free);
+}</declaration>
+		<location id="id47" x="-340" y="-374">
+			<name x="-408" y="-399">DoCopy</name>
+			<committed/>
+		</location>
+		<location id="id48" x="-782" y="-374">
+			<name x="-867" y="-399">CopyIdle</name>
+		</location>
+		<location id="id49" x="-34" y="-170">
+			<name x="-25" y="-153">CopyDoubleCheckRx</name>
+		</location>
+		<location id="id50" x="-782" y="-68">
+			<name x="-807" y="-51">CopyNotifyRx</name>
+		</location>
+		<init ref="id48"/>
+		<transition id="id51">
+			<source ref="id50"/>
+			<target ref="id48"/>
+			<label kind="guard" x="-1215" y="-255">!notify_rx || !signal_require(cpy_rx_free)</label>
+			<nail x="-884" y="-136"/>
+		</transition>
+		<transition id="id52">
+			<source ref="id49"/>
+			<target ref="id50"/>
+			<label kind="guard" x="-646" y="-144">(isEmpty(cpy_rx_active)) &amp;&amp;
+(!enqueued || !signal_require(cli_cpy_active))</label>
+			<nail x="-59" y="-102"/>
+			<nail x="-646" y="-102"/>
+		</transition>
+		<transition id="id53">
+			<source ref="id49"/>
+			<target ref="id50"/>
+			<label kind="guard" x="-646" y="-59">(isEmpty(cpy_rx_active)) &amp;&amp;
+enqueued &amp;&amp; signal_require(cli_cpy_active)</label>
+			<label kind="synchronisation" x="-646" y="17">copy_client_a!</label>
+			<label kind="assignment" x="-646" y="0">notify_cli()</label>
+			<nail x="-34" y="-68"/>
+		</transition>
+		<transition id="id54">
+			<source ref="id48"/>
+			<target ref="id47"/>
+			<label kind="synchronisation" x="-629" y="-399">rx_copy_a_c?</label>
+		</transition>
+		<transition id="id55">
+			<source ref="id49"/>
+			<target ref="id47"/>
+			<label kind="guard" x="-331" y="-204">!isEmpty(cpy_rx_active)</label>
+			<label kind="assignment" x="-331" y="-170">signal_cancel(cpy_rx_active)</label>
+			<nail x="-340" y="-170"/>
+		</transition>
+		<transition id="id56">
+			<source ref="id50"/>
+			<target ref="id48"/>
+			<label kind="guard" x="-782" y="-238">notify_rx &amp;&amp; signal_require(cpy_rx_free)</label>
+			<label kind="synchronisation" x="-782" y="-212">copy_rx_f!</label>
+			<label kind="assignment" x="-782" y="-187">notify_rxvirt()</label>
+		</transition>
+		<transition id="id57">
+			<source ref="id47"/>
+			<target ref="id49"/>
+			<label kind="assignment" x="-85" y="-416">process_rx(),
+signal_request(cpy_rx_active)</label>
+			<nail x="102" y="-374"/>
+			<nail x="102" y="-170"/>
+		</transition>
+	</template>
+	<template>
+		<name x="9" y="9">Driver</name>
+		<declaration>bool notify_tx, notify_rx, notify_vtx, notify_vrx, is_irq;
+
+void notify_virtio_tx() {
+    notify_vtx:=0;
+}
+
+void notify_rxvirt() {
+    notify_rx:=0;
+    signal_cancel(2);
+}
+
+void notify_virtio_rx() {
+    notify_vrx:=0;
+}
+
+void notify_txvirt() {
+    signal_cancel(1);
+    notify_tx:=0;
+}
+
+void process_tx_provide() {
+    while(!isEmpty(0) &amp;&amp; virtio_tx_avail &lt; CAP) {
+        shared[0].size--;
+        virtio_tx_avail++;
+        notify_vtx:=1;
+    }
+    signal_request(0);
+}
+
+void process_rx_provide() {
+    while(!isEmpty(3) &amp;&amp; virtio_rx_avail &lt; CAP) {
+        shared[3].size--;
+        virtio_rx_avail++;
+        notify_vrx:=1;
+    }
+    signal_request(3);
+}
+
+void process_tx_return() {
+    while(shared[1].size &lt; CAP &amp;&amp; virtio_tx_used &gt; 0) {
+        shared[1].size++;
+        notify_tx:=1;
+        virtio_tx_used--;
+    }
+}
+
+void process_rx_return() {
+    while(virtio_rx_used &gt; 0){
+        shared[2].size++;
+        virtio_rx_used--;
+        notify_rx:=1;
+    }
+}
+</declaration>
+		<location id="id58" x="-510" y="-544">
+			<name x="-637" y="-544">DrvTxProvide</name>
+			<label kind="comments" x="-501" y="-603">tx_provide, ethernet.c</label>
+			<committed/>
+		</location>
+		<location id="id59" x="-510" y="272">
+			<name x="-595" y="238">DrvProcessRx</name>
+			<label kind="comments" x="-731" y="289">rx_provide, ethernet.c</label>
+			<committed/>
+		</location>
+		<location id="id60" x="-68" y="-340">
+			<name x="-51" y="-374">DrvDoubleCheckTx</name>
+		</location>
+		<location id="id61" x="0" y="272">
+			<name x="17" y="255">DrvDoubleCheckRx</name>
+		</location>
+		<location id="id62" x="-850" y="-204">
+			<name x="-952" y="-221">DrvIdle</name>
+		</location>
+		<location id="id63" x="-272" y="34">
+			<name x="-331" y="59">DrvRxReturn</name>
+			<committed/>
+		</location>
+		<location id="id64" x="-850" y="-544">
+			<name x="-935" y="-569">TxReturn</name>
+			<committed/>
+		</location>
+		<init ref="id62"/>
+		<transition id="id65">
+			<source ref="id60"/>
+			<target ref="id62"/>
+			<label kind="guard" x="-595" y="-246">(isEmpty(0) || virtio_tx_avail == CAP) &amp;&amp;
+notify_vtx &amp;&amp; !is_irq</label>
+			<label kind="synchronisation" x="-595" y="-204">eth_virtio!</label>
+			<label kind="assignment" x="-595" y="-187">notify_virtio_tx()</label>
+			<nail x="-246" y="-204"/>
+		</transition>
+		<transition id="id66">
+			<source ref="id60"/>
+			<target ref="id62"/>
+			<label kind="guard" x="-552" y="-314">(isEmpty(0) || virtio_tx_avail == CAP) &amp;&amp;
+!notify_vtx &amp;&amp; !is_irq</label>
+			<nail x="-238" y="-272"/>
+			<nail x="-714" y="-272"/>
+		</transition>
+		<transition id="id67">
+			<source ref="id64"/>
+			<target ref="id58"/>
+			<label kind="guard" x="-833" y="-637">!notify_tx || !signal_require(1)</label>
+			<nail x="-850" y="-612"/>
+			<nail x="-510" y="-612"/>
+		</transition>
+		<transition id="id68">
+			<source ref="id64"/>
+			<target ref="id58"/>
+			<label kind="guard" x="-833" y="-578">notify_tx &amp;&amp; signal_require(1)</label>
+			<label kind="synchronisation" x="-832" y="-561">eth_tx_f!</label>
+			<label kind="assignment" x="-832" y="-544">notify_txvirt()</label>
+		</transition>
+		<transition id="id69">
+			<source ref="id63"/>
+			<target ref="id62"/>
+			<label kind="guard" x="-680" y="34">!notify_rx || !signal_require(2)</label>
+			<nail x="-748" y="34"/>
+		</transition>
+		<transition id="id70">
+			<source ref="id63"/>
+			<target ref="id62"/>
+			<label kind="guard" x="-680" y="-68">notify_rx &amp;&amp; signal_require(2)</label>
+			<label kind="synchronisation" x="-680" y="-50">eth_rx_a!</label>
+			<label kind="assignment" x="-680" y="-34">notify_rxvirt()</label>
+		</transition>
+		<transition id="id71">
+			<source ref="id61"/>
+			<target ref="id62"/>
+			<label kind="guard" x="-969" y="382">(isEmpty(3) || virtio_rx_avail == CAP) &amp;&amp; !notify_vrx</label>
+			<nail x="-34" y="408"/>
+			<nail x="-986" y="408"/>
+			<nail x="-986" y="34"/>
+		</transition>
+		<transition id="id72">
+			<source ref="id60"/>
+			<target ref="id63"/>
+			<label kind="guard" x="-348" y="-153">(isEmpty(0) || virtio_tx_avail == CAP) &amp;&amp;
+!notify_vtx &amp;&amp; is_irq</label>
+			<label kind="assignment" x="-255" y="-110">is_irq:=0,
+process_rx_return()</label>
+			<nail x="-68" y="34"/>
+		</transition>
+		<transition id="id73">
+			<source ref="id62"/>
+			<target ref="id64"/>
+			<label kind="synchronisation" x="-1020" y="-382">irq_c?</label>
+			<label kind="assignment" x="-1020" y="-365">is_irq:=1,
+process_tx_return()</label>
+		</transition>
+		<transition id="id74">
+			<source ref="id61"/>
+			<target ref="id62"/>
+			<label kind="guard" x="-476" y="433">(isEmpty(3) || virtio_rx_avail == CAP) &amp;&amp; notify_vrx</label>
+			<label kind="synchronisation" x="-391" y="450">eth_virtio!</label>
+			<label kind="assignment" x="-391" y="476">notify_virtio_rx()</label>
+			<nail x="0" y="476"/>
+			<nail x="-1088" y="476"/>
+			<nail x="-1088" y="34"/>
+		</transition>
+		<transition id="id75">
+			<source ref="id60"/>
+			<target ref="id63"/>
+			<label kind="guard" x="8" y="-322">(isEmpty(0) || virtio_tx_avail == CAP) &amp;&amp;
+notify_vtx &amp;&amp; is_irq</label>
+			<label kind="synchronisation" x="8" y="-220">eth_virtio!</label>
+			<label kind="assignment" x="8" y="-280">notify_virtio_tx(),
+is_irq:=0,
+process_rx_return()</label>
+			<label kind="comments" x="-306" y="-34">We must process rx_return() after TxProvide iff this is an IRQ - 
+hence the variable and guard</label>
+			<nail x="0" y="-340"/>
+			<nail x="0" y="136"/>
+		</transition>
+		<transition id="id76">
+			<source ref="id61"/>
+			<target ref="id59"/>
+			<label kind="guard" x="-391" y="357">!isEmpty(3) &amp;&amp; virtio_rx_avail &lt; CAP</label>
+			<label kind="assignment" x="-263" y="374">signal_cancel(3)</label>
+			<nail x="-68" y="391"/>
+			<nail x="-510" y="391"/>
+		</transition>
+		<transition id="id77">
+			<source ref="id60"/>
+			<target ref="id58"/>
+			<label kind="guard" x="-408" y="-382">!isEmpty(0) &amp;&amp; virtio_tx_avail &lt; CAP</label>
+			<label kind="assignment" x="-408" y="-365">signal_cancel(0)</label>
+			<nail x="-510" y="-340"/>
+		</transition>
+		<transition id="id78">
+			<source ref="id59"/>
+			<target ref="id61"/>
+			<label kind="assignment" x="-365" y="246">process_rx_provide()</label>
+		</transition>
+		<transition id="id79">
+			<source ref="id58"/>
+			<target ref="id60"/>
+			<label kind="assignment" x="-408" y="-569">process_tx_provide()</label>
+			<nail x="-68" y="-544"/>
+		</transition>
+		<transition id="id80">
+			<source ref="id62"/>
+			<target ref="id59"/>
+			<label kind="synchronisation" x="-807" y="238">rx_eth_f_c?</label>
+			<label kind="comments" x="-807" y="187">RxVirt sends free buffers</label>
+			<nail x="-850" y="272"/>
+		</transition>
+		<transition id="id81">
+			<source ref="id62"/>
+			<target ref="id58"/>
+			<label kind="synchronisation" x="-782" y="-348">tx_eth_a_c?</label>
+			<label kind="comments" x="-782" y="-374">TxVirt sends active buffers</label>
+		</transition>
+	</template>
+	<template>
+		<name>Channel</name>
+		<declaration>bool notified[12];
+bool not_init:=1;
+
+/*
+for notifications:
+Index    Queue (&lt;prod&gt;_&lt;cons&gt;_&lt;type&gt;)
+
+
+0        txvirt_eth_active       x   
+1        eth_txvirt_free         x 
+2        eth_rxvirt_active
+3        rxvirt_eth_free           
+
+4        client_txvirt_active    x
+5        txvirt_client_free      x
+
+6        rxvirt_copy(cli_id)_active
+7        copy(cli_id)_rxvirt_free
+
+8        copy_client_active      x
+9        eth_virtio_avail
+*/
+
+
+void init_all() {
+    // inits (all in one place to remove init locations)
+    
+    //client
+    shared[cli_cpy_free].size=CAP; //start with copy-client free buffers all full
+    shared[cli_tx_free].size = CAP;
+    signal_request(cli_cpy_active);
+    signal_request(cli_tx_free);
+    
+    //txvirt
+    signal_request(1);
+    for(i: int[4, 4+N_CLI-1]) { //all client-tx active buffers are signalled by txVirt
+       shared[i].signalled:= 1;
+    }
+
+    //rxvirt
+    shared[3].size = CAP;
+    signal_request(2); //request active buffers from driver
+    for(i: int[4+3*N_CLI, 3+4*N_CLI]) { //request free buffers from copies
+       signal_request(i);
+    }
+   notified[3]:=1;
+    
+    //copy
+    signal_request(cpy_rx_active);
+    
+    //driver
+    signal_request(0);
+    signal_request(3);
+    
+    not_init:=0;
+}
+</declaration>
+		<location id="id82" x="0" y="0">
+			<label kind="comments" x="-272" y="-612">1 channel per component shared queue 
+Guards on sending notifications use the notified flag in the shared queues:
+
+client&lt;-&gt;TxVirt : client-&gt;tx active queue/tx-&gt;client free queue
+TxVirt&lt;-&gt;eth : tx-&gt;eth active queue/eth-&gt;tx free queue
+Eth&lt;-&gt;RxVirt : eth-&gt;rx active queue/rx-&gt;eth free queue
+RxVirt&lt;-&gt;copy : rx-&gt;copy active queue/copy-&gt;rx free queue
+copy&lt;-&gt;client : copy-&gt;client active queue/client-&gt;copy free queue</label>
+		</location>
+		<location id="id83" x="0" y="374">
+			<name x="-51" y="340">Inits</name>
+			<committed/>
+		</location>
+		<init ref="id83"/>
+		<transition id="id84">
+			<source ref="id83"/>
+			<target ref="id82"/>
+			<label kind="assignment" x="-399" y="161">init_all()</label>
+		</transition>
+		<transition id="id85">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="-102" y="272">irq?</label>
+			<label kind="assignment" x="-161" y="289">notified[11]:=1</label>
+			<nail x="-102" y="272"/>
+			<nail x="-68" y="272"/>
+		</transition>
+		<transition id="id86">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="68" y="272">notified[11]</label>
+			<label kind="synchronisation" x="68" y="289">irq_c!</label>
+			<label kind="assignment" x="68" y="306">notified[11]:=0</label>
+			<nail x="102" y="272"/>
+			<nail x="68" y="272"/>
+		</transition>
+		<transition id="id87">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="34" y="-425">notified[5]</label>
+			<label kind="synchronisation" x="34" y="-408">tx_client_f_c!</label>
+			<label kind="assignment" x="25" y="-391">notified[5]:=0</label>
+			<nail x="34" y="-374"/>
+			<nail x="102" y="-374"/>
+		</transition>
+		<transition id="id88">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="-272" y="-382">notified[8]</label>
+			<label kind="synchronisation" x="-272" y="-365">copy_client_a_c!</label>
+			<label kind="assignment" x="-323" y="-348">notified[8]:=0</label>
+			<nail x="-204" y="-340"/>
+			<nail x="-136" y="-340"/>
+		</transition>
+		<transition id="id89">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="161" y="-391">notified[1]</label>
+			<label kind="synchronisation" x="170" y="-374">eth_tx_f_c!</label>
+			<label kind="assignment" x="136" y="-357">notified[1]:=0</label>
+			<nail x="204" y="-340"/>
+			<nail x="136" y="-340"/>
+		</transition>
+		<transition id="id90">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="272" y="-314">notified[7]</label>
+			<label kind="synchronisation" x="272" y="-297">copy_rx_f_c!</label>
+			<label kind="assignment" x="289" y="-280">notified[7]:=0</label>
+			<nail x="306" y="-238"/>
+			<nail x="238" y="-306"/>
+		</transition>
+		<transition id="id91">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="-382" y="-297">notified[0]</label>
+			<label kind="synchronisation" x="-382" y="-280">tx_eth_a_c!</label>
+			<label kind="assignment" x="-416" y="-263">notified[0]:=0</label>
+			<nail x="-306" y="-238"/>
+			<nail x="-238" y="-306"/>
+		</transition>
+		<transition id="id92">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="170" y="204">client_tx_a?</label>
+			<label kind="assignment" x="178" y="221">notified[4]:=1</label>
+			<nail x="238" y="204"/>
+			<nail x="170" y="204"/>
+		</transition>
+		<transition id="id93">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="-306" y="204">tx_client_f?</label>
+			<label kind="assignment" x="-306" y="221">notified[5]:=1</label>
+			<nail x="-238" y="204"/>
+			<nail x="-170" y="204"/>
+		</transition>
+		<transition id="id94">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="348" y="-93">eth_rx_a?</label>
+			<label kind="assignment" x="348" y="-76">notified[2]:=1</label>
+			<nail x="340" y="-102"/>
+			<nail x="340" y="-68"/>
+		</transition>
+		<transition id="id95">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="-425" y="-25">rx_eth_f?</label>
+			<label kind="assignment" x="-433" y="-8">notified[3]:=1</label>
+			<nail x="-306" y="-34"/>
+			<nail x="-306" y="0"/>
+		</transition>
+		<transition id="id96">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="246" y="110">copy_client_a?</label>
+			<label kind="assignment" x="271" y="127">notified[8]:=1</label>
+			<nail x="246" y="102"/>
+			<nail x="314" y="102"/>
+		</transition>
+		<transition id="id97">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="382" y="-26">rx_copy_a?</label>
+			<label kind="assignment" x="382" y="-9">notified[6]:=1</label>
+			<nail x="374" y="0"/>
+			<nail x="374" y="-34"/>
+		</transition>
+		<transition id="id98">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="314" y="-187">notified[3]</label>
+			<label kind="synchronisation" x="314" y="-170">rx_eth_f_c!</label>
+			<label kind="assignment" x="314" y="-153">notified[3]:=0</label>
+			<nail x="306" y="-136"/>
+			<nail x="306" y="-204"/>
+		</transition>
+		<transition id="id99">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="-450" y="42">copy_rx_f?</label>
+			<label kind="assignment" x="-467" y="59">notified[7]:=1</label>
+			<nail x="-340" y="68"/>
+			<nail x="-340" y="34"/>
+		</transition>
+		<transition id="id100">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="-416" y="-102">notified[2]</label>
+			<label kind="synchronisation" x="-416" y="-85">eth_rx_a_c!</label>
+			<label kind="assignment" x="-433" y="-68">notified[2]:=0</label>
+			<nail x="-306" y="-102"/>
+			<nail x="-306" y="-68"/>
+		</transition>
+		<transition id="id101">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="-348" y="102">eth_tx_f?</label>
+			<label kind="assignment" x="-365" y="119">notified[1]:=1</label>
+			<nail x="-238" y="102"/>
+			<nail x="-306" y="102"/>
+		</transition>
+		<transition id="id102">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="-442" y="-195">notified[6]</label>
+			<label kind="synchronisation" x="-425" y="-170">rx_copy_a_c!</label>
+			<label kind="assignment" x="-459" y="-153">notified[6]:=0</label>
+			<nail x="-306" y="-204"/>
+			<nail x="-306" y="-136"/>
+		</transition>
+		<transition id="id103">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="synchronisation" x="348" y="34">tx_eth_a?</label>
+			<label kind="assignment" x="357" y="51">notified[0]:=1</label>
+			<nail x="340" y="68"/>
+			<nail x="340" y="34"/>
+		</transition>
+		<transition id="id104">
+			<source ref="id82"/>
+			<target ref="id82"/>
+			<label kind="guard" x="-170" y="-425">notified[4]</label>
+			<label kind="synchronisation" x="-161" y="-408">client_tx_a_c!</label>
+			<label kind="assignment" x="-161" y="-391">notified[4]:=0</label>
+			<nail x="-34" y="-374"/>
+			<nail x="-102" y="-374"/>
+		</transition>
+	</template>
+	<system>system Client, Copy, RxVirt, TxVirt, Driver, Channel, Device;
+
+//system Client, Copy, RxVirt, TxVirt, Driver, Device &lt; Channel;
+
+//system Channel &lt; Client &lt; Copy &lt; RxVirt &lt; TxVirt &lt; Driver &lt; Device; (causes starvation)
+
+// UPPAAL cannot handle deadlock predicate for models with priorities.
+</system>
+	<queries>
+		<query>
+			<formula>A[] !deadlock</formula>
+			<comment/>
+		</query>
+		<query>
+			<formula>A[] !Channel.not_init imply get_queue_size() == 3</formula>
+			<comment/>
+			<option key="--state-representation" value="1"/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="success" type="quality" timestamp="2026-08-14 17:43:25 +0930">
+				<option key="--state-representation" value="1"/>
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[0] == 1</formula>
+			<comment/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[1] == 1</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[2] == 1</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[3] == 1</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[4] == 1</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[5] == 1</formula>
+			<comment/>
+			<option key="--diagnostic" value="-1"/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+				<option key="--diagnostic" value="-1"/>
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[6] == 1</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[7] == 1</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[8] == 1</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; Channel.notified[11] == 1</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; (virtio_rx_avail &gt; 0)</formula>
+			<comment/>
+			<option key="--diagnostic" value="-1"/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+				<option key="--diagnostic" value="-1"/>
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; (virtio_rx_used &gt; 0)</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; (virtio_tx_avail &gt; 0)</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; (virtio_tx_used &gt; 0)</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[0].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[1].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[2].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:16 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[3].size &gt; 0</formula>
+			<comment/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:17 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[4].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:17 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[5].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:17 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[6].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:17 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[7].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:17 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[8].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:17 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>E&lt;&gt; shared[9].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:17 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>Client.CliReceive --&gt; TxVirt.TxvirtProvide</formula>
+			<comment>The client also returns free buffers to Copy, which then notifies the RxVirt.
+The RxVirt can interrupt the Txvirt before it can process the client buffers. From there, there are unfair traces where the buffer is shuffled between Device - Driver - RxVirt - Copy - Client and back.</comment>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:18 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>Copy.DoCopy --&gt; Client.CliReceive</formula>
+			<comment/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:19 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>RxVirt.RxvirtReturn --&gt; Copy.DoCopy</formula>
+			<comment/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:20 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>Driver.DrvRxReturn --&gt; RxVirt.RxvirtProvide</formula>
+			<comment/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:21 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>Driver.TxReturn --&gt; TxVirt.TxvirtReturn</formula>
+			<comment/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:22 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>Copy.DoCopy --&gt; RxVirt.RxvirtProvide</formula>
+			<comment/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:23 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>RxVirt.RxvirtProvide --&gt; Driver.DrvProcessRx</formula>
+			<comment/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>TxVirt.TxvirtReturn --&gt; Client.CliReceive</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>TxVirt.TxvirtProvide --&gt; Driver.DrvTxProvide</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[0].size == 0</formula>
+			<comment/>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[1].size &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[2].size &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[3].size &gt; 0</formula>
+			<comment>trivially satisfied due to init</comment>
+			<option key="--diagnostic" value="0"/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+				<option key="--diagnostic" value="0"/>
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[4].size &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[5].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[6].size &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[7].size &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[8].size &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; shared[9].size &gt; 0</formula>
+			<comment/>
+			<result outcome="success" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; virtio_tx_avail &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; virtio_tx_used &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; virtio_rx_avail &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula>A&lt;&gt; virtio_rx_used &gt; 0</formula>
+			<comment/>
+			<result outcome="failure" type="quality" timestamp="2026-08-17 14:58:24 +0930">
+			</result>
+		</query>
+		<query>
+			<formula/>
+			<comment/>
+		</query>
+	</queries>
+</nta>

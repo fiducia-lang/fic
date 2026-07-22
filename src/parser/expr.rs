@@ -128,10 +128,6 @@ fn literal<'i>(input: &mut &'i str) -> PResult<Expr> {
 /// the inner expression — no AST node. Needed wherever C precedence
 /// works against the intent, e.g. the bitmask-test idiom
 /// `(eir & (1 << 25)) != 0` (`&` binds looser than `!=`).
-///
-/// Returning `Spanned<Expr>` here (rather than bare `Expr`) lets every
-/// caller build up further spans from `.span` fields directly instead of
-/// re-deriving byte offsets by hand.
 fn primary<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Spanned<Expr>> + 'i {
     move |input: &mut &'i str| {
         let start = full_input.len() - input.len();
@@ -163,9 +159,6 @@ fn unary_expr<'i>(full_input: &'i str) -> impl FnMut(&mut &'i str) -> PResult<Ex
         ))
         .parse_next(input)?;
         let _ = ws.parse_next(input);
-        // `operand` is already `Spanned`, so its own end offset needs no
-        // recomputation here — only the leading `start`, captured before
-        // the operator token, is still tracked locally.
         let operand = primary(full_input).parse_next(input)?;
         Ok(Expr::Unary {
             op,
@@ -255,12 +248,9 @@ fn field_base_error_msg(e: &Expr) -> &'static str {
 /// Parses a primary, then greedily consumes binary operators whose
 /// precedence is at least `min_prec`, recursing for the right-hand side.
 ///
-/// `lhs`/`rhs` are threaded through as `Spanned<Expr>`, so each step
-/// builds its new span from the operands' existing `.span` fields
-/// (`lhs.span.start..rhs.span.end`) instead of hand-tracking separate
-/// `_start`/`_end` locals in sync with the node. The one exception is
-/// field access: the field identifier is a raw token, not itself a
-/// `Spanned` sub-result, so its end offset still needs one manual read.
+/// The field identifier in postfix `.field` access is a raw token, not
+/// itself a `Spanned` sub-result, so its end offset needs one manual read
+/// (`new_end` below); `lhs`/`rhs` elsewhere already carry their own spans.
 fn pratt<'i>(
     full_input: &'i str,
     min_prec: u8,

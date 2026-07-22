@@ -1,0 +1,86 @@
+// TOKENS
+
+MEMORY_REGION := "MemoryRegion";
+SECURITY_LABEL := "High" | "Low";
+PROTECTION_DOMAIN := "ProtectionDomain";
+
+ID := ([a-zA-Z] | '_') ([a-zA-Z1-9] | '_')+;
+NUMBER := [0-9]+;
+HEX_NUMBER := '0x' [a-fA-F0-9]+;
+WHITE_SPACE := [ \t\n\r\f\b\u000b];
+SYSTEM := "System";
+EQUALS := '=';
+COMPOSITE := '|||';
+SYNC := "Sync";
+ASYNC := "Async";
+CHANNEL := "Chan";
+BIDIRECTION := '<->';
+UNIDIRECTION := "-->";
+STRUCT := "struct";
+
+OR := '|';
+OROR := "||";
+AND := "&";
+ANDAND := "&&";
+CARET := '^';
+EQEQ := "==";
+NEQ := "!=";
+PLUS := '+';
+MINUS := '-';
+MUL := '*';
+DIV := '/';
+NOT := '!';
+BITNOT := '~';
+GT := '>';
+GTE := '>=';
+LT := '<';
+LTE := '<=';
+
+
+// RESERVED IDENTIFIERS
+
+SIZEOF := "sizeof";
+TRUE := "true";
+FALSE := "false";
+
+// DECLARATIONS
+
+system := decl*;
+decl := (mr | pd | composition | channel | struct | constant) ';';
+
+mr := SECURITY_LABEL MEMORY_REGION ID '(' (HEX_NUMBER | NUMBER) (',' HEX_NUMBER)? (',' HEX_NUMBER)? ')';
+
+pd := PROTECTION_DOMAIN ID '(' NUMBER (',' NUMBER)? (',' NUMBER)? (',' NUMBER)? ')';
+
+composition := SYSTEM EQUALS ID (COMPOSITE ID)*;
+
+channel := (SYNC | ASYNC)? CHANNEL ID '=' ID (UNIDIRECTION | BIDIRECTION) ID;
+
+type := ID ('[' NUMBER | ID ']')?;
+structField := ID ':' type ';';
+struct := STRUCT ID '{' structField* '}';
+
+constant := CONST ID ':' type EQUALS expr;
+
+orExpr := and (OROR and)*;
+andExpr := bitor (ANDAND bitor)*;
+bitorExpr := bitxor (OR bitxor)*;
+bitxorExpr := bitand (CARET bitand)*;
+bitandExpr := equality (AND equality)*;
+equalityExpr := comp (eqop comp)*;
+compExpr := add (compop add)*;
+addExpr := mul (addop mul)*;
+mulExpr := unary (mulop unary)*;
+unaryExpr := unaryop* primary;
+selectorExpr := primaryExpr selector*;
+primaryExpr := ID | NUMBER | HEX_NUMBER | '(' expr ')';
+
+selector := ('.' ID);
+
+sizeOfCall := SIZEOF '(' type ')';
+
+eqop = EQEQ | NEQ;
+compop := GT | GTE | LT | LTE;
+addop := PLUS | MINUS;
+mulop := MUL | DIV;
+unaryop := BITNOT | NOT | MINUS | PLUS;

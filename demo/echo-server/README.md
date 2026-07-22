@@ -80,12 +80,12 @@ Components modelled reference the rows in the [Components](#components) table ab
 
 | Spin model | Uppaal model | Components modelled |
 |---|---|---|
-| [`driver/RxTx.pml`](spin/driver/RxTx.pml) | | `virt tx`, `virt rx`, `eth driver`, device |
-| [`virt_rx/RxOnly.pml`](spin/virt_rx/RxOnly.pml) | | copy0, copy1, `virt rx`, `eth driver` |
-| [`virt_tx/TxOnly.pml`](spin/virt_tx/TxOnly.pml) | | client0, `virt tx`, `eth driver` |
-| [`copy/RxOnly.pml`](spin/copy/RxOnly.pml) | | `client`, `copy`, `virt rx` |
-| [`client/RxTx.pml`](spin/client/RxTx.pml) | | `client`, `copy`, `virt tx` |
-| *(no isolated Spin model)* | | `client`, `copy`, `virt tx`, `virt rx`, `eth driver`, device — full-system composition of all rows above |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_DRIVER` | | `virt tx`, `virt rx`, `eth driver`, device |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_RX` | | copy0, copy1, `virt rx`, `eth driver` |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_TX` | | client0, `virt tx`, `eth driver` |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_COPY` | | `client`, `copy`, `virt rx` |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_CLIENT` | | `client`, `copy`, `virt tx` |
+| [`echo_server.pml`](spin/echo_server.pml) *(no flag, `MODEL_FULL`)* | | `client`, `copy`, `virt tx`, `virt rx`, `eth driver`, device — full-system composition of all rows above; currently fails, see [spin/README.md](spin/README.md#model_full--new-coverage-currently-fails) and [#290](https://github.com/fiducia-lang/fic/issues/290) |
 
 ## Notes
 
@@ -110,15 +110,27 @@ Components modelled reference the rows in the [Components](#components) table ab
 
 ### Deadlock-freedom
 
+All 5 configs below are now one file, [`spin/echo_server.pml`](spin/echo_server.pml),
+selected via `-DMODEL_*` (see [spin/README.md](spin/README.md) for exact
+commands and the conformance check against the original per-file numbers
+this table used to cite). Speed figures are fresh measurements on this
+environment's Spin (6.5.2), not the historical per-file numbers.
+
 | Model                     | Components                                        | Result      | States | Memory | Speed      |
 |---------------------------|-----------------------------------------------------|-------------|--------|--------|------------|
-| `virt_rx/RxOnly` (1 client) | Copy0, copy1, virt_rx, eth    | pass        |        |        | 84.2 s     |
-| `virt_tx/TxOnly` (1 client) | Client0, virt_tx, eth         | pass        |        |        | 7.08 s     |
-| `client/RxTx`                                           | Client, copy, virt_tx                                | pass        |        |        | 54.3 s     |
-| `copy/RxOnly`                                           | Client, copy, virt_rx                                | pass        |        |        | 7.76 s     |
-| `driver/RxTx` (RX path)                                 | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 0.24 s     |
-| `driver/RxTx` (TX path)                                 | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 0.15 s     |
-| `driver/RxTx` (full, BITSTATE)                          | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 263 s      |
+| `-DMODEL_VIRT_RX` (1 client) | Copy0, copy1, virt_rx, eth    | pass        |        |        | 718 s     |
+| `-DMODEL_VIRT_TX` (1 client) | Client0, virt_tx, eth         | pass        |        |        | 35 s      |
+| `-DMODEL_CLIENT`                                           | Client, copy, virt_tx                                | pass        |        |        | 781 s     |
+| `-DMODEL_COPY`                                           | Client, copy, virt_rx                                | pass        | 21.7M  |        | 14.2 s    |
+| `-DMODEL_DRIVER` (full, BITSTATE)                          | virt_tx, virt_rx, eth driver, device                  | pass        |        |        | 677 s     |
+| *(no flag)* `MODEL_FULL` (new, BITSTATE)                   | client, copy, virt_tx, virt_rx, eth driver, device    | **fail — invalid end state** | 241 (at fail) |     |       |
+
+`MODEL_DRIVER`'s separate RX-path-only / TX-path-only splits (previously
+0.24 s / 0.15 s, via manually commenting out lines in the old `driver/RxTx.pml`)
+aren't reproduced by the merged model's flags — `MODEL_DRIVER` now always
+verifies the whole driver (both paths) together. `MODEL_FULL`'s failure is
+new coverage this merge introduces, not a regression in any of the 5
+passing rows above — see [#290](https://github.com/fiducia-lang/fic/issues/290).
 
 UPPAAL results for this query are omitted for now (models pending refactor).
 

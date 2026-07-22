@@ -64,12 +64,26 @@ rather than cited from old numbers.
 | `MODEL_VIRT_TX` | pass, 4.8 s | pass, 35 s — identical unreached-state shape (51/60/45 across CLIENT/VIRT_TX/ETH) | ✓ |
 
 All 5 configs match: pass/fail result identical, and each proctype's
-reachable-state count identical (down to which single `-end-` state stays
-unreached) — the strongest available signal that the merge didn't change
-behavior. Merged runs explore more total combined states and take longer in
-every case; that's an artifact of `CLIENT_NUM`-indexed array channels
-widening the state vector (44→48 bytes typically), not a behavioral
-difference — per-proctype reachability is what's identical.
+*local* automaton is unchanged (identical count of reachable control-flow
+states, down to which single `-end-` state stays unreached in each).
+
+Merged runs do explore more total combined states in every case (e.g.
+`MODEL_COPY`: 21,720,201 stored vs. the original's 9,375,030). An earlier
+version of this note attributed that to the `CLIENT_NUM`-indexed channel
+arrays widening the state vector — checked properly, that explanation was
+wrong: the state-vector byte size is identical between the two (84 bytes,
+confirmed for `MODEL_COPY`). The real, verified cause is
+`active [CLIENT_NUM] proctype ...(byte id)` plus array-indexed channels
+themselves: converting `MODEL_COPY`'s extracted body back to plain
+`active proctype ...()` with scalar (non-array) channels — same logic,
+same renames, nothing else changed — reproduces the original's state count
+*exactly* (9,375,030, confirmed). So parameterizing over `CLIENT_NUM` (even
+at `CLIENT_NUM=1`) genuinely enlarges the raw reachable-state graph
+Spin explores; it is not a data-equivalence gap. The scalar-conversion test
+is the actual proof of behavioral equivalence here — matching per-proctype
+automaton shape alone doesn't establish it, since that only reflects
+compiled control-flow structure, not the full data-value reachability
+space.
 
 ### `MODEL_FULL` — new coverage, currently fails
 

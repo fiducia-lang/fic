@@ -18,8 +18,8 @@ use std::collections::HashMap;
 use anyhow::Result;
 
 use crate::ast::{
-    ChannelDecl, CommKind, Event, EvtDecl, Expr, Fiducia, Lit, PdProgram, PrimitiveType, Process,
-    ProcessDecl, ProtectionDomainDecl, Statement, Type, VarDecl,
+    ChannelDecl, CommKind, Event, EvtDecl, Expr, ExprKind, Fiducia, Lit, PdProgram, PrimitiveType,
+    Process, ProcessDecl, ProtectionDomainDecl, Statement, Type, VarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::pass::data::check_data;
@@ -520,24 +520,24 @@ fn translate_stmt(s: &Statement) -> String {
 }
 
 fn translate_expr(e: &Expr) -> String {
-    match e {
-        Expr::Lit(Lit::Bool(b)) => b.to_string(),
-        Expr::Lit(Lit::Int(n)) => n.to_string(),
-        Expr::Lit(Lit::Hex(n)) => format!("{n:#x}"),
-        Expr::Var(name) => name.clone(),
-        Expr::Call(c) => format!("/* {}.{}() */ 0", c.alias, c.fn_name),
-        Expr::Sizeof(_) => "/* sizeof */ 0".to_string(),
-        Expr::Unary { op, operand } => {
+    match &e.kind {
+        ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
+        ExprKind::Lit(Lit::Int(n)) => n.to_string(),
+        ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
+        ExprKind::Var(name) => name.clone(),
+        ExprKind::Call(c) => format!("/* {}.{}() */ 0", c.alias, c.fn_name),
+        ExprKind::Sizeof(_) => "/* sizeof */ 0".to_string(),
+        ExprKind::Unary { op, operand } => {
             use crate::ast::UnaryOp;
             let sym = match op {
                 UnaryOp::Neg => "-",
                 UnaryOp::Not => "!",
                 UnaryOp::BitNot => "~",
             };
-            format!("{sym}({})", translate_expr(&operand.node))
+            format!("{sym}({})", translate_expr(operand))
         }
-        Expr::Field { expr, field } => format!("({}).{}", translate_expr(&expr.node), field),
-        Expr::Binary { op, lhs, rhs } => {
+        ExprKind::Field { expr, field } => format!("({}).{}", translate_expr(expr), field),
+        ExprKind::Binary { op, lhs, rhs } => {
             use crate::ast::BinaryOp;
             let sym = match op {
                 BinaryOp::Add => "+",
@@ -561,9 +561,9 @@ fn translate_expr(e: &Expr) -> String {
             };
             format!(
                 "({}) {} ({})",
-                translate_expr(&lhs.node),
+                translate_expr(lhs),
                 sym,
-                translate_expr(&rhs.node)
+                translate_expr(rhs)
             )
         }
     }

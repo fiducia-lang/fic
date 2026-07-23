@@ -264,8 +264,30 @@ jobs:
       # Runs in both modes: record mode has main's tip checked out (this
       # is the SLOC recorded to METRICS.md below); PR-review mode has the
       # PR branch checked out (this is the comment's SLOC row).
+      #
+      # Also computes SLOC per main-path pipeline checkpoint (parse ->
+      # resolve -> typecheck -> gen_img, each producing a new IR on the
+      # way to an image; the alternate emit targets emit_sdf/emit_dot/
+      # emit_xta are side branches off that path and aren't broken out).
+      # Only record mode's METRICS.md row currently reads the per-bucket
+      # vars; PR-review mode's comment ignores them.
       - name: Compute SLOC
         run: |
+          bucket_sloc() {
+            local tmp; tmp=$(mktemp -d)
+            local i=0 f
+            for p in "$@"; do
+              while IFS= read -r -d '' f; do
+                i=$((i + 1))
+                sed '/#\[cfg(test)\]/,$d' "$f" > "$tmp/${i}.rs"
+              done < <(find "$p" -name '*.rs' -print0 2>/dev/null)
+            done
+            local n
+            n=$(nix develop --command scc "$tmp" 2>/dev/null | awk '/^Rust/ { gsub(",", "", $6); print $6 }')
+            rm -rf "$tmp"
+            echo "${n:-0}"
+          }
+
           tmp_dir="$(mktemp -d)"
           i=0
           while IFS= read -r -d '' f; do
@@ -275,6 +297,11 @@ jobs:
           SLOC=$(nix develop --command scc "$tmp_dir" | awk '/^Rust/ { gsub(",", "", $6); print $6 }')
           rm -rf "$tmp_dir"
           echo "SLOC=$SLOC" >> "$GITHUB_ENV"
+
+          echo "SLOC_PARSE=$(bucket_sloc src/ast src/parser src/platform.rs)" >> "$GITHUB_ENV"
+          echo "SLOC_RESOLVE=$(bucket_sloc src/pass/resolve.rs src/pass/data.rs src/eval)" >> "$GITHUB_ENV"
+          echo "SLOC_TYPECHECK=$(bucket_sloc src/pass/typecheck.rs src/pass/welltyped.rs src/pass/materialize.rs)" >> "$GITHUB_ENV"
+          echo "SLOC_GEN_IMG=$(bucket_sloc src/codegen.rs src/emit/c.rs src/compile.rs src/config.rs)" >> "$GITHUB_ENV"
 
       - name: Post PR comment
         if: steps.mode.outputs.record != 'true'
@@ -420,7 +447,14 @@ jobs:
           import re
           from datetime import date
 
-          CHECKPOINTS = ["parse", "typecheck", "gen_img"]
+          # Main-path pipeline checkpoints only (each produces a new IR:
+          # parse -> AST, resolve -> SymbolTable, typecheck -> checked AST,
+          # gen_img -> image). The alternate emit targets (emit_sdf/
+          # emit_dot/emit_xta) are side branches off that path and aren't
+          # tracked here. `resolve` has an SLOC bucket but no time/heap
+          # data — it never had its own bench-comparison column.
+          CHECKPOINTS = ["parse", "resolve", "typecheck", "gen_img"]
+          TIMED_CHECKPOINTS = ["parse", "typecheck", "gen_img"]
 
 
           def extract(text):
@@ -442,12 +476,17 @@ jobs:
 
           text = open("bench_output.txt").read()
           timing, heap = extract(text)
+          sloc = {
+              "parse": os.environ["SLOC_PARSE"],
+              "resolve": os.environ["SLOC_RESOLVE"],
+              "typecheck": os.environ["SLOC_TYPECHECK"],
+              "gen_img": os.environ["SLOC_GEN_IMG"],
+          }
 
           out_path = "METRICS.md"
           if not os.path.exists(out_path):
-              cols = ["Version", "Date", "Build (s)", "SLOC"]
-              cols += [f"{c} time" for c in CHECKPOINTS]
-              cols += [f"{c} heap" for c in CHECKPOINTS]
+              cols = ["Version", "Date", "Build(s)/SLOC"]
+              cols += [f"{c} (SLOC/time/heap)" for c in CHECKPOINTS]
               header = "| " + " | ".join(cols) + " |\n" + "|" + "---|" * len(cols) + "\n"
               intro = (
                   "# fic metrics history\n\n"
@@ -461,19 +500,26 @@ jobs:
                   "release build alone has been observed to swing several "
                   "seconds run-to-run on shared runners with no code changes). "
                   "SLOC excludes comments, blank lines, and `#[cfg(test)]` "
-                  "modules — see the sed+scc step in this workflow.\n\n"
+                  "modules — see the bucket_sloc() step in this workflow. "
+                  "Each checkpoint column is SLOC/time/heap for that "
+                  "main-path pipeline stage (parse -> resolve -> typecheck "
+                  "-> gen_img, each producing a new IR); the alternate emit "
+                  "targets (emit_sdf/emit_dot/emit_xta) aren't broken out. "
+                  "`resolve` has no time/heap data — it never had its own "
+                  "bench-comparison column.\n\n"
               )
               with open(out_path, "w") as f:
                   f.write(intro + header)
 
           version = os.environ["VERSION"]
           series = ".".join(version.split(".")[:2])
-          times = " | ".join(timing.get(c, "—") for c in CHECKPOINTS)
-          heaps = " | ".join(heap.get(c, "—") for c in CHECKPOINTS)
-          row = (
-              f"| v{version} | {date.today().isoformat()} | "
-              f"{os.environ['BUILD_SECS']} | {os.environ['SLOC']} | {times} | {heaps} |\n"
+          build_sloc = f"{os.environ['BUILD_SECS']} / {os.environ['SLOC']}"
+          checkpoint_cells = " | ".join(
+              f"{sloc[c]} / {timing.get(c, '—') if c in TIMED_CHECKPOINTS else '—'} / "
+              f"{heap.get(c, '—') if c in TIMED_CHECKPOINTS else '—'}"
+              for c in CHECKPOINTS
           )
+          row = f"| v{version} | {date.today().isoformat()} | {build_sloc} | {checkpoint_cells} |\n"
 
           with open(out_path) as f:
               lines = f.readlines()

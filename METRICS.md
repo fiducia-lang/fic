@@ -1,46 +1,48 @@
 # fic metrics history
 
-One row per released **minor series** (`x.y`) — a patch release (`x.y.z`, `z > 0`) updates that series' row in place rather than adding a new one — recorded automatically by `.github/workflows/benchmark.yml` (record mode) right after each version-bump tag push. Timings are `qemu_virt_aarch64`/debug on the `datadiode` fixture, on `ubuntu-latest` GitHub-hosted runners — expect noise (clean release build alone has been observed to swing several seconds run-to-run on shared runners with no code changes). SLOC excludes comments, blank lines, and `#[cfg(test)]` modules — see the sed+scc step in this workflow.
+One row per released **minor series** (`x.y`) — a patch release (`x.y.z`, `z > 0`) updates that series' row in place rather than adding a new one — recorded automatically by `.github/workflows/benchmark.yml` (record mode) right after each version-bump tag push. Timings are `qemu_virt_aarch64`/debug on the `datadiode` fixture, on `ubuntu-latest` GitHub-hosted runners — expect noise (clean release build alone has been observed to swing several seconds run-to-run on shared runners with no code changes). SLOC excludes comments, blank lines, and `#[cfg(test)]` modules — see the `bucket_sloc()` step in `benchmark.yml`.
 
-Backfilled rows (pre-v2.7.5) were recorded by `.github/workflows/metrics-backfill.yml` on `ubuntu-latest`: benchmarks only for the last tag of each 2.x minor series, with the era's checkpoint names remapped (`rawast`→parse, `img`→gen_img); other tags carry Date + SLOC only. gen_img is `—` wherever the datadiode fixture predates the #239 rework that made images buildable. SLOC for v0.5.0–v1.2.0 counts `fic/src/` (pre-lift layout); v0.2.x–v0.3.0 are the Python/ANTLR era (`—`).
+Each checkpoint column (`parse`/`resolve`/`typecheck`/`gen_img`) covers one **main-path** pipeline stage — each produces a new IR on the way to an image (`parse` → AST, `resolve` → `SymbolTable`, `typecheck` → checked AST, `gen_img` → image) — as `SLOC/time/heap`. The alternate emit targets (`emit_sdf`/`emit_dot`/`emit_xta`) are side branches off that path and aren't broken out; their SLOC is still reflected in the total (`Build(s)/SLOC` column) but not in any checkpoint column. `resolve` never had its own bench-comparison column, so its time/heap sub-values are always `—`. Bucket-file paths: `parse` = `src/ast`, `src/parser`, `src/platform.rs`; `resolve` = `src/pass/resolve.rs`, `src/pass/data.rs`, `src/eval`; `typecheck` = `src/pass/typecheck.rs`, `src/pass/welltyped.rs`, `src/pass/materialize.rs`; `gen_img` = `src/codegen.rs`, `src/emit/c.rs`, `src/compile.rs`, `src/config.rs`.
 
-| Version | Date | Build (s) | SLOC | parse time | typecheck time | gen_img time | parse heap | typecheck heap | gen_img heap |
-|---|---|---|---|---|---|---|---|---|---|
-| v0.2.1 | 2025-10-14 | — | — | — | — | — | — | — | — |
-| v0.3.0 | 2025-10-21 | — | — | — | — | — | — | — | — |
-| v0.5.0 | 2026-02-12 | — | 2050 | — | — | — | — | — | — |
-| v0.6.2 | 2026-02-13 | — | 1994 | — | — | — | — | — | — |
-| v1.0.0 | 2026-02-13 | — | 1994 | — | — | — | — | — | — |
-| v1.1.1 | 2026-03-19 | — | 2597 | — | — | — | — | — | — |
-| v1.2.0 | 2026-04-09 | — | 2775 | — | — | — | — | — | — |
-| v1.3.6 | 2026-04-15 | — | 3812 | — | — | — | — | — | — |
-| v1.4.1 | 2026-04-15 | — | 3812 | — | — | — | — | — | — |
-| v1.5.0 | 2026-05-03 | — | 3993 | — | — | — | — | — | — |
-| v1.6.1 | 2026-05-06 | — | 4077 | — | — | — | — | — | — |
-| v1.7.1 | 2026-05-11 | — | 4170 | — | — | — | — | — | — |
-| v1.8.6 | 2026-06-02 | — | 4863 | — | — | — | — | — | — |
-| v1.9.1 | 2026-06-03 | — | 4858 | — | — | — | — | — | — |
-| v1.10.2 | 2026-06-03 | — | 4216 | — | — | — | — | — | — |
-| v1.11.1 | 2026-06-11 | — | 4673 | — | — | — | — | — | — |
-| v1.12.4 | 2026-06-12 | — | 4255 | — | — | — | — | — | — |
-| v1.13.0 | 2026-06-12 | — | 4447 | — | — | — | — | — | — |
-| v1.14.0 | 2026-06-12 | — | 4423 | — | — | — | — | — | — |
-| v1.15.0 | 2026-06-23 | — | 4411 | — | — | — | — | — | — |
-| v2.0.1 | 2026-06-29 | 125 | 4304 | 63.867 µs | 119.08 µs | 564.04 ms | 4.1 KB | 13.7 KB | 10182.1 KB |
-| v2.1.0 | 2026-06-29 | 128 | 4305 | 67.609 µs | 122.23 µs | 556.53 ms | 5.3 KB | 15.3 KB | 10183.2 KB |
-| v2.2.0 | 2026-06-29 | 127 | 4906 | 78.509 µs | 135.88 µs | 552.54 ms | 5.3 KB | 17.0 KB | 10184.7 KB |
-| v2.3.0 | 2026-06-30 | 120 | 5914 | — | — | — | — | — | — |
-| v2.4.0 | 2026-07-01 | 129 | 5962 | — | — | — | — | — | — |
-| v2.5.2 | 2026-07-02 | 133 | 6023 | 89.844 µs | 151.60 µs | — | 5.6 KB | 20.5 KB | — |
-| v2.6.1 | 2026-07-02 | 129 | 6055 | 100.38 µs | 163.11 µs | — | 5.6 KB | 20.5 KB | — |
-| v2.7.5 | 2026-07-07 | 57 | 6262 | 93.822 µs | 162.74 µs | — | 5.6 KB | 21.5 KB | — |
-| v2.8.2 | 2026-07-08 | 56 | 6255 | 100.10 µs | 169.44 µs | — | 5.6 KB | 22.8 KB | — |
-| v2.9.0 | 2026-07-08 | 56 | 6396 | 94.228 µs | 162.25 µs | — | 5.6 KB | 22.9 KB | — |
-| v2.10.0 | 2026-07-08 | 60 | 6443 | 91.582 µs | 160.65 µs | — | 5.6 KB | 22.9 KB | — |
-| v2.11.0 | 2026-07-08 | 58 | 6577 | 94.074 µs | 161.84 µs | — | 5.6 KB | 22.9 KB | — |
-| v2.12.0 | 2026-07-08 | 56 | 6578 | 205.41 µs | 292.49 µs | 1.0525 s | 16.6 KB | 43.3 KB | 10188.2 KB |
-| v2.12.1 | 2026-07-08 | 57 | 6578 | 207.04 µs | 297.16 µs | 1.0702 s | 16.6 KB | 43.3 KB | 10188.2 KB |
-| v2.12.2 | 2026-07-08 | 52 | 6578 | 197.12 µs | 291.93 µs | 1.1349 s | 16.5 KB | 44.3 KB | 10197.5 KB |
-| v2.13.0 | 2026-07-08 | 43 | 6578 | 184.32 µs | 252.68 µs | 944.89 ms | 16.5 KB | 44.3 KB | 10197.5 KB |
-| v2.14.0 | 2026-07-08 | 57 | 6578 | 215.98 µs | 311.79 µs | 1.2333 s | 16.5 KB | 44.3 KB | 10197.5 KB |
-| v2.15.11 | 2026-07-13 | 58 | 6540 | 146.88 µs | 211.25 µs | 621.90 ms | 11.3 KB | 33.2 KB | 10142.3 KB |
+Backfilled rows (pre-v2.7.5) were originally recorded via a one-off backfill (benchmarks only for the last tag of each 2.x minor series, with the era's checkpoint names remapped: `rawast`→parse, `img`→gen_img; other tags carry Date + SLOC only). `gen_img` is `—` wherever the datadiode fixture predates the #239 rework that made images buildable. Total SLOC for v0.5.0–v1.2.0 counts `fic/src/` (pre-lift layout); v0.2.x–v0.3.0 are the Python/ANTLR era (`—`). Per-checkpoint SLOC sub-values are `—` for any tag that predates the current file layout for that bucket (e.g. `typecheck` lived in a single flat `src/typecheck.rs` before v1.10.x, so it shows `—` rather than a misleading `0`) — computed locally via `git show`/`scc` against each tag.
+
+| Version | Date | Build(s)/SLOC | parse (SLOC/time/heap) | resolve (SLOC/time/heap) | typecheck (SLOC/time/heap) | gen_img (SLOC/time/heap) |
+|---|---|---|---|---|---|---|
+| v0.2.1 | 2025-10-14 | — / — | — / — / — | — / — / — | — / — / — | — / — / — |
+| v0.3.0 | 2025-10-21 | — / — | — / — / — | — / — / — | — / — / — | — / — / — |
+| v0.5.0 | 2026-02-12 | — / 2050 | — / — / — | — / — / — | — / — / — | — / — / — |
+| v0.6.2 | 2026-02-13 | — / 1994 | — / — / — | — / — / — | — / — / — | — / — / — |
+| v1.0.0 | 2026-02-13 | — / 1994 | — / — / — | — / — / — | — / — / — | — / — / — |
+| v1.1.1 | 2026-03-19 | — / 2597 | — / — / — | — / — / — | — / — / — | — / — / — |
+| v1.2.0 | 2026-04-09 | — / 2775 | — / — / — | — / — / — | — / — / — | — / — / — |
+| v1.3.6 | 2026-04-15 | — / 3812 | 1209 / — / — | — / — / — | — / — / — | 357 / — / — |
+| v1.4.1 | 2026-04-15 | — / 3812 | 1209 / — / — | — / — / — | — / — / — | 357 / — / — |
+| v1.5.0 | 2026-05-03 | — / 3993 | 1386 / — / — | 3 / — / — | — / — / — | 357 / — / — |
+| v1.6.1 | 2026-05-06 | — / 4077 | 1470 / — / — | 3 / — / — | — / — / — | 357 / — / — |
+| v1.7.1 | 2026-05-11 | — / 4170 | 1563 / — / — | 3 / — / — | — / — / — | 357 / — / — |
+| v1.8.6 | 2026-06-02 | — / 4863 | 1577 / — / — | 3 / — / — | — / — / — | 357 / — / — |
+| v1.9.1 | 2026-06-03 | — / 4858 | 1569 / — / — | 3 / — / — | — / — / — | 357 / — / — |
+| v1.10.2 | 2026-06-03 | — / 4216 | 1515 / — / — | 74 / — / — | 141 / — / — | 619 / — / — |
+| v1.11.1 | 2026-06-11 | — / 4673 | 1518 / — / — | 74 / — / — | 141 / — / — | 619 / — / — |
+| v1.12.4 | 2026-06-12 | — / 4255 | 1518 / — / — | 74 / — / — | 141 / — / — | 619 / — / — |
+| v1.13.0 | 2026-06-12 | — / 4447 | 1671 / — / — | 74 / — / — | 141 / — / — | 619 / — / — |
+| v1.14.0 | 2026-06-12 | — / 4423 | 1658 / — / — | 74 / — / — | 141 / — / — | 619 / — / — |
+| v1.15.0 | 2026-06-23 | — / 4411 | 1639 / — / — | 75 / — / — | 141 / — / — | 619 / — / — |
+| v2.0.1 | 2026-06-29 | 125 / 4304 | 1591 / 63.867 µs / 4.1 KB | 38 / — / — | 141 / 119.08 µs / 13.7 KB | 613 / 564.04 ms / 10182.1 KB |
+| v2.1.0 | 2026-06-29 | 128 / 4305 | 1592 / 67.609 µs / 5.3 KB | 38 / — / — | 141 / 122.23 µs / 15.3 KB | 613 / 556.53 ms / 10183.2 KB |
+| v2.2.0 | 2026-06-29 | 127 / 4906 | 1769 / 78.509 µs / 5.3 KB | 434 / — / — | 141 / 135.88 µs / 17.0 KB | 613 / 552.54 ms / 10184.7 KB |
+| v2.3.0 | 2026-06-30 | 120 / 5914 | 1774 / — / — | 434 / — / — | 141 / — / — | 1543 / — / — |
+| v2.4.0 | 2026-07-01 | 129 / 5962 | 1774 / — / — | 434 / — / — | 141 / — / — | 1566 / — / — |
+| v2.5.2 | 2026-07-02 | 133 / 6023 | 1858 / 89.844 µs / 5.6 KB | 434 / — / — | 141 / 151.60 µs / 20.5 KB | 1540 / — / — |
+| v2.6.1 | 2026-07-02 | 129 / 6055 | 1890 / 100.38 µs / 5.6 KB | 434 / — / — | 141 / 163.11 µs / 20.5 KB | 1540 / — / — |
+| v2.7.5 | 2026-07-07 | 57 / 6262 | 2040 / 93.822 µs / 5.6 KB | 581 / — / — | 136 / 162.74 µs / 21.5 KB | 1533 / — / — |
+| v2.8.2 | 2026-07-08 | 56 / 6255 | 2040 / 100.10 µs / 5.6 KB | 584 / — / — | 344 / 169.44 µs / 22.8 KB | 1610 / — / — |
+| v2.9.0 | 2026-07-08 | 56 / 6396 | 2059 / 94.228 µs / 5.6 KB | 672 / — / — | 344 / 162.25 µs / 22.9 KB | 1644 / — / — |
+| v2.10.0 | 2026-07-08 | 60 / 6443 | 2059 / 91.582 µs / 5.6 KB | 672 / — / — | 344 / 160.65 µs / 22.9 KB | 1691 / — / — |
+| v2.11.0 | 2026-07-08 | 58 / 6577 | 2059 / 94.074 µs / 5.6 KB | 672 / — / — | 397 / 161.84 µs / 22.9 KB | 1752 / — / — |
+| v2.12.0 | 2026-07-08 | 56 / 6578 | 2059 / 205.41 µs / 16.6 KB | 672 / — / — | 397 / 292.49 µs / 43.3 KB | 1768 / 1.0525 s / 10188.2 KB |
+| v2.12.1 | 2026-07-08 | 57 / 6578 | 2059 / 207.04 µs / 16.6 KB | 672 / — / — | 397 / 297.16 µs / 43.3 KB | 1768 / 1.0702 s / 10188.2 KB |
+| v2.12.2 | 2026-07-08 | 52 / 6578 | 2059 / 197.12 µs / 16.5 KB | 672 / — / — | 397 / 291.93 µs / 44.3 KB | 1768 / 1.1349 s / 10197.5 KB |
+| v2.13.0 | 2026-07-08 | 43 / 6578 | 2059 / 184.32 µs / 16.5 KB | 672 / — / — | 397 / 252.68 µs / 44.3 KB | 1768 / 944.89 ms / 10197.5 KB |
+| v2.14.0 | 2026-07-08 | 57 / 6578 | 2059 / 215.98 µs / 16.5 KB | 672 / — / — | 397 / 311.79 µs / 44.3 KB | 1768 / 1.2333 s / 10197.5 KB |
+| v2.15.11 | 2026-07-13 | 58 / 6540 | 2059 / 146.88 µs / 11.3 KB | 672 / — / — | 397 / 211.25 µs / 33.2 KB | 1843 / 621.90 ms / 10142.3 KB |

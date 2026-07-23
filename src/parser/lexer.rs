@@ -28,93 +28,58 @@ pub type Input<'i> = LocatingSlice<&'i str>;
 // ============================================================================
 
 /// Reserved keyword constants shared across Fiducia parsers.
+#[allow(missing_docs)] // self-evident string literals; per-item docs would be pure noise
 pub mod keyword {
     // Security labels
-    /// `High` security label.
     pub const HIGH: &str = "High";
-    /// `Low` security label.
     pub const LOW: &str = "Low";
 
     // .fis keywords
-    /// Memory region declaration keyword.
     pub const MEMORY_REGION: &str = "MemoryRegion";
-    /// Protection domain declaration keyword.
     pub const PROTECTION_DOMAIN: &str = "ProtectionDomain";
-    /// System composition keyword.
     pub const SYSTEM: &str = "System";
-    /// Channel declaration keyword.
     pub const CHAN: &str = "Chan";
 
     // Channel labels
-    /// Synchronous channel modifier.
     pub const SYNC: &str = "Sync";
-    /// Asynchronous channel modifier.
     pub const ASYNC: &str = "Async";
-    /// the via keyword for async channels buffers
     pub const VIA: &str = "via";
 
     // .fi keywords
-    /// Import declaration keyword.
     pub const IMPORT: &str = "import";
-    /// Import alias keyword.
     pub const AS: &str = "as";
-    /// Mapping declaration keyword.
     pub const MAPPING: &str = "Mapping";
-    /// IRQ keyword.
     pub const IRQ: &str = "irq";
-    /// Struct type declaration keyword (`.fis`).
     pub const STRUCT: &str = "struct";
-    /// Constant declaration keyword (`.fis`).
     pub const CONST: &str = "const";
-    /// Flat event declaration keyword (`evt name: body`).
     pub const EVT: &str = "evt";
-    /// Flat process definition keyword (`proc Name() { body }`).
     pub const PROC: &str = "proc";
-    /// Skip (deadlock-free termination) keyword.
     pub const SKIP: &str = "Skip";
-    /// Divergence (self loop) keyword, replacing `Omega` (Ω) from `CoreFi` paper.
     pub const DIV: &str = "Div";
-    /// Otherwise guard keyword.
     pub const DEFAULT: &str = "default";
 
     // Boolean literals
-    /// Boolean type keyword.
     pub const BOOL: &str = "bool";
-    /// Boolean `true` literal.
     pub const TRUE: &str = "true";
-    /// Boolean `false` literal.
     pub const FALSE: &str = "false";
 
     // Integer type keywords
-    /// Arbitrary-precision unsigned integer type.
     pub const UINT: &str = "uint";
-    /// 8-bit unsigned integer type.
     pub const UINT8: &str = "uint8";
-    /// 16-bit unsigned integer type.
     pub const UINT16: &str = "uint16";
-    /// 32-bit unsigned integer type.
     pub const UINT32: &str = "uint32";
-    /// 64-bit unsigned integer type.
     pub const UINT64: &str = "uint64";
-    /// Arbitrary-precision signed integer type.
     pub const INT: &str = "int";
-    /// 8-bit signed integer type.
     pub const INT8: &str = "int8";
-    /// 16-bit signed integer type.
     pub const INT16: &str = "int16";
-    /// 32-bit signed integer type.
     pub const INT32: &str = "int32";
-    /// 64-bit signed integer type.
     pub const INT64: &str = "int64";
 
     // Pointer types (removed — Fiducia has no pointer types)
-    /// Void type keyword.
     pub const VOID: &str = "void";
 
     // Scalar types
-    /// Byte type keyword.
     pub const BYTE: &str = "byte";
-    /// Address type keyword (platform-width virtual/physical address).
     pub const ADDRESS: &str = "Address";
 }
 
@@ -123,81 +88,47 @@ pub mod keyword {
 // ============================================================================
 
 /// Operator and punctuation symbol constants.
+#[allow(missing_docs)] // self-evident string literals; per-item docs would be pure noise
 pub mod symbol {
     // Pointers and References
-    /// Struct field access: `.`
     pub const STRUCT_FIELD_ACCESS: &str = ".";
-    /// Address-of operator: `&`
     pub const ADDRESS_OF: &str = "&";
-    /// Dereference operator: `*`
     pub const DEREFERENCE: &str = "*";
 
     // Process Algebra Operators
-    /// Unidirectional channel: `-->`
     pub const CHANNEL_UNI: &str = "-->";
-    /// Bidirectional channel: `<->`
     pub const CHANNEL_BI: &str = "<->";
-    /// Event prefix: `->`
     pub const EVENT_PREFIX: &str = "->";
-    /// Interleave (parallel) operator: `|||`
     pub const INTERLEAVE: &str = "|||";
-    /// Parallel composition: `||`
     pub const PARALLEL: &str = "||";
-    /// Sequential composition: `;`. Used as a separator between
-    /// process expressions inside a body. The bare literal `;` is
-    /// reserved for terminating a process declaration; reference this
-    /// constant via `symbol::SEQUENTIAL` so the two roles read
-    /// distinctly at call sites.
     pub const SEQUENTIAL: &str = ";";
-    /// External choice: `[ ]`
     pub const CHOICE: &str = "[ ]";
-    /// Channel send: `!`
     pub const SEND: &str = "!";
-    /// Channel receive: `?`
     pub const RECEIVE: &str = "?";
 
     // Arithmetic Operators
-    /// Addition: `+`
     pub const PLUS: &str = "+";
-    /// Subtraction: `-`
     pub const MINUS: &str = "-";
-    /// Multiplication: `*`
     pub const MULTIPLY: &str = "*";
-    /// Division: `/`
     pub const DIVIDE: &str = "/";
-    /// Modulo: `%`
     pub const MODULO: &str = "%";
 
     // Logical Operators
-    /// Equality: `==`
     pub const EQUAL: &str = "==";
-    /// Inequality: `!=`
     pub const NOT_EQUAL: &str = "!=";
-    /// Less than: `<`
     pub const LESS_THAN: &str = "<";
-    /// Less than or equal: `<=`
     pub const LESS_EQUAL: &str = "<=";
-    /// Greater than: `>`
     pub const GREATER_THAN: &str = ">";
-    /// Greater than or equal: `>=`
     pub const GREATER_EQUAL: &str = ">=";
-    /// Logical AND: `&&`
     pub const LOGICAL_AND: &str = "&&";
-    /// Logical OR: `||`
     pub const LOGICAL_OR: &str = "||";
-    /// Logical NOT: `!`
     pub const LOGICAL_NOT: &str = "!";
 
     // Bitwise Operators
-    /// Bitwise AND: `&`
     pub const BITWISE_AND: &str = "&";
-    /// Bitwise OR: `|`
     pub const BITWISE_OR: &str = "|";
-    /// Bitwise XOR: `^`
     pub const BITWISE_XOR: &str = "^";
-    /// Left shift: `<<`
     pub const LEFT_SHIFT: &str = "<<";
-    /// Right shift: `>>`
     pub const RIGHT_SHIFT: &str = ">>";
 }
 

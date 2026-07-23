@@ -19,9 +19,8 @@ use winnow::token::{literal, one_of, take_till, take_until, take_while};
 pub type PResult<T> = ModalResult<T, ContextError>;
 
 /// Parser input type: a `&str` that tracks its own byte offset
-/// (`winnow::stream::Location`), so spans and error positions come from
-/// winnow's own `Parser::span()`/`with_span()` instead of a hand-threaded
-/// second `full_input` reference.
+/// (`winnow::stream::Location`), enabling `Parser::span()`/`with_span()`
+/// and `current_token_start()` for span and error-position tracking.
 pub type Input<'i> = LocatingSlice<&'i str>;
 
 // ============================================================================

@@ -10,7 +10,7 @@ use super::expr::{CExpr, Expr};
 use super::types::Type;
 
 /// A statement in the Fiducia language.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub enum Statement {
     /// Global variable declaration.
     /// Syntax: `varname: Type (= expr);`
@@ -52,7 +52,7 @@ pub struct VarDecl {
 }
 
 /// Assignment AST node.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Assign {
     /// The target variable's name.
     pub var_name: String,

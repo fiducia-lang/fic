@@ -61,7 +61,7 @@ pub struct StructDecl {
 /// `NAME` uses `SCREAMING_SNAKE_CASE` by convention. The value is folded
 /// at compile time; it may reference previously declared constants and
 /// `sizeof` of declared types.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ConstDecl {
     /// Constant name.
     pub name: String,
@@ -74,7 +74,7 @@ pub struct ConstDecl {
 }
 
 /// A data-layer item — dispatch type for the `.fis` top-level parser.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub enum DataDecl {
     /// `struct Name { ... }`
     Struct(StructDecl),

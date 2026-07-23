@@ -338,7 +338,7 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{Expr, PrimitiveType, Type};
+    use crate::ast::{ExprKind, PrimitiveType, Type};
     use winnow::stream::LocatingSlice;
 
     // --- MemoryRegion ---
@@ -691,7 +691,7 @@ mod tests {
             panic!("expected const")
         };
         assert_eq!(c.name, "RING_BYTES");
-        assert!(matches!(c.value, Expr::Binary { .. }));
+        assert!(matches!(c.value.kind, ExprKind::Binary { .. }));
     }
 
     #[test]

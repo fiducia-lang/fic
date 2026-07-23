@@ -58,7 +58,7 @@ pub struct BindAnnotation {
 }
 
 /// A named process declaration: `@bind(...)?  proc Name(params) { body }`.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ProcessDecl {
     /// Process name (`UpperCamelCase` by convention).
     pub name: String,
@@ -76,7 +76,7 @@ pub struct ProcessDecl {
 }
 
 /// A process expression.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub enum Process {
     /// Successful termination.
     Skip,

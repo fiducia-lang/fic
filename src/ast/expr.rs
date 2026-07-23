@@ -162,16 +162,8 @@ pub struct Expr {
     pub span: Range<usize>,
 }
 
-/// Equality ignores `span` — two expressions with the same shape are the
-/// same expression regardless of where they appear in source.
-impl PartialEq for Expr {
-    fn eq(&self, other: &Self) -> bool {
-        self.kind == other.kind
-    }
-}
-
 /// The variant and payload of an [`Expr`].
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub enum ExprKind {
     /// A literal value.
     Lit(Lit),
@@ -215,7 +207,7 @@ pub enum ExprKind {
 /// All callables are functions defined in imported C/Rust files, so the
 /// alias is required — there are no local callables. Arguments are
 /// parsed as comma-separated expressions.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct CExpr {
     /// Module/import alias prefix (the `as` name from an `import` declaration).
     pub alias: String,

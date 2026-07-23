@@ -23,7 +23,7 @@ use super::statement::Statement;
 use super::types::Type;
 
 /// An event at a process-prefix use site.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub enum Event {
     /// Computation-event reference: `name` or `name.x.y`. The full
     /// declaration ([`EvtDecl`]) lives in an `Events:` section and is
@@ -54,7 +54,7 @@ pub enum Event {
 }
 
 /// Direction of a [`Event::CMEvent`].
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub enum CommKind {
     /// `c?x` — receive, binding the value to `x`.
     Recv {
@@ -107,7 +107,7 @@ pub enum IrqKind {
 ///     local_buf = eth.alloc(size);
 ///     counter = counter + 1;
 /// ```
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub struct EvtDecl {
     /// Event name (`snake_case`, lowercase by convention).
     pub name: String,

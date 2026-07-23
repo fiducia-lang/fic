@@ -603,7 +603,7 @@ mod tests {
                 _,
             ) => {
                 assert_eq!(channel, "o2d");
-                assert_eq!(expr.kind, ExprKind::Var("pkt".to_string()));
+                assert!(matches!(expr.kind, ExprKind::Var(ref n) if n == "pkt"));
             }
             other => panic!("expected channel-send prefix, got {other:?}"),
         }

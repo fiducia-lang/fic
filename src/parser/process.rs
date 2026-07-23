@@ -424,7 +424,7 @@ fn atom(input: &mut Input<'_>) -> PResult<Process> {
     alt((
         delimited(('(', ws), process, (ws, ')')),
         reserved(keyword::SKIP).value(Process::Skip),
-        reserved(keyword::DIV).value(Process::Div),
+        reserved(keyword::DIVERT).value(Process::Div),
         ref_proc,
     ))
     .parse_next(input)

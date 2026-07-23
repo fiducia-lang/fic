@@ -91,7 +91,7 @@ const GENERAL_KEYWORDS: &[&str] = &[
     keyword::EVT,
     keyword::PROC,
     keyword::SKIP,
-    keyword::DIV,
+    keyword::DIVERT,
     keyword::DEFAULT,
     keyword::TRUE,
     keyword::FALSE,

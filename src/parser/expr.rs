@@ -42,7 +42,7 @@
 //! | 12    | primary atoms          |
 
 use winnow::combinator::{
-    alt, cut_err, delimited, fail, not, peek, preceded, separated, seq, terminated,
+    alt, cut_err, delimited, fail, not, opt, peek, preceded, separated, seq, terminated,
 };
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
@@ -248,7 +248,9 @@ fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr
             let _ = ws.parse_next(input);
 
             // Postfix field access: `expr.field` — tighter than any binary op.
-            if peek(('.', ws, identifier)).parse_next(input).is_ok() {
+            if let Some((field, field_span)) =
+                opt(preceded(('.', ws), identifier).with_span()).parse_next(input)?
+            {
                 if !is_fieldable(&lhs.node) {
                     return cut_err(fail::<_, Spanned<Expr>, _>)
                         .context(StrContext::Label("field access"))
@@ -257,9 +259,6 @@ fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr
                         )))
                         .parse_next(input);
                 }
-                let (field, field_span) = preceded(('.', ws), identifier)
-                    .with_span()
-                    .parse_next(input)?;
                 let start = lhs.span.start;
                 lhs = Spanned {
                     node: Expr::Field {
@@ -271,16 +270,13 @@ fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr
                 continue;
             }
 
-            // Binary operator — check precedence.
-            let Ok(op) = binary_op.parse_next(input) else {
+            // Binary operator — must also clear this call's precedence floor.
+            let Some(op) =
+                opt(binary_op.verify(|op: &BinaryOp| op.prec() >= min_prec)).parse_next(input)?
+            else {
                 *input = pre_ws;
                 break;
             };
-
-            if op.prec() < min_prec {
-                *input = pre_ws;
-                break;
-            }
 
             let _ = ws.parse_next(input);
             let rhs = pratt(op.prec() + 1).parse_next(input)?;

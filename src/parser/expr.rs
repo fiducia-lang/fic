@@ -45,7 +45,6 @@ use winnow::combinator::{
     alt, cut_err, delimited, fail, not, peek, preceded, separated, seq, terminated,
 };
 use winnow::error::{StrContext, StrContextValue};
-use winnow::stream::Location;
 use winnow::Parser;
 
 use winnow::ascii::dec_uint;
@@ -240,10 +239,6 @@ fn field_base_error_msg(e: &Expr) -> &'static str {
 ///
 /// Parses a primary, then greedily consumes binary operators whose
 /// precedence is at least `min_prec`, recursing for the right-hand side.
-///
-/// The field identifier in postfix `.field` access is a raw token, not
-/// itself a `Spanned` sub-result, so its end offset needs one manual read
-/// (`new_end` below); `lhs`/`rhs` elsewhere already carry their own spans.
 fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr>> + 'i {
     move |input: &mut Input<'i>| {
         let mut lhs = primary.parse_next(input)?;
@@ -262,15 +257,16 @@ fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr
                         )))
                         .parse_next(input);
                 }
-                let field = preceded(('.', ws), identifier).parse_next(input)?;
-                let new_end = input.current_token_start();
+                let (field, field_span) = preceded(('.', ws), identifier)
+                    .with_span()
+                    .parse_next(input)?;
                 let start = lhs.span.start;
                 lhs = Spanned {
                     node: Expr::Field {
                         expr: Box::new(lhs),
                         field: field.to_string(),
                     },
-                    span: start..new_end,
+                    span: start..field_span.end,
                 };
                 continue;
             }
@@ -321,7 +317,7 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Expr> {
 mod tests {
     use super::*;
     use crate::ast::{PrimitiveType, Type};
-    use winnow::stream::LocatingSlice;
+    use winnow::stream::{LocatingSlice, Location};
 
     #[test]
     fn test_grouping_parens() {

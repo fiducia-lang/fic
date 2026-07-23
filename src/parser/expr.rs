@@ -363,63 +363,69 @@ mod tests {
 
     #[test]
     fn test_int_literal_decimal() {
-        assert_eq!(parse_expr("42").kind, ExprKind::Lit(Lit::Int(42)));
+        assert!(matches!(parse_expr("42").kind, ExprKind::Lit(Lit::Int(42))));
     }
 
     #[test]
     fn test_int_literal_zero() {
-        assert_eq!(parse_expr("0").kind, ExprKind::Lit(Lit::Int(0)));
+        assert!(matches!(parse_expr("0").kind, ExprKind::Lit(Lit::Int(0))));
     }
 
     #[test]
     fn test_hex_literal() {
-        assert_eq!(parse_expr("0xFF").kind, ExprKind::Lit(Lit::Hex(255)));
+        assert!(matches!(
+            parse_expr("0xFF").kind,
+            ExprKind::Lit(Lit::Hex(255))
+        ));
     }
 
     #[test]
     fn test_hex_literal_with_underscores() {
-        assert_eq!(
+        assert!(matches!(
             parse_expr("0x3_000_000").kind,
             ExprKind::Lit(Lit::Hex(0x3_000_000))
-        );
+        ));
     }
 
     #[test]
     fn test_bool_literal_true() {
-        assert_eq!(parse_expr("true").kind, ExprKind::Lit(Lit::Bool(true)));
+        assert!(matches!(
+            parse_expr("true").kind,
+            ExprKind::Lit(Lit::Bool(true))
+        ));
     }
 
     #[test]
     fn test_bool_literal_false() {
-        assert_eq!(parse_expr("false").kind, ExprKind::Lit(Lit::Bool(false)));
+        assert!(matches!(
+            parse_expr("false").kind,
+            ExprKind::Lit(Lit::Bool(false))
+        ));
     }
 
     // --- Variable ---
 
     #[test]
     fn test_var() {
-        assert_eq!(
-            parse_expr("my_var").kind,
-            ExprKind::Var("my_var".to_string())
-        );
+        assert!(matches!(parse_expr("my_var").kind, ExprKind::Var(ref n) if n == "my_var"));
     }
 
     // --- sizeof ---
 
     #[test]
     fn test_sizeof_int() {
-        assert_eq!(
+        assert!(matches!(
             parse_expr("sizeof(int)").kind,
             ExprKind::Sizeof(Type::Primitive(PrimitiveType::Int))
-        );
+        ));
     }
 
     #[test]
     fn test_sizeof_uint32() {
-        assert_eq!(
+        assert!(matches!(
             parse_expr("sizeof(uint32)").kind,
             ExprKind::Sizeof(Type::Primitive(PrimitiveType::UInt32))
-        );
+        ));
     }
 
     // --- Unary ---
@@ -471,8 +477,8 @@ mod tests {
                 lhs,
                 rhs,
             } => {
-                assert_eq!(lhs.kind, ExprKind::Var("a".to_string()));
-                assert_eq!(rhs.kind, ExprKind::Lit(Lit::Int(1)));
+                assert!(matches!(lhs.kind, ExprKind::Var(ref n) if n == "a"));
+                assert!(matches!(rhs.kind, ExprKind::Lit(Lit::Int(1))));
             }
             other => panic!("expected Add, got {other:?}"),
         }
@@ -514,7 +520,7 @@ mod tests {
                 lhs,
                 rhs,
             } => {
-                assert_eq!(lhs.kind, ExprKind::Var("a".to_string()));
+                assert!(matches!(lhs.kind, ExprKind::Var(ref n) if n == "a"));
                 assert!(matches!(
                     rhs.kind,
                     ExprKind::Binary {
@@ -544,7 +550,7 @@ mod tests {
                         ..
                     }
                 ));
-                assert_eq!(rhs.kind, ExprKind::Var("c".to_string()));
+                assert!(matches!(rhs.kind, ExprKind::Var(ref n) if n == "c"));
             }
             other => panic!("expected Add at root, got {other:?}"),
         }
@@ -667,7 +673,7 @@ mod tests {
         match e.kind {
             ExprKind::Call(c) => {
                 assert_eq!(c.fn_name, "isforward");
-                assert_eq!(c.args[0].kind, ExprKind::Var("pkt".to_string()));
+                assert!(matches!(c.args[0].kind, ExprKind::Var(ref n) if n == "pkt"));
             }
             other => panic!("expected ExprKind::Call, got {other:?}"),
         }
@@ -703,7 +709,7 @@ mod tests {
         let cexpr = call_expr(&mut remaining).unwrap();
         assert_eq!(cexpr.alias, "eth");
         assert_eq!(cexpr.fn_name, "handle_irq");
-        assert_eq!(cexpr.args[0].kind, ExprKind::Var("eth".to_string()));
+        assert!(matches!(cexpr.args[0].kind, ExprKind::Var(ref n) if n == "eth"));
     }
 
     #[test]
@@ -730,7 +736,7 @@ mod tests {
     fn test_parse_dispatches_var() {
         let mut remaining = LocatingSlice::new("my_var");
         let expr = parse(&mut remaining).unwrap();
-        assert_eq!(expr.kind, ExprKind::Var("my_var".to_string()));
+        assert!(matches!(expr.kind, ExprKind::Var(ref n) if n == "my_var"));
     }
 
     #[test]
@@ -765,7 +771,7 @@ mod tests {
         match e.kind {
             ExprKind::Field { expr, field } => {
                 assert_eq!(field, "vaddr");
-                assert_eq!(expr.kind, ExprKind::Var("ring_buf".to_string()));
+                assert!(matches!(expr.kind, ExprKind::Var(ref n) if n == "ring_buf"));
             }
             other => panic!("expected Field, got {other:?}"),
         }
@@ -818,7 +824,7 @@ mod tests {
                 match expr.kind {
                     ExprKind::Field { expr, field } => {
                         assert_eq!(field, "b");
-                        assert_eq!(expr.kind, ExprKind::Var("a".to_string()));
+                        assert!(matches!(expr.kind, ExprKind::Var(ref n) if n == "a"));
                     }
                     other => panic!("expected inner Field, got {other:?}"),
                 }

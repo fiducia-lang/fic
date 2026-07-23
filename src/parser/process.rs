@@ -346,14 +346,10 @@ fn is_valid_choice_branch(p: &Process) -> bool {
 
 /// Is `e` structurally capable of being boolean-valued?
 ///
-/// Guards must evaluate to `bool` (`CoreFi`'s `[b : B]`). The final
-/// authority is the type checker (#107/#117) — a bare `[flag]` needs the
-/// type environment, and a call's return type needs #116 — but an `Expr`
-/// whose **top node** is arithmetic/bitwise (`a + b`, `x << 2`), an
-/// integer literal, or `sizeof` can never be boolean, so those are
-/// rejected at parse time with a precise span. Arithmetic *inside* a
-/// comparison (`[a + b == c]`) is of course fine — only the top node is
-/// judged here.
+/// Full authority is the type checker (#107/#116/#117) — this only
+/// rejects shapes that can never be boolean regardless of type info
+/// (arithmetic/bitwise, integer literals, `sizeof`) at the **top node**;
+/// arithmetic nested inside a comparison (`[a + b == c]`) is unaffected.
 fn is_boolean_shaped(e: &Expr) -> bool {
     use crate::ast::{BinaryOp, Lit, UnaryOp};
     match &e.kind {

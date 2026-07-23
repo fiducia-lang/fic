@@ -49,7 +49,7 @@ use winnow::Parser;
 
 use winnow::ascii::dec_uint;
 
-use crate::ast::{BinaryOp, CExpr, Expr, Lit, Spanned, UnaryOp};
+use crate::ast::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
 use crate::parser::lexer::{bool_literal, hex, identifier, reserved, ws, Input};
 use crate::parser::types::parse as parse_type;
 use crate::parser::PResult;
@@ -73,10 +73,10 @@ pub fn call_expr(input: &mut Input<'_>) -> PResult<CExpr> {
 }
 
 /// Parse a `sizeof(T)` expression.
-fn sizeof_expr(input: &mut Input<'_>) -> PResult<Expr> {
+fn sizeof_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
     preceded(
         (reserved("sizeof"), ws, '(', ws),
-        terminated(parse_type.map(Expr::Sizeof), (ws, ')')),
+        terminated(parse_type.map(ExprKind::Sizeof), (ws, ')')),
     )
     .parse_next(input)
 }
@@ -105,13 +105,13 @@ fn sizeof_expr(input: &mut Input<'_>) -> PResult<Expr> {
 /// Range checking against a declared type (e.g. `const X: int8 = -128`)
 /// happens after folding, in `pass/data.rs`, where the declared width is
 /// known.
-fn literal(input: &mut Input<'_>) -> PResult<Expr> {
+fn literal(input: &mut Input<'_>) -> PResult<ExprKind> {
     alt((
-        hex.map(|v| Expr::Lit(Lit::Hex(v))),
+        hex.map(|v| ExprKind::Lit(Lit::Hex(v))),
         dec_uint::<_, u64, _>
             .try_map(i64::try_from)
-            .map(|v| Expr::Lit(Lit::Int(v))),
-        bool_literal.map(|b| Expr::Lit(Lit::Bool(b))),
+            .map(|v| ExprKind::Lit(Lit::Int(v))),
+        bool_literal.map(|b| ExprKind::Lit(Lit::Bool(b))),
     ))
     .parse_next(input)
 }
@@ -126,22 +126,22 @@ fn literal(input: &mut Input<'_>) -> PResult<Expr> {
 /// the inner expression — no AST node. Needed wherever C precedence
 /// works against the intent, e.g. the bitmask-test idiom
 /// `(eir & (1 << 25)) != 0` (`&` binds looser than `!=`).
-fn primary(input: &mut Input<'_>) -> PResult<Spanned<Expr>> {
+fn primary(input: &mut Input<'_>) -> PResult<Expr> {
     alt((
-        delimited(('(', ws), pratt(0), (ws, ')')).map(|s| s.node),
+        delimited(('(', ws), pratt(0), (ws, ')')).map(|e| e.kind),
         sizeof_expr,
-        call_expr.map(Expr::Call),
+        call_expr.map(ExprKind::Call),
         unary_expr,
         literal,
-        identifier.map(|s| Expr::Var(s.to_string())),
+        identifier.map(|s| ExprKind::Var(s.to_string())),
     ))
     .with_span()
-    .map(|(node, span)| Spanned { node, span })
+    .map(|(kind, span)| Expr { kind, span })
     .parse_next(input)
 }
 
 /// Parse a unary expression: (`-` | `!` | `~`) primary.
-fn unary_expr(input: &mut Input<'_>) -> PResult<Expr> {
+fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
     (
         alt((
             '-'.value(UnaryOp::Neg),
@@ -151,13 +151,9 @@ fn unary_expr(input: &mut Input<'_>) -> PResult<Expr> {
         ws,
         primary,
     )
-        .with_span()
-        .map(|((op, (), operand), span)| Expr::Unary {
+        .map(|(op, (), operand)| ExprKind::Unary {
             op,
-            operand: Box::new(Spanned {
-                node: operand.node,
-                span,
-            }),
+            operand: Box::new(operand),
         })
         .parse_next(input)
 }
@@ -209,27 +205,30 @@ fn binary_op(input: &mut Input<'_>) -> PResult<BinaryOp> {
 /// checked here at parse time — mirroring `is_boolean_shaped` in
 /// `src/parser/process.rs`, which rejects `Lit`/`Sizeof` top-nodes for
 /// guards the same way.
-fn is_fieldable(e: &Expr) -> bool {
-    matches!(e, Expr::Var(_) | Expr::Call(_) | Expr::Field { .. })
+fn is_fieldable(e: &ExprKind) -> bool {
+    matches!(
+        e,
+        ExprKind::Var(_) | ExprKind::Call(_) | ExprKind::Field { .. }
+    )
 }
 
 /// Static diagnostic text for a `.field` applied to a non-fieldable base.
 ///
 /// `StrContextValue::Description` only accepts `&'static str`, so the
 /// message is chosen by shape rather than built dynamically.
-fn field_base_error_msg(e: &Expr) -> &'static str {
+fn field_base_error_msg(e: &ExprKind) -> &'static str {
     match e {
-        Expr::Lit(_) => "field access requires a variable or call on the left, found a literal",
-        Expr::Sizeof(_) => {
+        ExprKind::Lit(_) => "field access requires a variable or call on the left, found a literal",
+        ExprKind::Sizeof(_) => {
             "field access requires a variable or call on the left, found `sizeof(...)`"
         }
-        Expr::Unary { .. } => {
+        ExprKind::Unary { .. } => {
             "field access requires a variable or call on the left, found a unary expression"
         }
-        Expr::Binary { .. } => {
+        ExprKind::Binary { .. } => {
             "field access requires a variable or call on the left, found a binary expression"
         }
-        Expr::Var(_) | Expr::Call(_) | Expr::Field { .. } => {
+        ExprKind::Var(_) | ExprKind::Call(_) | ExprKind::Field { .. } => {
             unreachable!("is_fieldable bases never reach field_base_error_msg")
         }
     }
@@ -239,7 +238,7 @@ fn field_base_error_msg(e: &Expr) -> &'static str {
 ///
 /// Parses a primary, then greedily consumes binary operators whose
 /// precedence is at least `min_prec`, recursing for the right-hand side.
-fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr>> + 'i {
+fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Expr> + 'i {
     move |input: &mut Input<'i>| {
         let mut lhs = primary.parse_next(input)?;
 
@@ -251,17 +250,17 @@ fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr
             if let Some((field, field_span)) =
                 opt(preceded(('.', ws), identifier).with_span()).parse_next(input)?
             {
-                if !is_fieldable(&lhs.node) {
-                    return cut_err(fail::<_, Spanned<Expr>, _>)
+                if !is_fieldable(&lhs.kind) {
+                    return cut_err(fail::<_, Expr, _>)
                         .context(StrContext::Label("field access"))
                         .context(StrContext::Expected(StrContextValue::Description(
-                            field_base_error_msg(&lhs.node),
+                            field_base_error_msg(&lhs.kind),
                         )))
                         .parse_next(input);
                 }
                 let start = lhs.span.start;
-                lhs = Spanned {
-                    node: Expr::Field {
+                lhs = Expr {
+                    kind: ExprKind::Field {
                         expr: Box::new(lhs),
                         field: field.to_string(),
                     },
@@ -282,8 +281,8 @@ fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr
             let rhs = pratt(op.prec() + 1).parse_next(input)?;
 
             let span = lhs.span.start..rhs.span.end;
-            lhs = Spanned {
-                node: Expr::Binary {
+            lhs = Expr {
+                kind: ExprKind::Binary {
                     op,
                     lhs: Box::new(lhs),
                     rhs: Box::new(rhs),
@@ -298,11 +297,10 @@ fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Spanned<Expr
 
 /// Parse a full expression.
 ///
-/// Entry point for the Fiducia expression language. Returns an `Expr`
-/// node (without an outer `Spanned` wrapper — callers that need spans
-/// should record byte offsets around this call).
+/// Entry point for the Fiducia expression language. The returned `Expr`
+/// carries its own span, as does every nested sub-expression.
 pub fn parse(input: &mut Input<'_>) -> PResult<Expr> {
-    pratt(0).parse_next(input).map(|s| s.node)
+    pratt(0).parse_next(input)
 }
 
 // ============================================================================
@@ -319,17 +317,17 @@ mod tests {
     fn test_grouping_parens() {
         // Parens override precedence and add no AST node.
         let e = parse_expr("(a + b) * c");
-        let Expr::Binary {
+        let ExprKind::Binary {
             op: BinaryOp::Mul,
             lhs,
             ..
-        } = e
+        } = e.kind
         else {
             panic!("expected Mul at top")
         };
         assert!(matches!(
-            lhs.node,
-            Expr::Binary {
+            lhs.kind,
+            ExprKind::Binary {
                 op: BinaryOp::Add,
                 ..
             }
@@ -338,8 +336,8 @@ mod tests {
         // The C-precedence bitmask idiom is now writable.
         let e = parse_expr("(eir & (1 << 25)) != 0");
         assert!(matches!(
-            e,
-            Expr::Binary {
+            e.kind,
+            ExprKind::Binary {
                 op: BinaryOp::Ne,
                 ..
             }
@@ -347,7 +345,7 @@ mod tests {
 
         // Nested + redundant parens collapse to the inner expression.
         let e = parse_expr("((x))");
-        assert!(matches!(e, Expr::Var(ref n) if n == "x"));
+        assert!(matches!(e.kind, ExprKind::Var(ref n) if n == "x"));
     }
 
     #[test]
@@ -365,39 +363,45 @@ mod tests {
 
     #[test]
     fn test_int_literal_decimal() {
-        assert_eq!(parse_expr("42"), Expr::Lit(Lit::Int(42)));
+        assert_eq!(parse_expr("42").kind, ExprKind::Lit(Lit::Int(42)));
     }
 
     #[test]
     fn test_int_literal_zero() {
-        assert_eq!(parse_expr("0"), Expr::Lit(Lit::Int(0)));
+        assert_eq!(parse_expr("0").kind, ExprKind::Lit(Lit::Int(0)));
     }
 
     #[test]
     fn test_hex_literal() {
-        assert_eq!(parse_expr("0xFF"), Expr::Lit(Lit::Hex(255)));
+        assert_eq!(parse_expr("0xFF").kind, ExprKind::Lit(Lit::Hex(255)));
     }
 
     #[test]
     fn test_hex_literal_with_underscores() {
-        assert_eq!(parse_expr("0x3_000_000"), Expr::Lit(Lit::Hex(0x3_000_000)));
+        assert_eq!(
+            parse_expr("0x3_000_000").kind,
+            ExprKind::Lit(Lit::Hex(0x3_000_000))
+        );
     }
 
     #[test]
     fn test_bool_literal_true() {
-        assert_eq!(parse_expr("true"), Expr::Lit(Lit::Bool(true)));
+        assert_eq!(parse_expr("true").kind, ExprKind::Lit(Lit::Bool(true)));
     }
 
     #[test]
     fn test_bool_literal_false() {
-        assert_eq!(parse_expr("false"), Expr::Lit(Lit::Bool(false)));
+        assert_eq!(parse_expr("false").kind, ExprKind::Lit(Lit::Bool(false)));
     }
 
     // --- Variable ---
 
     #[test]
     fn test_var() {
-        assert_eq!(parse_expr("my_var"), Expr::Var("my_var".to_string()));
+        assert_eq!(
+            parse_expr("my_var").kind,
+            ExprKind::Var("my_var".to_string())
+        );
     }
 
     // --- sizeof ---
@@ -405,16 +409,16 @@ mod tests {
     #[test]
     fn test_sizeof_int() {
         assert_eq!(
-            parse_expr("sizeof(int)"),
-            Expr::Sizeof(Type::Primitive(PrimitiveType::Int))
+            parse_expr("sizeof(int)").kind,
+            ExprKind::Sizeof(Type::Primitive(PrimitiveType::Int))
         );
     }
 
     #[test]
     fn test_sizeof_uint32() {
         assert_eq!(
-            parse_expr("sizeof(uint32)"),
-            Expr::Sizeof(Type::Primitive(PrimitiveType::UInt32))
+            parse_expr("sizeof(uint32)").kind,
+            ExprKind::Sizeof(Type::Primitive(PrimitiveType::UInt32))
         );
     }
 
@@ -424,8 +428,8 @@ mod tests {
     fn test_unary_neg() {
         let e = parse_expr("-x");
         assert!(matches!(
-            e,
-            Expr::Unary {
+            e.kind,
+            ExprKind::Unary {
                 op: UnaryOp::Neg,
                 ..
             }
@@ -436,8 +440,8 @@ mod tests {
     fn test_unary_not() {
         let e = parse_expr("!flag");
         assert!(matches!(
-            e,
-            Expr::Unary {
+            e.kind,
+            ExprKind::Unary {
                 op: UnaryOp::Not,
                 ..
             }
@@ -448,8 +452,8 @@ mod tests {
     fn test_unary_bitnot() {
         let e = parse_expr("~mask");
         assert!(matches!(
-            e,
-            Expr::Unary {
+            e.kind,
+            ExprKind::Unary {
                 op: UnaryOp::BitNot,
                 ..
             }
@@ -461,16 +465,16 @@ mod tests {
     #[test]
     fn test_binary_add() {
         let e = parse_expr("a + 1");
-        match e {
-            Expr::Binary {
+        match e.kind {
+            ExprKind::Binary {
                 op: BinaryOp::Add,
                 lhs,
                 rhs,
             } => {
-                assert_eq!(lhs.node, Expr::Var("a".to_string()));
-                assert_eq!(rhs.node, Expr::Lit(Lit::Int(1)));
+                assert_eq!(lhs.kind, ExprKind::Var("a".to_string()));
+                assert_eq!(rhs.kind, ExprKind::Lit(Lit::Int(1)));
             }
-            _ => panic!("expected Add, got {e:?}"),
+            other => panic!("expected Add, got {other:?}"),
         }
     }
 
@@ -478,8 +482,8 @@ mod tests {
     fn test_binary_sub() {
         let e = parse_expr("x - 2");
         assert!(matches!(
-            e,
-            Expr::Binary {
+            e.kind,
+            ExprKind::Binary {
                 op: BinaryOp::Sub,
                 ..
             }
@@ -490,8 +494,8 @@ mod tests {
     fn test_binary_mul() {
         let e = parse_expr("n * 4");
         assert!(matches!(
-            e,
-            Expr::Binary {
+            e.kind,
+            ExprKind::Binary {
                 op: BinaryOp::Mul,
                 ..
             }
@@ -504,22 +508,22 @@ mod tests {
     fn test_precedence_add_mul() {
         // a + b * c  →  Add(a, Mul(b, c))
         let e = parse_expr("a + b * c");
-        match e {
-            Expr::Binary {
+        match e.kind {
+            ExprKind::Binary {
                 op: BinaryOp::Add,
                 lhs,
                 rhs,
             } => {
-                assert_eq!(lhs.node, Expr::Var("a".to_string()));
+                assert_eq!(lhs.kind, ExprKind::Var("a".to_string()));
                 assert!(matches!(
-                    rhs.node,
-                    Expr::Binary {
+                    rhs.kind,
+                    ExprKind::Binary {
                         op: BinaryOp::Mul,
                         ..
                     }
                 ));
             }
-            _ => panic!("expected Add at root, got {e:?}"),
+            other => panic!("expected Add at root, got {other:?}"),
         }
     }
 
@@ -527,22 +531,22 @@ mod tests {
     fn test_precedence_mul_add() {
         // a * b + c  →  Add(Mul(a, b), c)
         let e = parse_expr("a * b + c");
-        match e {
-            Expr::Binary {
+        match e.kind {
+            ExprKind::Binary {
                 op: BinaryOp::Add,
                 lhs,
                 rhs,
             } => {
                 assert!(matches!(
-                    lhs.node,
-                    Expr::Binary {
+                    lhs.kind,
+                    ExprKind::Binary {
                         op: BinaryOp::Mul,
                         ..
                     }
                 ));
-                assert_eq!(rhs.node, Expr::Var("c".to_string()));
+                assert_eq!(rhs.kind, ExprKind::Var("c".to_string()));
             }
-            _ => panic!("expected Add at root, got {e:?}"),
+            other => panic!("expected Add at root, got {other:?}"),
         }
     }
 
@@ -551,8 +555,8 @@ mod tests {
         // a < b && c > d  →  And(Lt(a,b), Gt(c,d))
         let e = parse_expr("a < b && c > d");
         assert!(matches!(
-            e,
-            Expr::Binary {
+            e.kind,
+            ExprKind::Binary {
                 op: BinaryOp::And,
                 ..
             }
@@ -564,8 +568,8 @@ mod tests {
     #[test]
     fn test_eq() {
         assert!(matches!(
-            parse_expr("x == 0"),
-            Expr::Binary {
+            parse_expr("x == 0").kind,
+            ExprKind::Binary {
                 op: BinaryOp::Eq,
                 ..
             }
@@ -575,8 +579,8 @@ mod tests {
     #[test]
     fn test_lt() {
         assert!(matches!(
-            parse_expr("n < 10"),
-            Expr::Binary {
+            parse_expr("n < 10").kind,
+            ExprKind::Binary {
                 op: BinaryOp::Lt,
                 ..
             }
@@ -586,8 +590,8 @@ mod tests {
     #[test]
     fn test_le() {
         assert!(matches!(
-            parse_expr("n <= 10"),
-            Expr::Binary {
+            parse_expr("n <= 10").kind,
+            ExprKind::Binary {
                 op: BinaryOp::Le,
                 ..
             }
@@ -599,8 +603,8 @@ mod tests {
     #[test]
     fn test_logical_and() {
         assert!(matches!(
-            parse_expr("a && b"),
-            Expr::Binary {
+            parse_expr("a && b").kind,
+            ExprKind::Binary {
                 op: BinaryOp::And,
                 ..
             }
@@ -610,8 +614,8 @@ mod tests {
     #[test]
     fn test_logical_or() {
         assert!(matches!(
-            parse_expr("x || y"),
-            Expr::Binary {
+            parse_expr("x || y").kind,
+            ExprKind::Binary {
                 op: BinaryOp::Or,
                 ..
             }
@@ -623,8 +627,8 @@ mod tests {
     #[test]
     fn test_bitwise_and() {
         assert!(matches!(
-            parse_expr("flags & 0x0F"),
-            Expr::Binary {
+            parse_expr("flags & 0x0F").kind,
+            ExprKind::Binary {
                 op: BinaryOp::BitAnd,
                 ..
             }
@@ -634,8 +638,8 @@ mod tests {
     #[test]
     fn test_shl() {
         assert!(matches!(
-            parse_expr("x << 2"),
-            Expr::Binary {
+            parse_expr("x << 2").kind,
+            ExprKind::Binary {
                 op: BinaryOp::Shl,
                 ..
             }
@@ -647,25 +651,25 @@ mod tests {
     #[test]
     fn test_call_in_expr() {
         let e = parse_expr("eth.has_rx()");
-        match e {
-            Expr::Call(c) => {
+        match e.kind {
+            ExprKind::Call(c) => {
                 assert_eq!(c.alias, "eth");
                 assert_eq!(c.fn_name, "has_rx");
                 assert!(c.args.is_empty());
             }
-            _ => panic!("expected Expr::Call, got {e:?}"),
+            other => panic!("expected ExprKind::Call, got {other:?}"),
         }
     }
 
     #[test]
     fn test_call_with_arg() {
         let e = parse_expr("eth.isforward(pkt)");
-        match e {
-            Expr::Call(c) => {
+        match e.kind {
+            ExprKind::Call(c) => {
                 assert_eq!(c.fn_name, "isforward");
-                assert_eq!(c.args, vec![Expr::Var("pkt".to_string())]);
+                assert_eq!(c.args[0].kind, ExprKind::Var("pkt".to_string()));
             }
-            _ => panic!("expected Expr::Call"),
+            other => panic!("expected ExprKind::Call, got {other:?}"),
         }
     }
 
@@ -699,7 +703,7 @@ mod tests {
         let cexpr = call_expr(&mut remaining).unwrap();
         assert_eq!(cexpr.alias, "eth");
         assert_eq!(cexpr.fn_name, "handle_irq");
-        assert_eq!(cexpr.args, vec![Expr::Var("eth".to_string())]);
+        assert_eq!(cexpr.args[0].kind, ExprKind::Var("eth".to_string()));
     }
 
     #[test]
@@ -726,7 +730,7 @@ mod tests {
     fn test_parse_dispatches_var() {
         let mut remaining = LocatingSlice::new("my_var");
         let expr = parse(&mut remaining).unwrap();
-        assert_eq!(expr, Expr::Var("my_var".to_string()));
+        assert_eq!(expr.kind, ExprKind::Var("my_var".to_string()));
     }
 
     #[test]
@@ -735,21 +739,21 @@ mod tests {
         let src = "base + n * 4";
         let e = parse_expr(src);
         // + at root, * on right
-        match e {
-            Expr::Binary {
+        match e.kind {
+            ExprKind::Binary {
                 op: BinaryOp::Add,
                 rhs,
                 ..
             } => {
                 assert!(matches!(
-                    rhs.node,
-                    Expr::Binary {
+                    rhs.kind,
+                    ExprKind::Binary {
                         op: BinaryOp::Mul,
                         ..
                     }
                 ));
             }
-            _ => panic!("expected Add, got {e:?}"),
+            other => panic!("expected Add, got {other:?}"),
         }
     }
 
@@ -758,12 +762,12 @@ mod tests {
     #[test]
     fn test_field_access() {
         let e = parse_expr("ring_buf.vaddr");
-        match e {
-            Expr::Field { expr, field } => {
+        match e.kind {
+            ExprKind::Field { expr, field } => {
                 assert_eq!(field, "vaddr");
-                assert_eq!(expr.node, Expr::Var("ring_buf".to_string()));
+                assert_eq!(expr.kind, ExprKind::Var("ring_buf".to_string()));
             }
-            _ => panic!("expected Field, got {e:?}"),
+            other => panic!("expected Field, got {other:?}"),
         }
     }
 
@@ -772,8 +776,8 @@ mod tests {
         // ring_buf.vaddr + offset
         let e = parse_expr("ring_buf.vaddr + offset");
         assert!(matches!(
-            e,
-            Expr::Binary {
+            e.kind,
+            ExprKind::Binary {
                 op: BinaryOp::Add,
                 ..
             }
@@ -808,13 +812,13 @@ mod tests {
     fn test_field_access_chain_still_valid() {
         // a.b.c chains: Field(Field(Var("a"), "b"), "c")
         let e = parse_expr("a.b.c");
-        match e {
-            Expr::Field { expr, field } => {
+        match e.kind {
+            ExprKind::Field { expr, field } => {
                 assert_eq!(field, "c");
-                match expr.node {
-                    Expr::Field { expr, field } => {
+                match expr.kind {
+                    ExprKind::Field { expr, field } => {
                         assert_eq!(field, "b");
-                        assert_eq!(expr.node, Expr::Var("a".to_string()));
+                        assert_eq!(expr.kind, ExprKind::Var("a".to_string()));
                     }
                     other => panic!("expected inner Field, got {other:?}"),
                 }
@@ -826,10 +830,10 @@ mod tests {
     #[test]
     fn test_field_access_on_call_still_valid() {
         let e = parse_expr("eth.get_buf().addr");
-        match e {
-            Expr::Field { expr, field } => {
+        match e.kind {
+            ExprKind::Field { expr, field } => {
                 assert_eq!(field, "addr");
-                assert!(matches!(expr.node, Expr::Call(_)));
+                assert!(matches!(expr.kind, ExprKind::Call(_)));
             }
             other => panic!("expected Field, got {other:?}"),
         }

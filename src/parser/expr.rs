@@ -82,29 +82,11 @@ fn sizeof_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
 }
 
 /// Parse a literal: hex (tried first, so `0x...` isn't mis-parsed as `0`),
-/// then unsigned decimal (winnow's `dec_uint`), then bool.
+/// then unsigned decimal, then bool.
 ///
-/// Literals are deliberately unsigned (`dec_uint`, not `dec_int`):
-/// negation is a semantic operation, not a lexical one. `-` in expression
-/// position is the unary `Neg` operator, tried before literals in
-/// `primary`.
-///
-/// Compilation: keeps the tokenizer deterministic (`-` is always an
-/// operator — it also prefixes `->` and `-->`), avoids the C-style
-/// `INT_MIN` literal wart (the magnitude either fits or errors), and
-/// gives constant folding and codegen a single checked path for negative
-/// values (`Unary(Neg, e)` covers `-1`, `-x`, `-CONST` alike).
-///
-/// Formalisation: the term algebra has one literal constructor over ℕ
-/// plus `Neg`, so each integer expression has a unique representation
-/// (no `Lit(-5)` vs `Neg(Lit 5)` equivalence obligations), inductions
-/// have one fewer case, and the grammar stays constructor-for-constructor
-/// faithful to `CoreFi`’s `aop` rules (numerals nonnegative, negation an
-/// operator) — mirroring how Lean/Coq construct their own integers.
-///
-/// Range checking against a declared type (e.g. `const X: int8 = -128`)
-/// happens after folding, in `pass/data.rs`, where the declared width is
-/// known.
+/// Literals are always unsigned — `-` is never part of a literal token,
+/// only the unary `Neg` operator (so `-128` parses as `Neg(128)`, not a
+/// negative `Lit`).
 fn literal(input: &mut Input<'_>) -> PResult<ExprKind> {
     alt((
         hex.map(|v| ExprKind::Lit(Lit::Hex(v))),
@@ -116,16 +98,12 @@ fn literal(input: &mut Input<'_>) -> PResult<ExprKind> {
     .parse_next(input)
 }
 
-/// Parse a primary (atom) expression, wrapped in `Spanned`.
+/// Parse a primary (atom) expression.
 ///
-/// Tried in order: grouping parens, sizeof, call (requires `.` + `()`),
-/// unary, literal, then bare identifier. Call must come before identifier
-/// since both start with an identifier token.
-///
-/// Grouping `(e)` re-enters the precedence climb at the top and yields
-/// the inner expression — no AST node. Needed wherever C precedence
-/// works against the intent, e.g. the bitmask-test idiom
-/// `(eir & (1 << 25)) != 0` (`&` binds looser than `!=`).
+/// Call must be tried before bare identifier — both start with an
+/// identifier token. Grouping `(e)` re-enters the precedence climb and
+/// yields the inner expression with no AST node of its own, e.g. for
+/// `(eir & (1 << 25)) != 0` where C precedence works against intent.
 fn primary(input: &mut Input<'_>) -> PResult<Expr> {
     alt((
         delimited(('(', ws), pratt(0), (ws, ')')).map(|e| e.kind),
@@ -191,15 +169,10 @@ fn binary_op(input: &mut Input<'_>) -> PResult<BinaryOp> {
     .parse_next(input)
 }
 
-/// Is `e` a valid base for field access (`e.field`)?
+/// Whether `e` can be the base of a `.field` access.
 ///
-/// Field access is only meaningful on something that can carry fields: a
-/// variable (`ring_buf`), a call returning a struct-typed value
-/// (`eth.get_buf()`), or a chain of prior field accesses (`a.b`, for `a.b.c`).
-/// A literal, `sizeof`, or an arithmetic/unary result has no fields. This is
-/// a structural property decidable without a type environment, so it's
-/// checked here at parse time — mirroring `is_boolean_shaped` in
-/// `src/parser/process.rs`, which rejects `Lit`/`Sizeof` top-nodes for
+/// Checked structurally at parse time, without a type environment —
+/// mirrors `is_boolean_shaped` in `process.rs`, which rejects shapes for
 /// guards the same way.
 fn is_fieldable(e: &ExprKind) -> bool {
     matches!(

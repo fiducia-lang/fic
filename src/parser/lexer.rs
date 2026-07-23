@@ -34,6 +34,10 @@ pub mod keyword {
     pub const HIGH: &str = "High";
     pub const LOW: &str = "Low";
 
+    // Data and Expression keywords
+    pub const STRUCT: &str = "struct";
+    pub const CONST: &str = "const";
+
     // .fis keywords
     pub const MEMORY_REGION: &str = "MemoryRegion";
     pub const PROTECTION_DOMAIN: &str = "ProtectionDomain";
@@ -44,19 +48,6 @@ pub mod keyword {
     pub const SYNC: &str = "Sync";
     pub const ASYNC: &str = "Async";
     pub const VIA: &str = "via";
-
-    // .fi keywords
-    pub const IMPORT: &str = "import";
-    pub const AS: &str = "as";
-    pub const MAPPING: &str = "Mapping";
-    pub const IRQ: &str = "irq";
-    pub const STRUCT: &str = "struct";
-    pub const CONST: &str = "const";
-    pub const EVT: &str = "evt";
-    pub const PROC: &str = "proc";
-    pub const SKIP: &str = "Skip";
-    pub const DIV: &str = "Div";
-    pub const DEFAULT: &str = "default";
 
     // Boolean literals
     pub const BOOL: &str = "bool";
@@ -81,6 +72,18 @@ pub mod keyword {
     // Scalar types
     pub const BYTE: &str = "byte";
     pub const ADDRESS: &str = "Address";
+
+    // .fi keywords
+    pub const IMPORT: &str = "import";
+    pub const AS: &str = "as";
+    pub const MAPPING: &str = "Mapping";
+    pub const IRQ: &str = "irq";
+    pub const EVT: &str = "evt";
+    pub const PROC: &str = "proc";
+    pub const SKIP: &str = "Skip";
+    /// Divergence (self loop) keyword, replacing `Omega` (Ω) from `CoreFi` paper.
+    pub const DIVERT: &str = "Div";
+    pub const DEFAULT: &str = "default";
 }
 
 // ============================================================================
@@ -101,17 +104,21 @@ pub mod symbol {
     pub const EVENT_PREFIX: &str = "->";
     pub const INTERLEAVE: &str = "|||";
     pub const PARALLEL: &str = "||";
+    /// Used as a separator between process expressions inside a body. The
+    /// bare literal `;` is reserved for terminating a process declaration;
+    /// reference this constant via `symbol::SEQUENTIAL` so the two roles
+    /// read distinctly at call sites.
     pub const SEQUENTIAL: &str = ";";
     pub const CHOICE: &str = "[ ]";
     pub const SEND: &str = "!";
     pub const RECEIVE: &str = "?";
 
     // Arithmetic Operators
-    pub const PLUS: &str = "+";
-    pub const MINUS: &str = "-";
-    pub const MULTIPLY: &str = "*";
-    pub const DIVIDE: &str = "/";
-    pub const MODULO: &str = "%";
+    pub const ADD: &str = "+";
+    pub const SUB: &str = "-";
+    pub const MUL: &str = "*";
+    pub const DIV: &str = "/";
+    pub const MOD: &str = "%";
 
     // Logical Operators
     pub const EQUAL: &str = "==";

@@ -14,6 +14,8 @@
 //!   reserved `irq` channel — `irq?N` (await) or `irq!N` (ack), with
 //!   an integer IRQ number.
 
+use std::ops::Range;
+
 use serde::Serialize;
 
 use super::expr::Expr;
@@ -115,4 +117,6 @@ pub struct EvtDecl {
     /// Event body — the sequence of assignments and call statements
     /// between `:` and `end`.
     pub body: Vec<Statement>,
+    /// Byte span of the declaration in the source.
+    pub span: Range<usize>,
 }

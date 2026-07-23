@@ -48,32 +48,6 @@ use serde::Serialize;
 use super::types::Type;
 
 // ============================================================================
-// Span wrapper
-// ============================================================================
-
-/// A node together with its source byte range.
-///
-/// `span` is a half-open interval `[start, end)` into the original source
-/// string passed to the top-level parser. Every `Expr` node produced by
-/// [`crate::parser::expr::parse`] is wrapped in `Spanned` so that
-/// diagnostics can point to the precise sub-expression that caused a type
-/// error or validation failure.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Spanned<T> {
-    /// The AST node.
-    pub node: T,
-    /// Byte offset range `[start, end)` in the source string.
-    pub span: Range<usize>,
-}
-
-/// A heap-allocated spanned expression — the recursive child type used in
-/// `Expr::Unary` and `Expr::Binary`.
-///
-/// Written as `Box<Spanned<Expr>>` but aliased here to reduce angle-bracket
-/// noise at every recursive site.
-pub type SExpr = Box<Spanned<Expr>>;
-
-// ============================================================================
 // Literal values
 // ============================================================================
 
@@ -174,9 +148,31 @@ impl BinaryOp {
 // Expression AST
 // ============================================================================
 
-/// A Fiducia expression.
+/// A Fiducia expression: a node kind together with its source byte range.
+///
+/// `span` is a half-open interval `[start, end)` into the original source
+/// string passed to the top-level parser, present on every node (not just
+/// the outermost) so diagnostics can point to the precise sub-expression
+/// that caused a type error or validation failure.
+#[derive(Debug, Clone, Serialize)]
+pub struct Expr {
+    /// The expression's variant and payload.
+    pub kind: ExprKind,
+    /// Byte offset range `[start, end)` in the source string.
+    pub span: Range<usize>,
+}
+
+/// Equality ignores `span` — two expressions with the same shape are the
+/// same expression regardless of where they appear in source.
+impl PartialEq for Expr {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+    }
+}
+
+/// The variant and payload of an [`Expr`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub enum Expr {
+pub enum ExprKind {
     /// A literal value.
     Lit(Lit),
     /// A variable reference: `x`.
@@ -189,22 +185,22 @@ pub enum Expr {
     Unary {
         /// The operator.
         op: UnaryOp,
-        /// Operand (heap-allocated, spanned).
-        operand: SExpr,
+        /// Operand.
+        operand: Box<Expr>,
     },
     /// Binary operation: `lhs op rhs`.
     Binary {
         /// The operator.
         op: BinaryOp,
-        /// Left-hand side (heap-allocated, spanned).
-        lhs: SExpr,
-        /// Right-hand side (heap-allocated, spanned).
-        rhs: SExpr,
+        /// Left-hand side.
+        lhs: Box<Expr>,
+        /// Right-hand side.
+        rhs: Box<Expr>,
     },
     /// Field access: `expr.field`.
     Field {
         /// The expression being accessed.
-        expr: SExpr,
+        expr: Box<Expr>,
         /// The field name.
         field: String,
     },

@@ -143,22 +143,24 @@ fn primary(input: &mut Input<'_>) -> PResult<Spanned<Expr>> {
 
 /// Parse a unary expression: (`-` | `!` | `~`) primary.
 fn unary_expr(input: &mut Input<'_>) -> PResult<Expr> {
-    let start = input.current_token_start();
-    let op = alt((
-        '-'.value(UnaryOp::Neg),
-        '!'.value(UnaryOp::Not),
-        '~'.value(UnaryOp::BitNot),
-    ))
-    .parse_next(input)?;
-    let _ = ws.parse_next(input);
-    let operand = primary.parse_next(input)?;
-    Ok(Expr::Unary {
-        op,
-        operand: Box::new(Spanned {
-            span: start..operand.span.end,
-            node: operand.node,
-        }),
-    })
+    (
+        alt((
+            '-'.value(UnaryOp::Neg),
+            '!'.value(UnaryOp::Not),
+            '~'.value(UnaryOp::BitNot),
+        )),
+        ws,
+        primary,
+    )
+        .with_span()
+        .map(|((op, (), operand), span)| Expr::Unary {
+            op,
+            operand: Box::new(Spanned {
+                node: operand.node,
+                span,
+            }),
+        })
+        .parse_next(input)
 }
 
 /// Try to parse a binary operator.

@@ -36,7 +36,7 @@ fn carriers(input: &mut Input<'_>) -> PResult<Vec<(Type, String)>> {
 /// The body ends implicitly when [`parse_statement`] can no longer match —
 /// at the next top-level keyword or end of file.
 pub fn parse_evt_decl(input: &mut Input<'_>) -> PResult<EvtDecl> {
-    seq! {
+    let (mut decl, span) = seq! {
         EvtDecl {
             _: (ws, reserved(keyword::EVT), ws),
             name: cut_err(identifier.map(str::to_string)).context(StrContext::Label("event name")),
@@ -44,9 +44,13 @@ pub fn parse_evt_decl(input: &mut Input<'_>) -> PResult<EvtDecl> {
             _: cut_err((ws, ':', ws))
                 .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
             body: repeat(0.., parse_statement),
+            span: "".value(0..0usize),
         }
     }
-    .parse_next(input)
+    .with_span()
+    .parse_next(input)?;
+    decl.span = span;
+    Ok(decl)
 }
 
 /// Parse an [`Event`] — the LHS of a process prefix.
@@ -160,5 +164,13 @@ mod tests {
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.name, "noop");
         assert!(evt.body.is_empty());
+    }
+
+    #[test]
+    fn test_event_span_bounds() {
+        let src = "evt handle_irq: eth.handle_irq();";
+        let mut remaining = LocatingSlice::new(src);
+        let evt = parse_evt_decl(&mut remaining).unwrap();
+        assert_eq!(&src[evt.span.clone()], src);
     }
 }

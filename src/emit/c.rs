@@ -60,9 +60,9 @@ use std::path::Path;
 use anyhow::{anyhow, bail, Result};
 
 use crate::ast::{
-    BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, Fiducia, Import, IrqKind, Lit, PdProgram,
-    PrimitiveType, Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, StructDecl,
-    System, Type, UnaryOp, VarDecl,
+    BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Fiducia, Import, IrqKind, Lit,
+    PdProgram, PrimitiveType, Process, ProcessDecl, Program, ProtectionDomainDecl, Statement,
+    StructDecl, System, Type, UnaryOp, VarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::pass::data::DataEnv;
@@ -1324,23 +1324,23 @@ fn c_call(c: &CExpr) -> String {
 /// binary node is parenthesised (structure-faithful, like the XTA
 /// printer) so C precedence can never disagree with the parse.
 fn c_expr(e: &Expr) -> String {
-    match e {
-        Expr::Lit(Lit::Bool(b)) => b.to_string(),
-        Expr::Lit(Lit::Int(n)) => n.to_string(),
-        Expr::Lit(Lit::Hex(n)) => format!("{n:#x}"),
-        Expr::Var(name) => name.clone(),
-        Expr::Call(c) => c_call(c),
-        Expr::Sizeof(t) => format!("sizeof({})", c_type(t)),
-        Expr::Unary { op, operand } => {
+    match &e.kind {
+        ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
+        ExprKind::Lit(Lit::Int(n)) => n.to_string(),
+        ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
+        ExprKind::Var(name) => name.clone(),
+        ExprKind::Call(c) => c_call(c),
+        ExprKind::Sizeof(t) => format!("sizeof({})", c_type(t)),
+        ExprKind::Unary { op, operand } => {
             let sym = match op {
                 UnaryOp::Neg => "-",
                 UnaryOp::Not => "!",
                 UnaryOp::BitNot => "~",
             };
-            format!("{sym}({})", c_expr(&operand.node))
+            format!("{sym}({})", c_expr(operand))
         }
-        Expr::Field { expr, field } => format!("({}).{field}", c_expr(&expr.node)),
-        Expr::Binary { op, lhs, rhs } => {
+        ExprKind::Field { expr, field } => format!("({}).{field}", c_expr(expr)),
+        ExprKind::Binary { op, lhs, rhs } => {
             let sym = match op {
                 BinaryOp::Add => "+",
                 BinaryOp::Sub => "-",
@@ -1361,7 +1361,7 @@ fn c_expr(e: &Expr) -> String {
                 BinaryOp::Shl => "<<",
                 BinaryOp::Shr => ">>",
             };
-            format!("({}) {sym} ({})", c_expr(&lhs.node), c_expr(&rhs.node))
+            format!("({}) {sym} ({})", c_expr(lhs), c_expr(rhs))
         }
     }
 }

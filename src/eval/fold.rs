@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{ArraySize, BinaryOp, Expr, Lit, Type, UnaryOp};
+use crate::ast::{ArraySize, BinaryOp, Expr, ExprKind, Lit, Type, UnaryOp};
 
 /// A folded constant value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,26 +36,26 @@ pub fn fold_const(
     struct_size: &dyn Fn(&str) -> Option<u64>,
 ) -> Result<ConstValue, String> {
     use ConstValue::{Bool, Int};
-    match expr {
-        Expr::Lit(Lit::Int(v)) => Ok(Int(*v)),
+    match &expr.kind {
+        ExprKind::Lit(Lit::Int(v)) => Ok(Int(*v)),
         #[allow(clippy::cast_possible_wrap)]
-        Expr::Lit(Lit::Hex(v)) => Ok(Int(*v as i64)),
-        Expr::Lit(Lit::Bool(b)) => Ok(Bool(*b)),
+        ExprKind::Lit(Lit::Hex(v)) => Ok(Int(*v as i64)),
+        ExprKind::Lit(Lit::Bool(b)) => Ok(Bool(*b)),
 
-        Expr::Var(name) => consts.get(name).copied().ok_or_else(|| {
+        ExprKind::Var(name) => consts.get(name).copied().ok_or_else(|| {
             format!(
                 "'{name}' is not a declared constant (constants may only \
                  reference constants declared before them)"
             )
         }),
 
-        Expr::Sizeof(ty) => sizeof(ty, consts, struct_size).map(|n| {
+        ExprKind::Sizeof(ty) => sizeof(ty, consts, struct_size).map(|n| {
             #[allow(clippy::cast_possible_wrap)]
             Int(n as i64)
         }),
 
-        Expr::Unary { op, operand } => {
-            let v = fold_const(&operand.node, consts, struct_size)?;
+        ExprKind::Unary { op, operand } => {
+            let v = fold_const(operand, consts, struct_size)?;
             match (op, v) {
                 (UnaryOp::Neg, Int(n)) => Ok(Int(-n)),
                 (UnaryOp::BitNot, Int(n)) => Ok(Int(!n)),
@@ -64,14 +64,16 @@ pub fn fold_const(
             }
         }
 
-        Expr::Binary { op, lhs, rhs } => {
-            let l = fold_const(&lhs.node, consts, struct_size)?;
-            let r = fold_const(&rhs.node, consts, struct_size)?;
+        ExprKind::Binary { op, lhs, rhs } => {
+            let l = fold_const(lhs, consts, struct_size)?;
+            let r = fold_const(rhs, consts, struct_size)?;
             fold_binary(*op, l, r)
         }
 
-        Expr::Call(_) => Err("function calls are not allowed in const expressions".to_string()),
-        Expr::Field { .. } => Err("field access is not allowed in const expressions".to_string()),
+        ExprKind::Call(_) => Err("function calls are not allowed in const expressions".to_string()),
+        ExprKind::Field { .. } => {
+            Err("field access is not allowed in const expressions".to_string())
+        }
     }
 }
 

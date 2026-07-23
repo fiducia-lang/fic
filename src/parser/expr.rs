@@ -142,20 +142,16 @@ fn primary(input: &mut Input<'_>) -> PResult<Expr> {
 
 /// Parse a unary expression: (`-` | `!` | `~`) primary.
 fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
-    (
-        alt((
+    seq!(ExprKind::Unary {
+        op: alt((
             '-'.value(UnaryOp::Neg),
             '!'.value(UnaryOp::Not),
             '~'.value(UnaryOp::BitNot),
         )),
-        ws,
-        primary,
-    )
-        .map(|(op, (), operand)| ExprKind::Unary {
-            op,
-            operand: Box::new(operand),
-        })
-        .parse_next(input)
+        _: ws,
+        operand: primary.map(Box::new),
+    })
+    .parse_next(input)
 }
 
 /// Try to parse a binary operator.

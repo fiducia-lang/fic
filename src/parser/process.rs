@@ -62,7 +62,7 @@ use winnow::combinator::{
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
-use crate::ast::{BindAnnotation, Expr, Process, ProcessDecl, Type};
+use crate::ast::{BindAnnotation, Expr, ExprKind, Process, ProcessDecl, Type};
 use crate::parser::typed_param;
 
 use super::event;
@@ -356,11 +356,14 @@ fn is_valid_choice_branch(p: &Process) -> bool {
 /// judged here.
 fn is_boolean_shaped(e: &Expr) -> bool {
     use crate::ast::{BinaryOp, Lit, UnaryOp};
-    match e {
-        Expr::Lit(Lit::Bool(_)) | Expr::Var(_) | Expr::Call(_) | Expr::Field { .. } => true,
-        Expr::Lit(_) | Expr::Sizeof(_) => false,
-        Expr::Unary { op, .. } => matches!(op, UnaryOp::Not),
-        Expr::Binary { op, .. } => matches!(
+    match &e.kind {
+        ExprKind::Lit(Lit::Bool(_))
+        | ExprKind::Var(_)
+        | ExprKind::Call(_)
+        | ExprKind::Field { .. } => true,
+        ExprKind::Lit(_) | ExprKind::Sizeof(_) => false,
+        ExprKind::Unary { op, .. } => matches!(op, UnaryOp::Not),
+        ExprKind::Binary { op, .. } => matches!(
             op,
             BinaryOp::Eq
                 | BinaryOp::Ne
@@ -600,7 +603,7 @@ mod tests {
                 _,
             ) => {
                 assert_eq!(channel, "o2d");
-                assert_eq!(expr, &Expr::Var("pkt".to_string()));
+                assert_eq!(expr.kind, ExprKind::Var("pkt".to_string()));
             }
             other => panic!("expected channel-send prefix, got {other:?}"),
         }

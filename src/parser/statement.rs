@@ -62,7 +62,7 @@ fn call(input: &mut Input<'_>) -> PResult<CExpr> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{Expr, PrimitiveType, Type};
+    use crate::ast::{ExprKind, PrimitiveType, Type};
     use winnow::stream::LocatingSlice;
 
     #[test]
@@ -113,12 +113,12 @@ mod tests {
         match stmt {
             Statement::Assign(a) => {
                 assert_eq!(a.var_name, "result");
-                match a.rhs {
-                    Expr::Call(c) => {
+                match a.rhs.kind {
+                    ExprKind::Call(c) => {
                         assert_eq!(c.alias, "eth");
                         assert_eq!(c.fn_name, "recv_packet");
                     }
-                    _ => panic!("expected Expr::Call on RHS"),
+                    _ => panic!("expected ExprKind::Call on RHS"),
                 }
             }
             _ => panic!("expected Statement::Assign"),

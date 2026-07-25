@@ -243,12 +243,13 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::lexer::new_input;
     use crate::ast::SecurityLabel;
 
     #[test]
     fn test_parse_import_c_file() {
         let input = r#"import "eth.c" as eth;"#;
-        let mut input = winnow::stream::LocatingSlice::new(input);
+        let mut input = new_input(input);
         let result = import_decl(&mut input).unwrap();
         match result {
             Import::CFile { path, alias } => {
@@ -262,7 +263,7 @@ mod tests {
     #[test]
     fn test_parse_import_rust_file() {
         let input = r#"import "driver.rs" as driver;"#;
-        let mut input = winnow::stream::LocatingSlice::new(input);
+        let mut input = new_input(input);
         let result = import_decl(&mut input).unwrap();
         match result {
             Import::RustFile { path, alias } => {
@@ -276,7 +277,7 @@ mod tests {
     #[test]
     fn test_parse_mapping_with_cached() {
         let input = r#"Mapping ring_buffer(ring_buffer_outer, "rw", false);"#;
-        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.name, "ring_buffer");
         assert_eq!(result.mem_region, "ring_buffer_outer");
@@ -288,7 +289,7 @@ mod tests {
     #[test]
     fn test_parse_mapping_without_cached() {
         let input = r#"Mapping packet_buffer(packet_buffer_outer, "rw");"#;
-        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.name, "packet_buffer");
         assert_eq!(result.mem_region, "packet_buffer_outer");
@@ -299,7 +300,7 @@ mod tests {
     #[test]
     fn test_parse_mapping_with_security_label() {
         let input = r#"High Mapping secret_buffer(secret_region, "r");"#;
-        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.name, "secret_buffer");
         assert_eq!(result.security_label, SecurityLabel::High);
@@ -394,7 +395,7 @@ import "gpio.c" as gpio;
         ];
 
         for (input, expected) in inputs.iter().zip(expected_perms.iter()) {
-            let mut remaining = winnow::stream::LocatingSlice::new(*input);
+            let mut remaining = new_input(*input);
             let result = mapping_decl(&mut remaining).unwrap();
             assert_eq!(result.perms, *expected, "failed for: {input}");
         }
@@ -403,7 +404,7 @@ import "gpio.c" as gpio;
     #[test]
     fn test_parse_mapping_cached_true() {
         let input = r#"Mapping buffer(region, "rw", true);"#;
-        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let result = mapping_decl(&mut remaining).unwrap();
         assert!(result.cached);
     }
@@ -411,7 +412,7 @@ import "gpio.c" as gpio;
     #[test]
     fn test_parse_low_security_label() {
         let input = r#"Low Mapping buffer(region, "rw");"#;
-        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.security_label, SecurityLabel::Low);
     }
@@ -598,7 +599,7 @@ ring: Rbd;
     #[test]
     fn test_parse_mapping_with_underscores() {
         let input = r#"Mapping ring_buffer_outer(memory_region_1, "rw", false);"#;
-        let mut remaining = winnow::stream::LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let result = mapping_decl(&mut remaining).unwrap();
         assert_eq!(result.name, "ring_buffer_outer");
         assert_eq!(result.mem_region, "memory_region_1");

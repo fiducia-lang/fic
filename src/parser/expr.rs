@@ -279,8 +279,9 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Expr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::lexer::new_input;
     use crate::ast::{PrimitiveType, Type};
-    use winnow::stream::{LocatingSlice, Location};
+    use winnow::stream::Location;
 
     #[test]
     fn test_grouping_parens() {
@@ -319,12 +320,12 @@ mod tests {
 
     #[test]
     fn test_unclosed_paren_rejected() {
-        let mut remaining = LocatingSlice::new("(a + b");
+        let mut remaining = new_input("(a + b");
         assert!(parse(&mut remaining).is_err());
     }
 
     fn parse_expr(src: &str) -> Expr {
-        let mut remaining = LocatingSlice::new(src);
+        let mut remaining = new_input(src);
         parse(&mut remaining).expect("parse failed")
     }
 
@@ -653,7 +654,7 @@ mod tests {
     #[test]
     fn test_span_non_empty() {
         let src = "a + b";
-        let mut remaining = LocatingSlice::new(src);
+        let mut remaining = new_input(src);
         let start = 0usize;
         let _ = parse(&mut remaining).unwrap();
         let end = remaining.current_token_start();
@@ -664,17 +665,17 @@ mod tests {
 
     #[test]
     fn test_call_expr_basic() {
-        let mut remaining = LocatingSlice::new("eth.send_packet()");
+        let mut remaining = new_input("eth.send_packet()");
         let cexpr = call_expr(&mut remaining).unwrap();
         assert_eq!(cexpr.alias, "eth");
         assert_eq!(cexpr.fn_name, "send_packet");
         assert!(cexpr.args.is_empty());
-        assert_eq!(*remaining, "");
+        assert_eq!(**remaining, "");
     }
 
     #[test]
     fn test_call_expr_single_arg() {
-        let mut remaining = LocatingSlice::new("eth.handle_irq(eth)");
+        let mut remaining = new_input("eth.handle_irq(eth)");
         let cexpr = call_expr(&mut remaining).unwrap();
         assert_eq!(cexpr.alias, "eth");
         assert_eq!(cexpr.fn_name, "handle_irq");
@@ -683,7 +684,7 @@ mod tests {
 
     #[test]
     fn test_call_expr_multiple_args() {
-        let mut remaining = LocatingSlice::new("ethc.reply(req, len, resp)");
+        let mut remaining = new_input("ethc.reply(req, len, resp)");
         let cexpr = call_expr(&mut remaining).unwrap();
         assert_eq!(cexpr.fn_name, "reply");
         assert_eq!(cexpr.args.len(), 3);
@@ -691,19 +692,19 @@ mod tests {
 
     #[test]
     fn test_call_expr_rejects_ws_around_dot() {
-        let mut remaining = LocatingSlice::new("drv . start()");
+        let mut remaining = new_input("drv . start()");
         assert!(call_expr(&mut remaining).is_err());
     }
 
     #[test]
     fn test_call_expr_rejects_ws_before_paren() {
-        let mut remaining = LocatingSlice::new("drv.start ()");
+        let mut remaining = new_input("drv.start ()");
         assert!(call_expr(&mut remaining).is_err());
     }
 
     #[test]
     fn test_parse_dispatches_var() {
-        let mut remaining = LocatingSlice::new("my_var");
+        let mut remaining = new_input("my_var");
         let expr = parse(&mut remaining).unwrap();
         assert!(matches!(expr.kind, ExprKind::Var(ref n) if n == "my_var"));
     }
@@ -761,25 +762,25 @@ mod tests {
 
     #[test]
     fn test_field_access_rejects_int_literal() {
-        let mut remaining = LocatingSlice::new("42.foo");
+        let mut remaining = new_input("42.foo");
         assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_field_access_rejects_sizeof() {
-        let mut remaining = LocatingSlice::new("sizeof(int).foo");
+        let mut remaining = new_input("sizeof(int).foo");
         assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_field_access_rejects_binary() {
-        let mut remaining = LocatingSlice::new("(a + b).foo");
+        let mut remaining = new_input("(a + b).foo");
         assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_field_access_rejects_unary() {
-        let mut remaining = LocatingSlice::new("(-x).foo");
+        let mut remaining = new_input("(-x).foo");
         assert!(parse(&mut remaining).is_err());
     }
 

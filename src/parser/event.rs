@@ -94,13 +94,13 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::lexer::new_input;
     use crate::ast::{PrimitiveType, Statement};
-    use winnow::stream::LocatingSlice;
 
     #[test]
     fn test_event_no_carrier_single_call() {
         let input = "evt handle_irq: eth.handle_irq();";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.name, "handle_irq");
         assert!(evt.carriers.is_empty());
@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn test_event_single_carrier_grouped() {
         let input = "evt send_frame.|pkt: int|: eth.send();";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.name, "send_frame");
         assert_eq!(evt.carriers.len(), 1);
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn test_event_multi_carrier_grouped() {
         let input = "evt two.|x: int, y: int|: eth.go();";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.carriers.len(), 2);
         assert_eq!(evt.carriers[0].1, "x");
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn test_event_multi_carrier_chained() {
         let input = "evt two.|x: int|.|y: int|: eth.go();";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.carriers.len(), 2);
         assert_eq!(evt.carriers[0].1, "x");
@@ -151,7 +151,7 @@ mod tests {
             local_buf: int;
             local_buf = eth.alloc();
         ";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.body.len(), 2);
     }
@@ -160,7 +160,7 @@ mod tests {
     fn test_event_empty_body() {
         // evt with no statements: body is empty, nothing to consume
         let input = "evt noop: ";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.name, "noop");
         assert!(evt.body.is_empty());
@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn test_event_span_bounds() {
         let src = "evt handle_irq: eth.handle_irq();";
-        let mut remaining = LocatingSlice::new(src);
+        let mut remaining = new_input(src);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(&src[evt.span.clone()], src);
     }

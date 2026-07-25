@@ -62,13 +62,13 @@ fn call(input: &mut Input<'_>) -> PResult<CExpr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::lexer::new_input;
     use crate::ast::{ExprKind, PrimitiveType, Type};
-    use winnow::stream::LocatingSlice;
 
     #[test]
     fn test_var_decl_basic() {
         let input = "x: int;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let decl = var_decl(&mut remaining).unwrap();
         assert_eq!(decl.type_name, Type::Primitive(PrimitiveType::Int));
         assert_eq!(decl.var_name, "x");
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn test_var_decl_extra_whitespace() {
         let input = "counter  :  uint32   ;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let decl = var_decl(&mut remaining).unwrap();
         assert_eq!(decl.type_name, Type::Primitive(PrimitiveType::UInt32));
         assert_eq!(decl.var_name, "counter");
@@ -87,14 +87,14 @@ mod tests {
     #[test]
     fn test_var_decl_missing_semicolon() {
         let input = "x: int";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(var_decl(&mut remaining).is_err());
     }
 
     #[test]
     fn test_statement_parse_returns_call() {
         let input = "eth.send_packet();";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let stmt = parse(&mut remaining).unwrap();
         match stmt {
             Statement::Call(c) => {
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn test_assign_basic() {
         let input = "result = eth.recv_packet();";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let stmt = parse(&mut remaining).unwrap();
         match stmt {
             Statement::Assign(a) => {
@@ -128,14 +128,14 @@ mod tests {
     #[test]
     fn test_assign_missing_semicolon() {
         let input = "x = eth.go()";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(assign(&mut remaining).is_err());
     }
 
     #[test]
     fn test_statement_parse_returns_decl() {
         let input = "ready: bool;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let stmt = parse(&mut remaining).unwrap();
         match stmt {
             Statement::Decl(d) => {

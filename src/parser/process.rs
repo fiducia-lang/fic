@@ -451,11 +451,11 @@ fn ref_proc(input: &mut Input<'_>) -> PResult<Process> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::lexer::new_input;
     use crate::ast::{CommKind, Event, IrqKind};
-    use winnow::stream::LocatingSlice;
 
     fn parse_one_process(input: &str) -> ProcessDecl {
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         parse(&mut remaining).unwrap()
     }
 
@@ -476,14 +476,14 @@ mod tests {
         assert!(sp.params.is_empty());
 
         let input = "proc init() { notify_peer!1 -> Skip; }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_process_lowercase_name_rejected() {
         let input = "proc handler() { Skip; }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
@@ -512,7 +512,7 @@ mod tests {
     fn test_stacked_bind_lines_rejected() {
         // Bindings must be one group; stacking multiple @bind lines is rejected.
         let input = "@bind(microkit.notified)\n@bind(cheri.interrupt_handler)\nproc N() { Skip; }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
@@ -542,14 +542,14 @@ mod tests {
     #[test]
     fn test_bind_missing_dot_rejected() {
         let input = "@bind(microkit notified)\nproc Notified() { Skip; }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_bind_without_proc_rejected() {
         let input = "@bind(microkit.notified)\nevt handle: eth.go();";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
@@ -626,7 +626,7 @@ mod tests {
     fn test_irq_non_integer_payload_rejected() {
         // `irq` is reserved: payload must be an integer literal.
         let input = "proc Foo() { irq?bad -> Skip; }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
@@ -685,7 +685,7 @@ mod tests {
     fn test_choice_unguarded_skip_rejected() {
         // Bare `Skip` / `Div` aren't admissible branches.
         let input = "proc Foo() { Skip [] Skip; }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
@@ -732,7 +732,7 @@ mod tests {
     #[test]
     fn test_choice_seq_branch_with_skip_first_rejected() {
         let input = "proc Foo() { (Skip; Bar()) [] Qux(); }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
@@ -746,7 +746,7 @@ mod tests {
             "proc F() { [sizeof(uint8)] Skip; }",
             "proc F() { [-x] Skip; }",
         ] {
-            let mut remaining = LocatingSlice::new(bad);
+            let mut remaining = new_input(bad);
             assert!(parse(&mut remaining).is_err(), "should reject {bad}");
         }
     }
@@ -763,7 +763,7 @@ mod tests {
             "proc F() { [eth.isforward()] Skip; }",
             "proc F() { [true] Skip; }",
         ] {
-            let mut remaining = LocatingSlice::new(ok);
+            let mut remaining = new_input(ok);
             assert!(parse(&mut remaining).is_ok(), "should accept {ok}");
         }
     }
@@ -793,7 +793,7 @@ mod tests {
     fn test_process_ref_lowercase_rejected() {
         // Lowercase names are computation events, not process references.
         let input = "proc Foo() { notified(); }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
@@ -851,7 +851,7 @@ mod tests {
     fn test_decl_only_body_rejected() {
         // A body of only variable declarations is rejected (no process expression).
         let input = "proc Foo() { x: int; }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
@@ -859,28 +859,28 @@ mod tests {
     fn test_call_stmt_in_body_rejected() {
         // Function calls are not allowed directly in a proc body.
         let input = "proc Foo() { eth.go(); }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_missing_proc_keyword_rejected() {
         let input = "Foo() = Skip;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_empty_body_rejected() {
         let input = "proc Foo() { }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 
     #[test]
     fn test_lowercase_name_rejected() {
         let input = "proc foo() { Skip; }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
     }
 }

@@ -8,7 +8,7 @@
 //! combinator for this; it has to be a small driver instead.
 
 use crate::error::Diagnostic;
-use crate::parser::lexer::{ws, Input};
+use crate::parser::lexer::{new_input, ws, Input};
 use winnow::combinator::delimited;
 use winnow::error::{ContextError, ErrMode};
 use winnow::stream::{Location, Stream};
@@ -26,7 +26,7 @@ pub fn parse_with_recovery<'i, T>(
     mut item: impl Parser<Input<'i>, T, ErrMode<ContextError>>,
     mut on_item: impl FnMut(T, &mut Vec<Diagnostic>),
 ) -> Vec<Diagnostic> {
-    let mut remaining = Input::new(input);
+    let mut remaining = new_input(input);
     let mut errors = Vec::new();
 
     let _ = ws(&mut remaining);

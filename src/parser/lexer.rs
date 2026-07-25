@@ -7,10 +7,10 @@
 use std::path::PathBuf;
 
 use winnow::ascii::{multispace1, till_line_ending};
-use winnow::combinator::{alt, delimited, not, preceded, repeat, terminated};
+use winnow::combinator::{alt, cut_err, delimited, fail, not, preceded, repeat, terminated};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
-use winnow::stream::{LocatingSlice, Location};
+use winnow::stream::{LocatingSlice, Location, Stateful};
 use winnow::token::{literal, one_of, take_till, take_until, take_while};
 
 /// Result type alias for parser functions.
@@ -20,8 +20,71 @@ pub type PResult<T> = ModalResult<T, ContextError>;
 
 /// Parser input type: a `&str` that tracks its own byte offset
 /// (`winnow::stream::Location`), enabling `Parser::span()`/`with_span()`
-/// and `current_token_start()` for span and error-position tracking.
-pub type Input<'i> = LocatingSlice<&'i str>;
+/// and `current_token_start()` for span and error-position tracking, plus
+/// a recursion-depth counter (see [`DepthState`]/[`guard_depth`]) guarding
+/// against stack overflow on adversarially-nested `.fis`/`.fi` input.
+pub type Input<'i> = Stateful<LocatingSlice<&'i str>, DepthState>;
+
+/// Construct a fresh input at the start of `s`, with the recursion depth
+/// counter reset to zero. Free function, not an inherent `Input::new` —
+/// `Stateful` is defined in `winnow`, and Rust's orphan rule blocks
+/// inherent impls on an external type regardless of local type parameters.
+pub fn new_input(s: &str) -> Input<'_> {
+    Stateful {
+        input: LocatingSlice::new(s),
+        state: DepthState::default(),
+    }
+}
+
+/// Tracks how many levels deep the parser is inside a genuinely-recursive
+/// grammar construct (parenthesized sub-expressions/sub-processes, or
+/// nested function-call arguments) — *not* a count of total parser calls.
+/// [`guard_depth`] increments/checks/decrements this at the sole re-entry
+/// point of each such construct, so a long *flat* input (e.g. a 1000-term
+/// sum, a 1000-branch choice) never grows it past 1: each guarded call
+/// returns before the next one begins.
+///
+/// Deliberately a plain `Copy` counter, not an RAII drop-guard:
+/// `Stateful<I, S>` only derives `Copy` when both `I` and `S` are `Copy`,
+/// and `parser::recovery::parse_with_recovery`'s checkpoint/restore
+/// (`let checkpoint = remaining; ...; remaining = checkpoint;`) relies on
+/// `Input: Copy` — Rust doesn't allow a type to be both `Copy` and `Drop`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DepthState {
+    depth: u32,
+}
+
+/// Depth past which nesting is rejected outright rather than risking a
+/// stack overflow — which aborts the process uncatchably, not a
+/// recoverable parse error. Matches rustc's own default `recursion_limit`.
+const MAX_DEPTH: u32 = 128;
+
+/// Wrap a parser that is the sole re-entry point of a recursive grammar
+/// construct (e.g. `expr::primary`, `process::atom`) with a depth check.
+/// Increments on entry and decrements on every exit — success or failure,
+/// since `parse_next` returns a `Result` and never unwinds — failing with
+/// a `cut_err`-committed diagnostic once [`MAX_DEPTH`] is exceeded. This
+/// turns adversarially-deep nesting into an ordinary `Diagnostic` via
+/// `recovery.rs`'s existing skip-to-next-`;` recovery, instead of a crash.
+pub(crate) fn guard_depth<'i, O>(
+    mut parser: impl FnMut(&mut Input<'i>) -> PResult<O>,
+) -> impl FnMut(&mut Input<'i>) -> PResult<O> {
+    move |input: &mut Input<'i>| {
+        input.state.depth += 1;
+        if input.state.depth > MAX_DEPTH {
+            input.state.depth -= 1;
+            return cut_err(fail)
+                .context(StrContext::Label("nesting depth"))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "expression/process nesting too deep — likely malformed or adversarial input",
+                )))
+                .parse_next(input);
+        }
+        let result = parser(input);
+        input.state.depth -= 1;
+        result
+    }
+}
 
 // ============================================================================
 // Keywords
@@ -269,76 +332,76 @@ mod tests {
 
     #[test]
     fn test_ws_empty() {
-        let mut input = LocatingSlice::new("hello");
+        let mut input = new_input("hello");
         ws(&mut input).unwrap();
-        assert_eq!(*input, "hello");
+        assert_eq!(**input, "hello");
     }
 
     #[test]
     fn test_ws_spaces_and_newlines() {
-        let mut input = LocatingSlice::new("  \n\t rest");
+        let mut input = new_input("  \n\t rest");
         ws(&mut input).unwrap();
-        assert_eq!(*input, "rest");
+        assert_eq!(**input, "rest");
     }
 
     #[test]
     fn test_ws_line_comment() {
-        let mut input = LocatingSlice::new("// comment\nrest");
+        let mut input = new_input("// comment\nrest");
         ws(&mut input).unwrap();
-        assert_eq!(*input, "rest");
+        assert_eq!(**input, "rest");
     }
 
     #[test]
     fn test_ws_block_comment() {
-        let mut input = LocatingSlice::new("/* block */rest");
+        let mut input = new_input("/* block */rest");
         ws(&mut input).unwrap();
-        assert_eq!(*input, "rest");
+        assert_eq!(**input, "rest");
     }
 
     #[test]
     fn test_ws_mixed() {
-        let mut input = LocatingSlice::new("  // line\n  /* block */ \n rest");
+        let mut input = new_input("  // line\n  /* block */ \n rest");
         ws(&mut input).unwrap();
-        assert_eq!(*input, "rest");
+        assert_eq!(**input, "rest");
     }
 
     // --- Identifiers ---
 
     #[test]
     fn test_identifier_simple() {
-        let mut input = LocatingSlice::new("foo rest");
+        let mut input = new_input("foo rest");
         assert_eq!(identifier(&mut input).unwrap(), "foo");
-        assert_eq!(*input, " rest");
+        assert_eq!(**input, " rest");
     }
 
     #[test]
     fn test_identifier_with_underscores() {
-        let mut input = LocatingSlice::new("ring_buffer_1");
+        let mut input = new_input("ring_buffer_1");
         assert_eq!(identifier(&mut input).unwrap(), "ring_buffer_1");
     }
 
     #[test]
     fn test_identifier_leading_underscore() {
-        let mut input = LocatingSlice::new("_private");
+        let mut input = new_input("_private");
         assert_eq!(identifier(&mut input).unwrap(), "_private");
     }
 
     #[test]
     fn test_identifier_rejects_leading_digit() {
-        let mut input = LocatingSlice::new("123abc");
+        let mut input = new_input("123abc");
         assert!(identifier(&mut input).is_err());
     }
 
     #[test]
     fn test_upper_identifier_accepts_uppercase() {
-        let mut input = LocatingSlice::new("Notified rest");
+        let mut input = new_input("Notified rest");
         assert_eq!(upper_identifier(&mut input).unwrap(), "Notified");
-        assert_eq!(*input, " rest");
+        assert_eq!(**input, " rest");
     }
 
     #[test]
     fn test_upper_identifier_rejects_lowercase() {
-        let mut input = LocatingSlice::new("notified");
+        let mut input = new_input("notified");
         assert!(upper_identifier(&mut input).is_err());
     }
 
@@ -346,31 +409,31 @@ mod tests {
 
     #[test]
     fn test_hex_basic() {
-        let mut input = LocatingSlice::new("0x1000");
+        let mut input = new_input("0x1000");
         assert_eq!(hex(&mut input).unwrap(), 0x1000);
     }
 
     #[test]
     fn test_hex_rejects_starting_underscore() {
-        let mut input = LocatingSlice::new("0x_1000");
+        let mut input = new_input("0x_1000");
         assert!(hex(&mut input).is_err());
     }
 
     #[test]
     fn test_hex_with_underscores() {
-        let mut input = LocatingSlice::new("0xFE00_0000");
+        let mut input = new_input("0xFE00_0000");
         assert_eq!(hex(&mut input).unwrap(), 0xFE00_0000);
     }
 
     #[test]
     fn test_hex_uppercase() {
-        let mut input = LocatingSlice::new("0xDEAD_BEEF");
+        let mut input = new_input("0xDEAD_BEEF");
         assert_eq!(hex(&mut input).unwrap(), 0xDEAD_BEEF);
     }
 
     #[test]
     fn test_hex_rejects_decimal() {
-        let mut input = LocatingSlice::new("1000");
+        let mut input = new_input("1000");
         assert!(hex(&mut input).is_err());
     }
 
@@ -378,14 +441,14 @@ mod tests {
 
     #[test]
     fn test_string_literal_basic() {
-        let mut input = LocatingSlice::new(r#""rw" rest"#);
+        let mut input = new_input(r#""rw" rest"#);
         assert_eq!(string_literal(&mut input).unwrap(), "rw");
-        assert_eq!(*input, " rest");
+        assert_eq!(**input, " rest");
     }
 
     #[test]
     fn test_string_literal_empty() {
-        let mut input = LocatingSlice::new(r#""""#);
+        let mut input = new_input(r#""""#);
         assert_eq!(string_literal(&mut input).unwrap(), "");
     }
 
@@ -393,19 +456,19 @@ mod tests {
 
     #[test]
     fn test_bool_true() {
-        let mut input = LocatingSlice::new("true");
+        let mut input = new_input("true");
         assert!(bool_literal(&mut input).unwrap());
     }
 
     #[test]
     fn test_bool_false() {
-        let mut input = LocatingSlice::new("false");
+        let mut input = new_input("false");
         assert!(!bool_literal(&mut input).unwrap());
     }
 
     #[test]
     fn test_bool_rejects_other() {
-        let mut input = LocatingSlice::new("yes");
+        let mut input = new_input("yes");
         assert!(bool_literal(&mut input).is_err());
     }
 
@@ -413,19 +476,19 @@ mod tests {
 
     #[test]
     fn test_file_path_c() {
-        let mut input = LocatingSlice::new("eth.c");
+        let mut input = new_input("eth.c");
         assert_eq!(file_path(&mut input).unwrap(), PathBuf::from("eth.c"));
     }
 
     #[test]
     fn test_file_path_rs() {
-        let mut input = LocatingSlice::new("driver.rs");
+        let mut input = new_input("driver.rs");
         assert_eq!(file_path(&mut input).unwrap(), PathBuf::from("driver.rs"));
     }
 
     #[test]
     fn test_file_path_rejects_other_ext() {
-        let mut input = LocatingSlice::new("foo.py");
+        let mut input = new_input("foo.py");
         assert!(file_path(&mut input).is_err());
     }
 
@@ -433,27 +496,27 @@ mod tests {
 
     #[test]
     fn test_reserved_keyword() {
-        let mut input = LocatingSlice::new("Mapping rest");
+        let mut input = new_input("Mapping rest");
         assert_eq!(
             reserved(keyword::MAPPING).parse_next(&mut input).unwrap(),
             "Mapping"
         );
-        assert_eq!(*input, " rest");
+        assert_eq!(**input, " rest");
     }
 
     #[test]
     fn test_reserved_symbol() {
-        let mut input = LocatingSlice::new("<-> rest");
+        let mut input = new_input("<-> rest");
         assert_eq!(
             reserved(symbol::CHANNEL_BI).parse_next(&mut input).unwrap(),
             "<->"
         );
-        assert_eq!(*input, " rest");
+        assert_eq!(**input, " rest");
     }
 
     #[test]
     fn test_reserved_mismatch() {
-        let mut input = LocatingSlice::new("Chan");
+        let mut input = new_input("Chan");
         assert!(reserved(keyword::SYSTEM).parse_next(&mut input).is_err());
     }
 }

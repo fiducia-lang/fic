@@ -338,15 +338,15 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::lexer::new_input;
     use crate::ast::{ExprKind, PrimitiveType, Type};
-    use winnow::stream::LocatingSlice;
 
     // --- MemoryRegion ---
 
     #[test]
     fn test_parse_memory_region_basic() {
         let input = "MemoryRegion uart(0x1000);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.name, "uart");
         assert_eq!(r.size, Address::new(0x1000));
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn test_parse_memory_region_with_security_label() {
         let input = "High MemoryRegion secret(0x200000);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.name, "secret");
         assert_eq!(r.security_label, SecurityLabel::High);
@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn test_parse_memory_region_with_page_size() {
         let input = "MemoryRegion buf(0x200000, 0x200000);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.size, Address::new(0x200000));
         assert_eq!(r.page_size, PageSize::Large);
@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn test_parse_memory_region_with_phys_addr() {
         let input = "MemoryRegion mmio(0x1000, 0x1000, 0xFE00_0000);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.size, Address::new(0x1000));
         assert_eq!(r.page_size, PageSize::Small);
@@ -389,7 +389,7 @@ mod tests {
     fn test_parse_memory_region_skip_page_size() {
         // Skip page_size with empty slot, provide phys_addr
         let input = "MemoryRegion mmio(0x1000, , 0xFE00_0000);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = memory_region_decl(&mut remaining).unwrap();
         assert_eq!(r.size, Address::new(0x1000));
         assert_eq!(r.page_size, PageSize::Small); // default
@@ -401,7 +401,7 @@ mod tests {
     #[test]
     fn test_parse_pd_priority_only() {
         let input = "ProtectionDomain pd1(100);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.name, "pd1");
         assert_eq!(r.priority, 100);
@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn test_parse_pd_with_irq() {
         let input = "ProtectionDomain driver(200, 33);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.name, "driver");
         assert_eq!(r.priority, 200);
@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn test_parse_pd_with_large_irq() {
         let input = "ProtectionDomain pd(100, 159);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.irq, Some(159));
     }
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn test_parse_pd_with_budget_and_period() {
         let input = "ProtectionDomain rt(250, 10, 500, 2000);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.priority, 250);
         assert_eq!(r.irq, Some(10));
@@ -443,7 +443,7 @@ mod tests {
     #[test]
     fn test_parse_pd_period_defaults_to_budget() {
         let input = "ProtectionDomain rt(250, 10, 500);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.budget, 500);
         assert_eq!(r.period, 500);
@@ -453,7 +453,7 @@ mod tests {
     fn test_parse_pd_skip_irq_set_budget() {
         // Skip IRQ with empty slot, provide budget
         let input = "ProtectionDomain pd(100, , 500);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn test_parse_pd_skip_irq_set_budget_and_period() {
         let input = "ProtectionDomain pd(100, , 500, 2000);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
@@ -476,7 +476,7 @@ mod tests {
     fn test_parse_pd_skip_irq_and_budget() {
         // Skip both IRQ and budget, provide period
         let input = "ProtectionDomain pd(100, , , 2000);";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = protection_domain_decl(&mut remaining).unwrap();
         assert_eq!(r.priority, 100);
         assert_eq!(r.irq, None);
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn test_parse_system_single_pd() {
         let input = "System = main;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = system_decl(&mut remaining).unwrap();
         assert_eq!(r.pds.len(), 1);
         assert_eq!(r.pds[0].0, "main");
@@ -498,7 +498,7 @@ mod tests {
     #[test]
     fn test_parse_system_multiple_pds() {
         let input = "System = a ||| b ||| c;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = system_decl(&mut remaining).unwrap();
         assert_eq!(r.pds.len(), 3);
         assert_eq!(r.pds[0].0, "a");
@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn test_parse_sync_channel() {
         let input = "Sync Chan notify = producer --> consumer;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = sync_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::SyncUni);
         assert_eq!(r.name, "notify");
@@ -526,7 +526,7 @@ mod tests {
             "Chan ch1 = pd_a <-> pd_b;",
             "Async Chan ch1 = pd_a <-> pd_b;",
         ] {
-            let mut remaining = LocatingSlice::new(*input);
+            let mut remaining = new_input(*input);
             let r = async_channel_decl(&mut remaining).unwrap();
             assert_eq!(r.kind, ChannelKind::AsyncBi);
             assert_eq!(r.sender, "pd_a");
@@ -538,7 +538,7 @@ mod tests {
     #[test]
     fn test_parse_async_channel_unidirectional() {
         let input = "Chan tx = sender --> receiver;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::AsyncUni);
         assert_eq!(r.name, "tx");
@@ -550,7 +550,7 @@ mod tests {
     #[test]
     fn test_parse_async_channel_raw_buffer() {
         let input = "Chan c = pd1 --> pd2 via buf;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(
             r.buffer,
@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn test_parse_async_channel_typed_buffer_primitive() {
         let input = "Chan c = pd1 --> pd2 via buf<uint32>;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(
             r.buffer,
@@ -578,7 +578,7 @@ mod tests {
     #[test]
     fn test_parse_async_channel_typed_buffer_struct() {
         let input = "Chan c = pd1 --> pd2 via ring_buf<Packet>;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(
             r.buffer,
@@ -592,7 +592,7 @@ mod tests {
     #[test]
     fn test_parse_async_channel_bidirectional_typed_buffer() {
         let input = "Chan c = pd1 <-> pd2 via buf<Packet>;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.kind, ChannelKind::AsyncBi);
         assert_eq!(
@@ -610,10 +610,10 @@ mod tests {
     #[test]
     fn test_payload_without_buffer_not_captured() {
         let input = "Chan c = pd1 --> pd2 <uint32>";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.buffer, None);
-        assert_eq!(*remaining, "<uint32>"); // left unconsumed, not silently swallowed
+        assert_eq!(**remaining, "<uint32>"); // left unconsumed, not silently swallowed
     }
 
     // Guard: `via` without a following identifier must backtrack cleanly — the whole
@@ -622,16 +622,16 @@ mod tests {
     #[test]
     fn test_via_without_identifier_backtracks() {
         let input = "Chan c = pd1 --> pd2 via <uint32>";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         let r = async_channel_decl(&mut remaining).unwrap();
         assert_eq!(r.buffer, None);
-        assert_eq!(*remaining, "via <uint32>"); // backtracked fully, nothing consumed
+        assert_eq!(**remaining, "via <uint32>"); // backtracked fully, nothing consumed
     }
 
     // --- Data (struct / const) ---
 
     fn parse_one_data(input: &str) -> DataDecl {
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         data_decl(&mut remaining).unwrap()
     }
 
@@ -669,7 +669,7 @@ mod tests {
     #[test]
     fn test_struct_missing_semicolon_rejected() {
         let input = "struct P { id: uint32 }";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(data_decl(&mut remaining).is_err());
     }
 
@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn test_const_missing_type_rejected() {
         let input = "const N = 4;";
-        let mut remaining = LocatingSlice::new(input);
+        let mut remaining = new_input(input);
         assert!(data_decl(&mut remaining).is_err());
     }
 

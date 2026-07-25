@@ -117,9 +117,10 @@ fn base_type(input: &mut Input<'_>) -> PResult<Type> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::lexer::new_input;
 
     fn ty(src: &str) -> Type {
-        let mut input = winnow::stream::LocatingSlice::new(src);
+        let mut input = new_input(src);
         parse(&mut input).expect("parse type")
     }
 

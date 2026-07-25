@@ -94,8 +94,8 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::lexer::new_input;
     use crate::ast::{PrimitiveType, Statement};
+    use crate::parser::lexer::new_input;
 
     #[test]
     fn test_event_no_carrier_single_call() {

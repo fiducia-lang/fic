@@ -41,8 +41,10 @@
 //! | 11    | unary `-`, `!`, `~`    |
 //! | 12    | primary atoms          |
 
+use std::ops::Range;
+
 use winnow::combinator::{
-    alt, cut_err, delimited, fail, not, opt, peek, preceded, separated, seq, terminated,
+    alt, cut_err, delimited, fail, not, opt, peek, preceded, repeat, separated, seq, terminated,
 };
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
@@ -131,18 +133,44 @@ fn primary_inner(input: &mut Input<'_>) -> PResult<Expr> {
     .parse_next(input)
 }
 
-/// Parse a unary expression: (`-` | `!` | `~`) primary.
+/// Parse a unary expression: (`-` | `!` | `~`)+ primary.
+///
+/// Flattened rather than recursive (`repeat` collecting a flat `Vec`, then
+/// a plain loop folding it into the nested `Unary` tree) instead of
+/// `unary_expr` parsing one operator and recursing into `primary` for the
+/// rest: a chain of unary operators is really a flat list in disguise, and
+/// an adversarial `-----------------x` shouldn't cost one Rust stack frame
+/// per `-`. Reproduces the same spans the recursive version gave: each
+/// nested level's span used to come from its own independent `primary`
+/// call re-entering `.with_span()`; here each op's own span (captured
+/// during the `repeat`) supplies the start, and the parsed base's span end
+/// is shared by every level, which is the same pairing.
 fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
-    seq!(ExprKind::Unary {
-        op: alt((
-            '-'.value(UnaryOp::Neg),
-            '!'.value(UnaryOp::Not),
-            '~'.value(UnaryOp::BitNot),
-        )),
-        _: ws,
-        operand: primary.map(Box::new),
-    })
-    .parse_next(input)
+    let ops: Vec<(UnaryOp, Range<usize>)> = repeat(
+        1..,
+        terminated(
+            alt((
+                '-'.value(UnaryOp::Neg),
+                '!'.value(UnaryOp::Not),
+                '~'.value(UnaryOp::BitNot),
+            ))
+            .with_span(),
+            ws,
+        ),
+    )
+    .parse_next(input)?;
+
+    let mut acc = primary.parse_next(input)?;
+    for (op, op_span) in ops.into_iter().rev() {
+        acc = Expr {
+            span: op_span.start..acc.span.end,
+            kind: ExprKind::Unary {
+                op,
+                operand: Box::new(acc),
+            },
+        };
+    }
+    Ok(acc.kind)
 }
 
 /// Try to parse a binary operator.
@@ -292,8 +320,8 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Expr> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::lexer::new_input;
     use crate::ast::{PrimitiveType, Type};
+    use crate::parser::lexer::new_input;
     use winnow::stream::Location;
 
     #[test]
@@ -447,6 +475,35 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn test_unary_chain_spans() {
+        // "--x": flattened parsing must reproduce the same nested shape
+        // and per-level spans the old recursive version gave — outer
+        // Unary spans the whole "--x", inner Unary spans "-x", and the
+        // innermost operand spans just "x".
+        let e = parse_expr("--x");
+        assert_eq!(e.span, 0..3);
+        match e.kind {
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                operand,
+            } => {
+                assert_eq!(operand.span, 1..3);
+                match operand.kind {
+                    ExprKind::Unary {
+                        op: UnaryOp::Neg,
+                        operand: inner,
+                    } => {
+                        assert_eq!(inner.span, 2..3);
+                        assert!(matches!(inner.kind, ExprKind::Var(ref n) if n == "x"));
+                    }
+                    other => panic!("expected inner Unary, got {other:?}"),
+                }
+            }
+            other => panic!("expected outer Unary, got {other:?}"),
+        }
     }
 
     // --- Binary arithmetic ---

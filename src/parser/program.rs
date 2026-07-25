@@ -243,8 +243,8 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::lexer::new_input;
     use crate::ast::SecurityLabel;
+    use crate::parser::lexer::new_input;
 
     #[test]
     fn test_parse_import_c_file() {

@@ -464,8 +464,8 @@ fn ref_proc(input: &mut Input<'_>) -> PResult<Process> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::lexer::new_input;
     use crate::ast::{CommKind, Event, IrqKind};
+    use crate::parser::lexer::new_input;
 
     fn parse_one_process(input: &str) -> ProcessDecl {
         let mut remaining = new_input(input);

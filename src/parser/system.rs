@@ -338,8 +338,8 @@ pub fn parse(input: &str) -> Result<System, Vec<Diagnostic>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::lexer::new_input;
     use crate::ast::{ExprKind, PrimitiveType, Type};
+    use crate::parser::lexer::new_input;
 
     // --- MemoryRegion ---
 

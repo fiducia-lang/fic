@@ -62,8 +62,8 @@ fn call(input: &mut Input<'_>) -> PResult<CExpr> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::lexer::new_input;
     use crate::ast::{ExprKind, PrimitiveType, Type};
+    use crate::parser::lexer::new_input;
 
     #[test]
     fn test_var_decl_basic() {

@@ -50,7 +50,7 @@ use winnow::Parser;
 use winnow::ascii::dec_uint;
 
 use crate::ast::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
-use crate::parser::lexer::{bool_literal, hex, identifier, reserved, ws, Input};
+use crate::parser::lexer::{bool_literal, guard_depth, hex, identifier, reserved, ws, Input};
 use crate::parser::types::parse as parse_type;
 use crate::parser::PResult;
 
@@ -100,11 +100,24 @@ fn literal(input: &mut Input<'_>) -> PResult<ExprKind> {
 
 /// Parse a primary (atom) expression.
 ///
+/// This is the sole re-entry point for expression nesting — both the
+/// grouping-parens branch (`(e)`) and `call_expr`'s arguments (each a full
+/// `parse`, which climbs back down to `primary`) recurse through here, so
+/// it's the one place [`guard_depth`] needs wrapping around: an
+/// adversarial `((((((...))))))`, or `f(f(f(f(...))))`, would otherwise
+/// grow the Rust call stack without bound. `pratt`'s own recursion for a
+/// binary operator's right-hand side is separate and unguarded on
+/// purpose — it's bounded by the grammar's fixed ~10 precedence levels,
+/// not by input length.
+fn primary(input: &mut Input<'_>) -> PResult<Expr> {
+    guard_depth(primary_inner).parse_next(input)
+}
+
 /// Call must be tried before bare identifier — both start with an
 /// identifier token. Grouping `(e)` re-enters the precedence climb and
 /// yields the inner expression with no AST node of its own, e.g. for
 /// `(eir & (1 << 25)) != 0` where C precedence works against intent.
-fn primary(input: &mut Input<'_>) -> PResult<Expr> {
+fn primary_inner(input: &mut Input<'_>) -> PResult<Expr> {
     alt((
         delimited(('(', ws), pratt(0), (ws, ')')).map(|e| e.kind),
         sizeof_expr,

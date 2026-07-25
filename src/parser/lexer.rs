@@ -54,24 +54,32 @@ pub struct DepthState {
     depth: u32,
 }
 
-/// Depth past which nesting is rejected outright rather than risking a
-/// stack overflow — which aborts the process uncatchably, not a
-/// recoverable parse error. Matches rustc's own default `recursion_limit`.
-const MAX_DEPTH: u32 = 128;
-
 /// Wrap a parser that is the sole re-entry point of a recursive grammar
 /// construct (e.g. `expr::primary`, `process::atom`) with a depth check.
 /// Increments on entry and decrements on every exit — success or failure,
 /// since `parse_next` returns a `Result` and never unwinds — failing with
-/// a `cut_err`-committed diagnostic once [`MAX_DEPTH`] is exceeded. This
+/// a `cut_err`-committed diagnostic once `max_depth` is exceeded. This
 /// turns adversarially-deep nesting into an ordinary `Diagnostic` via
 /// `recovery.rs`'s existing skip-to-next-`;` recovery, instead of a crash.
+///
+/// `max_depth` is a parameter, not a shared constant, deliberately: how
+/// much Rust stack one level of nesting costs depends on how many frames
+/// the grammar chains together per level, which varies a lot by
+/// call-site. Measured directly (debug build, default test-thread stack):
+/// `expr::primary`'s chain (primary -> pratt -> primary) is cheap and
+/// survives 128 levels comfortably; `process::atom`'s chain (atom ->
+/// process -> choices -> guard -> prefixed -> atom) is ~3x heavier per
+/// level and reliably overflows the stack somewhere between 80 and 100
+/// levels — a shared "one size fits all" constant tuned for the light
+/// case would silently be unsafe for the heavy one. Each call site picks
+/// its own value with a comment recording how it was measured.
 pub(crate) fn guard_depth<'i, O>(
     mut parser: impl FnMut(&mut Input<'i>) -> PResult<O>,
+    max_depth: u32,
 ) -> impl FnMut(&mut Input<'i>) -> PResult<O> {
     move |input: &mut Input<'i>| {
         input.state.depth += 1;
-        if input.state.depth > MAX_DEPTH {
+        if input.state.depth > max_depth {
             input.state.depth -= 1;
             return cut_err(fail)
                 .context(StrContext::Label("nesting depth"))

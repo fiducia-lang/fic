@@ -112,7 +112,10 @@ fn literal(input: &mut Input<'_>) -> PResult<ExprKind> {
 /// purpose — it's bounded by the grammar's fixed ~10 precedence levels,
 /// not by input length.
 fn primary(input: &mut Input<'_>) -> PResult<Expr> {
-    guard_depth(primary_inner).parse_next(input)
+    // 128 measured safe in a debug build's default test-thread stack (see
+    // guard_depth's doc comment) — this chain (primary -> pratt ->
+    // primary) is cheap per level, unlike process::atom's.
+    guard_depth(primary_inner, 128).parse_next(input)
 }
 
 /// Call must be tried before bare identifier — both start with an
@@ -883,5 +886,44 @@ mod tests {
             }
             other => panic!("expected Field, got {other:?}"),
         }
+    }
+
+    // --- Recursion-depth guard (#297) ---
+
+    #[test]
+    fn test_deep_paren_nesting_rejected_cleanly() {
+        // Well past guard_depth's MAX_DEPTH (128) — must fail with a
+        // clean parse error, not overflow the stack.
+        let depth = 300;
+        let src = format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
+        let mut remaining = new_input(&src);
+        let err = parse(&mut remaining).expect_err("deeply nested parens should be rejected");
+        let msg = err.to_string().to_lowercase();
+        assert!(
+            msg.contains("nest"),
+            "expected a nesting-depth message, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_deep_call_nesting_rejected_cleanly() {
+        // Nested call arguments (f(f(f(...)))) recurse through `primary`
+        // exactly like parens — same guard, same chokepoint.
+        let depth = 300;
+        let mut src = "x.f(".repeat(depth) + "1";
+        src.push_str(&")".repeat(depth));
+        let mut remaining = new_input(&src);
+        let err = parse(&mut remaining).expect_err("deeply nested calls should be rejected");
+        assert!(err.to_string().to_lowercase().contains("nest"));
+    }
+
+    #[test]
+    fn test_long_flat_expression_still_parses() {
+        // A long *flat* chain (no nesting) must not trip the depth guard
+        // regardless of length — live depth never exceeds 1 for it.
+        let terms = 2000;
+        let src = vec!["1"; terms].join("+");
+        let mut remaining = new_input(&src);
+        assert!(parse(&mut remaining).is_ok());
     }
 }

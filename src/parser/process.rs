@@ -432,7 +432,13 @@ fn prefixed(input: &mut Input<'_>) -> PResult<Process> {
 /// `atom -> process -> choices -> guard -> prefixed -> atom`.
 /// Caller is responsible for leading whitespace.
 fn atom(input: &mut Input<'_>) -> PResult<Process> {
-    guard_depth(atom_inner).parse_next(input)
+    // 40 (not 128 — see guard_depth's doc comment): this chain (atom ->
+    // process -> choices -> guard -> prefixed -> atom) is measured to
+    // reliably overflow the stack between 80 and 100 levels in a debug
+    // build's default test-thread stack, well below the 128 that's safe
+    // for expr::primary's much lighter chain. 40 leaves a comfortable
+    // margin under the measured 80-level safe point.
+    guard_depth(atom_inner, 40).parse_next(input)
 }
 
 fn atom_inner(input: &mut Input<'_>) -> PResult<Process> {
@@ -925,5 +931,35 @@ mod tests {
         let input = "proc foo() { Skip; }";
         let mut remaining = new_input(input);
         assert!(parse(&mut remaining).is_err());
+    }
+
+    // --- Recursion-depth guard (#297) ---
+
+    #[test]
+    fn test_deep_paren_nesting_rejected_cleanly() {
+        // Well past guard_depth's MAX_DEPTH (128) — must fail with a
+        // clean parse error, not overflow the stack.
+        let depth = 300;
+        let body = format!("{}Skip{}", "(".repeat(depth), ")".repeat(depth));
+        let src = format!("proc Foo() {{ {body}; }}");
+        let mut remaining = new_input(&src);
+        let err = parse(&mut remaining).expect_err("deeply nested process should be rejected");
+        let msg = err.to_string().to_lowercase();
+        assert!(
+            msg.contains("nest"),
+            "expected a nesting-depth message, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_long_flat_process_still_parses() {
+        // Many *sequential* (not nested) process references — atom is
+        // called once per item, flatly, so live depth never exceeds 1
+        // regardless of how many items there are.
+        let n = 2000;
+        let body = vec!["P()"; n].join(";");
+        let src = format!("proc Foo() {{ {body}; }}");
+        let mut remaining = new_input(&src);
+        assert!(parse(&mut remaining).is_ok());
     }
 }

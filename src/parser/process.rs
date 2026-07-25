@@ -67,7 +67,9 @@ use crate::parser::typed_param;
 
 use super::event;
 use super::expr::parse as parse_expr;
-use super::lexer::{identifier, keyword, reserved, symbol, upper_identifier, ws, Input, PResult};
+use super::lexer::{
+    guard_depth, identifier, keyword, reserved, symbol, upper_identifier, ws, Input, PResult,
+};
 use super::statement::var_decl;
 
 // ============================================================================
@@ -418,8 +420,19 @@ fn prefixed(input: &mut Input<'_>) -> PResult<Process> {
 }
 
 /// Parse an atomic process: `Skip`, `Div`, parens, or `Name(args)`.
+///
+/// This is the sole re-entry point for process nesting — its paren branch
+/// is the only path back into `atom` (`ref_proc`'s params are bare
+/// identifiers, not full process grammar), so it's guarded with
+/// [`guard_depth`] against an adversarial `(((((...)))))`: unguarded, that
+/// would grow the Rust call stack without bound through
+/// `atom -> process -> choices -> guard -> prefixed -> atom`.
 /// Caller is responsible for leading whitespace.
 fn atom(input: &mut Input<'_>) -> PResult<Process> {
+    guard_depth(atom_inner).parse_next(input)
+}
+
+fn atom_inner(input: &mut Input<'_>) -> PResult<Process> {
     alt((
         delimited(('(', ws), process, (ws, ')')),
         reserved(keyword::SKIP).value(Process::Skip),

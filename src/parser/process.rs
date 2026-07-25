@@ -62,7 +62,7 @@ use winnow::combinator::{
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
-use crate::ast::{BindAnnotation, Expr, ExprKind, Process, ProcessDecl, Type};
+use crate::ast::{BindAnnotation, Event, Expr, ExprKind, Process, ProcessDecl, Type};
 use crate::parser::typed_param;
 
 use super::event;
@@ -400,23 +400,26 @@ fn guard(input: &mut Input<'_>) -> PResult<Process> {
     .parse_next(input)
 }
 
-/// Parse a prefix expression: `event '->' prefix` (right-associative)
-/// or fall through to an atom. Atoms are tried first — `Skip`, `Div`,
-/// parens, and `Name(args)` are unambiguous and don't take an event
-/// prefix. Leading whitespace is consumed once here for both branches.
+/// Parse a prefix expression: `(event '->')* atom` — zero or more
+/// right-associative event prefixes, then an atom.
+///
+/// Flattened rather than recursive (`repeat` collecting a flat
+/// `Vec<Event>`, then a plain loop folding it into the nested
+/// `Process::Prefix` tree) instead of parsing one `event '->'` and
+/// recursing into `prefixed` for the rest: a chain of event prefixes is a
+/// flat list wearing a disguise, same as `expr::unary_expr`'s chained
+/// operators, and shouldn't cost one Rust stack frame per `->`. `Process`
+/// carries no span, so unlike `unary_expr` there's no per-level span to
+/// reproduce — the fold alone is enough.
 fn prefixed(input: &mut Input<'_>) -> PResult<Process> {
-    preceded(
-        ws,
-        alt((
-            atom,
-            seq!(Process::Prefix(
-                event::parse,
-                _: (ws, "->", ws),
-                prefixed.map(Box::new),
-            )),
-        )),
-    )
-    .parse_next(input)
+    ws.parse_next(input)?;
+    let events: Vec<Event> =
+        repeat(0.., terminated(event::parse, (ws, "->", ws))).parse_next(input)?;
+    let base = atom.parse_next(input)?;
+    Ok(events
+        .into_iter()
+        .rev()
+        .fold(base, |acc, ev| Process::Prefix(ev, Box::new(acc))))
 }
 
 /// Parse an atomic process: `Skip`, `Div`, parens, or `Name(args)`.
@@ -597,6 +600,33 @@ mod tests {
                 }
             }
             other => panic!("expected channel-recv prefix, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_event_prefix_chain_right_associative() {
+        // Flattened parsing must reproduce the same right-associative
+        // nesting the old recursive version gave: a -> b -> c -> Skip is
+        // Prefix(a, Prefix(b, Prefix(c, Skip))), not left-nested.
+        let sp = parse_one_process("proc Foo() { a -> b -> c -> Skip; }");
+        match &sp.body {
+            Process::Prefix(Event::CPEvent { name: n1, .. }, rest1) => {
+                assert_eq!(n1, "a");
+                match rest1.as_ref() {
+                    Process::Prefix(Event::CPEvent { name: n2, .. }, rest2) => {
+                        assert_eq!(n2, "b");
+                        match rest2.as_ref() {
+                            Process::Prefix(Event::CPEvent { name: n3, .. }, rest3) => {
+                                assert_eq!(n3, "c");
+                                assert!(matches!(rest3.as_ref(), Process::Skip));
+                            }
+                            other => panic!("expected 3rd-level Prefix, got {other:?}"),
+                        }
+                    }
+                    other => panic!("expected 2nd-level Prefix, got {other:?}"),
+                }
+            }
+            other => panic!("expected 1st-level Prefix, got {other:?}"),
         }
     }
 

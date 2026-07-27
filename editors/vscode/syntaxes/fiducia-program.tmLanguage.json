@@ -13,6 +13,7 @@
     { "include": "#evt-declaration" },
     { "include": "#struct-declaration" },
     { "include": "#control-keywords" },
+    { "include": "#channel-event-prefix" },
     { "include": "#declaration-keywords" },
     { "include": "#intrinsics" },
     { "include": "#booleans" },
@@ -132,6 +133,13 @@
           "match": "\\b(Skip|Div|default|irq)\\b"
         }
       ]
+    },
+    "channel-event-prefix": {
+      "comment": "d2i?m / o2d!e — channel name at a receive/send event prefix. `!` must not be followed by `=`, or it's the inequality operator (a != b), not a send.",
+      "match": "\\b([a-zA-Z_]\\w*)\\b(?=\\s*(?:\\?|!(?!=)))",
+      "captures": {
+        "1": { "name": "fiducia.identifier.channel" }
+      }
     },
     "declaration-keywords": {
       "patterns": [

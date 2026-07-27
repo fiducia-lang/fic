@@ -39,7 +39,7 @@
 //! | 9     | `+`, `-`               |
 //! | 10    | `*`, `/`, `%`          |
 //! | 11    | unary `-`, `!`, `~`    |
-//! | 12    | primary atoms          |
+//! | 12    | operand atoms          |
 
 use winnow::combinator::{
     alt, cut_err, delimited, fail, not, opt, peek, preceded, separated, seq, terminated,
@@ -98,13 +98,13 @@ fn literal(input: &mut Input<'_>) -> PResult<ExprKind> {
     .parse_next(input)
 }
 
-/// Parse a primary (atom) expression.
+/// Parse an operand (atom) expression.
 ///
 /// Call must be tried before bare identifier — both start with an
 /// identifier token. Grouping `(e)` re-enters the precedence climb and
 /// yields the inner expression with no AST node of its own, e.g. for
 /// `(eir & (1 << 25)) != 0` where C precedence works against intent.
-fn primary(input: &mut Input<'_>) -> PResult<Expr> {
+fn operand(input: &mut Input<'_>) -> PResult<Expr> {
     alt((
         delimited(('(', ws), pratt(0), (ws, ')')).map(|e| e.kind),
         sizeof_expr,
@@ -118,7 +118,7 @@ fn primary(input: &mut Input<'_>) -> PResult<Expr> {
     .parse_next(input)
 }
 
-/// Parse a unary expression: (`-` | `!` | `~`) primary.
+/// Parse a unary expression: (`-` | `!` | `~`) operand.
 fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
     seq!(ExprKind::Unary {
         op: alt((
@@ -127,7 +127,7 @@ fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
             '~'.value(UnaryOp::BitNot),
         )),
         _: ws,
-        operand: primary.map(Box::new),
+        operand: operand.map(Box::new),
     })
     .parse_next(input)
 }
@@ -205,11 +205,11 @@ fn field_base_error_msg(e: &ExprKind) -> &'static str {
 
 /// Pratt / precedence-climbing parser for expressions.
 ///
-/// Parses a primary, then greedily consumes binary operators whose
+/// Parses an operand, then greedily consumes binary operators whose
 /// precedence is at least `min_prec`, recursing for the right-hand side.
 fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Expr> + 'i {
     move |input: &mut Input<'i>| {
-        let mut lhs = primary.parse_next(input)?;
+        let mut lhs = operand.parse_next(input)?;
 
         loop {
             let pre_ws = *input;

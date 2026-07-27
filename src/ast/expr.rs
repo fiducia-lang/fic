@@ -39,7 +39,7 @@
 //! | 9     | `+`, `-`               |
 //! | 10    | `*`, `/`, `%`          |
 //! | 11    | unary `-`, `!`, `~`    |
-//! | 12    | primary atoms          |
+//! | 12    | operand atoms          |
 
 use std::ops::Range;
 

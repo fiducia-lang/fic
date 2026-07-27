@@ -64,7 +64,7 @@
       "comment": "struct Rbd { flags: uint16; ... } — data layer (#69)",
       "match": "\\b(struct)\\s+([a-zA-Z_]\\w*)",
       "captures": {
-        "1": { "name": "keyword.other.declaration.fiducia" },
+        "1": { "name": "fiducia.keyword.declaration" },
         "2": { "name": "entity.name.type.struct.fiducia" }
       }
     },
@@ -72,7 +72,7 @@
       "comment": "const RBD_COUNT: int = 64; — data layer (#69)",
       "match": "\\b(const)\\s+([a-zA-Z_]\\w*)",
       "captures": {
-        "1": { "name": "keyword.other.declaration.fiducia" },
+        "1": { "name": "fiducia.keyword.declaration" },
         "2": { "name": "variable.other.constant.fiducia" }
       }
     },
@@ -111,7 +111,7 @@
           "comment": "via region<Payload>",
           "match": "\\b(via)\\s+([a-zA-Z_]\\w*)(?:\\s*(<)\\s*([a-zA-Z_]\\w*)\\s*(>))?",
           "captures": {
-            "1": { "name": "keyword.other.declaration.fiducia" },
+            "1": { "name": "fiducia.keyword.declaration" },
             "2": { "name": "fiducia.identifier.memory-region" },
             "3": { "name": "punctuation.definition.generic.begin.fiducia" },
             "4": { "name": "entity.name.type.payload.fiducia" },

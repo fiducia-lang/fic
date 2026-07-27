@@ -29,13 +29,13 @@ proc Init() {
 @bind(microkit.notified)
 proc Notified() {
         irq?78 -> DrainNic()
-     [] d2i?m -> Deliver();
+     [] d2i?m -> Deliver(m);
     Notified();
 }
 
 // Transmit the received slot's payload, then release the ring slot. The
 // carrier is the typed Slot binder from d2i.
-proc Deliver() {
+proc Deliver(m: Slot) {
     send_frame.m -> next_msg -> Skip;
 }
 

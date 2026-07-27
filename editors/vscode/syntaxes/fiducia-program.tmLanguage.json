@@ -87,8 +87,8 @@
       "comment": "import \"eth.c\" as eth;",
       "match": "\\b(import)\\b(?:\\s+\"[^\"]*\")?\\s*(?:\\b(as)\\b\\s+([a-zA-Z_]\\w*))?",
       "captures": {
-        "1": { "name": "keyword.other.declaration.fiducia" },
-        "2": { "name": "keyword.other.declaration.fiducia" },
+        "1": { "name": "fiducia.keyword.declaration" },
+        "2": { "name": "fiducia.keyword.declaration" },
         "3": { "name": "fiducia.identifier.import-alias" }
       }
     },
@@ -96,7 +96,7 @@
       "comment": "Mapping ring_buffer(ring_buffer_outer, ...);",
       "match": "\\b(Mapping)\\s+([a-zA-Z_]\\w*)\\s*\\(\\s*([a-zA-Z_]\\w*)",
       "captures": {
-        "1": { "name": "keyword.other.declaration.fiducia" },
+        "1": { "name": "fiducia.keyword.declaration" },
         "2": { "name": "fiducia.identifier.mapping" },
         "3": { "name": "fiducia.identifier.memory-region" }
       }
@@ -105,7 +105,7 @@
       "comment": "proc Notified() { ... } — highlights the process name",
       "match": "\\b(proc)\\s+([a-zA-Z_]\\w*)",
       "captures": {
-        "1": { "name": "keyword.other.declaration.fiducia" },
+        "1": { "name": "fiducia.keyword.declaration" },
         "2": { "name": "entity.name.function.process.fiducia" }
       }
     },
@@ -113,7 +113,7 @@
       "comment": "evt tally: rounds = rounds + 1; — highlights the event name",
       "match": "\\b(evt)\\s+([a-zA-Z_]\\w*)",
       "captures": {
-        "1": { "name": "keyword.other.declaration.fiducia" },
+        "1": { "name": "fiducia.keyword.declaration" },
         "2": { "name": "entity.name.function.event.fiducia" }
       }
     },
@@ -121,7 +121,7 @@
       "comment": "struct Rbd { flags: uint16; ... } — program-local struct (#239)",
       "match": "\\b(struct)\\s+([a-zA-Z_]\\w*)",
       "captures": {
-        "1": { "name": "keyword.other.declaration.fiducia" },
+        "1": { "name": "fiducia.keyword.declaration" },
         "2": { "name": "entity.name.type.struct.fiducia" }
       }
     },
@@ -136,7 +136,7 @@
     "declaration-keywords": {
       "patterns": [
         {
-          "name": "keyword.other.declaration.fiducia",
+          "name": "fiducia.keyword.declaration",
           "match": "\\b(import|as|Mapping|evt|proc)\\b"
         }
       ]

@@ -111,12 +111,29 @@
       }
     },
     "evt-declaration": {
-      "comment": "evt tally: rounds = rounds + 1; — highlights the event name",
-      "match": "\\b(evt)\\s+([a-zA-Z_]\\w*)",
-      "captures": {
+      "comment": "evt tally: rounds = rounds + 1; / evt send_frame.|m: Slot|: ... — highlights the event name and any carrier clause",
+      "begin": "\\b(evt)\\s+([a-zA-Z_]\\w*)",
+      "beginCaptures": {
         "1": { "name": "fiducia.keyword.declaration" },
         "2": { "name": "entity.name.function.event.fiducia" }
-      }
+      },
+      "end": ":",
+      "patterns": [{ "include": "#carrier-group" }]
+    },
+    "carrier-group": {
+      "comment": ".|m: Slot, n: int| — one carrier group; evt-declaration chains these",
+      "begin": "\\.\\s*\\|",
+      "end": "\\|",
+      "patterns": [
+        {
+          "match": "\\b([a-zA-Z_]\\w*)\\s*(:)\\s*([a-zA-Z_]\\w*)",
+          "captures": {
+            "1": { "name": "variable.parameter.fiducia" },
+            "2": { "name": "punctuation.separator.fiducia" },
+            "3": { "name": "storage.type.fiducia" }
+          }
+        }
+      ]
     },
     "struct-declaration": {
       "comment": "struct Rbd { flags: uint16; ... } — program-local struct (#239)",

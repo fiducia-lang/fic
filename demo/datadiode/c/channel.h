@@ -7,6 +7,11 @@
  * the payload bytes follow the header inside the same slot, and
  * `msg.offset` records the payload's byte offset from the region base.
  *
+ * The generic fic_chan_*() operations below hand-mirror filib's Channel
+ * trait (send/receive/is_full/has_msg) — a temporary C translation until
+ * fic grows a Rust emit target and this behavior can live in that crate
+ * instead of being duplicated by hand per demo.
+ *
  * Fixes folded in from the reference channel.c: `has_msg` read an
  * undefined `index`; the .fis bound both rings to o2d (`set_buffer`
  * mixup) — here each ring is keyed to its own region symbol.
@@ -21,6 +26,28 @@
 
 #define SLOT_HEADER ((uint32_t)sizeof(struct Slot))
 #define MAX_INDEX 1024 /* 0x200000 region / SLOT_SIZE slots */
+
+/* A ring's write role: the slot this endpoint will write next. `base`
+ * points at the loader-patched `<region>_vaddr` symbol. */
+typedef struct {
+    const uintptr_t *base;
+    unsigned write_index;
+} fic_chan_sender_t;
+
+/* A ring's read role: the slot this endpoint will read next. */
+typedef struct {
+    const uintptr_t *base;
+    unsigned read_index;
+} fic_chan_receiver_t;
+
+/* Generic ring-buffer operations, mirroring filib::Channel's methods. */
+void fic_chan_send(fic_chan_sender_t *tx, volatile const void *payload, uint16_t len);
+bool fic_chan_is_full(const fic_chan_sender_t *tx);
+
+void fic_chan_receive(fic_chan_receiver_t *rx);
+bool fic_chan_has_msg(const fic_chan_receiver_t *rx);
+uint16_t fic_chan_msg_len(const fic_chan_receiver_t *rx);
+volatile const void *fic_chan_payload(const fic_chan_receiver_t *rx);
 
 /* dd: one-shot setup banner. */
 void dd_setup(void);

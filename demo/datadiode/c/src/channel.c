@@ -12,51 +12,89 @@
 extern uintptr_t eth_outer_output_vaddr __attribute__((weak));
 extern uintptr_t eth_inner_input_vaddr __attribute__((weak));
 
-/* Per-PD ring cursors (each PD links its own copy of this TU). */
-static unsigned o2d_read_index;
-static unsigned o2d_write_index;
-static unsigned d2i_read_index;
-static unsigned d2i_write_index;
+/* Per-PD ring roles (each PD links its own copy of this TU, so only the
+ * role(s) it actually plays ever get touched — e.g. eth_outer's copy
+ * only ever advances o2d_tx). */
+static fic_chan_receiver_t o2d_rx = {.base = &eth_outer_output_vaddr};
+static fic_chan_sender_t o2d_tx = {.base = &eth_outer_output_vaddr};
+static fic_chan_sender_t d2i_tx = {.base = &eth_inner_input_vaddr};
+static fic_chan_receiver_t d2i_rx = {.base = &eth_inner_input_vaddr};
 
 static volatile struct Slot *slot_at(uintptr_t base, unsigned index)
 {
     return (volatile struct Slot *)(base + ((uintptr_t)SLOT_SIZE * index));
 }
 
+/* ── Generic ring-buffer operations (mirror filib::Channel) ─────────── */
+
+void fic_chan_send(fic_chan_sender_t *tx, volatile const void *payload, uint16_t len)
+{
+    volatile struct Slot *s = slot_at(*tx->base, tx->write_index);
+    volatile uint8_t *dst = (volatile uint8_t *)s + SLOT_HEADER;
+    mycpy(dst, payload, len);
+    s->msg.length = len;
+    s->msg.offset = (uint32_t)(tx->write_index * SLOT_SIZE + SLOT_HEADER);
+    s->flags = 1;
+    advance_buffer_index(&tx->write_index, MAX_INDEX);
+}
+
+bool fic_chan_is_full(const fic_chan_sender_t *tx)
+{
+    return slot_at(*tx->base, tx->write_index)->flags != 0;
+}
+
+void fic_chan_receive(fic_chan_receiver_t *rx)
+{
+    slot_at(*rx->base, rx->read_index)->flags = 0;
+    advance_buffer_index(&rx->read_index, MAX_INDEX);
+}
+
+bool fic_chan_has_msg(const fic_chan_receiver_t *rx)
+{
+    return slot_at(*rx->base, rx->read_index)->flags != 0;
+}
+
+uint16_t fic_chan_msg_len(const fic_chan_receiver_t *rx)
+{
+    return slot_at(*rx->base, rx->read_index)->msg.length;
+}
+
+volatile const void *fic_chan_payload(const fic_chan_receiver_t *rx)
+{
+    return (volatile const uint8_t *)slot_at(*rx->base, rx->read_index) + SLOT_HEADER;
+}
+
+/* ── Narrow, .fi-facing wrappers ──────────────────────────────────────
+ * Exact same names/signatures as before this rewrite; bodies now
+ * delegate to the generic operations above instead of hand-rolling
+ * ring math per channel. */
+
 void dd_setup(void)
 {
     microkit_dbg_puts("dd: diode transport ready\n");
 }
 
-/* ── o2d ─────────────────────────────────────────────────────────── */
-
 bool o2d_has_msg(void)
 {
-    return slot_at(eth_outer_output_vaddr, o2d_read_index)->flags != 0;
+    return fic_chan_has_msg(&o2d_rx);
 }
 
 void o2d_push(volatile const void *payload, uint16_t len)
 {
-    volatile struct Slot *s = slot_at(eth_outer_output_vaddr, o2d_write_index);
-    volatile uint8_t *dst = (volatile uint8_t *)s + SLOT_HEADER;
-    mycpy(dst, payload, len);
-    s->msg.length = len;
-    s->msg.offset = (uint32_t)(o2d_write_index * SLOT_SIZE + SLOT_HEADER);
-    s->flags = 1;
-    advance_buffer_index(&o2d_write_index, MAX_INDEX);
+    fic_chan_send(&o2d_tx, payload, len);
 }
 
 void o2d_read_next(void)
 {
-    slot_at(eth_outer_output_vaddr, o2d_read_index)->flags = 0;
-    advance_buffer_index(&o2d_read_index, MAX_INDEX);
+    fic_chan_receive(&o2d_rx);
 }
 
-/* ── d2i ─────────────────────────────────────────────────────────── */
-
+/* dd is d2i's sender: this is a full check (is the slot at the write
+ * cursor still occupied by an unconsumed message), not a has-message
+ * check — see fic_chan_is_full. */
 bool d2i_has_msg(void)
 {
-    return slot_at(eth_inner_input_vaddr, d2i_write_index)->flags != 0;
+    return fic_chan_is_full(&d2i_tx);
 }
 
 /* Forward the current o2d slot across the diode: copy header + payload
@@ -64,17 +102,9 @@ bool d2i_has_msg(void)
  * the slot header as dd observed it. */
 void dd_forward(struct Slot pkt)
 {
-    volatile const struct Slot *src = slot_at(eth_outer_output_vaddr, o2d_read_index);
-    volatile struct Slot *dst = slot_at(eth_inner_input_vaddr, d2i_write_index);
-
-    uint16_t len = src->msg.length;
     (void)pkt; /* header travels via the ring; binder aliasing is #201 */
-    mycpy((volatile uint8_t *)dst + SLOT_HEADER, (volatile const uint8_t *)src + SLOT_HEADER,
-          len);
-    dst->msg.length = len;
-    dst->msg.offset = (uint32_t)(d2i_write_index * SLOT_SIZE + SLOT_HEADER);
-    dst->flags = 1;
-    advance_buffer_index(&d2i_write_index, MAX_INDEX);
+    uint16_t len = fic_chan_msg_len(&o2d_rx);
+    fic_chan_send(&d2i_tx, fic_chan_payload(&o2d_rx), len);
     microkit_dbg_puts("dd: pass o2d -> d2i len=");
     puthex16(len);
     microkit_dbg_puts(" t=");
@@ -92,19 +122,17 @@ void dd_drop_full(void)
 volatile const void *d2i_payload(struct Slot m)
 {
     (void)m;
-    return (volatile const uint8_t *)eth_inner_input_vaddr +
-           ((uintptr_t)SLOT_SIZE * d2i_read_index) + SLOT_HEADER;
+    return fic_chan_payload(&d2i_rx);
 }
 
 /* Length of the slot under the read cursor. The receive binder's copy
  * is the #201 pending-transport gap, so consumers read the ring. */
 uint16_t d2i_current_len(void)
 {
-    return slot_at(eth_inner_input_vaddr, d2i_read_index)->msg.length;
+    return fic_chan_msg_len(&d2i_rx);
 }
 
 void d2i_read_next(void)
 {
-    slot_at(eth_inner_input_vaddr, d2i_read_index)->flags = 0;
-    advance_buffer_index(&d2i_read_index, MAX_INDEX);
+    fic_chan_receive(&d2i_rx);
 }

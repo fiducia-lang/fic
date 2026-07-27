@@ -8,7 +8,9 @@ proc Init() {
 }
 
 // A notification on o2d means eth_outer produced at least one slot;
-// drain the ring, respecting downstream capacity, then wait again.
+// process the current one, respecting downstream capacity, then wait
+// again — Notified()'s own recursion is the loop, so Drain handles
+// exactly one message per call rather than draining the ring itself.
 @bind(microkit.notified)
 proc Notified() {
     o2d?pkt -> Drain(pkt);
@@ -16,7 +18,7 @@ proc Notified() {
 }
 
 proc Drain(pkt: Slot) {
-        [chan.o2d_has_msg() && !chan.d2i_has_msg()] forward.pkt -> d2i!pkt -> next_msg -> Drain(pkt)
+        [chan.o2d_has_msg() && !chan.d2i_has_msg()] forward.pkt -> d2i!pkt -> next_msg -> Skip
      [] [chan.o2d_has_msg() && chan.d2i_has_msg()] drop_full -> Skip
      default Skip;
 }

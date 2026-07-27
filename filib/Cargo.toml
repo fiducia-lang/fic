@@ -1,0 +1,10 @@
+[package]
+name = "filib"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Runtime primitives for Fiducia-generated systems (channel abstractions today; seeds the eventual Rust emit-target runtime)"
+publish = false
+
+[lints]
+workspace = true

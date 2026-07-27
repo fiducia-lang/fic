@@ -43,6 +43,12 @@
       }
     },
     "configurationDefaults": {
+      "[fiducia-system]": {
+        "editor.semanticHighlighting.enabled": false
+      },
+      "[fiducia-program]": {
+        "editor.semanticHighlighting.enabled": false
+      },
       "editor.tokenColorCustomizations": {
         "textMateRules": [
           {

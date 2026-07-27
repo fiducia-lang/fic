@@ -55,7 +55,7 @@ pub struct DepthState {
 }
 
 /// Wrap a parser that is the sole re-entry point of a recursive grammar
-/// construct (e.g. `expr::primary`, `process::atom`) with a depth check.
+/// construct (e.g. `expr::operand`, `process::atom`) with a depth check.
 /// Increments on entry and decrements on every exit — success or failure,
 /// since `parse_next` returns a `Result` and never unwinds — failing with
 /// a `cut_err`-committed diagnostic once `max_depth` is exceeded. This
@@ -66,8 +66,9 @@ pub struct DepthState {
 /// much Rust stack one level of nesting costs depends on how many frames
 /// the grammar chains together per level, which varies a lot by
 /// call-site. Measured directly (debug build, default test-thread stack):
-/// `expr::primary`'s chain (primary -> pratt -> primary) is cheap and
-/// survives 128 levels comfortably; `process::atom`'s chain (atom ->
+/// `expr::operand`'s heaviest chain (`operand -> call_expr -> parse ->
+/// expression -> operand`) survives 100 levels but overflows at 128;
+/// `process::atom`'s chain (atom ->
 /// process -> choices -> guard -> prefixed -> atom) is ~3x heavier per
 /// level and reliably overflows the stack somewhere between 80 and 100
 /// levels — a shared "one size fits all" constant tuned for the light

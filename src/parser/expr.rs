@@ -44,9 +44,10 @@
 use std::ops::Range;
 
 use winnow::combinator::{
-    alt, cut_err, delimited, fail, not, opt, peek, preceded, repeat, separated, seq, terminated,
+    alt, cut_err, delimited, expression, fail, not, peek, preceded, repeat, separated, seq,
+    terminated, Infix, Postfix,
 };
-use winnow::error::{StrContext, StrContextValue};
+use winnow::error::{ContextError, ErrMode, StrContext, StrContextValue};
 use winnow::Parser;
 
 use winnow::ascii::dec_uint;
@@ -100,31 +101,36 @@ fn literal(input: &mut Input<'_>) -> PResult<ExprKind> {
     .parse_next(input)
 }
 
-/// Parse a primary (atom) expression.
+/// Parse an operand — the bottom slot of [`expression`]'s Pratt parser.
 ///
 /// This is the sole re-entry point for expression nesting — both the
 /// grouping-parens branch (`(e)`) and `call_expr`'s arguments (each a full
-/// `parse`, which climbs back down to `primary`) recurse through here, so
+/// `parse`, which climbs back down to `operand`) recurse through here, so
 /// it's the one place [`guard_depth`] needs wrapping around: an
 /// adversarial `((((((...))))))`, or `f(f(f(f(...))))`, would otherwise
-/// grow the Rust call stack without bound. `pratt`'s own recursion for a
-/// binary operator's right-hand side is separate and unguarded on
+/// grow the Rust call stack without bound. `expression`'s own recursion
+/// for a binary operator's right-hand side is separate and unguarded on
 /// purpose — it's bounded by the grammar's fixed ~10 precedence levels,
 /// not by input length.
-fn primary(input: &mut Input<'_>) -> PResult<Expr> {
-    // 128 measured safe in a debug build's default test-thread stack (see
-    // guard_depth's doc comment) — this chain (primary -> pratt ->
-    // primary) is cheap per level, unlike process::atom's.
-    guard_depth(primary_inner, 128).parse_next(input)
+fn operand(input: &mut Input<'_>) -> PResult<Expr> {
+    // 64, not the 128 the hand-written pratt allowed: `expression`'s
+    // internal recursion (expression_impl) costs more stack per nesting
+    // level. Measured in a debug build's default test-thread stack: the
+    // heaviest chain (nested call arguments: operand -> call_expr ->
+    // parse -> expression -> operand) is safe at 100 levels and
+    // overflows at 128; nested parens are safe at 128 and overflow at
+    // 200. 64 leaves a comfortable margin under the 100-level safe
+    // point, matching guard_depth's per-chokepoint tuning.
+    guard_depth(operand_inner, 64).parse_next(input)
 }
 
 /// Call must be tried before bare identifier — both start with an
 /// identifier token. Grouping `(e)` re-enters the precedence climb and
 /// yields the inner expression with no AST node of its own, e.g. for
 /// `(eir & (1 << 25)) != 0` where C precedence works against intent.
-fn primary_inner(input: &mut Input<'_>) -> PResult<Expr> {
+fn operand_inner(input: &mut Input<'_>) -> PResult<Expr> {
     alt((
-        delimited(('(', ws), pratt(0), (ws, ')')).map(|e| e.kind),
+        delimited(('(', ws), parse, (ws, ')')).map(|e| e.kind),
         sizeof_expr,
         call_expr.map(ExprKind::Call),
         unary_expr,
@@ -136,18 +142,22 @@ fn primary_inner(input: &mut Input<'_>) -> PResult<Expr> {
     .parse_next(input)
 }
 
-/// Parse a unary expression: (`-` | `!` | `~`)+ primary.
+/// Parse a unary expression: (`-` | `!` | `~`)+ operand.
 ///
 /// Flattened rather than recursive (`repeat` collecting a flat `Vec`, then
 /// a plain loop folding it into the nested `Unary` tree) instead of
-/// `unary_expr` parsing one operator and recursing into `primary` for the
+/// `unary_expr` parsing one operator and recursing into `operand` for the
 /// rest: a chain of unary operators is really a flat list in disguise, and
 /// an adversarial `-----------------x` shouldn't cost one Rust stack frame
-/// per `-`. Reproduces the same spans the recursive version gave: each
-/// nested level's span used to come from its own independent `primary`
-/// call re-entering `.with_span()`; here each op's own span (captured
-/// during the `repeat`) supplies the start, and the parsed base's span end
-/// is shared by every level, which is the same pairing.
+/// per `-`. This is also why [`expression`]'s `.prefix()` slot is left
+/// unused: winnow recurses once per prefix operator with no depth guard
+/// (re-opening the #297 denial of service), and a prefix fold cannot recover the
+/// operator's start offset for exact spans. Reproduces the same spans the
+/// recursive version gave: each nested level's span used to come from its
+/// own independent `operand` call re-entering `.with_span()`; here each
+/// op's own span (captured during the `repeat`) supplies the start, and
+/// the parsed base's span end is shared by every level, which is the same
+/// pairing.
 fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
     let ops: Vec<(UnaryOp, Range<usize>)> = repeat(
         1..,
@@ -163,7 +173,7 @@ fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
     )
     .parse_next(input)?;
 
-    let mut acc = primary.parse_next(input)?;
+    let mut acc = operand.parse_next(input)?;
     for (op, op_span) in ops.into_iter().rev() {
         acc = Expr {
             span: op_span.start..acc.span.end,
@@ -176,40 +186,78 @@ fn unary_expr(input: &mut Input<'_>) -> PResult<ExprKind> {
     Ok(acc.kind)
 }
 
-/// Try to parse a binary operator.
+/// The infix-operator slot of [`expression`]'s Pratt parser.
+///
+/// Item type of the operator table: winnow's [`Infix`], carrying the
+/// operator's binding power and fold function.
+type InfixOp<'i> = Infix<Input<'i>, Expr, ErrMode<ContextError>>;
+
+/// Build a `Binary` node spanning both operands — the fold shared by
+/// every infix operator in [`infix_op`]'s table.
+fn binary(op: BinaryOp, lhs: Expr, rhs: Expr) -> Expr {
+    Expr {
+        span: lhs.span.start..rhs.span.end,
+        kind: ExprKind::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        },
+    }
+}
+
+/// Try to parse an infix binary operator, yielding its table entry.
 ///
 /// Two-character tokens are tried before their single-character prefixes to
-/// avoid partial matches (e.g. `<<` before `<`, `&&` before `&`).
-fn binary_op(input: &mut Input<'_>) -> PResult<BinaryOp> {
-    alt((
-        alt((
-            "<<".value(BinaryOp::Shl),
-            ">>".value(BinaryOp::Shr),
-            "<=".value(BinaryOp::Le),
-            ">=".value(BinaryOp::Ge),
-            "==".value(BinaryOp::Eq),
-            "!=".value(BinaryOp::Ne),
-            "&&".value(BinaryOp::And),
-            "||".value(BinaryOp::Or),
-        )),
+/// avoid partial matches (e.g. `<<` before `<`, `&&` before `&`). All
+/// operators are left-associative; binding powers come from
+/// [`BinaryOp::prec`], the single source of truth. Surrounding whitespace
+/// belongs to the operator: winnow's checkpoint/reset around this parser
+/// guarantees trailing whitespace stays unconsumed when no operator
+/// follows.
+fn infix_op<'i>(input: &mut Input<'i>) -> PResult<InfixOp<'i>> {
+    use Infix::Left;
+    // `$op` must be a path to a unit variant so the fold closure stays
+    // non-capturing (winnow's folds are plain `fn` pointers).
+    macro_rules! left {
+        ($op:path) => {
+            Left(i64::from($op.prec()), |_: &mut _, lhs, rhs| {
+                Ok(binary($op, lhs, rhs))
+            })
+        };
+    }
+    delimited(
+        ws,
         alt((
             alt((
-                '+'.value(BinaryOp::Add),
-                // `-` must not consume the `->` process arrow.
-                terminated('-', not(peek('>'))).value(BinaryOp::Sub),
-                '*'.value(BinaryOp::Mul),
-                '/'.value(BinaryOp::Div),
-                '%'.value(BinaryOp::Mod),
+                "<<".value(left!(BinaryOp::Shl)),
+                ">>".value(left!(BinaryOp::Shr)),
+                "<=".value(left!(BinaryOp::Le)),
+                ">=".value(left!(BinaryOp::Ge)),
+                "==".value(left!(BinaryOp::Eq)),
+                "!=".value(left!(BinaryOp::Ne)),
+                "&&".value(left!(BinaryOp::And)),
+                "||".value(left!(BinaryOp::Or)),
             )),
             alt((
-                '<'.value(BinaryOp::Lt),
-                '>'.value(BinaryOp::Gt),
-                '&'.value(BinaryOp::BitAnd),
-                '|'.value(BinaryOp::BitOr),
-                '^'.value(BinaryOp::BitXor),
+                alt((
+                    '+'.value(left!(BinaryOp::Add)),
+                    // `-` must not consume the `->` process arrow.
+                    terminated('-', not(peek('>'))).value(left!(BinaryOp::Sub)),
+                    '*'.value(left!(BinaryOp::Mul)),
+                    '/'.value(left!(BinaryOp::Div)),
+                    '%'.value(left!(BinaryOp::Mod)),
+                )),
+                alt((
+                    '<'.value(left!(BinaryOp::Lt)),
+                    '>'.value(left!(BinaryOp::Gt)),
+                    '&'.value(left!(BinaryOp::BitAnd)),
+                    '|'.value(left!(BinaryOp::BitOr)),
+                    '^'.value(left!(BinaryOp::BitXor)),
+                )),
             )),
         )),
-    ))
+        ws,
+    )
     .parse_next(input)
 }
 
@@ -247,73 +295,60 @@ fn field_base_error_msg(e: &ExprKind) -> &'static str {
     }
 }
 
-/// Pratt / precedence-climbing parser for expressions.
+/// Binding power of postfix field access — above every [`BinaryOp::prec`]
+/// level (max 10), so `.field` binds tighter than any binary operator:
+/// `a + b.c` is `a + (b.c)`.
+const FIELD_PREC: i64 = 20;
+
+/// The postfix slot of [`expression`]'s Pratt parser: field access.
 ///
-/// Parses a primary, then greedily consumes binary operators whose
-/// precedence is at least `min_prec`, recursing for the right-hand side.
-fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Expr> + 'i {
-    move |input: &mut Input<'i>| {
-        let mut lhs = primary.parse_next(input)?;
+/// Matches `'.'` only when an identifier follows (the `peek` keeps a bare
+/// trailing `.` backtrackable, leaving it unconsumed for the caller —
+/// same as the old loop's whole-postfix `opt`). The field name itself is
+/// parsed by [`field_fold`].
+fn field_access<'i>(
+    input: &mut Input<'i>,
+) -> PResult<Postfix<Input<'i>, Expr, ErrMode<ContextError>>> {
+    (ws, '.', ws, peek(identifier))
+        .value(Postfix(FIELD_PREC, field_fold))
+        .parse_next(input)
+}
 
-        loop {
-            let pre_ws = *input;
-            let _ = ws.parse_next(input);
-
-            // Postfix field access: `expr.field` — tighter than any binary op.
-            if let Some((field, field_span)) =
-                opt(preceded(('.', ws), identifier).with_span()).parse_next(input)?
-            {
-                if !is_fieldable(&lhs.kind) {
-                    return cut_err(fail::<_, Expr, _>)
-                        .context(StrContext::Label("field access"))
-                        .context(StrContext::Expected(StrContextValue::Description(
-                            field_base_error_msg(&lhs.kind),
-                        )))
-                        .parse_next(input);
-                }
-                let start = lhs.span.start;
-                lhs = Expr {
-                    kind: ExprKind::Field {
-                        expr: Box::new(lhs),
-                        field: field.to_string(),
-                    },
-                    span: start..field_span.end,
-                };
-                continue;
-            }
-
-            // Binary operator — must also clear this call's precedence floor.
-            let Some(op) =
-                opt(binary_op.verify(|op: &BinaryOp| op.prec() >= min_prec)).parse_next(input)?
-            else {
-                *input = pre_ws;
-                break;
-            };
-
-            let _ = ws.parse_next(input);
-            let rhs = pratt(op.prec() + 1).parse_next(input)?;
-
-            let span = lhs.span.start..rhs.span.end;
-            lhs = Expr {
-                kind: ExprKind::Binary {
-                    op,
-                    lhs: Box::new(lhs),
-                    rhs: Box::new(rhs),
-                },
-                span,
-            };
-        }
-
-        Ok(lhs)
+/// Fold for [`field_access`]: parse the field name, gate the base on
+/// [`is_fieldable`], and build the `Field` node spanning base-to-field.
+fn field_fold(input: &mut Input<'_>, base: Expr) -> PResult<Expr> {
+    let (field, field_span) = identifier.with_span().parse_next(input)?;
+    if !is_fieldable(&base.kind) {
+        return cut_err(fail::<_, Expr, _>)
+            .context(StrContext::Label("field access"))
+            .context(StrContext::Expected(StrContextValue::Description(
+                field_base_error_msg(&base.kind),
+            )))
+            .parse_next(input);
     }
+    let start = base.span.start;
+    Ok(Expr {
+        kind: ExprKind::Field {
+            expr: Box::new(base),
+            field: field.to_string(),
+        },
+        span: start..field_span.end,
+    })
 }
 
 /// Parse a full expression.
 ///
-/// Entry point for the Fiducia expression language. The returned `Expr`
-/// carries its own span, as does every nested sub-expression.
+/// Entry point for the Fiducia expression language, built on winnow's
+/// [`expression`] Pratt combinator: [`operand`] fills the bottom slot,
+/// [`field_access`] the postfix slot, [`infix_op`] the infix slot. The
+/// `.prefix()` slot is deliberately unused — see [`unary_expr`]. The
+/// returned `Expr` carries its own span, as does every nested
+/// sub-expression.
 pub fn parse(input: &mut Input<'_>) -> PResult<Expr> {
-    pratt(0).parse_next(input)
+    expression(operand)
+        .postfix(field_access)
+        .infix(infix_op)
+        .parse_next(input)
 }
 
 // ============================================================================
@@ -615,6 +650,32 @@ mod tests {
     // --- Comparison ---
 
     #[test]
+    fn test_chained_comparison_left_associative() {
+        // a == b == c → Eq(Eq(a, b), c): every operator row in infix_op's
+        // table is Infix::Left. Pins the choice of Left over
+        // Infix::Neither (which would reject chained comparisons the way
+        // rustc does) — switching is a language decision, not a refactor.
+        let e = parse_expr("a == b == c");
+        match e.kind {
+            ExprKind::Binary {
+                op: BinaryOp::Eq,
+                lhs,
+                rhs,
+            } => {
+                assert!(matches!(
+                    lhs.kind,
+                    ExprKind::Binary {
+                        op: BinaryOp::Eq,
+                        ..
+                    }
+                ));
+                assert!(matches!(rhs.kind, ExprKind::Var(ref n) if n == "c"));
+            }
+            other => panic!("expected Eq at root, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn test_eq() {
         assert!(matches!(
             parse_expr("x == 0").kind,
@@ -892,7 +953,7 @@ mod tests {
 
     #[test]
     fn test_deep_paren_nesting_rejected_cleanly() {
-        // Well past guard_depth's MAX_DEPTH (128) — must fail with a
+        // Well past operand's depth limit (64) — must fail with a
         // clean parse error, not overflow the stack.
         let depth = 300;
         let src = format!("{}1{}", "(".repeat(depth), ")".repeat(depth));

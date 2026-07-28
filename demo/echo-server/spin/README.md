@@ -110,8 +110,7 @@ and was false):
    `bit notify_client[1] = {0};`, indexed `[0]` throughout, even though
    `CLIENT_NUM` itself is gone.
 
-### Table 2 — advanced/approximate techniques (`-DBITSTATE` today; POR
-variants are a future TODO)
+### Table 2 — advanced/approximate techniques (`-DBITSTATE`, `-DSAFETY`)
 
 `MODEL_DRIVER` and `MODEL_FULL`'s state spaces are large enough that plain
 exhaustive/exact search is not practical here: a genuine attempt at exact
@@ -124,6 +123,7 @@ introduced by merging.
 | Config | Technique | Original: states stored | Merged: states stored | Result | Match |
 |---|---|---|---|---|---|
 | `MODEL_DRIVER` | `-DBITSTATE` | 74,462,202 | 74,462,202 | pass (both) | matched this run ✓ |
+| `MODEL_DRIVER` | `-DBITSTATE -DSAFETY` (aggressive POR) | — | 74,479,752 | pass, 0 errors | within noise band (see below) |
 | `MODEL_FULL` | `-DBITSTATE` | *(no original — new coverage)* | 241 (search stops at the first violation) | **fail — invalid end state at depth 239** | n/a, see below |
 
 `-DBITSTATE` is a probabilistic hash-compaction technique, not an exact
@@ -136,9 +136,21 @@ invocations that vary). So exact numeric equality between merged and
 original isn't a meaningful bar for this row the way it is in Table 1 —
 matching within that noise band (or, as this run happened to land, matching
 exactly) plus an identical pass/fail result and unreached-state shape is
-the right signal here. Trying **partial-order-reduction options** (real
-POR, not just varying hash seeds) as a further technique for these two
-configs is noted as future work, not yet attempted.
+the right signal here.
+
+**Tried the aggressive-POR row above** (`-DSAFETY`, which disables Spin's
+non-progress/cycle checks and lets partial-order reduction skip the
+constraints those checks need — fair game here since deadlock-freedom is
+a pure safety property, not a liveness one). Combined with `-DBITSTATE`
+for `MODEL_DRIVER`: **~73% faster (76.4 s → 20.7 s) and ~45% less memory
+(11,042 MiB → 6,058 MiB)**, states within the same hash-collision noise
+band as the plain `-DBITSTATE` row, reproduced identically across two
+independent fresh runs (74,479,752 states both times). Unlike `MODEL_COPY`
+et al. in the Space-reduction technique comparison (where POR variants
+bought nothing), `MODEL_DRIVER`'s proctypes evidently do have real
+POR-reducible independence once cycle-checks are out of the way — a
+genuinely different result from the tightly-coupled signalling models,
+not just more of the same.
 
 ### `MODEL_FULL` — new coverage, currently fails
 

@@ -87,15 +87,12 @@ Components modelled reference the rows in the [Components](#components) table ab
 | [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_CLIENT` | | `client`, `copy`, `virt tx` |
 | [`echo_server.pml`](spin/echo_server.pml) *(no flag, `MODEL_FULL`)* | | `client`, `copy`, `virt tx`, `virt rx`, `eth driver`, device — full-system composition of all rows above; currently fails, see [spin/README.md](spin/README.md#model_full--new-coverage-currently-fails) and [#290](https://github.com/fiducia-lang/fic/issues/290) |
 
-`MODEL_VIRT_RX` only ever verified **one** client (`copy0`). The original
-`virt_rx/RxOnly.pml` this reproduces has a second, `copy1`, fully written
-out — but entirely commented out, dead code, never compiled or run. Its
-own header comment says why: `// - Impossible to verify two clients
-simultaneously in exhaustive mode` (state-space explosion). So "copy0,
-copy1" in earlier versions of this table overstated what was actually
-verified — corrected here to just `copy0`. (A 2-client experiment was
-tried anyway — see [Additional experiments](#additional-experiments)
-below.)
+`MODEL_VIRT_RX` only ever verifies **one** client (`copy0`). The original
+`virt_rx/RxOnly.pml` has a second, `copy1`, fully written out but entirely
+commented out — its own header comment explains why: `// - Impossible to
+verify two clients simultaneously in exhaustive mode` (state-space
+explosion). A 2-client experiment was tried anyway — see [Additional
+experiments](#additional-experiments) below.
 
 ## Notes
 
@@ -131,22 +128,34 @@ depth, same total states stored — not just "close"). Table 2 covers
 technique) because their state spaces are too large for exact search to
 finish in practical time/memory on this machine.
 
-| Model                     | Components                                        | Result      | States (merged = original) | Memory | Speed |
-|---------------------------|-----------------------------------------------------|-------------|--------|--------|-------|
-| `-DMODEL_COPY`            | Client, copy, virt_rx                                | pass, exact match | 9,375,030 | 1,431 MiB | 5.5 s |
-| `-DMODEL_VIRT_TX` (1 client) | Client0, virt_tx, eth                              | pass, exact match | 9,289,340 | 1,469 MiB | 5.2 s |
-| `-DMODEL_CLIENT`          | Client, copy, virt_tx                                | pass, exact match | 48,706,577 | 9,053 MiB | 39.4 s |
-| `-DMODEL_VIRT_RX` (1 client) | Copy0, virt_rx, eth                         | pass, exact match | 71,518,735 | 9,516 MiB | 60.9 s |
-| `-DMODEL_DRIVER` (BITSTATE) | virt_tx, virt_rx, eth driver, device               | pass (both, this run) | 74,462,202 | 11,042 MiB | 76.4 s |
-| *(no flag)* `MODEL_FULL` (new, BITSTATE) | client, copy, virt_tx, virt_rx, eth driver, device | **fail — invalid end state** | 241 (at fail; no original to compare) | 6,885 MiB | 0.8 s |
+| Model                     | Result      | States (merged = original) | Memory (merged / original) | Speed (merged / original) |
+|---------------------------|-------------|--------|--------|-------|
+| `-DMODEL_COPY`            | pass, exact match | 9,375,030 | 1,431 / 1,431 MiB | 5.5 / 5.9 s |
+| `-DMODEL_VIRT_TX` (1 client) | pass, exact match | 9,289,340 | 1,469 / 1,469 MiB | 5.2 / 5.2 s |
+| `-DMODEL_CLIENT`          | pass, exact match | 48,706,577 | 9,053 / 10,299 MiB | 39.4 / 38.4 s |
+| `-DMODEL_VIRT_RX` (1 client) | pass, exact match | 71,518,735 | 9,516 / 11,804 MiB | 60.9 / 59.2 s |
+| `-DMODEL_DRIVER` (BITSTATE) | pass (both, this run) | 74,462,202 | 11,042 / 11,800 MiB | 76.4 / 74.1 s |
+| *(no flag)* `MODEL_FULL` (new, BITSTATE) | **fail — invalid end state** | 241 (at fail; no original) | 6,885 / n/a | 0.8 s / n/a |
 
-Memory is peak resident set size (`/usr/bin/time -l`'s `maximum resident set
-size`), speed is wall-clock (`real`), both freshly measured on this run —
-for the **merged** model only. The 5 original per-file models no longer
-exist as separate compiles (deleted at the merge; git history only), so
-there's nothing to re-benchmark them against; the States column above is
-still the real originals-vs-merged conformance check, just captured before
-these files were removed.
+Components modelled per config are in the [Spin/Uppaal models to
+components](#spinuppaal-models-to-components) table above — not repeated
+here. Memory is peak resident set size (`/usr/bin/time -l`'s `maximum
+resident set size`), speed is wall-clock (`real`); both sides freshly
+measured on this run, checked out from `main` for the "original" column
+(the 5 per-file models still exist there — this PR only removes them from
+`main`, it hasn't merged yet).
+
+The two bigger models (`CLIENT`, `VIRT_RX`) are noticeably **more**
+memory-efficient in the merged file than in their originals (−12% / −19%)
+despite exploring the exact same states — the gap's rough size matches
+the POR-disabled cost measured in the [Space-reduction technique
+comparison](#space-reduction-technique-comparison) below, so a plausible
+(not yet confirmed) explanation is that the merged file's `#ifdef`
+structure interacts differently with Spin's static POR-eligibility
+analysis than the originals' plain, unconditional source, even though the
+selected branch's runtime behavior is identical. Speed is a wash across
+every row (differences are within the same run-to-run noise already noted
+for `-DBITSTATE` below).
 
 `MODEL_DRIVER`'s separate RX-path-only / TX-path-only splits (previously
 0.24 s / 0.15 s, via manually commenting out lines in the old `driver/RxTx.pml`)
@@ -166,19 +175,11 @@ answering review questions.
 | `MODEL_FULL` retry, no `-DBITSTATE` | exact search | 241 | 239 (fail) | ~130 MiB (at `-m1000`) | 0 s | **fail — invalid end state**, identical to the `-DBITSTATE` run above |
 | 2-client `VIRT_RX` (`copy0`+`copy1`) | `-DBITSTATE` | 77,706,495 | 34,666,777 | 9,043 MiB (peak RSS) | 71–72 s | **pass, 0 errors** |
 
-**`MODEL_FULL` retry.** It fails fast (depth 239), so it was worth
-checking whether `-DBITSTATE`'s probabilistic hashing had anything to do
-with the failure — it doesn't: exact mode reproduces the identical invalid
-end state at depth 239, 241 states, zero hash conflicts (there's no
-hashing at all in exact mode), confirming this is a genuine, deterministic
-protocol violation, not a `-DBITSTATE` false positive. The 6,885 MiB
-reported in the Deadlock-freedom table above is almost entirely
-`-m100000000`'s DFS-stack pre-allocation, sized for a depth limit the
-search never needed — at `-m1000` (comfortably above the actual depth-239
-failure point), the same exact result reproduces using ~130 MiB, confirming
-the model itself was never actually memory-constrained; `-DBITSTATE` was
-just inherited from copy-pasting `MODEL_DRIVER`'s command, which does need
-it.
+**`MODEL_FULL` retry.** Confirms the failure is a genuine, deterministic
+protocol violation, not a `-DBITSTATE` hash-collision artifact, and that
+the model was never actually memory-constrained (the 6,885 MiB in the
+Deadlock-freedom table above is almost entirely unneeded DFS-stack
+pre-allocation). Full writeup: [#290](https://github.com/fiducia-lang/fic/issues/290#issuecomment-5098704563).
 
 **2-client `VIRT_RX`.** The original `virt_rx/RxOnly.pml`'s header only
 rules out *exhaustive* verification of the 2-client case (`copy0`+`copy1`)
@@ -250,13 +251,14 @@ Two findings worth flagging, both non-obvious:
    whether to use it is a real per-model tradeoff, not something to enable
    unconditionally for "the bigger models need more help" reasons.
 
-Not attempted here: combining `-DCOLLAPSE`/`-DNOREDUCE` with `-DBITSTATE`
-for `MODEL_DRIVER`/`MODEL_FULL` (the two models that already need
-`-DBITSTATE` just to finish) — `-DCOLLAPSE` and `-DBITSTATE` are mutually
-exclusive in Spin (compression only applies to exact state storage), and
-`-DNOREDUCE` on top of `-DBITSTATE` for `MODEL_DRIVER` would need its own
-100+ CPU-minute run per the exact-search attempt already noted above; noted
-as further future work, not done here.
+Not attempted here: `-DCOLLAPSE` with `-DBITSTATE` for `MODEL_DRIVER`/
+`MODEL_FULL` — they're mutually exclusive in Spin (compression only
+applies to exact state storage). `-DNOREDUCE` on top of `-DBITSTATE` for
+`MODEL_DRIVER` would need its own 100+ CPU-minute run per the exact-search
+attempt already noted above, so also not done here. The complementary
+direction — more aggressive POR (`-DSAFETY`) combined with `-DBITSTATE` —
+*was* tried for `MODEL_DRIVER`, with a real win (~73% faster, ~45% less
+memory): see [spin/README.md](spin/README.md)'s Table 2.
 
 UPPAAL results for this query are omitted for now (models pending refactor).
 

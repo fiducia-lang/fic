@@ -81,11 +81,19 @@ Components modelled reference the rows in the [Components](#components) table ab
 | Spin model | Uppaal model | Components modelled |
 |---|---|---|
 | [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_DRIVER` | | `virt tx`, `virt rx`, `eth driver`, device |
-| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_RX` | | copy0, copy1, `virt rx`, `eth driver` |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_RX` | | copy0, `virt rx`, `eth driver` (1 client — see note below) |
 | [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_TX` | | client0, `virt tx`, `eth driver` |
 | [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_COPY` | | `client`, `copy`, `virt rx` |
 | [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_CLIENT` | | `client`, `copy`, `virt tx` |
 | [`echo_server.pml`](spin/echo_server.pml) *(no flag, `MODEL_FULL`)* | | `client`, `copy`, `virt tx`, `virt rx`, `eth driver`, device — full-system composition of all rows above; currently fails, see [spin/README.md](spin/README.md#model_full--new-coverage-currently-fails) and [#290](https://github.com/fiducia-lang/fic/issues/290) |
+
+`MODEL_VIRT_RX` only ever verified **one** client (`copy0`). The original
+`virt_rx/RxOnly.pml` this reproduces has a second, `copy1`, fully written
+out — but entirely commented out, dead code, never compiled or run. Its
+own header comment says why: `// - Impossible to verify two clients
+simultaneously in exhaustive mode` (state-space explosion). So "copy0,
+copy1" in earlier versions of this table overstated what was actually
+verified — corrected here to just `copy0`.
 
 ## Notes
 
@@ -126,7 +134,7 @@ finish in practical time/memory on this machine.
 | `-DMODEL_COPY`            | Client, copy, virt_rx                                | pass, exact match | 9,375,030 | 1,431 MiB | 5.5 s |
 | `-DMODEL_VIRT_TX` (1 client) | Client0, virt_tx, eth                              | pass, exact match | 9,289,340 | 1,469 MiB | 5.2 s |
 | `-DMODEL_CLIENT`          | Client, copy, virt_tx                                | pass, exact match | 48,706,577 | 9,053 MiB | 39.4 s |
-| `-DMODEL_VIRT_RX` (1 client) | Copy0, copy1, virt_rx, eth                         | pass, exact match | 71,518,735 | 9,516 MiB | 60.9 s |
+| `-DMODEL_VIRT_RX` (1 client) | Copy0, virt_rx, eth                         | pass, exact match | 71,518,735 | 9,516 MiB | 60.9 s |
 | `-DMODEL_DRIVER` (BITSTATE) | virt_tx, virt_rx, eth driver, device               | pass (both, this run) | 74,462,202 | 11,042 MiB | 76.4 s |
 | *(no flag)* `MODEL_FULL` (new, BITSTATE) | client, copy, virt_tx, virt_rx, eth driver, device | **fail — invalid end state** | 241 (at fail; no original to compare) | 6,885 MiB | 0.8 s |
 

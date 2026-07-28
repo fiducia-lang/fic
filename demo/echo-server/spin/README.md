@@ -153,3 +153,16 @@ abstracted `COPY` in `MODEL_CLIENT`) desyncs full `COPY`'s bookkeeping
 between two independently-verified components that only surfaces once both
 run at full detail together. This does not affect any of the 5
 reproductions above.
+
+**Confirmed via exact search, not just `-DBITSTATE`.** Since the failure
+happens fast (depth 239 of the 100,000,000-deep limit), it was worth
+checking whether `-DBITSTATE`'s probabilistic hashing had anything to do
+with it — it doesn't: `gcc -O2 -o pan pan.c` (no `-DBITSTATE`) reproduces
+the identical invalid end state at depth 239, 241 states stored, zero hash
+conflicts (exact mode does no hashing at all). So `-DBITSTATE` was never
+actually load-bearing for this particular result; it was inherited from
+`MODEL_DRIVER`'s command (which genuinely does need it) rather than chosen
+for `MODEL_FULL` on its own merits. Relatedly, the earlier ~6.9 GiB peak
+memory figure is almost entirely `-m100000000`'s DFS-stack pre-allocation
+(sized for a depth the search never approaches) — at `-m1000`, the same
+exact failure reproduces using ~130 MiB.

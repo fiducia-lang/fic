@@ -145,6 +145,19 @@ verifies the whole driver (both paths) together. `MODEL_FULL`'s failure is
 new coverage this merge introduces, not a regression in any of the 5
 passing rows above — see [#290](https://github.com/fiducia-lang/fic/issues/290).
 
+**Retried `MODEL_FULL` per review, with a plain exact search (no
+`-DBITSTATE`)**, since it fails fast (depth 239) and the question was
+whether the failure is real or a resource/hashing artifact: it reproduces
+the identical result — invalid end state at depth 239, 241 states stored,
+zero hash conflicts (there's no hashing at all in exact mode) — so this is
+a genuine, deterministic protocol violation, not a `-DBITSTATE` false
+positive. The 6,885 MiB reported above is almost entirely `-m100000000`'s
+DFS-stack pre-allocation, sized for a depth limit the search never needed —
+at `-m1000` (comfortably above the actual depth-239 failure point), the
+same exact result reproduces using **~130 MiB**, confirming the model
+itself was never actually memory-constrained; `-DBITSTATE` was just
+inherited from copy-pasting `MODEL_DRIVER`'s command, which does need it.
+
 ### Space-reduction technique comparison
 
 Applied Spin's two standard space-reduction techniques to the four exact

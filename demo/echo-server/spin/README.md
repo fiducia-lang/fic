@@ -152,6 +152,34 @@ POR-reducible independence once cycle-checks are out of the way — a
 genuinely different result from the tightly-coupled signalling models,
 not just more of the same.
 
+### `MODEL_FULL` — new coverage, currently fails
+
+The default (no-flag) configuration runs all 6 proctypes at full detail
+simultaneously — a composition **no original file ever verified**, even in
+reduced form (the old `driver/RxTx.pml`'s "full model" comment only ever
+covered its own 4 proctypes). It currently fails with an invalid end state
+at depth 240: root cause and reproduction are tracked in #290 — in short,
+full `CLIENT`'s RX-acknowledgment deferral (verified only against an
+abstracted `COPY` in `MODEL_CLIENT`) desyncs full `COPY`'s bookkeeping
+(verified only against a non-deferring `CLIENT` in `MODEL_COPY`) — a gap
+between two independently-verified components that only surfaces once both
+run at full detail together. This does not affect any of the 5
+reproductions above.
+
+**Confirmed via exact search, not just `-DBITSTATE`.** Since the failure
+happens fast (depth 239 of the 100,000,000-deep limit), it was worth
+checking whether `-DBITSTATE`'s probabilistic hashing had anything to do
+with it — it doesn't: `gcc -O2 -o pan pan.c` (no `-DBITSTATE`) reproduces
+the identical invalid end state at depth 239, 241 states stored, zero hash
+conflicts (exact mode does no hashing at all). So `-DBITSTATE` was never
+actually load-bearing for this particular result; it was inherited from
+`MODEL_DRIVER`'s command (which genuinely does need it) rather than chosen
+for `MODEL_FULL` on its own merits. Relatedly, the ~6.9 GiB peak memory
+this config reports (see the parent README's Deadlock-freedom table) is
+almost entirely `-m100000000`'s DFS-stack pre-allocation (sized for a
+depth the search never approaches) — at `-m1000`, the same exact failure
+reproduces using ~130 MiB.
+
 ### Space-reduction technique comparison (4 exact models)
 
 Applied Spin's two standard space-reduction techniques to the four exact
@@ -210,29 +238,3 @@ attempt already noted above, so also not done here. The complementary
 direction — more aggressive POR (`-DSAFETY`) combined with `-DBITSTATE` —
 *was* tried for `MODEL_DRIVER`, with a real win: see Table 2 above.
 
-### `MODEL_FULL` — new coverage, currently fails
-
-The default (no-flag) configuration runs all 6 proctypes at full detail
-simultaneously — a composition **no original file ever verified**, even in
-reduced form (the old `driver/RxTx.pml`'s "full model" comment only ever
-covered its own 4 proctypes). It currently fails with an invalid end state
-at depth 240: root cause and reproduction are tracked in #290 — in short,
-full `CLIENT`'s RX-acknowledgment deferral (verified only against an
-abstracted `COPY` in `MODEL_CLIENT`) desyncs full `COPY`'s bookkeeping
-(verified only against a non-deferring `CLIENT` in `MODEL_COPY`) — a gap
-between two independently-verified components that only surfaces once both
-run at full detail together. This does not affect any of the 5
-reproductions above.
-
-**Confirmed via exact search, not just `-DBITSTATE`.** Since the failure
-happens fast (depth 239 of the 100,000,000-deep limit), it was worth
-checking whether `-DBITSTATE`'s probabilistic hashing had anything to do
-with it — it doesn't: `gcc -O2 -o pan pan.c` (no `-DBITSTATE`) reproduces
-the identical invalid end state at depth 239, 241 states stored, zero hash
-conflicts (exact mode does no hashing at all). So `-DBITSTATE` was never
-actually load-bearing for this particular result; it was inherited from
-`MODEL_DRIVER`'s command (which genuinely does need it) rather than chosen
-for `MODEL_FULL` on its own merits. Relatedly, the earlier ~6.9 GiB peak
-memory figure is almost entirely `-m100000000`'s DFS-stack pre-allocation
-(sized for a depth the search never approaches) — at `-m1000`, the same
-exact failure reproduces using ~130 MiB.

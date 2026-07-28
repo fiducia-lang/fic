@@ -93,31 +93,9 @@ out — but entirely commented out, dead code, never compiled or run. Its
 own header comment says why: `// - Impossible to verify two clients
 simultaneously in exhaustive mode` (state-space explosion). So "copy0,
 copy1" in earlier versions of this table overstated what was actually
-verified — corrected here to just `copy0`.
-
-**Tried the 2-client case anyway, with `-DBITSTATE`** (never attempted in
-the original — its comment only rules out *exhaustive* mode): uncommented
-`copy1` exactly as already written (`CLIENT_NUM 2`, no logic changes),
-confirmed the "impossible in exhaustive mode" claim directly first — even
-at a shallow `-m10000` depth cap, plain exact search hit ~39M states and
-~3.9 GiB in 30 seconds with memory still climbing, no sign of converging.
-Switched to `-DBITSTATE` (fixed-size hash table, bounded memory regardless
-of true state-space size) instead:
-
-| Clients | Technique | States | Depth reached | Memory | Speed | Result |
-|---|---|---|---|---|---|---|
-| 2 (`copy0`+`copy1`) | `-DBITSTATE` | 77,706,495 | 34,666,777 | 9,043 MiB (peak RSS) | 71–72 s | **pass, 0 errors** |
-
-Reproduced identically across two independent fresh `spin`/`gcc` runs (same
-state count, same depth, same 0 errors) — this particular model+seed
-combination happens to be stable, unlike the hash-collision variance seen
-elsewhere in this doc for `MODEL_DRIVER`. Caveat: `-DBITSTATE` is
-probabilistic — a hash collision could in principle hide a violation — so
-this is meaningfully weaker evidence than the bit-for-bit exact results
-elsewhere in this table, and doesn't retroactively make the exhaustive
-claim wrong (exhaustive genuinely wasn't, and still isn't, viable here).
-But it's the first time the 2-client case has been checked *at all*, and
-it found nothing.
+verified — corrected here to just `copy0`. (A 2-client experiment was
+tried anyway — see [Additional experiments](#additional-experiments)
+below.)
 
 ## Notes
 
@@ -177,18 +155,50 @@ verifies the whole driver (both paths) together. `MODEL_FULL`'s failure is
 new coverage this merge introduces, not a regression in any of the 5
 passing rows above — see [#290](https://github.com/fiducia-lang/fic/issues/290).
 
-**Retried `MODEL_FULL` per review, with a plain exact search (no
-`-DBITSTATE`)**, since it fails fast (depth 239) and the question was
-whether the failure is real or a resource/hashing artifact: it reproduces
-the identical result — invalid end state at depth 239, 241 states stored,
-zero hash conflicts (there's no hashing at all in exact mode) — so this is
-a genuine, deterministic protocol violation, not a `-DBITSTATE` false
-positive. The 6,885 MiB reported above is almost entirely `-m100000000`'s
-DFS-stack pre-allocation, sized for a depth limit the search never needed —
-at `-m1000` (comfortably above the actual depth-239 failure point), the
-same exact result reproduces using **~130 MiB**, confirming the model
-itself was never actually memory-constrained; `-DBITSTATE` was just
-inherited from copy-pasting `MODEL_DRIVER`'s command, which does need it.
+### Additional experiments
+
+Exploratory follow-ups beyond the core conformance table above — not
+needed to verify the merge itself, but useful data gathered while
+answering review questions.
+
+| Experiment | Technique | States | Depth reached | Memory | Speed | Result |
+|---|---|---|---|---|---|---|
+| `MODEL_FULL` retry, no `-DBITSTATE` | exact search | 241 | 239 (fail) | ~130 MiB (at `-m1000`) | 0 s | **fail — invalid end state**, identical to the `-DBITSTATE` run above |
+| 2-client `VIRT_RX` (`copy0`+`copy1`) | `-DBITSTATE` | 77,706,495 | 34,666,777 | 9,043 MiB (peak RSS) | 71–72 s | **pass, 0 errors** |
+
+**`MODEL_FULL` retry.** It fails fast (depth 239), so it was worth
+checking whether `-DBITSTATE`'s probabilistic hashing had anything to do
+with the failure — it doesn't: exact mode reproduces the identical invalid
+end state at depth 239, 241 states, zero hash conflicts (there's no
+hashing at all in exact mode), confirming this is a genuine, deterministic
+protocol violation, not a `-DBITSTATE` false positive. The 6,885 MiB
+reported in the Deadlock-freedom table above is almost entirely
+`-m100000000`'s DFS-stack pre-allocation, sized for a depth limit the
+search never needed — at `-m1000` (comfortably above the actual depth-239
+failure point), the same exact result reproduces using ~130 MiB, confirming
+the model itself was never actually memory-constrained; `-DBITSTATE` was
+just inherited from copy-pasting `MODEL_DRIVER`'s command, which does need
+it.
+
+**2-client `VIRT_RX`.** The original `virt_rx/RxOnly.pml`'s header only
+rules out *exhaustive* verification of the 2-client case (`copy0`+`copy1`)
+— it doesn't say the case is untestable outright, so it was worth trying
+with a different technique. Confirmed the exhaustive claim directly first:
+uncommented `copy1` exactly as already written (`CLIENT_NUM 2`, no logic
+changes), and even at a shallow `-m10000` depth cap, plain exact search hit
+~39M states and ~3.9 GiB in 30 seconds with memory still climbing, no sign
+of converging. Switched to `-DBITSTATE` (fixed-size hash table, bounded
+memory regardless of true state-space size) instead, and it **passes with
+0 errors** — reproduced identically across two independent fresh
+`spin`/`gcc` runs (same state count, same depth, same 0 errors; this
+particular model+seed combination happens to be stable, unlike the
+hash-collision variance seen elsewhere in this doc for `MODEL_DRIVER`).
+Caveat: `-DBITSTATE` is probabilistic — a hash collision could in
+principle hide a violation — so this is meaningfully weaker evidence than
+the bit-for-bit exact results in the Deadlock-freedom table, and doesn't
+retroactively make the exhaustive claim wrong (exhaustive genuinely wasn't,
+and still isn't, viable here). But it's the first time the 2-client case
+has been checked *at all*, and it found nothing.
 
 ### Space-reduction technique comparison
 

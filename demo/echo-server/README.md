@@ -121,14 +121,22 @@ depth, same total states stored — not just "close"). Table 2 covers
 technique) because their state spaces are too large for exact search to
 finish in practical time/memory on this machine.
 
-| Model                     | Components                                        | Result      | States (merged = original) |
-|---------------------------|-----------------------------------------------------|-------------|--------|
-| `-DMODEL_COPY`            | Client, copy, virt_rx                                | pass, exact match | 9,375,030 |
-| `-DMODEL_VIRT_TX` (1 client) | Client0, virt_tx, eth                              | pass, exact match | 9,289,340 |
-| `-DMODEL_CLIENT`          | Client, copy, virt_tx                                | pass, exact match | 48,706,577 |
-| `-DMODEL_VIRT_RX` (1 client) | Copy0, copy1, virt_rx, eth                         | pass, exact match | 71,518,735 |
-| `-DMODEL_DRIVER` (BITSTATE) | virt_tx, virt_rx, eth driver, device               | pass (both, this run) | 74,462,202 |
-| *(no flag)* `MODEL_FULL` (new, BITSTATE) | client, copy, virt_tx, virt_rx, eth driver, device | **fail — invalid end state** | 241 (at fail; no original to compare) |
+| Model                     | Components                                        | Result      | States (merged = original) | Memory | Speed |
+|---------------------------|-----------------------------------------------------|-------------|--------|--------|-------|
+| `-DMODEL_COPY`            | Client, copy, virt_rx                                | pass, exact match | 9,375,030 | 1,431 MiB | 5.5 s |
+| `-DMODEL_VIRT_TX` (1 client) | Client0, virt_tx, eth                              | pass, exact match | 9,289,340 | 1,469 MiB | 5.2 s |
+| `-DMODEL_CLIENT`          | Client, copy, virt_tx                                | pass, exact match | 48,706,577 | 9,053 MiB | 39.4 s |
+| `-DMODEL_VIRT_RX` (1 client) | Copy0, copy1, virt_rx, eth                         | pass, exact match | 71,518,735 | 9,516 MiB | 60.9 s |
+| `-DMODEL_DRIVER` (BITSTATE) | virt_tx, virt_rx, eth driver, device               | pass (both, this run) | 74,462,202 | 11,042 MiB | 76.4 s |
+| *(no flag)* `MODEL_FULL` (new, BITSTATE) | client, copy, virt_tx, virt_rx, eth driver, device | **fail — invalid end state** | 241 (at fail; no original to compare) | 6,885 MiB | 0.8 s |
+
+Memory is peak resident set size (`/usr/bin/time -l`'s `maximum resident set
+size`), speed is wall-clock (`real`), both freshly measured on this run —
+for the **merged** model only. The 5 original per-file models no longer
+exist as separate compiles (deleted at the merge; git history only), so
+there's nothing to re-benchmark them against; the States column above is
+still the real originals-vs-merged conformance check, just captured before
+these files were removed.
 
 `MODEL_DRIVER`'s separate RX-path-only / TX-path-only splits (previously
 0.24 s / 0.15 s, via manually commenting out lines in the old `driver/RxTx.pml`)
@@ -136,6 +144,64 @@ aren't reproduced by the merged model's flags — `MODEL_DRIVER` now always
 verifies the whole driver (both paths) together. `MODEL_FULL`'s failure is
 new coverage this merge introduces, not a regression in any of the 5
 passing rows above — see [#290](https://github.com/fiducia-lang/fic/issues/290).
+
+### Space-reduction technique comparison
+
+Applied Spin's two standard space-reduction techniques to the four exact
+(non-`BITSTATE`) models above — partial-order reduction (POR, `-DNOREDUCE`
+disables Spin's default-on behavior) and state-vector compression
+(`-DCOLLAPSE`) — to see what each actually buys on this model, not just
+assume it helps:
+
+| Model | Technique | States | Memory | Speed | Δ Memory vs default | Δ Speed vs default |
+|---|---|---|---|---|---|---|
+| `MODEL_COPY` | default (POR on) | 9,375,030 | 1,431 MiB | 5.5 s | — | — |
+| `MODEL_COPY` | `-DNOREDUCE` (POR off) | 9,375,030 | 1,431 MiB | 5.5 s | 0% | 0% |
+| `MODEL_COPY` | `-DCOLLAPSE` | 9,375,030 | 1,272 MiB | 7.7 s | **−11.1%** | +41% |
+| `MODEL_VIRT_TX` | default (POR on) | 9,289,340 | 1,469 MiB | 5.2 s | — | — |
+| `MODEL_VIRT_TX` | `-DNOREDUCE` (POR off) | 9,289,340 | 1,469 MiB | 5.0 s | 0% | −5% |
+| `MODEL_VIRT_TX` | `-DCOLLAPSE` | 9,289,340 | 1,231 MiB | 6.6 s | **−16.2%** | +27% |
+| `MODEL_CLIENT` | default (POR on) | 48,706,577 | 9,053 MiB | 39.4 s | — | — |
+| `MODEL_CLIENT` | `-DNOREDUCE` (POR off) | 48,706,577 | 10,299 MiB | 38.8 s | **+13.8%** | −2% |
+| `MODEL_CLIENT` | `-DCOLLAPSE` | 48,706,577 | 9,465 MiB | 51.6 s | +4.5% | +31% |
+| `MODEL_VIRT_RX` | default (POR on) | 71,518,735 | 9,516 MiB | 60.9 s | — | — |
+| `MODEL_VIRT_RX` | `-DNOREDUCE` (POR off) | 71,518,735 | 11,507 MiB | 58.6 s | **+20.9%** | −4% |
+| `MODEL_VIRT_RX` | `-DCOLLAPSE` | 71,518,735 | 10,692 MiB | 71.4 s | +12.4% | +17% |
+
+Two findings worth flagging, both non-obvious:
+
+1. **POR reduces zero states here, on every one of the four models** — the
+   reachable-state count is bit-for-bit identical with and without it. This
+   signalling-protocol model has essentially no POR-reducible interleavings:
+   almost every statement is a channel op or a shared-variable touch that's
+   visible to other processes, which is exactly the condition that defeats
+   partial-order reduction (it only collapses interleavings of provably
+   *independent*, invisible transitions). So POR isn't earning its keep on
+   state-space size for this model — but it still meaningfully cuts **peak
+   memory** on the two larger models (CLIENT −13.8%, VIRT_RX −20.9%,
+   disabled-vs-default) despite the identical final state count, most likely
+   by avoiding transient DFS-frontier bookkeeping for orderings it can prove
+   redundant mid-search, even though they'd converge to the same reachable
+   set. Speed is a wash either way (differences are within run-to-run noise
+   — same pattern as the hash-collision variance already noted for
+   `-DBITSTATE` above).
+2. **`-DCOLLAPSE` is not a free win — it only helps the two smaller
+   models.** It cuts memory for `MODEL_COPY`/`MODEL_VIRT_TX` (−11% / −16%)
+   but *increases* it for `MODEL_CLIENT`/`MODEL_VIRT_RX` (+4.5% / +12.4%),
+   and costs 17–42% more wall-clock time across the board. Compression's
+   own bookkeeping overhead (an automaton-based encoding of stored states)
+   apparently outweighs its savings once the state space passes some
+   threshold between VIRT_TX's ~9.3M and CLIENT's ~48.7M states — so
+   whether to use it is a real per-model tradeoff, not something to enable
+   unconditionally for "the bigger models need more help" reasons.
+
+Not attempted here: combining `-DCOLLAPSE`/`-DNOREDUCE` with `-DBITSTATE`
+for `MODEL_DRIVER`/`MODEL_FULL` (the two models that already need
+`-DBITSTATE` just to finish) — `-DCOLLAPSE` and `-DBITSTATE` are mutually
+exclusive in Spin (compression only applies to exact state storage), and
+`-DNOREDUCE` on top of `-DBITSTATE` for `MODEL_DRIVER` would need its own
+100+ CPU-minute run per the exact-search attempt already noted above; noted
+as further future work, not done here.
 
 UPPAAL results for this query are omitted for now (models pending refactor).
 

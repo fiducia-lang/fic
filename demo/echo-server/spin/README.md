@@ -152,6 +152,64 @@ POR-reducible independence once cycle-checks are out of the way — a
 genuinely different result from the tightly-coupled signalling models,
 not just more of the same.
 
+### Space-reduction technique comparison (4 exact models)
+
+Applied Spin's two standard space-reduction techniques to the four exact
+(non-`BITSTATE`) models above — partial-order reduction (POR, `-DNOREDUCE`
+disables Spin's default-on behavior) and state-vector compression
+(`-DCOLLAPSE`) — to see what each actually buys on this model, not just
+assume it helps:
+
+| Model | Technique | States | Memory | Speed | Δ Memory vs default | Δ Speed vs default |
+|---|---|---|---|---|---|---|
+| `MODEL_COPY` | default (POR on) | 9,375,030 | 1,431 MiB | 5.5 s | — | — |
+| `MODEL_COPY` | `-DNOREDUCE` (POR off) | 9,375,030 | 1,431 MiB | 5.5 s | 0% | 0% |
+| `MODEL_COPY` | `-DCOLLAPSE` | 9,375,030 | 1,272 MiB | 7.7 s | **−11.1%** | +41% |
+| `MODEL_VIRT_TX` | default (POR on) | 9,289,340 | 1,469 MiB | 5.2 s | — | — |
+| `MODEL_VIRT_TX` | `-DNOREDUCE` (POR off) | 9,289,340 | 1,469 MiB | 5.0 s | 0% | −5% |
+| `MODEL_VIRT_TX` | `-DCOLLAPSE` | 9,289,340 | 1,231 MiB | 6.6 s | **−16.2%** | +27% |
+| `MODEL_CLIENT` | default (POR on) | 48,706,577 | 9,053 MiB | 39.4 s | — | — |
+| `MODEL_CLIENT` | `-DNOREDUCE` (POR off) | 48,706,577 | 10,299 MiB | 38.8 s | **+13.8%** | −2% |
+| `MODEL_CLIENT` | `-DCOLLAPSE` | 48,706,577 | 9,465 MiB | 51.6 s | +4.5% | +31% |
+| `MODEL_VIRT_RX` | default (POR on) | 71,518,735 | 9,516 MiB | 60.9 s | — | — |
+| `MODEL_VIRT_RX` | `-DNOREDUCE` (POR off) | 71,518,735 | 11,507 MiB | 58.6 s | **+20.9%** | −4% |
+| `MODEL_VIRT_RX` | `-DCOLLAPSE` | 71,518,735 | 10,692 MiB | 71.4 s | +12.4% | +17% |
+
+Two findings worth flagging, both non-obvious:
+
+1. **POR reduces zero states here, on every one of the four models** — the
+   reachable-state count is bit-for-bit identical with and without it. This
+   signalling-protocol model has essentially no POR-reducible interleavings:
+   almost every statement is a channel op or a shared-variable touch that's
+   visible to other processes, which is exactly the condition that defeats
+   partial-order reduction (it only collapses interleavings of provably
+   *independent*, invisible transitions). So POR isn't earning its keep on
+   state-space size for this model — but it still meaningfully cuts **peak
+   memory** on the two larger models (CLIENT −13.8%, VIRT_RX −20.9%,
+   disabled-vs-default) despite the identical final state count, most likely
+   by avoiding transient DFS-frontier bookkeeping for orderings it can prove
+   redundant mid-search, even though they'd converge to the same reachable
+   set. Speed is a wash either way (differences are within run-to-run noise
+   — same pattern as the hash-collision variance already noted for
+   `-DBITSTATE` above).
+2. **`-DCOLLAPSE` is not a free win — it only helps the two smaller
+   models.** It cuts memory for `MODEL_COPY`/`MODEL_VIRT_TX` (−11% / −16%)
+   but *increases* it for `MODEL_CLIENT`/`MODEL_VIRT_RX` (+4.5% / +12.4%),
+   and costs 17–42% more wall-clock time across the board. Compression's
+   own bookkeeping overhead (an automaton-based encoding of stored states)
+   apparently outweighs its savings once the state space passes some
+   threshold between VIRT_TX's ~9.3M and CLIENT's ~48.7M states — so
+   whether to use it is a real per-model tradeoff, not something to enable
+   unconditionally for "the bigger models need more help" reasons.
+
+Not attempted here: `-DCOLLAPSE` with `-DBITSTATE` for `MODEL_DRIVER`/
+`MODEL_FULL` — they're mutually exclusive in Spin (compression only
+applies to exact state storage). `-DNOREDUCE` on top of `-DBITSTATE` for
+`MODEL_DRIVER` would need its own 100+ CPU-minute run per the exact-search
+attempt already noted above, so also not done here. The complementary
+direction — more aggressive POR (`-DSAFETY`) combined with `-DBITSTATE` —
+*was* tried for `MODEL_DRIVER`, with a real win: see Table 2 above.
+
 ### `MODEL_FULL` — new coverage, currently fails
 
 The default (no-flag) configuration runs all 6 proctypes at full detail

@@ -95,6 +95,30 @@ simultaneously in exhaustive mode` (state-space explosion). So "copy0,
 copy1" in earlier versions of this table overstated what was actually
 verified — corrected here to just `copy0`.
 
+**Tried the 2-client case anyway, with `-DBITSTATE`** (never attempted in
+the original — its comment only rules out *exhaustive* mode): uncommented
+`copy1` exactly as already written (`CLIENT_NUM 2`, no logic changes),
+confirmed the "impossible in exhaustive mode" claim directly first — even
+at a shallow `-m10000` depth cap, plain exact search hit ~39M states and
+~3.9 GiB in 30 seconds with memory still climbing, no sign of converging.
+Switched to `-DBITSTATE` (fixed-size hash table, bounded memory regardless
+of true state-space size) instead:
+
+| Clients | Technique | States | Depth reached | Memory | Speed | Result |
+|---|---|---|---|---|---|---|
+| 2 (`copy0`+`copy1`) | `-DBITSTATE` | 77,706,495 | 34,666,777 | 9,043 MiB (peak RSS) | 71–72 s | **pass, 0 errors** |
+
+Reproduced identically across two independent fresh `spin`/`gcc` runs (same
+state count, same depth, same 0 errors) — this particular model+seed
+combination happens to be stable, unlike the hash-collision variance seen
+elsewhere in this doc for `MODEL_DRIVER`. Caveat: `-DBITSTATE` is
+probabilistic — a hash collision could in principle hide a violation — so
+this is meaningfully weaker evidence than the bit-for-bit exact results
+elsewhere in this table, and doesn't retroactively make the exhaustive
+claim wrong (exhaustive genuinely wasn't, and still isn't, viable here).
+But it's the first time the 2-client case has been checked *at all*, and
+it found nothing.
+
 ## Notes
 
 - All signal decisions in the C code funnel through `net_require_signal_active()`

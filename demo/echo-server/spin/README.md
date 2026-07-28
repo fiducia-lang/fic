@@ -124,7 +124,6 @@ introduced by merging.
 |---|---|---|---|---|---|
 | `MODEL_DRIVER` | `-DBITSTATE` | 74,462,202 | 74,462,202 | pass (both) | matched this run ✓ |
 | `MODEL_DRIVER` | `-DBITSTATE -DSAFETY` (aggressive POR) | — | 74,479,752 | pass, 0 errors | within noise band (see below) |
-| `MODEL_FULL` | `-DBITSTATE` | *(no original — new coverage)* | 241 (search stops at the first violation) | **fail — invalid end state at depth 239** | n/a, see below |
 
 `-DBITSTATE` is a probabilistic hash-compaction technique, not an exact
 search — demonstrated earlier in this investigation that two separate
@@ -153,6 +152,10 @@ genuinely different result from the tightly-coupled signalling models,
 not just more of the same.
 
 ### `MODEL_FULL` — new coverage, currently fails
+
+| Config | Technique | Original: states stored | Merged: states stored | Result | Match |
+|---|---|---|---|---|---|
+| `MODEL_FULL` | `-DBITSTATE` | *(no original — new coverage)* | 241 (search stops at the first violation) | **fail — invalid end state at depth 239** | n/a, see below |
 
 The default (no-flag) configuration runs all 6 proctypes at full detail
 simultaneously — a composition **no original file ever verified**, even in

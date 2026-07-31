@@ -180,7 +180,16 @@ init priority 2 {
     CLT_RX_free.tail = 2;
     CLT_RX_active.flag = 1;
 
-    HW_TX.tail = 2;
+    // Unlike RX (which has a dedicated `copy` component physically
+    // duplicating data between two independent buffer pools — device DMA
+    // ring and client buffers, correctly seeded to 2 each above), TX has no
+    // such component: `virt_tx` hands the client's own buffer straight to
+    // the driver (zero-copy), so CLT_TX_free and HW_TX are two views of the
+    // *same* single pool of QUEUE_CAPACITY buffers. Seeding both to 2 would
+    // push 4 tokens through a 2-bit head/tail counter sized for capacity 2,
+    // wrapping CLT_TX_free.tail back to 0 and making the queue falsely read
+    // empty right when CLIENT checks it — see #290.
+    HW_TX.tail = 0;
     ETH_TX_free.flag = 1;
     ETH_TX_active.flag = 1;
     CLT_TX_free.tail = 2;

@@ -85,7 +85,7 @@ Components modelled reference the rows in the [Components](#components) table ab
 | [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_TX` | | client0, `virt tx`, `eth driver` |
 | [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_COPY` | | `client`, `copy`, `virt rx` |
 | [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_CLIENT` | | `client`, `copy`, `virt tx` |
-| [`echo_server.pml`](spin/echo_server.pml) *(no flag, `MODEL_FULL`)* | | `client`, `copy`, `virt tx`, `virt rx`, `eth driver`, device — full-system composition of all rows above; currently fails, see [spin/README.md](spin/README.md#model_full--new-coverage-currently-fails) and [#290](https://github.com/fiducia-lang/fic/issues/290) |
+| [`echo_server.pml`](spin/echo_server.pml) *(no flag, `MODEL_FULL`)* | | `client`, `copy`, `virt tx`, `virt rx`, `eth driver`, device — full-system composition of all rows above; see [spin/README.md](spin/README.md#model_full--new-coverage-fixed-in-290) and [#290](https://github.com/fiducia-lang/fic/issues/290) |
 
 `MODEL_VIRT_RX` only ever verifies **one** client (`copy0`). The original
 `virt_rx/RxOnly.pml` has a second, `copy1`, fully written out but entirely
@@ -135,7 +135,7 @@ finish in practical time/memory on this machine.
 | `-DMODEL_CLIENT`          | pass, exact match | 48,706,577 | 9,053 / 10,299 MiB | 39.4 / 38.4 s |
 | `-DMODEL_VIRT_RX` (1 client) | pass, exact match | 71,518,735 | 9,516 / 11,804 MiB | 60.9 / 59.2 s |
 | `-DMODEL_DRIVER` (BITSTATE) | pass (both, this run) | 74,462,202 | 11,042 / 11,800 MiB | 76.4 / 74.1 s |
-| *(no flag)* `MODEL_FULL` (new, BITSTATE) | **fail — invalid end state** | 241 (at fail; no original) | 6,885 / n/a | 0.8 s / n/a |
+| *(no flag)* `MODEL_FULL` (new, BITSTATE, fixed in #290) | **pass, 0 errors** | 80,021,203 (no original) | 18,984 / n/a | 123.4 s / n/a |
 
 Components modelled per config are in the [Spin/Uppaal models to
 components](#spinuppaal-models-to-components) table above — not repeated
@@ -160,9 +160,13 @@ every row (differences are within the same `-DBITSTATE` run-to-run noise
 `MODEL_DRIVER`'s separate RX-path-only / TX-path-only splits (previously
 0.24 s / 0.15 s, via manually commenting out lines in the old `driver/RxTx.pml`)
 aren't reproduced by the merged model's flags — `MODEL_DRIVER` now always
-verifies the whole driver (both paths) together. `MODEL_FULL`'s failure is
-new coverage this merge introduces, not a regression in any of the 5
-passing rows above — see [#290](https://github.com/fiducia-lang/fic/issues/290).
+verifies the whole driver (both paths) together. `MODEL_FULL` is new
+coverage this merge introduces; it originally failed (root cause: an
+`init`-block TX buffer double-count, not a regression in any of the 5
+passing rows above) and is now fixed — see
+[#290](https://github.com/fiducia-lang/fic/issues/290) and
+[spin/README.md](spin/README.md#model_full--new-coverage-fixed-in-290) for
+the full root-cause writeup.
 
 ### Additional experiments
 
@@ -172,14 +176,18 @@ answering review questions.
 
 | Experiment | Technique | States | Depth reached | Memory | Speed | Result |
 |---|---|---|---|---|---|---|
-| `MODEL_FULL` retry, no `-DBITSTATE` | exact search | 241 | 239 (fail) | ~130 MiB (at `-m1000`) | 0 s | **fail — invalid end state**, identical to the `-DBITSTATE` run above |
+| `MODEL_FULL` retry, no `-DBITSTATE` (pre-fix) | exact search | 241 | 239 (fail) | ~130 MiB (at `-m1000`) | 0 s | **fail — invalid end state**, identical to the `-DBITSTATE` run above |
 | 2-client `VIRT_RX` (`copy0`+`copy1`) | `-DBITSTATE` | 77,706,495 | 34,666,777 | 9,043 MiB (peak RSS) | 71–72 s | **pass, 0 errors** |
 
-**`MODEL_FULL` retry.** Confirms the failure is a genuine, deterministic
-protocol violation, not a `-DBITSTATE` hash-collision artifact, and that
-the model was never actually memory-constrained (the 6,885 MiB in the
-Deadlock-freedom table above is almost entirely unneeded DFS-stack
-pre-allocation). Full writeup: [#290](https://github.com/fiducia-lang/fic/issues/290#issuecomment-5098704563).
+**`MODEL_FULL` retry (pre-fix, historical).** Confirmed the original
+failure was a genuine, deterministic protocol violation, not a
+`-DBITSTATE` hash-collision artifact, and that the model was never
+actually memory-constrained (the 6,885 MiB pre-fix figure was almost
+entirely unneeded DFS-stack pre-allocation). Full root-cause writeup:
+[#290](https://github.com/fiducia-lang/fic/issues/290#issuecomment-5098704563).
+The underlying bug (an `init`-block TX buffer double-count) is now fixed —
+see the Deadlock-freedom table above and
+[spin/README.md](spin/README.md#model_full--new-coverage-fixed-in-290).
 
 **2-client `VIRT_RX`.** The original `virt_rx/RxOnly.pml`'s header only
 rules out *exhaustive* verification of the 2-client case (`copy0`+`copy1`)

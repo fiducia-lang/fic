@@ -151,37 +151,49 @@ POR-reducible independence once cycle-checks are out of the way — a
 genuinely different result from the tightly-coupled signalling models,
 not just more of the same.
 
-### `MODEL_FULL` — new coverage, currently fails
+### `MODEL_FULL` — new coverage, fixed in #290
 
 | Config | Technique | Original: states stored | Merged: states stored | Result | Match |
 |---|---|---|---|---|---|
-| `MODEL_FULL` | `-DBITSTATE` | *(no original — new coverage)* | 241 (search stops at the first violation) | **fail — invalid end state at depth 239** | n/a, see below |
+| `MODEL_FULL` | `-DBITSTATE` | *(no original — new coverage)* | 80,021,203 | **pass, 0 errors** | n/a, see below |
 
 The default (no-flag) configuration runs all 6 proctypes at full detail
 simultaneously — a composition **no original file ever verified**, even in
 reduced form (the old `driver/RxTx.pml`'s "full model" comment only ever
-covered its own 4 proctypes). It currently fails with an invalid end state
-at depth 240: root cause and reproduction are tracked in #290 — in short,
-full `CLIENT`'s RX-acknowledgment deferral (verified only against an
-abstracted `COPY` in `MODEL_CLIENT`) desyncs full `COPY`'s bookkeeping
-(verified only against a non-deferring `CLIENT` in `MODEL_COPY`) — a gap
-between two independently-verified components that only surfaces once both
-run at full detail together. This does not affect any of the 5
-reproductions above.
+covered its own 4 proctypes). It originally failed with an invalid end
+state at depth 240 ([#290](https://github.com/fiducia-lang/fic/issues/290)):
+tracing the trail showed the proximate cause was full `CLIENT`'s
+RX-acknowledgment deferral desyncing full `COPY`'s bookkeeping (each was
+only ever independently verified against a simplified/non-deferring
+version of the other), but the actual *trigger* was one level deeper —
+`MODEL_FULL`'s `init` block double-counted the TX buffer pool:
 
-**Confirmed via exact search, not just `-DBITSTATE`.** Since the failure
-happens fast (depth 239 of the 100,000,000-deep limit), it was worth
-checking whether `-DBITSTATE`'s probabilistic hashing had anything to do
-with it — it doesn't: `gcc -O2 -o pan pan.c` (no `-DBITSTATE`) reproduces
-the identical invalid end state at depth 239, 241 states stored, zero hash
-conflicts (exact mode does no hashing at all). So `-DBITSTATE` was never
-actually load-bearing for this particular result; it was inherited from
-`MODEL_DRIVER`'s command (which genuinely does need it) rather than chosen
-for `MODEL_FULL` on its own merits. Relatedly, the ~6.9 GiB peak memory
-this config reports (see the parent README's Deadlock-freedom table) is
-almost entirely `-m100000000`'s DFS-stack pre-allocation (sized for a
-depth the search never approaches) — at `-m1000`, the same exact failure
-reproduces using ~130 MiB.
+- It set both `CLT_TX_free.tail = 2` (2 buffers free at the client) **and**
+  `HW_TX.tail = 2` (2 descriptors already posted to the device)
+  simultaneously.
+- Unlike RX — which has a dedicated `copy` component physically copying
+  data between two genuinely independent buffer pools (device DMA ring and
+  client buffers, correctly seeded to 2 each) — TX has **no such
+  component**: `virt_tx` hands the client's own buffer straight to the
+  driver (zero-copy), so `CLT_TX_free` and `HW_TX` are two views of the
+  *same* single pool of `QUEUE_CAPACITY` (2) real buffers, not two pools of
+  2.
+- Seeding both to 2 pushed 4 tokens through a 2-bit head/tail counter sized
+  for capacity 2. In the trail, `CLT_TX_free.tail` wrapped `2 → 4 → 0`,
+  making the queue falsely read as *empty* right when `CLIENT` checked it —
+  forcing both of its RX acks into the deferred path instead of the
+  immediate-echo path, which is what then desynced `COPY` and produced the
+  deadlock.
+
+**Fix**: `HW_TX.tail = 2` → `HW_TX.tail = 0` in `MODEL_FULL`'s `init` arm
+(the block the file's own comment already flagged as "arbitrary, no
+original to match"). Verified with the exact command below: exhaustive
+search now completes with **80,021,203 states stored, depth 45,017,182,
+errors: 0** (peak memory ~18,984 MiB, ~123 s wall-clock). This does not
+affect any of the 5 reproductions above — their `init` arms are untouched
+text in separate `#if`/`#elif` branches, and rerunning all 5 fresh
+confirms bit-for-bit identical state counts to the numbers already in
+Table 1/Table 2.
 
 ### Space-reduction technique comparison (4 exact models)
 

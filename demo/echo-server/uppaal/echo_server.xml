@@ -6,8 +6,8 @@ const int N = 1;
 const int CAP = 3;
 
 typedef struct {
-    int[0, CAP-1] head;
-    int[0, CAP-1] tail;
+    int[0, 2*CAP-1] head;
+    int[0, 2*CAP-1] tail;
     bool signalled;
 }queue;
 
@@ -41,24 +41,26 @@ int get_id_cpy_cli(int c){
 }
 
 // FIFO queue operations
-void init_free(queue &amp;q){
-    q.tail = CAP - 1;
+void initQ(queue &amp;q){
+    q.tail = CAP;
 }
 int size(queue &amp;q){
-    int h = q.head;
-    int t = q.tail;
-
-    if(h &lt; t) {
-        return t - h;
-    } else {
-        return CAP - h + t;
-    }
+    return (q.tail - q.head + 2*CAP) % (2*CAP);
 }
 void dequeue(queue &amp;q){
-    q.head = (q.head + 1) % CAP;
+    q.head = (q.head + 1) % (2*CAP);
 }
 void enqueue(queue &amp;q){
-    q.tail = (q.tail + 1) % CAP;
+    q.tail = (q.tail + 1) % (2*CAP);
+}
+// Caller must check size(from) &gt; 0 first -- matches Promela's TRANSFER
+// macro convention, where the emptiness guard lives at the call site, not
+// inside the transfer itself. A transition's update code in Uppaal already
+// executes as one atomic step, so no extra atomicity wrapper is needed here
+// the way Promela needs d_step.
+void transfer(queue &amp;from, queue &amp;to){
+    dequeue(from);
+    enqueue(to);
 }</declaration>
 	<template>
 		<name>Notify</name>
@@ -89,7 +91,13 @@ bool notify_tx = false;
 bool notify_rx = false;
 
 const int cli_cpy = get_id_cpy_cli(c);
-const int tx_cli  = get_id_tx_cli(c);</declaration>
+const int tx_cli  = get_id_tx_cli(c);
+
+void init_client(){
+    initQ(free[tx_cli]);
+    transfer(free[tx_cli], active[tx_cli]); 
+    notify_tx := true;
+}</declaration>
 		<location id="id4" x="-510" y="-178">
 			<name x="-520" y="-212">Init</name>
 			<urgent/>
@@ -101,7 +109,7 @@ const int tx_cli  = get_id_tx_cli(c);</declaration>
 			<source ref="id4"/>
 			<target ref="id5"/>
 			<label kind="synchronisation" x="-425" y="-204">notify_ch[tx_cli]!</label>
-			<label kind="assignment" x="-408" y="-170">init_free(free[tx_cli])</label>
+			<label kind="assignment" x="-492" y="-178">init_client()</label>
 		</transition>
 	</template>
 	<system>Clients(const int[0, N-1] i) = Client(i);

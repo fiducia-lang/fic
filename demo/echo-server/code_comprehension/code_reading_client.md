@@ -338,10 +338,30 @@ void init(void)
 ```
 ([echo.c:59-80](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/examples/echo_server/echo.c#L59-L80))
 
-**Line 71 is the one that matters.** `sddf_lwip_init()` calls `dhcp_start()`
-internally (since `echo.c` passes no static IP), which runs the full
-`dhcp_discover() → udp_sendto_if_src() → ... → lwip_eth_send()` chain
-*before this call even returns* — setting **`sddf_state.notify_tx = true`**
+**Line 71 is the one that matters.** `sddf_lwip_init()` runs the following
+chain synchronously, *before this call even returns*:
+
+```
+init()
+ └─ sddf_lwip_init()
+     ├─ netif_add(&netif, ..., ethernet_init, ethernet_input)
+     │    └─ ethernet_init() sets netif->flags |= NETIF_FLAG_LINK_UP   (lib_sddf_lwip.c:421, unconditional)
+     ├─ netif_set_up(&netif)
+     └─ if (!ip_string) dhcp_start(&netif)          // ip_string is NULL in echo.c's call
+          └─ dhcp_start(): sees netif_is_link_up() == true (already set above)
+              └─ calls dhcp_discover(netif) synchronously   (dhcp.c:874)
+                  └─ udp_sendto_if_src(...)                  (dhcp.c:1059, sends the DHCPDISCOVER)
+                      └─ ...lwIP's internal IP output...
+                          └─ netif->linkoutput(netif, p) = lwip_eth_send(netif, p)
+```
+
+The reason `dhcp_start()` sends immediately instead of deferring: it only
+waits for the link if `netif_is_link_up()` is false
+([dhcp.c:865-869](https://github.com/au-ts/sddf/blob/main/network/ipstacks/lwip/src/core/ipv4/dhcp.c#L865-L869)),
+but `ethernet_init()` marks the link up unconditionally the moment the
+netif is created, so that branch never triggers here. `lwip_eth_send()`
+dequeues a TX free buffer, copies the DHCPDISCOVER packet into it, and
+enqueues it onto `tx_active`, setting **`sddf_state.notify_tx = true`**
 ([lib_sddf_lwip.c:352](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/lib_sddf_lwip/lib_sddf_lwip.c#L352)).
 This is the very first packet the whole system ever sends — a DHCPDISCOVER,
 carried over UDP, broadcast to `255.255.255.255:67`.

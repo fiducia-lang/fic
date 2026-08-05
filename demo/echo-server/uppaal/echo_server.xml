@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.6//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd'>
+<nta>
+	<declaration>// Place global declarations here.
+const int N = 1;
+const int CAP = 3;
+
+typedef struct {
+    int[0, CAP-1] head;
+    int[0, CAP-1] tail;
+    bool signalled;
+}queue;
+
+/*
+queue/chan index:
+0 - driver and tx_vert
+1 - driver and rx_virt
+2 + [0 .. N - 1] - for tx_vert and client[0 .. N - 1]
+2 + N + [1 .. N] - for rx_vert and copy[0 .. N - 1]
+2 + 2 * N + [1 .. N] - for copy[i] and client[i], i in [0 .. N - 1]
+*/
+
+queue free[2 + 3 * N], active[2 + 3 * N];
+
+chan notify_ch[2 + 3 * N], ch_notify[2 + 3 * N];
+
+int get_id_drv_tx(){
+    return 0;
+}
+int get_id_drv_rx(){
+    return 1;
+}
+int get_id_tx_cli(int c){
+    return 2 + c;
+}
+int get_id_tx_cpy(int c){
+    return 2 + N + c;
+}
+int get_id_cpy_cli(int c){
+    return 2 + 2 * N + c;    
+}
+
+// FIFO queue operations
+void init_free(queue &amp;q){
+    q.tail = CAP - 1;
+}
+int size(queue &amp;q){
+    int h = q.head;
+    int t = q.tail;
+
+    if(h &lt; t) {
+        return t - h;
+    } else {
+        return CAP - h + t;
+    }
+}
+void dequeue(queue &amp;q){
+    q.head = (q.head + 1) % CAP;
+}
+void enqueue(queue &amp;q){
+    q.tail = (q.tail + 1) % CAP;
+}</declaration>
+	<template>
+		<name>Notify</name>
+		<parameter>const int id</parameter>
+		<location id="id0" x="-374" y="-136">
+		</location>
+		<location id="id1" x="-93" y="-136">
+		</location>
+		<init ref="id0"/>
+		<transition id="id2">
+			<source ref="id1"/>
+			<target ref="id0"/>
+			<label kind="synchronisation" x="-272" y="-68">ch_notify[id]!</label>
+			<nail x="-221" y="-76"/>
+		</transition>
+		<transition id="id3">
+			<source ref="id0"/>
+			<target ref="id1"/>
+			<label kind="synchronisation" x="-297" y="-221">notify_ch[id]?</label>
+			<nail x="-229" y="-195"/>
+		</transition>
+	</template>
+	<template>
+		<name x="5" y="5">Client</name>
+		<parameter>const int[0,N-1] c</parameter>
+		<declaration>// Place local declarations here.
+bool notify_tx = false;
+bool notify_rx = false;
+
+const int cli_cpy = get_id_cpy_cli(c);
+const int tx_cli  = get_id_tx_cli(c);</declaration>
+		<location id="id4" x="-510" y="-178">
+			<name x="-520" y="-212">Init</name>
+			<urgent/>
+		</location>
+		<location id="id5" x="-76" y="-178">
+		</location>
+		<init ref="id4"/>
+		<transition id="id6">
+			<source ref="id4"/>
+			<target ref="id5"/>
+			<label kind="synchronisation" x="-425" y="-204">notify_ch[tx_cli]!</label>
+			<label kind="assignment" x="-408" y="-170">init_free(free[tx_cli])</label>
+		</transition>
+	</template>
+	<system>Clients(const int[0, N-1] i) = Client(i);
+Notifications(const int[0, 2 + 3 * N - 1] id) = Notify(id);
+
+system Clients, Notifications;
+</system>
+	<queries>
+		<query>
+			<formula/>
+			<comment/>
+		</query>
+	</queries>
+</nta>

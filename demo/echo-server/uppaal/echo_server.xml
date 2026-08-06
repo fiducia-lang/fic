@@ -49,7 +49,7 @@ int get_id_drv_rx(){
 int get_id_tx_cli(int c){
     return 2 + c;
 }
-int get_id_tx_cpy(int c){
+int get_id_rx_cpy(int c){
     return 2 + N + c;
 }
 int get_id_cpy_cli(int c){
@@ -62,6 +62,12 @@ void initQ(queue &amp;q){
 }
 int size(const queue &amp;q){
     return (q.tail - q.head + 2*CAP) % (2*CAP);
+}
+// Mirrors Promela's EMPTY(q) macro -- a pure computation over existing
+// state (head/tail), not a new stateful entity, so wrapping it here has
+// no effect on the state space, same as a macro has no runtime cost.
+bool isEmpty(const queue &amp;q){
+    return size(q) == 0;
 }
 void dequeue(queue &amp;q){
     q.head = (q.head + 1) % (2*CAP);
@@ -96,22 +102,205 @@ void net_request_signal(queue &amp;q){
     q.consumer_signalled = false;
 }</declaration>
 	<template>
-		<name>Notify</name>
-		<parameter>const int id</parameter>
-		<location id="id0" x="-374" y="-136">
+		<name>Copy</name>
+		<parameter>const int c</parameter>
+		<declaration>// queue ids
+const int cpy_cli = get_id_cpy_cli(c); 
+const int rx_cpy = get_id_rx_cpy(c);
+// channel ids
+const int cpy2cli = 2 * cpy_cli;
+const int cli2cpy = cpy2cli + 1;
+const int rx2cpy = 2 * rx_cpy;
+const int cpy2rx = rx2cpy + 1;
+
+void init_cpy(){
+    initQ(free[cpy_cli]);
+}
+
+bool cli_enqueued = false;
+bool virt_enqueued = false;
+
+// Real rx_return()'s happy path (copy.c:28-60).
+void copy_one_packet(){
+    transfer(active[rx_cpy], free[rx_cpy]);
+    transfer(free[cpy_cli], active[cpy_cli]);
+    cli_enqueued := true;
+    virt_enqueued := true;
+}
+
+// Real rx_return()'s malformed-offset branch (copy.c:30-38): a buffer
+// descriptor is dequeued from free[cpy_cli], fails the alignment/bounds
+// check, and is abandoned via `continue` -- never requeued into free or
+// active. A genuine leak in the real code, reachable only if the client is
+// buggy or compromised.
+void drop_a_buffer(){
+    dequeue(free[cpy_cli]);
+}
+
+// Real rx_return()'s pool-exhausted branch (copy.c:61-68): no client buffer
+// available, so the incoming packet is dropped.
+void drop_one_packet(){
+    transfer(active[rx_cpy], free[rx_cpy]);
+    virt_enqueued := true;
+}</declaration>
+		<location id="id0" x="-1045" y="-297">
+			<name x="-1055" y="-331">Init</name>
+			<committed/>
 		</location>
-		<location id="id1" x="-93" y="-136">
+		<location id="id1" x="-748" y="-297">
+			<name x="-782" y="-331">Notified</name>
+		</location>
+		<location id="id2" x="-382" y="-297">
+			<name x="-401" y="-331">Rx_return</name>
+			<committed/>
+		</location>
+		<location id="id3" x="-382" y="8">
+			<name x="-433" y="-22">DoubleCheck_Rx</name>
+		</location>
+		<location id="id4" x="59" y="-297">
+			<committed/>
+		</location>
+		<location id="id5" x="51" y="8">
+			<committed/>
+		</location>
+		<location id="id6" x="-748" y="8">
+			<name x="-790" y="-26">maybe_notify_cli</name>
+			<committed/>
+		</location>
+		<location id="id7" x="-748" y="-144">
+			<name x="-808" y="-136">Maybe_notify_rx</name>
+			<committed/>
 		</location>
 		<init ref="id0"/>
-		<transition id="id2">
+		<transition id="id8">
+			<source ref="id7"/>
+			<target ref="id1"/>
+			<label kind="guard" x="-909" y="-229">!virt_enqueued || 
+!net_require_signal(free[rx_cpy])</label>
+		</transition>
+		<transition id="id9">
+			<source ref="id3"/>
+			<target ref="id6"/>
+			<label kind="guard" x="-595" y="8">isEmpty(active[rx_cpy])</label>
+		</transition>
+		<transition id="id10">
+			<source ref="id2"/>
+			<target ref="id4"/>
+			<label kind="guard" x="-297" y="-314">!isEmpty(active[rx_cpy]) &amp;&amp;
+!isEmpty(free[cpy_cli])</label>
+		</transition>
+		<transition id="id11">
+			<source ref="id6"/>
+			<target ref="id7"/>
+			<label kind="guard" x="-680" y="-119">cli_enqueued &amp;&amp;
+net_require_signal(active[cpy_cli])</label>
+			<label kind="synchronisation" x="-680" y="-76">notify_ch[cpy2cli]!</label>
+			<label kind="assignment" x="-680" y="-59">net_cancel_signal(active[cpy_cli])</label>
+			<nail x="-535" y="8"/>
+			<nail x="-535" y="-144"/>
+		</transition>
+		<transition id="id12">
+			<source ref="id6"/>
+			<target ref="id7"/>
+			<label kind="guard" x="-1028" y="-93">!cli_enqueued || 
+!net_require_signal(active[cpy_cli])</label>
+		</transition>
+		<transition id="id13">
+			<source ref="id7"/>
+			<target ref="id1"/>
+			<label kind="guard" x="-1215" y="-263">virt_enqueued &amp;&amp;
+net_require_signal(free[rx_cpy])</label>
+			<label kind="synchronisation" x="-1215" y="-221">notify_ch[cpy2rx]!</label>
+			<label kind="assignment" x="-1215" y="-195">net_cancel_signal(free[rx_cpy])</label>
+			<nail x="-943" y="-144"/>
+			<nail x="-943" y="-297"/>
+		</transition>
+		<transition id="id14">
+			<source ref="id5"/>
+			<target ref="id3"/>
+			<label kind="guard" x="-255" y="17">isEmpty(active[rx_cpy])</label>
+			<label kind="assignment" x="-255" y="34">net_request_signal(active[rx_cpy])</label>
+		</transition>
+		<transition id="id15">
+			<source ref="id3"/>
+			<target ref="id2"/>
+			<label kind="guard" x="-552" y="-238">!isEmpty(active[rx_cpy])</label>
+			<label kind="assignment" x="-552" y="-221">net_cancel_signal(active[rx_cpy])</label>
+			<nail x="-450" y="-136"/>
+		</transition>
+		<transition id="id16">
 			<source ref="id1"/>
-			<target ref="id0"/>
+			<target ref="id2"/>
+			<label kind="synchronisation" x="-663" y="-450">ch_notify[cli2cpy]?</label>
+			<label kind="assignment" x="-663" y="-428">cli_enqueued := false,
+virt_enqueued := false</label>
+			<nail x="-586" y="-416"/>
+		</transition>
+		<transition id="id17">
+			<source ref="id1"/>
+			<target ref="id2"/>
+			<label kind="synchronisation" x="-654" y="-323">ch_notify[rx2cpy]?</label>
+			<label kind="assignment" x="-654" y="-301">cli_enqueued := false,
+virt_enqueued := false</label>
+			<nail x="-501" y="-297"/>
+		</transition>
+		<transition id="id18">
+			<source ref="id0"/>
+			<target ref="id1"/>
+			<label kind="assignment" x="-926" y="-289">init_cpy()</label>
+		</transition>
+		<transition id="id19">
+			<source ref="id4"/>
+			<target ref="id5"/>
+			<label kind="assignment" x="-51" y="-144">copy_one_packet()</label>
+			<nail x="8" y="-144"/>
+		</transition>
+		<transition id="id20">
+			<source ref="id4"/>
+			<target ref="id5"/>
+			<label kind="assignment" x="43" y="-186">drop_a_buffer()</label>
+			<nail x="110" y="-144"/>
+		</transition>
+		<transition id="id21">
+			<source ref="id2"/>
+			<target ref="id5"/>
+			<label kind="guard" x="-255" y="-467">!isEmpty(active[rx_cpy]) &amp;&amp;
+isEmpty(free[cpy_cli])</label>
+			<label kind="assignment" x="-238" y="-416">drop_one_packet()</label>
+			<nail x="-382" y="-416"/>
+			<nail x="144" y="-416"/>
+			<nail x="136" y="8"/>
+		</transition>
+		<transition id="id22">
+			<source ref="id2"/>
+			<target ref="id3"/>
+			<label kind="guard" x="-357" y="-119">isEmpty(active[rx_cpy])</label>
+			<label kind="assignment" x="-357" y="-94">net_request_signal(active[rx_cpy])</label>
+			<nail x="-306" y="-144"/>
+		</transition>
+		<transition id="id23">
+			<source ref="id5"/>
+			<target ref="id2"/>
+			<label kind="guard" x="-280" y="-195">!isEmpty(active[rx_cpy])</label>
+		</transition>
+	</template>
+	<template>
+		<name>Notify</name>
+		<parameter>const int id</parameter>
+		<location id="id24" x="-374" y="-136">
+		</location>
+		<location id="id25" x="-93" y="-136">
+		</location>
+		<init ref="id24"/>
+		<transition id="id26">
+			<source ref="id25"/>
+			<target ref="id24"/>
 			<label kind="synchronisation" x="-272" y="-68">ch_notify[id]!</label>
 			<nail x="-221" y="-76"/>
 		</transition>
-		<transition id="id3">
-			<source ref="id0"/>
-			<target ref="id1"/>
+		<transition id="id27">
+			<source ref="id24"/>
+			<target ref="id25"/>
 			<label kind="synchronisation" x="-297" y="-221">notify_ch[id]?</label>
 			<nail x="-229" y="-195"/>
 		</transition>
@@ -123,9 +312,9 @@ void net_request_signal(queue &amp;q){
 bool notify_tx = false;
 bool notify_rx = false;
 
-const int cli_cpy = get_id_cpy_cli(c);
+const int cpy_cli = get_id_cpy_cli(c);
 const int tx_cli  = get_id_tx_cli(c);
-const int cpy2cli = 2 * cli_cpy;
+const int cpy2cli = 2 * cpy_cli;
 const int cli2cpy = cpy2cli + 1;
 const int cli2tx = 2 * tx_cli;
 const int tx2cli = cli2tx + 1;
@@ -157,67 +346,67 @@ void init_client(){
 // depletes on the UDP-only path this model covers. Revisit if TCP is ever
 // brought into scope.
 void process_one_rx_packet(){
-    transfer(active[cli_cpy], free[cli_cpy]);
+    transfer(active[cpy_cli], free[cpy_cli]);
     notify_rx := true;
-    if (size(free[tx_cli]) &gt; 0) {
+    if (!isEmpty(free[tx_cli])) {
         transfer(free[tx_cli], active[tx_cli]);
         notify_tx := true;
     }
 }</declaration>
-		<location id="id4" x="-884" y="-289">
+		<location id="id28" x="-884" y="-289">
 			<name x="-894" y="-323">Init</name>
 			<urgent/>
 		</location>
-		<location id="id5" x="-391" y="-289">
+		<location id="id29" x="-391" y="-289">
 			<name x="-433" y="-323">Maybe_Notify_tx</name>
 			<committed/>
 		</location>
-		<location id="id6" x="-68" y="-289">
+		<location id="id30" x="-68" y="-289">
 			<name x="-102" y="-323">Notified</name>
 		</location>
-		<location id="id7" x="213" y="-289">
+		<location id="id31" x="213" y="-289">
 			<name x="179" y="-323">process_rx</name>
 		</location>
-		<location id="id8" x="213" y="34">
+		<location id="id32" x="213" y="34">
 			<name x="138" y="0">DoubleCheck_Rx</name>
 		</location>
-		<location id="id9" x="-714" y="-289">
+		<location id="id33" x="-714" y="-289">
 			<name x="-748" y="-323">Maybe_Notify_rx</name>
 			<committed/>
 		</location>
-		<init ref="id4"/>
-		<transition id="id10">
-			<source ref="id9"/>
-			<target ref="id5"/>
+		<init ref="id28"/>
+		<transition id="id34">
+			<source ref="id33"/>
+			<target ref="id29"/>
 			<label kind="guard" x="-697" y="-484">notify_rx &amp;&amp;
-net_require_signal(free[cli_cpy])</label>
+net_require_signal(free[cpy_cli])</label>
 			<label kind="synchronisation" x="-688" y="-425">notify_ch[cli2cpy]!</label>
-			<label kind="assignment" x="-688" y="-399">net_cancel_signal(free[cli_cpy]),
+			<label kind="assignment" x="-688" y="-399">net_cancel_signal(free[cpy_cli]),
 notify_rx := false</label>
 			<nail x="-714" y="-433"/>
 			<nail x="-391" y="-433"/>
 		</transition>
-		<transition id="id11">
-			<source ref="id9"/>
-			<target ref="id5"/>
+		<transition id="id35">
+			<source ref="id33"/>
+			<target ref="id29"/>
 			<label kind="guard" x="-688" y="-280">!notify_rx ||
-!net_require_signal(free[cli_cpy])</label>
+!net_require_signal(free[cpy_cli])</label>
 		</transition>
-		<transition id="id12">
-			<source ref="id6"/>
-			<target ref="id9"/>
+		<transition id="id36">
+			<source ref="id30"/>
+			<target ref="id33"/>
 			<label kind="synchronisation" x="-416" y="-127">ch_notify[tx2cli]?</label>
 			<nail x="-68" y="-101"/>
 			<nail x="-714" y="-102"/>
 		</transition>
-		<transition id="id13">
-			<source ref="id6"/>
-			<target ref="id7"/>
+		<transition id="id37">
+			<source ref="id30"/>
+			<target ref="id31"/>
 			<label kind="synchronisation" x="-34" y="-314">ch_notify[cpy2cli]?</label>
 		</transition>
-		<transition id="id14">
-			<source ref="id5"/>
-			<target ref="id6"/>
+		<transition id="id38">
+			<source ref="id29"/>
+			<target ref="id30"/>
 			<label kind="guard" x="-374" y="-476">notify_tx &amp;&amp; 
 net_require_signal(active[tx_cli])</label>
 			<label kind="synchronisation" x="-374" y="-425">notify_ch[cli2tx]!</label>
@@ -226,51 +415,52 @@ notify_tx := false</label>
 			<nail x="-391" y="-433"/>
 			<nail x="-68" y="-433"/>
 		</transition>
-		<transition id="id15">
-			<source ref="id5"/>
-			<target ref="id6"/>
+		<transition id="id39">
+			<source ref="id29"/>
+			<target ref="id30"/>
 			<label kind="guard" x="-374" y="-280">!notify_tx || 
 !net_require_signal(active[tx_cli])</label>
 			<nail x="-238" y="-289"/>
 		</transition>
-		<transition id="id16">
-			<source ref="id4"/>
-			<target ref="id9"/>
+		<transition id="id40">
+			<source ref="id28"/>
+			<target ref="id33"/>
 			<label kind="assignment" x="-850" y="-280">init_client()</label>
 		</transition>
-		<transition id="id17">
-			<source ref="id7"/>
-			<target ref="id7"/>
-			<label kind="guard" x="136" y="-459">size(active[cli_cpy]) &gt; 0</label>
+		<transition id="id41">
+			<source ref="id31"/>
+			<target ref="id31"/>
+			<label kind="guard" x="136" y="-459">!isEmpty(active[cpy_cli])</label>
 			<label kind="assignment" x="153" y="-425">process_one_rx_packet()</label>
 			<nail x="119" y="-433"/>
 			<nail x="289" y="-433"/>
 		</transition>
-		<transition id="id18">
-			<source ref="id7"/>
-			<target ref="id8"/>
-			<label kind="guard" x="-17" y="-221">size(active[cli_cpy]) == 0</label>
-			<label kind="assignment" x="-17" y="-195">net_request_signal(active[cli_cpy])</label>
+		<transition id="id42">
+			<source ref="id31"/>
+			<target ref="id32"/>
+			<label kind="guard" x="-17" y="-221">isEmpty(active[cpy_cli])</label>
+			<label kind="assignment" x="-17" y="-195">net_request_signal(active[cpy_cli])</label>
 			<nail x="60" y="-136"/>
 		</transition>
-		<transition id="id19">
-			<source ref="id8"/>
-			<target ref="id7"/>
-			<label kind="guard" x="246" y="-76">size(active[cli_cpy]) &gt; 0</label>
-			<label kind="assignment" x="246" y="-102">net_cancel_signal(active[cli_cpy])</label>
+		<transition id="id43">
+			<source ref="id32"/>
+			<target ref="id31"/>
+			<label kind="guard" x="246" y="-76">!isEmpty(active[cpy_cli])</label>
+			<label kind="assignment" x="246" y="-102">net_cancel_signal(active[cpy_cli])</label>
 			<nail x="374" y="-136"/>
 		</transition>
-		<transition id="id20">
-			<source ref="id8"/>
-			<target ref="id9"/>
-			<label kind="guard" x="-399" y="42">size(active[cli_cpy]) == 0</label>
+		<transition id="id44">
+			<source ref="id32"/>
+			<target ref="id33"/>
+			<label kind="guard" x="-399" y="42">isEmpty(active[cpy_cli])</label>
 			<nail x="-714" y="34"/>
 		</transition>
 	</template>
-	<system>Clients(const int[0, N-1] i) = Client(i);
-Notifications(const int[0, 2 * (2 + 3 * N) - 1] id) = Notify(id);
+	<system>Notifications(const int[0, 2 * (2 + 3 * N) - 1] id) = Notify(id);
+Clients(const int[0, N-1] i) = Client(i);
+Copiers(const int[0, N-1] i) = Copy(i);
 
-system Clients, Notifications;
+system Notifications, Clients, Copiers;
 </system>
 	<queries>
 		<query>

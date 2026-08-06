@@ -547,6 +547,27 @@ primitives, no backend-specific logic needed — belongs in `os/sddf.h`
 the same primitive set), not in `libmicrokit` itself, which is an external
 SDK shared by every Microkit-based system.
 
+## Fourth suggestion: the same gated-notify pattern is duplicated, not just once
+
+`handle_empty_tx_free_default()` ([:202-211](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/lib_sddf_lwip/lib_sddf_lwip.c#L202-L211))
+checks `sddf_state.notify_tx && net_require_signal_active(&sddf_state.tx_queue)`
+— the identical two-part gate `sddf_lwip_maybe_notify()`'s TX branch checks
+— then does the same `net_cancel_signal_active` / clear-the-flag / notify
+sequence. It isn't bypassing the gate (a first read might suggest that,
+since it fires from deep inside `lwip_eth_send()` rather than from the
+usual end-of-`notified()` checkpoint) — it re-implements the exact same
+gate a second time, tied to a different trigger (`tx_free` found empty,
+mid-loop) instead of the natural end-of-handler point. The only real
+difference from `maybe_notify()`'s version is which send primitive it
+calls: always immediate `sddf_notify()`, never the deferred path.
+
+This is the same underlying problem as the Third suggestion above —
+gated-notify logic scattered across call sites instead of centralized —
+just a second, independent instance of it. A shared helper covering both
+(parameterised on immediate-vs-deferred, or just always immediate since
+firing mid-loop has no natural "end of handler" to defer to anyway) would
+remove the duplication in both places at once.
+
 ## A livelock risk in `sddf_lwip_process_rx()`
 
 ```c

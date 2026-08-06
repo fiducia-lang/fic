@@ -25,8 +25,8 @@ notification objects bundled under one connection: a PD's own notify()
 call only ever signals the OTHER PD's incoming slot, never its own, so a
 single shared relay id can't safely be used for both directions here.
 
-Convention: for queue index q above, EVEN id (2*q) is producer->consumer
-("I added new active work for you"), ODD id (2*q+1) is consumer->producer
+Convention: for queue index q above, EVEN id (2*q) is producer-&gt;consumer
+("I added new active work for you"), ODD id (2*q+1) is consumer-&gt;producer
 ("I returned a free buffer for you") -- the producer is whoever fills
 active/drains free for that pair. Consistent across every pair:
 2*0=tx_vert-&gt;driver,        2*0+1=driver-&gt;tx_vert
@@ -132,58 +132,139 @@ const int tx2cli = cli2tx + 1;
 
 void init_client(){
     initQ(free[tx_cli]);
-    transfer(free[tx_cli], active[tx_cli]); 
+    transfer(free[tx_cli], active[tx_cli]);
     notify_tx := true;
+}
+
+// One packet's worth of sddf_lwip_process_rx()'s inner loop body -- always
+// free the RX buffer (drop-safe, matches udp_echo_socket.c/tcp_echo_socket.c,
+// not client/RxTx.pml's stored-deferral), best-effort TX reply if a buffer
+// happens to be available.
+//
+// Decision: the real per-packet trace's literal order (rx_active dequeue :374 -&gt; tx_free
+// dequeue+tx_active enqueue :338/:349 -&gt; rx_free enqueue :268). Checked:
+// the RX and TX operation groups are independent (different queues, no
+// shared precondition) and this whole function is one atomic Uppaal
+// transition either way, our modelling is behaviourally identical to implementation.
+//
+// Decision: the real loop's guard is also gated on
+// !sddf_lwip_pbuf_pool_empty() -- deliberately not modelled here. Pbuf
+// exhaustion within one drain only arises via TCP's tcp_echo_recv early
+// return (p-&gt;tot_len &gt; capacity -&gt; ERR_MEM without pbuf_free(p)), which
+// holds a pbuf across netif.input() calls; num_pbufs &gt;= rx_queue.capacity
+// otherwise guarantees enough pbufs for a full drain. UDP always frees its
+// pbuf within the same iteration (udp_echo_socket.c), so the pool never
+// depletes on the UDP-only path this model covers. Revisit if TCP is ever
+// brought into scope.
+void process_one_rx_packet(){
+    transfer(active[cli_cpy], free[cli_cpy]);
+    notify_rx := true;
+    if (size(free[tx_cli]) &gt; 0) {
+        transfer(free[tx_cli], active[tx_cli]);
+        notify_tx := true;
+    }
 }</declaration>
-		<location id="id4" x="-816" y="-289">
-			<name x="-826" y="-323">Init</name>
+		<location id="id4" x="-884" y="-289">
+			<name x="-894" y="-323">Init</name>
 			<urgent/>
 		</location>
-		<location id="id5" x="-646" y="-289">
-			<name x="-688" y="-323">Maybe_Notify</name>
+		<location id="id5" x="-391" y="-289">
+			<name x="-433" y="-323">Maybe_Notify_tx</name>
 			<committed/>
 		</location>
-		<location id="id6" x="-306" y="-289">
-			<name x="-340" y="-323">Notified</name>
+		<location id="id6" x="-68" y="-289">
+			<name x="-102" y="-323">Notified</name>
 		</location>
-		<location id="id7" x="-25" y="-289">
-			<name x="-59" y="-323">process_rx</name>
+		<location id="id7" x="213" y="-289">
+			<name x="179" y="-323">process_rx</name>
+		</location>
+		<location id="id8" x="213" y="34">
+			<name x="138" y="0">DoubleCheck_Rx</name>
+		</location>
+		<location id="id9" x="-714" y="-289">
+			<name x="-748" y="-323">Maybe_Notify_rx</name>
+			<committed/>
 		</location>
 		<init ref="id4"/>
-		<transition id="id8">
-			<source ref="id6"/>
-			<target ref="id5"/>
-			<label kind="synchronisation" x="-595" y="-110">ch_notify[tx2cli]?</label>
-			<nail x="-307" y="-119"/>
-			<nail x="-647" y="-119"/>
-		</transition>
-		<transition id="id9">
-			<source ref="id6"/>
-			<target ref="id7"/>
-			<label kind="synchronisation" x="-272" y="-314">ch_notify[cpy2cli]?</label>
-		</transition>
 		<transition id="id10">
-			<source ref="id5"/>
-			<target ref="id6"/>
-			<label kind="guard" x="-612" y="-476">notify_tx &amp;&amp; 
-net_require_signal(active[tx_cli])</label>
-			<label kind="synchronisation" x="-612" y="-425">notify_ch[cli2tx]!</label>
-			<label kind="assignment" x="-612" y="-399">net_cancel_signal(active[tx_cli]),
-notify_tx := false</label>
-			<nail x="-646" y="-433"/>
-			<nail x="-306" y="-433"/>
+			<source ref="id9"/>
+			<target ref="id5"/>
+			<label kind="guard" x="-697" y="-484">notify_rx &amp;&amp;
+net_require_signal(free[cli_cpy])</label>
+			<label kind="synchronisation" x="-688" y="-425">notify_ch[cli2cpy]!</label>
+			<label kind="assignment" x="-688" y="-399">net_cancel_signal(free[cli_cpy]),
+notify_rx := false</label>
+			<nail x="-714" y="-433"/>
+			<nail x="-391" y="-433"/>
 		</transition>
 		<transition id="id11">
-			<source ref="id5"/>
-			<target ref="id6"/>
-			<label kind="guard" x="-612" y="-280">!notify_tx || 
-!net_require_signal(active[tx_cli])</label>
-			<nail x="-476" y="-289"/>
+			<source ref="id9"/>
+			<target ref="id5"/>
+			<label kind="guard" x="-688" y="-280">!notify_rx ||
+!net_require_signal(free[cli_cpy])</label>
 		</transition>
 		<transition id="id12">
+			<source ref="id6"/>
+			<target ref="id9"/>
+			<label kind="synchronisation" x="-416" y="-127">ch_notify[tx2cli]?</label>
+			<nail x="-68" y="-101"/>
+			<nail x="-714" y="-102"/>
+		</transition>
+		<transition id="id13">
+			<source ref="id6"/>
+			<target ref="id7"/>
+			<label kind="synchronisation" x="-34" y="-314">ch_notify[cpy2cli]?</label>
+		</transition>
+		<transition id="id14">
+			<source ref="id5"/>
+			<target ref="id6"/>
+			<label kind="guard" x="-374" y="-476">notify_tx &amp;&amp; 
+net_require_signal(active[tx_cli])</label>
+			<label kind="synchronisation" x="-374" y="-425">notify_ch[cli2tx]!</label>
+			<label kind="assignment" x="-374" y="-399">net_cancel_signal(active[tx_cli]),
+notify_tx := false</label>
+			<nail x="-391" y="-433"/>
+			<nail x="-68" y="-433"/>
+		</transition>
+		<transition id="id15">
+			<source ref="id5"/>
+			<target ref="id6"/>
+			<label kind="guard" x="-374" y="-280">!notify_tx || 
+!net_require_signal(active[tx_cli])</label>
+			<nail x="-238" y="-289"/>
+		</transition>
+		<transition id="id16">
 			<source ref="id4"/>
-			<target ref="id5"/>
-			<label kind="assignment" x="-798" y="-289">init_client()</label>
+			<target ref="id9"/>
+			<label kind="assignment" x="-850" y="-280">init_client()</label>
+		</transition>
+		<transition id="id17">
+			<source ref="id7"/>
+			<target ref="id7"/>
+			<label kind="guard" x="136" y="-459">size(active[cli_cpy]) &gt; 0</label>
+			<label kind="assignment" x="153" y="-425">process_one_rx_packet()</label>
+			<nail x="119" y="-433"/>
+			<nail x="289" y="-433"/>
+		</transition>
+		<transition id="id18">
+			<source ref="id7"/>
+			<target ref="id8"/>
+			<label kind="guard" x="-17" y="-221">size(active[cli_cpy]) == 0</label>
+			<label kind="assignment" x="-17" y="-195">net_request_signal(active[cli_cpy])</label>
+			<nail x="60" y="-136"/>
+		</transition>
+		<transition id="id19">
+			<source ref="id8"/>
+			<target ref="id7"/>
+			<label kind="guard" x="246" y="-76">size(active[cli_cpy]) &gt; 0</label>
+			<label kind="assignment" x="246" y="-102">net_cancel_signal(active[cli_cpy])</label>
+			<nail x="374" y="-136"/>
+		</transition>
+		<transition id="id20">
+			<source ref="id8"/>
+			<target ref="id9"/>
+			<label kind="guard" x="-399" y="42">size(active[cli_cpy]) == 0</label>
+			<nail x="-714" y="34"/>
 		</transition>
 	</template>
 	<system>Clients(const int[0, N-1] i) = Client(i);

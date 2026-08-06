@@ -8,21 +8,37 @@ const int CAP = 3;
 typedef struct {
     int[0, 2*CAP-1] head;
     int[0, 2*CAP-1] tail;
-    bool signalled;
+    bool consumer_signalled;
 }queue;
 
 /*
-queue/chan index:
+queue index (used for free[]/active[] -- one shared buffer pool per pair):
 0 - driver and tx_vert
 1 - driver and rx_virt
 2 + [0 .. N - 1] - for tx_vert and client[0 .. N - 1]
 2 + N + [1 .. N] - for rx_vert and copy[0 .. N - 1]
 2 + 2 * N + [1 .. N] - for copy[i] and client[i], i in [0 .. N - 1]
+
+notify/chan index (used for notify_ch[]/ch_notify[] -- one relay PER
+DIRECTION, since a real microkit channel is really two separate one-way
+notification objects bundled under one connection: a PD's own notify()
+call only ever signals the OTHER PD's incoming slot, never its own, so a
+single shared relay id can't safely be used for both directions here.
+
+Convention: for queue index q above, EVEN id (2*q) is producer->consumer
+("I added new active work for you"), ODD id (2*q+1) is consumer->producer
+("I returned a free buffer for you") -- the producer is whoever fills
+active/drains free for that pair. Consistent across every pair:
+2*0=tx_vert-&gt;driver,        2*0+1=driver-&gt;tx_vert
+2*1=driver-&gt;rx_vert,        2*1+1=rx_vert-&gt;driver
+2*(2+c)=client-&gt;tx_vert,        2*(2+c)+1=tx_vert-&gt;client
+2*(2+N+c)=rx_vert-&gt;copy,        2*(2+N+c)+1=copy-&gt;rx_vert
+2*(2+2*N+c)=copy-&gt;client,        2*(2+2*N+c)+1=client-&gt;copy
 */
 
 queue free[2 + 3 * N], active[2 + 3 * N];
 
-chan notify_ch[2 + 3 * N], ch_notify[2 + 3 * N];
+chan notify_ch[2 * (2 + 3 * N)], ch_notify[2 * (2 + 3 * N)];
 
 int get_id_drv_tx(){
     return 0;
@@ -44,7 +60,7 @@ int get_id_cpy_cli(int c){
 void initQ(queue &amp;q){
     q.tail = CAP;
 }
-int size(queue &amp;q){
+int size(const queue &amp;q){
     return (q.tail - q.head + 2*CAP) % (2*CAP);
 }
 void dequeue(queue &amp;q){
@@ -61,6 +77,23 @@ void enqueue(queue &amp;q){
 void transfer(queue &amp;from, queue &amp;to){
     dequeue(from);
     enqueue(to);
+}
+
+// Mirrors net_require_signal_free/net_require_signal_active: true means the
+// consumer hasn't been told yet (consumer_signalled == 0 in the real code),
+// i.e. a notification is still owed.
+bool net_require_signal(const queue &amp;q){
+    return !q.consumer_signalled;
+}
+// Mirrors net_cancel_signal_free/net_cancel_signal_active: mark the consumer
+// as told, suppressing further notifies until it re-arms.
+void net_cancel_signal(queue &amp;q){
+    q.consumer_signalled = true;
+}
+// Mirrors net_request_signal_free/net_request_signal_active: the consumer
+// re-arms itself, asking to be told next time.
+void net_request_signal(queue &amp;q){
+    q.consumer_signalled = false;
 }</declaration>
 	<template>
 		<name>Notify</name>
@@ -92,28 +125,69 @@ bool notify_rx = false;
 
 const int cli_cpy = get_id_cpy_cli(c);
 const int tx_cli  = get_id_tx_cli(c);
+const int cpy2cli = 2 * cli_cpy;
+const int cli2cpy = cpy2cli + 1;
+const int cli2tx = 2 * tx_cli;
+const int tx2cli = cli2tx + 1;
 
 void init_client(){
     initQ(free[tx_cli]);
     transfer(free[tx_cli], active[tx_cli]); 
     notify_tx := true;
 }</declaration>
-		<location id="id4" x="-510" y="-178">
-			<name x="-520" y="-212">Init</name>
+		<location id="id4" x="-816" y="-289">
+			<name x="-826" y="-323">Init</name>
 			<urgent/>
 		</location>
-		<location id="id5" x="-76" y="-178">
+		<location id="id5" x="-646" y="-289">
+			<name x="-688" y="-323">Maybe_Notify</name>
+			<committed/>
+		</location>
+		<location id="id6" x="-306" y="-289">
+			<name x="-340" y="-323">Notified</name>
+		</location>
+		<location id="id7" x="-25" y="-289">
+			<name x="-59" y="-323">process_rx</name>
 		</location>
 		<init ref="id4"/>
-		<transition id="id6">
+		<transition id="id8">
+			<source ref="id6"/>
+			<target ref="id5"/>
+			<label kind="synchronisation" x="-595" y="-110">ch_notify[tx2cli]?</label>
+			<nail x="-307" y="-119"/>
+			<nail x="-647" y="-119"/>
+		</transition>
+		<transition id="id9">
+			<source ref="id6"/>
+			<target ref="id7"/>
+			<label kind="synchronisation" x="-272" y="-314">ch_notify[cpy2cli]?</label>
+		</transition>
+		<transition id="id10">
+			<source ref="id5"/>
+			<target ref="id6"/>
+			<label kind="guard" x="-612" y="-476">notify_tx &amp;&amp; 
+net_require_signal(active[tx_cli])</label>
+			<label kind="synchronisation" x="-612" y="-425">notify_ch[cli2tx]!</label>
+			<label kind="assignment" x="-612" y="-399">net_cancel_signal(active[tx_cli]),
+notify_tx := false</label>
+			<nail x="-646" y="-433"/>
+			<nail x="-306" y="-433"/>
+		</transition>
+		<transition id="id11">
+			<source ref="id5"/>
+			<target ref="id6"/>
+			<label kind="guard" x="-612" y="-280">!notify_tx || 
+!net_require_signal(active[tx_cli])</label>
+			<nail x="-476" y="-289"/>
+		</transition>
+		<transition id="id12">
 			<source ref="id4"/>
 			<target ref="id5"/>
-			<label kind="synchronisation" x="-425" y="-204">notify_ch[tx_cli]!</label>
-			<label kind="assignment" x="-492" y="-178">init_client()</label>
+			<label kind="assignment" x="-798" y="-289">init_client()</label>
 		</transition>
 	</template>
 	<system>Clients(const int[0, N-1] i) = Client(i);
-Notifications(const int[0, 2 + 3 * N - 1] id) = Notify(id);
+Notifications(const int[0, 2 * (2 + 3 * N) - 1] id) = Notify(id);
 
 system Clients, Notifications;
 </system>

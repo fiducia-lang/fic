@@ -148,29 +148,6 @@ void init_tx_virt(){
 int[0,N] cid;
 bool enqueued = false;
 
-// Ownership FIFO: tracks which client each buffer sitting in active[drv_tx]
-// (and later free[drv_tx], once the driver returns it) belongs to. Real
-// virt_tx.c recovers this from the buffer's physical address via
-// extract_offset() (virt_tx.c:22-37), which our content-free queue
-// abstraction can't do -- FIFO order substitutes for it instead: as long
-// as the driver returns buffers in the same order it received them (true
-// for a straightforward ring, and the only order a not-yet-built Driver
-// template touching active[drv_tx]/free[drv_tx] via matched transfers
-// could produce), push order == pop order. Sized CAP since that's the max
-// number of buffers active[drv_tx] can ever hold at once.
-int owner[CAP];
-int[0,2*CAP-1] owner_head = 0, owner_tail = 0;
-
-void push_owner(int c){
-    owner[owner_tail % CAP] = c;
-    owner_tail = (owner_tail + 1) % (2*CAP);
-}
-int pop_owner(){
-    int c = owner[owner_head % CAP];
-    owner_head = (owner_head + 1) % (2*CAP);
-    return c;
-}
-
 // Real tx_provide()'s happy path per item (virt_tx.c:59-76, minus the
 // oid/offset validation and cache_clean -- out of scope, same as the
 // content-level details we already skip elsewhere). If active[drv_tx] is
@@ -179,14 +156,7 @@ int pop_owner(){
 // it's permanently unreachable, matching net_enqueue_active's real
 // release-build behaviour when its caller ignores the -1. enqueued is
 // still set true either way, matching the real code's blind fall-through.
-// push_owner() only happens when the buffer will actually land in
-// active[drv_tx] -- pushing for a lost buffer would desync the FIFO,
-// causing a later tx_return_one() to attribute some other buffer to the
-// wrong client.
 void tx_provide_one(){
-    if (!isFull(active[drv_tx])) {
-        push_owner(cid);
-    }
     transfer(active[tx_cli[cid]], active[drv_tx]);
     enqueued := true;
 }
@@ -204,10 +174,18 @@ void reset_tx_return(){
     notify_idx = 0;
 }
 
-// Real tx_return()'s happy path per item (virt_tx.c:100-112): pop_owner()
-// stands in for extract_offset()'s address-based recovery (see above).
-void tx_return_one(){
-    int c = pop_owner();
+// Real tx_return() recovers which client a returned buffer belongs to via
+// extract_offset() (virt_tx.c:22-37, address-based) -- our content-free
+// queues have nothing to recover that from. `c` is chosen freely (select),
+// constrained to clients with spare capacity (`&lt; CAP`) so this can never
+// overflow a client's queue, and a valid `c` always exists whenever this
+// fires (total system buffers are conserved at CAP*N, so free[drv_tx] being
+// non-empty means not every client can already be full). Symmetric clients
+// mean this can't affect deadlock-freedom or no-lost-signal (any state it
+// reaches is also reachable via correctly-routed, relabelled clients) --
+// see code_comprehension/echo_server_audit.md for the full writeup and the
+// one caveat it doesn't cover (per-client-named liveness).
+void tx_return_one(int c){
     transfer(free[drv_tx], free[tx_cli[c]]);
     notify_clients[c] := true;
 }
@@ -221,7 +199,7 @@ void tx_return_one(){
 			<committed/>
 		</location>
 		<location id="id2" x="382" y="0">
-			<name x="324" y="26">DoubleCheck_Tx</name>
+			<name x="324" y="26">Reprocess_tx_provide</name>
 		</location>
 		<location id="id3" x="688" y="0">
 			<name x="595" y="26">Maybe_notify_drv</name>
@@ -231,14 +209,14 @@ void tx_return_one(){
 			<name x="687" y="229">Notified</name>
 		</location>
 		<location id="id5" x="697" y="501">
-			<name x="687" y="467">Rx_return</name>
+			<name x="687" y="467">Tx_return</name>
 			<committed/>
 		</location>
 		<location id="id6" x="391" y="501">
-			<name x="333" y="527">DoubleCheck_TxReturn</name>
+			<name x="333" y="527">Reprocess_tx_return</name>
 		</location>
 		<location id="id7" x="8" y="501">
-			<name x="-52" y="527">MaybeNotifyClients</name>
+			<name x="-52" y="527">Maybe_notify_clients</name>
 			<committed/>
 		</location>
 		<init ref="id0"/>
@@ -252,16 +230,18 @@ void tx_return_one(){
 		<transition id="id9">
 			<source ref="id4"/>
 			<target ref="id5"/>
-			<label kind="select" x="535" y="331">i: [0,N-1]</label>
-			<label kind="synchronisation" x="169" y="288">ch_notify[cli2tx[i]]?</label>
-			<label kind="assignment" x="169" y="240">reset_tx_return()</label>
+			<label kind="select" x="535" y="331">i : int[0,N-1]</label>
+			<label kind="synchronisation" x="467" y="357">ch_notify[cli2tx[i]]?</label>
+			<label kind="assignment" x="501" y="374">reset_tx_return()</label>
 			<nail x="578" y="391"/>
 		</transition>
 		<transition id="id10">
 			<source ref="id5"/>
 			<target ref="id5"/>
-			<label kind="guard" x="722" y="535">!isEmpty(free[drv_tx])</label>
-			<label kind="assignment" x="731" y="552">tx_return_one()</label>
+			<label kind="select" x="722" y="518">c : int[0,N-1]</label>
+			<label kind="guard" x="722" y="535">!isEmpty(free[drv_tx]) &amp;&amp;
+(size(active[tx_cli[c]]) + size(free[tx_cli[c]])) &lt; CAP</label>
+			<label kind="assignment" x="731" y="569">tx_return_one(c)</label>
 			<nail x="714" y="629"/>
 			<nail x="807" y="629"/>
 			<nail x="790" y="501"/>
@@ -432,7 +412,7 @@ void drop_one_packet(){
 			<committed/>
 		</location>
 		<location id="id28" x="-382" y="8">
-			<name x="-433" y="-22">DoubleCheck_Rx</name>
+			<name x="-433" y="-22">Reprocess_Rx</name>
 		</location>
 		<location id="id29" x="59" y="-297">
 			<committed/>
@@ -645,7 +625,7 @@ void process_one_rx_packet(){
 			<name x="179" y="-323">process_rx</name>
 		</location>
 		<location id="id57" x="213" y="34">
-			<name x="138" y="0">DoubleCheck_Rx</name>
+			<name x="138" y="0">Reprocess_rx</name>
 		</location>
 		<location id="id58" x="-714" y="-289">
 			<name x="-748" y="-323">Maybe_Notify_rx</name>
@@ -737,7 +717,7 @@ notify_tx := false</label>
 Clients(const int[0, N-1] i) = Client(i);
 Copiers(const int[0, N-1] i) = Copy(i);
 
-system Notifications, Clients, Copiers;
+system Notifications, Clients, Copiers, Tx_virt;
 </system>
 	<queries>
 		<query>

@@ -200,32 +200,27 @@ void tx_return_one(int c){
 </declaration>
 		<location id="id0" x="-221" y="0">
 			<name x="-255" y="-34">Init</name>
-			<committed/>
 		</location>
 		<location id="id1" x="8" y="0">
 			<name x="-43" y="-34">Tx_provide</name>
-			<committed/>
 		</location>
 		<location id="id2" x="382" y="0">
 			<name x="324" y="26">Reprocess_tx_provide</name>
 		</location>
 		<location id="id3" x="688" y="0">
 			<name x="595" y="26">Maybe_notify_drv</name>
-			<committed/>
 		</location>
 		<location id="id4" x="697" y="263">
 			<name x="687" y="229">Notified</name>
 		</location>
 		<location id="id5" x="697" y="501">
 			<name x="687" y="467">Tx_return</name>
-			<committed/>
 		</location>
 		<location id="id6" x="391" y="501">
 			<name x="333" y="527">Reprocess_tx_return</name>
 		</location>
 		<location id="id7" x="8" y="501">
 			<name x="-52" y="527">Maybe_notify_clients</name>
-			<committed/>
 		</location>
 		<init ref="id0"/>
 		<transition id="id8">
@@ -410,31 +405,25 @@ void drop_one_packet(){
 }</declaration>
 		<location id="id25" x="-1045" y="-297">
 			<name x="-1055" y="-331">Init</name>
-			<committed/>
 		</location>
 		<location id="id26" x="-748" y="-297">
 			<name x="-782" y="-331">Notified</name>
 		</location>
 		<location id="id27" x="-382" y="-297">
 			<name x="-401" y="-331">Rx_return</name>
-			<committed/>
 		</location>
 		<location id="id28" x="-382" y="8">
 			<name x="-433" y="-22">Reprocess_Rx</name>
 		</location>
 		<location id="id29" x="59" y="-297">
-			<committed/>
 		</location>
 		<location id="id30" x="51" y="8">
-			<committed/>
 		</location>
 		<location id="id31" x="-748" y="8">
 			<name x="-790" y="-26">maybe_notify_cli</name>
-			<committed/>
 		</location>
 		<location id="id32" x="-748" y="-144">
 			<name x="-808" y="-136">Maybe_notify_rx</name>
-			<committed/>
 		</location>
 		<init ref="id25"/>
 		<transition id="id33">
@@ -636,11 +625,9 @@ void process_one_rx_packet(){
 }</declaration>
 		<location id="id53" x="-884" y="-289">
 			<name x="-894" y="-323">Init</name>
-			<committed/>
 		</location>
 		<location id="id54" x="-391" y="-289">
 			<name x="-433" y="-323">Maybe_Notify_tx</name>
-			<committed/>
 		</location>
 		<location id="id55" x="-68" y="-289">
 			<name x="-102" y="-323">Notified</name>
@@ -653,7 +640,6 @@ void process_one_rx_packet(){
 		</location>
 		<location id="id58" x="-714" y="-289">
 			<name x="-748" y="-323">Maybe_Notify_rx</name>
-			<committed/>
 		</location>
 		<init ref="id53"/>
 		<transition id="id59">
@@ -814,29 +800,24 @@ bool booted = false;</declaration>
 		</location>
 		<location id="id95" x="-400" y="-200">
 			<name x="-466" y="-234">Init</name>
-			<committed/>
 		</location>
 		<location id="id72" x="350" y="200">
 			<name x="316" y="166">Tx_provide</name>
-			<committed/>
 		</location>
 		<location id="id73" x="650" y="200">
 			<name x="616" y="166">Reprocess_tx_provide</name>
 		</location>
 		<location id="id74" x="350" y="-200">
 			<name x="316" y="-234">Rx_provide</name>
-			<committed/>
 		</location>
 		<location id="id75" x="650" y="-200">
 			<name x="616" y="-234">Reprocess_rx_provide</name>
 		</location>
 		<location id="id76" x="0" y="400">
 			<name x="-34" y="366">Hw_tx_done</name>
-			<committed/>
 		</location>
 		<location id="id77" x="0" y="-400">
 			<name x="-34" y="-434">Hw_rx_done</name>
-			<committed/>
 		</location>
 		<init ref="id95"/>
 		<!-- eth_setup()'s rx_provide();tx_provide(); pair, rx first, matching real call order -->

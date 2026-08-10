@@ -29,11 +29,19 @@ Convention: for queue index q above, EVEN id (2*q) is producer-&gt;consumer
 ("I added new active work for you"), ODD id (2*q+1) is consumer-&gt;producer
 ("I returned a free buffer for you") -- the producer is whoever fills
 active/drains free for that pair. Consistent across every pair:
-2*0=tx_virt-&gt;driver,        2*0+1=driver-&gt;tx_virt
+2*0=driver-&gt;tx_virt,        2*0+1=tx_virt-&gt;driver
 2*1=driver-&gt;rx_virt,        2*1+1=rx_virt-&gt;driver
 2*(2+c)=client-&gt;tx_virt,        2*(2+c)+1=tx_virt-&gt;client
 2*(2+N+c)=rx_virt-&gt;copy,        2*(2+N+c)+1=copy-&gt;rx_virt
 2*(2+2*N+c)=copy-&gt;client,        2*(2+2*N+c)+1=client-&gt;copy
+
+Note pair 0's direction is the one exception to "even=producer(tx_virt/
+client/rx_virt/copy)->consumer": Tx_virt's own local drv2tx/tx2drv constants
+(and its actual id8/id23 sync sites) use index 0 for driver->tx_virt and
+index 1 for tx_virt->driver -- the reverse of what "producer fills active"
+would suggest, since Tx_virt is the one instantiated first and its wiring is
+what's real. Driver's declaration mirrors these same values. Fixed here to
+match actual behaviour, not a design change.
 */
 
 queue free[2 + 3 * N], active[2 + 3 * N];
@@ -582,6 +590,22 @@ void init_client(){
     notify_tx := true;
 }
 
+// Synthetic infinite-sender mode, added specifically to make plain
+// "A[] not deadlock" meaningful on the tx path -- real echo.c sends once at
+// boot and replies only opportunistically off an RX packet
+// (process_one_rx_packet(), below), which is a legitimate "done" state the
+// earlier deadlock-imply formula had to carve out instead. Mirrors Spin's
+// own MODEL_VIRT_TX CLIENT (spin/echo_server.pml:236-288), which is
+// explicitly the same kind of purpose-built stimulus, not a literal
+// echo.c translation either: its `!EMPTY(CLT_TX_free) -> goto
+// work_clt_start` resends the moment any buffer comes back. Hooked onto
+// the tx2cli transition below, so a returned buffer is immediately
+// requeued instead of sitting idle. Known to currently deadlock via the
+// shared Notify(id) relay's blocking-vs-idempotent gap -- see
+// echo_server_audit.md §11. Kept in the model deliberately (the
+// resend behaviour itself is correct and wanted); Notify(id)/committed-
+// location fix is a separate, deferred decision.
+
 // One packet's worth of sddf_lwip_process_rx()'s inner loop body -- always
 // free the RX buffer (drop-safe, matches udp_echo_socket.c/tcp_echo_socket.c,
 // not client/RxTx.pml's stored-deferral), best-effort TX reply if a buffer
@@ -653,6 +677,8 @@ notify_rx := false</label>
 			<source ref="id55"/>
 			<target ref="id58"/>
 			<label kind="synchronisation" x="-416" y="-127">ch_notify[tx2cli]?</label>
+			<label kind="assignment" x="-416" y="-100">transfer(free[tx_cli], active[tx_cli]),
+notify_tx := true</label>
 			<nail x="-68" y="-101"/>
 			<nail x="-714" y="-102"/>
 		</transition>
@@ -713,16 +739,268 @@ notify_tx := false</label>
 			<nail x="-714" y="34"/>
 		</transition>
 	</template>
+	<template>
+		<name>Driver</name>
+		<declaration>// queue ids
+const int drv_tx = get_id_drv_tx();
+const int drv_rx = get_id_drv_rx();
+// channel ids: mirrors Tx_virt's own drv2tx/tx2drv constants exactly (same
+// values, same names) -- these must resolve to the same indices to
+// rendezvous. See the global declaration's corrected header comment for why
+// pair 0 goes this way. For pair 1 (drv_rx) no other template exists yet --
+// Rx_virt must mirror drv2rx=2/rx2drv=3 exactly when it's built.
+const int drv2tx = 2 * drv_tx;
+const int tx2drv = drv2tx + 1;
+const int drv2rx = 2 * drv_rx;
+const int rx2drv = drv2rx + 1;
+
+// Abstracted virtIO hardware rings (ethernet.c's rx_virtq/tx_virtq) -- pure
+// capacity-CAP FIFOs, no descriptor/header/ialloc machinery, no payload,
+// same abstraction level as free[]/active[]. Local to this template: no
+// other PD ever touches them, matching the real rings being this driver's
+// private implementation detail. Real RX_COUNT/TX_COUNT are both 512,
+// decoupled from CAP and from each other's sDDF-side queue capacity (see
+// code_reading_driver.md) -- reusing CAP here is this model's existing
+// abstraction level, not a claim about real ring sizes.
+// Deliberately not seeded via initQ() -- these are pure transit queues, not
+// buffer-owning pools (unlike Client's free[tx_cli], the tx path's one real
+// seed point). Seeding them would manufacture tokens out of nothing,
+// breaking the "total buffers conserved at CAP*N" invariant Tx_virt's
+// select-c correctness argument depends on (see code_reading_virt_tx.md) --
+// caught by verifyta's own counterexample trace, not by inspection.
+queue hw_tx, hw_rx;
+
+// tx_provide() (ethernet.c:195-252), sDDF-facing half only: submit to the
+// hardware ring. Real code never notifies virt_tx from here (only kicks the
+// device, which we don't model) -- dropped, matches.
+void tx_provide_one(){
+    transfer(active[drv_tx], hw_tx);
+}
+
+// tx_return() (ethernet.c:254-293) -- real trigger is handle_irq(), only
+// reachable via the ch==16 branch this model defers (see
+// code_reading_driver.md). Modelled as an autonomous step instead: the real
+// IRQ's *timing* is exactly what's out of scope, not the effect of a
+// transmission eventually completing.
+void hw_tx_complete(){
+    transfer(hw_tx, free[drv_tx]);
+}
+
+// rx_provide() (ethernet.c:96-151), sDDF-facing half only: submit a free
+// buffer to the hardware ring, awaiting an incoming packet.
+void rx_provide_one(){
+    transfer(free[drv_rx], hw_rx);
+}
+
+// rx_return() (ethernet.c:153-193) -- same IRQ-only caveat as
+// hw_tx_complete().
+void hw_rx_complete(){
+    transfer(hw_rx, active[drv_rx]);
+}
+
+// eth_setup() (ethernet.c:314-409), called from init(), ends with an
+// unconditional rx_provide();tx_provide(); pair -- pre-loading whatever's
+// already there before the device goes live, same reasoning as Tx_virt's
+// own trailing tx_provide() call. Modelled as a one-time boot chain through
+// the same Rx_provide/Tx_provide drain loops used later for real notifies;
+// booted gates it so only the first pass through Reprocess_rx_provide's
+// exit chains into Tx_provide -- every later, real ch_notify[rx2drv]?-
+// triggered rx_provide() call exits straight to Notified, matching
+// notified()'s per-branch dispatch (it never calls tx_provide() from the
+// rx branch).
+bool booted = false;</declaration>
+		<location id="id71" x="0" y="0">
+			<name x="-34" y="-34">Notified</name>
+		</location>
+		<location id="id95" x="-400" y="-200">
+			<name x="-466" y="-234">Init</name>
+			<committed/>
+		</location>
+		<location id="id72" x="350" y="200">
+			<name x="316" y="166">Tx_provide</name>
+			<committed/>
+		</location>
+		<location id="id73" x="650" y="200">
+			<name x="616" y="166">Reprocess_tx_provide</name>
+		</location>
+		<location id="id74" x="350" y="-200">
+			<name x="316" y="-234">Rx_provide</name>
+			<committed/>
+		</location>
+		<location id="id75" x="650" y="-200">
+			<name x="616" y="-234">Reprocess_rx_provide</name>
+		</location>
+		<location id="id76" x="0" y="400">
+			<name x="-34" y="366">Hw_tx_done</name>
+			<committed/>
+		</location>
+		<location id="id77" x="0" y="-400">
+			<name x="-34" y="-434">Hw_rx_done</name>
+			<committed/>
+		</location>
+		<init ref="id95"/>
+		<!-- eth_setup()'s rx_provide();tx_provide(); pair, rx first, matching real call order -->
+		<transition id="id96">
+			<source ref="id95"/>
+			<target ref="id74"/>
+		</transition>
+		<transition id="id79">
+			<source ref="id71"/>
+			<target ref="id72"/>
+			<label kind="synchronisation" x="60" y="60">ch_notify[tx2drv]?</label>
+		</transition>
+		<transition id="id80">
+			<source ref="id71"/>
+			<target ref="id74"/>
+			<label kind="synchronisation" x="60" y="-90">ch_notify[rx2drv]?</label>
+		</transition>
+		<transition id="id81">
+			<source ref="id71"/>
+			<target ref="id76"/>
+			<label kind="guard" x="-170" y="150">!isEmpty(hw_tx) &amp;&amp;
+!isFull(free[drv_tx])</label>
+			<label kind="assignment" x="-170" y="190">hw_tx_complete()</label>
+		</transition>
+		<transition id="id82">
+			<source ref="id76"/>
+			<target ref="id71"/>
+			<label kind="guard" x="30" y="230">net_require_signal(free[drv_tx])</label>
+			<label kind="synchronisation" x="30" y="250">notify_ch[drv2tx]!</label>
+			<label kind="assignment" x="30" y="270">net_cancel_signal(free[drv_tx])</label>
+			<nail x="120" y="400"/>
+			<nail x="120" y="0"/>
+		</transition>
+		<transition id="id83">
+			<source ref="id76"/>
+			<target ref="id71"/>
+			<label kind="guard" x="-330" y="230">!net_require_signal(free[drv_tx])</label>
+			<nail x="-120" y="400"/>
+			<nail x="-120" y="0"/>
+		</transition>
+		<transition id="id84">
+			<source ref="id71"/>
+			<target ref="id77"/>
+			<label kind="guard" x="-170" y="-190">!isEmpty(hw_rx) &amp;&amp;
+!isFull(active[drv_rx])</label>
+			<label kind="assignment" x="-170" y="-230">hw_rx_complete()</label>
+		</transition>
+		<transition id="id85">
+			<source ref="id77"/>
+			<target ref="id71"/>
+			<label kind="guard" x="30" y="-270">net_require_signal(active[drv_rx])</label>
+			<label kind="synchronisation" x="30" y="-290">notify_ch[drv2rx]!</label>
+			<label kind="assignment" x="30" y="-310">net_cancel_signal(active[drv_rx])</label>
+			<nail x="120" y="-400"/>
+			<nail x="120" y="0"/>
+		</transition>
+		<transition id="id86">
+			<source ref="id77"/>
+			<target ref="id71"/>
+			<label kind="guard" x="-330" y="-270">!net_require_signal(active[drv_rx])</label>
+			<nail x="-120" y="-400"/>
+			<nail x="-120" y="0"/>
+		</transition>
+		<transition id="id87">
+			<source ref="id72"/>
+			<target ref="id72"/>
+			<label kind="guard" x="350" y="60">!isEmpty(active[drv_tx]) &amp;&amp;
+!isFull(hw_tx)</label>
+			<label kind="assignment" x="350" y="100">tx_provide_one()</label>
+			<nail x="300" y="130"/>
+			<nail x="400" y="130"/>
+		</transition>
+		<transition id="id88">
+			<source ref="id72"/>
+			<target ref="id73"/>
+			<label kind="guard" x="420" y="166">isEmpty(active[drv_tx]) ||
+isFull(hw_tx)</label>
+			<label kind="assignment" x="420" y="140">net_request_signal(active[drv_tx])</label>
+		</transition>
+		<transition id="id89">
+			<source ref="id73"/>
+			<target ref="id72"/>
+			<label kind="guard" x="420" y="280">!isEmpty(active[drv_tx]) &amp;&amp;
+!isFull(hw_tx)</label>
+			<label kind="assignment" x="420" y="320">net_cancel_signal(active[drv_tx])</label>
+			<nail x="650" y="280"/>
+			<nail x="350" y="280"/>
+		</transition>
+		<transition id="id90">
+			<source ref="id73"/>
+			<target ref="id71"/>
+			<label kind="guard" x="200" y="330">isEmpty(active[drv_tx]) ||
+isFull(hw_tx)</label>
+			<nail x="650" y="330"/>
+			<nail x="0" y="330"/>
+		</transition>
+		<transition id="id91">
+			<source ref="id74"/>
+			<target ref="id74"/>
+			<label kind="guard" x="350" y="-330">!isEmpty(free[drv_rx]) &amp;&amp;
+!isFull(hw_rx)</label>
+			<label kind="assignment" x="350" y="-290">rx_provide_one()</label>
+			<nail x="300" y="-260"/>
+			<nail x="400" y="-260"/>
+		</transition>
+		<transition id="id92">
+			<source ref="id74"/>
+			<target ref="id75"/>
+			<label kind="guard" x="420" y="-234">isEmpty(free[drv_rx]) ||
+isFull(hw_rx)</label>
+			<label kind="assignment" x="420" y="-260">net_request_signal(free[drv_rx])</label>
+		</transition>
+		<transition id="id93">
+			<source ref="id75"/>
+			<target ref="id74"/>
+			<label kind="guard" x="420" y="-120">!isEmpty(free[drv_rx]) &amp;&amp;
+!isFull(hw_rx)</label>
+			<label kind="assignment" x="420" y="-80">net_cancel_signal(free[drv_rx])</label>
+			<nail x="650" y="-120"/>
+			<nail x="350" y="-120"/>
+		</transition>
+		<transition id="id94">
+			<source ref="id75"/>
+			<target ref="id71"/>
+			<label kind="guard" x="200" y="-70">(isEmpty(free[drv_rx]) ||
+isFull(hw_rx)) &amp;&amp; booted</label>
+			<nail x="650" y="-70"/>
+			<nail x="0" y="-70"/>
+		</transition>
+		<transition id="id97">
+			<source ref="id75"/>
+			<target ref="id72"/>
+			<label kind="guard" x="500" y="0">(isEmpty(free[drv_rx]) ||
+isFull(hw_rx)) &amp;&amp; !booted</label>
+			<label kind="assignment" x="500" y="30">booted := true</label>
+			<nail x="650" y="0"/>
+			<nail x="350" y="0"/>
+		</transition>
+	</template>
 	<system>Notifications(const int[0, 2 * (2 + 3 * N) - 1] id) = Notify(id);
 Clients(const int[0, N-1] i) = Client(i);
 Copiers(const int[0, N-1] i) = Copy(i);
 
-system Notifications, Clients, Copiers, Tx_virt;
+system Notifications, Clients, Copiers, Tx_virt, Driver;
 </system>
 	<queries>
 		<query>
-			<formula/>
-			<comment/>
+			<formula>A[] not deadlock</formula>
+			<comment>Tx path (Client &lt;-&gt; Tx_virt &lt;-&gt; Driver) is closed-loop
+complete as of this template; Rx_virt doesn't exist yet so this really
+checks "the tx path is deadlock-free," not the full system. Plain
+"A[] not deadlock" is the right formula now that Client is an infinite
+sender (see Client's declaration) -- no legitimate "done" state left to
+carve out, matching Spin's MODEL_VIRT_TX.
+
+KNOWN CURRENTLY FAILING: the infinite-sender Client surfaced a real,
+pre-existing gap in the shared Notify(id) relay template (models a
+Microkit notification channel as a blocking single-slot handoff; real
+channels are an idempotent bit that never blocks the sender), compounded
+by Client's send living in a committed location (global urgency freezes
+every other process too). Full writeup: echo_server_audit.md §11. The
+infinite-sender change itself is being kept deliberately -- it's correct
+and wanted -- while the Notify(id)/committed-location fix is a separate,
+still-open decision.</comment>
 		</query>
 	</queries>
 </nta>

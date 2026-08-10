@@ -78,86 +78,18 @@ explicitly (not just "×N") to make the shared-singleton pattern concrete,
 and DMA reads/writes now shown as their own edges, in red, distinct from
 the plain descriptor-reference edges:
 
-```mermaid
-%% Subgraphs are declared client-1, center, client-0 — this renderer places
-%% subgraphs in *reverse* declaration order left-to-right, so this ordering
-%% is what actually puts client 0 on the left, matching the anchors below.
-%% Verified empirically with mermaid-cli 11.16.0; don't "clean up" this
-%% ordering without re-checking the rendered column order first.
-graph LR
-    subgraph PERCLIENT1["client 1"]
-        direction LR
-        D_TX1[("tx_data_1<br/>private")]
-        CLIENT1["client_1<br/>echo.c / lib_sddf_lwip.c"]
-        D_RXCLI1[("rx_data_1<br/>private")]
-        COPY1["client_1_net_copier<br/>copy.c"]
+![Descriptor queues vs. concrete data regions](echo_server_diagram.png)
 
-        D_TX1 --> CLIENT1
-        D_RXCLI1 --> COPY1
-    end
+Diagram source: [echo_server_diagram.tex](echo_server_diagram.tex) (standalone
+TikZ picture — hand-laid-out, not auto-layout, after Mermaid's renderer
+proved too unreliable on subgraph ordering/label sizing across tools).
+Regenerate the PNG after editing it with:
 
-    subgraph CENTER["Shared singletons + every queue, one instance total, serving every client"]
-        direction TB
-        VIRT_TX["net_virt_tx"]
-        DRIVER["Ethernet driver"]
-        VIRT_RX["net_virt_rx"]
-        D_RXDRV[("driver's RX staging region<br/>shared, driver-owned")]
-
-        Q_TX0{{"tx_cli[0] queue"}}
-        Q_RXCLI0{{"rx_queue_cli[0]"}}
-        Q_RXVIRT0{{"rx_queue_virt[0]"}}
-        Q_TX1{{"tx_cli[1] queue"}}
-        Q_RXCLI1{{"rx_queue_cli[1]"}}
-        Q_RXVIRT1{{"rx_queue_virt[1]"}}
-        Q_RXDRV{{"rx_queue_drv<br/>singleton"}}
-        Q_TXDRV{{"tx_queue_drv<br/>singleton"}}
-
-        VIRT_TX ~~~ DRIVER ~~~ VIRT_RX
-    end
-
-    subgraph PERCLIENT0["client 0"]
-        direction LR
-        CLIENT0["client_0<br/>echo.c / lib_sddf_lwip.c"]
-        D_TX0[("tx_data_0<br/>private")]
-        COPY0["client_0_net_copier<br/>copy.c"]
-        D_RXCLI0[("rx_data_0<br/>private")]
-
-        CLIENT0 --> D_TX0
-        COPY0 --> D_RXCLI0
-    end
-
-    CLIENT0 ~~~ DRIVER
-    DRIVER ~~~ CLIENT1
-
-    Q_TX0 -.-> D_TX0
-    Q_RXCLI0 -.-> D_RXCLI0
-    Q_RXVIRT0 -.-> D_RXDRV
-    Q_TX1 -.-> D_TX1
-    Q_RXCLI1 -.-> D_RXCLI1
-    Q_RXVIRT1 -.-> D_RXDRV
-    Q_RXDRV -.-> D_RXDRV
-    Q_TXDRV -.-> D_TX0
-    Q_TXDRV -.-> D_TX1
-
-    DRIVER ==>|DMA write| D_RXDRV
-    DRIVER ==>|DMA read| D_TX0
-    DRIVER ==>|DMA read| D_TX1
-
-    linkStyle 17,18,19 stroke:#e33,stroke-width:2.5px,color:#e33
-
-    classDef clientpair fill:#cfe2ff,color:#000
-    classDef copypair fill:#d5f5d5,color:#000
-    classDef driverpair fill:#fff2cc,color:#000
-    classDef virttx fill:#7fd6d6,color:#000
-    classDef virtrx fill:#e6a8da,color:#000
-    classDef queueblock fill:#e0e0e0,color:#000
-
-    class CLIENT0,D_TX0,CLIENT1,D_TX1 clientpair
-    class COPY0,D_RXCLI0,COPY1,D_RXCLI1 copypair
-    class DRIVER,D_RXDRV driverpair
-    class VIRT_TX virttx
-    class VIRT_RX virtrx
-    class Q_TX0,Q_TX1,Q_RXCLI0,Q_RXCLI1,Q_RXVIRT0,Q_RXVIRT1,Q_RXDRV,Q_TXDRV queueblock
+```sh
+pdflatex -interaction=nonstopmode echo_server_diagram.tex
+pdftoppm -png -r 300 echo_server_diagram.pdf echo_server_diagram_final
+mv echo_server_diagram_final-1.png echo_server_diagram.png
+rm -f echo_server_diagram.aux echo_server_diagram.log
 ```
 
 `client_0`/`client_1` now share one colour family (blue), and

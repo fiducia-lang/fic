@@ -1,0 +1,109 @@
+\documentclass[tikz,border=10pt]{standalone}
+\usetikzlibrary{shapes.geometric,positioning,arrows.meta,calc}
+
+% #1=node name, #2=coordinate, #3=label, #4=left-half color, #5=right-half color
+% Half-colors show which two PDs share this queue -- left color is whichever
+% PD sits toward that side (or an arbitrary but consistent pick when the two
+% PDs are stacked vertically rather than side-by-side).
+\newcommand{\bicolorqueue}[5]{%
+  \begin{scope}
+    \clip ($#2+(-1.7,-1)$) rectangle ($#2+(0,1)$);
+    \node[queue, draw=none, cylinder uses custom fill,
+      cylinder body fill=#4, cylinder end fill=#4] at #2 {};
+  \end{scope}
+  \begin{scope}
+    \clip ($#2+(0,-1)$) rectangle ($#2+(1.7,1)$);
+    \node[queue, draw=none, cylinder uses custom fill,
+      cylinder body fill=#5, cylinder end fill=#5] at #2 {};
+  \end{scope}
+  \node[queue, draw=black!45, thick, cylinder uses custom fill=false] (#1) at #2 {#3};
+}
+
+\begin{document}
+\begin{tikzpicture}[
+  >={Stealth[length=2.5mm]},
+  pd/.style={rectangle, rounded corners=1pt, draw=black!45, thick,
+    minimum width=2.7cm, minimum height=1cm, align=center, font=\small},
+  data/.style={cylinder, shape border rotate=90, draw=black!45, thick, shape aspect=0.3,
+    minimum width=1.5cm, minimum height=1cm, align=center, font=\scriptsize,
+    cylinder uses custom fill},
+  queue/.style={cylinder, draw=black!45, thick, shape aspect=0.35,
+    minimum width=0.55cm, minimum height=3.0cm, align=center, font=\scriptsize,
+    cylinder uses custom fill},
+  clientfill/.style={fill=blue!15, cylinder body fill=blue!15, cylinder end fill=blue!25},
+  copyfill/.style={fill=green!15, cylinder body fill=green!15, cylinder end fill=green!25},
+  driverfill/.style={fill=yellow!20, cylinder body fill=yellow!20, cylinder end fill=yellow!35},
+  virttxfill/.style={fill=cyan!40},
+  virtrxfill/.style={fill=magenta!25},
+  ref/.style={-{Stealth[length=2mm]}, dotted, thick, black!65},
+  dma/.style={-{Stealth[length=3mm]}, red!75!black, ultra thick},
+  boxlbl/.style={font=\bfseries\small, black!70},
+]
+
+% ---------- background cluster boxes ----------
+\fill[yellow!8, draw=yellow!55!black, rounded corners=4pt]
+  (-11.3,-2.5) rectangle (-5.6,2.5);
+\node[boxlbl] at (-8.45,2.15) {client 0};
+
+\fill[yellow!8, draw=yellow!55!black, rounded corners=4pt]
+  (-5.0,-5.6) rectangle (5.0,4.6);
+\node[boxlbl] at (0,4.25) {SDDF network stack};
+
+\fill[yellow!8, draw=yellow!55!black, rounded corners=4pt]
+  (5.6,-2.5) rectangle (11.3,2.5);
+\node[boxlbl] at (8.45,2.15) {client 1};
+
+% ---------- client 0 ----------
+\node[pd, clientfill] (client0) at (-9.7,1.4) {client\_0};
+\node[data, clientfill] (txdata0) at (-6.9,1.2) {tx\_data\_0};
+\node[pd, copyfill] (copy0) at (-9.7,-1.4) {net\_copier\_0};
+\node[data, copyfill] (rxdata0) at (-6.9,-1.6) {rx\_data\_0};
+\bicolorqueue{copycli0}{(-8.8,0)}{rx\_cli[0]}{blue!15}{green!15}
+\draw[->] (client0.east) -- (txdata0.west |- client0);
+\draw[->] (copy0.east) -- (rxdata0.west |- copy0);
+
+% ---------- client 1 ----------
+\node[data, clientfill] (txdata1) at (6.9,1.2) {tx\_data\_1};
+\node[pd, clientfill] (client1) at (9.7,1.4) {client\_1};
+\node[data, copyfill] (rxdata1) at (6.9,-1.6) {rx\_data\_1};
+\node[pd, copyfill] (copy1) at (9.7,-1.4) {net\_copier\_1};
+\bicolorqueue{copycli1}{(8.8,0)}{rx\_cli[1]}{blue!15}{green!15}
+\draw[->] (client1.west) -- (txdata1.east |- client1);
+\draw[->] (copy1.west) -- (rxdata1.east |- copy1);
+
+% ---------- center spine ----------
+\node[pd, virttxfill] (virttx) at (0,3.2) {net\_virt\_tx};
+\node[pd, driverfill] (driver) at (0,0) {Ethernet driver};
+\node[data, driverfill] (drvmem) at (0,-1.9) {driver memory};
+\node[pd, virtrxfill] (virtrx) at (0,-4.6) {net\_virt\_rx};
+
+% ---------- TX queues ----------
+\bicolorqueue{txcli0}{(-3.3,3.2)}{tx\_cli[0]}{blue!15}{cyan!40}
+\bicolorqueue{txdrv}{(0,1.7)}{tx\_drv}{cyan!40}{yellow!20}
+\bicolorqueue{txcli1}{(3.3,3.2)}{tx\_cli[1]}{cyan!40}{blue!15}
+
+% ---------- RX queues ----------
+\bicolorqueue{rxvirt0}{(-3.3,-4.6)}{rx\_virt[0]}{green!15}{magenta!25}
+\bicolorqueue{rxdrv}{(0,-3.3)}{rx\_drv}{magenta!25}{yellow!20}
+\bicolorqueue{rxvirt1}{(3.3,-4.6)}{rx\_virt[1]}{magenta!25}{green!15}
+
+% ---------- reference edges (descriptor -> concrete data region) ----------
+\draw[ref] (txcli0) -- (txdata0.north);
+\draw[ref] (copycli0) -- (rxdata0);
+\draw[ref] (rxvirt0) to[out=70,in=200] (drvmem);
+\draw[ref] (txcli1) -- (txdata1.north);
+\draw[ref] (copycli1) -- (rxdata1);
+\draw[ref] (rxvirt1) to[out=110,in=-20] (drvmem);
+\draw[ref] (rxdrv) -- (drvmem);
+\draw[ref] (txdrv) to[out=160,in=0] (txdata0.east);
+\draw[ref] (txdrv) to[out=20,in=180] (txdata1.west);
+
+% ---------- DMA edges ----------
+\draw[dma] (driver) -- (drvmem) node[midway, right, font=\scriptsize, black] {DMA write};
+\draw[dma] (driver) to[bend left=12]
+  node[midway, above, sloped, font=\scriptsize, black] {DMA read} (txdata0.south);
+\draw[dma] (driver) to[bend right=12]
+  node[midway, above, sloped, font=\scriptsize, black] {DMA read} (txdata1.south);
+
+\end{tikzpicture}
+\end{document}

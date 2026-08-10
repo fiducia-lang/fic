@@ -76,8 +76,8 @@ hardware) `Driver`'s internal `hw_tx`/`hw_rx` rings — e.g. for tx:
 (summed correctly, this is `CAP*N` — written per-client above only because
 `drv_tx` is shared). This is exactly the invariant a modelling mistake broke
 during `Driver`'s construction — see
-[code_comprehension/echo_server_audit.md](code_comprehension/echo_server_audit.md)
-§10 — caught by `verifyta`'s own counterexample at the time, not by this
+[code_comprehension/echo_server_notes.md](code_comprehension/echo_server_notes.md)
+§6 — caught by `verifyta`'s own counterexample at the time, not by this
 query (which didn't exist yet); adding it now would make that class of bug
 fail fast instead.
 

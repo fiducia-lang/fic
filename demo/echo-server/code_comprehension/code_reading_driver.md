@@ -241,9 +241,9 @@ deadlock-check.
   device on the (virtual) PCI bus. Pure device-discovery plumbing, no
   protocol content.
 
-## Sharpening an open question from `echo_server_audit.md` §9
+## Sharpening an open question from `echo_server_notes.md` §5
 
-§9's last bullet flags an unverified assumption: the UPPAAL model's
+§5's last bullet flags an unverified assumption: the UPPAAL model's
 `Tx_virt` ownership-recovery (`select c`, see that template's `tx_return_one`)
 implicitly needs the driver to return `tx_queue_drv` buffers in *some*
 tractable order for the "any state reachable is reachable via a
@@ -259,5 +259,5 @@ completions**, not necessarily the order `tx_provide()` submitted them in
 out of order relative to the avail ring. So the completion order this PD's
 `tx_return()` presents to `virt_tx` is a property of the (unmodelled,
 deferred) hardware/QEMU backend, not of any sDDF source file — confirming
-§9's framing that this is a gap in what's *checked*, not something this
+§5's framing that this is a gap in what's *checked*, not something this
 driver's C code could resolve even if fully read.

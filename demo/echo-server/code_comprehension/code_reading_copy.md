@@ -357,5 +357,5 @@ loudly.
 `cli_buffer` is popped off `rx_queue_cli.free` before its offset is
 validated; on failure, `continue` discards it without ever pushing it back
 onto any ring — see [echo_server_audit.md](echo_server_audit.md)'s §2b for
-the full writeup (and §8 for the sibling check in `virt_tx.c` that gets this
-right).
+the full writeup (and [echo_server_notes.md](echo_server_notes.md)'s §4 for
+the sibling check in `virt_tx.c` that gets this right).

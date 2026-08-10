@@ -36,9 +36,9 @@ active/drains free for that pair. Consistent across every pair:
 2*(2+2*N+c)=copy-&gt;client,        2*(2+2*N+c)+1=client-&gt;copy
 
 Note pair 0's direction is the one exception to "even=producer(tx_virt/
-client/rx_virt/copy)->consumer": Tx_virt's own local drv2tx/tx2drv constants
-(and its actual id8/id23 sync sites) use index 0 for driver->tx_virt and
-index 1 for tx_virt->driver -- the reverse of what "producer fills active"
+client/rx_virt/copy)-&gt;consumer": Tx_virt's own local drv2tx/tx2drv constants
+(and its actual id8/id23 sync sites) use index 0 for driver-&gt;tx_virt and
+index 1 for tx_virt-&gt;driver -- the reverse of what "producer fills active"
 would suggest, since Tx_virt is the one instantiated first and its wiring is
 what's real. Driver's declaration mirrors these same values. Fixed here to
 match actual behaviour, not a design change.
@@ -602,7 +602,7 @@ void init_client(){
 // the tx2cli transition below, so a returned buffer is immediately
 // requeued instead of sitting idle. Known to currently deadlock via the
 // shared Notify(id) relay's blocking-vs-idempotent gap -- see
-// echo_server_audit.md §11. Kept in the model deliberately (the
+// echo_server_notes.md §7. Kept in the model deliberately (the
 // resend behaviour itself is correct and wanted); Notify(id)/committed-
 // location fix is a separate, deferred decision.
 
@@ -997,7 +997,7 @@ pre-existing gap in the shared Notify(id) relay template (models a
 Microkit notification channel as a blocking single-slot handoff; real
 channels are an idempotent bit that never blocks the sender), compounded
 by Client's send living in a committed location (global urgency freezes
-every other process too). Full writeup: echo_server_audit.md §11. The
+every other process too). Full writeup: echo_server_notes.md §7. The
 infinite-sender change itself is being kept deliberately -- it's correct
 and wanted -- while the Notify(id)/committed-location fix is a separate,
 still-open decision.</comment>

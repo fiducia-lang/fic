@@ -251,41 +251,61 @@ assert(success);
 buffer.oid = oid;
 ```
 
-The `assert(success)` is the same "trust the invariant, crash if it's ever
-violated" pattern PD 1 and PD 2 both flagged: this PD assumes every buffer
-the driver ever returns must have started as a rebase of some registered
-client region, so the lookup can never fail in practice — a compromised or
-misbehaving driver returning a garbage address would abort this PD entirely,
-rather than fail gracefully.
+Same "trust the invariant" pattern PD 1 and PD 2 both hit, this time without
+the conservation argument that makes those safe — see
+[echo_server_audit.md](echo_server_audit.md)'s §6.
 
 Once ownership is recovered, `tx_return()` enqueues the buffer onto
 `state.tx_queue_clients[client].free` and defers a per-client notify flag
 (`notify_clients[client] = true`) — the fan-out mirror of `tx_provide`'s
 fan-in: N independent notify decisions at the end instead of one.
 
-## Open question for the UPPAAL model
+## A bug that changes the severity of every "trusting an assert" finding so far
+
+`assert()` in sddf compiles to a no-op outside `CONFIG_DEBUG_BUILD`, which
+`echo_server`'s `Makefile` never defines — so every `assert(!err)` in this
+file (and the other two PDs) silently does nothing if its condition is ever
+false, rather than crashing. Concretely, for `tx_provide()`'s
+`net_enqueue_active(&state.tx_queue_drv, buffer); assert(!err);` (line 74):
+if `tx_queue_drv.active` is full, the client's already-dequeued buffer lands
+nowhere and is silently, permanently lost. Full writeup, root-cause code, and
+why the equivalent call in `tx_return()` (line 110) is actually safe:
+[echo_server_audit.md](echo_server_audit.md)'s §1 and §2a.
+
+## How the UPPAAL model resolves this (settled, not open anymore)
 
 Our `queue` struct is a pure `head`/`tail` counter pair — no payload, no
 buffer identity, deliberately (same abstraction Promela's `head`/`tail`
-bitfields already used). That abstraction is exactly what makes
-`extract_offset`'s trick unavailable to us: the real code recovers ownership
-from the buffer's *address*, and our queues don't carry addresses, or
-anything else that could stand in for one.
+bitfields already used). That's exactly what makes `extract_offset`'s trick
+unavailable to us: the real code recovers ownership from the buffer's
+*address*, and our queues don't carry addresses, or anything else that could
+stand in for one.
 
-But we don't need to model addresses to get the same effect. Our existing
-queue-index convention already has a genuinely shared queue at index `0`
-(driver ↔ `Tx_vert`) feeding from `N` separate per-client queues (index
-`2+c`) — the same fan-in shape as the real system. The one piece of
-information we're missing is *order*: if the driver returns buffers in the
-same order it received them (true for a straightforward ring), then a small
-FIFO of client indices — pushed with `c` every time `Tx_vert` moves a buffer
-from `active[2+c]` into `active[0]`, popped in the same order every time a
-buffer comes back on `free[0]` — recovers exactly the same ownership
-`extract_offset` computes, with no address modelling at all.
+Two approaches were considered and rejected before landing on the one in the
+model:
 
-The alternative (nondeterministically picking any client currently owed a
-buffer) would be simpler to write but *unfaithful*: it would make "buffer
-gets returned to the wrong client" a reachable model state, which cannot
-happen in the real system. I'd recommend the ownership-FIFO approach when we
-get to building `Tx_vert`'s `tx_return`-equivalent — happy to sketch it once
-you're ready to wire that half up.
+1. **An ownership FIFO** (push `c` whenever a buffer moves `active[tx_cli[c]]
+   → active[drv_tx]`, pop in the same order on the way back) — recovers exact
+   ownership without modelling addresses. Rejected: it's data-plane modelling
+   under a different name, and sized wrong to boot — real `drv_tx` capacity is
+   `N*CAP` (confirmed via `lldb`: `driver.num_buffers=1024` for 2 clients at
+   512 each), so a faithful per-slot tag would need to span that whole range,
+   landing on a future `Driver` template that has no other reason to carry it.
+2. **Unconstrained nondeterministic choice** (pick any client) — simpler, but
+   unsound in a way worse than just "imprecise": it can violate a real safety
+   invariant, since a client's own `active+free` can never exceed `CAP` in
+   reality (a physical memory limit), and misrouting could push it over.
+
+**What the model actually does**: `select c`, constrained to clients with
+spare capacity (`active[tx_cli[c]] + free[tx_cli[c]] < CAP`). Always
+satisfiable when it fires (total system buffers are conserved at `CAP*N`, so
+`free[drv_tx]` being non-empty means not every client can already be full),
+never overflows a client's queue, and — because clients are fully symmetric —
+any state it reaches is also reachable via correctly-routed, relabelled
+clients, so it can't produce a false positive on deadlock-freedom or
+no-lost-signal. The one thing it doesn't prove: a per-client-*named* liveness
+property ("client 0 specifically always gets back what it sent") isn't
+guaranteed, since an adversarial search could route around one eligible
+client forever — the same shape of gap as this whole model's existing
+no-fair-scheduler caveat, not a new one. See
+`echo_server_audit.md` for the full writeup.

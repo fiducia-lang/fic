@@ -354,26 +354,8 @@ loudly.
 
 ## A caveat: the bad-offset `continue` leaks a client buffer
 
-```c
-if (cli_buffer.io_or_offset % NET_BUFFER_SIZE
-    || cli_buffer.io_or_offset >= NET_BUFFER_SIZE * rx_queue_cli.capacity) {
-    sddf_dprintf(...);
-    continue;
-}
-```
-
-`cli_buffer` has already been popped off `rx_queue_cli.free` by this point.
-If its offset fails the alignment/bounds check, `continue` jumps back to
-the `while (!net_queue_empty_active(&rx_queue_virt))` condition — but
-`cli_buffer` itself is never pushed back onto any ring. It's just dropped.
-Since offsets are fixed-assigned once at boot by `net_buffers_init` and
-never touched again by this PD, this should be unreachable in practice —
-the only way to trigger it is `client0` itself handing back a corrupted
-descriptor into its own free ring. But if that ever happens (bug in
-`client0`, or a compromised/misbehaving client in a less trusting
-deployment), the effect is a **permanent shrink of `client0`'s own
-free-buffer pool by one, per bad descriptor** — not a cross-client issue
-(this copier only ever touches one client's queues), but a caveat worth
-flagging the same way PD 1 flagged trusting asserts as invariants: this
-`continue` is silently discarding state rather than either dropping the
-*virt* buffer too (matching the backpressure path) or asserting.
+`cli_buffer` is popped off `rx_queue_cli.free` before its offset is
+validated; on failure, `continue` discards it without ever pushing it back
+onto any ring — see [echo_server_audit.md](echo_server_audit.md)'s §2b for
+the full writeup (and §8 for the sibling check in `virt_tx.c` that gets this
+right).

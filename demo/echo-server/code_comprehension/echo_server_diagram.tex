@@ -1,11 +1,14 @@
 \documentclass[tikz,border=10pt]{standalone}
 \usetikzlibrary{shapes.geometric,positioning,arrows.meta,calc}
 
-% #1=node name, #2=coordinate, #3=label, #4=left-half color, #5=right-half color
-% Half-colors show which two PDs share this queue -- left color is whichever
-% PD sits toward that side (or an arbitrary but consistent pick when the two
-% PDs are stacked vertically rather than side-by-side).
-\newcommand{\bicolorqueue}[5]{%
+% #1=node name, #2=coordinate, #3=label, #4=left-half color, #5=right-half
+% color, #6=left-half tag, #7=right-half tag. Half-colors show which two PDs
+% share this queue. Each half is also one ring of the free/active pair, and
+% the tag on that half must match whichever PD actually *produces* into that
+% ring (not just a fixed left=a/right=f convention) -- so #6/#7 are passed
+% in per call rather than hard-coded, since which producer sits on which
+% side varies queue to queue.
+\newcommand{\bicolorqueue}[7]{%
   \begin{scope}
     \clip ($#2+(-1.7,-1)$) rectangle ($#2+(0,1)$);
     \node[queue, draw=none, cylinder uses custom fill,
@@ -17,6 +20,9 @@
       cylinder body fill=#5, cylinder end fill=#5] at #2 {};
   \end{scope}
   \node[queue, draw=black!45, thick, cylinder uses custom fill=false] (#1) at #2 {#3};
+  \draw[black!45] ($#2+(0,-0.2)$) -- ($#2+(0,0.2)$);
+  \node[font=\tiny] at ($#2+(-1.25,0.17)$) {#6};
+  \node[font=\tiny] at ($#2+(1.25,0.17)$) {#7};
 }
 
 \begin{document}
@@ -58,7 +64,7 @@
 \node[data, clientfill] (txdata0) at (-6.9,1.2) {tx\_data\_0};
 \node[pd, copyfill] (copy0) at (-9.7,-1.4) {net\_copier\_0};
 \node[data, copyfill] (rxdata0) at (-6.9,-1.6) {rx\_data\_0};
-\bicolorqueue{copycli0}{(-8.8,0)}{rx\_cli[0]}{blue!15}{green!15}
+\bicolorqueue{copycli0}{(-8.8,0)}{rx\_cli[0]}{blue!15}{green!15}{f}{a}
 \draw[->] (client0.east) -- (txdata0.west |- client0);
 \draw[->] (copy0.east) -- (rxdata0.west |- copy0);
 
@@ -67,7 +73,7 @@
 \node[pd, clientfill] (client1) at (9.7,1.4) {client\_1};
 \node[data, copyfill] (rxdata1) at (6.9,-1.6) {rx\_data\_1};
 \node[pd, copyfill] (copy1) at (9.7,-1.4) {net\_copier\_1};
-\bicolorqueue{copycli1}{(8.8,0)}{rx\_cli[1]}{blue!15}{green!15}
+\bicolorqueue{copycli1}{(8.8,0)}{rx\_cli[1]}{blue!15}{green!15}{f}{a}
 \draw[->] (client1.west) -- (txdata1.east |- client1);
 \draw[->] (copy1.west) -- (rxdata1.east |- copy1);
 
@@ -78,14 +84,14 @@
 \node[pd, virtrxfill] (virtrx) at (0,-4.6) {net\_virt\_rx};
 
 % ---------- TX queues ----------
-\bicolorqueue{txcli0}{(-3.3,3.2)}{tx\_cli[0]}{blue!15}{cyan!40}
-\bicolorqueue{txdrv}{(0,1.7)}{tx\_drv}{cyan!40}{yellow!20}
-\bicolorqueue{txcli1}{(3.3,3.2)}{tx\_cli[1]}{cyan!40}{blue!15}
+\bicolorqueue{txcli0}{(-3.3,3.2)}{tx\_cli[0]}{blue!15}{cyan!40}{a}{f}
+\bicolorqueue{txdrv}{(0,1.7)}{tx\_drv}{cyan!40}{yellow!20}{a}{f}
+\bicolorqueue{txcli1}{(3.3,3.2)}{tx\_cli[1]}{cyan!40}{blue!15}{f}{a}
 
 % ---------- RX queues ----------
-\bicolorqueue{rxvirt0}{(-3.3,-4.6)}{rx\_virt[0]}{green!15}{magenta!25}
-\bicolorqueue{rxdrv}{(0,-3.3)}{rx\_drv}{magenta!25}{yellow!20}
-\bicolorqueue{rxvirt1}{(3.3,-4.6)}{rx\_virt[1]}{magenta!25}{green!15}
+\bicolorqueue{rxvirt0}{(-3.3,-4.6)}{rx\_virt[0]}{green!15}{magenta!25}{f}{a}
+\bicolorqueue{rxdrv}{(0,-3.3)}{rx\_drv}{magenta!25}{yellow!20}{f}{a}
+\bicolorqueue{rxvirt1}{(3.3,-4.6)}{rx\_virt[1]}{magenta!25}{green!15}{a}{f}
 
 % ---------- reference edges (descriptor -> concrete data region) ----------
 \draw[ref] (txcli0) -- (txdata0.north);

@@ -220,12 +220,8 @@ reflect reality, that's a reasonable simplifying assumption, but it is an
 assumption, not something covered by the existing verification, and worth
 recording explicitly as a gap between the model and the real system.
 
-#### Unverified assumptions behind that trust
-
-1. lwIP's own pbuf ref-counting always calls the free callback exactly once
-   per received buffer, with no leaks or double-frees.
-2. No future code path is added that enqueues onto these queues without
-   going through one of these two functions.
+Unverified assumptions behind that trust — see
+[echo_server_audit.md](echo_server_audit.md)'s §9.
 
 ## The `net_queue` data structure: rings, descriptors, and who owns what
 
@@ -481,131 +477,17 @@ on to its next iteration (if any) having lost one reply.
 
 ### `tx_active` full (`:349`) and `rx_free` full (`:268`) — both structurally unreachable
 
-Neither call site has a full-check guard at all:
-```c
-err = net_enqueue_active(&sddf_state.tx_queue, buffer);   // :349 — no guard
-assert(!err);
-```
-```c
-int err = net_enqueue_free(&(sddf_state.rx_queue), buffer);   // :268 — no guard
-assert(!err);
-```
-Both are ruled out by the same conservation argument, on each side: `client0`
-owns exactly `capacity` (512) real buffer slots per direction, always
-accounted for in exactly one place — `free`, `active`, or "elsewhere"
-(in flight with the neighbour, or, on RX, held by lwIP itself, e.g. TCP
-buffering). `free_occupancy + active_occupancy` can therefore never exceed
-512 on either side. For `tx_active`/`rx_free` to be full, the *other* ring
-on that side would already have to be empty — and for TX, that emptiness is
-checked (and gracefully handled) strictly *before* this enqueue, in the
-same call. So this can only ever fire as a symptom of the invariant itself
-being violated elsewhere (a leaked or double-counted descriptor) — see the
-"unverified assumptions" list above — not as a normal, reachable code path.
+Neither call site has a full-check guard at all, but both are ruled out by a
+conservation argument — see [echo_server_audit.md](echo_server_audit.md)'s
+§5.
 
-## A caveat about trusting asserts as invariants
+The findings that used to be written out in full below now live in
+[echo_server_audit.md](echo_server_audit.md), grouped with the matching
+issue found in the other PDs:
 
-`sddf_lwip_init()` contains
-([:462](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/lib_sddf_lwip/lib_sddf_lwip.c#L462)):
-
-```c
-assert(lib_config.num_pbufs >= sddf_state.rx_queue.capacity);
-
-/* Initialise sddf state */
-sddf_state.rx_queue = rx_queue;
-```
-
-`sddf_state.rx_queue` isn't assigned from the function's `rx_queue`
-parameter until three lines *after* this assert. `sddf_state` is a
-file-scope global, zero-initialized, so at this point
-`sddf_state.rx_queue.capacity` is always `0` — the check reduces to
-`num_pbufs >= 0`, which is always true and can never fire, regardless of
-whether the real invariant (enough pbufs for the RX queue's actual
-capacity) holds. In this build it happens to hold anyway
-(`num_pbufs = 1024 >= 512`), but that's the system-description tool's
-sizing choice, not something this assert verifies.
-
-## Another caveat: `echo.c`'s own queue handles are a dead copy
-
-`echo.c`'s `net_rx_handle`/`net_tx_handle` are only ever used to build and
-seed the handle, then handed off by value into `sddf_lwip_init()` — no
-reference to either exists anywhere in the example after that call. From
-then on, `sddf_state.rx_queue`/`tx_queue` (inside `lib_sddf_lwip.c`) is the
-only copy actually used at runtime. `echo.c` doesn't strictly need to keep
-its own copy at all — `sddf_state`'s copy could in principle be constructed
-directly from `net_config`.
-
-## Third suggestion: hide the deferred-notify arbitration behind a helper
-
-`sddf_lwip_maybe_notify()`'s `curr == -1 ? defer : (curr != ch ? notify : ...)`
-dance leaks Microkit's internal single-slot resource contention
-(`microkit_have_signal`/`microkit_signal_cap`) into application code, just
-to arbitrate between its two notify candidates (RX/TX). A
-`sddf_notify_or_defer(ch)` helper — expressible purely from the existing
-`sddf_deferred_notify_curr`/`sddf_deferred_notify`/`sddf_notify`
-primitives, no backend-specific logic needed — belongs in `os/sddf.h`
-(both `include/microkit/os/sddf.h` and `include/extern/os/sddf.h` declare
-the same primitive set), not in `libmicrokit` itself, which is an external
-SDK shared by every Microkit-based system.
-
-## Fourth suggestion: the same gated-notify pattern is duplicated, not just once
-
-`handle_empty_tx_free_default()` ([:202-211](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/lib_sddf_lwip/lib_sddf_lwip.c#L202-L211))
-checks `sddf_state.notify_tx && net_require_signal_active(&sddf_state.tx_queue)`
-— the identical two-part gate `sddf_lwip_maybe_notify()`'s TX branch checks
-— then does the same `net_cancel_signal_active` / clear-the-flag / notify
-sequence. It isn't bypassing the gate (a first read might suggest that,
-since it fires from deep inside `lwip_eth_send()` rather than from the
-usual end-of-`notified()` checkpoint) — it re-implements the exact same
-gate a second time, tied to a different trigger (`tx_free` found empty,
-mid-loop) instead of the natural end-of-handler point. The only real
-difference from `maybe_notify()`'s version is which send primitive it
-calls: always immediate `sddf_notify()`, never the deferred path.
-
-This is the same underlying problem as the Third suggestion above —
-gated-notify logic scattered across call sites instead of centralized —
-just a second, independent instance of it. A shared helper covering both
-(parameterised on immediate-vs-deferred, or just always immediate since
-firing mid-loop has no natural "end of handler" to defer to anyway) would
-remove the duplication in both places at once.
-
-## A livelock risk in `sddf_lwip_process_rx()`
-
-```c
-while (!net_queue_empty_active(&sddf_state.rx_queue) && !sddf_lwip_pbuf_pool_empty()) {
-    ...
-}
-net_request_signal_active(&sddf_state.rx_queue);
-reprocess = false;
-if (!net_queue_empty_active(&sddf_state.rx_queue)) {   // only checks the queue, not the pbuf pool
-    net_cancel_signal_active(&sddf_state.rx_queue);
-    reprocess = true;
-}
-```
-([lib_sddf_lwip.c:371-392](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/lib_sddf_lwip/lib_sddf_lwip.c#L371-L392))
-
-The inner loop can stop for two different reasons — the queue is empty, or
-the local pbuf pool is exhausted — but the re-check that decides whether to
-loop again only looks at the queue. If the pbuf pool runs dry while
-`rx.active` still has entries, this spins forever: arm, re-check (queue
-still non-empty), disarm, loop, immediately fail the pbuf-pool condition
-again, repeat — nothing inside this call can free a pbuf to break the
-cycle, since freeing only happens via `interface_free_buffer()`, which
-needs `netif.input()` to run, which this spin never reaches again.
-
-This ties directly to the vacuous assert above: `create_interface_buffer()`
-([:377](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/lib_sddf_lwip/lib_sddf_lwip.c#L377))
-consumes one pbuf per packet, and on the success path nothing frees it back
-in this function — ownership passes into lwIP, which may hold it a while
-(TCP buffering, reordering) before ever calling `pbuf_free()`. So `num_pbufs
->= rx queue capacity` is exactly the invariant that keeps this reachable
-livelock from ever actually triggering — and it's exactly the invariant the
-broken assert fails to verify.
-
-This is a defect in the shared `lib_sddf_lwip.c`, not something specific to
-`echo_server` — every consumer of `sddf_lwip_init()` (also
-`examples/vswitch/client.c`) shares the same code path. Whether it actually
-triggers is per-deployment: it depends on the configured `num_pbufs`/
-capacity ratio (generous for `echo_server` — 1024 vs 512) and on how
-quickly that particular application frees pbufs (`echo_server`'s UDP path
-frees synchronously, about as fast as possible — a slower or more
-buffering-heavy lwIP client would be more exposed).
+- The vacuous `assert` at `lib_sddf_lwip.c:462` — §3.
+- The livelock it fails to prevent in `sddf_lwip_process_rx()`'s
+  re-arm/recheck loop — §4.
+- The dead `net_rx_handle`/`net_tx_handle` copy in `echo.c`, and the
+  duplicated gated-notify logic across `sddf_lwip_maybe_notify()` and
+  `handle_empty_tx_free_default()` — §7.

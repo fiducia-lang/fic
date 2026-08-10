@@ -42,7 +42,7 @@
   virttxfill/.style={fill=cyan!40},
   virtrxfill/.style={fill=magenta!25},
   ref/.style={-{Stealth[length=2mm]}, dotted, thick, black!65},
-  dma/.style={-{Stealth[length=3mm]}, red!75!black, ultra thick},
+  dma/.style={-{Stealth[length=3mm]}, red!75!black, thick},
   boxlbl/.style={font=\bfseries\small, black!70},
 ]
 
@@ -64,7 +64,7 @@
 \node[data, clientfill] (txdata0) at (-6.9,1.2) {tx\_data\_0};
 \node[pd, copyfill] (copy0) at (-9.7,-1.4) {net\_copier\_0};
 \node[data, copyfill] (rxdata0) at (-6.9,-1.6) {rx\_data\_0};
-\bicolorqueue{copycli0}{(-8.8,0)}{rx\_cli[0]}{blue!15}{green!15}{f}{a}
+\bicolorqueue{copycli0}{(-8.8,0)}{cpy\_cli[0]}{blue!15}{green!15}{f}{a}
 \draw[->] (client0.east) -- (txdata0.west |- client0);
 \draw[->] (copy0.east) -- (rxdata0.west |- copy0);
 
@@ -73,7 +73,7 @@
 \node[pd, clientfill] (client1) at (9.7,1.4) {client\_1};
 \node[data, copyfill] (rxdata1) at (6.9,-1.6) {rx\_data\_1};
 \node[pd, copyfill] (copy1) at (9.7,-1.4) {net\_copier\_1};
-\bicolorqueue{copycli1}{(8.8,0)}{rx\_cli[1]}{blue!15}{green!15}{f}{a}
+\bicolorqueue{copycli1}{(8.8,0)}{cpy\_cli[1]}{blue!15}{green!15}{f}{a}
 \draw[->] (client1.west) -- (txdata1.east |- client1);
 \draw[->] (copy1.west) -- (rxdata1.east |- copy1);
 
@@ -89,9 +89,9 @@
 \bicolorqueue{txcli1}{(3.3,3.2)}{tx\_cli[1]}{cyan!40}{blue!15}{f}{a}
 
 % ---------- RX queues ----------
-\bicolorqueue{rxvirt0}{(-3.3,-4.6)}{rx\_virt[0]}{green!15}{magenta!25}{f}{a}
+\bicolorqueue{rxvirt0}{(-3.3,-4.6)}{cpy\_rx[0]}{green!15}{magenta!25}{f}{a}
 \bicolorqueue{rxdrv}{(0,-3.3)}{rx\_drv}{magenta!25}{yellow!20}{f}{a}
-\bicolorqueue{rxvirt1}{(3.3,-4.6)}{rx\_virt[1]}{magenta!25}{green!15}{a}{f}
+\bicolorqueue{rxvirt1}{(3.3,-4.6)}{cpy\_rx[1]}{magenta!25}{green!15}{a}{f}
 
 % ---------- reference edges (descriptor -> concrete data region) ----------
 \draw[ref] (txcli0) -- (txdata0.north);

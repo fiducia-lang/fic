@@ -16,40 +16,70 @@ Installation and usage instructions for both: [mc_cheatsheet.md](mc_cheatsheet.m
 
 ## What you can check
 
-`echo_server_signalling.xml` embeds
-four queries:
+[`uppaal/echo_server.xml`](uppaal/echo_server.xml) is the current UPPAAL
+model — one growing model built up template by template (`Client`, `Copy`,
+`Tx_virt`, `Driver` exist so far; `Rx_virt` doesn't yet), all composed
+together in one `system` line, rather than a `#define`-selected family of
+isolated sub-models the way `echo_server.pml`'s `-DMODEL_*` flags work (see
+[Spin/Uppaal models to components](#spinuppaal-models-to-components) below
+for how the two approaches line up). An earlier sketch,
+`echo_server_signalling.xml`, planned four queries (`Q1`-`Q4` below) against
+made-up placeholder variable names (`tx_client_active`, `rx_eth_active`,
+`N_CLI`) before this incremental build started; it was deleted in `cd3002a`
+("clean up stale uppaal model") along with two sibling files, superseded
+entirely by `echo_server.xml`. The queries below use that file's actual
+declarations (`free[]`/`active[]` indexed via `get_id_*` helpers, `CAP`,
+`N`) and are marked implemented / not yet written accordingly.
 
-### Q1. Deadlock-freedom
+### Q1. Deadlock-freedom (tx path) — implemented
 
-The system never gets permanently stuck.
-
-```
-A[] not deadlock
-```
-
-### Q2. Reachability
-
-The system can actually transmit a packet.
-
-```
-E<> tx_client_active > 0
-```
-
-### Q3. Cycle-with-bounded-buffers (Wf2)
-
-The RX active/free queues can both fill without deadlocking.
-
-```
-E<> (rx_eth_active == N_CLI && rx_eth_free == N_CLI)
-```
-
-### Q4. Buffer bounds
-
-No queue ever exceeds its declared capacity.
+`Client` sends once at boot with no repeat-send loop, so the tx path
+(`Client` ↔ `Tx_virt` ↔ `Driver`) is expected to quiesce once that one
+packet round-trips home — a plain `A[] not deadlock` would flag that
+success state as a bug (see [code_comprehension/echo_server_audit.md](code_comprehension/echo_server_audit.md)
+for the full writeup). Current query instead only rules out a *bad*
+deadlock — one with a buffer lost or stuck mid-flight:
 
 ```
-A[] rx_eth_active <= N_CLI && rx_eth_free <= N_CLI && tx_client_active <= N_CLI
+A[] deadlock imply (forall (c:int[0,N-1]) size(free[Tx_virt.tx_cli[c]]) == CAP)
 ```
+
+Passes as of this writing. `Rx_virt` doesn't exist yet, so this covers the
+tx path only, not the full system.
+
+### Q2. Reachability — not yet written
+
+The system can actually transmit a packet — e.g. something like
+`E<> !isEmpty(Driver.hw_tx)` (a buffer made it as far as the abstracted
+hardware ring).
+
+### Q3. Cycle-with-bounded-buffers (Wf2) — blocked on `Rx_virt`
+
+The RX active/free queues can both fill without deadlocking. Needs the RX
+path built out (`Rx_virt` template) before it's expressible.
+
+### Q4. Buffer bounds — not yet written, but already true by construction
+
+No queue ever exceeds its declared capacity. The `queue` type's `enqueue()`
+already no-ops when `isFull()` (see the global `<declaration>`), so this
+holds structurally rather than needing its own query — worth adding anyway
+as an explicit, independently-checked invariant:
+`A[] forall (q:int[0,2+3*N-1]) size(free[q]) <= CAP && size(active[q]) <= CAP`.
+
+### Conservation invariant — not yet written; motivated by a real bug
+
+Total buffers conserved at `CAP*N`, cycling between a client's own queues,
+`Tx_virt`'s shared driver-facing pair, and (once `Driver` submits to
+hardware) `Driver`'s internal `hw_tx`/`hw_rx` rings — e.g. for tx:
+`A[] forall (c:int[0,N-1]) size(active[Tx_virt.tx_cli[c]]) + size(free[Tx_virt.tx_cli[c]])
++ size(active[Driver.drv_tx]) + size(free[Driver.drv_tx]) + size(Driver.hw_tx) == CAP`
+(summed correctly, this is `CAP*N` — written per-client above only because
+`drv_tx` is shared). This is exactly the invariant a modelling mistake broke
+during `Driver`'s construction — see
+[code_comprehension/echo_server_audit.md](code_comprehension/echo_server_audit.md)
+§10 — caught by `verifyta`'s own counterexample at the time, not by this
+query (which didn't exist yet); adding it now would make that class of bug
+fail fast instead.
 
 ## Model to Implementation Correspondance
 
@@ -59,10 +89,13 @@ neighbouring pair (or triple) of networking components in the echo server
 system, as built for `qemu_virt_aarch64`. This table maps each model to the
 C source it corresponds to.
 
-Each Promela model has an isolated UPPAAL counterpart only where UPPAAL
-splits the signalling protocol along the same RX/TX boundary; the remaining
-UPPAAL models (`client`, `copy`, `driver` equivalents) are only checked as
-part of the full-system model, [`echo_server_signalling.xml`](uppaal/echo_server_signalling.xml).
+Unlike Spin's `#define`-selected sub-models, `echo_server.xml` composes
+every template it has into one `system` line — there's no separate
+"isolated per-component" UPPAAL config to point at. What varies between
+checks is which *query* is asked, not which templates are loaded. The
+closest correspondence today is scope-based: the tx-path deadlock query
+(Q1 above) exercises exactly the same three components as Spin's
+`MODEL_VIRT_TX` (`client0`, `virt tx`, `eth driver`) — see the table below.
 
 ### Components
 
@@ -78,14 +111,14 @@ part of the full-system model, [`echo_server_signalling.xml`](uppaal/echo_server
 
 Components modelled reference the rows in the [Components](#components) table above.
 
-| Spin model | Uppaal model | Components modelled |
+| Spin model | Uppaal counterpart | Components modelled |
 |---|---|---|
-| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_DRIVER` | | `virt tx`, `virt rx`, `eth driver`, device |
-| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_RX` | | copy0, `virt rx`, `eth driver` (1 client — see note below) |
-| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_TX` | | client0, `virt tx`, `eth driver` |
-| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_COPY` | | `client`, `copy`, `virt rx` |
-| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_CLIENT` | | `client`, `copy`, `virt tx` |
-| [`echo_server.pml`](spin/echo_server.pml) *(no flag, `MODEL_FULL`)* | | `client`, `copy`, `virt tx`, `virt rx`, `eth driver`, device — full-system composition of all rows above; see [spin/README.md](spin/README.md#model_full--new-coverage-fixed-in-290) and [#290](https://github.com/fiducia-lang/fic/issues/290) |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_DRIVER` | *(none yet — needs `Rx_virt`)* | `virt tx`, `virt rx`, `eth driver`, device |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_RX` | *(none yet — needs `Rx_virt`)* | copy0, `virt rx`, `eth driver` (1 client — see note below) |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_VIRT_TX` | [`echo_server.xml`](uppaal/echo_server.xml)'s Q1 (tx-path deadlock-freedom) | client0, `virt tx`, `eth driver` |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_COPY` | *(none yet — needs `Rx_virt`)* | `client`, `copy`, `virt rx` |
+| [`echo_server.pml`](spin/echo_server.pml) `-DMODEL_CLIENT` | *(partial — `Client`+`Copy`+`Tx_virt` templates exist, but `Copy`'s rx-facing side is unfed with no `Rx_virt` to drive it)* | `client`, `copy`, `virt tx` |
+| [`echo_server.pml`](spin/echo_server.pml) *(no flag, `MODEL_FULL`)* | *(none yet)* | `client`, `copy`, `virt tx`, `virt rx`, `eth driver`, device — full-system composition of all rows above; currently fails, see [spin/README.md](spin/README.md#model_full--new-coverage-currently-fails) and [#290](https://github.com/fiducia-lang/fic/issues/290) |
 
 `MODEL_VIRT_RX` only ever verifies **one** client (`copy0`). The original
 `virt_rx/RxOnly.pml` has a second, `copy1`, fully written out but entirely
@@ -135,7 +168,7 @@ finish in practical time/memory on this machine.
 | `-DMODEL_CLIENT`          | pass, exact match | 48,706,577 | 9,053 / 10,299 MiB | 39.4 / 38.4 s |
 | `-DMODEL_VIRT_RX` (1 client) | pass, exact match | 71,518,735 | 9,516 / 11,804 MiB | 60.9 / 59.2 s |
 | `-DMODEL_DRIVER` (BITSTATE) | pass (both, this run) | 74,462,202 | 11,042 / 11,800 MiB | 76.4 / 74.1 s |
-| *(no flag)* `MODEL_FULL` (new, BITSTATE, fixed in #290) | **pass, 0 errors** | 80,021,203 (no original) | 18,984 / n/a | 123.4 s / n/a |
+| *(no flag)* `MODEL_FULL` (new, BITSTATE) | **fail — invalid end state** | 241 (at fail; no original) | 6,885 / n/a | 0.8 s / n/a |
 
 Components modelled per config are in the [Spin/Uppaal models to
 components](#spinuppaal-models-to-components) table above — not repeated
@@ -160,13 +193,9 @@ every row (differences are within the same `-DBITSTATE` run-to-run noise
 `MODEL_DRIVER`'s separate RX-path-only / TX-path-only splits (previously
 0.24 s / 0.15 s, via manually commenting out lines in the old `driver/RxTx.pml`)
 aren't reproduced by the merged model's flags — `MODEL_DRIVER` now always
-verifies the whole driver (both paths) together. `MODEL_FULL` is new
-coverage this merge introduces; it originally failed (root cause: an
-`init`-block TX buffer double-count, not a regression in any of the 5
-passing rows above) and is now fixed — see
-[#290](https://github.com/fiducia-lang/fic/issues/290) and
-[spin/README.md](spin/README.md#model_full--new-coverage-fixed-in-290) for
-the full root-cause writeup.
+verifies the whole driver (both paths) together. `MODEL_FULL`'s failure is
+new coverage this merge introduces, not a regression in any of the 5
+passing rows above — see [#290](https://github.com/fiducia-lang/fic/issues/290).
 
 ### Additional experiments
 
@@ -176,18 +205,14 @@ answering review questions.
 
 | Experiment | Technique | States | Depth reached | Memory | Speed | Result |
 |---|---|---|---|---|---|---|
-| `MODEL_FULL` retry, no `-DBITSTATE` (pre-fix) | exact search | 241 | 239 (fail) | ~130 MiB (at `-m1000`) | 0 s | **fail — invalid end state**, identical to the `-DBITSTATE` run above |
+| `MODEL_FULL` retry, no `-DBITSTATE` | exact search | 241 | 239 (fail) | ~130 MiB (at `-m1000`) | 0 s | **fail — invalid end state**, identical to the `-DBITSTATE` run above |
 | 2-client `VIRT_RX` (`copy0`+`copy1`) | `-DBITSTATE` | 77,706,495 | 34,666,777 | 9,043 MiB (peak RSS) | 71–72 s | **pass, 0 errors** |
 
-**`MODEL_FULL` retry (pre-fix, historical).** Confirmed the original
-failure was a genuine, deterministic protocol violation, not a
-`-DBITSTATE` hash-collision artifact, and that the model was never
-actually memory-constrained (the 6,885 MiB pre-fix figure was almost
-entirely unneeded DFS-stack pre-allocation). Full root-cause writeup:
-[#290](https://github.com/fiducia-lang/fic/issues/290#issuecomment-5098704563).
-The underlying bug (an `init`-block TX buffer double-count) is now fixed —
-see the Deadlock-freedom table above and
-[spin/README.md](spin/README.md#model_full--new-coverage-fixed-in-290).
+**`MODEL_FULL` retry.** Confirms the failure is a genuine, deterministic
+protocol violation, not a `-DBITSTATE` hash-collision artifact, and that
+the model was never actually memory-constrained (the 6,885 MiB in the
+Deadlock-freedom table above is almost entirely unneeded DFS-stack
+pre-allocation). Full writeup: [#290](https://github.com/fiducia-lang/fic/issues/290#issuecomment-5098704563).
 
 **2-client `VIRT_RX`.** The original `virt_rx/RxOnly.pml`'s header only
 rules out *exhaustive* verification of the 2-client case (`copy0`+`copy1`)
@@ -214,41 +239,50 @@ compression, and an aggressive-POR variant for `MODEL_DRIVER`) against
 these models — moved to [spin/README.md](spin/README.md) alongside the
 rest of the technique-level detail, rather than duplicated here.
 
-UPPAAL results for this query are omitted for now (models pending refactor).
+| Checker | Model | Result | States | Memory | Speed |
+|---------|-------|--------|--------|--------|-------|
+| UPPAAL | `echo_server.xml` Q1 (tx path: `Client`+`Tx_virt`+`Driver`, same scope as `MODEL_VIRT_TX`) | pass | not reported by this `verifyta` build in this mode | 21 MiB peak RSS | 0.07 s |
 
-The last five SPIN models (`client`, `copy`, `driver`) have no isolated
-UPPAAL counterpart — their nearest match is the full-system model.
+Scope differs slightly from the Spin row above it, not just the checker:
+Spin's `CLIENT` under `MODEL_VIRT_TX` is a perpetual traffic generator (an
+unconditional `do::skip->...od` that re-sends up to `QUEUE_CAPACITY`
+packets any time a buffer returns, `spin/echo_server.pml:236-288`), so
+plain `A[] not deadlock`-equivalent checking (Spin's default invalid-end-state
+detection, no explicit query needed) is meaningful there — the model has no
+legitimate "done" state to exclude. Our `Client` instead sends exactly once
+at boot, matching real `echo.c` literally, so it *can* legitimately finish —
+hence Q1's `deadlock imply (...)` phrasing above rather than a bare
+`A[] not deadlock`. Worth resolving before treating the two as directly
+comparable results (see the next section).
+
+The last five SPIN models (`client`, `copy`, `driver`) have no UPPAAL
+counterpart yet — blocked on `Rx_virt`, per the table above.
 
 ### Reachability (Q2)
 
-| Checker | Model | Result | States | Memory | Speed |
-|---------|-------|--------|--------|--------|-------|
-| UPPAAL  |       |        |        |        |       |
+Not yet written — see [Q2](#q2-reachability--not-yet-written) above.
 
 No SPIN equivalent — the SPIN models check deadlock-freedom only.
 
 ### Cycle-with-bounded-buffers / Wf2 (Q3)
 
-| Checker | Model | Result | States | Memory | Speed |
-|---------|-------|--------|--------|--------|-------|
-| UPPAAL  |       |        |        |        |       |
+Not yet written, blocked on `Rx_virt` — see
+[Q3](#q3-cycle-with-bounded-buffers-wf2--blocked-on-rx_virt) above.
 
 No SPIN equivalent.
 
 ### Buffer bounds (Q4)
 
-| Checker | Model | Result | States | Memory | Speed |
-|---------|-------|--------|--------|--------|-------|
-| UPPAAL  |       |        |        |        |       |
+Not yet written (already true by construction) — see
+[Q4](#q4-buffer-bounds--not-yet-written-but-already-true-by-construction) above.
 
 No SPIN equivalent.
 
 ### Conservation invariant
 
-| Checker | Model | Result | States | Memory | Speed |
-|---------|-------|--------|--------|--------|-------|
-| UPPAAL  |       |        |        |        |       |
-| UPPAAL  |       |        |        |        |       |
+Not yet written — see
+[Conservation invariant](#conservation-invariant--not-yet-written-motivated-by-a-real-bug)
+above.
 
 No SPIN equivalent.
 

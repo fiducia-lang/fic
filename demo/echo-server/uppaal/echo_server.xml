@@ -808,29 +808,29 @@ void hw_rx_complete(){
 // notified()'s per-branch dispatch (it never calls tx_provide() from the
 // rx branch).
 bool booted = false;</declaration>
-		<location id="id73" x="0" y="0">
-			<name x="-34" y="-34">Notified</name>
+		<location id="id73" x="-2218" y="-680">
+			<name x="-2252" y="-714">Notified</name>
 		</location>
-		<location id="id74" x="-400" y="-200">
-			<name x="-466" y="-234">Init</name>
+		<location id="id74" x="-3017" y="-858">
+			<name x="-3083" y="-892">Init</name>
 		</location>
-		<location id="id75" x="350" y="200">
-			<name x="316" y="166">Tx_provide</name>
+		<location id="id75" x="-2847" y="-450">
+			<name x="-2881" y="-484">Tx_provide</name>
 		</location>
-		<location id="id76" x="650" y="200">
-			<name x="616" y="166">Reprocess_tx_provide</name>
+		<location id="id76" x="-2503" y="-455">
+			<name x="-2558" y="-501">Reprocess_tx_provide</name>
 		</location>
-		<location id="id77" x="350" y="-200">
-			<name x="316" y="-234">Rx_provide</name>
+		<location id="id77" x="-2847" y="-858">
+			<name x="-2881" y="-892">Rx_provide</name>
 		</location>
-		<location id="id78" x="650" y="-200">
-			<name x="616" y="-234">Reprocess_rx_provide</name>
+		<location id="id78" x="-2503" y="-855">
+			<name x="-2567" y="-833">Reprocess_rx_provide</name>
 		</location>
-		<location id="id79" x="0" y="400">
-			<name x="-34" y="366">Hw_tx_done</name>
+		<location id="id79" x="-2218" y="-459">
+			<name x="-2252" y="-493">Hw_tx_done</name>
 		</location>
-		<location id="id80" x="0" y="-400">
-			<name x="-34" y="-434">Hw_rx_done</name>
+		<location id="id80" x="-2218" y="-901">
+			<name x="-2252" y="-935">Hw_rx_done</name>
 		</location>
 		<init ref="id74"/>
 		<transition id="id81">
@@ -840,133 +840,133 @@ bool booted = false;</declaration>
 		<transition id="id82">
 			<source ref="id73"/>
 			<target ref="id75"/>
-			<label kind="synchronisation" x="60" y="60">ch_notify[tx2drv]?</label>
+			<label kind="synchronisation" x="-2490" y="-629">ch_notify[tx2drv]?</label>
+			<nail x="-2397" y="-680"/>
 		</transition>
 		<transition id="id83">
 			<source ref="id73"/>
 			<target ref="id77"/>
-			<label kind="synchronisation" x="60" y="-90">ch_notify[rx2drv]?</label>
+			<label kind="synchronisation" x="-2465" y="-748">ch_notify[rx2drv]?</label>
+			<nail x="-2397" y="-680"/>
 		</transition>
 		<transition id="id84">
 			<source ref="id73"/>
 			<target ref="id79"/>
-			<label kind="guard" x="-170" y="150">!isEmpty(hw_tx) &amp;&amp;
+			<label kind="guard" x="-2244" y="-637">!isEmpty(hw_tx) &amp;&amp;
 !isFull(free[drv_tx])</label>
-			<label kind="assignment" x="-170" y="190">hw_tx_complete()</label>
+			<label kind="assignment" x="-2235" y="-595">hw_tx_complete()</label>
 		</transition>
 		<transition id="id85">
 			<source ref="id79"/>
 			<target ref="id73"/>
-			<label kind="guard" x="30" y="230">net_require_signal(free[drv_tx])</label>
-			<label kind="synchronisation" x="30" y="250">notify_ch[drv2tx]!</label>
-			<label kind="assignment" x="30" y="270">net_cancel_signal(free[drv_tx])</label>
-			<nail x="120" y="400"/>
-			<nail x="120" y="0"/>
+			<label kind="guard" x="-2184" y="-425">net_require_signal(free[drv_tx])</label>
+			<label kind="synchronisation" x="-2184" y="-459">notify_ch[drv2tx]!</label>
+			<label kind="assignment" x="-2184" y="-442">net_cancel_signal(free[drv_tx])</label>
+			<nail x="-2099" y="-459"/>
+			<nail x="-2099" y="-637"/>
 		</transition>
 		<transition id="id86">
 			<source ref="id79"/>
 			<target ref="id73"/>
-			<label kind="guard" x="-330" y="230">!net_require_signal(free[drv_tx])</label>
-			<nail x="-120" y="400"/>
-			<nail x="-120" y="0"/>
+			<label kind="guard" x="-2210" y="-340">!net_require_signal(free[drv_tx])</label>
+			<nail x="-2218" y="-348"/>
+			<nail x="-1929" y="-348"/>
+			<nail x="-1929" y="-646"/>
 		</transition>
 		<transition id="id87">
 			<source ref="id73"/>
 			<target ref="id80"/>
-			<label kind="guard" x="-170" y="-190">!isEmpty(hw_rx) &amp;&amp;
+			<label kind="guard" x="-2252" y="-765">!isEmpty(hw_rx) &amp;&amp;
 !isFull(active[drv_rx])</label>
-			<label kind="assignment" x="-170" y="-230">hw_rx_complete()</label>
+			<label kind="assignment" x="-2252" y="-790">hw_rx_complete()</label>
 		</transition>
 		<transition id="id88">
 			<source ref="id80"/>
 			<target ref="id73"/>
-			<label kind="guard" x="30" y="-270">net_require_signal(active[drv_rx])</label>
-			<label kind="synchronisation" x="30" y="-290">notify_ch[drv2rx]!</label>
-			<label kind="assignment" x="30" y="-310">net_cancel_signal(active[drv_rx])</label>
-			<nail x="120" y="-400"/>
-			<nail x="120" y="0"/>
+			<label kind="guard" x="-2176" y="-867">net_require_signal(active[drv_rx])</label>
+			<label kind="synchronisation" x="-2176" y="-918">notify_ch[drv2rx]!</label>
+			<label kind="assignment" x="-2176" y="-892">net_cancel_signal(active[drv_rx])</label>
+			<nail x="-2099" y="-901"/>
+			<nail x="-2099" y="-714"/>
 		</transition>
 		<transition id="id89">
 			<source ref="id80"/>
 			<target ref="id73"/>
-			<label kind="guard" x="-330" y="-270">!net_require_signal(active[drv_rx])</label>
-			<nail x="-120" y="-400"/>
-			<nail x="-120" y="0"/>
+			<label kind="guard" x="-2210" y="-1020">!net_require_signal(active[drv_rx])</label>
+			<nail x="-2218" y="-986"/>
+			<nail x="-1929" y="-986"/>
+			<nail x="-1929" y="-705"/>
 		</transition>
 		<transition id="id90">
 			<source ref="id75"/>
 			<target ref="id75"/>
-			<label kind="guard" x="350" y="60">!isEmpty(active[drv_tx]) &amp;&amp;
+			<label kind="guard" x="-3026" y="-611">!isEmpty(active[drv_tx]) &amp;&amp;
 !isFull(hw_tx)</label>
-			<label kind="assignment" x="350" y="100">tx_provide_one()</label>
-			<nail x="300" y="130"/>
-			<nail x="400" y="130"/>
+			<label kind="assignment" x="-3026" y="-637">tx_provide_one()</label>
+			<nail x="-2949" y="-560"/>
+			<nail x="-2849" y="-560"/>
 		</transition>
 		<transition id="id91">
 			<source ref="id75"/>
 			<target ref="id76"/>
-			<label kind="guard" x="420" y="166">isEmpty(active[drv_tx]) ||
+			<label kind="guard" x="-2796" y="-450">isEmpty(active[drv_tx]) ||
 isFull(hw_tx)</label>
-			<label kind="assignment" x="420" y="140">net_request_signal(active[drv_tx])</label>
+			<label kind="assignment" x="-2796" y="-476">net_request_signal(active[drv_tx])</label>
 		</transition>
 		<transition id="id92">
 			<source ref="id76"/>
 			<target ref="id75"/>
-			<label kind="guard" x="420" y="280">!isEmpty(active[drv_tx]) &amp;&amp;
+			<label kind="guard" x="-2779" y="-391">!isEmpty(active[drv_tx]) &amp;&amp;
 !isFull(hw_tx)</label>
-			<label kind="assignment" x="420" y="320">net_cancel_signal(active[drv_tx])</label>
-			<nail x="650" y="280"/>
-			<nail x="350" y="280"/>
+			<label kind="assignment" x="-2788" y="-340">net_cancel_signal(active[drv_tx])</label>
+			<nail x="-2523" y="-348"/>
+			<nail x="-2813" y="-348"/>
 		</transition>
 		<transition id="id93">
 			<source ref="id76"/>
 			<target ref="id73"/>
-			<label kind="guard" x="200" y="330">isEmpty(active[drv_tx]) ||
+			<label kind="guard" x="-2482" y="-450">isEmpty(active[drv_tx]) ||
 isFull(hw_tx)</label>
-			<nail x="650" y="330"/>
-			<nail x="0" y="330"/>
+			<nail x="-2303" y="-459"/>
 		</transition>
 		<transition id="id94">
 			<source ref="id77"/>
 			<target ref="id77"/>
-			<label kind="guard" x="350" y="-330">!isEmpty(free[drv_rx]) &amp;&amp;
+			<label kind="guard" x="-3026" y="-765">!isEmpty(free[drv_rx]) &amp;&amp;
 !isFull(hw_rx)</label>
-			<label kind="assignment" x="350" y="-290">rx_provide_one()</label>
-			<nail x="300" y="-260"/>
-			<nail x="400" y="-260"/>
+			<label kind="assignment" x="-3026" y="-722">rx_provide_one()</label>
+			<nail x="-2949" y="-765"/>
+			<nail x="-2849" y="-765"/>
 		</transition>
 		<transition id="id95">
 			<source ref="id77"/>
 			<target ref="id78"/>
-			<label kind="guard" x="420" y="-234">isEmpty(free[drv_rx]) ||
+			<label kind="guard" x="-2779" y="-875">isEmpty(free[drv_rx]) ||
 isFull(hw_rx)</label>
-			<label kind="assignment" x="420" y="-260">net_request_signal(free[drv_rx])</label>
+			<label kind="assignment" x="-2796" y="-901">net_request_signal(free[drv_rx])</label>
 		</transition>
 		<transition id="id96">
 			<source ref="id78"/>
 			<target ref="id77"/>
-			<label kind="guard" x="420" y="-120">!isEmpty(free[drv_rx]) &amp;&amp;
+			<label kind="guard" x="-2771" y="-1028">!isEmpty(free[drv_rx]) &amp;&amp;
 !isFull(hw_rx)</label>
-			<label kind="assignment" x="420" y="-80">net_cancel_signal(free[drv_rx])</label>
-			<nail x="650" y="-120"/>
-			<nail x="350" y="-120"/>
+			<label kind="assignment" x="-2771" y="-1054">net_cancel_signal(free[drv_rx])</label>
+			<nail x="-2524" y="-986"/>
+			<nail x="-2824" y="-986"/>
 		</transition>
 		<transition id="id97">
 			<source ref="id78"/>
 			<target ref="id73"/>
-			<label kind="guard" x="200" y="-70">(isEmpty(free[drv_rx]) ||
+			<label kind="guard" x="-2465" y="-901">(isEmpty(free[drv_rx]) ||
 isFull(hw_rx)) &amp;&amp; booted</label>
-			<nail x="650" y="-70"/>
-			<nail x="0" y="-70"/>
+			<nail x="-2337" y="-858"/>
 		</transition>
 		<transition id="id98">
 			<source ref="id78"/>
 			<target ref="id75"/>
-			<label kind="guard" x="500" y="0">(isEmpty(free[drv_rx]) ||
+			<label kind="guard" x="-2762" y="-680">(isEmpty(free[drv_rx]) ||
 isFull(hw_rx)) &amp;&amp; !booted</label>
-			<label kind="assignment" x="500" y="30">booted := true</label>
-			<nail x="650" y="0"/>
-			<nail x="350" y="0"/>
+			<label kind="assignment" x="-2754" y="-638">booted := true</label>
 		</transition>
 	</template>
 	<system>Notifications(const int[0, 2 * (2 + 3 * N) - 1] id) = Notify(id);

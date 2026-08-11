@@ -5,10 +5,17 @@
 const int N = 1;
 const int CAP = 3;
 
+// Mirrors net_queue_handle_t (queue.h:56-63): capacity is a per-instance
+// field -- tx_queue_drv's real capacity is the sum of every client's
+// tx_buffers (net.zig's txConnectDriver()), not the flat default every
+// other queue uses. head/tail's bound widens to the largest any single
+// instance can be (N*CAP, tx_queue_drv's case) since one struct type is
+// now shared across differently-sized queues. 
 typedef struct {
-    int[0, 2*CAP-1] head;
-    int[0, 2*CAP-1] tail;
+    int[0, 2*N*CAP-1] head;
+    int[0, 2*N*CAP-1] tail;
     bool consumer_signalled;
+    int[1, N*CAP] capacity;
 }queue;
 
 /*
@@ -34,14 +41,6 @@ active/drains free for that pair. Consistent across every pair:
 2*(2+c)=client-&gt;tx_virt,        2*(2+c)+1=tx_virt-&gt;client
 2*(2+N+c)=rx_virt-&gt;copy,        2*(2+N+c)+1=copy-&gt;rx_virt
 2*(2+2*N+c)=copy-&gt;client,        2*(2+2*N+c)+1=client-&gt;copy
-
-Note pair 0's direction is the one exception to "even=producer(tx_virt/
-client/rx_virt/copy)-&gt;consumer": Tx_virt's own local drv2tx/tx2drv constants
-(and its actual id8/id23 sync sites) use index 0 for driver-&gt;tx_virt and
-index 1 for tx_virt-&gt;driver -- the reverse of what "producer fills active"
-would suggest, since Tx_virt is the one instantiated first and its wiring is
-what's real. Driver's declaration mirrors these same values. Fixed here to
-match actual behaviour, not a design change.
 */
 
 queue free[2 + 3 * N], active[2 + 3 * N];
@@ -66,10 +65,10 @@ int get_id_cpy_cli(int c){
 
 // FIFO queue operations
 void initQ(queue &amp;q){
-    q.tail = CAP;
+    q.tail = q.capacity;
 }
 int size(const queue &amp;q){
-    return (q.tail - q.head + 2*CAP) % (2*CAP);
+    return (q.tail - q.head + 2*q.capacity) % (2*q.capacity);
 }
 // Mirrors Promela's EMPTY(q) macro -- a pure computation over existing
 // state (head/tail), not a new stateful entity, so wrapping it here has
@@ -78,33 +77,27 @@ bool isEmpty(const queue &amp;q){
     return size(q) == 0;
 }
 bool isFull(const queue &amp;q){
-    return size(q) == CAP;
+    return size(q) == q.capacity;
 }
 // Mirrors net_dequeue_active/net_dequeue_free (queue.h:179-215): the real
 // functions check emptiness internally and return -1 without touching head
-// if empty, trusting the caller never actually hits this. Every call site
-// here already guards isEmpty explicitly anyway, for loop-control reasons
-// (deciding when to stop draining, not just whether this one call is safe)
-// -- this internal check is purely a defensive backstop matching the real
-// function's shape, not a replacement for those guards.
+// if empty, trusting the caller never actually hits this. 
 void dequeue(queue &amp;q){
     if (isEmpty(q)) {
         return;
     }
-    q.head = (q.head + 1) % (2*CAP);
+    q.head = (q.head + 1) % (2*q.capacity);
 }
 // Mirrors net_enqueue_active/net_enqueue_free (queue.h:133-169): the real
 // functions check fullness internally and return -1 without touching tail
 // if full -- callers assert(!err), which sddf compiles to a no-op outside
 // CONFIG_DEBUG_BUILD (see Tx_virt's tx_provide_lose_buffer comment), so a
-// full destination is silently ignored in practice. Unlike isEmpty above,
-// this check has no separate caller-side guard anywhere in the real
-// code -- it's the only place fullness is ever handled, so it belongs here.
+// full destination is silently ignored in practice. 
 void enqueue(queue &amp;q){
     if (isFull(q)) {
         return;
     }
-    q.tail = (q.tail + 1) % (2*CAP);
+    q.tail = (q.tail + 1) % (2*q.capacity);
 }
 void transfer(queue &amp;from, queue &amp;to){
     dequeue(from);
@@ -149,7 +142,15 @@ void init_tx_virt(){
         tx_cli[c] = get_id_tx_cli(c);
         cli2tx[c] = 2 * tx_cli[c];
         tx2cli[c] = 2 * tx_cli[c] + 1;
+        active[tx_cli[c]].capacity = CAP;
+        free[tx_cli[c]].capacity = CAP;
     }
+    // tx_queue_drv's real capacity is the sum of every client's
+    // tx_buffers (net.zig's txConnectDriver()) -- the one pair whose
+    // capacity isn't the flat default. Also set redundantly by Driver's
+    // own Init, harmlessly (same constant either way).
+    active[drv_tx].capacity = N * CAP;
+    free[drv_tx].capacity = N * CAP;
 }
 
 // tx_provide() (virt_tx.c:39-93): a deterministic sweep over every client,
@@ -376,6 +377,13 @@ const int rx2cpy = 2 * rx_cpy;
 const int cpy2rx = rx2cpy + 1;
 
 void init_cpy(){
+    // Capacity must be set before initQ() reads it. Set for every pair
+    // Copy itself touches (cpy_cli redundantly with Client's own Init --
+    // harmless, same constant).
+    free[cpy_cli].capacity = CAP;
+    active[cpy_cli].capacity = CAP;
+    free[rx_cpy].capacity = CAP;
+    active[rx_cpy].capacity = CAP;
     initQ(free[cpy_cli]);
 }
 
@@ -687,7 +695,11 @@ notify_tx := false</label>
 			<source ref="id53"/>
 			<target ref="id54"/>
 			<label kind="select" x="-510" y="9">ts : int[1,CAP]</label>
-			<label kind="assignment" x="-510" y="34">initQ(free[tx_cli]),
+			<label kind="assignment" x="-510" y="34">free[tx_cli].capacity := CAP,
+active[tx_cli].capacity := CAP,
+free[cpy_cli].capacity := CAP,
+active[cpy_cli].capacity := CAP,
+initQ(free[tx_cli]),
 to_send := ts</label>
 		</transition>
 		<transition id="id67">
@@ -766,7 +778,11 @@ const int rx2drv = drv2rx + 1;
 // seed point). Seeding them would manufacture tokens out of nothing,
 // breaking the "total buffers conserved at CAP*N" invariant Tx_virt's
 // select-c correctness argument depends on (see code_reading_virt_tx.md) --
-// caught by verifyta's own counterexample trace, not by inspection.
+// caught by verifyta's own counterexample trace, not by inspection. Their
+// *capacity* (as opposed to token seeding) does still need setting --
+// unlike free[]/active[], these are local to this template, so nothing
+// else ever touches them and Driver's own Init can safely set it directly,
+// same as it does for its own free[drv_tx]/free[drv_rx] shares below.
 queue hw_tx, hw_rx;
 
 // tx_provide() (ethernet.c:195-252), sDDF-facing half only: submit to the
@@ -836,6 +852,12 @@ bool booted = false;</declaration>
 		<transition id="id81">
 			<source ref="id74"/>
 			<target ref="id77"/>
+			<label kind="assignment" x="-2980" y="-780">hw_tx.capacity := CAP,
+hw_rx.capacity := CAP,
+active[drv_tx].capacity := N * CAP,
+free[drv_tx].capacity := N * CAP,
+active[drv_rx].capacity := CAP,
+free[drv_rx].capacity := CAP</label>
 		</transition>
 		<transition id="id82">
 			<source ref="id73"/>

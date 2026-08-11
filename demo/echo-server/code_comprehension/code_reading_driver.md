@@ -131,14 +131,20 @@ ridiculousness` in the source — a known wart, not a design choice) is just
 two different ways of naming "the hardware IRQ channel id" depending on
 target architecture; functionally one branch.
 
-**This note (and the UPPAAL template) treats the IRQ branch —
-`handle_irq()` and everything under it — as out of scope**, per the
-decision to defer the hardware side. Only the two sDDF-channel branches
-(`rx_provide()`, `tx_provide()`) are read in signalling-protocol depth and
-modelled. See "What's abstracted away" below for exactly what that drops,
-and `echo_server.md`'s Architecture section for how this affects the
-diagram (the IRQ branch has no `net_virt_*` peer to draw an edge to/from —
-its source is the NIC, outside the PD graph entirely).
+**This note originally treated the IRQ branch — `handle_irq()` and
+everything under it — as out of scope**, per the initial decision to defer
+the hardware side; only the two sDDF-channel branches (`rx_provide()`,
+`tx_provide()`) were read in signalling-protocol depth at first. That
+deferral was later revisited: the IRQ branch's *virtio-ring mechanics*
+(descriptor allocation, `virtio_avail_full_*`, feature/status negotiation)
+stay out of scope, same as ever, but its *signalling structure* —
+`tx_return()`/`rx_return()` being called, and something raising the
+interrupt in the first place — is now modelled via a separate `Device`
+template and an explicit IRQ channel, see "How the UPPAAL model handles
+this" below. See "What's abstracted away" below for exactly what still
+stays dropped, and `echo_server.md`'s Architecture section for how this
+affects the diagram (the IRQ branch has no `net_virt_*` peer to draw an
+edge to/from — its source is the NIC, outside the PD graph entirely).
 
 ## `rx_provide()` and `tx_provide()`: the sDDF-facing half, in protocol terms
 
@@ -187,15 +193,71 @@ branch this note defers.
 reachable from the `ch == <irq id>` branch. There is no other call site —
 no periodic poll, no fallback. This means the entire "driver reports
 completion" half of the protocol is, in the real system, driven
-exclusively by the hardware interrupt this note is deferring. Concretely
-for the tx path: **deferring the IRQ branch means the model currently has
-no way to move a buffer from "driver received it via `tx_provide`" to
-"driver reports it transmitted via `tx_return`."** This is flagged here as
-a decision point for the UPPAAL template, not silently resolved — see the
-question raised alongside this note about how (or whether) to give the
-driver template an internal, non-`ch==16`-triggered way to complete a
-transmission, so the tx path's round trip has something to actually
-deadlock-check.
+exclusively by the hardware interrupt this note originally deferred.
+`handle_irq()`'s actual body, read in full once the deferral was revisited:
+
+```c
+static void handle_irq()
+{
+    uint32_t irq_status = virtio_transport_read_isr(&dev);
+    if (irq_status & VIRTIO_IRQ_VQUEUE) {
+        virtio_transport_write_isr(&dev, VIRTIO_IRQ_VQUEUE);
+        // We don't know whether the IRQ is related to a change to the RX queue
+        // or TX queue, so we check both.
+        tx_return();
+        tx_provide();
+        rx_return();
+    }
+    ...
+}
+```
+
+Two things this settles: **`rx_provide()` is never called from here** — only
+`tx_return(); tx_provide(); rx_return();`, in that exact order — and **one
+shared IRQ line covers both queues, unconditionally**, since the driver has
+no way to know which ring actually completed and just checks both every
+time. See "How the UPPAAL model handles this" below for how the deferred
+IRQ branch was eventually brought into scope.
+
+## How the UPPAAL model handles this
+
+The IRQ branch is no longer deferred. `hw_tx`/`hw_rx` (submitted-to-device)
+and two new queues, `hw_tx_used`/`hw_rx_used` (completed-by-device, named
+after virtio's own avail/used-ring vocabulary), are global, touched by both
+`Driver` and a new, minimal `Device` template. `Device` has no control-flow
+of its own beyond two self-loops — `!isEmpty(hw_tx) && !isFull(hw_tx_used)`
+→ `transfer(hw_tx, hw_tx_used)`, and the RX mirror — each paired with a
+`notify_ch[irq_drv]!` on a single new, deliberately **unpaired** channel id
+(no backing queue-pair index, no reverse direction, since IRQ acks are
+already out-of-protocol-scope per this file). No `net_require_signal`/
+`net_cancel_signal` arming is modelled on `Device`'s side: real hardware
+interrupts aren't software-armed at this layer, they fire on every
+completion, and the shared `Notify(id)` relay's own idempotent-pending
+semantics already make redundant signalling harmless — the same treatment
+as every other channel in this model.
+
+`Driver` gained `tx_return()`/`rx_return()` functions matching the real
+names, each draining its `_used` queue **fully per call** (a bounded
+`for`-loop, not a single-token step) — fixing, for this path, the
+previously-flagged per-token vs. batch-per-call notify-granularity gap
+between this model and the real driver. `handle_irq()`'s exact sequence is
+reproduced by threading a one-shot `in_irq` flag through the *existing*
+`Tx_provide`/`Reprocess_tx_provide` locations (the same pattern already
+used for the boot-time `booted` flag): entering via `ch_notify[irq_drv]?`
+runs `tx_return()` and sets `in_irq`, which redirects
+`Reprocess_tx_provide`'s exit through `Hw_rx_done` (running `rx_return()`)
+before returning to `Notified`, instead of the ordinary
+`ch_notify[tx2drv]?`-triggered path's direct exit. `Rx_provide` keeps its
+only real trigger, `ch_notify[rx2drv]?` — matching `rx_provide()` never
+being called from `handle_irq()`.
+
+Verified: `verifyta`'s counterexample for the existing `A[] not deadlock`
+query still shows the same already-known `Notify(id)` blocking-relay
+signature (now involving `Notify(drv2tx)` and `Notify(tx2drv)`
+simultaneously stuck mid-handoff) — a larger state space, not a new bug
+class. Queue states in that trace are all within capacity, confirming no
+manufactured-token regression from splitting `hw_tx`/`hw_rx` into their own
+global declaration.
 
 ## What's abstracted away (and why each one is safe to drop for a signalling-protocol model)
 
@@ -215,13 +277,13 @@ deadlock-check.
   bits, MAC address programming, queue geometry/offset arithmetic,
   `HW_RING_SIZE` layout). One-time device bring-up, no recurring protocol
   behaviour, nothing here changes on any later `notified()` call.
-- **`handle_irq()` and the whole `ch == <irq id>` branch**, including
-  `virtio_transport_read_isr`/`write_isr` and `sddf_deferred_irq_ack` —
-  the deferred hardware side, per the scoping decision for this template.
-  Notably this also defers `tx_return()`/`rx_return()` themselves, which
-  are otherwise pure sDDF-queue operations (see above) — they're abstracted
-  away not because their *content* is hardware-specific, but because their
-  only trigger is.
+- **`handle_irq()`'s own virtio-specific plumbing**:
+  `virtio_transport_read_isr`/`write_isr` (checking/acking which interrupt
+  fired) and `sddf_deferred_irq_ack` (re-arming the IRQ controller) — real
+  hardware-register interaction, no sDDF-signalling content. `tx_return()`/
+  `rx_return()` themselves, and the fact that something raises this
+  interrupt at all, are no longer abstracted away — see "How the UPPAAL
+  model handles this" above.
 - **`RX_COUNT`/`TX_COUNT` (both `512`, `#define`d in this file)**: these
   size the virtio hardware rings, a completely independent constant from
   the sDDF software queue capacities (`config.virt_rx.num_buffers`/

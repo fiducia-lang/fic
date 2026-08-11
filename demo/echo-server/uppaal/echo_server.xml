@@ -41,11 +41,41 @@ active/drains free for that pair. Consistent across every pair:
 2*(2+c)=client-&gt;tx_virt,        2*(2+c)+1=tx_virt-&gt;client
 2*(2+N+c)=rx_virt-&gt;copy,        2*(2+N+c)+1=copy-&gt;rx_virt
 2*(2+2*N+c)=copy-&gt;client,        2*(2+2*N+c)+1=client-&gt;copy
+
+One exception to the above: irq_drv (defined below) is a single UNPAIRED
+id, one past the last paired id (2*(2+3*N)) -- the device-&gt;driver hardware
+IRQ has no backing queue-pair index and only one direction (no
+reverse-direction protocol notify exists -- ack channels are
+Microkit/IRQ-controller plumbing, not sDDF signalling, already out of
+scope per code_reading_driver.md), so it doesn't fit the "EVEN/ODD pair
+per queue index q" scheme above.
 */
 
 queue free[2 + 3 * N], active[2 + 3 * N];
 
-chan notify_ch[2 * (2 + 3 * N)], ch_notify[2 * (2 + 3 * N)];
+// Abstracted virtIO hardware rings (ethernet.c's rx_virtq/tx_virtq) -- pure
+// capacity-CAP FIFOs, no descriptor/header/ialloc machinery, no payload,
+// same abstraction level as free[]/active[]. Global (not template-local):
+// both Driver and the Device template touch them. Real RX_COUNT/TX_COUNT
+// are both 512, decoupled from CAP and from each other's sDDF-side queue
+// capacity (see code_reading_driver.md) -- reusing CAP here is this
+// model's existing abstraction level, not a claim about real ring sizes.
+// hw_tx/hw_rx: submitted to the device, awaiting completion (Driver fills
+// these via tx_provide_one()/rx_provide_one(), Device drains them).
+// hw_tx_used/hw_rx_used: completed by the device, awaiting Driver's IRQ
+// handler to drain (Device fills these, Driver's tx_return()/rx_return()
+// drain them) -- named after virtio's own avail/used-ring vocabulary,
+// since that's exactly the distinction they represent. None of the four
+// are seeded via initQ() -- pure transit queues, not buffer-owning pools;
+// seeding would manufacture tokens out of nothing, breaking the "total
+// buffers conserved at CAP*N" invariant Tx_virt's/Rx_virt's select-c
+// correctness argument depends on (see code_reading_virt_tx.md) -- caught
+// by verifyta's own counterexample trace previously, not by inspection.
+queue hw_tx, hw_rx, hw_tx_used, hw_rx_used;
+
+chan notify_ch[2 * (2 + 3 * N) + 1], ch_notify[2 * (2 + 3 * N) + 1];
+
+const int irq_drv = 2 * (2 + 3 * N);
 
 int get_id_drv_tx(){
     return 0;
@@ -765,25 +795,23 @@ const int tx2drv = drv2tx + 1;
 const int drv2rx = 2 * drv_rx;
 const int rx2drv = drv2rx + 1;
 
-// Abstracted virtIO hardware rings (ethernet.c's rx_virtq/tx_virtq) -- pure
-// capacity-CAP FIFOs, no descriptor/header/ialloc machinery, no payload,
-// same abstraction level as free[]/active[]. Local to this template: no
-// other PD ever touches them, matching the real rings being this driver's
-// private implementation detail. Real RX_COUNT/TX_COUNT are both 512,
-// decoupled from CAP and from each other's sDDF-side queue capacity (see
-// code_reading_driver.md) -- reusing CAP here is this model's existing
-// abstraction level, not a claim about real ring sizes.
-// Deliberately not seeded via initQ() -- these are pure transit queues, not
-// buffer-owning pools (unlike Client's free[tx_cli], the tx path's one real
-// seed point). Seeding them would manufacture tokens out of nothing,
-// breaking the "total buffers conserved at CAP*N" invariant Tx_virt's
-// select-c correctness argument depends on (see code_reading_virt_tx.md) --
-// caught by verifyta's own counterexample trace, not by inspection. Their
-// *capacity* (as opposed to token seeding) does still need setting --
-// unlike free[]/active[], these are local to this template, so nothing
-// else ever touches them and Driver's own Init can safely set it directly,
-// same as it does for its own free[drv_tx]/free[drv_rx] shares below.
-queue hw_tx, hw_rx;
+// eth_setup()'s (ethernet.c:314-409) capacity setup, called from the Init
+// transition. Mirrors init_tx_virt()/init_rx_virt()'s pattern. hw_tx/hw_rx/
+// hw_tx_used/hw_rx_used are global now (the Device template touches them
+// too -- see the global declaration) -- Driver's own Init still sets their
+// capacity here, redundantly with Device's own init_device(), harmlessly
+// (same constant either way, same pattern already used for drv_tx/drv_rx
+// below).
+void init_driver(){
+    hw_tx.capacity = CAP;
+    hw_rx.capacity = CAP;
+    hw_tx_used.capacity = CAP;
+    hw_rx_used.capacity = CAP;
+    active[drv_tx].capacity = N * CAP;
+    free[drv_tx].capacity = N * CAP;
+    active[drv_rx].capacity = CAP;
+    free[drv_rx].capacity = CAP;
+}
 
 // tx_provide() (ethernet.c:195-252), sDDF-facing half only: submit to the
 // hardware ring. Real code never notifies virt_tx from here (only kicks the
@@ -792,25 +820,40 @@ void tx_provide_one(){
     transfer(active[drv_tx], hw_tx);
 }
 
-// tx_return() (ethernet.c:254-293) -- real trigger is handle_irq(), only
-// reachable via the ch==16 branch this model defers (see
-// code_reading_driver.md). Modelled as an autonomous step instead: the real
-// IRQ's *timing* is exactly what's out of scope, not the effect of a
-// transmission eventually completing.
-void hw_tx_complete(){
-    transfer(hw_tx, free[drv_tx]);
-}
-
 // rx_provide() (ethernet.c:96-151), sDDF-facing half only: submit a free
 // buffer to the hardware ring, awaiting an incoming packet.
 void rx_provide_one(){
     transfer(free[drv_rx], hw_rx);
 }
 
-// rx_return() (ethernet.c:153-193) -- same IRQ-only caveat as
-// hw_tx_complete().
-void hw_rx_complete(){
-    transfer(hw_rx, active[drv_rx]);
+// tx_return()/rx_return() (ethernet.c:254-293/153-193): real driver code,
+// but their only call site is handle_irq() (ethernet.c:295-311) -- now
+// modelled as such, triggered by the Device template's notify_ch[irq_drv]!
+// rather than fired autonomously off Driver's own control state. Drain
+// hw_tx_used/hw_rx_used fully per call (a bounded for-loop, not a single-
+// token step) to match real code's per-call batch drain -- retiring the
+// previously-flagged per-token notify-granularity simplification for this
+// path. enqueued_tx/enqueued_rx track whether anything actually moved,
+// mirroring real code's own "enqueued &gt; 0" guard on whether to notify at
+// all.
+bool enqueued_tx, enqueued_rx;
+void tx_return(){
+    enqueued_tx = false;
+    for (i : int[0, CAP-1]) {
+        if (!isEmpty(hw_tx_used)) {
+            transfer(hw_tx_used, free[drv_tx]);
+            enqueued_tx = true;
+        }
+    }
+}
+void rx_return(){
+    enqueued_rx = false;
+    for (i : int[0, CAP-1]) {
+        if (!isEmpty(hw_rx_used)) {
+            transfer(hw_rx_used, active[drv_rx]);
+            enqueued_rx = true;
+        }
+    }
 }
 
 // eth_setup() (ethernet.c:314-409), called from init(), ends with an
@@ -823,7 +866,19 @@ void hw_rx_complete(){
 // triggered rx_provide() call exits straight to Notified, matching
 // notified()'s per-branch dispatch (it never calls tx_provide() from the
 // rx branch).
-bool booted = false;</declaration>
+bool booted = false;
+
+// Set true on entry to the handle_irq()-triggered path (Notified via
+// ch_notify[irq_drv]?), threaded through the *shared* Tx_provide/
+// Reprocess_tx_provide locations (the same locations the ordinary
+// ch_notify[tx2drv]? path also uses) so Reprocess_tx_provide's exit can
+// tell the two callers apart: the ordinary trigger exits straight to
+// Notified, as always; the irq trigger instead detours through Hw_rx_done
+// first (running rx_return(), matching handle_irq()'s trailing call), then
+// back to Notified. Cleared on that final return. Same one-shot-flag-
+// through-shared-locations pattern as booted above, just for a recurring
+// trigger instead of a one-time boot event.
+bool in_irq = false;</declaration>
 		<location id="id73" x="-2218" y="-680">
 			<name x="-2252" y="-714">Notified</name>
 		</location>
@@ -852,12 +907,7 @@ bool booted = false;</declaration>
 		<transition id="id81">
 			<source ref="id74"/>
 			<target ref="id77"/>
-			<label kind="assignment" x="-2980" y="-780">hw_tx.capacity := CAP,
-hw_rx.capacity := CAP,
-active[drv_tx].capacity := N * CAP,
-free[drv_tx].capacity := N * CAP,
-active[drv_rx].capacity := CAP,
-free[drv_rx].capacity := CAP</label>
+			<label kind="assignment" x="-2980" y="-780">init_driver()</label>
 		</transition>
 		<transition id="id82">
 			<source ref="id73"/>
@@ -871,17 +921,18 @@ free[drv_rx].capacity := CAP</label>
 			<label kind="synchronisation" x="-2465" y="-748">ch_notify[rx2drv]?</label>
 			<nail x="-2397" y="-680"/>
 		</transition>
-		<transition id="id84">
+		<transition id="id226">
 			<source ref="id73"/>
 			<target ref="id79"/>
-			<label kind="guard" x="-2244" y="-637">!isEmpty(hw_tx) &amp;&amp;
-!isFull(free[drv_tx])</label>
-			<label kind="assignment" x="-2235" y="-595">hw_tx_complete()</label>
+			<label kind="synchronisation" x="-2244" y="-637">ch_notify[irq_drv]?</label>
+			<label kind="assignment" x="-2244" y="-611">tx_return(),
+in_irq := true</label>
 		</transition>
 		<transition id="id85">
 			<source ref="id79"/>
-			<target ref="id73"/>
-			<label kind="guard" x="-2184" y="-425">net_require_signal(free[drv_tx])</label>
+			<target ref="id75"/>
+			<label kind="guard" x="-2184" y="-425">enqueued_tx &amp;&amp;
+net_require_signal(free[drv_tx])</label>
 			<label kind="synchronisation" x="-2184" y="-459">notify_ch[drv2tx]!</label>
 			<label kind="assignment" x="-2184" y="-442">net_cancel_signal(free[drv_tx])</label>
 			<nail x="-2099" y="-459"/>
@@ -889,32 +940,30 @@ free[drv_rx].capacity := CAP</label>
 		</transition>
 		<transition id="id86">
 			<source ref="id79"/>
-			<target ref="id73"/>
-			<label kind="guard" x="-2210" y="-340">!net_require_signal(free[drv_tx])</label>
+			<target ref="id75"/>
+			<label kind="guard" x="-2210" y="-340">!enqueued_tx ||
+!net_require_signal(free[drv_tx])</label>
 			<nail x="-2218" y="-348"/>
 			<nail x="-1929" y="-348"/>
 			<nail x="-1929" y="-646"/>
 		</transition>
-		<transition id="id87">
-			<source ref="id73"/>
-			<target ref="id80"/>
-			<label kind="guard" x="-2252" y="-765">!isEmpty(hw_rx) &amp;&amp;
-!isFull(active[drv_rx])</label>
-			<label kind="assignment" x="-2252" y="-790">hw_rx_complete()</label>
-		</transition>
 		<transition id="id88">
 			<source ref="id80"/>
 			<target ref="id73"/>
-			<label kind="guard" x="-2176" y="-867">net_require_signal(active[drv_rx])</label>
+			<label kind="guard" x="-2176" y="-867">enqueued_rx &amp;&amp;
+net_require_signal(active[drv_rx])</label>
 			<label kind="synchronisation" x="-2176" y="-918">notify_ch[drv2rx]!</label>
-			<label kind="assignment" x="-2176" y="-892">net_cancel_signal(active[drv_rx])</label>
+			<label kind="assignment" x="-2176" y="-892">net_cancel_signal(active[drv_rx]),
+in_irq := false</label>
 			<nail x="-2099" y="-901"/>
 			<nail x="-2099" y="-714"/>
 		</transition>
 		<transition id="id89">
 			<source ref="id80"/>
 			<target ref="id73"/>
-			<label kind="guard" x="-2210" y="-1020">!net_require_signal(active[drv_rx])</label>
+			<label kind="guard" x="-2210" y="-1020">!enqueued_rx ||
+!net_require_signal(active[drv_rx])</label>
+			<label kind="assignment" x="-2210" y="-994">in_irq := false</label>
 			<nail x="-2218" y="-986"/>
 			<nail x="-1929" y="-986"/>
 			<nail x="-1929" y="-705"/>
@@ -947,9 +996,16 @@ isFull(hw_tx)</label>
 		<transition id="id93">
 			<source ref="id76"/>
 			<target ref="id73"/>
-			<label kind="guard" x="-2482" y="-450">isEmpty(active[drv_tx]) ||
-isFull(hw_tx)</label>
+			<label kind="guard" x="-2482" y="-450">(isEmpty(active[drv_tx]) ||
+isFull(hw_tx)) &amp;&amp; !in_irq</label>
 			<nail x="-2303" y="-459"/>
+		</transition>
+		<transition id="id227">
+			<source ref="id76"/>
+			<target ref="id80"/>
+			<label kind="guard" x="-2482" y="-520">(isEmpty(active[drv_tx]) ||
+isFull(hw_tx)) &amp;&amp; in_irq</label>
+			<label kind="assignment" x="-2482" y="-494">rx_return()</label>
 		</transition>
 		<transition id="id94">
 			<source ref="id77"/>
@@ -1261,11 +1317,67 @@ net_require_signal(free[drv_rx])</label>
 			<nail x="569" y="136"/>
 		</transition>
 	</template>
-	<system>Notifications(const int[0, 2 * (2 + 3 * N) - 1] id) = Notify(id);
+	<template>
+		<name>Device</name>
+		<declaration>// eth_setup()'s (ethernet.c:314-409) capacity setup for this half of the
+// hw_tx/hw_rx/hw_tx_used/hw_rx_used quartet, mirroring Driver's own
+// init_driver() -- redundant but harmless, same constant either way (both
+// templates touch these queues, see the global declaration).
+void init_device(){
+    hw_tx.capacity = CAP;
+    hw_rx.capacity = CAP;
+    hw_tx_used.capacity = CAP;
+    hw_rx_used.capacity = CAP;
+}
+
+// The device side of tx_return()/rx_return()'s split: hardware completing
+// a submitted descriptor moves it from hw_tx/hw_rx (submitted, awaiting
+// completion) to hw_tx_used/hw_rx_used (completed, awaiting Driver's IRQ
+// handler to drain), then raises the shared IRQ. Deliberately no
+// net_require_signal/net_cancel_signal arming here, unlike every sDDF-
+// level queue notify: real hardware interrupts aren't software-armed at
+// this layer (that's MSI-X masking, not modelled) -- they fire freely on
+// every completion. Redundant notify_ch[irq_drv]! calls are harmless
+// thanks to the shared Notify(id) relay's own idempotent-pending
+// semantics, same as every other channel in this model.</declaration>
+		<location id="id228" x="-100" y="-100">
+			<name x="-134" y="-134">Init</name>
+		</location>
+		<location id="id229" x="100" y="-100">
+			<name x="66" y="-134">Idle</name>
+		</location>
+		<init ref="id228"/>
+		<transition id="id230">
+			<source ref="id228"/>
+			<target ref="id229"/>
+			<label kind="assignment" x="-70" y="-125">init_device()</label>
+		</transition>
+		<transition id="id231">
+			<source ref="id229"/>
+			<target ref="id229"/>
+			<label kind="guard" x="30" y="-220">!isEmpty(hw_tx) &amp;&amp;
+!isFull(hw_tx_used)</label>
+			<label kind="synchronisation" x="30" y="-180">notify_ch[irq_drv]!</label>
+			<label kind="assignment" x="30" y="-160">transfer(hw_tx, hw_tx_used)</label>
+			<nail x="60" y="-160"/>
+			<nail x="140" y="-160"/>
+		</transition>
+		<transition id="id232">
+			<source ref="id229"/>
+			<target ref="id229"/>
+			<label kind="guard" x="30" y="-20">!isEmpty(hw_rx) &amp;&amp;
+!isFull(hw_rx_used)</label>
+			<label kind="synchronisation" x="30" y="20">notify_ch[irq_drv]!</label>
+			<label kind="assignment" x="30" y="40">transfer(hw_rx, hw_rx_used)</label>
+			<nail x="60" y="-40"/>
+			<nail x="140" y="-40"/>
+		</transition>
+	</template>
+	<system>Notifications(const int[0, 2 * (2 + 3 * N)] id) = Notify(id);
 Clients(const int[0, N-1] i) = Client(i);
 Copiers(const int[0, N-1] i) = Copy(i);
 
-system Notifications, Clients, Copiers, Tx_virt, Driver, Rx_virt;
+system Notifications, Clients, Copiers, Tx_virt, Driver, Rx_virt, Device;
 </system>
 	<queries>
 		<query>

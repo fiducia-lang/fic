@@ -2,7 +2,8 @@
 
 Cross-PD summary, spanning `client_0`
 ([code_reading_client.md](code_reading_client.md)), `net_copier_0`
-([code_reading_copy.md](code_reading_copy.md)), `net_virt_rx`, `net_virt_tx`
+([code_reading_copy.md](code_reading_copy.md)), `net_virt_rx`
+([code_reading_virt_rx.md](code_reading_virt_rx.md)), `net_virt_tx`
 ([code_reading_virt_tx.md](code_reading_virt_tx.md)), and the Ethernet
 driver ([code_reading_driver.md](code_reading_driver.md)). Source:
 [au-ts/sddf](https://github.com/au-ts/sddf), pinned to commit

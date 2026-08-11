@@ -991,11 +991,281 @@ isFull(hw_rx)) &amp;&amp; !booted</label>
 			<label kind="assignment" x="-2754" y="-638">booted := true</label>
 		</transition>
 	</template>
+	<template>
+		<name>Rx_virt</name>
+		<declaration>// queue ids
+const int drv_rx = get_id_drv_rx();
+int rx_cpy[N];
+// channel ids, per client
+int rx2cpy[N];
+int cpy2rx[N];
+const int drv2rx = 2 * drv_rx;
+const int rx2drv = drv2rx + 1;
+
+
+// Mirrors virt_rx.c's init()'s per-client net_queue_init loop
+// (virt_rx.c:191-194). Call this from the Init transition, same as
+// init_tx_virt()/init_cpy().
+void init_rx_virt(){
+    for (c : int[0, N-1]) {
+        rx_cpy[c] = get_id_rx_cpy(c);
+        rx2cpy[c] = 2 * rx_cpy[c];
+        cpy2rx[c] = rx2cpy[c] + 1;
+        active[rx_cpy[c]].capacity = CAP;
+        free[rx_cpy[c]].capacity = CAP;
+    }
+    // drv_rx capacity + boot seed: net_virt_rx is the real free-ring
+    // PRODUCER for this pair in steady-state (every rx_provide()/no-match
+    // rx_return() branch enqueues here, never the driver) -- so seeding it
+    // at boot (net_buffers_init, virt_rx.c:199) matches its ongoing role,
+    // not an exception (see code_reading_virt_rx.md). Capacity also set
+    // redundantly by Driver's own Init, harmlessly (same constant either
+    // way) -- must be set here before initQ() reads it regardless.
+    active[drv_rx].capacity = CAP;
+    free[drv_rx].capacity = CAP;
+    initQ(free[drv_rx]);
+}
+
+// rx_provide() (virt_rx.c:130-176): a deterministic sweep over every
+// client, not a select -- real code's `for (int client = 0; ...)` fully
+// drains each client's free ring in turn before the one combined notify
+// to the driver at the end. Mirrors Tx_virt's tx_provide()/tx_provide_one
+// shape exactly (N-to-1 fan-in), just free&lt;-&gt;active and drv_tx&lt;-&gt;drv_rx
+// swapped, matching the opposite data direction.
+int[0,N] cid;
+// Mirrors real virt_rx.c's own file-scope `notify_drv` name (virt_rx.c:37)
+// -- unlike that one, which is `static` and persists across notified()
+// calls until a notify actually fires, this is reset every cycle
+// (matching Tx_virt's own `enqueued`, itself a plain per-call local in
+// virt_tx.c's tx_provide()). Deliberate, safe simplification: not
+// persisting can only delay a notify check to a later notified() call,
+// never lose one outright, since rx_provide() runs unconditionally on
+// every notified() call regardless of trigger.
+bool notify_drv = false;
+
+// Real rx_provide()'s happy path per item (virt_rx.c:135-157, minus the
+// refcount bookkeeping -- broadcast is out of scope, see
+// code_reading_virt_rx.md, so every buffer's refcount is implicitly 1 and
+// the real decrement-then-check-zero always immediately proceeds). If
+// free[drv_rx] is full, transfer()'s enqueue() silently no-ops, matching
+// net_enqueue_free's real release-build behaviour when its caller ignores
+// the -1.
+void rx_provide_one(){
+    transfer(free[rx_cpy[cid]], free[drv_rx]);
+    notify_drv := true;
+}
+
+// rx_return() (virt_rx.c:60-128): per-client notify flags and a sweep
+// index, both fresh each call -- reset on entry from Notified, same as
+// Tx_virt's notify_clients/notify_idx.
+bool notify_clients[N];
+int[0,N] notify_idx;
+
+void reset_rx_return(){
+    for (i : int[0,N-1]) {
+        notify_clients[i] = false;
+    }
+    notify_idx = 0;
+}
+
+// Unicast case (virt_rx.c:98-105): real rx_return() recovers the
+// destination client via a MAC-address match (get_mac_addr_match(),
+// virt_rx.c:43-58) -- our content-free queues have nothing to recover
+// that from. `c` is chosen freely (select), constrained to clients with
+// spare capacity, identical justification to Tx_virt's tx_return_one()
+// (code_reading_virt_tx.md's final section): always satisfiable when it
+// fires, can't overflow, same conservation argument, same
+// per-client-named-liveness caveat.
+void rx_return_one(int c){
+    transfer(active[drv_rx], active[rx_cpy[c]]);
+    notify_clients[c] := true;
+}
+
+// No-MAC-match case (virt_rx.c:106-111): the buffer never reaches any
+// client -- rx_return() hands it straight back to the driver's own free
+// queue. A real, reachable path (unrecognised MAC, ARP-adjacent traffic
+// with no client-side handler), not defensive-only. Ordinary same-pair
+// active-to-free transfer, no client involved, no refcount question since
+// it was never handed to anyone.
+void rx_return_no_match(){
+    transfer(active[drv_rx], free[drv_rx]);
+}</declaration>
+		<location id="id200" x="-221" y="0">
+			<name x="-255" y="-34">Init</name>
+		</location>
+		<location id="id201" x="8" y="0">
+			<name x="-43" y="-34">Rx_provide</name>
+		</location>
+		<location id="id202" x="382" y="0">
+			<name x="324" y="26">Reprocess_rx_provide</name>
+		</location>
+		<location id="id203" x="688" y="0">
+			<name x="595" y="26">Maybe_notify_drv</name>
+		</location>
+		<location id="id204" x="697" y="263">
+			<name x="687" y="229">Notified</name>
+		</location>
+		<location id="id205" x="697" y="501">
+			<name x="687" y="467">Rx_return</name>
+		</location>
+		<location id="id206" x="391" y="501">
+			<name x="333" y="527">Reprocess_rx_return</name>
+		</location>
+		<location id="id207" x="8" y="501">
+			<name x="-52" y="527">Maybe_notify_clients</name>
+		</location>
+		<init ref="id200"/>
+		<transition id="id208">
+			<source ref="id204"/>
+			<target ref="id205"/>
+			<label kind="synchronisation" x="773" y="340">ch_notify[drv2rx]?</label>
+			<label kind="assignment" x="790" y="365">reset_rx_return()</label>
+			<nail x="816" y="391"/>
+		</transition>
+		<transition id="id209">
+			<source ref="id204"/>
+			<target ref="id205"/>
+			<label kind="select" x="535" y="331">i : int[0,N-1]</label>
+			<label kind="synchronisation" x="467" y="357">ch_notify[cpy2rx[i]]?</label>
+			<label kind="assignment" x="501" y="374">reset_rx_return()</label>
+			<nail x="578" y="391"/>
+		</transition>
+		<transition id="id210">
+			<source ref="id205"/>
+			<target ref="id205"/>
+			<label kind="select" x="722" y="518">c : int[0,N-1]</label>
+			<label kind="guard" x="722" y="535">!isEmpty(active[drv_rx]) &amp;&amp;
+(size(active[rx_cpy[c]]) + size(free[rx_cpy[c]])) &lt; CAP</label>
+			<label kind="assignment" x="731" y="569">rx_return_one(c)</label>
+			<nail x="714" y="629"/>
+			<nail x="807" y="629"/>
+			<nail x="790" y="501"/>
+		</transition>
+		<transition id="id211">
+			<source ref="id205"/>
+			<target ref="id205"/>
+			<label kind="guard" x="900" y="518">!isEmpty(active[drv_rx])</label>
+			<label kind="assignment" x="900" y="550">rx_return_no_match()</label>
+			<nail x="900" y="629"/>
+			<nail x="950" y="501"/>
+		</transition>
+		<transition id="id212">
+			<source ref="id205"/>
+			<target ref="id206"/>
+			<label kind="guard" x="450" y="476">isEmpty(active[drv_rx])</label>
+			<label kind="assignment" x="433" y="501">net_request_signal(active[drv_rx])</label>
+		</transition>
+		<transition id="id213">
+			<source ref="id206"/>
+			<target ref="id205"/>
+			<label kind="guard" x="451" y="637">!isEmpty(active[drv_rx])</label>
+			<label kind="assignment" x="426" y="654">net_cancel_signal(active[drv_rx])</label>
+			<nail x="442" y="629"/>
+			<nail x="680" y="629"/>
+		</transition>
+		<transition id="id214">
+			<source ref="id206"/>
+			<target ref="id207"/>
+			<label kind="guard" x="221" y="467">isEmpty(active[drv_rx])</label>
+		</transition>
+		<transition id="id215">
+			<source ref="id207"/>
+			<target ref="id207"/>
+			<label kind="guard" x="-85" y="569">notify_idx &lt; N &amp;&amp;
+notify_clients[notify_idx] &amp;&amp;
+net_require_signal(active[rx_cpy[notify_idx]])</label>
+			<label kind="synchronisation" x="-85" y="637">notify_ch[rx2cpy[notify_idx]]!</label>
+			<label kind="assignment" x="-85" y="663">net_cancel_signal(active[rx_cpy[notify_idx]]),
+notify_idx := notify_idx + 1</label>
+			<nail x="-153" y="628"/>
+			<nail x="186" y="628"/>
+		</transition>
+		<transition id="id216">
+			<source ref="id207"/>
+			<target ref="id207"/>
+			<label kind="guard" x="-280" y="340">notify_idx &lt; N &amp;&amp;
+(!notify_clients[notify_idx] ||
+!net_require_signal(active[rx_cpy[notify_idx]]))</label>
+			<label kind="assignment" x="-280" y="416">notify_idx := notify_idx + 1</label>
+			<nail x="-101" y="408"/>
+			<nail x="-297" y="408"/>
+			<nail x="-297" y="501"/>
+		</transition>
+		<transition id="id217">
+			<source ref="id207"/>
+			<target ref="id201"/>
+			<label kind="guard" x="705" y="391">notify_idx == N</label>
+			<label kind="assignment" x="705" y="416">cid := 0,
+notify_drv := false</label>
+		</transition>
+		<transition id="id218">
+			<source ref="id200"/>
+			<target ref="id201"/>
+			<label kind="assignment" x="-178" y="-17">cid := 0,
+notify_drv := false,
+init_rx_virt()</label>
+		</transition>
+		<transition id="id219">
+			<source ref="id201"/>
+			<target ref="id201"/>
+			<label kind="guard" x="-272" y="-187">!isEmpty(free[rx_cpy[cid]])</label>
+			<label kind="assignment" x="-221" y="-204">rx_provide_one()</label>
+			<nail x="-34" y="-161"/>
+			<nail x="-306" y="-161"/>
+			<nail x="-306" y="144"/>
+			<nail x="-34" y="144"/>
+		</transition>
+		<transition id="id220">
+			<source ref="id201"/>
+			<target ref="id202"/>
+			<label kind="guard" x="59" y="-25">isEmpty(free[rx_cpy[cid]])</label>
+			<label kind="assignment" x="17" y="8">net_request_signal(free[rx_cpy[cid]])</label>
+		</transition>
+		<transition id="id221">
+			<source ref="id202"/>
+			<target ref="id201"/>
+			<label kind="guard" x="68" y="-187">!isEmpty(free[rx_cpy[cid]])</label>
+			<label kind="assignment" x="51" y="-212">net_cancel_signal(free[rx_cpy[cid]])</label>
+			<nail x="340" y="-161"/>
+			<nail x="42" y="-161"/>
+		</transition>
+		<transition id="id222">
+			<source ref="id202"/>
+			<target ref="id201"/>
+			<label kind="guard" x="59" y="144">isEmpty(free[rx_cpy[cid]]) &amp;&amp;
+cid &lt; N-1</label>
+			<label kind="assignment" x="68" y="195">cid := cid + 1</label>
+			<nail x="331" y="144"/>
+			<nail x="42" y="144"/>
+		</transition>
+		<transition id="id223">
+			<source ref="id202"/>
+			<target ref="id203"/>
+			<label kind="guard" x="399" y="-42">isEmpty(free[rx_cpy[cid]]) &amp;&amp;
+cid == N-1</label>
+		</transition>
+		<transition id="id224">
+			<source ref="id203"/>
+			<target ref="id204"/>
+			<label kind="guard" x="790" y="153">notify_drv &amp;&amp;
+net_require_signal(free[drv_rx])</label>
+			<label kind="synchronisation" x="790" y="110">notify_ch[rx2drv]!</label>
+			<label kind="assignment" x="790" y="85">net_cancel_signal(free[drv_rx])</label>
+			<nail x="807" y="136"/>
+		</transition>
+		<transition id="id225">
+			<source ref="id203"/>
+			<target ref="id204"/>
+			<label kind="guard" x="441" y="128">!notify_drv ||
+!net_require_signal(free[drv_rx])</label>
+			<nail x="569" y="136"/>
+		</transition>
+	</template>
 	<system>Notifications(const int[0, 2 * (2 + 3 * N) - 1] id) = Notify(id);
 Clients(const int[0, N-1] i) = Client(i);
 Copiers(const int[0, N-1] i) = Copy(i);
 
-system Notifications, Clients, Copiers, Tx_virt, Driver;
+system Notifications, Clients, Copiers, Tx_virt, Driver, Rx_virt;
 </system>
 	<queries>
 		<query>

@@ -593,22 +593,31 @@ isEmpty(free[cpy_cli])</label>
 	<template>
 		<name>Notify</name>
 		<parameter>const int id</parameter>
+		<declaration>// This Norify state machine mimics asynchronouse communication.
+// Unline the asynchronouse channel in SPIN, we do not block when buffer is full.
+// It is similar to Microkit's notifications, it allows multiple sends. 
+//`notified` remain true in that case unless the notification is delivered, it will flip.
+
+bool notified = false;</declaration>
 		<location id="id49" x="-374" y="-136">
 		</location>
-		<location id="id50" x="-93" y="-136">
-		</location>
 		<init ref="id49"/>
-		<transition id="id51">
-			<source ref="id50"/>
-			<target ref="id49"/>
-			<label kind="synchronisation" x="-272" y="-68">ch_notify[id]!</label>
-			<nail x="-221" y="-76"/>
-		</transition>
-		<transition id="id52">
+		<transition id="id50">
 			<source ref="id49"/>
-			<target ref="id50"/>
-			<label kind="synchronisation" x="-297" y="-221">notify_ch[id]?</label>
-			<nail x="-229" y="-195"/>
+			<target ref="id49"/>
+			<label kind="guard" x="-416" y="-59">notified</label>
+			<label kind="synchronisation" x="-435" y="-21">ch_notify[id]!</label>
+			<label kind="assignment" x="-435" y="4">notified = false</label>
+			<nail x="-494" y="-29"/>
+			<nail x="-239" y="-29"/>
+		</transition>
+		<transition id="id51">
+			<source ref="id49"/>
+			<target ref="id49"/>
+			<label kind="synchronisation" x="-442" y="-280">notify_ch[id]?</label>
+			<label kind="assignment" x="-442" y="-246">notified = true</label>
+			<nail x="-501" y="-255"/>
+			<nail x="-246" y="-255"/>
 		</transition>
 	</template>
 	<template>
@@ -663,31 +672,31 @@ void process_one_rx_packet(){
         notify_tx := true;
     }
 }</declaration>
-		<location id="id53" x="-561" y="34">
+		<location id="id52" x="-561" y="34">
 			<name x="-571" y="0">Init</name>
 		</location>
-		<location id="id54" x="-238" y="34">
+		<location id="id53" x="-238" y="34">
 			<name x="-272" y="0">lwip_eth_send</name>
 		</location>
-		<location id="id55" x="-246" y="-289">
+		<location id="id54" x="-246" y="-289">
 			<name x="-288" y="-323">Maybe_Notify_tx</name>
 		</location>
-		<location id="id56" x="77" y="-289">
+		<location id="id55" x="77" y="-289">
 			<name x="43" y="-323">Notified</name>
 		</location>
-		<location id="id57" x="358" y="-289">
+		<location id="id56" x="358" y="-289">
 			<name x="324" y="-323">process_rx</name>
 		</location>
-		<location id="id58" x="358" y="34">
+		<location id="id57" x="358" y="34">
 			<name x="283" y="0">Reprocess_rx</name>
 		</location>
-		<location id="id59" x="-569" y="-289">
+		<location id="id58" x="-569" y="-289">
 			<name x="-603" y="-323">Maybe_Notify_rx</name>
 		</location>
-		<init ref="id53"/>
-		<transition id="id60">
-			<source ref="id59"/>
-			<target ref="id55"/>
+		<init ref="id52"/>
+		<transition id="id59">
+			<source ref="id58"/>
+			<target ref="id54"/>
 			<label kind="guard" x="-552" y="-484">notify_rx &amp;&amp;
 net_require_signal(free[cpy_cli])</label>
 			<label kind="synchronisation" x="-543" y="-425">notify_ch[cli2cpy]!</label>
@@ -696,28 +705,28 @@ notify_rx := false</label>
 			<nail x="-569" y="-433"/>
 			<nail x="-263" y="-433"/>
 		</transition>
-		<transition id="id61">
-			<source ref="id59"/>
-			<target ref="id55"/>
+		<transition id="id60">
+			<source ref="id58"/>
+			<target ref="id54"/>
 			<label kind="guard" x="-543" y="-280">!notify_rx ||
 !net_require_signal(free[cpy_cli])</label>
 		</transition>
-		<transition id="id62">
-			<source ref="id56"/>
-			<target ref="id54"/>
+		<transition id="id61">
+			<source ref="id55"/>
+			<target ref="id53"/>
 			<label kind="select" x="-76" y="-147">ts : int[1,CAP]</label>
 			<label kind="synchronisation" x="-75" y="-121">ch_notify[tx2cli]?</label>
 			<label kind="assignment" x="-76" y="-93">to_send := ts</label>
 			<nail x="76" y="-85"/>
 		</transition>
-		<transition id="id63">
-			<source ref="id56"/>
-			<target ref="id57"/>
-			<label kind="synchronisation" x="111" y="-314">ch_notify[cpy2cli]?</label>
-		</transition>
-		<transition id="id64">
+		<transition id="id62">
 			<source ref="id55"/>
 			<target ref="id56"/>
+			<label kind="synchronisation" x="111" y="-314">ch_notify[cpy2cli]?</label>
+		</transition>
+		<transition id="id63">
+			<source ref="id54"/>
+			<target ref="id55"/>
 			<label kind="guard" x="-229" y="-476">notify_tx &amp;&amp; 
 net_require_signal(active[tx_cli])</label>
 			<label kind="synchronisation" x="-229" y="-425">notify_ch[cli2tx]!</label>
@@ -726,16 +735,16 @@ notify_tx := false</label>
 			<nail x="-229" y="-433"/>
 			<nail x="77" y="-433"/>
 		</transition>
-		<transition id="id65">
-			<source ref="id55"/>
-			<target ref="id56"/>
+		<transition id="id64">
+			<source ref="id54"/>
+			<target ref="id55"/>
 			<label kind="guard" x="-229" y="-280">!notify_tx || 
 !net_require_signal(active[tx_cli])</label>
 			<nail x="-93" y="-289"/>
 		</transition>
-		<transition id="id66">
-			<source ref="id53"/>
-			<target ref="id54"/>
+		<transition id="id65">
+			<source ref="id52"/>
+			<target ref="id53"/>
 			<label kind="select" x="-510" y="9">ts : int[1,CAP]</label>
 			<label kind="assignment" x="-510" y="34">free[tx_cli].capacity := CAP,
 active[tx_cli].capacity := CAP,
@@ -744,9 +753,9 @@ active[cpy_cli].capacity := CAP,
 initQ(free[tx_cli]),
 to_send := ts</label>
 		</transition>
-		<transition id="id67">
-			<source ref="id54"/>
-			<target ref="id54"/>
+		<transition id="id66">
+			<source ref="id53"/>
+			<target ref="id53"/>
 			<label kind="guard" x="-272" y="102">!isEmpty(free[tx_cli]) &amp;&amp;
 to_send &gt; 0</label>
 			<label kind="assignment" x="-272" y="144">transfer(free[tx_cli], active[tx_cli]),
@@ -755,38 +764,38 @@ to_send := to_send - 1</label>
 			<nail x="-280" y="93"/>
 			<nail x="-195" y="93"/>
 		</transition>
-		<transition id="id68">
-			<source ref="id54"/>
-			<target ref="id59"/>
+		<transition id="id67">
+			<source ref="id53"/>
+			<target ref="id58"/>
 			<label kind="guard" x="-569" y="-195">isEmpty(free[tx_cli]) ||
 to_send == 0</label>
 			<nail x="-569" y="-102"/>
 		</transition>
-		<transition id="id69">
-			<source ref="id57"/>
-			<target ref="id57"/>
+		<transition id="id68">
+			<source ref="id56"/>
+			<target ref="id56"/>
 			<label kind="guard" x="281" y="-459">!isEmpty(active[cpy_cli])</label>
 			<label kind="assignment" x="298" y="-425">process_one_rx_packet()</label>
 			<nail x="264" y="-433"/>
 			<nail x="434" y="-433"/>
 		</transition>
-		<transition id="id70">
-			<source ref="id57"/>
-			<target ref="id58"/>
+		<transition id="id69">
+			<source ref="id56"/>
+			<target ref="id57"/>
 			<label kind="guard" x="128" y="-221">isEmpty(active[cpy_cli])</label>
 			<label kind="assignment" x="128" y="-195">net_request_signal(active[cpy_cli])</label>
 			<nail x="205" y="-136"/>
 		</transition>
-		<transition id="id71">
-			<source ref="id58"/>
-			<target ref="id57"/>
+		<transition id="id70">
+			<source ref="id57"/>
+			<target ref="id56"/>
 			<label kind="guard" x="391" y="-76">!isEmpty(active[cpy_cli])</label>
 			<label kind="assignment" x="391" y="-102">net_cancel_signal(active[cpy_cli])</label>
 			<nail x="519" y="-136"/>
 		</transition>
-		<transition id="id72">
-			<source ref="id58"/>
-			<target ref="id54"/>
+		<transition id="id71">
+			<source ref="id57"/>
+			<target ref="id53"/>
 			<label kind="select" x="-93" y="34">ts : int[1,CAP]</label>
 			<label kind="guard" x="-93" y="8">isEmpty(active[cpy_cli])</label>
 			<label kind="assignment" x="-93" y="51">to_send := ts</label>
@@ -884,59 +893,59 @@ bool booted = false;
 // through-shared-locations pattern as booted above, just for a recurring
 // trigger instead of a one-time boot event.
 bool in_irq = false;</declaration>
-		<location id="id73" x="-2218" y="-680">
+		<location id="id72" x="-2218" y="-680">
 			<name x="-2252" y="-714">Notified</name>
 		</location>
-		<location id="id74" x="-3017" y="-858">
+		<location id="id73" x="-3017" y="-858">
 			<name x="-3083" y="-892">Init</name>
 		</location>
-		<location id="id75" x="-2847" y="-450">
+		<location id="id74" x="-2847" y="-450">
 			<name x="-2881" y="-484">Tx_provide</name>
 		</location>
-		<location id="id76" x="-2503" y="-455">
+		<location id="id75" x="-2503" y="-455">
 			<name x="-2558" y="-501">Reprocess_tx_provide</name>
 		</location>
-		<location id="id77" x="-2847" y="-858">
+		<location id="id76" x="-2847" y="-858">
 			<name x="-2881" y="-892">Rx_provide</name>
 		</location>
-		<location id="id78" x="-2503" y="-855">
+		<location id="id77" x="-2503" y="-855">
 			<name x="-2567" y="-833">Reprocess_rx_provide</name>
 		</location>
-		<location id="id79" x="-2218" y="-459">
+		<location id="id78" x="-2218" y="-459">
 			<name x="-2252" y="-493">Hw_tx_done</name>
 		</location>
-		<location id="id80" x="-2218" y="-901">
+		<location id="id79" x="-2218" y="-901">
 			<name x="-2252" y="-935">Hw_rx_done</name>
 		</location>
-		<init ref="id74"/>
-		<transition id="id81">
-			<source ref="id74"/>
-			<target ref="id77"/>
+		<init ref="id73"/>
+		<transition id="id80">
+			<source ref="id73"/>
+			<target ref="id76"/>
 			<label kind="assignment" x="-2980" y="-780">init_driver()</label>
 		</transition>
-		<transition id="id82">
-			<source ref="id73"/>
-			<target ref="id75"/>
+		<transition id="id81">
+			<source ref="id72"/>
+			<target ref="id74"/>
 			<label kind="synchronisation" x="-2490" y="-629">ch_notify[tx2drv]?</label>
 			<nail x="-2397" y="-680"/>
 		</transition>
-		<transition id="id83">
-			<source ref="id73"/>
-			<target ref="id77"/>
+		<transition id="id82">
+			<source ref="id72"/>
+			<target ref="id76"/>
 			<label kind="synchronisation" x="-2465" y="-748">ch_notify[rx2drv]?</label>
 			<nail x="-2397" y="-680"/>
 		</transition>
-		<transition id="id84">
-			<source ref="id73"/>
-			<target ref="id79"/>
+		<transition id="id83">
+			<source ref="id72"/>
+			<target ref="id78"/>
 			<label kind="select" x="-2244" y="-663">got_tx : int[0,1]</label>
 			<label kind="synchronisation" x="-2244" y="-637">ch_notify[irq_drv]?</label>
 			<label kind="assignment" x="-2244" y="-611">tx_return(got_tx),
 in_irq := true</label>
 		</transition>
-		<transition id="id85">
-			<source ref="id79"/>
-			<target ref="id75"/>
+		<transition id="id84">
+			<source ref="id78"/>
+			<target ref="id74"/>
 			<label kind="guard" x="-2592" y="-238">enqueued_tx &amp;&amp;
 net_require_signal(free[drv_tx])</label>
 			<label kind="synchronisation" x="-2592" y="-178">notify_ch[drv2tx]!</label>
@@ -944,17 +953,17 @@ net_require_signal(free[drv_tx])</label>
 			<nail x="-2116" y="-238"/>
 			<nail x="-2915" y="-238"/>
 		</transition>
-		<transition id="id86">
-			<source ref="id79"/>
-			<target ref="id75"/>
+		<transition id="id85">
+			<source ref="id78"/>
+			<target ref="id74"/>
 			<label kind="guard" x="-2626" y="-280">!enqueued_tx ||
 !net_require_signal(free[drv_tx])</label>
 			<nail x="-2218" y="-289"/>
 			<nail x="-2847" y="-289"/>
 		</transition>
-		<transition id="id87">
-			<source ref="id80"/>
-			<target ref="id73"/>
+		<transition id="id86">
+			<source ref="id79"/>
+			<target ref="id72"/>
 			<label kind="guard" x="-2176" y="-867">enqueued_rx &amp;&amp;
 net_require_signal(active[drv_rx])</label>
 			<label kind="synchronisation" x="-2176" y="-918">notify_ch[drv2rx]!</label>
@@ -963,9 +972,9 @@ in_irq := false</label>
 			<nail x="-2099" y="-901"/>
 			<nail x="-2099" y="-714"/>
 		</transition>
-		<transition id="id88">
-			<source ref="id80"/>
-			<target ref="id73"/>
+		<transition id="id87">
+			<source ref="id79"/>
+			<target ref="id72"/>
 			<label kind="guard" x="-2210" y="-1020">!enqueued_rx ||
 !net_require_signal(active[drv_rx])</label>
 			<label kind="assignment" x="-2210" y="-994">in_irq := false</label>
@@ -973,72 +982,72 @@ in_irq := false</label>
 			<nail x="-1929" y="-986"/>
 			<nail x="-1929" y="-705"/>
 		</transition>
-		<transition id="id89">
-			<source ref="id75"/>
-			<target ref="id75"/>
+		<transition id="id88">
+			<source ref="id74"/>
+			<target ref="id74"/>
 			<label kind="guard" x="-3026" y="-611">!isEmpty(active[drv_tx])</label>
 			<label kind="assignment" x="-3026" y="-637">tx_provide_one()</label>
 			<nail x="-2949" y="-560"/>
 			<nail x="-2849" y="-560"/>
 		</transition>
-		<transition id="id90">
-			<source ref="id75"/>
-			<target ref="id76"/>
+		<transition id="id89">
+			<source ref="id74"/>
+			<target ref="id75"/>
 			<label kind="guard" x="-2796" y="-450">isEmpty(active[drv_tx])</label>
 			<label kind="assignment" x="-2796" y="-476">net_request_signal(active[drv_tx])</label>
 		</transition>
-		<transition id="id91">
-			<source ref="id76"/>
-			<target ref="id75"/>
+		<transition id="id90">
+			<source ref="id75"/>
+			<target ref="id74"/>
 			<label kind="guard" x="-2779" y="-391">!isEmpty(active[drv_tx])</label>
 			<label kind="assignment" x="-2788" y="-340">net_cancel_signal(active[drv_tx])</label>
 			<nail x="-2523" y="-348"/>
 			<nail x="-2813" y="-348"/>
 		</transition>
-		<transition id="id92">
-			<source ref="id76"/>
-			<target ref="id73"/>
+		<transition id="id91">
+			<source ref="id75"/>
+			<target ref="id72"/>
 			<label kind="guard" x="-2482" y="-450">isEmpty(active[drv_tx]) &amp;&amp; !in_irq</label>
 			<nail x="-2303" y="-459"/>
 		</transition>
-		<transition id="id93">
-			<source ref="id76"/>
-			<target ref="id80"/>
+		<transition id="id92">
+			<source ref="id75"/>
+			<target ref="id79"/>
 			<label kind="select" x="-2482" y="-546">got_rx : int[0,1]</label>
 			<label kind="guard" x="-2482" y="-520">isEmpty(active[drv_tx]) &amp;&amp; in_irq</label>
 			<label kind="assignment" x="-2482" y="-494">rx_return(got_rx)</label>
 		</transition>
-		<transition id="id94">
-			<source ref="id77"/>
-			<target ref="id77"/>
+		<transition id="id93">
+			<source ref="id76"/>
+			<target ref="id76"/>
 			<label kind="guard" x="-3026" y="-765">!isEmpty(free[drv_rx])</label>
 			<label kind="assignment" x="-3026" y="-722">rx_provide_one()</label>
 			<nail x="-2949" y="-765"/>
 			<nail x="-2849" y="-765"/>
 		</transition>
-		<transition id="id95">
-			<source ref="id77"/>
-			<target ref="id78"/>
+		<transition id="id94">
+			<source ref="id76"/>
+			<target ref="id77"/>
 			<label kind="guard" x="-2779" y="-875">isEmpty(free[drv_rx])</label>
 			<label kind="assignment" x="-2796" y="-901">net_request_signal(free[drv_rx])</label>
 		</transition>
-		<transition id="id96">
-			<source ref="id78"/>
-			<target ref="id77"/>
+		<transition id="id95">
+			<source ref="id77"/>
+			<target ref="id76"/>
 			<label kind="guard" x="-2771" y="-1028">!isEmpty(free[drv_rx])</label>
 			<label kind="assignment" x="-2771" y="-1054">net_cancel_signal(free[drv_rx])</label>
 			<nail x="-2524" y="-986"/>
 			<nail x="-2824" y="-986"/>
 		</transition>
-		<transition id="id97">
-			<source ref="id78"/>
-			<target ref="id73"/>
+		<transition id="id96">
+			<source ref="id77"/>
+			<target ref="id72"/>
 			<label kind="guard" x="-2465" y="-901">isEmpty(free[drv_rx]) &amp;&amp; booted</label>
 			<nail x="-2337" y="-858"/>
 		</transition>
-		<transition id="id98">
-			<source ref="id78"/>
-			<target ref="id75"/>
+		<transition id="id97">
+			<source ref="id77"/>
+			<target ref="id74"/>
 			<label kind="guard" x="-2762" y="-680">isEmpty(free[drv_rx]) &amp;&amp; !booted</label>
 			<label kind="assignment" x="-2754" y="-638">booted := true</label>
 		</transition>
@@ -1142,49 +1151,49 @@ void rx_return_one(int c){
 void rx_return_no_match(){
     transfer(active[drv_rx], free[drv_rx]);
 }</declaration>
-		<location id="id99" x="-221" y="0">
+		<location id="id98" x="-221" y="0">
 			<name x="-255" y="-34">Init</name>
 		</location>
-		<location id="id100" x="8" y="0">
+		<location id="id99" x="8" y="0">
 			<name x="-43" y="-34">Rx_provide</name>
 		</location>
-		<location id="id101" x="382" y="0">
+		<location id="id100" x="382" y="0">
 			<name x="324" y="26">Reprocess_rx_provide</name>
 		</location>
-		<location id="id102" x="688" y="0">
+		<location id="id101" x="688" y="0">
 			<name x="595" y="26">Maybe_notify_drv</name>
 		</location>
-		<location id="id103" x="697" y="263">
+		<location id="id102" x="697" y="263">
 			<name x="687" y="229">Notified</name>
 		</location>
-		<location id="id104" x="697" y="501">
+		<location id="id103" x="697" y="501">
 			<name x="687" y="467">Rx_return</name>
 		</location>
-		<location id="id105" x="391" y="501">
+		<location id="id104" x="391" y="501">
 			<name x="333" y="527">Reprocess_rx_return</name>
 		</location>
-		<location id="id106" x="8" y="501">
+		<location id="id105" x="8" y="501">
 			<name x="-52" y="527">Maybe_notify_clients</name>
 		</location>
-		<init ref="id99"/>
-		<transition id="id107">
-			<source ref="id103"/>
-			<target ref="id104"/>
+		<init ref="id98"/>
+		<transition id="id106">
+			<source ref="id102"/>
+			<target ref="id103"/>
 			<label kind="synchronisation" x="773" y="340">ch_notify[drv2rx]?</label>
 			<label kind="assignment" x="790" y="365">reset_rx_return()</label>
 			<nail x="816" y="391"/>
 		</transition>
-		<transition id="id108">
-			<source ref="id103"/>
-			<target ref="id104"/>
+		<transition id="id107">
+			<source ref="id102"/>
+			<target ref="id103"/>
 			<label kind="select" x="535" y="331">i : int[0,N-1]</label>
 			<label kind="synchronisation" x="467" y="357">ch_notify[cpy2rx[i]]?</label>
 			<label kind="assignment" x="501" y="374">reset_rx_return()</label>
 			<nail x="578" y="391"/>
 		</transition>
-		<transition id="id109">
-			<source ref="id104"/>
-			<target ref="id104"/>
+		<transition id="id108">
+			<source ref="id103"/>
+			<target ref="id103"/>
 			<label kind="select" x="722" y="518">c : int[0,N-1]</label>
 			<label kind="guard" x="722" y="535">!isEmpty(active[drv_rx]) &amp;&amp;
 (size(active[rx_cpy[c]]) + size(free[rx_cpy[c]])) &lt; CAP</label>
@@ -1193,36 +1202,36 @@ void rx_return_no_match(){
 			<nail x="807" y="629"/>
 			<nail x="790" y="501"/>
 		</transition>
-		<transition id="id110">
-			<source ref="id104"/>
-			<target ref="id104"/>
+		<transition id="id109">
+			<source ref="id103"/>
+			<target ref="id103"/>
 			<label kind="guard" x="900" y="518">!isEmpty(active[drv_rx])</label>
 			<label kind="assignment" x="900" y="550">rx_return_no_match()</label>
 			<nail x="900" y="629"/>
 			<nail x="950" y="501"/>
 		</transition>
-		<transition id="id111">
-			<source ref="id104"/>
-			<target ref="id105"/>
+		<transition id="id110">
+			<source ref="id103"/>
+			<target ref="id104"/>
 			<label kind="guard" x="450" y="476">isEmpty(active[drv_rx])</label>
 			<label kind="assignment" x="433" y="501">net_request_signal(active[drv_rx])</label>
 		</transition>
-		<transition id="id112">
-			<source ref="id105"/>
-			<target ref="id104"/>
+		<transition id="id111">
+			<source ref="id104"/>
+			<target ref="id103"/>
 			<label kind="guard" x="451" y="637">!isEmpty(active[drv_rx])</label>
 			<label kind="assignment" x="426" y="654">net_cancel_signal(active[drv_rx])</label>
 			<nail x="442" y="629"/>
 			<nail x="680" y="629"/>
 		</transition>
-		<transition id="id113">
-			<source ref="id105"/>
-			<target ref="id106"/>
+		<transition id="id112">
+			<source ref="id104"/>
+			<target ref="id105"/>
 			<label kind="guard" x="221" y="467">isEmpty(active[drv_rx])</label>
 		</transition>
-		<transition id="id114">
-			<source ref="id106"/>
-			<target ref="id106"/>
+		<transition id="id113">
+			<source ref="id105"/>
+			<target ref="id105"/>
 			<label kind="guard" x="-85" y="569">notify_idx &lt; N &amp;&amp;
 notify_clients[notify_idx] &amp;&amp;
 net_require_signal(active[rx_cpy[notify_idx]])</label>
@@ -1232,9 +1241,9 @@ notify_idx := notify_idx + 1</label>
 			<nail x="-153" y="628"/>
 			<nail x="186" y="628"/>
 		</transition>
-		<transition id="id115">
-			<source ref="id106"/>
-			<target ref="id106"/>
+		<transition id="id114">
+			<source ref="id105"/>
+			<target ref="id105"/>
 			<label kind="guard" x="-280" y="340">notify_idx &lt; N &amp;&amp;
 (!notify_clients[notify_idx] ||
 !net_require_signal(active[rx_cpy[notify_idx]]))</label>
@@ -1243,23 +1252,23 @@ notify_idx := notify_idx + 1</label>
 			<nail x="-297" y="408"/>
 			<nail x="-297" y="501"/>
 		</transition>
-		<transition id="id116">
-			<source ref="id106"/>
-			<target ref="id100"/>
+		<transition id="id115">
+			<source ref="id105"/>
+			<target ref="id99"/>
 			<label kind="guard" x="705" y="391">notify_idx == N</label>
 			<label kind="assignment" x="705" y="416">cid := 0,
 notify_drv := false</label>
 		</transition>
-		<transition id="id117">
-			<source ref="id99"/>
-			<target ref="id100"/>
+		<transition id="id116">
+			<source ref="id98"/>
+			<target ref="id99"/>
 			<label kind="assignment" x="-178" y="-17">cid := 0,
 notify_drv := false,
 init_rx_virt()</label>
 		</transition>
-		<transition id="id118">
-			<source ref="id100"/>
-			<target ref="id100"/>
+		<transition id="id117">
+			<source ref="id99"/>
+			<target ref="id99"/>
 			<label kind="guard" x="-272" y="-187">!isEmpty(free[rx_cpy[cid]])</label>
 			<label kind="assignment" x="-221" y="-204">rx_provide_one()</label>
 			<nail x="-34" y="-161"/>
@@ -1267,47 +1276,47 @@ init_rx_virt()</label>
 			<nail x="-306" y="144"/>
 			<nail x="-34" y="144"/>
 		</transition>
-		<transition id="id119">
-			<source ref="id100"/>
-			<target ref="id101"/>
+		<transition id="id118">
+			<source ref="id99"/>
+			<target ref="id100"/>
 			<label kind="guard" x="59" y="-25">isEmpty(free[rx_cpy[cid]])</label>
 			<label kind="assignment" x="17" y="8">net_request_signal(free[rx_cpy[cid]])</label>
 		</transition>
-		<transition id="id120">
-			<source ref="id101"/>
-			<target ref="id100"/>
+		<transition id="id119">
+			<source ref="id100"/>
+			<target ref="id99"/>
 			<label kind="guard" x="68" y="-187">!isEmpty(free[rx_cpy[cid]])</label>
 			<label kind="assignment" x="51" y="-212">net_cancel_signal(free[rx_cpy[cid]])</label>
 			<nail x="340" y="-161"/>
 			<nail x="42" y="-161"/>
 		</transition>
-		<transition id="id121">
-			<source ref="id101"/>
-			<target ref="id100"/>
+		<transition id="id120">
+			<source ref="id100"/>
+			<target ref="id99"/>
 			<label kind="guard" x="59" y="144">isEmpty(free[rx_cpy[cid]]) &amp;&amp;
 cid &lt; N-1</label>
 			<label kind="assignment" x="68" y="195">cid := cid + 1</label>
 			<nail x="331" y="144"/>
 			<nail x="42" y="144"/>
 		</transition>
-		<transition id="id122">
-			<source ref="id101"/>
-			<target ref="id102"/>
+		<transition id="id121">
+			<source ref="id100"/>
+			<target ref="id101"/>
 			<label kind="guard" x="399" y="-42">isEmpty(free[rx_cpy[cid]]) &amp;&amp;
 cid == N-1</label>
 		</transition>
-		<transition id="id123">
-			<source ref="id102"/>
-			<target ref="id103"/>
+		<transition id="id122">
+			<source ref="id101"/>
+			<target ref="id102"/>
 			<label kind="guard" x="790" y="153">notify_drv &amp;&amp;
 net_require_signal(free[drv_rx])</label>
 			<label kind="synchronisation" x="790" y="110">notify_ch[rx2drv]!</label>
 			<label kind="assignment" x="790" y="85">net_cancel_signal(free[drv_rx])</label>
 			<nail x="807" y="136"/>
 		</transition>
-		<transition id="id124">
-			<source ref="id102"/>
-			<target ref="id103"/>
+		<transition id="id123">
+			<source ref="id101"/>
+			<target ref="id102"/>
 			<label kind="guard" x="441" y="128">!notify_drv ||
 !net_require_signal(free[drv_rx])</label>
 			<nail x="569" y="136"/>
@@ -1329,13 +1338,13 @@ net_require_signal(free[drv_rx])</label>
 // masking, not modelled) -- they fire freely. Redundant notify_ch[irq_drv]!
 // calls are harmless thanks to the shared Notify(id) relay's own
 // idempotent-pending semantics, same as every other channel in this model.</declaration>
-		<location id="id126" x="100" y="-100">
+		<location id="id124" x="100" y="-100">
 			<name x="66" y="-134">Idle</name>
 		</location>
-		<init ref="id126"/>
-		<transition id="id128">
-			<source ref="id126"/>
-			<target ref="id126"/>
+		<init ref="id124"/>
+		<transition id="id125">
+			<source ref="id124"/>
+			<target ref="id124"/>
 			<label kind="synchronisation" x="25" y="-160">notify_ch[irq_drv]!</label>
 			<nail x="17" y="-140"/>
 			<nail x="204" y="-140"/>

@@ -88,6 +88,36 @@ are provably equivalent in every reachable state — and if conservation
 somehow didn't hold, this would make `ETH` stall instead of silently
 overflow, which would show up as a deadlock rather than corrupt data).
 
+## Properties checked
+
+**Deadlock-freedom** (`SPEC AG !deadlock_state`) — in plain English: *the
+system can never get stuck*. No matter what sequence of sends,
+completions, and notifications happens, there's always at least one of
+`CLIENT`/`VIRT_TX`/`ETH` that still has something it can legally do next.
+This is the property this whole exercise is actually about — the same
+question Uppaal's `A[] not deadlock` and Spin's exhaustive search ask of
+their own models.
+
+**Buffer conservation** (`INVARSPEC`) — in plain English: *no buffer is
+ever silently created or destroyed*. Every buffer starts out somewhere
+(a client's free pool or the device) and, no matter how it's passed
+between `CLIENT`, `VIRT_TX`, and `ETH`, the total count across every queue
+plus the device's own counters always adds up to the same number (`CAP`).
+This isn't the property we actually care about proving — it's a sanity
+check *on the model itself*: a buggy model that leaked buffers into the
+void could easily end up "deadlock-free" for the wrong reason (nothing
+left to do because there's nothing left, period), and this rules that out.
+
+Worth being precise about scope here: this invariant holds because this
+model only covers the tx path (`CLIENT`/`VIRT_TX`/`ETH`). The full system
+has a real, *intentional* buffer leak on the rx side — `Copy`'s
+`drop_a_buffer()`, mirroring a genuine bug in `rx_return()`'s
+malformed-offset branch in the real driver code, present in both
+`../uppaal/echo_server.xml` and `../spin/echo_server.pml`. A conservation
+invariant over the *whole* system would need to allow for that one
+documented path, not assert the count never drops. It's a coincidence of
+scope, not a claim that the whole protocol never loses a buffer anywhere.
+
 ## Results
 
 See also `../spin-updated/README.md`'s "One-client cut-down" section for a

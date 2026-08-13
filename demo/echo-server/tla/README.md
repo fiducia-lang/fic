@@ -76,6 +76,33 @@ produces) without any extra modelling; the `Conserved` invariant (same
 conservation check as NuSMV's `INVARSPEC`) was added to `echo_server_tx.cfg`
 alongside it.
 
+## Properties checked
+
+**Deadlock-freedom** (TLC's default check) — in plain English: *the system
+can never get stuck*. Whatever sequence of sends, completions, and
+notifications occurs, at least one of `Client`/`VirtTx`/`Eth` always has
+something it can still legally do. This is the actual property of
+interest — the same question Uppaal's `A[] not deadlock` and Spin's
+exhaustive search ask of their own models.
+
+**Buffer conservation** (`Conserved`, added to `echo_server_tx.cfg` as an
+`INVARIANT`) — in plain English: *no buffer is ever silently created or
+destroyed*. The total count across every queue plus the abstracted
+device's own counters always adds up to `CAP`, no matter how buffers get
+passed between `Client`, `VirtTx`, and `Eth`. This isn't the property
+we're actually trying to prove — it's a sanity check that rules out a
+model that's "deadlock-free" only because it quietly leaked buffers into
+nowhere and ran out of things to do.
+
+Scope caveat, same as the NuSMV model: this only holds because this model
+covers just the tx path. The full system has one real, intentional buffer
+leak on the rx side (`Copy`'s `drop_a_buffer()`, mirroring a genuine bug
+in the real driver's `rx_return()`), present in both
+`../uppaal/echo_server.xml` and `../spin/echo_server.pml`. A whole-system
+version of `Conserved` would need to allow for that one documented path
+rather than assert the count never drops — it's a coincidence of scope
+that this tx-only model never has to account for it.
+
 ## Results
 
 See also `../spin-updated/README.md`'s "One-client cut-down" section for a

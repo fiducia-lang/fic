@@ -90,6 +90,11 @@ overflow, which would show up as a deadlock rather than corrupt data).
 
 ## Results
 
+See also `../spin-updated/README.md`'s "One-client cut-down" section for a
+cross-tool comparison table (SPIN/NuSMV/TLC) against a same-ground-truth
+single-client Spin reference, rather than the independently-written
+`../spin/echo_server.pml`.
+
 ```
 NuSMV echo_server_tx.smv
 ```

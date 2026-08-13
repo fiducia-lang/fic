@@ -73,6 +73,48 @@ already accepted for the rx-path 2-client case):
 | Time | 167 s | 71-72 s |
 | Errors | 0 | 0 |
 
+## One-client cut-down: cross-tool comparison with NuSMV/TLA+
+
+Following up on the SPIN/Uppaal tool-comparison research (see the parent
+README), the same protocol was also translated into NuSMV and TLA+/PlusCal
+(`../nusmv/`, `../tla/`) -- but scoped to a single client, matching the
+already-verified Uppaal baseline (`N=1`), not this file's two clients.
+That left an awkward comparison: the natural single-client SPIN reference
+(`../spin/echo_server.pml`'s `MODEL_VIRT_TX`) is an *independently written*
+model that predates the Uppaal cross-check entirely, so its state count
+isn't really measuring "the same design" the way the NuSMV/TLA+ models are
+against each other.
+
+[`echo_server_tx_single.pml`](echo_server_tx_single.pml) fixes that: this
+file's own `CLIENT0`/`VIRT_TX`/`ETH` design (the one actually derived from
+Uppaal's `Tx_virt`), with `CLIENT1` and its wiring removed and the shared
+driver-side pool's capacity dropped from `2*QUEUE_CAPACITY` back to
+`QUEUE_CAPACITY`. A same-ground-truth reference, not a new model.
+
+```sh
+spin -a echo_server_tx_single.pml && gcc -O2 -o pan pan.c && ./pan -m10000000
+```
+
+| Tool | Distinct/reachable states | Notes |
+|---|---|---|
+| SPIN (this file's design, 1 client) | 12,958,514 | explicit-state, exact, 7.94s |
+| NuSMV (`../nusmv/`) | 10,782,500 | BDD-symbolic reachable-state count -- same counting target as explicit-state, different algorithm |
+| TLC / TLA+ (`../tla/`) | 3,091,514 | explicit-state, exact |
+
+SPIN and NuSMV land within ~17% of each other -- two independent
+tools/algorithms converging on close to the same answer for the same
+design. TLC sits at roughly a quarter of both; the cause hasn't been
+pinned down (checked and ruled out: the `Client`/`VirtTx` disjunctions are
+correctly pc-gated -- i.e., NOT an ordering/sequencing bug -- and the
+`ArmSet`/`ArmRecheck`-style race-window steps are properly split across
+separate atomic steps, matching Uppaal/Spin's design). Also worth noting:
+this file's own 1-client count (12,958,514) is itself higher than the
+independently-written `MODEL_VIRT_TX`'s 9,289,340 for nominally the same
+scope -- consistent with `investigate.md`'s finding that small
+representational choices (explicit-modulo queues, an extra capacity
+parameter threaded through macros) shift state counts on their own,
+independent of client count or tool.
+
 ## Consistency with the Uppaal model
 
 This file's design is deliberately matched to `../uppaal/echo_server.xml`,

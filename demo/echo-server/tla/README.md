@@ -78,6 +78,13 @@ alongside it.
 
 ## Results
 
+See also `../spin-updated/README.md`'s "One-client cut-down" section for a
+cross-tool comparison table (SPIN/NuSMV/TLC) against a same-ground-truth
+single-client Spin reference, rather than the independently-written
+`../spin/echo_server.pml`. TLC's count there sits at roughly a quarter of
+SPIN's and NuSMV's (which agree with each other to within ~17%) -- an open
+question, not yet root-caused.
+
 ```sh
 java -cp /Applications/TLA+/tla2tools.jar tlc2.TLC echo_server_tx.tla
 ```

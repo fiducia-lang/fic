@@ -1,56 +1,30 @@
-// Copyright 2025, UNSW
+// Copyright 2026, Fiducia/ANU
 // SPDX-License-Identifier: BSD-2-Clause
 
 // Two-client tx path (CLIENT0 + CLIENT1 + VIRT_TX + an abstracted ETH
-// device), standalone from ../spin/echo_server.pml. Every MODEL_* config in that
-// file hardcodes exactly one client -- ../spin/README.md's own history
-// section explains why: CLIENT_NUM-style parameterization was tried once
-// and reverted, because the real per-client routing in VIRT_TX/VIRT_RX was
-// never built, so the parameter existed but did nothing.
+// device), standalone from ../spin/echo_server.pml -- every MODEL_* config
+// there hardcodes one client (../spin/README.md's history: CLIENT_NUM-style
+// parameterization was tried and reverted because VIRT_TX/VIRT_RX never
+// actually routed per-client). This file builds that routing for real,
+// following Uppaal's Tx_virt template (../uppaal/echo_server.xml):
+// deterministic per-client sweep for provide (client -> driver, Tx_provide0
+// then Tx_provide1), nondeterministic capacity-guarded pick for return
+// (driver -> client) -- safe since clients are symmetric, see
+// ../code_comprehension/echo_server_audit.md.
 //
-// This file builds that routing for real, for two clients, following the
-// Uppaal model's Tx_virt template (see ../uppaal/echo_server.xml): a
-// deterministic per-client sweep for the provide direction (CLIENT ->
-// driver, matches real tx_provide()'s `for` loop, written out as
-// Tx_provide0 then Tx_provide1) and a nondeterministic capacity-guarded
-// pick for the return direction (driver -> CLIENT, matches real
-// tx_return()'s extract_offset()-recovered client id -- our content-free
-// queues instead pick whichever client has spare capacity, which cannot
-// affect deadlock-freedom since clients are symmetric; see
-// ../code_comprehension/echo_server_audit.md).
+// Deliberately not N-parametric: `active [N] proctype CLIENT(byte id)` via
+// `run` hit a 100M+-state explosion with no convergence, traced to the
+// process-declaration mechanism itself, not the routing logic -- plain
+// `active proctype CLIENT()` per client converges fine. To extend past two
+// clients, duplicate the CLIENT2/Tx_provide2 pattern rather than
+// reintroduce a loop.
 //
-// Deliberately not N-parametric (no arrays, no #define N, no `run`-spawned
-// or array-indexed CLIENT instances): an earlier attempt at that hit a
-// state-space explosion (100M+ states, no convergence, vs. the equivalent
-// single-client model's already-verified 9.3M) that traced back to exactly
-// how the client process is declared/started, not to the routing logic
-// itself -- confirmed by bisection that `active proctype CLIENT()`
-// (auto-started, no parameter, one named proctype per client) converges
-// cleanly to a state count in the same ballpark as the original single-
-// client model, while `proctype CLIENT(byte id)` spawned via `run` from
-// `init` (needed to give each array-indexed instance a distinct id, since
-// Promela's `active [N] proctype P(byte id)` does NOT pass 0..N-1 to each
-// instance -- confirmed directly, every auto-started instance gets the
-// same default argument) does not, for reasons not fully root-caused.
-// Two clients is enough to reason about cross-client races (any bug a 3rd
-// symmetric client would expose, a 2nd already exposes) -- extending to a
-// 3rd would mean literally duplicating the CLIENT2/Tx_provide2/notify-check
-// pattern below, the same way CLIENT1 was added, not re-introducing a loop.
-//
-// CLIENT0/CLIENT1's bodies are copied verbatim from ../spin/echo_server.pml's
-// MODEL_VIRT_TX CLIENT (just against each client's own queue pair) -- it
-// already has the arm/disarm/recheck race-avoidance idiom (from the public
-// au-ts/sddf CLIENT0), so there was nothing to fix there.
-//
-// Kept deliberately separate from ../spin/echo_server.pml rather than added as a
-// new MODEL_* branch there: that file's MODEL_VIRT_TX has a documented,
-// verified bit-for-bit state-count match against the original
-// virt_tx/TxOnly.pml (README.md Table 1), and this file's queues/macros
-// take an extra capacity argument to support the shared driver-side pool's
-// larger capacity, which is exactly the kind of change the README's own
-// history section found alters the generated pan.c elsewhere in that
-// file. This file makes no such conformance claim -- new coverage, same
-// framing as ../spin/echo_server.pml's own MODEL_FULL.
+// CLIENT0/CLIENT1 bodies are copied verbatim from MODEL_VIRT_TX's CLIENT in
+// ../spin/echo_server.pml (already has the correct arm/disarm/recheck
+// idiom). Kept as a separate file rather than a new MODEL_* branch there,
+// to protect that file's verified state-count match against the original
+// virt_tx/TxOnly.pml -- this file's extra capacity parameter would alter
+// that generated pan.c.
 
 #define QUEUE_CAPACITY 2
 

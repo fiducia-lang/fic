@@ -48,6 +48,42 @@ the latter case, inspecting the trail file with `spin -t -p` should identify
 an end state where one of the processes is at the line number of
 `echo_server.pml` where you introduced the deadlocking selection statement.
 
+## Buffer-conservation check (`MODEL_VIRT_TX`)
+
+Following up on the same "properties checked" question documented for the
+NuSMV/TLA+ translations (`../nusmv/README.md`, `../tla/README.md`): does
+this file's own `MODEL_VIRT_TX` also conserve buffers — never silently
+lose or duplicate one across `CLIENT`/`VIRT_TX`/`ETH`? Checked with a
+temporary `MONITOR` process (`do :: true -> assert(...) od`) added to a
+scratch copy, asserting
+
+```
+global_dev_active + global_dev_free
+  + Len(CLT_TX_free) + Len(CLT_TX_active)
+  + Len(ETH_TX_free) + Len(ETH_TX_active) == QUEUE_CAPACITY
+```
+
+on every reachable state (`dev_active`/`dev_free` hoisted out of `ETH`'s
+local scope so `MONITOR` can read them). **Holds — 0 errors** across the
+full exhaustive search.
+
+Not committed as a change to this file: adding `MONITOR` isn't free the
+way it was assumed to be for the equivalent NuSMV debugging check earlier
+in this project — its own `do` loop turned out to have 6 reachable `pc`
+positions, not 1, so it roughly *doubles* the reachable state count
+(19,841,676 states here, vs. Table 1's 9,289,340 for the same
+`MODEL_VIRT_TX` without a monitor) purely as a side effect of adding the
+checking machinery, not a change in the model's own behaviour. That
+inflated count isn't comparable to Table 1's and isn't the point of this
+check anyway — the pass/fail result is.
+
+Same scope caveat as the NuSMV/TLA+ translations: this only holds because
+`MODEL_VIRT_TX` covers the tx path only. `COPY`'s `drop_a_buffer()`
+(mirroring a real bug in `rx_return()`'s malformed-offset branch) is a
+genuine, intentional buffer leak on the rx side, present in this file too
+— a conservation check over `MODEL_FULL` would need to allow for that one
+documented path rather than assert the count never drops.
+
 ## Conformance: merged model vs. the 5 originals
 
 Each `MODEL_*` config was run fresh against both `echo_server.pml` and the

@@ -1,0 +1,543 @@
+-- Copyright 2026, Fiducia/ANU
+-- SPDX-License-Identifier: BSD-2-Clause
+--
+-- Single-client tx path, translated directly from ../uppaal/echo_server.xml
+-- (NOT from the Spin model -- see ../spin-updated/README.md and this
+-- project's own history: translating tool B from tool A's derivative,
+-- instead of from Uppaal directly, is exactly how an earlier merged-ETH
+-- abstraction gap silently propagated from Spin into this file undetected).
+-- One process per Uppaal template: Client, Tx_virt, Driver, Device. Driver
+-- and Device are translated in FULL, including every rx-side location/
+-- transition/variable (Rx_provide, Reprocess_rx_provide, Hw_rx_done,
+-- booted, in_irq, enqueued_rx) even though nothing in this file ever
+-- produces real rx traffic (Copy/Rx_virt aren't modelled here, same as
+-- Uppaal's own tx-path system composition, which excludes Rx_virt but still
+-- instantiates the whole Driver/Device templates unchanged) -- Driver's
+-- boot sequence genuinely detours through Rx_provide/Reprocess_rx_provide
+-- before ever reaching Tx_provide (matches Uppaal's Init->Rx_provide
+-- transition, unconditional), and every irq_drv completion genuinely
+-- checks both tx and rx rings (matches real hardware's shared-interrupt-
+-- line semantics -- see Driver's own tx_return()/rx_return() declaration
+-- comment in the Uppaal source).
+--
+-- Interleaving is hand-rolled (an explicit `turn` scheduler variable +
+-- per-process `enabled` predicates) rather than using NuSMV's `process`
+-- keyword -- see the original design note this convention is carried over
+-- from: NuSMV's implicit fairness/scheduling machinery is easy to get
+-- subtly wrong for a model this state-heavy.
+--
+-- Naming: cf=CLT_TX_free, ca=CLT_TX_active (Client's own pair, Uppaal
+-- free[tx_cli]/active[tx_cli]); dtxf=DRV_TX_free, dtxa=DRV_TX_active
+-- (driver-side shared tx pool, Uppaal free[drv_tx]/active[drv_tx]);
+-- drxf=DRV_RX_free, drxa=DRV_RX_active (driver-side shared rx pool, Uppaal
+-- free[drv_rx]/active[drv_rx] -- never populated here, see above); hwtx/
+-- hwtxu/hwrx/hwrxu (modelled hardware TX/RX rings, Uppaal hw_tx/hw_tx_used/
+-- hw_rx/hw_rx_used). *_flag = consumer-armed bit (Uppaal's
+-- consumer_signalled, negated). *_notif = a non-blocking, idempotent
+-- sticky notification bit (Uppaal's Notify template / Spin's buffer-1
+-- channel with a check-before-send guard) -- not a message queue, just a
+-- pending/not-pending flag. irq_notif is the single shared Device->Driver
+-- completion IRQ (Uppaal's ch_notify[irq_drv]) -- no flag/arming on it,
+-- matching real hardware interrupts firing freely on every completion (see
+-- Uppaal Device's own declaration comment).
+--
+-- A single Uppaal transition sometimes needs more than one `turn` here
+-- (e.g. a bounded batch-drain loop, or an arm-then-recheck pair) --
+-- granularity matches this project's own Spin translation
+-- (../spin-updated/echo_server_tx_single.pml) turn-for-statement, not
+-- Uppaal's raw transition count, so the two translations stay comparable
+-- to each other.
+
+MODULE main
+
+DEFINE
+  CAP := 2;
+
+VAR
+  cf_head : 0..3; cf_tail : 0..3; cf_flag : boolean; cf_notif : boolean;
+  ca_head : 0..3; ca_tail : 0..3; ca_flag : boolean; ca_notif : boolean;
+
+  dtxf_head : 0..3; dtxf_tail : 0..3; dtxf_flag : boolean; dtxf_notif : boolean;
+  dtxa_head : 0..3; dtxa_tail : 0..3; dtxa_flag : boolean; dtxa_notif : boolean;
+
+  -- Never populated (no Rx_virt/Copy modelled) -- present for structural
+  -- fidelity to the full Driver template, same reasoning as Spin's
+  -- DRV_RX_free/DRV_RX_active.
+  drxf_head : 0..3; drxf_tail : 0..3; drxf_flag : boolean; drxf_notif : boolean;
+  drxa_head : 0..3; drxa_tail : 0..3; drxa_flag : boolean; drxa_notif : boolean;
+
+  hwtx_head : 0..3; hwtx_tail : 0..3;
+  hwtxu_head : 0..3; hwtxu_tail : 0..3;
+  hwrx_head : 0..3; hwrx_tail : 0..3;
+  hwrxu_head : 0..3; hwrxu_tail : 0..3;
+
+  irq_notif : boolean;
+
+  -- CLIENT's local state (unchanged from the prior translation).
+  to_send : 0..2;
+  notify_tx : boolean;
+  pc_client : {wait, drain, arm_set, arm_recheck, notify};
+
+  -- Tx_virt's local state (unchanged from the prior translation).
+  enqueued : boolean;
+  want_notify_client : boolean;
+  pc_virt : {provide, provide_arm, provide_recheck, notify_drv, wait_trigger,
+             return, return_arm, return_recheck, notify_cli};
+
+  -- Driver's local state (new).
+  booted : boolean;
+  in_irq : boolean;
+  enqueued_tx : boolean;
+  enqueued_rx : boolean;
+  drv_i : 0..2; -- tx_return()/rx_return()'s shared CAP-bounded loop counter
+                -- (Driver is single-threaded, the two loops never overlap)
+  pc_driver : {rx_provide, rx_provide_arm, rx_provide_recheck,
+               tx_provide, tx_provide_arm, tx_provide_recheck,
+               notified, tx_return_drain, hw_tx_done,
+               rx_return_drain, hw_rx_done};
+
+  -- Device's local state (new). idle mirrors Uppaal's single Idle location
+  -- with two independent self-loops (tx completion, rx completion); the
+  -- _notify sub-states exist only because this file's own convention
+  -- splits "transfer" and "notify-check" into separate turns (see header).
+  pc_device : {idle, tx_notify, rx_notify};
+
+  turn : {client, virt, driver, device};
+
+DEFINE
+  client_enabled := case
+    pc_client = wait : !((cf_tail - cf_head + 4) mod 4 = 0) | cf_notif;
+    TRUE : TRUE;
+  esac;
+
+  virt_enabled := case
+    pc_virt = wait_trigger : dtxf_notif | ca_notif;
+    TRUE : TRUE;
+  esac;
+
+  driver_enabled := case
+    pc_driver = notified : dtxa_notif | drxf_notif | irq_notif;
+    TRUE : TRUE;
+  esac;
+
+  device_enabled := case
+    pc_device = idle :
+      (!((hwtx_tail - hwtx_head + 4) mod 4 = 0) & !((hwtxu_tail - hwtxu_head + 4) mod 4 = CAP)) |
+      (!((hwrx_tail - hwrx_head + 4) mod 4 = 0) & !((hwrxu_tail - hwrxu_head + 4) mod 4 = CAP));
+    TRUE : TRUE;
+  esac;
+
+  deadlock_state := !client_enabled & !virt_enabled & !driver_enabled & !device_enabled;
+
+ASSIGN
+  init(cf_head) := 0; init(cf_tail) := CAP; init(cf_flag) := TRUE; init(cf_notif) := FALSE;
+  init(ca_head) := 0; init(ca_tail) := 0; init(ca_flag) := TRUE; init(ca_notif) := FALSE;
+
+  init(dtxf_head) := 0; init(dtxf_tail) := 0; init(dtxf_flag) := TRUE; init(dtxf_notif) := FALSE;
+  init(dtxa_head) := 0; init(dtxa_tail) := 0; init(dtxa_flag) := TRUE; init(dtxa_notif) := FALSE;
+  init(drxf_head) := 0; init(drxf_tail) := 0; init(drxf_flag) := TRUE; init(drxf_notif) := FALSE;
+  init(drxa_head) := 0; init(drxa_tail) := 0; init(drxa_flag) := TRUE; init(drxa_notif) := FALSE;
+
+  init(hwtx_head) := 0; init(hwtx_tail) := 0;
+  init(hwtxu_head) := 0; init(hwtxu_tail) := 0;
+  init(hwrx_head) := 0; init(hwrx_tail) := 0;
+  init(hwrxu_head) := 0; init(hwrxu_tail) := 0;
+
+  init(irq_notif) := FALSE;
+
+  init(to_send) := 1;
+  init(notify_tx) := FALSE;
+  init(pc_client) := wait;
+
+  init(enqueued) := FALSE;
+  init(want_notify_client) := FALSE;
+  init(pc_virt) := provide;
+
+  init(booted) := FALSE;
+  init(in_irq) := FALSE;
+  init(enqueued_tx) := FALSE;
+  init(enqueued_rx) := FALSE;
+  init(drv_i) := 0;
+  init(pc_driver) := rx_provide;
+
+  init(pc_device) := idle;
+
+  init(turn) := client;
+
+  next(turn) := case
+    client_enabled & virt_enabled & driver_enabled & device_enabled : {client, virt, driver, device};
+    client_enabled & virt_enabled & driver_enabled & !device_enabled : {client, virt, driver};
+    client_enabled & virt_enabled & !driver_enabled & device_enabled : {client, virt, device};
+    client_enabled & !virt_enabled & driver_enabled & device_enabled : {client, driver, device};
+    !client_enabled & virt_enabled & driver_enabled & device_enabled : {virt, driver, device};
+    client_enabled & virt_enabled & !driver_enabled & !device_enabled : {client, virt};
+    client_enabled & !virt_enabled & driver_enabled & !device_enabled : {client, driver};
+    client_enabled & !virt_enabled & !driver_enabled & device_enabled : {client, device};
+    !client_enabled & virt_enabled & driver_enabled & !device_enabled : {virt, driver};
+    !client_enabled & virt_enabled & !driver_enabled & device_enabled : {virt, device};
+    !client_enabled & !virt_enabled & driver_enabled & device_enabled : {driver, device};
+    client_enabled & !virt_enabled & !driver_enabled & !device_enabled : client;
+    !client_enabled & virt_enabled & !driver_enabled & !device_enabled : virt;
+    !client_enabled & !virt_enabled & driver_enabled & !device_enabled : driver;
+    !client_enabled & !virt_enabled & !driver_enabled & device_enabled : device;
+    TRUE : turn; -- deadlock_state: nothing enabled, harmless self-loop --
+                 -- SPEC AG !deadlock_state is what actually catches this.
+  esac;
+
+  -- ==========================================================================
+  -- CLIENT -- unchanged from the prior translation (see git history for the
+  -- original Client/Tx_virt design note); only cf_/ca_ variable names are
+  -- reused as-is, nothing about this process's logic changed.
+  -- ==========================================================================
+
+  next(pc_client) := case
+    turn != client : pc_client;
+    pc_client = wait & (!((cf_tail - cf_head + 4) mod 4 = 0) | cf_notif) : drain;
+    pc_client = drain & !((cf_tail - cf_head + 4) mod 4 = 0) & to_send > 0 : drain;
+    pc_client = drain & (((cf_tail - cf_head + 4) mod 4 = 0) | to_send = 0) : arm_set;
+    pc_client = arm_set : arm_recheck;
+    pc_client = arm_recheck & !((cf_tail - cf_head + 4) mod 4 = 0) & to_send > 0 : drain;
+    pc_client = arm_recheck & (((cf_tail - cf_head + 4) mod 4 = 0) | to_send = 0) : notify;
+    pc_client = notify : wait;
+    TRUE : pc_client;
+  esac;
+
+  next(to_send) := case
+    turn = client & pc_client = wait & (!((cf_tail - cf_head + 4) mod 4 = 0) | cf_notif) : {1, 2};
+    turn = client & pc_client = drain & !((cf_tail - cf_head + 4) mod 4 = 0) & to_send > 0 : to_send - 1;
+    TRUE : to_send;
+  esac;
+
+  next(notify_tx) := case
+    turn = client & pc_client = drain & !((cf_tail - cf_head + 4) mod 4 = 0) & to_send > 0 : TRUE;
+    turn = client & pc_client = notify & notify_tx & ca_flag & !ca_notif : FALSE;
+    TRUE : notify_tx;
+  esac;
+
+  next(cf_head) := case
+    turn = client & pc_client = drain & !((cf_tail - cf_head + 4) mod 4 = 0) & to_send > 0 : (cf_head + 1) mod 4;
+    TRUE : cf_head;
+  esac;
+
+  next(ca_tail) := case
+    turn = client & pc_client = drain & !((cf_tail - cf_head + 4) mod 4 = 0) & to_send > 0 : (ca_tail + 1) mod 4;
+    TRUE : ca_tail;
+  esac;
+
+  next(cf_flag) := case
+    turn = client & pc_client = arm_set : (((cf_tail - cf_head + 4) mod 4 = 0) & to_send > 0);
+    turn = client & pc_client = arm_recheck & !((cf_tail - cf_head + 4) mod 4 = 0) & to_send > 0 : FALSE;
+    TRUE : cf_flag;
+  esac;
+
+  next(cf_notif) := case
+    turn = client & pc_client = wait & (!((cf_tail - cf_head + 4) mod 4 = 0) | cf_notif) : FALSE;
+    turn = virt & pc_virt = notify_cli & want_notify_client & cf_flag & !cf_notif : TRUE;
+    TRUE : cf_notif;
+  esac;
+
+  next(ca_flag) := case
+    turn = virt & pc_virt = provide_arm : TRUE;
+    turn = virt & pc_virt = provide_recheck & !((ca_tail - ca_head + 4) mod 4 = 0) : FALSE;
+    TRUE : ca_flag;
+  esac;
+
+  next(ca_notif) := case
+    turn = client & pc_client = notify & notify_tx & ca_flag & !ca_notif : TRUE;
+    turn = virt & pc_virt = wait_trigger & (dtxf_notif | ca_notif) : FALSE;
+    TRUE : ca_notif;
+  esac;
+
+  -- ==========================================================================
+  -- Tx_virt (Uppaal Tx_virt) -- unchanged from the prior translation except
+  -- ea_*/ef_* renamed to dtxa_*/dtxf_* (its interface is still just
+  -- DRV_TX_active/DRV_TX_free, same as when a merged ETH sat behind them).
+  -- ==========================================================================
+
+  next(pc_virt) := case
+    turn != virt : pc_virt;
+    pc_virt = provide & !((ca_tail - ca_head + 4) mod 4 = 0) : provide;
+    pc_virt = provide & ((ca_tail - ca_head + 4) mod 4 = 0) : provide_arm;
+    pc_virt = provide_arm : provide_recheck;
+    pc_virt = provide_recheck & !((ca_tail - ca_head + 4) mod 4 = 0) : provide;
+    pc_virt = provide_recheck & ((ca_tail - ca_head + 4) mod 4 = 0) : notify_drv;
+    pc_virt = notify_drv : wait_trigger;
+    pc_virt = wait_trigger & (dtxf_notif | ca_notif) : return;
+    -- Uppaal's id10 guard also requires the destination client's own pair
+    -- to have spare capacity (LEN(active)+LEN(free) < CAP) -- provably
+    -- always true here whenever dtxf is nonempty (single client, CAP total
+    -- buffers conserved), but kept explicit rather than dropped as
+    -- "provably redundant". This was missed on the first pass (this
+    -- Client/Tx_virt block was reused from the prior NuSMV file rather than
+    -- re-derived from the XML, and inherited the same gap Spin had).
+    pc_virt = return & (!((dtxf_tail - dtxf_head + 4) mod 4 = 0) & (((ca_tail - ca_head + 4) mod 4) + ((cf_tail - cf_head + 4) mod 4)) < CAP) : return;
+    pc_virt = return & !(!((dtxf_tail - dtxf_head + 4) mod 4 = 0) & (((ca_tail - ca_head + 4) mod 4) + ((cf_tail - cf_head + 4) mod 4)) < CAP) : return_arm;
+    pc_virt = return_arm : return_recheck;
+    pc_virt = return_recheck & !((dtxf_tail - dtxf_head + 4) mod 4 = 0) : return;
+    pc_virt = return_recheck & ((dtxf_tail - dtxf_head + 4) mod 4 = 0) : notify_cli;
+    pc_virt = notify_cli : provide;
+    TRUE : pc_virt;
+  esac;
+
+  next(ca_head) := case
+    turn = virt & pc_virt = provide & !((ca_tail - ca_head + 4) mod 4 = 0) : (ca_head + 1) mod 4;
+    TRUE : ca_head;
+  esac;
+
+  next(dtxa_tail) := case
+    turn = virt & pc_virt = provide & !((ca_tail - ca_head + 4) mod 4 = 0) : (dtxa_tail + 1) mod 4;
+    turn = driver & pc_driver = tx_provide & !((dtxa_tail - dtxa_head + 4) mod 4 = 0) & !((hwtx_tail - hwtx_head + 4) mod 4 = CAP) : dtxa_tail;
+    TRUE : dtxa_tail;
+  esac;
+
+  next(enqueued) := case
+    turn = virt & pc_virt = provide & !((ca_tail - ca_head + 4) mod 4 = 0) : TRUE;
+    turn = virt & pc_virt = notify_cli : FALSE;
+    TRUE : enqueued;
+  esac;
+
+  next(dtxa_notif) := case
+    turn = virt & pc_virt = notify_drv & enqueued & dtxa_flag & !dtxa_notif : TRUE;
+    turn = driver & pc_driver = notified & dtxa_notif : FALSE;
+    TRUE : dtxa_notif;
+  esac;
+
+  next(dtxf_head) := case
+    turn = virt & pc_virt = return & !((dtxf_tail - dtxf_head + 4) mod 4 = 0) & (((ca_tail - ca_head + 4) mod 4) + ((cf_tail - cf_head + 4) mod 4)) < CAP : (dtxf_head + 1) mod 4;
+    TRUE : dtxf_head;
+  esac;
+
+  next(cf_tail) := case
+    turn = virt & pc_virt = return & !((dtxf_tail - dtxf_head + 4) mod 4 = 0) & (((ca_tail - ca_head + 4) mod 4) + ((cf_tail - cf_head + 4) mod 4)) < CAP : (cf_tail + 1) mod 4;
+    TRUE : cf_tail;
+  esac;
+
+  next(want_notify_client) := case
+    turn = virt & pc_virt = return & !((dtxf_tail - dtxf_head + 4) mod 4 = 0) & (((ca_tail - ca_head + 4) mod 4) + ((cf_tail - cf_head + 4) mod 4)) < CAP : TRUE;
+    turn = virt & pc_virt = notify_cli & want_notify_client & cf_flag & !cf_notif : FALSE;
+    TRUE : want_notify_client;
+  esac;
+
+  next(dtxf_flag) := case
+    turn = virt & pc_virt = return_arm : TRUE;
+    turn = virt & pc_virt = return_recheck & !((dtxf_tail - dtxf_head + 4) mod 4 = 0) : FALSE;
+    turn = driver & pc_driver = hw_tx_done & enqueued_tx & dtxf_flag & !dtxf_notif : FALSE;
+    TRUE : dtxf_flag;
+  esac;
+
+  next(dtxf_notif) := case
+    turn = driver & pc_driver = hw_tx_done & enqueued_tx & dtxf_flag & !dtxf_notif : TRUE;
+    turn = virt & pc_virt = wait_trigger & (dtxf_notif | ca_notif) : FALSE;
+    TRUE : dtxf_notif;
+  esac;
+
+  -- ==========================================================================
+  -- Driver (Uppaal Driver) -- literal translation of every location and
+  -- transition in the template, tx AND rx sides both included (see header).
+  -- ==========================================================================
+
+  next(pc_driver) := case
+    turn != driver : pc_driver;
+
+    -- Rx_provide (self-loop drain, matches rx_provide_one()).
+    pc_driver = rx_provide & !((drxf_tail - drxf_head + 4) mod 4 = 0) & !((hwrx_tail - hwrx_head + 4) mod 4 = CAP) : rx_provide;
+    pc_driver = rx_provide & (((drxf_tail - drxf_head + 4) mod 4 = 0) | ((hwrx_tail - hwrx_head + 4) mod 4 = CAP)) : rx_provide_arm;
+    -- Reprocess_rx_provide: arm (net_request_signal(free[drv_rx])), then recheck.
+    pc_driver = rx_provide_arm : rx_provide_recheck;
+    pc_driver = rx_provide_recheck & !((drxf_tail - drxf_head + 4) mod 4 = 0) & !((hwrx_tail - hwrx_head + 4) mod 4 = CAP) : rx_provide;
+    pc_driver = rx_provide_recheck & (((drxf_tail - drxf_head + 4) mod 4 = 0) | ((hwrx_tail - hwrx_head + 4) mod 4 = CAP)) & booted : notified;
+    pc_driver = rx_provide_recheck & (((drxf_tail - drxf_head + 4) mod 4 = 0) | ((hwrx_tail - hwrx_head + 4) mod 4 = CAP)) & !booted : tx_provide;
+
+    -- Tx_provide (self-loop drain, matches tx_provide_one()).
+    pc_driver = tx_provide & !((dtxa_tail - dtxa_head + 4) mod 4 = 0) & !((hwtx_tail - hwtx_head + 4) mod 4 = CAP) : tx_provide;
+    pc_driver = tx_provide & (((dtxa_tail - dtxa_head + 4) mod 4 = 0) | ((hwtx_tail - hwtx_head + 4) mod 4 = CAP)) : tx_provide_arm;
+    -- Reprocess_tx_provide: arm (net_request_signal(active[drv_tx])), then recheck.
+    pc_driver = tx_provide_arm : tx_provide_recheck;
+    pc_driver = tx_provide_recheck & !((dtxa_tail - dtxa_head + 4) mod 4 = 0) & !((hwtx_tail - hwtx_head + 4) mod 4 = CAP) : tx_provide;
+    pc_driver = tx_provide_recheck & (((dtxa_tail - dtxa_head + 4) mod 4 = 0) | ((hwtx_tail - hwtx_head + 4) mod 4 = CAP)) & !in_irq : notified;
+    pc_driver = tx_provide_recheck & (((dtxa_tail - dtxa_head + 4) mod 4 = 0) | ((hwtx_tail - hwtx_head + 4) mod 4 = CAP)) & in_irq : rx_return_drain;
+
+    -- Notified: waits on tx2drv (dtxa_notif), rx2drv (drxf_notif), or the
+    -- shared completion IRQ (irq_notif, always triggers tx_return() first).
+    pc_driver = notified & dtxa_notif : tx_provide;
+    pc_driver = notified & !dtxa_notif & drxf_notif : rx_provide;
+    pc_driver = notified & !dtxa_notif & !drxf_notif & irq_notif : tx_return_drain;
+
+    -- tx_return(): CAP-bounded batch drain of hw_tx_used into free[drv_tx].
+    pc_driver = tx_return_drain & drv_i < CAP : tx_return_drain;
+    pc_driver = tx_return_drain & drv_i = CAP : hw_tx_done;
+    -- Hw_tx_done: notify-decision, both branches return to Tx_provide.
+    pc_driver = hw_tx_done : tx_provide;
+
+    -- rx_return(): CAP-bounded batch drain of hw_rx_used into active[drv_rx].
+    pc_driver = rx_return_drain & drv_i < CAP : rx_return_drain;
+    pc_driver = rx_return_drain & drv_i = CAP : hw_rx_done;
+    -- Hw_rx_done: notify-decision, both branches return to Notified.
+    pc_driver = hw_rx_done : notified;
+
+    TRUE : pc_driver;
+  esac;
+
+  next(drv_i) := case
+    turn = driver & pc_driver = notified & !dtxa_notif & !drxf_notif & irq_notif : 0;
+    turn = driver & pc_driver = tx_provide_recheck & (((dtxa_tail - dtxa_head + 4) mod 4 = 0) | ((hwtx_tail - hwtx_head + 4) mod 4 = CAP)) & in_irq : 0;
+    turn = driver & pc_driver = tx_return_drain & drv_i < CAP : drv_i + 1;
+    turn = driver & pc_driver = rx_return_drain & drv_i < CAP : drv_i + 1;
+    TRUE : drv_i;
+  esac;
+
+  next(booted) := case
+    turn = driver & pc_driver = rx_provide_recheck & (((drxf_tail - drxf_head + 4) mod 4 = 0) | ((hwrx_tail - hwrx_head + 4) mod 4 = CAP)) & !booted : TRUE;
+    TRUE : booted;
+  esac;
+
+  next(in_irq) := case
+    turn = driver & pc_driver = notified & !dtxa_notif & !drxf_notif & irq_notif : TRUE;
+    turn = driver & pc_driver = hw_rx_done : FALSE;
+    TRUE : in_irq;
+  esac;
+
+  next(drxf_head) := case
+    turn = driver & pc_driver = rx_provide & !((drxf_tail - drxf_head + 4) mod 4 = 0) & !((hwrx_tail - hwrx_head + 4) mod 4 = CAP) : (drxf_head + 1) mod 4;
+    TRUE : drxf_head;
+  esac;
+
+  next(hwrx_tail) := case
+    turn = driver & pc_driver = rx_provide & !((drxf_tail - drxf_head + 4) mod 4 = 0) & !((hwrx_tail - hwrx_head + 4) mod 4 = CAP) : (hwrx_tail + 1) mod 4;
+    TRUE : hwrx_tail;
+  esac;
+
+  next(drxf_flag) := case
+    turn = driver & pc_driver = rx_provide_arm : TRUE;
+    turn = driver & pc_driver = rx_provide_recheck & !((drxf_tail - drxf_head + 4) mod 4 = 0) & !((hwrx_tail - hwrx_head + 4) mod 4 = CAP) : FALSE;
+    TRUE : drxf_flag;
+  esac;
+
+  next(dtxa_head) := case
+    turn = driver & pc_driver = tx_provide & !((dtxa_tail - dtxa_head + 4) mod 4 = 0) & !((hwtx_tail - hwtx_head + 4) mod 4 = CAP) : (dtxa_head + 1) mod 4;
+    TRUE : dtxa_head;
+  esac;
+
+  next(hwtx_tail) := case
+    turn = driver & pc_driver = tx_provide & !((dtxa_tail - dtxa_head + 4) mod 4 = 0) & !((hwtx_tail - hwtx_head + 4) mod 4 = CAP) : (hwtx_tail + 1) mod 4;
+    TRUE : hwtx_tail;
+  esac;
+
+  next(dtxa_flag) := case
+    turn = driver & pc_driver = tx_provide_arm : TRUE;
+    turn = driver & pc_driver = tx_provide_recheck & !((dtxa_tail - dtxa_head + 4) mod 4 = 0) & !((hwtx_tail - hwtx_head + 4) mod 4 = CAP) : FALSE;
+    TRUE : dtxa_flag;
+  esac;
+
+  -- tx_return()'s per-iteration transfer: hw_tx_used -> free[drv_tx],
+  -- conditional on hw_tx_used being non-empty this iteration (matches
+  -- `if (!isEmpty(hw_tx_used)) { transfer(...); enqueued_tx = true; }`).
+  next(hwtxu_head) := case
+    turn = driver & pc_driver = tx_return_drain & drv_i < CAP & !((hwtxu_tail - hwtxu_head + 4) mod 4 = 0) : (hwtxu_head + 1) mod 4;
+    TRUE : hwtxu_head;
+  esac;
+
+  next(dtxf_tail) := case
+    turn = driver & pc_driver = tx_return_drain & drv_i < CAP & !((hwtxu_tail - hwtxu_head + 4) mod 4 = 0) : (dtxf_tail + 1) mod 4;
+    TRUE : dtxf_tail;
+  esac;
+
+  next(enqueued_tx) := case
+    turn = driver & pc_driver = notified & !dtxa_notif & !drxf_notif & irq_notif : FALSE;
+    turn = driver & pc_driver = tx_return_drain & drv_i < CAP & !((hwtxu_tail - hwtxu_head + 4) mod 4 = 0) : TRUE;
+    TRUE : enqueued_tx;
+  esac;
+
+  -- rx_return()'s per-iteration transfer: hw_rx_used -> active[drv_rx].
+  next(hwrxu_head) := case
+    turn = driver & pc_driver = rx_return_drain & drv_i < CAP & !((hwrxu_tail - hwrxu_head + 4) mod 4 = 0) : (hwrxu_head + 1) mod 4;
+    TRUE : hwrxu_head;
+  esac;
+
+  next(drxa_tail) := case
+    turn = driver & pc_driver = rx_return_drain & drv_i < CAP & !((hwrxu_tail - hwrxu_head + 4) mod 4 = 0) : (drxa_tail + 1) mod 4;
+    TRUE : drxa_tail;
+  esac;
+
+  next(enqueued_rx) := case
+    turn = driver & pc_driver = tx_provide_recheck & (((dtxa_tail - dtxa_head + 4) mod 4 = 0) | ((hwtx_tail - hwtx_head + 4) mod 4 = CAP)) & in_irq : FALSE;
+    turn = driver & pc_driver = rx_return_drain & drv_i < CAP & !((hwrxu_tail - hwrxu_head + 4) mod 4 = 0) : TRUE;
+    TRUE : enqueued_rx;
+  esac;
+
+  next(irq_notif) := case
+    turn = driver & pc_driver = notified & !dtxa_notif & !drxf_notif & irq_notif : FALSE;
+    turn = device & pc_device = tx_notify & !((hwtx_tail - hwtx_head + 4) mod 4 = 0) & !((hwtxu_tail - hwtxu_head + 4) mod 4 = CAP) & !irq_notif : TRUE;
+    turn = device & pc_device = rx_notify & !((hwrx_tail - hwrx_head + 4) mod 4 = 0) & !((hwrxu_tail - hwrxu_head + 4) mod 4 = CAP) & !irq_notif : TRUE;
+    TRUE : irq_notif;
+  esac;
+
+  next(drxa_flag) := case
+    turn = driver & pc_driver = hw_rx_done & enqueued_rx & drxa_flag & !drxa_notif : FALSE;
+    TRUE : drxa_flag;
+  esac;
+
+  next(drxa_notif) := case
+    turn = driver & pc_driver = hw_rx_done & enqueued_rx & drxa_flag & !drxa_notif : TRUE;
+    TRUE : drxa_notif;
+  esac;
+
+  next(drxf_notif) := case
+    turn = driver & pc_driver = notified & !dtxa_notif & drxf_notif : FALSE;
+    TRUE : drxf_notif;
+  esac;
+
+  -- ==========================================================================
+  -- Device (Uppaal Device) -- tx AND rx self-loops both included (see
+  -- header). Splitting "transfer" and "notify-check" into separate turns
+  -- (idle -> tx_notify/rx_notify -> idle) matches this file's own Driver/
+  -- Client/Tx_virt convention and this project's Spin translation, not a
+  -- literal reading of Uppaal's single-edge atomicity for this transition
+  -- (see header note on granularity).
+  -- ==========================================================================
+
+  next(pc_device) := case
+    turn != device : pc_device;
+    pc_device = idle & !((hwtx_tail - hwtx_head + 4) mod 4 = 0) & !((hwtxu_tail - hwtxu_head + 4) mod 4 = CAP) : tx_notify;
+    pc_device = idle & ((hwtx_tail - hwtx_head + 4) mod 4 = 0) & !((hwrx_tail - hwrx_head + 4) mod 4 = 0) & !((hwrxu_tail - hwrxu_head + 4) mod 4 = CAP) : rx_notify;
+    pc_device = tx_notify : idle;
+    pc_device = rx_notify : idle;
+    TRUE : pc_device;
+  esac;
+
+  next(hwtx_head) := case
+    turn = device & pc_device = idle & !((hwtx_tail - hwtx_head + 4) mod 4 = 0) & !((hwtxu_tail - hwtxu_head + 4) mod 4 = CAP) : (hwtx_head + 1) mod 4;
+    TRUE : hwtx_head;
+  esac;
+
+  next(hwtxu_tail) := case
+    turn = device & pc_device = idle & !((hwtx_tail - hwtx_head + 4) mod 4 = 0) & !((hwtxu_tail - hwtxu_head + 4) mod 4 = CAP) : (hwtxu_tail + 1) mod 4;
+    TRUE : hwtxu_tail;
+  esac;
+
+  next(hwrx_head) := case
+    turn = device & pc_device = idle & ((hwtx_tail - hwtx_head + 4) mod 4 = 0) & !((hwrx_tail - hwrx_head + 4) mod 4 = 0) & !((hwrxu_tail - hwrxu_head + 4) mod 4 = CAP) : (hwrx_head + 1) mod 4;
+    TRUE : hwrx_head;
+  esac;
+
+  next(hwrxu_tail) := case
+    turn = device & pc_device = idle & ((hwtx_tail - hwtx_head + 4) mod 4 = 0) & !((hwrx_tail - hwrx_head + 4) mod 4 = 0) & !((hwrxu_tail - hwrxu_head + 4) mod 4 = CAP) : (hwrxu_tail + 1) mod 4;
+    TRUE : hwrxu_tail;
+  esac;
+
+-- Deadlock-freedom, matching Uppaal/Spin's "A[] not deadlock".
+SPEC AG !deadlock_state
+
+-- Sanity check (not itself the property of interest): total tx-path
+-- buffers stay conserved at CAP across every reachable state, ruling out a
+-- vacuously deadlock-free model where buffers silently leak or duplicate.
+-- Includes hw_tx/hw_tx_used (a buffer in flight through the modelled
+-- hardware is still a real buffer) -- omitting them was a real gap found
+-- and fixed in the Uppaal model this session; this NuSMV translation is
+-- built with them from the start.
+INVARSPEC ((ca_tail - ca_head + 4) mod 4) +
+  ((cf_tail - cf_head + 4) mod 4) +
+  ((dtxa_tail - dtxa_head + 4) mod 4) +
+  ((dtxf_tail - dtxf_head + 4) mod 4) +
+  ((hwtx_tail - hwtx_head + 4) mod 4) +
+  ((hwtxu_tail - hwtxu_head + 4) mod 4) = CAP

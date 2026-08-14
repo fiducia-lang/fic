@@ -73,47 +73,55 @@ already accepted for the rx-path 2-client case):
 | Time | 167 s | 71-72 s |
 | Errors | 0 | 0 |
 
-## One-client cut-down: cross-tool comparison with NuSMV/TLA+
+**Neither of the runs above recorded a hash factor** -- both predate the
+`-w`/HF≥100 requirement this project settled on after the `MODEL_DRIVER`
+investigation (see `../spin/README.md`). Rerun with corrected settings to
+check:
 
-Following up on the SPIN/Uppaal tool-comparison research (see the parent
-README), the same protocol was also translated into NuSMV and TLA+/PlusCal
-(`../nusmv/`, `../tla/`) -- but scoped to a single client, matching the
-already-verified Uppaal baseline (`N=1`), not this file's two clients.
-That left an awkward comparison: the natural single-client SPIN reference
-(`../spin/echo_server.pml`'s `MODEL_VIRT_TX`) is an *independently written*
-model that predates the Uppaal cross-check entirely, so its state count
-isn't really measuring "the same design" the way the NuSMV/TLA+ models are
-against each other.
+| Run | Flags | States stored | Hash factor | Errors | Time |
+|---|---|---|---|---|---|
+| Original (table above) | `-DBITSTATE` (default `-w27`) | 80,110,733 | not recorded (~1.9 extrapolated) | 0 | 167 s |
+| Corrected | `-DBITSTATE -DSAFETY -w35 -k3` | 1.7459749e+10 (~17.46 billion) | **1.97** | 0 | ~11,500 s (~3.2 h) |
 
-[`echo_server_tx_single.pml`](echo_server_tx_single.pml) fixes that: this
-file's own `CLIENT0`/`VIRT_TX`/`ETH` design (the one actually derived from
-Uppaal's `Tx_virt`), with `CLIENT1` and its wiring removed and the shared
-driver-side pool's capacity dropped from `2*QUEUE_CAPACITY` back to
-`QUEUE_CAPACITY`. A same-ground-truth reference, not a new model.
+HF is nowhere near the ≥100 threshold needed to trust either count, and
+the true state count is almost certainly far higher than even the
+corrected 17.46 billion (mirrors `MODEL_DRIVER`'s `-w27`→`-w35` jump, which
+went from a reported ~74.5M states, HF≈1.8, to a truer picture of ~13.85
+billion once corrected). Reaching HF≥100 here would need roughly 50x more
+hash-table memory than `-w35`'s 4GB (~`-w41`, ~256GB) -- **not pursued for
+now**, same call as `MODEL_DRIVER`. Treat both rows as inconclusive lower
+bounds, not verified state counts; `errors: 0` at this HF is not a
+reliable deadlock-freedom proof either way.
+
+## One-client cut-down: `echo_server_tx_single.pml`
+
+[`echo_server_tx_single.pml`](echo_server_tx_single.pml) is a
+same-ground-truth single-client reference for this file's design: its own
+`Client`/`Tx_virt`/`Driver`/`Device` (translated directly from Uppaal's
+own templates one-for-one -- see the file's own header), not the
+independently-written `../spin/echo_server.pml`'s `MODEL_VIRT_TX`.
+NuSMV and TLA+ have their own independent translations of the same Uppaal
+model (`../nusmv/`, `../tla/`) -- each stands on its own, see their
+respective READMEs; this project no longer cross-checks raw state counts
+between tools (confirmed repeatedly elsewhere: they're not comparable,
+different tools count differently for the same design).
 
 ```sh
 spin -a echo_server_tx_single.pml && gcc -O2 -o pan pan.c && ./pan -m10000000
 ```
 
-| Tool | Distinct/reachable states | Notes |
-|---|---|---|
-| SPIN (this file's design, 1 client) | 12,958,514 | explicit-state, exact, 7.94s |
-| NuSMV (`../nusmv/`) | 10,782,500 | BDD-symbolic reachable-state count -- same counting target as explicit-state, different algorithm |
-| TLC / TLA+ (`../tla/`) | 3,091,514 | explicit-state, exact |
-
-SPIN and NuSMV land within ~17% of each other -- two independent
-tools/algorithms converging on close to the same answer for the same
-design. TLC sits at roughly a quarter of both; the cause hasn't been
-pinned down (checked and ruled out: the `Client`/`VirtTx` disjunctions are
-correctly pc-gated -- i.e., NOT an ordering/sequencing bug -- and the
-`ArmSet`/`ArmRecheck`-style race-window steps are properly split across
-separate atomic steps, matching Uppaal/Spin's design). Also worth noting:
-this file's own 1-client count (12,958,514) is itself higher than the
-independently-written `MODEL_VIRT_TX`'s 9,289,340 for nominally the same
-scope -- consistent with `investigate.md`'s finding that small
-representational choices (explicit-modulo queues, an extra capacity
-parameter threaded through macros) shift state counts on their own,
-independent of client count or tool.
+**Status: Spin verification abandoned.** After the rebuild that added a
+real `Driver`/`Device` split and fixed a missing `Tx_return` capacity
+guard (see the file's own header), exact search was killed manually after
+climbing to 9GB resident with the whole machine down to ~105MB free RAM
+and swap at 9.6/10.24GB used — a real risk of exhausting swap. Rather than
+retry under a memory-bounded flag (`-DCOLLAPSE`, bitstate, an explicit
+hash-table cap), the decision was to drop Spin verification of this design
+entirely and rely on the NuSMV/TLA+ translations of the same Uppaal model
+instead (`../nusmv/`, `../tla/` — both verified clean). The two-client file
+([`echo_server_tx_multi.pml`](echo_server_tx_multi.pml)) was never rebuilt
+to match this design either, for the same reason — it still reflects the
+earlier merged-`ETH` abstraction and is not being updated further.
 
 ## Consistency with the Uppaal model
 

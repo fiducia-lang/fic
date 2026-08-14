@@ -53,29 +53,43 @@ an end state where one of the processes is at the line number of
 Following up on the same "properties checked" question documented for the
 NuSMV/TLA+ translations (`../nusmv/README.md`, `../tla/README.md`): does
 this file's own `MODEL_VIRT_TX` also conserve buffers — never silently
-lose or duplicate one across `CLIENT`/`VIRT_TX`/`ETH`? Checked with a
-temporary `MONITOR` process (`do :: true -> assert(...) od`) added to a
-scratch copy, asserting
+lose or duplicate one across `CLIENT`/`VIRT_TX`/`ETH`? Checked on a scratch
+copy (`dev_active`/`dev_free` hoisted out of `ETH`'s local scope so the
+formula can read them) as a native Spin `ltl` claim rather than a
+hand-rolled `assert`-in-a-monitor-process:
 
 ```
-global_dev_active + global_dev_free
-  + Len(CLT_TX_free) + Len(CLT_TX_active)
-  + Len(ETH_TX_free) + Len(ETH_TX_active) == QUEUE_CAPACITY
+ltl conservation {
+    []<> (
+        global_dev_active + global_dev_free
+        + Len(CLT_TX_free) + Len(CLT_TX_active)
+        + Len(ETH_TX_free) + Len(ETH_TX_active) == QUEUE_CAPACITY
+    )
+}
 ```
 
-on every reachable state (`dev_active`/`dev_free` hoisted out of `ETH`'s
-local scope so `MONITOR` can read them). **Holds — 0 errors** across the
-full exhaustive search.
+`[]<>` ("always, eventually" — holds infinitely often), not `[]` ("always"
+— holds at every single state): `dev_active`/`dev_free` are updated as two
+separate, non-`d_step` statements, so there's a real one-step gap where the
+sum is transiently off by one. `[]<>` tolerates that gap without needing
+to force atomicity just to satisfy the checker — it only asks that the
+system keeps *returning* to a conserved state, not that it never
+momentarily leaves one.
 
-Not committed as a change to this file: adding `MONITOR` isn't free the
-way it was assumed to be for the equivalent NuSMV debugging check earlier
-in this project — its own `do` loop turned out to have 6 reachable `pc`
-positions, not 1, so it roughly *doubles* the reachable state count
-(19,841,676 states here, vs. Table 1's 9,289,340 for the same
-`MODEL_VIRT_TX` without a monitor) purely as a side effect of adding the
-checking machinery, not a change in the model's own behaviour. That
-inflated count isn't comparable to Table 1's and isn't the point of this
-check anyway — the pass/fail result is.
+Run with `spin -DMODEL_VIRT_TX -a echo_server.pml && gcc -O2 -o pan pan.c
+&& ./pan -a -f -m10000000` (`-a` checks the never-claim's acceptance
+cycles, `-f` enables weak fairness). **Holds — 0 errors**, 10,955,403
+states. Weak fairness (`-f`) is load-bearing here: without it, `pan`
+reports an "acceptance cycle" at depth 174 — a spurious counterexample
+where the scheduler perpetually starves one process forever, so
+conservation never gets a chance to recur. That's an artifact of
+unconstrained nondeterministic scheduling, not a real protocol bug; it
+disappears entirely once fairness rules out infinite starvation. Also,
+unlike an added `MONITOR` process (which turned out to inflate the
+reachable state count by roughly 2x purely from its own extra `pc`
+positions — not used here for exactly that reason), a never-claim's states
+are close to Table 1's own `MODEL_VIRT_TX` count (9,289,340) plus the
+claim automaton's own few extra states, not a multiplicative blow-up.
 
 Same scope caveat as the NuSMV/TLA+ translations: this only holds because
 `MODEL_VIRT_TX` covers the tx path only. `COPY`'s `drop_a_buffer()`

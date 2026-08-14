@@ -175,17 +175,57 @@ introduced by merging.
 | `MODEL_DRIVER` | `-DBITSTATE` | 74,462,202 | 74,462,202 | pass (both) | matched this run ✓ |
 | `MODEL_DRIVER` | `-DBITSTATE -DSAFETY` (aggressive POR) | — | 74,479,752 | pass, 0 errors | within noise band (see below) |
 
+**Caveat, then the actual corrected result**: both rows above were
+compiled with `pan`'s *default* `-w27` (134,217,728-bit table), and
+neither run's hash factor was captured. At ~74.5M states that default
+extrapolates to HF ≈ 1.8 — deep in unreliable territory per this
+project's own `-DBITSTATE` policy (`.claude/skills/spin-verify/SKILL.md`,
+HF ≥ 100 required to trust a result). Reran corrected
+(`-DBITSTATE -DNOREDUCE -DSAFETY -w35`, `-w35` = 34,359,738,368 bits, ~256x
+`-w27`'s table): **HF = 2.48006** — barely improved, still nowhere near
+reliable. Working back from the reported hash factor, and independently
+from the reported rate × elapsed time (`1,686,798.4 states/s × 8,210 s`) —
+both cross-checks agree closely — the true reachable state count is
+approximately **13.85 billion**, not the 74,462,202 both rows above
+report. That's roughly a **186x undercount** from hash collisions at the
+original default `-w27`.
+
+**Conclusion: the original `MODEL_DRIVER` `-DBITSTATE` experiment (both
+rows above) is unsound.** "pass, 0 errors" was never meaningful evidence of
+deadlock-freedom for this configuration — with a true state space in the
+tens of billions and a hash table millions of times too small, the
+overwhelming majority of the state space was silently never distinguished
+from already-visited states. Not specific to this project's merge either:
+sDDF's own upstream instructions (`examples/echo_server/models/README.md`
+in the sDDF source) say exactly "needs to be compiled with `gcc -DBITSTATE`
+and run also with a depth limit of 100000000" — no `-w` flag — so the same
+unreliable-by-construction result has stood as this model's
+deadlock-freedom evidence since before this project's merge existed.
+
+**Getting a reliable (HF ≥ 100) result would need a hash table around 1.4
+trillion bits (~173 GB)** — far out of reach on this 48GB machine; a
+~250GB machine would clear that with real margin (HF ≈ 144).
+**Decision: not pursuing `MODEL_DRIVER` further.** No `-DHC`, multi-core,
+or symmetry-reduction attempt planned for this specific model — those
+would still need to contend with a genuinely ~13.85-billion-state space,
+not a hash-table-sizing mistake a smarter flag combination fixes. This
+thread is closed pending access to a large-memory machine, if that ever
+becomes worth pursuing.
+
 `-DBITSTATE` is a probabilistic hash-compaction technique, not an exact
-search — demonstrated earlier in this investigation that two separate
-fresh compile+run invocations of the *same unchanged* `driver/RxTx.pml`
-gave different totals (74,482,477 vs 74,462,202) purely from hash-collision
-nondeterminism across process invocations (same compiled binary rerun
-twice is fully deterministic; it's specifically fresh `spin`/`gcc`
-invocations that vary). So exact numeric equality between merged and
-original isn't a meaningful bar for this row the way it is in Table 1 —
-matching within that noise band (or, as this run happened to land, matching
-exactly) plus an identical pass/fail result and unreached-state shape is
-the right signal here.
+search — two separate fresh compile+run invocations of the *same
+unchanged* `driver/RxTx.pml` gave different totals (74,482,477 vs
+74,462,202) purely from hash-collision nondeterminism across process
+invocations. In hindsight, calling that a "noise band" understated the
+actual problem: both numbers were equally unreliable underestimates of a
+state space three orders of magnitude larger, not two acceptably-close
+approximations of the true count.
+
+**The `-DSAFETY` speedup comparison below predates this finding.** It
+compares two equally-unreliable `-w27`-default runs against each other, so
+the relative timing/memory delta may still hold as a same-hash-table-size
+comparison of the two flag combinations, but neither side should be read
+as characterizing `MODEL_DRIVER`'s actual verification cost.
 
 **Tried the aggressive-POR row above** (`-DSAFETY`, which disables Spin's
 non-progress/cycle checks and lets partial-order reduction skip the

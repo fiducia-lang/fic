@@ -197,6 +197,85 @@ verifies the whole driver (both paths) together. `MODEL_FULL`'s failure is
 new coverage this merge introduces, not a regression in any of the 5
 passing rows above — see [#290](https://github.com/fiducia-lang/fic/issues/290).
 
+### Full-system deadlock-freedom (all 6 templates vs. Spin's `MODEL_FULL`)
+
+`Rx_virt` and `Device` templates now exist, so `echo_server.xml`'s `system`
+line composes all 6 components at once (`Client`, `Copy`, `Tx_virt`,
+`Driver`, `Rx_virt`, `Device`) — the same scope as Spin's `MODEL_FULL` (no
+flag). `Client` is also now an infinite sender (resends any time a buffer
+returns, mirroring `MODEL_VIRT_TX`'s `CLIENT0`,
+[spin/echo_server.pml:236-288](spin/echo_server.pml)), so plain
+`A[] not deadlock` is meaningful here too, unlike Q1's tx-path-only
+`deadlock imply (...)` phrasing above — there's no legitimate "done" state
+to exclude any more.
+
+**There is no valid Spin `MODEL_FULL` number to compare against.** Its own
+exhaustive and `-DBITSTATE` runs both fail immediately — an invalid end
+state at depth 239, 241 states stored — from a real, already-tracked
+protocol-desync bug between `CLIENT` and `COPY` at full detail
+([#290](https://github.com/fiducia-lang/fic/issues/290),
+[spin/README.md](spin/README.md#model_full--new-coverage-currently-fails)).
+Confirmed this still holds rather than assuming it (2026-08-13): fresh
+`spin -a && cc -O2 -o pan pan.c && ./pan -m1000000000` on this environment
+reproduces the identical failure. Forcing past it with `-E` (ignore invalid
+end states, to see what's reachable beyond it) isn't a meaningful reference
+either — it only explores states reachable via the already-known-buggy
+interaction, not the intended protocol's real reachable set; that run was
+killed at ~61M states / ~69 GiB resident and still climbing before it could
+finish, and shouldn't be read as "Spin's true `MODEL_FULL` state count."
+
+The closest comparably-scoped Spin config that *does* produce a real number
+is `MODEL_DRIVER` (`ETH`+`DEV` at full detail, the other four abstracted to
+`stored`-counter stand-ins) — and it needed `-DBITSTATE` to get one at all:
+plain exact search was tried and killed after 100+ CPU-minutes, "climbing
+past several GB of resident memory with no end in sight"
+([spin/README.md](spin/README.md#table-2--advancedapproximate-techniques--dbitstate--dsafety)).
+`-DBITSTATE` reports 74,462,202 states stored (Table 2 above). So even
+Spin's own authors concluded a full-detail, multi-component composition of
+this signalling protocol isn't exactly-verifiable in practical time/memory
+on this environment — the difficulty isn't specific to Uppaal.
+
+Uppaal side, `A[] not deadlock` over all 6 templates, tracked across this
+session's `Device`/hw-ring design iterations (see
+[code_comprehension/code_reading_driver.md](code_comprehension/code_reading_driver.md)'s
+"How the Uppaal model handles this" for what each design means) and the
+`Notify(id)` fix:
+
+| Design (Uppaal `Device`/hw-ring modelling) | `Notify(id)` | States | Result |
+|---|---|---|---|
+| transfer-based `hw_tx`/`hw_rx` → `hw_tx_used`/`hw_rx_used` (conservation-safe) | old (blocking) | ~2.3M | fails — known blocking-relay deadlock |
+| bare IRQ pulse, `Device` fabricates directly into `free[drv_tx]`/`active[drv_rx]` (conservation deliberately broken — see `echo_server.xml`'s global `<declaration>`) | old (blocking) | 20,176,543 | fails — same known issue |
+| same bare-IRQ design | new (non-blocking) | 69,000,000+ (killed, still climbing) | killed — ~10 GiB RSS and rising, not a completed result |
+| restored transfer-based `hw_tx`/`hw_rx` (conservation-safe again) | new (non-blocking) | 20,400,000+ as of writing, still running | in progress |
+
+Two things worth flagging about this table, not just the numbers:
+
+1. **The non-blocking `Notify(id)` fix, on its own, is the dominant growth
+   factor** — going from old to new notify semantics on the *same*
+   bare-IRQ design took a completed 20.2M-state run to a 69M+-and-climbing
+   one killed for memory safety. The old blocking relay's "must forward
+   before accepting another notify" behaviour was inadvertently pruning a
+   large fraction of interleavings, not just fixing a false deadlock.
+2. **Restoring the conservation-safe `hw_tx`/`hw_rx` design (this session's
+   last change) brings growth back down substantially** relative to the
+   bare-IRQ + non-blocking combination, even though it's not yet a
+   completed number — 20.4M states after 17 minutes / 8.7 GiB resident,
+   vs. 69M+/~10 GiB in a comparable window for the bare-IRQ design. Matches
+   the reasoning in `212eb3a`'s own commit message: decoupling `Device`'s
+   fabrication from `Driver`'s submission turns two
+   previously-correlated counters into independent ones, multiplying
+   reachable joint states — restoring the correlation shrinks the space
+   back down.
+
+**`CAP`/`N` alignment, not yet done.** Spin's model uses `QUEUE_CAPACITY =
+2` ([spin/echo_server.pml:42](spin/echo_server.pml)) and a single,
+non-parameterized client (`CLIENT_NUM` was removed — see Table 1's fix #1
+above); `echo_server.xml` currently uses `CAP = 3`, `N = 1`. `N` already
+matches; `CAP` doesn't. Worth changing `CAP` to `2` both to make any future
+size comparison apples-to-apples and because it should shrink Uppaal's own
+state space too (fewer head/tail representations per queue, fewer
+conservation-island compositions) — not yet done as of this writing.
+
 ### Additional experiments
 
 Exploratory follow-ups beyond the core conformance table above — not

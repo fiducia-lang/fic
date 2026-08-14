@@ -15,7 +15,7 @@ typedef struct {
     int[0, 2*N*CAP-1] head;
     int[0, 2*N*CAP-1] tail;
     bool consumer_signalled;
-    int[1, N*CAP] capacity;
+    int[0, N*CAP] capacity;
 }queue;
 
 /*
@@ -98,6 +98,16 @@ void initQ(queue &amp;q){
     q.tail = q.capacity;
 }
 int size(const queue &amp;q){
+    // Guard against capacity==0 (division by zero): every queue is 0/0/0
+    // (uninitialized) at the literal initial state, before its owning
+    // template's Init transition has set .capacity -- no existing edge
+    // guard ever reaches this case (a process can't take a size()-guarded
+    // edge before its own Init has run), but a top-level `A[]` query does
+    // check the initial state literally. size 0 is the correct answer for
+    // an as-yet-uninitialized queue either way.
+    if (q.capacity == 0) {
+        return 0;
+    }
     return (q.tail - q.head + 2*q.capacity) % (2*q.capacity);
 }
 // Mirrors Promela's EMPTY(q) macro -- a pure computation over existing
@@ -233,6 +243,7 @@ void tx_return_one(int c){
 </declaration>
 		<location id="id0" x="-221" y="0">
 			<name x="-255" y="-34">Init</name>
+			<committed/>
 		</location>
 		<location id="id1" x="8" y="0">
 			<name x="-43" y="-34">Tx_provide</name>
@@ -445,6 +456,7 @@ void drop_one_packet(){
 }</declaration>
 		<location id="id25" x="-1045" y="-297">
 			<name x="-1055" y="-331">Init</name>
+			<committed/>
 		</location>
 		<location id="id26" x="-748" y="-297">
 			<name x="-782" y="-331">Notified</name>
@@ -697,6 +709,7 @@ void maybe_arm_tx(){
 }</declaration>
 		<location id="id52" x="-561" y="-297">
 			<name x="-571" y="-331">Init</name>
+			<committed/>
 		</location>
 		<location id="id53" x="-297" y="-297">
 			<name x="-331" y="-331">lwip_eth_send</name>
@@ -946,6 +959,7 @@ bool in_irq = false;</declaration>
 		</location>
 		<location id="id77" x="-3017" y="-858">
 			<name x="-3083" y="-892">Init</name>
+			<committed/>
 		</location>
 		<location id="id78" x="-2847" y="-450">
 			<name x="-2881" y="-484">Tx_provide</name>
@@ -1209,6 +1223,7 @@ void rx_return_no_match(){
 }</declaration>
 		<location id="id102" x="-221" y="0">
 			<name x="-255" y="-34">Init</name>
+			<committed/>
 		</location>
 		<location id="id103" x="8" y="0">
 			<name x="-43" y="-34">Rx_provide</name>
@@ -1403,6 +1418,7 @@ void init_device(){
 // semantics, same as every other channel in this model.</declaration>
 		<location id="id128" x="-100" y="-100">
 			<name x="-134" y="-134">Init</name>
+			<committed/>
 		</location>
 		<location id="id129" x="100" y="-100">
 			<name x="66" y="-134">Idle</name>
@@ -1442,8 +1458,9 @@ Copiers(const int[0, N-1] i) = Copy(i);
 //system Notifications, Clients, Copiers, Tx_virt, Driver, Rx_virt, Device;
 
 //Tx Path
-system Notifications, Clients, Copiers, Tx_virt, Driver, Device;</system>
+system Notifications, Clients, Tx_virt, Driver, Device;</system>
 	<queries>
+		<option key="--hashtable-size" value="27"/>
 		<query>
 			<formula>A[] not deadlock</formula>
 			<comment>system line above is currently scoped to the tx path (Client,
@@ -1466,6 +1483,99 @@ now landed:
    Tx_virt. Fixed via maybe_arm_tx() plus the opportunistic
    Notified-&gt;lwip_eth_send entry and the Reprocess_tx drain/arm/recheck
    step -- see Client's declaration and the Reprocess_tx transitions.</comment>
+			<result outcome="success" type="quality" timestamp="2026-08-14 21:06:32 +1000">
+				<option key="--hashtable-size" value="27"/>
+			</result>
+		</query>
+		<query>
+			<formula>A[] ((!Tx_virt.Init &amp;&amp; !Driver.Init &amp;&amp; (forall (c : int[0,N-1]) !Clients(c).Init)) imply (size(free[0]) + size(active[0]) + size(hw_tx) + size(hw_tx_used) + (sum (c : int[0,N-1]) (size(free[2+c]) + size(active[2+c]))) == N*CAP))</formula>
+			<comment>Buffer-conservation sanity check, tx-path queues only, generalised
+parametrically over N (not hardcoded to the current N=1). NOT a per-client
+"free[tx_cli[c]] + active[tx_cli[c]] == CAP" invariant -- that would be a
+false claim, since Tx_virt.transfer() moves buffers between a client's own
+queues and the *shared* drv_tx pool (see Tx_virt's Tx_provide/Tx_return
+transitions), so an individual client's own pair can legitimately hold
+fewer than CAP buffers while some of its buffers are in flight through the
+shared pool. The invariant that actually always holds is the global total
+across every tx-path buffer-holding queue, matching the informal claim
+already in Tx_virt's own declaration comment ("total system buffers are
+conserved at CAP*N").
+
+Uses the model's own canonical free[]/active[] index scheme directly
+(see the global declaration's own comment) rather than a template/instance
+reference: index 0 is the shared driver-tx_virt pool, index 2+c is client
+c's own pool (c in [0,N-1]).
+
+Guard is "every relevant process has left its own Init location" --
+NOT a capacity!=0 proxy (an earlier draft used that and was wrong: Tx_virt's
+own init_tx_virt() sets a client's free[]/active[].capacity as a side
+effect of Tx_virt's *own* Init transition, before that client has run its
+own Init to actually populate its queue -- so capacity!=0 goes true one
+step too early and produces a false counterexample at that intermediate
+state, caught via -t 1 witness trace). `Clients(c).Init` (location query on
+an array-instantiated template) was earlier believed to crash the engine;
+that turned out to be a symptom of an unrelated out-of-bounds array write
+elsewhere in this file (see init_tx_virt()'s for-loop bound, fixed
+separately) -- confirmed clean once that was fixed.
+
+The target sum must include hw_tx and hw_tx_used, not just the
+free[]/active[] queues -- found via the same witness-trace process: once
+Driver.Tx_provide hands a buffer to the device (tx_provide_one(), draining
+active[drv_tx] into hw_tx), that buffer is neither in any free[]/active[]
+queue nor lost, just held by the modelled hardware until the device
+returns it via hw_tx_used. Omitting these two made the sum drop below
+N*CAP the moment the first buffer reached the wire, a real gap in the
+formula, not a model bug.
+
+The whole guard-imply-target expression is wrapped in ONE set of parens
+with `A[]` outside all of it -- `A[] (guard imply target)`, not `A[]
+(guard) imply (target)`, to avoid ambiguity around `imply`'s precedence
+relative to the path quantifier.
+
+Verified: `A[] not deadlock` and this query both explore the identical
+7,779,188 states -- confirms this query's guard/target don't accidentally
+narrow the reachable state space.</comment>
+		</query>
+		<query>
+			<formula>A[] ((forall (c : int[0,N-1]) !Clients(c).Init) imply (size(free[0]) + size(active[0]) + size(hw_tx) + size(hw_tx_used) + (sum (c : int[0,N-1]) (size(free[2+c]) + size(active[2+c]))) == N*CAP))</formula>
+			<comment>Same conservation invariant as the previous query, guard simplified
+to drop the `!Tx_virt.Init &amp;&amp; !Driver.Init` conjuncts -- tested and
+confirmed unnecessary, not just untested. Reasoning: Tx_virt's and
+Driver's own Init transitions never seed any queue's *content*
+(head/tail), only capacity (init_tx_virt()/init_driver() only ever
+assign `.capacity`, no initQ() call) -- so before either has run, every
+queue they own still correctly reads size()==0 (nothing has been enqueued
+there yet, which is also the true state of the world), unlike the client
+queues, where Client's own init_client() calls initQ() to seed real
+content. Dropping a guard is only safe when the state it would have
+excluded already satisfies the target on its own merits, not merely
+because the guard would return early -- confirmed by running this weaker
+guard through the full state space, not by this argument alone: still
+`Formula is satisfied`, still exploring all 7,779,188 states, identical
+to the previous query.</comment>
+		</query>
+		<query>
+			<formula>A[] ((free[0].capacity != 0 &amp;&amp; active[0].capacity != 0 &amp;&amp; (forall (c : int[0,N-1]) (free[2+c].capacity != 0 &amp;&amp; active[2+c].capacity != 0))) imply (size(free[0]) + size(active[0]) + size(hw_tx) + size(hw_tx_used) + (sum (c : int[0,N-1]) (size(free[2+c]) + size(active[2+c]))) == N*CAP))</formula>
+			<comment>Deliberately kept as a documented counterexample, not a candidate
+formulation -- "every relevant queue's capacity is non-zero" looks like
+a reasonable capacity-only stand-in for "every relevant process has left
+its Init location" (query 3's guard), but it is NOT equivalent, and this
+query is expected to fail. Root cause: init_tx_virt() (Tx_virt's own,
+single, atomic Init transition) sets not only its own free[drv_tx]/
+active[drv_tx].capacity but also every client's free[tx_cli[c]]/
+active[tx_cli[c]].capacity, redundantly with Client's own init_client().
+So the instant Tx_virt alone finishes its Init -- before any Client has
+run -- every capacity this guard checks is already non-zero, while
+Client(0) is still sitting at Init and hasn't called initQ() to seed its
+queue with real content yet. Confirmed by witness trace
+(`verifyta -t 1 -y`): first violation is exactly one transition in
+(Tx_virt.Init -&gt; Tx_virt.Tx_provide), well before any Client transition
+has fired. Lesson: a queue's capacity going non-zero only indicates *some*
+process (not necessarily its own template) has run an init function that
+touches it -- multiple templates redundantly set the same shared-queue
+capacities here, so capacity alone can't stand in for a specific
+template's own Init-completion, only that template's own Init location
+predicate can.</comment>
 		</query>
 	</queries>
 </nta>

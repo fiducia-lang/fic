@@ -221,71 +221,76 @@ IRQ branch was eventually brought into scope.
 
 ## How the UPPAAL model handles this
 
+*(Corrected 2026-08-17 — this section previously described an earlier,
+abandoned design iteration that no longer matches `echo_server.xml`. See
+the "Design history" note at the end of this section.)*
+
 The IRQ branch is no longer deferred, via a new, minimal `Device` template
 — but the virtio ring's actual *contents* are deliberately not modelled at
 all, on the reasoning that nothing outside `Driver`+`Device` ever observes
 them and the entire virtio queue mechanism is already out of scope (see
-"What's abstracted away" below). Concretely: there's no `hw_tx`/`hw_rx`
-(submitted-to-device) queue. Only `hw_tx_used`/`hw_rx_used`
-(completed-by-device, named after virtio's own used-ring vocabulary) exist,
-global, touched by both `Driver` and `Device`. `Device` has no
-control-flow beyond two independent self-loops — `!isFull(hw_tx_used)` →
-`enqueue(hw_tx_used)`, and the RX mirror — each paired with a
+"What's abstracted away" below). Concretely: **two** global transit-queue
+pairs exist, touched by both `Driver` and `Device` — `hw_tx`/`hw_rx`
+(submitted-to-device, awaiting completion) and `hw_tx_used`/`hw_rx_used`
+(completed-by-device, named after virtio's own used-ring vocabulary,
+awaiting `Driver`'s IRQ handler to drain). `Driver`'s `tx_provide_one()`/
+`rx_provide_one()` submit by *transferring* a buffer out of the sDDF-facing
+queue into `hw_tx`/`hw_rx` (`transfer(active[drv_tx], hw_tx)`,
+`transfer(free[drv_rx], hw_rx)`) — nothing is fabricated, every buffer the
+device can complete was actually handed to it. `Device` has no
+control-flow beyond two independent self-loops on its single `Idle`
+location — `!isEmpty(hw_tx) && !isFull(hw_tx_used)` →
+`transfer(hw_tx, hw_tx_used)`, and the RX mirror — each paired with a
 `notify_ch[irq_drv]!` on a single new, deliberately **unpaired** channel id
 (no backing queue-pair index, no reverse direction, since IRQ acks are
-already out-of-protocol-scope per this file). Fabricating a completion
-directly, rather than transferring one out of a real "submitted" queue,
-means `Device` doesn't need to know or care whether `Driver` actually
-submitted anything — matching the position that hardware-side fidelity
-isn't what this model checks. It also gives "the IRQ fires but this
-particular direction had nothing new" for free: the two self-loops are
-independent, so either can fire (raising the *same* shared IRQ) while the
-other stays idle, and `Driver`'s `tx_return()`/`rx_return()` (below)
-already tolerate finding their `_used` queue empty. No
+already out-of-protocol-scope per this file). It also gives "the IRQ fires
+but this particular direction had nothing new" for free: the two
+self-loops are independent, so either can fire (raising the *same* shared
+IRQ) while the other stays idle, and `Driver`'s `tx_return()`/`rx_return()`
+(below) already tolerate finding their `_used` queue empty. No
 `net_require_signal`/`net_cancel_signal` arming is modelled on `Device`'s
 side either: real hardware interrupts aren't software-armed at this layer,
 they fire on every completion, and the shared `Notify(id)` relay's own
 idempotent-pending semantics already make redundant signalling harmless —
 the same treatment as every other channel in this model.
 
-**Trade-off, stated plainly**: this breaks the "total buffers conserved at
+**Conservation holds, by construction**: every buffer moves
+`free/active[drv_tx|drv_rx]` → `hw_tx`/`hw_rx` → `hw_tx_used`/`hw_rx_used`
+→ back to `free/active[drv_tx|drv_rx]`, always via `transfer()`, never
+`enqueue()`-from-nothing — so the existing "total buffers conserved at
 `CAP*N`" invariant `Tx_virt`'s/`Rx_virt`'s `select c` no-overflow argument
-was built on (`code_reading_virt_tx.md`) — `Device` can now hand out more
-completions than `Driver` ever submitted, since submission
-(`tx_provide_one()`/`rx_provide_one()`, below) and fabrication are fully
-decoupled. Accepted deliberately, not an oversight: this model checks the
-sDDF *signalling* protocol — does the IRQ arrive, does `handle_irq()`'s
-call sequence run in the right order, does a round trip eventually
-complete — not virtio ring fidelity, which was never in scope to begin
-with. Worth re-examining if a future query specifically needs the
-no-overflow guarantee to hold in a scenario this decoupling can actually
-reach.
+depends on (`code_reading_virt_tx.md`) still holds with `Driver`+`Device`
+in scope. This is exactly what `uppaal/README.md`'s buffer-conservation
+query checks (summing in `hw_tx`/`hw_tx_used` alongside every `free[]`/
+`active[]` queue) and it passes.
 
-`Driver` gained `tx_return()`/`rx_return()` functions matching the real
-names, each draining its `_used` queue **fully per call** (a bounded
-`for`-loop, not a single-token step) — fixing, for this path, the
-previously-flagged per-token vs. batch-per-call notify-granularity gap
-between this model and the real driver, and naturally tolerating an empty
-`_used` queue (the `if (!isEmpty(...))` inside the loop just does nothing).
-`tx_provide_one()`/`rx_provide_one()` are now pure `dequeue()` calls with
-no destination — "submit to hardware" is modelled as consumption of the
-sDDF-facing queue, nothing tracks where it conceptually went.
-`handle_irq()`'s exact sequence is reproduced by threading a one-shot
-`in_irq` flag through the *existing* `Tx_provide`/`Reprocess_tx_provide`
-locations (the same pattern already used for the boot-time `booted` flag):
-entering via `ch_notify[irq_drv]?` runs `tx_return()` and sets `in_irq`,
-which redirects `Reprocess_tx_provide`'s exit through `Hw_rx_done`
-(running `rx_return()`) before returning to `Notified`, instead of the
-ordinary `ch_notify[tx2drv]?`-triggered path's direct exit. `Rx_provide`
-keeps its only real trigger, `ch_notify[rx2drv]?` — matching
-`rx_provide()` never being called from `handle_irq()`.
+`Driver`'s `tx_return()`/`rx_return()` functions match the real names,
+each draining its `_used` queue **fully per call** (a bounded `for`-loop,
+not a single-token step) — matching the real driver's per-call batch drain
+of the virtio used ring, and naturally tolerating an empty `_used` queue
+(the `if (!isEmpty(...))` inside the loop just does nothing).
+`handle_irq()`'s exact sequence (`tx_return(); tx_provide(); rx_return();`)
+is reproduced by threading a one-shot `in_irq` flag through the *existing*
+`Tx_provide`/`Reprocess_tx_provide` locations (the same pattern already
+used for the boot-time `booted` flag): entering via `ch_notify[irq_drv]?`
+runs `tx_return()` and sets `in_irq`, which redirects
+`Reprocess_tx_provide`'s exit through `Hw_rx_done` (running `rx_return()`)
+before returning to `Notified`, instead of the ordinary
+`ch_notify[tx2drv]?`-triggered path's direct exit. `Rx_provide` keeps its
+only real trigger, `ch_notify[rx2drv]?` — matching `rx_provide()` never
+being called from `handle_irq()`.
 
-Verified: `verifyta`'s counterexample for the existing `A[] not deadlock`
-query still shows the same already-known `Notify(id)` blocking-relay
-signature (via `Notify(drv2tx)`/`Notify(tx2drv)` simultaneously stuck
-mid-handoff) — a substantially larger state space (dropping the
-`hw_tx`/`hw_rx` capacity guards removed a source of backpressure, so
-`Driver`/`Device` interleave more freely), not a new bug class.
+**Design history**: an earlier draft tried a simpler design — no `hw_tx`/
+`hw_rx` submitted-side queue at all, `Device` fabricating a completion
+onto `hw_tx_used`/`hw_rx_used` directly and unconditionally, fully
+decoupled from whether `Driver` had actually submitted anything. That
+broke the conservation invariant above (`Device` could hand out more
+completions than were ever submitted) and, once fixed, was found to have
+substantially *increased* the reachable state space (dropping `hw_tx`/
+`hw_rx`'s capacity guard removed a source of backpressure, so `Driver`/
+`Device` interleaved more freely) — a worse outcome on every axis, not a
+useful simplification. Reverted back to the transfer-based design
+described above, which is what's actually in `echo_server.xml` now.
 
 ## What's abstracted away (and why each one is safe to drop for a signalling-protocol model)
 

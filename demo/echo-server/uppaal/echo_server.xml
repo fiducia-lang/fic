@@ -1157,6 +1157,16 @@ void init_rx_virt(){
     initQ(free[drv_rx]);
 }
 
+// Unlike Tx_virt's Init (which goes to Tx_provide, since virt_tx.c's
+// init() really does end with a tx_provide() call), virt_rx.c's init()
+// never calls rx_provide() -- it ends with its own one-shot, unconditional
+// check instead (virt_rx.c:201-204): is the driver already armed on
+// free[drv_rx]? If so, tell it now that initQ() just seeded real content.
+// So Init's transition goes straight to Maybe_notify_drv with notify_drv
+// forced true, making that location's existing
+// `notify_drv &amp;&amp; net_require_signal(free[drv_rx])` guard reduce to exactly
+// virt_rx.c's own check.
+
 // rx_provide() (virt_rx.c:130-176): a deterministic sweep over every
 // client, not a select -- real code's `for (int client = 0; ...)` fully
 // drains each client's free ring in turn before the one combined notify
@@ -1332,10 +1342,9 @@ notify_drv := false</label>
 		</transition>
 		<transition id="id120">
 			<source ref="id102"/>
-			<target ref="id103"/>
-			<label kind="assignment" x="-178" y="-17">cid := 0,
-notify_drv := false,
-init_rx_virt()</label>
+			<target ref="id105"/>
+			<label kind="assignment" x="-178" y="-17">init_rx_virt(),
+notify_drv := true</label>
 		</transition>
 		<transition id="id121">
 			<source ref="id103"/>

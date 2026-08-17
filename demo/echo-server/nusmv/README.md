@@ -134,9 +134,19 @@ whole protocol never loses a buffer anywhere.
 
 ## Results
 
-*(Filled in once the current run of `NuSMV echo_server_tx.smv` — the
-corrected `Driver`/`Device`-split design with the `Tx_return` capacity
-guard — finishes.)*
+**Abandoned, not completed.** The corrected (`Driver`/`Device`-split,
+`Tx_return`-capacity-guard-fixed) design was run for ~5.4 hours of CPU
+time and grew to ~15 GB resident with no intermediate progress reported
+(NuSMV's BDD-based reachability doesn't print anything until it finishes)
+— killed when system free RAM dropped below 500 MB, the same
+memory-safety threshold applied to the abandoned Spin tx-path
+verification (see `../spin-updated/README.md`). Not retried; this
+model's `N=1` state space appears to need substantially more resources
+than either Spin or TLA+/TLC needed for the equivalent design (TLA+
+finished the same check in 3m48s — see `../tla/README.md`), for reasons
+not investigated further (possibly BDD variable ordering, not yet tuned
+for this specific `Driver`/`Device` variable set the way the two-client
+Spin/NuSMV models' ordering was tuned in an earlier investigation).
 
 ## Two-client extension
 

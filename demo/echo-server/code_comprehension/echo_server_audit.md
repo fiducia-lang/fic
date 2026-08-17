@@ -177,3 +177,58 @@ future edit adding shared cleanup code after the `if`/`else if`/`else`
 chain that shouldn't run for the broadcast case — but as written today,
 dead control flow.
 
+## 6. Confirmed bug (Finding 1 family, worse consequence): unchecked client offset in `virt_rx.c`'s `rx_provide()` drives an out-of-bounds DMA write into the driver's RX buffer
+
+[`virt_rx.c:136-155`](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_rx.c#L136-L155):
+
+```c
+int err = net_dequeue_free(&state.rx_queue_clients[client], &buffer);
+assert(!err);
+assert(!(buffer.io_or_offset % NET_BUFFER_SIZE)
+       && (buffer.io_or_offset < NET_BUFFER_SIZE * state.rx_queue_drv.capacity));
+
+int ref_index = buffer.io_or_offset / NET_BUFFER_SIZE;
+assert(buffer_refs[ref_index] != 0);
+buffer_refs[ref_index]--;
+...
+buffer.io_or_offset = buffer.io_or_offset + config.data.io_addr;
+err = net_enqueue_free(&state.rx_queue_drv, buffer);
+```
+
+Same root cause as Finding 1 (`assert()` compiled out, so the bounds check on
+line 139-140 never runs), but a different, more severe consequence class than
+Findings 2a/2b's silent buffer loss: this path ends in an **out-of-bounds
+physical write**, not just a dropped buffer.
+
+`buffer.io_or_offset` here is entirely client-supplied — `rx_free` is shared
+memory the client PD writes directly (no marshaling boundary), and unlike
+`copy.c`'s equivalent check (Finding 2b, a real `if`/`continue`), this one has
+no runtime effect at all. Contrast with `virt_tx.c`'s equivalent check
+([virt_tx.c:59-61](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_tx.c#L59-L61)),
+which is a real `if (...) { log; requeue; continue; }` — RX and TX are
+asymmetric here, and only TX's guard is live.
+
+If the offset escapes unchecked: (1) `ref_index = offset / NET_BUFFER_SIZE`
+can index `buffer_refs[]`
+([`virt_rx.c:24`](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_rx.c#L24))
+out of bounds inside the virtualizer's own memory; (2) if that doesn't crash,
+the offset is rebased (`+ config.data.io_addr`) into an absolute physical
+address and hits the driver's free queue with zero further validation — the
+driver will program the NIC to DMA the next received packet's bytes to that
+address.
+
+Two things confirmed make this a real, not just theoretical, out-of-bounds
+write: RX uses a single shared `data` region for all clients
+([`config.h:57-74`](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/include/sddf/network/config.h#L57-L74),
+`net_virt_rx_config_t.data`), so there's no secondary per-client check to
+catch a bad offset either; and this `echo_server` build's system description
+(`examples/echo_server/meta.py`) configures no IOMMU/SMMU — every DMA-facing
+region is a plain `MemoryRegion(paddr=...)` with no hardware address
+translation, so nothing outside this one dead `assert()` stands between a
+corrupted offset and an actual physical write. Reachable only if the client
+PD itself is compromised or buggy (e.g. a memory-safety bug in its own lwIP
+stack) — well-behaved client code (`lib_sddf_lwip.c`'s
+`interface_free_buffer()`) only ever echoes back offsets it was originally
+handed by the virtualizer, so this isn't triggerable by network input alone
+without such a bug in the client.
+

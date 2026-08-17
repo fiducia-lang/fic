@@ -170,7 +170,30 @@ result.
 
 ### Two clients (`echo_server_tx_2client.tla`)
 
-*(To be filled in once run.)*
+**Abandoned, not completed.** Run for ~15 hours, reaching 2,260,689,675
+distinct states (10 billion+ generated) with 287 million states still on
+the queue and no sign of converging — killed on RAM-safety grounds (system
+free memory dropped to the same 500MB threshold applied to the abandoned
+Spin/NuSMV tx-path runs, see `../spin-updated/README.md`/`../nusmv/README.md`).
+
+Two real bugs were found and fixed before this run (both worth noting for
+anyone extending this file further): TLC cannot fingerprint a `ProcSet`
+that mixes integer and string process identities (`VirtTx`/`Driver`/
+`Device` switched to integer identities — see the file's own header), and
+the genesis buffer seed must scale to `N*CAP` (one `CAP`-share seeded per
+client, matching Uppaal's real per-client `init_client()`), not a single
+`CAP` shared across the whole system — an earlier draft seeded only
+client 0, which TLC's very first computed state immediately flagged via
+the `Conserved` invariant.
+
+At ~2.26 billion distinct states, this run was already more than half of
+the way to the 2³² (~4.3 billion) point where TLC's 64-bit state
+fingerprinting starts carrying non-negligible collision risk — not yet a
+soundness concern for the states actually explored, but one more reason
+this run wasn't worth pushing further via a bigger machine without first
+understanding why the two-client state space is so much larger than the
+single-client one (23.4M states) relative to what Uppaal/Spin's own
+N=1→N=2 growth looked like elsewhere in this project.
 
 ## Installing TLA+ tools
 

@@ -2,18 +2,21 @@
 
 Consolidated findings from reading `echo.c`/`lib_sddf_lwip.c` (PD 1,
 [code_reading_client.md](code_reading_client.md)), `copy.c` (PD 2,
-[code_reading_copy.md](code_reading_copy.md)), and `virt_tx.c` (PD 3,
-[code_reading_virt_tx.md](code_reading_virt_tx.md)). Same source pin as all
-three: commit
+[code_reading_copy.md](code_reading_copy.md)), `virt_tx.c` (PD 3,
+[code_reading_virt_tx.md](code_reading_virt_tx.md)), and `virt_rx.c` (PD 5,
+[code_reading_virt_rx.md](code_reading_virt_rx.md)). Same source pin as all
+four: commit
 [`ff1e68992f0097a874f33c1d79780f1a66110dff`](https://github.com/au-ts/sddf/tree/ff1e68992f0097a874f33c1d79780f1a66110dff).
 Grouped by underlying cause, not by which PD they're in — several of these
-are the same defect appearing more than once. **Scope: confirmed bugs in
-the real sDDF C source only** — not-a-bug contrast examples, open
-questions, design suggestions, and bugs/gaps found in our own UPPAAL model
-(rather than the C source) live in
-[echo_server_notes.md](echo_server_notes.md) instead. A C-source bug
-surfaced *via* model checking still belongs here, if one ever is; none of
-the findings below were found that way yet.
+are the same defect appearing more than once. **Scope: confirmed findings
+in the real sDDF C source only** (bugs, dead code, anything established as
+fact by reading/tracing the code) — unverified assumptions, open
+questions, design suggestions, not-a-bug contrast examples, and bugs/gaps
+found in our own UPPAAL model (rather than the C source) live in
+[echo_server_notes.md](echo_server_notes.md) instead: skepticism goes to
+notes, confirmations go here. A C-source bug surfaced *via* model checking
+still belongs here, if one ever is; none of the findings below were found
+that way yet.
 
 ## 1. Root cause: `assert()` is compiled out in every release build
 
@@ -142,4 +145,35 @@ Whether it triggers in practice depends on the `num_pbufs`/capacity ratio
 (generous here — 1024 vs 512) and how fast the application frees pbufs
 (`echo_server`'s UDP path frees synchronously; a more buffering-heavy lwIP
 client would be more exposed).
+
+## 5. Confirmed dead code: a redundant `continue` in `virt_rx.c`'s `rx_return()`
+
+Not a behavior-changing bug like Findings 1-4 above — removing it changes
+nothing. Confirmed dead control flow, not a stylistic guess, so it
+belongs here rather than in `echo_server_notes.md`'s design-quality
+section.
+
+[`virt_rx.c:84-97`](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_rx.c#L84-L97):
+
+```c
+if (client == BROADCAST_ID) {
+    ...
+    for (int i = 0; i < config.num_clients; i++) {
+        err = net_enqueue_active(&state.rx_queue_clients[i], buffer);
+        assert(!err);
+        notify_clients[i] = true;
+    }
+    continue;
+} else if (client >= 0) {
+    ...
+```
+
+The `continue` targets the enclosing `while (!net_queue_empty_active(&state.rx_queue_drv))`
+loop (`:65-112`) — but since the three branches (`BROADCAST_ID`/`client >= 0`/else)
+are an exhaustive `if`/`else if`/`else` chain, control already falls
+through to the end of that same loop body with or without it. Removing the
+`continue` changes nothing. Likely defensive style — guarding against a
+future edit adding shared cleanup code after the `if`/`else if`/`else`
+chain that shouldn't run for the broadcast case — but as written today,
+dead control flow.
 

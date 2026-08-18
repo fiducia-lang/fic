@@ -965,7 +965,7 @@ bool in_irq = false;</declaration>
 			<name x="-2881" y="-484">Tx_provide</name>
 		</location>
 		<location id="id79" x="-2503" y="-455">
-			<name x="-2558" y="-501">Reprocess_tx_provide</name>
+			<name x="-2567" y="-484">Reprocess_tx_provide</name>
 		</location>
 		<location id="id80" x="-2847" y="-858">
 			<name x="-2881" y="-892">Rx_provide</name>
@@ -983,7 +983,7 @@ bool in_irq = false;</declaration>
 		<transition id="id84">
 			<source ref="id77"/>
 			<target ref="id80"/>
-			<label kind="assignment" x="-2980" y="-780">init_driver()</label>
+			<label kind="assignment" x="-2983" y="-850">init_driver()</label>
 		</transition>
 		<transition id="id85">
 			<source ref="id76"/>
@@ -1025,7 +1025,7 @@ net_require_signal(free[drv_tx])</label>
 		<transition id="id90">
 			<source ref="id83"/>
 			<target ref="id76"/>
-			<label kind="guard" x="-2176" y="-867">enqueued_rx &amp;&amp;
+			<label kind="guard" x="-2176" y="-858">enqueued_rx &amp;&amp;
 net_require_signal(active[drv_rx])</label>
 			<label kind="synchronisation" x="-2176" y="-918">notify_ch[drv2rx]!</label>
 			<label kind="assignment" x="-2176" y="-892">net_cancel_signal(active[drv_rx]),
@@ -1038,7 +1038,7 @@ in_irq := false</label>
 			<target ref="id76"/>
 			<label kind="guard" x="-2210" y="-1020">!enqueued_rx ||
 !net_require_signal(active[drv_rx])</label>
-			<label kind="assignment" x="-2210" y="-994">in_irq := false</label>
+			<label kind="assignment" x="-2210" y="-986">in_irq := false</label>
 			<nail x="-2218" y="-986"/>
 			<nail x="-1929" y="-986"/>
 			<nail x="-1929" y="-705"/>
@@ -1078,9 +1078,9 @@ isFull(hw_tx)) &amp;&amp; !in_irq</label>
 		<transition id="id96">
 			<source ref="id79"/>
 			<target ref="id83"/>
-			<label kind="guard" x="-2482" y="-520">(isEmpty(active[drv_tx]) ||
+			<label kind="guard" x="-2499" y="-603">(isEmpty(active[drv_tx]) ||
 isFull(hw_tx)) &amp;&amp; in_irq</label>
-			<label kind="assignment" x="-2482" y="-494">rx_return()</label>
+			<label kind="assignment" x="-2499" y="-561">rx_return()</label>
 		</transition>
 		<transition id="id97">
 			<source ref="id80"/>
@@ -1410,307 +1410,6 @@ net_require_signal(free[drv_rx])</label>
 		</transition>
 	</template>
 	<template>
-		<name>Rx_virt_b</name>
-		<declaration>// EXPERIMENT -- not the reference model, see Rx_virt above. Same PD,
-// same queue ids/init/dispatch shape, but with virt_rx.c's broadcast
-// branch (:84-97) modelled explicitly via a refcount, to experiment with
-// whether that's checkable at all -- not yet proven either way, see
-// [[project_echo_server_uppaal]].
-
-// queue ids
-const int drv_rx = get_id_drv_rx();
-int rx_cpy[N];
-// channel ids, per client
-int rx2cpy[N];
-int cpy2rx[N];
-const int drv2rx = 2 * drv_rx;
-const int rx2drv = drv2rx + 1;
-
-// Identical to Rx_virt's own init_rx_virt().
-void init_rx_virt(){
-    for (c : int[0, N-1]) {
-        rx_cpy[c] = get_id_rx_cpy(c);
-        rx2cpy[c] = 2 * rx_cpy[c];
-        cpy2rx[c] = rx2cpy[c] + 1;
-        active[rx_cpy[c]].capacity = CAP;
-        free[rx_cpy[c]].capacity = CAP;
-    }
-    active[drv_rx].capacity = CAP;
-    free[drv_rx].capacity = CAP;
-    initQ(free[drv_rx]);
-}
-
-int[0,N] cid;
-bool notify_drv = false;
-
-// Explicit refcount bookkeeping for the broadcast branch. Restricted to
-// AT MOST ONE broadcast in flight system-wide: bcast_ref counts
-// remaining unreturned shares of *the* current outstanding broadcast (0
-// = none in flight); bcast_owed[c] tracks whether client c specifically
-// still owes a return for it. This restriction sidesteps a deeper,
-// unsolved problem: our queues carry no per-token identity, so if more
-// than one broadcast could be simultaneously in flight, nothing here
-// could tell which outstanding broadcast a given client's return
-// actually belongs to -- the real code resolves that via
-// buffer_refs[ref_index], keyed on the buffer's own address, which these
-// tokens don't carry. With at most one broadcast in flight, bcast_owed[c]
-// alone is enough to know a return from client c is that broadcast's
-// share, once it fires.
-int[0,N] bcast_ref = 0;
-bool bcast_owed[N];
-
-// Refcount-aware version of rx_provide_one() (virt_rx.c:135-157): a
-// pending broadcast share decrements the shared bcast_ref and only
-// forwards to free[drv_rx] on the last share (mirrors virt_rx.c:145-149
-// exactly); an ordinary return is unchanged from Rx_virt's version.
-void rx_provide_one(){
-    if (bcast_owed[cid]) {
-        dequeue(free[rx_cpy[cid]]);
-        bcast_owed[cid] = false;
-        bcast_ref = bcast_ref - 1;
-        if (bcast_ref == 0) {
-            enqueue(free[drv_rx]);
-            notify_drv := true;
-        }
-    } else {
-        transfer(free[rx_cpy[cid]], free[drv_rx]);
-        notify_drv := true;
-    }
-}
-
-bool notify_clients[N];
-int[0,N] notify_idx;
-
-void reset_rx_return(){
-    for (i : int[0,N-1]) {
-        notify_clients[i] = false;
-    }
-    notify_idx = 0;
-    // notify_drv resets here, not at the Rx_provide handoff below -- it's
-    // shared with rx_return_no_match(), which can set it before
-    // rx_provide_one() ever runs this cycle. Resetting at the handoff
-    // would wipe out that signal before Maybe_notify_drv ever checks it
-    // (confirmed: caused a real deadlock, driver left armed on
-    // free[drv_rx] with nothing to ever notify it).
-    notify_drv = false;
-}
-
-// Unicast case (virt_rx.c:98-105): no capacity guard, matching Rx_virt's
-// own rx_return_one() -- a freshly-arrived packet has no guarantee the
-// destination client has room (unlike Tx_virt's tx_return_one(), where
-// the buffer already belongs to that client's own CAP-bounded budget by
-// conservation). enqueue()'s existing no-op-if-full handles a full
-// destination, faithfully matching virt_rx.c:103's unchecked
-// net_enqueue_active()+no-op-assert shape.
-void rx_return_one(int c){
-    transfer(active[drv_rx], active[rx_cpy[c]]);
-    notify_clients[c] := true;
-}
-
-// No-match case, identical to Rx_virt's rx_return_no_match().
-void rx_return_no_match(){
-    transfer(active[drv_rx], free[drv_rx]);
-    notify_drv := true;
-}
-
-// Broadcast case (virt_rx.c:84-97): one buffer, N logical references.
-// Kept as a single atomic function rather than modelled as N automaton
-// steps -- the real for-loop is one atomic effect as far as the rest of
-// the system can observe (nothing else runs mid-loop), the same
-// reasoning already applied to every other *_one()/*_provide_one()
-// function in this model. No capacity guard here either, for the same
-// reason as rx_return_one() above -- the real for-loop (virt_rx.c:92-96)
-// enqueues to every client unconditionally, same unchecked
-// net_enqueue_active()+no-op-assert shape, so a full client's queue is
-// handled by enqueue()'s own no-op, not a precondition on this
-// transition.
-void rx_return_broadcast(){
-    dequeue(active[drv_rx]);
-    for (c : int[0, N-1]) {
-        enqueue(active[rx_cpy[c]]);
-        bcast_owed[c] = true;
-        notify_clients[c] := true;
-    }
-    bcast_ref = N;
-}</declaration>
-		<location id="id128" x="688" y="-119">
-			<name x="654" y="-153">Init</name>
-			<committed/>
-		</location>
-		<location id="id129" x="8" y="0">
-			<name x="-43" y="-34">Rx_provide</name>
-		</location>
-		<location id="id130" x="382" y="0">
-			<name x="324" y="26">Reprocess_rx_provide</name>
-		</location>
-		<location id="id131" x="688" y="0">
-			<name x="595" y="26">Maybe_notify_drv</name>
-		</location>
-		<location id="id132" x="697" y="263">
-			<name x="687" y="229">Notified</name>
-		</location>
-		<location id="id133" x="697" y="501">
-			<name x="687" y="467">Rx_return</name>
-		</location>
-		<location id="id134" x="391" y="501">
-			<name x="333" y="527">Reprocess_rx_return</name>
-		</location>
-		<location id="id135" x="8" y="501">
-			<name x="-52" y="527">Maybe_notify_clients</name>
-		</location>
-		<init ref="id128"/>
-		<transition id="id136">
-			<source ref="id132"/>
-			<target ref="id133"/>
-			<label kind="synchronisation" x="731" y="280">ch_notify[drv2rx]?</label>
-			<label kind="assignment" x="756" y="306">reset_rx_return()</label>
-			<nail x="807" y="391"/>
-		</transition>
-		<transition id="id137">
-			<source ref="id132"/>
-			<target ref="id133"/>
-			<label kind="select" x="535" y="331">i : int[0,N-1]</label>
-			<label kind="synchronisation" x="467" y="357">ch_notify[cpy2rx[i]]?</label>
-			<label kind="assignment" x="501" y="374">reset_rx_return()</label>
-			<nail x="578" y="391"/>
-		</transition>
-		<transition id="id138">
-			<source ref="id133"/>
-			<target ref="id133"/>
-			<label kind="select" x="706" y="585">c : int[0,N-1]</label>
-			<label kind="guard" x="706" y="602">!isEmpty(active[drv_rx])</label>
-			<label kind="assignment" x="723" y="620">rx_return_one(c)</label>
-			<nail x="697" y="637"/>
-			<nail x="952" y="637"/>
-		</transition>
-		<transition id="id139">
-			<source ref="id133"/>
-			<target ref="id133"/>
-			<label kind="guard" x="943" y="340">!isEmpty(active[drv_rx])</label>
-			<label kind="assignment" x="952" y="365">rx_return_no_match()</label>
-			<nail x="1096" y="484"/>
-			<nail x="1011" y="391"/>
-		</transition>
-		<transition id="id140">
-			<source ref="id133"/>
-			<target ref="id133"/>
-			<label kind="guard" x="1000" y="577">!isEmpty(active[drv_rx]) &amp;&amp;
-bcast_ref == 0</label>
-			<label kind="assignment" x="1000" y="628">rx_return_broadcast()</label>
-			<nail x="1050" y="629"/>
-			<nail x="1100" y="501"/>
-		</transition>
-		<transition id="id141">
-			<source ref="id133"/>
-			<target ref="id134"/>
-			<label kind="guard" x="153" y="476">isEmpty(active[drv_rx])</label>
-			<label kind="assignment" x="433" y="501">net_request_signal(active[drv_rx])</label>
-		</transition>
-		<transition id="id142">
-			<source ref="id134"/>
-			<target ref="id133"/>
-			<label kind="guard" x="434" y="645">!isEmpty(active[drv_rx])</label>
-			<label kind="assignment" x="409" y="662">net_cancel_signal(active[drv_rx])</label>
-			<nail x="433" y="637"/>
-			<nail x="663" y="637"/>
-		</transition>
-		<transition id="id143">
-			<source ref="id134"/>
-			<target ref="id135"/>
-			<label kind="guard" x="221" y="467">isEmpty(active[drv_rx])</label>
-		</transition>
-		<transition id="id144">
-			<source ref="id135"/>
-			<target ref="id135"/>
-			<label kind="guard" x="-85" y="569">notify_idx &lt; N &amp;&amp;
-notify_clients[notify_idx] &amp;&amp;
-net_require_signal(active[rx_cpy[notify_idx]])</label>
-			<label kind="synchronisation" x="-85" y="637">notify_ch[rx2cpy[notify_idx]]!</label>
-			<label kind="assignment" x="-85" y="663">net_cancel_signal(active[rx_cpy[notify_idx]]),
-notify_idx := notify_idx + 1</label>
-			<nail x="-153" y="628"/>
-			<nail x="186" y="628"/>
-		</transition>
-		<transition id="id145">
-			<source ref="id135"/>
-			<target ref="id135"/>
-			<label kind="guard" x="-280" y="340">notify_idx &lt; N &amp;&amp;
-(!notify_clients[notify_idx] ||
-!net_require_signal(active[rx_cpy[notify_idx]]))</label>
-			<label kind="assignment" x="-280" y="416">notify_idx := notify_idx + 1</label>
-			<nail x="-101" y="408"/>
-			<nail x="-297" y="408"/>
-			<nail x="-297" y="501"/>
-		</transition>
-		<transition id="id146">
-			<source ref="id135"/>
-			<target ref="id129"/>
-			<label kind="guard" x="17" y="238">notify_idx == N</label>
-			<label kind="assignment" x="17" y="272">cid := 0</label>
-		</transition>
-		<transition id="id147">
-			<source ref="id128"/>
-			<target ref="id131"/>
-			<label kind="assignment" x="697" y="-85">init_rx_virt(),
-notify_drv := true</label>
-		</transition>
-		<transition id="id148">
-			<source ref="id129"/>
-			<target ref="id129"/>
-			<label kind="guard" x="-272" y="-187">!isEmpty(free[rx_cpy[cid]])</label>
-			<label kind="assignment" x="-221" y="-204">rx_provide_one()</label>
-			<nail x="-34" y="-161"/>
-			<nail x="-306" y="-161"/>
-			<nail x="-306" y="144"/>
-			<nail x="-34" y="144"/>
-		</transition>
-		<transition id="id149">
-			<source ref="id129"/>
-			<target ref="id130"/>
-			<label kind="guard" x="59" y="-25">isEmpty(free[rx_cpy[cid]])</label>
-			<label kind="assignment" x="17" y="8">net_request_signal(free[rx_cpy[cid]])</label>
-		</transition>
-		<transition id="id150">
-			<source ref="id130"/>
-			<target ref="id129"/>
-			<label kind="guard" x="68" y="-187">!isEmpty(free[rx_cpy[cid]])</label>
-			<label kind="assignment" x="51" y="-212">net_cancel_signal(free[rx_cpy[cid]])</label>
-			<nail x="340" y="-161"/>
-			<nail x="42" y="-161"/>
-		</transition>
-		<transition id="id151">
-			<source ref="id130"/>
-			<target ref="id129"/>
-			<label kind="guard" x="59" y="144">isEmpty(free[rx_cpy[cid]]) &amp;&amp;
-cid &lt; N-1</label>
-			<label kind="assignment" x="68" y="195">cid := cid + 1</label>
-			<nail x="331" y="144"/>
-			<nail x="42" y="144"/>
-		</transition>
-		<transition id="id152">
-			<source ref="id130"/>
-			<target ref="id131"/>
-			<label kind="guard" x="399" y="-42">isEmpty(free[rx_cpy[cid]]) &amp;&amp;
-cid == N-1</label>
-		</transition>
-		<transition id="id153">
-			<source ref="id131"/>
-			<target ref="id132"/>
-			<label kind="guard" x="790" y="42">notify_drv &amp;&amp;
-net_require_signal(free[drv_rx])</label>
-			<label kind="synchronisation" x="790" y="110">notify_ch[rx2drv]!</label>
-			<label kind="assignment" x="790" y="85">net_cancel_signal(free[drv_rx])</label>
-			<nail x="807" y="136"/>
-		</transition>
-		<transition id="id154">
-			<source ref="id131"/>
-			<target ref="id132"/>
-			<label kind="guard" x="450" y="76">!notify_drv ||
-!net_require_signal(free[drv_rx])</label>
-			<nail x="569" y="136"/>
-		</transition>
-	</template>
-	<template>
 		<name>Device</name>
 		<declaration>// eth_setup()'s (ethernet.c:314-409) capacity setup for this half of the
 // hw_tx/hw_rx/hw_tx_used/hw_rx_used quartet, mirroring Driver's own
@@ -1733,22 +1432,22 @@ void init_device(){
 // every completion. Redundant notify_ch[irq_drv]! calls are harmless
 // thanks to the shared Notify(id) relay's own idempotent-pending
 // semantics, same as every other channel in this model.</declaration>
-		<location id="id155" x="-100" y="-100">
+		<location id="id128" x="-100" y="-100">
 			<name x="-134" y="-134">Init</name>
 			<committed/>
 		</location>
-		<location id="id156" x="100" y="-100">
+		<location id="id129" x="100" y="-100">
 			<name x="66" y="-134">Idle</name>
 		</location>
-		<init ref="id155"/>
-		<transition id="id157">
-			<source ref="id155"/>
-			<target ref="id156"/>
+		<init ref="id128"/>
+		<transition id="id130">
+			<source ref="id128"/>
+			<target ref="id129"/>
 			<label kind="assignment" x="-70" y="-125">init_device()</label>
 		</transition>
-		<transition id="id158">
-			<source ref="id156"/>
-			<target ref="id156"/>
+		<transition id="id131">
+			<source ref="id129"/>
+			<target ref="id129"/>
 			<label kind="guard" x="25" y="-306">!isEmpty(hw_tx) &amp;&amp;
 !isFull(hw_tx_used)</label>
 			<label kind="synchronisation" x="25" y="-365">notify_ch[irq_drv]!</label>
@@ -1756,9 +1455,9 @@ void init_device(){
 			<nail x="17" y="-255"/>
 			<nail x="204" y="-255"/>
 		</transition>
-		<transition id="id159">
-			<source ref="id156"/>
-			<target ref="id156"/>
+		<transition id="id132">
+			<source ref="id129"/>
+			<target ref="id129"/>
 			<label kind="guard" x="30" y="-20">!isEmpty(hw_rx) &amp;&amp;
 !isFull(hw_rx_used)</label>
 			<label kind="synchronisation" x="30" y="20">notify_ch[irq_drv]!</label>
@@ -1778,11 +1477,11 @@ Copiers(const int[0, N-1] i) = Copy(i);
 //system Notifications, Clients, Tx_virt, Driver, Device;
 
 //Rx Path
-//system Notifications, Clients, Copiers, Driver, Rx_virt, Device;
+system Notifications, Clients, Copiers, Driver, Rx_virt, Device;
 
 //Rx Path, no Client (drv_rx/rx_cpy pipeline invariant doesn't touch cpy_cli,
 //so Client's absence can't hide a violation of it -- see project memory)
-system Notifications, Copiers, Driver, Rx_virt, Device;</system>
+// system Notifications, Copiers, Driver, Rx_virt, Device;</system>
 	<queries>
 		<option key="--hashtable-size" value="27"/>
 		<query>
@@ -1807,9 +1506,6 @@ now landed:
    Tx_virt. Fixed via maybe_arm_tx() plus the opportunistic
    Notified-&gt;lwip_eth_send entry and the Reprocess_tx drain/arm/recheck
    step -- see Client's declaration and the Reprocess_tx transitions.</comment>
-			<result outcome="success" type="quality" timestamp="2026-08-14 21:06:32 +1000">
-				<option key="--hashtable-size" value="27"/>
-			</result>
 		</query>
 		<query>
 			<formula>A[] ((!Tx_virt.Init &amp;&amp; !Driver.Init &amp;&amp; (forall (c : int[0,N-1]) !Clients(c).Init)) imply (size(free[0]) + size(active[0]) + size(hw_tx) + size(hw_tx_used) + (sum (c : int[0,N-1]) (size(free[2+c]) + size(active[2+c]))) == N*CAP))</formula>
@@ -1903,6 +1599,25 @@ touches it -- multiple templates redundantly set the same shared-queue
 capacities here, so capacity alone can't stand in for a specific
 template's own Init-completion, only that template's own Init location
 predicate can.</comment>
+			<option key="--hashtable-size" value="27"/>
+		</query>
+		<query>
+			<formula>A[] ((forall (c : int[0,N-1]) !Copiers(c).Init) imply (forall (c : int[0,N-1]) (size(free[2+2*N+c]) + size(active[2+2*N+c]) == CAP)))</formula>
+			<comment/>
+			<option key="--hashtable-size" value="27"/>
+			<option key="--diagnostic" value="1"/>
+			<result outcome="failure" type="quality" timestamp="2026-08-18 10:58:29 +1000">
+				<option key="--hashtable-size" value="27"/>
+				<option key="--diagnostic" value="1"/>
+			</result>
+		</query>
+		<query>
+			<formula>A[] ((!Rx_virt.Init &amp;&amp; !Driver.Init &amp;&amp; (forall (c : int[0,N-1]) !Copiers(c).Init)) imply (size(free[1]) + size(active[1]) + size(hw_rx) + size(hw_rx_used) + (sum (c : int[0,N-1]) (size(free[2+N+c]) + size(active[2+N+c]))) == CAP))</formula>
+			<comment/>
+		</query>
+		<query>
+			<formula>A[] not deadlock</formula>
+			<comment/>
 		</query>
 	</queries>
 </nta>

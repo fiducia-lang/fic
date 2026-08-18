@@ -1,26 +1,20 @@
-// device — NIC abstraction
-//
-// Spin counterpart: DEV in models/driver/RxTx-SetLoop.pml.
-//
-// Models the NIC as an environment process that nondeterministically
-// produces RX/TX completion interrupts.  No notification inputs: the
-// device acts on its own (or is driven by the world).  This breaks
-// what would otherwise be a Wf2 cycle in the channel-dependency graph
-// — see FIDUCIA-TODO.md §"Wf2 vs paired free/active queues".
+import "test.c" as impl;
+rounds: int;
 
-import "device.c" as impl;
+evt wake_eth: impl.dev_eth();
+evt rounds_init: rounds = 0;
+evt tally: rounds = rounds + 1;
 
-Low Mapping regs (eth_regs, 0x2_000_000, "rw");
-
-// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.),
-// patched by the Microkit loader when the symbol is declared in C.
-
-handler {
-    loop {
-        // Nondeterministic external choice — no incoming channels.
-        // Both branches are tau-prefixed so they are always enabled
-        // (the device is a non-blocking environment process).
-              [impl.rx_packet_arrived(regs_vaddr)] tau ; irq_rx!
-            + [impl.tx_completed   (regs_vaddr)] tau ; irq_tx!
-    }
+@bind(microkit.init)
+proc Init() {
+    rounds_init -> dev_eth_irq!0 -> tally -> Skip;
 }
+
+@bind(microkit.notified)
+proc Notified() {
+    dev_eth_irq?x -> wake_eth -> tally -> Skip;
+    [rounds < ROUNDS-1] dev_eth_irq!0 -> Notified()
+default Skip;
+}
+
+// TODO: fix device: dropped unexpected event error when driver sends to device after rounds = ROUNDS+1 

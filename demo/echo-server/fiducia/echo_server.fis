@@ -1,29 +1,9 @@
-// Hypothetical Fiducia model of the sDDF echo server
-//
-// Mirrors the components verified in
-//   sddf/examples/echo_server/models/{virt_rx,virt_tx,driver,copy,client}/*.pml
-//
-// Goal: the same deadlock-freedom property that the Spin .pml models prove
-// (for one finite QUEUE_CAPACITY=2 instance) established here at the
-// application layer by Fiducia/CoreFi well-typedness (Wf1 channel
-// engagement, Wf2 acyclicity, Wf3 choice partition) — for all programs of
-// this shape — and then optionally re-checked end-to-end in a model
-// checker via `fic --emit=uppaal` or `fic --emit=promela`.
-//
-// Several constructs below are NOT supported by `fic` today; see
-// FIDUCIA-TODO.md.  Markers inline:  *NEW*  for new surface syntax,
-// *EXT*  for new compiler/checker capability.
-
-
 // ---------------------------------------------------------------------
 // Memory regions
 // ---------------------------------------------------------------------
+
 // NIC MMIO (placeholder physical address)
 Low MemoryRegion eth_regs(0x10000, 0x10000, 0x70000000);
-
-// Per-channel ring backing storage. In real sDDF each is a descriptor
-// ring + a notification flag word; here that's an implementation detail
-// of the channel primitive (see FIDUCIA-TODO.md §"Channel primitive").
 Low MemoryRegion eth_rx_active_buf  (0x1000, 0x1000);
 Low MemoryRegion eth_rx_free_buf    (0x1000, 0x1000);
 Low MemoryRegion eth_tx_active_buf  (0x1000, 0x1000);
@@ -38,41 +18,36 @@ Low MemoryRegion virt_tx_done_buf   (0x1000, 0x1000);
 // Packet payload (shared, copy demultiplexes per-client)
 Low MemoryRegion packet_buffer(0x200000, 0x200000);
 
+const ROUNDS: int = 1;
 
 // ---------------------------------------------------------------------
-// Protection domains  (priority)
+// Protection domains (priority, irq)
+// TODO: Which IRQ channels are valid? (IRQ in use error + panic with random channels) 
 // ---------------------------------------------------------------------
-ProtectionDomain device     ( 50);   // NIC abstraction (Spin DEV proctype)
-ProtectionDomain eth_driver (100);   // Ethernet driver  (Spin ETH)
-ProtectionDomain virt_rx    (110);   // RX virtualiser   (Spin VIRT_RX)
-ProtectionDomain virt_tx    (110);   // TX virtualiser   (Spin VIRT_TX)
-ProtectionDomain copy       (120);   // RX copy / demux  (Spin COPY)
-ProtectionDomain client     (130);   // Echo client      (Spin CLIENT)
+ProtectionDomain device(102);
+ProtectionDomain eth_driver(101);
+ProtectionDomain virt_rx(99);
+ProtectionDomain virt_tx(100); 
+ProtectionDomain copy(98);
+ProtectionDomain client(97);
 
 
 // ---------------------------------------------------------------------
-// Channels   *NEW* unidirectional `->` arrow with explicit sender/receiver
+// Channels
 // ---------------------------------------------------------------------
-// Each Chan declaration also carries a bounded buffer capacity *NEW*
-// matching the QUEUE_CAPACITY=2 used in the Spin models.
 
-Chan irq_rx          : 1 = device     -> eth_driver;   // RX interrupt
-Chan irq_tx          : 1 = device     -> eth_driver;   // TX interrupt
-
-Chan eth_rx_active   : 2 = eth_driver -> virt_rx;      // filled descriptors
-Chan eth_rx_free     : 2 = virt_rx    -> eth_driver;   // recycled descriptors
-
-Chan virt_rx_active  : 2 = virt_rx    -> copy;
-Chan virt_rx_free    : 2 = copy       -> virt_rx;
-
-Chan copy_active     : 2 = copy       -> client;
-Chan copy_free       : 2 = client     -> copy;
-
-Chan client_tx       : 2 = client     -> virt_tx;
-Chan virt_tx_done    : 2 = virt_tx    -> client;
-
-Chan eth_tx_active   : 2 = virt_tx    -> eth_driver;
-Chan eth_tx_free     : 2 = eth_driver -> virt_tx;
+//Chan irq = device --> eth_driver;
+Chan dev_eth_irq = device --> eth_driver;
+Chan txvirt_eth_active = virt_tx --> eth_driver;
+Chan eth_txvirt_free = eth_driver --> virt_tx;
+Chan eth_rxvirt_active = eth_driver --> virt_rx;
+Chan rxvirt_eth_free = virt_rx --> eth_driver;
+Chan client_txvirt_active = client --> virt_tx;
+Chan txvirt_client_free = virt_tx --> client;
+Chan rxvirt_copy_active = virt_rx --> copy;
+Chan copy_rxvirt_free = copy --> virt_rx;
+Chan client_copy_free = client --> copy;
+Chan copy_client_active = copy --> client;
 
 
 // ---------------------------------------------------------------------

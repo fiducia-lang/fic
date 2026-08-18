@@ -1,52 +1,20 @@
-// eth_driver — Ethernet driver
-//
-// Spin counterpart: ETH in all models/{driver,virt_rx,virt_tx}/*.pml.
-//
-// Drives a single NIC.  Four event sources, all on distinct channels —
-// the four-way external choice maps directly to the Spin `do :: ... od`
-// in ETH().  Distinct channels make Wf3 (branch disjointness) trivial
-// since "branches offering distinct events impose no constraint"
-// (CoreFi paper §4.1, Wf3 paragraph).
+import "test.c" as impl;
 
-import "eth_driver.c" as impl;
+sent_to_rx : bool;
 
-Low Mapping regs              (eth_regs,           0x2_000_000, "rw");
-Low Mapping rx_active   (eth_rx_active_buf,  0x3_000_000, "rw");
-Low Mapping rx_free     (eth_rx_free_buf,    0x3_001_000, "rw");
-Low Mapping tx_active   (eth_tx_active_buf,  0x3_002_000, "rw");
-Low Mapping tx_free     (eth_tx_free_buf,    0x3_003_000, "rw");
+evt wake_tx: impl.eth_tx();
+evt wake_rx: impl.eth_rx();
+evt wake_dev: impl.eth_dev();
+evt set_rx_flag: sent_to_rx = 1;
 
-// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.),
-// patched by the Microkit loader when the symbol is declared in C.
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
 
-handler {
-    loop {
-          // virt_tx pushed TX descriptors; hand them to the NIC.
-          eth_tx_active? ; {
-              loop {
-                    [impl.has_input(tx_active_vaddr)] impl.tx_to_hw(tx_active_vaddr)
-                  + [impl.empty(tx_active_vaddr)]    break
-              }
-          }
-
-        + // virt_rx returned free RX descriptors; refill the NIC.
-          eth_rx_free? ; {
-              loop {
-                    [impl.has_input(rx_free_vaddr)] impl.rx_refill(rx_free_vaddr)
-                  + [impl.empty(rx_free_vaddr)]    break
-              }
-          }
-
-        + // TX completion interrupt: collect freed slots, notify virt_tx.
-          irq_tx? ; {
-              impl.tx_complete(tx_free_vaddr);
-              [impl.dirty(tx_free_vaddr)] eth_tx_free! + [else] skip
-          }
-
-        + // RX completion interrupt: collect new packets, notify virt_rx.
-          irq_rx? ; {
-              impl.rx_collect(rx_active_vaddr);
-              [impl.dirty(rx_active_vaddr)] eth_rx_active! + [else] skip
-          }
-    }
+@bind(microkit.notified)
+proc Notified() {
+    dev_eth_irq?x -> wake_dev -> eth_txvirt_free!0 -> set_rx_flag -> eth_rxvirt_active!0 -> Notified()
+    [] txvirt_eth_active?x -> wake_tx -> dev_eth_irq!0 -> Notified()
+    [] rxvirt_eth_free?x -> wake_rx -> dev_eth_irq!0 -> Notified();
 }

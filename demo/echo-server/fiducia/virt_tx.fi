@@ -1,43 +1,16 @@
-// virt_tx — TX virtualiser
-//
-// Spin counterpart: VIRT_TX in models/driver/RxTx-SetLoop.pml and
-// models/virt_tx/TxOnly-SetLoop.pml.
-//
-// Role: forward client TX requests to the driver, and propagate TX
-// completions (free descriptors from the driver) back to the client.
+import "test.c" as impl;
 
-import "virt_tx.c" as impl;
+evt wake_eth: impl.tx_eth();
+evt wake_client: impl.tx_client();
 
-Low Mapping in_tx     (client_tx_buf,     0x3_000_000, "rw");
-Low Mapping completion  (virt_tx_done_buf,  0x3_001_000, "rw");
-Low Mapping out_active (eth_tx_active_buf, 0x3_002_000, "rw");
-Low Mapping out_free   (eth_tx_free_buf,   0x3_003_000, "rw");
 
-// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.),
-// patched by the Microkit loader when the symbol is declared in C.
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
 
-handler {
-    loop {
-          // Client wants to transmit.
-          client_tx? ; {
-              loop {
-                    [impl.has_input(in_tx_vaddr)] {
-                        impl.forward(in_tx_vaddr, out_active_vaddr);
-                    }
-                  + [impl.empty(in_tx_vaddr)] break
-              };
-              [impl.dirty(out_active_vaddr)] eth_tx_active! + [else] skip
-          }
-
-        + // Driver returned free descriptors — let the client know.
-          eth_tx_free? ; {
-              loop {
-                    [impl.has_input(out_free_vaddr)] {
-                        impl.forward(out_free_vaddr, completion_vaddr);
-                    }
-                  + [impl.empty(out_free_vaddr)] break
-              };
-              [impl.dirty(completion_vaddr)] virt_tx_done! + [else] skip
-          }
-    }
+@bind(microkit.notified)
+proc Notified() {
+    client_txvirt_active?x -> wake_client -> txvirt_eth_active!0 -> Notified()
+    [] eth_txvirt_free?x -> wake_eth -> txvirt_client_free!0 -> Notified();
 }

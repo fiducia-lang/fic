@@ -1,44 +1,15 @@
-// copy — RX copy / demultiplex component
-//
-// Spin counterpart: COPY0 in models/copy/RxOnly-SetLoop.pml and as the
-// COPY processes that appear in models/virt_rx and models/client.
-//
-// Role: receive packets on virt_rx_active, copy them into client-owned
-// buffers, push to client on copy_active.  Recycle drained descriptors
-// back to virt_rx on virt_rx_free.
+import "test.c" as impl;
 
-import "copy.c" as impl;
+evt wake_rx: impl.copy_rx();
+evt wake_client: impl.copy_client();
 
-Low Mapping in_active (virt_rx_active_buf, 0x3_000_000, "r" );
-Low Mapping in_free   (virt_rx_free_buf,   0x3_001_000, "rw");
-Low Mapping out_active    (copy_active_buf,    0x3_002_000, "rw");
-Low Mapping out_free      (copy_free_buf,      0x3_003_000, "rw");
-Low Mapping pkt          (packet_buffer,      0x4_000_000, "rw", true);
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
 
-// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.),
-// patched by the Microkit loader when the symbol is declared in C.
-
-handler {
-    loop {
-          // Upstream has new RX packets to copy.
-          virt_rx_active? ; {
-              loop {
-                    [impl.has_input(in_active_vaddr)] {
-                        impl.copy_into_client_slot(in_active_vaddr, out_active_vaddr);
-                    }
-                  + [impl.empty(in_active_vaddr)] break
-              };
-              [impl.dirty(out_active_vaddr)] copy_active!   + [else] skip ;
-              [impl.dirty(in_free_vaddr)]    virt_rx_free!  + [else] skip
-          }
-
-        + // Client returned copy_free descriptors.
-          copy_free? ; {
-              loop {
-                    [impl.has_input(out_free_vaddr)] impl.recycle(out_free_vaddr)
-                  + [impl.empty(out_free_vaddr)]    break
-              }
-              // No notification: recycled slots are visible on next copy.
-          }
-    }
+@bind(microkit.notified)
+proc Notified() {
+    rxvirt_copy_active?x -> wake_rx -> copy_client_active!0 -> Notified()
+    [] client_copy_free?x -> wake_client -> copy_rxvirt_free!0 -> Notified();
 }

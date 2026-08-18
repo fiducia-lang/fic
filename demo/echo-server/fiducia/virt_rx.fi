@@ -1,65 +1,15 @@
-// virt_rx — RX virtualiser
-//
-// Spin counterpart: VIRT_RX in models/driver/RxTx-SetLoop.pml and
-// models/virt_rx/RxOnly-SetLoop.pml.
-//
-// Application-level role: drain newly-arrived packets pushed by the
-// driver on `eth_rx_active`, forward each to copy via `virt_rx_active`,
-// and recycle drained descriptors back to the driver on `eth_rx_free`.
-// The flag-based notification suppression that the Spin model checks
-// is encapsulated below the Chan primitive — verified separately by
-// sDDF's existing Spin proofs (see FIDUCIA-TODO.md §"Layered story").
+import "test.c" as impl;
 
-import "virt_rx.c" as impl;     // performance-critical buffer manipulation
+evt wake_eth: impl.rx_eth();
+evt wake_copy: impl.rx_copy();
 
-Low Mapping eth_active(eth_rx_active_buf,  0x3_000_000, "rw");
-Low Mapping eth_free  (eth_rx_free_buf,    0x3_001_000, "rw");
-Low Mapping out_active(virt_rx_active_buf, 0x3_002_000, "rw");
-Low Mapping out_free (virt_rx_free_buf,   0x3_003_000, "rw");
-Low Mapping pkt        (packet_buffer,      0x4_000_000, "rw", true);
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
 
-// Mapping names drive the auto-emitted setvar symbols (<mapping>_vaddr etc.),
-// patched by the Microkit loader when the symbol is declared in C.
-
-// *NEW* handler block — process term in CoreFi syntax.  Not parsed by
-// today's `fic`; FIDUCIA-TODO.md item §1 covers the grammar work.
-//
-// Notation:
-//   c?      receive a notification on c (no payload type modelled yet)
-//   c!      send a notification on c
-//   [b] P   guarded process P (only enabled when b)
-//   P + Q   external choice
-//   loop P  recursion (μX. P)
-//   ; / { } sequencing
-//
-// Variables prefixed `impl.` are calls into the imported C — opaque to
-// Fiducia, used only for buffer-shuffling (no channel ops inside).
-
-handler {
-    loop {
-          // Notification arrives → there is RX work to drain.
-          eth_rx_active? ; {
-              // Move every available descriptor from driver to copy.
-              loop {
-                    [impl.has_input(eth_active_vaddr)] {
-                        impl.forward(eth_active_vaddr, out_active_vaddr);
-                    }
-                  + [impl.empty(eth_active_vaddr)] break
-              };
-              // If we forwarded anything, wake copy and return descriptors.
-              [impl.dirty(out_active_vaddr)] virt_rx_active!  + [else] skip ;
-              [impl.dirty(eth_free_vaddr)]   eth_rx_free!     + [else] skip
-          }
-
-        + // Copy returns drained descriptors → recycle to driver.
-          virt_rx_free? ; {
-              loop {
-                    [impl.has_input(out_free_vaddr)] {
-                        impl.forward(out_free_vaddr, eth_free_vaddr);
-                    }
-                  + [impl.empty(out_free_vaddr)] break
-              };
-              [impl.dirty(eth_free_vaddr)] eth_rx_free! + [else] skip
-          }
-    }
+@bind(microkit.notified)
+proc Notified() {
+    eth_rxvirt_active?x -> wake_eth -> rxvirt_copy_active!0 -> Notified()
+    [] copy_rxvirt_free?x -> wake_copy -> rxvirt_eth_free!0 -> Notified();
 }

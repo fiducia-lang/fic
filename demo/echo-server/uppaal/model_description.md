@@ -1,7 +1,9 @@
 This file details the manual modelling of the echo server signalling protocol using UPPAAL. The abstract model is non-trivially deadlock free and also preserves the queue size invariant.
 # Models
 
-echo_signalling_full: contains head/tail for queues, loops for processing (to allow interleaving)
+echo_signalling_full: contains head/tail for queues, loops for processing (to allow interleaving). Since head/tail indices are bounded to the queue capacity, the full queue satisfies `head==tail`, thus satisfying the empty condition. To counter this, an active flag was introduced. Empty and full checks are then based on if the head points to an inactive index or the tail points to an active index, respectively.
+
+On the driver side, the capacity must be scaled by the number of clients. The model has a different struct to enable this.
 
 echo_signalling_abstract: contains a `int[CAP]` denoting the size of the queue. No loops for processing to reduce state space. This makes the processing phase atomic, but the double check is still a separate location.
 # Templates
@@ -176,12 +178,9 @@ I have also not added the case where the RxVirt has to handle broadcast packets 
 
 ## Consequences of an untimed model
 
-1. One of the intentions of the signalling protocol is to avoid duplicate signalling, such as when a consumer has been notified previously but not scheduled yet. The producer must not re-notify the consumer in this case. In the UPPAAL model, the producer sends a notification to the Channel template, which in turn sets a notified flag on the queue channel. The Channel only sends a notification to the consumer if this flag is set. Due to this async modelling, the producer can notify any number of times, but only one notification will be sent to the consumer. 
-   Ideally we have a has_notified flag on the producer side too, so that the producer skips notifying if the consumer hasn't yet acted on their previous notification. Unfortunately, that led to a significant increase in state space. Thus, those flags were removed, with the understanding that even though the producer can send a notification multiple times, the channel will only signal the consumer once (thus avoiding multiple sent notifications where the consumer has nothing to do).
-
-2. Adding priorities to PDs causes starvation and livelocks. In UPPAAL, a higher priority transition *must* be taken over a lower one, thus lower priority PDs are starved. This could be fixed by adding budgets and periods and forcing a lower priority PD to be notified after a certain time has elapsed. 
+Adding priorities to PDs causes starvation and livelocks. In UPPAAL, a higher priority transition *must* be taken over a lower one, thus lower priority PDs are starved. This could be fixed by adding budgets and periods and forcing a lower priority PD to be notified after a certain time has elapsed. 
    
-   Without timing, it is possible to have a partially prioritized model. For example, the device->driver IRQ channel can be prioritized over all other channels. This prevents starvation since all PDs still have the same priority, while also reducing the state space significantly. UPPAAL cannot verify deadlock freedom on models with priorities, however, other properties (like the invariance of the sum of queue sizes) were verified using this reduced model. 
+Without timing, it is possible to have a partially prioritized model. For example, the device->driver IRQ channel can be prioritized over all other channels. This prevents starvation since all PDs still have the same priority, while also reducing the state space significantly. UPPAAL cannot verify deadlock freedom on models with priorities, however, other properties (like the invariance of the sum of queue sizes) were verified using this reduced model. 
 
 # Queries
 

@@ -38,7 +38,7 @@ toml = "1.1"
 serde_json = "1.0"
 num-bigint = "0.5.1"
 annotate-snippets = "0.12"
-microkit-tool = { git = "https://github.com/sfulham/microkit", rev = "d92d2b04396143a411c006050d15942debe1efbc"}
+microkit-tool = { git = "https://github.com/sfulham/microkit-dev"}
 which = "8.0.2"
 
 [dev-dependencies]

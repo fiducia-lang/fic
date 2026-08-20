@@ -104,7 +104,6 @@
 
 /// C compilation and Microkit image generation pipeline.
 pub mod compile;
-pub mod config;
 
 pub mod ast;
 pub mod codegen;
@@ -115,5 +114,3 @@ pub mod parser;
 pub mod pass;
 pub mod platform;
 pub mod uppaal;
-
-pub use emit::sdf::*;

@@ -739,7 +739,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "microkit-tool"
 version = "2.3.0-dev"
-source = "git+https://github.com/sfulham/microkit-dev#e0a038c94456c7416dad489a8ec717ca3976092d"
+source = "git+https://github.com/sfulham/microkit-dev#5a4a41cf65934a659352d3752f33bdaa35339051"
 dependencies = [
  "rkyv",
  "roxmltree",

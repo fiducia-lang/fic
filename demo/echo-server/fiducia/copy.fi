@@ -1,7 +1,9 @@
-import "test.c" as impl;
+import "test.c" as dbg;
+import "c/copy.c" as impl;
 
-evt wake_rx: impl.copy_rx();
-evt wake_client: impl.copy_client();
+evt wake_rx: dbg.copy_rx();
+evt wake_client: dbg.copy_client();
+evt copy_process: impl.copy_rx_return();
 
 @bind(microkit.init)
 proc Init() {
@@ -10,6 +12,6 @@ proc Init() {
 
 @bind(microkit.notified)
 proc Notified() {
-    rxvirt_copy_active?x -> wake_rx -> copy_client_active!0 -> Notified()
+    rxvirt_copy_active?x -> wake_rx -> copy_process -> copy_client_active!0 -> copy_rxvirt_free!0 -> Notified()
     [] client_copy_free?x -> wake_client -> copy_rxvirt_free!0 -> Notified();
 }

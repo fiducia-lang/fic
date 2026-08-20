@@ -64,23 +64,24 @@
 //! Lower to SDF IR and inspect:
 //!
 //! ```
-//! let system = fic::parser::parse_system("MemoryRegion buf(0x1000);").unwrap();
+//! let system = fic::parser::parse_system("ProtectionDomain test(100); MemoryRegion buf(0x1000);").unwrap();
 //! let fiducia = fic::ast::Fiducia {system, programs: Vec::new()};
 //! let symtab = fic::pass::resolve::resolve(&fiducia.system, &fiducia.programs).unwrap();
 //! let layout = fic::pass::materialize::materialize(&symtab, &fiducia).unwrap();
-//! let sdk_env = std::env::var("MICROKIT_SDK");
-//! let sdk_dir = match sdk_env {
-//!     Ok(ref value) => std::path::Path::new(value),
-//!     Err(err) => {
-//!         println!("Could not read MICROKIT_SDK environment variable: {err}");
-//!         std::path::Path::new("/")
-//!     }
+//! let args = microkit_tool::argparse::Args {
+//!   sdf_path: std::path::Path::new("").to_path_buf(),
+//!   board: "qemu_virt_aarch64".to_string(),
+//!   config: "debug".to_string(),
+//!   report_path: std::path::Path::new("report.txt").to_path_buf(),
+//!   capdl_json_path: None,
+//!   viper_output_dir: None,
+//!   output_path: std::path::Path::new("test.img").to_path_buf(),
+//!   search_paths: vec![],
+//!   requested_image_type: microkit_tool::argparse::RequestedImageType::Unspecified,
+//!   override_kernel: None,
 //! };
-//! let config = microkit_tool::sel4::Config::from_board_profile(
-//!     &"qemu_virt_aarch64".to_string(),
-//!     &"debug".to_string(),
-//!     &sdk_dir,
-//! ).unwrap();
+//!let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
+//!let config = microkit_tool::sel4::Config::build_kernel_config(&args, &sdk).unwrap();
 //!
 //! let sdf = fic::codegen::lower(&config, &fiducia, &layout).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);

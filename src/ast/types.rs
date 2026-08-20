@@ -212,6 +212,16 @@ impl Display for PageSize {
     }
 }
 
+impl PageSize {
+    /// Turns `PageSize` into a number as a string
+    pub fn to_string_number(&self) -> String {
+        match self {
+            PageSize::Small => "4096".to_string(),
+            PageSize::Large => "2097152".to_string(),
+        }
+    }
+}
+
 // ============================================================================
 // Permission
 // ============================================================================

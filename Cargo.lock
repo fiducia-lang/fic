@@ -738,8 +738,8 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "microkit-tool"
-version = "2.2.0-dev"
-source = "git+https://github.com/sfulham/microkit?rev=d92d2b04396143a411c006050d15942debe1efbc#d92d2b04396143a411c006050d15942debe1efbc"
+version = "2.3.0-dev"
+source = "git+https://github.com/sfulham/microkit-dev#e0a038c94456c7416dad489a8ec717ca3976092d"
 dependencies = [
  "rkyv",
  "roxmltree",
@@ -1096,7 +1096,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 [[package]]
 name = "sel4-capdl-initializer-types"
 version = "0.1.0"
-source = "git+https://github.com/seL4/rust-sel4?rev=cf43f5d0a97854e9916cc999fdd97ff3b5fbea7b#cf43f5d0a97854e9916cc999fdd97ff3b5fbea7b"
+source = "git+https://github.com/seL4/rust-sel4?rev=dbe6445d56059ed9a757e53c7137892aece1d179#dbe6445d56059ed9a757e53c7137892aece1d179"
 dependencies = [
  "miniz_oxide",
  "rkyv",
@@ -1107,7 +1107,7 @@ dependencies = [
 [[package]]
 name = "sel4-capdl-initializer-types-derive"
 version = "0.1.0"
-source = "git+https://github.com/seL4/rust-sel4?rev=cf43f5d0a97854e9916cc999fdd97ff3b5fbea7b#cf43f5d0a97854e9916cc999fdd97ff3b5fbea7b"
+source = "git+https://github.com/seL4/rust-sel4?rev=dbe6445d56059ed9a757e53c7137892aece1d179#dbe6445d56059ed9a757e53c7137892aece1d179"
 dependencies = [
  "proc-macro2",
  "quote",

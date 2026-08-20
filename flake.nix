@@ -32,12 +32,12 @@
       rustVersion = "latest";
       # Profile (default or minimal)
       rustProfile = "default";
-      microkit-version = "2.2.0";
+      microkit-version = "2.3.0";
       mkSdk =
         pkgs:
         pkgs.fetchzip {
           url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
-          hash = "sha256-dxPu2Q01qjKhME6Z6kgG4ASDUe12ytZmh5tCtFva/L0=";
+          hash = "sha256-95nmS3e2Y0Mu3SC5Yy7lMDabyhEw7vjgwGMJpXAz4Hs=";
         };
     in
     flake-parts.lib.mkFlake { inherit inputs; } {

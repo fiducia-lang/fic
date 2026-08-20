@@ -8,6 +8,7 @@ use std::process::exit;
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
+use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
@@ -15,7 +16,6 @@ use fic::ast::{Fiducia, PdProgram, System};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
-use fic::emit::sdf::{no_sdk_config, write_system_xml};
 use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::data::{check_data, DataEnv};
 use fic::pass::materialize::{materialize, VaddrLayout};
@@ -335,16 +335,6 @@ fn main() -> Result<()> {
             run_typecheck(&fiducia)?;
             write_generated_c(input, &fiducia, &data_env, cli.output.as_ref())?;
         }
-        Some("sdf") => {
-            let (fiducia, _) = ast(input)?;
-            let layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
-            maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
-            let out = output_path(input, "system", cli.output.as_ref());
-            let ir = lower(&no_sdk_config(), &fiducia, &layout)?;
-            write_system_xml(&ir, out.to_str().context("invalid output path")?)?;
-            eprintln!("  \u{2713} SDF IR written to {}", out.display());
-        }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             let (fiducia, _) = ast(input)?;
@@ -381,22 +371,28 @@ fn main() -> Result<()> {
                 )
             })?;
 
-            let sdk_env = std::env::var("MICROKIT_SDK");
-            let sdk_dir = match sdk_env {
-                Ok(ref value) => Path::new(value),
-                Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
+            let search_paths = vec![input.join("build")];
+            let out = output_path(input, "img", cli.output.as_ref());
+            let args = Args {
+                sdf_path: Path::new("").to_path_buf(),
+                board: board.clone(),
+                config: build_profile.clone(),
+                report_path: input.join("build").join("report.txt"),
+                capdl_json_path: None,
+                viper_output_dir: None,
+                output_path: out,
+                search_paths,
+                requested_image_type: microkit_tool::argparse::RequestedImageType::Unspecified,
+                override_kernel: None,
             };
-            if !sdk_dir.exists() {
-                bail!("SDK directory '{}' does not exist.", sdk_dir.display());
-            }
 
-            let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
+            let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
+            let config = Config::build_kernel_config(&args, &sdk)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
             let (fiducia, data_env) = ast(input)?;
             let layout = resolve_and_materialize(&fiducia)?;
             run_typecheck(&fiducia)?;
             maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
-            let out = output_path(input, "img", cli.output.as_ref());
 
             let mut system = lower(&config, &fiducia, &layout)?;
             let build_path = input.join("build");
@@ -423,20 +419,7 @@ fn main() -> Result<()> {
                     &mut compiled,
                 )?;
             }
-            let search_paths = vec![input.join("build")];
-            generate_image(
-                &config,
-                &board,
-                &build_profile,
-                &mut system,
-                search_paths,
-                &out.to_string_lossy().to_string(),
-                &input
-                    .join("build")
-                    .join("report.txt")
-                    .to_string_lossy()
-                    .to_string(),
-            )?;
+            generate_image(&config, &mut system, &args, &sdk)?;
         }
         Some(other) => {
             bail!("Unknown emit type '{other}' (expected: rawast, ast, c, sdf, dot, xta)")

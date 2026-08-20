@@ -4,10 +4,12 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
-use microkit_tool::{build::build, sdf::SystemDescription, sel4::Config};
+use microkit_tool::argparse::Args;
+use microkit_tool::sdk::Sdk;
+use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 
 use crate::ast::{Fiducia, Import};
-use crate::codegen::prune_missing_setvars;
+//use crate::codegen::prune_missing_setvars;
 
 /// Top-level directory names conventionally used to hold public headers,
 /// paired with a sibling `src/` directory holding the matching `.c`.
@@ -253,32 +255,13 @@ pub fn compile_c_file(
 /// `microkit_tool::build` call fails (e.g. missing ELF, loader overflow).
 pub fn generate_image(
     kernel_config: &Config,
-    board: &String,
-    config: &String,
     system: &mut SystemDescription,
-    search_paths: Vec<PathBuf>,
-    output: &String,
-    report: &String,
+    args: &Args,
+    sdk: &Sdk,
 ) -> Result<()> {
-    let sdk_env = std::env::var("MICROKIT_SDK");
-    let sdk_dir = match sdk_env {
-        Ok(ref value) => Path::new(value),
-        Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
-    };
     // Auto-emitted mapping setvars are candidates; keep only those whose
     // symbol exists in the compiled ELF (the loader errors on missing symbols).
-    prune_missing_setvars(system, &search_paths).map_err(anyhow::Error::msg)?;
-    build(
-        kernel_config,
-        board,
-        config,
-        system,
-        sdk_dir,
-        search_paths,
-        output,
-        report,
-        None,
-        None,
-    )
-    .map_err(anyhow::Error::msg)
+    //prune_missing_setvars(system, &search_paths).map_err(anyhow::Error::msg)?;
+
+    build_system(args, sdk, kernel_config, system).map_err(anyhow::Error::msg)
 }

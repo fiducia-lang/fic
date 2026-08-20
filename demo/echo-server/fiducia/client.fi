@@ -1,7 +1,29 @@
-import "test.c" as impl;
+import "test.c" as dbg;
+import "c/client.c" as cli_impl;
 
-evt wake_copy: impl.client_copy();
-evt wake_tx: impl.client_tx();
+/*
+TODO : Queues are shared via memory regions. How do I ensure that queues are only shared by the PDs who have access to that particular memory region?
+ie: map the struct to the relevant memory region(s) only
+
+Mapping is supported (but not shared betweeen PDs).
+But mapping the memory region to the fi gives an error: 'client_queue_tx_active' undeclared (first use in this function)
+
+usage:
+x : int;
+Mapping client_queue_tx_active(queue_client_txvirt_active, "rw");
+
+evt init_mem: x = client_queue_tx_active.vaddr;
+
+@bind(microkit.init)
+proc Init() {
+    init_mem -> Skip;
+}
+*/
+
+evt setup: cli_impl.init_client();
+evt wake_copy: dbg.client_copy();
+evt wake_tx: dbg.client_tx();
+evt cli_receive: cli_impl.client_receive();
 
 @bind(microkit.init)
 proc Init() {
@@ -10,6 +32,6 @@ proc Init() {
 
 @bind(microkit.notified)
 proc Notified() {
-    txvirt_client_free?x -> wake_tx -> client_txvirt_active!0 -> Notified()
-    [] copy_client_active?x -> wake_copy -> client_txvirt_active!0 -> Notified();
+    txvirt_client_free?x -> wake_tx -> cli_receive -> client_txvirt_active!0 -> Notified()
+    [] copy_client_active?x -> wake_copy -> cli_receive -> client_txvirt_active!0 -> Notified();
 }

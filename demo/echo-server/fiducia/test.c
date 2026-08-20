@@ -1,5 +1,4 @@
 #include <microkit.h>
-
 #include "test.h"
 
 void client_tx(void) {
@@ -48,4 +47,8 @@ void eth_dev(void) {
 
 void dev_eth(void) {
     microkit_dbg_puts("device woken up by driver\n");
+}
+
+void dev_end(void) {
+    microkit_dbg_puts("end\n");
 }

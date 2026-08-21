@@ -70,3 +70,8 @@ tests/**/*.xml
 report.txt
 test.img
 demo/datadiode/exp/results/
+
+# Untracked local investigation notes (kept on disk, not in history)
+demo/echo-server/spin-updated/investigate.md
+demo/echo-server/PINS/channel_struct_investigation/
+demo/echo-server/code_comprehension/echo_server_notes.md

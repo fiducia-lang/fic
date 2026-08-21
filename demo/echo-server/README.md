@@ -9,6 +9,11 @@ and translating it into each other tool directly from the XML (not from
 another tool's translation — see each tool's own README for why that
 distinction has mattered in practice).
 
+New to this system? Start with
+[`code_comprehension/echo_server.md`](code_comprehension/echo_server.md)
+for the cross-PD architecture (client/copy/virt_rx/virt_tx/driver, the
+queue layout, the diagram) before diving into any one tool's model.
+
 ## Project setup
 
 1. [Echo Server Documentation and Codebase](https://github.com/au-ts/sddf/tree/main/examples/echo_server)
@@ -47,27 +52,66 @@ properties, regardless of tool:
   `SPEC AG !deadlock_state`, and TLC's default check are all the same
   question asked in each tool's own idiom.
 - **Q2 — buffer conservation.** *No buffer is ever silently created or
-  destroyed.* The total count across every tx-path queue — including a
-  buffer in flight through the modelled hardware (`hw_tx`/`hw_tx_used`) —
-  always equals `N*CAP`, no matter how buffers get passed around. This
-  isn't the property of actual interest; it's a sanity check on the model
-  itself, ruling out a model that's "deadlock-free" only because it
-  quietly leaked buffers into nowhere and ran out of things to do. Uppaal
-  checks this as its own separate `INVARSPEC`-style query (so it gets its
-  own state count below); NuSMV and TLA+/TLC check it as an invariant
-  alongside deadlock-freedom in the same search (one combined result, not
-  two).
+  destroyed.* 
 
-Each tool's own README has the full detail — exact formulas, design notes,
-and (for Uppaal) two additional debugging queries kept as documented
-counterexamples. Raw state counts are never compared *across* tools here
-(different dedup/state-representation semantics — confirmed repeatedly
-across this whole project); only the count of visited states *within* one
-tool's own run is reported, plus pass/fail.
+  1. **Client↔Copy queue invariant** (per client, self-contained — no
+     shared pool crosses this boundary). *Every buffer a client has handed
+     to its own `Copy` process is either still with `Copy` or already back
+     with the client — never both, never neither, and never with someone
+     else's `Copy`.* Since this pool is never shared across clients, the
+     count for client `c` alone must always equal `CAP` on its own:
+     ```
+     A[] ((forall (c : int[0,N-1]) !Copiers(c).Init) imply
+          (forall (c : int[0,N-1]) (size(free[2+2*N+c]) + size(active[2+2*N+c]) == CAP)))
+     ```
+
+  2. **Tx-path invariant** (shared driver↔`Tx_virt` pool, the buffer in
+     flight through the modelled hardware, every client's own tx pool).
+     *A buffer submitted for sending is always somewhere along this one
+     path — queued at a client, pooled at the shared driver hand-off, or
+     in flight through the modelled hardware ring — never duplicated,
+     never dropped.* Summing every queue on that path should therefore
+     always total the same fixed amount, `N*CAP` (every client's own
+     `CAP`-sized budget, added up):
+     ```
+     A[] ((forall (c : int[0,N-1]) !Clients(c).Init) imply
+          (size(free[0]) + size(active[0]) + size(hw_tx) + size(hw_tx_used) +
+           (sum (c : int[0,N-1]) (size(free[2+c]) + size(active[2+c]))) == N*CAP))
+     ```
+  3. **Rx-path invariant** (shared driver↔`Rx_virt` pool, the buffer in
+     flight through the modelled hardware, every client's own rx-copy
+     pool). *Same idea as the tx-path invariant, but for incoming
+     traffic: a buffer is always somewhere along the receive path —
+     pooled at the shared driver hand-off, in flight through the hardware
+     ring, or queued waiting for a copy to a client — never duplicated,
+     never dropped.* The target is `CAP`, not `N*CAP` here: unlike the tx
+     side, the driver doesn't hold `N` separate per-client pools on the
+     receive path, just one shared incoming pool that fans out to `N`
+     copiers:
+     ```
+     A[] ((!Rx_virt.Init && !Driver.Init && (forall (c : int[0,N-1]) !Copiers(c).Init)) imply
+          (size(free[1]) + size(active[1]) + size(hw_rx) + size(hw_rx_used) +
+           (sum (c : int[0,N-1]) (size(free[2+N+c]) + size(active[2+N+c]))) == CAP))
+     ```
+
+  Note: Index scheme throughout (this model's own
+  canonical one, not a per-template reference): `free[0]`/`active[0]` =
+  shared driver↔`Tx_virt` pool, `free[1]`/`active[1]` = shared
+  driver↔`Rx_virt` pool, `free[2+c]`/`active[2+c]` = client `c`'s own tx
+  pool, `free[2+N+c]`/`active[2+N+c]` = client `c`'s own rx-copy pool,
+  `free[2+2*N+c]`/`active[2+2*N+c]` = client `c`'s own copy↔client pool.
+  
+  Uppaal checks each as its own separate `INVARSPEC`-style query (so each
+  gets its own state count, where one exists); NuSMV and TLA+/TLC —
+  tx-path only, so far, hence query 2 above — check conservation as an
+  invariant alongside deadlock-freedom in the same search (one combined
+  result, not two).
+
+Each tool's own README has the full detail.
 
 ### Tx path, single client (`N=1`, `CAP=2`)
 
-Uppaal checks Q1/Q2 as two separate queries (separate `verifyta`
+Uppaal checks Q1/Q2.2 as two separate queries (separate `verifyta`
 invocations, hence two numbers per cell below, `Q1 / Q2`); NuSMV and
 TLA+/TLC check both properties together in one combined search, so they
 report a single number covering both.
@@ -76,72 +120,68 @@ report a single number covering both.
 |---|---|---|---|---|
 | Uppaal | 7,779,188 / 7,779,188 | 619.6 MB / 620.7 MB | 69.07 s / 46.48 s | **pass / pass** |
 | TLA+/TLC | 23,412,374 (combined) | not reported | 3m48s | **pass** |
-| NuSMV | — | — | — | **abandoned** (~5.4h CPU, ~15GB resident, killed on RAM-safety grounds) |
-| Spin | — | — | — | **abandoned** (9GB resident, unsafe memory risk) |
+| NuSMV | n/a (BDD-based — no intermediate count) | ~15 GB resident | ~5.4h CPU | **abandoned**, killed on RAM-safety grounds |
+| Spin-new | not recorded | 9 GB resident | not recorded | **abandoned**, unsafe memory risk |
 
 ### Tx path, two clients (`N=2`, `CAP=2`)
 
 | Tool | States | Memory | Time | Result |
 |---|---|---|---|---|
-| Uppaal | see [`uppaal/README.md`](uppaal/README.md) | | | |
+| Uppaal | — | — | — | **not attempted** |
 | TLA+/TLC | 2,260,689,675 (partial) | not reported | ~15h (killed) | **abandoned** — no convergence, RAM-safety kill |
-| NuSMV | — | — | — | **not attempted** (judged intractable) |
-| Spin | — | — | — | **not attempted** (never rebuilt to the current design) |
+
 
 Dashes mean the run was never attempted or never got far enough to report
-a number, not that the value is zero. Uppaal's exact formulas (including
-two further debugging variants kept as documented counterexamples) live
-in [`uppaal/README.md`](uppaal/README.md), not repeated here.
+a number, not that the value is zero.
+
+### Rx path, single client (`N=1`, `CAP=2`)
+
+Uppaal checks three properties for this scope (`Clients`+`Copiers`+
+`Driver`+`Rx_virt`+`Device`, the current active `<system>` line): Q1
+(deadlock-freedom), Q2.1 (client↔copy queue invariant), and Q2.3 (rx-path
+pipeline invariant) — formulas in "What's verified" above. No other tool attempted.
+
+| Property | States | Memory | Time | Result |
+|---|---|---|---|---|
+| Q1 | not recorded | — | — | **abandoned**, no verdict |
+| Q2.1 | 5,810 stored (4,652 explored) | 27 MB | 27 ms | **fails** |
+| Q2.3 | 73,855,281 (killed) | ~90 GB virtual (thrashing) | ~186 min CPU | **abandoned**, no verdict |
+
+Q2.1's fail is a real bug, not a modelling error —
+[Finding 2b](code_comprehension/echo_server_audit.md#2b-copycs-rx_return-bad-offset-leaks-a-client-buffer).
+Q1 and Q2.3 are both open, not resolved either way — both were killed on
+the same memory-thrashing grounds as the abandoned NuSMV/Spin tx-path runs
+above (resident memory falling while virtual memory balloons, throughput
+collapsing from ~170k to single-digit-k states/sec). 
+
+### Rx path, two clients (`N=2`, `CAP=2`)
+Not attempted, judged to be intractable.
 
 ### Full system (all 6 templates: `Client`, `Copy`, `Tx_virt`, `Driver`, `Rx_virt`, `Device`)
+No successful attempts.
 
-- **Spin (`MODEL_FULL`)**: fails immediately — an invalid end state at
-  depth 239, from a real, tracked protocol-desync bug between `CLIENT` and
-  `COPY`, not a model-checking limitation. Full writeup:
-  [`spin/README.md`](spin/README.md#model_full--new-coverage-currently-fails),
-  [#290](https://github.com/fiducia-lang/fic/issues/290).
-- **Uppaal**: attempted in an earlier session, not concluded — the
-  `Notify(id)`/hardware-ring design went through several iterations, the
-  last of which was still running when last checked. Not reconfirmed
-  since; the current `echo_server.xml` `system` line is scoped to the tx
-  path only (matching this session's work), not the full 6-template
-  composition.
-- **NuSMV/TLA+**: not attempted at this scope.
+## Model Equivalence Attempts
 
-### Original Spin model conformance (merged file vs. 5 originals)
+The goal: prove `spin-updated/`'s from-Uppaal tx-path translation is
+actually behaviourally equivalent to the Uppaal reference model — not
+just visually similar — by routing both through LTSmin's common PINS
+backend and comparing the resulting LTSs with a downstream tool like
+mCRL2's `ltscompare`. Never completed; only one side of the pipeline was
+ever built:
 
-Unrelated to the tx-path translation work above — a separate check that
-merging 5 originally-independent `-DMODEL_*` Promela files into one
-`spin/echo_server.pml` didn't change verified behavior. **4 of 5 configs
-pass with an exact state-count/depth/memory match**; `MODEL_DRIVER` needed
-`-DBITSTATE` (state space too large for exact search) and that result
-turned out to be unreliable (hash factor ≈ 2.5, true state count roughly
-186x higher than reported) once checked properly. Full tables and the HF
-correction: [`spin/README.md`](spin/README.md).
-
-## Unsuccessful attempts, summarized
-
-- **Spin tx-path verification (both client counts)** — abandoned; real
-  memory risk on this machine, not a fundamental limitation. →
-  [`spin-updated/README.md`](spin-updated/README.md)
-- **`MODEL_DRIVER`'s `-DBITSTATE` result** — technically "passed" but
-  unsound; hash factor was never checked at the time, and correcting it
-  reveals a state space too large for this technique on this machine. →
-  [`spin/README.md`](spin/README.md)
-- **Spin `MODEL_FULL`** — fails on a real protocol bug (not a checker
-  limitation) between `CLIENT` and `COPY`. → [#290](https://github.com/fiducia-lang/fic/issues/290)
+- **Spin → PINS via SpinS** — built and run successfully, but only
+  against a stale, pre-`Driver`/`Device`-split tx-path model
+  (`PINS/echo_server_tx_single_ltsmin.pml`), never rebuilt to match the
+  current `spin-updated/` design once that superseded it. →
+  [`PINS/README.md`](PINS/README.md)
 - **Uppaal → PINS via `opaal`** — blocked before it starts; the tool
   depends on Bazaar/Launchpad hosting and Python 2, both effectively
   dead. → [`PINS/known_issues.md`](PINS/known_issues.md)
-- **NuSMV single-client tx-path (corrected design)** — abandoned; ~5.4h
-  CPU, ~15GB resident, no intermediate progress reported, killed on
-  RAM-safety grounds. → [`nusmv/README.md`](nusmv/README.md)
-- **NuSMV 2-client tx-path** — not attempted, judged intractable given
-  this project's prior 2-client BDD-variable-ordering experience. →
-  [`nusmv/README.md`](nusmv/README.md)
-- **TLA+/TLC 2-client tx-path** — abandoned; ~15h, 2.26 billion distinct
-  states with no sign of converging, killed on RAM-safety grounds. →
-  [`tla/README.md`](tla/README.md)
+
+Without the Uppaal side, there's nothing on the other end of
+`ltscompare` to bisimulate against — the SpinS build only confirms that
+half of the toolchain works, not that the translation itself is correct.
+
 
 ## Component ↔ implementation correspondence
 
@@ -162,3 +202,20 @@ All signal decisions in the C code funnel through
 queue library) — exactly the condition every model checks before
 transitioning on a notify channel. This is the piece of logic every model
 in this directory exists to verify is deadlock-free.
+
+## Fiducia encoding
+
+[`fiducia/`](fiducia/) is separate from everything above — not another
+model checker, a genuine `fic`-compilable implementation of this same
+signalling protocol: all 5 PDs (`client`, `virt_tx`, `eth_driver`,
+`virt_rx`, `copy`), each importing the real C shown in the table above
+via `fiducia/c/`. `fic --check --allow-wf2-cycles demo/echo-server/fiducia`
+passes clean. `--allow-wf2-cycles` is required because WF2 rejects every
+bidirectional channel by design (see the manual's
+[`--allow-wf2-cycles`](/manual/src/fic-reference.md#--allow-wf2-cycles)
+entry) — confirmed even on `demo/pingpong`, so this isn't specific to this
+system. Deadlock-freedom of this exact translation isn't independently
+re-verified the way the models above are (`--emit=xta`'s buffered-channel
+gap means it can't yet be round-tripped back through Uppaal); confidence
+instead comes from deliberately mirroring the already-verified Uppaal
+reference model's exact shapes, template for template, PD for PD.

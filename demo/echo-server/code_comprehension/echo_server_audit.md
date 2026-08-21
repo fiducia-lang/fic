@@ -39,11 +39,14 @@ below should be read: not "this would crash if the invariant broke," but
 "this silently proceeds on corrupted state, with no crash at all, if the
 invariant broke." Confirmed by reading `util.h`/`assert.c` directly, not
 assumed from libc conventions.
+> **Response from Courtney**: confirmed the understanding is correct. But also she said such asserted case would not actually happen in reality.
 
 ## 2. Confirmed bugs: silent, permanent buffer loss
 
 Two independent, reachable places where a buffer is consumed from one queue
 and never lands anywhere — not delivered, not returned to its source.
+
+> **Response from Courtney**: those buffer addresses are client(untrusted) provided, at the boundary (copier and tx) will always need to validate buffer address for safety reason, if that address is not within the trusted region, dropping it could be the best defence.
 
 ### 2a. `virt_tx.c`'s `tx_provide()`: full `tx_queue_drv` swallows a client's buffer
 
@@ -113,6 +116,8 @@ build). Happens to hold in this build anyway (`num_pbufs = 1024 >= 512`),
 but that's the system-description tool's sizing choice, not something this
 assert verifies.
 
+> **Response from Courtney**: Confirmed an issue.
+
 ## 4. Confirmed bug: a livelock enabled by Finding 3
 
 [`lib_sddf_lwip.c:371-392`](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/lib_sddf_lwip/lib_sddf_lwip.c#L371-L392):
@@ -146,6 +151,8 @@ Whether it triggers in practice depends on the `num_pbufs`/capacity ratio
 (`echo_server`'s UDP path frees synchronously; a more buffering-heavy lwIP
 client would be more exposed).
 
+>**Response from Courtney**: it won't be an issue if Finding 3's assert works (which !net_queue_empty_active(&sddf_state.rx_queue) implies !sddf_lwip_pbuf_pool_empty()), but she will fix this issue anyways.
+
 ## 5. Confirmed dead code: a redundant `continue` in `virt_rx.c`'s `rx_return()`
 
 Not a behavior-changing bug like Findings 1-4 above — removing it changes
@@ -177,9 +184,13 @@ future edit adding shared cleanup code after the `if`/`else if`/`else`
 chain that shouldn't run for the broadcast case — but as written today,
 dead control flow.
 
+> **Response from Courtney**: confirmed but not critical.
+
 ## 6. Confirmed bug (Finding 1 family, worse consequence): unchecked client offset in `virt_rx.c`'s `rx_provide()` drives an out-of-bounds DMA write into the driver's RX buffer
 
 [`virt_rx.c:136-155`](https://github.com/au-ts/sddf/blob/ff1e68992f0097a874f33c1d79780f1a66110dff/network/components/virt_rx.c#L136-L155):
+
+>**Response from Courtney**: not an issue because sddf network components are trusted and copier will guard on that checking.
 
 ```c
 int err = net_dequeue_free(&state.rx_queue_clients[client], &buffer);

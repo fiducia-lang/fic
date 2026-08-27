@@ -1,0 +1,1385 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.6//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd'>
+<nta>
+	<declaration>const int N_CLI = 2;
+const int CAP = 1;
+const int DCAP = N_CLI*CAP;
+typedef scalar[N_CLI] cli_id; //to reduce state space with parameterized templates
+typedef int[0, N_CLI-1] int_cli;
+cli_id client_map[N_CLI];
+int all_clients[cli_id];
+typedef int[0, CAP-1] q_cap;
+typedef int[0, DCAP-1] data_cap;
+
+
+typedef struct {
+    q_cap head;
+    q_cap tail;
+    cli_id clients[CAP];
+    bool active[CAP];
+    bool signalled;
+}queue;
+
+typedef struct {
+    data_cap head;
+    data_cap tail;
+    cli_id clients[DCAP];
+    bool active[DCAP];
+    bool signalled;
+}data;
+
+data virtio_tx_avail, virtio_tx_used, virtio_rx_avail, virtio_rx_used,
+txvirt_eth_active, eth_txvirt_free, eth_rxvirt_active, rxvirt_eth_free;
+
+queue client_txvirt_active[N_CLI], txvirt_client_free[N_CLI], rxvirt_copy_active[N_CLI], copy_rxvirt_free[N_CLI], copy_client_active[N_CLI], client_copy_free[N_CLI];
+
+/*
+The data struct has CAP-size queues for each client.
+Separate shared queues for client-side queues so we don't have to calculate the index each time
+
+Queue (&lt;prod&gt;_&lt;cons&gt;_&lt;type&gt;)    Signal
+
+client_txvirt_active    tx_request/cancel_active
+txvirt_client_free      client(cli_id)_request/cancel_free
+rxvirt_copy_active      copy(cli_id)_request/cancel_active
+copy_rxvirt_free        rx_request/cancel_free
+copy_client_active      client_request/cancel_active
+client_copy_free        copy_request/cancel_free
+*/
+
+/*
+    Channels
+*/
+
+//clients &lt;-&gt; tx virtualizer
+chan client_tx_a[cli_id], tx_client_f[cli_id],
+//copy &lt;-&gt; clients
+copy_client_a[cli_id], client_copy_f[cli_id],
+//rx virtualizer &lt;-&gt; copy
+rx_copy_a[cli_id], copy_rx_f[cli_id],
+//tx_virt &lt;-&gt; driver
+tx_eth_a, eth_tx_f,
+//driver &lt;-&gt; rx_virt
+eth_rx_a, rx_eth_f,
+//driver &lt;-&gt; device
+irq, eth_virtio,
+client_tx_a_c[cli_id], tx_client_f_c[cli_id],
+//copy &lt;-&gt; clients
+copy_client_a_c[cli_id], client_copy_f_c[cli_id],
+//rx virtualizer &lt;-&gt; copy
+rx_copy_a_c[cli_id], copy_rx_f_c[cli_id],
+//tx_virt &lt;-&gt; driver
+tx_eth_a_c, eth_tx_f_c,
+//driver &lt;-&gt; rx_virt
+eth_rx_a_c, rx_eth_f_c,
+irq_c, eth_virtio_c, cli_init[cli_id], dev_init;
+
+
+chan priority 
+// the channel prioritizes scheduling PDs in the order Client &lt; Copy &lt; RxVirt &lt; TxVirt &lt; Driver &lt; Device
+
+//copy_client_a_c, tx_client_f_c &lt; client_copy_f_c, rx_copy_a_c  &lt; copy_rx_f_c, eth_rx_a_c &lt; client_tx_a_c, eth_tx_f_c &lt; this causes starvtion
+//rx_eth_f_c, tx_eth_a_c, irq_c  &lt; eth_virtio_tx_c, eth_virtio_rx_c, irq_ack_c &lt;
+
+copy_client_a_c, tx_client_f_c, client_copy_f_c, rx_copy_a_c, copy_rx_f_c, eth_rx_a_c, client_tx_a_c, eth_tx_f_c,
+rx_eth_f_c, tx_eth_a_c, eth_virtio_c, irq_c, 
+
+default, client_tx_a, client_copy_f, copy_client_a, copy_rx_f,
+rx_copy_a, rx_eth_f, tx_eth_a, tx_client_f,
+eth_rx_a, eth_tx_f, eth_virtio &lt; irq; 
+
+
+/*
+    Queue operations
+*/
+
+bool is_empty(queue shared) {
+    return !shared.active[shared.head];
+}
+
+bool is_full(queue shared) {
+    return shared.active[shared.tail];
+}
+
+int size(queue shared) {
+    if(is_full(shared)) return CAP;
+    else return ((shared.tail - shared.head)%CAP + CAP)%CAP;
+}
+
+void enqueue(queue &amp;shared, cli_id c) {
+    if(is_full(shared)) {} //queue points to an active index, so queue is full, do nothing
+    else {
+    shared.clients[shared.tail] = c;
+    shared.active[shared.tail] = 1;
+    shared.tail = (shared.tail+1)%CAP;
+    }
+}
+
+void dequeue(queue &amp;shared) {
+    shared.active[shared.head] = 0;
+    shared.head = (shared.head+1)%CAP;
+}
+
+void transfer(queue &amp;from, queue &amp;to) {
+    enqueue(to, from.clients[from.head]);
+    dequeue(from);
+}
+
+bool my_client(data &amp;shared, cli_id mine) {
+    return shared.clients[shared.head]==mine;
+}
+
+// Indicate to producer of the queue that consumer requires signalling.
+void signal_request(queue &amp;shared) {
+    shared.signalled = 1;
+}
+
+// Consumer of the queue requires signalling.
+bool signal_require(queue shared) {
+    return shared.signalled;
+}
+
+// Indicate to producer of the queue that consumer has been signalled.
+void signal_cancel(queue &amp;shared) {
+    shared.signalled = 0;
+}
+
+
+//the same functions but for the data struct...kinda ugly
+
+bool data_empty(data shared) {
+    return !shared.active[shared.head];
+}
+
+bool data_full(data shared) {
+    return shared.active[shared.tail];
+}
+
+int data_size(data shared) {
+    if(data_full(shared)) return (DCAP);
+    else return ((shared.tail - shared.head)%DCAP + DCAP)%DCAP;
+}
+
+void data_enqueue(data &amp;shared, cli_id c) {
+    if(data_full(shared)) {} //queue points to an active index, so queue is full, do nothing
+    else {
+    shared.clients[shared.tail] = c;
+    shared.active[shared.tail] = 1;
+    shared.tail = (shared.tail+1) % DCAP;
+    }
+}
+
+void data_dequeue(data &amp;shared) {
+    shared.active[shared.head] = 0;
+    shared.head = (shared.head+1) % DCAP;
+}
+
+void data_transfer(data &amp;from, data &amp;to) {
+    data_enqueue(to, from.clients[from.head]);
+    data_dequeue(from);
+    
+}
+
+void data_q_transfer(data &amp;from, queue &amp;to) {
+    enqueue(to, from.clients[from.head]);
+    data_dequeue(from);
+}
+
+void q_data_transfer(queue &amp;from, data &amp;to) {
+    data_enqueue(to, from.clients[from.head]);
+    dequeue(from);
+}
+
+// Indicate to producer of the queue that consumer requires signalling.
+void data_signal_request(data &amp;shared) {
+    shared.signalled = 1;
+}
+
+// Consumer of the queue requires signalling.
+bool data_signal_require(data shared) {
+    return shared.signalled;
+}
+
+// Indicate to producer of the queue that consumer has been signalled.
+void data_signal_cancel(data &amp;shared) {
+    shared.signalled = 0;
+}
+
+bool queue_contains_other_cli(queue shared, int_cli queue_idx) {
+    for(j : q_cap) {
+        for(i : cli_id) {
+        if(all_clients[i] == queue_idx) {}
+        else if(all_clients[shared.clients[j]] == all_clients[i]) return true;
+        }
+    }
+    return false;
+}</declaration>
+	<template>
+		<name>InitCheck</name>
+		<declaration>int[0, 3] inits_todo = 3;</declaration>
+		<location id="id0" x="0" y="0">
+		</location>
+		<init ref="id0"/>
+		<transition id="id1">
+			<source ref="id0"/>
+			<target ref="id0"/>
+			<label kind="synchronisation" x="34" y="-68">dev_init?</label>
+			<label kind="assignment" x="34" y="-51">inits_todo--</label>
+			<nail x="68" y="-34"/>
+			<nail x="68" y="0"/>
+		</transition>
+		<transition id="id2">
+			<source ref="id0"/>
+			<target ref="id0"/>
+			<label kind="select" x="-144" y="-76">cli: cli_id</label>
+			<label kind="synchronisation" x="-144" y="-59">cli_init[cli]?</label>
+			<label kind="assignment" x="-178" y="-34">inits_todo--</label>
+			<nail x="-68" y="0"/>
+			<nail x="-68" y="-34"/>
+		</transition>
+	</template>
+	<template>
+		<name>Device</name>
+		<declaration>bool has_irq;
+int c:=0;
+
+void process_tx_bufs() {
+    while(!data_empty(virtio_tx_avail) &amp;&amp; !data_full(virtio_tx_used)) {
+        data_transfer(virtio_tx_avail, virtio_tx_used);
+    }
+    has_irq:=1;
+}
+
+void add_bufs(cli_id send) {
+    data_dequeue(virtio_rx_avail);
+    data_enqueue(virtio_rx_used, send); //can send to any client
+    has_irq:=1;
+}</declaration>
+		<location id="id3" x="0" y="0">
+			<name x="-8" y="17">Work</name>
+		</location>
+		<init ref="id3"/>
+		<transition id="id4">
+			<source ref="id3"/>
+			<target ref="id3"/>
+			<label kind="select" x="-68" y="-161">send:cli_id</label>
+			<label kind="guard" x="-68" y="-144">!data_empty(virtio_rx_avail) &amp;&amp; !data_full(virtio_rx_used)</label>
+			<label kind="assignment" x="-51" y="-127">add_bufs(send)</label>
+			<nail x="-51" y="-101"/>
+			<nail x="59" y="-101"/>
+		</transition>
+		<transition id="id5">
+			<source ref="id3"/>
+			<target ref="id3"/>
+			<label kind="guard" x="178" y="0">has_irq</label>
+			<label kind="synchronisation" x="178" y="17">irq!</label>
+			<label kind="assignment" x="178" y="34">has_irq:=0</label>
+			<nail x="170" y="68"/>
+			<nail x="170" y="-34"/>
+		</transition>
+		<transition id="id6">
+			<source ref="id3"/>
+			<target ref="id3"/>
+			<label kind="synchronisation" x="-280" y="0">eth_virtio?</label>
+			<label kind="assignment" x="-323" y="17">process_tx_bufs()</label>
+			<nail x="-170" y="68"/>
+			<nail x="-170" y="-34"/>
+		</transition>
+	</template>
+	<template>
+		<name>Client</name>
+		<parameter>cli_id cli</parameter>
+		<declaration>bool notify_tx;
+int tc;
+
+void receive() {
+        transfer(copy_client_active[tc], client_copy_free[tc]);
+}
+
+void transmit() {
+        transfer(txvirt_client_free[tc], client_txvirt_active[tc]);
+        notify_tx:=1;
+}
+
+void notify_txvirt() {
+        notify_tx := 0;
+        signal_cancel(client_txvirt_active[tc]);
+}
+
+/*
+This is part of echo.c sddf_lwip_maybe_notify() but will never trigger since copy never requests a free buffer. Thus, not including this for now.
+void notify_copy() {
+    if(notify_cpy &amp;&amp; signal_require(client_copy_free) &amp;&amp; !hasNotified(client_txvirt_active)) {
+        transmitted := 0;
+        signal_cancel(client_txvirt_active);
+    }
+}
+*/</declaration>
+		<location id="id7" x="-782" y="-374">
+			<name x="-858" y="-399">CliIdle</name>
+		</location>
+		<location id="id8" x="-374" y="68">
+			<name x="-416" y="76">CliReceive</name>
+			<committed/>
+		</location>
+		<location id="id9" x="136" y="68">
+			<name x="153" y="59">CliDoubleCheck</name>
+		</location>
+		<location id="id10" x="-102" y="-136">
+			<label kind="comments" x="-144" y="-289">If the client tries to transmit and fails due to the Tx-cli free queue being empty,
+it frees the pbuf and tries to notify the TxVirt.
+This only happens if the TxVirt has signalled the client active queue.
+If it hasn't the client drops the buffer.</label>
+			<committed/>
+		</location>
+		<init ref="id7"/>
+		<transition id="id11">
+			<source ref="id10"/>
+			<target ref="id8"/>
+			<label kind="guard" x="0" y="-85">is_empty(txvirt_client_free[tc]) &amp;&amp; (!notify_tx || !signal_require(client_txvirt_active[tc]))</label>
+			<nail x="-17" y="-68"/>
+		</transition>
+		<transition id="id12">
+			<source ref="id8"/>
+			<target ref="id9"/>
+			<label kind="guard" x="0" y="-25">is_empty(copy_client_active[tc])</label>
+			<label kind="assignment" x="0" y="-8">signal_request(copy_client_active[tc])</label>
+			<nail x="-59" y="0"/>
+		</transition>
+		<transition id="id13">
+			<source ref="id10"/>
+			<target ref="id8"/>
+			<label kind="guard" x="-8" y="-187">is_empty(txvirt_client_free[tc]) &amp;&amp; notify_tx &amp;&amp; signal_require(client_txvirt_active[tc])</label>
+			<label kind="synchronisation" x="0" y="-127">client_tx_a[cli]!</label>
+			<label kind="assignment" x="0" y="-170">notify_txvirt()</label>
+			<nail x="-8" y="-136"/>
+		</transition>
+		<transition id="id14">
+			<source ref="id10"/>
+			<target ref="id8"/>
+			<label kind="guard" x="-357" y="-102">!is_empty(txvirt_client_free[tc])</label>
+			<label kind="assignment" x="-297" y="-85">transmit()</label>
+		</transition>
+		<transition id="id15">
+			<source ref="id9"/>
+			<target ref="id7"/>
+			<label kind="guard" x="-382" y="127">is_empty(copy_client_active[tc]) &amp;&amp; (!notify_tx
+|| !signal_require(client_txvirt_active[tc]))</label>
+			<nail x="-34" y="170"/>
+			<nail x="-782" y="170"/>
+		</transition>
+		<transition id="id16">
+			<source ref="id9"/>
+			<target ref="id8"/>
+			<label kind="guard" x="-238" y="76">!is_empty(copy_client_active[tc])</label>
+			<label kind="assignment" x="-238" y="93">signal_cancel(copy_client_active[tc])</label>
+		</transition>
+		<transition id="id17">
+			<source ref="id9"/>
+			<target ref="id7"/>
+			<label kind="guard" x="144" y="102">is_empty(copy_client_active[tc]) &amp;&amp; notify_tx
+&amp;&amp; signal_require(client_txvirt_active[tc])</label>
+			<label kind="synchronisation" x="144" y="170">client_tx_a[cli]!</label>
+			<label kind="assignment" x="144" y="144">notify_txvirt()</label>
+			<nail x="136" y="204"/>
+			<nail x="-884" y="204"/>
+		</transition>
+		<transition id="id18">
+			<source ref="id8"/>
+			<target ref="id10"/>
+			<label kind="guard" x="-382" y="-178">!is_empty(copy_client_active[tc])</label>
+			<label kind="assignment" x="-374" y="-161">receive()</label>
+			<nail x="-374" y="-136"/>
+		</transition>
+		<transition id="id19">
+			<source ref="id7"/>
+			<target ref="id8"/>
+			<label kind="synchronisation" x="-450" y="-365">copy_client_a_c[cli]?</label>
+			<label kind="assignment" x="-450" y="-340">tc = all_clients[cli]</label>
+			<nail x="-476" y="-374"/>
+		</transition>
+		<transition id="id20">
+			<source ref="id7"/>
+			<target ref="id8"/>
+			<label kind="synchronisation" x="-688" y="-94">tx_client_f_c[cli]?</label>
+			<label kind="assignment" x="-688" y="-68">tc = all_clients[cli]</label>
+		</transition>
+	</template>
+	<template>
+		<name x="5" y="5">TxVirt</name>
+		<declaration>int_cli tc;
+bool mine;
+bool notify_eth;
+bool notify_client[int_cli];
+int[0,N_CLI] this_cli;
+
+
+void check_notify_cli() {
+    for(i : cli_id) {
+        this_cli = all_clients[i];
+        if(notify_client[this_cli] &amp;&amp; signal_require(txvirt_client_free[this_cli])) {
+            notify_client[this_cli] := 1;
+        }
+        else notify_client[this_cli] := 0;
+    }
+    this_cli = 0;
+}
+
+void notify_cli(int_cli c) {
+        notify_client[c] := 0;
+        signal_cancel(txvirt_client_free[c]);
+}
+
+void notify_driver() {
+    data_signal_cancel(txvirt_eth_active);
+    notify_eth:=0;
+}
+
+void process_return() {
+    while(!data_empty(eth_txvirt_free)){
+        int_cli buf = all_clients[eth_txvirt_free.clients[eth_txvirt_free.head]];
+        notify_client[buf] = 1;
+        data_q_transfer(eth_txvirt_free, txvirt_client_free[buf]);
+    }
+    data_signal_request(eth_txvirt_free);
+}
+
+void process_provide() {
+    while(!is_empty(client_txvirt_active[tc])) {
+        q_data_transfer(client_txvirt_active[tc], txvirt_eth_active);
+        notify_eth = true;
+    }
+    signal_request(client_txvirt_active[tc]);
+}</declaration>
+		<location id="id21" x="-136" y="68">
+			<name x="-119" y="59">TxvirtDoubleCheckActive</name>
+		</location>
+		<location id="id22" x="-646" y="-34">
+			<name x="-637" y="-59">TxvirtProvide</name>
+			<committed/>
+		</location>
+		<location id="id23" x="-782" y="-578">
+			<name x="-884" y="-612">TxvirtIdle</name>
+		</location>
+		<location id="id24" x="-170" y="-204">
+			<name x="-153" y="-195">TxvirtDoubleCheckFree</name>
+		</location>
+		<location id="id25" x="-170" y="-510">
+			<name x="-161" y="-501">TxvirtReturn</name>
+			<committed/>
+		</location>
+		<location id="id26" x="-646" y="-170">
+			<name x="-663" y="-221">TxVirtNotifyClients</name>
+			<committed/>
+		</location>
+		<init ref="id23"/>
+		<transition id="id27">
+			<source ref="id26"/>
+			<target ref="id22"/>
+			<label kind="guard" x="-637" y="-110">this_cli == N_CLI</label>
+		</transition>
+		<transition id="id28">
+			<source ref="id26"/>
+			<target ref="id26"/>
+			<label kind="guard" x="-858" y="-136">this_cli &lt; N_CLI &amp;&amp;
+!notify_client[this_cli]</label>
+			<label kind="assignment" x="-790" y="-93">this_cli++</label>
+			<nail x="-748" y="-204"/>
+			<nail x="-748" y="-136"/>
+		</transition>
+		<transition id="id29">
+			<source ref="id26"/>
+			<target ref="id26"/>
+			<label kind="guard" x="-680" y="-340">this_cli &lt; N_CLI &amp;&amp;
+notify_client[this_cli]</label>
+			<label kind="synchronisation" x="-680" y="-297">tx_client_f[client_map[this_cli]]!</label>
+			<label kind="assignment" x="-680" y="-280">notify_cli(this_cli),
+this_cli++</label>
+			<nail x="-714" y="-272"/>
+			<nail x="-748" y="-238"/>
+		</transition>
+		<transition id="id30">
+			<source ref="id24"/>
+			<target ref="id26"/>
+			<label kind="guard" x="-578" y="-195">data_empty(eth_txvirt_free)</label>
+			<label kind="assignment" x="-578" y="-170">check_notify_cli()</label>
+			<nail x="-204" y="-170"/>
+		</transition>
+		<transition id="id31">
+			<source ref="id21"/>
+			<target ref="id23"/>
+			<label kind="guard" x="-705" y="153">(is_empty(client_txvirt_active[tc])) &amp;&amp;
+(!notify_eth || !data_signal_require(txvirt_eth_active))</label>
+			<nail x="-204" y="204"/>
+			<nail x="-952" y="204"/>
+		</transition>
+		<transition id="id32">
+			<source ref="id21"/>
+			<target ref="id23"/>
+			<label kind="guard" x="-646" y="246">(is_empty(client_txvirt_active[tc])) &amp;&amp;
+notify_eth &amp;&amp; data_signal_require(txvirt_eth_active)</label>
+			<label kind="synchronisation" x="-646" y="306">tx_eth_a!</label>
+			<label kind="assignment" x="-646" y="289">notify_driver()</label>
+			<nail x="-136" y="238"/>
+			<nail x="-1054" y="238"/>
+		</transition>
+		<transition id="id33">
+			<source ref="id21"/>
+			<target ref="id22"/>
+			<label kind="guard" x="-484" y="25">!is_empty(client_txvirt_active[tc])</label>
+			<label kind="assignment" x="-518" y="42">signal_cancel(client_txvirt_active[tc])</label>
+			<nail x="-578" y="68"/>
+		</transition>
+		<transition id="id34">
+			<source ref="id23"/>
+			<target ref="id25"/>
+			<label kind="synchronisation" x="-646" y="-705">eth_tx_f_c?</label>
+			<label kind="comments" x="-646" y="-739">Eth driver has free buffers</label>
+			<nail x="-782" y="-680"/>
+			<nail x="-170" y="-680"/>
+		</transition>
+		<transition id="id35">
+			<source ref="id22"/>
+			<target ref="id21"/>
+			<label kind="assignment" x="-484" y="-59">process_provide()</label>
+			<nail x="-136" y="-34"/>
+		</transition>
+		<transition id="id36">
+			<source ref="id24"/>
+			<target ref="id25"/>
+			<label kind="guard" x="-586" y="-476">!data_empty(eth_txvirt_free)</label>
+			<label kind="assignment" x="-646" y="-450">data_signal_cancel(eth_txvirt_free)</label>
+			<nail x="-340" y="-204"/>
+			<nail x="-340" y="-510"/>
+		</transition>
+		<transition id="id37">
+			<source ref="id25"/>
+			<target ref="id24"/>
+			<label kind="assignment" x="-153" y="-357">process_return()</label>
+		</transition>
+		<transition id="id38">
+			<source ref="id23"/>
+			<target ref="id25"/>
+			<label kind="select" x="-646" y="-569">cli: cli_id</label>
+			<label kind="synchronisation" x="-646" y="-552">client_tx_a_c[cli]?</label>
+			<label kind="assignment" x="-646" y="-527">tc = all_clients[cli]</label>
+			<label kind="comments" x="-646" y="-603">Client has active buffers</label>
+			<nail x="-204" y="-578"/>
+		</transition>
+	</template>
+	<template>
+		<name x="5" y="5">RxVirt</name>
+		<declaration>int_cli client;
+bool mine;
+bool notify_eth;
+int[0,N_CLI] this_copy;
+bool notify_copy[int_cli];
+
+
+void check_notify_cpy() {
+    for(i : cli_id) {
+        this_copy = all_clients[i];
+        if(notify_copy[this_copy] &amp;&amp; signal_require(rxvirt_copy_active[this_copy])) {
+            notify_copy[this_copy] := 1;
+        }
+        else notify_copy[this_copy]:=0;
+    }
+    this_copy = 0;
+}
+
+void notify_cpy(int_cli c) {
+    notify_copy[c]:=0;
+    signal_cancel(rxvirt_copy_active[c]);
+}
+
+void notify_driver() {
+    if(notify_eth &amp;&amp; data_signal_require(rxvirt_eth_free)) {
+        data_signal_cancel(rxvirt_eth_free);
+        notify_eth:=0;
+    }
+}
+
+void process_return() {
+    while(!data_empty(eth_rxvirt_active)) {
+        int_cli copy_idx = all_clients[eth_rxvirt_active.clients[eth_rxvirt_active.head]];
+        notify_copy[copy_idx] = 1;
+        data_q_transfer(eth_rxvirt_active, rxvirt_copy_active[copy_idx]);
+    }
+    data_signal_request(eth_rxvirt_active);
+}
+
+void process_provide() {
+    while(!is_empty(copy_rxvirt_free[client])) {
+        q_data_transfer(copy_rxvirt_free[client], rxvirt_eth_free);
+        notify_eth:=1;
+    }
+    signal_request(copy_rxvirt_free[client]);
+}</declaration>
+		<location id="id39" x="-272" y="-408">
+			<name x="-391" y="-433">RxvirtReturn</name>
+			<committed/>
+		</location>
+		<location id="id40" x="-170" y="102">
+			<name x="-144" y="93">RxvirtDoubleCheckFree</name>
+		</location>
+		<location id="id41" x="-680" y="0">
+			<name x="-637" y="-25">RxvirtProvide</name>
+			<committed/>
+		</location>
+		<location id="id42" x="-816" y="-612">
+			<name x="-867" y="-646">RxvirtIdle</name>
+		</location>
+		<location id="id43" x="-272" y="-238">
+			<name x="-255" y="-229">RxvirtDoubleCheckActive</name>
+		</location>
+		<location id="id44" x="-680" y="-170">
+			<name x="-705" y="-221">RxVirtNotifyCopies</name>
+			<committed/>
+		</location>
+		<init ref="id42"/>
+		<transition id="id45">
+			<source ref="id44"/>
+			<target ref="id44"/>
+			<label kind="guard" x="-892" y="-110">this_copy &lt; N_CLI &amp;&amp;
+!notify_copy[this_copy]</label>
+			<label kind="assignment" x="-892" y="-68">this_copy++</label>
+			<nail x="-816" y="-136"/>
+			<nail x="-816" y="-102"/>
+		</transition>
+		<transition id="id46">
+			<source ref="id44"/>
+			<target ref="id44"/>
+			<label kind="guard" x="-816" y="-314">this_copy &lt; N_CLI &amp;&amp;
+notify_copy[this_copy]</label>
+			<label kind="synchronisation" x="-816" y="-272">rx_copy_a[client_map[this_copy]]!</label>
+			<label kind="assignment" x="-816" y="-255">notify_cpy(this_copy),
+this_copy++</label>
+			<nail x="-816" y="-204"/>
+			<nail x="-816" y="-170"/>
+		</transition>
+		<transition id="id47">
+			<source ref="id39"/>
+			<target ref="id43"/>
+			<label kind="assignment" x="-263" y="-331">process_return()</label>
+		</transition>
+		<transition id="id48">
+			<source ref="id44"/>
+			<target ref="id41"/>
+			<label kind="guard" x="-671" y="-85">this_copy == N_CLI</label>
+		</transition>
+		<transition id="id49">
+			<source ref="id43"/>
+			<target ref="id44"/>
+			<label kind="guard" x="-595" y="-195">data_empty(eth_rxvirt_active)</label>
+			<label kind="assignment" x="-595" y="-170">check_notify_cpy()</label>
+			<nail x="-340" y="-170"/>
+		</transition>
+		<transition id="id50">
+			<source ref="id40"/>
+			<target ref="id42"/>
+			<label kind="guard" x="-909" y="127">(is_empty(copy_rxvirt_free[client])) &amp;&amp;
+(!notify_eth || !data_signal_require(rxvirt_eth_free))</label>
+			<nail x="-272" y="170"/>
+			<nail x="-986" y="170"/>
+		</transition>
+		<transition id="id51">
+			<source ref="id40"/>
+			<target ref="id42"/>
+			<label kind="guard" x="-909" y="195">(is_empty(copy_rxvirt_free[client])) &amp;&amp;
+notify_eth &amp;&amp; data_signal_require(rxvirt_eth_free)</label>
+			<label kind="synchronisation" x="-901" y="255">rx_eth_f!</label>
+			<label kind="assignment" x="-901" y="238">notify_driver()</label>
+			<nail x="-170" y="238"/>
+			<nail x="-1088" y="238"/>
+		</transition>
+		<transition id="id52">
+			<source ref="id40"/>
+			<target ref="id41"/>
+			<label kind="guard" x="-527" y="76">!is_empty(copy_rxvirt_free[client])</label>
+			<label kind="assignment" x="-527" y="102">signal_cancel(copy_rxvirt_free[client])</label>
+			<nail x="-544" y="102"/>
+		</transition>
+		<transition id="id53">
+			<source ref="id42"/>
+			<target ref="id39"/>
+			<label kind="synchronisation" x="-646" y="-773">eth_rx_a_c?</label>
+			<label kind="comments" x="-646" y="-841">Eth driver has active buffers</label>
+			<nail x="-816" y="-748"/>
+			<nail x="-272" y="-748"/>
+		</transition>
+		<transition id="id54">
+			<source ref="id41"/>
+			<target ref="id40"/>
+			<label kind="assignment" x="-442" y="-26">process_provide()</label>
+			<nail x="-170" y="0"/>
+		</transition>
+		<transition id="id55">
+			<source ref="id43"/>
+			<target ref="id39"/>
+			<label kind="guard" x="-739" y="-408">!data_empty(eth_rxvirt_active)</label>
+			<label kind="assignment" x="-799" y="-382">data_signal_cancel(eth_rxvirt_active)</label>
+			<nail x="-476" y="-238"/>
+			<nail x="-476" y="-408"/>
+		</transition>
+		<transition id="id56">
+			<source ref="id42"/>
+			<target ref="id39"/>
+			<label kind="select" x="-646" y="-663">cli: cli_id</label>
+			<label kind="synchronisation" x="-646" y="-604">copy_rx_f_c[cli]?</label>
+			<label kind="assignment" x="-646" y="-578">client = all_clients[cli]</label>
+			<label kind="comments" x="-646" y="-637">Copy has free buffers</label>
+			<nail x="-374" y="-612"/>
+		</transition>
+	</template>
+	<template>
+		<name>Copy</name>
+		<parameter>cli_id cli</parameter>
+		<declaration>int tc;
+bool enqueued;
+bool notify_rx;
+int c, c1:=0;
+
+void process_rx() {
+    while(!is_empty(rxvirt_copy_active[tc])){
+        if(!is_empty(client_copy_free[tc]) &amp;&amp; !is_full(copy_client_active[tc])) {
+            enqueue(copy_client_active[tc], client_copy_free[tc].clients[client_copy_free[tc].head]);
+            enqueue(copy_rxvirt_free[tc], rxvirt_copy_active[tc].clients[client_copy_free[tc].head]);
+            dequeue(client_copy_free[tc]);
+            dequeue(rxvirt_copy_active[tc]);
+            
+            enqueued:=1;
+            notify_rx:=1;
+        }
+        else {
+            enqueue(copy_rxvirt_free[tc], rxvirt_copy_active[tc].clients[client_copy_free[tc].head]);
+            dequeue(rxvirt_copy_active[tc]);
+            notify_rx:=1;
+        }
+    }
+}
+
+void notify_cli() {
+        signal_cancel(copy_client_active[tc]);
+        enqueued:=0;
+}
+
+void notify_rxvirt() {
+        notify_rx = 0;
+        signal_cancel(copy_rxvirt_free[tc]);
+}</declaration>
+		<location id="id57" x="-340" y="-374">
+			<name x="-408" y="-399">DoCopy</name>
+			<committed/>
+		</location>
+		<location id="id58" x="-782" y="-374">
+			<name x="-867" y="-399">CopyIdle</name>
+		</location>
+		<location id="id59" x="-34" y="-170">
+			<name x="-25" y="-153">CopyDoubleCheckRx</name>
+		</location>
+		<location id="id60" x="-782" y="-68">
+			<name x="-807" y="-51">CopyNotifyRx</name>
+		</location>
+		<init ref="id58"/>
+		<transition id="id61">
+			<source ref="id60"/>
+			<target ref="id58"/>
+			<label kind="guard" x="-1215" y="-255">!notify_rx || !signal_require(copy_rxvirt_free[tc])</label>
+			<nail x="-884" y="-136"/>
+		</transition>
+		<transition id="id62">
+			<source ref="id59"/>
+			<target ref="id60"/>
+			<label kind="guard" x="-646" y="-144">(is_empty(rxvirt_copy_active[tc])) &amp;&amp;
+(!enqueued || !signal_require(copy_client_active[tc]))</label>
+			<nail x="-59" y="-102"/>
+			<nail x="-646" y="-102"/>
+		</transition>
+		<transition id="id63">
+			<source ref="id59"/>
+			<target ref="id60"/>
+			<label kind="guard" x="-646" y="-59">(is_empty(rxvirt_copy_active[tc])) &amp;&amp;
+enqueued &amp;&amp; signal_require(copy_client_active[tc])</label>
+			<label kind="synchronisation" x="-646" y="17">copy_client_a[cli]!</label>
+			<label kind="assignment" x="-646" y="0">notify_cli()</label>
+			<nail x="-34" y="-68"/>
+		</transition>
+		<transition id="id64">
+			<source ref="id58"/>
+			<target ref="id57"/>
+			<label kind="synchronisation" x="-629" y="-399">rx_copy_a_c[cli]?</label>
+			<label kind="assignment" x="-629" y="-365">tc = all_clients[cli]</label>
+		</transition>
+		<transition id="id65">
+			<source ref="id59"/>
+			<target ref="id57"/>
+			<label kind="guard" x="-331" y="-204">!is_empty(rxvirt_copy_active[tc])</label>
+			<label kind="assignment" x="-331" y="-170">signal_cancel(rxvirt_copy_active[tc])</label>
+			<nail x="-340" y="-170"/>
+		</transition>
+		<transition id="id66">
+			<source ref="id60"/>
+			<target ref="id58"/>
+			<label kind="guard" x="-782" y="-238">notify_rx &amp;&amp; signal_require(copy_rxvirt_free[tc])</label>
+			<label kind="synchronisation" x="-782" y="-212">copy_rx_f[cli]!</label>
+			<label kind="assignment" x="-782" y="-187">notify_rxvirt()</label>
+		</transition>
+		<transition id="id67">
+			<source ref="id57"/>
+			<target ref="id59"/>
+			<label kind="assignment" x="-85" y="-416">process_rx(),
+signal_request(rxvirt_copy_active[tc])</label>
+			<nail x="102" y="-374"/>
+			<nail x="102" y="-170"/>
+		</transition>
+	</template>
+	<template>
+		<name x="9" y="9">Driver</name>
+		<declaration>bool notify_tx, notify_rx, notify_vtx, notify_vrx, is_irq;
+
+void notify_virtio_tx() {
+    notify_vtx:=0;
+}
+
+void notify_rxvirt() {
+    notify_rx:=0;
+    data_signal_cancel(eth_rxvirt_active);
+}
+
+void notify_virtio_rx() {
+    notify_vrx:=0;
+}
+
+void notify_txvirt() {
+    data_signal_cancel(eth_txvirt_free);
+    notify_tx:=0;
+}
+
+void process_tx_provide() {
+    while(!data_empty(txvirt_eth_active) &amp;&amp; !data_full(virtio_tx_avail)) {
+        data_transfer(txvirt_eth_active, virtio_tx_avail);
+        notify_vtx:=1;
+    }
+    data_signal_request(txvirt_eth_active);
+}
+
+void process_rx_provide() {
+    while(!data_empty(rxvirt_eth_free) &amp;&amp; !data_full(virtio_rx_avail)) {
+        data_transfer(rxvirt_eth_free, virtio_rx_avail);
+        notify_vrx:=1;
+    }
+    data_signal_request(rxvirt_eth_free);
+}
+
+void process_tx_return() {
+    while(!data_full(eth_txvirt_free) &amp;&amp; !data_empty(virtio_tx_used)) {
+        data_transfer(virtio_tx_used, eth_txvirt_free);
+        notify_tx:=1;
+    }
+}
+
+void process_rx_return() {
+    while(!data_empty(virtio_rx_used)){
+        data_transfer(virtio_rx_used, eth_rxvirt_active);
+        notify_rx:=1;
+    }
+}
+</declaration>
+		<location id="id68" x="-510" y="-544">
+			<name x="-637" y="-544">DrvTxProvide</name>
+			<label kind="comments" x="-501" y="-603">tx_provide, ethernet.c</label>
+			<committed/>
+		</location>
+		<location id="id69" x="-510" y="272">
+			<name x="-595" y="238">DrvProcessRx</name>
+			<label kind="comments" x="-731" y="289">rx_provide, ethernet.c</label>
+			<committed/>
+		</location>
+		<location id="id70" x="-68" y="-340">
+			<name x="-51" y="-365">DrvDoubleCheckTx</name>
+		</location>
+		<location id="id71" x="0" y="272">
+			<name x="17" y="255">DrvDoubleCheckRx</name>
+		</location>
+		<location id="id72" x="-850" y="-204">
+			<name x="-952" y="-221">DrvIdle</name>
+		</location>
+		<location id="id73" x="-272" y="34">
+			<name x="-331" y="59">DrvRxReturn</name>
+			<committed/>
+		</location>
+		<location id="id74" x="-850" y="-544">
+			<name x="-935" y="-569">TxReturn</name>
+			<committed/>
+		</location>
+		<init ref="id72"/>
+		<transition id="id75">
+			<source ref="id70"/>
+			<target ref="id72"/>
+			<label kind="guard" x="-603" y="-263">(data_empty(txvirt_eth_active) ||
+data_full(virtio_tx_avail)) &amp;&amp;
+notify_vtx &amp;&amp; !is_irq</label>
+			<label kind="synchronisation" x="-595" y="-204">eth_virtio!</label>
+			<label kind="assignment" x="-595" y="-187">notify_virtio_tx()</label>
+			<nail x="-102" y="-204"/>
+		</transition>
+		<transition id="id76">
+			<source ref="id70"/>
+			<target ref="id72"/>
+			<label kind="guard" x="-374" y="-331">(data_empty(txvirt_eth_active) ||
+data_full(virtio_tx_avail)) &amp;&amp;
+!notify_vtx &amp;&amp; !is_irq</label>
+			<nail x="-136" y="-272"/>
+			<nail x="-714" y="-272"/>
+		</transition>
+		<transition id="id77">
+			<source ref="id74"/>
+			<target ref="id68"/>
+			<label kind="guard" x="-833" y="-637">!notify_tx || !data_signal_require(eth_txvirt_free)</label>
+			<nail x="-850" y="-612"/>
+			<nail x="-510" y="-612"/>
+		</transition>
+		<transition id="id78">
+			<source ref="id74"/>
+			<target ref="id68"/>
+			<label kind="guard" x="-833" y="-578">notify_tx &amp;&amp; data_signal_require(eth_txvirt_free)</label>
+			<label kind="synchronisation" x="-832" y="-561">eth_tx_f!</label>
+			<label kind="assignment" x="-832" y="-544">notify_txvirt()</label>
+		</transition>
+		<transition id="id79">
+			<source ref="id73"/>
+			<target ref="id72"/>
+			<label kind="guard" x="-748" y="42">!notify_rx || !data_signal_require(eth_rxvirt_active)</label>
+			<nail x="-748" y="34"/>
+		</transition>
+		<transition id="id80">
+			<source ref="id73"/>
+			<target ref="id72"/>
+			<label kind="guard" x="-680" y="-68">notify_rx &amp;&amp; data_signal_require(eth_rxvirt_active)</label>
+			<label kind="synchronisation" x="-680" y="-50">eth_rx_a!</label>
+			<label kind="assignment" x="-680" y="-34">notify_rxvirt()</label>
+		</transition>
+		<transition id="id81">
+			<source ref="id71"/>
+			<target ref="id72"/>
+			<label kind="guard" x="-1071" y="408">(data_empty(rxvirt_eth_free) || data_full(virtio_rx_avail)) &amp;&amp; !notify_vrx</label>
+			<nail x="-34" y="408"/>
+			<nail x="-986" y="408"/>
+			<nail x="-986" y="34"/>
+		</transition>
+		<transition id="id82">
+			<source ref="id70"/>
+			<target ref="id73"/>
+			<label kind="guard" x="-348" y="-170">(data_empty(txvirt_eth_active) ||
+data_full(virtio_tx_avail)) &amp;&amp;
+!notify_vtx &amp;&amp; is_irq</label>
+			<label kind="assignment" x="-255" y="-110">is_irq:=0,
+process_rx_return()</label>
+			<nail x="-68" y="34"/>
+		</transition>
+		<transition id="id83">
+			<source ref="id72"/>
+			<target ref="id74"/>
+			<label kind="synchronisation" x="-1020" y="-382">irq_c?</label>
+			<label kind="assignment" x="-1020" y="-365">is_irq:=1,
+process_tx_return()</label>
+		</transition>
+		<transition id="id84">
+			<source ref="id71"/>
+			<target ref="id72"/>
+			<label kind="guard" x="-476" y="433">(data_empty(rxvirt_eth_free) || data_full(virtio_rx_avail)) &amp;&amp; notify_vrx</label>
+			<label kind="synchronisation" x="-391" y="450">eth_virtio!</label>
+			<label kind="assignment" x="-391" y="476">notify_virtio_rx()</label>
+			<nail x="0" y="476"/>
+			<nail x="-1088" y="476"/>
+			<nail x="-1088" y="34"/>
+		</transition>
+		<transition id="id85">
+			<source ref="id70"/>
+			<target ref="id73"/>
+			<label kind="guard" x="8" y="-314">(data_empty(txvirt_eth_active) ||
+data_full(virtio_tx_avail)) &amp;&amp;
+notify_vtx &amp;&amp; is_irq</label>
+			<label kind="synchronisation" x="8" y="-195">eth_virtio!</label>
+			<label kind="assignment" x="8" y="-255">notify_virtio_tx(),
+is_irq:=0,
+process_rx_return()</label>
+			<label kind="comments" x="-306" y="-34">We must process rx_return() after TxProvide iff this is an IRQ - 
+hence the variable and guard</label>
+			<nail x="0" y="-340"/>
+			<nail x="0" y="136"/>
+		</transition>
+		<transition id="id86">
+			<source ref="id71"/>
+			<target ref="id69"/>
+			<label kind="guard" x="-450" y="348">!data_empty(rxvirt_eth_free) &amp;&amp; !data_full(virtio_rx_avail)</label>
+			<label kind="assignment" x="-391" y="365">data_signal_cancel(rxvirt_eth_free)</label>
+			<nail x="-68" y="391"/>
+			<nail x="-510" y="391"/>
+		</transition>
+		<transition id="id87">
+			<source ref="id70"/>
+			<target ref="id68"/>
+			<label kind="guard" x="-408" y="-399">!data_empty(txvirt_eth_active) &amp;&amp; 
+!data_full(virtio_tx_avail)</label>
+			<label kind="assignment" x="-408" y="-365">data_signal_cancel(txvirt_eth_active)</label>
+			<nail x="-510" y="-340"/>
+		</transition>
+		<transition id="id88">
+			<source ref="id69"/>
+			<target ref="id71"/>
+			<label kind="assignment" x="-365" y="246">process_rx_provide()</label>
+		</transition>
+		<transition id="id89">
+			<source ref="id68"/>
+			<target ref="id70"/>
+			<label kind="assignment" x="-408" y="-569">process_tx_provide()</label>
+			<nail x="-68" y="-544"/>
+		</transition>
+		<transition id="id90">
+			<source ref="id72"/>
+			<target ref="id69"/>
+			<label kind="synchronisation" x="-807" y="238">rx_eth_f_c?</label>
+			<label kind="comments" x="-807" y="187">RxVirt sends free buffers</label>
+			<nail x="-850" y="272"/>
+		</transition>
+		<transition id="id91">
+			<source ref="id72"/>
+			<target ref="id68"/>
+			<label kind="synchronisation" x="-782" y="-348">tx_eth_a_c?</label>
+			<label kind="comments" x="-782" y="-374">TxVirt sends active buffers</label>
+		</transition>
+	</template>
+	<template>
+		<name>ChannelCli</name>
+		<parameter>cli_id cli</parameter>
+		<declaration>bool notified[5];
+int_cli tc;
+/*
+for notifications:
+Index    Queue (&lt;prod&gt;_&lt;cons&gt;_&lt;type&gt;)
+
+
+0        client_txvirt_active
+1        txvirt_client_free
+2        rxvirt_copy_active
+3        copy_rxvirt_free
+4        copy_client_active
+*/
+
+void init_maps() {
+    //initializes all_clients and client_map to allow scalar&lt;-&gt;int conversions
+    int idx = 0;
+    for(i : cli_id) {
+        all_clients[i] = idx;
+        client_map[idx] = i;
+        idx++;
+    }
+    
+    tc = all_clients[cli];
+}
+
+void init_all() {
+    // inits (all in one place to remove init locations)
+    //client
+    
+    //start with client_copy_free and txvirt_client_free queues full. Init all the client queues to the client ID. This allows us to verify if that client ever receives a buffer not intended for it.
+    // Note that this doesn't mean we are enqueuing data to the buffer, this is for model checking purposes only. 
+    // The active flag is 0 for all indices of the clients array, indicating that there's no current data in it.
+    
+    init_maps();
+    
+    while(!is_full(client_copy_free[tc]))
+        enqueue(client_copy_free[tc], cli);
+
+    while(!is_full(txvirt_client_free[tc])) 
+        enqueue(txvirt_client_free[tc], cli);
+        
+    signal_request(txvirt_client_free[tc]);
+       
+    for(i : q_cap) copy_client_active[tc].clients[i] = cli;
+    signal_request(copy_client_active[tc]);
+    
+    //all client-tx active buffers are signalled by txVirt
+    
+    for(i : q_cap) client_txvirt_active[tc].clients[i] = cli;
+    signal_request(client_txvirt_active[tc]);
+
+    //request free buffers from copies
+    for(i : q_cap) copy_rxvirt_free[tc].clients[i] = cli;
+    signal_request(copy_rxvirt_free[tc]);
+
+    //copy
+    for(i : q_cap) rxvirt_copy_active[tc].clients[i] = cli;
+    signal_request(rxvirt_copy_active[tc]);
+    
+}
+</declaration>
+		<location id="id92" x="0" y="0">
+			<label kind="comments" x="-272" y="-612">1 channel per component shared queue 
+Guards on sending notifications use the notified flag in the shared queues:
+
+client&lt;-&gt;TxVirt : client-&gt;tx active queue/tx-&gt;client free queue
+TxVirt&lt;-&gt;eth : tx-&gt;eth active queue/eth-&gt;tx free queue
+Eth&lt;-&gt;RxVirt : eth-&gt;rx active queue/rx-&gt;eth free queue
+RxVirt&lt;-&gt;copy : rx-&gt;copy active queue/copy-&gt;rx free queue
+copy&lt;-&gt;client : copy-&gt;client active queue/client-&gt;copy free queue</label>
+		</location>
+		<location id="id93" x="0" y="204">
+			<name x="-51" y="170">Inits</name>
+			<committed/>
+		</location>
+		<init ref="id93"/>
+		<transition id="id94">
+			<source ref="id93"/>
+			<target ref="id92"/>
+			<label kind="synchronisation" x="-127" y="93">cli_init[cli]!</label>
+			<label kind="assignment" x="-102" y="110">init_all()</label>
+		</transition>
+		<transition id="id95">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="guard" x="34" y="-425">notified[1]</label>
+			<label kind="synchronisation" x="34" y="-408">tx_client_f_c[cli]!</label>
+			<label kind="assignment" x="34" y="-391">notified[1]:=0</label>
+			<nail x="34" y="-374"/>
+			<nail x="102" y="-374"/>
+		</transition>
+		<transition id="id96">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="guard" x="-331" y="-382">notified[4]</label>
+			<label kind="synchronisation" x="-331" y="-365">copy_client_a_c[cli]!</label>
+			<label kind="assignment" x="-331" y="-348">notified[4]:=0</label>
+			<nail x="-204" y="-340"/>
+			<nail x="-136" y="-340"/>
+		</transition>
+		<transition id="id97">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="guard" x="204" y="-374">notified[3]</label>
+			<label kind="synchronisation" x="204" y="-357">copy_rx_f_c[cli]!</label>
+			<label kind="assignment" x="204" y="-340">notified[3]:=0</label>
+			<nail x="204" y="-340"/>
+			<nail x="136" y="-340"/>
+		</transition>
+		<transition id="id98">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="synchronisation" x="136" y="68">client_tx_a[cli]?</label>
+			<label kind="assignment" x="144" y="85">notified[0]:=1</label>
+			<nail x="204" y="68"/>
+			<nail x="136" y="68"/>
+		</transition>
+		<transition id="id99">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="synchronisation" x="-280" y="68">tx_client_f[cli]?</label>
+			<label kind="assignment" x="-280" y="85">notified[1]:=1</label>
+			<nail x="-212" y="68"/>
+			<nail x="-144" y="68"/>
+		</transition>
+		<transition id="id100">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="synchronisation" x="280" y="-93">copy_client_a[cli]?</label>
+			<label kind="assignment" x="280" y="-76">notified[4]:=1</label>
+			<nail x="272" y="-101"/>
+			<nail x="272" y="-34"/>
+		</transition>
+		<transition id="id101">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="synchronisation" x="280" y="-263">rx_copy_a[cli]?</label>
+			<label kind="assignment" x="280" y="-246">notified[2]:=1</label>
+			<nail x="272" y="-204"/>
+			<nail x="272" y="-272"/>
+		</transition>
+		<transition id="id102">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="synchronisation" x="-408" y="-93">copy_rx_f[cli]?</label>
+			<label kind="assignment" x="-408" y="-76">notified[3]:=1</label>
+			<nail x="-272" y="-34"/>
+			<nail x="-272" y="-101"/>
+		</transition>
+		<transition id="id103">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="guard" x="-425" y="-255">notified[2]</label>
+			<label kind="synchronisation" x="-425" y="-238">rx_copy_a_c[cli]!</label>
+			<label kind="assignment" x="-425" y="-221">notified[2]:=0</label>
+			<nail x="-272" y="-272"/>
+			<nail x="-272" y="-204"/>
+		</transition>
+		<transition id="id104">
+			<source ref="id92"/>
+			<target ref="id92"/>
+			<label kind="guard" x="-161" y="-425">notified[0]</label>
+			<label kind="synchronisation" x="-161" y="-408">client_tx_a_c[cli]!</label>
+			<label kind="assignment" x="-161" y="-391">notified[0]:=0</label>
+			<nail x="-34" y="-374"/>
+			<nail x="-102" y="-374"/>
+		</transition>
+	</template>
+	<template>
+		<name>ChannelDev</name>
+		<declaration>bool notified[5];
+
+/*
+for notifications:
+Index    Queue (&lt;prod&gt;_&lt;cons&gt;_&lt;type&gt;)
+
+
+0        txvirt_eth_active   
+1        eth_txvirt_free
+2        eth_rxvirt_active
+3        rxvirt_eth_free           
+
+4        irq
+*/
+
+void init_all() {
+    // inits (all in one place to remove init locations)
+    
+    //txvirt
+    data_signal_request(eth_txvirt_free);
+    
+    //rxvirt
+    while(!data_full(rxvirt_eth_free)) {
+        for(i : cli_id) {
+            data_enqueue(rxvirt_eth_free, i); //this only works for CAP = 1, need a more general approach for larger queues
+        }
+    }
+    
+    data_signal_request(eth_rxvirt_active); //request active buffers from driver
+    notified[3]:=1;
+    
+    //driver
+    data_signal_request(txvirt_eth_active);
+    data_signal_request(rxvirt_eth_free);
+}
+</declaration>
+		<location id="id105" x="0" y="0">
+			<label kind="comments" x="-272" y="-612">1 channel per component shared queue 
+Guards on sending notifications use the notified flag in the shared queues:
+
+client&lt;-&gt;TxVirt : client-&gt;tx active queue/tx-&gt;client free queue
+TxVirt&lt;-&gt;eth : tx-&gt;eth active queue/eth-&gt;tx free queue
+Eth&lt;-&gt;RxVirt : eth-&gt;rx active queue/rx-&gt;eth free queue
+RxVirt&lt;-&gt;copy : rx-&gt;copy active queue/copy-&gt;rx free queue
+copy&lt;-&gt;client : copy-&gt;client active queue/client-&gt;copy free queue</label>
+		</location>
+		<location id="id106" x="0" y="195">
+			<name x="-59" y="178">Inits</name>
+			<committed/>
+		</location>
+		<init ref="id106"/>
+		<transition id="id107">
+			<source ref="id106"/>
+			<target ref="id105"/>
+			<label kind="synchronisation" x="-93" y="144">dev_init!</label>
+			<label kind="assignment" x="-93" y="127">init_all()</label>
+		</transition>
+		<transition id="id108">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="synchronisation" x="178" y="-17">irq?</label>
+			<label kind="assignment" x="178" y="0">notified[4]:=1</label>
+			<nail x="169" y="17"/>
+			<nail x="169" y="-17"/>
+		</transition>
+		<transition id="id109">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="guard" x="306" y="-331">notified[4]</label>
+			<label kind="synchronisation" x="306" y="-314">irq_c!</label>
+			<label kind="assignment" x="306" y="-297">notified[4]:=0</label>
+			<nail x="340" y="-272"/>
+			<nail x="272" y="-272"/>
+		</transition>
+		<transition id="id110">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="guard" x="-119" y="-365">notified[1]</label>
+			<label kind="synchronisation" x="-119" y="-348">eth_tx_f_c!</label>
+			<label kind="assignment" x="-144" y="-331">notified[1]:=0</label>
+			<nail x="-34" y="-306"/>
+			<nail x="-102" y="-306"/>
+		</transition>
+		<transition id="id111">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="guard" x="-263" y="-365">notified[0]</label>
+			<label kind="synchronisation" x="-263" y="-348">tx_eth_a_c!</label>
+			<label kind="assignment" x="-289" y="-331">notified[0]:=0</label>
+			<nail x="-238" y="-306"/>
+			<nail x="-170" y="-306"/>
+		</transition>
+		<transition id="id112">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="synchronisation" x="-416" y="-8">eth_rx_a?</label>
+			<label kind="assignment" x="-433" y="8">notified[2]:=1</label>
+			<nail x="-306" y="0"/>
+			<nail x="-306" y="34"/>
+		</transition>
+		<transition id="id113">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="synchronisation" x="-416" y="68">rx_eth_f?</label>
+			<label kind="assignment" x="-433" y="85">notified[3]:=1</label>
+			<nail x="-306" y="68"/>
+			<nail x="-306" y="102"/>
+		</transition>
+		<transition id="id114">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="guard" x="170" y="-365">notified[3]</label>
+			<label kind="synchronisation" x="170" y="-348">rx_eth_f_c!</label>
+			<label kind="assignment" x="170" y="-331">notified[3]:=0</label>
+			<nail x="238" y="-306"/>
+			<nail x="170" y="-306"/>
+		</transition>
+		<transition id="id115">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="guard" x="34" y="-365">notified[2]</label>
+			<label kind="synchronisation" x="34" y="-348">eth_rx_a_c!</label>
+			<label kind="assignment" x="34" y="-331">notified[2]:=0</label>
+			<nail x="34" y="-306"/>
+			<nail x="102" y="-306"/>
+		</transition>
+		<transition id="id116">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="synchronisation" x="-416" y="-68">eth_tx_f?</label>
+			<label kind="assignment" x="-433" y="-51">notified[1]:=1</label>
+			<nail x="-306" y="-34"/>
+			<nail x="-306" y="-68"/>
+		</transition>
+		<transition id="id117">
+			<source ref="id105"/>
+			<target ref="id105"/>
+			<label kind="synchronisation" x="-416" y="-144">tx_eth_a?</label>
+			<label kind="assignment" x="-433" y="-127">notified[0]:=1</label>
+			<nail x="-305" y="-102"/>
+			<nail x="-305" y="-136"/>
+		</transition>
+	</template>
+	<system>//system Client, Copy, TxVirt, RxVirt, Driver, ChannelCli, ChannelDev, Device, InitCheck;
+system Client, Copy, TxVirt, RxVirt, Driver, Device &lt; ChannelCli, ChannelDev, InitCheck;</system>
+	<queries>
+		<query>
+			<formula>E&lt;&gt; queue_contains_other_cli(copy_client_active[0], 0)</formula>
+			<comment>Checks if it's possible for the client0 copy-active queue to contain a buffer meant for a different client</comment>
+			<option key="--diagnostic" value="0"/>
+		</query>
+		<query>
+			<formula>A[] !InitCheck.inits_todo imply !queue_contains_other_cli(copy_client_active[1], 1)</formula>
+			<comment>Checks if it's possible for the client1 copy-active queue to contain a buffer meant for a different client. 
+We need to ensure the queue is initialized first, since the property is vacuously satisfied pre-init.</comment>
+			<option key="--diagnostic" value="0"/>
+		</query>
+	</queries>
+</nta>

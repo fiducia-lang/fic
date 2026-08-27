@@ -1,9 +1,14 @@
 This file details the manual modelling of the echo server signalling protocol using UPPAAL. The abstract model is non-trivially deadlock free and also preserves the queue size invariant.
+
 # Models
 
 echo_signalling_full: contains head/tail for queues, loops for processing (to allow interleaving). Since head/tail indices are bounded to the queue capacity, the full queue satisfies `head==tail`, thus satisfying the empty condition. To counter this, an active flag was introduced. Empty and full checks are then based on if the head points to an inactive index or the tail points to an active index, respectively.
 
 On the driver side, the capacity must be scaled by the number of clients. The model has a different struct to enable this.
+
+Each client has a unique ID, with which its queues are populated. The virtualizers, driver and device refer to this to determine which client the buffer is meant for.
+
+echo_signalling_full_scalar: client IDs are part of a `scalarset`. this allows UPPAAL to use symmetry reduction to manage the state space.
 
 echo_signalling_abstract: contains a `int[CAP]` denoting the size of the queue. No loops for processing to reduce state space. This makes the processing phase atomic, but the double check is still a separate location.
 # Templates
@@ -150,7 +155,9 @@ To ensure that the system never runs out of work to do, the device consumes a vi
 
 For state-space-conservation reasons, data structures were condensed, and the PD inits were condensed as much as possible into one function, instead of using multiple separate locations. 
 
-1. The queue is currently modelled as a size instead of head and tail. The head/tail model required fullness checks as guards to avoid overflows (which would falsely show the queue to be empty). This model does not show runtime errors when it has the same empty/full checks as the implementation. This might indirectly show that the queues never overflow.
+1. In the abstract model, the queue is modelled as a size instead of head and tail. The head/tail model required fullness checks as guards to avoid overflows (which would falsely show the queue to be empty). This model does not show runtime errors when it has the same empty/full checks as the implementation. This might indirectly show that the queues never overflow.
+
+	For the full model, an active bit was added for each queue index to denote whether that index is populated or not. This also mitigates the fullness checks while preventing overflows.
 
 2. The copy never signals the client-copy free queue, so the client's maybe_notify() function only triggers during init. This is modelled by directly setting the notified flags instead of having a separate notification path at init.
 
@@ -160,21 +167,11 @@ For state-space-conservation reasons, data structures were condensed, and the PD
 
 5. Inits are performed in one function instead of separate ones to reduce locations (thus PDs are always init in one order). Several locations are committed, which further reduces interleaving possibilities. However, all double check locations are uncommitted, allowing the double check logic to be verified under interleaving.
 
-## For the full model
+6. In general, I've only consider valid packets/buffers. The implementation has checks for invalid client buffers/offsets which result in the PD directly returning free buffers to the producer of the shared queue (for example, `virt_tx.c` lines 50-67: TxVirt returns free buffers to the client instead of enqueuing invalid data into the txvirt_eth_active queue).
 
-1. The TxVirt-Driver-RxVirt path in the implementation does not have separate client-specific memory regions. Instead, the packet header/buffer offset is used to determine which client it is from/for. However, the uppaal model has a separate channel for each client. This channel variable is carried around by all PDs so that each client only receives the buffers intended for it.
+	Such early returns are only modelled if the queue state prevents enqueueing of active buffers (such as in queues rxvirt_cpy_active, cpy_client_active, where the consumer immediately returns free buffers to the producer if it's unable to enqueue those buffers into the shared free queue with its other neighbour).
 
- 2. Fullness checks are added for every enqueue/dequeue operation to prevent overflows/out of bounds errors. Although the total size of all active and free queues is constant, a shared queue pair can both be full at the same time. Eg:
-
-	The copy has just sent buffers to the client. The rx_copy_active queue is empty, and the copy_rx_free queue is full. The RxVirt is notified by the driver of incoming buffers. It then processes the eth_rx_active queue, filling up the rx_copy_active queue. If the copy tries to transfer buffers between its rx_active and rx_free queue, it will cause an overflow. 
-	
-This doesn't cause the empty/full checks to break in the C implementation, but does in the model.
-
-3. In general, I've only consider valid packets/buffers. The implementation has checks for invalid client buffers/offsets which result in the PD directly returning free buffers to the producer of the shared queue (for example, virt_tx.c lines 50-67: TxVirt returns free buffers to the client instead of enqueuing invalid data into the txvirt_eth_active queue).
-
-Such early returns are only modelled if the queue state prevents enqueueing of active buffers (such as in queues rxvirt_cpy_active, cpy_client_active, where the consumer immediately returns free buffers to the producer if it's unable to enqueue those buffers into the shared free queue with its other neighbour).
-
-I have also not added the case where the RxVirt has to handle broadcast packets from the driver.
+	I have also not added the case where the RxVirt has to handle broadcast packets from the driver.
 
 ## Consequences of an untimed model
 
@@ -193,12 +190,16 @@ Verifyta stats:
     -- Virtual memory used : 112774060 KiB
     -- Resident memory used : 70872876 KiB
     ```
-Deadlock freedom for multiple clients and larger queues have not yet been verified. Previous attempts have led to state space explosion.
+	Deadlock freedom for multiple clients and larger queues have not yet been verified. All attempts, including ones using scalarsets, led to state space explosion.
 
 - Queue size invariant, `A[] !Channel.not_init imply get_queue_size() == 3`: verified on the abstract model. The `!Channel.not_init` is required because queue sizes are set in an update at the Channel's `Init` location, following which it unsets the `not_init` flag.
 
 - Liveness: All properties of the type `A<> <shared_queue>.size > 0` failed, because UPPAAL includes unfair traces, and the model has loops. The only queues that did satisfy this property were the ones filled at init. For similar reasons, all leads-to properties were unsatisfied. Eg: `Copy.DoCopy --> Client.CliReceive` states: starting from when the copy is in the DoCopy location (in which it sends a buffer to the client and notifies it), the client will eventually be in the CliReceive location (in which it processes the buffer). Only weak properties like `E<> <shared_queue>.size > 0` and `E<> Channel.notified[<queue>] == 1` were able to be satisfied.
 
-# TODO
+- Secure Rx: We need to verify that clients only receive the buffers meant for them. The corresponding UPPAAL queries are: `E<> contains(copy_client_active[0], 1)` and ` A[] !InitCheck.inits_todo imply !contains(copy_client_active[1], 0)`. Since we pass around the relevant client ID to queues during enqueue/dequeue operations as described above, we can check the copy-client active queue at any point to determine if the copy has enqueued a different client's data to its client. The rx-copy active queue can be similarly verified.
 
-1. Verify secure operation with multiple clients using queries while having a manageable state space (only manual checks have been done so far).
+# TODOs
+
+1. Verify secure operation with multiple clients using queries while having a manageable state space. Only manual checks have been done so far, the model suffers from state explosion for multiple clients.
+
+2. Add clocks for each PD to enable scheduling.

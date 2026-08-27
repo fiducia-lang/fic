@@ -1,0 +1,12 @@
+Low MemoryRegion foobar_mem(0x1000, 0x1000);
+
+ProtectionDomain foo(101);
+ProtectionDomain bar(100);
+
+const num: int = 5;
+const ROUNDS: int = 5;
+
+
+Chan c = foo <-> bar;
+
+System = foo ||| bar;

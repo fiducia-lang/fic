@@ -1,0 +1,39 @@
+import "c/testfoo.h" as impl;
+import "c/baz.h" as bazimpl;
+import "c/util.h" as util;
+
+Low Mapping int_store(foobar_mem, 0x2_000_000, "rw", false);
+
+rounds: int;
+value: int;
+
+//directly modify shared memory
+// evt foo_store.|val: int|: impl.foo_store_val(val);
+// evt foo_double: impl.foo_two(); 
+
+// for channel comms
+evt foo_double.|val: int|: value = impl.foo_two_c(val);
+
+//common
+evt tally:    rounds = rounds + 1;
+
+@bind(microkit.init)
+proc Init() {
+    // send/receive through channel
+    c!num -> Skip;
+    
+    //modify data through shared memory
+    // foo_store.num -> c!num -> Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    // send/receive through channel
+    c?x -> foo_double.x -> tally -> Skip;
+    [rounds < ROUNDS] c!value -> Notified() 
+
+    //modify data through shared memory
+    // c?x -> foo_double -> tally -> Skip;
+    // [rounds < ROUNDS] c!0 -> Notified() 
+ default Skip;
+}

@@ -1,0 +1,27 @@
+import "c/testbar.c" as impl;
+import "c/baz.h" as bazimpl;
+import "c/util.h" as util;
+
+Low Mapping int_store(foobar_mem, 0x2_000_000, "rw", false);
+
+value: int;
+
+//for channel comms
+evt bar_triple.|x:int|: value = impl.bar_three_c(x); 
+
+//directly modify shared memory
+// evt bar_triple: impl.bar_three();
+
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    // send/receive through channel
+    c?x -> bar_triple.x -> c!value -> Notified();
+    
+    //modify data through shared memory
+    // c?x -> bar_triple -> c!0 -> Notified();
+}

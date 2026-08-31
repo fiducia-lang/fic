@@ -1,20 +1,34 @@
-import "test.c" as impl;
-rounds: int;
+import "c/test.h" as dbg;
+import "c/pd_device.h" as impl;
+import "c/queue.h" as queue;
+import "c/util.h" as util;
 
-evt wake_eth: impl.dev_eth();
-evt rounds_init: rounds = 0;
-evt tally: rounds = rounds + 1;
+rounds: int;
+max_rounds: int;
+
+Low Mapping q_eth_virtio_tx(virtio_rx_client0, 0x2_000_000, "rw", false);
+Low Mapping q_virtio_eth_rx(virtio_tx_client0, 0x2_400_000, "rw", false);
+
+evt setup: impl.init_device();
+evt wake_eth: dbg.dev_eth();
+evt dev_process: impl.device_notified();
+evt rounds_init: 
+    rounds = 0;
+    max_rounds = ROUNDS+2;
+evt tally: 
+    dbg.dev_tally(rounds);
+    rounds = rounds + 1;
 
 @bind(microkit.init)
 proc Init() {
-    rounds_init -> dev_eth_irq!0 -> tally -> Skip;
+    setup -> rounds_init -> dev_eth_irq!0 -> tally -> Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
-    dev_eth_irq?x -> wake_eth -> tally -> Skip;
-    [rounds < ROUNDS-1] dev_eth_irq!0 -> Notified()
+    [rounds < max_rounds] dev_eth_irq?x -> wake_eth -> dev_process -> tally -> Skip
+    [] [rounds >= max_rounds] dev_eth_irq?x -> tally -> Skip;
+    [rounds < ROUNDS] dev_eth_irq!0 ->  Notified()
+    [] [rounds >= ROUNDS] Notified()
 default Skip;
 }
-
-// TODO: fix device: dropped unexpected event error when driver sends to device after rounds = ROUNDS+1 

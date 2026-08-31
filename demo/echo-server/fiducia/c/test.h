@@ -1,6 +1,8 @@
 #ifndef TEST_H
 #define TEST_H
 
+#include "echo_server_types.h"
+
 //PD1_PD2 : PD1 woken up by PD2
 
 void client_copy(void);
@@ -20,5 +22,5 @@ void eth_rx(void);
 void eth_dev(void);
 
 void dev_eth(void);
-void dev_tally(void);
+void dev_tally(int r);
 #endif

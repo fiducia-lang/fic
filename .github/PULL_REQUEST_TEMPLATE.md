@@ -18,35 +18,6 @@ Closes #
 
 <!-- Highlight areas that need close attention, design decisions made, or anything you are unsure about -->
 
-## Performance Regression
-
-<!-- Delete this section for trivial changes -->
-
-Build time (`cargo build --release --timings`, clean build):
-
-| | main | this PR |
-| ---- | ---- | ------- |
-| Build time | | |
-
-Runtime benchmarks:
-
-```bash
-# On main
-git stash && git checkout main && cargo bench -- --save-baseline main
-# On this branch
-git checkout - && git stash pop && cargo bench -- --baseline main
-```
-
-| Checkpoint | Bench name                          | main (time / heap) | this PR (time / heap) |
-| ---------- | ----------------------------------- | ------------------ | --------------------- |
-| parse      | `checkpoint: parse (datadiode)`     |                    |                       |
-| resolve    | `checkpoint: resolve (datadiode)`   |                    |                       |
-| typecheck  | `checkpoint: typecheck (datadiode)` |                    |                       |
-| emit (sdf) | `checkpoint: emit_sdf (datadiode)`  |                    |                       |
-| emit (dot) | `checkpoint: emit_dot (datadiode)`  |                    |                       |
-| emit (xta) | `checkpoint: emit_xta (datadiode)`  |                    |                       |
-| image      | `checkpoint: gen_img (datadiode)`   |                    |                       |
-
 ## Test plan
 
 Nix (recommended):

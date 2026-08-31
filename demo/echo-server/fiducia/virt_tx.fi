@@ -1,16 +1,25 @@
-import "test.c" as impl;
+import "c/test.h" as impl;
+import "c/pd_txvirt.h" as impl;
+import "c/queue.h" as queue;
+import "c/util.h" as util;
 
-evt wake_eth: impl.tx_eth();
-evt wake_client: impl.tx_client();
+Low Mapping q_cli0_tx_a(queue_client0_txvirt_active, 0x2_200_000, "rw", false);
+Low Mapping q_tx_cli0_f(queue_txvirt_client0_free, 0x2_300_000, "rw", false);
+Low Mapping q_tx_eth_a(queue_txvirt_eth_active, 0x2_800_000, "rw", false);
+Low Mapping q_eth_tx_f(queue_eth_txvirt_free, 0x2_900_000, "rw", false);
 
+evt setup: impl.init_txvirt();
+evt wake_eth: dbg.tx_eth();
+evt wake_client: dbg.tx_client();
+evt tx_process: impl.txvirt_notified();
 
 @bind(microkit.init)
 proc Init() {
-    Skip;
+    setup -> Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
-    client_txvirt_active?x -> wake_client -> txvirt_eth_active!0 -> Notified()
-    [] eth_txvirt_free?x -> wake_eth -> txvirt_client_free!0 -> Notified();
+    client_txvirt_active?x -> wake_client -> tx_process -> txvirt_eth_active!0 -> Notified()
+    [] eth_txvirt_free?x -> wake_eth -> tx_process -> txvirt_client_free!0 -> Notified();
 }

@@ -3,91 +3,97 @@
 // MemoryRegionDecl ::= SecurityLabel? 'MemoryRegion' ident '(' size (',' page_size)? (',' phys_addr)? ')' ';'
 // ---------------------------------------------------------------------
 
+const NUM_CLIENTS:int = 1;
+const QUEUE_CAPACITY:int = 1;
+const ETH_QUEUE_CAPACITY:int = NUM_CLIENTS*QUEUE_CAPACITY;
+const ROUNDS: int = 2;
+
+struct Queue {
+    head:uint16;
+    tail:uint16;
+    buffer: uint16[1];
+    active: uint16[1];
+    signalled: uint16;
+    init_done: uint16;
+}
+
+struct Virtq {
+    avail_head:uint16;
+    avail_tail:uint16;
+    avail: uint16[1];
+    avail_active: uint16[1];
+
+    used_head:uint16;
+    used_tail:uint16;
+    used: uint16[1];
+    used_active: uint16[1];
+}
+
 Low MemoryRegion virtio_rx_client0(0x100000);
-Low MemoryRegion virtio_rx_client1(0x100000);
+// Low MemoryRegion virtio_rx_client1(0x100000);
 Low MemoryRegion virtio_tx_client0(0x100000, 0x5fdf0000);
-Low MemoryRegion virtio_tx_client1(0x100000, 0x5fcf0000);
+// Low MemoryRegion virtio_tx_client1(0x100000, 0x5fcf0000);
 
 Low MemoryRegion queue_txvirt_eth_active(0x5000);
 Low MemoryRegion queue_eth_txvirt_free(0x5000);
 Low MemoryRegion queue_eth_rxvirt_active(0x3000);
 Low MemoryRegion queue_rxvirt_eth_free(0x3000);
 
-Low MemoryRegion queue_client_txvirt_active(0x3000);
-//Low MemoryRegion queue_client0_txvirt_active(0x3000);
+Low MemoryRegion queue_client0_txvirt_active(0x3000);
 //Low MemoryRegion queue_client1_txvirt_active(0x3000);
 
-Low MemoryRegion queue_txvirt_client_free(0x3000);
-//Low MemoryRegion queue_txvirt_client0_free(0x3000);
+Low MemoryRegion queue_txvirt_client0_free(0x3000);
 //Low MemoryRegion queue_txvirt_client1_free(0x3000);
 
-Low MemoryRegion queue_rxvirt_copy_active(0x3000);
-//Low MemoryRegion queue_rxvirt_copy0_active(0x3000);
+Low MemoryRegion queue_rxvirt_copy0_active(0x3000);
 //Low MemoryRegion queue_rxvirt_copy1_active(0x3000);
 
-Low MemoryRegion queue_copy_rxvirt_free(0x3000);
-//Low MemoryRegion queue_copy0_rxvirt_free(0x3000);
+Low MemoryRegion queue_copy0_rxvirt_free(0x3000);
 //Low MemoryRegion queue_copy1_rxvirt_free(0x3000);
 
-Low MemoryRegion queue_client_copy_free(0x3000);
-//Low MemoryRegion queue_client0_copy0_free(0x3000);
+Low MemoryRegion queue_client0_copy0_free(0x3000);
 //Low MemoryRegion queue_client1_copy1_free(0x3000);
 
-Low MemoryRegion queue_copy_client_active(0x3000);
-//Low MemoryRegion queue_copy0_client0_active(0x3000);
+Low MemoryRegion queue_copy0_client0_active(0x3000);
 //Low MemoryRegion queue_copy1_client1_active(0x3000);
 
 Low MemoryRegion data_client0_rx(0x3000);
 Low MemoryRegion data_client0_tx(0x3000);
-Low MemoryRegion data_client1_rx(0x3000);
-Low MemoryRegion data_client1_tx(0x3000);
+// Low MemoryRegion data_client1_rx(0x3000);
+// Low MemoryRegion data_client1_tx(0x3000);
+
 Low MemoryRegion data_rx_device(0x3000); //shared by RxVirt and copiers
+
 Low MemoryRegion data_copy0_client0(0x3000); 
-Low MemoryRegion data_copy1_client1(0x3000);
-
-const ROUNDS: int = 1;
-
-struct Queue {
-    head: uint16;
-    tail: uint16;
-    signalled: bool;
-    active: bool;
-}
+// Low MemoryRegion data_copy1_client1(0x3000);
 
 // ---------------------------------------------------------------------
 // Protection domains (priority, irq)
-// TODO: use IRQ for device ->
-// TODO: read budgets/periods settings
 // ---------------------------------------------------------------------
-ProtectionDomain device(102, 97); //issue HW IRQs to be supported
+ProtectionDomain device(102, 97);
 ProtectionDomain eth_driver(101);
 ProtectionDomain virt_rx(99);
 ProtectionDomain virt_tx(100); 
 ProtectionDomain copy(98);
 ProtectionDomain client(97);
- 
-// TODO: syntax highlighting
+
 
 // ---------------------------------------------------------------------
 // Channels
 // ---------------------------------------------------------------------
 
-Chan dev_eth_irq = device --> eth_driver via virtio_tx_client0; 
+Chan dev_eth_irq = device --> eth_driver; 
 
-//TODO: how do I have multiple vias? 
-//eg: Chan dev_eth_irq = device --> eth_driver via virtio_tx_client0, virtio_rx_client0; 
-//here, we don't want separate IRQs for different clients as the device must be client agnostic. But they have different memory regions.
-
-Chan txvirt_eth_active = virt_tx --> eth_driver via queue_txvirt_eth_active;
-Chan eth_txvirt_free = eth_driver --> virt_tx via queue_eth_txvirt_free;
-Chan eth_rxvirt_active = eth_driver --> virt_rx via queue_eth_rxvirt_active;
-Chan rxvirt_eth_free = virt_rx --> eth_driver via queue_rxvirt_eth_free;
+Chan txvirt_eth_active = virt_tx --> eth_driver;
+Chan eth_txvirt_free = eth_driver --> virt_tx;
+Chan eth_rxvirt_active = eth_driver --> virt_rx;
+Chan rxvirt_eth_free = virt_rx --> eth_driver;
 Chan client_txvirt_active = client --> virt_tx;
-Chan txvirt_client_free = virt_tx --> client via queue_txvirt_client_free;
-Chan rxvirt_copy_active = virt_rx --> copy via queue_rxvirt_copy_active;
-Chan copy_rxvirt_free = copy --> virt_rx via queue_copy_rxvirt_free;
-Chan client_copy_free = client --> copy via queue_client_copy_free;
-Chan copy_client_active = copy --> client via queue_copy_client_active;
+Chan txvirt_client_free = virt_tx --> client;
+Chan rxvirt_copy_active = virt_rx --> copy;
+Chan copy_rxvirt_free = copy --> virt_rx;
+Chan client_copy_free = client --> copy;
+Chan copy_client_active = copy --> client;
 
 
 // ---------------------------------------------------------------------

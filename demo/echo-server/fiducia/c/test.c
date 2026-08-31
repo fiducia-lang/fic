@@ -1,5 +1,6 @@
+#include "c/test.h"
 #include <microkit.h>
-#include "test.h"
+#include "c/util.h"
 
 void client_tx(void) {
     microkit_dbg_puts("client woken up by tx_virt\n");
@@ -49,6 +50,8 @@ void dev_eth(void) {
     microkit_dbg_puts("device woken up by driver\n");
 }
 
-void dev_end(void) {
-    microkit_dbg_puts("end\n");
+void dev_tally(int r) {
+    microkit_dbg_puts("tally: ");
+    put16(r);
+    microkit_dbg_puts("\n");
 }

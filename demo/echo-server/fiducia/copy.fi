@@ -1,17 +1,26 @@
-import "test.c" as dbg;
-import "c/copy.c" as impl;
+import "c/test.h" as dbg;
+import "c/pd_copy.h" as impl;
+import "c/queue.h" as queue;
+import "c/util.h" as util;
 
+Low Mapping q_cli0_cpy0_f(queue_client0_copy0_free, 0x2_000_000, "rw", false);
+Low Mapping q_cpy0_cli0_a(queue_copy0_client0_active, 0x2_100_000, "rw", false);
+Low Mapping q_cpy0_rx_f(queue_copy0_rxvirt_free, 0x2_400_000, "rw", false);
+Low Mapping q_rx_cpy0_a(queue_rxvirt_copy0_active, 0x2_500_000, "rw", false);
+
+
+evt setup: impl.init_copy();
 evt wake_rx: dbg.copy_rx();
 evt wake_client: dbg.copy_client();
 evt copy_process: impl.copy_rx_return();
 
 @bind(microkit.init)
 proc Init() {
-    Skip;
+    setup -> Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
     rxvirt_copy_active?x -> wake_rx -> copy_process -> copy_client_active!0 -> copy_rxvirt_free!0 -> Notified()
-    [] client_copy_free?x -> wake_client -> copy_rxvirt_free!0 -> Notified();
+    [] client_copy_free?x -> wake_client -> copy_process -> copy_rxvirt_free!0 -> Notified();
 }

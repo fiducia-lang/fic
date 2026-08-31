@@ -4,13 +4,13 @@ use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
-use fic::emit::sdf::{no_sdk_config, write_system_xml};
 use fic::parser::{parse_program, parse_system};
 use fic::pass::data::check_data;
 use fic::pass::materialize::materialize;
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::uppaal::emit as emit_uppaal;
+use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
@@ -203,45 +203,6 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
     });
 }
 
-/// Emit checkpoint: full front-end + layout + typecheck + SDF XML emission
-/// (equivalent to `--emit=sdf`).
-fn bench_checkpoint_emit_sdf(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
-    fs::create_dir_all(dir.join("build")).unwrap();
-    let out_path = dir
-        .join("build/datadiode-sdf.xml")
-        .to_string_lossy()
-        .to_string();
-
-    let (_, peak) = measure_memory(|| {
-        let (system, programs) = parse_project();
-        let fiducia = Fiducia { system, programs };
-        check_data(&fiducia).unwrap();
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
-        typecheck(&fiducia.system, &fiducia.programs).unwrap();
-        let ir = lower(&no_sdk_config(), &fiducia, &layout).unwrap();
-        write_system_xml(&ir, &out_path).unwrap();
-    });
-    println!(
-        "checkpoint emit_sdf   peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
-
-    c.bench_function("checkpoint: emit_sdf (datadiode)", |b| {
-        b.iter(|| {
-            let (system, programs) = parse_project();
-            let fiducia = Fiducia { system, programs };
-            check_data(black_box(&fiducia)).unwrap();
-            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
-            let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
-            typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
-            let ir = lower(&no_sdk_config(), black_box(&fiducia), black_box(&layout)).unwrap();
-            write_system_xml(black_box(&ir), &out_path).unwrap();
-        });
-    });
-}
-
 /// Emit checkpoint: full front-end + layout + typecheck + DOT graph
 /// emission (equivalent to `--emit=dot`).
 fn bench_checkpoint_emit_dot(c: &mut Criterion) {
@@ -323,13 +284,24 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let board = "qemu_virt_aarch64".to_string();
     let profile = "debug".to_string();
-    let sdk_dir =
-        std::env::var("MICROKIT_SDK").expect("MICROKIT_SDK must be set for img benchmark");
-    let config = Config::from_board_profile(&board, &profile, std::path::Path::new(&sdk_dir))
-        .expect("failed to load Microkit config");
-    let out = dir.join("build/datadiode.img");
-    let report = dir.join("build/report.txt");
+    let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
 
+    let report = dir.join("build/report.txt");
+    let out = dir.join("build/datadiode.img");
+    let search_paths = vec![dir.join("build")];
+    let args = Args {
+        sdf_path: Path::new("").to_path_buf(),
+        board: board.clone(),
+        config: profile.clone(),
+        report_path: report,
+        capdl_json_path: None,
+        viper_output_dir: None,
+        output_path: out,
+        search_paths,
+        requested_image_type: microkit_tool::argparse::RequestedImageType::Unspecified,
+        override_kernel: None,
+    };
+    let config = Config::build_kernel_config(&args, &sdk).expect("failed to load Microkit config");
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
@@ -358,16 +330,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
             .unwrap();
         }
         let search_paths = vec![dir.join("build")];
-        generate_image(
-            &config,
-            &board,
-            &profile,
-            &mut sdf,
-            search_paths,
-            &out.to_string_lossy().to_string(),
-            &report.to_string_lossy().to_string(),
-        )
-        .unwrap();
+        generate_image(&config, &mut sdf, &args, &sdk).unwrap();
     });
     println!(
         "checkpoint gen_img    peak heap: {peak} bytes ({:.1} KB)",
@@ -404,16 +367,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
                 .unwrap();
             }
             let search_paths = vec![dir.join("build")];
-            generate_image(
-                black_box(&config),
-                black_box(&board),
-                black_box(&profile),
-                &mut sdf,
-                search_paths,
-                &out.to_string_lossy().to_string(),
-                &report.to_string_lossy().to_string(),
-            )
-            .unwrap();
+            generate_image(&config, &mut sdf, &args, &sdk).unwrap();
         });
     });
 }
@@ -423,7 +377,6 @@ criterion_group!(
     bench_checkpoint_parse,
     bench_checkpoint_resolve,
     bench_checkpoint_typecheck,
-    bench_checkpoint_emit_sdf,
     bench_checkpoint_emit_dot,
     bench_checkpoint_emit_xta,
     bench_checkpoint_gen_img,

@@ -18,11 +18,12 @@ proc Init() {
     setup -> dev_eth_irq!0 -> Skip;
 }
 
+proc NotifyDriver() {
+    [irq] dev_eth_irq!0 ->  Notified()
+    [] [!irq] Notified();
+}
+
 @bind(microkit.notified)
 proc Notified() {
-    dev_eth_irq?x -> wake_eth -> dev_process -> Skip;
-
-    [irq] dev_eth_irq!0 ->  Notified()
-    [] [!irq] Skip;
-
+    eth_dev_irq?x -> wake_eth -> dev_process -> NotifyDriver();
 }

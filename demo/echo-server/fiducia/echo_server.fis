@@ -83,7 +83,7 @@ ProtectionDomain client(97);
 // ---------------------------------------------------------------------
 
 Chan dev_eth_irq = device --> eth_driver; 
-
+Chan eth_dev_irq = eth_driver --> device;
 Chan txvirt_eth_active = virt_tx --> eth_driver;
 Chan eth_txvirt_free = eth_driver --> virt_tx;
 Chan eth_rxvirt_active = eth_driver --> virt_rx;

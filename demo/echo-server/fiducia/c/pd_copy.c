@@ -3,7 +3,7 @@
 #include "c/queue.h"
 #include "c/util.h"
 
-bool cli_notified, rx_notified;
+static bool cli_notified, rx_notified;
 extern uintptr_t q_cli0_cpy0_f_vaddr;
 extern uintptr_t q_cpy0_cli0_a_vaddr;
 extern uintptr_t q_rx_cpy0_a_vaddr;
@@ -21,7 +21,7 @@ void init_copy(void) {
     microkit_dbg_puts("copy: signal_request rxvirt active queue\n");
 }
 
-void copy_rx_return(void) {
+int copy_rx_return(void) {
 
     bool client_enqueued = false;
     bool virt_enqueued = false;
@@ -67,4 +67,5 @@ void copy_rx_return(void) {
         rx_notified = true;
         microkit_dbg_puts("copy: set rx_notified, signal_cancel(q_rx_cpy0_a_vaddr)\n");
     }
+    return rx_notified*10+cli_notified;
 }

@@ -24,7 +24,7 @@ void init_driver(void) {
 }
 
 
-void eth_tx_provide(void) {
+bool eth_tx_provide(void) {
     bool transferred = false;
     bool reprocess = true;
     while (reprocess) {
@@ -45,9 +45,11 @@ void eth_tx_provide(void) {
 
     if (transferred)
         notify_virtio_tx=1;
+
+    return notify_virtio_tx;
 }
 
-void eth_rx_provide(void) {
+bool eth_rx_provide(void) {
     bool transferred = false;
     bool reprocess = true;
     while (reprocess) {
@@ -68,9 +70,11 @@ void eth_rx_provide(void) {
 
     if (transferred)
         notify_virtio_rx=1;
+
+    return notify_virtio_rx;
 }
 
-void eth_tx_return(void) {
+bool eth_tx_return(void) {
     bool enqueued = false;
     bool reprocess = true;
     while (!virt_used_empty(q_eth_virtio_tx_vaddr) && !is_full(q_eth_tx_f_vaddr)) {
@@ -83,9 +87,10 @@ void eth_tx_return(void) {
         signal_cancel(q_eth_tx_f_vaddr);
         notify_txvirt=1;
     }
+    return notify_txvirt;
 }
 
-void eth_rx_return(void) {
+bool eth_rx_return(void) {
     bool enqueued = false;
     bool reprocess = true;
     while (!virt_used_empty(q_virtio_eth_rx_vaddr) && !is_full(q_eth_rx_a_vaddr)) {
@@ -98,21 +103,23 @@ void eth_rx_return(void) {
         signal_cancel(q_eth_rx_a_vaddr);
         notify_rxvirt=1;
     }
+
+    return notify_rxvirt;
 }
 
-void driver_notified_tx(void) {
-    microkit_dbg_puts("driver: notified by txvirt\n");
-    eth_tx_provide();
-}
+// void driver_notified_tx(void) {
+//     microkit_dbg_puts("driver: notified by txvirt\n");
+//     eth_tx_provide();
+// }
 
-void driver_notified_rx(void) {
-    microkit_dbg_puts("driver: notified by rxvirt\n");
-    eth_rx_provide();
-}
+// void driver_notified_rx(void) {
+//     microkit_dbg_puts("driver: notified by rxvirt\n");
+//     eth_rx_provide();
+// }
 
-void driver_notified_irq(void) {
-    microkit_dbg_puts("driver: notified by device\n");
-    eth_tx_return();
-    eth_tx_provide();
-    eth_rx_return();
-}
+// void driver_notified_irq(void) {
+//     microkit_dbg_puts("driver: notified by device\n");
+//     eth_tx_return();
+//     eth_tx_provide();
+//     eth_rx_return();
+// }

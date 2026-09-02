@@ -3,6 +3,9 @@ import "c/pd_txvirt.h" as impl;
 import "c/queue.h" as queue;
 import "c/util.h" as util;
 
+notify_drv: bool;
+notify_cli: bool;
+
 Low Mapping q_cli0_tx_a(queue_client0_txvirt_active, 0x2_200_000, "rw", false);
 Low Mapping q_tx_cli0_f(queue_txvirt_client0_free, 0x2_300_000, "rw", false);
 Low Mapping q_tx_eth_a(queue_txvirt_eth_active, 0x2_800_000, "rw", false);
@@ -11,15 +14,30 @@ Low Mapping q_eth_tx_f(queue_eth_txvirt_free, 0x2_900_000, "rw", false);
 evt setup: impl.init_txvirt();
 evt wake_eth: dbg.tx_eth();
 evt wake_client: dbg.tx_client();
-evt tx_process: impl.txvirt_notified();
+evt txv_return: 
+    notify_cli = impl.txvirt_return();
+evt txv_provide:
+    notify_drv = impl.txvirt_provide();
 
 @bind(microkit.init)
 proc Init() {
     setup -> Skip;
 }
 
+proc NotifyDrv() {
+        [notify_drv] txvirt_eth_active!0 -> Notified()
+        [] [!notify_drv] Notified()
+    default Skip;
+}
+
+proc Provide() {
+        [notify_cli] txvirt_client_free!0 -> txv_provide -> NotifyDrv()
+        [] [!notify_cli] txv_provide ->  NotifyDrv()
+    default Skip;
+}
+
 @bind(microkit.notified)
 proc Notified() {
-    client_txvirt_active?x -> wake_client -> tx_process -> txvirt_eth_active!0 -> Notified()
-    [] eth_txvirt_free?x -> wake_eth -> tx_process -> txvirt_client_free!0 -> Notified();
+        client_txvirt_active?x -> wake_client -> txv_return -> Provide()
+        [] eth_txvirt_free?x -> wake_eth -> txv_return -> Provide();
 }

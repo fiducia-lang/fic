@@ -3,6 +3,9 @@ import "c/pd_rxvirt.h" as impl;
 import "c/queue.h" as queue;
 import "c/util.h" as util;
 
+notify_drv: bool;
+notify_cpy: bool;
+
 Low Mapping q_cpy0_rx_f(queue_copy0_rxvirt_free, 0x2_400_000, "rw", false);
 Low Mapping q_rx_cpy0_a(queue_rxvirt_copy0_active, 0x2_500_000, "rw", false);
 Low Mapping q_eth_rx_a(queue_eth_rxvirt_active, 0x2_600_000, "rw", false);
@@ -11,31 +14,30 @@ Low Mapping q_rx_eth_f(queue_rxvirt_eth_free, 0x2_700_000, "rw", false);
 evt setup: impl.init_rxvirt();
 evt wake_eth: dbg.rx_eth();
 evt wake_copy: dbg.rx_copy();
-evt rx_process: impl.rxvirt_notified();
-
-
+evt rxv_return: 
+    notify_cpy = impl.rxvirt_return();
+evt rxv_provide:
+    notify_drv = impl.rxvirt_provide();
 
 @bind(microkit.init)
 proc Init() {
-    /*
-    TODO: How can RxVirt notify the driver of free queues during init?
-
-    tried:
-    setup -> rxvirt_eth_free!0 -> Notified();
-    Error: virt_rx: `proc Init` must not contain channel receives or IRQ awaits (Microkit init runs before any event delivery)
-    
-    This error is also present if we indirectly notify, eg: setup -> Notif(), where 
-    
-    @bind(microkit.deferred_notified)
-    proc Notif() {
-    rxvirt_eth_free!0 -> Notified();
-    }
-    */
     setup -> rxvirt_eth_free!0 -> Skip;
+}
+
+proc NotifyDrv() {
+        [notify_drv] rxvirt_eth_free!0 -> Notified()
+        [] [!notify_drv] Notified()
+    default Skip;
+}
+
+proc Provide() {
+        [notify_cpy] rxvirt_copy_active!0 -> rxv_provide -> NotifyDrv()
+        [] [!notify_cpy] rxv_provide ->  NotifyDrv()
+    default Skip;
 }
 
 @bind(microkit.notified)
 proc Notified() {
-    eth_rxvirt_active?x -> wake_eth -> rx_process -> rxvirt_copy_active!0 -> Notified()
-    [] copy_rxvirt_free?x -> wake_copy -> rx_process -> rxvirt_eth_free!0 -> Notified();
+        eth_rxvirt_active?x -> wake_eth -> rxv_return -> Provide()
+        [] copy_rxvirt_free?x -> wake_copy -> rxv_return -> Provide();
 }

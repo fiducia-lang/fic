@@ -3,7 +3,7 @@
 #include "c/queue.h"
 #include "c/util.h"
 
-static bool notify_drv;
+static bool notify_drv, notified_drv, notified_cpy;
 
 extern uintptr_t q_eth_rx_a_vaddr;
 extern uintptr_t q_rx_eth_f_vaddr;
@@ -25,12 +25,10 @@ void init_rxvirt(void) {
     signal_request(q_eth_rx_a_vaddr); 
     signal_request(q_cpy0_rx_f_vaddr);
 
-    // TODO: notify eth-rx-free queue
-
     microkit_dbg_puts("rxvirt: signal_request eth_f, copy_f\n");
 }
 
-void rxvirt_return(void)
+bool rxvirt_return(void)
 {
     bool reprocess = true;
     bool notify_clients[NUM_CLIENTS] = { false };
@@ -57,12 +55,13 @@ void rxvirt_return(void)
         if (notify_clients[client] && signal_require(q_rx_cpy0_a_vaddr)) {
             signal_cancel(q_rx_cpy0_a_vaddr);
             microkit_dbg_puts("rxvirt: signal_cancel(q_rx_cpy0_a_vaddr)\n");
-            // TODO: set notify bit
+            notified_cpy = 1;
         }
     }
+    return notified_cpy;
 }
 
-void rxvirt_provide(void)
+bool rxvirt_provide(void)
 {
     for (int client = 0; client < NUM_CLIENTS; client++) {
         bool reprocess = true;
@@ -90,12 +89,7 @@ void rxvirt_provide(void)
         signal_cancel(q_rx_eth_f_vaddr);
         microkit_dbg_puts("rxvirt: signal_cancel(q_rx_eth_f_vaddr)\n");
         notify_drv = false;
-        //TODO: notify bit
+        notified_drv = 1;
     }
-}
-
-void rxvirt_notified(void) {
-    microkit_dbg_puts("rxvirt: notified\n");
-    rxvirt_return();
-    rxvirt_provide();
+    return notified_drv;
 }

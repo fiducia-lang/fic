@@ -3,7 +3,7 @@
 #include "c/queue.h"
 #include "c/util.h"
 
-bool tx_notified, rx_notified;
+static bool tx_notified, rx_notified;
 extern uintptr_t q_cli0_cpy0_f_vaddr;
 extern uintptr_t q_cpy0_cli0_a_vaddr;
 extern uintptr_t q_cli0_tx_a_vaddr;
@@ -29,7 +29,7 @@ void init_client(void) {
     microkit_dbg_puts("cli: signal_request txvirt free and copy active queues\n");
 }
 
-void client_receive() {
+bool client_receive() {
     /*
     While the copy-active queue and the pbuf pool are non-empty, the client:
 	1. Dequeues from copy-active
@@ -70,6 +70,7 @@ void client_receive() {
         if(is_empty(q_tx_cli0_f_vaddr)) { 
             if(signal_require(q_cli0_tx_a_vaddr) && notify_tx) {
                 tx_notified = true;
+                notify_tx = false;
                 signal_cancel(q_cli0_tx_a_vaddr);
                 microkit_dbg_puts("client: set tx_notified, signal_cancel(q_client_txvirt_active)\n");
             }
@@ -107,4 +108,6 @@ void client_receive() {
         signal_cancel(q_cli0_cpy0_f_vaddr);
         microkit_dbg_puts("client: set rx_notified, signal_cancel(q_client_copy_free)\n");
     }
+
+    return tx_notified;
 }

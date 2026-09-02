@@ -4,6 +4,12 @@ import "c/queue.h" as queue;
 import "c/virtqueue.h" as virt;
 import "c/util.h" as util;
 
+notify_tx: bool;
+notify_rx: bool;
+notify_vtx: bool;
+notify_vrx: bool;
+is_irq: bool;
+
 Low Mapping q_eth_virtio_tx(virtio_rx_client0, 0x2_a00_000, "rw", false);
 Low Mapping q_virtio_eth_rx(virtio_tx_client0, 0x2_b00_000, "rw", false);
 Low Mapping q_eth_rx_a(queue_eth_rxvirt_active, 0x2_60_000, "rw", false);
@@ -15,19 +21,41 @@ evt setup: impl.init_driver();
 evt wake_tx: impl.eth_tx();
 evt wake_rx: impl.eth_rx();
 evt wake_dev: impl.eth_dev();
-evt eth_process_tx: impl.driver_notified_tx();
-evt eth_process_rx: impl.driver_notified_rx();
-evt eth_handle_irq: impl.driver_notified_irq();
-
+evt drv_tx_provide: notify_vtx = impl.eth_tx_provide();
+evt drv_rx_provide: notify_vrx = impl.eth_rx_provide();
+evt drv_tx_return: notify_tx = impl.eth_tx_return();
+evt drv_rx_return: notify_rx = impl.eth_rx_return();
+evt set_irq: is_irq = 1;
 
 @bind(microkit.init)
 proc Init() {
     setup -> Skip;
 }
 
+proc NotifyRxvirt() {
+    [notify_rx] eth_rxvirt_active!0 -> Notified()
+    [] [!notify_rx] Notified();
+}
+
+proc TxProvide() {
+    [notify_vtx] eth_dev_irq!0 -> drv_rx_return -> NotifyRxvirt()
+    [] [!notify_vtx] drv_rx_return -> NotifyRxvirt();
+}
+
+
+proc NotifyTxvirt() {
+    [notify_tx] eth_txvirt_free!0 -> drv_tx_provide -> TxProvide()
+    [] [!notify_tx] drv_tx_provide -> TxProvide();
+}
+
+proc RxProvide() {
+    [notify_vrx] eth_dev_irq!0 -> Notified()
+    [] [!notify_vrx] Notified();
+}
+
 @bind(microkit.notified)
 proc Notified() {
-    dev_eth_irq?x -> wake_dev -> eth_handle_irq -> eth_txvirt_free!0 -> eth_rxvirt_active!0 -> Notified()
-    [] txvirt_eth_active?x -> wake_tx -> eth_process_tx -> dev_eth_irq!0 -> Notified()
-    [] rxvirt_eth_free?x -> wake_rx -> eth_process_rx -> dev_eth_irq!0 -> Notified();
+    dev_eth_irq?x -> set_irq -> drv_tx_return -> NotifyTxvirt()
+    [] txvirt_eth_active?x -> wake_tx -> drv_tx_provide -> TxProvide()
+    [] rxvirt_eth_free?x -> wake_rx -> drv_rx_provide -> RxProvide();
 }

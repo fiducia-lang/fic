@@ -3,6 +3,8 @@
 #include "c/queue.h"
 #include "c/util.h"
 
+static bool notified_drv, notified_cli;
+
 extern uintptr_t q_tx_eth_a_vaddr;
 extern uintptr_t q_eth_tx_f_vaddr;
 extern uintptr_t q_cli0_tx_a_vaddr;
@@ -23,7 +25,7 @@ void init_txvirt(void) {
     microkit_dbg_puts("txvirt: signal_request eth_f, cli_a\n");
 }
 
-void txvirt_provide(void)
+bool txvirt_provide(void)
 {
     bool enqueued = false;
     for (int client = 0; client < NUM_CLIENTS; client++) {
@@ -50,11 +52,12 @@ void txvirt_provide(void)
     if (enqueued && signal_require(q_tx_eth_a_vaddr)) {
         signal_cancel(q_tx_eth_a_vaddr);
         microkit_dbg_puts("txvirt: signal_cancel(q_tx_eth_a_vaddr)\n");
-        //TODO notify
+        notified_drv = 1;
     }
+    return notified_drv;
 }
 
-void txvirt_return(void)
+bool txvirt_return(void)
 {
     bool reprocess = true;
     bool notify_clients[NUM_CLIENTS] = { false };
@@ -81,13 +84,8 @@ void txvirt_return(void)
         if (notify_clients[client] && signal_require(q_tx_cli0_f_vaddr)) {
             signal_cancel(q_tx_cli0_f_vaddr);
             microkit_dbg_puts("txvirt: signal_cancel(q_tx_cli0_f_vaddr)\n");
-            //TODO:notify
+            notified_cli = 1;
         }
     }
-}
-
-void txvirt_notified(void) {
-    microkit_dbg_puts("txvirt: notified\n");
-    txvirt_return();
-    txvirt_provide();
+    return notified_cli;
 }

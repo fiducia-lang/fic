@@ -6,6 +6,6 @@
 #include "echo_server_types.h"
 
 void init_client(void);
-void client_receive(void);
+bool client_receive(void);
 
 #endif

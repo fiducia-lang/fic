@@ -6,6 +6,6 @@
 #include "echo_server_types.h"
 
 void init_copy(void);
-void copy_rx_return(void);
+int copy_rx_return(void);
 
 #endif

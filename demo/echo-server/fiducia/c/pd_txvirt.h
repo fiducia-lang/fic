@@ -6,8 +6,7 @@
 #include "echo_server_types.h"
 
 void init_txvirt(void);
-void txvirt_return(void);
-void txvirt_provide(void);
-void txvirt_notified(void);
+bool txvirt_return(void);
+bool txvirt_provide(void);
 
 #endif

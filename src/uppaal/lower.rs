@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use anyhow::Result;
 
 use crate::ast::{
-    ChannelDecl, CommKind, Event, EvtDecl, Expr, ExprKind, Fiducia, Lit, PdProgram, PrimitiveType,
+    ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, Expr, ExprKind, Fiducia, Lit, PdProgram, PrimitiveType,
     Process, ProcessDecl, ProtectionDomainDecl, Statement, Type, VarDecl,
 };
 use crate::eval::fold::ConstValue;
@@ -78,7 +78,19 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl) {
     match &ch.buffer {
         None => {
             // Unbuffered channel — pure rendezvous in UPPAAL.
-            nta.global_declarations.push(format!("chan {};", ch.name));
+            match &ch.kind {
+                ChannelKind::SyncUni => {
+                    nta.global_declarations.push(format!("chan {};", ch.name));
+                }
+                ChannelKind::AsyncUni => {
+                    nta.global_declarations.push(format!("chan {}_c;", ch.name));
+                    nta.global_declarations.push(format!("chan c_{};", ch.name));
+                }
+                ChannelKind::AsyncBi => {
+                    nta.global_declarations.push(format!("chan {}_c;", ch.name));
+                    nta.global_declarations.push(format!("chan c_{};", ch.name));
+                }
+            }
         }
         Some(_) => {
             // Buffered channels (Async ... via N) need a counter
@@ -469,11 +481,11 @@ fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
         Event::CMEvent {
             channel,
             kind: CommKind::Send { .. },
-        } => (Some(format!("{channel}!")), None),
+        } => (Some(format!("{channel}_c!")), None),
         Event::CMEvent {
             channel,
             kind: CommKind::Recv { .. },
-        } => (Some(format!("{channel}?")), None),
+        } => (Some(format!("c_{channel}?")), None),
         Event::CPEvent { name, .. } => {
             // Computation events translate to a call into the
             // template-local function declared from the matching

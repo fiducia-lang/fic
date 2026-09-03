@@ -3,7 +3,8 @@
 <nta>
 <declaration>
 const int ROUNDS = 5;
-chan ball;
+chan ball_c;
+chan c_ball;
 </declaration>
 <template>
 <name>Ping</name>
@@ -40,14 +41,14 @@ void tally() {
 <init ref="ping_Init"/>
 <transition>
   <source ref="ping_Init"/><target ref="ping_step_0"/>
-  <label kind="synchronisation">ball!</label>
+  <label kind="synchronisation">ball_c!</label>
 </transition>
 <transition>
   <source ref="ping_step_0"/><target ref="ping_Notified"/>
 </transition>
 <transition>
   <source ref="ping_Notified"/><target ref="ping_step_1"/>
-  <label kind="synchronisation">ball?</label>
+  <label kind="synchronisation">c_ball?</label>
 </transition>
 <transition>
   <source ref="ping_step_1"/><target ref="ping_step_2"/>
@@ -60,7 +61,7 @@ void tally() {
 <transition>
   <source ref="ping_step_3"/><target ref="ping_step_4"/>
   <label kind="guard">(rounds) &lt; (ROUNDS)</label>
-  <label kind="synchronisation">ball!</label>
+  <label kind="synchronisation">ball_c!</label>
 </transition>
 <transition>
   <source ref="ping_step_4"/><target ref="ping_Notified"/>
@@ -94,7 +95,7 @@ void say_pong() {
 </transition>
 <transition>
   <source ref="pong_Notified"/><target ref="pong_step_0"/>
-  <label kind="synchronisation">ball?</label>
+  <label kind="synchronisation">ball_c</label>
 </transition>
 <transition>
   <source ref="pong_step_0"/><target ref="pong_step_1"/>
@@ -102,7 +103,7 @@ void say_pong() {
 </transition>
 <transition>
   <source ref="pong_step_1"/><target ref="pong_step_2"/>
-  <label kind="synchronisation">ball!</label>
+  <label kind="synchronisation">c_ball!</label>
 </transition>
 <transition>
   <source ref="pong_step_2"/><target ref="pong_Notified"/>

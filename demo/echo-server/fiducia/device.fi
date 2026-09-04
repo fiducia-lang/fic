@@ -19,8 +19,8 @@ proc Init() {
 }
 
 proc NotifyDriver() {
-    [irq] dev_eth_irq!0 ->  Notified()
-    [] [!irq] Notified();
+    [irq] dev_eth_irq!0 ->  Skip
+    [] [!irq] Skip;
 }
 
 @bind(microkit.notified)

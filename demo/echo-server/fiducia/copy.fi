@@ -26,8 +26,8 @@ proc Init() {
 }
 
 proc NotifyRx() {
-        [notify_rx] copy_rxvirt_free!0 -> Notified()
-        [] [!notify_rx] Notified();
+        [notify_rx] copy_rxvirt_free!0 -> Skip
+        [] [!notify_rx] Skip;
 }
 
 proc NotifyCli() {

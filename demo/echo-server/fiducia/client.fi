@@ -23,8 +23,8 @@ proc Init() {
 
 
 proc NotifyTxvirt() {
-    [notify_tx] client_txvirt_active!0 -> Notified()
-    [] [!notify_tx] Notified();
+    [notify_tx] client_txvirt_active!0 -> Skip
+    [] [!notify_tx] Skip;
 }
 
 

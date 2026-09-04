@@ -33,8 +33,8 @@ proc Init() {
 }
 
 proc NotifyRxvirt() {
-    [notify_rx] eth_rxvirt_active!0 -> Notified()
-    [] [!notify_rx] Notified();
+    [notify_rx] eth_rxvirt_active!0 -> Skip
+    [] [!notify_rx] Skip;
 }
 
 proc TxProvide() {
@@ -49,8 +49,8 @@ proc NotifyTxvirt() {
 }
 
 proc RxProvide() {
-    [notify_vrx] eth_dev_irq!0 -> Notified()
-    [] [!notify_vrx] Notified();
+    [notify_vrx] eth_dev_irq!0 -> Skip
+    [] [!notify_vrx] Skip;
 }
 
 @bind(microkit.notified)

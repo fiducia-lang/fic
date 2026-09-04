@@ -1,4 +1,4 @@
-# Fiducia project manifest for the ping-pong demo.
+# Fiducia project manifest for the echo-server demo.
 # Build:         fire build demo/echo-server/fiducia/
 # Build and run: fire run demo/echo-server/fiducia/
 

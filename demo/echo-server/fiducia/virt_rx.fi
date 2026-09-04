@@ -25,8 +25,8 @@ proc Init() {
 }
 
 proc NotifyDrv() {
-        [notify_drv] rxvirt_eth_free!0 -> Notified()
-        [] [!notify_drv] Notified()
+        [notify_drv] rxvirt_eth_free!0 -> Skip
+        [] [!notify_drv] Skip
     default Skip;
 }
 

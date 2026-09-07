@@ -18,8 +18,8 @@ use std::collections::HashMap;
 use anyhow::Result;
 
 use crate::ast::{
-    ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, Expr, ExprKind, Fiducia, Lit, PdProgram, PrimitiveType,
-    Process, ProcessDecl, ProtectionDomainDecl, Statement, Type, VarDecl,
+    ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, Expr, ExprKind, Fiducia, Lit, PdProgram,
+    PrimitiveType, Process, ProcessDecl, ProtectionDomainDecl, Statement, Type, VarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::pass::data::check_data;
@@ -77,7 +77,6 @@ pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
     nta.system_processes.push(ch_instance);
     nta.templates.push(ch_template);
 
-
     Ok(nta)
 }
 
@@ -109,7 +108,7 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
                         target: id.clone(),
                         guard: None,
                         sync: Some(format!("{}_c?", ch.name).to_owned()),
-                        update: Some(format!("{}_c_rx := 1", ch.name).to_owned())
+                        update: Some(format!("{}_c_rx := 1", ch.name).to_owned()),
                     });
                     nta.global_declarations.push(format!("chan c_{};", ch.name));
                     ch_b.transitions.push(Transition {
@@ -117,48 +116,47 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
                         target: id.clone(),
                         guard: Some(format!("{}_c_rx", ch.name).to_owned()),
                         sync: Some(format!("c_{}!", ch.name).to_owned()),
-                        update: Some(format!("{}_c_rx := 0", ch.name).to_owned())
+                        update: Some(format!("{}_c_rx := 0", ch.name).to_owned()),
                     });
-                }
-                // ChannelKind::AsyncBi => {
-                //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.sender, ch.receiver));
-                //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.sender, ch.receiver));
-                //     ch_b.transitions.push(Transition {
-                //         source: id.clone(),
-                //         target: id.clone(),
-                //         guard: None,
-                //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.sender, ch.receiver)),
-                //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.sender, ch.receiver))
-                //     });
+                } // ChannelKind::AsyncBi => {
+                  //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.sender, ch.receiver));
+                  //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.sender, ch.receiver));
+                  //     ch_b.transitions.push(Transition {
+                  //         source: id.clone(),
+                  //         target: id.clone(),
+                  //         guard: None,
+                  //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.sender, ch.receiver)),
+                  //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.sender, ch.receiver))
+                  //     });
 
-                //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.receiver, ch.sender));
-                //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.receiver, ch.sender));
-                //     ch_b.transitions.push(Transition {
-                //         source: id.clone(),
-                //         target: id.clone(),
-                //         guard: None,
-                //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.receiver, ch.sender)),
-                //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.receiver, ch.sender))
-                //     });
+                  //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.receiver, ch.sender));
+                  //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.receiver, ch.sender));
+                  //     ch_b.transitions.push(Transition {
+                  //         source: id.clone(),
+                  //         target: id.clone(),
+                  //         guard: None,
+                  //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.receiver, ch.sender)),
+                  //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.receiver, ch.sender))
+                  //     });
 
-                //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.sender, ch.receiver));
-                //     ch_b.transitions.push(Transition {
-                //         source: id.clone(),
-                //         target: id.clone(),
-                //         guard: Some(format!("{}_{}_{}_c_rx", ch.name,  ch.sender, ch.receiver)),
-                //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.sender, ch.receiver)),
-                //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.sender, ch.receiver))
-                //     });
+                  //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.sender, ch.receiver));
+                  //     ch_b.transitions.push(Transition {
+                  //         source: id.clone(),
+                  //         target: id.clone(),
+                  //         guard: Some(format!("{}_{}_{}_c_rx", ch.name,  ch.sender, ch.receiver)),
+                  //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.sender, ch.receiver)),
+                  //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.sender, ch.receiver))
+                  //     });
 
-                //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.receiver, ch.sender));
-                //     ch_b.transitions.push(Transition {
-                //         source: id.clone(),
-                //         target: id.clone(),
-                //         guard: Some(format!("{}_{}_{}_c_rx", ch.name, ch.receiver, ch.sender)),
-                //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.receiver, ch.sender)),
-                //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.receiver, ch.sender))
-                //     });
-                // }
+                  //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.receiver, ch.sender));
+                  //     ch_b.transitions.push(Transition {
+                  //         source: id.clone(),
+                  //         target: id.clone(),
+                  //         guard: Some(format!("{}_{}_{}_c_rx", ch.name, ch.receiver, ch.sender)),
+                  //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.receiver, ch.sender)),
+                  //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.receiver, ch.sender))
+                  //     });
+                  // }
             }
         }
         Some(_) => {
@@ -209,7 +207,11 @@ fn collect_proc_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
 /// Lower one Fiducia `ProtectionDomain` into a UPPAAL template,
 /// walking the matching `Process:` declarations to populate locations
 /// and transitions.
-fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>, channels: &HashMap<String, ChannelDecl>) -> Result<Template> {
+fn lower_pd(
+    pd: &ProtectionDomainDecl,
+    program: Option<&PdProgram>,
+    channels: &HashMap<String, ChannelDecl>,
+) -> Result<Template> {
     let template_name = upper_camel(&pd.name);
     let mut builder = TemplateBuilder::new(template_name, &pd.name);
 
@@ -338,16 +340,15 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>, channels: &H
 }
 
 fn lower_channel_template() -> Template {
-    
-    let mut ch: TemplateBuilder<'_> = TemplateBuilder::new(
-        "ChannelAutogen".to_owned(), "channel_autogen");
+    let mut ch: TemplateBuilder<'_> =
+        TemplateBuilder::new("ChannelAutogen".to_owned(), "channel_autogen");
 
     let init = "InitChannel".to_owned();
-    
+
     ch.locations.push(Location {
-            id: init.clone(),
-            name: "Init".to_string(),
-        });
+        id: init.clone(),
+        name: "Init".to_string(),
+    });
 
     // Ok(
     Template {
@@ -439,7 +440,13 @@ impl<'a> TemplateBuilder<'a> {
 
     /// Walk one process expression, threading a "current location"
     /// and an optional pending guard onto the next emitted edge.
-    fn walk(&mut self, current: &str, p: &Process, pending: Option<String>, channels: &HashMap<String, ChannelDecl>) -> WalkResult {
+    fn walk(
+        &mut self,
+        current: &str,
+        p: &Process,
+        pending: Option<String>,
+        channels: &HashMap<String, ChannelDecl>,
+    ) -> WalkResult {
         match p {
             Process::Skip => WalkResult::Ended(current.to_string()),
             Process::Div => {
@@ -568,7 +575,10 @@ fn head_guard(p: &Process) -> Option<String> {
 
 /// Lower one event use-site to its UPPAAL transition labels:
 /// `(synchronisation, update)`.
-fn lower_event(event: &Event, channels: &HashMap<String, ChannelDecl>) -> (Option<String>, Option<String>) {
+fn lower_event(
+    event: &Event,
+    channels: &HashMap<String, ChannelDecl>,
+) -> (Option<String>, Option<String>) {
     match event {
         Event::CMEvent {
             channel,
@@ -580,10 +590,11 @@ fn lower_event(event: &Event, channels: &HashMap<String, ChannelDecl>) -> (Optio
             // let ch_rx = ch.receiver.clone();
             match ch_kind {
                 ChannelKind::SyncUni => (Some(format!("{channel}!")), None),
-                ChannelKind::AsyncUni | ChannelKind::AsyncBi => (Some(format!("{channel}_c!")), None),
-                // ChannelKind::AsyncBi => (Some(format!("{channel}_{ch_tx}_{ch_rx}_c!")), None),
+                ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
+                    (Some(format!("{channel}_c!")), None)
+                } // ChannelKind::AsyncBi => (Some(format!("{channel}_{ch_tx}_{ch_rx}_c!")), None),
             }
-        },
+        }
         Event::CMEvent {
             channel,
             kind: CommKind::Recv { .. },
@@ -594,10 +605,11 @@ fn lower_event(event: &Event, channels: &HashMap<String, ChannelDecl>) -> (Optio
             // let ch_rx = ch.receiver.clone();
             match ch_kind {
                 ChannelKind::SyncUni => (Some(format!("{channel}?")), None),
-                ChannelKind::AsyncUni | ChannelKind::AsyncBi => (Some(format!("c_{channel}?")), None),
-                // ChannelKind::AsyncBi => (Some(format!("c_{channel}_{ch_rx}_{ch_tx}?")), None),
+                ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
+                    (Some(format!("c_{channel}?")), None)
+                } // ChannelKind::AsyncBi => (Some(format!("c_{channel}_{ch_rx}_{ch_tx}?")), None),
             }
-        },
+        }
         Event::CPEvent { name, .. } => {
             // Computation events translate to a call into the
             // template-local function declared from the matching

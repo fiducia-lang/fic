@@ -36,6 +36,8 @@ use super::ir::{Location, Nta, Template, Transition};
 /// conformance the C backend enforces.
 pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
     let mut nta = Nta::default();
+    let mut ch_template = lower_channel_template()?;
+    let ch_instance = "ChannelAutogen".to_owned();
 
     // Pass 0: data-layer constants → global declarations, folded to
     // their values (guard expressions reference them by name).
@@ -55,7 +57,7 @@ pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
 
     // Pass 1: channels → global declarations.
     for ch in &fiducia.system.channels {
-        lower_channel(&mut nta, ch);
+        lower_channel(&mut nta, ch, &mut ch_template);
     }
 
     // Pass 2: PDs → templates.
@@ -70,25 +72,70 @@ pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
         nta.templates.push(template);
     }
 
+    nta.system_processes.push(ch_instance);
+    nta.templates.push(ch_template);
+
+
     Ok(nta)
 }
 
 /// Add the global declaration line(s) for one Fiducia channel.
-fn lower_channel(nta: &mut Nta, ch: &ChannelDecl) {
+fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
+    let id = ch_b.init.clone();
     match &ch.buffer {
         None => {
             // Unbuffered channel — pure rendezvous in UPPAAL.
             match &ch.kind {
+                /*
+                Add channels to the Channel template
+                for each channel:
+                    that has no _c prefix or suffix : ignore (synchronous, no channel needed)
+                    that ends in _c : Add a boolean <chan>_c_rx to the Channel local decls
+                        Add a transition to the Channel template, with synchronization <chan>_c?
+                        and update <chan>_rx = 1.
+                    that begins with c_ : Add a transition to the Channel template with sync c_<chan>! and
+                    guard <chan>_rx, and update <chan>_rx = 0.
+                */
                 ChannelKind::SyncUni => {
                     nta.global_declarations.push(format!("chan {};", ch.name));
                 }
                 ChannelKind::AsyncUni => {
                     nta.global_declarations.push(format!("chan {}_c;", ch.name));
+                    ch_b.declarations.push(format!("bool {}_c_rx;", ch.name));
+                    ch_b.transitions.push(Transition {
+                        source: id.clone(),
+                        target: id.clone(),
+                        guard: None,
+                        sync: Some(format!("{}_c?", ch.name).to_owned()),
+                        update: Some(format!("{}_c_rx := 1", ch.name).to_owned())
+                    });
                     nta.global_declarations.push(format!("chan c_{};", ch.name));
+                    ch_b.transitions.push(Transition {
+                        source: id.clone(),
+                        target: id.clone(),
+                        guard: Some(format!("{}_c_rx", ch.name).to_owned()),
+                        sync: Some(format!("c_{}!", ch.name).to_owned()),
+                        update: Some(format!("{}_c_rx := 0", ch.name).to_owned())
+                    });
                 }
                 ChannelKind::AsyncBi => {
                     nta.global_declarations.push(format!("chan {}_c;", ch.name));
+                    ch_b.declarations.push(format!("bool {}_c_rx;", ch.name));
+                    ch_b.transitions.push(Transition {
+                        source: id.clone(),
+                        target: id.clone(),
+                        guard: None,
+                        sync: Some(format!("{}_c?", ch.name).to_owned()),
+                        update: Some(format!("{}_c_rx := 1", ch.name).to_owned())
+                    });
                     nta.global_declarations.push(format!("chan c_{};", ch.name));
+                    ch_b.transitions.push(Transition {
+                        source: id.clone(),
+                        target: id.clone(),
+                        guard: Some(format!("{}_c_rx", ch.name).to_owned()),
+                        sync: Some(format!("c_{}!", ch.name).to_owned()),
+                        update: Some(format!("{}_c_rx := 0", ch.name).to_owned())
+                    });
                 }
             }
         }
@@ -265,6 +312,27 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Result<Te
         locations: builder.locations,
         init,
         transitions: builder.transitions,
+    })
+}
+
+fn lower_channel_template() -> Result<Template> {
+    
+    let mut ch: TemplateBuilder<'_> = TemplateBuilder::new(
+        "ChannelAutogen".to_owned(), "channel_autogen");
+
+    let init = "InitChannel".to_owned();
+    
+    ch.locations.push(Location {
+            id: init.clone(),
+            name: "Init".to_string(),
+        });
+
+    Ok(Template {
+        name: ch.template_name,
+        declarations: ch.declarations,
+        locations: ch.locations,
+        init,
+        transitions: ch.transitions,
     })
 }
 

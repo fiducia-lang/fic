@@ -36,8 +36,9 @@ use super::ir::{Location, Nta, Template, Transition};
 /// conformance the C backend enforces.
 pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
     let mut nta = Nta::default();
-    let mut ch_template = lower_channel_template()?;
+    let mut ch_template = lower_channel_template();
     let ch_instance = "ChannelAutogen".to_owned();
+    let mut channels: HashMap<String, ChannelDecl> = HashMap::default();
 
     // Pass 0: data-layer constants → global declarations, folded to
     // their values (guard expressions reference them by name).
@@ -58,12 +59,13 @@ pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
     // Pass 1: channels → global declarations.
     for ch in &fiducia.system.channels {
         lower_channel(&mut nta, ch, &mut ch_template);
+        channels.insert(ch.name.clone(), ch.clone());
     }
 
     // Pass 2: PDs → templates.
     for pd in &fiducia.system.protection_domains {
         let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
-        let template = lower_pd(pd, program)?;
+        let template = lower_pd(pd, program, &channels)?;
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances
@@ -99,7 +101,7 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
                 ChannelKind::SyncUni => {
                     nta.global_declarations.push(format!("chan {};", ch.name));
                 }
-                ChannelKind::AsyncUni => {
+                ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
                     nta.global_declarations.push(format!("chan {}_c;", ch.name));
                     ch_b.declarations.push(format!("bool {}_c_rx;", ch.name));
                     ch_b.transitions.push(Transition {
@@ -118,25 +120,45 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
                         update: Some(format!("{}_c_rx := 0", ch.name).to_owned())
                     });
                 }
-                ChannelKind::AsyncBi => {
-                    nta.global_declarations.push(format!("chan {}_c;", ch.name));
-                    ch_b.declarations.push(format!("bool {}_c_rx;", ch.name));
-                    ch_b.transitions.push(Transition {
-                        source: id.clone(),
-                        target: id.clone(),
-                        guard: None,
-                        sync: Some(format!("{}_c?", ch.name).to_owned()),
-                        update: Some(format!("{}_c_rx := 1", ch.name).to_owned())
-                    });
-                    nta.global_declarations.push(format!("chan c_{};", ch.name));
-                    ch_b.transitions.push(Transition {
-                        source: id.clone(),
-                        target: id.clone(),
-                        guard: Some(format!("{}_c_rx", ch.name).to_owned()),
-                        sync: Some(format!("c_{}!", ch.name).to_owned()),
-                        update: Some(format!("{}_c_rx := 0", ch.name).to_owned())
-                    });
-                }
+                // ChannelKind::AsyncBi => {
+                //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.sender, ch.receiver));
+                //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.sender, ch.receiver));
+                //     ch_b.transitions.push(Transition {
+                //         source: id.clone(),
+                //         target: id.clone(),
+                //         guard: None,
+                //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.sender, ch.receiver)),
+                //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.sender, ch.receiver))
+                //     });
+
+                //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.receiver, ch.sender));
+                //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.receiver, ch.sender));
+                //     ch_b.transitions.push(Transition {
+                //         source: id.clone(),
+                //         target: id.clone(),
+                //         guard: None,
+                //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.receiver, ch.sender)),
+                //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.receiver, ch.sender))
+                //     });
+
+                //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.sender, ch.receiver));
+                //     ch_b.transitions.push(Transition {
+                //         source: id.clone(),
+                //         target: id.clone(),
+                //         guard: Some(format!("{}_{}_{}_c_rx", ch.name,  ch.sender, ch.receiver)),
+                //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.sender, ch.receiver)),
+                //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.sender, ch.receiver))
+                //     });
+
+                //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.receiver, ch.sender));
+                //     ch_b.transitions.push(Transition {
+                //         source: id.clone(),
+                //         target: id.clone(),
+                //         guard: Some(format!("{}_{}_{}_c_rx", ch.name, ch.receiver, ch.sender)),
+                //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.receiver, ch.sender)),
+                //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.receiver, ch.sender))
+                //     });
+                // }
             }
         }
         Some(_) => {
@@ -187,7 +209,7 @@ fn collect_proc_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
 /// Lower one Fiducia `ProtectionDomain` into a UPPAAL template,
 /// walking the matching `Process:` declarations to populate locations
 /// and transitions.
-fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Result<Template> {
+fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>, channels: &HashMap<String, ChannelDecl>) -> Result<Template> {
     let template_name = upper_camel(&pd.name);
     let mut builder = TemplateBuilder::new(template_name, &pd.name);
 
@@ -290,7 +312,7 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Result<Te
     // once the peer replies.
     for decl in processes {
         let head = builder.process_heads[&decl.name].clone();
-        let result = builder.walk(&head, &decl.body, None);
+        let result = builder.walk(&head, &decl.body, None, channels);
         if decl.name == entries.init.name {
             if let WalkResult::Ended(tail) = result {
                 let notified_head = builder.process_heads[&entries.notified.name].clone();
@@ -315,7 +337,7 @@ fn lower_pd(pd: &ProtectionDomainDecl, program: Option<&PdProgram>) -> Result<Te
     })
 }
 
-fn lower_channel_template() -> Result<Template> {
+fn lower_channel_template() -> Template {
     
     let mut ch: TemplateBuilder<'_> = TemplateBuilder::new(
         "ChannelAutogen".to_owned(), "channel_autogen");
@@ -327,13 +349,15 @@ fn lower_channel_template() -> Result<Template> {
             name: "Init".to_string(),
         });
 
-    Ok(Template {
+    // Ok(
+    Template {
         name: ch.template_name,
         declarations: ch.declarations,
         locations: ch.locations,
         init,
         transitions: ch.transitions,
-    })
+    }
+    // )
 }
 
 /// Outcome of walking a sub-process from a given location.
@@ -415,7 +439,7 @@ impl<'a> TemplateBuilder<'a> {
 
     /// Walk one process expression, threading a "current location"
     /// and an optional pending guard onto the next emitted edge.
-    fn walk(&mut self, current: &str, p: &Process, pending: Option<String>) -> WalkResult {
+    fn walk(&mut self, current: &str, p: &Process, pending: Option<String>, channels: &HashMap<String, ChannelDecl>) -> WalkResult {
         match p {
             Process::Skip => WalkResult::Ended(current.to_string()),
             Process::Div => {
@@ -430,7 +454,7 @@ impl<'a> TemplateBuilder<'a> {
             }
             Process::Prefix(event, rest) => {
                 let next = self.add_step();
-                let (sync, update) = lower_event(event);
+                let (sync, update) = lower_event(event, channels);
                 self.transitions.push(Transition {
                     source: current.to_string(),
                     target: next.clone(),
@@ -438,13 +462,13 @@ impl<'a> TemplateBuilder<'a> {
                     sync,
                     update,
                 });
-                self.walk(&next, rest, None)
+                self.walk(&next, rest, None, channels)
             }
             Process::Seq(parts) => {
                 let mut cur = current.to_string();
                 let mut pending = pending;
                 for piece in parts {
-                    match self.walk(&cur, piece, pending.take()) {
+                    match self.walk(&cur, piece, pending.take(), channels) {
                         WalkResult::Ended(next) => cur = next,
                         non_falling => return non_falling,
                     }
@@ -476,12 +500,12 @@ impl<'a> TemplateBuilder<'a> {
             }
             Process::Choice { branches, default } => {
                 for b in branches {
-                    self.walk(current, b, pending.clone());
+                    self.walk(current, b, pending.clone(), channels);
                 }
                 if let Some(d) = default {
                     let neg = default_guard(branches);
                     let combined = combine_guards(pending, neg);
-                    self.walk(current, d, combined);
+                    self.walk(current, d, combined, channels);
                 }
                 // Branches generally end via ProcessRef back to a head
                 // location (the philosophers shape) or via Skip on a
@@ -493,7 +517,7 @@ impl<'a> TemplateBuilder<'a> {
             Process::Guard(expr, inner) => {
                 let g = translate_expr(expr);
                 let combined = combine_guards(pending, Some(g));
-                self.walk(current, inner, combined)
+                self.walk(current, inner, combined, channels)
             }
             Process::Decl(_) => {
                 // Variable declarations have no control-flow impact in the LTS.
@@ -544,16 +568,36 @@ fn head_guard(p: &Process) -> Option<String> {
 
 /// Lower one event use-site to its UPPAAL transition labels:
 /// `(synchronisation, update)`.
-fn lower_event(event: &Event) -> (Option<String>, Option<String>) {
+fn lower_event(event: &Event, channels: &HashMap<String, ChannelDecl>) -> (Option<String>, Option<String>) {
     match event {
         Event::CMEvent {
             channel,
             kind: CommKind::Send { .. },
-        } => (Some(format!("{channel}_c!")), None),
+        } => {
+            let ch: &ChannelDecl = channels.get(channel).expect("Unknown channel type");
+            let ch_kind = ch.kind;
+            // let ch_tx = ch.sender.clone();
+            // let ch_rx = ch.receiver.clone();
+            match ch_kind {
+                ChannelKind::SyncUni => (Some(format!("{channel}!")), None),
+                ChannelKind::AsyncUni | ChannelKind::AsyncBi => (Some(format!("{channel}_c!")), None),
+                // ChannelKind::AsyncBi => (Some(format!("{channel}_{ch_tx}_{ch_rx}_c!")), None),
+            }
+        },
         Event::CMEvent {
             channel,
             kind: CommKind::Recv { .. },
-        } => (Some(format!("c_{channel}?")), None),
+        } => {
+            let ch: &ChannelDecl = channels.get(channel).expect("Unknown channel type");
+            let ch_kind = ch.kind;
+            // let ch_tx = ch.sender.clone();
+            // let ch_rx = ch.receiver.clone();
+            match ch_kind {
+                ChannelKind::SyncUni => (Some(format!("{channel}?")), None),
+                ChannelKind::AsyncUni | ChannelKind::AsyncBi => (Some(format!("c_{channel}?")), None),
+                // ChannelKind::AsyncBi => (Some(format!("c_{channel}_{ch_rx}_{ch_tx}?")), None),
+            }
+        },
         Event::CPEvent { name, .. } => {
             // Computation events translate to a call into the
             // template-local function declared from the matching

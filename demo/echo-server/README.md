@@ -158,7 +158,20 @@ collapsing from ~170k to single-digit-k states/sec).
 Not attempted, judged to be intractable.
 
 ### Full system (all 6 templates: `Client`, `Copy`, `Tx_virt`, `Driver`, `Rx_virt`, `Device`)
-No successful attempts.
+No successful attempts with this directory's full-detail model —
+state-space explosion.
+
+There is, however, a successful full-system result on a **hand-built
+abstraction**:
+[#287](https://github.com/fiducia-lang/fic/pull/287) contributes a
+full and an abstract Uppaal model pair, where the abstract model is
+verified deadlock-free and satisfies a total-queue-size invariant. That
+abstract model is the **auto-optimisation target** for this problem:
+when we revisit full-system verification, the benchmark for any
+automated model optimisation/abstraction is to start from the
+full-detail model here and reproduce an abstraction at least as
+tractable as #287's hand-made one — the gap between the two models is
+exactly what such an optimiser must close.
 
 ## Model Equivalence Attempts
 

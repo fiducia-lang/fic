@@ -95,7 +95,7 @@ void say_pong() {
 </transition>
 <transition>
   <source ref="pong_Notified"/><target ref="pong_step_0"/>
-  <label kind="synchronisation">ball_c</label>
+  <label kind="synchronisation">c_ball?</label>
 </transition>
 <transition>
   <source ref="pong_step_0"/><target ref="pong_step_1"/>
@@ -103,15 +103,36 @@ void say_pong() {
 </transition>
 <transition>
   <source ref="pong_step_1"/><target ref="pong_step_2"/>
-  <label kind="synchronisation">c_ball!</label>
+  <label kind="synchronisation">ball_c!</label>
 </transition>
 <transition>
   <source ref="pong_step_2"/><target ref="pong_Notified"/>
 </transition>
 </template>
+<template>
+<name>ChannelAutogen</name>
+<declaration>
+bool ball_c_rx;
+</declaration>
+<location id="InitChannel">
+  <name>Init</name>
+</location>
+<init ref="InitChannel"/>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="synchronisation">ball_c?</label>
+  <label kind="assignment">ball_c_rx := 1</label>
+</transition>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="guard">ball_c_rx</label>
+  <label kind="synchronisation">c_ball!</label>
+  <label kind="assignment">ball_c_rx := 0</label>
+</transition>
+</template>
 <system>
 ping = Ping();
 pong = Pong();
-system ping, pong;
+system ping, pong, ChannelAutogen;
 </system>
 </nta>

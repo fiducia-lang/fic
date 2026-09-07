@@ -76,7 +76,6 @@ bool eth_rx_provide(void) {
 
 bool eth_tx_return(void) {
     bool enqueued = false;
-    bool reprocess = true;
     while (!virt_used_empty(q_eth_virtio_tx_vaddr) && !is_full(q_eth_tx_f_vaddr)) {
             int vio_used = virt_used_dequeue(q_eth_virtio_tx_vaddr);
             virt_avail_enqueue(q_eth_tx_f_vaddr, vio_used);
@@ -92,7 +91,6 @@ bool eth_tx_return(void) {
 
 bool eth_rx_return(void) {
     bool enqueued = false;
-    bool reprocess = true;
     while (!virt_used_empty(q_virtio_eth_rx_vaddr) && !is_full(q_eth_rx_a_vaddr)) {
             int vio_used = virt_used_dequeue(q_virtio_eth_rx_vaddr);
             virt_avail_enqueue(q_eth_rx_a_vaddr, vio_used);
@@ -106,20 +104,3 @@ bool eth_rx_return(void) {
 
     return notify_rxvirt;
 }
-
-// void driver_notified_tx(void) {
-//     microkit_dbg_puts("driver: notified by txvirt\n");
-//     eth_tx_provide();
-// }
-
-// void driver_notified_rx(void) {
-//     microkit_dbg_puts("driver: notified by rxvirt\n");
-//     eth_rx_provide();
-// }
-
-// void driver_notified_irq(void) {
-//     microkit_dbg_puts("driver: notified by device\n");
-//     eth_tx_return();
-//     eth_tx_provide();
-//     eth_rx_return();
-// }

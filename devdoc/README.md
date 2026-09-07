@@ -94,3 +94,12 @@ Planned targets:
 | Target | Purpose |
 |---|---|
 | `uppaal` | Emit UPPAAL timed automata XML for model checking (`[Verification]` branch) |
+
+---
+
+## Reading list
+
+Curated papers/tools the lab has reviewed or plans to review, by topic —
+see [reading_list.md](reading_list.md). Currently covers **Certified
+Compilation** (verified parsing, Rust verifiers, verified compilers, DSL
+compilation validation, LLVM IR translation validation).

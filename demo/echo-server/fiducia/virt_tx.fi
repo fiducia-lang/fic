@@ -1,4 +1,4 @@
-import "c/test.h" as impl;
+import "c/test.h" as dbg;
 import "c/pd_txvirt.h" as impl;
 import "c/queue.h" as queue;
 import "c/util.h" as util;

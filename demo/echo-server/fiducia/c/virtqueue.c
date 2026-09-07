@@ -36,7 +36,7 @@ bool virt_avail_full(uintptr_t shared_ptr) {
 
 bool virt_used_full(uintptr_t shared_ptr) {
     struct Virtq *shared = (struct Virtq *)shared_ptr;
-    return shared->avail_active[shared->avail_tail];
+    return shared->used_active[shared->used_tail];
 }
 
 void virt_avail_enqueue(uintptr_t shared_ptr, int c) {

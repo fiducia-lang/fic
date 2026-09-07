@@ -4,7 +4,6 @@
 #include "c/virtqueue.h"
 #include "c/util.h"
 
-static bool has_irq;
 extern uintptr_t q_eth_virtio_tx_vaddr;
 extern uintptr_t q_virtio_eth_rx_vaddr;
 
@@ -17,6 +16,7 @@ void init_device(void) {
 
 void process_bufs() {
     struct Virtq *q_eth_vtx = (struct Virtq *)q_eth_virtio_tx_vaddr;
+    struct Virtq *q_eth_vrx = (struct Virtq *)q_virtio_eth_rx_vaddr;
     while(!virt_avail_empty(q_eth_virtio_tx_vaddr) && !virt_used_full(q_eth_virtio_tx_vaddr)) {
         int buf = q_eth_vtx->avail[q_eth_vtx->avail_head];
         virt_avail_dequeue(q_eth_virtio_tx_vaddr);
@@ -25,15 +25,13 @@ void process_bufs() {
     }
 
     while(!virt_avail_empty(q_virtio_eth_rx_vaddr) && !virt_used_full(q_virtio_eth_rx_vaddr)) {
-        int buf = q_eth_vtx->avail[q_eth_vtx->avail_head];
+        int buf = q_eth_vrx->avail[q_eth_vrx->avail_head];
         virt_avail_dequeue(q_virtio_eth_rx_vaddr);
         virt_used_enqueue(q_virtio_eth_rx_vaddr, buf);
         microkit_dbg_puts("here2\n");
     }
-    has_irq = 1;
 }
 
-bool device_notified(void) {
+void device_notified(void) {
     process_bufs();
-    return has_irq;
 }

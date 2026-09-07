@@ -30,7 +30,7 @@ int copy_rx_return(void) {
 
     while (reprocess) {
         while (!is_empty(q_rx_cpy0_a_vaddr)) {
-            if (is_empty(q_cli0_cpy0_f_vaddr)) {
+            if (!is_empty(q_cli0_cpy0_f_vaddr)) {
                 int cli_buffer = dequeue(q_cli0_cpy0_f_vaddr);
                 int rx_buffer = dequeue(q_rx_cpy0_a_vaddr);
                 enqueue(q_cpy0_cli0_a_vaddr, cli_buffer);

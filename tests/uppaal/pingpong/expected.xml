@@ -3,8 +3,10 @@
 <nta>
 <declaration>
 const int ROUNDS = 5;
-chan ball_c;
-chan c_ball;
+chan ball_ping_pong_c;
+chan c_ball_ping_pong;
+chan ball_pong_ping_c;
+chan c_ball_pong_ping;
 </declaration>
 <template>
 <name>Ping</name>
@@ -41,14 +43,14 @@ void tally() {
 <init ref="ping_Init"/>
 <transition>
   <source ref="ping_Init"/><target ref="ping_step_0"/>
-  <label kind="synchronisation">ball_c!</label>
+  <label kind="synchronisation">ball_ping_pong_c!</label>
 </transition>
 <transition>
   <source ref="ping_step_0"/><target ref="ping_Notified"/>
 </transition>
 <transition>
   <source ref="ping_Notified"/><target ref="ping_step_1"/>
-  <label kind="synchronisation">c_ball?</label>
+  <label kind="synchronisation">c_ball_pong_ping?</label>
 </transition>
 <transition>
   <source ref="ping_step_1"/><target ref="ping_step_2"/>
@@ -61,7 +63,7 @@ void tally() {
 <transition>
   <source ref="ping_step_3"/><target ref="ping_step_4"/>
   <label kind="guard">(rounds) &lt; (ROUNDS)</label>
-  <label kind="synchronisation">ball_c!</label>
+  <label kind="synchronisation">ball_ping_pong_c!</label>
 </transition>
 <transition>
   <source ref="ping_step_4"/><target ref="ping_Notified"/>
@@ -95,7 +97,7 @@ void say_pong() {
 </transition>
 <transition>
   <source ref="pong_Notified"/><target ref="pong_step_0"/>
-  <label kind="synchronisation">c_ball?</label>
+  <label kind="synchronisation">c_ball_ping_pong?</label>
 </transition>
 <transition>
   <source ref="pong_step_0"/><target ref="pong_step_1"/>
@@ -103,7 +105,7 @@ void say_pong() {
 </transition>
 <transition>
   <source ref="pong_step_1"/><target ref="pong_step_2"/>
-  <label kind="synchronisation">ball_c!</label>
+  <label kind="synchronisation">ball_pong_ping_c!</label>
 </transition>
 <transition>
   <source ref="pong_step_2"/><target ref="pong_Notified"/>
@@ -112,7 +114,8 @@ void say_pong() {
 <template>
 <name>ChannelAutogen</name>
 <declaration>
-bool ball_c_rx;
+bool ball_ping_pong_c_rx;
+bool ball_pong_ping_c_rx;
 </declaration>
 <location id="InitChannel">
   <name>Init</name>
@@ -120,14 +123,25 @@ bool ball_c_rx;
 <init ref="InitChannel"/>
 <transition>
   <source ref="InitChannel"/><target ref="InitChannel"/>
-  <label kind="synchronisation">ball_c?</label>
-  <label kind="assignment">ball_c_rx := 1</label>
+  <label kind="synchronisation">ball_ping_pong_c?</label>
+  <label kind="assignment">ball_ping_pong_c_rx := 1</label>
 </transition>
 <transition>
   <source ref="InitChannel"/><target ref="InitChannel"/>
-  <label kind="guard">ball_c_rx</label>
-  <label kind="synchronisation">c_ball!</label>
-  <label kind="assignment">ball_c_rx := 0</label>
+  <label kind="guard">ball_ping_pong_c_rx</label>
+  <label kind="synchronisation">c_ball_ping_pong!</label>
+  <label kind="assignment">ball_ping_pong_c_rx := 0</label>
+</transition>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="synchronisation">ball_pong_ping_c?</label>
+  <label kind="assignment">ball_pong_ping_c_rx := 1</label>
+</transition>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="guard">ball_pong_ping_c_rx</label>
+  <label kind="synchronisation">c_ball_pong_ping!</label>
+  <label kind="assignment">ball_pong_ping_c_rx := 0</label>
 </transition>
 </template>
 <system>

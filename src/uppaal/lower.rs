@@ -5,8 +5,12 @@
 //! 2. Walk each PD's `Process:` declarations into a template subgraph.
 //!
 //! Translation scheme summary (see #102 for the full table):
-//! - Bidirectional unbuffered `Chan` → native UPPAAL `chan c;`
-//! - Buffered `Async Chan via N` → `int[0,N] c_buf;` counter
+//! - Unbuffered `Sync Chan ch` → native UPPAAL rendezvous `chan ch;`
+//! - Unbuffered async `Chan ch = a --> b` → one relay pair
+//!   (`ch_c`/`c_ch`) through the generated `ChannelAutogen` template
+//! - Unbuffered async `Chan ch = a <-> b` → two directed relay pairs
+//!   (`ch_a_b_*`, `ch_b_a_*`), so a PD never receives its own send (#327)
+//! - Buffered `Async Chan via N` → `int[0,N] c_buf;` counter (TODO, #262)
 //! - Each PD → one `Template`
 //! - Computation events → template-local UPPAAL functions; edges that
 //!   prefix on the event carry update label `ev();`
@@ -81,84 +85,27 @@ pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
 }
 
 /// Add the global declaration line(s) for one Fiducia channel.
+///
+/// Unbuffered channels lower by kind:
+/// - `SyncUni` — native UPPAAL rendezvous: `chan <ch>;`, no relay.
+/// - `AsyncUni` — one relay pair through `ChannelAutogen` (see
+///   [`emit_relay`]): the sender never blocks on the receiver.
+/// - `AsyncBi` — two directed relay pairs, one per direction
+///   (`<ch>_<from>_<to>`), so a PD can never receive its own send (#327).
 fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
-    let id = ch_b.init.clone();
     match &ch.buffer {
-        None => {
-            // Unbuffered channel — pure rendezvous in UPPAAL.
-            match &ch.kind {
-                /*
-                Add channels to the Channel template
-                for each channel:
-                    that has no _c prefix or suffix : ignore (synchronous, no channel needed)
-                    that ends in _c : Add a boolean <chan>_c_rx to the Channel local decls
-                        Add a transition to the Channel template, with synchronization <chan>_c?
-                        and update <chan>_rx = 1.
-                    that begins with c_ : Add a transition to the Channel template with sync c_<chan>! and
-                    guard <chan>_rx, and update <chan>_rx = 0.
-                */
-                ChannelKind::SyncUni => {
-                    nta.global_declarations.push(format!("chan {};", ch.name));
-                }
-                ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
-                    nta.global_declarations.push(format!("chan {}_c;", ch.name));
-                    ch_b.declarations.push(format!("bool {}_c_rx;", ch.name));
-                    ch_b.transitions.push(Transition {
-                        source: id.clone(),
-                        target: id.clone(),
-                        guard: None,
-                        sync: Some(format!("{}_c?", ch.name).to_owned()),
-                        update: Some(format!("{}_c_rx := 1", ch.name).to_owned()),
-                    });
-                    nta.global_declarations.push(format!("chan c_{};", ch.name));
-                    ch_b.transitions.push(Transition {
-                        source: id.clone(),
-                        target: id.clone(),
-                        guard: Some(format!("{}_c_rx", ch.name).to_owned()),
-                        sync: Some(format!("c_{}!", ch.name).to_owned()),
-                        update: Some(format!("{}_c_rx := 0", ch.name).to_owned()),
-                    });
-                } // ChannelKind::AsyncBi => {
-                  //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.sender, ch.receiver));
-                  //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.sender, ch.receiver));
-                  //     ch_b.transitions.push(Transition {
-                  //         source: id.clone(),
-                  //         target: id.clone(),
-                  //         guard: None,
-                  //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.sender, ch.receiver)),
-                  //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.sender, ch.receiver))
-                  //     });
-
-                  //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.receiver, ch.sender));
-                  //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.receiver, ch.sender));
-                  //     ch_b.transitions.push(Transition {
-                  //         source: id.clone(),
-                  //         target: id.clone(),
-                  //         guard: None,
-                  //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.receiver, ch.sender)),
-                  //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.receiver, ch.sender))
-                  //     });
-
-                  //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.sender, ch.receiver));
-                  //     ch_b.transitions.push(Transition {
-                  //         source: id.clone(),
-                  //         target: id.clone(),
-                  //         guard: Some(format!("{}_{}_{}_c_rx", ch.name,  ch.sender, ch.receiver)),
-                  //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.sender, ch.receiver)),
-                  //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.sender, ch.receiver))
-                  //     });
-
-                  //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.receiver, ch.sender));
-                  //     ch_b.transitions.push(Transition {
-                  //         source: id.clone(),
-                  //         target: id.clone(),
-                  //         guard: Some(format!("{}_{}_{}_c_rx", ch.name, ch.receiver, ch.sender)),
-                  //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.receiver, ch.sender)),
-                  //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.receiver, ch.sender))
-                  //     });
-                  // }
+        None => match &ch.kind {
+            ChannelKind::SyncUni => {
+                nta.global_declarations.push(format!("chan {};", ch.name));
             }
-        }
+            ChannelKind::AsyncUni => {
+                emit_relay(nta, ch_b, &ch.name);
+            }
+            ChannelKind::AsyncBi => {
+                emit_relay(nta, ch_b, &directed_base(ch, &ch.sender, &ch.receiver));
+                emit_relay(nta, ch_b, &directed_base(ch, &ch.receiver, &ch.sender));
+            }
+        },
         Some(_) => {
             // Buffered channels (Async ... via N) need a counter
             // encoding. The capacity is not yet surfaced through the
@@ -171,6 +118,39 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
             ));
         }
     }
+}
+
+/// The `<ch>_<from>_<to>` naming base for one direction of an `AsyncBi`
+/// channel's relay pair.
+fn directed_base(ch: &ChannelDecl, from: &str, to: &str) -> String {
+    format!("{}_{from}_{to}", ch.name)
+}
+
+/// Emit one async relay through the `ChannelAutogen` template: global
+/// channels `<base>_c` (PD → relay) and `c_<base>` (relay → PD), a
+/// relay-local pending flag `<base>_c_rx`, and the two self-loop
+/// transitions that receive and forward. The forward edge is guarded on
+/// the flag, so delivery happens strictly after the send — an async
+/// notify, not a rendezvous.
+fn emit_relay(nta: &mut Nta, ch_b: &mut Template, base: &str) {
+    let id = ch_b.init.clone();
+    nta.global_declarations.push(format!("chan {base}_c;"));
+    nta.global_declarations.push(format!("chan c_{base};"));
+    ch_b.declarations.push(format!("bool {base}_c_rx;"));
+    ch_b.transitions.push(Transition {
+        source: id.clone(),
+        target: id.clone(),
+        guard: None,
+        sync: Some(format!("{base}_c?")),
+        update: Some(format!("{base}_c_rx := 1")),
+    });
+    ch_b.transitions.push(Transition {
+        source: id.clone(),
+        target: id,
+        guard: Some(format!("{base}_c_rx")),
+        sync: Some(format!("c_{base}!")),
+        update: Some(format!("{base}_c_rx := 0")),
+    });
 }
 
 /// Collect all `Process::Decl` nodes reachable from `p`, walking
@@ -350,7 +330,6 @@ fn lower_channel_template() -> Template {
         name: "Init".to_string(),
     });
 
-    // Ok(
     Template {
         name: ch.template_name,
         declarations: ch.declarations,
@@ -358,7 +337,6 @@ fn lower_channel_template() -> Template {
         init,
         transitions: ch.transitions,
     }
-    // )
 }
 
 /// Outcome of walking a sub-process from a given location.
@@ -461,7 +439,7 @@ impl<'a> TemplateBuilder<'a> {
             }
             Process::Prefix(event, rest) => {
                 let next = self.add_step();
-                let (sync, update) = lower_event(event, channels);
+                let (sync, update) = lower_event(event, channels, self.pd_name);
                 self.transitions.push(Transition {
                     source: current.to_string(),
                     target: next.clone(),
@@ -574,10 +552,13 @@ fn head_guard(p: &Process) -> Option<String> {
 }
 
 /// Lower one event use-site to its UPPAAL transition labels:
-/// `(synchronisation, update)`.
+/// `(synchronisation, update)`. `pd_name` is the PD whose template is
+/// being built — on an `AsyncBi` channel it selects the direction: a
+/// send goes out on `pd → other`, a receive comes in on `other → pd`.
 fn lower_event(
     event: &Event,
     channels: &HashMap<String, ChannelDecl>,
+    pd_name: &str,
 ) -> (Option<String>, Option<String>) {
     match event {
         Event::CMEvent {
@@ -585,14 +566,13 @@ fn lower_event(
             kind: CommKind::Send { .. },
         } => {
             let ch: &ChannelDecl = channels.get(channel).expect("Unknown channel type");
-            let ch_kind = ch.kind;
-            // let ch_tx = ch.sender.clone();
-            // let ch_rx = ch.receiver.clone();
-            match ch_kind {
+            match ch.kind {
                 ChannelKind::SyncUni => (Some(format!("{channel}!")), None),
-                ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
-                    (Some(format!("{channel}_c!")), None)
-                } // ChannelKind::AsyncBi => (Some(format!("{channel}_{ch_tx}_{ch_rx}_c!")), None),
+                ChannelKind::AsyncUni => (Some(format!("{channel}_c!")), None),
+                ChannelKind::AsyncBi => {
+                    let base = directed_base(ch, pd_name, other_endpoint(ch, pd_name));
+                    (Some(format!("{base}_c!")), None)
+                }
             }
         }
         Event::CMEvent {
@@ -600,14 +580,13 @@ fn lower_event(
             kind: CommKind::Recv { .. },
         } => {
             let ch: &ChannelDecl = channels.get(channel).expect("Unknown channel type");
-            let ch_kind = ch.kind;
-            // let ch_tx = ch.sender.clone();
-            // let ch_rx = ch.receiver.clone();
-            match ch_kind {
+            match ch.kind {
                 ChannelKind::SyncUni => (Some(format!("{channel}?")), None),
-                ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
-                    (Some(format!("c_{channel}?")), None)
-                } // ChannelKind::AsyncBi => (Some(format!("c_{channel}_{ch_rx}_{ch_tx}?")), None),
+                ChannelKind::AsyncUni => (Some(format!("c_{channel}?")), None),
+                ChannelKind::AsyncBi => {
+                    let base = directed_base(ch, other_endpoint(ch, pd_name), pd_name);
+                    (Some(format!("c_{base}?")), None)
+                }
             }
         }
         Event::CPEvent { name, .. } => {
@@ -623,6 +602,23 @@ fn lower_event(
             // counter encoding lands alongside buffered channels.
             (None, None)
         }
+    }
+}
+
+/// The endpoint of `ch` that isn't `pd_name`. Panics if `pd_name` is
+/// neither endpoint — `pass::resolve` validates channel PD references,
+/// so reaching this is a compiler bug, matching the unknown-channel
+/// `expect` above.
+fn other_endpoint<'c>(ch: &'c ChannelDecl, pd_name: &str) -> &'c str {
+    if pd_name == ch.sender {
+        &ch.receiver
+    } else if pd_name == ch.receiver {
+        &ch.sender
+    } else {
+        panic!(
+            "PD `{pd_name}` uses channel `{}` but is neither endpoint",
+            ch.name
+        )
     }
 }
 

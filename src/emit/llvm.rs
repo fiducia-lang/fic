@@ -9,37 +9,50 @@ use inkwell::{
 };
 
 use crate::{
-    ast::{BinaryOp, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, Statement},
+    ast::{BinaryOp, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, PdProgram, Statement},
     fir::{Ccfg, Orchestration, Transition},
 };
 
-struct GenerateContext<'ctx> {
+pub struct GenerateContext<'ctx> {
     pub builder: Builder<'ctx>,
     pub context: &'ctx Context,
     pub module: Module<'ctx>,
     pub functions: HashMap<String, FunctionValue<'ctx>>,
     pub current_fn: Option<FunctionValue<'ctx>>,
+    pub current_pd: &'ctx PdProgram,
 }
 
-fn default(context: GenerateContext) -> AnyValueEnum {
+fn default<'a>(context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
     AnyValueEnum::from(context.context.i64_type().const_int(0, false))
 }
 
 pub trait Generatable {
-    fn codegen(&self, context: &mut GenerateContext) -> AnyValueEnum;
+    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a>;
 }
 
 impl Generatable for Orchestration {
-    fn codegen(&self, context: &mut GenerateContext) -> AnyValueEnum {
+    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
         self.init.codegen(context);
         self.notified.codegen(context)
     }
 }
 
 impl Generatable for Ccfg {
-    fn codegen(&self, context: &mut GenerateContext) -> AnyValueEnum {
+    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
         let void = context.context.void_type();
         let fn_type = void.fn_type(&[], false);
+
+        for evtdecl in &context.current_pd.program.events {
+            let func = context
+                .module
+                .add_function(evtdecl.name.as_str(), fn_type, None);
+            context.functions.insert(evtdecl.name.clone(), func);
+        }
+
+        for evtdecl in &context.current_pd.program.events {
+            evtdecl.codegen(context);
+        }
+
         let function = context.module.add_function(
             self.locations
                 .iter()
@@ -54,7 +67,7 @@ impl Generatable for Ccfg {
         let entry = context.context.append_basic_block(function, "entry");
         context.builder.position_at_end(entry);
         context.current_fn = Some(function);
-        for transition in self.transitions {
+        for transition in &self.transitions {
             transition.codegen(context);
         }
         AnyValueEnum::from(context.builder.build_return(None).unwrap())
@@ -62,40 +75,91 @@ impl Generatable for Ccfg {
 }
 
 impl Generatable for Transition {
-    fn codegen(&self, context: &mut GenerateContext) -> AnyValueEnum {
-        if let Some(evt) = self.comp {
+    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+        if let Some(evt) = &self.comp {
             match evt {
                 Event::CPEvent { name, carriers } => {
+                    if let Some(guard) = &self.guard {
+                        let cond_val = guard.codegen(context);
+                        let cond_bool = context
+                            .builder
+                            .build_int_truncate(
+                                cond_val.into_int_value(),
+                                context.context.bool_type(),
+                                "cond",
+                            )
+                            .unwrap();
+                        let then_bb = context
+                            .context
+                            .append_basic_block(context.current_fn.unwrap(), "then");
+                        let else_bb = context
+                            .context
+                            .append_basic_block(context.current_fn.unwrap(), "else");
+                        context
+                            .builder
+                            .build_conditional_branch(cond_bool, then_bb, else_bb);
+                        context.builder.position_at_end(then_bb);
+
+                        let function = context.functions.get(name).cloned().unwrap();
+                        let call = context
+                            .builder
+                            .build_call(function, &[], "call")
+                            .unwrap()
+                            .try_as_basic_value()
+                            .unwrap_instruction();
+
+                        let branch = context.builder.build_unconditional_branch(else_bb).unwrap();
+                        context.builder.position_at_end(else_bb);
+                        AnyValueEnum::from(branch)
+                    } else {
+                        let function = context.functions.get(name).cloned().unwrap();
+                        let call = context
+                            .builder
+                            .build_call(function, &[], "call")
+                            .unwrap()
+                            .try_as_basic_value()
+                            .unwrap_instruction();
+                        AnyValueEnum::from(call)
+                    }
                     // LLVMBuildCall
                 }
-                Event::CMEvent { channel, kind } => match kind {
-                    CommKind::Send { expr } => {
-                        let val = expr.codegen(context);
-                        //LLVMBuildCall(context.builder, /* TODO */, /* TODO */, [channel, val], 2, b"microkit_notify\0".as_ptr() as *const _)
-                    }
-                    CommKind::Recv { var } => {
-                        // assign var, pop from queue
-                    }
-                },
+                Event::CMEvent { channel, kind } => default(context), /*match kind {
+                CommKind::Send { expr } => {
+                let val = expr.codegen(context);
+                //LLVMBuildCall(context.builder, /* TODO */, /* TODO */, [channel, val], 2, b"microkit_notify\0".as_ptr() as *const _)
+                }
+                CommKind::Recv { var } => {
+                // assign var, pop from queue
+                }
+                },*/
                 Event::IEVENT { irq, kind } => {
                     // Treat like comm event
+                    default(context)
                 }
             }
+        } else {
+            default(context)
         }
     }
 }
 
 impl Generatable for EvtDecl {
-    fn codegen(&self, context: &mut GenerateContext) -> AnyValueEnum {
-        todo!()
+    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+        let function = context.functions.get(&self.name).cloned().unwrap();
+        let entry = context.context.append_basic_block(function, "entry");
+        context.builder.position_at_end(entry);
+        context.current_fn = Some(function);
+        for stmt in &self.body {
+            stmt.codegen(context);
+        }
+        AnyValueEnum::from(context.builder.build_return(None).unwrap())
     }
 }
 
 impl Generatable for Statement {
-    fn codegen(&self, context: &mut GenerateContext) -> AnyValueEnum {
-        todo!();
-        match *self {
-            Statement::Assign(a) => default(context),
+    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+        match self {
+            Statement::Assign(a) => a.rhs.codegen(context),
             Statement::Call(c) => default(context),
             Statement::Decl(v) => default(context),
         }
@@ -103,104 +167,166 @@ impl Generatable for Statement {
 }
 
 impl Generatable for Expr {
-    fn codegen(&self, context: &mut GenerateContext) -> AnyValueEnum {
+    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
         unsafe {
-            match self.kind {
+            match &self.kind {
                 ExprKind::Binary { op, lhs, rhs } => {
                     let lhs_val = lhs.codegen(context);
                     let rhs_val = rhs.codegen(context);
 
-                    match op {
-                        BinaryOp::BitXor => {
-                            context.builder.build_xor(lhs_val, rhs_val, "xor").unwrap()
-                        }
+                    AnyValueEnum::from(match op {
+                        BinaryOp::BitXor => context
+                            .builder
+                            .build_xor(lhs_val.into_int_value(), rhs_val.into_int_value(), "xor")
+                            .unwrap(),
                         BinaryOp::Ge => {
                             // TODO: USE SIGNED VS UNSIGNED BASED ON TYPE
                             context
                                 .builder
-                                .build_int_compare(IntPredicate::UGE, lhs_val, rhs_val, "ge")
+                                .build_int_compare(
+                                    IntPredicate::UGE,
+                                    lhs_val.into_int_value(),
+                                    rhs_val.into_int_value(),
+                                    "ge",
+                                )
                                 .unwrap()
                         }
                         BinaryOp::Shr => context
                             .builder
-                            .build_right_shift(lhs_val, rhs_val, false, "shr")
+                            .build_right_shift(
+                                lhs_val.into_int_value(),
+                                rhs_val.into_int_value(),
+                                false,
+                                "shr",
+                            )
                             .unwrap(),
-                        BinaryOp::BitOr => {
-                            context.builder.build_or(lhs_val, rhs_val, "or").unwrap()
-                        }
+                        BinaryOp::BitOr => context
+                            .builder
+                            .build_or(lhs_val.into_int_value(), rhs_val.into_int_value(), "or")
+                            .unwrap(),
                         BinaryOp::Gt => {
                             // TODO: USE SIGNED VS UNSIGNED BASED ON TYPE
 
                             context
                                 .builder
-                                .build_int_compare(IntPredicate::UGT, lhs_val, rhs_val, "gt")
+                                .build_int_compare(
+                                    IntPredicate::UGT,
+                                    lhs_val.into_int_value(),
+                                    rhs_val.into_int_value(),
+                                    "gt",
+                                )
                                 .unwrap()
                         }
-                        BinaryOp::BitAnd => {
-                            context.builder.build_and(lhs_val, rhs_val, "and").unwrap()
-                        }
+                        BinaryOp::BitAnd => context
+                            .builder
+                            .build_and(lhs_val.into_int_value(), rhs_val.into_int_value(), "and")
+                            .unwrap(),
                         BinaryOp::Lt => {
                             // TODO: USE SIGNED VS UNSIGNED BASED ON TYPE
 
                             context
                                 .builder
-                                .build_int_compare(IntPredicate::ULT, lhs_val, rhs_val, "lt")
+                                .build_int_compare(
+                                    IntPredicate::ULT,
+                                    lhs_val.into_int_value(),
+                                    rhs_val.into_int_value(),
+                                    "lt",
+                                )
                                 .unwrap()
                         }
                         BinaryOp::Shl => context
                             .builder
-                            .build_left_shift(lhs_val, rhs_val, "shl")
+                            .build_left_shift(
+                                lhs_val.into_int_value(),
+                                rhs_val.into_int_value(),
+                                "shl",
+                            )
                             .unwrap(),
                         BinaryOp::Ne => context
                             .builder
-                            .build_int_compare(IntPredicate::NE, lhs_val, rhs_val, "ne")
+                            .build_int_compare(
+                                IntPredicate::NE,
+                                lhs_val.into_int_value(),
+                                rhs_val.into_int_value(),
+                                "ne",
+                            )
                             .unwrap(),
                         BinaryOp::Div => {
                             // TODO: USE TYPE TO DETERMINE DIV TYPE
                             context
                                 .builder
-                                .build_int_unsigned_div(lhs_val, rhs_val, "udiv")
+                                .build_int_unsigned_div(
+                                    lhs_val.into_int_value(),
+                                    rhs_val.into_int_value(),
+                                    "udiv",
+                                )
                                 .unwrap()
                         }
                         BinaryOp::Eq => context
                             .builder
-                            .build_int_compare(IntPredicate::EQ, lhs_val, rhs_val, "eq")
+                            .build_int_compare(
+                                IntPredicate::EQ,
+                                lhs_val.into_int_value(),
+                                rhs_val.into_int_value(),
+                                "eq",
+                            )
                             .unwrap(),
                         BinaryOp::Mul => context
                             .builder
-                            .build_int_mul(lhs_val, rhs_val, "imul")
+                            .build_int_mul(
+                                lhs_val.into_int_value(),
+                                rhs_val.into_int_value(),
+                                "imul",
+                            )
                             .unwrap(),
                         BinaryOp::Le => {
                             // TODO: USE SIGNED VS UNSIGNED BASED ON TYPE
                             context
                                 .builder
-                                .build_int_compare(IntPredicate::ULE, lhs_val, rhs_val, "le")
+                                .build_int_compare(
+                                    IntPredicate::ULE,
+                                    lhs_val.into_int_value(),
+                                    rhs_val.into_int_value(),
+                                    "le",
+                                )
                                 .unwrap()
                         }
                         BinaryOp::Mod => context
                             .builder
-                            .build_int_unsigned_rem(lhs_val, rhs_val, "urem")
+                            .build_int_unsigned_rem(
+                                lhs_val.into_int_value(),
+                                rhs_val.into_int_value(),
+                                "urem",
+                            )
                             .unwrap(),
                         BinaryOp::Sub => context
                             .builder
-                            .build_int_sub(lhs_val, rhs_val, "isub")
+                            .build_int_sub(
+                                lhs_val.into_int_value(),
+                                rhs_val.into_int_value(),
+                                "isub",
+                            )
                             .unwrap(),
                         BinaryOp::Add => context
                             .builder
-                            .build_int_add(lhs_val, rhs_val, "iadd")
+                            .build_int_add(
+                                lhs_val.into_int_value(),
+                                rhs_val.into_int_value(),
+                                "iadd",
+                            )
                             .unwrap(),
-                        BinaryOp::And => default(context),
-                        BinaryOp::Or => default(context),
-                    }
+                        BinaryOp::And => context.context.i64_type().const_int(1, false),
+                        BinaryOp::Or => context.context.i64_type().const_int(1, false),
+                    })
                 }
                 ExprKind::Call(c) => default(context),
                 ExprKind::Unary { op, operand } => default(context),
                 ExprKind::Var(var) => default(context),
                 ExprKind::Sizeof(t) => default(context),
                 ExprKind::Lit(lit) => AnyValueEnum::from(match lit {
-                    Lit::Hex(val) => context.context.i64_type().const_int(val, false),
-                    Lit::Bool(val) => context.context.bool_type().const_int(val.into(), false),
-                    Lit::Int(val) => context.context.i64_type().const_int(val as u64, false),
+                    Lit::Hex(val) => context.context.i64_type().const_int(*val, false),
+                    Lit::Bool(val) => context.context.bool_type().const_int((*val).into(), false),
+                    Lit::Int(val) => context.context.i64_type().const_int(*val as u64, false),
                 }),
                 ExprKind::Field { expr, field } => default(context),
             }

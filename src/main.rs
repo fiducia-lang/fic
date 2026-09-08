@@ -1,6 +1,6 @@
 //! Fiducia Compiler CLI
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, read_dir, read_to_string, write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
@@ -8,6 +8,8 @@ use std::process::exit;
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
+use fic::emit::llvm::{Generatable, GenerateContext};
+use fic::fir::flatten;
 use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
@@ -438,6 +440,62 @@ fn main() -> Result<()> {
                 out.to_str().context("invalid output path")?,
             )?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
+        }
+        Some("llvm") => {
+            let board = cli.board.ok_or_else(|| {
+                anyhow!(
+                    "image generation requires --board <BOARD> \
+                     (use --check to validate without building)"
+                )
+            })?;
+            let build_profile = cli.build_profile.ok_or_else(|| {
+                anyhow!(
+                    "image generation requires --build-profile <PROFILE> \
+                     (use --check to validate without building)"
+                )
+            })?;
+
+            let sdk_env = std::env::var("MICROKIT_SDK");
+            let sdk_dir = match sdk_env {
+                Ok(ref value) => Path::new(value),
+                Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
+            };
+            if !sdk_dir.exists() {
+                bail!("SDK directory '{}' does not exist.", sdk_dir.display());
+            }
+
+            let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
+                .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
+            let (fiducia, data_env) = ast(input)?;
+            let layout = resolve_and_materialize(&fiducia)?;
+            run_typecheck(&fiducia)?;
+            maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
+
+            let mut system = lower(&config, &fiducia, &layout)?;
+            let build_path = input.join("build");
+            fs::create_dir_all(&build_path)
+                .with_context(|| format!("failed to create {}", build_path.display()))?;
+
+            let orchestrations = flatten(&fiducia).unwrap();
+            for orchestration in orchestrations {
+                let context = inkwell::context::Context::create();
+                let mut con = GenerateContext {
+                    context: &context,
+                    builder: context.create_builder(),
+                    module: context.create_module(orchestration.pd_name.as_str()),
+                    functions: HashMap::new(),
+                    current_fn: None,
+                    current_pd: fiducia
+                        .programs
+                        .iter()
+                        .find(|a| a.pd_name == orchestration.pd_name)
+                        .unwrap(),
+                };
+                orchestration.codegen(&mut con);
+                con.module
+                    .print_to_file(build_path.join(orchestration.pd_name))
+                    .unwrap();
+            }
         }
         // Default: compile to a Microkit bootable image.
         None => {

@@ -50,7 +50,7 @@ clang = { version = "2", features = ["runtime", "clang_6_0"] }
 # Same crate `clang` builds on, for `get_library()` — the loaded libclang's
 # path, next to which Clang's bundled headers live (see parser/foreign.rs).
 clang-sys = { version = "1", features = ["runtime", "clang_6_0"] }
-inkwell = { version = "0.10.0", features = ["llvm22-1"] }
+inkwell = { version = "0.10.0", features = ["llvm21-1"] }
 
 [dev-dependencies]
 criterion = "0.8"

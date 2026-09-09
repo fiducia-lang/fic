@@ -33,7 +33,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # 2. Microkit SDK (all releases: https://github.com/seL4/microkit/releases)
 curl -fsSL -o microkit-sdk.tar.gz \
-  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-macos-aarch64.tar.gz
+  https://github.com/seL4/microkit/releases/download/2.3.0/microkit-sdk-2.3.0-macos-aarch64.tar.gz
 tar -xzf microkit-sdk.tar.gz
 export MICROKIT_SDK=<path-to-microkit-sdk>
 
@@ -53,7 +53,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # 2. Microkit SDK (all releases: https://github.com/seL4/microkit/releases)
 curl -fsSL -o microkit-sdk.tar.gz \
-  https://github.com/seL4/microkit/releases/download/2.2.0/microkit-sdk-2.2.0-linux-x86-64.tar.gz
+  https://github.com/seL4/microkit/releases/download/2.3.0/microkit-sdk-2.3.0-linux-x86-64.tar.gz
 tar -xzf microkit-sdk.tar.gz
 export MICROKIT_SDK=<path-to-microkit-sdk>
 

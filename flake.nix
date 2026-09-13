@@ -110,6 +110,7 @@
                 llvm
                 libffi
                 libxml2
+                libclang
               ];
 
             };

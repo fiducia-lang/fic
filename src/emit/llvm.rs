@@ -1,15 +1,16 @@
 use std::{collections::HashMap, ptr::null};
 
+use clang::{Clang, EntityKind, Index, TypeKind};
 use inkwell::{
     builder::Builder,
     context::Context,
-    module::Module,
-    values::{AnyValueEnum, FunctionValue, IntValue},
+    module::{Linkage, Module},
+    values::{AnyValueEnum, BasicValueEnum, FunctionValue, IntValue, ValueKind},
     IntPredicate,
 };
 
 use crate::{
-    ast::{BinaryOp, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, PdProgram, Statement},
+    ast::{BinaryOp, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, PdProgram, Statement, Type},
     fir::{Ccfg, Orchestration, Transition},
 };
 
@@ -20,6 +21,7 @@ pub struct GenerateContext<'ctx> {
     pub functions: HashMap<String, FunctionValue<'ctx>>,
     pub current_fn: Option<FunctionValue<'ctx>>,
     pub current_pd: &'ctx PdProgram,
+    pub cfunctions: HashMap<String, FunctionValue<'ctx>>,
 }
 
 fn default<'a>(context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
@@ -32,6 +34,65 @@ pub trait Generatable {
 
 impl Generatable for Orchestration {
     fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+        for import in &context.current_pd.program.imports {
+            match import {
+                crate::ast::Import::CHeader { path, alias } => {
+                    let clang = Clang::new().unwrap();
+                    let index = Index::new(&clang, false, false);
+                    let tu = index.parser(path).parse().unwrap();
+                    let functions = tu
+                        .get_entity()
+                        .get_children()
+                        .into_iter()
+                        .filter(|e| e.get_kind() == EntityKind::FunctionDecl)
+                        .collect::<Vec<_>>();
+                    for function in &functions {
+                        println!(
+                            "function: {}: {}\n  children:",
+                            function.get_name().unwrap(),
+                            function.get_type().unwrap().get_display_name()
+                        );
+                        function
+                            .get_children()
+                            .iter()
+                            .map(|a| println!("    {}", a.get_name().unwrap()));
+                        if (function
+                            .get_type()
+                            .unwrap()
+                            .get_argument_types()
+                            .unwrap()
+                            .is_empty())
+                        {
+                            let typ: Type = function
+                                .get_type()
+                                .unwrap()
+                                .get_result_type()
+                                .unwrap()
+                                .into();
+                            let fn_type;
+                            if (typ == Type::Primitive(crate::ast::PrimitiveType::Bool)) {
+                                fn_type = context.context.bool_type().fn_type(&[], false);
+                            } else if (typ == Type::Struct("void".to_string())) {
+                                let void = context.context.void_type();
+                                fn_type = void.fn_type(&[], false);
+                            } else {
+                                continue;
+                            }
+
+                            let func = context.module.add_function(
+                                function.get_name().unwrap().as_str(),
+                                fn_type,
+                                None,
+                            );
+                            context
+                                .cfunctions
+                                .insert(function.get_name().unwrap(), func);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         self.init.codegen(context);
         self.notified.codegen(context)
     }
@@ -52,17 +113,23 @@ impl Generatable for Ccfg {
         for evtdecl in &context.current_pd.program.events {
             evtdecl.codegen(context);
         }
+        let name = self
+            .locations
+            .iter()
+            .find(|a| a.id == self.initial.unwrap())
+            .unwrap()
+            .name
+            .as_str();
+        // TODO: TEMPORARY
+        let name = if name == "Init" {
+            "init"
+        } else if name == "Notified" {
+            "notified"
+        } else {
+            name
+        };
 
-        let function = context.module.add_function(
-            self.locations
-                .iter()
-                .find(|a| a.id == self.initial.unwrap())
-                .unwrap()
-                .name
-                .as_str(),
-            fn_type,
-            None,
-        );
+        let function = context.module.add_function(name, fn_type, None);
 
         let entry = context.context.append_basic_block(function, "entry");
         context.builder.position_at_end(entry);
@@ -315,11 +382,37 @@ impl Generatable for Expr {
                                 "iadd",
                             )
                             .unwrap(),
-                        BinaryOp::And => context.context.i64_type().const_int(1, false),
+                        BinaryOp::And => context
+                            .builder
+                            .build_and(lhs_val.into_int_value(), rhs_val.into_int_value(), "and")
+                            .unwrap(),
+
                         BinaryOp::Or => context.context.i64_type().const_int(1, false),
                     })
                 }
-                ExprKind::Call(c) => default(context),
+                ExprKind::Call(c) => {
+                    if let Some(function) = context.cfunctions.get(&c.fn_name).cloned() {
+                        match context
+                            .builder
+                            .build_call(function.clone(), &[], "call")
+                            .unwrap()
+                            .try_as_basic_value()
+                        {
+                            ValueKind::Basic(basic_value) => match basic_value {
+                                BasicValueEnum::ArrayValue(a) => AnyValueEnum::from(a),
+                                BasicValueEnum::PointerValue(a) => AnyValueEnum::from(a),
+                                BasicValueEnum::IntValue(a) => AnyValueEnum::from(a),
+                                BasicValueEnum::ScalableVectorValue(a) => AnyValueEnum::from(a),
+                                BasicValueEnum::StructValue(a) => AnyValueEnum::from(a),
+                                BasicValueEnum::FloatValue(a) => AnyValueEnum::from(a),
+                                BasicValueEnum::VectorValue(a) => AnyValueEnum::from(a),
+                            },
+                            ValueKind::Instruction(instruction) => AnyValueEnum::from(instruction),
+                        }
+                    } else {
+                        default(context)
+                    }
+                }
                 ExprKind::Unary { op, operand } => default(context),
                 ExprKind::Var(var) => default(context),
                 ExprKind::Sizeof(t) => default(context),

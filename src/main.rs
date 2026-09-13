@@ -10,6 +10,10 @@ use clap::{CommandFactory, Parser as ClapParser};
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use fic::emit::llvm::{Generatable, GenerateContext};
 use fic::fir::flatten;
+use inkwell::targets::{
+    CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetTriple,
+};
+use inkwell::OptimizationLevel;
 use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
@@ -476,6 +480,22 @@ fn main() -> Result<()> {
             fs::create_dir_all(&build_path)
                 .with_context(|| format!("failed to create {}", build_path.display()))?;
 
+            Target::initialize_all(&InitializationConfig::default());
+            let opt = OptimizationLevel::None;
+            let reloc = RelocMode::DynamicNoPic;
+            let model = CodeModel::Default;
+            let target = Target::from_name("aarch64").unwrap();
+            let target_machine = target
+                .create_target_machine(
+                    &TargetTriple::create("aarch64-none-elf"),
+                    "aarch64",
+                    "",
+                    opt,
+                    reloc,
+                    model,
+                )
+                .unwrap();
+
             let orchestrations = flatten(&fiducia).unwrap();
             for orchestration in orchestrations {
                 let context = inkwell::context::Context::create();
@@ -490,11 +510,19 @@ fn main() -> Result<()> {
                         .iter()
                         .find(|a| a.pd_name == orchestration.pd_name)
                         .unwrap(),
+                    cfunctions: HashMap::new(),
                 };
                 orchestration.codegen(&mut con);
                 con.module
-                    .print_to_file(build_path.join(orchestration.pd_name))
+                    .print_to_file(build_path.join(format!("{}.ll", &orchestration.pd_name)))
                     .unwrap();
+                target_machine.write_to_file(
+                    &con.module,
+                    FileType::Object,
+                    build_path
+                        .join(format!("{}.1.o", &orchestration.pd_name))
+                        .as_path(),
+                );
             }
         }
         // Default: compile to a Microkit bootable image.

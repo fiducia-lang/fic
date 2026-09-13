@@ -123,4 +123,5 @@ pub mod pass;
 pub mod platform;
 pub mod symtab;
 pub mod ty;
+pub mod types;
 pub mod uppaal;

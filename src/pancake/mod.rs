@@ -9,3 +9,4 @@
 //! UPPAAL assumes them (see `demo/pingpongpan/README.md`).
 
 pub mod sexpr;
+pub mod toolchain;

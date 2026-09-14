@@ -153,7 +153,7 @@ pub fn generate(
 /// project's name and a PD's local header can only collide when the PD is
 /// named after the project itself — rejected in [`generate`]. Falls back to
 /// `fic` when the system carries no filename (unit-test fixtures).
-fn system_header_stem(system: &System) -> String {
+pub(crate) fn system_header_stem(system: &System) -> String {
     Path::new(&system.filename)
         .file_stem()
         .and_then(|s| s.to_str())
@@ -164,7 +164,7 @@ fn system_header_stem(system: &System) -> String {
 
 /// `#include` guard for a generated types header. Filename stems may contain
 /// characters that are invalid in a macro name (e.g. `-`); map them to `_`.
-fn header_guard(stem: &str) -> String {
+pub(crate) fn header_guard(stem: &str) -> String {
     let stem: String = stem
         .chars()
         .map(|c| {

@@ -1,0 +1,22 @@
+// Ping-pong, Pancake edition. Two protection domains bounce a notification
+// back and forth a bounded number of times. Same topology as `demo/pingpong`,
+// but the device code is Pancake (`pingpong.pnk`) carrying Viper contracts,
+// and those contracts are what the UPPAAL model knows about each call:
+// pancake2viper proves them, `--emit=xta` assumes them. See README.md.
+
+// Data layer: shared with the C side through `pingpongpan_types.h` and with
+// the Pancake side through the generated `pingpongpan_types.pnk`, so the
+// contract on `keep_playing` bounds the rally by the same constant the
+// system declares.
+const ROUNDS: int = 5;
+
+ProtectionDomain ping(100);
+ProtectionDomain pong(101);
+
+// One async bidirectional channel: each side notifies the other (no payload —
+// a bare Microkit signal). The bounce is two-way, so the channel must be
+// async; a Sync Chan is strictly one-way (low- to high-priority PD, no reply
+// path) and could not model it.
+Chan ball = ping <-> pong;
+
+System = ping ||| pong;

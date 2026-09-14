@@ -1,0 +1,47 @@
+/* Ping-pong device code in Pancake, with Viper contracts.
+ *
+ * Compiled by `cake --pancake` and linked into both PDs' ELFs; the generated
+ * C calls these `export fun`s after one `cml_main()`. The `/@ … @/`
+ * annotations are checked by `pancake2viper` (Viper/Silicon) and *reused* by
+ * `fic --emit=xta` as the UPPAAL model's summary of each call.
+ *
+ * ROUNDS comes from the .fis data layer through the generated header, so the
+ * bound in `keep_playing`'s contract is the same constant the system
+ * declares — there is no second copy to drift.
+ */
+#include "pingpongpan_types.pnk"
+
+/* Console output. Pancake has no string literals, so the message is a small
+ * integer the C shim (pingpong_ffi.c) turns into a line of text. The FFI's
+ * own (empty) contract has to be declared for the verifier. */
+/@ method ffidbg(c: Int, cl: Int, a: Int, al: Int) @/
+#define MSG_PING 1
+#define MSG_PONG 2
+
+export fun 1 say_ping() {
+    @dbg(0, 0, 0, MSG_PING);
+    return 0;
+}
+
+export fun 1 say_pong() {
+    @dbg(0, 0, 0, MSG_PONG);
+    return 0;
+}
+
+/* Count one bounce. The `ensures` is the model's update for `evt tally`:
+ * `rounds = (rounds) + (1);`. The `requires` bounds the caller — Viper
+ * proves the body against it; fic does not yet check it at the call site. */
+export fun 1 tally(1 r) {
+    /@ requires 0 <= r && r < ROUNDS @/
+    /@ ensures retval == r + 1 @/
+    return r + 1;
+}
+
+/* Serve again? A word-valued predicate: the `ensures` is the model's guard,
+ * `(rounds) < (5)`. Pure — no FFI, no memory, no globals — which is what
+ * lets fic use it in a guard position at all. */
+export fun 1 keep_playing(1 r) {
+    /@ requires 0 <= r @/
+    /@ ensures retval == (r < ROUNDS ? 1 : 0) @/
+    return r < ROUNDS;
+}

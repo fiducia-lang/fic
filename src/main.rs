@@ -7,7 +7,10 @@ use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
-use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
+use fic::compile::{
+    compile_c_file, compile_pancake_unit, generate_image, paired_driver_sources, pancake_sources,
+    Toolchain,
+};
 use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
@@ -412,19 +415,35 @@ fn main() -> Result<()> {
             // import is #include'd into the generated unit (single
             // translation unit); a `.h` import is the separate-driver form —
             // the unit #includes the header and the paired sibling `.c`
-            // (e.g. eth.h → eth.c) is compiled and linked alongside. The
-            // project directory joins the include path either way.
+            // (e.g. eth.h → eth.c) is compiled and linked alongside. A `.pnk`
+            // import is a Pancake leaf: the PD's .pnk files are compiled by
+            // cake into one object (plus a paired `<stem>_ffi.c` shim, if
+            // any) and linked in. The project directory joins the include
+            // path either way.
+            let tc = Toolchain::from_env(&board, &build_profile)?;
             let gen_dir = write_generated_c(input, &fiducia, &data_env, None)?;
             let mut compiled = HashSet::new();
             for pd in system.protection_domains.as_slice() {
                 let driver_sources = paired_driver_sources(&fiducia, &pd.name, input);
+                let pnk = pancake_sources(&fiducia, &pd.name, input);
+                let mut objects = Vec::new();
+                if !pnk.is_empty() {
+                    objects.push(compile_pancake_unit(
+                        &pd.name,
+                        &pnk,
+                        input,
+                        &gen_dir,
+                        &tc,
+                        &build_path,
+                    )?);
+                }
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),
-                    &board,
-                    &build_profile,
+                    &tc,
                     &[input, &gen_dir],
                     &build_path,
                     &driver_sources,
+                    &objects,
                     &mut compiled,
                 )?;
             }

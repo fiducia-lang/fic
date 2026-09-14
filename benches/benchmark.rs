@@ -1,7 +1,7 @@
 use criterion::{criterion_group, criterion_main, Criterion};
 use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
-use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
+use fic::compile::{compile_c_file, generate_image, paired_driver_sources, Toolchain};
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::parser::{parse_program, parse_system};
@@ -302,6 +302,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
         override_kernel: None,
     };
     let config = Config::build_kernel_config(&args, &sdk).expect("failed to load Microkit config");
+    let tc = Toolchain::from_env(&board, &profile).expect("GCC/LD/MICROKIT_SDK configured");
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
@@ -320,11 +321,11 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
             let driver_sources = paired_driver_sources(&fiducia, &pd.name, &dir);
             compile_c_file(
                 gen_dir.join(format!("{}.c", pd.name)).as_path(),
-                &board,
-                &profile,
+                &tc,
                 &[dir.as_path(), gen_dir.as_path()],
                 dir.join("build").as_path(),
                 &driver_sources,
+                &[],
                 &mut compiled,
             )
             .unwrap();
@@ -357,11 +358,11 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
                 let driver_sources = paired_driver_sources(&fiducia, &pd.name, &dir);
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),
-                    &board,
-                    &profile,
+                    &tc,
                     &[dir.as_path(), gen_dir.as_path()],
                     dir.join("build").as_path(),
                     &driver_sources,
+                    &[],
                     &mut compiled,
                 )
                 .unwrap();

@@ -63,9 +63,11 @@ impl Sexpr {
 }
 
 fn atom(input: &mut Input<'_>) -> PResult<Sexpr> {
-    take_while(1.., |c: char| !c.is_whitespace() && c != '(' && c != ')' && c != '"')
-        .map(|s: &str| Sexpr::Atom(s.to_string()))
-        .parse_next(input)
+    take_while(1.., |c: char| {
+        !c.is_whitespace() && c != '(' && c != ')' && c != '"'
+    })
+    .map(|s: &str| Sexpr::Atom(s.to_string()))
+    .parse_next(input)
 }
 
 /// One backslash escape inside a quoted string, decoded.
@@ -212,7 +214,10 @@ mod tests {
         let forms = parse_all(r#"(annot "@" " ensures retval == (r < 5 ? 1 : 0) ")"#).unwrap();
         let annot = forms[0].as_list().unwrap();
         assert_eq!(annot[1].as_str(), Some("@"));
-        assert_eq!(annot[2].as_str(), Some(" ensures retval == (r < 5 ? 1 : 0) "));
+        assert_eq!(
+            annot[2].as_str(),
+            Some(" ensures retval == (r < 5 ? 1 : 0) ")
+        );
     }
 
     #[test]
@@ -221,7 +226,10 @@ mod tests {
         let annot = forms[0].as_list().unwrap();
         assert_eq!(annot[2].as_str(), Some(" requires 0 <= r &&\n     r < 10 "));
         let forms = parse_all(r#"(annot "@" "a \" b \\ c\t")"#).unwrap();
-        assert_eq!(forms[0].as_list().unwrap()[2].as_str(), Some("a \" b \\ c\t"));
+        assert_eq!(
+            forms[0].as_list().unwrap()[2].as_str(),
+            Some("a \" b \\ c\t")
+        );
     }
 
     #[test]

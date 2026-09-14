@@ -396,7 +396,9 @@ fn unsupported_construct(text: &str) -> Option<String> {
     }
     for kw in ["acc", "heap", "unfolding", "result", "perm", "let"] {
         if has_word(kw) {
-            return Some(format!("`{kw}` (permissions, heap and Viper functions are not modelled)"));
+            return Some(format!(
+                "`{kw}` (permissions, heap and Viper functions are not modelled)"
+            ));
         }
     }
     for sym in ["<=+", ">=+", "<+", ">+"] {
@@ -634,7 +636,9 @@ mod tests {
 
     #[test]
     fn unsupported_constructs_are_named() {
-        let err = parse_term("forall i: Int :: i >= 0").unwrap_err().to_string();
+        let err = parse_term("forall i: Int :: i >= 0")
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("quantifier `forall`"), "{err}");
         let err = parse_term("acc(heap[0])").unwrap_err().to_string();
         assert!(err.contains("`acc`"), "{err}");
@@ -660,21 +664,30 @@ mod tests {
         ))
         .unwrap();
         let args = c.bind(&["rounds".to_string()]).unwrap();
-        assert_eq!(c.summary.as_ref().unwrap().to_uppaal(&args), "(rounds) + (1)");
-        assert_eq!(c.clause_texts, vec!["requires 0 <= r && r < 5", "ensures retval == r + 1"]);
+        assert_eq!(
+            c.summary.as_ref().unwrap().to_uppaal(&args),
+            "(rounds) + (1)"
+        );
+        assert_eq!(
+            c.clause_texts,
+            vec!["requires 0 <= r && r < 5", "ensures retval == r + 1"]
+        );
 
         // Flipped equation and old() are fine.
-        let c = FnContract::from_function(&func("f", &["r"], &[], &["old(r) * 2 == retval"])).unwrap();
+        let c =
+            FnContract::from_function(&func("f", &["r"], &[], &["old(r) * 2 == retval"])).unwrap();
         assert_eq!(c.summary.unwrap().to_uppaal(&no_args()), "(r) * (2)");
 
         // A range alone gives no summary.
-        let c = FnContract::from_function(&func("poll", &[], &[], &["0 <= retval && retval <= 1"])).unwrap();
+        let c = FnContract::from_function(&func("poll", &[], &[], &["0 <= retval && retval <= 1"]))
+            .unwrap();
         assert!(c.summary.is_none());
 
         // Two equations are ambiguous.
-        let err = FnContract::from_function(&func("f", &["r"], &[], &["retval == r", "retval == r + 0"]))
-            .unwrap_err()
-            .to_string();
+        let err =
+            FnContract::from_function(&func("f", &["r"], &[], &["retval == r", "retval == r + 0"]))
+                .unwrap_err()
+                .to_string();
         assert!(err.contains("two `ensures retval == …`"), "{err}");
     }
 
@@ -694,7 +707,10 @@ mod tests {
 
         let c = FnContract::from_function(&func("f", &["r"], &[], &["retval == r + 1"])).unwrap();
         let args = c.bind(&["x".to_string()]).unwrap();
-        assert_eq!(c.summary.as_ref().unwrap().to_uppaal_bool(&args), "((x) + (1)) != 0");
+        assert_eq!(
+            c.summary.as_ref().unwrap().to_uppaal_bool(&args),
+            "((x) + (1)) != 0"
+        );
     }
 
     #[test]
@@ -711,9 +727,13 @@ mod tests {
 
     #[test]
     fn arity_is_checked_at_bind() {
-        let c = FnContract::from_function(&func("f", &["a", "b"], &[], &["retval == a + b"])).unwrap();
+        let c =
+            FnContract::from_function(&func("f", &["a", "b"], &[], &["retval == a + b"])).unwrap();
         assert!(c.bind(&["1".to_string()]).is_err());
         let args = c.bind(&["(x) + (1)".to_string(), "y".to_string()]).unwrap();
-        assert_eq!(c.summary.as_ref().unwrap().to_uppaal(&args), "((x) + (1)) + (y)");
+        assert_eq!(
+            c.summary.as_ref().unwrap().to_uppaal(&args),
+            "((x) + (1)) + (y)"
+        );
     }
 }

@@ -74,9 +74,7 @@ struct PdContracts {
 impl ContractTable {
     /// `true` when `alias` names a Pancake import of `pd`.
     pub fn is_pancake_alias(&self, pd: &str, alias: &str) -> bool {
-        self.pds
-            .get(pd)
-            .is_some_and(|p| p.aliases.contains(alias))
+        self.pds.get(pd).is_some_and(|p| p.aliases.contains(alias))
     }
 
     /// The contract of `alias.fn_name` in `pd`, if it is a Pancake call.
@@ -195,7 +193,8 @@ pub fn load_contracts(input: &Path, fiducia: &Fiducia, env: &DataEnv) -> Result<
             }
             files.push(file);
         }
-        let preprocessed = toolchain::preprocess(&pd.pd_name, &files, &[input, &gen_dir], &gen_dir)?;
+        let preprocessed =
+            toolchain::preprocess(&pd.pd_name, &files, &[input, &gen_dir], &gen_dir)?;
         let listing = toolchain::explore(&cake, &preprocessed)?;
         let text = fs::read_to_string(&preprocessed)
             .with_context(|| format!("failed to read {}", preprocessed.display()))?;
@@ -234,9 +233,18 @@ pub fn contracts_from_explore(
 
 impl ContractTable {
     /// Decode one PD's listing, build its contracts and check its call sites.
-    fn insert_pd(&mut self, pd: &PdProgram, explore_stdout: &str, preprocessed: &str) -> Result<()> {
-        let program = explore::decode(explore_stdout)
-            .with_context(|| format!("{}: decoding the Pancake program of `{}`", pd.program.filename, pd.pd_name))?;
+    fn insert_pd(
+        &mut self,
+        pd: &PdProgram,
+        explore_stdout: &str,
+        preprocessed: &str,
+    ) -> Result<()> {
+        let program = explore::decode(explore_stdout).with_context(|| {
+            format!(
+                "{}: decoding the Pancake program of `{}`",
+                pd.program.filename, pd.pd_name
+            )
+        })?;
         let exported = exported_functions(preprocessed);
 
         let mut functions = HashMap::new();
@@ -251,10 +259,8 @@ impl ContractTable {
             .collect();
 
         check_calls(pd, &aliases, &program, &functions, &exported)?;
-        self.pds.insert(
-            pd.pd_name.clone(),
-            PdContracts { aliases, functions },
-        );
+        self.pds
+            .insert(pd.pd_name.clone(), PdContracts { aliases, functions });
         Ok(())
     }
 }
@@ -342,8 +348,8 @@ fn check_calls(
 mod tests {
     use super::*;
     use crate::ast::PdProgram;
-    use crate::pass::data::check_data;
     use crate::parser::{parse_program, parse_system};
+    use crate::pass::data::check_data;
 
     const LISTING: &str = r#"# initial pancake program
 
@@ -394,7 +400,9 @@ mod tests {
     }
 
     fn load(fi: &str) -> Result<ContractTable> {
-        contracts_from_explore(&project(fi), |_| Ok((LISTING.to_string(), SOURCE.to_string())))
+        contracts_from_explore(&project(fi), |_| {
+            Ok((LISTING.to_string(), SOURCE.to_string()))
+        })
     }
 
     #[test]
@@ -460,7 +468,10 @@ proc Notified() {
         let err = load(r#"import "pingpong.pnk" as io; x: int; evt e: x = io.tally(x, x);"#)
             .unwrap_err()
             .to_string();
-        assert!(err.contains("takes 1 argument(s) but is called with 2"), "{err}");
+        assert!(
+            err.contains("takes 1 argument(s) but is called with 2"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -469,7 +480,10 @@ proc Notified() {
         let err = load(r#"import "pingpong.pnk" as io; x: int; evt e: x = io.poll();"#)
             .unwrap_err()
             .to_string();
-        assert!(err.contains("no deterministic `ensures retval == …`"), "{err}");
+        assert!(
+            err.contains("no deterministic `ensures retval == …`"),
+            "{err}"
+        );
         // …but calling it for effect is fine.
         load(r#"import "pingpong.pnk" as io; evt e: io.poll();"#).unwrap();
 
@@ -500,7 +514,10 @@ proc Notified() {
 "#;
         let fiducia = project(r#"import "x.pnk" as io; evt e: io.fic_step();"#);
         let err = contracts_from_explore(&fiducia, |_| {
-            Ok((listing.to_string(), "export fun 1 fic_step() { return 0; }".to_string()))
+            Ok((
+                listing.to_string(),
+                "export fun 1 fic_step() { return 0; }".to_string(),
+            ))
         })
         .unwrap_err()
         .to_string();

@@ -59,6 +59,9 @@ pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection
     if let Some(v) = target.ld.as_deref() {
         cmd.env("LD", v);
     }
+    if let Some(v) = target.cake.as_deref() {
+        cmd.env("CAKE_ML", v);
+    }
 
     let status = cmd.status().with_context(|| {
         format!(
@@ -76,24 +79,29 @@ pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection
 
 /// Invoke `fic --emit=xta` and wait for it to finish.
 ///
-/// Emits a UPPAAL XTA model and companion `.q` query file to `out_xml`.
-/// Inherits stdout/stderr. Returns an error if `fic` exits non-zero.
-pub fn invoke_fic_xta(fic: &Path, src: &Path, out_xml: &Path) -> Result<()> {
-    let status = Command::new(fic)
-        .args([
-            src.to_str().context("src path is not valid UTF-8")?,
-            "--emit=xta",
-            "--output",
-            out_xml.to_str().context("output path is not valid UTF-8")?,
-        ])
-        .status()
-        .with_context(|| {
-            format!(
-                "failed to launch fic ({}) — is it installed? \
+/// Emits a UPPAAL XTA model to `out_xml`. When the project imports Pancake,
+/// `fic` reads the contracts through `cake` (`CAKE_ML` is set from `cake`
+/// when configured) and writes the preprocessed programs it verified against
+/// to `build/gen/<pd>_pancake.pnk`. Inherits stdout/stderr. Returns an error
+/// if `fic` exits non-zero.
+pub fn invoke_fic_xta(fic: &Path, src: &Path, out_xml: &Path, cake: Option<&str>) -> Result<()> {
+    let mut cmd = Command::new(fic);
+    cmd.args([
+        src.to_str().context("src path is not valid UTF-8")?,
+        "--emit=xta",
+        "--output",
+        out_xml.to_str().context("output path is not valid UTF-8")?,
+    ]);
+    if let Some(v) = cake {
+        cmd.env("CAKE_ML", v);
+    }
+    let status = cmd.status().with_context(|| {
+        format!(
+            "failed to launch fic ({}) — is it installed? \
                  Set $FIRE_FIC or run `cargo install --path fic`",
-                fic.display()
-            )
-        })?;
+            fic.display()
+        )
+    })?;
 
     if !status.success() {
         bail!("fic exited with {status}");

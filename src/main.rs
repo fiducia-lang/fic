@@ -19,6 +19,7 @@ use fic::ast::{Fiducia, PdProgram, System};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
+use fic::pancake::load_contracts;
 use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::data::{check_data, DataEnv};
 use fic::pass::materialize::{materialize, VaddrLayout};
@@ -26,7 +27,6 @@ use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
-use fic::pancake::load_contracts;
 use fic::uppaal::emit_with_contracts as emit_uppaal;
 
 #[derive(ClapParser)]

@@ -65,6 +65,10 @@ pub struct TargetSection {
     /// they are deadlock-free under a fair scheduler).
     #[serde(default)]
     pub allow_wf2_cycles: bool,
+    /// The `CakeML` compiler (`cake`) that compiles `.pnk` imports. Optional —
+    /// falls back to `$CAKE_ML`, then `cake` on PATH. Passed to `fic` as
+    /// `CAKE_ML` for `build`, `run` and `verify`.
+    pub cake: Option<String>,
 }
 
 /// `[verify]` — formal verification configuration for `fire verify`.
@@ -73,8 +77,9 @@ pub struct TargetSection {
 /// ```toml
 /// [verify]
 /// mode = "verifyta"
-/// path = "/opt/uppaal/verifyta"  # optional
-/// args = []                      # optional extra flags
+/// path = "/opt/uppaal/verifyta"          # optional
+/// args = []                              # optional extra flags
+/// pancake2viper = "/opt/bin/pancake2viper" # optional, for .pnk imports
 /// ```
 ///
 /// A custom query file is a per-invocation input, not project
@@ -88,4 +93,9 @@ pub struct VerifySection {
     /// Extra flags passed to the verifier after the model and query arguments.
     #[serde(default)]
     pub args: Vec<String>,
+    /// The `pancake2viper` binary that proves the contracts of `.pnk`
+    /// imports before verifyta checks the model that assumes them.
+    /// Optional — falls back to `$PANCAKE2VIPER`, then PATH. Required (not
+    /// skipped) whenever the project imports Pancake.
+    pub pancake2viper: Option<String>,
 }

@@ -262,7 +262,9 @@ fn propagate_impurity(functions: &mut [PancakeFn]) {
                 let reason = match impurity.get(callee) {
                     Some(Some(why)) => Some(format!("calls `{callee}`, which {why}")),
                     Some(None) => None,
-                    None => Some(format!("calls `{callee}`, which is not defined in the program")),
+                    None => Some(format!(
+                        "calls `{callee}`, which is not defined in the program"
+                    )),
                 };
                 if let Some(reason) = reason {
                     f.impurity = Some(reason);
@@ -306,7 +308,9 @@ pub fn exported_functions(preprocessed: &str) -> HashSet<String> {
         let mut r = r.trim_start();
         // Optional return shape: `1`, `{1,2}` or `<1,2>`.
         if r.starts_with(|c: char| c.is_ascii_digit()) {
-            r = r.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start();
+            r = r
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .trim_start();
         } else if r.starts_with(['{', '<']) {
             let mut depth = 0usize;
             let mut end = 0;
@@ -463,7 +467,10 @@ mod tests {
     fn ffi_calls_make_a_function_impure() {
         let program = decode(LISTING).unwrap();
         let say = program.function("say_ping").unwrap();
-        assert_eq!(say.impurity.as_deref(), Some("calls the foreign function `@dbg`"));
+        assert_eq!(
+            say.impurity.as_deref(),
+            Some("calls the foreign function `@dbg`")
+        );
     }
 
     #[test]
@@ -474,7 +481,10 @@ mod tests {
         assert_eq!(f.requires, vec!["0 <= r &&\n     r < 10"]);
 
         let h = program.function("h").unwrap();
-        assert_eq!(h.impurity.as_deref(), Some("writes the global variable `g`"));
+        assert_eq!(
+            h.impurity.as_deref(),
+            Some("writes the global variable `g`")
+        );
         assert_eq!(h.callees, vec!["f"]);
 
         // Impurity is transitive through Pancake calls.

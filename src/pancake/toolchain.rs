@@ -115,9 +115,12 @@ pub fn preprocess(
         cmd.arg(format!("-I{}", dir.display()));
     }
     cmd.arg(&concat);
-    let output = cmd
-        .output()
-        .with_context(|| format!("failed to run the C preprocessor ({label} = {})", cpp.display()))?;
+    let output = cmd.output().with_context(|| {
+        format!(
+            "failed to run the C preprocessor ({label} = {})",
+            cpp.display()
+        )
+    })?;
     if !output.status.success() {
         bail!(
             "preprocessing {} failed ({label} -E -P):\n{}",
@@ -127,7 +130,8 @@ pub fn preprocess(
     }
 
     let out = preprocessed_path(gen_dir, pd);
-    fs::write(&out, &output.stdout).with_context(|| format!("failed to write {}", out.display()))?;
+    fs::write(&out, &output.stdout)
+        .with_context(|| format!("failed to write {}", out.display()))?;
     Ok(out)
 }
 
@@ -135,8 +139,8 @@ pub fn preprocess(
 /// non-zero exit surfaces stderr (cake reports `### ERROR: …` there).
 /// Warnings on stderr with a zero exit are forwarded to our stderr.
 fn run_cake(cake: &Path, args: &[&str], input: &Path) -> Result<String> {
-    let stdin = fs::File::open(input)
-        .with_context(|| format!("failed to open {}", input.display()))?;
+    let stdin =
+        fs::File::open(input).with_context(|| format!("failed to open {}", input.display()))?;
     let output = Command::new(cake)
         .args(args)
         .stdin(Stdio::from(stdin))

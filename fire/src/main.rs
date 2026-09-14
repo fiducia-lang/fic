@@ -28,10 +28,14 @@ Environment variables (build, run):
   MICROKIT_SDK    Path to the Microkit SDK (required by fic)
   GCC             AArch64 cross-compiler binary (required by fic)
   LD              AArch64 cross-linker binary (required by fic)
+  CAKE_ML         CakeML compiler binary (required for .pnk imports)
 
 Environment variables (verify):
   FIRE_FIC        Override the path to the `fic` binary
-  VERIFYTA        Path to the verifyta binary (falls back to PATH)")]
+  VERIFYTA        Path to the verifyta binary (falls back to PATH)
+  CAKE_ML         CakeML compiler binary (required for .pnk imports)
+  PANCAKE2VIPER   Path to the pancake2viper binary (falls back to PATH;
+                  required for .pnk imports)")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -69,7 +73,10 @@ enum Command {
     ///
     /// Reads `fire.toml` from PROJECT_DIR to locate the source directory,
     /// emits `build/<name>.xml`, then runs verifyta on the user-authored
-    /// query file and pretty-prints per-query PASS/FAIL results.
+    /// query file and pretty-prints per-query PASS/FAIL results. When the
+    /// project imports Pancake (`.pnk`), every PD's Pancake program is first
+    /// verified against its contracts with pancake2viper — the model assumes
+    /// those contracts, so both halves must pass.
     Verify {
         /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
@@ -242,14 +249,28 @@ fn main() -> Result<()> {
             };
 
             eprintln!("fire: verifying {}", cfg.project.name);
-            let (verifyta_path, extra_args) = match cfg.verify.as_ref() {
+            let (verifyta_path, extra_args, pancake2viper) = match cfg.verify.as_ref() {
                 Some(v) if v.mode != "verifyta" => {
                     bail!("unknown verify.mode \"{}\" (expected: verifyta)", v.mode)
                 }
-                Some(v) => (v.path.as_deref(), v.args.as_slice()),
-                None => (None, [].as_slice()),
+                Some(v) => (
+                    v.path.as_deref(),
+                    v.args.as_slice(),
+                    v.pancake2viper.as_deref(),
+                ),
+                None => (None, [].as_slice(), None),
             };
-            verify::run_verify(&src, &xml_out, &query, verifyta_path, extra_args)?;
+            verify::run_verify(
+                &src,
+                &xml_out,
+                &query,
+                verify::Tools {
+                    verifyta: verifyta_path,
+                    verifyta_args: extra_args,
+                    cake: cfg.run.target.cake.as_deref(),
+                    pancake2viper,
+                },
+            )?;
         }
     }
 

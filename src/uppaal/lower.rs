@@ -353,8 +353,11 @@ fn lower_pd<'a>(
 
 fn lower_channel_template() -> Template {
     let no_contracts = ContractTable::default();
-    let mut ch: TemplateBuilder<'_> =
-        TemplateBuilder::new("ChannelAutogen".to_owned(), "channel_autogen", &no_contracts);
+    let mut ch: TemplateBuilder<'_> = TemplateBuilder::new(
+        "ChannelAutogen".to_owned(),
+        "channel_autogen",
+        &no_contracts,
+    );
 
     let init = "InitChannel".to_owned();
 
@@ -770,7 +773,10 @@ impl Summaries<'_> {
             return format!("/* {}.{}() */ 0", c.alias, c.fn_name);
         };
         let Some(summary) = &contract.summary else {
-            return format!("/* {}.{}(): no deterministic contract */ 0", c.alias, c.fn_name);
+            return format!(
+                "/* {}.{}(): no deterministic contract */ 0",
+                c.alias, c.fn_name
+            );
         };
         let args: Vec<String> = c.args.iter().map(|a| self.expr(a, Cx::Int)).collect();
         let Ok(bound) = contract.bind(&args) else {
@@ -915,7 +921,8 @@ mod tests {
       (return (Less (Var local r) (Const 0x5)))))
 "#;
 
-    const SOURCE: &str = "export fun 1 say_ping() { return 0; }\nexport fun 1 tally(1 r) { return r + 1; }\n\
+    const SOURCE: &str =
+        "export fun 1 say_ping() { return 0; }\nexport fun 1 tally(1 r) { return r + 1; }\n\
                           export fun 1 keep_playing(1 r) { return r < 5; }\n";
 
     #[test]
@@ -973,7 +980,10 @@ proc Notified() {
         // Without contracts the same calls are opaque, as for C imports.
         let nta = lower(&fiducia, &Default::default()).unwrap();
         let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
-        assert!(ping.declarations.join("\n").contains("rounds = /* io.tally() */ 0;"));
+        assert!(ping
+            .declarations
+            .join("\n")
+            .contains("rounds = /* io.tally() */ 0;"));
     }
 
     #[test]

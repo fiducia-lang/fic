@@ -23,7 +23,8 @@ use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
-use fic::uppaal::emit as emit_uppaal;
+use fic::pancake::load_contracts;
+use fic::uppaal::emit_with_contracts as emit_uppaal;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -349,11 +350,19 @@ fn main() -> Result<()> {
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let (fiducia, _) = ast(input)?;
+            let (fiducia, data_env) = ast(input)?;
             let _layout = resolve_and_materialize(&fiducia)?;
             run_typecheck(&fiducia)?;
+            // Pancake imports: read the contracts (via cake --explore) that
+            // summarise each call in the model. No .pnk imports → empty
+            // table, and cake is never invoked.
+            let contracts = load_contracts(input, &fiducia, &data_env)?;
             let out = output_path(input, "xml", cli.output.as_ref());
-            emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
+            emit_uppaal(
+                &fiducia,
+                &contracts,
+                out.to_str().context("invalid output path")?,
+            )?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
         }
         // Default: compile to a Microkit bootable image.

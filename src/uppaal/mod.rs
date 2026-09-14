@@ -21,14 +21,26 @@
 use anyhow::{Context, Result};
 
 use crate::ast::Fiducia;
+use crate::pancake::ContractTable;
 
 mod ir;
 mod lower;
 mod xml;
 
-/// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project.
+/// Emit a UPPAAL model (`<output>.xml`) for a Fiducia project without
+/// Pancake imports (every external call stays opaque).
 pub fn emit(fiducia: &Fiducia, xml_path: &str) -> Result<()> {
-    let nta = lower::lower(fiducia)?;
+    emit_with_contracts(fiducia, &ContractTable::default(), xml_path)
+}
+
+/// Emit a UPPAAL model (`<output>.xml`), substituting the summaries in
+/// `contracts` for calls into Pancake imports (see `crate::pancake`).
+pub fn emit_with_contracts(
+    fiducia: &Fiducia,
+    contracts: &ContractTable,
+    xml_path: &str,
+) -> Result<()> {
+    let nta = lower::lower(fiducia, contracts)?;
     let xml_string = xml::serialize(&nta);
     std::fs::write(xml_path, xml_string)
         .with_context(|| format!("Failed to write UPPAAL XML to {xml_path}"))?;

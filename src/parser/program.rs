@@ -68,7 +68,7 @@ fn import_decl(input: &mut Input<'_>) -> PResult<Import> {
          // After import keyword, commit
          cut_err(delimited("\"", file_path, "\""))
             .context(StrContext::Label("import path"))
-            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c, .h, or .rs)"))),
+            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c, .h, .rs, or .pnk)"))),
          _: cut_err((ws, reserved(keyword::AS), ws))
             .context(StrContext::Expected(StrContextValue::StringLiteral("as"))),
          cut_err(identifier.map(str::to_string))
@@ -81,7 +81,8 @@ fn import_decl(input: &mut Input<'_>) -> PResult<Import> {
             Some("c") => Import::CFile { path, alias },
             Some("h") => Import::CHeader { path, alias },
             Some("rs") => Import::RustFile { path, alias },
-            _ => unreachable!("file_path parser only accepts .c, .h, and .rs"),
+            Some("pnk") => Import::PancakeFile { path, alias },
+            _ => unreachable!("file_path parser only accepts .c, .h, .rs, and .pnk"),
         }
     })
     .parse_next(input)
@@ -270,6 +271,20 @@ mod tests {
                 assert_eq!(alias, "driver");
             }
             _ => panic!("Expected RustFile import"),
+        }
+    }
+
+    #[test]
+    fn test_parse_import_pancake_file() {
+        let input = r#"import "pingpong.pnk" as io;"#;
+        let mut input = winnow::stream::LocatingSlice::new(input);
+        let result = import_decl(&mut input).unwrap();
+        match result {
+            Import::PancakeFile { path, alias } => {
+                assert_eq!(path.to_str(), Some("pingpong.pnk"));
+                assert_eq!(alias, "io");
+            }
+            _ => panic!("Expected PancakeFile import"),
         }
     }
 

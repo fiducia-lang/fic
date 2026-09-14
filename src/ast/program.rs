@@ -13,15 +13,17 @@ use super::types::{Address, Permission};
 ///
 /// ## `import` Declaration (`.fi`)
 ///
-/// Imports an external C or Rust source file and binds it to a local alias.
+/// Imports an external C, Rust, or Pancake source file and binds it to a
+/// local alias.
 ///
 /// ```text
-/// import "path/to/file.c"  as alias;
-/// import "path/to/file.h"  as alias;
-/// import "path/to/file.rs" as alias;
+/// import "path/to/file.c"   as alias;
+/// import "path/to/file.h"   as alias;
+/// import "path/to/file.rs"  as alias;
+/// import "path/to/file.pnk" as alias;
 /// ```
 ///
-/// Only `.c`, `.h`, and `.rs` extensions are accepted.
+/// Only `.c`, `.h`, `.rs`, and `.pnk` extensions are accepted.
 /// The alias is used to call functions from the imported file at runtime.
 ///
 /// A `.h` import is the *separate-driver* form: the generated translation
@@ -30,10 +32,16 @@ use super::types::{Address, Permission};
 /// `.c` import is the legacy *inlined* form: the driver source is textually
 /// `#include`d into the generated unit (single translation unit).
 ///
+/// A `.pnk` import is a *Pancake leaf*: the file's `export fun`s are
+/// compiled by the verified CakeML/Pancake compiler, linked into the PD, and
+/// called from the generated C. Their Viper contracts (`/@ ensures … @/`)
+/// double as the UPPAAL model's summary of each call (see `crate::pancake`).
+///
 /// ```text
-/// import "eth.h"     as eth;   // separate driver: include eth.h, link eth.c
-/// import "eth.c"     as eth;   // inlined driver: #include <eth.c>
-/// import "driver.rs" as drv;
+/// import "eth.h"        as eth;   // separate driver: include eth.h, link eth.c
+/// import "eth.c"        as eth;   // inlined driver: #include <eth.c>
+/// import "driver.rs"    as drv;
+/// import "pingpong.pnk" as io;    // Pancake leaf with Viper contracts
 /// ```
 #[derive(Debug, Clone, Serialize)]
 pub enum Import {
@@ -56,6 +64,15 @@ pub enum Import {
     /// Import a Rust file: `import "foo.rs" as foo`
     RustFile {
         /// Path to the Rust source file.
+        path: PathBuf,
+        /// Local alias for the import.
+        alias: String,
+    },
+    /// Import a Pancake file (leaf functions with Viper contracts):
+    /// `import "pingpong.pnk" as io`. Compiled with `cake --pancake` and
+    /// linked into the PD; its `export fun`s are called from generated C.
+    PancakeFile {
+        /// Path to the Pancake source file.
         path: PathBuf,
         /// Local alias for the import.
         alias: String,

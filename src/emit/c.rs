@@ -454,6 +454,11 @@ fn pd_unit(
                         path.display()
                     );
                 }
+                Import::PancakeFile { path, .. } => {
+                    // Pancake leaf: compiled separately by cake and linked in;
+                    // prototypes and runtime glue are emitted below.
+                    let _ = writeln!(out, "/* Pancake leaf: {} */", path.display());
+                }
             }
         }
         out.push('\n');

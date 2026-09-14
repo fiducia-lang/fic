@@ -44,6 +44,12 @@
 //!   prototypes and argument types are checked by the C compiler against
 //!   the real definitions. The prefixes `fic_`, `fic_evt_`, `fic_proc_`,
 //!   and `fic_run_` are reserved for generated code.
+//! - Imported Pancake files (`.pnk`) are compiled separately by `cake` and
+//!   linked in. Their `export fun`s take up to four machine words and
+//!   return one, so the unit declares `extern uint64_t f(uint64_t, …)` per
+//!   called function (no header needed), carries the small `CakeML` runtime
+//!   glue, and calls `cml_main()` once at the top of `init()` — only then
+//!   may exported functions be called (`--main_return=true`).
 //! - Emitted C stays in the `CompCert` subset (assignments, `switch`,
 //!   calls, fixed-size types) to keep the verified-backend door open.
 //!
@@ -65,6 +71,8 @@ use crate::ast::{
     StructDecl, System, Type, UnaryOp, VarDecl,
 };
 use crate::eval::fold::ConstValue;
+use crate::pancake::calls::collect_calls;
+use crate::pancake::{has_pancake_imports, pancake_imports, types_pnk, types_pnk_name};
 use crate::pass::data::DataEnv;
 use crate::platform::microkit::EntryPoints;
 
@@ -112,6 +120,13 @@ pub fn generate(fiducia: &Fiducia, env: &DataEnv) -> Result<Vec<CFile>> {
         files.push(CFile {
             name: name.clone(),
             content: types_header(&fiducia.system, env, &stem),
+        });
+    }
+    // The data layer for Pancake: `#define`s a `.pnk` can `#include`.
+    if has_pancake_imports(fiducia) {
+        files.push(CFile {
+            name: types_pnk_name(&fiducia.system),
+            content: types_pnk(&fiducia.system, env),
         });
     }
 
@@ -295,6 +310,8 @@ struct PdCtx<'a> {
     /// Channel name → declared payload type (`via buf<T>`). Receives and
     /// sends on these channels are typed `T` rather than scalar (#201).
     payloads: HashMap<&'a str, &'a Type>,
+    /// The PD imports Pancake: `init()` must start the `CakeML` runtime.
+    has_pancake: bool,
 }
 
 /// The state machine accumulated while walking blocking processes.
@@ -386,6 +403,7 @@ fn pd_unit(
         blocking: classify_blocking(&p.processes),
         init_name: &init_proc.name,
         payloads: channel_payloads(system),
+        has_pancake: !pancake_imports(p).is_empty(),
     };
 
     // ── Walk the processes into machine + computational functions ──────
@@ -454,12 +472,19 @@ fn pd_unit(
                         path.display()
                     );
                 }
-                Import::PancakeFile { path, .. } => {
+                Import::PancakeFile { path, alias } => {
                     // Pancake leaf: compiled separately by cake and linked in;
-                    // prototypes and runtime glue are emitted below.
-                    let _ = writeln!(out, "/* Pancake leaf: {} */", path.display());
+                    // prototypes and runtime glue follow the import list.
+                    let _ = writeln!(
+                        out,
+                        "/* Pancake leaf `{alias}`: {} (compiled by cake, linked in) */",
+                        path.display()
+                    );
                 }
             }
+        }
+        if ctx.has_pancake {
+            out.push_str(&pancake_glue(&pd.name, p)?);
         }
         out.push('\n');
     }
@@ -695,6 +720,104 @@ fn params(ev: &EvtDecl) -> String {
         .map(|(ty, name)| c_decl(ty, name))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+// ============================================================================
+// Pancake leaves
+// ============================================================================
+
+/// Pancake's limit on exported-function arguments (all machine words).
+const PANCAKE_MAX_EXPORT_ARGS: usize = 4;
+
+/// Prototypes for every Pancake function the program calls, plus the `CakeML`
+/// runtime glue: static heap/stack memory, the `cml_*` symbols the Pancake
+/// object links against, and `fic_pancake_init()`, which points the runtime
+/// at that memory and runs `cml_main()` once (`init()` calls it first).
+///
+/// Argument counts come from the call sites — every exported Pancake
+/// parameter is a word, so no header is needed. The Pancake object itself
+/// (`build/<pd>_pnk.o`) is produced by `compile::compile_pancake_unit`.
+fn pancake_glue(pd_name: &str, program: &Program) -> Result<String> {
+    let aliases: HashSet<&str> = pancake_imports(program)
+        .into_iter()
+        .map(|(alias, _)| alias)
+        .collect();
+
+    // fn name → arity, in first-call order.
+    let mut arities: Vec<(&str, usize)> = Vec::new();
+    for site in collect_calls(program) {
+        if !aliases.contains(site.call.alias.as_str()) {
+            continue;
+        }
+        let name = site.call.fn_name.as_str();
+        let arity = site.call.args.len();
+        if arity > PANCAKE_MAX_EXPORT_ARGS {
+            bail!(
+                "{pd_name}: `{}.{name}` is called with {arity} arguments, but an exported \
+                 Pancake function takes at most {PANCAKE_MAX_EXPORT_ARGS}",
+                site.call.alias
+            );
+        }
+        match arities.iter().find(|(n, _)| *n == name) {
+            Some((_, seen)) if *seen != arity => bail!(
+                "{pd_name}: `{}.{name}` is called with both {seen} and {arity} arguments",
+                site.call.alias
+            ),
+            Some(_) => {}
+            None => arities.push((name, arity)),
+        }
+    }
+
+    let mut out = String::from("/* Exported Pancake functions (word in, word out) */\n");
+    for (name, arity) in &arities {
+        let params = if *arity == 0 {
+            "void".to_string()
+        } else {
+            vec!["uint64_t"; *arity].join(", ")
+        };
+        let _ = writeln!(out, "extern uint64_t {name}({params});");
+    }
+
+    let _ = write!(
+        out,
+        r#"
+/* ── Pancake runtime (CakeML) ── */
+/* The PD's Pancake program (its .pnk imports, concatenated) is compiled by
+ * cake with --main_return=true and linked in. cml_main() runs its `main`
+ * once and returns; only then may the exported functions be called. The
+ * runtime needs a heap and a stack, carved from one static buffer. */
+#ifndef FIC_PANCAKE_HEAP_BYTES
+#define FIC_PANCAKE_HEAP_BYTES (8 * 1024)
+#endif
+#ifndef FIC_PANCAKE_STACK_BYTES
+#define FIC_PANCAKE_STACK_BYTES (8 * 1024)
+#endif
+static char fic_cml_memory[FIC_PANCAKE_HEAP_BYTES + FIC_PANCAKE_STACK_BYTES]
+    __attribute__((aligned(16)));
+extern void *cml_heap;
+extern void *cml_stack;
+extern void *cml_stackend;
+extern void cml_main(void);
+/* Called back by the Pancake runtime. */
+void cml_exit(int code) {{
+    (void)code;
+    microkit_dbg_puts("{pd_name}: pancake exit\n");
+}}
+void cml_err(int code) {{
+    (void)code;
+    microkit_dbg_puts("{pd_name}: pancake runtime error (hang)\n");
+    for (;;) {{}}
+}}
+void cml_clear(void) {{}}
+static void fic_pancake_init(void) {{
+    cml_heap = fic_cml_memory;
+    cml_stack = fic_cml_memory + FIC_PANCAKE_HEAP_BYTES;
+    cml_stackend = fic_cml_memory + FIC_PANCAKE_HEAP_BYTES + FIC_PANCAKE_STACK_BYTES;
+    cml_main();
+}}
+"#
+    );
+    Ok(out)
 }
 
 // ============================================================================
@@ -1214,6 +1337,10 @@ fn init_entry(
     entry: &ProcessDecl,
 ) -> Result<String> {
     let mut body = format!("microkit_dbg_puts(\"{}: init\\n\");\n", ctx.pd_name);
+    if ctx.has_pancake {
+        // Start the CakeML runtime before anything can call an export.
+        body.push_str("fic_pancake_init();\n");
+    }
     if ctx.blocking.contains(&init_proc.name) {
         bail!(
             "{}: the `microkit.init` process `{}` must not contain channel receives \
@@ -1421,6 +1548,122 @@ mod tests {
                                  ProtectionDomain dd(30);\n\
                                  Chan o2d = a <-> dd;\n\
                                  Chan d2i = dd <-> b;";
+
+    const PINGPONG_FIS: &str = "const ROUNDS: int = 5;\n\
+                                ProtectionDomain ping(100);\n\
+                                ProtectionDomain pong(101);\n\
+                                Chan ball = ping <-> pong;\n\
+                                System = ping ||| pong;";
+
+    const PING_PNK_FI: &str = r#"
+import "pingpong.pnk" as io;
+rounds: int;
+evt say_ping: io.say_ping();
+evt tally:    rounds = io.tally(rounds);
+@bind(microkit.init)
+proc Init() { ball!0 -> Skip; }
+@bind(microkit.notified)
+proc Notified() {
+    ball?x -> say_ping -> tally -> Skip;
+    [io.keep_playing(rounds)] ball!0 -> Notified()
+ default Skip;
+}
+"#;
+
+    #[test]
+    fn pancake_import_gets_prototypes_runtime_and_init_call() {
+        let (fiducia, env) = project(PINGPONG_FIS, &[("ping", PING_PNK_FI)]);
+        let files = generate(&fiducia, &env).unwrap();
+        let c = unit(&files, "ping.c");
+
+        assert!(c.contains("/* Pancake leaf `io`: pingpong.pnk"), "{c}");
+        assert!(c.contains("extern uint64_t say_ping(void);"), "{c}");
+        assert!(c.contains("extern uint64_t tally(uint64_t);"), "{c}");
+        assert!(c.contains("extern uint64_t keep_playing(uint64_t);"), "{c}");
+        assert!(c.contains("extern void cml_main(void);"), "{c}");
+        assert!(c.contains("void cml_err(int code)"), "{c}");
+        assert!(c.contains("static void fic_pancake_init(void)"), "{c}");
+
+        // The runtime starts before the boot body runs anything.
+        let init_at = c.find("void init(void) {").unwrap();
+        let start_at = c[init_at..].find("fic_pancake_init();").unwrap();
+        let notify_at = c[init_at..].find("microkit_notify").unwrap();
+        assert!(start_at < notify_at, "{c}");
+
+        // The call sites themselves are plain C calls.
+        assert!(c.contains("rounds = tally(rounds);"), "{c}");
+        assert!(c.contains("keep_playing(rounds)"), "{c}");
+
+        // The Pancake data layer header is emitted alongside the C one.
+        let pnk = unit(&files, "fic_types.pnk");
+        assert!(pnk.contains("#define ROUNDS 5"), "{pnk}");
+        assert!(!pnk.contains("#include"), "{pnk}");
+        assert!(unit(&files, "fic_types.h").contains("#define ROUNDS 5"));
+
+        // pong has no Pancake import: no runtime glue there.
+        assert!(!unit(&files, "pong.c").contains("cml_main"));
+    }
+
+    #[test]
+    fn no_pancake_import_means_no_runtime_glue() {
+        let (fiducia, env) = project(
+            PINGPONG_FIS,
+            &[(
+                "ping",
+                r#"
+import "pingpong.h" as io;
+evt say_ping: io.say_ping();
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { ball?x -> say_ping -> Skip; }
+"#,
+            )],
+        );
+        let files = generate(&fiducia, &env).unwrap();
+        assert!(!unit(&files, "ping.c").contains("cml_main"));
+        assert!(!unit(&files, "ping.c").contains("fic_pancake_init"));
+        assert!(!files.iter().any(|f| f.name.ends_with(".pnk")));
+    }
+
+    #[test]
+    fn pancake_call_arity_is_checked() {
+        let (fiducia, env) = project(
+            PINGPONG_FIS,
+            &[(
+                "ping",
+                r#"
+import "pingpong.pnk" as io;
+x: int;
+evt a: x = io.tally(x);
+evt b: x = io.tally(x, x);
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { ball?y -> a -> b -> Skip; }
+"#,
+            )],
+        );
+        let err = generate(&fiducia, &env).unwrap_err().to_string();
+        assert!(err.contains("both 1 and 2 arguments"), "{err}");
+
+        let (fiducia, env) = project(
+            PINGPONG_FIS,
+            &[(
+                "ping",
+                r#"
+import "pingpong.pnk" as io;
+evt a: io.many(1, 2, 3, 4, 5);
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { ball?y -> a -> Skip; }
+"#,
+            )],
+        );
+        let err = generate(&fiducia, &env).unwrap_err().to_string();
+        assert!(err.contains("at most 4"), "{err}");
+    }
 
     #[test]
     fn forwarder_machine() {

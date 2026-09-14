@@ -4,14 +4,16 @@
 //! as s-expressions (its `displayLang`). fic reads only the first section,
 //! `# initial pancake program`, which is the parsed source before any
 //! transformation and still carries the `/@ … @/` annotations as
-//! `(annot "@" " … ")` nodes. Strings are printed verbatim — there is no
-//! escaping — so a `"` cannot appear inside an annotation.
+//! `(annot "@" " … ")` nodes. Annotation strings are printed through
+//! `mlstring`'s `escape_str`, so a newline inside a multi-line annotation
+//! arrives as the two characters `\n`, a tab as `\t`, and `"`/`\` as
+//! `\"`/`\\`; the reader decodes those four escapes.
 
 use anyhow::{anyhow, bail, Result};
 use winnow::ascii::multispace0;
-use winnow::combinator::{alt, delimited, repeat, terminated};
+use winnow::combinator::{alt, delimited, preceded, repeat, terminated};
 use winnow::prelude::*;
-use winnow::token::{take_till, take_while};
+use winnow::token::{any, take_till, take_while};
 
 use crate::parser::{Input, PResult};
 
@@ -61,15 +63,43 @@ impl Sexpr {
 }
 
 fn atom(input: &mut Input<'_>) -> PResult<Sexpr> {
-    take_while(1.., |c: char| !c.is_whitespace() && c != '(' && c != ')' && c != '"')
-        .map(|s: &str| Sexpr::Atom(s.to_string()))
+    take_while(1.., |c: char| {
+        !c.is_whitespace() && c != '(' && c != ')' && c != '"'
+    })
+    .map(|s: &str| Sexpr::Atom(s.to_string()))
+    .parse_next(input)
+}
+
+/// One backslash escape inside a quoted string, decoded.
+fn escape(input: &mut Input<'_>) -> PResult<String> {
+    preceded('\\', any)
+        .map(|c: char| match c {
+            'n' => "\n".to_string(),
+            't' => "\t".to_string(),
+            '"' => "\"".to_string(),
+            '\\' => "\\".to_string(),
+            other => format!("\\{other}"),
+        })
+        .parse_next(input)
+}
+
+fn plain_run(input: &mut Input<'_>) -> PResult<String> {
+    take_till(1.., ['"', '\\'])
+        .map(str::to_string)
         .parse_next(input)
 }
 
 fn string(input: &mut Input<'_>) -> PResult<Sexpr> {
-    delimited('"', take_till(0.., '"'), '"')
-        .map(|s: &str| Sexpr::Str(s.to_string()))
-        .parse_next(input)
+    delimited(
+        '"',
+        repeat(0.., alt((escape, plain_run))).fold(String::new, |mut acc, piece: String| {
+            acc.push_str(&piece);
+            acc
+        }),
+        '"',
+    )
+    .map(Sexpr::Str)
+    .parse_next(input)
 }
 
 fn list(input: &mut Input<'_>) -> PResult<Sexpr> {
@@ -184,7 +214,22 @@ mod tests {
         let forms = parse_all(r#"(annot "@" " ensures retval == (r < 5 ? 1 : 0) ")"#).unwrap();
         let annot = forms[0].as_list().unwrap();
         assert_eq!(annot[1].as_str(), Some("@"));
-        assert_eq!(annot[2].as_str(), Some(" ensures retval == (r < 5 ? 1 : 0) "));
+        assert_eq!(
+            annot[2].as_str(),
+            Some(" ensures retval == (r < 5 ? 1 : 0) ")
+        );
+    }
+
+    #[test]
+    fn decodes_string_escapes() {
+        let forms = parse_all(r#"(annot "@" " requires 0 <= r &&\n     r < 10 ")"#).unwrap();
+        let annot = forms[0].as_list().unwrap();
+        assert_eq!(annot[2].as_str(), Some(" requires 0 <= r &&\n     r < 10 "));
+        let forms = parse_all(r#"(annot "@" "a \" b \\ c\t")"#).unwrap();
+        assert_eq!(
+            forms[0].as_list().unwrap()[2].as_str(),
+            Some("a \" b \\ c\t")
+        );
     }
 
     #[test]

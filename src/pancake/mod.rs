@@ -8,6 +8,7 @@
 //! of each call. pancake2viper proves the contracts against the code;
 //! UPPAAL assumes them (see `demo/pingpongpan/README.md`).
 
+pub mod contract;
 pub mod explore;
 pub mod sexpr;
 pub mod toolchain;

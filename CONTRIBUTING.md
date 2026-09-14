@@ -129,6 +129,30 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    | `MICROKIT_SDK`  | image-generation tests | Path to the extracted Microkit SDK |
    | `GCC` / `LD`    | image-generation tests | Cross-compiler binaries |
    | `FIC_VERIFYTA`  | `--emit=xta` tests     | Path to the UPPAAL `verifyta` binary (or just `verifyta` if on PATH). When unset, the deadlock-verdict tests print a notice and skip; the always-run snapshot tests don't depend on this. |
+   | `CAKE_ML`       | Pancake tests          | Path to the `cake` binary. When unset, the live `--emit=xta`/image tests for `demo/pingpongpan` skip; the contract-to-model snapshot still runs, from a captured `cake --explore` listing under `tests/pancake/`. |
+
+   ### Pancake toolchain (optional)
+
+   Only projects that `import "*.pnk"` need this — see
+   [`demo/pingpongpan/`](demo/pingpongpan/).
+
+   ```bash
+   # 1. The CakeML compiler (verified Pancake backend). Releases include a
+   #    native arm64 build; see https://cakeml.org/download
+   tar -xzf cake-arm8-64.tar.gz && (cd cake-arm8-64 && make)
+   export CAKE_ML=$PWD/cake-arm8-64/cake
+
+   # 2. pancake2viper, which proves the Viper contracts `fire verify` relies on.
+   #    Needs a JDK and the Viper 4.3.1 toolchain; see
+   #    https://github.com/au-ts/pancake-transpiler
+   export PANCAKE2VIPER=/path/to/pancake2viper
+   export VIPER_HOME=/path/to/ViperTools/backends
+   export Z3_EXE=/path/to/ViperTools/z3/bin/z3
+   ```
+
+   If the captured explorer listing under `tests/pancake/` ever goes stale
+   (a new CakeML release changes the format), `test_explorer_fixture_is_current`
+   fails and names the command that regenerates it.
 
 8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.
 

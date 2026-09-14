@@ -7,6 +7,7 @@ README with the full walkthrough.
 |---|---|---|
 | `datadiode/` (this README) | information-flow types | one-way data flow proven by Fiducia's type-checker |
 | [`pingpong/`](pingpong/) | process algebra → UPPAAL verification | two PDs bounce a bounded notification; `fic --emit=xta` produces a model that `verifyta` deadlock-checks against a hand-written `pingpong.q`, proving deadlock-freedom until the rally completes |
+| [`pingpongpan/`](pingpongpan/) | Pancake device code + Viper contracts | the same rally with `tally`/`keep_playing` in Pancake; their `ensures` clauses *are* the model's update and guard, proved by `pancake2viper` and assumed by `verifyta` |
 | `echo-server/` | hand-written UPPAAL reference | the seed sDDF translation that `--emit=xta` mechanises; kept for comparison |
 
 The remainder of this file walks through the data diode demo.

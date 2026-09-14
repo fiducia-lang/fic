@@ -1,32 +1,91 @@
 # Imports and Mappings
 
 Two declarations sit at the top of every `.fi` file: `import` brings an
-external C or Rust source file into scope under a chosen alias, and
-`Mapping` puts a [memory region](../system/memory-regions.md) declared in
-the `.fis` into the protection domain's address space.
+external C, Rust or Pancake source file into scope under a chosen alias,
+and `Mapping` puts a [memory region](../system/memory-regions.md) declared
+in the `.fis` into the protection domain's address space.
 
 ## Imports
 
 ```text
 ImportDecl ::= 'import' '"' FilePath '"' 'as' ident ';'
-FilePath   ::= ident '.' ('c' | 'rs')
+FilePath   ::= ident '.' ('c' | 'h' | 'rs' | 'pnk')
 ```
 
 An *import declaration* names the external implementation that backs the
-PD's [computation events](event-blocks.md). The path is a single bare file
-name (no directories) ending in `.c` or `.rs`; the parser dispatches on
-the extension to record it as a C or Rust source. The alias becomes the
-prefix on every external call inside the PD.
+PD's [computation events](event-blocks.md). The parser dispatches on the
+extension. The alias becomes the prefix on every external call inside the
+PD.
 
 ```text
 import "eth.c" as eth;             // call: eth.send_frame(...)
 import "dd.c" as dd;               // call: dd.forward_packet(...)
 import "driver.rs" as driver;      // Rust source — same call shape
+import "pingpong.pnk" as io;       // Pancake source — same call shape
 ```
 
 Multiple imports are allowed, and they may interleave with mappings —
 order does not matter for parsing. Each alias must be unique within the
 file.
+
+### Pancake imports and contracts
+
+A `.pnk` import is a *Pancake leaf*. Pancake is the CakeML project's
+verified systems language; a Pancake function may carry Viper contracts as
+`/@ requires … @/` and `/@ ensures … @/` annotations, which the
+`pancake2viper` verifier checks against the code.
+
+Fiducia reads those contracts and uses them as the UPPAAL model's
+summary of each call (`fic --emit=xta`). Where a call to a C
+import is opaque — a comment in an event, the constant `0` in a guard — a
+call to a Pancake function is replaced by its `ensures` clause:
+
+```text
+// pingpong.pnk
+export fun 1 tally(1 r) {
+    /@ requires 0 <= r && r < ROUNDS @/
+    /@ ensures retval == r + 1 @/
+    return r + 1;
+}
+
+// ping.fi
+evt tally: rounds = io.tally(rounds);   // model: rounds = (rounds) + (1);
+```
+
+The compiler never parses Pancake itself: it preprocesses the PD's `.pnk`
+imports, runs `cake --pancake --explore` — the verified compiler's own AST
+listing — and reads the annotations out of that. `cake` is therefore
+required for `--emit=xta` and image generation *only* when a project
+imports `.pnk`.
+
+**What the compiler checks at each call site.** The function must exist in
+the PD's Pancake program, be declared `export fun`, and take the right
+number of arguments (a Pancake export takes at most four machine words).
+If the call's **value** is used, the function needs exactly one
+deterministic `ensures retval == E`. If the call appears in a **guard**, it
+must also be pure — no foreign call, no memory or shared-memory store, no
+global write, transitively — because a guard may be evaluated more than
+once and must have no effect.
+
+**The contract subset.** Contracts may use integer and boolean literals,
+parameters, `retval`, `old(…)`, arithmetic, comparisons, `!`/`&&`/`||`, and
+the conditional `c ? a : b`. Quantifiers, `acc`, `heap`, implication and
+Viper function calls are rejected with a message naming the construct — a
+contract is never silently ignored.
+
+**The data layer reaches Pancake** through a generated
+`<project>_types.pnk` of `#define`s, so a contract can refer to a `.fis`
+constant by name. Constants are expanded by the preprocessor before `cake`
+sees them, so the model shows the folded value.
+
+All of a PD's `.pnk` imports are concatenated in import order and
+preprocessed together, forming one Pancake program per PD; the alias is a
+Fiducia-level prefix only. A `pingpong.pnk` import is paired with an
+optional `pingpong_ffi.c`, compiled and linked alongside, which holds the
+`ffi<name>` shims the Pancake code's `@name(…)` calls need.
+
+See [`demo/pingpongpan/`](https://github.com/fiducia-lang/fic/tree/main/demo/pingpongpan)
+for a worked example.
 
 ## Mappings
 

@@ -54,11 +54,18 @@ Loosest to tightest:
 CExpr ::= ident '.' ident '(' (Expr (',' Expr)*)? ')'
 ```
 
-A *call expression* invokes a function defined in an imported `.c`
-file, prefixed with the import alias chosen at the
+A *call expression* invokes a function defined in an imported file,
+prefixed with the import alias chosen at the
 [`import` declaration](items/imports-and-mappings.md#imports). The alias
 is **required** — there are no local callables in Fiducia, only
 externally-implemented functions reached through an alias.
+
+What the [verification model](items/imports-and-mappings.md#pancake-imports-and-contracts)
+makes of a call depends on the language it lands in. A call into C or Rust
+is opaque: the model records that the event fired but not what it did, and
+a C call inside a guard becomes the constant `0`. A call into a Pancake
+import is replaced by its `ensures` contract, so the model reflects the
+function's actual effect on the value.
 
 The first `ident` is the alias; the second is the function name. No
 whitespace is permitted around the `.` or before the `(`:

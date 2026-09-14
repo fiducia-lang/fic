@@ -98,7 +98,14 @@ profile = "debug"               # debug | release
 mode = "verifyta"               # verifyta (future: spin, prism, …)
 # path = "/path/to/verifyta"    # optional — falls back to $VERIFYTA / PATH
 # args = []                     # optional extra flags
+# pancake2viper = "/path/to/pancake2viper"  # optional — falls back to $PANCAKE2VIPER / PATH
 ```
+
+For a project that imports Pancake (`.pnk`), `fire verify` runs
+`pancake2viper` on each PD's Pancake program *before* `verifyta`: the model
+substitutes each Pancake function's `ensures` clause for a call to it, so the
+model's verdict holds only if those contracts were proved. A missing
+`pancake2viper` is an error, not a skip. See [`demo/pingpongpan/`](demo/pingpongpan/).
 
 ### Environment variables
 
@@ -112,6 +119,8 @@ configure the toolchain once via these environment variables:
 | `MICROKIT_SDK` | `build` / `run`  | Fallback when `[run.target] sdk` is not set |
 | `GCC` / `LD`   | `build` / `run`  | Fallback when `[run.target] gcc` / `ld` are not set |
 | `VERIFYTA`     | `verify`         | Fallback when `[verify] path` is not set |
+| `CAKE_ML`      | all              | Fallback when `[run.target] cake` is not set — the CakeML compiler, needed only by projects that `import "*.pnk"` |
+| `PANCAKE2VIPER`| `verify`         | Fallback when `[verify] pancake2viper` is not set — needed only by projects that `import "*.pnk"` |
 
 ## Language Reference
 

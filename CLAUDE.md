@@ -87,6 +87,9 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `emit/sdf.rs` | SDF IR types + `lower()` (AST → SDF IR, used by `--emit=sdf`) |
 | `emit/xml.rs` | SDF IR → XML output (`--emit=sdf`) |
 | `emit/dot.rs` | Graphviz DOT graph generation (`--emit=dot`) |
-| `uppaal/` | UPPAAL XTA model emit (`--emit=xta`) + future `fic verify` |
+| `pancake/` | Pancake leaves (`.pnk` imports): preprocess + `cake --pancake --explore`, decode the listing, parse the Viper contract subset, and build the `ContractTable` of per-call summaries the XTA model substitutes (the Pancake half of #149) |
+| `uppaal/` | UPPAAL XTA model emit (`--emit=xta`) + future `fic verify`; substitutes Pancake contract summaries for calls |
 
 Key libraries: **winnow 0.7** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only), **microkit-tool** (git dep — `SystemDescription`, image generation)
+
+External tools (only for projects that import `.pnk`): **cake** (`$CAKE_ML`) reads Pancake contracts and compiles Pancake objects; **pancake2viper** (`$PANCAKE2VIPER`) proves those contracts under `fire verify`. Neither is invoked by a project without Pancake imports.

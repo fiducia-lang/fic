@@ -70,8 +70,11 @@ same `Vec<(Type, String)>` and behave identically.
 
 Inside the body, carriers are used like any other variable — passed to
 external calls (`eth.handle_rx(idx)`), read in expressions
-(`local_buf = eth.alloc(size)`), or updated by assignment. Three kinds of
-variable names can appear in an event body:
+(`local_buf = eth.alloc(size)`), or updated by assignment. An external
+call is opaque to the verification model unless it lands in a
+[Pancake import](imports-and-mappings.md#pancake-imports-and-contracts),
+whose contract the model substitutes. Three kinds of variable names can
+appear in an event body:
 
 | Kind    | Declared in                           | Writable |
 |---------|---------------------------------------|----------|

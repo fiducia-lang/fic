@@ -97,7 +97,10 @@ dot -Tpng path/to/project/project.dot -o topology.png
 # without building an image — written to <project>/build/gen/
 fic path/to/project/ --emit=c
 
-# Emit a UPPAAL timed-automata model; queries are user-authored
+# Emit a UPPAAL timed-automata model; queries are user-authored.
+# A project that imports Pancake (.pnk) additionally needs `cake` ($CAKE_ML)
+# here: fic reads each imported function's Viper contract and substitutes it
+# for the call, instead of leaving the call opaque.
 fic path/to/project/ --emit=xta
 
 # Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);
@@ -109,6 +112,11 @@ fire verify path/to/project/
 # completes (ping<->pong is a channel cycle, so WF2 is bypassed via
 # `allow_wf2_cycles` in fire.toml, with `fire verify` as the authority).
 fire verify demo/pingpong/
+
+# Worked example — ping-pong in Pancake (demo/pingpongpan/). Same rally, but
+# the device code is Pancake carrying Viper contracts: `fire verify` proves
+# the contracts with pancake2viper, then checks the model that assumes them.
+fire verify demo/pingpongpan/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's
 # event loop is C generated from its .fi; imports are linked in

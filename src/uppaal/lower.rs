@@ -986,6 +986,53 @@ proc Notified() {
             .contains("rounds = /* io.tally() */ 0;"));
     }
 
+    /// A Pancake call whose value is discarded changes no model state, but
+    /// the event function records the contract so a reader can see what the
+    /// model is (and is not) assuming.
+    #[test]
+    fn effect_only_pancake_call_keeps_its_contract_as_a_comment() {
+        let system = parse_system(
+            "ProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
+             Chan ball = ping <-> pong;",
+        )
+        .unwrap();
+        let program = parse_program(
+            r#"
+import "pingpong.pnk" as io;
+evt bump: io.tally(1);
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { ball?x -> bump -> Skip; }
+"#,
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: vec![PdProgram {
+                pd_name: "ping".to_string(),
+                program,
+            }],
+        };
+        let table =
+            contracts_from_explore(&fiducia, |_| Ok((LISTING.to_string(), SOURCE.to_string())))
+                .unwrap();
+        let nta = lower(&fiducia, &table).unwrap();
+        let decls = nta
+            .templates
+            .iter()
+            .find(|t| t.name == "Ping")
+            .unwrap()
+            .declarations
+            .join("\n");
+        assert!(
+            decls.contains("// io.tally(): Pancake call, no model state"),
+            "{decls}"
+        );
+        assert!(decls.contains("//   requires 0 <= r && r < 5"), "{decls}");
+        assert!(decls.contains("//   ensures retval == r + 1"), "{decls}");
+    }
+
     #[test]
     fn upper_camel_single_segment() {
         assert_eq!(upper_camel("phil0"), "Phil0");

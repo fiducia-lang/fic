@@ -421,6 +421,11 @@ fn main() -> Result<()> {
             // any) and linked in. The project directory joins the include
             // path either way.
             let tc = Toolchain::from_env(&board, &build_profile)?;
+            // Pancake imports: read the contracts before building anything, so
+            // a call to a missing, unexported or wrong-arity function is a
+            // Fiducia diagnostic rather than a link error. No .pnk imports →
+            // no cake, no cost.
+            let _contracts = load_contracts(input, &fiducia, &data_env)?;
             let gen_dir = write_generated_c(input, &fiducia, &data_env, None)?;
             let mut compiled = HashSet::new();
             for pd in system.protection_domains.as_slice() {

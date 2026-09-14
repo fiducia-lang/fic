@@ -1,0 +1,19 @@
+/@ method ffidbg(c: Int, cl: Int, a: Int, al: Int) @/
+export fun 1 say_ping() {
+    @dbg(0, 0, 0, 1);
+    return 0;
+}
+export fun 1 say_pong() {
+    @dbg(0, 0, 0, 2);
+    return 0;
+}
+export fun 1 tally(1 r) {
+    /@ requires 0 <= r && r < 5 @/
+    /@ ensures retval == r + 1 @/
+    return r + 1;
+}
+export fun 1 keep_playing(1 r) {
+    /@ requires 0 <= r @/
+    /@ ensures retval == (r < 5 ? 1 : 0) @/
+    return r < 5;
+}

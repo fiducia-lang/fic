@@ -164,6 +164,10 @@ pub fn load_contracts(input: &Path, fiducia: &Fiducia, env: &DataEnv) -> Result<
     if !has_pancake_imports(fiducia) {
         return Ok(ContractTable::default());
     }
+    // Locate the compiler before touching the filesystem, so a missing
+    // toolchain is reported as such rather than as whatever fails next.
+    let cake = toolchain::find_cake()?;
+
     let gen_dir = input.join("build").join("gen");
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;
@@ -173,7 +177,6 @@ pub fn load_contracts(input: &Path, fiducia: &Fiducia, env: &DataEnv) -> Result<
     fs::write(&header, types_pnk(&fiducia.system, env))
         .with_context(|| format!("failed to write {}", header.display()))?;
 
-    let cake = toolchain::find_cake()?;
     let mut table = ContractTable::default();
     for pd in &fiducia.programs {
         let imports = pancake_imports(&pd.program);

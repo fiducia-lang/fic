@@ -118,6 +118,7 @@ pub mod emit;
 pub mod error;
 pub mod eval;
 pub mod fir;
+pub mod pancake;
 pub mod parser;
 pub mod pass;
 pub mod platform;

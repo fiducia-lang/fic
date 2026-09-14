@@ -111,6 +111,7 @@ pub mod codegen;
 pub mod emit;
 pub mod error;
 pub mod eval;
+pub mod pancake;
 pub mod parser;
 pub mod pass;
 pub mod platform;

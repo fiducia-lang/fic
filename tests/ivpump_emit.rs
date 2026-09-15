@@ -27,7 +27,7 @@ const DEMO: Demo = Demo {
 };
 
 /// Queries in `demo/ivpump/ivpump.q`.
-const QUERY_COUNT: u32 = 7;
+const QUERY_COUNT: u32 = 8;
 
 // ----- cake-free ---------------------------------------------------------
 
@@ -140,6 +140,17 @@ fn xta_snapshot_from_fixture() {
     assert!(generated.contains("void take() {"), "{generated}");
     assert!(generated.contains("cmd = cmd_val;"), "{generated}");
     assert!(!generated.contains("void take(int"), "{generated}");
+    // The actuator's input is observed too — `act` ensures `gv.acted == c`
+    // — and `handled` counts actuations, not reads.
+    assert!(
+        generated.contains("int acted = 0; // shared-memory ghost field"),
+        "{generated}"
+    );
+    assert!(generated.contains("acted = cmd;"), "{generated}");
+    assert!(
+        generated.contains("void take() {\n    cmd = cmd_val;\n}"),
+        "{generated}"
+    );
     // The budget guard rides on the same edge as the select.
     assert!(
         generated.contains("(issued) &lt; (MAX_CMDS)"),

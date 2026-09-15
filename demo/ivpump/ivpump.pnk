@@ -16,9 +16,18 @@
  * model sees the command travel from `publish` to `take`. */
 /@ shared rw u64 COMMAND[COMMAND_ADDR] @/
 /@ extern field cmd_val: Int @/
+/* `acted` records what the pump hands to the actuator: the FFI declaration
+ * below sets it, `act`'s contract passes it on, and the model checks it. */
+/@ extern field acted: Int @/
 
-/* Console output for the pump's actions; pingpong_ffi.c-style message id. */
-/@ method ffiact(c: Int, cl: Int, a: Int, al: Int) @/
+/* Console output for the pump's actions; pingpong_ffi.c-style message id in
+ * `al`. Its postcondition is the one axiom about the C side — the actuator
+ * receives exactly the value it is passed — recorded in the ghost field
+ * `acted` so that `act`'s contract, and through it the UPPAAL model, can
+ * speak about what the pump did rather than what it read. */
+/@ method ffiact(c: Int, cl: Int, a: Int, al: Int)
+     requires acc(gv.acted)
+     ensures acc(gv.acted) && gv.acted == al @/
 
 /* The simulated keypad. The implementation alternates the two buttons; the
  * contract deliberately says only what a keypad could do — either button —
@@ -67,6 +76,9 @@ export fun 1 read_command() {
 /* Act on a command: the FFI shim prints what the pump would do. */
 export fun 1 act(1 c) {
     /@ requires c == CMD_DEGAS || c == CMD_INFUSE @/
+    /@ requires acc(gv.acted) @/
+    /@ ensures acc(gv.acted) @/
+    /@ ensures gv.acted == c @/
     @act(0, 0, 0, c);
     return 0;
 }

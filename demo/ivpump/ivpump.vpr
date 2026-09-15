@@ -23,6 +23,15 @@
 
 field cmd_val: Int
 
+// `acted` is the actuator's ghost input — not shared memory. The FFI
+// declaration in ivpump.pnk (`method ffiact … ensures gv.acted == al`) sets
+// it; that is the one axiom about the C side, that the actuator receives
+// the value it is passed. Viper then proves `act` hands its argument over
+// unchanged (`ensures gv.acted == c`), and fic mirrors `acted` as a UPPAAL
+// global updated by the pump's `act`, so the model checks what the pump
+// did rather than what it read.
+field acted: Int
+
 method load_COMMAND(heap: IArray, gv: Ref, addr: Int) returns (retval: Int)
   requires addr == 33562624
   requires acc(gv.cmd_val, 1/2)

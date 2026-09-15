@@ -6,6 +6,7 @@ const int CMD_DEGAS = 1;
 const int CMD_INFUSE = 2;
 const int MAX_CMDS = 4;
 const int COMMAND_ADDR = 33562624;
+int acted = 0; // shared-memory ghost field
 int cmd_val = 0; // shared-memory ghost field
 chan ready_c;
 chan c_ready;
@@ -108,11 +109,11 @@ int cmd = 0;
 int handled = 0;
 void take() {
     cmd = cmd_val;
-    handled = (handled) + (1);
 }
 void act() {
-    // io.act(): Pancake call, no model state
-    //   requires c == 1 || c == 2
+    acted = cmd; // io.act(): ensures gv.acted == c
+    // io.act(): effects above are its contract's
+    handled = (handled) + (1);
 }
 </declaration>
 <location id="pump_Init">

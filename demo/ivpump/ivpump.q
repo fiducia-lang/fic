@@ -56,3 +56,12 @@ A[] (pump.cmd == 0 || pump.cmd == CMD_DEGAS || pump.cmd == CMD_INFUSE)
    over the run the pump's handled sequence is a prefix of the keypad's
    issued sequence: nothing invented, skipped or reordered. */
 A[] (pump.L1 imply pump.cmd == keypad.key)
+
+/* The same at the actuator. `act`'s contract records the value it hands to
+   the FFI in the ghost field `acted` (set by the FFI declaration's
+   postcondition in ivpump.pnk, carried through `act` by pancake2viper), so
+   this checks what the pump *did*, not only what it read: at L2, just
+   after `act`, the last actuation is the command the keypad published. An
+   `act` that ignored its argument would fail Viper; an `act` event that
+   changed `cmd` first would fail here. */
+A[] (pump.L2 imply acted == keypad.key)

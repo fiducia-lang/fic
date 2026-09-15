@@ -6,17 +6,20 @@ import "ivpump.pnk" as io;
 Low Mapping cmd_word(command, 0x2_002_000, "r", false);
 
 cmd: int;       // the command taken: CMD_DEGAS or CMD_INFUSE
-handled: int;   // commands handled so far
+handled: int;   // commands acted on so far
 
-// `read_command`'s contract is the pump's reliance on the keypad: the word
-// holds a valid command. The model selects either value (#328 keeps the
-// word itself out of the model; see the README).
-evt take:
-    cmd = io.read_command();
-    handled = handled + 1;
+// `read_command`'s contract is `retval == gv.cmd_val`: the pump reads the
+// word's ghost value, which only the keypad's `publish` writes. So in the
+// model `cmd` is the command the keypad published — not a guess.
+evt take: cmd = io.read_command();
 
 // Act on it: degas the line or start the infusion (a console line here).
-evt act: io.act(cmd);
+// `act`'s contract records the value it hands to the actuator in the ghost
+// field `acted`, so the model checks what the pump *did* against the key
+// the keypad published, not only what it read. `handled` counts actuations.
+evt act:
+    io.act(cmd);
+    handled = handled + 1;
 
 @bind(microkit.init)
 proc Init() {

@@ -118,6 +118,11 @@ fire verify demo/pingpong/
 # the contracts with pancake2viper, then checks the model that assumes them.
 fire verify demo/pingpongpan/
 
+# Worked example — IV pump (demo/ivpump/). Two PDs hand commands over a
+# shared word; key presses are non-deterministic contracts (UPPAAL `select`),
+# and the word has a rely/guarantee model for pancake2viper (`pancake_model`).
+fire verify demo/ivpump/
+
 # Generate a bootable Microkit image (fic's default mode) — each PD's
 # event loop is C generated from its .fi; imports are linked in
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img

@@ -154,6 +154,13 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    (a new CakeML release changes the format), `test_explorer_fixture_is_current`
    fails and names the command that regenerates it.
 
+   Two toolchain quirks worth knowing: UPPAAL 5.0's `verifyta` is an x86_64
+   binary, so on Apple silicon it needs Rosetta (`softwareupdate
+   --install-rosetta --agree-to-license`) — a macOS upgrade can remove it;
+   and pancake2viper encodes Pancake's `||` and `&` as bit-vectors that the
+   Z3 bundled with Viper 4.3.1 rejects (`ubv_to_int`), so write device code
+   with nested `if`s and comparisons instead.
+
 8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.
 
 9. **Rebase and merge** — once approved, rebase-merge the PR into `main` (squash-merge is disabled on this repo — squashing breaks any stacked/descendant branches). Ensure the PR description includes `Closes #<issue>` so the issue is closed automatically.

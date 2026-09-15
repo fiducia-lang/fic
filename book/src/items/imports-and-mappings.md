@@ -73,6 +73,25 @@ the conditional `c ? a : b`. Quantifiers, `acc`, `heap`, implication and
 Viper function calls are rejected with a message naming the construct — a
 contract is never silently ignored.
 
+**Non-deterministic contracts.** A contract that only *bounds* the return
+value — `ensures retval == 1 || retval == 2`, or `ensures 0 <= retval &&
+retval < 4` — is the environment's choice: a key press, a device status.
+Where such a call's value is assigned in an event, the model binds it with a
+UPPAAL `select` on the event's edge (`select sel_0 : int[1,2]`) and passes
+it into the event function, so the model checker explores every admitted
+value. A scattered set (`retval == 1 || retval == 4`) adds a guard narrowing
+the selection. Such a function may not be used in a *guard*: assign its
+value in an event and guard on the variable.
+
+**Shared memory.** A Pancake function that reads or writes a mapped region
+(`!ldw`, `!stw`) needs the region's meaning for the verifier: a
+`/@ shared rw u64 NAME[addr] @/` declaration in the `.pnk` and a Viper file
+with `load_NAME` / `store_NAME` method contracts, passed to pancake2viper
+with `fire.toml`'s `[verify] pancake_model`. The store's `requires` is the
+writer's guarantee; the load's `ensures` is the reader's reliance. Regions
+are not yet part of the UPPAAL model (#328), so the model sees the channel
+handshake around the access, not the value.
+
 **The data layer reaches Pancake** through a generated
 `<project>_types.pnk` of `#define`s, so a contract can refer to a `.fis`
 constant by name. Constants are expanded by the preprocessor before `cake`

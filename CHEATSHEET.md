@@ -99,6 +99,7 @@ mode = "verifyta"               # verifyta (future: spin, prism, …)
 # path = "/path/to/verifyta"    # optional — falls back to $VERIFYTA / PATH
 # args = []                     # optional extra flags
 # pancake2viper = "/path/to/pancake2viper"  # optional — falls back to $PANCAKE2VIPER / PATH
+# pancake_model = "model.vpr"                # Viper load_/store_ contracts for shared regions the .pnk accesses
 ```
 
 For a project that imports Pancake (`.pnk`), `fire verify` runs

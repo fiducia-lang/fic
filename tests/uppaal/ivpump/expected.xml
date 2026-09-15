@@ -18,6 +18,7 @@ chan c_done;
 <declaration>
 int key = 0;
 int issued = 0;
+int issued_seq = 0;
 void read_key(int sel_0) {
     key = sel_0;
 }
@@ -25,6 +26,7 @@ void publish() {
     cmd_val = key; // io.write_command(): ensures gv.cmd_val == k
     // io.write_command(): effects above are its contract's
     issued = (issued) + (1);
+    issued_seq = ((issued_seq) * (3)) + (key);
 }
 </declaration>
 <location id="keypad_Init">
@@ -107,6 +109,7 @@ void publish() {
 <declaration>
 int cmd = 0;
 int handled = 0;
+int acted_seq = 0;
 void take() {
     cmd = cmd_val;
 }
@@ -114,6 +117,7 @@ void act() {
     acted = cmd; // io.act(): ensures gv.acted == c
     // io.act(): effects above are its contract's
     handled = (handled) + (1);
+    acted_seq = ((acted_seq) * (3)) + (cmd);
 }
 </declaration>
 <location id="pump_Init">

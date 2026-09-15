@@ -65,3 +65,13 @@ A[] (pump.L1 imply pump.cmd == keypad.key)
    `act` that ignored its argument would fail Viper; an `act` event that
    changed `cmd` first would fail here. */
 A[] (pump.L2 imply acted == keypad.key)
+
+/* The whole-run prefix, stated directly rather than by induction.
+   `issued_seq` and `acted_seq` are the two command sequences as base-3
+   numerals (digits 1 and 2, most recent last; no digit is 0, so equal
+   numerals are equal sequences). At most one command is in flight (query
+   2), so the pump's sequence is either the keypad's or the keypad's
+   without its last command — the original's `Prefix pump.handled_cmds
+   keypad.issued_cmds`, checked over every run of MAX_CMDS commands. */
+A[] (keypad.issued == pump.handled imply keypad.issued_seq == pump.acted_seq)
+A[] (keypad.issued == pump.handled + 1 imply keypad.issued_seq / 3 == pump.acted_seq)

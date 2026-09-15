@@ -7,6 +7,8 @@ Low Mapping cmd_word(command, 0x2_002_000, "r", false);
 
 cmd: int;       // the command taken: CMD_DEGAS or CMD_INFUSE
 handled: int;   // commands acted on so far
+acted_seq: int; // the commands acted on so far, as a base-3 numeral (see
+                // keypad.fi): the pump's side of the whole-run prefix
 
 // `read_command`'s contract is `retval == gv.cmd_val`: the pump reads the
 // word's ghost value, which only the keypad's `publish` writes. So in the
@@ -20,6 +22,7 @@ evt take: cmd = io.read_command();
 evt act:
     io.act(cmd);
     handled = handled + 1;
+    acted_seq = acted_seq * 3 + cmd;
 
 @bind(microkit.init)
 proc Init() {

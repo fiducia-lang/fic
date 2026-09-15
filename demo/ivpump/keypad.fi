@@ -11,6 +11,11 @@ Low Mapping cmd_word(command, 0x2_002_000, "rw", false);
 
 key: int;      // the key just read: CMD_DEGAS or CMD_INFUSE
 issued: int;   // commands published so far (the model counts them)
+// The commands published so far, as a base-3 numeral: each digit is a
+// command (1 or 2, never 0), most recent last, so equal numerals mean equal
+// sequences. Spec state for the model's whole-run prefix queries; Fiducia
+// has no ghost variables yet, so it exists at runtime too (one word).
+issued_seq: int;
 
 // `next_key`'s contract is `retval == CMD_DEGAS || retval == CMD_INFUSE`:
 // the model does not know which button is pressed, so it tries both — a
@@ -22,6 +27,7 @@ evt read_key: key = io.next_key(issued);
 evt publish:
     io.write_command(key);
     issued = issued + 1;
+    issued_seq = issued_seq * 3 + key;
 
 // Boot: issue the first command.
 @bind(microkit.init)

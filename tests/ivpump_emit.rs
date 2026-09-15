@@ -27,7 +27,7 @@ const DEMO: Demo = Demo {
 };
 
 /// Queries in `demo/ivpump/ivpump.q`.
-const QUERY_COUNT: u32 = 8;
+const QUERY_COUNT: u32 = 10;
 
 // ----- cake-free ---------------------------------------------------------
 
@@ -151,6 +151,10 @@ fn xta_snapshot_from_fixture() {
         generated.contains("void take() {\n    cmd = cmd_val;\n}"),
         "{generated}"
     );
+    // The two command sequences as base-3 numerals, for the whole-run
+    // prefix queries — plain Fiducia arithmetic.
+    assert!(generated.contains("issued_seq = "), "{generated}");
+    assert!(generated.contains("acted_seq = "), "{generated}");
     // The budget guard rides on the same edge as the select.
     assert!(
         generated.contains("(issued) &lt; (MAX_CMDS)"),

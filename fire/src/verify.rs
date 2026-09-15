@@ -31,6 +31,9 @@ pub struct Tools<'a> {
     pub cake: Option<&'a str>,
     /// `pancake2viper` binary; falls back to `$PANCAKE2VIPER`, then PATH.
     pub pancake2viper: Option<&'a str>,
+    /// Viper shared-memory model handed to `pancake2viper -m`, relative to
+    /// the project source directory.
+    pub pancake_model: Option<&'a str>,
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────
@@ -48,7 +51,20 @@ pub fn run_verify(src: &Path, xml_out: &Path, q_path: &Path, tools: Tools<'_>) -
     // The contracts the model assumes must hold of the Pancake code.
     let pancake = pancake_programs(xml_out)?;
     if !pancake.is_empty() {
-        verify_pancake(&pancake, tools.pancake2viper)?;
+        let model = match tools.pancake_model {
+            Some(m) => {
+                let path = src.join(m);
+                if !path.is_file() {
+                    bail!(
+                        "[verify] pancake_model = {m:?} not found at {}",
+                        path.display()
+                    );
+                }
+                Some(path)
+            }
+            None => None,
+        };
+        verify_pancake(&pancake, tools.pancake2viper, model.as_deref())?;
     }
 
     let q_content = std::fs::read_to_string(q_path)
@@ -170,16 +186,31 @@ fn pd_of(program: &Path) -> String {
 
 /// Run `pancake2viper verify` on each Pancake program and print one row per
 /// PD. Fails if any program does not meet its contracts.
-fn verify_pancake(programs: &[PathBuf], tool_path: Option<&str>) -> Result<()> {
+fn verify_pancake(
+    programs: &[PathBuf],
+    tool_path: Option<&str>,
+    model: Option<&Path>,
+) -> Result<()> {
     let tool = find_pancake2viper(tool_path)?;
-    eprintln!("  ✓ Running pancake2viper: {}", tool.display());
+    match model {
+        Some(m) => eprintln!(
+            "  ✓ Running pancake2viper: {} (shared-memory model {})",
+            tool.display(),
+            m.display()
+        ),
+        None => eprintln!("  ✓ Running pancake2viper: {}", tool.display()),
+    }
 
     let mut failures = Vec::new();
     eprintln!();
     for program in programs {
         let pd = pd_of(program);
-        let output = Command::new(&tool)
-            .arg("verify")
+        let mut cmd = Command::new(&tool);
+        cmd.arg("verify");
+        if let Some(m) = model {
+            cmd.arg("-m").arg(m);
+        }
+        let output = cmd
             .arg(program)
             .output()
             .with_context(|| format!("failed to run {}", tool.display()))?;

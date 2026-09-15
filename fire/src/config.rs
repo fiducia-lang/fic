@@ -98,4 +98,10 @@ pub struct VerifySection {
     /// Optional — falls back to `$PANCAKE2VIPER`, then PATH. Required (not
     /// skipped) whenever the project imports Pancake.
     pub pancake2viper: Option<String>,
+    /// A Viper shared-memory model (`-m`) for `pancake2viper`, relative to
+    /// `project.src`: the `load_<region>` / `store_<region>` contracts that
+    /// give meaning to the Pancake code's `!ldw` / `!stw` on mapped regions
+    /// (declared in the `.pnk` with `/@ shared … @/`). Without it the
+    /// transpiler rejects any shared-memory access.
+    pub pancake_model: Option<String>,
 }

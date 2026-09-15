@@ -249,17 +249,19 @@ fn main() -> Result<()> {
             };
 
             eprintln!("fire: verifying {}", cfg.project.name);
-            let (verifyta_path, extra_args, pancake2viper) = match cfg.verify.as_ref() {
-                Some(v) if v.mode != "verifyta" => {
-                    bail!("unknown verify.mode \"{}\" (expected: verifyta)", v.mode)
-                }
-                Some(v) => (
-                    v.path.as_deref(),
-                    v.args.as_slice(),
-                    v.pancake2viper.as_deref(),
-                ),
-                None => (None, [].as_slice(), None),
-            };
+            let (verifyta_path, extra_args, pancake2viper, pancake_model) =
+                match cfg.verify.as_ref() {
+                    Some(v) if v.mode != "verifyta" => {
+                        bail!("unknown verify.mode \"{}\" (expected: verifyta)", v.mode)
+                    }
+                    Some(v) => (
+                        v.path.as_deref(),
+                        v.args.as_slice(),
+                        v.pancake2viper.as_deref(),
+                        v.pancake_model.as_deref(),
+                    ),
+                    None => (None, [].as_slice(), None, None),
+                };
             verify::run_verify(
                 &src,
                 &xml_out,
@@ -269,6 +271,7 @@ fn main() -> Result<()> {
                     verifyta_args: extra_args,
                     cake: cfg.run.target.cake.as_deref(),
                     pancake2viper,
+                    pancake_model,
                 },
             )?;
         }

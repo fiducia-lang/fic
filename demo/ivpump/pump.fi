@@ -1,0 +1,29 @@
+// The pump controller. On `ready` it takes the command from the shared
+// word, acts on it, and signals `done` so the keypad may publish the next.
+import "ivpump.pnk" as io;
+
+// Read-only view of the command word.
+Low Mapping cmd_word(command, 0x2_002_000, "r", false);
+
+cmd: int;       // the command taken: CMD_DEGAS or CMD_INFUSE
+handled: int;   // commands handled so far
+
+// `read_command`'s contract is the pump's reliance on the keypad: the word
+// holds a valid command. The model selects either value (#328 keeps the
+// word itself out of the model; see the README).
+evt take:
+    cmd = io.read_command();
+    handled = handled + 1;
+
+// Act on it: degas the line or start the infusion (a console line here).
+evt act: io.act(cmd);
+
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    ready?x -> take -> act -> done!0 -> Notified();
+}

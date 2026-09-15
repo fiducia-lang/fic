@@ -1,0 +1,26 @@
+// Shared-memory model for pancake2viper (fire.toml: [verify] pancake_model).
+//
+// The Pancake code declares `/@ shared rw u64 COMMAND[COMMAND_ADDR] @/`; the
+// transpiler turns every `!stw`/`!ldw` on that address into a call to the
+// method below, checking its precondition and assuming its postcondition.
+// That makes the two methods a rely/guarantee pair across the two PDs:
+//
+//   store_COMMAND  — the keypad's GUARANTEE: it never publishes anything but
+//                    a valid command. Viper proves write_command meets it.
+//   load_COMMAND   — the pump's RELIANCE: what it reads is a valid command.
+//                    Viper assumes it when proving read_command's contract.
+//
+// Linking the two — that the pump only ever reads what the keypad stored —
+// is the system-level argument. In the original it is the Agda proof; here
+// the channel handshake in the UPPAAL model carries it (see README.md, and
+// #328 for modelling the word itself).
+
+method load_COMMAND(heap: IArray, gv: Ref, addr: Int) returns (retval: Int)
+  requires addr == 33562624
+  ensures bounded64(retval)
+  ensures retval == 1 || retval == 2
+
+method store_COMMAND(heap: IArray, gv: Ref, addr: Int, value: Int)
+  requires addr == 33562624
+  requires bounded64(value)
+  requires value == 1 || value == 2

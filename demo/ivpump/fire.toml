@@ -1,0 +1,37 @@
+# Fiducia project manifest for the IV-pump demo.
+# Build:         fire build demo/ivpump/
+# Build and run: fire run demo/ivpump/
+# Verify:        fire verify demo/ivpump/
+
+[project]
+name = "ivpump"
+src = "."
+
+[run]
+mode = "qemu"
+args = [
+    "-machine", "virt,virtualization=on",
+    "-cpu",     "cortex-a53",
+    "-serial",  "mon:stdio",
+    "-device",  "loader,file={img},addr=0x70000000,cpu-num=0",
+    "-m",       "size=2G",
+    "-nographic",
+]
+
+[run.target]
+board   = "qemu_virt_aarch64"
+profile = "debug"
+# sdk  = "/path/to/microkit-sdk"           # optional — falls back to $MICROKIT_SDK
+# gcc  = "/path/to/aarch64-none-elf-gcc"   # optional — falls back to $GCC
+# ld   = "/path/to/aarch64-none-elf-ld"    # optional — falls back to $LD
+# cake = "/path/to/cake"                   # optional — falls back to $CAKE_ML, then PATH
+# ready/done form a 2-cycle in the channel graph; WF2 rejects it. The run is
+# bounded (MAX_CMDS) and the .q file is the deadlock authority.
+allow_wf2_cycles = true
+
+[verify]
+mode = "verifyta"
+# The load_/store_ contracts for the shared command word (see ivpump.vpr).
+pancake_model = "ivpump.vpr"
+# path          = "/path/to/verifyta"      # optional — falls back to $VERIFYTA / PATH
+# pancake2viper = "/path/to/pancake2viper" # optional — falls back to $PANCAKE2VIPER / PATH

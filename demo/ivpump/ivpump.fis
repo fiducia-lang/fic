@@ -1,0 +1,34 @@
+// IV pump, Fiducia edition — after micro-pan's `example/ivpump`.
+//
+// A keypad publishes commands to a pump controller: 1 degasses the line,
+// 2 starts the infusion. The safety story is the original's: the pump must
+// handle commands in the order the keypad issued them, never inventing,
+// skipping or reordering one — treating "degas, then infuse" as "infuse"
+// would start the pump with air in the line.
+//
+// The original synchronises by spin-waiting on a shared `control` word and
+// proves the order by hand in Agda. Here the *channels* are the
+// synchronisation and the shared word carries only the payload, so the
+// handshake is something `fic --emit=xta` models and `verifyta` checks.
+
+// Data layer, shared with Pancake through the generated ivpump_types.pnk.
+const CMD_DEGAS: int = 1;
+const CMD_INFUSE: int = 2;
+// Commands per run: bounds the model. Completion is the intended end.
+const MAX_CMDS: int = 4;
+// Where both PDs map the command word (see the Mappings). Pancake has no hex
+// literals, so the header carries this as 33562624.
+const COMMAND_ADDR: int = 0x2002000;
+
+// One word: the command in flight. Written by keypad, read by pump.
+Low MemoryRegion command(0x1000, 0x1000);
+
+ProtectionDomain keypad(100);
+ProtectionDomain pump(101);
+
+// `ready`: a command is in the word. `done`: it has been consumed, the word
+// may be overwritten. Together they replace the original's `control` flag.
+Chan ready = keypad --> pump;
+Chan done  = pump --> keypad;
+
+System = keypad ||| pump;

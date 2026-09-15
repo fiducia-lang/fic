@@ -1,0 +1,39 @@
+// The keypad driver. Reads a key (simulated by `next_key`), publishes it as
+// a command into the shared word, and signals `ready`. It publishes the
+// next command only after the pump signals `done` — the ownership handshake
+// that keeps one command in flight and lets UPPAAL prove the order.
+import "ivpump.pnk" as io;
+
+// The command word, pinned at COMMAND_ADDR so the Pancake side can address
+// it (the same constant flows into ivpump_types.pnk). Uncached: it is
+// shared across protection domains.
+Low Mapping cmd_word(command, 0x2_002_000, "rw", false);
+
+key: int;      // the key just read: CMD_DEGAS or CMD_INFUSE
+issued: int;   // commands published so far (the model counts them)
+
+// `next_key`'s contract is `retval == CMD_DEGAS || retval == CMD_INFUSE`:
+// the model does not know which button is pressed, so it tries both — a
+// UPPAAL `select` on this event's edge.
+evt read_key: key = io.next_key(issued);
+
+// `write_command`'s contract requires a valid command; the store is the
+// keypad's guarantee to the pump (ivpump.vpr).
+evt publish:
+    io.write_command(key);
+    issued = issued + 1;
+
+// Boot: issue the first command.
+@bind(microkit.init)
+proc Init() {
+    read_key -> publish -> ready!0 -> Skip;
+}
+
+// Each `done`: the word is free again — issue the next command, until the
+// run's budget is spent.
+@bind(microkit.notified)
+proc Notified() {
+    done?x -> Skip;
+    [issued < MAX_CMDS] read_key -> publish -> ready!0 -> Notified()
+ default Skip;
+}

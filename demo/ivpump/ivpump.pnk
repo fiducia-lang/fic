@@ -1,0 +1,62 @@
+/* IV-pump device code in Pancake, with Viper contracts.
+ *
+ * Compiled by `cake --pancake` and linked into both PDs; the generated C
+ * calls these `export fun`s. The contracts are proved by `pancake2viper`
+ * against the code and reused by `fic --emit=xta` as the UPPAAL model's view
+ * of each call. Constants come from the .fis data layer through the
+ * generated header, so there is one copy of each.
+ */
+#include "ivpump_types.pnk"
+
+/* The command word: one 64-bit slot at COMMAND_ADDR, mapped into both PDs.
+ * Its meaning for the verifier is ivpump.vpr (fire.toml: pancake_model):
+ * a store must carry a valid command — the keypad's GUARANTEE — and a load
+ * returns a valid command — the pump's RELIANCE on the keypad. */
+/@ shared rw u64 COMMAND[COMMAND_ADDR] @/
+
+/* Console output for the pump's actions; pingpong_ffi.c-style message id. */
+/@ method ffiact(c: Int, cl: Int, a: Int, al: Int) @/
+
+/* The simulated keypad. The implementation alternates the two buttons; the
+ * contract deliberately says only what a keypad could do — either button —
+ * so the model explores every order of presses. (Written with nested `if`s
+ * rather than `||` or `&`: pancake2viper encodes those as bit-vectors, and
+ * the Z3 shipped with Viper 4.3.1 lacks `ubv_to_int`.) */
+export fun 1 next_key(1 issued) {
+    /@ requires 0 <= issued @/
+    /@ ensures retval == CMD_DEGAS || retval == CMD_INFUSE @/
+    var 1 k = CMD_INFUSE;
+    if (issued == 0) {
+        k = CMD_DEGAS;
+    } else {
+        if (issued == 2) {
+            k = CMD_DEGAS;
+        }
+    }
+    return k;
+}
+
+/* Publish a command into the shared word — the keypad's half of the
+ * handshake. Viper checks the store against ivpump.vpr's guarantee. */
+export fun 1 write_command(1 k) {
+    /@ requires k == CMD_DEGAS || k == CMD_INFUSE @/
+    !stw COMMAND_ADDR, k;
+    return 0;
+}
+
+/* Take the command from the shared word — the pump's half. The value is
+ * whatever the keypad stored; ivpump.vpr lets the verifier assume it is a
+ * valid command, and the model selects either one. */
+export fun 1 read_command() {
+    /@ ensures retval == CMD_DEGAS || retval == CMD_INFUSE @/
+    var 1 c = 0;
+    !ldw c, COMMAND_ADDR;
+    return c;
+}
+
+/* Act on a command: the FFI shim prints what the pump would do. */
+export fun 1 act(1 c) {
+    /@ requires c == CMD_DEGAS || c == CMD_INFUSE @/
+    @act(0, 0, 0, c);
+    return 0;
+}

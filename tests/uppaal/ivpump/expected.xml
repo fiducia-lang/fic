@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
+<nta>
+<declaration>
+const int CMD_DEGAS = 1;
+const int CMD_INFUSE = 2;
+const int MAX_CMDS = 4;
+const int COMMAND_ADDR = 33562624;
+chan ready_c;
+chan c_ready;
+chan done_c;
+chan c_done;
+</declaration>
+<template>
+<name>Keypad</name>
+<declaration>
+int key = 0;
+int issued = 0;
+void read_key(int sel_0) {
+    key = sel_0;
+}
+void publish() {
+    // io.write_command(): Pancake call, no model state
+    //   requires k == 1 || k == 2
+    issued = (issued) + (1);
+}
+</declaration>
+<location id="keypad_Init">
+  <name>Init</name>
+</location>
+<location id="keypad_Notified">
+  <name>Notified</name>
+</location>
+<location id="keypad_step_0">
+  <name>L0</name>
+</location>
+<location id="keypad_step_1">
+  <name>L1</name>
+</location>
+<location id="keypad_step_2">
+  <name>L2</name>
+</location>
+<location id="keypad_step_3">
+  <name>L3</name>
+</location>
+<location id="keypad_step_4">
+  <name>L4</name>
+</location>
+<location id="keypad_step_5">
+  <name>L5</name>
+</location>
+<location id="keypad_step_6">
+  <name>L6</name>
+</location>
+<init ref="keypad_Init"/>
+<transition>
+  <source ref="keypad_Init"/><target ref="keypad_step_0"/>
+  <label kind="select">sel_0 : int[1,2]</label>
+  <label kind="assignment">read_key(sel_0)</label>
+</transition>
+<transition>
+  <source ref="keypad_step_0"/><target ref="keypad_step_1"/>
+  <label kind="assignment">publish()</label>
+</transition>
+<transition>
+  <source ref="keypad_step_1"/><target ref="keypad_step_2"/>
+  <label kind="synchronisation">ready_c!</label>
+</transition>
+<transition>
+  <source ref="keypad_step_2"/><target ref="keypad_Notified"/>
+</transition>
+<transition>
+  <source ref="keypad_Notified"/><target ref="keypad_step_3"/>
+  <label kind="synchronisation">c_done?</label>
+</transition>
+<transition>
+  <source ref="keypad_step_3"/><target ref="keypad_step_4"/>
+  <label kind="select">sel_0 : int[1,2]</label>
+  <label kind="guard">(issued) &lt; (MAX_CMDS)</label>
+  <label kind="assignment">read_key(sel_0)</label>
+</transition>
+<transition>
+  <source ref="keypad_step_4"/><target ref="keypad_step_5"/>
+  <label kind="assignment">publish()</label>
+</transition>
+<transition>
+  <source ref="keypad_step_5"/><target ref="keypad_step_6"/>
+  <label kind="synchronisation">ready_c!</label>
+</transition>
+<transition>
+  <source ref="keypad_step_6"/><target ref="keypad_Notified"/>
+</transition>
+</template>
+<template>
+<name>Pump</name>
+<declaration>
+int cmd = 0;
+int handled = 0;
+void take(int sel_0) {
+    cmd = sel_0;
+    handled = (handled) + (1);
+}
+void act() {
+    // io.act(): Pancake call, no model state
+    //   requires c == 1 || c == 2
+}
+</declaration>
+<location id="pump_Init">
+  <name>Init</name>
+</location>
+<location id="pump_Notified">
+  <name>Notified</name>
+</location>
+<location id="pump_step_0">
+  <name>L0</name>
+</location>
+<location id="pump_step_1">
+  <name>L1</name>
+</location>
+<location id="pump_step_2">
+  <name>L2</name>
+</location>
+<location id="pump_step_3">
+  <name>L3</name>
+</location>
+<init ref="pump_Init"/>
+<transition>
+  <source ref="pump_Init"/><target ref="pump_Notified"/>
+</transition>
+<transition>
+  <source ref="pump_Notified"/><target ref="pump_step_0"/>
+  <label kind="synchronisation">c_ready?</label>
+</transition>
+<transition>
+  <source ref="pump_step_0"/><target ref="pump_step_1"/>
+  <label kind="select">sel_0 : int[1,2]</label>
+  <label kind="assignment">take(sel_0)</label>
+</transition>
+<transition>
+  <source ref="pump_step_1"/><target ref="pump_step_2"/>
+  <label kind="assignment">act()</label>
+</transition>
+<transition>
+  <source ref="pump_step_2"/><target ref="pump_step_3"/>
+  <label kind="synchronisation">done_c!</label>
+</transition>
+<transition>
+  <source ref="pump_step_3"/><target ref="pump_Notified"/>
+</transition>
+</template>
+<template>
+<name>ChannelAutogen</name>
+<declaration>
+bool ready_c_rx;
+bool done_c_rx;
+</declaration>
+<location id="InitChannel">
+  <name>Init</name>
+</location>
+<init ref="InitChannel"/>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="synchronisation">ready_c?</label>
+  <label kind="assignment">ready_c_rx := 1</label>
+</transition>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="guard">ready_c_rx</label>
+  <label kind="synchronisation">c_ready!</label>
+  <label kind="assignment">ready_c_rx := 0</label>
+</transition>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="synchronisation">done_c?</label>
+  <label kind="assignment">done_c_rx := 1</label>
+</transition>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="guard">done_c_rx</label>
+  <label kind="synchronisation">c_done!</label>
+  <label kind="assignment">done_c_rx := 0</label>
+</transition>
+</template>
+<system>
+keypad = Keypad();
+pump = Pump();
+system keypad, pump, ChannelAutogen;
+</system>
+</nta>

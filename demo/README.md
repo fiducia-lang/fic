@@ -8,7 +8,7 @@ README with the full walkthrough.
 | `datadiode/` (this README) | information-flow types | one-way data flow proven by Fiducia's type-checker |
 | [`pingpong/`](pingpong/) | process algebra → UPPAAL verification | two PDs bounce a bounded notification; `fic --emit=xta` produces a model that `verifyta` deadlock-checks against a hand-written `pingpong.q`, proving deadlock-freedom until the rally completes |
 | [`pingpongpan/`](pingpongpan/) | Pancake device code + Viper contracts | the same rally with `tally`/`keep_playing` in Pancake; their `ensures` clauses *are* the model's update and guard, proved by `pancake2viper` and assumed by `verifyta` |
-| [`ivpump/`](ivpump/) | non-deterministic contracts + shared memory | micro-pan's IV-pump handshake ported to channels: key presses become UPPAAL `select`s, the shared command word gets a rely/guarantee model for pancake2viper, and the ordering the original proves by hand in Agda is six `verifyta` queries |
+| [`ivpump/`](ivpump/) | non-deterministic contracts + shared memory | micro-pan's IV-pump handshake ported to channels: key presses become UPPAAL `select`s, the shared command word gets a rely/guarantee model for pancake2viper, and the ordering the original proves by hand in Agda — down to the value of each command, carried through the model by a ghost field — is seven `verifyta` queries |
 | `echo-server/` | hand-written UPPAAL reference | the seed sDDF translation that `--emit=xta` mechanises; kept for comparison |
 
 The remainder of this file walks through the data diode demo.

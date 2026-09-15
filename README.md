@@ -120,7 +120,9 @@ fire verify demo/pingpongpan/
 
 # Worked example — IV pump (demo/ivpump/). Two PDs hand commands over a
 # shared word; key presses are non-deterministic contracts (UPPAAL `select`),
-# and the word has a rely/guarantee model for pancake2viper (`pancake_model`).
+# the word has a rely/guarantee model for pancake2viper (`pancake_model`), and
+# its ghost value (`gv.cmd_val`) is a model global, so the pump provably
+# handles exactly the commands the keypad issued, in order.
 fire verify demo/ivpump/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's

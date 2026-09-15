@@ -108,6 +108,13 @@ substitutes each Pancake function's `ensures` clause for a call to it, so the
 model's verdict holds only if those contracts were proved. A missing
 `pancake2viper` is an error, not a skip. See [`demo/pingpongpan/`](demo/pingpongpan/).
 
+Contract shapes the model understands: `ensures retval == E` (deterministic
+summary, usable in guards), `ensures retval == a || retval == b` or
+`lo <= retval && retval <= hi` (a UPPAAL `select` over the admitted values),
+and ghost fields of the shared-memory model — `ensures gv.f == E` becomes the
+update `f = E` of a model global, `ensures retval == gv.f` reads it. See
+[`demo/ivpump/`](demo/ivpump/).
+
 ### Environment variables
 
 All toolchain paths in `fire.toml` (`[run.target] sdk/gcc/ld`,

@@ -88,9 +88,19 @@ value in an event and guard on the variable.
 `/@ shared rw u64 NAME[addr] @/` declaration in the `.pnk` and a Viper file
 with `load_NAME` / `store_NAME` method contracts, passed to pancake2viper
 with `fire.toml`'s `[verify] pancake_model`. The store's `requires` is the
-writer's guarantee; the load's `ensures` is the reader's reliance. Regions
-are not yet part of the UPPAAL model (#328), so the model sees the channel
-handshake around the access, not the value.
+writer's guarantee; the load's `ensures` is the reader's reliance.
+
+**Ghost fields carry the value into the model.** Give the cell an abstract
+value in the model file — `field cmd_val: Int`, set by the store and
+returned by the load — and the Pancake contracts can mention it as
+`gv.cmd_val`, declared with `/@ extern field cmd_val: Int @/`. fic mirrors
+every such field as a UPPAAL **global**: `ensures gv.f == E` on a called
+function becomes the update `f = E` in the caller's event function, and
+`ensures retval == gv.f` the deterministic summary `f`. `old(gv.f)` is the
+value before the call. Permission clauses (`acc(…)`) are recorded and
+otherwise ignored. A function with such an effect may not be used in a
+guard. The mapping itself — addresses, sizes, permissions — is still outside
+the model (#328); its value is not.
 
 **The data layer reaches Pancake** through a generated
 `<project>_types.pnk` of `#define`s, so a contract can refer to a `.fis`

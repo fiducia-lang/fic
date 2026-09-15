@@ -37,7 +37,7 @@ pub mod explore;
 pub mod sexpr;
 pub mod toolchain;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -94,6 +94,17 @@ impl ContractTable {
     /// Number of Pancake functions across all PDs.
     pub fn function_count(&self) -> usize {
         self.pds.values().map(|p| p.functions.len()).sum()
+    }
+
+    /// Every shared-memory ghost field any contract mentions, sorted. The
+    /// model declares one global per field: shared memory is exactly what
+    /// every template can see.
+    pub fn ghost_fields(&self) -> BTreeSet<String> {
+        self.pds
+            .values()
+            .flat_map(|p| p.functions.values())
+            .flat_map(|c| c.ghost_fields().into_iter().map(str::to_string))
+            .collect()
     }
 }
 
@@ -335,6 +346,14 @@ fn check_calls(
                 }
             }
             Usage::Guard => {
+                if let Some(effect) = contract.effects.first() {
+                    bail!(
+                        "{file}: `{alias}.{name}` is used in a guard but writes the shared ghost \
+                         field `{}` ({}); guards must have no effect",
+                        effect.field,
+                        effect.clause
+                    );
+                }
                 if contract.summary.is_none() {
                     if contract.nondet.is_some() {
                         bail!(

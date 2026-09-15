@@ -108,6 +108,14 @@ pub enum Term {
     Param(String),
     /// The function's return value.
     RetVal,
+    /// `gv.<field>`: a ghost field of the shared-memory model — the abstract
+    /// value of a shared cell, which the Viper model's `store_*`/`load_*`
+    /// contracts keep in step with the real word. The model mirrors each
+    /// ghost field as a UPPAAL global of the same name, so an
+    /// `ensures gv.f == E` is an update and an `ensures retval == gv.f` a
+    /// read. `old(gv.f)` is the value before the call — the current one, in
+    /// an update.
+    Ghost(String),
     /// `old(t)`: the value at entry. Parameters are immutable from the
     /// caller's point of view, so `old(p)` renders as `p`.
     Old(Box<Term>),
@@ -151,7 +159,7 @@ impl Term {
     pub fn mentions_retval(&self) -> bool {
         match self {
             Term::RetVal => true,
-            Term::Int(_) | Term::Bool(_) | Term::Param(_) => false,
+            Term::Int(_) | Term::Bool(_) | Term::Param(_) | Term::Ghost(_) => false,
             Term::Old(t) | Term::Unary { operand: t, .. } => t.mentions_retval(),
             Term::Binary { lhs, rhs, .. } => lhs.mentions_retval() || rhs.mentions_retval(),
             Term::Ternary { cond, then, els } => {
@@ -174,7 +182,7 @@ impl Term {
                     out.push(name);
                 }
             }
-            Term::Int(_) | Term::Bool(_) | Term::RetVal => {}
+            Term::Int(_) | Term::Bool(_) | Term::RetVal | Term::Ghost(_) => {}
             Term::Old(t) | Term::Unary { operand: t, .. } => t.collect_identifiers(out),
             Term::Binary { lhs, rhs, .. } => {
                 lhs.collect_identifiers(out);
@@ -201,6 +209,7 @@ impl Term {
                 .cloned()
                 .unwrap_or_else(|| name.clone()),
             Term::RetVal => "retval".to_string(),
+            Term::Ghost(field) => field.clone(),
             Term::Old(t) => t.to_uppaal(args),
             Term::Unary { op, operand } => {
                 let sym = match op {
@@ -293,6 +302,7 @@ fn atom(input: &mut Input<'_>) -> PResult<Term> {
             delimited(('(', ws), term, (ws, ')')),
             integer,
             delimited(("old", ws, '(', ws), term, (ws, ')')).map(|t| Term::Old(Box::new(t))),
+            preceded(("gv", ws, '.', ws), identifier).map(|f: &str| Term::Ghost(f.to_string())),
             identifier.map(|name: &str| match name {
                 "true" => Term::Bool(true),
                 "false" => Term::Bool(false),
@@ -489,6 +499,73 @@ pub struct FnContract {
     /// `select`). `None` when `retval` is unconstrained or the constraint is
     /// outside the recognised shapes.
     pub nondet: Option<Nondet>,
+    /// Updates to shared-memory ghost fields, one per `ensures gv.f == E`
+    /// clause (`E` free of `retval`), in clause order with the clause text:
+    /// the call's effect on the shared state the model mirrors as globals.
+    pub effects: Vec<GhostEffect>,
+}
+
+/// One `ensures gv.<field> == E` clause: after the call the ghost field
+/// holds `E`, evaluated over the call's arguments and the pre-call ghost
+/// state.
+#[derive(Debug, Clone)]
+pub struct GhostEffect {
+    /// The ghost field written.
+    pub field: String,
+    /// Its new value.
+    pub value: Term,
+    /// The clause as written, for traceability.
+    pub clause: String,
+}
+
+/// `true` for a clause that is only a permission (`acc(…)`): it says
+/// nothing about values, so fic records it and moves on. A permission
+/// conjoined with anything else is still rejected by [`parse_term`].
+fn is_permission_clause(text: &str) -> bool {
+    let t = text.trim();
+    let Some(rest) = t.strip_prefix("acc(") else {
+        return false;
+    };
+    let mut depth = 1usize;
+    for (i, c) in rest.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return rest[i + 1..].trim().is_empty();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// `gv.f == E` or `E == gv.f` with `E` free of `retval` → the effect on
+/// `f`; frames (`gv.f == old(gv.f)`, `gv.f == gv.f`) are dropped.
+fn ghost_effect(clause: &Term) -> Option<(&str, &Term)> {
+    let Term::Binary {
+        op: BinOp::Eq,
+        lhs,
+        rhs,
+    } = clause
+    else {
+        return None;
+    };
+    let (field, value) = match (lhs.as_ref(), rhs.as_ref()) {
+        (Term::Ghost(f), v) if !v.mentions_retval() => (f.as_str(), v),
+        (v, Term::Ghost(f)) if !v.mentions_retval() && !matches!(v, Term::Ghost(_)) => {
+            (f.as_str(), v)
+        }
+        _ => return None,
+    };
+    let is_frame = match value {
+        Term::Ghost(g) => g == field,
+        Term::Old(inner) => matches!(inner.as_ref(), Term::Ghost(g) if g == field),
+        _ => false,
+    };
+    (!is_frame).then_some((field, value))
 }
 
 /// A non-deterministic summary of a return value: the values a function's
@@ -660,6 +737,10 @@ impl FnContract {
         let mut clause_texts = Vec::new();
 
         for text in &func.requires {
+            if is_permission_clause(text) {
+                clause_texts.push(format!("requires {}", text.trim()));
+                continue;
+            }
             let t = parse_term(text).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
             if t.mentions_retval() {
                 bail!(
@@ -672,10 +753,30 @@ impl FnContract {
             clause_texts.push(format!("requires {}", text.trim()));
             requires.push(t);
         }
+        let mut effects: Vec<GhostEffect> = Vec::new();
         for text in &func.ensures {
+            if is_permission_clause(text) {
+                clause_texts.push(format!("ensures {}", text.trim()));
+                continue;
+            }
             let t = parse_term(text).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
             check_identifiers(&func.name, text, &t, &func.params)?;
-            clause_texts.push(format!("ensures {}", text.trim()));
+            let clause = format!("ensures {}", text.trim());
+            if let Some((field, value)) = ghost_effect(&t) {
+                if effects.iter().any(|e| e.field == field) {
+                    bail!(
+                        "function `{}`: two `ensures gv.{field} == …` clauses; fic needs one \
+                         value per ghost field",
+                        func.name
+                    );
+                }
+                effects.push(GhostEffect {
+                    field: field.to_string(),
+                    value: value.clone(),
+                    clause: clause.clone(),
+                });
+            }
+            clause_texts.push(clause);
             ensures.push(t);
         }
 
@@ -717,7 +818,37 @@ impl FnContract {
             clause_texts,
             summary,
             nondet,
+            effects,
         })
+    }
+
+    /// Every ghost field the contract mentions, in first-occurrence order.
+    pub fn ghost_fields(&self) -> Vec<&str> {
+        fn walk<'a>(t: &'a Term, out: &mut Vec<&'a str>) {
+            match t {
+                Term::Ghost(f) => {
+                    if !out.contains(&f.as_str()) {
+                        out.push(f);
+                    }
+                }
+                Term::Int(_) | Term::Bool(_) | Term::Param(_) | Term::RetVal => {}
+                Term::Old(t) | Term::Unary { operand: t, .. } => walk(t, out),
+                Term::Binary { lhs, rhs, .. } => {
+                    walk(lhs, out);
+                    walk(rhs, out);
+                }
+                Term::Ternary { cond, then, els } => {
+                    walk(cond, out);
+                    walk(then, out);
+                    walk(els, out);
+                }
+            }
+        }
+        let mut out: Vec<&str> = Vec::new();
+        for t in self.requires.iter().chain(self.ensures.iter()) {
+            walk(t, &mut out);
+        }
+        out
     }
 
     /// Bind call-site argument texts to parameters, checking arity.
@@ -917,6 +1048,56 @@ mod tests {
         assert_eq!(set.bounds(), (1, 3));
         assert_eq!(set.select_guard("s").as_deref(), Some("(s == 1 || s == 3)"));
         assert_eq!(Nondet::Range { lo: 1, hi: 2 }.select_guard("s"), None);
+    }
+
+    #[test]
+    fn ghost_fields_give_effects_and_deterministic_reads() {
+        // The shape Silicon proves against a shared-memory model (ivpump.vpr).
+        let w = FnContract::from_function(&func(
+            "write_command",
+            &["k"],
+            &["acc(gv.cmd_val)", "k == 1 || k == 2"],
+            &["acc(gv.cmd_val)", "gv.cmd_val == k"],
+        ))
+        .unwrap();
+        assert!(w.summary.is_none() && w.nondet.is_none());
+        assert_eq!(w.effects.len(), 1);
+        assert_eq!(w.effects[0].field, "cmd_val");
+        let args = w.bind(&["key".to_string()]).unwrap();
+        assert_eq!(w.effects[0].value.to_uppaal(&args), "key");
+        assert_eq!(w.effects[0].clause, "ensures gv.cmd_val == k");
+        // Permission clauses are kept for traceability, not parsed.
+        assert_eq!(w.clause_texts[0], "requires acc(gv.cmd_val)");
+        assert_eq!(w.ghost_fields(), vec!["cmd_val"]);
+
+        let r = FnContract::from_function(&func(
+            "read_command",
+            &[],
+            &["acc(gv.cmd_val, 1/2)"],
+            &["acc(gv.cmd_val, 1/2)", "retval == gv.cmd_val"],
+        ))
+        .unwrap();
+        assert_eq!(r.summary.as_ref().unwrap().to_uppaal(&no_args()), "cmd_val");
+        assert!(r.effects.is_empty());
+
+        // A counter: the new value over the old.
+        let c =
+            FnContract::from_function(&func("bump", &[], &[], &["gv.n == old(gv.n) + 1"])).unwrap();
+        assert_eq!(c.effects[0].value.to_uppaal(&no_args()), "(n) + (1)");
+        // Frames are not effects.
+        let f = FnContract::from_function(&func("f", &[], &[], &["gv.n == old(gv.n)"])).unwrap();
+        assert!(f.effects.is_empty());
+        // Two values for one field are rejected; a permission conjoined with
+        // a value is still outside the subset.
+        let err = FnContract::from_function(&func("f", &[], &[], &["gv.n == 1", "gv.n == 2"]))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("two `ensures gv.n == …`"), "{err}");
+        assert!(
+            FnContract::from_function(&func("f", &["x"], &["acc(gv.n) && x > 0"], &[])).is_err()
+        );
+        // `gv` alone is an ordinary identifier.
+        assert!(parse_term("gv + 1").is_ok());
     }
 
     #[test]

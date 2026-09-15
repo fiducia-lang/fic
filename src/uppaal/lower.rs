@@ -20,6 +20,7 @@
 //!   (`p --> q`) range over interleavings, not over time divergence
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use anyhow::Result;
 
@@ -65,6 +66,12 @@ pub fn lower(fiducia: &Fiducia, contracts: &ContractTable) -> Result<Nta> {
                 None => {}
             }
         }
+    }
+    // Shared-memory ghost fields (`gv.<field>` in Pancake contracts) are
+    // globals: the one thing every template can see, like the word itself.
+    for field in contracts.ghost_fields() {
+        nta.global_declarations
+            .push(format!("int {field} = 0; // shared-memory ghost field"));
     }
 
     // Pass 1: channels → global declarations.
@@ -665,6 +672,27 @@ enum Cx {
     Int,
 }
 
+/// What translating one event body accumulates besides its statements: the
+/// `select` variables its edge must bind, and the ghost-field updates the
+/// calls in the statement being translated perform (emitted before it).
+#[derive(Default)]
+struct EventCx {
+    selects: Vec<SelectVar>,
+    effects: Vec<String>,
+}
+
+impl EventCx {
+    /// The pending effect lines, one per line at statement indentation.
+    fn take_effects(&mut self) -> String {
+        let mut out = String::new();
+        for line in self.effects.drain(..) {
+            out.push_str(&line);
+            out.push_str("\n    ");
+        }
+        out
+    }
+}
+
 /// One UPPAAL `select` variable: the value of a non-deterministic Pancake
 /// call inside an event, chosen by the environment on the event's edge and
 /// passed into the event function as a parameter.
@@ -701,22 +729,29 @@ impl Summaries<'_> {
     /// body uses; the edge firing the event binds them (see
     /// `TemplateBuilder::walk`).
     fn event_function(&self, ev: &EvtDecl) -> (String, Vec<SelectVar>) {
-        let mut selects = Vec::new();
+        let mut ecx = EventCx::default();
         let mut body = String::new();
         for stmt in &ev.body {
             body.push_str("    ");
-            body.push_str(&self.stmt(stmt, &mut selects));
+            body.push_str(&self.stmt(stmt, &mut ecx));
             body.push('\n');
         }
-        let params = selects
+        let params = ecx
+            .selects
             .iter()
             .map(|v| format!("int {}", v.name))
             .collect::<Vec<_>>()
             .join(", ");
-        (format!("void {}({params}) {{\n{body}}}", ev.name), selects)
+        (
+            format!("void {}({params}) {{\n{body}}}", ev.name),
+            ecx.selects,
+        )
     }
 
-    fn stmt(&self, s: &Statement, selects: &mut Vec<SelectVar>) -> String {
+    /// One statement. Ghost-field updates performed by the calls it
+    /// contains come first, so `x = io.f(a)` where `f` also writes `gv.g`
+    /// becomes `g = …; x = …;`.
+    fn stmt(&self, s: &Statement, ecx: &mut EventCx) -> String {
         match s {
             Statement::Decl(d) => format!(
                 "{} {}{};",
@@ -725,11 +760,23 @@ impl Summaries<'_> {
                 array_suffix(&d.type_name)
             ),
             Statement::Assign(a) => {
-                format!("{} = {};", a.var_name, self.expr(&a.rhs, Cx::Int, selects))
+                let rhs = self.expr(&a.rhs, Cx::Int, ecx);
+                format!("{}{} = {rhs};", ecx.take_effects(), a.var_name)
             }
-            Statement::Call(c) => match self.contracts.contract(self.pd, &c.alias, &c.fn_name) {
-                Some(contract) => {
-                    let mut out = format!(
+            Statement::Call(c) => {
+                let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
+                    return format!("// {}.{}();", c.alias, c.fn_name);
+                };
+                // Bind the arguments so the effects can be rendered; the
+                // return value is discarded.
+                let args: Vec<String> = c.args.iter().map(|a| self.expr(a, Cx::Int, ecx)).collect();
+                if let Ok(bound) = contract.bind(&args) {
+                    Self::push_effects(contract, &bound, c, ecx);
+                }
+                let mut out = ecx.take_effects();
+                if contract.effects.is_empty() {
+                    let _ = write!(
+                        out,
                         "// {}.{}(): Pancake call, no model state",
                         c.alias, c.fn_name
                     );
@@ -737,19 +784,44 @@ impl Summaries<'_> {
                         out.push_str("\n    //   ");
                         out.push_str(clause);
                     }
-                    out
+                } else {
+                    let _ = write!(
+                        out,
+                        "// {}.{}(): effects above are its contract's",
+                        c.alias, c.fn_name
+                    );
                 }
-                None => format!("// {}.{}();", c.alias, c.fn_name),
-            },
+                out
+            }
+        }
+    }
+
+    /// Queue a call's ghost-field updates (`ensures gv.f == E`) as
+    /// assignments over the bound arguments.
+    fn push_effects(
+        contract: &crate::pancake::contract::FnContract,
+        bound: &HashMap<&str, String>,
+        c: &CExpr,
+        ecx: &mut EventCx,
+    ) {
+        for effect in &contract.effects {
+            ecx.effects.push(format!(
+                "{} = {}; // {}.{}(): {}",
+                effect.field,
+                effect.value.to_uppaal(bound),
+                c.alias,
+                c.fn_name,
+                effect.clause
+            ));
         }
     }
 
     /// A process guard: boolean context. Guards cannot bind `select`
-    /// variables (a non-deterministic predicate in a guard is rejected by
-    /// the contract checks), so any that slipped through render as the
-    /// opaque stub.
+    /// variables or carry effects (both are rejected by the contract
+    /// checks), so anything that slipped through renders as the opaque stub
+    /// and any queued effect is dropped.
     fn guard(&self, e: &Expr) -> String {
-        let mut none = Vec::new();
+        let mut none = EventCx::default();
         self.expr(e, Cx::Bool, &mut none)
     }
 
@@ -783,13 +855,13 @@ impl Summaries<'_> {
         }
     }
 
-    fn expr(&self, e: &Expr, cx: Cx, selects: &mut Vec<SelectVar>) -> String {
+    fn expr(&self, e: &Expr, cx: Cx, ecx: &mut EventCx) -> String {
         match &e.kind {
             ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
             ExprKind::Lit(Lit::Int(n)) => n.to_string(),
             ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
             ExprKind::Var(name) => name.clone(),
-            ExprKind::Call(c) => self.call(c, cx, selects),
+            ExprKind::Call(c) => self.call(c, cx, ecx),
             ExprKind::Sizeof(_) => "/* sizeof */ 0".to_string(),
             ExprKind::Unary { op, operand } => {
                 let (sym, inner) = match op {
@@ -797,10 +869,10 @@ impl Summaries<'_> {
                     UnaryOp::Not => ("!", Cx::Bool),
                     UnaryOp::BitNot => ("~", Cx::Int),
                 };
-                format!("{sym}({})", self.expr(operand, inner, selects))
+                format!("{sym}({})", self.expr(operand, inner, ecx))
             }
             ExprKind::Field { expr, field } => {
-                format!("({}).{}", self.expr(expr, Cx::Int, selects), field)
+                format!("({}).{}", self.expr(expr, Cx::Int, ecx), field)
             }
             ExprKind::Binary { op, lhs, rhs } => {
                 let (sym, inner) = match op {
@@ -825,9 +897,9 @@ impl Summaries<'_> {
                 };
                 format!(
                     "({}) {} ({})",
-                    self.expr(lhs, inner, selects),
+                    self.expr(lhs, inner, ecx),
                     sym,
-                    self.expr(rhs, inner, selects)
+                    self.expr(rhs, inner, ecx)
                 )
             }
         }
@@ -843,40 +915,37 @@ impl Summaries<'_> {
     /// A call whose contract only bounds `retval` to a finite set becomes a
     /// fresh `select` variable (in value position — the checks reject it in
     /// a guard): the model lets the environment pick any admitted value.
-    fn call(&self, c: &CExpr, cx: Cx, selects: &mut Vec<SelectVar>) -> String {
+    fn call(&self, c: &CExpr, cx: Cx, ecx: &mut EventCx) -> String {
         let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
             return format!("/* {}.{}() */ 0", c.alias, c.fn_name);
         };
-        let Some(summary) = &contract.summary else {
-            if let (Some(nondet), Cx::Int) = (&contract.nondet, cx) {
-                let name = format!("sel_{}", selects.len());
-                let (lo, hi) = nondet.bounds();
-                let guard = nondet.select_guard(&name);
-                selects.push(SelectVar {
-                    name: name.clone(),
-                    lo,
-                    hi,
-                    guard,
-                });
-                return name;
-            }
-            return format!(
-                "/* {}.{}(): no deterministic contract */ 0",
-                c.alias, c.fn_name
-            );
-        };
-        let args: Vec<String> = c
-            .args
-            .iter()
-            .map(|a| self.expr(a, Cx::Int, selects))
-            .collect();
+        let args: Vec<String> = c.args.iter().map(|a| self.expr(a, Cx::Int, ecx)).collect();
         let Ok(bound) = contract.bind(&args) else {
             return format!("/* {}.{}(): arity mismatch */ 0", c.alias, c.fn_name);
         };
-        match cx {
-            Cx::Bool => summary.to_uppaal_bool(&bound),
-            Cx::Int => summary.to_uppaal(&bound),
+        Self::push_effects(contract, &bound, c, ecx);
+        if let Some(summary) = &contract.summary {
+            return match cx {
+                Cx::Bool => summary.to_uppaal_bool(&bound),
+                Cx::Int => summary.to_uppaal(&bound),
+            };
         }
+        if let (Some(nondet), Cx::Int) = (&contract.nondet, cx) {
+            let name = format!("sel_{}", ecx.selects.len());
+            let (lo, hi) = nondet.bounds();
+            let guard = nondet.select_guard(&name);
+            ecx.selects.push(SelectVar {
+                name: name.clone(),
+                lo,
+                hi,
+                guard,
+            });
+            return name;
+        }
+        format!(
+            "/* {}.{}(): no deterministic contract */ 0",
+            c.alias, c.fn_name
+        )
     }
 }
 
@@ -1138,6 +1207,103 @@ proc Notified() { ball?x -> bump -> Skip; }
     #[test]
     fn upper_camel_empty() {
         assert_eq!(upper_camel(""), "");
+    }
+
+    /// Ghost fields of the shared-memory model become globals; a contract's
+    /// `ensures gv.f == E` is an update in the caller's event function and
+    /// `ensures retval == gv.f` a read — the word's value flows through the
+    /// model even though the word itself is not mapped into it.
+    #[test]
+    fn ghost_fields_are_globals_written_and_read_by_events() {
+        const LISTING: &str = r#"# initial pancake program
+
+(1 func main () (return (Const 0x0)))
+
+(1 func write_command ((k : 1))
+   (seq
+      (annot "@" " requires acc(gv.cmd_val) ")
+      (annot "@" " ensures acc(gv.cmd_val) ")
+      (annot "@" " ensures gv.cmd_val == k ")
+      (shared_mem_store word (Const 0x2002000) (Var local k))
+      (return (Const 0x0))))
+
+(1 func read_command ()
+   (seq
+      (annot "@" " requires acc(gv.cmd_val, 1/2) ")
+      (annot "@" " ensures acc(gv.cmd_val, 1/2) ")
+      (annot "@" " ensures retval == gv.cmd_val ")
+      (dec (1 c := (Const 0x0))
+         (seq
+            (shared_mem_load word local c (Const 0x2002000))
+            (return (Var local c))))))
+"#;
+        const SOURCE: &str = "export fun 1 write_command(1 k) { return 0; }\n\
+                              export fun 1 read_command() { return 0; }\n";
+
+        let system = parse_system(
+            "ProtectionDomain keypad(100);\nProtectionDomain pump(101);\n\
+             Chan ready = keypad --> pump;",
+        )
+        .unwrap();
+        let keypad = parse_program(
+            r#"
+import "ivpump.pnk" as io;
+key: int;
+evt publish: io.write_command(key);
+@bind(microkit.init)
+proc Init() { publish -> ready!0 -> Skip; }
+@bind(microkit.notified)
+proc Notified() { ready?x -> Notified(); }
+"#,
+        )
+        .unwrap();
+        let pump = parse_program(
+            r#"
+import "ivpump.pnk" as io;
+cmd: int;
+evt take: cmd = io.read_command();
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { ready?x -> take -> Notified(); }
+"#,
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: vec![
+                PdProgram {
+                    pd_name: "keypad".to_string(),
+                    program: keypad,
+                },
+                PdProgram {
+                    pd_name: "pump".to_string(),
+                    program: pump,
+                },
+            ],
+        };
+        let table =
+            contracts_from_explore(&fiducia, |_| Ok((LISTING.to_string(), SOURCE.to_string())))
+                .unwrap();
+        let nta = lower(&fiducia, &table).unwrap();
+
+        assert!(
+            nta.global_declarations
+                .contains(&"int cmd_val = 0; // shared-memory ghost field".to_string()),
+            "{:?}",
+            nta.global_declarations
+        );
+        let keypad = nta.templates.iter().find(|t| t.name == "Keypad").unwrap();
+        let decls = keypad.declarations.join("\n");
+        assert!(
+            decls.contains("cmd_val = key; // io.write_command(): ensures gv.cmd_val == k"),
+            "{decls}"
+        );
+        let pump = nta.templates.iter().find(|t| t.name == "Pump").unwrap();
+        let decls = pump.declarations.join("\n");
+        assert!(decls.contains("cmd = cmd_val;"), "{decls}");
+        // No select: the read is deterministic.
+        assert!(pump.transitions.iter().all(|t| t.select.is_none()));
     }
 
     /// A non-deterministic contract (`retval ∈ {1,2}`, or a scattered set)

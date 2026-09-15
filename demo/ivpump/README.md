@@ -34,11 +34,11 @@ that trade buys, and what it costs, is the subject of this README.
 | Event | Pancake call | Contract | In the model |
 |---|---|---|---|
 | `read_key` | `key = io.next_key(issued)` | `ensures retval == CMD_DEGAS \|\| retval == CMD_INFUSE` | `select sel_0 : int[1,2]`, `key = sel_0` |
-| `publish` | `io.write_command(key)` | `requires k == CMD_DEGAS \|\| k == CMD_INFUSE`, `ensures gv.cmd_val == k` | `cmd_val = key;` then `issued = issued + 1` (Fiducia) |
+| `publish` | `io.write_command(key)` | `requires k == CMD_DEGAS \|\| k == CMD_INFUSE`, `ensures gv.cmd_val == k` | `cmd_val = key;` then `issued = issued + 1`, `issued_seq = issued_seq * 3 + key` (Fiducia) |
 | `take` | `cmd = io.read_command()` | `ensures retval == gv.cmd_val` | `cmd = cmd_val;` |
-| `act` | `io.act(cmd)` | `requires c == CMD_DEGAS \|\| c == CMD_INFUSE` | no state |
+| `act` | `io.act(cmd)` | `requires c == CMD_DEGAS \|\| c == CMD_INFUSE`, `ensures gv.acted == c` | `acted = cmd;` then `handled = handled + 1`, `acted_seq = acted_seq * 3 + cmd` (Fiducia) |
 
-Three things are new relative to [`pingpongpan`](../pingpongpan/):
+Four things are new relative to [`pingpongpan`](../pingpongpan/):
 
 **Non-deterministic contracts.** A key press is the environment's choice.
 `next_key`'s contract says only what a keypad *could* return — either
@@ -81,17 +81,29 @@ original's methodology — its `issued_cmds`/`handled_cmds` were ghost fields
 too — with the export to the global model done by the compiler instead of by
 hand.
 
+**What the pump did, not only what it read.** The command leaves the system
+through an FFI call, and FFI arguments are invisible to the model — so an
+`act` that took one command and acted on another would have satisfied every
+query about `cmd`. The FFI declaration therefore carries the one axiom the
+demo makes about the C side, `method ffiact(…) ensures gv.acted == al` (the
+actuator receives the value it is passed), and `act`'s own contract
+`ensures gv.acted == c` is proved through it: an `act` that sent
+`CMD_INFUSE` regardless fails on that postcondition in Viper. In the model
+`acted` is a global written on the `act` edge, and query 8 compares it with
+the key the keypad published. `handled` counts actuations, not reads, for
+the same reason.
+
 ## What is verified, by whom
 
 ```
    ivpump.pnk contracts ─┬──▶ pancake2viper (Silicon)   proves: each function meets its contract,
                          │                                     the store meets the word's guarantee
-                         └──▶ fic --emit=xta ──▶ verifyta   checks: the six queries below, in a model
+                         └──▶ fic --emit=xta ──▶ verifyta   checks: the ten queries below, in a model
                                                              that ASSUMES the contracts
    ivpump.vpr ───────────────▶ both: the word's meaning (guarantee checked, reliance assumed)
 ```
 
-`ivpump.q`, all seven of which `verifyta` must report satisfied:
+`ivpump.q`, all ten of which `verifyta` must report satisfied:
 
 1. **Counting prefix** — `A[] pump.handled <= keypad.issued`. The pump never
    handles a command that was not issued.
@@ -110,14 +122,31 @@ hand.
    mean "on every interleaving".
 6. **Valid commands only** — the pump only ever holds a valid command; with
    the value flow this follows from the keypad's guarantee.
-7. **The value-level prefix** — `A[] (pump.L1 imply pump.cmd == keypad.key)`.
-   Every command the pump takes is the command the keypad last published.
-   Because the keypad cannot publish again until `done` (queries 2 and 3),
-   induction over the run gives the original's property: the pump's handled
-   sequence is a prefix of the keypad's issued sequence — nothing invented,
-   skipped or reordered. (Stating the two sequences inside the model would
-   need arrays, which Fiducia's expressions do not have yet; the per-step
-   equality is the mechanised core, the induction is one line.)
+7. **The value taken** — `A[] (pump.L1 imply pump.cmd == keypad.key)`. Every
+   command the pump takes is the command the keypad last published.
+8. **The value acted on** — `A[] (pump.L2 imply acted == keypad.key)`. What
+   the pump hands to the actuator is that same command; `acted` is the ghost
+   field `act`'s contract sets, proved by Viper from the FFI axiom. Queries 7
+   and 8 with 2 and 3 give the original's prefix property by induction over
+   the run: the keypad cannot publish again until `done`, so each actuation
+   is of the command issued for it — nothing invented, skipped or reordered.
+9. **The whole-run prefix, equal lengths** — `A[] (keypad.issued ==
+   pump.handled imply keypad.issued_seq == pump.acted_seq)`.
+10. **The whole-run prefix, one in flight** — `A[] (keypad.issued ==
+    pump.handled + 1 imply keypad.issued_seq / 3 == pump.acted_seq)`.
+    `issued_seq` and `acted_seq` are the two command sequences as base-3
+    numerals — digits 1 and 2, most recent last, never 0, so equal numerals
+    are equal sequences — kept by plain Fiducia arithmetic in `publish` and
+    `act`. Fiducia has no arrays, so this is how the original's
+    `Prefix pump.handled_cmds keypad.issued_cmds` is stated *inside* the
+    model rather than by induction, checked on every reachable state of
+    every run of `MAX_CMDS` commands.
+
+Each value query was checked against a deliberately broken model, so that it
+is known to discriminate: an `act` event that overwrites `cmd` before acting
+passes 1–7 and fails 8; a pump that logs `CMD_INFUSE` whatever it acted on
+passes 1–8 and fails 9 and 10; an `act` that ignores its argument never
+reaches `verifyta` — Viper rejects `gv.acted == c` first.
 
 ### Against the original
 
@@ -127,18 +156,20 @@ hand.
 | Local proof | Viper, on the Pancake entry points (ghost state, event guards) | Viper, on the Pancake leaf functions, plus the word's rely/guarantee |
 | Global model | hand-written Agda over event traces | generated UPPAAL model |
 | Link between them | Viper specs hand-exported to Agda | the `ensures` clause is the model |
-| Safety property | value-level prefix: `Prefix pump.handled_cmds keypad.issued_cmds` | per-take equality (query 7) + one-in-flight + ownership; the sequence prefix by a one-line induction |
+| Safety property | value-level prefix: `Prefix pump.handled_cmds keypad.issued_cmds` | the same, stated directly over runs of `MAX_CMDS` (queries 9–10), plus the per-step equalities that carry the unbounded induction (7–8) |
+| What is compared | ghost sequences appended by the Viper specs | the value taken (`cmd_val`), the value handed to the actuator (`acted`, from the FFI axiom), and the two sequences as base-3 numerals |
 | Shared word in the global model | a `Store64`/`Load64` event trace | the ghost field `cmd_val`, mirrored as a global (#328's first slice) |
 | Liveness | not attempted | proved (query 5) |
 | Memory ordering | proof holds only under sequential trace consistency (their words) | not modelled — see below |
 
-What remains different is *how* the sequence property is stated. The Agda
-proof keeps both sequences as ghost `Seq[Int]` fields and compares them;
-UPPAAL sees only current values, and Fiducia's expressions have no arrays, so
-the model proves the per-take equality and the handshake invariants, and the
-prefix over whole sequences follows by induction on the run. A future
-Fiducia with indexable arrays could carry the two logs in the model and
-state `Prefix` directly.
+What remains different is the *form* of the sequence property. The Agda
+proof keeps both sequences as ghost `Seq[Int]` fields and compares them for
+runs of any length; UPPAAL explores runs of `MAX_CMDS` commands and Fiducia
+has no arrays, so the two sequences are base-3 numerals in one word each and
+the prefix is checked on every reachable state (queries 9–10), while the
+per-step equalities (7–8) are the induction step of the unbounded argument.
+A future Fiducia with ghost variables and arrays could carry the two logs as
+spec-only state and state `Prefix` verbatim.
 
 ## Weak memory: what neither side proves
 
@@ -184,11 +215,11 @@ is open.
 | File | Role |
 |---|---|
 | `ivpump.fis` | System: the regions, the two PDs, the two channels, `CMD_*`, `MAX_CMDS`, `COMMAND_ADDR` |
-| `keypad.fi`, `pump.fi` | The two processes; `Mapping cmd_word(command, 0x2_002_000, …)` |
-| `ivpump.pnk` | Pancake device code — four `export fun`s with contracts, `/@ shared … @/` |
-| `ivpump.vpr` | The command word's meaning for the verifier: the rely/guarantee pair |
+| `keypad.fi`, `pump.fi` | The two processes; `Mapping cmd_word(command, 0x2_002_000, …)`; the counts and the sequence numerals |
+| `ivpump.pnk` | Pancake device code — four `export fun`s with contracts, `/@ shared … @/`, the FFI declaration with its `gv.acted` axiom |
+| `ivpump.vpr` | The command word's meaning for the verifier: the rely/guarantee pair and the ghost fields `cmd_val`, `acted` |
 | `ivpump_ffi.c` | `ffiact`: prints what the pump would do |
-| `ivpump.q` | The six UPPAAL queries |
+| `ivpump.q` | The ten UPPAAL queries |
 | `fire.toml` | Manifest; `pancake_model = "ivpump.vpr"`, `allow_wf2_cycles = true` |
 
 The command word's address appears twice by necessity: as the pinned vaddr in
@@ -230,4 +261,10 @@ cannot spell `0x2002000`.
   proved as assumptions of the Pancake bodies, not discharged at the Fiducia
   call sites; UPPAAL could.
 - A `select`-valued function cannot guard a choice; assign first.
+- `issued_seq` and `acted_seq` are spec state that also exists at runtime
+  (one word each): Fiducia has no ghost variables, and the base-3 numeral
+  stands in for the arrays its expressions do not have.
+- `ffiact`'s postcondition `gv.acted == al` is an axiom about the C side,
+  as the load/store methods are about memory; Viper checks what Pancake
+  does with it, not the FFI itself.
 - No memory ordering, on either side — see above.

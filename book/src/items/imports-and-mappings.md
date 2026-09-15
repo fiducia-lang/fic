@@ -97,7 +97,10 @@ returned by the load — and the Pancake contracts can mention it as
 every such field as a UPPAAL **global**: `ensures gv.f == E` on a called
 function becomes the update `f = E` in the caller's event function, and
 `ensures retval == gv.f` the deterministic summary `f`. `old(gv.f)` is the
-value before the call. Permission clauses (`acc(…)`) are recorded and
+value before the call. An FFI declaration (`/@ method ffi… @/`) may carry
+such a postcondition too — an axiom about the foreign side, and the way the
+model observes a value that leaves the system through an FFI call, via the
+contract of the Pancake function that makes the call. Permission clauses (`acc(…)`) are recorded and
 otherwise ignored. A function with such an effect may not be used in a
 guard. The mapping itself — addresses, sizes, permissions — is still outside
 the model (#328); its value is not.

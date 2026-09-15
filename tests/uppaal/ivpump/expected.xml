@@ -6,6 +6,7 @@ const int CMD_DEGAS = 1;
 const int CMD_INFUSE = 2;
 const int MAX_CMDS = 4;
 const int COMMAND_ADDR = 33562624;
+int cmd_val = 0; // shared-memory ghost field
 chan ready_c;
 chan c_ready;
 chan done_c;
@@ -20,8 +21,8 @@ void read_key(int sel_0) {
     key = sel_0;
 }
 void publish() {
-    // io.write_command(): Pancake call, no model state
-    //   requires k == 1 || k == 2
+    cmd_val = key; // io.write_command(): ensures gv.cmd_val == k
+    // io.write_command(): effects above are its contract's
     issued = (issued) + (1);
 }
 </declaration>
@@ -105,8 +106,8 @@ void publish() {
 <declaration>
 int cmd = 0;
 int handled = 0;
-void take(int sel_0) {
-    cmd = sel_0;
+void take() {
+    cmd = cmd_val;
     handled = (handled) + (1);
 }
 void act() {
@@ -148,8 +149,7 @@ void act() {
 </transition>
 <transition>
   <source ref="pump_step_0"/><target ref="pump_step_1"/>
-  <label kind="select">sel_0 : int[1,2]</label>
-  <label kind="assignment">take(sel_0)</label>
+  <label kind="assignment">take()</label>
 </transition>
 <transition>
   <source ref="pump_step_1"/><target ref="pump_step_2"/>

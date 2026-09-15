@@ -34,11 +34,11 @@ that trade buys, and what it costs, is the subject of this README.
 | Event | Pancake call | Contract | In the model |
 |---|---|---|---|
 | `read_key` | `key = io.next_key(issued)` | `ensures retval == CMD_DEGAS \|\| retval == CMD_INFUSE` | `select sel_0 : int[1,2]`, `key = sel_0` |
-| `publish` | `io.write_command(key)` | `requires k == CMD_DEGAS \|\| k == CMD_INFUSE` | no state; `issued = issued + 1` is Fiducia |
-| `take` | `cmd = io.read_command()` | `ensures retval == CMD_DEGAS \|\| retval == CMD_INFUSE` | `select sel_0 : int[1,2]`, `cmd = sel_0` |
+| `publish` | `io.write_command(key)` | `requires k == CMD_DEGAS \|\| k == CMD_INFUSE`, `ensures gv.cmd_val == k` | `cmd_val = key;` then `issued = issued + 1` (Fiducia) |
+| `take` | `cmd = io.read_command()` | `ensures retval == gv.cmd_val` | `cmd = cmd_val;` |
 | `act` | `io.act(cmd)` | `requires c == CMD_DEGAS \|\| c == CMD_INFUSE` | no state |
 
-Two things are new relative to [`pingpongpan`](../pingpongpan/):
+Three things are new relative to [`pingpongpan`](../pingpongpan/):
 
 **Non-deterministic contracts.** A key press is the environment's choice.
 `next_key`'s contract says only what a keypad *could* return — either
@@ -65,6 +65,22 @@ Viper *checks* the guarantee at every store (change `write_command`'s
 precondition) and *assumes* the reliance at every load. `fire verify` passes
 the file with `-m` (`fire.toml`: `[verify] pancake_model`).
 
+**The word's value in the model — ghost fields.** The model file also
+declares `field cmd_val: Int`, the word's abstract value: `store_COMMAND`
+sets it, `load_COMMAND` returns it. That lets the Pancake contracts say
+something about the *value*, not just its range —
+`write_command` ensures `gv.cmd_val == k`, `read_command` ensures
+`retval == gv.cmd_val` — and Viper proves both against the model. `fic`
+mirrors every ghost field a contract mentions as a UPPAAL **global**
+(shared memory is exactly what every template can see): an
+`ensures gv.f == E` becomes the update `f = E` in the caller's event
+function, an `ensures retval == gv.f` the read `f`. So `publish` writes
+`cmd_val = key`, `take` reads `cmd = cmd_val`, and the command's value flows
+through the model without the word itself being mapped into it. This is the
+original's methodology — its `issued_cmds`/`handled_cmds` were ghost fields
+too — with the export to the global model done by the compiler instead of by
+hand.
+
 ## What is verified, by whom
 
 ```
@@ -75,7 +91,7 @@ the file with `-m` (`fire.toml`: `[verify] pancake_model`).
    ivpump.vpr ───────────────▶ both: the word's meaning (guarantee checked, reliance assumed)
 ```
 
-`ivpump.q`, all of which `verifyta` must report satisfied:
+`ivpump.q`, all seven of which `verifyta` must report satisfied:
 
 1. **Counting prefix** — `A[] pump.handled <= keypad.issued`. The pump never
    handles a command that was not issued.
@@ -92,7 +108,16 @@ the file with `-m` (`fire.toml`: `[verify] pancake_model`).
    runs that may delay forever in a non-urgent location, so an untimed model
    would fail every liveness property by idling. Urgency makes "eventually"
    mean "on every interleaving".
-6. **The select bound** — the pump only ever holds a valid command.
+6. **Valid commands only** — the pump only ever holds a valid command; with
+   the value flow this follows from the keypad's guarantee.
+7. **The value-level prefix** — `A[] (pump.L1 imply pump.cmd == keypad.key)`.
+   Every command the pump takes is the command the keypad last published.
+   Because the keypad cannot publish again until `done` (queries 2 and 3),
+   induction over the run gives the original's property: the pump's handled
+   sequence is a prefix of the keypad's issued sequence — nothing invented,
+   skipped or reordered. (Stating the two sequences inside the model would
+   need arrays, which Fiducia's expressions do not have yet; the per-step
+   equality is the mechanised core, the induction is one line.)
 
 ### Against the original
 
@@ -102,17 +127,18 @@ the file with `-m` (`fire.toml`: `[verify] pancake_model`).
 | Local proof | Viper, on the Pancake entry points (ghost state, event guards) | Viper, on the Pancake leaf functions, plus the word's rely/guarantee |
 | Global model | hand-written Agda over event traces | generated UPPAAL model |
 | Link between them | Viper specs hand-exported to Agda | the `ensures` clause is the model |
-| Safety property | value-level prefix: `Prefix pump.handled_cmds keypad.issued_cmds` | counting prefix + one-in-flight + ownership |
+| Safety property | value-level prefix: `Prefix pump.handled_cmds keypad.issued_cmds` | per-take equality (query 7) + one-in-flight + ownership; the sequence prefix by a one-line induction |
+| Shared word in the global model | a `Store64`/`Load64` event trace | the ghost field `cmd_val`, mirrored as a global (#328's first slice) |
 | Liveness | not attempted | proved (query 5) |
 | Memory ordering | proof holds only under sequential trace consistency (their words) | not modelled — see below |
 
-The honest loss is the **value-level** prefix. The model does not contain the
-shared word (#328), so it cannot say the pump handled *the* command the keypad
-issued, only that the counts and the ownership line up. What makes the
-value-level property hold in reality is queries 2 and 3 together: exactly
-one command is in the word and only its owner touches it. Adding the word to
-the model as a UPPAAL variable, written by `publish` and read by `take`,
-would close that gap; it is the natural next step for #328.
+What remains different is *how* the sequence property is stated. The Agda
+proof keeps both sequences as ghost `Seq[Int]` fields and compares them;
+UPPAAL sees only current values, and Fiducia's expressions have no arrays, so
+the model proves the per-take equality and the handshake invariants, and the
+prefix over whole sequences follows by induction on the run. A future
+Fiducia with indexable arrays could carry the two logs in the model and
+state `Prefix` directly.
 
 ## Weak memory: what neither side proves
 
@@ -135,10 +161,11 @@ that is why the run in QEMU behaves. It is not something Fiducia proves:
 - `fic` has **no notion of memory ordering**. Regions do not appear in the
   model (#328), the model composes PDs by interleaving over sequentially
   consistent variables, and UPPAAL cannot express a relaxed memory model.
-- The local proof tolerates a stale read: `load_COMMAND` promises only *a*
-  valid command, not the last one stored. Weakness in the reliance is what a
-  weak-memory-aware model would exploit; the *system-level* ordering
-  property is what would break.
+- The local proof would tolerate a stale read only if the reliance were
+  weakened: `load_COMMAND` promises the word's *ghost* value, the last one
+  stored under sequential trace consistency. A weak-memory-aware model would
+  make that promise "some value stored since the last barrier" — and then
+  query 7 is exactly the property that breaks without a fence.
 - On several cores with the pump polling instead of waiting, this handoff
   would need the fences sDDF's queue library uses around every shared
   write and read.
@@ -196,8 +223,9 @@ cannot spell `0x2002000`.
 
 ## Limitations
 
-- The shared word is not in the model, so the prefix property is proved on
-  counts and ownership, not on values (#328).
+- The shared word enters the model only through its ghost value, one
+  field per cell; the mapping itself (addresses, sizes, permissions) is still
+  outside the model (#328).
 - `requires` clauses (`next_key`'s `0 <= issued`, `act`'s valid command) are
   proved as assumptions of the Pancake bodies, not discharged at the Fiducia
   call sites; UPPAAL could.

@@ -5,7 +5,9 @@
 //! the one that matters in CI: from a captured `cake --explore` listing it
 //! checks that a contract bounding `retval` to `{CMD_DEGAS, CMD_INFUSE}`
 //! becomes a UPPAAL `select` on the event's edge and a parameter of the
-//! event function — the environment's choice, explored exhaustively.
+//! event function — the environment's choice, explored exhaustively — and
+//! that the ghost field `gv.cmd_val` the shared-memory model gives the
+//! command word becomes a global the keypad writes and the pump reads.
 //! Refresh the snapshot with `UPDATE_EXPECTED=1 cargo test --test ivpump_emit`.
 
 mod common;
@@ -25,7 +27,7 @@ const DEMO: Demo = Demo {
 };
 
 /// Queries in `demo/ivpump/ivpump.q`.
-const QUERY_COUNT: u32 = 6;
+const QUERY_COUNT: u32 = 7;
 
 // ----- cake-free ---------------------------------------------------------
 
@@ -98,8 +100,9 @@ fn emit_c_declares_each_pds_calls() {
 }
 
 /// The heart of the demo: non-deterministic contracts become `select`
-/// edges, deterministic assignments stay assignments, and the whole model
-/// matches the committed snapshot — all without the `CakeML` toolchain.
+/// edges, ghost-field effects become updates of a global, deterministic
+/// assignments stay assignments, and the whole model matches the committed
+/// snapshot — all without the `CakeML` toolchain.
 #[test]
 fn xta_snapshot_from_fixture() {
     let fiducia = DEMO.project();
@@ -113,21 +116,30 @@ fn xta_snapshot_from_fixture() {
     emit_with_contracts(&fiducia, &contracts, out.to_str().unwrap()).expect("emit");
     let generated = fs::read_to_string(&out).expect("read generated model");
 
-    // The key press and the command read are the environment's choice.
+    // The key press is the environment's choice: one select per read_key
+    // edge (Init and Notified) and nowhere else.
     assert_eq!(
         generated
             .matches("<label kind=\"select\">sel_0 : int[1,2]</label>")
             .count(),
-        3,
-        "two read_key edges and one take edge should select over {{1,2}}:\n{generated}"
+        2,
+        "the two read_key edges should select over {{1,2}}:\n{generated}"
     );
     assert!(
         generated.contains("void read_key(int sel_0) {"),
         "{generated}"
     );
     assert!(generated.contains("key = sel_0;"), "{generated}");
-    assert!(generated.contains("void take(int sel_0) {"), "{generated}");
-    assert!(generated.contains("cmd = sel_0;"), "{generated}");
+    // The command word's ghost value is a global: `write_command` ensures
+    // `gv.cmd_val == k`, `read_command` ensures `retval == gv.cmd_val`.
+    assert!(
+        generated.contains("int cmd_val = 0; // shared-memory ghost field"),
+        "{generated}"
+    );
+    assert!(generated.contains("cmd_val = key;"), "{generated}");
+    assert!(generated.contains("void take() {"), "{generated}");
+    assert!(generated.contains("cmd = cmd_val;"), "{generated}");
+    assert!(!generated.contains("void take(int"), "{generated}");
     // The budget guard rides on the same edge as the select.
     assert!(
         generated.contains("(issued) &lt; (MAX_CMDS)"),

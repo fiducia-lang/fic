@@ -10,9 +10,12 @@
 
 /* The command word: one 64-bit slot at COMMAND_ADDR, mapped into both PDs.
  * Its meaning for the verifier is ivpump.vpr (fire.toml: pancake_model):
- * a store must carry a valid command — the keypad's GUARANTEE — and a load
- * returns a valid command — the pump's RELIANCE on the keypad. */
+ * a store must carry a valid command — the keypad's GUARANTEE — and the
+ * word's abstract value is the ghost field `cmd_val`, which the store sets
+ * and the load returns. fic mirrors `cmd_val` as a UPPAAL global, so the
+ * model sees the command travel from `publish` to `take`. */
 /@ shared rw u64 COMMAND[COMMAND_ADDR] @/
+/@ extern field cmd_val: Int @/
 
 /* Console output for the pump's actions; pingpong_ffi.c-style message id. */
 /@ method ffiact(c: Int, cl: Int, a: Int, al: Int) @/
@@ -37,18 +40,25 @@ export fun 1 next_key(1 issued) {
 }
 
 /* Publish a command into the shared word — the keypad's half of the
- * handshake. Viper checks the store against ivpump.vpr's guarantee. */
+ * handshake. Viper checks the store against ivpump.vpr's guarantee, and
+ * proves the word's ghost value is now `k`; in the model that clause is the
+ * update `cmd_val = key`. */
 export fun 1 write_command(1 k) {
     /@ requires k == CMD_DEGAS || k == CMD_INFUSE @/
+    /@ requires acc(gv.cmd_val) @/
+    /@ ensures acc(gv.cmd_val) @/
+    /@ ensures gv.cmd_val == k @/
     !stw COMMAND_ADDR, k;
     return 0;
 }
 
-/* Take the command from the shared word — the pump's half. The value is
- * whatever the keypad stored; ivpump.vpr lets the verifier assume it is a
- * valid command, and the model selects either one. */
+/* Take the command from the shared word — the pump's half. Viper proves the
+ * value read is the word's ghost value; in the model that clause is the
+ * read `cmd = cmd_val`, so the pump takes exactly what the keypad published. */
 export fun 1 read_command() {
-    /@ ensures retval == CMD_DEGAS || retval == CMD_INFUSE @/
+    /@ requires acc(gv.cmd_val, 1/2) @/
+    /@ ensures acc(gv.cmd_val, 1/2) @/
+    /@ ensures retval == gv.cmd_val @/
     var 1 c = 0;
     !ldw c, COMMAND_ADDR;
     return c;

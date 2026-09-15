@@ -1,4 +1,5 @@
 /@ shared rw u64 COMMAND[33562624] @/
+/@ extern field cmd_val: Int @/
 /@ method ffiact(c: Int, cl: Int, a: Int, al: Int) @/
 export fun 1 next_key(1 issued) {
     /@ requires 0 <= issued @/
@@ -15,11 +16,16 @@ export fun 1 next_key(1 issued) {
 }
 export fun 1 write_command(1 k) {
     /@ requires k == 1 || k == 2 @/
+    /@ requires acc(gv.cmd_val) @/
+    /@ ensures acc(gv.cmd_val) @/
+    /@ ensures gv.cmd_val == k @/
     !stw 33562624, k;
     return 0;
 }
 export fun 1 read_command() {
-    /@ ensures retval == 1 || retval == 2 @/
+    /@ requires acc(gv.cmd_val, 1/2) @/
+    /@ ensures acc(gv.cmd_val, 1/2) @/
+    /@ ensures retval == gv.cmd_val @/
     var 1 c = 0;
     !ldw c, 33562624;
     return c;

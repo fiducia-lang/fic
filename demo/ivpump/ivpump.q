@@ -1,12 +1,14 @@
 /* User-authored UPPAAL queries for the IV-pump demo — run with
    `fire verify demo/ivpump/` (the conventional <src>/<name>.q).
 
-   What these rest on. The keypad's key press and the pump's read of the
-   shared word are non-deterministic in the model (a UPPAAL `select` over
-   {CMD_DEGAS, CMD_INFUSE}, from the Pancake contracts), so every order of
-   button presses is explored. `fire verify` first proves those contracts
-   with pancake2viper — the store into the word against its guarantee, the
-   load against its reliance (ivpump.vpr) — and only then runs these.
+   What these rest on. The keypad's key press is non-deterministic in the
+   model (a UPPAAL `select` over {CMD_DEGAS, CMD_INFUSE}, from `next_key`'s
+   contract), so every order of button presses is explored. The shared
+   command word appears in the model as the global `cmd_val`: the ghost
+   field of ivpump.vpr that `write_command`'s contract sets and
+   `read_command`'s contract returns. `fire verify` first proves those
+   contracts with pancake2viper — the store against the word's guarantee,
+   both against the ghost value — and only then runs these.
 
    Location names: fic numbers the intermediate locations of each template
    L0, L1, … in walk order. Keypad: Init -read_key-> L0 -publish-> L1
@@ -20,8 +22,7 @@
 
 /* The counting form of the original's safety property: the pump never
    gets ahead of the keypad — it cannot handle a command that was never
-   issued. (The value-level prefix — that it handles *the* command issued —
-   needs the shared word in the model: #328.) */
+   issued. */
 A[] pump.handled <= keypad.issued
 
 /* The handshake keeps exactly one command in flight: the keypad never
@@ -43,6 +44,15 @@ A[] (deadlock imply (keypad.issued == MAX_CMDS && pump.handled == MAX_CMDS))
    it. */
 keypad.issued == MAX_CMDS --> pump.handled == MAX_CMDS
 
-/* The select bound: the pump only ever holds a valid command (0 before the
-   first one). */
+/* The pump only ever holds a valid command (0 before the first one). This
+   now follows from the value flow: cmd is read from cmd_val, which only the
+   keypad's publish writes, with a key from {CMD_DEGAS, CMD_INFUSE}. */
 A[] (pump.cmd == 0 || pump.cmd == CMD_DEGAS || pump.cmd == CMD_INFUSE)
+
+/* The value-level prefix — the original's `Prefix pump.handled_cmds
+   keypad.issued_cmds`. Every command the pump takes (L1, just after `take`)
+   is the command the keypad last published, and the keypad cannot publish
+   another until the pump signals `done` (queries 2 and 3), so by induction
+   over the run the pump's handled sequence is a prefix of the keypad's
+   issued sequence: nothing invented, skipped or reordered. */
+A[] (pump.L1 imply pump.cmd == keypad.key)

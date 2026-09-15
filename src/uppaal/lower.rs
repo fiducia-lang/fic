@@ -118,6 +118,7 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
                         guard: None,
                         sync: Some(format!("{}_c?", ch.name).to_owned()),
                         update: Some(format!("{}_c_rx := 1", ch.name).to_owned()),
+                        select: None,
                     });
                     nta.global_declarations.push(format!("chan c_{};", ch.name));
                     ch_b.transitions.push(Transition {
@@ -126,6 +127,7 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
                         guard: Some(format!("{}_c_rx", ch.name).to_owned()),
                         sync: Some(format!("c_{}!", ch.name).to_owned()),
                         update: Some(format!("{}_c_rx := 0", ch.name).to_owned()),
+                        select: None,
                     });
                 } // ChannelKind::AsyncBi => {
                   //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.sender, ch.receiver));
@@ -277,8 +279,9 @@ fn lower_pd<'a>(
     // `lower_event`). Body statements translate per `Summaries::stmt`,
     // which substitutes Pancake contract summaries for calls.
     for ev in events {
-        let function = builder.summaries.event_function(ev);
+        let (function, selects) = builder.summaries.event_function(ev);
         builder.declarations.push(function);
+        builder.event_selects.insert(ev.name.clone(), selects);
     }
 
     // First pass: register a head location for every named process so
@@ -395,6 +398,9 @@ struct TemplateBuilder<'a> {
     pd_name: &'a str,
     /// Expression translator for this PD (substitutes Pancake summaries).
     summaries: Summaries<'a>,
+    /// Per event: the `select` variables its function takes, one per
+    /// non-deterministic Pancake call in its body (see [`SelectVar`]).
+    event_selects: HashMap<String, Vec<SelectVar>>,
     declarations: Vec<String>,
     locations: Vec<Location>,
     transitions: Vec<Transition>,
@@ -412,6 +418,7 @@ impl<'a> TemplateBuilder<'a> {
                 pd: pd_name,
                 contracts,
             },
+            event_selects: HashMap::new(),
             declarations: Vec::new(),
             locations: Vec::new(),
             transitions: Vec::new(),
@@ -483,13 +490,36 @@ impl<'a> TemplateBuilder<'a> {
             }
             Process::Prefix(event, rest) => {
                 let next = self.add_step();
-                let (sync, update) = lower_event(event, channels);
+                let (sync, mut update) = lower_event(event, channels);
+                let mut guard = pending;
+                let mut select = None;
+                // A computation event with non-deterministic Pancake calls
+                // takes their values as parameters, bound by a `select` on
+                // this edge: the environment's choice, made before the
+                // guard and the update are evaluated.
+                if let Event::CPEvent { name, .. } = event {
+                    if let Some(vars) = self.event_selects.get(name).filter(|v| !v.is_empty()) {
+                        let decls: Vec<String> = vars
+                            .iter()
+                            .map(|v| format!("{} : int[{},{}]", v.name, v.lo, v.hi))
+                            .collect();
+                        let names: Vec<&str> = vars.iter().map(|v| v.name.as_str()).collect();
+                        select = Some(decls.join(", "));
+                        update = Some(format!("{name}({})", names.join(", ")));
+                        for v in vars {
+                            if let Some(g) = &v.guard {
+                                guard = combine_guards(guard, Some(g.clone()));
+                            }
+                        }
+                    }
+                }
                 self.transitions.push(Transition {
                     source: current.to_string(),
                     target: next.clone(),
-                    guard: pending,
+                    guard,
                     sync,
                     update,
+                    select,
                 });
                 self.walk(&next, rest, None, channels)
             }
@@ -628,6 +658,21 @@ enum Cx {
     Int,
 }
 
+/// One UPPAAL `select` variable: the value of a non-deterministic Pancake
+/// call inside an event, chosen by the environment on the event's edge and
+/// passed into the event function as a parameter.
+#[derive(Debug, Clone)]
+struct SelectVar {
+    /// Variable (and parameter) name, `sel_<n>`.
+    name: String,
+    /// Inclusive lower bound of the `int[lo,hi]` range.
+    lo: i128,
+    /// Inclusive upper bound.
+    hi: i128,
+    /// Extra edge guard narrowing a non-contiguous set, if needed.
+    guard: Option<String>,
+}
+
 /// Renders expressions and event bodies for one PD, substituting the
 /// contract summary of every call into a Pancake import (`crate::pancake`).
 /// Every guard string — branch guards and the negated default — passes
@@ -643,17 +688,28 @@ impl Summaries<'_> {
     /// discarded has no model effect and lands as a comment (with its
     /// contract, for traceability, when it is a Pancake call), so the
     /// algebra still records that the event fired.
-    fn event_function(&self, ev: &EvtDecl) -> String {
+    ///
+    /// Returns the function and the `select` variables it takes as
+    /// parameters, one per non-deterministic Pancake call whose value the
+    /// body uses; the edge firing the event binds them (see
+    /// `TemplateBuilder::walk`).
+    fn event_function(&self, ev: &EvtDecl) -> (String, Vec<SelectVar>) {
+        let mut selects = Vec::new();
         let mut body = String::new();
         for stmt in &ev.body {
             body.push_str("    ");
-            body.push_str(&self.stmt(stmt));
+            body.push_str(&self.stmt(stmt, &mut selects));
             body.push('\n');
         }
-        format!("void {}() {{\n{}}}", ev.name, body)
+        let params = selects
+            .iter()
+            .map(|v| format!("int {}", v.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        (format!("void {}({params}) {{\n{body}}}", ev.name), selects)
     }
 
-    fn stmt(&self, s: &Statement) -> String {
+    fn stmt(&self, s: &Statement, selects: &mut Vec<SelectVar>) -> String {
         match s {
             Statement::Decl(d) => format!(
                 "{} {}{};",
@@ -661,7 +717,9 @@ impl Summaries<'_> {
                 d.var_name,
                 array_suffix(&d.type_name)
             ),
-            Statement::Assign(a) => format!("{} = {};", a.var_name, self.expr(&a.rhs, Cx::Int)),
+            Statement::Assign(a) => {
+                format!("{} = {};", a.var_name, self.expr(&a.rhs, Cx::Int, selects))
+            }
             Statement::Call(c) => match self.contracts.contract(self.pd, &c.alias, &c.fn_name) {
                 Some(contract) => {
                     let mut out = format!(
@@ -679,9 +737,13 @@ impl Summaries<'_> {
         }
     }
 
-    /// A process guard: boolean context.
+    /// A process guard: boolean context. Guards cannot bind `select`
+    /// variables (a non-deterministic predicate in a guard is rejected by
+    /// the contract checks), so any that slipped through render as the
+    /// opaque stub.
     fn guard(&self, e: &Expr) -> String {
-        self.expr(e, Cx::Bool)
+        let mut none = Vec::new();
+        self.expr(e, Cx::Bool, &mut none)
     }
 
     /// Compute the "default" guard for a `Choice`: the negation of the
@@ -714,13 +776,13 @@ impl Summaries<'_> {
         }
     }
 
-    fn expr(&self, e: &Expr, cx: Cx) -> String {
+    fn expr(&self, e: &Expr, cx: Cx, selects: &mut Vec<SelectVar>) -> String {
         match &e.kind {
             ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
             ExprKind::Lit(Lit::Int(n)) => n.to_string(),
             ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
             ExprKind::Var(name) => name.clone(),
-            ExprKind::Call(c) => self.call(c, cx),
+            ExprKind::Call(c) => self.call(c, cx, selects),
             ExprKind::Sizeof(_) => "/* sizeof */ 0".to_string(),
             ExprKind::Unary { op, operand } => {
                 let (sym, inner) = match op {
@@ -728,9 +790,11 @@ impl Summaries<'_> {
                     UnaryOp::Not => ("!", Cx::Bool),
                     UnaryOp::BitNot => ("~", Cx::Int),
                 };
-                format!("{sym}({})", self.expr(operand, inner))
+                format!("{sym}({})", self.expr(operand, inner, selects))
             }
-            ExprKind::Field { expr, field } => format!("({}).{}", self.expr(expr, Cx::Int), field),
+            ExprKind::Field { expr, field } => {
+                format!("({}).{}", self.expr(expr, Cx::Int, selects), field)
+            }
             ExprKind::Binary { op, lhs, rhs } => {
                 let (sym, inner) = match op {
                     BinaryOp::Add => ("+", Cx::Int),
@@ -754,9 +818,9 @@ impl Summaries<'_> {
                 };
                 format!(
                     "({}) {} ({})",
-                    self.expr(lhs, inner),
+                    self.expr(lhs, inner, selects),
                     sym,
-                    self.expr(rhs, inner)
+                    self.expr(rhs, inner, selects)
                 )
             }
         }
@@ -768,17 +832,37 @@ impl Summaries<'_> {
     /// The contract checks in `crate::pancake` guarantee a summary exists and
     /// the arity matches for every value-position call, so the fallbacks
     /// below are unreachable for validated projects.
-    fn call(&self, c: &CExpr, cx: Cx) -> String {
+    ///
+    /// A call whose contract only bounds `retval` to a finite set becomes a
+    /// fresh `select` variable (in value position — the checks reject it in
+    /// a guard): the model lets the environment pick any admitted value.
+    fn call(&self, c: &CExpr, cx: Cx, selects: &mut Vec<SelectVar>) -> String {
         let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
             return format!("/* {}.{}() */ 0", c.alias, c.fn_name);
         };
         let Some(summary) = &contract.summary else {
+            if let (Some(nondet), Cx::Int) = (&contract.nondet, cx) {
+                let name = format!("sel_{}", selects.len());
+                let (lo, hi) = nondet.bounds();
+                let guard = nondet.select_guard(&name);
+                selects.push(SelectVar {
+                    name: name.clone(),
+                    lo,
+                    hi,
+                    guard,
+                });
+                return name;
+            }
             return format!(
                 "/* {}.{}(): no deterministic contract */ 0",
                 c.alias, c.fn_name
             );
         };
-        let args: Vec<String> = c.args.iter().map(|a| self.expr(a, Cx::Int)).collect();
+        let args: Vec<String> = c
+            .args
+            .iter()
+            .map(|a| self.expr(a, Cx::Int, selects))
+            .collect();
         let Ok(bound) = contract.bind(&args) else {
             return format!("/* {}.{}(): arity mismatch */ 0", c.alias, c.fn_name);
         };
@@ -1047,5 +1131,82 @@ proc Notified() { ball?x -> bump -> Skip; }
     #[test]
     fn upper_camel_empty() {
         assert_eq!(upper_camel(""), "");
+    }
+
+    /// A non-deterministic contract (`retval ∈ {1,2}`, or a scattered set)
+    /// becomes a `select` on the event's edge and a parameter of its
+    /// function; a scattered set also narrows the edge guard.
+    #[test]
+    fn nondeterministic_calls_become_select_edges() {
+        const LISTING: &str = r#"# initial pancake program
+
+(1 func main () (return (Const 0x0)))
+
+(1 func next_key ((i : 1))
+   (seq
+      (annot "@" " ensures retval == 1 || retval == 2 ")
+      (return (Add (Const 0x1) (Var local i)))))
+
+(1 func scattered ()
+   (seq
+      (annot "@" " ensures retval == 4 || retval == 1 ")
+      (return (Const 0x1))))
+"#;
+        const SOURCE: &str =
+            "export fun 1 next_key(1 i) { return 1; }\nexport fun 1 scattered() { return 1; }\n";
+
+        let system = parse_system(
+            "ProtectionDomain keypad(100);\nProtectionDomain pump(101);\n\
+             Chan ready = keypad --> pump;",
+        )
+        .unwrap();
+        let program = parse_program(
+            r#"
+import "ivpump.pnk" as io;
+key: int;
+issued: int;
+mode: int;
+evt read_key: key = io.next_key(issued); issued = issued + 1;
+evt pick:     mode = io.scattered();
+@bind(microkit.init)
+proc Init() { read_key -> pick -> ready!0 -> Skip; }
+@bind(microkit.notified)
+proc Notified() { ready?x -> Notified(); }
+"#,
+        )
+        .unwrap();
+        let fiducia = Fiducia {
+            system,
+            programs: vec![PdProgram {
+                pd_name: "keypad".to_string(),
+                program,
+            }],
+        };
+        let table =
+            contracts_from_explore(&fiducia, |_| Ok((LISTING.to_string(), SOURCE.to_string())))
+                .unwrap();
+        let nta = lower(&fiducia, &table).unwrap();
+        let keypad = nta.templates.iter().find(|t| t.name == "Keypad").unwrap();
+
+        let decls = keypad.declarations.join("\n");
+        assert!(decls.contains("void read_key(int sel_0) {"), "{decls}");
+        assert!(decls.contains("key = sel_0;"), "{decls}");
+        assert!(decls.contains("void pick(int sel_0) {"), "{decls}");
+
+        let read = keypad
+            .transitions
+            .iter()
+            .find(|t| t.update.as_deref() == Some("read_key(sel_0)"))
+            .expect("read_key edge");
+        assert_eq!(read.select.as_deref(), Some("sel_0 : int[1,2]"));
+        assert_eq!(read.guard, None, "a contiguous range needs no guard");
+
+        let pick = keypad
+            .transitions
+            .iter()
+            .find(|t| t.update.as_deref() == Some("pick(sel_0)"))
+            .expect("pick edge");
+        assert_eq!(pick.select.as_deref(), Some("sel_0 : int[1,4]"));
+        assert_eq!(pick.guard.as_deref(), Some("(sel_0 == 1 || sel_0 == 4)"));
     }
 }

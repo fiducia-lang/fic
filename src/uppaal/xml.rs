@@ -76,6 +76,9 @@ fn write_transition(out: &mut String, t: &Transition) {
         escape_attr(&t.source),
         escape_attr(&t.target)
     );
+    if let Some(s) = &t.select {
+        let _ = writeln!(out, "  <label kind=\"select\">{}</label>", escape_text(s));
+    }
     if let Some(g) = &t.guard {
         let _ = writeln!(out, "  <label kind=\"guard\">{}</label>", escape_text(g));
     }
@@ -126,6 +129,47 @@ fn escape_attr(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn select_label_precedes_guard_and_update() {
+        let nta = Nta {
+            global_declarations: vec![],
+            templates: vec![Template {
+                name: "K".into(),
+                declarations: vec![],
+                locations: vec![
+                    Location {
+                        id: "a".into(),
+                        name: "A".into(),
+                    },
+                    Location {
+                        id: "b".into(),
+                        name: "B".into(),
+                    },
+                ],
+                init: "a".into(),
+                transitions: vec![Transition {
+                    source: "a".into(),
+                    target: "b".into(),
+                    guard: Some("(sel_0 == 1 || sel_0 == 3)".into()),
+                    sync: None,
+                    update: Some("read_key(sel_0)".into()),
+                    select: Some("sel_0 : int[1,3]".into()),
+                }],
+            }],
+            instances: vec!["k = K();".into()],
+            system_processes: vec!["k".into()],
+        };
+        let xml = serialize(&nta);
+        let select = xml
+            .find("<label kind=\"select\">sel_0 : int[1,3]</label>")
+            .unwrap();
+        let guard = xml.find("<label kind=\"guard\">").unwrap();
+        let update = xml
+            .find("<label kind=\"assignment\">read_key(sel_0)</label>")
+            .unwrap();
+        assert!(select < guard && guard < update, "{xml}");
+    }
 
     #[test]
     fn empty_nta_is_valid() {

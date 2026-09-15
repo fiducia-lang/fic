@@ -61,4 +61,8 @@ pub struct Transition {
     pub sync: Option<String>,
     /// Optional update label, e.g. `c_buf++` or `think();`.
     pub update: Option<String>,
+    /// Optional select label, e.g. `sel_0 : int[1,2]` — a non-deterministic
+    /// choice the edge makes before its guard and update are evaluated; the
+    /// bound names are in scope in both.
+    pub select: Option<String>,
 }

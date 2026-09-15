@@ -483,6 +483,167 @@ pub struct FnContract {
     /// `None` when the function's return value is unconstrained or only
     /// constrained non-deterministically (a range, a disjunction).
     pub summary: Option<Term>,
+    /// When there is no deterministic summary: the finite set or range of
+    /// return values the `ensures` clauses admit, if they pin one down.
+    /// The model treats such a call as the environment's choice (a UPPAAL
+    /// `select`). `None` when `retval` is unconstrained or the constraint is
+    /// outside the recognised shapes.
+    pub nondet: Option<Nondet>,
+}
+
+/// A non-deterministic summary of a return value: the values a function's
+/// `ensures` clauses admit when none of them fixes `retval` to an
+/// expression. `ensures retval == 1 || retval == 2` is `Range { lo: 1, hi: 2 }`
+/// (contiguous sets normalise to ranges); `ensures retval == 1 || retval == 3`
+/// is `Set([1, 3])`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Nondet {
+    /// A non-contiguous finite set, sorted and deduplicated.
+    Set(Vec<i128>),
+    /// Every value from `lo` to `hi` inclusive (`lo <= hi`).
+    Range {
+        /// Lowest admitted value.
+        lo: i128,
+        /// Highest admitted value.
+        hi: i128,
+    },
+}
+
+impl Nondet {
+    /// Inclusive bounds, for a `select v : int[lo,hi]` label.
+    pub fn bounds(&self) -> (i128, i128) {
+        match self {
+            Nondet::Set(values) => (values[0], values[values.len() - 1]),
+            Nondet::Range { lo, hi } => (*lo, *hi),
+        }
+    }
+
+    /// The guard that narrows a select variable ranging over [`Self::bounds`]
+    /// to the admitted values; `None` when the bounds are already exact.
+    pub fn select_guard(&self, var: &str) -> Option<String> {
+        match self {
+            Nondet::Range { .. } => None,
+            Nondet::Set(values) => Some(format!(
+                "({})",
+                values
+                    .iter()
+                    .map(|v| format!("{var} == {v}"))
+                    .collect::<Vec<_>>()
+                    .join(" || ")
+            )),
+        }
+    }
+}
+
+/// One conjunct of a constraint on `retval`.
+enum Bound {
+    Set(Vec<i128>),
+    Lo(i128),
+    Hi(i128),
+}
+
+/// `retval == a || retval == b || …` → the values, or `None` for any other shape.
+fn retval_set(t: &Term) -> Option<Vec<i128>> {
+    match t {
+        Term::Binary {
+            op: BinOp::Eq,
+            lhs,
+            rhs,
+        } => match (lhs.as_ref(), rhs.as_ref()) {
+            (Term::RetVal, Term::Int(v)) | (Term::Int(v), Term::RetVal) => Some(vec![*v]),
+            _ => None,
+        },
+        Term::Binary {
+            op: BinOp::Or,
+            lhs,
+            rhs,
+        } => {
+            let mut values = retval_set(lhs)?;
+            values.extend(retval_set(rhs)?);
+            Some(values)
+        }
+        _ => None,
+    }
+}
+
+/// Decompose a clause into bounds on `retval`; `false` when any conjunct has
+/// a shape fic does not recognise.
+fn retval_bounds(t: &Term, out: &mut Vec<Bound>) -> bool {
+    if let Some(values) = retval_set(t) {
+        out.push(Bound::Set(values));
+        return true;
+    }
+    let Term::Binary { op, lhs, rhs } = t else {
+        return false;
+    };
+    match (op, lhs.as_ref(), rhs.as_ref()) {
+        (BinOp::And, l, r) => retval_bounds(l, out) && retval_bounds(r, out),
+        (BinOp::Le, Term::Int(lo), Term::RetVal) | (BinOp::Ge, Term::RetVal, Term::Int(lo)) => {
+            out.push(Bound::Lo(*lo));
+            true
+        }
+        (BinOp::Lt, Term::Int(lo), Term::RetVal) | (BinOp::Gt, Term::RetVal, Term::Int(lo)) => {
+            out.push(Bound::Lo(lo + 1));
+            true
+        }
+        (BinOp::Le, Term::RetVal, Term::Int(hi)) | (BinOp::Ge, Term::Int(hi), Term::RetVal) => {
+            out.push(Bound::Hi(*hi));
+            true
+        }
+        (BinOp::Lt, Term::RetVal, Term::Int(hi)) | (BinOp::Gt, Term::Int(hi), Term::RetVal) => {
+            out.push(Bound::Hi(hi - 1));
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The finite set or range of return values admitted by the `retval`
+/// clauses together, or `None` if any clause is outside the recognised
+/// shapes or the result is unbounded or empty.
+fn nondet_summary(clauses: &[&Term]) -> Option<Nondet> {
+    let mut bounds = Vec::new();
+    for clause in clauses {
+        if !retval_bounds(clause, &mut bounds) {
+            return None;
+        }
+    }
+    let mut lo: Option<i128> = None;
+    let mut hi: Option<i128> = None;
+    let mut set: Option<Vec<i128>> = None;
+    for bound in bounds {
+        match bound {
+            Bound::Lo(v) => lo = Some(lo.map_or(v, |l: i128| l.max(v))),
+            Bound::Hi(v) => hi = Some(hi.map_or(v, |h: i128| h.min(v))),
+            Bound::Set(values) => {
+                set = Some(match set {
+                    None => values,
+                    Some(prev) => prev.into_iter().filter(|v| values.contains(v)).collect(),
+                });
+            }
+        }
+    }
+    let Some(values) = set else {
+        // Bounds only: both must be present and consistent.
+        let (l, h) = (lo?, hi?);
+        return (l <= h).then_some(Nondet::Range { lo: l, hi: h });
+    };
+    let mut values: Vec<i128> = values
+        .into_iter()
+        .filter(|v| lo.is_none_or(|l| *v >= l) && hi.is_none_or(|h| *v <= h))
+        .collect();
+    values.sort_unstable();
+    values.dedup();
+    let (first, last) = (*values.first()?, *values.last()?);
+    let contiguous = last - first + 1 == values.len() as i128;
+    Some(if contiguous {
+        Nondet::Range {
+            lo: first,
+            hi: last,
+        }
+    } else {
+        Nondet::Set(values)
+    })
 }
 
 impl FnContract {
@@ -533,6 +694,21 @@ impl FnContract {
             summary = Some(rhs.clone());
         }
 
+        // No deterministic summary: do the `retval` clauses at least bound
+        // the value to a finite set? That is the environment's choice, and
+        // the model can enumerate it.
+        let nondet = if summary.is_some() {
+            None
+        } else {
+            let retval_clauses: Vec<&Term> =
+                ensures.iter().filter(|t| t.mentions_retval()).collect();
+            if retval_clauses.is_empty() {
+                None
+            } else {
+                nondet_summary(&retval_clauses)
+            }
+        };
+
         Ok(FnContract {
             name: func.name.clone(),
             params: func.params.clone(),
@@ -540,6 +716,7 @@ impl FnContract {
             ensures,
             clause_texts,
             summary,
+            nondet,
         })
     }
 
@@ -678,10 +855,12 @@ mod tests {
             FnContract::from_function(&func("f", &["r"], &[], &["old(r) * 2 == retval"])).unwrap();
         assert_eq!(c.summary.unwrap().to_uppaal(&no_args()), "(r) * (2)");
 
-        // A range alone gives no summary.
+        // A range alone gives no deterministic summary, but a bounded
+        // non-deterministic one.
         let c = FnContract::from_function(&func("poll", &[], &[], &["0 <= retval && retval <= 1"]))
             .unwrap();
         assert!(c.summary.is_none());
+        assert_eq!(c.nondet, Some(Nondet::Range { lo: 0, hi: 1 }));
 
         // Two equations are ambiguous.
         let err =
@@ -689,6 +868,55 @@ mod tests {
                 .unwrap_err()
                 .to_string();
         assert!(err.contains("two `ensures retval == …`"), "{err}");
+    }
+
+    #[test]
+    fn nondeterministic_summaries_are_finite_sets_or_ranges() {
+        let nondet = |ensures: &[&str]| {
+            FnContract::from_function(&func("f", &["x"], &[], ensures))
+                .unwrap()
+                .nondet
+        };
+        // Disjunctions of equalities: a set, normalised to a range when contiguous.
+        assert_eq!(
+            nondet(&["retval == 1 || retval == 2"]),
+            Some(Nondet::Range { lo: 1, hi: 2 })
+        );
+        assert_eq!(
+            nondet(&["retval == 3 || retval == 1"]),
+            Some(Nondet::Set(vec![1, 3]))
+        );
+        // A single equality is a deterministic summary, not a choice.
+        let c = FnContract::from_function(&func("f", &["x"], &[], &["retval == 7"])).unwrap();
+        assert_eq!(c.summary, Some(Term::Int(7)));
+        assert!(c.nondet.is_none());
+        // Bounds, strict and non-strict, across clauses, both operand orders.
+        assert_eq!(
+            nondet(&["0 <= retval", "retval < 4"]),
+            Some(Nondet::Range { lo: 0, hi: 3 })
+        );
+        assert_eq!(
+            nondet(&["retval >= 2 && 5 >= retval"]),
+            Some(Nondet::Range { lo: 2, hi: 5 })
+        );
+        // A set narrowed by a bound.
+        assert_eq!(
+            nondet(&["retval == 1 || retval == 2 || retval == 9", "retval < 5"]),
+            Some(Nondet::Range { lo: 1, hi: 2 })
+        );
+        // Unbounded, empty, or an unrecognised shape: no summary at all.
+        assert_eq!(nondet(&["retval >= 0"]), None);
+        assert_eq!(nondet(&["retval >= 5 && retval <= 2"]), None);
+        assert_eq!(nondet(&["retval == x + 1 || retval == 0"]), None);
+        assert_eq!(nondet(&["retval != 3"]), None);
+        // A deterministic summary wins; nothing non-deterministic alongside.
+        let c = FnContract::from_function(&func("f", &["x"], &[], &["retval == x + 1"])).unwrap();
+        assert!(c.summary.is_some() && c.nondet.is_none());
+
+        let set = Nondet::Set(vec![1, 3]);
+        assert_eq!(set.bounds(), (1, 3));
+        assert_eq!(set.select_guard("s").as_deref(), Some("(s == 1 || s == 3)"));
+        assert_eq!(Nondet::Range { lo: 1, hi: 2 }.select_guard("s"), None);
     }
 
     #[test]

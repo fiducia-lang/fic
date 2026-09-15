@@ -325,12 +325,27 @@ fn check_calls(
         }
         match site.usage {
             Usage::Statement => {}
-            Usage::Value | Usage::Guard => {
-                if contract.summary.is_none() {
+            Usage::Value => {
+                if contract.summary.is_none() && contract.nondet.is_none() {
                     bail!(
-                        "{file}: the value of `{alias}.{name}(…)` is used, but `{name}` has no \
-                         deterministic `ensures retval == …` clause; fic cannot summarise its \
-                         return value for the UPPAAL model (non-deterministic summaries are future work)"
+                        "{file}: the value of `{alias}.{name}(…)` is used, but `{name}`'s contract \
+                         neither fixes `retval` (`ensures retval == …`) nor bounds it to a finite \
+                         set or range; fic cannot summarise its return value for the UPPAAL model"
+                    );
+                }
+            }
+            Usage::Guard => {
+                if contract.summary.is_none() {
+                    if contract.nondet.is_some() {
+                        bail!(
+                            "{file}: `{alias}.{name}` is used in a guard but its contract only bounds \
+                             `retval` non-deterministically; guards need a deterministic \
+                             `ensures retval == …` — assign the value in an event and guard on the variable"
+                        );
+                    }
+                    bail!(
+                        "{file}: `{alias}.{name}` is used in a guard but `{name}` has no deterministic \
+                         `ensures retval == …` clause; fic cannot summarise it for the UPPAAL model"
                     );
                 }
             }
@@ -479,16 +494,34 @@ proc Notified() {
 
     #[test]
     fn value_uses_need_a_summary_and_guards_need_purity() {
-        // poll's range contract has no deterministic summary.
-        let err = load(r#"import "pingpong.pnk" as io; x: int; evt e: x = io.poll();"#)
-            .unwrap_err()
-            .to_string();
+        // poll's range contract is a non-deterministic summary: fine as a
+        // value (the model selects over the range)…
+        let table = load(r#"import "pingpong.pnk" as io; x: int; evt e: x = io.poll();"#).unwrap();
+        assert!(table
+            .contract("ping", "io", "poll")
+            .unwrap()
+            .nondet
+            .is_some());
+        // …but not as a guard.
+        let err = load(
+            r#"import "pingpong.pnk" as io;
+@bind(microkit.init) proc Init() { Skip; }
+@bind(microkit.notified) proc N() { [io.poll()] c!0 -> Skip default Skip; }"#,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(
-            err.contains("no deterministic `ensures retval == …`"),
+            err.contains("only bounds `retval` non-deterministically"),
             "{err}"
         );
-        // …but calling it for effect is fine.
+        // Calling it for effect is fine.
         load(r#"import "pingpong.pnk" as io; evt e: io.poll();"#).unwrap();
+
+        // say_ping constrains nothing: its value cannot be used at all.
+        let err = load(r#"import "pingpong.pnk" as io; x: int; evt e: x = io.say_ping();"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("neither fixes `retval`"), "{err}");
 
         // say_ping is impure (FFI) and has no summary: rejected in a guard.
         let err = load(

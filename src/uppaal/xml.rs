@@ -65,6 +65,9 @@ fn write_template(out: &mut String, template: &Template) {
 fn write_location(out: &mut String, loc: &Location) {
     let _ = writeln!(out, "<location id=\"{}\">", escape_attr(&loc.id));
     let _ = writeln!(out, "  <name>{}</name>", escape_text(&loc.name));
+    if loc.urgent {
+        out.push_str("  <urgent/>\n");
+    }
     let _ = writeln!(out, "</location>");
 }
 
@@ -141,10 +144,12 @@ mod tests {
                     Location {
                         id: "a".into(),
                         name: "A".into(),
+                        urgent: true,
                     },
                     Location {
                         id: "b".into(),
                         name: "B".into(),
+                        urgent: true,
                     },
                 ],
                 init: "a".into(),
@@ -161,6 +166,11 @@ mod tests {
             system_processes: vec!["k".into()],
         };
         let xml = serialize(&nta);
+        // Urgency is per location, emitted right after the name.
+        assert!(
+            xml.contains("<name>A</name>\n  <urgent/>\n</location>"),
+            "{xml}"
+        );
         let select = xml
             .find("<label kind=\"select\">sel_0 : int[1,3]</label>")
             .unwrap();
@@ -198,6 +208,7 @@ mod tests {
             locations: vec![Location {
                 id: "phil0_init".to_string(),
                 name: "Init".to_string(),
+                urgent: true,
             }],
             init: "phil0_init".to_string(),
             transitions: Vec::new(),

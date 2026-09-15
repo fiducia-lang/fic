@@ -87,7 +87,11 @@ the file with `-m` (`fire.toml`: `[verify] pancake_model`).
 4. **Deadlock-freedom modulo completion** — the only quiescent state is the
    finished run.
 5. **Liveness** — `keypad.issued == MAX_CMDS --> pump.handled == MAX_CMDS`.
-   The original's proof explicitly does not attempt liveness.
+   The original's proof explicitly does not attempt liveness. This query is
+   why every location `fic` emits is *urgent*: UPPAAL's `-->` ranges over
+   runs that may delay forever in a non-urgent location, so an untimed model
+   would fail every liveness property by idling. Urgency makes "eventually"
+   mean "on every interleaving".
 6. **The select bound** — the pump only ever holds a valid command.
 
 ### Against the original

@@ -19,24 +19,31 @@ void tally() {
 </declaration>
 <location id="ping_Init">
   <name>Init</name>
+  <urgent/>
 </location>
 <location id="ping_Notified">
   <name>Notified</name>
+  <urgent/>
 </location>
 <location id="ping_step_0">
   <name>L0</name>
+  <urgent/>
 </location>
 <location id="ping_step_1">
   <name>L1</name>
+  <urgent/>
 </location>
 <location id="ping_step_2">
   <name>L2</name>
+  <urgent/>
 </location>
 <location id="ping_step_3">
   <name>L3</name>
+  <urgent/>
 </location>
 <location id="ping_step_4">
   <name>L4</name>
+  <urgent/>
 </location>
 <init ref="ping_Init"/>
 <transition>
@@ -76,18 +83,23 @@ void say_pong() {
 </declaration>
 <location id="pong_Init">
   <name>Init</name>
+  <urgent/>
 </location>
 <location id="pong_Notified">
   <name>Notified</name>
+  <urgent/>
 </location>
 <location id="pong_step_0">
   <name>L0</name>
+  <urgent/>
 </location>
 <location id="pong_step_1">
   <name>L1</name>
+  <urgent/>
 </location>
 <location id="pong_step_2">
   <name>L2</name>
+  <urgent/>
 </location>
 <init ref="pong_Init"/>
 <transition>
@@ -116,6 +128,7 @@ bool ball_c_rx;
 </declaration>
 <location id="InitChannel">
   <name>Init</name>
+  <urgent/>
 </location>
 <init ref="InitChannel"/>
 <transition>

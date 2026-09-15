@@ -15,7 +15,9 @@
 //!   and a guard `[io.p(a)]` becomes the predicate's condition. Calls to
 //!   C imports stay opaque (a comment, or `0` in a guard — #262).
 //! - Process algebra (`Skip` / `Div` / `Prefix` / `Seq` / `Choice` /
-//!   `Guard` / `ProcessRef`) → location/transition graph
+//!   `Guard` / `ProcessRef`) → location/transition graph; every location
+//!   is urgent, so the untimed LTS cannot idle and liveness queries
+//!   (`p --> q`) range over interleavings, not over time divergence
 
 use std::collections::HashMap;
 
@@ -291,6 +293,7 @@ fn lower_pd<'a>(
         builder.locations.push(Location {
             id: head_id.clone(),
             name: uppaal_safe_location(&decl.name),
+            urgent: true,
         });
         builder.process_heads.insert(decl.name.clone(), head_id);
     }
@@ -303,6 +306,7 @@ fn lower_pd<'a>(
         builder.locations.push(Location {
             id: id.clone(),
             name: "Init".to_string(),
+            urgent: true,
         });
         return Ok(Template {
             name: builder.template_name,
@@ -367,6 +371,7 @@ fn lower_channel_template() -> Template {
     ch.locations.push(Location {
         id: init.clone(),
         name: "Init".to_string(),
+        urgent: true,
     });
 
     // Ok(
@@ -446,6 +451,7 @@ impl<'a> TemplateBuilder<'a> {
         self.locations.push(Location {
             id: id.clone(),
             name: "Div".to_string(),
+            urgent: true,
         });
         // Self-loop: divergence is exactly the inability to make
         // observable progress.
@@ -463,6 +469,7 @@ impl<'a> TemplateBuilder<'a> {
         self.locations.push(Location {
             id: id.clone(),
             name: format!("L{}", self.counter - 1),
+            urgent: true,
         });
         id
     }

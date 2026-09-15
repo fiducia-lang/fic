@@ -27,30 +27,39 @@ void publish() {
 </declaration>
 <location id="keypad_Init">
   <name>Init</name>
+  <urgent/>
 </location>
 <location id="keypad_Notified">
   <name>Notified</name>
+  <urgent/>
 </location>
 <location id="keypad_step_0">
   <name>L0</name>
+  <urgent/>
 </location>
 <location id="keypad_step_1">
   <name>L1</name>
+  <urgent/>
 </location>
 <location id="keypad_step_2">
   <name>L2</name>
+  <urgent/>
 </location>
 <location id="keypad_step_3">
   <name>L3</name>
+  <urgent/>
 </location>
 <location id="keypad_step_4">
   <name>L4</name>
+  <urgent/>
 </location>
 <location id="keypad_step_5">
   <name>L5</name>
+  <urgent/>
 </location>
 <location id="keypad_step_6">
   <name>L6</name>
+  <urgent/>
 </location>
 <init ref="keypad_Init"/>
 <transition>
@@ -107,21 +116,27 @@ void act() {
 </declaration>
 <location id="pump_Init">
   <name>Init</name>
+  <urgent/>
 </location>
 <location id="pump_Notified">
   <name>Notified</name>
+  <urgent/>
 </location>
 <location id="pump_step_0">
   <name>L0</name>
+  <urgent/>
 </location>
 <location id="pump_step_1">
   <name>L1</name>
+  <urgent/>
 </location>
 <location id="pump_step_2">
   <name>L2</name>
+  <urgent/>
 </location>
 <location id="pump_step_3">
   <name>L3</name>
+  <urgent/>
 </location>
 <init ref="pump_Init"/>
 <transition>
@@ -156,6 +171,7 @@ bool done_c_rx;
 </declaration>
 <location id="InitChannel">
   <name>Init</name>
+  <urgent/>
 </location>
 <init ref="InitChannel"/>
 <transition>

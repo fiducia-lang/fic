@@ -2,9 +2,15 @@
 //!
 //! A small typed mirror of the UPPAAL flat-system-1.5 schema: enough to
 //! describe the philosophers translation and similar process-algebra
-//! lowerings, but no clocks, no committed/urgent locations, no broadcast
-//! channels (those land alongside future timed and richer-channel
-//! features).
+//! lowerings, but no clocks, no committed locations, no broadcast channels
+//! (those land alongside future timed and richer-channel features).
+//!
+//! Every location the lowering creates is **urgent**. The `CoreFi` LTS is
+//! untimed, and in UPPAAL a non-urgent location may delay forever — a run
+//! that never takes another edge. Liveness (`A<> p`, `p --> q`) quantifies
+//! over such runs, so without urgency it fails on every model that can
+//! idle. Urgent locations make "eventually" mean "on every interleaving",
+//! and leave `deadlock` (no enabled edge) exactly as it was.
 
 #![allow(dead_code)]
 
@@ -46,6 +52,9 @@ pub struct Location {
     pub id: String,
     /// Display name shown in the UPPAAL GUI.
     pub name: String,
+    /// Time may not pass here (`<urgent/>`). Always `true` for lowered
+    /// process-algebra locations — see the module docs.
+    pub urgent: bool,
 }
 
 /// A directed edge between two locations.

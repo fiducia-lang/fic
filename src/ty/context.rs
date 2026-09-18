@@ -45,7 +45,7 @@ pub struct TypingContext<'s> {
     /// Σ, IRQ part: `Σ(self.IRQ) = IRQ` — the interrupt registered for
     /// a PD in the system file (T-IRQDecl).
     pub irqs: HashMap<PdId, u16>,
-    /// Γ_p: each PD's global variables (top-level `.fi` declarations).
+    /// `Γ_p`: each PD's global variables (top-level `.fi` declarations).
     /// Typing extends it transiently (receive binders, carriers,
     /// block-locals); those bindings never appear here.
     pub gamma: HashMap<PdId, HashMap<&'s str, Ty>>,
@@ -91,58 +91,8 @@ pub fn build<'s>(
 
     // Σ, channels: element types + the channel-declaration premises.
     for ch in &system.channels {
-        if ch.sender == ch.receiver {
-            errors.push(Diagnostic::at(
-                format!(
-                    "channel '{}': sender and receiver are both '{}' — a channel connects two distinct protection domains",
-                    ch.name, ch.sender
-                ),
-                ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
-                system.filename.clone(),
-            ));
-        }
-        if ch.kind == ChannelKind::SyncUni {
-            let sender = names.pd(&ch.sender).and_then(|id| system.pd(id));
-            let receiver = names.pd(&ch.receiver).and_then(|id| system.pd(id));
-            if let (Some(s), Some(r)) = (sender, receiver) {
-                if s.priority >= r.priority {
-                    errors.push(Diagnostic::at(
-                        format!(
-                            "sync channel '{}': sender '{}' (priority {}) must have strictly lower priority than receiver '{}' (priority {}) — seL4 protected procedure calls go low-to-high",
-                            ch.name, s.name, s.priority, r.name, r.priority
-                        ),
-                        ch.sender_offset..ch.sender_offset + ch.sender.len(),
-                        system.filename.clone(),
-                    ));
-                }
-            }
-        }
-        let elem = match ch.buffer.as_ref().and_then(|b| b.payload.as_ref()) {
-            None => Ty::Prim(PrimitiveType::Byte),
-            Some(surface) => match Ty::from_surface(surface, &env.const_values) {
-                Ok(ty @ (Ty::Prim(_) | Ty::Struct(_))) => ty,
-                Ok(Ty::Array { .. } | Ty::AddrIn(_)) => {
-                    errors.push(Diagnostic::at(
-                        format!(
-                            "channel '{}': payload must be a struct or fixed-width scalar (τ ∈ 𝒮 ∪ 𝒫), not an array",
-                            ch.name
-                        ),
-                        ch.span.clone(),
-                        system.filename.clone(),
-                    ));
-                    Ty::Prim(PrimitiveType::Byte)
-                }
-                Err(msg) => {
-                    errors.push(Diagnostic::at(
-                        format!("channel '{}': {msg}", ch.name),
-                        ch.span.clone(),
-                        system.filename.clone(),
-                    ));
-                    Ty::Prim(PrimitiveType::Byte)
-                }
-            },
-        };
-        cx.chan_ty.push(elem);
+        cx.chan_ty
+            .push(channel_entry(ch, system, names, env, &mut errors));
     }
 
     // Σ, IRQs.
@@ -204,6 +154,68 @@ pub fn build<'s>(
     }
 
     Diagnostics::finish(errors, cx)
+}
+
+/// One channel's Σ entry: check the channel-declaration premises and
+/// return its element type (`Σ(c) = Chan τ`).
+fn channel_entry(
+    ch: &crate::ast::ChannelDecl,
+    system: &crate::ast::System,
+    names: &NameIndex<'_>,
+    env: &DataEnv,
+    errors: &mut Vec<Diagnostic>,
+) -> Ty {
+    if ch.sender == ch.receiver {
+        errors.push(Diagnostic::at(
+            format!(
+                "channel '{}': sender and receiver are both '{}' — a channel connects two distinct protection domains",
+                ch.name, ch.sender
+            ),
+            ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
+            system.filename.clone(),
+        ));
+    }
+    if ch.kind == ChannelKind::SyncUni {
+        let sender = names.pd(&ch.sender).and_then(|id| system.pd(id));
+        let receiver = names.pd(&ch.receiver).and_then(|id| system.pd(id));
+        if let (Some(s), Some(r)) = (sender, receiver) {
+            if s.priority >= r.priority {
+                errors.push(Diagnostic::at(
+                    format!(
+                        "sync channel '{}': sender '{}' (priority {}) must have strictly lower priority than receiver '{}' (priority {}) — seL4 protected procedure calls go low-to-high",
+                        ch.name, s.name, s.priority, r.name, r.priority
+                    ),
+                    ch.sender_offset..ch.sender_offset + ch.sender.len(),
+                    system.filename.clone(),
+                ));
+            }
+        }
+    }
+    match ch.buffer.as_ref().and_then(|b| b.payload.as_ref()) {
+        None => Ty::Prim(PrimitiveType::Byte),
+        Some(surface) => match Ty::from_surface(surface, &env.const_values) {
+            Ok(ty @ (Ty::Prim(_) | Ty::Struct(_))) => ty,
+            Ok(Ty::Array { .. } | Ty::AddrIn(_)) => {
+                errors.push(Diagnostic::at(
+                    format!(
+                        "channel '{}': payload must be a struct or fixed-width scalar (τ ∈ 𝒮 ∪ 𝒫), not an array",
+                        ch.name
+                    ),
+                    ch.span.clone(),
+                    system.filename.clone(),
+                ));
+                Ty::Prim(PrimitiveType::Byte)
+            }
+            Err(msg) => {
+                errors.push(Diagnostic::at(
+                    format!("channel '{}': {msg}", ch.name),
+                    ch.span.clone(),
+                    system.filename.clone(),
+                ));
+                Ty::Prim(PrimitiveType::Byte)
+            }
+        },
+    }
 }
 
 #[cfg(test)]

@@ -87,6 +87,7 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `emit/sdf.rs` | SDF IR types + `lower()` (AST → SDF IR, used by `--emit=sdf`) |
 | `emit/xml.rs` | SDF IR → XML output (`--emit=sdf`) |
 | `emit/dot.rs` | Graphviz DOT graph generation (`--emit=dot`) |
+| `ty/` | Semantic value/system types (`Ty`, `SysTy`, `FnTy`) + `ty/context.rs`'s `TypingContext` — the vanilla type system's five environments (Γ, Σ, Φ, Ξ, Π), keyed by `ast::ids` dense ids. Data structures only (the `rustc_middle::ty` analogue); building/checking logic lives in `pass/` |
 | `uppaal/` | UPPAAL XTA model emit (`--emit=xta`) + future `fic verify` |
 
 Key libraries: **winnow 0.7** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only), **microkit-tool** (git dep — `SystemDescription`, image generation)

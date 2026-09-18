@@ -4,7 +4,10 @@
 // async_ab: A --> B  (B depends on A)
 // sync_ba:  B --> A  (A depends on B, sync channel)
 // Together: A → B → A — a 2-cycle mixing channel kinds.
-ProtectionDomain A(10);
+// A's priority sits above B's so the sync channel B --> A satisfies the
+// low-to-high priority premise (T-SyncChan) — this fixture exercises WF2
+// only.
+ProtectionDomain A(30);
 ProtectionDomain B(20);
 
 Chan async_ab = A --> B;

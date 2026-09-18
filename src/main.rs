@@ -18,11 +18,13 @@ use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::data::{check_data, DataEnv};
+use fic::pass::ids::NameIndex;
 use fic::pass::materialize::{materialize, VaddrLayout};
 use fic::pass::resolve::resolve;
 use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
+use fic::ty::context::build as build_typing_context;
 use fic::uppaal::emit as emit_uppaal;
 
 #[derive(ClapParser)]
@@ -274,8 +276,18 @@ fn maybe_check_wf2(system: &System, layout: &VaddrLayout, skip: bool) -> Result<
     Ok(())
 }
 
-/// Type-check information flow, printing the standard message.
-fn run_typecheck(fiducia: &Fiducia) -> Result<()> {
+/// Build the typing context, then type-check information flow, printing
+/// the standard messages.
+///
+/// The [`TypingContext`](fic::ty::context::TypingContext) itself is
+/// dropped for now — no consumer exists until the vanilla judgement pass
+/// lands — but building it enforces the context-formation premises
+/// (sync-channel priority ordering, distinct endpoints, payload
+/// admissibility) on every checked path.
+fn run_typecheck(fiducia: &Fiducia, env: &DataEnv) -> Result<()> {
+    let names = NameIndex::build(&fiducia.system);
+    build_typing_context(fiducia, &names, env)?;
+    eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6}, \u{39e}, \u{3a0})");
     typecheck(&fiducia.system, &fiducia.programs)?;
     eprintln!("  \u{2713} Type-checked information flow");
     Ok(())
@@ -305,9 +317,9 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let (fiducia, _) = ast(input)?;
+        let (fiducia, data_env) = ast(input)?;
         let layout = resolve_and_materialize(&fiducia)?;
-        run_typecheck(&fiducia)?;
+        run_typecheck(&fiducia, &data_env)?;
         maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
         return Ok(());
     }
@@ -332,14 +344,14 @@ fn main() -> Result<()> {
         Some("c") => {
             let (fiducia, data_env) = ast(input)?;
             let _layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
+            run_typecheck(&fiducia, &data_env)?;
             write_generated_c(input, &fiducia, &data_env, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, _) = ast(input)?;
+            let (fiducia, data_env) = ast(input)?;
             let layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
+            run_typecheck(&fiducia, &data_env)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(
                 &fiducia,
@@ -349,9 +361,9 @@ fn main() -> Result<()> {
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let (fiducia, _) = ast(input)?;
+            let (fiducia, data_env) = ast(input)?;
             let _layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
+            run_typecheck(&fiducia, &data_env)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
@@ -391,7 +403,7 @@ fn main() -> Result<()> {
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
             let (fiducia, data_env) = ast(input)?;
             let layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
+            run_typecheck(&fiducia, &data_env)?;
             maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
 
             let mut system = lower(&config, &fiducia, &layout)?;

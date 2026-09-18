@@ -114,4 +114,5 @@ pub mod eval;
 pub mod parser;
 pub mod pass;
 pub mod platform;
+pub mod ty;
 pub mod uppaal;

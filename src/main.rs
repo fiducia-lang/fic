@@ -20,6 +20,7 @@ use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::data::{check_data, DataEnv};
 use fic::pass::materialize::{materialize, VaddrLayout};
 use fic::pass::resolve::resolve;
+use fic::pass::symtab::build as build_symtab;
 use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
@@ -208,6 +209,12 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 /// (the C backend needs the struct sizes / const values).
 fn ast(dir: &Path) -> Result<(Fiducia, DataEnv)> {
     let fiducia = parse(dir)?;
+
+    // Declare phase: index every top-level name, rejecting duplicates.
+    // No pass consumes the table yet (they migrate onto it in a follow-up
+    // PR), so it is built for its diagnostics and dropped here.
+    build_symtab(&fiducia)?;
+    eprintln!("  \u{2713} Built symbol table");
 
     let data_env = check_data(&fiducia)?;
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {

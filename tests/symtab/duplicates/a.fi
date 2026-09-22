@@ -1,0 +1,14 @@
+// Every top-level program kind the symbol-table pass checks, declared
+// twice: a variable, an event, and a process.
+counter: uint32;
+counter: uint32;
+
+evt tick: counter = counter + 1;
+evt tick: counter = counter + 2;
+
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }
+proc Notified() { Skip; }

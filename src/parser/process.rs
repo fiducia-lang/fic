@@ -125,7 +125,7 @@ pub fn parse(input: &mut Input<'_>) -> PResult<ProcessDecl> {
             )))
             .parse_next(input)?;
     }
-    let mut decl = seq! {
+    let (mut decl, span) = seq! {
         ProcessDecl {
             _: (ws, reserved(keyword::PROC), ws),
             name: cut_err(upper_identifier)
@@ -138,10 +138,13 @@ pub fn parse(input: &mut Input<'_>) -> PResult<ProcessDecl> {
             _: cut_err((ws, '}'))
                 .context(StrContext::Expected(StrContextValue::CharLiteral('}'))),
             binds: "".value(Vec::new()),
+            span: "".value(0..0usize),
         }
     }
+    .with_span()
     .parse_next(input)?;
     decl.binds = binds;
+    decl.span = span;
     Ok(decl)
 }
 
@@ -465,6 +468,17 @@ mod tests {
         assert_eq!(sp.name, "Done");
         assert!(sp.params.is_empty());
         assert!(matches!(sp.body, Process::Skip));
+    }
+
+    #[test]
+    fn test_process_span_covers_declaration_not_bind() {
+        let src = "@bind(microkit.init) proc Init() { Skip; }";
+        let sp = parse_one_process(src);
+        let start = src.find("proc").unwrap();
+        // Leading whitespace before `proc` is part of the span, as for
+        // every other declaration span.
+        assert_eq!(sp.span, start - 1..src.len());
+        assert_eq!(&src[sp.span.start..], " proc Init() { Skip; }");
     }
 
     #[test]

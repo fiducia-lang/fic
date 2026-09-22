@@ -1,0 +1,13 @@
+// Every top-level system kind declared twice. The symbol-table pass must
+// report each second declaration; nothing else in this file is wrong.
+MemoryRegion buf(0x1000);
+MemoryRegion buf(0x2000);
+
+ProtectionDomain a(100);
+ProtectionDomain a(101);
+ProtectionDomain b(102);
+
+Chan link = a --> b;
+Chan link = a --> b;
+
+System = a ||| b;

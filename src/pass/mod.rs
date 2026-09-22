@@ -2,6 +2,7 @@
 pub mod data;
 pub mod materialize;
 pub mod resolve;
+pub mod symtab;
 pub mod typecheck;
 pub mod welltyped;
 

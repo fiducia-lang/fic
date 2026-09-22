@@ -73,6 +73,10 @@ pub struct ProcessDecl {
     /// directly callable by the kernel. `fic` records these only; resolving
     /// them is deferred to the project layer (`fire`, #190).
     pub binds: Vec<BindAnnotation>,
+    /// Byte span of the `proc ... { ... }` declaration. A preceding
+    /// `@bind(...)` annotation is not included; like the other declaration
+    /// spans, whitespace consumed before the keyword is.
+    pub span: Range<usize>,
 }
 
 /// A process expression.

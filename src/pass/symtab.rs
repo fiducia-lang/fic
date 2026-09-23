@@ -16,11 +16,9 @@
 //! checks so nothing is reported twice; those move here when the passes
 //! migrate onto the table.
 
-use std::ops::Range;
-
-use crate::ast::Fiducia;
+use crate::ast::{Fiducia, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::symtab::{ProgramScope, SymbolTable, SystemScope};
+use crate::symtab::{Decl, ProgramScope, SymbolTable, SystemScope};
 
 /// Build the project's symbol table.
 ///
@@ -32,79 +30,60 @@ use crate::symtab::{ProgramScope, SymbolTable, SystemScope};
 /// program variable, event, or process, pointing at the later declaration.
 pub fn build(fiducia: &Fiducia) -> Result<SymbolTable<'_>, Diagnostics> {
     let mut errors = Vec::new();
-    let system = &fiducia.system;
-    let file = &system.filename;
 
-    let mut scope = SystemScope::new(system);
-    for decl in &system.structs {
-        scope.declare_struct(decl); // duplicates: pass::data
-    }
-    for decl in &system.consts {
-        scope.declare_const(decl); // duplicates: pass::data
-    }
-    for decl in &system.memory_regions {
-        if scope.declare_mr(decl).is_some() {
-            errors.push(duplicate("memory region", &decl.name, &decl.span, file));
-        }
-    }
-    for decl in &system.protection_domains {
-        if scope.declare_pd(decl).is_some() {
-            errors.push(duplicate("protection domain", &decl.name, &decl.span, file));
-        }
-    }
-    for decl in &system.channels {
-        if scope.declare_chan(decl).is_some() {
-            errors.push(duplicate("channel", &decl.name, &decl.span, file));
-        }
-    }
-
-    let mut table = SymbolTable::new(scope);
+    let mut table = SymbolTable::new(system_scope(&fiducia.system, &mut errors));
     for pd_program in &fiducia.programs {
-        let program = &pd_program.program;
-        let file = &program.filename;
-        let pd = table.system().pd(&pd_program.pd_name);
-
-        let mut scope = ProgramScope::new(program, pd);
-        for decl in &program.structs {
-            scope.declare_struct(decl); // duplicates: pass::data
-        }
-        for decl in &program.mappings {
-            scope.declare_mapping(decl); // duplicates: pass::resolve
-        }
-        for decl in &program.vars {
-            if scope.declare_var(decl).is_some() {
-                errors.push(duplicate("variable", &decl.var_name, &decl.span, file));
-            }
-        }
-        for decl in &program.events {
-            if scope.declare_event(decl).is_some() {
-                errors.push(duplicate("event", &decl.name, &decl.span, file));
-            }
-        }
-        for decl in &program.processes {
-            if scope.declare_process(decl).is_some() {
-                errors.push(duplicate("process", &decl.name, &decl.span, file));
-            }
-        }
+        let scope = program_scope(pd_program, table.system(), &mut errors);
         table.declare_program(&pd_program.pd_name, scope);
     }
 
     Diagnostics::finish(errors, table)
 }
 
-/// A "declared more than once" diagnostic at the later declaration.
-fn duplicate(kind: &str, name: &str, span: &Range<usize>, filename: &str) -> Diagnostic {
-    Diagnostic::at(
-        format!("{kind} '{name}' declared more than once"),
-        span.clone(),
-        filename.to_owned(),
-    )
+/// Declare every top-level `.fis` item.
+fn system_scope<'s>(system: &'s System, errors: &mut Vec<Diagnostic>) -> SystemScope<'s> {
+    let file = &system.filename;
+    let mut scope = SystemScope::new(system);
+    scope.structs.declare_all(); // duplicates: pass::data
+    scope.consts.declare_all(); // duplicates: pass::data
+    report(scope.mrs.declare_all(), "memory region", file, errors);
+    report(scope.pds.declare_all(), "protection domain", file, errors);
+    report(scope.chans.declare_all(), "channel", file, errors);
+    scope
+}
+
+/// Declare every top-level `.fi` item of one program, attached to the
+/// system PD of the same name if there is one.
+fn program_scope<'s>(
+    pd_program: &'s PdProgram,
+    system: &SystemScope<'s>,
+    errors: &mut Vec<Diagnostic>,
+) -> ProgramScope<'s> {
+    let program = &pd_program.program;
+    let file = &program.filename;
+    let mut scope = ProgramScope::new(program, system.pds.get(&pd_program.pd_name));
+    scope.structs.declare_all(); // duplicates: pass::data
+    scope.mappings.declare_all(); // duplicates: pass::resolve
+    report(scope.vars.declare_all(), "variable", file, errors);
+    report(scope.events.declare_all(), "event", file, errors);
+    report(scope.processes.declare_all(), "process", file, errors);
+    scope
+}
+
+/// One "declared more than once" diagnostic per later duplicate.
+fn report<T: Decl>(duplicates: Vec<&T>, kind: &str, file: &str, errors: &mut Vec<Diagnostic>) {
+    for decl in duplicates {
+        errors.push(Diagnostic::at(
+            format!("{kind} '{}' declared more than once", decl.name()),
+            decl.span().clone(),
+            file.to_owned(),
+        ));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::PdProgram;
     use crate::parser::{parse_program, parse_system};
 
     /// A project from inline sources, with filenames set as `main::parse` does.
@@ -123,10 +102,6 @@ mod tests {
             })
             .collect();
         Fiducia { system, programs }
-    }
-
-    fn messages(err: &Diagnostics) -> String {
-        err.to_string()
     }
 
     const FIS: &str = "
@@ -150,17 +125,17 @@ mod tests {
         let fiducia = project(FIS, &[("client", CLIENT_FI)]);
         let table = build(&fiducia).expect("no duplicates");
 
-        assert!(table.system().mr("buf").is_some());
-        assert!(table.system().chan("link").is_some());
-        assert!(table.system().struct_decl("Slot").is_some());
-        assert!(table.system().const_decl("N").is_some());
+        assert!(table.system().mrs.contains("buf"));
+        assert!(table.system().chans.contains("link"));
+        assert!(table.system().structs.contains("Slot"));
+        assert!(table.system().consts.contains("N"));
 
         let scope = table.scope("client").expect("client program registered");
         assert_eq!(scope.program().own_pd().map(|pd| pd.priority), Some(100));
-        assert!(scope.mapping("m").is_some());
-        assert!(scope.var("counter").is_some());
-        assert!(scope.event("tick").is_some());
-        assert!(scope.process("Init").is_some());
+        assert!(scope.program().mappings.contains("m"));
+        assert!(scope.program().vars.contains("counter"));
+        assert!(scope.program().events.contains("tick"));
+        assert!(scope.program().processes.contains("Init"));
         assert!(
             scope.struct_decl("Slot").is_some(),
             "falls back to the system struct"
@@ -186,7 +161,7 @@ mod tests {
                    Chan link = a --> b;";
         let fiducia = project(fis, &[]);
         let err = build(&fiducia).expect_err("three duplicates");
-        let text = messages(&err);
+        let text = err.to_string();
         assert!(
             text.contains("memory region 'buf' declared more than once"),
             "{text}"
@@ -202,21 +177,18 @@ mod tests {
         assert_eq!(text.matches("declared more than once").count(), 3, "{text}");
 
         // Each points at the *second* declaration, in the .fis.
-        let second_buf = fis.rfind("MemoryRegion buf").unwrap();
-        let second_a = fis.rfind("ProtectionDomain a").unwrap();
-        let second_link = fis.rfind("Chan link").unwrap();
-        let mut spans: Vec<(usize, &str)> = err
-            .0
-            .iter()
-            .map(|d| (d.span().start, d.filename().unwrap_or("")))
-            .collect();
-        spans.sort_unstable();
-        for (start, filename) in &spans {
-            assert_eq!(*filename, "system.fis");
+        let seconds = [
+            fis.rfind("MemoryRegion buf").unwrap(),
+            fis.rfind("ProtectionDomain a").unwrap(),
+            fis.rfind("Chan link").unwrap(),
+        ];
+        for d in &err.0 {
+            assert_eq!(d.filename(), Some("system.fis"));
+            let start = d.span().start;
             assert!(
-                [second_buf, second_a, second_link]
+                seconds
                     .iter()
-                    .any(|&second| *start <= second && second < *start + 40),
+                    .any(|&second| start <= second && second < start + 40),
                 "span start {start} does not sit on a second declaration"
             );
         }
@@ -232,7 +204,7 @@ mod tests {
                   proc Init() { Skip; }";
         let fiducia = project(FIS, &[("client", fi)]);
         let err = build(&fiducia).expect_err("three duplicates");
-        let text = messages(&err);
+        let text = err.to_string();
         assert!(
             text.contains("variable 'counter' declared more than once"),
             "{text}"
@@ -264,10 +236,10 @@ mod tests {
         let fiducia = project(fis, &[("p", fi)]);
         let table = build(&fiducia).expect("no diagnostics from the declare phase");
         assert_eq!(
-            table.system().const_decl("N").map(|c| c.span.start),
+            table.system().consts.get("N").map(|c| c.span.start),
             Some(fis.find("const N").unwrap())
         );
-        assert!(table.scope("p").unwrap().mapping("m").is_some());
+        assert!(table.scope("p").unwrap().program().mappings.contains("m"));
     }
 
     #[test]
@@ -278,8 +250,8 @@ mod tests {
                    Chan a = a --> b;";
         let fiducia = project(fis, &[]);
         let table = build(&fiducia).expect("names are grouped by kind");
-        assert!(table.system().mr("a").is_some());
-        assert!(table.system().pd("a").is_some());
-        assert!(table.system().chan("a").is_some());
+        assert!(table.system().mrs.contains("a"));
+        assert!(table.system().pds.contains("a"));
+        assert!(table.system().chans.contains("a"));
     }
 }

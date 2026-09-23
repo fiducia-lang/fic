@@ -13,8 +13,10 @@
 //! pass checks: memory regions, protection domains, channels (system
 //! scope) and variables, events, processes (program scope). Structs and
 //! consts (`pass::data`) and mappings (`pass::resolve`) keep their existing
-//! checks so nothing is reported twice; those move here when the passes
-//! migrate onto the table.
+//! checks for now so nothing is reported twice. When the passes migrate
+//! onto the table (#279, step 3) those checks and the local-struct
+//! shadowing rule consolidate here, making this the single place that
+//! defines what a namespace is and what a clash means.
 
 use crate::ast::{Fiducia, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};

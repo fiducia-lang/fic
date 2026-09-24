@@ -1,0 +1,7 @@
+// The system is fine; every fault is in p.fi's process bodies.
+ProtectionDomain p(100);
+ProtectionDomain q(101);
+
+Chan ball = p <-> q;
+
+System = p ||| q;

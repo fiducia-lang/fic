@@ -18,6 +18,10 @@
 //! - Exactly **one** `.fis` file — the system description
 //! - **One** `.fi` file per protection domain named in the `System` declaration
 //!   (filename stem must match the PD name, e.g. `eth_outer.fi` implements `eth_outer`)
+//! - The **foreign sources** the programs import (`import "c/eth.h" as eth;`):
+//!   `.h`/`.c` (C), `.rs` (Rust crate root), `.pnk` (Pancake). fic reads them
+//!   to learn their exported functions, so `eth.send(..)` is checked against
+//!   `c/eth.h` at `--check` time (C today; Rust and Pancake readers pending)
 //!
 //! ```text
 //! my_project/
@@ -25,6 +29,7 @@
 //!   eth_outer.fi        # implements PD eth_outer
 //!   eth_inner.fi        # implements PD eth_inner
 //!   dd.fi               # implements PD dd
+//!   c/eth.h, c/eth.c    # a driver: the header is the interface, the .c is linked
 //! ```
 //!
 //! ## Comments

@@ -177,7 +177,9 @@ fire verify path/to/project/ -q path/to/custom.q
 fire verify demo/pingpong/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's
-# event loop is C generated from its .fi; imports are linked in
+# event loop is C generated from its .fi; imports (.h/.c today; .rs/.pnk
+# accepted, readers pending) are linked in — --check already verifies every
+# alias.fn() call against the imported header's exported prototypes
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 
 # Target a platform explicitly (optional). Omit → compile whatever @bind

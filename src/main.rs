@@ -7,8 +7,9 @@ use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
+use fic::backend::backend::Generatable;
+use fic::backend::llvm::LLVMContext;
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
-use fic::emit::llvm::{Generatable, GenerateContext};
 use fic::fir::flatten;
 use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetTriple,
@@ -488,7 +489,7 @@ fn main() -> Result<()> {
             let target_machine = target
                 .create_target_machine(
                     &TargetTriple::create("aarch64-none-elf"),
-                    "aarch64",
+                    "",
                     "",
                     opt,
                     reloc,
@@ -499,7 +500,7 @@ fn main() -> Result<()> {
             let orchestrations = flatten(&fiducia).unwrap();
             for orchestration in orchestrations {
                 let context = inkwell::context::Context::create();
-                let mut con = GenerateContext {
+                let mut con = LLVMContext {
                     context: &context,
                     builder: context.create_builder(),
                     module: context.create_module(orchestration.pd_name.as_str()),

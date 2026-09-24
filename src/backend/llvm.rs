@@ -5,16 +5,20 @@ use inkwell::{
     builder::Builder,
     context::Context,
     module::{Linkage, Module},
+    types::{AnyTypeEnum, BasicMetadataTypeEnum},
     values::{AnyValueEnum, BasicValueEnum, FunctionValue, IntValue, ValueKind},
     IntPredicate,
 };
 
 use crate::{
-    ast::{BinaryOp, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, PdProgram, Statement, Type},
+    abi::{aarch64::Aarch64ABI, abi::ABI},
+    ast::{BinaryOp, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, PdProgram, Statement},
+    backend::backend::{Backend, BackendContext, BackendType, BackendValue, Generatable},
     fir::{Ccfg, Orchestration, Transition},
+    types::types::Type,
 };
 
-pub struct GenerateContext<'ctx> {
+pub struct LLVMContext<'ctx> {
     pub builder: Builder<'ctx>,
     pub context: &'ctx Context,
     pub module: Module<'ctx>,
@@ -24,16 +28,30 @@ pub struct GenerateContext<'ctx> {
     pub cfunctions: HashMap<String, FunctionValue<'ctx>>,
 }
 
-fn default<'a>(context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+pub struct LLVM {}
+
+impl<'a> BackendContext for LLVMContext<'a> {}
+impl<'a> BackendType for AnyTypeEnum<'a> {}
+impl<'a> BackendValue for AnyValueEnum<'a> {}
+impl<'a> Backend<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>> for LLVM {}
+
+fn default<'a>(context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
     AnyValueEnum::from(context.context.i64_type().const_int(0, false))
 }
 
-pub trait Generatable {
-    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a>;
+pub fn any_type_to_basic_metadata_type<'a>(typ: AnyTypeEnum<'a>) -> BasicMetadataTypeEnum<'a> {
+    match typ {
+        AnyTypeEnum::ArrayType(a) => BasicMetadataTypeEnum::from(a),
+        AnyTypeEnum::FloatType(f) => BasicMetadataTypeEnum::from(f),
+        AnyTypeEnum::IntType(i) => BasicMetadataTypeEnum::from(i),
+        AnyTypeEnum::PointerType(p) => BasicMetadataTypeEnum::from(p),
+        AnyTypeEnum::StructType(s) => BasicMetadataTypeEnum::from(s),
+        _ => panic!("Unsupported Type!!"),
+    }
 }
 
-impl Generatable for Orchestration {
-    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> for Orchestration {
+    fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
         for import in &context.current_pd.program.imports {
             match import {
                 crate::ast::Import::CHeader { path, alias } => {
@@ -56,38 +74,19 @@ impl Generatable for Orchestration {
                             .get_children()
                             .iter()
                             .map(|a| println!("    {}", a.get_name().unwrap()));
-                        if (function
-                            .get_type()
-                            .unwrap()
-                            .get_argument_types()
-                            .unwrap()
-                            .is_empty())
-                        {
-                            let typ: Type = function
-                                .get_type()
-                                .unwrap()
-                                .get_result_type()
-                                .unwrap()
-                                .into();
-                            let fn_type;
-                            if (typ == Type::Primitive(crate::ast::PrimitiveType::Bool)) {
-                                fn_type = context.context.bool_type().fn_type(&[], false);
-                            } else if (typ == Type::Struct("void".to_string())) {
-                                let void = context.context.void_type();
-                                fn_type = void.fn_type(&[], false);
-                            } else {
-                                continue;
-                            }
 
-                            let func = context.module.add_function(
-                                function.get_name().unwrap().as_str(),
-                                fn_type,
-                                None,
-                            );
-                            context
-                                .cfunctions
-                                .insert(function.get_name().unwrap(), func);
-                        }
+                        let typ: Type = function.get_type().unwrap().into();
+                        let abi = Aarch64ABI {};
+                        let fn_type = abi.get_backend_type(context, typ).into_function_type();
+
+                        let func = context.module.add_function(
+                            function.get_name().unwrap().as_str(),
+                            fn_type,
+                            None,
+                        );
+                        context
+                            .cfunctions
+                            .insert(function.get_name().unwrap(), func);
                     }
                 }
                 _ => {}
@@ -98,8 +97,8 @@ impl Generatable for Orchestration {
     }
 }
 
-impl Generatable for Ccfg {
-    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> for Ccfg {
+    fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
         let void = context.context.void_type();
         let fn_type = void.fn_type(&[], false);
 
@@ -141,8 +140,8 @@ impl Generatable for Ccfg {
     }
 }
 
-impl Generatable for Transition {
-    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> for Transition {
+    fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
         if let Some(evt) = &self.comp {
             match evt {
                 Event::CPEvent { name, carriers } => {
@@ -210,8 +209,8 @@ impl Generatable for Transition {
     }
 }
 
-impl Generatable for EvtDecl {
-    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> for EvtDecl {
+    fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
         let function = context.functions.get(&self.name).cloned().unwrap();
         let entry = context.context.append_basic_block(function, "entry");
         context.builder.position_at_end(entry);
@@ -223,8 +222,8 @@ impl Generatable for EvtDecl {
     }
 }
 
-impl Generatable for Statement {
-    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> for Statement {
+    fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
         match self {
             Statement::Assign(a) => a.rhs.codegen(context),
             Statement::Call(c) => default(context),
@@ -233,8 +232,8 @@ impl Generatable for Statement {
     }
 }
 
-impl Generatable for Expr {
-    fn codegen<'a>(&self, context: &mut GenerateContext<'a>) -> AnyValueEnum<'a> {
+impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> for Expr {
+    fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
         unsafe {
             match &self.kind {
                 ExprKind::Binary { op, lhs, rhs } => {

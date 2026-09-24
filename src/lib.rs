@@ -112,7 +112,9 @@
 /// C compilation and Microkit image generation pipeline.
 pub mod compile;
 
+pub mod abi;
 pub mod ast;
+pub mod backend;
 pub mod codegen;
 pub mod emit;
 pub mod error;

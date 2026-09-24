@@ -221,6 +221,7 @@
               pkgs.rust-bin.${rustChannel}.${rustVersion}.rust-src
             }/lib/rustlib/src/rust/library";
             MICROKIT_SDK = mkSdk pkgs;
+            LIBCLANG_PATH = "${pkgs.libclang.lib}/lib/";
           };
           /*
             formatter.default = craneLib.cargoClippy (

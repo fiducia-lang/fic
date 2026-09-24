@@ -7,9 +7,9 @@
 //! operators. Calls, runtime variables, and field access are rejected in
 //! const position.
 //!
-//! This is one component of the full evaluator (#111): the runtime rules
-//! (EVT-ASSIGN / EVT-CALL, channel-buffer views, FFI delegation) are
-//! deliberately out of scope here.
+//! Pure functions over `Expr` — the evaluation *library*. The pass that
+//! walks declarations with it is `pass::const_eval`; this module holds no
+//! pass logic and nothing runtime (no stores, buffers, or FFI calls).
 
 use std::collections::HashMap;
 

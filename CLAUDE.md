@@ -66,7 +66,7 @@ Pipeline: `discover → parse → pass → codegen → emit`; the pass order is 
 | `error.rs` | `Diagnostic` / `Diagnostics` — compiler-wide error types |
 | `config.rs` | Compiler configuration types |
 | `platform.rs` | `@bind` → kernel entry points (`microkit::EntryPoints`); `init`+`notified` mandatory, resolved at parse time; `--platform` selection |
-| `eval/fold.rs` | Const-expression folding machinery (const subset; seeds the #111 evaluator) — driven by `pass/const_eval.rs`; `eval/` is the evaluator, not a home for passes |
+| `eval/fold.rs` | Expression *evaluation* library — the compile-time const subset: literals, const refs, `sizeof`, arithmetic/bitwise/logical ops over `ConstValue`. Pure functions, no pass logic, no runtime: the same data/logic split as `symtab/` and `ty/`. Driven by `pass/const_eval.rs`; `ConstValue` is also read by `emit/c.rs` and `uppaal/` |
 | `ast/` | AST node type definitions, one file per node family (`channel.rs`, `data.rs`, `event.rs`, `expr.rs`, `process.rs`, `program.rs`, `statement.rs`, `system.rs`, `types.rs`, `infoflow.rs`); `mod.rs` holds the top-level `System`/`Program`/`Fiducia` nodes and flat-re-exports the rest — mirrors rustc's `rustc_ast`/`rustc_parse` split, so `parser/` depends on `ast/`, never the reverse |
 | `parser/` | winnow 0.7 parsers for `.fis` and `.fi` files — grammar only; node types live in `ast/` |
 | `parser/mod.rs` | Re-exports; public API for the parser subsystem |

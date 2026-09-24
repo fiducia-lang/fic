@@ -1,0 +1,20 @@
+// One of each process-body fault the resolve pass reports (#321). Nothing
+// here is a duplicate declaration, so the symbol table builds cleanly.
+count: int;
+
+evt tally: count = count + 1;
+evt show.|n: int|: count = n;
+
+proc Reply(pkt: int) { ball!pkt -> Skip; }
+
+@bind(microkit.init)
+proc Init() {
+    count: int;                       // reuses the global's name
+    Ghost();                          // undeclared process
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    ball?x -> ghost -> show -> Reply();   // undeclared event; 0 carriers; 0 args
+    wire?y -> tally -> Skip;              // undeclared channel
+}

@@ -6,13 +6,18 @@ use inkwell::{
     context::Context,
     module::{Linkage, Module},
     types::{AnyTypeEnum, BasicMetadataTypeEnum},
-    values::{AnyValueEnum, BasicValueEnum, FunctionValue, IntValue, ValueKind},
+    values::{
+        AnyValueEnum, BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, ValueKind,
+    },
     IntPredicate,
 };
 
 use crate::{
     abi::{aarch64::Aarch64ABI, abi::ABI},
-    ast::{BinaryOp, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, PdProgram, Statement},
+    ast::{
+        BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, PdProgram, Statement,
+        UnaryOp,
+    },
     backend::backend::{Backend, BackendContext, BackendType, BackendValue, Generatable},
     fir::{Ccfg, Orchestration, Transition},
     types::types::Type,
@@ -47,6 +52,17 @@ pub fn any_type_to_basic_metadata_type<'a>(typ: AnyTypeEnum<'a>) -> BasicMetadat
         AnyTypeEnum::PointerType(p) => BasicMetadataTypeEnum::from(p),
         AnyTypeEnum::StructType(s) => BasicMetadataTypeEnum::from(s),
         _ => panic!("Unsupported Type!!"),
+    }
+}
+
+pub fn any_value_to_basic_metadata_value<'a>(typ: AnyValueEnum<'a>) -> BasicMetadataValueEnum<'a> {
+    match typ {
+        AnyValueEnum::ArrayValue(a) => BasicMetadataValueEnum::from(a),
+        AnyValueEnum::FloatValue(f) => BasicMetadataValueEnum::from(f),
+        AnyValueEnum::IntValue(i) => BasicMetadataValueEnum::from(i),
+        AnyValueEnum::PointerValue(p) => BasicMetadataValueEnum::from(p),
+        AnyValueEnum::StructValue(s) => BasicMetadataValueEnum::from(s),
+        _ => panic!("Unsupported Value!!"),
     }
 }
 
@@ -158,12 +174,12 @@ impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> f
                         let then_bb = context
                             .context
                             .append_basic_block(context.current_fn.unwrap(), "then");
-                        let else_bb = context
+                        let cont_bb = context
                             .context
-                            .append_basic_block(context.current_fn.unwrap(), "else");
+                            .append_basic_block(context.current_fn.unwrap(), "cont");
                         context
                             .builder
-                            .build_conditional_branch(cond_bool, then_bb, else_bb);
+                            .build_conditional_branch(cond_bool, then_bb, cont_bb);
                         context.builder.position_at_end(then_bb);
 
                         let function = context.functions.get(name).cloned().unwrap();
@@ -174,8 +190,8 @@ impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> f
                             .try_as_basic_value()
                             .unwrap_instruction();
 
-                        let branch = context.builder.build_unconditional_branch(else_bb).unwrap();
-                        context.builder.position_at_end(else_bb);
+                        let branch = context.builder.build_unconditional_branch(cont_bb).unwrap();
+                        context.builder.position_at_end(cont_bb);
                         AnyValueEnum::from(branch)
                     } else {
                         let function = context.functions.get(name).cloned().unwrap();
@@ -226,8 +242,39 @@ impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> f
     fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
         match self {
             Statement::Assign(a) => a.rhs.codegen(context),
-            Statement::Call(c) => default(context),
+            Statement::Call(c) => c.codegen(context),
             Statement::Decl(v) => default(context),
+        }
+    }
+}
+
+impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> for CExpr {
+    fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
+        if let Some(function) = context.cfunctions.get(&self.fn_name).cloned() {
+            let args: Vec<_> = self
+                .args
+                .iter()
+                .map(|x| any_value_to_basic_metadata_value(x.codegen(context)))
+                .collect();
+            match context
+                .builder
+                .build_call(function.clone(), args.as_slice(), "call")
+                .unwrap()
+                .try_as_basic_value()
+            {
+                ValueKind::Basic(basic_value) => match basic_value {
+                    BasicValueEnum::ArrayValue(a) => AnyValueEnum::from(a),
+                    BasicValueEnum::PointerValue(a) => AnyValueEnum::from(a),
+                    BasicValueEnum::IntValue(a) => AnyValueEnum::from(a),
+                    BasicValueEnum::ScalableVectorValue(a) => AnyValueEnum::from(a),
+                    BasicValueEnum::StructValue(a) => AnyValueEnum::from(a),
+                    BasicValueEnum::FloatValue(a) => AnyValueEnum::from(a),
+                    BasicValueEnum::VectorValue(a) => AnyValueEnum::from(a),
+                },
+                ValueKind::Instruction(instruction) => AnyValueEnum::from(instruction),
+            }
+        } else {
+            default(context)
         }
     }
 }
@@ -389,30 +436,28 @@ impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> f
                         BinaryOp::Or => context.context.i64_type().const_int(1, false),
                     })
                 }
-                ExprKind::Call(c) => {
-                    if let Some(function) = context.cfunctions.get(&c.fn_name).cloned() {
-                        match context
-                            .builder
-                            .build_call(function.clone(), &[], "call")
-                            .unwrap()
-                            .try_as_basic_value()
-                        {
-                            ValueKind::Basic(basic_value) => match basic_value {
-                                BasicValueEnum::ArrayValue(a) => AnyValueEnum::from(a),
-                                BasicValueEnum::PointerValue(a) => AnyValueEnum::from(a),
-                                BasicValueEnum::IntValue(a) => AnyValueEnum::from(a),
-                                BasicValueEnum::ScalableVectorValue(a) => AnyValueEnum::from(a),
-                                BasicValueEnum::StructValue(a) => AnyValueEnum::from(a),
-                                BasicValueEnum::FloatValue(a) => AnyValueEnum::from(a),
-                                BasicValueEnum::VectorValue(a) => AnyValueEnum::from(a),
-                            },
-                            ValueKind::Instruction(instruction) => AnyValueEnum::from(instruction),
-                        }
-                    } else {
-                        default(context)
+                ExprKind::Call(c) => c.codegen(context),
+                ExprKind::Unary { op, operand } => {
+                    let expr = operand.codegen(context);
+                    match op {
+                        UnaryOp::Neg => AnyValueEnum::from(
+                            context
+                                .builder
+                                .build_int_sub(
+                                    context.context.i64_type().const_int(0, false),
+                                    expr.into_int_value(),
+                                    "neg",
+                                )
+                                .unwrap(),
+                        ),
+                        _ => AnyValueEnum::from(
+                            context
+                                .builder
+                                .build_not(expr.into_int_value(), "not")
+                                .unwrap(),
+                        ),
                     }
                 }
-                ExprKind::Unary { op, operand } => default(context),
                 ExprKind::Var(var) => default(context),
                 ExprKind::Sizeof(t) => default(context),
                 ExprKind::Lit(lit) => AnyValueEnum::from(match lit {

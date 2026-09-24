@@ -35,12 +35,6 @@
 //! - **Process bodies** (#321): `Name(args)` names a declared process of the
 //!   same program with that many parameters; `evt.x.y` names a declared
 //!   event with that many carriers; `c?x` / `c!e` names a declared channel.
-//! - **Process-local variables** (#321): a `x: T;` inside a process body
-//!   may not reuse a name the program already declares, globally or in
-//!   another process — the backends hoist every process-local declaration
-//!   into the program's one variable namespace, so a reuse would silently
-//!   alias. Local variables are body binders, not table entries, which is
-//!   why this collision check lives here and not in `symtab`.
 //! - **IRQ exclusivity** (#321): a hardware interrupt number is claimed by
 //!   at most one `ProtectionDomain`.
 //!
@@ -128,13 +122,13 @@ pub fn resolve(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
 
 /// Every reference inside a process body resolves: process references (name
 /// and argument count), computation events (name and carrier count), channel
-/// uses; and no process-local declaration reuses a name the program already
-/// declares.
+/// uses. Variables — globals, process arguments and locals, receive binders,
+/// event carriers — are the scope-chain check's business (#135), not this
+/// pass's.
 fn resolve_body_refs(table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>) {
     for (_, scope) in table.programs() {
         let program = scope.program();
         let file = &program.ast().filename;
-        let mut locals: HashSet<&str> = HashSet::new();
         for decl in program.processes.iter() {
             let context = format!("process '{}'", decl.name);
             for_each_node(&decl.body, &mut |node| match node {
@@ -195,20 +189,6 @@ fn resolve_body_refs(table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>) {
                         file,
                         errors,
                     );
-                }
-                Process::Decl(var) => {
-                    let name = var.var_name.as_str();
-                    if program.vars.contains(name) || !locals.insert(name) {
-                        errors.push(Diagnostic::at(
-                            format!(
-                                "{context}: variable '{name}' is already declared in this \
-                                 program — process-local declarations share the program's \
-                                 variable namespace"
-                            ),
-                            var.span.clone(),
-                            file.clone(),
-                        ));
-                    }
                 }
                 _ => {}
             });
@@ -953,24 +933,6 @@ mod tests {
                 "process 'Init': channel 'wire' is not declared",
             ]
         );
-    }
-
-    #[test]
-    fn process_local_variable_may_not_reuse_a_declared_name() {
-        let err = check(
-            FIS_PQ,
-            &[(
-                "p",
-                r#"count: int;
-                   proc Init() { count: int; tmp: bool; Skip; }
-                   proc Notified() { tmp: int; Skip; }"#,
-            )],
-        )
-        .unwrap_err();
-        let msgs = messages(&err);
-        assert_eq!(msgs.len(), 2, "{msgs:?}");
-        assert!(msgs[0].starts_with("process 'Init': variable 'count' is already declared"));
-        assert!(msgs[1].starts_with("process 'Notified': variable 'tmp' is already declared"));
     }
 
     #[test]

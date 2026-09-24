@@ -1,0 +1,7 @@
+// A channel whose two endpoints are the same PD: a channel connects two
+// distinct protection domains.
+ProtectionDomain a(10);
+
+Chan loop = a <-> a;
+
+System = a;

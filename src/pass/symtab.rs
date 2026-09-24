@@ -20,7 +20,7 @@
 
 use crate::ast::{Fiducia, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::symtab::{Decl, ProgramScope, SymbolTable, SystemScope};
+use crate::symtab::{Decl, Namespace, ProgramScope, SymbolTable, SystemScope};
 
 /// Build the project's symbol table.
 ///
@@ -47,11 +47,11 @@ pub fn build(fiducia: &Fiducia) -> Result<SymbolTable<'_>, Diagnostics> {
 fn system_scope<'s>(system: &'s System, errors: &mut Vec<Diagnostic>) -> SystemScope<'s> {
     let file = &system.filename;
     let mut scope = SystemScope::new(system);
-    report(scope.structs.declare_all(), file, errors);
-    report(scope.consts.declare_all(), file, errors);
-    report(scope.mrs.declare_all(), file, errors);
-    report(scope.pds.declare_all(), file, errors);
-    report(scope.chans.declare_all(), file, errors);
+    scope.structs.declare_reporting(file, errors);
+    scope.consts.declare_reporting(file, errors);
+    scope.mrs.declare_reporting(file, errors);
+    scope.pds.declare_reporting(file, errors);
+    scope.chans.declare_reporting(file, errors);
     scope
 }
 
@@ -65,7 +65,7 @@ fn program_scope<'s>(
     let program = &pd_program.program;
     let file = &program.filename;
     let mut scope = ProgramScope::new(program, system.pds.get(&pd_program.pd_name));
-    report(scope.structs.declare_all(), file, errors);
+    scope.structs.declare_reporting(file, errors);
     for local in scope.structs.iter() {
         if system.structs.contains(local.name()) {
             errors.push(Diagnostic::at(
@@ -79,21 +79,31 @@ fn program_scope<'s>(
             ));
         }
     }
-    report(scope.mappings.declare_all(), file, errors);
-    report(scope.vars.declare_all(), file, errors);
-    report(scope.events.declare_all(), file, errors);
-    report(scope.processes.declare_all(), file, errors);
+    scope.mappings.declare_reporting(file, errors);
+    scope.vars.declare_reporting(file, errors);
+    scope.events.declare_reporting(file, errors);
+    scope.processes.declare_reporting(file, errors);
     scope
 }
 
-/// One "declared more than once" diagnostic per later duplicate.
-fn report<T: Decl>(duplicates: Vec<&T>, file: &str, errors: &mut Vec<Diagnostic>) {
-    for decl in duplicates {
-        errors.push(Diagnostic::at(
-            format!("{} '{}' declared more than once", T::KIND, decl.name()),
-            decl.span().clone(),
-            file.to_owned(),
-        ));
+/// Declaring a whole namespace *and* reporting its clashes — the declare
+/// phase's one operation, as an extension trait so `symtab/` stays free of
+/// diagnostics.
+trait DeclareReporting {
+    /// Declare every declaration in source order; one "declared more than
+    /// once" diagnostic per later duplicate, against `file`.
+    fn declare_reporting(&mut self, file: &str, errors: &mut Vec<Diagnostic>);
+}
+
+impl<T: Decl> DeclareReporting for Namespace<'_, T> {
+    fn declare_reporting(&mut self, file: &str, errors: &mut Vec<Diagnostic>) {
+        for decl in self.declare_all() {
+            errors.push(Diagnostic::at(
+                format!("{} '{}' declared more than once", T::KIND, decl.name()),
+                decl.span().clone(),
+                file.to_owned(),
+            ));
+        }
     }
 }
 

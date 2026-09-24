@@ -24,6 +24,7 @@ use fic::pass::symtab::build as build_symtab;
 use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
+use fic::symtab::SymbolTable;
 use fic::uppaal::emit as emit_uppaal;
 
 #[derive(ClapParser)]
@@ -191,30 +192,33 @@ fn parse(dir: &Path) -> Result<Fiducia> {
     Ok(Fiducia { system, programs })
 }
 
-/// Parse and check the data layer: parse → check data layer.
-///
-/// Name resolution and materialization are separate steps
-/// ([`resolve_and_materialize`]) rather than done here, because their
-/// result ([`fic::pass::resolve::SymbolTable`]/[`VaddrLayout`]) borrows from the `Fiducia`
-/// this function returns by value — a function can't return an owned
-/// value and a borrow of that value together, so callers resolve names
-/// themselves right after calling this, in the same scope:
+/// Everything the front end knows about a project once it has passed the
+/// declaration-level passes. Borrows the [`Fiducia`] it was built from, so
+/// it is computed in the same scope right after [`parse`]:
 ///
 /// ```ignore
-/// let (fiducia, data_env) = ast(input)?;
-/// let layout = resolve_and_materialize(&fiducia)?;
+/// let fiducia = parse(input)?;
+/// let front = front_end(&fiducia)?;
 /// ```
-///
-/// Returns the parsed [`Fiducia`] and its evaluated constants ([`ConstEnv`])
-/// (the C backend needs the struct sizes / const values).
-fn ast(dir: &Path) -> Result<(Fiducia, ConstEnv)> {
-    let fiducia = parse(dir)?;
+struct Front<'s> {
+    /// What every name denotes — built once, read by every later pass.
+    table: SymbolTable<'s>,
+    /// Folded constants and struct sizes.
+    consts: ConstEnv,
+    /// Resolved mapping vaddrs plus the declaration-order PD/channel listing.
+    layout: VaddrLayout<'s>,
+}
 
-    // Declare phase: index every top-level name, rejecting duplicates.
-    // The table is rebuilt by `resolve_and_materialize` for now; the
-    // front-end restructuring later in this PR threads one through.
-    let table = build_symtab(&fiducia)?;
+/// Run the front end in order — declare (symbol table), define (resolve),
+/// evaluate constants, materialize vaddrs — printing the standard messages.
+/// Information-flow typing and WF2 are separate steps ([`run_typecheck`],
+/// [`maybe_check_wf2`]) because not every emit target runs them.
+fn front_end(fiducia: &Fiducia) -> Result<Front<'_>> {
+    let table = build_symtab(fiducia)?;
     eprintln!("  \u{2713} Built symbol table");
+
+    resolve(&table)?;
+    eprintln!("  \u{2713} Resolved names");
 
     let consts = eval_consts(&table)?;
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
@@ -224,25 +228,15 @@ fn ast(dir: &Path) -> Result<(Fiducia, ConstEnv)> {
             consts.const_values.len()
         );
     }
-    drop(table);
 
-    Ok((fiducia, consts))
-}
-
-/// Resolve names and materialize mapping vaddrs, printing the standard
-/// messages. The intermediate `SymbolTable` is never needed past this
-/// point (every current call site only wants the final [`VaddrLayout`]),
-/// so it's built and dropped here rather than threaded back out.
-fn resolve_and_materialize(fiducia: &Fiducia) -> Result<VaddrLayout<'_>> {
-    // Rebuilt here until the front end is restructured to thread one
-    // table through every path (duplicates were already rejected by the
-    // first build in `ast`).
-    let table = build_symtab(fiducia)?;
-    resolve(&table)?;
-    eprintln!("  \u{2713} Resolved names");
     let layout = materialize(&table)?;
     eprintln!("  \u{2713} Resolved mapping vaddrs");
-    Ok(layout)
+
+    Ok(Front {
+        table,
+        consts,
+        layout,
+    })
 }
 
 /// Write the generated C sources to `<dir>/build/gen/` (or `out_dir`)
@@ -287,8 +281,8 @@ fn maybe_check_wf2(system: &System, layout: &VaddrLayout, skip: bool) -> Result<
 }
 
 /// Type-check information flow, printing the standard message.
-fn run_typecheck(fiducia: &Fiducia) -> Result<()> {
-    typecheck(&fiducia.system, &fiducia.programs)?;
+fn run_typecheck(table: &SymbolTable<'_>) -> Result<()> {
+    typecheck(table)?;
     eprintln!("  \u{2713} Type-checked information flow");
     Ok(())
 }
@@ -317,10 +311,10 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let (fiducia, _) = ast(input)?;
-        let layout = resolve_and_materialize(&fiducia)?;
-        run_typecheck(&fiducia)?;
-        maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
+        let fiducia = parse(input)?;
+        let front = front_end(&fiducia)?;
+        run_typecheck(&front.table)?;
+        maybe_check_wf2(&fiducia.system, &front.layout, cli.allow_wf2_cycles)?;
         return Ok(());
     }
 
@@ -337,33 +331,33 @@ fn main() -> Result<()> {
             // vaddrs are caught here too), but materialize never writes its
             // results back onto the AST, so the dumped JSON always shows
             // exactly the vaddrs the user wrote, nothing derived.
-            let (fiducia, _) = ast(input)?;
-            let _layout = resolve_and_materialize(&fiducia)?;
+            let fiducia = parse(input)?;
+            let _front = front_end(&fiducia)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("c") => {
-            let (fiducia, data_env) = ast(input)?;
-            let _layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
-            write_generated_c(input, &fiducia, &data_env, cli.output.as_ref())?;
+            let fiducia = parse(input)?;
+            let front = front_end(&fiducia)?;
+            run_typecheck(&front.table)?;
+            write_generated_c(input, &fiducia, &front.consts, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let (fiducia, _) = ast(input)?;
-            let layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
+            let fiducia = parse(input)?;
+            let front = front_end(&fiducia)?;
+            run_typecheck(&front.table)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(
                 &fiducia,
-                &layout,
+                &front.layout,
                 out.to_str().context("invalid output path")?,
             )?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let (fiducia, _) = ast(input)?;
-            let _layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
+            let fiducia = parse(input)?;
+            let front = front_end(&fiducia)?;
+            run_typecheck(&front.table)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
@@ -401,12 +395,12 @@ fn main() -> Result<()> {
             let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
             let config = Config::build_kernel_config(&args, &sdk)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
-            let (fiducia, data_env) = ast(input)?;
-            let layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
-            maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
+            let fiducia = parse(input)?;
+            let front = front_end(&fiducia)?;
+            run_typecheck(&front.table)?;
+            maybe_check_wf2(&fiducia.system, &front.layout, cli.allow_wf2_cycles)?;
 
-            let mut system = lower(&config, &fiducia, &layout)?;
+            let mut system = lower(&config, &fiducia, &front.layout)?;
             let build_path = input.join("build");
             fs::create_dir_all(&build_path)
                 .with_context(|| format!("failed to create {}", build_path.display()))?;
@@ -417,7 +411,7 @@ fn main() -> Result<()> {
             // the unit #includes the header and the paired sibling `.c`
             // (e.g. eth.h → eth.c) is compiled and linked alongside. The
             // project directory joins the include path either way.
-            let gen_dir = write_generated_c(input, &fiducia, &data_env, None)?;
+            let gen_dir = write_generated_c(input, &fiducia, &front.consts, None)?;
             let mut compiled = HashSet::new();
             for pd in system.protection_domains.as_slice() {
                 let driver_sources = paired_driver_sources(&fiducia, &pd.name, input);

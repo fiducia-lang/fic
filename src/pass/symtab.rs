@@ -9,14 +9,14 @@
 //! phase — [`pass::resolve`](crate::pass::resolve) — which stays separate,
 //! as GHC's renamer is separate from its typechecker.
 //!
-//! Duplicate diagnostics are emitted here only for the kinds no other
-//! pass checks: memory regions, protection domains, channels (system
-//! scope) and variables, events, processes (program scope). Structs and
-//! consts (`pass::data`) and mappings (`pass::resolve`) keep their existing
-//! checks for now so nothing is reported twice. When the passes migrate
-//! onto the table (#279, step 3) those checks and the local-struct
-//! shadowing rule consolidate here, making this the single place that
-//! defines what a namespace is and what a clash means.
+//! This is the single place that defines what a namespace is and what a
+//! clash means: every kind's duplicate diagnostic lives here — memory
+//! regions, protection domains, channels, structs, consts (system scope);
+//! mappings, variables, events, processes, local structs (program scope) —
+//! plus the one rule across scopes, *no shadowing within a kind*: a
+//! program-local struct may not reuse a system struct's name. (Duplicate
+//! *fields* inside one struct are not a namespace matter and stay with the
+//! struct checks.)
 
 use crate::ast::{Fiducia, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};
@@ -28,8 +28,9 @@ use crate::symtab::{Decl, ProgramScope, SymbolTable, SystemScope};
 ///
 /// # Errors
 ///
-/// One diagnostic per duplicate memory region, protection domain, channel,
-/// program variable, event, or process, pointing at the later declaration.
+/// One diagnostic per duplicate declaration of any kind, pointing at the
+/// later declaration, and one per program-local struct that shadows a
+/// system struct.
 pub fn build(fiducia: &Fiducia) -> Result<SymbolTable<'_>, Diagnostics> {
     let mut errors = Vec::new();
 
@@ -46,8 +47,8 @@ pub fn build(fiducia: &Fiducia) -> Result<SymbolTable<'_>, Diagnostics> {
 fn system_scope<'s>(system: &'s System, errors: &mut Vec<Diagnostic>) -> SystemScope<'s> {
     let file = &system.filename;
     let mut scope = SystemScope::new(system);
-    scope.structs.declare_all(); // duplicates: pass::data
-    scope.consts.declare_all(); // duplicates: pass::data
+    report(scope.structs.declare_all(), "struct", file, errors);
+    report(scope.consts.declare_all(), "constant", file, errors);
     report(scope.mrs.declare_all(), "memory region", file, errors);
     report(scope.pds.declare_all(), "protection domain", file, errors);
     report(scope.chans.declare_all(), "channel", file, errors);
@@ -64,8 +65,21 @@ fn program_scope<'s>(
     let program = &pd_program.program;
     let file = &program.filename;
     let mut scope = ProgramScope::new(program, system.pds.get(&pd_program.pd_name));
-    scope.structs.declare_all(); // duplicates: pass::data
-    scope.mappings.declare_all(); // duplicates: pass::resolve
+    report(scope.structs.declare_all(), "struct", file, errors);
+    for local in scope.structs.iter() {
+        if system.structs.contains(local.name()) {
+            errors.push(Diagnostic::at(
+                format!(
+                    "struct '{}' shadows the system struct of the same name \
+                     (declared in the .fis)",
+                    local.name()
+                ),
+                local.span().clone(),
+                file.to_owned(),
+            ));
+        }
+    }
+    report(scope.mappings.declare_all(), "mapping", file, errors);
     report(scope.vars.declare_all(), "variable", file, errors);
     report(scope.events.declare_all(), "event", file, errors);
     report(scope.processes.declare_all(), "process", file, errors);
@@ -224,9 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn kinds_checked_by_other_passes_are_not_reported_here() {
-        // Duplicate struct + const (pass::data) and mapping (pass::resolve):
-        // the table keeps the first of each and stays silent.
+    fn duplicate_structs_consts_and_mappings_are_reported_here() {
         let fis = "struct S { a: byte; }
                    struct S { b: byte; }
                    const N: uint32 = 1;
@@ -234,14 +246,47 @@ mod tests {
                    MemoryRegion buf(0x1000);
                    ProtectionDomain p(100);";
         let fi = r#"Mapping m(buf, "rw");
-                    Mapping m(buf, "r");"#;
+                    Mapping m(buf, "r");
+                    struct L { a: byte; }
+                    struct L { b: byte; }"#;
         let fiducia = project(fis, &[("p", fi)]);
-        let table = build(&fiducia).expect("no diagnostics from the declare phase");
-        assert_eq!(
-            table.system().consts.get("N").map(|c| c.span.start),
-            Some(fis.find("const N").unwrap())
+        let err = build(&fiducia).expect_err("four duplicates");
+        let text = err.to_string();
+        for expected in [
+            "struct 'S' declared more than once",
+            "constant 'N' declared more than once",
+            "mapping 'm' declared more than once",
+            "struct 'L' declared more than once",
+        ] {
+            assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
+        }
+        assert_eq!(text.matches("declared more than once").count(), 4, "{text}");
+    }
+
+    #[test]
+    fn local_struct_shadowing_a_system_struct_is_rejected() {
+        let fiducia = project(
+            "struct Packet { id: uint32; }",
+            &[("p", "struct Packet { id: uint64; }")],
         );
-        assert!(table.scope("p").unwrap().program().mappings.contains("m"));
+        let err = build(&fiducia).expect_err("shadowing");
+        assert_eq!(err.0.len(), 1);
+        let d = &err.0[0];
+        assert!(
+            d.message()
+                .contains("struct 'Packet' shadows the system struct of the same name"),
+            "{}",
+            d.message()
+        );
+        assert_eq!(d.filename(), Some("p.fi"));
+    }
+
+    #[test]
+    fn duplicate_fields_are_not_a_namespace_matter() {
+        // Same field name twice inside one struct is the struct checks' job,
+        // not the symbol table's.
+        let fiducia = project("struct S { a: byte; a: byte; }", &[]);
+        assert!(build(&fiducia).is_ok());
     }
 
     #[test]

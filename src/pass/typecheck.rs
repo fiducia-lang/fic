@@ -27,10 +27,8 @@
 //! Low  Mapping c(secret, "r");    // ERROR: High region through Low mapping
 //! ```
 
-use std::collections::HashMap;
-
-use crate::ast::{MemoryRegionDecl, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};
+use crate::symtab::SymbolTable;
 
 /// Check information flow constraints across a project.
 ///
@@ -52,7 +50,9 @@ use crate::error::{Diagnostic, Diagnostics};
 /// let mut program = parse_program(r#"High Mapping m(secret, "rw");"#).unwrap();
 /// program.filename = "test.fi".into();
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
-/// assert!(typecheck(&system, &[pd]).is_ok());
+/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
+/// let table = fic::pass::symtab::build(&fiducia).unwrap();
+/// assert!(typecheck(&table).is_ok());
 /// ```
 ///
 /// Downward flow (High MR through Low mapping) is rejected:
@@ -66,23 +66,20 @@ use crate::error::{Diagnostic, Diagnostics};
 /// let mut program = parse_program(r#"Low Mapping m(secret, "rw");"#).unwrap();
 /// program.filename = "test.fi".into();
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
-/// assert!(typecheck(&system, &[pd]).is_err());
+/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
+/// let table = fic::pass::symtab::build(&fiducia).unwrap();
+/// assert!(typecheck(&table).is_err());
 /// ```
-pub fn typecheck(system: &System, programs: &[PdProgram]) -> Result<(), Diagnostics> {
+pub fn typecheck(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
+    let mrs = &table.system().mrs;
 
-    // Collect declared memory regions by name
-    let mr_map: HashMap<&str, &MemoryRegionDecl> = system
-        .memory_regions
-        .iter()
-        .map(|mr| (mr.name.as_str(), mr))
-        .collect();
-
-    // Check each program's mappings for information flow violations
-    for pd in programs {
-        for mapping in &pd.program.mappings {
-            let Some(mr) = mr_map.get(mapping.mem_region.as_str()) else {
-                continue; // missing MR — already caught by validate
+    // Check each program's mappings for information flow violations.
+    for (_, scope) in table.programs() {
+        let program = scope.program().ast();
+        for mapping in &program.mappings {
+            let Some(mr) = mrs.get(&mapping.mem_region) else {
+                continue; // missing MR — already caught by resolve
             };
 
             if !mr.security_label.flows_to(&mapping.security_label) {
@@ -92,25 +89,27 @@ pub fn typecheck(system: &System, programs: &[PdProgram]) -> Result<(), Diagnost
                         mr.security_label, mr.name, mapping.security_label, mapping.name
                     ),
                     mapping.span.clone(),
-                    pd.program.filename.clone(),
+                    program.filename.clone(),
                 ));
             }
         }
     }
 
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        let mut diags = Diagnostics(errors);
-        diags.resolve_sources();
-        Err(diags)
-    }
+    Diagnostics::finish(errors, ())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::{Fiducia, PdProgram, System};
     use crate::parser::{parse_program, parse_system};
+    use crate::pass::symtab::build;
+
+    fn run(system: System, programs: Vec<PdProgram>) -> Result<(), Diagnostics> {
+        let fiducia = Fiducia { system, programs };
+        let table = build(&fiducia).expect("no duplicates in typecheck tests");
+        typecheck(&table)
+    }
 
     fn parsed_system(input: &str) -> System {
         let mut system = parse_system(input).unwrap();
@@ -131,7 +130,7 @@ mod tests {
     fn high_mr_low_mapping_is_error() {
         let system = parsed_system("High MemoryRegion secret(0x1000);");
         let pd = parsed_pd(r#"Low Mapping m(secret, "rw");"#);
-        let errs = typecheck(&system, &[pd]).unwrap_err();
+        let errs = run(system, vec![pd]).unwrap_err();
         assert_eq!(errs.0.len(), 1);
         assert!(errs.0[0].to_string().contains("information flow violation"));
     }
@@ -140,7 +139,7 @@ mod tests {
     fn low_mr_high_mapping_is_ok() {
         let system = parsed_system("Low MemoryRegion buf(0x1000);");
         let pd = parsed_pd(r#"High Mapping m(buf, "rw");"#);
-        assert!(typecheck(&system, &[pd]).is_ok());
+        assert!(run(system, vec![pd]).is_ok());
     }
 
     #[test]
@@ -157,19 +156,19 @@ High Mapping m1(secret, "rw");
 Low Mapping m2(public, "rw");
 "#,
         );
-        assert!(typecheck(&system, &[pd]).is_ok());
+        assert!(run(system, vec![pd]).is_ok());
     }
 
     #[test]
     fn default_labels_are_ok() {
         let system = parsed_system("MemoryRegion buf(0x1000);");
         let pd = parsed_pd(r#"Mapping m(buf, "rw");"#);
-        assert!(typecheck(&system, &[pd]).is_ok());
+        assert!(run(system, vec![pd]).is_ok());
     }
 
     #[test]
     fn no_programs_no_errors() {
         let system = parsed_system("High MemoryRegion secret(0x1000);");
-        assert!(typecheck(&system, &[]).is_ok());
+        assert!(run(system, vec![]).is_ok());
     }
 }

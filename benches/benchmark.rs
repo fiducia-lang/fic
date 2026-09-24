@@ -188,7 +188,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
         materialize(&symtab).unwrap();
-        typecheck(&fiducia.system, &fiducia.programs).unwrap();
+        typecheck(&symtab).unwrap();
     });
     println!(
         "checkpoint typecheck  peak heap: {peak} bytes ({:.1} KB)",
@@ -203,7 +203,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
             materialize(&symtab).unwrap();
-            typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            typecheck(&symtab).unwrap();
         });
     });
 }
@@ -225,7 +225,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
-        typecheck(&fiducia.system, &fiducia.programs).unwrap();
+        typecheck(&symtab).unwrap();
         write_dot(&fiducia, &layout, &out_path).unwrap();
     });
     println!(
@@ -241,7 +241,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
             let layout = materialize(&symtab).unwrap();
-            typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            typecheck(&symtab).unwrap();
             write_dot(black_box(&fiducia), black_box(&layout), &out_path).unwrap();
         });
     });
@@ -266,7 +266,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
         materialize(&symtab).unwrap();
-        typecheck(&fiducia.system, &fiducia.programs).unwrap();
+        typecheck(&symtab).unwrap();
         emit_uppaal(&fiducia, &out_path).unwrap();
     });
     println!(
@@ -282,7 +282,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
             materialize(&symtab).unwrap();
-            typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            typecheck(&symtab).unwrap();
             emit_uppaal(black_box(&fiducia), &out_path).unwrap();
         });
     });
@@ -318,7 +318,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
         resolve(&symtab).unwrap();
         let env = eval_consts(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
-        typecheck(&fiducia.system, &fiducia.programs).unwrap();
+        typecheck(&symtab).unwrap();
         let mut sdf = lower(&config, &fiducia, &layout).unwrap();
         let gen_dir = dir.join("build/gen");
         fs::create_dir_all(&gen_dir).unwrap();
@@ -355,7 +355,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
             resolve(&symtab).unwrap();
             let env = eval_consts(&symtab).unwrap();
             let layout = materialize(&symtab).unwrap();
-            typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            typecheck(&symtab).unwrap();
             let mut sdf =
                 lower(black_box(&config), black_box(&fiducia), black_box(&layout)).unwrap();
             let gen_dir = dir.join("build/gen");

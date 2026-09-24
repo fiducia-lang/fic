@@ -215,16 +215,20 @@ jobs:
       - name: Run benchmark suite
         run: |
           set +e
-          # Only pass --baseline when "Save main baseline" actually saved
-          # one — criterion hard-panics ("Baseline 'main' must exist
-          # before comparison is allowed") if it's missing. Record mode
-          # never runs that step, so BASELINE_OK stays unset (false) and
-          # this always takes the no-baseline path there.
+          # Only pass a baseline when "Save main baseline" actually saved
+          # one. `--baseline-lenient` (criterion ≥ 0.4) compares every
+          # checkpoint that has a main baseline and simply reports the
+          # others uncompared — a checkpoint that is new in the PR (no
+          # `main` baseline) must not abort the run, which is what the
+          # strict `--baseline` does ("Baseline 'main' must exist before
+          # comparison is allowed"). Record mode never runs the baseline
+          # step, so BASELINE_OK stays unset (false) and this always takes
+          # the no-baseline path there.
           if [ "${BASELINE_OK:-false}" = "true" ]; then
             nix develop --command bash -c '
               export GCC="$CC"
               export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench benchmark -- --baseline main
+              cargo bench --bench benchmark -- --baseline-lenient main
             ' 2>&1 | tee bench_output.txt
           else
             if [ "${{ steps.mode.outputs.record }}" != 'true' ]; then
@@ -299,7 +303,7 @@ jobs:
           echo "SLOC=$SLOC" >> "$GITHUB_ENV"
 
           echo "SLOC_PARSE=$(bucket_sloc src/ast src/parser src/platform.rs)" >> "$GITHUB_ENV"
-          echo "SLOC_RESOLVE=$(bucket_sloc src/pass/resolve.rs src/pass/data.rs src/eval)" >> "$GITHUB_ENV"
+          echo "SLOC_RESOLVE=$(bucket_sloc src/symtab src/pass/symtab.rs src/pass/resolve.rs src/pass/const_eval.rs src/eval)" >> "$GITHUB_ENV"
           echo "SLOC_TYPECHECK=$(bucket_sloc src/pass/typecheck.rs src/pass/welltyped.rs src/pass/materialize.rs)" >> "$GITHUB_ENV"
           echo "SLOC_GEN_IMG=$(bucket_sloc src/codegen.rs src/emit/c.rs src/compile.rs src/config.rs)" >> "$GITHUB_ENV"
 
@@ -378,6 +382,7 @@ jobs:
 
           rows = [
               ("parse",     "parse"),
+              ("symtab",    "symtab"),
               ("resolve",   "resolve"),
               ("typecheck", "typecheck"),
               ("emit_sdf",  "emit_sdf"),

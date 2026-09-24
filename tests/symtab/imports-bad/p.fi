@@ -1,0 +1,14 @@
+import "c/dbg.h" as dbg;
+
+v: int;
+
+// `dbg.print` exists; `dbg.println` does not; `log` is not an import at all.
+evt ok: dbg.print(v);
+evt bad_fn: dbg.println(v);
+evt bad_alias: log.print(v);
+
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }

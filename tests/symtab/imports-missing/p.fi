@@ -1,0 +1,8 @@
+// The imported file does not exist: reported at this import.
+import "c/nope.h" as nope;
+
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }

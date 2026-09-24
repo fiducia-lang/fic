@@ -8,7 +8,8 @@ use microkit_tool::argparse::Args;
 use microkit_tool::sdk::Sdk;
 use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 
-use crate::ast::{Fiducia, Import};
+use crate::ast::Import;
+use crate::symtab::SymbolTable;
 //use crate::codegen::prune_missing_setvars;
 
 /// Top-level directory names conventionally used to hold public headers,
@@ -75,12 +76,12 @@ fn source_for_header(input: &Path, header_path: &Path) -> PathBuf {
 /// in the project directory is returned — see [`source_for_header`] for the
 /// supported layouts. `.c` imports are inlined into the generated unit,
 /// so they are not paired.
-pub fn paired_driver_sources(fiducia: &Fiducia, pd_name: &str, input: &Path) -> Vec<PathBuf> {
-    let Some(program) = fiducia.programs.iter().find(|p| p.pd_name == pd_name) else {
+pub fn paired_driver_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Path) -> Vec<PathBuf> {
+    let Some(program) = table.program(pd_name) else {
         return Vec::new();
     };
     let mut sources = Vec::new();
-    for import in &program.program.imports {
+    for import in &program.ast().imports {
         if let Import::CHeader { path, .. } = import {
             let c = input.join(source_for_header(input, path));
             if !sources.contains(&c) {

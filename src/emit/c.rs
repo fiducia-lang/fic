@@ -60,13 +60,14 @@ use std::path::Path;
 use anyhow::{anyhow, bail, Result};
 
 use crate::ast::{
-    BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Fiducia, Import, IrqKind, Lit,
-    PdProgram, PrimitiveType, Process, ProcessDecl, Program, ProtectionDomainDecl, Statement,
-    StructDecl, System, Type, UnaryOp, VarDecl,
+    BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit, PrimitiveType,
+    Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, StructDecl, System, Type,
+    UnaryOp, VarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::pass::const_eval::ConstEnv;
 use crate::platform::microkit::EntryPoints;
+use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
 /// Continuation marking the termination of a handler process: the
 /// machine parks and subsequent events are dropped.
@@ -102,23 +103,24 @@ pub struct CFile {
 /// module docs): non-tail calls to blocking processes, mixed
 /// blocking/computational choices, receives in the boot process, or Rust
 /// imports.
-pub fn generate(fiducia: &Fiducia, env: &ConstEnv) -> Result<Vec<CFile>> {
+pub fn generate(table: &SymbolTable<'_>, env: &ConstEnv) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
+    let system = table.system().ast();
 
-    let has_data = !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty();
-    let stem = system_header_stem(&fiducia.system);
+    let has_data = !system.structs.is_empty() || !system.consts.is_empty();
+    let stem = system_header_stem(system);
     let data_header = has_data.then(|| format!("{stem}_types.h"));
     if let Some(name) = &data_header {
         files.push(CFile {
             name: name.clone(),
-            content: types_header(&fiducia.system, env, &stem),
+            content: types_header(system, env, &stem),
         });
     }
 
-    for pd in &fiducia.system.protection_domains {
-        let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
+    for pd in &system.protection_domains {
+        let program = table.program(&pd.name);
         if let Some(p) = program {
-            if !p.program.structs.is_empty() {
+            if !p.structs.is_empty() {
                 let name = format!("{}_types.h", pd.name);
                 if Some(&name) == data_header.as_ref() {
                     bail!(
@@ -130,12 +132,12 @@ pub fn generate(fiducia: &Fiducia, env: &ConstEnv) -> Result<Vec<CFile>> {
                 }
                 files.push(CFile {
                     name,
-                    content: pd_types_header(&pd.name, &p.program, env, data_header.as_deref()),
+                    content: pd_types_header(&pd.name, p.ast(), env, data_header.as_deref()),
                 });
             }
         }
         let content = match program {
-            Some(p) => pd_unit(pd, p, &fiducia.system, data_header.as_deref())?,
+            Some(p) => pd_unit(pd, p, system, data_header.as_deref())?,
             None => stub_unit(&pd.name, data_header.as_deref()),
         };
         files.push(CFile {
@@ -286,7 +288,7 @@ fn stub_unit(pd_name: &str, data_header: Option<&str>) -> String {
 struct PdCtx<'a> {
     pd_name: &'a str,
     /// Declared processes by name.
-    procs: HashMap<&'a str, &'a ProcessDecl>,
+    procs: &'a Namespace<'a, ProcessDecl>,
     /// Names of processes that contain a receive or IRQ await,
     /// transitively through process references.
     blocking: HashSet<String>,
@@ -364,13 +366,13 @@ fn channel_payloads(system: &System) -> HashMap<&str, &Type> {
         .collect()
 }
 
-fn pd_unit(
+fn pd_unit<'s>(
     pd: &ProtectionDomainDecl,
-    program: &PdProgram,
-    system: &System,
+    program: &ProgramScope<'s>,
+    system: &'s System,
     data_header: Option<&str>,
 ) -> Result<String> {
-    let p = &program.program;
+    let p = program.ast();
 
     // Entry points come from `@bind` (name-agnostic): `microkit.init` is the
     // boot body, `microkit.notified` is the event loop. Both are mandatory —
@@ -382,7 +384,7 @@ fn pd_unit(
     } = EntryPoints::resolve(&pd.name, p)?;
     let ctx = PdCtx {
         pd_name: &pd.name,
-        procs: p.processes.iter().map(|d| (d.name.as_str(), d)).collect(),
+        procs: &program.processes,
         blocking: classify_blocking(&p.processes),
         init_name: &init_proc.name,
         payloads: channel_payloads(system),
@@ -424,7 +426,7 @@ fn pd_unit(
     }
     out.push('\n');
 
-    out.push_str(&loader_symbols(pd, program, system));
+    out.push_str(&loader_symbols(pd, p, system));
     out.push_str(&machine_state(&machine, p, &ctx.payloads));
     out.push_str(&runtime(&pd.name));
     out.push_str(&prototypes(&p.events, &p.processes, &ctx, &machine));
@@ -493,7 +495,7 @@ fn pd_unit(
 /// address/size symbols. Non-`static` so the Microkit loader can patch
 /// them; `<m>_paddr` is left to driver code to declare on demand
 /// (`prune_missing_setvars` keeps only symbols present in the ELF).
-fn loader_symbols(pd: &ProtectionDomainDecl, program: &PdProgram, system: &System) -> String {
+fn loader_symbols(pd: &ProtectionDomainDecl, program: &Program, system: &System) -> String {
     let mut out = String::from("/* ── Loader-patched symbols ── */\n");
     for ch in &system.channels {
         if ch.sender == pd.name || ch.receiver == pd.name {
@@ -512,7 +514,7 @@ fn loader_symbols(pd: &ProtectionDomainDecl, program: &PdProgram, system: &Syste
     if pd.irq.is_some() {
         out.push_str("uint64_t irq_ch; /* IRQ channel id */\n");
     }
-    for m in &program.program.mappings {
+    for m in &program.mappings {
         let _ = writeln!(
             out,
             "uintptr_t {0}_vaddr; /* mapping `{0}` */\nuint64_t {0}_size;",
@@ -838,7 +840,6 @@ fn ensure_run(ctx: &PdCtx, machine: &mut Machine, name: &str) -> Result<()> {
     let decl = ctx
         .procs
         .get(name)
-        .copied()
         .ok_or_else(|| anyhow!("{}: unknown process `{name}`", ctx.pd_name))?;
     let body = walk(ctx, machine, name, &decl.body, DONE)?;
     machine.run_fns.push((name.to_string(), body));
@@ -919,7 +920,7 @@ fn walk(ctx: &PdCtx, machine: &mut Machine, cur: &str, p: &Process, k: &str) -> 
                 }
                 ensure_run(ctx, machine, name)?;
                 Ok(format!("fic_run_{name}();\n"))
-            } else if ctx.procs.contains_key(name.as_str()) {
+            } else if ctx.procs.contains(name) {
                 Ok(format!("fic_proc_{name}();\n{k}"))
             } else {
                 bail!("{}: unknown process `{name}`", ctx.pd_name)
@@ -1385,6 +1386,7 @@ fn indent(code: &str, level: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::{Fiducia, PdProgram};
     use crate::parser::{parse_program, parse_system};
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build;
@@ -1431,7 +1433,7 @@ mod tests {
                  proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
             )],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
 
         // One location for the receive; dispatch + re-arm.
@@ -1473,7 +1475,7 @@ mod tests {
                  proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
             )],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
 
         // Binder typed from the channel payload, not the scalar default.
@@ -1500,7 +1502,7 @@ mod tests {
                     @bind(microkit.notified)\n\
                     proc Notified() { Skip; }";
         let (fiducia, env) = project(fis, &[("a", prog), ("dd", prog), ("other", prog)]);
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
 
         for endpoint in ["a.c", "dd.c"] {
             let c = unit(&files, endpoint);
@@ -1518,7 +1520,7 @@ mod tests {
     #[test]
     fn pd_without_program_gets_stub() {
         let (fiducia, env) = project(FORWARDER_FIS, &[]);
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let c = unit(&files, "a.c");
         assert!(c.contains("no .fi program"));
         assert!(c.contains("void notified(microkit_channel ch)"));
@@ -1548,7 +1550,7 @@ mod tests {
                  }",
             )],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
 
         assert!(c.contains("static void fic_proc_Handle(void)"));
@@ -1581,7 +1583,7 @@ mod tests {
                  }",
             )],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("for (;;) {"));
         assert!(c.contains("continue;"));
@@ -1603,7 +1605,7 @@ mod tests {
                  }",
             )],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("if (ch == (microkit_channel)o2d)"));
         assert!(c.contains("if (ch == (microkit_channel)d2i)"));
@@ -1624,7 +1626,9 @@ mod tests {
                  proc Wait() { o2d?x -> Skip; }",
             )],
         );
-        let err = generate(&fiducia, &env).unwrap_err().to_string();
+        let err = generate(&build(&fiducia).unwrap(), &env)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("tail position"), "got: {err}");
     }
 
@@ -1637,7 +1641,7 @@ mod tests {
              ProtectionDomain a(10);",
             &[],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let h = unit(&files, "fic_types.h");
         assert!(h.contains("struct Rbd {"));
         assert!(h.contains("    uint16_t flags;"));
@@ -1664,7 +1668,7 @@ mod tests {
                  proc Notified() { o2d?x -> Notified(); }",
             )],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let h = unit(&files, "dd_types.h");
         assert!(h.contains("#ifndef FIC_DD_TYPES_H"));
         // Local fields may reference system structs, so the shared header
@@ -1693,7 +1697,7 @@ mod tests {
                  proc Notified() { o2d?x -> Notified(); }",
             )],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let h = unit(&files, "dd_types.h");
         // No system data layer — nothing to include.
         assert!(!h.contains("fic_types.h"));
@@ -1720,7 +1724,7 @@ mod tests {
             )],
         );
         fiducia.system.filename = "proj/datadiode.fis".into();
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         assert!(!files.iter().any(|f| f.name == "fic_types.h"));
         let h = unit(&files, "datadiode_types.h");
         assert!(h.contains("#ifndef FIC_DATADIODE_TYPES_H"));
@@ -1748,7 +1752,7 @@ mod tests {
             )],
         );
         fiducia.system.filename = "dd.fis".into();
-        let err = generate(&fiducia, &env).unwrap_err();
+        let err = generate(&build(&fiducia).unwrap(), &env).unwrap_err();
         assert!(err.to_string().contains("would collide"));
     }
 
@@ -1768,7 +1772,7 @@ mod tests {
                  proc Handler() { d2i?y -> Handler(); }",
             )],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("fic_run_Handler();"));
         // The bound handler dispatches on its own channel (d2i), not `Other`'s.
@@ -1789,7 +1793,7 @@ mod tests {
                  proc Notified() { irq?42 -> o2d!1 -> irq!42 -> Notified(); }",
             )],
         );
-        let files = generate(&fiducia, &env).unwrap();
+        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
         let c = unit(&files, "eth.c");
         assert!(c.contains("uint64_t irq_ch; /* IRQ channel id */"));
         assert!(c.contains("if (ch == (microkit_channel)irq_ch)"));

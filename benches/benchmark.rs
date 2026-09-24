@@ -264,10 +264,10 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
         let fiducia = Fiducia { system, programs };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();
-        eval_consts(&symtab).unwrap();
+        let env = eval_consts(&symtab).unwrap();
         materialize(&symtab).unwrap();
         typecheck(&symtab).unwrap();
-        emit_uppaal(&fiducia, &out_path).unwrap();
+        emit_uppaal(&symtab, &env, &out_path).unwrap();
     });
     println!(
         "checkpoint emit_xta   peak heap: {peak} bytes ({:.1} KB)",
@@ -280,10 +280,10 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
             let fiducia = Fiducia { system, programs };
             let symtab = build_symtab(&fiducia).unwrap();
             resolve(&symtab).unwrap();
-            eval_consts(&symtab).unwrap();
+            let env = eval_consts(&symtab).unwrap();
             materialize(&symtab).unwrap();
             typecheck(&symtab).unwrap();
-            emit_uppaal(black_box(&fiducia), &out_path).unwrap();
+            emit_uppaal(&symtab, &env, &out_path).unwrap();
         });
     });
 }
@@ -322,12 +322,12 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
         let mut sdf = lower(&config, &fiducia, &layout).unwrap();
         let gen_dir = dir.join("build/gen");
         fs::create_dir_all(&gen_dir).unwrap();
-        for f in generate_c(&fiducia, &env).unwrap() {
+        for f in generate_c(&symtab, &env).unwrap() {
             fs::write(gen_dir.join(&f.name), &f.content).unwrap();
         }
         let mut compiled = HashSet::new();
         for pd in sdf.protection_domains.as_slice() {
-            let driver_sources = paired_driver_sources(&fiducia, &pd.name, &dir);
+            let driver_sources = paired_driver_sources(&symtab, &pd.name, &dir);
             compile_c_file(
                 gen_dir.join(format!("{}.c", pd.name)).as_path(),
                 &board,
@@ -360,12 +360,12 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
                 lower(black_box(&config), black_box(&fiducia), black_box(&layout)).unwrap();
             let gen_dir = dir.join("build/gen");
             fs::create_dir_all(&gen_dir).unwrap();
-            for f in generate_c(&fiducia, &env).unwrap() {
+            for f in generate_c(&symtab, &env).unwrap() {
                 fs::write(gen_dir.join(&f.name), &f.content).unwrap();
             }
             let mut compiled = HashSet::new();
             for pd in sdf.protection_domains.as_slice() {
-                let driver_sources = paired_driver_sources(&fiducia, &pd.name, &dir);
+                let driver_sources = paired_driver_sources(&symtab, &pd.name, &dir);
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),
                     &board,

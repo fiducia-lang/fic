@@ -22,7 +22,8 @@ use crate::ast::{
     PrimitiveType, Process, ProcessDecl, ProtectionDomainDecl, Statement, Type, VarDecl,
 };
 use crate::eval::fold::ConstValue;
-use crate::pass::data::check_data;
+use crate::pass::const_eval::eval as eval_consts;
+use crate::pass::symtab::build as build_symtab;
 use crate::platform::microkit::EntryPoints;
 
 use super::ir::{Location, Nta, Template, Transition};
@@ -42,7 +43,7 @@ pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
 
     // Pass 0: data-layer constants → global declarations, folded to
     // their values (guard expressions reference them by name).
-    if let Ok(env) = check_data(fiducia) {
+    if let Ok(env) = build_symtab(fiducia).and_then(|table| eval_consts(&table)) {
         for c in &fiducia.system.consts {
             match env.const_values.get(&c.name) {
                 Some(ConstValue::Int(v)) => nta

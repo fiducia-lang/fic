@@ -24,6 +24,7 @@
 //!   struct (communication types stay system-wide).
 //! - **No recursive structs**, directly or indirectly, so every struct has
 //!   a compile-time size (`pass::const_eval` relies on this).
+//! - **No duplicate fields** within one struct.
 //!
 //! # Future checks (TODO)
 //!
@@ -262,7 +263,15 @@ fn check_struct_decl<'s>(
     file: &str,
     errors: &mut Vec<Diagnostic>,
 ) {
+    let mut seen = HashSet::new();
     for f in &s.fields {
+        if !seen.insert(f.name.as_str()) {
+            errors.push(Diagnostic::at(
+                format!("struct '{}': duplicate field '{}'", s.name, f.name),
+                f.span.clone(),
+                file.to_owned(),
+            ));
+        }
         if let Some(name) = unresolved_struct(&f.ty, lookup) {
             errors.push(Diagnostic::at(
                 format!(
@@ -526,6 +535,12 @@ Async Chan c = pd1 --> pd2 via ring<Mystery>;
         )
         .unwrap_err();
         assert!(err.0[0].to_string().contains("not a declared struct"));
+    }
+
+    #[test]
+    fn duplicate_field_rejected() {
+        let err = check("struct A { x: uint8; x: uint8; }", &[]).unwrap_err();
+        assert!(err.0[0].to_string().contains("duplicate field"));
     }
 
     #[test]

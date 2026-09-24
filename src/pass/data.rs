@@ -3,16 +3,12 @@
 //!
 //! Checks, in order:
 //! - duplicate fields within a struct (duplicate *names* are `pass::symtab`'s)
-//! - every struct field type resolves (primitive, or a declared struct)
-//! - no recursive structs (direct or indirect) — required so `sizeof` is
-//!   always computable at compile time
 //! - constants: RHS folds in the const subset (literals,
 //!   earlier consts, `sizeof`, arithmetic — see `eval::fold`), and the
 //!   folded value matches the declared type (int-family vs bool)
-//! - per program (#239): fields resolve against the local ∪ system registry
-//!   (shadowing/duplicate names are `pass::symtab`'s; a local struct may
-//!   contain a system struct, never the reverse); same duplicate/recursion
-//!   rules as system structs
+//! - per program (#239): local structs size against the local ∪ system
+//!   registry (reference checks, shadowing and duplicates are `pass::symtab`
+//!   / `pass::resolve`'s)
 //!
 //! Produces a [`DataEnv`] of struct sizes and folded const values for
 //! later passes (typed channel buffers #122, layout validation).
@@ -72,9 +68,8 @@ pub fn check_data(fiducia: &Fiducia) -> Result<DataEnv, Diagnostics> {
     }
 }
 
-/// Build the struct registry and report duplicate fields, unknown field
-/// types, and unresolved channel-buffer payload types. Sizing is deferred to
-/// [`check_sizes`] (it needs the folded constants for array lengths).
+/// Build the struct registry and report duplicate fields. Sizing is deferred
+/// to [`check_sizes`] (it needs the folded constants for array lengths).
 fn check_structs<'a>(
     system: &'a System,
     errors: &mut Vec<Diagnostic>,
@@ -97,51 +92,7 @@ fn check_structs<'a>(
         }
     }
 
-    // ── Field type resolution (struct names, including array elements) ───────
-    for s in &system.structs {
-        for f in &s.fields {
-            if let Some(name) = unresolved_struct(&f.ty, &structs) {
-                errors.push(Diagnostic::at(
-                    format!(
-                        "struct '{}': field '{}' has unknown type '{name}'",
-                        s.name, f.name
-                    ),
-                    f.span.clone(),
-                    src.clone(),
-                ));
-            }
-        }
-    }
-
-    // ── Channel buffer payload types resolve against declared structs ────────
-    for ch in &system.channels {
-        if let Some(buffer) = &ch.buffer {
-            if let Some(Type::Struct(name)) = &buffer.payload {
-                if !structs.contains_key(name.as_str()) {
-                    errors.push(Diagnostic::at(
-                        format!(
-                            "channel '{}': buffer payload type '{name}' is not a declared struct",
-                            ch.name
-                        ),
-                        ch.span.clone(),
-                        src.clone(),
-                    ));
-                }
-            }
-        }
-    }
-
     structs
-}
-
-/// The first undeclared struct name reachable from a field type (peeling array
-/// element types), or `None` if every named type resolves.
-fn unresolved_struct<'a>(ty: &'a Type, structs: &HashMap<&str, &StructDecl>) -> Option<&'a str> {
-    match ty {
-        Type::Struct(name) => (!structs.contains_key(name.as_str())).then_some(name.as_str()),
-        Type::Array { elem, .. } => unresolved_struct(elem, structs),
-        Type::Primitive(_) => None,
-    }
 }
 
 /// Authoritative struct sizes, with array lengths resolved against `consts`.
@@ -171,15 +122,8 @@ fn size_decl(
 ) -> Option<u64> {
     match size_struct(&s.name, structs, consts) {
         Ok(n) => return Some(n),
-        Err(SizeError::Recursive(path)) => errors.push(Diagnostic::at(
-            format!(
-                "recursive struct: {} — a struct may not contain itself \
-                 (directly or indirectly)",
-                path.join(" → ")
-            ),
-            s.span.clone(),
-            src.to_owned(),
-        )),
+        // Recursion and unknown field types are `pass::resolve`'s diagnostics.
+        Err(SizeError::Recursive | SizeError::Unknown) => {}
         Err(SizeError::Unsized(field, ty)) => errors.push(Diagnostic::at(
             format!(
                 "struct '{}': field '{field}' has type '{ty}' with no \
@@ -194,15 +138,13 @@ fn size_decl(
             s.span.clone(),
             src.to_owned(),
         )),
-        Err(SizeError::Unknown) => {} // unknown field type already reported
     }
     None
 }
 
-/// Validate one program's local structs (#239): no duplicate fields, field
-/// types resolve against the local ∪ system registry, and every local struct
-/// sizes (recursion rejected). Shadowing and duplicate names are
-/// `pass::symtab`'s diagnostics. Returns the local struct sizes; system consts are in scope
+/// Size one program's local structs (#239) against the local ∪ system
+/// registry, reporting duplicate fields. Reference checks live in
+/// `pass::resolve`; shadowing and duplicate names in `pass::symtab`. Returns the local struct sizes; system consts are in scope
 /// for array lengths.
 fn check_program_structs(
     pd: &PdProgram,
@@ -224,22 +166,6 @@ fn check_program_structs(
             if !seen.insert(f.name.as_str()) {
                 errors.push(Diagnostic::at(
                     format!("struct '{}': duplicate field '{}'", s.name, f.name),
-                    f.span.clone(),
-                    src.clone(),
-                ));
-            }
-        }
-    }
-
-    // ── Field type resolution (local structs may reference system structs) ───
-    for s in &pd.program.structs {
-        for f in &s.fields {
-            if let Some(name) = unresolved_struct(&f.ty, &all) {
-                errors.push(Diagnostic::at(
-                    format!(
-                        "struct '{}': field '{}' has unknown type '{name}'",
-                        s.name, f.name
-                    ),
                     f.span.clone(),
                     src.clone(),
                 ));
@@ -335,7 +261,8 @@ fn check_consts(
 }
 
 enum SizeError {
-    Recursive(Vec<String>),
+    /// A cycle through struct-typed fields; reported by `pass::resolve`.
+    Recursive,
     Unsized(String, String),
     Array(String),
     Unknown,
@@ -361,9 +288,7 @@ fn size_rec(
     visiting: &mut Vec<String>,
 ) -> Result<u64, SizeError> {
     if visiting.iter().any(|v| v == &s.name) {
-        let mut path = visiting.clone();
-        path.push(s.name.clone());
-        return Err(SizeError::Recursive(path));
+        return Err(SizeError::Recursive);
     }
     visiting.push(s.name.clone());
     let mut total = 0u64;
@@ -410,27 +335,6 @@ mod tests {
     use super::*;
     use crate::parser::parse_system;
 
-    #[test]
-    fn channel_payload_resolution() {
-        let ok = check_data(&sys(r#"
-struct Packet { id: uint32; }
-Low MemoryRegion ring(0x1000);
-ProtectionDomain pd1(100);
-ProtectionDomain pd2(200);
-Async Chan c = pd1 --> pd2 via ring<Packet>;
-"#));
-        assert!(ok.is_ok());
-
-        let err = check_data(&sys(r#"
-Low MemoryRegion ring(0x1000);
-ProtectionDomain pd1(100);
-ProtectionDomain pd2(200);
-Async Chan c = pd1 --> pd2 via ring<Mystery>;
-"#))
-        .unwrap_err();
-        assert!(err.0[0].to_string().contains("not a declared struct"));
-    }
-
     fn sys(src: &str) -> Fiducia {
         let mut s = parse_system(src).unwrap();
         s.filename = "test.fis".into();
@@ -464,24 +368,6 @@ const RING_BYTES: int = RBD_COUNT * sizeof(Header);
         assert_eq!(env.struct_sizes["Packet"], 7);
         assert_eq!(env.struct_sizes["Header"], 8);
         assert_eq!(env.const_values["RING_BYTES"], ConstValue::Int(512));
-    }
-
-    #[test]
-    fn recursive_struct_rejected() {
-        let err = check_data(&sys("struct A { b: B; }\nstruct B { a: A; }")).unwrap_err();
-        assert!(err.0[0].to_string().contains("recursive struct"));
-    }
-
-    #[test]
-    fn self_recursive_struct_rejected() {
-        let err = check_data(&sys("struct A { next: A; }")).unwrap_err();
-        assert!(err.0[0].to_string().contains("recursive struct"));
-    }
-
-    #[test]
-    fn unknown_field_type_rejected() {
-        let err = check_data(&sys("struct A { p: Mystery; }")).unwrap_err();
-        assert!(err.0[0].to_string().contains("unknown type 'Mystery'"));
     }
 
     #[test]
@@ -577,18 +463,6 @@ const RING_BYTES: int = 4 * sizeof(Packet);
     }
 
     #[test]
-    fn local_struct_unknown_field_type_rejected() {
-        let err = check_data(&with_prog("", "struct A { p: Mystery; }")).unwrap_err();
-        assert!(err.0[0].to_string().contains("unknown type 'Mystery'"));
-    }
-
-    #[test]
-    fn recursive_local_struct_rejected() {
-        let err = check_data(&with_prog("", "struct A { next: A; }")).unwrap_err();
-        assert!(err.0[0].to_string().contains("recursive struct"));
-    }
-
-    #[test]
     fn local_array_length_may_reference_system_const() {
         let env = check_data(&with_prog(
             "const RBD_COUNT: int = 4;",
@@ -599,45 +473,8 @@ const RING_BYTES: int = 4 * sizeof(Packet);
     }
 
     #[test]
-    fn system_struct_scope_is_per_program_not_polluted() {
-        // A second program cannot see the first program's local struct.
-        let mut fiducia = with_prog("", "struct Rbd { flags: uint16; }");
-        let mut program = crate::parser::parse_program("struct Tbd { r: Rbd; }").unwrap();
-        program.filename = "pd2.fi".into();
-        fiducia.programs.push(PdProgram {
-            pd_name: "pd2".into(),
-            program,
-        });
-        let err = check_data(&fiducia).unwrap_err();
-        assert!(err.0[0].to_string().contains("unknown type 'Rbd'"));
-    }
-
-    #[test]
-    fn local_struct_not_usable_as_channel_payload() {
-        // Channel buffer payload types resolve against system structs only —
-        // communication types stay system-wide (#239 item 2 revisits this).
-        let err = check_data(&with_prog(
-            r#"
-Low MemoryRegion ring(0x1000);
-ProtectionDomain pd1(100);
-ProtectionDomain pd2(200);
-Async Chan c = pd1 --> pd2 via ring<Rbd>;
-"#,
-            "struct Rbd { flags: uint16; }",
-        ))
-        .unwrap_err();
-        assert!(err.0[0].to_string().contains("not a declared struct"));
-    }
-
-    #[test]
     fn array_unknown_size_const_rejected() {
         let err = check_data(&sys("struct Buf { data: byte[NOPE]; }")).unwrap_err();
         assert!(err.0[0].to_string().contains("not a declared constant"));
-    }
-
-    #[test]
-    fn array_of_unknown_element_rejected() {
-        let err = check_data(&sys("struct Buf { items: Mystery[4]; }")).unwrap_err();
-        assert!(err.0[0].to_string().contains("unknown type 'Mystery'"));
     }
 }

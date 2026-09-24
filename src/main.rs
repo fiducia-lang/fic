@@ -233,9 +233,13 @@ fn ast(dir: &Path) -> Result<(Fiducia, DataEnv)> {
 /// point (every current call site only wants the final [`VaddrLayout`]),
 /// so it's built and dropped here rather than threaded back out.
 fn resolve_and_materialize(fiducia: &Fiducia) -> Result<VaddrLayout<'_>> {
-    let symtab = resolve(&fiducia.system, &fiducia.programs)?;
+    // Rebuilt here until the front end is restructured to thread one
+    // table through every path (duplicates were already rejected by the
+    // first build in `ast`).
+    let table = build_symtab(fiducia)?;
+    resolve(&table)?;
     eprintln!("  \u{2713} Resolved names");
-    let layout = materialize(&symtab, fiducia)?;
+    let layout = materialize(&table)?;
     eprintln!("  \u{2713} Resolved mapping vaddrs");
     Ok(layout)
 }

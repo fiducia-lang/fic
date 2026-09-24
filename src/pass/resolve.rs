@@ -1,10 +1,10 @@
-//! Name resolution pass — checks that every identifier reference names
-//! something declared, and that declarations within a scope are unambiguous.
+//! Name resolution pass — the *define* phase: checks that every identifier
+//! reference names something declared in the [`SymbolTable`].
 //!
-//! This pass runs after parsing and before materialize/typecheck. It is the
-//! single home for name-resolution concerns; the [`SymbolTable`] it returns
-//! is `pass::materialize`'s input, so materialize never has to re-derive the
-//! memory-region declaration index resolve already built.
+//! Runs after [`pass::symtab::build`](crate::pass::symtab::build) (the
+//! *declare* phase, which owns every duplicate-name diagnostic) and before
+//! materialize/typecheck. It reads the table and reports; it builds no
+//! table of its own.
 //!
 //! # Checks performed
 //!
@@ -16,9 +16,6 @@
 //!   declared `MemoryRegion`.
 //! - **Mapping memory region references**: a mapping's `memRegion` must name
 //!   a declared `MemoryRegion`.
-//! - **Duplicate mapping names** within a PD. Mapping names also derive the
-//!   auto-emitted setvar symbols (`<mapping>_vaddr` etc.), so uniqueness here
-//!   guarantees setvar symbol uniqueness too.
 //! - **Memory region exclusivity**: a region backing a channel buffer may
 //!   only be used by that channel, never by an explicit `Mapping`.
 //!
@@ -35,13 +32,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{ChannelDecl, MappingDecl, MemoryRegionDecl, PdProgram, System};
+use crate::ast::{
+    ChannelDecl, MappingDecl, MemoryRegionDecl, Program, ProtectionDomainDecl, System,
+};
 use crate::error::{Diagnostic, Diagnostics};
+use crate::symtab::{Namespace, SymbolTable};
 
 /// A claim staked on a memory region, tracked so [`check_mr_exclusivity`] can
 /// tell channel-buffer claims from explicit-mapping claims apart.
 #[derive(Debug)]
-pub enum MrClaim<'s> {
+enum MrClaim<'s> {
     /// The region backs an async channel's `via buf`, mapped into both of the
     /// channel's endpoints.
     ChannelBuffer {
@@ -61,62 +61,46 @@ pub enum MrClaim<'s> {
     },
 }
 
-/// Declaration index built by [`resolve`], consumed by
-/// [`pass::materialize`](crate::pass::materialize) so it doesn't have to
-/// re-derive a memory-region lookup from scratch.
+/// Run the name resolution pass over a project's symbol table.
 ///
-/// Borrows from the `System`/`[PdProgram]` `resolve` was called with, so —
-/// like [`materialize`](crate::pass::materialize::materialize)'s own
-/// output — it must be used in the same scope it was computed in.
-#[derive(Debug)]
-pub struct SymbolTable<'s> {
-    /// Memory region name -> declaration.
-    pub mrs: HashMap<&'s str, &'s MemoryRegionDecl>,
-    /// Memory region name -> every channel-buffer/mapping claim on it.
-    pub mr_claims: HashMap<&'s str, Vec<MrClaim<'s>>>,
-}
-
-/// Run the name resolution pass over a system description and its PD programs.
+/// # Errors
 ///
-/// Returns `Err` if any reference is undeclared or any clash is detected;
-/// the diagnostics point back to the offending source locations. On success,
-/// returns the [`SymbolTable`] built along the way.
-pub fn resolve<'s>(
-    system: &'s System,
-    programs: &'s [PdProgram],
-) -> Result<SymbolTable<'s>, Diagnostics> {
+/// One diagnostic per undeclared reference and per memory-region
+/// exclusivity violation, pointing back at the offending source location.
+pub fn resolve(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
+    let system = table.system();
+    let ast = system.ast();
 
-    let pd_names: HashSet<&str> = system
-        .protection_domains
-        .iter()
-        .map(|pd| pd.name.as_str())
-        .collect();
-    let mrs: HashMap<&str, &MemoryRegionDecl> = system
-        .memory_regions
-        .iter()
-        .map(|mr| (mr.name.as_str(), mr))
-        .collect();
-
-    resolve_channel_refs(system, &pd_names, &mut errors);
-    resolve_system_refs(system, &pd_names, &mut errors);
+    resolve_channel_refs(ast, &system.pds, &mut errors);
+    resolve_system_refs(ast, &system.pds, &mut errors);
 
     let mut mr_claims: HashMap<&str, Vec<MrClaim>> = HashMap::new();
-    resolve_channel_buffer_refs(system, &mrs, &mut mr_claims, &mut errors);
+    resolve_channel_buffer_refs(ast, &system.mrs, &mut mr_claims, &mut errors);
 
-    for pd in programs {
-        resolve_pd(pd, &mrs, &mut mr_claims, &mut errors);
+    for (pd_name, scope) in table.programs() {
+        resolve_pd(
+            pd_name,
+            scope.program().ast(),
+            &system.mrs,
+            &mut mr_claims,
+            &mut errors,
+        );
     }
 
     check_mr_exclusivity(&mr_claims, &mut errors);
 
-    Diagnostics::finish(errors, SymbolTable { mrs, mr_claims })
+    Diagnostics::finish(errors, ())
 }
 
 /// Check that every channel's sender/receiver names a declared PD.
-fn resolve_channel_refs(system: &System, pd_names: &HashSet<&str>, errors: &mut Vec<Diagnostic>) {
+fn resolve_channel_refs(
+    system: &System,
+    pds: &Namespace<'_, ProtectionDomainDecl>,
+    errors: &mut Vec<Diagnostic>,
+) {
     for ch in &system.channels {
-        if !pd_names.contains(ch.sender.as_str()) {
+        if !pds.contains(&ch.sender) {
             errors.push(Diagnostic::at(
                 format!(
                     "channel '{}': protection domain '{}' is not declared",
@@ -126,7 +110,7 @@ fn resolve_channel_refs(system: &System, pd_names: &HashSet<&str>, errors: &mut 
                 system.filename.clone(),
             ));
         }
-        if !pd_names.contains(ch.receiver.as_str()) {
+        if !pds.contains(&ch.receiver) {
             errors.push(Diagnostic::at(
                 format!(
                     "channel '{}': protection domain '{}' is not declared",
@@ -140,10 +124,14 @@ fn resolve_channel_refs(system: &System, pd_names: &HashSet<&str>, errors: &mut 
 }
 
 /// Check that every PD named in a `System = ...` composition is declared.
-fn resolve_system_refs(system: &System, pd_names: &HashSet<&str>, errors: &mut Vec<Diagnostic>) {
+fn resolve_system_refs(
+    system: &System,
+    pds: &Namespace<'_, ProtectionDomainDecl>,
+    errors: &mut Vec<Diagnostic>,
+) {
     if let Some(sys) = &system.system {
         for (name, offset) in &sys.pds {
-            if !pd_names.contains(name.as_str()) {
+            if !pds.contains(name) {
                 errors.push(Diagnostic::at(
                     format!("system composition: protection domain '{name}' is not declared"),
                     *offset..*offset + name.len(),
@@ -158,13 +146,13 @@ fn resolve_system_refs(system: &System, pd_names: &HashSet<&str>, errors: &mut V
 /// channel as claiming that region.
 fn resolve_channel_buffer_refs<'s>(
     system: &'s System,
-    mrs: &HashMap<&str, &MemoryRegionDecl>,
+    mrs: &Namespace<'s, MemoryRegionDecl>,
     mr_claims: &mut HashMap<&'s str, Vec<MrClaim<'s>>>,
     errors: &mut Vec<Diagnostic>,
 ) {
     for ch in &system.channels {
         let Some(buffer) = &ch.buffer else { continue };
-        if !mrs.contains_key(buffer.region.as_str()) {
+        if !mrs.contains(&buffer.region) {
             errors.push(Diagnostic::at(
                 format!(
                     "channel '{}': memory region '{}' is not declared",
@@ -187,22 +175,21 @@ fn resolve_channel_buffer_refs<'s>(
 
 /// Resolve names within a single PD program.
 fn resolve_pd<'s>(
-    pd: &'s PdProgram,
-    mrs: &HashMap<&str, &MemoryRegionDecl>,
+    pd_name: &'s str,
+    program: &'s Program,
+    mrs: &Namespace<'s, MemoryRegionDecl>,
     mr_claims: &mut HashMap<&'s str, Vec<MrClaim<'s>>>,
     errors: &mut Vec<Diagnostic>,
 ) {
-    let program = &pd.program;
     let src = &program.filename;
 
     for mapping in &program.mappings {
-        // Duplicate mapping names are pass::symtab's diagnostic.
         // ── Mapping memory region references ─────────────────────────────
-        if !mrs.contains_key(mapping.mem_region.as_str()) {
+        if !mrs.contains(&mapping.mem_region) {
             errors.push(Diagnostic::at(
                 format!(
                     "mapping '{}' in PD '{}': memory region '{}' is not declared",
-                    mapping.name, pd.pd_name, mapping.mem_region
+                    mapping.name, pd_name, mapping.mem_region
                 ),
                 mapping.mem_region_offset..mapping.mem_region_offset + mapping.mem_region.len(),
                 src.clone(),
@@ -214,7 +201,7 @@ fn resolve_pd<'s>(
             .entry(mapping.mem_region.as_str())
             .or_default()
             .push(MrClaim::Mapping {
-                pd: pd.pd_name.as_str(),
+                pd: pd_name,
                 decl: mapping,
                 filename: src.as_str(),
             });
@@ -276,41 +263,52 @@ fn check_mr_exclusivity(mr_claims: &HashMap<&str, Vec<MrClaim>>, errors: &mut Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::PdProgram;
+    use crate::ast::{Fiducia, PdProgram};
     use crate::parser::{parse_program, parse_system};
+    use crate::pass::symtab::build;
 
-    fn sys(src: &str) -> System {
-        let mut system = parse_system(src).unwrap();
+    /// Parse a project, build its symbol table, and run `resolve`.
+    fn check(fis: &str, pds: &[(&str, &str)]) -> Result<(), Diagnostics> {
+        let mut system = parse_system(fis).unwrap();
         system.filename = "test.fis".into();
-        system
-    }
-
-    fn pd(src: &str, name: &str) -> PdProgram {
-        let mut prog = parse_program(src).unwrap();
-        prog.filename = "test.fi".into();
-        PdProgram {
-            pd_name: name.into(),
-            program: prog,
-        }
+        let programs = pds
+            .iter()
+            .map(|(name, src)| {
+                let mut program = parse_program(src).unwrap();
+                program.filename = "test.fi".into();
+                PdProgram {
+                    pd_name: (*name).into(),
+                    program,
+                }
+            })
+            .collect();
+        let fiducia = Fiducia { system, programs };
+        let table = build(&fiducia).expect("no duplicates in resolve tests");
+        resolve(&table)
     }
 
     #[test]
     fn test_no_clashes() {
-        let system = sys("MemoryRegion mr(0x1000);");
-        let pds = [pd(
-            r#"
+        assert!(check(
+            "MemoryRegion mr(0x1000);",
+            &[(
+                "pd1",
+                r#"
 import "eth.c" as eth;
 Mapping reg(mr, 0x1000, "rw");
-"#,
-            "pd1",
-        )];
-        assert!(resolve(&system, &pds).is_ok());
+"#
+            )],
+        )
+        .is_ok());
     }
 
     #[test]
     fn test_channel_references_undeclared_pd() {
-        let system = sys("ProtectionDomain pd1(100);\nChan ch = pd1 <-> missing;");
-        let err = resolve(&system, &[]).unwrap_err();
+        let err = check(
+            "ProtectionDomain pd1(100);\nChan ch = pd1 <-> missing;",
+            &[],
+        )
+        .unwrap_err();
         assert_eq!(err.0.len(), 1);
         assert!(err.0[0].to_string().contains("missing"));
         assert!(err.0[0].to_string().contains("not declared"));
@@ -318,17 +316,18 @@ Mapping reg(mr, 0x1000, "rw");
 
     #[test]
     fn test_system_references_undeclared_pd() {
-        let system = sys("ProtectionDomain pd1(100);\nSystem = pd1 ||| ghost;");
-        let err = resolve(&system, &[]).unwrap_err();
+        let err = check("ProtectionDomain pd1(100);\nSystem = pd1 ||| ghost;", &[]).unwrap_err();
         assert_eq!(err.0.len(), 1);
         assert!(err.0[0].to_string().contains("ghost"));
     }
 
     #[test]
     fn test_mapping_references_undeclared_mr() {
-        let system = sys("ProtectionDomain pd1(100);");
-        let pds = [pd(r#"Mapping m(nonexistent, "rw");"#, "pd1")];
-        let err = resolve(&system, &pds).unwrap_err();
+        let err = check(
+            "ProtectionDomain pd1(100);",
+            &[("pd1", r#"Mapping m(nonexistent, "rw");"#)],
+        )
+        .unwrap_err();
         assert_eq!(err.0.len(), 1);
         assert!(err.0[0].to_string().contains("nonexistent"));
     }
@@ -337,49 +336,46 @@ Mapping reg(mr, 0x1000, "rw");
     // the TODO in the module doc comment.
     #[test]
     fn test_mr_mapped_by_multiple_pds_currently_allowed() {
-        let system = sys("MemoryRegion mr(0x1000);");
-        let pds = [
-            pd(r#"Mapping m(mr, "rw");"#, "pd1"),
-            pd(r#"Mapping m(mr, "rw");"#, "pd2"),
-        ];
-        assert!(resolve(&system, &pds).is_ok());
+        assert!(check(
+            "MemoryRegion mr(0x1000);",
+            &[
+                ("pd1", r#"Mapping m(mr, "rw");"#),
+                ("pd2", r#"Mapping m(mr, "rw");"#),
+            ],
+        )
+        .is_ok());
     }
 
     #[test]
     fn test_mr_multiple_mappings_same_pd_ok() {
-        let system = sys("MemoryRegion mr(0x1000);");
-        let pds = [pd(
-            r#"
+        assert!(check(
+            "MemoryRegion mr(0x1000);",
+            &[(
+                "pd1",
+                r#"
 Mapping a(mr, "rw");
 Mapping b(mr, "r");
-"#,
-            "pd1",
-        )];
-        assert!(resolve(&system, &pds).is_ok());
+"#
+            )],
+        )
+        .is_ok());
     }
 
     #[test]
     fn test_channel_buffer_mr_not_also_mapped() {
-        let system = sys(r#"
+        let err = check(
+            r#"
 ProtectionDomain pd1(100);
 ProtectionDomain pd2(100);
 MemoryRegion mr(0x1000);
 Chan ch = pd1 --> pd2 via mr;
-"#);
-        let pds = [pd(r#"Mapping m(mr, "rw");"#, "pd1")];
-        let err = resolve(&system, &pds).unwrap_err();
+"#,
+            &[("pd1", r#"Mapping m(mr, "rw");"#)],
+        )
+        .unwrap_err();
         assert!(err
             .0
             .iter()
             .any(|d| d.to_string().contains("cannot also be explicitly mapped")));
-    }
-
-    #[test]
-    fn resolve_returns_symbol_table_with_mr_and_claims() {
-        let system = sys("MemoryRegion mr(0x1000);");
-        let pds = [pd(r#"Mapping m(mr, "rw");"#, "pd1")];
-        let symtab = resolve(&system, &pds).unwrap();
-        assert!(symtab.mrs.contains_key("mr"));
-        assert_eq!(symtab.mr_claims.get("mr").map(Vec::len), Some(1));
     }
 }

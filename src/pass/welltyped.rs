@@ -48,6 +48,7 @@ use crate::pass::materialize::VaddrLayout;
 /// use fic::parser::parse_system;
 /// use fic::ast::Fiducia;
 /// use fic::pass::resolve::resolve;
+/// use fic::pass::symtab::build as build_symtab;
 /// use fic::pass::materialize::materialize;
 /// use fic::pass::welltyped::check_wf2;
 ///
@@ -60,8 +61,9 @@ use crate::pass::materialize::VaddrLayout;
 /// "#;
 /// let system = parse_system(src).unwrap();
 /// let fiducia = Fiducia { system, programs: Vec::new() };
-/// let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-/// let layout = materialize(&symtab, &fiducia).unwrap();
+/// let symtab = build_symtab(&fiducia).unwrap();
+/// resolve(&symtab).unwrap();
+/// let layout = materialize(&symtab).unwrap();
 /// assert!(check_wf2(&fiducia.system, &layout).is_ok());
 /// ```
 ///
@@ -71,6 +73,7 @@ use crate::pass::materialize::VaddrLayout;
 /// use fic::parser::parse_system;
 /// use fic::ast::Fiducia;
 /// use fic::pass::resolve::resolve;
+/// use fic::pass::symtab::build as build_symtab;
 /// use fic::pass::materialize::materialize;
 /// use fic::pass::welltyped::check_wf2;
 ///
@@ -81,8 +84,9 @@ use crate::pass::materialize::VaddrLayout;
 /// "#;
 /// let system = parse_system(src).unwrap();
 /// let fiducia = Fiducia { system, programs: Vec::new() };
-/// let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-/// let layout = materialize(&symtab, &fiducia).unwrap();
+/// let symtab = build_symtab(&fiducia).unwrap();
+/// resolve(&symtab).unwrap();
+/// let layout = materialize(&symtab).unwrap();
 /// assert!(check_wf2(&fiducia.system, &layout).is_err());
 /// ```
 pub fn check_wf2(system: &System, layout: &VaddrLayout) -> Result<(), Diagnostics> {
@@ -234,6 +238,7 @@ mod tests {
     use crate::parser::parse_system;
     use crate::pass::materialize::materialize;
     use crate::pass::resolve::resolve;
+    use crate::pass::symtab::build as build_symtab;
 
     fn wf2(src: &str) -> Result<(), Diagnostics> {
         let system = parse_system(src).expect("parse failed in test");
@@ -241,8 +246,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).expect("resolve failed in test");
-        let layout = materialize(&symtab, &fiducia).expect("layout failed in test");
+        let symtab = build_symtab(&fiducia).expect("resolve failed in test");
+        resolve(&symtab).expect("resolve failed in test");
+        let layout = materialize(&symtab).expect("layout failed in test");
         check_wf2(&fiducia.system, &layout)
     }
 

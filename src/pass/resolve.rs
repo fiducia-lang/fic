@@ -195,22 +195,8 @@ fn resolve_pd<'s>(
     let program = &pd.program;
     let src = &program.filename;
 
-    let mut seen_mappings: HashMap<&str, usize> = HashMap::new();
     for mapping in &program.mappings {
-        // ── Duplicate mapping names ──────────────────────────────────────
-        if let Some(&prev_offset) = seen_mappings.get(mapping.name.as_str()) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "PD '{}': mapping '{}' declared more than once (first at offset {prev_offset})",
-                    pd.pd_name, mapping.name
-                ),
-                mapping.span.clone(),
-                src.clone(),
-            ));
-        } else {
-            seen_mappings.insert(mapping.name.as_str(), mapping.span.start);
-        }
-
+        // Duplicate mapping names are pass::symtab's diagnostic.
         // ── Mapping memory region references ─────────────────────────────
         if !mrs.contains_key(mapping.mem_region.as_str()) {
             errors.push(Diagnostic::at(
@@ -319,21 +305,6 @@ Mapping reg(mr, 0x1000, "rw");
             "pd1",
         )];
         assert!(resolve(&system, &pds).is_ok());
-    }
-
-    #[test]
-    fn test_duplicate_mapping_name() {
-        let system = sys("MemoryRegion mr1(0x1000);\nMemoryRegion mr2(0x2000);");
-        let pds = [pd(
-            r#"
-Mapping buf(mr1, 0x1000, "rw");
-Mapping buf(mr2, 0x2000, "rw");
-"#,
-            "pd1",
-        )];
-        let err = resolve(&system, &pds).unwrap_err();
-        assert_eq!(err.0.len(), 1);
-        assert!(err.0[0].to_string().contains("declared more than once"));
     }
 
     #[test]

@@ -2,15 +2,15 @@
 //! the `.fis` file, plus program-local structs from each `.fi` file.
 //!
 //! Checks, in order:
-//! - duplicate struct names / duplicate fields within a struct
+//! - duplicate fields within a struct (duplicate *names* are `pass::symtab`'s)
 //! - every struct field type resolves (primitive, or a declared struct)
 //! - no recursive structs (direct or indirect) — required so `sizeof` is
 //!   always computable at compile time
-//! - constants: duplicate names, RHS folds in the const subset (literals,
+//! - constants: RHS folds in the const subset (literals,
 //!   earlier consts, `sizeof`, arithmetic — see `eval::fold`), and the
 //!   folded value matches the declared type (int-family vs bool)
-//! - per program (#239): local struct names may not shadow a system struct;
-//!   fields resolve against the local ∪ system registry (a local struct may
+//! - per program (#239): fields resolve against the local ∪ system registry
+//!   (shadowing/duplicate names are `pass::symtab`'s; a local struct may
 //!   contain a system struct, never the reverse); same duplicate/recursion
 //!   rules as system structs
 //!
@@ -72,7 +72,7 @@ pub fn check_data(fiducia: &Fiducia) -> Result<DataEnv, Diagnostics> {
     }
 }
 
-/// Build the struct registry and report duplicate names/fields, unknown field
+/// Build the struct registry and report duplicate fields, unknown field
 /// types, and unresolved channel-buffer payload types. Sizing is deferred to
 /// [`check_sizes`] (it needs the folded constants for array lengths).
 fn check_structs<'a>(
@@ -81,16 +81,10 @@ fn check_structs<'a>(
 ) -> HashMap<&'a str, &'a StructDecl> {
     let src = &system.filename;
 
-    // ── Struct registry + duplicate detection ────────────────────────────────
+    // ── Struct registry (duplicate names are pass::symtab's; first wins) ─────
     let mut structs: HashMap<&str, &StructDecl> = HashMap::new();
     for s in &system.structs {
-        if structs.insert(&s.name, s).is_some() {
-            errors.push(Diagnostic::at(
-                format!("struct '{}' declared more than once", s.name),
-                s.span.clone(),
-                src.clone(),
-            ));
-        }
+        structs.entry(&s.name).or_insert(s);
         let mut seen = HashSet::new();
         for f in &s.fields {
             if !seen.insert(f.name.as_str()) {
@@ -205,10 +199,10 @@ fn size_decl(
     None
 }
 
-/// Validate one program's local structs (#239): no shadowing of a system
-/// struct, no duplicate local names or fields, field types resolve against
-/// the local ∪ system registry, and every local struct sizes (recursion
-/// rejected). Returns the local struct sizes; system consts are in scope
+/// Validate one program's local structs (#239): no duplicate fields, field
+/// types resolve against the local ∪ system registry, and every local struct
+/// sizes (recursion rejected). Shadowing and duplicate names are
+/// `pass::symtab`'s diagnostics. Returns the local struct sizes; system consts are in scope
 /// for array lengths.
 fn check_program_structs(
     pd: &PdProgram,
@@ -221,30 +215,10 @@ fn check_program_structs(
     }
     let src = &pd.program.filename;
 
-    // ── Local registry: shadowing + duplicate detection ──────────────────────
+    // ── Local registry (first wins; shadowing/duplicates are pass::symtab's) ─
     let mut all = system_structs.clone();
-    let mut locals: HashSet<&str> = HashSet::new();
     for s in &pd.program.structs {
-        if system_structs.contains_key(s.name.as_str()) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "struct '{}' shadows the system struct of the same name \
-                     (declared in the .fis)",
-                    s.name
-                ),
-                s.span.clone(),
-                src.clone(),
-            ));
-            continue;
-        }
-        if !locals.insert(&s.name) {
-            errors.push(Diagnostic::at(
-                format!("struct '{}' declared more than once", s.name),
-                s.span.clone(),
-                src.clone(),
-            ));
-        }
-        all.insert(&s.name, s);
+        all.entry(&s.name).or_insert(s);
         let mut seen = HashSet::new();
         for f in &s.fields {
             if !seen.insert(f.name.as_str()) {
@@ -273,12 +247,9 @@ fn check_program_structs(
         }
     }
 
-    // ── Sizing (skips shadowing decls — reported above) ──────────────────────
+    // ── Sizing ───────────────────────────────────────────────────────────────
     let mut sizes: HashMap<String, u64> = HashMap::new();
     for s in &pd.program.structs {
-        if !locals.contains(s.name.as_str()) {
-            continue;
-        }
         if let Some(n) = size_decl(s, &all, consts, src, errors) {
             sizes.insert(s.name.clone(), n);
         }
@@ -286,7 +257,7 @@ fn check_program_structs(
     sizes
 }
 
-/// Constants: duplicates, const folding, declared-type agreement. Folds in
+/// Constants: const folding, declared-type agreement. Folds in
 /// declaration order (forward references error); `sizeof` resolves struct
 /// sizes on demand, best-effort — precise size diagnostics come from
 /// [`check_sizes`].
@@ -299,12 +270,7 @@ fn check_consts(
     let mut consts: HashMap<String, ConstValue> = HashMap::new();
     for c in &system.consts {
         if consts.contains_key(&c.name) {
-            errors.push(Diagnostic::at(
-                format!("constant '{}' declared more than once", c.name),
-                c.span.clone(),
-                src.clone(),
-            ));
-            continue;
+            continue; // duplicate name: pass::symtab's diagnostic; first wins
         }
         let lookup = |name: &str| size_struct(name, structs, &consts).ok();
         match fold_const(&c.value, &consts, &lookup) {
@@ -525,14 +491,9 @@ const RING_BYTES: int = RBD_COUNT * sizeof(Header);
     }
 
     #[test]
-    fn duplicate_struct_and_field_rejected() {
-        let err = check_data(&sys(
-            "struct A { x: uint8; x: uint8; }\nstruct A { y: uint8; }",
-        ))
-        .unwrap_err();
-        let all = err.0.iter().map(ToString::to_string).collect::<String>();
-        assert!(all.contains("declared more than once"));
-        assert!(all.contains("duplicate field"));
+    fn duplicate_field_rejected() {
+        let err = check_data(&sys("struct A { x: uint8; x: uint8; }")).unwrap_err();
+        assert!(err.0[0].to_string().contains("duplicate field"));
     }
 
     #[test]
@@ -613,26 +574,6 @@ const RING_BYTES: int = 4 * sizeof(Packet);
         .unwrap();
         assert_eq!(env.local_struct_sizes["pd1"]["Rbd"], 2 + 4);
         assert!(!env.struct_sizes.contains_key("Rbd"));
-    }
-
-    #[test]
-    fn local_struct_shadowing_system_struct_rejected() {
-        let err = check_data(&with_prog(
-            "struct Packet { id: uint32; }",
-            "struct Packet { id: uint64; }",
-        ))
-        .unwrap_err();
-        assert!(err.0[0].to_string().contains("shadows the system struct"));
-    }
-
-    #[test]
-    fn duplicate_local_struct_rejected() {
-        let err = check_data(&with_prog(
-            "",
-            "struct A { x: uint8; }\nstruct A { y: uint8; }",
-        ))
-        .unwrap_err();
-        assert!(err.0[0].to_string().contains("declared more than once"));
     }
 
     #[test]

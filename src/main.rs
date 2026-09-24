@@ -12,11 +12,11 @@ use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
-use fic::ast::{Fiducia, PdProgram};
+use fic::ast::{Fiducia, ForeignModule, PdProgram};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
-use fic::parser::{format_errors, parse_program, parse_system};
+use fic::parser::{format_errors, parse_foreign, parse_program, parse_system, Diagnostic};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
 use fic::pass::materialize::{materialize, VaddrLayout};
 use fic::pass::resolve::resolve;
@@ -184,16 +184,53 @@ fn parse(dir: &Path) -> Result<Fiducia> {
         programs.push(PdProgram { pd_name, program });
     }
 
+    let foreign = parse_imports(dir, &programs)?;
+
     eprintln!(
-        "  \u{2713} Parsed 1 system + {} program files",
-        fi_files.len()
+        "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",
+        fi_files.len(),
+        foreign.len()
     );
 
     Ok(Fiducia {
         system,
         programs,
-        foreign: Vec::new(),
+        foreign,
     })
+}
+
+/// Read every file the programs import — once per distinct path, in the
+/// order the programs name them — into [`ForeignModule`]s. Paths resolve
+/// against the project directory, like `-I` does for the C build.
+///
+/// A missing or unreadable file is reported at the `import` that names
+/// it, in the style of a parse error.
+fn parse_imports(dir: &Path, programs: &[PdProgram]) -> Result<Vec<ForeignModule>> {
+    let mut modules: Vec<ForeignModule> = Vec::new();
+    for pd in programs {
+        for import in &pd.program.imports {
+            if modules.iter().any(|m| m.path == import.path()) {
+                continue;
+            }
+            let source = read_to_string(dir.join(import.path())).map_err(|err| {
+                let diag = Diagnostic::at(
+                    format!(
+                        "import \"{}\": cannot read the file: {err}",
+                        import.path().display()
+                    ),
+                    import.span().clone(),
+                    pd.program.filename.clone(),
+                );
+                anyhow!("{}", format_errors(&[diag], &pd.program.filename))
+            })?;
+            modules.push(parse_foreign(
+                &source,
+                import.path().to_path_buf(),
+                import.lang(),
+            ));
+        }
+    }
+    Ok(modules)
 }
 
 /// Everything the front end knows about a project once it has passed the

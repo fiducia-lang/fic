@@ -45,6 +45,7 @@ mod data;
 mod recovery;
 
 pub mod event;
+pub mod ffi;
 pub mod process;
 pub mod program;
 pub mod system;
@@ -60,6 +61,7 @@ pub use types::typed_param;
 
 pub use event::parse as parse_event;
 pub use event::parse_evt_decl;
+pub use ffi::parse as parse_foreign;
 pub use process::parse as parse_process;
 pub use program::parse as parse_program;
 pub use system::parse as parse_system;

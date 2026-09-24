@@ -12,7 +12,7 @@ use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
-use fic::ast::{Fiducia, PdProgram, System};
+use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
@@ -247,7 +247,7 @@ fn front_end(fiducia: &Fiducia) -> Result<Front<'_>> {
 /// [`fic::platform::microkit`]), which `generate_c` resolves per PD.
 fn write_generated_c(
     dir: &Path,
-    fiducia: &Fiducia,
+    table: &SymbolTable<'_>,
     env: &ConstEnv,
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
@@ -258,7 +258,7 @@ fn write_generated_c(
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    let files = generate_c(fiducia, env)?;
+    let files = generate_c(table, env)?;
     for f in &files {
         write(gen_dir.join(&f.name), &f.content)
             .with_context(|| format!("failed to write {}", gen_dir.join(&f.name).display()))?;
@@ -272,9 +272,9 @@ fn write_generated_c(
 }
 
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
-fn maybe_check_wf2(system: &System, layout: &VaddrLayout, skip: bool) -> Result<()> {
+fn maybe_check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout, skip: bool) -> Result<()> {
     if !skip {
-        check_wf2(system, layout)?;
+        check_wf2(table, layout)?;
         eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
     }
     Ok(())
@@ -314,7 +314,7 @@ fn main() -> Result<()> {
         let fiducia = parse(input)?;
         let front = front_end(&fiducia)?;
         run_typecheck(&front.table)?;
-        maybe_check_wf2(&fiducia.system, &front.layout, cli.allow_wf2_cycles)?;
+        maybe_check_wf2(&front.table, &front.layout, cli.allow_wf2_cycles)?;
         return Ok(());
     }
 
@@ -339,7 +339,7 @@ fn main() -> Result<()> {
             let fiducia = parse(input)?;
             let front = front_end(&fiducia)?;
             run_typecheck(&front.table)?;
-            write_generated_c(input, &fiducia, &front.consts, cli.output.as_ref())?;
+            write_generated_c(input, &front.table, &front.consts, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
@@ -359,7 +359,11 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia)?;
             run_typecheck(&front.table)?;
             let out = output_path(input, "xml", cli.output.as_ref());
-            emit_uppaal(&fiducia, out.to_str().context("invalid output path")?)?;
+            emit_uppaal(
+                &front.table,
+                &front.consts,
+                out.to_str().context("invalid output path")?,
+            )?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
         }
         // Default: compile to a Microkit bootable image.
@@ -398,7 +402,7 @@ fn main() -> Result<()> {
             let fiducia = parse(input)?;
             let front = front_end(&fiducia)?;
             run_typecheck(&front.table)?;
-            maybe_check_wf2(&fiducia.system, &front.layout, cli.allow_wf2_cycles)?;
+            maybe_check_wf2(&front.table, &front.layout, cli.allow_wf2_cycles)?;
 
             let mut system = lower(&config, &fiducia, &front.layout)?;
             let build_path = input.join("build");
@@ -411,10 +415,10 @@ fn main() -> Result<()> {
             // the unit #includes the header and the paired sibling `.c`
             // (e.g. eth.h → eth.c) is compiled and linked alongside. The
             // project directory joins the include path either way.
-            let gen_dir = write_generated_c(input, &fiducia, &front.consts, None)?;
+            let gen_dir = write_generated_c(input, &front.table, &front.consts, None)?;
             let mut compiled = HashSet::new();
             for pd in system.protection_domains.as_slice() {
-                let driver_sources = paired_driver_sources(&fiducia, &pd.name, input);
+                let driver_sources = paired_driver_sources(&front.table, &pd.name, input);
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),
                     &board,

@@ -31,9 +31,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{ChannelKind, System};
+use crate::ast::ChannelKind;
 use crate::error::{Diagnostic, Diagnostics};
 use crate::pass::materialize::VaddrLayout;
+use crate::symtab::SymbolTable;
 
 /// Check WF2: the channel dependency graph must be acyclic.
 ///
@@ -64,7 +65,7 @@ use crate::pass::materialize::VaddrLayout;
 /// let symtab = build_symtab(&fiducia).unwrap();
 /// resolve(&symtab).unwrap();
 /// let layout = materialize(&symtab).unwrap();
-/// assert!(check_wf2(&fiducia.system, &layout).is_ok());
+/// assert!(check_wf2(&symtab, &layout).is_ok());
 /// ```
 ///
 /// A bidirectional channel produces a 2-cycle and fails:
@@ -87,9 +88,10 @@ use crate::pass::materialize::VaddrLayout;
 /// let symtab = build_symtab(&fiducia).unwrap();
 /// resolve(&symtab).unwrap();
 /// let layout = materialize(&symtab).unwrap();
-/// assert!(check_wf2(&fiducia.system, &layout).is_err());
+/// assert!(check_wf2(&symtab, &layout).is_err());
 /// ```
-pub fn check_wf2(system: &System, layout: &VaddrLayout) -> Result<(), Diagnostics> {
+pub fn check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout) -> Result<(), Diagnostics> {
+    let system = table.system();
     // --- 1. PD names/index and channels in declaration order (from `VaddrLayout`) ---
     let pd_names = &layout.pd_names;
     let pd_index = &layout.pd_index;
@@ -181,13 +183,13 @@ pub fn check_wf2(system: &System, layout: &VaddrLayout) -> Result<(), Diagnostic
         // TODO: extend `Diagnostic` with multi-annotation support so all channels
         // in the cycle can be highlighted (requires `annotate-snippets` multi-span
         // and a `Diagnostic::with_secondary_spans` API).
-        let span = channels
-            .iter()
-            .find(|ch| ch.name == cycle_chans[0])
+        let span = system
+            .chans
+            .get(cycle_chans[0])
             .map(|ch| ch.span.clone())
             .unwrap_or(0..0);
 
-        errors.push(Diagnostic::at(msg, span, system.filename.clone()));
+        errors.push(Diagnostic::at(msg, span, system.ast().filename.clone()));
     }
 
     let mut diags = Diagnostics(errors);
@@ -249,7 +251,7 @@ mod tests {
         let symtab = build_symtab(&fiducia).expect("resolve failed in test");
         resolve(&symtab).expect("resolve failed in test");
         let layout = materialize(&symtab).expect("layout failed in test");
-        check_wf2(&fiducia.system, &layout)
+        check_wf2(&symtab, &layout)
     }
 
     // --- Passing cases ---

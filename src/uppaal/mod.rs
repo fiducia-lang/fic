@@ -20,15 +20,16 @@
 
 use anyhow::{Context, Result};
 
-use crate::ast::Fiducia;
+use crate::pass::const_eval::ConstEnv;
+use crate::symtab::SymbolTable;
 
 mod ir;
 mod lower;
 mod xml;
 
 /// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project.
-pub fn emit(fiducia: &Fiducia, xml_path: &str) -> Result<()> {
-    let nta = lower::lower(fiducia)?;
+pub fn emit(table: &SymbolTable<'_>, env: &ConstEnv, xml_path: &str) -> Result<()> {
+    let nta = lower::lower(table, env)?;
     let xml_string = xml::serialize(&nta);
     std::fs::write(xml_path, xml_string)
         .with_context(|| format!("Failed to write UPPAAL XML to {xml_path}"))?;

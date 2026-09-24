@@ -18,13 +18,13 @@ use std::collections::HashMap;
 use anyhow::Result;
 
 use crate::ast::{
-    ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, Expr, ExprKind, Fiducia, Lit, PdProgram,
-    PrimitiveType, Process, ProcessDecl, ProtectionDomainDecl, Statement, Type, VarDecl,
+    ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, PrimitiveType,
+    Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, Type, VarDecl,
 };
 use crate::eval::fold::ConstValue;
-use crate::pass::const_eval::eval as eval_consts;
-use crate::pass::symtab::build as build_symtab;
+use crate::pass::const_eval::ConstEnv;
 use crate::platform::microkit::EntryPoints;
+use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
 use super::ir::{Location, Nta, Template, Transition};
 
@@ -35,16 +35,16 @@ use super::ir::{Location, Nta, Template, Transition};
 /// If a protection domain with a program does not bind both mandatory
 /// Microkit entry points (`microkit.init`, `microkit.notified`) — the same
 /// conformance the C backend enforces.
-pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
+pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv) -> Result<Nta> {
+    let system = table.system();
     let mut nta = Nta::default();
     let mut ch_template = lower_channel_template();
     let ch_instance = "ChannelAutogen".to_owned();
-    let mut channels: HashMap<String, ChannelDecl> = HashMap::default();
 
     // Pass 0: data-layer constants → global declarations, folded to
     // their values (guard expressions reference them by name).
-    if let Ok(env) = build_symtab(fiducia).and_then(|table| eval_consts(&table)) {
-        for c in &fiducia.system.consts {
+    {
+        for c in system.consts.iter() {
             match env.const_values.get(&c.name) {
                 Some(ConstValue::Int(v)) => nta
                     .global_declarations
@@ -58,15 +58,14 @@ pub fn lower(fiducia: &Fiducia) -> Result<Nta> {
     }
 
     // Pass 1: channels → global declarations.
-    for ch in &fiducia.system.channels {
+    for ch in system.chans.iter() {
         lower_channel(&mut nta, ch, &mut ch_template);
-        channels.insert(ch.name.clone(), ch.clone());
     }
 
     // Pass 2: PDs → templates.
-    for pd in &fiducia.system.protection_domains {
-        let program = fiducia.programs.iter().find(|p| p.pd_name == pd.name);
-        let template = lower_pd(pd, program, &channels)?;
+    for pd in system.pds.iter() {
+        let program = table.program(&pd.name).map(ProgramScope::ast);
+        let template = lower_pd(pd, program, &system.chans)?;
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances
@@ -210,22 +209,22 @@ fn collect_proc_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
 /// and transitions.
 fn lower_pd(
     pd: &ProtectionDomainDecl,
-    program: Option<&PdProgram>,
-    channels: &HashMap<String, ChannelDecl>,
+    program: Option<&Program>,
+    channels: &Namespace<'_, ChannelDecl>,
 ) -> Result<Template> {
     let template_name = upper_camel(&pd.name);
     let mut builder = TemplateBuilder::new(template_name, &pd.name);
 
     let processes: &[ProcessDecl] = match program {
-        Some(p) => &p.program.processes,
+        Some(p) => &p.processes,
         None => &[],
     };
     let vars: &[VarDecl] = match program {
-        Some(p) => &p.program.vars,
+        Some(p) => &p.vars,
         None => &[],
     };
     let events: &[EvtDecl] = match program {
-        Some(p) => &p.program.events,
+        Some(p) => &p.events,
         None => &[],
     };
 
@@ -302,9 +301,7 @@ fn lower_pd(
     // Entry points are resolved strictly — the same conformance the C backend
     // requires: a PD with a program must bind both `microkit.init` and
     // `microkit.notified`. (Non-empty `processes` come from a program.)
-    let prog = &program
-        .expect("non-empty processes imply a program")
-        .program;
+    let prog = program.expect("non-empty processes imply a program");
     let entries = EntryPoints::resolve(&pd.name, prog)?;
 
     // Second pass: walk each body from its head. Composing init → notified:
@@ -446,7 +443,7 @@ impl<'a> TemplateBuilder<'a> {
         current: &str,
         p: &Process,
         pending: Option<String>,
-        channels: &HashMap<String, ChannelDecl>,
+        channels: &Namespace<'_, ChannelDecl>,
     ) -> WalkResult {
         match p {
             Process::Skip => WalkResult::Ended(current.to_string()),
@@ -578,7 +575,7 @@ fn head_guard(p: &Process) -> Option<String> {
 /// `(synchronisation, update)`.
 fn lower_event(
     event: &Event,
-    channels: &HashMap<String, ChannelDecl>,
+    channels: &Namespace<'_, ChannelDecl>,
 ) -> (Option<String>, Option<String>) {
     match event {
         Event::CMEvent {

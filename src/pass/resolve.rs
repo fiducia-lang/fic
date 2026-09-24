@@ -32,6 +32,17 @@
 //! - **Call sites** (`alias.fn(args)` in event bodies, guards and send
 //!   payloads): the alias names an import of the program, and — once the
 //!   imported file has been read — `fn` is one of its exported functions.
+//! - **Process bodies** (#321): `Name(args)` names a declared process of the
+//!   same program with that many parameters; `evt.x.y` names a declared
+//!   event with that many carriers; `c?x` / `c!e` names a declared channel.
+//! - **Process-local variables** (#321): a `x: T;` inside a process body
+//!   may not reuse a name the program already declares, globally or in
+//!   another process — the backends hoist every process-local declaration
+//!   into the program's one variable namespace, so a reuse would silently
+//!   alias. Local variables are body binders, not table entries, which is
+//!   why this collision check lives here and not in `symtab`.
+//! - **IRQ exclusivity** (#321): a hardware interrupt number is claimed by
+//!   at most one `ProtectionDomain`.
 //!
 //! # Future checks (TODO)
 //!
@@ -44,6 +55,7 @@
 //!   sharing may need its own exemption rather than going through a
 //!   channel at all) is still open.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -91,6 +103,7 @@ pub fn resolve(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
     resolve_channel_refs(ast, &system.pds, &mut errors);
     check_channel_decls(ast, &system.pds, &mut errors);
     resolve_system_refs(ast, &system.pds, &mut errors);
+    check_irq_exclusivity(&system.pds, &ast.filename, &mut errors);
 
     let mut mr_claims: HashMap<&str, Vec<MrClaim>> = HashMap::new();
     resolve_channel_buffer_refs(ast, &system.mrs, &mut mr_claims, &mut errors);
@@ -108,8 +121,126 @@ pub fn resolve(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
     check_mr_exclusivity(&mr_claims, &mut errors);
     resolve_struct_refs(table, &mut errors);
     resolve_call_refs(table, &mut errors);
+    resolve_body_refs(table, &mut errors);
 
     Diagnostics::finish(errors, ())
+}
+
+/// Every reference inside a process body resolves: process references (name
+/// and argument count), computation events (name and carrier count), channel
+/// uses; and no process-local declaration reuses a name the program already
+/// declares.
+fn resolve_body_refs(table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>) {
+    for (_, scope) in table.programs() {
+        let program = scope.program();
+        let file = &program.ast().filename;
+        let mut locals: HashSet<&str> = HashSet::new();
+        for decl in program.processes.iter() {
+            let context = format!("process '{}'", decl.name);
+            for_each_node(&decl.body, &mut |node| match node {
+                Process::ProcessRef { name, params, span } => {
+                    let Some(target) = require(
+                        &program.processes,
+                        name,
+                        span.clone(),
+                        &context,
+                        file,
+                        errors,
+                    ) else {
+                        return;
+                    };
+                    if params.len() != target.params.len() {
+                        errors.push(Diagnostic::at(
+                            format!(
+                                "{context}: process '{name}' takes {} argument(s), found {}",
+                                target.params.len(),
+                                params.len()
+                            ),
+                            span.clone(),
+                            file.clone(),
+                        ));
+                    }
+                }
+                Process::Prefix(
+                    Event::CPEvent {
+                        name,
+                        carriers,
+                        span,
+                    },
+                    _,
+                ) => {
+                    let Some(event) =
+                        require(&program.events, name, span.clone(), &context, file, errors)
+                    else {
+                        return;
+                    };
+                    if carriers.len() != event.carriers.len() {
+                        errors.push(Diagnostic::at(
+                            format!(
+                                "{context}: event '{name}' expects {} carrier(s), found {}",
+                                event.carriers.len(),
+                                carriers.len()
+                            ),
+                            span.clone(),
+                            file.clone(),
+                        ));
+                    }
+                }
+                Process::Prefix(Event::CMEvent { channel, span, .. }, _) => {
+                    require(
+                        &scope.system().chans,
+                        channel,
+                        span.clone(),
+                        &context,
+                        file,
+                        errors,
+                    );
+                }
+                Process::Decl(var) => {
+                    let name = var.var_name.as_str();
+                    if program.vars.contains(name) || !locals.insert(name) {
+                        errors.push(Diagnostic::at(
+                            format!(
+                                "{context}: variable '{name}' is already declared in this \
+                                 program — process-local declarations share the program's \
+                                 variable namespace"
+                            ),
+                            var.span.clone(),
+                            file.clone(),
+                        ));
+                    }
+                }
+                _ => {}
+            });
+        }
+    }
+}
+
+/// A hardware interrupt number is claimed by at most one protection domain.
+/// Reported at the later claim, in declaration order.
+fn check_irq_exclusivity(
+    pds: &Namespace<'_, ProtectionDomainDecl>,
+    file: &str,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let mut owners: HashMap<u16, &str> = HashMap::new();
+    for pd in pds.iter() {
+        let Some(irq) = pd.irq else { continue };
+        match owners.entry(irq) {
+            Entry::Occupied(first) => errors.push(Diagnostic::at(
+                format!(
+                    "protection domain '{}': IRQ {irq} is already claimed by protection domain '{}'",
+                    pd.name,
+                    first.get()
+                ),
+                pd.span.clone(),
+                file.to_owned(),
+            )),
+            Entry::Vacant(slot) => {
+                slot.insert(&pd.name);
+            }
+        }
+    }
 }
 
 /// Every `alias.fn(..)` names a declared import alias and, when fic has read
@@ -186,33 +317,37 @@ fn walk_expr(expr: &Expr, f: &mut dyn FnMut(&CExpr)) {
     }
 }
 
+/// Visit every call expression in a process body: guards and send payloads.
 fn walk_process(process: &Process, f: &mut dyn FnMut(&CExpr)) {
-    match process {
-        Process::Guard(guard, inner) => {
-            walk_expr(guard, f);
-            walk_process(inner, f);
-        }
-        Process::Prefix(event, rest) => {
-            if let Event::CMEvent {
+    for_each_node(process, &mut |node| match node {
+        Process::Guard(guard, _) => walk_expr(guard, f),
+        Process::Prefix(
+            Event::CMEvent {
                 kind: CommKind::Send { expr },
                 ..
-            } = event
-            {
-                walk_expr(expr, f);
-            }
-            walk_process(rest, f);
-        }
+            },
+            _,
+        ) => walk_expr(expr, f),
+        _ => {}
+    });
+}
+
+/// Visit every node of a process expression, parents before children.
+fn for_each_node<'p>(process: &'p Process, f: &mut dyn FnMut(&'p Process)) {
+    f(process);
+    match process {
+        Process::Guard(_, inner) | Process::Prefix(_, inner) => for_each_node(inner, f),
         Process::Seq(parts) => {
             for part in parts {
-                walk_process(part, f);
+                for_each_node(part, f);
             }
         }
         Process::Choice { branches, default } => {
             for branch in branches {
-                walk_process(branch, f);
+                for_each_node(branch, f);
             }
             if let Some(d) = default {
-                walk_process(d, f);
+                for_each_node(d, f);
             }
         }
         Process::Skip | Process::Div | Process::ProcessRef { .. } | Process::Decl(_) => {}
@@ -730,6 +865,126 @@ mod tests {
             .collect();
         names.sort_unstable();
         assert_eq!(names, ["a", "b", "c"], "{:?}", err.to_string());
+    }
+
+    // ── Process bodies and IRQs (#321) ────────────────────────────────────
+
+    const FIS_PQ: &str = "ProtectionDomain p(100);\nProtectionDomain q(101);\nChan ball = p <-> q;";
+
+    fn messages(err: &Diagnostics) -> Vec<String> {
+        err.0.iter().map(|d| d.message().to_string()).collect()
+    }
+
+    #[test]
+    fn body_references_resolve_when_everything_is_declared() {
+        assert!(check(
+            FIS_PQ,
+            &[(
+                "p",
+                r#"rounds: int;
+                   evt tally: rounds = rounds + 1;
+                   evt show.|n: int|: rounds = n;
+                   proc Reply(pkt: int) { ball!pkt -> Skip; }
+                   proc Init() { local: int; ball?x -> show.x -> tally -> Reply(x); }"#,
+            )],
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn undeclared_process_reference() {
+        let err = check(FIS_PQ, &[("p", "proc Init() { Ghost(); }")]).unwrap_err();
+        assert_eq!(
+            messages(&err),
+            ["process 'Init': process 'Ghost' is not declared"]
+        );
+        assert_eq!(err.0[0].filename(), Some("test.fi"));
+    }
+
+    #[test]
+    fn process_reference_argument_count() {
+        let err = check(
+            FIS_PQ,
+            &[(
+                "p",
+                "proc Reply(pkt: int) { Skip; }\nproc Init() { Reply(); }",
+            )],
+        )
+        .unwrap_err();
+        assert_eq!(
+            messages(&err),
+            ["process 'Init': process 'Reply' takes 1 argument(s), found 0"]
+        );
+    }
+
+    #[test]
+    fn undeclared_event_and_carrier_count() {
+        let err = check(
+            FIS_PQ,
+            &[(
+                "p",
+                r#"n: int;
+                   evt show.|v: int|: n = v;
+                   proc Init() { ghost -> show -> show.n.n -> Skip; }"#,
+            )],
+        )
+        .unwrap_err();
+        assert_eq!(
+            messages(&err),
+            [
+                "process 'Init': event 'ghost' is not declared",
+                "process 'Init': event 'show' expects 1 carrier(s), found 0",
+                "process 'Init': event 'show' expects 1 carrier(s), found 2",
+            ]
+        );
+    }
+
+    #[test]
+    fn undeclared_channel_in_a_process_body() {
+        let err = check(
+            FIS_PQ,
+            &[("p", "proc Init() { wire?x -> wire!x -> Skip; }")],
+        )
+        .unwrap_err();
+        assert_eq!(
+            messages(&err),
+            [
+                "process 'Init': channel 'wire' is not declared",
+                "process 'Init': channel 'wire' is not declared",
+            ]
+        );
+    }
+
+    #[test]
+    fn process_local_variable_may_not_reuse_a_declared_name() {
+        let err = check(
+            FIS_PQ,
+            &[(
+                "p",
+                r#"count: int;
+                   proc Init() { count: int; tmp: bool; Skip; }
+                   proc Notified() { tmp: int; Skip; }"#,
+            )],
+        )
+        .unwrap_err();
+        let msgs = messages(&err);
+        assert_eq!(msgs.len(), 2, "{msgs:?}");
+        assert!(msgs[0].starts_with("process 'Init': variable 'count' is already declared"));
+        assert!(msgs[1].starts_with("process 'Notified': variable 'tmp' is already declared"));
+    }
+
+    #[test]
+    fn irq_claimed_by_two_pds() {
+        let err = check(
+            "ProtectionDomain eth(200, 33);\nProtectionDomain serial(150, 34);\nProtectionDomain dup(100, 33);",
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(
+            messages(&err),
+            ["protection domain 'dup': IRQ 33 is already claimed by protection domain 'eth'"]
+        );
+        assert_eq!(err.0[0].filename(), Some("test.fis"));
     }
 
     #[test]

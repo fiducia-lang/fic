@@ -17,7 +17,7 @@ use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::parser::{format_errors, parse_program, parse_system};
-use fic::pass::data::{check_data, DataEnv};
+use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
 use fic::pass::materialize::{materialize, VaddrLayout};
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
@@ -205,27 +205,28 @@ fn parse(dir: &Path) -> Result<Fiducia> {
 /// let layout = resolve_and_materialize(&fiducia)?;
 /// ```
 ///
-/// Returns the parsed [`Fiducia`] and the resolved data-layer [`DataEnv`]
+/// Returns the parsed [`Fiducia`] and its evaluated constants ([`ConstEnv`])
 /// (the C backend needs the struct sizes / const values).
-fn ast(dir: &Path) -> Result<(Fiducia, DataEnv)> {
+fn ast(dir: &Path) -> Result<(Fiducia, ConstEnv)> {
     let fiducia = parse(dir)?;
 
     // Declare phase: index every top-level name, rejecting duplicates.
-    // No pass consumes the table yet (they migrate onto it in a follow-up
-    // PR), so it is built for its diagnostics and dropped here.
-    build_symtab(&fiducia)?;
+    // The table is rebuilt by `resolve_and_materialize` for now; the
+    // front-end restructuring later in this PR threads one through.
+    let table = build_symtab(&fiducia)?;
     eprintln!("  \u{2713} Built symbol table");
 
-    let data_env = check_data(&fiducia)?;
+    let consts = eval_consts(&table)?;
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
         eprintln!(
-            "  \u{2713} Resolved data layer ({} structs, {} consts)",
-            data_env.struct_sizes.len(),
-            data_env.const_values.len()
+            "  \u{2713} Evaluated constants ({} structs, {} consts)",
+            consts.struct_sizes.len(),
+            consts.const_values.len()
         );
     }
+    drop(table);
 
-    Ok((fiducia, data_env))
+    Ok((fiducia, consts))
 }
 
 /// Resolve names and materialize mapping vaddrs, printing the standard
@@ -253,7 +254,7 @@ fn resolve_and_materialize(fiducia: &Fiducia) -> Result<VaddrLayout<'_>> {
 fn write_generated_c(
     dir: &Path,
     fiducia: &Fiducia,
-    env: &DataEnv,
+    env: &ConstEnv,
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
     // Microkit ABI: every PD with a program must bind both `microkit.init`

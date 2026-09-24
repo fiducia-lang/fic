@@ -16,7 +16,9 @@
 //! plus the one rule across scopes, *no shadowing within a kind*: a
 //! program-local struct may not reuse a system struct's name. (Duplicate
 //! *fields* inside one struct are not a namespace matter and stay with the
-//! struct checks.)
+//! struct checks.) Imports declare their alias in the program scope; each
+//! imported file's exported functions form a foreign scope of their own
+//! (#349), shared by every program that imports the path.
 
 use crate::ast::{Fiducia, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};
@@ -38,6 +40,10 @@ pub fn build(fiducia: &Fiducia) -> Result<SymbolTable<'_>, Diagnostics> {
     for pd_program in &fiducia.programs {
         let scope = program_scope(pd_program, table.system(), &mut errors);
         table.declare_program(&pd_program.pd_name, scope);
+    }
+    for module in &fiducia.foreign {
+        let clashes = table.declare_foreign(module);
+        report(clashes, &module.path.display().to_string(), &mut errors);
     }
 
     Diagnostics::finish(errors, table)
@@ -282,6 +288,39 @@ mod tests {
         // not the symbol table's.
         let fiducia = project("struct S { a: byte; a: byte; }", &[]);
         assert!(build(&fiducia).is_ok());
+    }
+
+    #[test]
+    fn duplicate_import_alias_is_reported() {
+        let fi = r#"import "c/a.h" as dbg;
+                    import "c/b.h" as dbg;"#;
+        let fiducia = project(FIS, &[("client", fi)]);
+        let err = build(&fiducia).expect_err("duplicate alias");
+        assert_eq!(err.0.len(), 1);
+        assert!(err.0[0]
+            .message()
+            .contains("import alias 'dbg' declared more than once"));
+        assert_eq!(err.0[0].filename(), Some("client.fi"));
+    }
+
+    #[test]
+    fn foreign_modules_are_indexed_by_path() {
+        use crate::ast::ForeignLang;
+        use crate::parser::parse_foreign;
+        use std::path::PathBuf;
+
+        let mut fiducia = project(FIS, &[("client", r#"import "c/dbg.h" as dbg;"#)]);
+        fiducia.foreign.push(parse_foreign(
+            "void print(int v);",
+            PathBuf::from("c/dbg.h"),
+            ForeignLang::C,
+        ));
+        let table = build(&fiducia).expect("no duplicates");
+        let scope = table.scope("client").unwrap();
+        assert_eq!(
+            scope.foreign("dbg", "print").map(|f| f.to_string()),
+            Some("void print(int v)".to_owned())
+        );
     }
 
     #[test]

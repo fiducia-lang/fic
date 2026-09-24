@@ -42,10 +42,11 @@
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::Path;
 
 use crate::ast::{
-    ChannelDecl, ConstDecl, EvtDecl, MappingDecl, MemoryRegionDecl, ProcessDecl, Program,
-    ProtectionDomainDecl, StructDecl, System, VarDecl,
+    ChannelDecl, ConstDecl, EvtDecl, ForeignFn, ForeignModule, Import, MappingDecl,
+    MemoryRegionDecl, ProcessDecl, Program, ProtectionDomainDecl, StructDecl, System, VarDecl,
 };
 
 /// A named top-level declaration: what a [`Namespace`] needs to index it
@@ -83,6 +84,18 @@ impl_decl! {
     VarDecl => var_name, "variable",
     EvtDecl => name, "event",
     ProcessDecl => name, "process",
+    ForeignFn => name, "foreign function",
+}
+
+/// An import is a declaration of its alias.
+impl Decl for Import {
+    const KIND: &'static str = "import alias";
+    fn name(&self) -> &str {
+        self.alias()
+    }
+    fn span(&self) -> &Range<usize> {
+        Import::span(self)
+    }
 }
 
 /// A later declaration that lost to an earlier one of the same name and
@@ -214,6 +227,9 @@ impl<'s> SystemScope<'s> {
 pub struct ProgramScope<'s> {
     program: &'s Program,
     pd: Option<&'s ProtectionDomainDecl>,
+    /// Imports, by alias. What an alias denotes beyond its file is in the
+    /// table's foreign scopes — see [`Scope::foreign`].
+    pub imports: Namespace<'s, Import>,
     /// Memory mappings.
     pub mappings: Namespace<'s, MappingDecl>,
     /// Global variables.
@@ -234,6 +250,7 @@ impl<'s> ProgramScope<'s> {
         Self {
             program,
             pd,
+            imports: Namespace::new(&program.imports),
             mappings: Namespace::new(&program.mappings),
             vars: Namespace::new(&program.vars),
             events: Namespace::new(&program.events),
@@ -279,6 +296,7 @@ declare_all_namespaces!(SystemScope {
     chans
 });
 declare_all_namespaces!(ProgramScope {
+    imports,
     structs,
     mappings,
     vars,
@@ -286,16 +304,56 @@ declare_all_namespaces!(ProgramScope {
     processes
 });
 
+/// One imported file's exported functions, by name (#349). Shared by every
+/// program importing that path.
+#[derive(Debug)]
+pub struct ForeignScope<'s> {
+    module: &'s ForeignModule,
+    /// Exported functions.
+    pub fns: Namespace<'s, ForeignFn>,
+}
+
+impl<'s> ForeignScope<'s> {
+    /// The module this scope indexes.
+    pub fn module(&self) -> &'s ForeignModule {
+        self.module
+    }
+
+    /// Whether fic has read this file's declarations. `false` for languages
+    /// without a reader yet: the alias resolves, the functions are unknown,
+    /// so call sites must not be checked against `fns`.
+    pub fn complete(&self) -> bool {
+        self.module.complete
+    }
+}
+
 /// A program scope viewed inside its system scope. Local kinds are on
 /// [`program()`](Self::program), system kinds on [`system()`](Self::system);
-/// the methods here are the lookups that consult both.
+/// the methods here are the lookups that consult more than one scope.
 #[derive(Debug, Clone, Copy)]
 pub struct Scope<'a, 's> {
     system: &'a SystemScope<'s>,
     program: &'a ProgramScope<'s>,
+    foreign: &'a HashMap<&'s Path, ForeignScope<'s>>,
 }
 
 impl<'a, 's> Scope<'a, 's> {
+    /// The import declared under `alias` in this program.
+    pub fn import(&self, alias: &str) -> Option<&'s Import> {
+        self.program.imports.get(alias)
+    }
+
+    /// The foreign scope behind `alias`: the imported file's functions.
+    pub fn foreign_scope(&self, alias: &str) -> Option<&'a ForeignScope<'s>> {
+        self.foreign.get(self.import(alias)?.path())
+    }
+
+    /// The foreign function `alias.name` denotes — alias → imported file →
+    /// exported function.
+    pub fn foreign(&self, alias: &str, name: &str) -> Option<&'s ForeignFn> {
+        self.foreign_scope(alias)?.fns.get(name)
+    }
+
     /// The enclosing system scope.
     pub fn system(&self) -> &'a SystemScope<'s> {
         self.system
@@ -324,6 +382,8 @@ pub struct SymbolTable<'s> {
     /// Program names in insertion (file discovery) order, so
     /// [`programs`](Self::programs) is deterministic.
     program_order: Vec<&'s str>,
+    /// One scope per imported file, keyed by the path as written.
+    foreign: HashMap<&'s Path, ForeignScope<'s>>,
 }
 
 impl<'s> SymbolTable<'s> {
@@ -333,7 +393,26 @@ impl<'s> SymbolTable<'s> {
             system,
             programs: HashMap::new(),
             program_order: Vec::new(),
+            foreign: HashMap::new(),
         }
+    }
+
+    /// Index an imported file's exported functions; returns the clashes
+    /// among them (a reader already keeps the first declaration of a name,
+    /// so this is normally empty). A second module for the same path is
+    /// ignored — `main::parse` reads each path once.
+    pub(crate) fn declare_foreign(&mut self, module: &'s ForeignModule) -> Vec<Clash<'s>> {
+        let mut fns = Namespace::new(&module.fns);
+        let clashes = fns.declare_all();
+        self.foreign
+            .entry(module.path.as_path())
+            .or_insert(ForeignScope { module, fns });
+        clashes
+    }
+
+    /// The exported functions of the imported file at `path`.
+    pub fn foreign(&self, path: &Path) -> Option<&ForeignScope<'s>> {
+        self.foreign.get(path)
     }
 
     /// Add a program scope under `pd_name`; returns the rejected `scope`
@@ -370,6 +449,7 @@ impl<'s> SymbolTable<'s> {
         self.programs.get(pd_name).map(|program| Scope {
             system: &self.system,
             program,
+            foreign: &self.foreign,
         })
     }
 
@@ -382,6 +462,7 @@ impl<'s> SymbolTable<'s> {
                 Scope {
                     system: &self.system,
                     program,
+                    foreign: &self.foreign,
                 },
             )
         })
@@ -558,5 +639,53 @@ mod tests {
             .declare_program("client", ProgramScope::new(&program, None))
             .is_some());
         assert_eq!(table.programs().count(), 2);
+    }
+
+    #[test]
+    fn imports_and_foreign_functions_resolve_through_the_alias() {
+        use crate::ast::ForeignLang;
+        use crate::parser::parse_foreign;
+        use std::path::PathBuf;
+
+        let system = parse_system(FIS).unwrap();
+        let program = parse_program(
+            r#"import "c/util.h" as util;
+               import "driver.rs" as drv;
+               proc Init() { Skip; }"#,
+        )
+        .unwrap();
+        let util = parse_foreign(
+            "void put8(uint8_t x);\nstatic void hidden(void);",
+            PathBuf::from("c/util.h"),
+            ForeignLang::C,
+        );
+        let drv = parse_foreign("", PathBuf::from("driver.rs"), ForeignLang::Rust);
+
+        let mut table = SymbolTable::new(fill_system(&system));
+        let pd = table.system().pds.get("client");
+        assert!(table
+            .declare_program("client", fill_program(&program, pd))
+            .is_none());
+        assert!(table.declare_foreign(&util).is_empty());
+        assert!(table.declare_foreign(&drv).is_empty());
+
+        let scope = table.scope("client").unwrap();
+        // Alias → import declaration.
+        assert!(scope.import("util").is_some());
+        assert!(scope.import("nope").is_none());
+        // Alias → file → exported function.
+        let put8 = scope.foreign("util", "put8").expect("exported");
+        assert_eq!(put8.params.len(), 1);
+        assert!(
+            scope.foreign("util", "hidden").is_none(),
+            "static is not exported"
+        );
+        assert!(scope.foreign("nope", "put8").is_none());
+        // A language without a reader: alias resolves, functions unknown.
+        let rs = scope.foreign_scope("drv").expect("module registered");
+        assert!(!rs.complete());
+        assert!(scope.foreign("drv", "anything").is_none());
+        // The file's scope is also reachable by path from the table.
+        assert!(table.foreign(std::path::Path::new("c/util.h")).is_some());
     }
 }

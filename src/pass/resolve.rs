@@ -25,6 +25,9 @@
 //! - **No recursive structs**, directly or indirectly, so every struct has
 //!   a compile-time size (`pass::const_eval` relies on this).
 //! - **No duplicate fields** within one struct.
+//! - **Call sites** (`alias.fn(args)` in event bodies, guards and send
+//!   payloads): the alias names an import of the program, and — once the
+//!   imported file has been read — `fn` is one of its exported functions.
 //!
 //! # Future checks (TODO)
 //!
@@ -41,8 +44,8 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::ast::{
-    ChannelDecl, MappingDecl, MemoryRegionDecl, Program, ProtectionDomainDecl, StructDecl, System,
-    Type,
+    CExpr, ChannelDecl, CommKind, Event, Expr, ExprKind, MappingDecl, MemoryRegionDecl, Process,
+    Program, ProtectionDomainDecl, Statement, StructDecl, System, Type,
 };
 use crate::error::{Diagnostic, Diagnostics};
 use crate::symtab::{Decl, Namespace, SymbolTable};
@@ -99,8 +102,116 @@ pub fn resolve(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
 
     check_mr_exclusivity(&mr_claims, &mut errors);
     resolve_struct_refs(table, &mut errors);
+    resolve_call_refs(table, &mut errors);
 
     Diagnostics::finish(errors, ())
+}
+
+/// Every `alias.fn(..)` names a declared import alias and, when fic has read
+/// the imported file, a function it exports. Arity and argument types are
+/// the type system's business, not this pass's.
+fn resolve_call_refs(table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>) {
+    for (_, scope) in table.programs() {
+        let program = scope.program().ast();
+        let file = &program.filename;
+        for_each_call(program, &mut |call: &CExpr| {
+            let context = format!("call '{}.{}'", call.alias, call.fn_name);
+            let Some(import) = require(
+                &scope.program().imports,
+                &call.alias,
+                call.span.clone(),
+                &context,
+                file,
+                errors,
+            ) else {
+                return;
+            };
+            let Some(foreign) = scope.foreign_scope(&call.alias) else {
+                return; // file not read — main::parse reports that
+            };
+            if foreign.complete() && !foreign.fns.contains(&call.fn_name) {
+                errors.push(Diagnostic::at(
+                    format!(
+                        "{context}: foreign function '{}' is not declared in \"{}\"",
+                        call.fn_name,
+                        import.path().display()
+                    ),
+                    call.span.clone(),
+                    file.clone(),
+                ));
+            }
+        });
+    }
+}
+
+/// Visit every call expression in a program: event-body statements,
+/// process guards and send payloads, recursing through expressions.
+fn for_each_call(program: &Program, f: &mut dyn FnMut(&CExpr)) {
+    for event in &program.events {
+        for statement in &event.body {
+            match statement {
+                Statement::Call(call) => visit_call(call, f),
+                Statement::Assign(assign) => walk_expr(&assign.rhs, f),
+                Statement::Decl(_) => {}
+            }
+        }
+    }
+    for process in &program.processes {
+        walk_process(&process.body, f);
+    }
+}
+
+fn visit_call(call: &CExpr, f: &mut dyn FnMut(&CExpr)) {
+    f(call);
+    for arg in &call.args {
+        walk_expr(arg, f);
+    }
+}
+
+fn walk_expr(expr: &Expr, f: &mut dyn FnMut(&CExpr)) {
+    match &expr.kind {
+        ExprKind::Call(call) => visit_call(call, f),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            walk_expr(lhs, f);
+            walk_expr(rhs, f);
+        }
+        ExprKind::Unary { operand, .. } => walk_expr(operand, f),
+        ExprKind::Field { expr, .. } => walk_expr(expr, f),
+        ExprKind::Var(_) | ExprKind::Lit(_) | ExprKind::Sizeof(_) => {}
+    }
+}
+
+fn walk_process(process: &Process, f: &mut dyn FnMut(&CExpr)) {
+    match process {
+        Process::Guard(guard, inner) => {
+            walk_expr(guard, f);
+            walk_process(inner, f);
+        }
+        Process::Prefix(event, rest) => {
+            if let Event::CMEvent {
+                kind: CommKind::Send { expr },
+                ..
+            } = event
+            {
+                walk_expr(expr, f);
+            }
+            walk_process(rest, f);
+        }
+        Process::Seq(parts) => {
+            for part in parts {
+                walk_process(part, f);
+            }
+        }
+        Process::Choice { branches, default } => {
+            for branch in branches {
+                walk_process(branch, f);
+            }
+            if let Some(d) = default {
+                walk_process(d, f);
+            }
+        }
+        Process::Skip | Process::Div | Process::ProcessRef { .. } | Process::Decl(_) => {}
+    }
 }
 
 /// The one reference check, generic over the kind: `name` must denote a
@@ -418,6 +529,19 @@ mod tests {
 
     /// Parse a project, build its symbol table, and run `resolve`.
     fn check(fis: &str, pds: &[(&str, &str)]) -> Result<(), Diagnostics> {
+        check_with_foreign(fis, pds, &[])
+    }
+
+    /// Like [`check`], with imported files given inline as `(path, source)`.
+    fn check_with_foreign(
+        fis: &str,
+        pds: &[(&str, &str)],
+        foreign: &[(&str, &str)],
+    ) -> Result<(), Diagnostics> {
+        use crate::ast::ForeignLang;
+        use crate::parser::parse_foreign;
+        use std::path::PathBuf;
+
         let mut system = parse_system(fis).unwrap();
         system.filename = "test.fis".into();
         let programs = pds
@@ -431,13 +555,131 @@ mod tests {
                 }
             })
             .collect();
+        let foreign = foreign
+            .iter()
+            .map(|(path, src)| {
+                let lang = if path.ends_with(".rs") {
+                    ForeignLang::Rust
+                } else {
+                    ForeignLang::C
+                };
+                parse_foreign(src, PathBuf::from(path), lang)
+            })
+            .collect();
         let fiducia = Fiducia {
             system,
             programs,
-            foreign: Vec::new(),
+            foreign,
         };
         let table = build(&fiducia).expect("no duplicates in resolve tests");
         resolve(&table)
+    }
+
+    // ── Call sites: import aliases and foreign functions (#349) ───────────
+
+    const DBG_H: (&str, &str) = ("c/dbg.h", "void print(int v);\nint read(void);");
+
+    #[test]
+    fn calls_resolve_against_the_imported_header() {
+        assert!(check_with_foreign(
+            "ProtectionDomain p(100);",
+            &[(
+                "p",
+                r#"import "c/dbg.h" as dbg;
+                   v: int;
+                   evt log: dbg.print(v);
+                   evt poll: v = dbg.read() + 1;
+                   proc Init() { [dbg.read() > 0] log -> Skip; }"#,
+            )],
+            &[DBG_H],
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn unknown_import_alias_at_a_call_site() {
+        let err = check_with_foreign(
+            "ProtectionDomain p(100);",
+            &[("p", "v: int;\nevt log: nope.print(v);")],
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(err.0.len(), 1);
+        let d = &err.0[0];
+        assert!(
+            d.message()
+                .contains("call 'nope.print': import alias 'nope' is not declared"),
+            "{}",
+            d.message()
+        );
+        assert_eq!(d.filename(), Some("test.fi"));
+    }
+
+    #[test]
+    fn unknown_foreign_function_in_a_read_header() {
+        let err = check_with_foreign(
+            "ProtectionDomain p(100);",
+            &[(
+                "p",
+                "import \"c/dbg.h\" as dbg;\nv: int;\nevt log: dbg.println(v);",
+            )],
+            &[DBG_H],
+        )
+        .unwrap_err();
+        assert_eq!(err.0.len(), 1);
+        assert!(
+            err.0[0].message().contains(
+                "call 'dbg.println': foreign function 'println' is not declared in \"c/dbg.h\""
+            ),
+            "{}",
+            err.0[0].message()
+        );
+    }
+
+    #[test]
+    fn calls_into_an_unread_language_are_not_checked() {
+        // Rust has no reader yet: the alias must exist, the function is not checked.
+        assert!(check_with_foreign(
+            "ProtectionDomain p(100);",
+            &[(
+                "p",
+                "import \"drv.rs\" as drv;\nv: int;\nevt go: drv.anything(v);"
+            )],
+            &[("drv.rs", "")],
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn calls_are_found_in_guards_send_payloads_and_nested_expressions() {
+        let src = r#"import "c/dbg.h" as dbg;
+                     v: int;
+                     evt calc: v = 1 + (dbg.missing_a() * 2);
+                     proc Init() {
+                         [dbg.missing_b() == 0] out!dbg.missing_c() -> Skip;
+                     }"#;
+        let err = check_with_foreign(
+            "ProtectionDomain p(100);\nProtectionDomain q(101);\nChan out = p --> q;",
+            &[("p", src)],
+            &[DBG_H],
+        )
+        .unwrap_err();
+        let mut names: Vec<&str> = err
+            .0
+            .iter()
+            .map(|d| d.message())
+            .map(|m| {
+                if m.contains("missing_a") {
+                    "a"
+                } else if m.contains("missing_b") {
+                    "b"
+                } else {
+                    "c"
+                }
+            })
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["a", "b", "c"], "{:?}", err.to_string());
     }
 
     #[test]

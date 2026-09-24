@@ -213,7 +213,7 @@ fn parse_imports(dir: &Path, programs: &[PdProgram]) -> Result<Vec<ForeignModule
                 continue;
             }
             let source = read_to_string(dir.join(import.path())).map_err(|err| {
-                let diag = Diagnostic::at(
+                let mut diag = Diagnostic::at(
                     format!(
                         "import \"{}\": cannot read the file: {err}",
                         import.path().display()
@@ -221,6 +221,7 @@ fn parse_imports(dir: &Path, programs: &[PdProgram]) -> Result<Vec<ForeignModule
                     import.span().clone(),
                     pd.program.filename.clone(),
                 );
+                diag.resolve_source(); // load the .fi so the snippet shows line:col
                 anyhow!("{}", format_errors(&[diag], &pd.program.filename))
             })?;
             modules.push(parse_foreign(

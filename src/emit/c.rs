@@ -456,6 +456,13 @@ fn pd_unit<'s>(
                         path.display()
                     );
                 }
+                Import::PancakeFile { path, .. } => {
+                    bail!(
+                        "{}: Pancake import \"{}\" is not supported by the C backend yet",
+                        pd.name,
+                        path.display()
+                    );
+                }
             }
         }
         out.push('\n');

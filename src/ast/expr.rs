@@ -215,4 +215,6 @@ pub struct CExpr {
     pub fn_name: String,
     /// Argument expressions, in order.
     pub args: Vec<Expr>,
+    /// Byte span of the whole `alias.fn(args)` call.
+    pub span: Range<usize>,
 }

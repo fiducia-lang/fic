@@ -153,6 +153,27 @@ fn bench_checkpoint_parse(c: &mut Criterion) {
     });
 }
 
+/// Pipeline checkpoint: parse + symbol table (the declare phase).
+fn bench_checkpoint_symtab(c: &mut Criterion) {
+    let (_, peak) = measure_memory(|| {
+        let (system, programs) = parse_project();
+        let fiducia = Fiducia { system, programs };
+        build_symtab(&fiducia).unwrap();
+    });
+    println!(
+        "checkpoint symtab     peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: symtab (datadiode)", |b| {
+        b.iter(|| {
+            let (system, programs) = parse_project();
+            let fiducia = Fiducia { system, programs };
+            build_symtab(black_box(&fiducia)).unwrap();
+        });
+    });
+}
+
 /// Pipeline checkpoint: parse + symtab + resolve + const_eval.
 fn bench_checkpoint_resolve(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
@@ -386,6 +407,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_checkpoint_parse,
+    bench_checkpoint_symtab,
     bench_checkpoint_resolve,
     bench_checkpoint_typecheck,
     bench_checkpoint_emit_dot,

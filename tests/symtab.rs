@@ -118,3 +118,73 @@ fn struct_const_mapping_duplicates_and_shadowing_are_reported() {
         "resolve must not run after the declare phase fails:\n{stderr}"
     );
 }
+
+// ── Imports and foreign functions (#349) ─────────────────────────────────
+
+/// A call through an undeclared alias, and a call to a function the imported
+/// header does not declare, are both reported at the call; the header's
+/// `static` helper is not exported and the good call passes.
+#[test]
+fn unknown_alias_and_unknown_foreign_function_are_reported() {
+    let out = check("tests/symtab/imports-bad");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    assert!(
+        stderr.contains("call 'log.print': import alias 'log' is not declared"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(
+            "call 'dbg.println': foreign function 'println' is not declared in \"c/dbg.h\""
+        ),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("dbg.print'"),
+        "the declared call must pass:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("p.fi:7:"),
+        "unknown function points at its call:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("p.fi:8:"),
+        "unknown alias points at its call:\n{stderr}"
+    );
+}
+
+/// The same alias imported twice is the symbol table's diagnostic, and the
+/// pipeline stops there.
+#[test]
+fn duplicate_import_alias_is_reported() {
+    let out = check("tests/symtab/imports-dup");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    assert!(
+        stderr.contains("import alias 'dbg' declared more than once"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("p.fi:3:"),
+        "points at the second import:\n{stderr}"
+    );
+    assert!(!stderr.contains("Resolved names"), "{stderr}");
+}
+
+/// An import naming a file that does not exist is reported at the import,
+/// before any pass runs.
+#[test]
+fn missing_imported_file_is_reported_at_the_import() {
+    let out = check("tests/symtab/imports-missing");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    assert!(
+        stderr.contains("import \"c/nope.h\": cannot read the file"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("p.fi:2:"),
+        "points at the import:\n{stderr}"
+    );
+    assert!(!stderr.contains("Built symbol table"), "{stderr}");
+}

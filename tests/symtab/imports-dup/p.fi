@@ -1,0 +1,9 @@
+// The same alias declared twice: the symbol table's diagnostic.
+import "c/a.h" as dbg;
+import "c/b.h" as dbg;
+
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }

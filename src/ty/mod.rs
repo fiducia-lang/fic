@@ -21,6 +21,8 @@
 //! they inhabit Φ only, never Γ, and cannot appear in struct fields,
 //! variable declarations, or channel payloads.
 
+pub mod context;
+
 use std::collections::HashMap;
 
 use crate::ast::{ArraySize, ForeignType, PrimitiveType, Type};

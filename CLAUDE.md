@@ -58,7 +58,7 @@ When asked to address PR review comments:
 - **Working directory**: repo root for both `cargo` and `git` commands
 
 ## Compiler Architecture (`src/`)
-Pipeline: `discover → parse → pass → codegen → emit`
+Pipeline: `discover → parse → pass → codegen → emit`; the pass order is `symtab → resolve → const_eval → materialize → typecheck → welltyped`, driven by `main.rs`'s `front_end()`, which builds one `SymbolTable` and threads it to every pass and backend
 
 | File/Dir | Role |
 |----------|------|
@@ -66,7 +66,7 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `error.rs` | `Diagnostic` / `Diagnostics` — compiler-wide error types |
 | `config.rs` | Compiler configuration types |
 | `platform.rs` | `@bind` → kernel entry points (`microkit::EntryPoints`); `init`+`notified` mandatory, resolved at parse time; `--platform` selection |
-| `eval/fold.rs` | Const-expression folding (const subset; seeds the #111 evaluator) |
+| `eval/fold.rs` | Const-expression folding machinery (const subset; seeds the #111 evaluator) — driven by `pass/const_eval.rs`; `eval/` is the evaluator, not a home for passes |
 | `ast/` | AST node type definitions, one file per node family (`channel.rs`, `data.rs`, `event.rs`, `expr.rs`, `process.rs`, `program.rs`, `statement.rs`, `system.rs`, `types.rs`, `infoflow.rs`); `mod.rs` holds the top-level `System`/`Program`/`Fiducia` nodes and flat-re-exports the rest — mirrors rustc's `rustc_ast`/`rustc_parse` split, so `parser/` depends on `ast/`, never the reverse |
 | `parser/` | winnow 0.7 parsers for `.fis` and `.fi` files — grammar only; node types live in `ast/` |
 | `parser/mod.rs` | Re-exports; public API for the parser subsystem |
@@ -76,19 +76,19 @@ Pipeline: `discover → parse → pass → codegen → emit`
 | `parser/system.rs` | Grammar for `.fis` files — all top-level items (memory regions, protection domains, channels, system composition) in one file; data-layer grammar lives in `parser/data.rs` |
 | `parser/data.rs` | Data-layer grammar (struct/const declarations) — shared fragments used by both the `.fis` and `.fi` surfaces (#239) |
 | `parser/types.rs` | Type expression grammar (`Address`, `PageSize`, `Permission`, language types) plus `SecurityLabel` keyword grammar (High/Low) |
-| `symtab/` | The symbol table — *what does this name denote?* Name-keyed `SymbolTable` over a parsed `Fiducia`: one `SystemScope` (`.fis`) + one `ProgramScope` per `.fi`, names grouped by declaration kind — one generic `Namespace<'s, T: Decl>` (name → `&'s T`, source-order iteration) per kind, `Scope` view falls back program → system for structs. Data structures only; built by `pass/symtab.rs`. Borrows, not `Rc`, until a consumer needs a table that outlives the AST |
-| `pass/symtab.rs` | `build()` → `SymbolTable` — the *declare* phase, first pass after parsing; duplicate-declaration diagnostics for memory regions, PDs, channels, program variables, events, processes (structs/consts stay in `pass/data.rs`, mappings in `pass/resolve.rs` until the passes migrate onto the table) |
-| `pass/data.rs` | Data layer: `.fis` structs/consts → `<project>_types.h` (named after the `.fis` stem) plus program-local `.fi` structs → `<pd>_types.h` (#239); `sizeof`, struct sizing, const folding |
-| `pass/resolve.rs` | Name resolution — the *define* phase → `resolve::SymbolTable` (MR declarations + claims; to be replaced by `symtab/`); mapping-name clash detection, all reference-existence checks (channel/system-composition PD refs, mapping MR refs) |
+| `symtab/` | The symbol table — *what does this name denote?* Name-keyed `SymbolTable` over a parsed `Fiducia`: one `SystemScope` (`.fis`) + one `ProgramScope` per `.fi`, names grouped by declaration kind — one generic `Namespace<'s, T: Decl>` (name → `&'s T`, source-order iteration) per kind, `Scope` view falls back program → system for structs. Data structures only; built by `pass/symtab.rs`, read by every later pass and backend via `main`'s `Front`. Borrows, not `Rc`, until a consumer needs a table that outlives the AST |
+| `pass/symtab.rs` | `build()` → `SymbolTable` — the *declare* phase, first pass after parsing; the single home of every duplicate-declaration diagnostic (all kinds, both scopes) and of the local-struct-shadows-system rule |
+| `pass/const_eval.rs` | `eval()` → `ConstEnv` — mandatory closed pass after `resolve`: folds every `const` in declaration order (`sizeof` re-entering sizing), sizes every struct (system + program-local #239), checks folded values against declared types; consumed by `emit/c.rs` (`<project>_types.h`, `<pd>_types.h`) and `uppaal/`. Unknown/recursive structs are skipped, never re-reported |
+| `pass/resolve.rs` | Name resolution — the *define* phase over the `SymbolTable`: every reference-existence check (channel/system-composition PD refs, channel-buffer and mapping MR refs, struct field types, channel payload structs), containment direction (local structs may name system structs, never the reverse), struct recursion, duplicate fields, memory-region exclusivity. Returns `()` |
 | `pass/materialize.rs` | `materialize()` → `VaddrLayout` — every check about a mapping's vaddr (alignment, allocation, overlap; `VAddrAllocator`, crate-private), plus the declaration-order PD/channel listing replacing `SystemTopology` (#151). Runs universally for every emit target (#233). Channel/IRQ id allocation lives in `codegen.rs` instead — only SDF-shaped backends need ids |
-| `pass/typecheck.rs` | Information-flow: no High→Low leaks via channels |
+| `pass/typecheck.rs` | Information-flow: no High→Low leaks via mappings (reads the `SymbolTable`) |
 | `pass/welltyped.rs` | WF2 acyclicity check on channel dependency graph |
 | `codegen.rs` | AST → `microkit_tool::SystemDescription` (drives `--emit=img`); also owns channel/IRQ id allocation (`allocate_channel_and_irq_ids`, `ChannelIdAllocator`), shared with `emit/sdf.rs` |
 | `compile.rs` | C file compilation + Microkit image generation |
-| `emit/c.rs` | AST → C state machine per PD (`--emit=c`): `init()` boot body + `notified()` event loop, entry points via `@bind` |
+| `emit/c.rs` | `SymbolTable` + `ConstEnv` → C state machine per PD (`--emit=c`): `init()` boot body + `notified()` event loop, entry points via `@bind` |
 | `emit/sdf.rs` | SDF IR types + `lower()` (AST → SDF IR, used by `--emit=sdf`) |
 | `emit/xml.rs` | SDF IR → XML output (`--emit=sdf`) |
 | `emit/dot.rs` | Graphviz DOT graph generation (`--emit=dot`) |
-| `uppaal/` | UPPAAL XTA model emit (`--emit=xta`) + future `fic verify` |
+| `uppaal/` | UPPAAL XTA model emit (`--emit=xta`, from `SymbolTable` + `ConstEnv`) + future `fic verify` |
 
 Key libraries: **winnow 0.7** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only), **microkit-tool** (git dep — `SystemDescription`, image generation)

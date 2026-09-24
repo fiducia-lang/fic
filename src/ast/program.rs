@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -33,8 +33,13 @@ use super::types::{Address, Permission};
 /// ```text
 /// import "eth.h"     as eth;   // separate driver: include eth.h, link eth.c
 /// import "eth.c"     as eth;   // inlined driver: #include <eth.c>
-/// import "driver.rs" as drv;
+/// import "driver.rs" as drv;   // Rust crate root
+/// import "uart.pnk"  as uart;  // Pancake translation unit
 /// ```
+///
+/// The alias is the name a program uses at call sites (`eth.send(..)`),
+/// so an import is a declaration like any other: it has a name (the
+/// alias), a span, and a namespace of its own in the symbol table.
 #[derive(Debug, Clone, Serialize)]
 pub enum Import {
     /// Import a C file (inlined): `import "eth.c" as eth`
@@ -43,6 +48,8 @@ pub enum Import {
         path: PathBuf,
         /// Local alias for the import.
         alias: String,
+        /// Byte span of the whole `import ... ;` declaration.
+        span: Range<usize>,
     },
     /// Import a C header (separate driver): `import "eth.h" as eth`.
     /// The generated unit includes this header; the sibling `.c` is
@@ -52,6 +59,8 @@ pub enum Import {
         path: PathBuf,
         /// Local alias for the import.
         alias: String,
+        /// Byte span of the whole `import ... ;` declaration.
+        span: Range<usize>,
     },
     /// Import a Rust file: `import "foo.rs" as foo`
     RustFile {
@@ -59,7 +68,50 @@ pub enum Import {
         path: PathBuf,
         /// Local alias for the import.
         alias: String,
+        /// Byte span of the whole `import ... ;` declaration.
+        span: Range<usize>,
     },
+    /// Import a Pancake file: `import "uart.pnk" as uart`
+    PancakeFile {
+        /// Path to the Pancake source file.
+        path: PathBuf,
+        /// Local alias for the import.
+        alias: String,
+        /// Byte span of the whole `import ... ;` declaration.
+        span: Range<usize>,
+    },
+}
+
+impl Import {
+    /// The imported file, as written (relative to the project directory).
+    pub fn path(&self) -> &Path {
+        match self {
+            Import::CFile { path, .. }
+            | Import::CHeader { path, .. }
+            | Import::RustFile { path, .. }
+            | Import::PancakeFile { path, .. } => path,
+        }
+    }
+
+    /// The alias call sites use: `alias.fn(..)`.
+    pub fn alias(&self) -> &str {
+        match self {
+            Import::CFile { alias, .. }
+            | Import::CHeader { alias, .. }
+            | Import::RustFile { alias, .. }
+            | Import::PancakeFile { alias, .. } => alias,
+        }
+    }
+
+    /// Byte span of the whole `import ... ;` declaration.
+    pub fn span(&self) -> &Range<usize> {
+        match self {
+            Import::CFile { span, .. }
+            | Import::CHeader { span, .. }
+            | Import::RustFile { span, .. }
+            | Import::PancakeFile { span, .. } => span,
+        }
+    }
 }
 
 /// Memory mapping declaration.

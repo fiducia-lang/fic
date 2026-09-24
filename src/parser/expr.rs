@@ -62,14 +62,18 @@ use crate::parser::PResult;
 ///
 /// Arguments are comma-separated full expressions.
 pub fn call_expr(input: &mut Input<'_>) -> PResult<CExpr> {
-    seq!(CExpr {
+    let (mut call, span) = seq!(CExpr {
         alias: terminated(identifier.map(str::to_string), '.'),
         fn_name: identifier.map(str::to_string),
         _: ('(', ws),
         args: separated(0.., parse, (ws, ',', ws)),
         _: (ws, ')'),
+        span: "".value(0..0usize),
     })
-    .parse_next(input)
+    .with_span()
+    .parse_next(input)?;
+    call.span = span;
+    Ok(call)
 }
 
 /// Parse a `sizeof(T)` expression.

@@ -60,31 +60,32 @@ use crate::parser::{parse_evt_decl, parse_process};
 // ============================================================================
 // Import Parsers
 // ============================================================================
-/// Parse external implementation and its alias declaration
-/// Differentiates between `CFile` (.c) and `RustFile` (.rs) based on extension
+/// Parse external implementation and its alias declaration.
+/// The import kind follows the file extension: `.c`, `.h`, `.rs`, `.pnk`.
 fn import_decl(input: &mut Input<'_>) -> PResult<Import> {
-    seq!(
+    let ((path, alias), span): ((PathBuf, String), _) = seq!(
          _: (ws, reserved(keyword::IMPORT), ws),
          // After import keyword, commit
          cut_err(delimited("\"", file_path, "\""))
             .context(StrContext::Label("import path"))
-            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c, .h, or .rs)"))),
+            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c, .h, .rs, or .pnk)"))),
          _: cut_err((ws, reserved(keyword::AS), ws))
             .context(StrContext::Expected(StrContextValue::StringLiteral("as"))),
          cut_err(identifier.map(str::to_string))
             .context(StrContext::Label("import alias")),
-         _: cut_err((ws, ';', ws))
+         _: cut_err((ws, ';'))
             .context(StrContext::Expected(StrContextValue::CharLiteral(';')))
     )
-    .map(|(path, alias): (PathBuf, String)| {
-        match path.extension().and_then(|e| e.to_str()) {
-            Some("c") => Import::CFile { path, alias },
-            Some("h") => Import::CHeader { path, alias },
-            Some("rs") => Import::RustFile { path, alias },
-            _ => unreachable!("file_path parser only accepts .c, .h, and .rs"),
-        }
+    .with_span()
+    .parse_next(input)?;
+    let _ = ws.parse_next(input);
+    Ok(match path.extension().and_then(|e| e.to_str()) {
+        Some("c") => Import::CFile { path, alias, span },
+        Some("h") => Import::CHeader { path, alias, span },
+        Some("rs") => Import::RustFile { path, alias, span },
+        Some("pnk") => Import::PancakeFile { path, alias, span },
+        _ => unreachable!("file_path parser only accepts .c, .h, .rs, and .pnk"),
     })
-    .parse_next(input)
 }
 
 // ============================================================================
@@ -251,7 +252,7 @@ mod tests {
         let mut input = winnow::stream::LocatingSlice::new(input);
         let result = import_decl(&mut input).unwrap();
         match result {
-            Import::CFile { path, alias } => {
+            Import::CFile { path, alias, .. } => {
                 assert_eq!(path.to_str(), Some("eth.c"));
                 assert_eq!(alias, "eth");
             }
@@ -260,12 +261,29 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_import_pancake_file_with_span() {
+        let src = r#"import "uart.pnk" as uart;"#;
+        let mut input = winnow::stream::LocatingSlice::new(src);
+        let result = import_decl(&mut input).unwrap();
+        match &result {
+            Import::PancakeFile { path, alias, span } => {
+                assert_eq!(path.to_str(), Some("uart.pnk"));
+                assert_eq!(alias, "uart");
+                assert_eq!(*span, 0..src.len());
+            }
+            _ => panic!("Expected PancakeFile import"),
+        }
+        assert_eq!(result.alias(), "uart");
+        assert_eq!(result.path().to_str(), Some("uart.pnk"));
+    }
+
+    #[test]
     fn test_parse_import_rust_file() {
         let input = r#"import "driver.rs" as driver;"#;
         let mut input = winnow::stream::LocatingSlice::new(input);
         let result = import_decl(&mut input).unwrap();
         match result {
-            Import::RustFile { path, alias } => {
+            Import::RustFile { path, alias, .. } => {
                 assert_eq!(path.to_str(), Some("driver.rs"));
                 assert_eq!(alias, "driver");
             }
@@ -350,14 +368,14 @@ import "gpio.c" as gpio;
         let result = parse(input).unwrap();
         assert_eq!(result.imports.len(), 3);
         match &result.imports[0] {
-            Import::CFile { path, alias } => {
+            Import::CFile { path, alias, .. } => {
                 assert_eq!(path, "eth.c");
                 assert_eq!(alias, "eth");
             }
             _ => panic!("Expected CFile import"),
         }
         match &result.imports[2] {
-            Import::CFile { path, alias } => {
+            Import::CFile { path, alias, .. } => {
                 assert_eq!(path, "gpio.c");
                 assert_eq!(alias, "gpio");
             }

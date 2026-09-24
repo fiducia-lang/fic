@@ -18,8 +18,9 @@
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
 //! let fiducia = fic::ast::Fiducia {system, programs: Vec::new()};
-//! let symtab = fic::pass::resolve::resolve(&fiducia.system, &fiducia.programs).unwrap();
-//! let layout = fic::pass::materialize::materialize(&symtab, &fiducia).unwrap();
+//! let symtab = fic::pass::symtab::build(&fiducia).unwrap();
+//! fic::pass::resolve::resolve(&symtab).unwrap();
+//! let layout = fic::pass::materialize::materialize(&symtab).unwrap();
 //!
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),
@@ -709,6 +710,7 @@ mod tests {
     use crate::parser::{parse_program, parse_system};
     use crate::pass::materialize::materialize;
     use crate::pass::resolve::resolve;
+    use crate::pass::symtab::build as build_symtab;
 
     fn config() -> Config {
         let sdk = Sdk::discover().unwrap();
@@ -738,8 +740,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.memory_regions.len(), 1);
@@ -755,8 +758,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 1);
@@ -777,8 +781,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 2);
@@ -798,8 +803,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.channels.len(), 1);
@@ -826,8 +832,9 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.protection_domains[0].maps.len(), 1);
@@ -847,8 +854,9 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         let setvars = &sdf.protection_domains[0].setvars;
@@ -877,8 +885,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         for pd in &sdf.protection_domains {

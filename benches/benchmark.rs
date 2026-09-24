@@ -8,6 +8,7 @@ use fic::parser::{parse_program, parse_system};
 use fic::pass::data::check_data;
 use fic::pass::materialize::materialize;
 use fic::pass::resolve::resolve;
+use fic::pass::symtab::build as build_symtab;
 use fic::pass::typecheck::typecheck;
 use fic::uppaal::emit as emit_uppaal;
 use microkit_tool::argparse::Args;
@@ -158,7 +159,8 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         check_data(&fiducia).unwrap();
-        resolve(&fiducia.system, &fiducia.programs).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
     });
     println!(
         "checkpoint resolve    peak heap: {peak} bytes ({:.1} KB)",
@@ -170,7 +172,8 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
             check_data(black_box(&fiducia)).unwrap();
-            resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
+            let symtab = build_symtab(&fiducia).unwrap();
+            resolve(&symtab).unwrap();
         });
     });
 }
@@ -182,8 +185,9 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         check_data(&fiducia).unwrap();
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        materialize(&symtab).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
     });
     println!(
@@ -196,8 +200,9 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
             check_data(black_box(&fiducia)).unwrap();
-            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
-            materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
+            let symtab = build_symtab(&fiducia).unwrap();
+            resolve(&symtab).unwrap();
+            materialize(&symtab).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
         });
     });
@@ -217,8 +222,9 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         check_data(&fiducia).unwrap();
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
         write_dot(&fiducia, &layout, &out_path).unwrap();
     });
@@ -232,8 +238,9 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
             check_data(black_box(&fiducia)).unwrap();
-            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
-            let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
+            let symtab = build_symtab(&fiducia).unwrap();
+            resolve(&symtab).unwrap();
+            let layout = materialize(&symtab).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             write_dot(black_box(&fiducia), black_box(&layout), &out_path).unwrap();
         });
@@ -256,8 +263,9 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         check_data(&fiducia).unwrap();
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        materialize(&symtab).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
         emit_uppaal(&fiducia, &out_path).unwrap();
     });
@@ -271,8 +279,9 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
             check_data(black_box(&fiducia)).unwrap();
-            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
-            materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
+            let symtab = build_symtab(&fiducia).unwrap();
+            resolve(&symtab).unwrap();
+            materialize(&symtab).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             emit_uppaal(black_box(&fiducia), &out_path).unwrap();
         });
@@ -306,8 +315,9 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         let env = check_data(&fiducia).unwrap();
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         typecheck(&fiducia.system, &fiducia.programs).unwrap();
         let mut sdf = lower(&config, &fiducia, &layout).unwrap();
         let gen_dir = dir.join("build/gen");
@@ -342,8 +352,9 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
             let env = check_data(black_box(&fiducia)).unwrap();
-            let symtab = resolve(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
-            let layout = materialize(black_box(&symtab), black_box(&fiducia)).unwrap();
+            let symtab = build_symtab(&fiducia).unwrap();
+            resolve(&symtab).unwrap();
+            let layout = materialize(&symtab).unwrap();
             typecheck(black_box(&fiducia.system), black_box(&fiducia.programs)).unwrap();
             let mut sdf =
                 lower(black_box(&config), black_box(&fiducia), black_box(&layout)).unwrap();

@@ -66,8 +66,9 @@
 //! ```
 //! let system = fic::parser::parse_system("ProtectionDomain test(100); MemoryRegion buf(0x1000);").unwrap();
 //! let fiducia = fic::ast::Fiducia {system, programs: Vec::new()};
-//! let symtab = fic::pass::resolve::resolve(&fiducia.system, &fiducia.programs).unwrap();
-//! let layout = fic::pass::materialize::materialize(&symtab, &fiducia).unwrap();
+//! let symtab = fic::pass::symtab::build(&fiducia).unwrap();
+//! fic::pass::resolve::resolve(&symtab).unwrap();
+//! let layout = fic::pass::materialize::materialize(&symtab).unwrap();
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),
 //!   board: "qemu_virt_aarch64".to_string(),

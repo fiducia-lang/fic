@@ -272,6 +272,7 @@ mod tests {
     use crate::parser::parse_system;
     use crate::pass::materialize::materialize;
     use crate::pass::resolve::resolve;
+    use crate::pass::symtab::build as build_symtab;
 
     #[test]
     fn write_dot_renders_pds_and_channel_edges() {
@@ -285,8 +286,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         let path = std::env::temp_dir().join("fic_dot_test_write_dot_renders_pds.dot");
         let path_str = path.to_str().unwrap();
 
@@ -312,8 +314,9 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = resolve(&fiducia.system, &fiducia.programs).unwrap();
-        let layout = materialize(&symtab, &fiducia).unwrap();
+        let symtab = build_symtab(&fiducia).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = materialize(&symtab).unwrap();
         let path = std::env::temp_dir().join("fic_dot_test_buffer_rows.dot");
         let path_str = path.to_str().unwrap();
 

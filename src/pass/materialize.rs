@@ -31,22 +31,23 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use crate::ast::{ChannelDecl, Fiducia, MemoryRegionDecl, Program};
+use crate::ast::{ChannelDecl, MemoryRegionDecl, Program};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::pass::resolve::SymbolTable;
+use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
 /// Resolved mapping vaddrs for a [`Fiducia`], plus the declaration-order
 /// PD/channel listing `SystemTopology` used to provide.
 ///
-/// Borrows from the `Fiducia` it was computed from, so it cannot be
-/// returned alongside a `Fiducia` from the same function (that's a
-/// self-referential-struct pattern Rust rejects) — compute it in the same
+/// Borrows from the `Fiducia` the symbol table was built from, so it
+/// cannot be returned alongside a `Fiducia` from the same function (that's
+/// a self-referential-struct pattern Rust rejects) — compute it in the same
 /// scope right after obtaining the `Fiducia`:
 ///
 /// ```ignore
-/// let (fiducia, data_env) = ast(input)?;
-/// let symtab = resolve(&fiducia.system, &fiducia.programs)?;
-/// let layout = materialize(&symtab, &fiducia)?;
+/// let fiducia = parse(input)?;
+/// let table = pass::symtab::build(&fiducia)?;
+/// resolve(&table)?;
+/// let layout = materialize(&table)?;
 /// ```
 #[derive(Debug)]
 pub struct VaddrLayout<'s> {
@@ -66,36 +67,34 @@ pub struct VaddrLayout<'s> {
     pub buffer_vaddrs: HashMap<(&'s str, &'s str), u64>,
 }
 
-/// Resolve mapping vaddrs for `fiducia`, using the memory-region index
-/// `symtab` already built.
+/// Resolve mapping vaddrs for the project indexed by `table`.
 ///
-/// Assumes `fiducia` has already passed name resolution (undeclared
+/// Assumes the project has already passed name resolution (undeclared
 /// references are `resolve`'s responsibility, not this pass's) — a
 /// mapping whose memory region isn't found is silently skipped here
 /// rather than re-reported.
-pub fn materialize<'s>(
-    symtab: &SymbolTable<'s>,
-    fiducia: &'s Fiducia,
-) -> Result<VaddrLayout<'s>, Diagnostics> {
+pub fn materialize<'s>(table: &SymbolTable<'s>) -> Result<VaddrLayout<'s>, Diagnostics> {
     let mut errors = Vec::new();
+    let system = table.system();
+    let ast = system.ast();
 
     let mut pd_index = HashMap::new();
     let mut pd_names = Vec::new();
-    for pd in &fiducia.system.protection_domains {
+    for pd in &ast.protection_domains {
         if !pd_index.contains_key(pd.name.as_str()) {
             pd_index.insert(pd.name.as_str(), pd_names.len());
             pd_names.push(pd.name.as_str());
         }
     }
-    let channels: Vec<&ChannelDecl> = fiducia.system.channels.iter().collect();
+    let channels: Vec<&ChannelDecl> = ast.channels.iter().collect();
 
     // Channel-buffer regions are implicitly mapped into both endpoint PDs
     // (#239): collect each PD's buffers in channel declaration order so
     // allocation is deterministic.
     let mut pd_buffers: HashMap<&str, Vec<(&ChannelDecl, &MemoryRegionDecl)>> = HashMap::new();
-    for ch in &fiducia.system.channels {
+    for ch in &ast.channels {
         let Some(buffer) = &ch.buffer else { continue };
-        let Some(mr) = symtab.mrs.get(buffer.region.as_str()) else {
+        let Some(mr) = system.mrs.get(&buffer.region) else {
             continue; // undeclared reference — already reported by `resolve`
         };
         pd_buffers
@@ -114,11 +113,7 @@ pub fn materialize<'s>(
     let mut mapping_vaddrs = HashMap::new();
     let mut buffer_vaddrs = HashMap::new();
     for pd_name in &pd_names {
-        let program = fiducia
-            .programs
-            .iter()
-            .find(|p| p.pd_name == *pd_name)
-            .map(|p| &p.program);
+        let program = table.program(pd_name).map(ProgramScope::ast);
         let buffers = pd_buffers.get(pd_name).map_or(&[] as &[_], Vec::as_slice);
         if program.is_none() && buffers.is_empty() {
             continue;
@@ -127,8 +122,8 @@ pub fn materialize<'s>(
             pd_name,
             program,
             buffers,
-            &fiducia.system.filename,
-            &symtab.mrs,
+            &ast.filename,
+            &system.mrs,
             &mut mapping_vaddrs,
             &mut buffer_vaddrs,
             &mut errors,
@@ -159,7 +154,7 @@ fn resolve_pd_vaddrs<'s>(
     program: Option<&'s Program>,
     buffers: &[(&'s ChannelDecl, &'s MemoryRegionDecl)],
     fis_filename: &str,
-    mr_names: &HashMap<&'s str, &'s MemoryRegionDecl>,
+    mr_names: &Namespace<'s, MemoryRegionDecl>,
     mapping_vaddrs: &mut HashMap<(&'s str, &'s str), u64>,
     buffer_vaddrs: &mut HashMap<(&'s str, &'s str), u64>,
     errors: &mut Vec<Diagnostic>,
@@ -168,7 +163,7 @@ fn resolve_pd_vaddrs<'s>(
 
     let mut needs_allocation = !buffers.is_empty();
     for mapping in mappings {
-        let Some(mr) = mr_names.get(mapping.mem_region.as_str()) else {
+        let Some(mr) = mr_names.get(&mapping.mem_region) else {
             continue; // undeclared reference — already reported by `resolve`
         };
 
@@ -442,9 +437,17 @@ mod allocate_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::PdProgram;
+    use crate::ast::{Fiducia, PdProgram};
     use crate::parser::{parse_program, parse_system};
     use crate::pass::resolve::resolve;
+    use crate::pass::symtab::build;
+
+    /// Symbol table → resolve → materialize, as the pipeline runs them.
+    fn layout(f: &Fiducia) -> Result<VaddrLayout<'_>, Diagnostics> {
+        let table = build(f).expect("no duplicates in materialize tests");
+        resolve(&table).expect("resolve failed in test");
+        materialize(&table)
+    }
 
     fn fiducia(sys_src: &str, programs: Vec<(&str, &str)>) -> Fiducia {
         let mut system = parse_system(sys_src).unwrap();
@@ -471,8 +474,7 @@ mod tests {
              Chan ch1 = b <-> a;",
             vec![],
         );
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        let layout = materialize(&symtab, &f).unwrap();
+        let layout = layout(&f).unwrap();
 
         assert_eq!(layout.pd_names, vec!["b", "a"]);
         assert_eq!(layout.pd_index.get("b"), Some(&0));
@@ -484,8 +486,7 @@ mod tests {
     #[test]
     fn empty_system_has_no_pds_or_channels() {
         let f = fiducia("", vec![]);
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        let layout = materialize(&symtab, &f).unwrap();
+        let layout = layout(&f).unwrap();
 
         assert!(layout.pd_names.is_empty());
         assert!(layout.pd_index.is_empty());
@@ -498,8 +499,7 @@ mod tests {
             "MemoryRegion mr1(0x1000);\nMemoryRegion mr2(0x2000);\nProtectionDomain pd1(100);",
             vec![("pd1", "Mapping m1(mr1, \"rw\");\nMapping m2(mr2, \"rw\");")],
         );
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        let layout = materialize(&symtab, &f).unwrap();
+        let layout = layout(&f).unwrap();
 
         assert_eq!(
             layout.mapping_vaddrs.get(&("pd1", "m1")),
@@ -525,8 +525,7 @@ mod tests {
                 ),
             )],
         );
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        let layout = materialize(&symtab, &f).unwrap();
+        let layout = layout(&f).unwrap();
 
         assert_eq!(
             layout.mapping_vaddrs.get(&("pd1", "m2")),
@@ -543,8 +542,7 @@ mod tests {
                 "Mapping m1(mr1, 0x1000, \"rw\");\nMapping m2(mr2, 0x2000, \"rw\");",
             )],
         );
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        assert!(materialize(&symtab, &f).is_err());
+        assert!(layout(&f).is_err());
     }
 
     // --- Channel-buffer regions (#239) ---
@@ -558,8 +556,7 @@ mod tests {
              Chan c = a --> b via ring;",
             vec![],
         );
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        let layout = materialize(&symtab, &f).unwrap();
+        let layout = layout(&f).unwrap();
 
         // Both endpoints get a vaddr, even without .fi programs.
         assert_eq!(
@@ -591,8 +588,7 @@ mod tests {
                 ),
             )],
         );
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        let layout = materialize(&symtab, &f).unwrap();
+        let layout = layout(&f).unwrap();
 
         // a's buffer skips past the pinned mapping; b's starts at the base.
         assert_eq!(
@@ -611,8 +607,7 @@ mod tests {
             "ProtectionDomain a(10);\nProtectionDomain b(20);\nChan c = a --> b;",
             vec![],
         );
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        let layout = materialize(&symtab, &f).unwrap();
+        let layout = layout(&f).unwrap();
         assert!(layout.buffer_vaddrs.is_empty());
     }
 
@@ -624,8 +619,7 @@ mod tests {
             "MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);",
             vec![("pd1", "Mapping m(buf, 0x1001, \"rw\");")],
         );
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        let err = materialize(&symtab, &f).unwrap_err();
+        let err = layout(&f).unwrap_err();
         assert!(err.0.iter().any(|d| d.to_string().contains("not aligned")));
     }
 
@@ -635,7 +629,6 @@ mod tests {
             "MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);",
             vec![("pd1", "Mapping m(buf, 0x1000, \"rw\");")],
         );
-        let symtab = resolve(&f.system, &f.programs).unwrap();
-        assert!(materialize(&symtab, &f).is_ok());
+        assert!(layout(&f).is_ok());
     }
 }

@@ -137,7 +137,7 @@ automatically — no manual deploy step is needed.
 ## User Commands
 
 ```bash
-# Check a project (parse, symbol table, resolve, const eval, layout, typecheck, WF2 — no output file)
+# Check a project (parse, symbol table, resolve, const eval, typing context, layout, typecheck, WF2 — no output file)
 fic path/to/project/ --check
 
 # Emit the raw parsed AST as JSON (before name resolution)

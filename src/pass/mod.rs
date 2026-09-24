@@ -3,6 +3,7 @@ pub mod const_eval;
 pub mod materialize;
 pub mod resolve;
 pub mod symtab;
+pub mod tyctx;
 pub mod typecheck;
 pub mod welltyped;
 

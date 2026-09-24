@@ -454,7 +454,7 @@ impl<'s> SymbolTable<'s> {
     }
 
     /// Every program as `(pd_name, scope)`, in file-discovery order.
-    pub fn programs(&self) -> impl Iterator<Item = (&str, Scope<'_, 's>)> {
+    pub fn programs(&self) -> impl Iterator<Item = (&'s str, Scope<'_, 's>)> {
         self.program_order.iter().map(move |&name| {
             let program = &self.programs[name];
             (

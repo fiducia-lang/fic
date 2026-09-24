@@ -189,7 +189,11 @@ fn parse(dir: &Path) -> Result<Fiducia> {
         fi_files.len()
     );
 
-    Ok(Fiducia { system, programs })
+    Ok(Fiducia {
+        system,
+        programs,
+        foreign: Vec::new(),
+    })
 }
 
 /// Everything the front end knows about a project once it has passed the

@@ -9,6 +9,7 @@ pub mod channel;
 pub mod data;
 pub mod event;
 pub mod expr;
+pub mod foreign;
 pub mod infoflow;
 pub mod process;
 pub mod program;
@@ -20,6 +21,7 @@ pub use channel::{ChannelBuffer, ChannelDecl, ChannelKind};
 pub use data::{ConstDecl, DataDecl, StructDecl, StructField};
 pub use event::{CommKind, Event, EvtDecl, IrqKind};
 pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
+pub use foreign::{ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
 pub use infoflow::SecurityLabel;
 pub use process::{BindAnnotation, Process, ProcessDecl};
 pub use program::{Import, MappingDecl};
@@ -76,6 +78,10 @@ pub struct Fiducia {
     pub system: System,
     /// Per-PD program implementations (one per `.fi` file).
     pub programs: Vec<PdProgram>,
+    /// The foreign files the programs import, one module per distinct
+    /// path, each read and parsed once (#349). Rust and Pancake modules
+    /// are present but `complete == false` until their readers exist.
+    pub foreign: Vec<ForeignModule>,
 }
 
 /// A `.fi` program bound to its protection domain by filename convention.

@@ -50,7 +50,7 @@ use crate::symtab::SymbolTable;
 /// let mut program = parse_program(r#"High Mapping m(secret, "rw");"#).unwrap();
 /// program.filename = "test.fi".into();
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
-/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
+/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd], foreign: Vec::new() };
 /// let table = fic::pass::symtab::build(&fiducia).unwrap();
 /// assert!(typecheck(&table).is_ok());
 /// ```
@@ -66,7 +66,7 @@ use crate::symtab::SymbolTable;
 /// let mut program = parse_program(r#"Low Mapping m(secret, "rw");"#).unwrap();
 /// program.filename = "test.fi".into();
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
-/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
+/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd], foreign: Vec::new() };
 /// let table = fic::pass::symtab::build(&fiducia).unwrap();
 /// assert!(typecheck(&table).is_err());
 /// ```
@@ -106,7 +106,11 @@ mod tests {
     use crate::pass::symtab::build;
 
     fn run(system: System, programs: Vec<PdProgram>) -> Result<(), Diagnostics> {
-        let fiducia = Fiducia { system, programs };
+        let fiducia = Fiducia {
+            system,
+            programs,
+            foreign: Vec::new(),
+        };
         let table = build(&fiducia).expect("no duplicates in typecheck tests");
         typecheck(&table)
     }

@@ -108,7 +108,11 @@ mod tests {
                 }
             })
             .collect();
-        Fiducia { system, programs }
+        Fiducia {
+            system,
+            programs,
+            foreign: Vec::new(),
+        }
     }
 
     const FIS: &str = "

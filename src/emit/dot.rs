@@ -285,6 +285,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();
@@ -313,6 +314,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();

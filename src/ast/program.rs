@@ -4,6 +4,8 @@ use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use super::foreign::ForeignLang;
+
 use serde::Serialize;
 
 use super::infoflow::SecurityLabel;
@@ -100,6 +102,15 @@ impl Import {
             | Import::CHeader { alias, .. }
             | Import::RustFile { alias, .. }
             | Import::PancakeFile { alias, .. } => alias,
+        }
+    }
+
+    /// The imported file's language, from the import kind.
+    pub fn lang(&self) -> ForeignLang {
+        match self {
+            Import::CFile { .. } | Import::CHeader { .. } => ForeignLang::C,
+            Import::RustFile { .. } => ForeignLang::Rust,
+            Import::PancakeFile { .. } => ForeignLang::Pancake,
         }
     }
 

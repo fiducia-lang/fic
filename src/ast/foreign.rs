@@ -1,0 +1,187 @@
+//! Foreign declarations: the functions a program can call through an
+//! `import "file" as alias;` (#349).
+//!
+//! fic reads the imported source itself and records each exported function
+//! as an AST node — the same role rustc's `ast::ForeignMod` /
+//! `ForeignItemKind::Fn` play, except that Rust makes the programmer write
+//! the `extern` block while fic derives it from the foreign file. One
+//! [`ForeignModule`] per distinct imported file lives on
+//! [`Fiducia::foreign`](crate::ast::Fiducia::foreign); the symbol table
+//! indexes its functions like every other declaration kind, and the type
+//! system later projects a [`ForeignFn`] to a function type.
+//!
+//! Signatures are kept in a **surface** form ([`ForeignType`]): the type as
+//! the foreign language spells it, reduced to what any C-ABI boundary can
+//! express. No lowering to fic types happens here — that is the type
+//! system's job, and it is where `uint8_t` becomes a fic scalar, a pointer
+//! becomes `Address`, and `struct Slot` is matched against a fic struct.
+//!
+//! Which files can be imported, and what counts as exported:
+//!
+//! | file   | language | exported functions                                   |
+//! |--------|----------|------------------------------------------------------|
+//! | `.h`   | C        | non-`static`, non-`inline` prototypes (the interface) |
+//! | `.c`   | C        | non-`static`, non-`inline` definitions               |
+//! | `.rs`  | Rust     | `#[no_mangle] pub extern "C" fn` (crate root; `mod` tree followed) |
+//! | `.pnk` | Pancake  | `export fun` (≤ 4 word arguments, one word return)   |
+//!
+//! Calling convention, layout, symbol location and any runtime set-up
+//! (Pancake's heap initialisation) are the backend's concern, not the AST's.
+
+use std::fmt;
+use std::ops::Range;
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+/// The language an imported file is written in — decided by its extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ForeignLang {
+    /// `.c` / `.h`
+    C,
+    /// `.rs`
+    Rust,
+    /// `.pnk`
+    Pancake,
+}
+
+impl fmt::Display for ForeignLang {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ForeignLang::C => "C",
+            ForeignLang::Rust => "Rust",
+            ForeignLang::Pancake => "Pancake",
+        })
+    }
+}
+
+/// One imported file and the functions it exports. Shared by every program
+/// that imports the same path: the file is read and parsed once.
+#[derive(Debug, Clone, Serialize)]
+pub struct ForeignModule {
+    /// The path as written in the `import`, relative to the project directory.
+    pub path: PathBuf,
+    /// Source language, from the extension.
+    pub lang: ForeignLang,
+    /// Exported functions, in source order; first declaration of a name wins.
+    pub fns: Vec<ForeignFn>,
+    /// `false` while fic has no reader for this language: the alias is still
+    /// a declaration, but nothing can be said about the functions behind it,
+    /// so call sites are not checked against `fns`.
+    pub complete: bool,
+}
+
+/// A foreign function as the imported file declares it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ForeignFn {
+    /// The symbol name — what a call site names after the alias.
+    pub name: String,
+    /// Parameters, in order.
+    pub params: Vec<ForeignParam>,
+    /// Return type ([`ForeignType::Void`] for a procedure).
+    pub ret: ForeignType,
+    /// Trailing `...` (C only).
+    pub variadic: bool,
+    /// Byte span of the declaration in the imported file (the module's
+    /// `path` is the diagnostic filename).
+    pub span: Range<usize>,
+}
+
+/// One parameter of a [`ForeignFn`]. The name is informational — C
+/// prototypes may omit it (`int f(int)`).
+#[derive(Debug, Clone, Serialize)]
+pub struct ForeignParam {
+    /// Parameter name, if the declaration gives one.
+    pub name: Option<String>,
+    /// Parameter type.
+    pub ty: ForeignType,
+}
+
+/// A type at a C-ABI boundary, as spelled in the foreign language and
+/// reduced to what fic can reason about. Qualifiers (`const`, `volatile`)
+/// are dropped; they do not change the call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum ForeignType {
+    /// `void` — no value (return position only).
+    Void,
+    /// A scalar as spelled: `"int"`, `"unsigned int"`, `"uint8_t"`,
+    /// `"bool"`, `"uintptr_t"`, Rust `"u32"`. Width and signedness are
+    /// resolved by the type system, which knows the target.
+    Scalar(String),
+    /// A pointer to the given type (`const uint8_t *` → `Pointer(Scalar("uint8_t"))`).
+    Pointer(Box<ForeignType>),
+    /// A struct by name, by value (`struct Slot`, Rust `#[repr(C)] Slot`).
+    Struct(String),
+    /// A Pancake machine word (the only argument/return shape an
+    /// `export fun` may use).
+    Word,
+}
+
+impl fmt::Display for ForeignType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ForeignType::Void => f.write_str("void"),
+            ForeignType::Scalar(s) => f.write_str(s),
+            ForeignType::Pointer(inner) => write!(f, "{inner}*"),
+            ForeignType::Struct(name) => write!(f, "struct {name}"),
+            ForeignType::Word => f.write_str("word"),
+        }
+    }
+}
+
+impl fmt::Display for ForeignFn {
+    /// `ret name(param, param, ...)` — a C-style prototype, for diagnostics.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}(", self.ret, self.name)?;
+        for (i, p) in self.params.iter().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{}", p.ty)?;
+            if let Some(name) = &p.name {
+                write!(f, " {name}")?;
+            }
+        }
+        if self.variadic {
+            if !self.params.is_empty() {
+                f.write_str(", ")?;
+            }
+            f.write_str("...")?;
+        }
+        f.write_str(")")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prototype_display() {
+        let func = ForeignFn {
+            name: "o2d_push".into(),
+            params: vec![
+                ForeignParam {
+                    name: Some("payload".into()),
+                    ty: ForeignType::Pointer(Box::new(ForeignType::Void)),
+                },
+                ForeignParam {
+                    name: None,
+                    ty: ForeignType::Scalar("uint16_t".into()),
+                },
+            ],
+            ret: ForeignType::Void,
+            variadic: true,
+            span: 0..0,
+        };
+        assert_eq!(
+            func.to_string(),
+            "void o2d_push(void* payload, uint16_t, ...)"
+        );
+        assert_eq!(
+            ForeignType::Struct("Slot".into()).to_string(),
+            "struct Slot"
+        );
+        assert_eq!(ForeignLang::Pancake.to_string(), "Pancake");
+    }
+}

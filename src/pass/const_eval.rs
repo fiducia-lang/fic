@@ -297,6 +297,7 @@ mod tests {
         Fiducia {
             system: s,
             programs: Vec::new(),
+            foreign: Vec::new(),
         }
     }
 

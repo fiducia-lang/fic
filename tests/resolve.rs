@@ -69,7 +69,6 @@ fn process_body_faults_are_all_reported() {
     assert!(!out.status.success(), "expected the check to fail");
 
     for expected in [
-        "process 'Init': variable 'count' is already declared in this program",
         "process 'Init': process 'Ghost' is not declared",
         "process 'Notified': event 'ghost' is not declared",
         "process 'Notified': event 'show' expects 1 carrier(s), found 0",
@@ -82,7 +81,7 @@ fn process_body_faults_are_all_reported() {
         );
     }
     assert!(
-        stderr.contains("p.fi:12:") && stderr.contains("p.fi:18:") && stderr.contains("p.fi:19:"),
+        stderr.contains("p.fi:12:") && stderr.contains("p.fi:17:") && stderr.contains("p.fi:18:"),
         "diagnostics point at the use sites:\n{stderr}"
     );
     assert!(

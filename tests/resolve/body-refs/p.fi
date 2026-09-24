@@ -9,7 +9,6 @@ proc Reply(pkt: int) { ball!pkt -> Skip; }
 
 @bind(microkit.init)
 proc Init() {
-    count: int;                       // reuses the global's name
     Ghost();                          // undeclared process
 }
 

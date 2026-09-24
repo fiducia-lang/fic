@@ -4,6 +4,8 @@
 //! left of `->` in a CSP-style prefix. See [`crate::ast::event`] for the
 //! AST node documentation.
 
+use std::ops::Range;
+
 use winnow::ascii::digit1;
 use winnow::combinator::{alt, cut_err, delimited, preceded, repeat, separated, seq};
 use winnow::error::{StrContext, StrContextValue};
@@ -55,7 +57,7 @@ pub fn parse_evt_decl(input: &mut Input<'_>) -> PResult<EvtDecl> {
 
 /// Parse an [`Event`] — the LHS of a process prefix.
 ///
-/// Dispatches on syntactic shape: `irq?N` / `irq!N` → [`Event::IRQEvent`];
+/// Dispatches on syntactic shape: `irq?N` / `irq!N` → [`Event::IEVENT`];
 /// `c?x` / `c!e` → [`Event::CMEvent`]; `name.x.y` → [`Event::CPEvent`].
 /// Sub-process calls (`Name(args)`) are handled by process.rs — they
 /// are a process-level concept with deliberately distinct syntax.
@@ -78,17 +80,31 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Event> {
             channel: identifier.map(str::to_string),
             _: ws,
             kind: alt((
-                preceded(('?', ws), identifier)
-                    .map(|var| CommKind::Recv { var: var.to_string() }),
+                preceded(('?', ws), identifier).map(|var| CommKind::Recv { var: var.to_string() }),
                 preceded(('!', ws), parse_expr).map(|expr| CommKind::Send { expr }),
             )),
-        }},
+            span: "".value(0..0usize),
+        }}
+        .with_span()
+        .map(spanned),
         seq! { Event::CPEvent {
             name: identifier.map(str::to_string),
             carriers: repeat(0.., preceded((ws, '.', ws), identifier.map(str::to_string))),
-        }},
+            span: "".value(0..0usize),
+        }}
+        .with_span()
+        .map(spanned),
     ))
     .parse_next(input)
+}
+
+/// Store the span `with_span()` measured into the event.
+fn spanned((mut event, at): (Event, Range<usize>)) -> Event {
+    match &mut event {
+        Event::CPEvent { span, .. } | Event::CMEvent { span, .. } => *span = at,
+        Event::IEVENT { .. } => {}
+    }
+    event
 }
 
 #[cfg(test)]

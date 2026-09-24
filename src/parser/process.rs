@@ -436,15 +436,21 @@ fn atom(input: &mut Input<'_>) -> PResult<Process> {
 /// The name must begin with an ASCII uppercase letter — this distinguishes
 /// process references from computation-event names at parse time.
 fn ref_proc(input: &mut Input<'_>) -> PResult<Process> {
-    seq! { Process::ProcessRef {
+    let (mut reference, span) = seq! { Process::ProcessRef {
         name: upper_identifier,
         params: delimited(
             (ws, '(', ws),
             separated(0.., identifier.map(str::to_string), (ws, ',', ws)),
             (ws, ')'),
         ),
+        span: "".value(0..0usize),
     }}
-    .parse_next(input)
+    .with_span()
+    .parse_next(input)?;
+    if let Process::ProcessRef { span: at, .. } = &mut reference {
+        *at = span;
+    }
+    Ok(reference)
 }
 
 // ============================================================================
@@ -609,6 +615,7 @@ mod tests {
                 Event::CMEvent {
                     channel,
                     kind: CommKind::Send { expr },
+                    ..
                 },
                 _,
             ) => {
@@ -648,7 +655,7 @@ mod tests {
     fn test_computation_event_prefix() {
         let sp = parse_one_process("proc Foo() { handle_irq -> Skip; }");
         match &sp.body {
-            Process::Prefix(Event::CPEvent { name, carriers }, _) => {
+            Process::Prefix(Event::CPEvent { name, carriers, .. }, _) => {
                 assert_eq!(name, "handle_irq");
                 assert!(carriers.is_empty());
             }
@@ -660,7 +667,7 @@ mod tests {
     fn test_computation_event_prefix_with_carriers() {
         let sp = parse_one_process("proc Foo() { handle_packet.size -> Skip; }");
         match &sp.body {
-            Process::Prefix(Event::CPEvent { name, carriers }, _) => {
+            Process::Prefix(Event::CPEvent { name, carriers, .. }, _) => {
                 assert_eq!(name, "handle_packet");
                 assert_eq!(carriers, &vec!["size".to_string()]);
             }
@@ -672,7 +679,7 @@ mod tests {
     fn test_computation_event_prefix_multi_carriers() {
         let sp = parse_one_process("proc Foo() { handle_two.x.y -> Skip; }");
         match &sp.body {
-            Process::Prefix(Event::CPEvent { name, carriers }, _) => {
+            Process::Prefix(Event::CPEvent { name, carriers, .. }, _) => {
                 assert_eq!(name, "handle_two");
                 assert_eq!(carriers, &vec!["x".to_string(), "y".to_string()]);
             }
@@ -795,7 +802,7 @@ mod tests {
     fn test_process_ref_no_args() {
         let sp = parse_one_process("proc Foo() { Notified(); }");
         match &sp.body {
-            Process::ProcessRef { name, params } => {
+            Process::ProcessRef { name, params, .. } => {
                 assert_eq!(name, "Notified");
                 assert!(params.is_empty());
             }
@@ -815,7 +822,7 @@ mod tests {
     fn test_process_ref_with_arg() {
         let sp = parse_one_process("proc Foo() { Reply(pkt); }");
         match &sp.body {
-            Process::ProcessRef { name, params } => {
+            Process::ProcessRef { name, params, .. } => {
                 assert_eq!(name, "Reply");
                 assert_eq!(params, &vec!["pkt".to_string()]);
             }

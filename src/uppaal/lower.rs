@@ -581,6 +581,7 @@ fn lower_event(
         Event::CMEvent {
             channel,
             kind: CommKind::Send { .. },
+            ..
         } => {
             let ch: &ChannelDecl = channels.get(channel).expect("Unknown channel type");
             let ch_kind = ch.kind;
@@ -596,6 +597,7 @@ fn lower_event(
         Event::CMEvent {
             channel,
             kind: CommKind::Recv { .. },
+            ..
         } => {
             let ch: &ChannelDecl = channels.get(channel).expect("Unknown channel type");
             let ch_kind = ch.kind;

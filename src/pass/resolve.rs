@@ -38,13 +38,14 @@
 //!   channel at all) is still open.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use crate::ast::{
     ChannelDecl, MappingDecl, MemoryRegionDecl, Program, ProtectionDomainDecl, StructDecl, System,
     Type,
 };
 use crate::error::{Diagnostic, Diagnostics};
-use crate::symtab::{Namespace, SymbolTable};
+use crate::symtab::{Decl, Namespace, SymbolTable};
 
 /// A claim staked on a memory region, tracked so [`check_mr_exclusivity`] can
 /// tell channel-buffer claims from explicit-mapping claims apart.
@@ -102,6 +103,28 @@ pub fn resolve(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
     Diagnostics::finish(errors, ())
 }
 
+/// The one reference check, generic over the kind: `name` must denote a
+/// declared `T` in `ns`. Otherwise reports
+/// "`context`: <kind> 'name' is not declared" at `at` in `file`.
+fn require<'s, T: Decl>(
+    ns: &Namespace<'s, T>,
+    name: &str,
+    at: Range<usize>,
+    context: &str,
+    file: &str,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<&'s T> {
+    let found = ns.get(name);
+    if found.is_none() {
+        errors.push(Diagnostic::at(
+            format!("{context}: {} '{name}' is not declared", T::KIND),
+            at,
+            file.to_owned(),
+        ));
+    }
+    found
+}
+
 /// Check that every channel's sender/receiver names a declared PD.
 fn resolve_channel_refs(
     system: &System,
@@ -109,25 +132,19 @@ fn resolve_channel_refs(
     errors: &mut Vec<Diagnostic>,
 ) {
     for ch in &system.channels {
-        if !pds.contains(&ch.sender) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "channel '{}': protection domain '{}' is not declared",
-                    ch.name, ch.sender
-                ),
-                ch.sender_offset..ch.sender_offset + ch.sender.len(),
-                system.filename.clone(),
-            ));
-        }
-        if !pds.contains(&ch.receiver) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "channel '{}': protection domain '{}' is not declared",
-                    ch.name, ch.receiver
-                ),
-                ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
-                system.filename.clone(),
-            ));
+        let context = format!("channel '{}'", ch.name);
+        for (endpoint, offset) in [
+            (&ch.sender, ch.sender_offset),
+            (&ch.receiver, ch.receiver_offset),
+        ] {
+            require(
+                pds,
+                endpoint,
+                offset..offset + endpoint.len(),
+                &context,
+                &system.filename,
+                errors,
+            );
         }
     }
 }
@@ -140,13 +157,14 @@ fn resolve_system_refs(
 ) {
     if let Some(sys) = &system.system {
         for (name, offset) in &sys.pds {
-            if !pds.contains(name) {
-                errors.push(Diagnostic::at(
-                    format!("system composition: protection domain '{name}' is not declared"),
-                    *offset..*offset + name.len(),
-                    system.filename.clone(),
-                ));
-            }
+            require(
+                pds,
+                name,
+                *offset..*offset + name.len(),
+                "system composition",
+                &system.filename,
+                errors,
+            );
         }
     }
 }
@@ -161,15 +179,16 @@ fn resolve_channel_buffer_refs<'s>(
 ) {
     for ch in &system.channels {
         let Some(buffer) = &ch.buffer else { continue };
-        if !mrs.contains(&buffer.region) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "channel '{}': memory region '{}' is not declared",
-                    ch.name, buffer.region
-                ),
-                ch.span.clone(),
-                system.filename.clone(),
-            ));
+        if require(
+            mrs,
+            &buffer.region,
+            ch.span.clone(),
+            &format!("channel '{}'", ch.name),
+            &system.filename,
+            errors,
+        )
+        .is_none()
+        {
             continue;
         }
         mr_claims
@@ -194,15 +213,16 @@ fn resolve_pd<'s>(
 
     for mapping in &program.mappings {
         // ── Mapping memory region references ─────────────────────────────
-        if !mrs.contains(&mapping.mem_region) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "mapping '{}' in PD '{}': memory region '{}' is not declared",
-                    mapping.name, pd_name, mapping.mem_region
-                ),
-                mapping.mem_region_offset..mapping.mem_region_offset + mapping.mem_region.len(),
-                src.clone(),
-            ));
+        if require(
+            mrs,
+            &mapping.mem_region,
+            mapping.mem_region_offset..mapping.mem_region_offset + mapping.mem_region.len(),
+            &format!("mapping '{}' in PD '{}'", mapping.name, pd_name),
+            src,
+            errors,
+        )
+        .is_none()
+        {
             continue;
         }
 

@@ -51,6 +51,8 @@ use crate::ast::{
 /// A named top-level declaration: what a [`Namespace`] needs to index it
 /// and what a duplicate diagnostic needs to point at it.
 pub trait Decl {
+    /// What the kind is called in diagnostics (`"memory region"`, `"process"`, ...).
+    const KIND: &'static str;
     /// The declared name.
     fn name(&self) -> &str;
     /// Byte span of the declaration in its file.
@@ -58,8 +60,9 @@ pub trait Decl {
 }
 
 macro_rules! impl_decl {
-    ($($ty:ty => $name:ident),* $(,)?) => {
+    ($($ty:ty => $name:ident, $kind:literal),* $(,)?) => {
         $(impl Decl for $ty {
+            const KIND: &'static str = $kind;
             fn name(&self) -> &str {
                 &self.$name
             }
@@ -71,15 +74,15 @@ macro_rules! impl_decl {
 }
 
 impl_decl! {
-    MemoryRegionDecl => name,
-    ProtectionDomainDecl => name,
-    ChannelDecl => name,
-    StructDecl => name,
-    ConstDecl => name,
-    MappingDecl => name,
-    VarDecl => var_name,
-    EvtDecl => name,
-    ProcessDecl => name,
+    MemoryRegionDecl => name, "memory region",
+    ProtectionDomainDecl => name, "protection domain",
+    ChannelDecl => name, "channel",
+    StructDecl => name, "struct",
+    ConstDecl => name, "constant",
+    MappingDecl => name, "mapping",
+    VarDecl => var_name, "variable",
+    EvtDecl => name, "event",
+    ProcessDecl => name, "process",
 }
 
 /// The declarations of one kind in one scope: name → declaration, plus

@@ -47,11 +47,11 @@ pub fn build(fiducia: &Fiducia) -> Result<SymbolTable<'_>, Diagnostics> {
 fn system_scope<'s>(system: &'s System, errors: &mut Vec<Diagnostic>) -> SystemScope<'s> {
     let file = &system.filename;
     let mut scope = SystemScope::new(system);
-    report(scope.structs.declare_all(), "struct", file, errors);
-    report(scope.consts.declare_all(), "constant", file, errors);
-    report(scope.mrs.declare_all(), "memory region", file, errors);
-    report(scope.pds.declare_all(), "protection domain", file, errors);
-    report(scope.chans.declare_all(), "channel", file, errors);
+    report(scope.structs.declare_all(), file, errors);
+    report(scope.consts.declare_all(), file, errors);
+    report(scope.mrs.declare_all(), file, errors);
+    report(scope.pds.declare_all(), file, errors);
+    report(scope.chans.declare_all(), file, errors);
     scope
 }
 
@@ -65,7 +65,7 @@ fn program_scope<'s>(
     let program = &pd_program.program;
     let file = &program.filename;
     let mut scope = ProgramScope::new(program, system.pds.get(&pd_program.pd_name));
-    report(scope.structs.declare_all(), "struct", file, errors);
+    report(scope.structs.declare_all(), file, errors);
     for local in scope.structs.iter() {
         if system.structs.contains(local.name()) {
             errors.push(Diagnostic::at(
@@ -79,18 +79,18 @@ fn program_scope<'s>(
             ));
         }
     }
-    report(scope.mappings.declare_all(), "mapping", file, errors);
-    report(scope.vars.declare_all(), "variable", file, errors);
-    report(scope.events.declare_all(), "event", file, errors);
-    report(scope.processes.declare_all(), "process", file, errors);
+    report(scope.mappings.declare_all(), file, errors);
+    report(scope.vars.declare_all(), file, errors);
+    report(scope.events.declare_all(), file, errors);
+    report(scope.processes.declare_all(), file, errors);
     scope
 }
 
 /// One "declared more than once" diagnostic per later duplicate.
-fn report<T: Decl>(duplicates: Vec<&T>, kind: &str, file: &str, errors: &mut Vec<Diagnostic>) {
+fn report<T: Decl>(duplicates: Vec<&T>, file: &str, errors: &mut Vec<Diagnostic>) {
     for decl in duplicates {
         errors.push(Diagnostic::at(
-            format!("{kind} '{}' declared more than once", decl.name()),
+            format!("{} '{}' declared more than once", T::KIND, decl.name()),
             decl.span().clone(),
             file.to_owned(),
         ));

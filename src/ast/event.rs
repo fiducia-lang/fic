@@ -35,6 +35,8 @@ pub enum Event {
         /// now; will become `Vec<Expr>` once the expression grammar
         /// lands.
         carriers: Vec<String>,
+        /// Byte span of the use site, for diagnostics.
+        span: Range<usize>,
     },
     /// PD-to-PD channel I/O: `c?x` or `c!e`.
     CMEvent {
@@ -42,6 +44,8 @@ pub enum Event {
         channel: String,
         /// Direction and direction-specific payload.
         kind: CommKind,
+        /// Byte span of the use site, for diagnostics.
+        span: Range<usize>,
     },
     /// Hardware interrupt on the reserved `irq` channel: `irq?N` /
     /// `irq!N` with an integer IRQ number.

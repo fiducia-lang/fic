@@ -809,6 +809,7 @@ fn collect_binders_inner<'a>(p: &'a Process, out: &mut Vec<(&'a str, &'a str)>) 
             if let Event::CMEvent {
                 channel,
                 kind: CommKind::Recv { var },
+                ..
             } = event
             {
                 out.push((channel, var));
@@ -880,6 +881,7 @@ fn walk(ctx: &PdCtx, machine: &mut Machine, cur: &str, p: &Process, k: &str) -> 
                 Event::CMEvent {
                     channel,
                     kind: CommKind::Recv { var },
+                    ..
                 } => Arm {
                     trigger: Trigger::Chan(channel.clone()),
                     guard: None,
@@ -958,6 +960,7 @@ fn prefix_action(event: &Event, payloads: &HashMap<&str, &Type>) -> Option<Strin
         Event::CMEvent {
             channel,
             kind: CommKind::Send { expr },
+            ..
         } => {
             // A typed channel carries a struct payload; it can't be traced
             // as a scalar, and the ring copy is a #201 follow-up. Trace the
@@ -979,7 +982,7 @@ fn prefix_action(event: &Event, payloads: &HashMap<&str, &Type>) -> Option<Strin
             "fic_trace(FIC_EV_IRQ_ACK, irq_ch, {irq});\n\
              microkit_irq_ack((microkit_channel)irq_ch);\n"
         )),
-        Event::CPEvent { name, carriers } => {
+        Event::CPEvent { name, carriers, .. } => {
             Some(format!("fic_evt_{name}({});\n", carriers.join(", ")))
         }
         Event::CMEvent {
@@ -1034,6 +1037,7 @@ fn walk_choice(
                 Event::CMEvent {
                     channel,
                     kind: CommKind::Recv { var },
+                    ..
                 } => Arm {
                     trigger: Trigger::Chan(channel.clone()),
                     guard: guard.map(c_expr),

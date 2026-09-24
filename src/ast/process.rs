@@ -107,6 +107,8 @@ pub enum Process {
         name: String,
         /// Argument identifiers (will become `Vec<Expr>` once #105 lands).
         params: Vec<String>,
+        /// Byte span of the reference, for diagnostics.
+        span: Range<usize>,
     },
     /// A local variable declaration inside a process body: `ident ':' Type ';'`.
     /// Assignments and external calls are not permitted in process bodies —

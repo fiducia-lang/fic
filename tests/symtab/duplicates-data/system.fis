@@ -1,0 +1,12 @@
+// Duplicate struct and constant names, plus a system struct that p.fi
+// shadows. All four are the symbol-table pass's diagnostics.
+struct Slot { tag: byte; }
+struct Slot { tag: uint16; }
+
+const N: uint32 = 1;
+const N: uint32 = 2;
+
+struct Packet { id: uint32; }
+
+MemoryRegion buf(0x1000);
+ProtectionDomain p(100);

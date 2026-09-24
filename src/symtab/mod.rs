@@ -85,6 +85,19 @@ impl_decl! {
     ProcessDecl => name, "process",
 }
 
+/// A later declaration that lost to an earlier one of the same name and
+/// kind — what a scope's `declare_all` hands back for the pass to report.
+/// Type-erased so clashes from every kind can travel in one list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clash<'s> {
+    /// The kind's name in diagnostics (`Decl::KIND`).
+    pub kind: &'static str,
+    /// The clashing name.
+    pub name: &'s str,
+    /// Byte span of the later declaration.
+    pub span: Range<usize>,
+}
+
 /// The declarations of one kind in one scope: name → declaration, plus
 /// the declarations themselves in source order.
 ///
@@ -120,12 +133,17 @@ impl<'s, T: Decl> Namespace<'s, T> {
 
     /// Declare every declaration in source order; returns the later
     /// duplicates (those that lost to an earlier declaration of the same
-    /// name), in source order.
-    pub(crate) fn declare_all(&mut self) -> Vec<&'s T> {
+    /// name) as [`Clash`]es, in source order.
+    pub(crate) fn declare_all(&mut self) -> Vec<Clash<'s>> {
         let decls = self.decls;
         decls
             .iter()
             .filter(|&decl| self.declare(decl).is_some())
+            .map(|decl| Clash {
+                kind: T::KIND,
+                name: decl.name(),
+                span: decl.span().clone(),
+            })
             .collect()
     }
 
@@ -235,6 +253,38 @@ impl<'s> ProgramScope<'s> {
         self.pd
     }
 }
+
+/// `declare_all()` for a scope: every namespace in turn, in the listed
+/// order, collecting every kind's clashes into one list. Each kind's
+/// behaviour comes from its `Decl` implementation (`KIND`, `name`, `span`).
+macro_rules! declare_all_namespaces {
+    ($scope:ident { $($ns:ident),* $(,)? }) => {
+        impl<'s> $scope<'s> {
+            /// Declare every namespace of this scope in source order;
+            /// returns every later duplicate of every kind.
+            pub(crate) fn declare_all(&mut self) -> Vec<Clash<'s>> {
+                let mut clashes = Vec::new();
+                $(clashes.extend(self.$ns.declare_all());)*
+                clashes
+            }
+        }
+    };
+}
+
+declare_all_namespaces!(SystemScope {
+    structs,
+    consts,
+    mrs,
+    pds,
+    chans
+});
+declare_all_namespaces!(ProgramScope {
+    structs,
+    mappings,
+    vars,
+    events,
+    processes
+});
 
 /// A program scope viewed inside its system scope. Local kinds are on
 /// [`program()`](Self::program), system kinds on [`system()`](Self::system);
@@ -362,11 +412,7 @@ mod tests {
 
     fn fill_system(system: &System) -> SystemScope<'_> {
         let mut scope = SystemScope::new(system);
-        assert!(scope.structs.declare_all().is_empty());
-        assert!(scope.consts.declare_all().is_empty());
-        assert!(scope.mrs.declare_all().is_empty());
-        assert!(scope.pds.declare_all().is_empty());
-        assert!(scope.chans.declare_all().is_empty());
+        assert!(scope.declare_all().is_empty());
         scope
     }
 
@@ -375,11 +421,7 @@ mod tests {
         pd: Option<&'s ProtectionDomainDecl>,
     ) -> ProgramScope<'s> {
         let mut scope = ProgramScope::new(program, pd);
-        assert!(scope.structs.declare_all().is_empty());
-        assert!(scope.mappings.declare_all().is_empty());
-        assert!(scope.vars.declare_all().is_empty());
-        assert!(scope.events.declare_all().is_empty());
-        assert!(scope.processes.declare_all().is_empty());
+        assert!(scope.declare_all().is_empty());
         scope
     }
 
@@ -414,8 +456,16 @@ mod tests {
         let mut pds = Namespace::new(&system.protection_domains);
 
         let duplicates = pds.declare_all();
-        let rejected: Vec<u8> = duplicates.iter().map(|d| d.priority).collect();
-        assert_eq!(rejected, [101, 103], "later `a`s lose, in source order");
+        let rejected: Vec<(&str, usize)> =
+            duplicates.iter().map(|c| (c.name, c.span.start)).collect();
+        let second = system.protection_domains[1].span.start;
+        let fourth = system.protection_domains[3].span.start;
+        assert_eq!(
+            rejected,
+            [("a", second), ("a", fourth)],
+            "later `a`s lose, in source order"
+        );
+        assert!(duplicates.iter().all(|c| c.kind == "protection domain"));
         assert_eq!(pds.get("a").map(|d| d.priority), Some(100));
         assert!(pds.contains("b"));
 
@@ -427,6 +477,22 @@ mod tests {
         assert_eq!(pds.len(), 4);
         let order: Vec<&str> = pds.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(order, ["a", "a", "b", "a"]);
+    }
+
+    #[test]
+    fn scope_declare_all_collects_every_kind() {
+        let system = parse_system(
+            "struct S { a: byte; }
+             struct S { b: byte; }
+             MemoryRegion buf(0x1000);
+             MemoryRegion buf(0x2000);
+             ProtectionDomain p(100);",
+        )
+        .unwrap();
+        let mut scope = SystemScope::new(&system);
+        let kinds: Vec<&str> = scope.declare_all().iter().map(|c| c.kind).collect();
+        assert_eq!(kinds, ["struct", "memory region"]);
+        assert!(scope.pds.contains("p"));
     }
 
     #[test]

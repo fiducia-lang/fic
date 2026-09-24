@@ -431,7 +431,11 @@ mod tests {
                 }
             })
             .collect();
-        let fiducia = Fiducia { system, programs };
+        let fiducia = Fiducia {
+            system,
+            programs,
+            foreign: Vec::new(),
+        };
         let table = build(&fiducia).expect("no duplicates in resolve tests");
         resolve(&table)
     }

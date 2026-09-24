@@ -17,7 +17,7 @@
 //!     Chan ch = pd1 <-> pd2;
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
-//! let fiducia = fic::ast::Fiducia {system, programs: Vec::new()};
+//! let fiducia = fic::ast::Fiducia { system, programs: Vec::new(), foreign: Vec::new() };
 //! let symtab = fic::pass::symtab::build(&fiducia).unwrap();
 //! fic::pass::resolve::resolve(&symtab).unwrap();
 //! let layout = fic::pass::materialize::materialize(&symtab).unwrap();
@@ -739,6 +739,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();
@@ -757,6 +758,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();
@@ -780,6 +782,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();
@@ -802,6 +805,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();
@@ -831,7 +835,11 @@ mod tests {
             pd_name: "pd1".to_string(),
             program: pd_program,
         }];
-        let fiducia = Fiducia { system, programs };
+        let fiducia = Fiducia {
+            system,
+            programs,
+            foreign: Vec::new(),
+        };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
@@ -853,7 +861,11 @@ mod tests {
             pd_name: "pd1".to_string(),
             program: pd_program,
         }];
-        let fiducia = Fiducia { system, programs };
+        let fiducia = Fiducia {
+            system,
+            programs,
+            foreign: Vec::new(),
+        };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
@@ -884,6 +896,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let symtab = build_symtab(&fiducia).unwrap();
         resolve(&symtab).unwrap();
@@ -949,6 +962,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let (channel_ids, _) = allocate_channel_and_irq_ids(&fiducia).unwrap();
 
@@ -965,6 +979,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(&fiducia).unwrap();
 
@@ -985,6 +1000,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         assert!(allocate_channel_and_irq_ids(&fiducia).is_err());
     }

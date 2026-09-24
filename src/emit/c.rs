@@ -1408,7 +1408,11 @@ mod tests {
                 program: parse_program(src).expect("fi parses"),
             })
             .collect();
-        let fiducia = Fiducia { system, programs };
+        let fiducia = Fiducia {
+            system,
+            programs,
+            foreign: Vec::new(),
+        };
         let table = build(&fiducia).expect("symbol table");
         let env = eval(&table).expect("constant evaluation");
         (fiducia, env)

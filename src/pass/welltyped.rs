@@ -61,7 +61,7 @@ use crate::symtab::SymbolTable;
 ///     Chan bc = B --> C;
 /// "#;
 /// let system = parse_system(src).unwrap();
-/// let fiducia = Fiducia { system, programs: Vec::new() };
+/// let fiducia = Fiducia { system, programs: Vec::new(), foreign: Vec::new() };
 /// let symtab = build_symtab(&fiducia).unwrap();
 /// resolve(&symtab).unwrap();
 /// let layout = materialize(&symtab).unwrap();
@@ -84,7 +84,7 @@ use crate::symtab::SymbolTable;
 ///     Chan ab = A <-> B;
 /// "#;
 /// let system = parse_system(src).unwrap();
-/// let fiducia = Fiducia { system, programs: Vec::new() };
+/// let fiducia = Fiducia { system, programs: Vec::new(), foreign: Vec::new() };
 /// let symtab = build_symtab(&fiducia).unwrap();
 /// resolve(&symtab).unwrap();
 /// let layout = materialize(&symtab).unwrap();
@@ -247,6 +247,7 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
+            foreign: Vec::new(),
         };
         let symtab = build_symtab(&fiducia).expect("resolve failed in test");
         resolve(&symtab).expect("resolve failed in test");

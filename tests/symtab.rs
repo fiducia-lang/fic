@@ -88,3 +88,33 @@ fn duplicate_declarations_are_all_reported() {
         assert!(stderr.contains(&needle), "missing `{needle}` in:\n{stderr}");
     }
 }
+
+/// The kinds whose duplicate checks used to live in other passes — structs,
+/// constants, mappings — and the local-struct shadowing rule are the symbol
+/// table's diagnostics too.
+#[test]
+fn struct_const_mapping_duplicates_and_shadowing_are_reported() {
+    let out = check("tests/symtab/duplicates-data");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    for expected in [
+        "struct 'Slot' declared more than once",
+        "constant 'N' declared more than once",
+        "mapping 'm' declared more than once",
+        "struct 'Packet' shadows the system struct of the same name",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing `{expected}` in:\n{stderr}"
+        );
+    }
+    assert_eq!(
+        stderr.matches("declared more than once").count(),
+        3,
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("Resolved names"),
+        "resolve must not run after the declare phase fails:\n{stderr}"
+    );
+}

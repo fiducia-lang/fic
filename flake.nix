@@ -171,10 +171,22 @@
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 MICROKIT_SDK = mkSdk pkgs;
+                # parser/ffi.rs's C reader embeds libclang (clang-sys's
+                # `runtime` feature — no libclang needed to *build* fic,
+                # only to run a test that actually reads a C header).
+                # `clang-unwrapped` supplies both: `-print-resource-dir`
+                # (so `<stdint.h>`/`<stdbool.h>` resolve — libclang, driven
+                # directly rather than through the `clang` binary, doesn't
+                # know where Clang's own bundled headers live otherwise)
+                # and the libclang.so itself.
+                nativeBuildInputs = commonArgs.nativeBuildInputs ++ [
+                  pkgs.llvmPackages.clang-unwrapped
+                ];
                 preCheck = ''
                   export GCC="${pkgs.pkgsCross.aarch64-embedded.stdenv.cc}/bin/aarch64-none-elf-gcc"
                   export LD="${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld"
-                  echo "fic-test preCheck: GCC=$GCC LD=$LD"
+                  export LIBCLANG_PATH="${pkgs.llvmPackages.libclang.lib}/lib"
+                  echo "fic-test preCheck: GCC=$GCC LD=$LD LIBCLANG_PATH=$LIBCLANG_PATH"
                 '';
               }
             );

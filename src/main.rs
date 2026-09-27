@@ -224,11 +224,17 @@ fn parse_imports(dir: &Path, programs: &[PdProgram]) -> Result<Vec<ForeignModule
                 diag.resolve_source(); // load the .fi so the snippet shows line:col
                 anyhow!("{}", format_errors(&[diag], &pd.program.filename))
             })?;
-            modules.push(parse_foreign(
-                &source,
-                import.path().to_path_buf(),
-                import.lang(),
-            ));
+            let module = parse_foreign(&source, import.path().to_path_buf(), import.lang())
+                .map_err(|err| {
+                    let mut diag = Diagnostic::at(
+                        format!("import \"{}\": {err}", import.path().display()),
+                        import.span().clone(),
+                        pd.program.filename.clone(),
+                    );
+                    diag.resolve_source();
+                    anyhow!("{}", format_errors(&[diag], &pd.program.filename))
+                })?;
+            modules.push(module);
         }
     }
     Ok(modules)

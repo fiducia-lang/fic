@@ -658,8 +658,9 @@ mod tests {
             "void put8(uint8_t x);\nstatic void hidden(void);",
             PathBuf::from("c/util.h"),
             ForeignLang::C,
-        );
-        let drv = parse_foreign("", PathBuf::from("driver.rs"), ForeignLang::Rust);
+        )
+        .expect("libclang must be installed to run these tests");
+        let drv = parse_foreign("", PathBuf::from("driver.rs"), ForeignLang::Rust).unwrap();
 
         let mut table = SymbolTable::new(fill_system(&system));
         let pd = table.system().pds.get("client");

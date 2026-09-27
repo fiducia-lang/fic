@@ -564,6 +564,7 @@ mod tests {
                     ForeignLang::C
                 };
                 parse_foreign(src, PathBuf::from(path), lang)
+                    .expect("libclang must be installed to run these tests")
             })
             .collect();
         let fiducia = Fiducia {

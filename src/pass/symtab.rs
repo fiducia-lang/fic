@@ -310,11 +310,14 @@ mod tests {
         use std::path::PathBuf;
 
         let mut fiducia = project(FIS, &[("client", r#"import "c/dbg.h" as dbg;"#)]);
-        fiducia.foreign.push(parse_foreign(
-            "void print(int v);",
-            PathBuf::from("c/dbg.h"),
-            ForeignLang::C,
-        ));
+        fiducia.foreign.push(
+            parse_foreign(
+                "void print(int v);",
+                PathBuf::from("c/dbg.h"),
+                ForeignLang::C,
+            )
+            .expect("libclang must be installed to run these tests"),
+        );
         let table = build(&fiducia).expect("no duplicates");
         let scope = table.scope("client").unwrap();
         assert_eq!(

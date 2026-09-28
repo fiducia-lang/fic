@@ -413,6 +413,7 @@ dependencies = [
  "annotate-snippets",
  "anyhow",
  "clang",
+ "clang-sys",
  "clap",
  "criterion",
  "microkit-tool",

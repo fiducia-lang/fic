@@ -2,9 +2,10 @@
 //!
 //! This module implements the structural well-typedness conditions from the `CoreFi` paper
 //! (§6.1, Definition 6.1): **WF2**, and of the process-body conditions of the Lean
-//! formalisation (`WellFormed.lean`) those the Ccfg lowering relies on — `tailRec`
-//! ([`check_tail_rec`]) and `defaultRecvFree` ([`check_default_recv_free`]). WF1 and the
-//! rest of WF3 are deferred.
+//! formalisation those the Ccfg lowering and its backends rely on — `tailRec`
+//! ([`check_tail_rec`]) and `defaultRecvFree` ([`check_default_recv_free`]) from
+//! `WellFormed.lean`, `recvHeaded` ([`check_recv_headed`]) from `Microkit.lean`. WF1 and
+//! the rest of WF3 are deferred.
 //!
 //! ## WF2 — Acyclic channel dependency graph
 //!
@@ -37,6 +38,7 @@ use std::collections::BTreeMap;
 use crate::ast::{ChannelKind, CommKind, Event, IrqKind, Process};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::pass::layout::VaddrLayout;
+use crate::platform::microkit::EntryPoints;
 use crate::symtab::{ProgramScope, SymbolTable};
 
 /// Check WF2: the channel dependency graph must be acyclic.
@@ -396,6 +398,92 @@ fn branch_leaves(branch: &Process) -> Vec<&Process> {
     }
 }
 
+/// The process bound to `microkit.notified` is receive-headed
+/// (`Microkit.lean`'s `recvHeaded`): its head — through `[]`, the left of
+/// `;` and a helper's body — is a receive (`c?x`) or an IRQ await
+/// (`irq?N`); no guard and no `default` at the top. The kernel invokes the
+/// handler for a message, which the head consumes; a handler whose head can
+/// run without one never returns to the kernel.
+///
+/// # Errors
+///
+/// One diagnostic per such entry point, at its declaration.
+pub fn check_recv_headed(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
+    let mut errors = Vec::new();
+    for (pd, scope) in table.programs() {
+        let program = scope.program();
+        let file = &program.ast().filename;
+        // An unbound entry point is the backend's diagnostic, not this one's.
+        let Ok(entries) = EntryPoints::resolve(pd, program.ast()) else {
+            continue;
+        };
+        let notified = entries.notified;
+        let mut visiting = vec![notified.name.as_str()];
+        if !recv_headed(&notified.body, program, &mut visiting) {
+            errors.push(Diagnostic::at(
+                format!(
+                    "process `{}` bound to `microkit.notified` is not receive-headed: each path at its head must begin with a receive (`c?x`) or an IRQ await (`irq?N`) — the kernel invokes it for a message",
+                    notified.name
+                ),
+                notified.span.clone(),
+                file.to_owned(),
+            ));
+        }
+    }
+    Diagnostics::finish(errors, ())
+}
+
+/// `visiting`: the processes whose bodies are being unfolded, so a
+/// reference back to one of them is not unfolded again.
+fn recv_headed<'s>(
+    term: &'s Process,
+    program: &ProgramScope<'s>,
+    visiting: &mut Vec<&'s str>,
+) -> bool {
+    match term {
+        Process::Prefix(
+            Event::CMEvent {
+                kind: CommKind::Recv { .. },
+                ..
+            }
+            | Event::IEVENT {
+                kind: IrqKind::Await,
+                ..
+            },
+            _,
+        ) => true,
+        Process::Choice {
+            branches,
+            default: None,
+        } => branches.iter().all(|b| recv_headed(b, program, visiting)),
+        // Declarations are not steps: the head is the first step after them.
+        Process::Seq(parts) => parts
+            .iter()
+            .find(|p| !matches!(p, Process::Decl(_)))
+            .is_some_and(|first| recv_headed(first, program, visiting)),
+        Process::ProcessRef { name, .. } => {
+            if visiting.contains(&name.as_str()) {
+                return false;
+            }
+            match program.processes.get(name) {
+                Some(decl) => {
+                    visiting.push(name);
+                    let headed = recv_headed(&decl.body, program, visiting);
+                    visiting.pop();
+                    headed
+                }
+                None => false,
+            }
+        }
+        Process::Skip
+        | Process::Div
+        | Process::Decl(_)
+        | Process::Prefix(..)
+        | Process::Guard(..)
+        | Process::Choice { .. } => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,6 +607,65 @@ mod tests {
              @bind(microkit.notified) proc Notified() { c?x -> Skip [] d?y -> Skip; }",
         )
         .is_ok());
+    }
+
+    /// The receive-headed check over one program.
+    fn heads(fi: &str) -> Result<(), Diagnostics> {
+        use crate::ast::PdProgram;
+        use crate::parser::parse_program;
+
+        let system = parse_system(PD).expect("fis parses");
+        let mut program = parse_program(fi).expect("fi parses");
+        program.filename = "p.fi".to_owned();
+        let fiducia = Fiducia {
+            system,
+            programs: vec![PdProgram {
+                pd_name: "p".to_owned(),
+                program,
+            }],
+        };
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).expect("no duplicates");
+        check_recv_headed(&symtab)
+    }
+
+    #[test]
+    fn notified_must_be_receive_headed() {
+        const INIT: &str = "@bind(microkit.init) proc Init() { Skip; }\n";
+        for body in [
+            "Skip;",
+            "a -> c?x -> Notified();",
+            "[g] c?x -> Notified();",
+            "c?x -> Notified() default Skip;",
+            "Step(); c?x -> Notified();",
+        ] {
+            let err = heads(&format!(
+                "{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\nproc Step() {{ a -> Skip; }}"
+            ))
+            .unwrap_err();
+            assert!(
+                err.0[0]
+                    .message()
+                    .contains("`Notified` bound to `microkit.notified` is not receive-headed"),
+                "{body}: {}",
+                err.0[0].message()
+            );
+            assert_eq!(err.0[0].filename(), Some("p.fi"));
+        }
+        for body in [
+            "c?x -> Notified();",
+            "x: int; c?x -> Notified();",
+            "c?x -> a -> Skip [] d?y -> Skip; Notified();",
+            "Loop();",
+            "irq?7 -> Notified();",
+        ] {
+            assert!(
+                heads(&format!(
+                    "{INIT}@bind(microkit.notified) proc Notified() {{ {body} }}\nproc Loop() {{ c?x -> Loop(); }}"
+                ))
+                .is_ok(),
+                "{body}"
+            );
+        }
     }
 
     // --- Passing cases ---

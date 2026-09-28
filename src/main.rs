@@ -23,7 +23,7 @@ use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
 use fic::pass::tyctx::build as build_tyctx;
 use fic::pass::typecheck::typecheck;
-use fic::pass::welltyped::{check_default_recv_free, check_tail_rec, check_wf2};
+use fic::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec, check_wf2};
 use fic::platform::require_supported;
 use fic::symtab::SymbolTable;
 use fic::uppaal::emit as emit_uppaal;
@@ -287,7 +287,8 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
 
     check_tail_rec(&table)?;
     check_default_recv_free(&table)?;
-    eprintln!("  \u{2713} Checked process bodies (tail references, default heads)");
+    check_recv_headed(&table)?;
+    eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     let consts = eval_consts(&table)?;
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {

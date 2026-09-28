@@ -22,6 +22,7 @@
 
 use anyhow::{Context, Result};
 
+use crate::pancake::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 
@@ -29,9 +30,16 @@ mod ir;
 mod lower;
 mod xml;
 
-/// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project.
-pub fn emit(table: &SymbolTable<'_>, env: &ConstEnv, xml_path: &str) -> Result<()> {
-    let xml_string = render(table, env)?;
+/// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project,
+/// substituting the summaries in `contracts` for calls into Pancake imports
+/// (see `crate::pancake`); an empty table leaves every foreign call opaque.
+pub fn emit(
+    table: &SymbolTable<'_>,
+    env: &ConstEnv,
+    contracts: &ContractTable,
+    xml_path: &str,
+) -> Result<()> {
+    let xml_string = render(table, env, contracts)?;
     std::fs::write(xml_path, xml_string)
         .with_context(|| format!("Failed to write UPPAAL XML to {xml_path}"))
 }
@@ -40,7 +48,11 @@ pub fn emit(table: &SymbolTable<'_>, env: &ConstEnv, xml_path: &str) -> Result<(
 ///
 /// Pure: no I/O. `emit` is this plus one `fs::write`; the benchmark times
 /// this function so file-system noise stays out of its samples (#358).
-pub fn render(table: &SymbolTable<'_>, env: &ConstEnv) -> Result<String> {
-    let nta = lower::lower(table, env)?;
+pub fn render(
+    table: &SymbolTable<'_>,
+    env: &ConstEnv,
+    contracts: &ContractTable,
+) -> Result<String> {
+    let nta = lower::lower(table, env, contracts)?;
     Ok(xml::serialize(&nta))
 }

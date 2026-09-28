@@ -1,4 +1,5 @@
-//! Integration tests for `--emit=xta`, exercised against the ping-pong demo.
+//! Integration tests for `--emit=xta`, exercised against the ping-pong demo
+//! and its Pancake twin.
 //!
 //! Two layers:
 //!
@@ -56,13 +57,28 @@ fn run_emit_xta(input: &Path, out_xml: &Path) -> String {
 
 #[test]
 fn test_pingpong_xta_snapshot() {
+    snapshot(DEMO);
+}
+
+/// The Pancake twin of the demo: the same model, except that `tally`'s and
+/// `keep_playing`'s effects come from their contracts and the two console
+/// calls are Pancake calls with no model state.
+#[test]
+fn test_pingpongpan_xta_snapshot() {
+    snapshot("pingpongpan");
+}
+
+/// Generate `demo/<demo>`'s model and compare it with
+/// `tests/uppaal/<demo>/expected.xml` byte for byte (`UPDATE_EXPECTED=1`
+/// refreshes the snapshot).
+fn snapshot(demo: &str) {
     let exp_xml = manifest_dir()
         .join("tests/uppaal")
-        .join(DEMO)
+        .join(demo)
         .join("expected.xml");
-    let out_xml = env::temp_dir().join("fic-xta-pingpong.xml");
+    let out_xml = env::temp_dir().join(format!("fic-xta-{demo}.xml"));
 
-    run_emit_xta(&source(), &out_xml);
+    run_emit_xta(&manifest_dir().join("demo").join(demo), &out_xml);
     let gen_xml = fs::read_to_string(&out_xml).expect("read generated XML");
 
     if env::var_os("UPDATE_EXPECTED").is_some() {

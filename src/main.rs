@@ -276,6 +276,9 @@ struct Front<'s> {
     types: TypingContext<'s>,
     /// Resolved mapping vaddrs plus the declaration-order PD/channel listing.
     layout: VaddrLayout<'s>,
+    /// The summaries of every Pancake call — its `ensures` on `retval` —
+    /// with the call sites checked against them.
+    contracts: ContractTable,
 }
 
 /// Run the front end in order — declare (symbol table), define (resolve),
@@ -310,11 +313,20 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
     let layout = layout(&table)?;
     eprintln!("  \u{2713} Resolved mapping vaddrs");
 
+    let contracts = ContractTable::build(&table)?;
+    if !contracts.is_empty() {
+        eprintln!(
+            "  \u{2713} Summarised {} Pancake function(s)",
+            contracts.function_count()
+        );
+    }
+
     Ok(Front {
         table,
         consts,
         types,
         layout,
+        contracts,
     })
 }
 
@@ -444,20 +456,11 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
-            // Pancake imports: every contract from the read modules, and the
-            // call sites checked against them. The model does not
-            // substitute the summaries yet.
-            let contracts = ContractTable::build(&front.table)?;
-            if !contracts.is_empty() {
-                eprintln!(
-                    "  \u{2713} Summarised {} Pancake function(s)",
-                    contracts.function_count()
-                );
-            }
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(
                 &front.table,
                 &front.consts,
+                &front.contracts,
                 out.to_str().context("invalid output path")?,
             )?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());

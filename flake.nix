@@ -198,8 +198,15 @@
               ++ [
                 pkgs.rust-analyzer-unwrapped
                 pkgs.scc # SLOC counting for scripts/sloc.py, used by metrics.yml
+                # parser/ffi.rs's C reader (#351): libclang, loaded lazily by
+                # clang-sys's `runtime` feature, only when a project actually
+                # imports a `.h`/`.c` file. `clang-unwrapped` supplies both
+                # libclang.so and the `clang` binary its `-print-resource-dir`
+                # shells out to, matched by construction.
+                pkgs.llvmPackages.clang-unwrapped
               ];
 
+            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             RUST_SRC_PATH = "${
               pkgs.rust-bin.${rustChannel}.${rustVersion}.rust-src
             }/lib/rustlib/src/rust/library";

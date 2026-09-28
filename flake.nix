@@ -72,11 +72,8 @@
           # them alongside the generated unit.
           cFileFilter = path: _type: builtins.match ".*\\.c$" path != null;
           hFileFilter = path: _type: builtins.match ".*\\.h$" path != null;
-          # Pancake sources (`demo/pingpongpan/*.pnk`) and the captured
-          # `cake --explore` listing they are checked against, so the
-          # cake-free half of `tests/pancake.rs` runs in the sandbox.
+          # Pancake sources (`demo/pingpongpan/*.pnk`), read by the front end.
           pnkFileFilter = path: _type: builtins.match ".*\\.pnk$" path != null;
-          sexpFileFilter = path: _type: builtins.match ".*\\.sexp$" path != null;
 
           fiduciaOrCargo =
             path: type:
@@ -87,7 +84,6 @@
             || (cFileFilter path type)
             || (hFileFilter path type)
             || (pnkFileFilter path type)
-            || (sexpFileFilter path type)
             || (craneLib.filterCargoSources path type);
         in
         {

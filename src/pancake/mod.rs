@@ -3,87 +3,111 @@
 //! A `.pnk` import brings a Pancake program into a protection domain. Its
 //! `export fun`s are compiled by the verified `CakeML`/Pancake compiler and
 //! called from the generated C; their Viper contracts (`/@ requires … @/`,
-//! `/@ ensures … @/`) are read here — through the compiler's own explorer
-//! listing, never a second Pancake parser — and turned into the UPPAAL
-//! model's summary of each call. pancake2viper proves the contracts against
-//! the code; UPPAAL assumes them (see `demo/pingpongpan/README.md`).
+//! `/@ ensures … @/`) come in with the signatures, read by the Pancake reader
+//! (`parser::foreign::pancake`) into the symbol table's foreign modules, and
+//! are turned here into the UPPAAL model's summary of each call.
+//! pancake2viper proves the contracts against the code; UPPAAL assumes them
+//! (see `demo/pingpongpan/README.md`).
 //!
 //! ```text
-//! <pd>.fi imports a.pnk, b.pnk ─┐
-//!                               ▼  concatenate, cpp -P (+ <project>_types.pnk)
-//!                     build/gen/<pd>_pancake.pnk
-//!                               │  cake --pancake --explore
-//!                               ▼
-//!                     explorer listing ─► explore::decode ─► contract::FnContract
-//!                                                                 │
-//!                                                     ContractTable (per PD)
-//!                                                                 │
-//!                                          uppaal::lower substitutes summaries
+//! <pd>.fi imports a.pnk ─► ForeignModule (annotations) ─► contract::FnContract
+//!                                                                  │
+//!                                                      ContractTable (per PD, per alias)
+//!                                                                  │
+//!                                            uppaal::lower substitutes summaries
 //! ```
 //!
-//! The per-PD program is one Pancake program (all of the PD's `.pnk` imports
-//! concatenated in import order — the sDDF `cat … | cpp -P` convention), so
-//! every alias of a PD resolves against the same function table; the alias
-//! is a Fiducia-level prefix only.
-//!
-//! This is the Pancake instance of the function-summarisation stage (#149):
-//! because an exported Pancake function receives words and returns one word,
-//! and cannot see the generated C's state, its whole effect on the model is
-//! its return value — the summary is exactly the `ensures` on `retval`.
+//! This is the Pancake instance of function summarisation: because an
+//! exported Pancake function receives words and returns one word, and cannot
+//! see the generated C's state, its whole effect on the model is its return
+//! value — the summary is exactly the `ensures` on `retval`. No toolchain is
+//! involved in reading it.
 
 pub mod calls;
 pub mod contract;
-pub mod explore;
-pub mod sexpr;
-pub mod toolchain;
 
-use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 
-use crate::ast::{Fiducia, Import, PdProgram, Program, System};
-use crate::emit::c::{header_guard, system_header_stem};
-use crate::eval::fold::ConstValue;
-use crate::pass::const_eval::ConstEnv;
+use crate::ast::{Import, Program};
+use crate::symtab::SymbolTable;
 use calls::{collect_calls, Usage};
 use contract::FnContract;
-use explore::{exported_functions, PancakeProgram};
-
-/// Symbols an exported Pancake function must not be named after: they clash
-/// with the generated unit's own definitions or the Pancake runtime.
-const RESERVED_NAMES: &[&str] = &["init", "notified", "protected", "main"];
-const RESERVED_PREFIXES: &[&str] = &["cml_", "fic_"];
 
 /// Contracts of every Pancake function callable from a project, keyed by
-/// protection domain. Empty when no PD imports `.pnk`.
+/// protection domain and import alias. Empty when no PD imports `.pnk`.
 #[derive(Debug, Default)]
 pub struct ContractTable {
     pds: HashMap<String, PdContracts>,
 }
 
-/// One PD's Pancake program: its import aliases and function contracts.
+/// One PD's Pancake imports: alias → function name → contract.
 #[derive(Debug, Default)]
 struct PdContracts {
-    aliases: HashSet<String>,
-    functions: HashMap<String, FnContract>,
+    aliases: HashMap<String, HashMap<String, FnContract>>,
 }
 
 impl ContractTable {
+    /// Build the table from the symbol table's foreign modules and check
+    /// every Pancake call site of every program: a call whose value is used
+    /// has a deterministic summary, and a call in a guard is pure (the
+    /// generated C may evaluate a guard more than once, and a UPPAAL guard
+    /// must be side-effect free). That a callee exists and is exported is
+    /// `resolve`'s check; its arity is the typing context's.
+    ///
+    /// # Errors
+    ///
+    /// A contract outside fic's subset, or a call site that fails a check.
+    pub fn build(table: &SymbolTable<'_>) -> Result<ContractTable> {
+        let consts: Vec<&str> = table
+            .system()
+            .consts
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        let mut out = ContractTable::default();
+        for (pd, scope) in table.programs() {
+            let program = scope.program().ast();
+            let imports = pancake_imports(program);
+            if imports.is_empty() {
+                continue;
+            }
+            let mut aliases: HashMap<String, HashMap<String, FnContract>> = HashMap::new();
+            for (alias, _) in imports {
+                let functions = aliases.entry(alias.to_owned()).or_default();
+                // A file that could not be read was reported by the driver.
+                let Some(foreign) = scope.foreign_scope(alias) else {
+                    continue;
+                };
+                let module = foreign.module();
+                for f in &module.fns {
+                    let contract = FnContract::from_foreign(f, &consts).map_err(|e| {
+                        anyhow!(
+                            "{}: Pancake contract error in \"{}\": {e}",
+                            program.filename,
+                            module.path.display()
+                        )
+                    })?;
+                    functions.entry(f.name.clone()).or_insert(contract);
+                }
+            }
+            check_calls(program, &aliases)?;
+            out.pds.insert(pd.to_owned(), PdContracts { aliases });
+        }
+        Ok(out)
+    }
+
     /// `true` when `alias` names a Pancake import of `pd`.
     pub fn is_pancake_alias(&self, pd: &str, alias: &str) -> bool {
-        self.pds.get(pd).is_some_and(|p| p.aliases.contains(alias))
+        self.pds
+            .get(pd)
+            .is_some_and(|p| p.aliases.contains_key(alias))
     }
 
     /// The contract of `alias.fn_name` in `pd`, if it is a Pancake call.
     pub fn contract(&self, pd: &str, alias: &str, fn_name: &str) -> Option<&FnContract> {
-        let p = self.pds.get(pd)?;
-        if !p.aliases.contains(alias) {
-            return None;
-        }
-        p.functions.get(fn_name)
+        self.pds.get(pd)?.aliases.get(alias)?.get(fn_name)
     }
 
     /// `true` when no PD has Pancake contracts.
@@ -91,14 +115,18 @@ impl ContractTable {
         self.pds.is_empty()
     }
 
-    /// Number of Pancake functions across all PDs.
+    /// Number of Pancake functions across all PDs and aliases.
     pub fn function_count(&self) -> usize {
-        self.pds.values().map(|p| p.functions.len()).sum()
+        self.pds
+            .values()
+            .flat_map(|p| p.aliases.values())
+            .map(HashMap::len)
+            .sum()
     }
 }
 
 /// The `.pnk` imports of a program, in import order: `(alias, path)`.
-pub fn pancake_imports(program: &Program) -> Vec<(&str, &Path)> {
+pub fn pancake_imports(program: &Program) -> Vec<(&str, &std::path::Path)> {
     program
         .imports
         .iter()
@@ -109,220 +137,23 @@ pub fn pancake_imports(program: &Program) -> Vec<(&str, &Path)> {
         .collect()
 }
 
-/// `true` when some PD imports a `.pnk` file.
-pub fn has_pancake_imports(fiducia: &Fiducia) -> bool {
-    fiducia
-        .programs
-        .iter()
-        .any(|p| !pancake_imports(&p.program).is_empty())
-}
-
-/// File name of the Pancake data-layer header: `<project>_types.pnk`.
-pub fn types_pnk_name(system: &System) -> String {
-    format!("{}_types.pnk", system_header_stem(system))
-}
-
-/// The data layer for Pancake: one `#define` per folded constant, so a
-/// `.pnk` can `#include "<project>_types.pnk"` and use the same names the
-/// `.fis` declares. Structs are not translated (Pancake has no named struct
-/// layout fic could mirror yet).
-pub fn types_pnk(system: &System, env: &ConstEnv) -> String {
-    let stem = system_header_stem(system);
-    let guard = format!("{}_PNK", header_guard(&stem).trim_end_matches("_H"));
-    let mut out = String::new();
-    out.push_str("/* Generated by fic — the system data layer for Pancake. Do not edit. */\n");
-    let _ = writeln!(out, "#ifndef {guard}\n#define {guard}\n");
-    for c in &system.consts {
-        match env.const_values.get(&c.name) {
-            Some(ConstValue::Int(v)) => {
-                let _ = writeln!(out, "#define {} {v}", c.name);
-            }
-            Some(ConstValue::Bool(b)) => {
-                let _ = writeln!(out, "#define {} {b}", c.name);
-            }
-            None => {}
-        }
-    }
-    let _ = writeln!(out, "\n#endif /* {guard} */");
-    out
-}
-
-/// Load the contracts of every Pancake import in the project by
-/// preprocessing each PD's `.pnk` files and running `cake --pancake
-/// --explore` on the result.
-///
-/// Writes `build/gen/<project>_types.pnk` and `build/gen/<pd>_pancake.pnk`
-/// (the exact text cake parsed; `fire verify` hands it to pancake2viper).
-/// Returns an empty table — without touching cake — when no PD imports
-/// `.pnk`.
-///
-/// # Errors
-///
-/// A missing `.pnk` file, a preprocessor or cake failure, a contract outside
-/// fic's subset, or a call site that fails [`check_calls`].
-pub fn load_contracts(input: &Path, fiducia: &Fiducia, env: &ConstEnv) -> Result<ContractTable> {
-    if !has_pancake_imports(fiducia) {
-        return Ok(ContractTable::default());
-    }
-    // Locate the compiler before touching the filesystem, so a missing
-    // toolchain is reported as such rather than as whatever fails next.
-    let cake = toolchain::find_cake()?;
-
-    let gen_dir = input.join("build").join("gen");
-    fs::create_dir_all(&gen_dir)
-        .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    toolchain::clear_stale(&gen_dir)?;
-
-    let header = gen_dir.join(types_pnk_name(&fiducia.system));
-    fs::write(&header, types_pnk(&fiducia.system, env))
-        .with_context(|| format!("failed to write {}", header.display()))?;
-
-    let mut table = ContractTable::default();
-    for pd in &fiducia.programs {
-        let imports = pancake_imports(&pd.program);
-        if imports.is_empty() {
-            continue;
-        }
-        let mut files: Vec<PathBuf> = Vec::new();
-        for (_, path) in &imports {
-            let file = input.join(path);
-            if !file.is_file() {
-                bail!(
-                    "{}: Pancake import \"{}\" not found ({})",
-                    pd.program.filename,
-                    path.display(),
-                    file.display()
-                );
-            }
-            files.push(file);
-        }
-        let preprocessed =
-            toolchain::preprocess(&pd.pd_name, &files, &[input, &gen_dir], &gen_dir)?;
-        let listing = toolchain::explore(&cake, &preprocessed)?;
-        let text = fs::read_to_string(&preprocessed)
-            .with_context(|| format!("failed to read {}", preprocessed.display()))?;
-        table.insert_pd(pd, &listing, &text)?;
-    }
-
-    eprintln!(
-        "  \u{2713} Summarised {} Pancake function(s) in {} PD(s) via cake --explore",
-        table.function_count(),
-        table.pds.len()
-    );
-    Ok(table)
-}
-
-/// Build the table from captured explorer listings instead of running cake:
-/// `listing(pd_name)` returns `(explorer stdout, preprocessed source)` for
-/// each PD that imports `.pnk`. Used by tests that must run without cake.
-///
-/// # Errors
-///
-/// As [`load_contracts`], minus the toolchain failures.
-pub fn contracts_from_explore(
-    fiducia: &Fiducia,
-    mut listing: impl FnMut(&str) -> Result<(String, String)>,
-) -> Result<ContractTable> {
-    let mut table = ContractTable::default();
-    for pd in &fiducia.programs {
-        if pancake_imports(&pd.program).is_empty() {
-            continue;
-        }
-        let (explore_stdout, preprocessed) = listing(&pd.pd_name)?;
-        table.insert_pd(pd, &explore_stdout, &preprocessed)?;
-    }
-    Ok(table)
-}
-
-impl ContractTable {
-    /// Decode one PD's listing, build its contracts and check its call sites.
-    fn insert_pd(
-        &mut self,
-        pd: &PdProgram,
-        explore_stdout: &str,
-        preprocessed: &str,
-    ) -> Result<()> {
-        let program = explore::decode(explore_stdout).with_context(|| {
-            format!(
-                "{}: decoding the Pancake program of `{}`",
-                pd.program.filename, pd.pd_name
-            )
-        })?;
-        let exported = exported_functions(preprocessed);
-
-        let mut functions = HashMap::new();
-        for f in &program.functions {
-            let contract = FnContract::from_function(f)
-                .map_err(|e| anyhow!("{}: Pancake contract error: {e}", pd.program.filename))?;
-            functions.insert(f.name.clone(), contract);
-        }
-        let aliases: HashSet<String> = pancake_imports(&pd.program)
-            .into_iter()
-            .map(|(alias, _)| alias.to_string())
-            .collect();
-
-        check_calls(pd, &aliases, &program, &functions, &exported)?;
-        self.pds
-            .insert(pd.pd_name.clone(), PdContracts { aliases, functions });
-        Ok(())
-    }
-}
-
-/// Check every Pancake call site of a program against its Pancake program:
-/// the callee exists, is exported, is not reserved, takes that many
-/// arguments, has a deterministic summary when its value is used, and is
-/// pure when used in a guard (the C if-chain may evaluate a guard more than
-/// once, and UPPAAL guards must be side-effect free).
+/// The call-site checks a contract needs: a deterministic summary where the
+/// value is used, purity where the call guards.
 fn check_calls(
-    pd: &PdProgram,
-    aliases: &HashSet<String>,
-    program: &PancakeProgram,
-    contracts: &HashMap<String, FnContract>,
-    exported: &HashSet<String>,
+    program: &Program,
+    aliases: &HashMap<String, HashMap<String, FnContract>>,
 ) -> Result<()> {
-    let file = &pd.program.filename;
-    for site in collect_calls(&pd.program) {
+    let file = &program.filename;
+    for site in collect_calls(program) {
         let alias = &site.call.alias;
         let name = &site.call.fn_name;
-        if !aliases.contains(alias) {
+        let Some(functions) = aliases.get(alias) else {
             continue;
-        }
-        let Some(func) = program.function(name) else {
-            bail!(
-                "{file}: `{alias}.{name}` is not defined in the Pancake program of `{}` \
-                 (its .pnk imports: {})",
-                pd.pd_name,
-                pancake_imports(&pd.program)
-                    .iter()
-                    .map(|(_, p)| p.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
         };
-        if RESERVED_NAMES.contains(&name.as_str())
-            || RESERVED_PREFIXES.iter().any(|p| name.starts_with(p))
-        {
-            bail!(
-                "{file}: Pancake function `{name}` clashes with a symbol of the generated unit \
-                 or the Pancake runtime (reserved: {}, prefixes {}) — rename it",
-                RESERVED_NAMES.join(", "),
-                RESERVED_PREFIXES.join(", ")
-            );
-        }
-        if !exported.contains(name) {
-            bail!(
-                "{file}: `{alias}.{name}` is called from Fiducia but `{name}` is not declared \
-                 `export fun` — only exported Pancake functions are callable from the generated C"
-            );
-        }
-        let contract = &contracts[name];
-        if site.call.args.len() != contract.params.len() {
-            bail!(
-                "{file}: `{alias}.{name}` takes {} argument(s) but is called with {}",
-                contract.params.len(),
-                site.call.args.len()
-            );
-        }
+        // An unknown export is `resolve`'s diagnostic.
+        let Some(contract) = functions.get(name) else {
+            continue;
+        };
         match site.usage {
             Usage::Statement => {}
             Usage::Value | Usage::Guard => {
@@ -336,7 +167,7 @@ fn check_calls(
             }
         }
         if site.usage == Usage::Guard {
-            if let Some(why) = &func.impurity {
+            if let Some(why) = &contract.impurity {
                 bail!(
                     "{file}: `{alias}.{name}` is used in a guard but {why}; guard functions must be \
                      side-effect free (the generated C may evaluate a guard more than once)"
@@ -349,89 +180,76 @@ fn check_calls(
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use super::*;
-    use crate::ast::{ForeignModules, PdProgram};
-    use crate::parser::{parse_program, parse_system};
-    use crate::pass::const_eval::eval;
+    use crate::ast::{Fiducia, ForeignLang, ForeignModules, PdProgram};
+    use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::symtab::build as build_symtab;
 
-    const LISTING: &str = r#"# initial pancake program
+    const SOURCE: &str = "\
+export fun 1 say_ping() { @dbg(0, 0, 0, 1); return 0; }
+export fun 1 tally(1 r) {
+    /@ requires 0 <= r && r < ROUNDS @/
+    /@ ensures retval == r + 1 @/
+    return r + 1;
+}
+export fun 1 keep_playing(1 r) {
+    /@ requires 0 <= r @/
+    /@ ensures retval == (r < ROUNDS ? 1 : 0) @/
+    return r < ROUNDS;
+}
+export fun 1 poll() {
+    /@ ensures 0 <= retval && retval <= 1 @/
+    return 0;
+}
+export fun 1 logged(1 r) {
+    /@ ensures retval == r @/
+    @dbg(0, 0, 0, r);
+    return r;
+}
+fun 1 hidden(1 r) { return r; }
+";
 
-(1 func main () (return (Const 0x0)))
-
-(1 func say_ping ()
-   (seq
-      (ext_call dbg (Const 0x0) (Const 0x0) (Const 0x0) (Const 0x1))
-      (return (Const 0x0))))
-
-(1 func tally ((r : 1))
-   (seq
-      (seq (annot "location" "(9:4 9:35)") (annot "@" " requires 0 <= r && r < 5 "))
-      (seq (annot "location" "(10:4 10:34)") (annot "@" " ensures retval == r + 1 "))
-      (return (Add (Var local r) (Const 0x1)))))
-
-(1 func keep_playing ((r : 1))
-   (seq
-      (annot "@" " requires 0 <= r ")
-      (annot "@" " ensures retval == (r < 5 ? 1 : 0) ")
-      (return (Less (Var local r) (Const 0x5)))))
-
-(1 func poll ()
-   (seq
-      (annot "@" " ensures 0 <= retval && retval <= 1 ")
-      (return (Const 0x0))))
-
-(1 func hidden ((r : 1))
-   (seq
-      (annot "@" " ensures retval == r ")
-      (return (Var local r))))
-"#;
-
-    const SOURCE: &str = "export fun 1 say_ping() { return 0; }\nexport fun 1 tally(1 r) { return r + 1; }\n\
-                          export fun 1 keep_playing(1 r) { return r < 5; }\nexport fun 1 poll() { return 0; }\n\
-                          fun 1 hidden(1 r) { return r; }\n";
-
-    fn project(fi: &str) -> Fiducia {
+    /// A project with one program and one Pancake module, `pingpong.pnk`.
+    fn table_for(fi: &str, pnk: &str) -> Result<ContractTable> {
         let system = parse_system("const ROUNDS: int = 5;\nProtectionDomain ping(100);").unwrap();
-        let program = parse_program(fi).unwrap();
-        Fiducia {
+        let mut program = parse_program(fi).unwrap();
+        program.filename = "ping.fi".to_owned();
+        program.resolve_imports_as_written();
+        let fiducia = Fiducia {
             system,
             programs: vec![PdProgram {
-                pd_name: "ping".to_string(),
+                pd_name: "ping".to_owned(),
                 program,
             }],
-        }
+        };
+        let mut foreign = ForeignModules::new();
+        foreign.insert(
+            parse_foreign(
+                pnk,
+                Path::new("pingpong.pnk"),
+                PathBuf::from("pingpong.pnk"),
+                ForeignLang::Pancake,
+            )
+            .unwrap(),
+        );
+        let table = build_symtab(&fiducia, &foreign).unwrap();
+        ContractTable::build(&table)
     }
 
     fn load(fi: &str) -> Result<ContractTable> {
-        contracts_from_explore(&project(fi), |_| {
-            Ok((LISTING.to_string(), SOURCE.to_string()))
-        })
-    }
-
-    #[test]
-    fn types_header_defines_folded_constants() {
-        let fiducia = project(r#"import "pingpong.pnk" as io;"#);
-        let foreign = ForeignModules::new();
-        let table = build_symtab(&fiducia, &foreign).unwrap();
-        let env = eval(&table).unwrap();
-        let header = types_pnk(&fiducia.system, &env);
-        assert!(header.contains("#define ROUNDS 5"), "{header}");
-        assert!(header.contains("#ifndef FIC_FIC_TYPES_PNK"), "{header}");
-        assert!(!header.contains("#include"), "{header}");
-        assert_eq!(types_pnk_name(&fiducia.system), "fic_types.pnk");
+        table_for(fi, SOURCE)
     }
 
     #[test]
     fn no_pancake_imports_means_an_empty_table() {
-        let fiducia = project(r#"import "pingpong.h" as io;"#);
-        assert!(!has_pancake_imports(&fiducia));
-        let table = contracts_from_explore(&fiducia, |_| unreachable!()).unwrap();
+        let table = load(r#"import "pingpong.h" as io;"#).unwrap();
         assert!(table.is_empty());
     }
 
     #[test]
-    fn valid_program_loads_and_resolves_calls() {
+    fn contracts_come_from_the_module_and_constants_stay_symbolic() {
         let table = load(
             r#"
 import "pingpong.pnk" as io;
@@ -452,32 +270,27 @@ proc Notified() {
         assert!(table.is_pancake_alias("ping", "io"));
         assert!(!table.is_pancake_alias("ping", "eth"));
         assert!(!table.is_pancake_alias("pong", "io"));
-        assert_eq!(table.function_count(), 6);
-        let tally = table.contract("ping", "io", "tally").unwrap();
-        assert!(tally.summary.is_some());
-        assert!(table.contract("ping", "io", "nope").is_none());
+        assert_eq!(table.function_count(), 5, "exports only");
+        assert!(table.contract("ping", "io", "hidden").is_none());
         assert!(table.contract("ping", "eth", "tally").is_none());
-    }
 
-    #[test]
-    fn unknown_unexported_and_arity_errors() {
-        let err = load(r#"import "pingpong.pnk" as io; evt e: io.missing();"#)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("`io.missing` is not defined"), "{err}");
-
-        let err = load(r#"import "pingpong.pnk" as io; x: int; evt e: x = io.hidden(x);"#)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("not declared `export fun`"), "{err}");
-
-        let err = load(r#"import "pingpong.pnk" as io; x: int; evt e: x = io.tally(x, x);"#)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            err.contains("takes 1 argument(s) but is called with 2"),
-            "{err}"
+        let tally = table.contract("ping", "io", "tally").unwrap();
+        let bound = tally.bind(&["rounds".to_owned()]).unwrap();
+        assert_eq!(
+            tally.summary.as_ref().unwrap().to_uppaal(&bound),
+            "(rounds) + (1)"
         );
+        let keep = table.contract("ping", "io", "keep_playing").unwrap();
+        let bound = keep.bind(&["rounds".to_owned()]).unwrap();
+        assert_eq!(
+            keep.summary.as_ref().unwrap().to_uppaal_bool(&bound),
+            "(rounds) < (ROUNDS)"
+        );
+        assert!(table
+            .contract("ping", "io", "say_ping")
+            .unwrap()
+            .summary
+            .is_none());
     }
 
     #[test]
@@ -493,7 +306,7 @@ proc Notified() {
         // …but calling it for effect is fine.
         load(r#"import "pingpong.pnk" as io; evt e: io.poll();"#).unwrap();
 
-        // say_ping is impure (FFI) and has no summary: rejected in a guard.
+        // say_ping has no summary: rejected in a guard.
         let err = load(
             r#"import "pingpong.pnk" as io;
 @bind(microkit.init) proc Init() { Skip; }
@@ -502,6 +315,20 @@ proc Notified() {
         .unwrap_err()
         .to_string();
         assert!(err.contains("no deterministic"), "{err}");
+
+        // logged has a summary but calls the FFI: rejected in a guard, fine as a value.
+        let err = load(
+            r#"import "pingpong.pnk" as io; r: int;
+@bind(microkit.init) proc Init() { Skip; }
+@bind(microkit.notified) proc N() { [io.logged(r)] c!0 -> Skip default Skip; }"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("used in a guard but calls the foreign function `@dbg`"),
+            "{err}"
+        );
+        load(r#"import "pingpong.pnk" as io; r: int; evt e: r = io.logged(r);"#).unwrap();
 
         // A pure predicate in a guard is accepted.
         load(
@@ -513,20 +340,36 @@ proc Notified() {
     }
 
     #[test]
-    fn reserved_names_are_rejected() {
-        let listing = r#"# initial pancake program
-(1 func main () (return (Const 0x0)))
-(1 func fic_step () (seq (annot "@" " ensures retval == 0 ") (return (Const 0x0))))
-"#;
-        let fiducia = project(r#"import "x.pnk" as io; evt e: io.fic_step();"#);
-        let err = contracts_from_explore(&fiducia, |_| {
-            Ok((
-                listing.to_string(),
-                "export fun 1 fic_step() { return 0; }".to_string(),
-            ))
-        })
+    fn a_clause_outside_the_subset_names_the_file() {
+        let err = table_for(
+            r#"import "pingpong.pnk" as io; evt e: io.f();"#,
+            "export fun 1 f() {\n    /@ ensures forall i: Int :: i >= 0 @/\n    return 0;\n}\n",
+        )
         .unwrap_err()
         .to_string();
-        assert!(err.contains("clashes with a symbol"), "{err}");
+        assert!(
+            err.contains("ping.fi: Pancake contract error in \"pingpong.pnk\""),
+            "{err}"
+        );
+        assert!(err.contains("quantifier `forall`"), "{err}");
+    }
+
+    #[test]
+    fn a_clause_may_name_a_system_constant_but_nothing_else() {
+        let err = table_for(
+            r#"import "pingpong.pnk" as io; evt e: io.f();"#,
+            "export fun 1 f() {\n    /@ ensures retval == LIMIT @/\n    return 0;\n}\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("`LIMIT`, which is neither a parameter nor a `.fis` constant"),
+            "{err}"
+        );
+        table_for(
+            r#"import "pingpong.pnk" as io; evt e: io.f();"#,
+            "export fun 1 f() {\n    /@ ensures retval == ROUNDS @/\n    return 0;\n}\n",
+        )
+        .unwrap();
     }
 }

@@ -1,0 +1,5 @@
+// One PD whose program calls a Pancake export that exists and one that
+// does not.
+ProtectionDomain p(100);
+ProtectionDomain q(101);
+Chan c = q --> p;

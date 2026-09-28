@@ -1,0 +1,13 @@
+import "pancake/io.pnk" as io;
+
+v: int;
+
+// `io.tally` is an `export fun`; `io.nope` is not declared at all.
+evt ok: v = io.tally(v);
+evt bad_fn: v = io.nope(v);
+
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { c?x -> Notified(); }

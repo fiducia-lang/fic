@@ -6,7 +6,7 @@ use fic::emit::c::generate as generate_c;
 use fic::emit::dot::render as render_dot;
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
-use fic::pass::materialize::materialize;
+use fic::pass::layout::layout;
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
 use fic::pass::typecheck::typecheck;
@@ -279,7 +279,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
-        materialize(&symtab).unwrap();
+        layout(&symtab).unwrap();
         typecheck(&symtab).unwrap();
     });
     println!(
@@ -294,7 +294,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
             let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
-            materialize(&symtab).unwrap();
+            layout(&symtab).unwrap();
             typecheck(&symtab).unwrap();
         });
     });
@@ -312,7 +312,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         typecheck(&symtab).unwrap();
         render_dot(&fiducia, &layout).unwrap();
     });
@@ -328,7 +328,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
             let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
-            let layout = materialize(&symtab).unwrap();
+            let layout = layout(&symtab).unwrap();
             typecheck(&symtab).unwrap();
             black_box(render_dot(black_box(&fiducia), black_box(&layout)).unwrap());
         });
@@ -337,7 +337,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
 
 /// Emit checkpoint: full front-end + UPPAAL XTA model rendering
 /// (equivalent to `--emit=xta` minus the final `fs::write` — #358).
-/// Materialize now runs universally (#233), so this checkpoint includes it
+/// Layout now runs universally (#233), so this checkpoint includes it
 /// even though UPPAAL itself doesn't read the resulting `VaddrLayout`.
 fn bench_checkpoint_emit_xta(c: &mut Criterion) {
     let foreign = load_foreign();
@@ -348,7 +348,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         let env = eval_consts(&symtab).unwrap();
-        materialize(&symtab).unwrap();
+        layout(&symtab).unwrap();
         typecheck(&symtab).unwrap();
         render_uppaal(&symtab, &env).unwrap();
     });
@@ -364,7 +364,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
             let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             let env = eval_consts(&symtab).unwrap();
-            materialize(&symtab).unwrap();
+            layout(&symtab).unwrap();
             typecheck(&symtab).unwrap();
             black_box(render_uppaal(black_box(&symtab), black_box(&env)).unwrap());
         });
@@ -406,7 +406,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         let env = eval_consts(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         typecheck(&symtab).unwrap();
         let mut sdf = lower(&config, &fiducia, &layout).unwrap();
         let gen_dir = dir.join("build/gen");
@@ -443,7 +443,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
             let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             let env = eval_consts(&symtab).unwrap();
-            let layout = materialize(&symtab).unwrap();
+            let layout = layout(&symtab).unwrap();
             typecheck(&symtab).unwrap();
             let mut sdf =
                 lower(black_box(&config), black_box(&fiducia), black_box(&layout)).unwrap();

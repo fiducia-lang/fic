@@ -3,7 +3,7 @@
 //!
 //! Runs after [`pass::symtab::build`](crate::pass::symtab::build) (the
 //! *declare* phase, which owns every duplicate-name diagnostic) and before
-//! materialize/typecheck. It reads the table and reports; it builds no
+//! layout/typecheck. It reads the table and reports; it builds no
 //! table of its own.
 //!
 //! # Checks performed

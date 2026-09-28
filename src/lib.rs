@@ -73,7 +73,7 @@
 //! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
 //! let symtab = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
 //! fic::pass::resolve::resolve(&symtab).unwrap();
-//! let layout = fic::pass::materialize::materialize(&symtab).unwrap();
+//! let layout = fic::pass::layout::layout(&symtab).unwrap();
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),
 //!   board: "qemu_virt_aarch64".to_string(),

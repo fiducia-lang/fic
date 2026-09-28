@@ -26,6 +26,7 @@ use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec, check_wf2};
 use fic::platform::require_supported;
 use fic::symtab::SymbolTable;
+use fic::ty::context::TypingContext;
 use fic::uppaal::emit as emit_uppaal;
 
 #[derive(ClapParser)]
@@ -269,6 +270,8 @@ struct Front<'s> {
     table: SymbolTable<'s>,
     /// Folded constants and struct sizes.
     consts: ConstEnv,
+    /// Every declared type, lowered: Σ, Γ, event signatures, Φ.
+    types: TypingContext<'s>,
     /// Resolved mapping vaddrs plus the declaration-order PD/channel listing.
     layout: VaddrLayout<'s>,
 }
@@ -299,8 +302,7 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
         );
     }
 
-    // Dropped until the judgement pass over bodies consumes it.
-    let _types = build_tyctx(&table, &consts)?;
+    let types = build_tyctx(&table, &consts)?;
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
 
     let layout = layout(&table)?;
@@ -309,6 +311,7 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
     Ok(Front {
         table,
         consts,
+        types,
         layout,
     })
 }
@@ -323,6 +326,7 @@ fn write_generated_c(
     dir: &Path,
     table: &SymbolTable<'_>,
     env: &ConstEnv,
+    types: &TypingContext<'_>,
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
     // Microkit ABI: every PD with a program must bind both `microkit.init`
@@ -332,7 +336,7 @@ fn write_generated_c(
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    let files = generate_c(table, env)?;
+    let files = generate_c(table, env, types)?;
     for f in &files {
         write(gen_dir.join(&f.name), &f.content)
             .with_context(|| format!("failed to write {}", gen_dir.join(&f.name).display()))?;
@@ -413,7 +417,13 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
-            write_generated_c(input, &front.table, &front.consts, cli.output.as_ref())?;
+            write_generated_c(
+                input,
+                &front.table,
+                &front.consts,
+                &front.types,
+                cli.output.as_ref(),
+            )?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
@@ -489,7 +499,8 @@ fn main() -> Result<()> {
             // the unit #includes the header and the paired sibling `.c`
             // (e.g. eth.h → eth.c) is compiled and linked alongside. The
             // project directory joins the include path either way.
-            let gen_dir = write_generated_c(input, &front.table, &front.consts, None)?;
+            let gen_dir =
+                write_generated_c(input, &front.table, &front.consts, &front.types, None)?;
             let mut compiled = HashSet::new();
             for pd in system.protection_domains.as_slice() {
                 let driver_sources = paired_driver_sources(&front.table, &pd.name, input);

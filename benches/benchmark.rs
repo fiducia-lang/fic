@@ -9,6 +9,7 @@ use fic::pass::const_eval::eval as eval_consts;
 use fic::pass::layout::layout;
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
+use fic::pass::tyctx::build as build_tyctx;
 use fic::pass::typecheck::typecheck;
 use fic::uppaal::render as render_uppaal;
 use microkit_tool::argparse::Args;
@@ -408,12 +409,13 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         let env = eval_consts(&symtab).unwrap();
+        let types = build_tyctx(&symtab, &env).unwrap();
         let layout = layout(&symtab).unwrap();
         typecheck(&symtab).unwrap();
         let mut sdf = lower(&config, &fiducia, &layout).unwrap();
         let gen_dir = dir.join("build/gen");
         fs::create_dir_all(&gen_dir).unwrap();
-        for f in generate_c(&symtab, &env).unwrap() {
+        for f in generate_c(&symtab, &env, &types).unwrap() {
             fs::write(gen_dir.join(&f.name), &f.content).unwrap();
         }
         let mut compiled = HashSet::new();
@@ -445,13 +447,14 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
             let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             let env = eval_consts(&symtab).unwrap();
+            let types = build_tyctx(&symtab, &env).unwrap();
             let layout = layout(&symtab).unwrap();
             typecheck(&symtab).unwrap();
             let mut sdf =
                 lower(black_box(&config), black_box(&fiducia), black_box(&layout)).unwrap();
             let gen_dir = dir.join("build/gen");
             fs::create_dir_all(&gen_dir).unwrap();
-            for f in generate_c(&symtab, &env).unwrap() {
+            for f in generate_c(&symtab, &env, &types).unwrap() {
                 fs::write(gen_dir.join(&f.name), &f.content).unwrap();
             }
             let mut compiled = HashSet::new();

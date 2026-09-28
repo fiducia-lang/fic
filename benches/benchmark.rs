@@ -1,5 +1,5 @@
 use criterion::{criterion_group, criterion_main, Criterion};
-use fic::ast::{Fiducia, PdProgram};
+use fic::ast::{Fiducia, ForeignModules, PdProgram};
 use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use fic::emit::c::generate as generate_c;
@@ -157,12 +157,8 @@ fn bench_checkpoint_parse(c: &mut Criterion) {
 fn bench_checkpoint_symtab(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        build_symtab(&fiducia).unwrap();
+        let fiducia = Fiducia { system, programs };
+        build_symtab(&fiducia, ForeignModules::none()).unwrap();
     });
     println!(
         "checkpoint symtab     peak heap: {peak} bytes ({:.1} KB)",
@@ -172,12 +168,8 @@ fn bench_checkpoint_symtab(c: &mut Criterion) {
     c.bench_function("checkpoint: symtab (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            let fiducia = Fiducia {
-                system,
-                programs,
-                foreign: Vec::new(),
-            };
-            build_symtab(black_box(&fiducia)).unwrap();
+            let fiducia = Fiducia { system, programs };
+            build_symtab(black_box(&fiducia), ForeignModules::none()).unwrap();
         });
     });
 }
@@ -186,12 +178,8 @@ fn bench_checkpoint_symtab(c: &mut Criterion) {
 fn bench_checkpoint_resolve(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let fiducia = Fiducia { system, programs };
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
     });
@@ -203,12 +191,8 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
     c.bench_function("checkpoint: resolve (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            let fiducia = Fiducia {
-                system,
-                programs,
-                foreign: Vec::new(),
-            };
-            let symtab = build_symtab(&fiducia).unwrap();
+            let fiducia = Fiducia { system, programs };
+            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
         });
@@ -220,12 +204,8 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let fiducia = Fiducia { system, programs };
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
         materialize(&symtab).unwrap();
@@ -239,12 +219,8 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
     c.bench_function("checkpoint: typecheck (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            let fiducia = Fiducia {
-                system,
-                programs,
-                foreign: Vec::new(),
-            };
-            let symtab = build_symtab(&fiducia).unwrap();
+            let fiducia = Fiducia { system, programs };
+            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
             materialize(&symtab).unwrap();
@@ -265,12 +241,8 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
 
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let fiducia = Fiducia { system, programs };
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
@@ -285,12 +257,8 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
     c.bench_function("checkpoint: emit_dot (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            let fiducia = Fiducia {
-                system,
-                programs,
-                foreign: Vec::new(),
-            };
-            let symtab = build_symtab(&fiducia).unwrap();
+            let fiducia = Fiducia { system, programs };
+            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
             let layout = materialize(&symtab).unwrap();
@@ -314,12 +282,8 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
 
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let fiducia = Fiducia { system, programs };
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let env = eval_consts(&symtab).unwrap();
         materialize(&symtab).unwrap();
@@ -334,12 +298,8 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
     c.bench_function("checkpoint: emit_xta (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            let fiducia = Fiducia {
-                system,
-                programs,
-                foreign: Vec::new(),
-            };
-            let symtab = build_symtab(&fiducia).unwrap();
+            let fiducia = Fiducia { system, programs };
+            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
             resolve(&symtab).unwrap();
             let env = eval_consts(&symtab).unwrap();
             materialize(&symtab).unwrap();
@@ -374,12 +334,8 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
     let config = Config::build_kernel_config(&args, &sdk).expect("failed to load Microkit config");
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let fiducia = Fiducia { system, programs };
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let env = eval_consts(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
@@ -415,12 +371,8 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
     c.bench_function("checkpoint: gen_img (datadiode)", |b| {
         b.iter(|| {
             let (system, programs) = parse_project();
-            let fiducia = Fiducia {
-                system,
-                programs,
-                foreign: Vec::new(),
-            };
-            let symtab = build_symtab(&fiducia).unwrap();
+            let fiducia = Fiducia { system, programs };
+            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
             resolve(&symtab).unwrap();
             let env = eval_consts(&symtab).unwrap();
             let layout = materialize(&symtab).unwrap();

@@ -308,7 +308,7 @@ mod tests {
     fn foreign_modules_are_indexed_by_path() {
         use crate::ast::ForeignLang;
         use crate::parser::parse_foreign;
-        use std::path::PathBuf;
+        use std::path::{Path, PathBuf};
 
         let mut fiducia = project(FIS, &[("client", r#"import "c/dbg.h" as dbg;"#)]);
         fiducia.programs[0].program.resolve_imports_as_written();
@@ -316,6 +316,7 @@ mod tests {
         foreign.insert(
             parse_foreign(
                 "void print(int v);",
+                Path::new("c/dbg.h"),
                 PathBuf::from("c/dbg.h"),
                 ForeignLang::C,
             )

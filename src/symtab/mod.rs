@@ -657,11 +657,18 @@ mod tests {
         program.resolve_imports_as_written();
         let util = parse_foreign(
             "void put8(uint8_t x);\nstatic void hidden(void);",
+            Path::new("c/util.h"),
             PathBuf::from("c/util.h"),
             ForeignLang::C,
         )
         .expect("libclang must be installed to run these tests");
-        let drv = parse_foreign("", PathBuf::from("driver.rs"), ForeignLang::Rust).unwrap();
+        let drv = parse_foreign(
+            "",
+            Path::new("driver.rs"),
+            PathBuf::from("driver.rs"),
+            ForeignLang::Rust,
+        )
+        .unwrap();
 
         let mut table = SymbolTable::new(fill_system(&system));
         let pd = table.system().pds.get("client");

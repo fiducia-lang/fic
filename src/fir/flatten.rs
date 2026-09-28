@@ -1,7 +1,7 @@
 //! `Process → Ccfg`: `Lean4CoreFi`'s `Proc.lower` and `Proc.toCcfg`
-//! (`CoreFi/Lowering.lean`) on fic's AST, one arm per equation.
+//! (`CoreFi/Flattening.lean`) on fic's AST, one arm per equation.
 //!
-//! `lower ρ ℓᵢ ℓₒ g` lowers `ρ` from location `ℓᵢ` under pending guard `g`
+//! `flatten ρ ℓᵢ ℓₒ g` (Lean's `lower`) flattens `ρ` from location `ℓᵢ` under pending guard `g`
 //! so that termination of `ρ` reaches `ℓₒ`. One edge per event; a guard
 //! pends until the next event edge, a `default` arm runs under the negated
 //! branch guards, a tail reference is a back-edge to the referenced
@@ -12,12 +12,12 @@
 //! invocation.
 //!
 //! Where Lean has `μX. P` and `X`, fic has named processes: the first
-//! reference to a helper lowers its body there (`μ`), a reference while it
-//! is being lowered is a back-edge (`X`), and a later reference lowers its
+//! reference to a helper flattens its body there (`μ`), a reference while it
+//! is being flattened is a back-edge (`X`), and a later reference flattens its
 //! own copy.
 //!
 //! Assumes the well-formedness `pass::welltyped` checks: a process being
-//! lowered is referenced only in tail position (`tailRec`), and no receive
+//! flattened is referenced only in tail position (`tailRec`), and no receive
 //! heads a branch directly under a `default` (`defaultRecvFree`).
 
 use std::collections::{BTreeMap, HashMap};
@@ -73,7 +73,7 @@ pub fn flatten_pd(pd_name: &str, program: &Program) -> Result<Orchestration> {
 
 /// The graph of one invocation of `entry` (`Proc.toCcfg`).
 fn to_ccfg(pd: &str, entry: &ProcessDecl, by_name: &HashMap<&str, &ProcessDecl>) -> Result<Ccfg> {
-    let mut lowering = Lowering {
+    let mut flattening = Flattening {
         pd,
         by_name,
         env: vec![(entry.name.as_str(), EXIT)],
@@ -81,20 +81,20 @@ fn to_ccfg(pd: &str, entry: &ProcessDecl, by_name: &HashMap<&str, &ProcessDecl>)
         names: BTreeMap::new(),
         next: 2,
     };
-    lowering.names.insert(HEAD, entry.name.clone());
-    lowering.names.insert(EXIT, "exit".to_string());
-    lowering.lower(&entry.body, HEAD, EXIT, None)?;
+    flattening.names.insert(HEAD, entry.name.clone());
+    flattening.names.insert(EXIT, "exit".to_string());
+    flattening.flatten(&entry.body, HEAD, EXIT, None)?;
     Ok(Ccfg {
         init: HEAD,
         exits: [EXIT].into_iter().collect(),
-        edges: lowering.edges,
-        names: lowering.names,
+        edges: flattening.edges,
+        names: flattening.names,
     })
 }
 
 /// The state of one `toCcfg`: Lean's `env` (process name → loop head, the
 /// entry process bound to the exit) and its fresh-location counter.
-struct Lowering<'p> {
+struct Flattening<'p> {
     pd: &'p str,
     by_name: &'p HashMap<&'p str, &'p ProcessDecl>,
     env: Vec<(&'p str, LocationId)>,
@@ -103,7 +103,7 @@ struct Lowering<'p> {
     next: usize,
 }
 
-impl<'p> Lowering<'p> {
+impl<'p> Flattening<'p> {
     fn fresh(&mut self, name: String) -> LocationId {
         let id = LocationId(self.next);
         self.next += 1;
@@ -126,7 +126,7 @@ impl<'p> Lowering<'p> {
         });
     }
 
-    /// The head of a process being lowered (Lean `env y`).
+    /// The head of a process being flattened (Lean `env y`).
     fn head(&self, name: &str) -> Option<LocationId> {
         self.env
             .iter()
@@ -135,13 +135,13 @@ impl<'p> Lowering<'p> {
             .map(|(_, l)| *l)
     }
 
-    /// The process whose body is being lowered, for diagnostics.
+    /// The process whose body is being flattened, for diagnostics.
     fn current(&self) -> &str {
         self.env.last().map_or("", |(n, _)| n)
     }
 
     /// `Proc.lower`, one arm per equation.
-    fn lower(
+    fn flatten(
         &mut self,
         term: &'p Process,
         from: LocationId,
@@ -157,7 +157,7 @@ impl<'p> Lowering<'p> {
             }
             Process::ProcessRef { name, .. } => match self.head(name) {
                 Some(head) => self.edge(from, pending, None, head),
-                None => self.lower_ref(name, from, to, pending)?,
+                None => self.flatten_ref(name, from, to, pending)?,
             },
             Process::Prefix(evt, rest) => match &**rest {
                 Process::Skip | Process::Decl(_) => self.edge(from, pending, Some(evt.clone()), to),
@@ -168,22 +168,22 @@ impl<'p> Lowering<'p> {
                 rest => {
                     let next = self.fresh(format!("L{}", self.next));
                     self.edge(from, pending, Some(evt.clone()), next);
-                    self.lower(rest, next, to, None)?;
+                    self.flatten(rest, next, to, None)?;
                 }
             },
             Process::Guard(guard, inner) => {
-                self.lower(inner, from, to, Some(pend_guard(pending, guard)))?;
+                self.flatten(inner, from, to, Some(pend_guard(pending, guard)))?;
             }
             Process::Choice { branches, default } => {
                 for branch in branches {
-                    self.lower(branch, from, to, pending.clone())?;
+                    self.flatten(branch, from, to, pending.clone())?;
                 }
                 if let Some(arm) = default {
                     let negated = default_guard(&branches_of(branches));
-                    self.lower(arm, from, to, Some(pend_guard(pending, &negated)))?;
+                    self.flatten(arm, from, to, Some(pend_guard(pending, &negated)))?;
                 }
             }
-            Process::Seq(parts) => self.lower_seq(parts, from, to, pending)?,
+            Process::Seq(parts) => self.flatten_seq(parts, from, to, pending)?,
         }
         Ok(())
     }
@@ -191,7 +191,7 @@ impl<'p> Lowering<'p> {
     /// `P ; Q` right-nested over fic's n-ary `Seq`, Lean's five cases:
     /// a skip-like operand joins, a bound reference as `Q` sends `P` to its
     /// head, otherwise `P` runs to a fresh location and `Q` from it.
-    fn lower_seq(
+    fn flatten_seq(
         &mut self,
         parts: &'p [Process],
         li: LocationId,
@@ -203,28 +203,28 @@ impl<'p> Lowering<'p> {
             return Ok(());
         };
         if rest.is_empty() {
-            return self.lower(first, li, lo, g);
+            return self.flatten(first, li, lo, g);
         }
         if is_skip(first) {
-            return self.lower_seq(rest, li, lo, g);
+            return self.flatten_seq(rest, li, lo, g);
         }
         if rest.iter().all(is_skip) {
-            return self.lower(first, li, lo, g);
+            return self.flatten(first, li, lo, g);
         }
         if let [Process::ProcessRef { name, .. }] = rest {
             if let Some(h) = self.head(name) {
-                return self.lower(first, li, h, g);
+                return self.flatten(first, li, h, g);
             }
         }
         let m = self.fresh(format!("L{}", self.next));
-        self.lower(first, li, m, g)?;
-        self.lower_seq(rest, m, lo, None)
+        self.flatten(first, li, m, g)?;
+        self.flatten_seq(rest, m, lo, None)
     }
 
     /// The first reference to a helper: Lean's `μX. P` at this point.
     /// Unguarded, its body starts at `li`; under a guard, a silent guarded
     /// edge to a fresh head first, so the guard is checked once.
-    fn lower_ref(
+    fn flatten_ref(
         &mut self,
         name: &'p str,
         li: LocationId,
@@ -252,7 +252,7 @@ impl<'p> Lowering<'p> {
             }
         };
         self.env.push((name, head));
-        let r = self.lower(&decl.body, head, lo, None);
+        let r = self.flatten(&decl.body, head, lo, None);
         self.env.pop();
         r
     }
@@ -370,7 +370,7 @@ mod tests {
     use crate::ast::{CommKind, IrqKind, PdProgram};
     use crate::parser::{parse_program, parse_system};
 
-    /// Lower the process `name` of an inline `.fi` as an entry point.
+    /// Flatten the process `name` of an inline `.fi` as an entry point.
     fn graph(src: &str, name: &str) -> Result<Ccfg> {
         let program = parse_program(src).expect("fi parses");
         let by_name: HashMap<&str, &ProcessDecl> = program
@@ -467,8 +467,8 @@ mod tests {
     }
 
     #[test]
-    fn tail_call_after_a_sequence_joins_the_head() {
-        // μX. a → (b → Skip ; X) lowers as μX. a → b → X
+    fn tail_reference_after_a_sequence_joins_the_head() {
+        // μX. a → (b → Skip ; X) flattens as μX. a → b → X
         let g = graph(
             "proc Notified() { Loop(); }\nproc Loop() { a -> b -> Skip; Loop(); }",
             "Notified",
@@ -515,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn entry_self_call_ends_the_invocation() {
+    fn entry_self_reference_ends_the_invocation() {
         let g = graph("proc Notified() { c?x -> Notified(); }", "Notified").unwrap();
         assert_eq!(shapes(&g), [e(0, "", "c?x", 1)]);
         let g = graph(
@@ -527,7 +527,7 @@ mod tests {
     }
 
     #[test]
-    fn guarded_first_call_checks_the_guard_once() {
+    fn guarded_first_reference_checks_the_guard_once() {
         // `[b] μX. P`: a guarded silent edge to a fresh head, the loop unguarded.
         let g = graph(
             "proc Notified() { [b] Loop(); }\nproc Loop() { a -> Loop(); }",
@@ -539,7 +539,7 @@ mod tests {
     }
 
     #[test]
-    fn a_helper_called_twice_is_lowered_twice() {
+    fn a_helper_referenced_twice_is_flattened_twice() {
         let g = graph(
             "proc Notified() { a -> Step(); b -> Step(); }\nproc Step() { s -> Skip; }",
             "Notified",

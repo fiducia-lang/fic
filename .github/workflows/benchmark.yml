@@ -382,6 +382,7 @@ jobs:
 
           rows = [
               ("parse",     "parse"),
+              ("imports",   "imports"),   # the libclang C-import reader (#351)
               ("symtab",    "symtab"),
               ("resolve",   "resolve"),
               ("typecheck", "typecheck"),

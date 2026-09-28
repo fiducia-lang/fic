@@ -2,9 +2,8 @@
 //!
 //! A small typed mirror of the UPPAAL flat-system-1.5 schema: enough to
 //! describe the philosophers translation and similar process-algebra
-//! lowerings, but no clocks, no committed/urgent locations, no broadcast
-//! channels (those land alongside future timed and richer-channel
-//! features).
+//! lowerings, but no clocks, no urgent locations, no broadcast channels
+//! (those land alongside future timed and richer-channel features).
 
 #![allow(dead_code)]
 
@@ -46,6 +45,9 @@ pub struct Location {
     pub id: String,
     /// Display name shown in the UPPAAL GUI.
     pub name: String,
+    /// Committed: no time passes here and the next transition of the
+    /// network leaves a committed location.
+    pub committed: bool,
 }
 
 /// A directed edge between two locations.

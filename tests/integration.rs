@@ -149,14 +149,29 @@ fn test_emit_ast_json() {
 /// without it.
 #[test]
 fn test_emit_img() {
+    build_image("datadiode", &[]);
+}
+
+/// Pingpong's bidirectional channel is a WF2 cycle by design (its queries are
+/// the deadlock authority), so the build bypasses WF2. Covers what the diode
+/// does not: scalar sends with a traced value, a bare-channel receive binder,
+/// the `.h` import form, and a `default` guard chain.
+#[test]
+fn test_emit_img_pingpong() {
+    build_image("pingpong", &["--allow-wf2-cycles"]);
+}
+
+/// Build `demo/<demo>` into an image with the cross toolchain, or skip loudly
+/// when `GCC`/`LD` are unset.
+fn build_image(demo: &str, extra_args: &[&str]) {
     if std::env::var("GCC").is_err() || std::env::var("LD").is_err() {
-        eprintln!("test_emit_img: SKIPPED — GCC/LD cross-compiler env vars not set");
+        eprintln!("test_emit_img ({demo}): SKIPPED — GCC/LD cross-compiler env vars not set");
         return;
     }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("demo/{demo}"));
     let bin = env!("CARGO_BIN_EXE_fic");
 
-    let img = std::env::temp_dir().join("fic_test_emit_img.img");
+    let img = std::env::temp_dir().join(format!("fic_test_emit_img_{demo}.img"));
     let output = Command::new(bin)
         .args([
             dir.to_str().unwrap(),
@@ -167,6 +182,7 @@ fn test_emit_img() {
             "--output",
             img.to_str().unwrap(),
         ])
+        .args(extra_args)
         .output()
         .expect("Failed to run fic");
 

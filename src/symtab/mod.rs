@@ -28,7 +28,7 @@
 //! `MemoryRegion a` next to `ProtectionDomain a` is legal — references are
 //! disambiguated by position in the grammar. The one rule across scopes is
 //! *no shadowing within a kind*: a program-local struct may not reuse a
-//! system struct's name (enforced by `pass::data` today).
+//! system struct's name (enforced by `pass::symtab` today).
 //!
 //! # Borrowed, storage hidden
 //!

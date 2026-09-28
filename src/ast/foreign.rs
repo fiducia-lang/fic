@@ -5,10 +5,10 @@
 //! as an AST node — the same role rustc's `ast::ForeignMod` /
 //! `ForeignItemKind::Fn` play, except that Rust makes the programmer write
 //! the `extern` block while fic derives it from the foreign file. One
-//! [`ForeignModule`] per distinct imported file lives on
-//! [`Fiducia::foreign`](crate::ast::Fiducia::foreign); the symbol table
-//! indexes its functions like every other declaration kind, and the type
-//! system later projects a [`ForeignFn`] to a function type.
+//! [`ForeignModule`] per distinct imported file lives in the
+//! [`ForeignModules`] store beside the AST; the symbol table indexes its
+//! functions like every other declaration kind, and the type system
+//! projects a [`ForeignFn`] to a function type (`Ty::from_foreign`).
 //!
 //! Signatures are kept in a **surface** form ([`ForeignType`]): the type as
 //! the foreign language spells it, reduced to what any C-ABI boundary can

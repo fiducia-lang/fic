@@ -191,7 +191,7 @@ pub fn check_wf(cx: &TypingContext<'_>, table: &SymbolTable<'_>) -> Result<(), D
                 }
             }
         }
-        if let Some(Ty::Array { .. } | Ty::AddrIn(_)) = cx.chan_ty(&ch.name) {
+        if let Some(Ty::Array { .. }) = cx.chan_ty(&ch.name) {
             errors.push(Diagnostic::at(
                 format!(
                     "channel '{}': payload must be a struct or fixed-width scalar (τ ∈ 𝒮 ∪ 𝒫), not an array",

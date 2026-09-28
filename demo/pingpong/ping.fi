@@ -13,7 +13,8 @@ proc Init() {
 }
 
 // Each time pong returns the ball: log and count, then serve again until
-// ROUNDS — after which the machine parks and pong stops being notified.
+// ROUNDS — after which ping stops serving, so pong is never notified again
+// and both handlers wait at their heads.
 @bind(microkit.notified)
 proc Notified() {
     ball?x -> say_ping -> tally -> Skip;

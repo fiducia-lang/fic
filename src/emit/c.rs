@@ -1,39 +1,41 @@
-//! Direct Fiducia AST → C backend (the interim walk sanctioned in #190).
-//!
-//! Generates one freestanding C translation unit per protection domain,
-//! driving Microkit's event loop: each PD becomes a run-to-completion
-//! state machine whose *locations* are the blocking points (channel
-//! receives and IRQ awaits) and whose code between locations executes
-//! atomically inside `notified()`.
-//!
-//! This is deliberately the symmetric twin of the AST → XTA walk in
-//! `uppaal/lower.rs` — same control-flow flattening, different printer.
-//! When the typed EFSM IR (#190) lands, both walks move behind it and
-//! become the migration trace-oracle (#104).
+//! The interim C backend: each protection domain's `fir::Orchestration`
+//! printed as one freestanding C translation unit driving Microkit's event
+//! loop — a threaded state machine over the Ccfg's locations. Interim and
+//! never trusted: the mainline compilation target is the LLVM backend; this
+//! one is the human-readable reference and the differential-testing oracle.
 //!
 //! ## Translation scheme
 //!
-//! | Fiducia construct | C |
+//! | Ccfg | C |
 //! |---|---|
-//! | `@bind(microkit.init)` process | body of `void init(void)`, then arms the event loop |
-//! | `@bind(microkit.notified)` process | location enum + `void notified(microkit_channel)` dispatch |
-//! | `c?x -> ρ` | location; on `notified(ch == c)`: bind, run ρ to the next location |
-//! | `c!e -> ρ` | `microkit_notify(c)` inline (async send never blocks) |
-//! | `irq?N -> ρ` | location; dispatch on the PD's `irq_ch` |
-//! | `irq!N -> ρ` | `microkit_irq_ack(irq_ch)` inline |
-//! | `evt -> ρ` | call to the generated `fic_evt_<name>()` function |
-//! | `[g] ρ₁ [] ... default ρd` | `if / else if / else` chain (WF3 disjointness) |
-//! | `[g] ρ` (bare) | `if (g) { ρ } else { fic_hang(); }` — a false guard blocks |
-//! | `Div` | `fic_hang()` — diagnostic print, then spin (Ω) |
-//! | `Skip` | fall through to the continuation |
-//! | computational `proc P` | `static void fic_proc_P(void)`; tail self-recursion → loop |
-//! | blocking `proc P` (tail-called) | `static void fic_run_P(void)` re-arming its head location |
+//! | the `init` graph | `init()`: runs it to its exit, then on into the `notified` head |
+//! | the `notified` graph | `fic_run(at)`: `for (;;) switch (at)`, one `case` per location |
+//! | an edge `(ℓ, g, e, ℓ')`, `e` non-blocking | `if (g) { action; at = ℓ'; continue; }` |
+//! | a blocking edge (`c?x`, `irq?N`) | ℓ is a *resume point*: `fic_run` parks (`fic_loc = ℓ; return;`), `notified(ch)` dispatches on `ch` and resumes at ℓ' |
+//! | an exit | `at = head; continue;` — the handler loop `μX.(notified; X)` |
+//! | `c!e` | `microkit_notify(c)` inline (an async send never blocks) |
+//! | `irq!N` | `microkit_irq_ack(irq_ch)` inline |
+//! | `evt` | call to the generated `fic_evt_<name>()` |
+//! | `hang` (`Div`) | `fic_hang()` — diagnostic print, then spin (Ω) |
+//! | no edge enabled | `fic_hang()` (Wf3 exhaustiveness rules it out) |
+//!
+//! Run to completion: at a location the non-blocking edges are tried in edge
+//! order (an unguarded one ends the chain); only then does the machine park.
+//! A guard is evaluated when its edge is tried, so a guard on a silent edge
+//! into a resume point runs at park time — Lean pends it onto the receive;
+//! the same for store-only guards. The `default` guard is printed as
+//! flattened, `!((g₁ && true) || …)`, so a guard that calls driver code may
+//! be evaluated more than once per step.
+//!
+//! Types come from the typing context: globals from Γ, receive binders from
+//! Σ(c), event carriers from the event signature; process-body declarations,
+//! which the Ccfg does not carry, from their surface type.
 //!
 //! ## Design restrictions (interim)
 //!
-//! - A process containing a receive (a *blocking* process) may only be
-//!   invoked in tail position — its continuation would otherwise need a
-//!   return stack across activations (deferred to the EFSM IR).
+//! - The `init` graph must not receive (Lean's `initRecvFree`). The
+//!   `notified` graph is receive-headed (`pass::welltyped::check_recv_headed`),
+//!   which keeps `fic_run` from spinning at the head.
 //! - Unbuffered `Chan` carries no payload at runtime (Microkit notify is
 //!   a bare signal); receive binders are bound to `0`. This matches the
 //!   XTA backend, which also drops payloads on rendezvous channels, so
@@ -42,12 +44,12 @@
 //! - Imported C files are textually `#include`d into the generated unit
 //!   (single translation unit): driver functions need no hand-written
 //!   prototypes and argument types are checked by the C compiler against
-//!   the real definitions. The prefixes `fic_`, `fic_evt_`, `fic_proc_`,
-//!   and `fic_run_` are reserved for generated code.
-//! - Emitted C stays in the `CompCert` subset (assignments, `switch`,
+//!   the real definitions. The prefixes `fic_` and `fic_evt_` are reserved
+//!   for generated code.
+//! - Emitted C stays in the `CompCert` subset (assignments, `switch`, loops,
 //!   calls, fixed-size types) to keep the verified-backend door open.
 //!
-//! ## Trace hook (#104)
+//! ## Trace hook
 //!
 //! Compiling with `-DFIC_TRACE` enables a ring log of
 //! `(kind, channel, value)` observable events — the shared alphabet for
@@ -61,17 +63,14 @@ use anyhow::{anyhow, bail, Result};
 
 use crate::ast::{
     BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit, PrimitiveType,
-    Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, StructDecl, System, Type,
-    UnaryOp, VarDecl,
+    Process, Program, ProtectionDomainDecl, Statement, StructDecl, System, Type, UnaryOp, VarDecl,
 };
 use crate::eval::fold::ConstValue;
+use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::pass::const_eval::ConstEnv;
-use crate::platform::microkit::EntryPoints;
-use crate::symtab::{Namespace, ProgramScope, SymbolTable};
-
-/// Continuation marking the termination of a handler process: the
-/// machine parks and subsequent events are dropped.
-const DONE: &str = "fic_loc = FIC_LOC_DONE;\n";
+use crate::symtab::{ProgramScope, SymbolTable};
+use crate::ty::context::TypingContext;
+use crate::ty::Ty;
 
 /// One generated output file.
 #[derive(Debug)]
@@ -87,23 +86,23 @@ pub struct CFile {
 /// translation unit per protection domain, plus the system types header
 /// (`<project>_types.h`, named after the `.fis` file's stem) when the
 /// system declares a data layer and `<pd>_types.h` for each PD whose
-/// program declares local structs (#239).
+/// program declares local structs.
 ///
 /// Kernel entry points are selected by `@bind` (see
 /// [`crate::platform::microkit`]): the process bound to `microkit.init`
 /// becomes `init()`, and the one bound to `microkit.notified` becomes the
-/// `notified()` event loop. The process *name* is not special. Both are
-/// mandatory for the Microkit C target; the requirement is enforced by
-/// [`crate::platform::microkit::require_entry_points`] in the emit path
-/// (not here, so unit tests may call [`generate`] on partial fixtures).
+/// `notified()` event loop. The process *name* is not special.
 ///
 /// # Errors
 ///
-/// Returns an error on constructs outside the interim subset (see the
-/// module docs): non-tail calls to blocking processes, mixed
-/// blocking/computational choices, receives in the boot process, or Rust
-/// imports.
-pub fn generate(table: &SymbolTable<'_>, env: &ConstEnv) -> Result<Vec<CFile>> {
+/// A PD that does not bind both entry points, an `init` process that
+/// receives, a receive binder bound at two types, a Rust or Pancake import,
+/// or a variable whose type does not lower.
+pub fn generate(
+    table: &SymbolTable<'_>,
+    env: &ConstEnv,
+    types: &TypingContext<'_>,
+) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
     let system = table.system().ast();
 
@@ -137,7 +136,7 @@ pub fn generate(table: &SymbolTable<'_>, env: &ConstEnv) -> Result<Vec<CFile>> {
             }
         }
         let content = match program {
-            Some(p) => pd_unit(pd, p, system, data_header.as_deref())?,
+            Some(p) => pd_unit(pd, p, system, data_header.as_deref(), env, types)?,
             None => stub_unit(&pd.name, data_header.as_deref()),
         };
         files.push(CFile {
@@ -180,7 +179,7 @@ fn header_guard(stem: &str) -> String {
 }
 
 // ============================================================================
-// <project>_types.h — the data layer (#69)
+// <project>_types.h — the data layer
 // ============================================================================
 
 /// Render the shared data-layer header: struct declarations and folded
@@ -221,9 +220,8 @@ fn render_struct(out: &mut String, s: &StructDecl, size: Option<&u64>) {
         let _ = writeln!(out, "    {};", c_decl(&f.ty, &f.name));
     }
     out.push_str("};\n");
-    // The compiler computed the packed size (pass/data.rs); if the C
-    // ABI pads differently the layouts diverge silently, so fail the
-    // C build instead (#122 tracks explicit layout control).
+    // The compiler computed the packed size; if the C ABI pads differently
+    // the layouts diverge silently, so fail the C build instead.
     if let Some(size) = size {
         let _ = writeln!(
             out,
@@ -233,8 +231,8 @@ fn render_struct(out: &mut String, s: &StructDecl, size: Option<&u64>) {
     }
 }
 
-/// Render one PD's program-local types header (#239): structs declared at
-/// the top level of the PD's `.fi`, included by the PD's generated unit and
+/// Render one PD's program-local types header: structs declared at the top
+/// level of the PD's `.fi`, included by the PD's generated unit and
 /// importable by that PD's hand-written driver code. Includes the system
 /// types header (`data_header`) when the system declares a data layer, since
 /// local struct fields may reference system structs.
@@ -284,84 +282,64 @@ fn stub_unit(pd_name: &str, data_header: Option<&str>) -> String {
     )
 }
 
-/// Translation context for one protection domain.
-struct PdCtx<'a> {
-    pd_name: &'a str,
-    /// Declared processes by name.
-    procs: &'a Namespace<'a, ProcessDecl>,
-    /// Names of processes that contain a receive or IRQ await,
-    /// transitively through process references.
-    blocking: HashSet<String>,
-    /// Name of the process bound to `microkit.init` (the `init()` body).
-    init_name: &'a str,
-    /// Channel name → declared payload type (`via buf<T>`). Receives and
-    /// sends on these channels are typed `T` rather than scalar (#201).
-    payloads: HashMap<&'a str, &'a Type>,
+/// Which entry-point graph a location belongs to; the tag keeps the two
+/// graphs' numbering (both head `0`, exit `1`) apart in one enum.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Graph {
+    Init,
+    Notified,
 }
 
-/// The state machine accumulated while walking blocking processes.
-#[derive(Default)]
-struct Machine {
-    /// Locations in creation order. Rendered as `enum fic_loc_t` members
-    /// and `switch` cases in `notified()`.
-    locations: Vec<Location>,
-    /// Bodies of `fic_run_<name>` functions, one per walked blocking
-    /// process, in creation order.
-    run_fns: Vec<(String, String)>,
-    /// Blocking processes already walked (or being walked) — guards the
-    /// recursion in `ensure_run`.
-    walked: HashSet<String>,
-}
-
-/// One blocking point: where `notified()` resumes the machine.
-struct Location {
-    /// Enum member name, e.g. `FIC_LOC_Notified_0`.
-    name: String,
-    /// Dispatch arms tried in declaration order.
-    arms: Vec<Arm>,
-}
-
-/// One dispatch arm of a location.
-struct Arm {
-    trigger: Trigger,
-    /// Optional guard, rendered C expression. Conjoined with the
-    /// channel test.
-    guard: Option<String>,
-    /// Receive binder variable (`c?x`), if any.
-    binder: Option<String>,
-    /// IRQ number for trace logging (`irq?N`).
-    irq: Option<u32>,
-    /// Straight-line C running this activation (indent level 0).
-    body: String,
-}
-
-enum Trigger {
-    /// Channel receive: compare `ch` against the patched channel id.
-    Chan(String),
-    /// IRQ await: compare `ch` against the PD's `irq_ch`.
-    Irq,
-}
-
-impl Trigger {
-    fn test(&self) -> String {
-        match self {
-            Trigger::Chan(c) => format!("ch == (microkit_channel){c}"),
-            Trigger::Irq => "ch == (microkit_channel)irq_ch".to_string(),
-        }
+/// The enum member of a location.
+fn member(graph: Graph, l: LocationId) -> String {
+    match graph {
+        Graph::Init => format!("FIC_LOC_INIT_{}", l.0),
+        Graph::Notified => format!("FIC_LOC_{}", l.0),
     }
 }
 
-/// Generate the full C translation unit for one PD.
-/// Map channel name → declared payload type, for channels that carry a
-/// typed payload (`via buf<T>`). Receive binders on these channels are
-/// typed `T` instead of the default `uint64_t` (#201, resolves #154).
-fn channel_payloads(system: &System) -> HashMap<&str, &Type> {
-    system
-        .channels
+/// Both graphs, in enum order.
+fn graphs(orchestration: &Orchestration) -> [(Graph, &Ccfg); 2] {
+    [
+        (Graph::Init, &orchestration.init),
+        (Graph::Notified, &orchestration.notified),
+    ]
+}
+
+/// Does this event block the run-to-completion step? A receive or IRQ
+/// await parks the machine; everything else renders inline.
+fn event_blocks(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::CMEvent {
+            kind: CommKind::Recv { .. },
+            ..
+        } | Event::IEVENT {
+            kind: IrqKind::Await,
+            ..
+        }
+    )
+}
+
+fn blocks(edge: &Edge) -> bool {
+    edge.evt.as_ref().is_some_and(event_blocks)
+}
+
+fn out_edges(ccfg: &Ccfg, l: LocationId) -> impl Iterator<Item = &Edge> {
+    ccfg.edges.iter().filter(move |e| e.src == l)
+}
+
+/// The receive binders of a graph as `(channel, var)`, in edge order.
+fn binders(ccfg: &Ccfg) -> Vec<(&str, &str)> {
+    ccfg.edges
         .iter()
-        .filter_map(|c| {
-            let payload = c.buffer.as_ref()?.payload.as_ref()?;
-            Some((c.name.as_str(), payload))
+        .filter_map(|e| match &e.evt {
+            Some(Event::CMEvent {
+                channel,
+                kind: CommKind::Recv { var },
+                ..
+            }) => Some((channel.as_str(), var.as_str())),
+            _ => None,
         })
         .collect()
 }
@@ -371,46 +349,19 @@ fn pd_unit<'s>(
     program: &ProgramScope<'s>,
     system: &'s System,
     data_header: Option<&str>,
+    env: &ConstEnv,
+    types: &TypingContext<'_>,
 ) -> Result<String> {
     let p = program.ast();
-
-    // Entry points come from `@bind` (name-agnostic): `microkit.init` is the
-    // boot body, `microkit.notified` is the event loop. Both are mandatory —
-    // `resolve` errors if either is unbound, so codegen consumes a complete
-    // record and never has to reason about a missing entry point.
-    let EntryPoints {
-        init: init_proc,
-        notified: entry,
-    } = EntryPoints::resolve(&pd.name, p)?;
-    let ctx = PdCtx {
-        pd_name: &pd.name,
-        procs: &program.processes,
-        blocking: classify_blocking(&p.processes),
-        init_name: &init_proc.name,
-        payloads: channel_payloads(system),
-    };
-
-    // ── Walk the processes into machine + computational functions ──────
-    let mut machine = Machine::default();
-    if ctx.blocking.contains(&entry.name) {
-        ensure_run(&ctx, &mut machine, &entry.name)?;
+    let orchestration = flatten_pd(&pd.name, p)?;
+    if orchestration.init.edges.iter().any(blocks) {
+        bail!(
+            "{}: the `microkit.init` process must not contain channel receives \
+             or IRQ awaits (Microkit init runs before any event delivery)",
+            pd.name
+        );
     }
 
-    let mut comp_fns = String::new();
-    for decl in &p.processes {
-        // The init body is emitted inline in `init()`, not as a comp fn.
-        if ctx.init_name == decl.name || ctx.blocking.contains(&decl.name) {
-            continue;
-        }
-        comp_fns.push_str(&comp_fn(&ctx, &mut machine, decl)?);
-        comp_fns.push('\n');
-    }
-
-    // All walks happen before rendering: init may reference processes,
-    // and the location enum must be complete.
-    let init_code = init_entry(&ctx, &mut machine, init_proc, entry)?;
-
-    // ── Assemble the unit ───────────────────────────────────────────────
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -427,9 +378,9 @@ fn pd_unit<'s>(
     out.push('\n');
 
     out.push_str(&loader_symbols(pd, p, system));
-    out.push_str(&machine_state(&machine, p, &ctx.payloads));
+    out.push_str(&machine_state(&pd.name, p, &orchestration, env, types)?);
     out.push_str(&runtime(&pd.name));
-    out.push_str(&prototypes(&p.events, &p.processes, &ctx, &machine));
+    out.push_str(&prototypes(&pd.name, &p.events, types)?);
 
     if !p.imports.is_empty() {
         out.push_str("/* ── Imported driver ── */\n");
@@ -442,11 +393,11 @@ fn pd_unit<'s>(
                     let _ = writeln!(out, "#include \"{}\"", path.display());
                 }
                 Import::CFile { path, .. } => {
-                    // Legacy inlined form: textually include the driver
-                    // source into this translation unit. Angle form:
-                    // resolved against -I (the project directory), never
-                    // against the generated-sources directory — an import
-                    // may share the PD's name.
+                    // Inlined form: textually include the driver source into
+                    // this translation unit. Angle form: resolved against -I
+                    // (the project directory), never against the
+                    // generated-sources directory — an import may share the
+                    // PD's name.
                     let _ = writeln!(out, "#include <{}>", path.display());
                 }
                 Import::RustFile { path, .. } => {
@@ -471,29 +422,17 @@ fn pd_unit<'s>(
     if !p.events.is_empty() {
         out.push_str("/* ── Computation events ── */\n");
         for ev in &p.events {
-            out.push_str(&evt_fn(ev));
+            out.push_str(&evt_fn(&pd.name, ev, types)?);
             out.push('\n');
         }
     }
 
-    if !comp_fns.is_empty() {
-        out.push_str("/* ── Computational processes ── */\n");
-        out.push_str(&comp_fns);
-    }
-
-    if !machine.run_fns.is_empty() {
-        out.push_str("/* ── Blocking processes: re-arm their head location ── */\n");
-        for (name, body) in &machine.run_fns {
-            let _ = writeln!(out, "static void fic_run_{name}(void) {{");
-            out.push_str(&indent(body, 1));
-            out.push_str("}\n\n");
-        }
-    }
+    out.push_str(&run_fn(&orchestration, types));
 
     out.push_str("/* ── Microkit entry points ── */\n");
-    out.push_str(&init_code);
+    out.push_str(&init_entry(&pd.name, &orchestration));
     out.push('\n');
-    out.push_str(&notified_entry(&machine, &ctx.payloads));
+    out.push_str(&notified_entry(&orchestration.notified, types));
 
     Ok(out)
 }
@@ -507,8 +446,8 @@ fn loader_symbols(pd: &ProtectionDomainDecl, program: &Program, system: &System)
     for ch in &system.channels {
         if ch.sender == pd.name || ch.receiver == pd.name {
             let _ = writeln!(out, "uint64_t {}; /* channel id */", ch.name);
-            // The buffer region is implicitly mapped into both endpoints
-            // (#239); its symbols are named after the region.
+            // The buffer region is implicitly mapped into both endpoints;
+            // its symbols are named after the region.
             if let Some(buffer) = &ch.buffer {
                 let _ = writeln!(
                     out,
@@ -532,58 +471,74 @@ fn loader_symbols(pd: &ProtectionDomainDecl, program: &Program, system: &System)
     out
 }
 
-/// The location enum, current-location variable, and all static state:
-/// top-level variables, hoisted process-body declarations, and receive
-/// binders.
-fn machine_state(machine: &Machine, p: &Program, payloads: &HashMap<&str, &Type>) -> String {
-    let mut out = String::from("/* ── Machine state ── */\n");
-
-    out.push_str("enum fic_loc_t { FIC_LOC_DONE");
-    for loc in &machine.locations {
-        let _ = write!(out, ", {}", loc.name);
+/// The location enum, the resume point, and all static state: globals (Γ),
+/// hoisted process-body declarations, and receive binders (Σ(c)).
+fn machine_state(
+    pd: &str,
+    p: &Program,
+    orchestration: &Orchestration,
+    env: &ConstEnv,
+    types: &TypingContext<'_>,
+) -> Result<String> {
+    let mut out = String::from("/* ── Machine state ── */\nenum fic_loc_t {\n");
+    for (graph, ccfg) in graphs(orchestration) {
+        for (l, name) in &ccfg.names {
+            let _ = writeln!(out, "    {}, /* {name} */", member(graph, *l));
+        }
     }
-    out.push_str(" };\nstatic enum fic_loc_t fic_loc;\n");
+    out.push_str("};\nstatic enum fic_loc_t fic_loc; /* the resume point */\n");
 
-    // Variables: top-level declarations, then process-body declarations
-    // (hoisted — they survive across activations), then receive binders.
+    // Variables: globals in declaration order, then process-body
+    // declarations (hoisted — they survive across activations), then
+    // receive binders.
     let mut seen: HashSet<&str> = HashSet::new();
     for v in &p.vars {
         if seen.insert(&v.var_name) {
-            let _ = writeln!(out, "static {};", c_decl(&v.type_name, &v.var_name));
+            let ty = types
+                .var_ty(pd, &v.var_name)
+                .ok_or_else(|| anyhow!("{pd}: variable `{}` has no type", v.var_name))?;
+            let _ = writeln!(out, "static {};", c_decl_ty(ty, &v.var_name));
         }
     }
     for decl in &p.processes {
         for v in collect_decls(&decl.body) {
             if seen.insert(&v.var_name) {
-                let _ = writeln!(out, "static {};", c_decl(&v.type_name, &v.var_name));
+                let ty = Ty::from_surface(&v.type_name, &env.const_values)
+                    .map_err(|e| anyhow!("{pd}: variable `{}`: {e}", v.var_name))?;
+                let _ = writeln!(out, "static {};", c_decl_ty(&ty, &v.var_name));
             }
         }
     }
-    for decl in &p.processes {
-        for (chan, binder) in collect_binders(&decl.body) {
-            if seen.insert(binder) {
-                match payloads.get(chan) {
-                    // Typed channel (`via buf<T>`): bind the binder to `T`.
-                    Some(ty) => {
-                        let _ = writeln!(
-                            out,
-                            "static {}; /* receive binder on {chan} */",
-                            c_decl(ty, binder)
-                        );
-                    }
-                    None => {
-                        let _ = writeln!(out, "static uint64_t {binder}; /* receive binder */");
-                    }
+    let mut bound: HashMap<&str, (&str, &Ty)> = HashMap::new();
+    for (chan, var) in binders(&orchestration.notified) {
+        let ty = types
+            .chan_ty(chan)
+            .ok_or_else(|| anyhow!("{pd}: channel `{chan}` has no type"))?;
+        match bound.get(var) {
+            Some((on, prev)) if *prev != ty => bail!(
+                "{pd}: receive binder `{var}` is bound on `{on}` as `{}` but on `{chan}` as `{}`",
+                c_ty(prev),
+                c_ty(ty)
+            ),
+            Some(_) => {}
+            None => {
+                bound.insert(var, (chan, ty));
+                if seen.insert(var) {
+                    let _ = writeln!(
+                        out,
+                        "static {}; /* receive binder on {chan} */",
+                        c_decl_ty(ty, var)
+                    );
                 }
             }
         }
     }
     out.push('\n');
-    out
+    Ok(out)
 }
 
-/// The tiny generated runtime: trace ring (#104), unexpected-event
-/// drop counter, and the divergence sink.
+/// The tiny generated runtime: trace ring, unexpected-event drop counter,
+/// and the divergence sink.
 fn runtime(pd_name: &str) -> String {
     format!(
         r#"/* ── fic runtime ── */
@@ -630,36 +585,25 @@ static void fic_hang(void) {{
     )
 }
 
-/// Forward declarations for every generated function, so definition
-/// order never matters (mutual process references, dispatch arms).
-fn prototypes(
-    events: &[EvtDecl],
-    processes: &[ProcessDecl],
-    ctx: &PdCtx,
-    machine: &Machine,
-) -> String {
-    let mut out = String::new();
+/// Forward declarations for the generated functions, so definition order
+/// never matters.
+fn prototypes(pd: &str, events: &[EvtDecl], types: &TypingContext<'_>) -> Result<String> {
+    let mut out = String::from("/* ── Forward declarations ── */\n");
     for ev in events {
-        let _ = writeln!(out, "static void fic_evt_{}({});", ev.name, params(ev));
+        let _ = writeln!(
+            out,
+            "static void fic_evt_{}({});",
+            ev.name,
+            params(pd, ev, types)?
+        );
     }
-    for decl in processes {
-        if ctx.init_name != decl.name && !ctx.blocking.contains(&decl.name) {
-            let _ = writeln!(out, "static void fic_proc_{}(void);", decl.name);
-        }
-    }
-    for (name, _) in &machine.run_fns {
-        let _ = writeln!(out, "static void fic_run_{name}(void);");
-    }
-    if out.is_empty() {
-        out
-    } else {
-        format!("/* ── Forward declarations ── */\n{out}\n")
-    }
+    out.push_str("static void fic_run(enum fic_loc_t at);\n\n");
+    Ok(out)
 }
 
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
-fn evt_fn(ev: &EvtDecl) -> String {
+fn evt_fn(pd: &str, ev: &EvtDecl, types: &TypingContext<'_>) -> Result<String> {
     let mut body = String::new();
     for stmt in &ev.body {
         let line = match stmt {
@@ -681,91 +625,29 @@ fn evt_fn(ev: &EvtDecl) -> String {
     if body.is_empty() {
         body.push_str("/* no statements */\n");
     }
-    format!(
+    Ok(format!(
         "static void fic_evt_{}({}) {{\n{}}}\n",
         ev.name,
-        params(ev),
+        params(pd, ev, types)?,
         indent(&body, 1)
-    )
+    ))
 }
 
-/// Render an event's carrier list as a C parameter list.
-fn params(ev: &EvtDecl) -> String {
+/// Render an event's carrier list as a C parameter list: names from the
+/// declaration, types from the event's signature.
+fn params(pd: &str, ev: &EvtDecl, types: &TypingContext<'_>) -> Result<String> {
     if ev.carriers.is_empty() {
-        return "void".to_string();
+        return Ok("void".to_string());
     }
-    ev.carriers
+    let sig = types
+        .event_sig(pd, &ev.name)
+        .ok_or_else(|| anyhow!("{pd}: event `{}` has no signature", ev.name))?;
+    Ok(sig
         .iter()
-        .map(|(ty, name)| c_decl(ty, name))
+        .zip(&ev.carriers)
+        .map(|(ty, (_, name))| c_decl_ty(ty, name))
         .collect::<Vec<_>>()
-        .join(", ")
-}
-
-// ============================================================================
-// Process classification and entry selection
-// ============================================================================
-
-/// Compute the set of *blocking* processes: those containing a channel
-/// receive or IRQ await, directly or through process references.
-fn classify_blocking(processes: &[ProcessDecl]) -> HashSet<String> {
-    // Iterate to a fixed point — the reference graph is tiny.
-    let mut blocking: HashSet<String> = processes
-        .iter()
-        .filter(|d| directly_blocks(&d.body))
-        .map(|d| d.name.clone())
-        .collect();
-    loop {
-        let before = blocking.len();
-        for d in processes {
-            if !blocking.contains(&d.name) && refs(&d.body).iter().any(|r| blocking.contains(*r)) {
-                blocking.insert(d.name.clone());
-            }
-        }
-        if blocking.len() == before {
-            return blocking;
-        }
-    }
-}
-
-/// Does this process expression itself contain a receive or IRQ await?
-fn directly_blocks(p: &Process) -> bool {
-    match p {
-        Process::Prefix(event, rest) => event_blocks(event) || directly_blocks(rest),
-        Process::Seq(parts) => parts.iter().any(directly_blocks),
-        Process::Choice { branches, default } => {
-            branches.iter().any(directly_blocks) || default.as_deref().is_some_and(directly_blocks)
-        }
-        Process::Guard(_, inner) => directly_blocks(inner),
-        Process::Skip | Process::Div | Process::ProcessRef { .. } | Process::Decl(_) => false,
-    }
-}
-
-/// All process names referenced from `p`.
-fn refs(p: &Process) -> Vec<&str> {
-    let mut out = Vec::new();
-    refs_inner(p, &mut out);
-    out
-}
-
-fn refs_inner<'a>(p: &'a Process, out: &mut Vec<&'a str>) {
-    match p {
-        Process::ProcessRef { name, .. } => out.push(name),
-        Process::Prefix(_, rest) | Process::Guard(_, rest) => refs_inner(rest, out),
-        Process::Seq(parts) => {
-            for q in parts {
-                refs_inner(q, out);
-            }
-        }
-        Process::Choice { branches, default } => {
-            for b in branches {
-                refs_inner(b, out);
-            }
-            if let Some(d) = default {
-                refs_inner(d, out);
-            }
-        }
-        Process::Skip | Process::Div | Process::Decl(_) => {}
-    }
+        .join(", "))
 }
 
 /// Collect all `Process::Decl` nodes (hoisted to static state).
@@ -796,194 +678,120 @@ fn collect_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
     }
 }
 
-/// Collect all receive binders as `(channel, var)` pairs (`c?x` → `("c", "x")`).
-fn collect_binders(p: &Process) -> Vec<(&str, &str)> {
-    let mut out = Vec::new();
-    collect_binders_inner(p, &mut out);
+// ============================================================================
+// The machine
+// ============================================================================
+
+/// `fic_run`: one `case` per location of both graphs; runs from `at` until
+/// the machine parks at a resume point, hangs, or — never — falls out.
+fn run_fn(orchestration: &Orchestration, types: &TypingContext<'_>) -> String {
+    let head = member(Graph::Notified, orchestration.notified.init);
+    let mut out = String::from(
+        "/* ── The machine: run from `at` until it parks at a resume point ── */\n\
+         static void fic_run(enum fic_loc_t at) {\n    for (;;) {\n        switch (at) {\n",
+    );
+    for (graph, ccfg) in graphs(orchestration) {
+        for l in ccfg.names.keys() {
+            out.push_str(&run_case(graph, ccfg, *l, &head, types));
+        }
+    }
+    out.push_str("        }\n    }\n}\n\n");
     out
 }
 
-fn collect_binders_inner<'a>(p: &'a Process, out: &mut Vec<(&'a str, &'a str)>) {
-    match p {
-        Process::Prefix(event, rest) => {
-            if let Event::CMEvent {
-                channel,
-                kind: CommKind::Recv { var },
-                ..
-            } = event
-            {
-                out.push((channel, var));
-            }
-            collect_binders_inner(rest, out);
-        }
-        Process::Guard(_, rest) => collect_binders_inner(rest, out),
-        Process::Seq(parts) => {
-            for q in parts {
-                collect_binders_inner(q, out);
-            }
-        }
-        Process::Choice { branches, default } => {
-            for b in branches {
-                collect_binders_inner(b, out);
-            }
-            if let Some(d) = default {
-                collect_binders_inner(d, out);
-            }
-        }
-        Process::Skip | Process::Div | Process::ProcessRef { .. } | Process::Decl(_) => {}
+/// The `case` of one location: its non-blocking out-edges in edge order,
+/// then park (a blocking out-edge exists), hang (no edge enabled), or —
+/// for an exit — the handler loop back to the head.
+fn run_case(
+    graph: Graph,
+    ccfg: &Ccfg,
+    l: LocationId,
+    head: &str,
+    types: &TypingContext<'_>,
+) -> String {
+    let mut out = format!(
+        "        case {}: /* {} */\n",
+        member(graph, l),
+        ccfg.names[&l]
+    );
+    if ccfg.exits.contains(&l) {
+        let _ = writeln!(out, "            at = {head}; continue;");
+        return out;
     }
-}
 
-// ============================================================================
-// The walk
-// ============================================================================
-
-/// Walk a blocking process into its `fic_run_<name>` body (creating its
-/// locations), memoized so each process is walked exactly once.
-fn ensure_run(ctx: &PdCtx, machine: &mut Machine, name: &str) -> Result<()> {
-    if machine.walked.contains(name) {
-        return Ok(());
-    }
-    machine.walked.insert(name.to_string());
-    let decl = ctx
-        .procs
-        .get(name)
-        .ok_or_else(|| anyhow!("{}: unknown process `{name}`", ctx.pd_name))?;
-    let body = walk(ctx, machine, name, &decl.body, DONE)?;
-    machine.run_fns.push((name.to_string(), body));
-    Ok(())
-}
-
-/// Walk one process expression into straight-line C. `k` is the
-/// continuation code to run when the expression terminates (`Skip`).
-/// Receives close the current activation: they allocate a location,
-/// stash the continuation walk as a dispatch arm, and arm the location.
-fn walk(ctx: &PdCtx, machine: &mut Machine, cur: &str, p: &Process, k: &str) -> Result<String> {
-    match p {
-        // Declarations are hoisted to static state — no control flow.
-        Process::Skip | Process::Decl(_) => Ok(k.to_string()),
-        Process::Div => Ok("fic_hang();\n".to_string()),
-        Process::Seq(parts) => {
-            let mut code = k.to_string();
-            for part in parts.iter().rev() {
-                code = walk(ctx, machine, cur, part, &code)?;
-            }
-            Ok(code)
+    let mut body = String::new();
+    let mut reachable = true;
+    let mut has_blocking = false;
+    let mut ran = false;
+    for edge in out_edges(ccfg, l) {
+        if blocks(edge) {
+            has_blocking = true;
+            continue;
         }
-        Process::Prefix(event, rest) => {
-            if let Some(action) = prefix_action(event, &ctx.payloads) {
-                let rest_code = walk(ctx, machine, cur, rest, k)?;
-                return Ok(format!("{action}{rest_code}"));
-            }
-            // Blocking event: close this activation into a location.
-            let body = walk(ctx, machine, cur, rest, k)?;
-            let arm = match event {
-                Event::CMEvent {
-                    channel,
-                    kind: CommKind::Recv { var },
-                    ..
-                } => Arm {
-                    trigger: Trigger::Chan(channel.clone()),
-                    guard: None,
-                    binder: Some(var.clone()),
-                    irq: None,
-                    body,
-                },
-                Event::IEVENT { irq, .. } => Arm {
-                    trigger: Trigger::Irq,
-                    guard: None,
-                    binder: None,
-                    irq: Some(*irq),
-                    body,
-                },
-                _ => unreachable!("prefix_action covers all non-blocking events"),
-            };
-            Ok(add_location(machine, cur, arm))
+        if !reachable {
+            continue;
         }
-        Process::Guard(expr, inner) => {
-            let inner_code = walk(ctx, machine, cur, inner, k)?;
-            Ok(format!(
-                "if ({}) {{\n{}}} else {{\n    fic_hang(); /* blocked guard */\n}}\n",
-                c_expr(expr),
-                indent(&inner_code, 1)
-            ))
-        }
-        Process::Choice { branches, default } => {
-            walk_choice(ctx, machine, cur, branches, default.as_deref(), k)
-        }
-        Process::ProcessRef { name, .. } => {
-            if ctx.init_name == name.as_str() {
-                bail!(
-                    "{}: the `microkit.init` entry point `{name}` cannot be invoked as a process",
-                    ctx.pd_name
-                );
+        ran = true;
+        let step = match &edge.evt {
+            Some(Event::CPEvent { name, .. }) if name == HANG => {
+                "fic_hang();\nreturn;\n".to_string()
             }
-            if ctx.blocking.contains(name.as_str()) {
-                if !k.is_empty() && k != DONE {
-                    bail!(
-                        "{}: process `{name}` contains a receive and may only be \
-                         invoked in tail position (its continuation would need a \
-                         return stack — deferred to the EFSM IR, #190)",
-                        ctx.pd_name
-                    );
-                }
-                ensure_run(ctx, machine, name)?;
-                Ok(format!("fic_run_{name}();\n"))
-            } else if ctx.procs.contains(name) {
-                Ok(format!("fic_proc_{name}();\n{k}"))
-            } else {
-                bail!("{}: unknown process `{name}`", ctx.pd_name)
-            }
+            evt => format!(
+                "{}at = {}; continue;\n",
+                evt.as_ref().map(|e| action(e, types)).unwrap_or_default(),
+                member(graph, edge.target)
+            ),
+        };
+        if let Some(g) = &edge.guard {
+            let _ = write!(body, "if ({}) {{\n{}}}\n", c_expr(g), indent(&step, 1));
+        } else {
+            body.push_str(&step);
+            reachable = false;
         }
     }
-}
-
-/// Does this event block the run-to-completion step? A receive or IRQ
-/// await needs its own location; everything else renders inline.
-fn event_blocks(event: &Event) -> bool {
-    matches!(
-        event,
-        Event::CMEvent {
-            kind: CommKind::Recv { .. },
-            ..
-        } | Event::IEVENT {
-            kind: IrqKind::Await,
-            ..
+    if reachable {
+        if has_blocking {
+            if ran {
+                body.push_str("/* mixed location: park after the computation */\n");
+            }
+            let _ = writeln!(body, "fic_loc = {}; return;", member(graph, l));
+        } else {
+            body.push_str("fic_hang(); /* no edge enabled */\nreturn;\n");
         }
-    )
+    }
+    out.push_str(&indent(&body, 3));
+    out
 }
 
-/// Render the inline C for a non-blocking event prefix, or `None` when
-/// the event blocks (receive / IRQ await) and needs a location.
-fn prefix_action(event: &Event, payloads: &HashMap<&str, &Type>) -> Option<String> {
+/// The inline C for a non-blocking event.
+fn action(event: &Event, types: &TypingContext<'_>) -> String {
     match event {
         Event::CMEvent {
             channel,
             kind: CommKind::Send { expr },
             ..
         } => {
-            // A typed channel carries a struct payload; it can't be traced
-            // as a scalar, and the ring copy is a #201 follow-up. Trace the
-            // event with 0 and just signal. Scalar channels keep the value.
-            let val = if payloads.contains_key(channel.as_str()) {
-                "0".to_string()
-            } else {
+            // A scalar channel traces the sent value; a struct payload
+            // cannot be traced as a scalar (the ring copy is a follow-up).
+            let val = if is_scalar(types.chan_ty(channel)) {
                 format!("(uint64_t)({})", c_expr(expr))
+            } else {
+                "0".to_string()
             };
-            Some(format!(
+            format!(
                 "fic_trace(FIC_EV_SEND, {channel}, {val});\n\
                  microkit_notify((microkit_channel){channel});\n"
-            ))
+            )
         }
         Event::IEVENT {
             irq,
             kind: IrqKind::Ack,
-        } => Some(format!(
+        } => format!(
             "fic_trace(FIC_EV_IRQ_ACK, irq_ch, {irq});\n\
              microkit_irq_ack((microkit_channel)irq_ch);\n"
-        )),
+        ),
         Event::CPEvent { name, carriers, .. } => {
-            Some(format!("fic_evt_{name}({});\n", carriers.join(", ")))
+            format!("fic_evt_{name}({});\n", carriers.join(", "))
         }
         Event::CMEvent {
             kind: CommKind::Recv { .. },
@@ -992,299 +800,81 @@ fn prefix_action(event: &Event, payloads: &HashMap<&str, &Type>) -> Option<Strin
         | Event::IEVENT {
             kind: IrqKind::Await,
             ..
-        } => None,
+        } => unreachable!("a blocking event is dispatched, not run"),
     }
 }
 
-/// Lower a choice. Two shapes are supported:
-///
-/// - **Blocking choice** — every branch is headed by a receive or IRQ
-///   await (possibly under a guard): one location, one dispatch arm per
-///   branch.
-/// - **Computational choice** — every branch is headed by a guard and
-///   contains no receive at its head: an `if / else if / else` chain;
-///   the `default` arm (or `fic_hang()` if absent) is the synthesized
-///   `!(g1 || ... || gn)` case, mirroring `uppaal/lower.rs`.
-fn walk_choice(
-    ctx: &PdCtx,
-    machine: &mut Machine,
-    cur: &str,
-    branches: &[Process],
-    default: Option<&Process>,
-    k: &str,
-) -> Result<String> {
-    let heads: Vec<(Option<&Expr>, &Process)> = branches.iter().map(strip_guard).collect();
-    let recv_headed = |p: &Process| matches!(p, Process::Prefix(event, _) if event_blocks(event));
-    let recv_count = heads.iter().filter(|(_, h)| recv_headed(h)).count();
+/// Σ(c) is a scalar (a bare notification, or a scalar payload).
+fn is_scalar(ty: Option<&Ty>) -> bool {
+    matches!(ty, Some(Ty::Prim(_) | Ty::AddrIn(_)))
+}
 
-    if recv_count == heads.len() {
-        // Blocking choice: one location, one arm per branch.
-        if default.is_some() {
-            // A default on an event-headed choice has no run-to-completion
-            // reading (there is no moment when "no event" is decided).
-            bail!(
-                "{}: `default` on a choice of receives is not supported by the C backend",
-                ctx.pd_name
-            );
+/// Render `void init(void)`: run the `init` graph; its exit continues into
+/// the `notified` head, where the machine parks for the first message.
+fn init_entry(pd: &str, orchestration: &Orchestration) -> String {
+    format!(
+        "void init(void) {{\n    microkit_dbg_puts(\"{pd}: init\\n\");\n    fic_run({});\n}}\n",
+        member(Graph::Init, orchestration.init.init)
+    )
+}
+
+/// Render `void notified(microkit_channel ch)`: dispatch on the resume
+/// point, try each blocking edge in order, fall through to the drop policy.
+fn notified_entry(ccfg: &Ccfg, types: &TypingContext<'_>) -> String {
+    let mut out = String::from("void notified(microkit_channel ch) {\n    switch (fic_loc) {\n");
+    for (l, name) in &ccfg.names {
+        let arms: Vec<&Edge> = out_edges(ccfg, *l).filter(|e| blocks(e)).collect();
+        if arms.is_empty() {
+            continue;
         }
-        let mut arms = Vec::new();
-        for (guard, head) in heads {
-            let Process::Prefix(event, rest) = head else {
-                unreachable!("recv_headed checked the shape");
-            };
-            let body = walk(ctx, machine, cur, rest, k)?;
-            let arm = match event {
+        let _ = writeln!(
+            out,
+            "    case {}: /* {name} */",
+            member(Graph::Notified, *l)
+        );
+        for edge in arms {
+            let (test, bind) = match edge.evt.as_ref().expect("a blocking edge has an event") {
                 Event::CMEvent {
                     channel,
                     kind: CommKind::Recv { var },
                     ..
-                } => Arm {
-                    trigger: Trigger::Chan(channel.clone()),
-                    guard: guard.map(c_expr),
-                    binder: Some(var.clone()),
-                    irq: None,
-                    body,
-                },
-                Event::IEVENT { irq, .. } => Arm {
-                    trigger: Trigger::Irq,
-                    guard: guard.map(c_expr),
-                    binder: None,
-                    irq: Some(*irq),
-                    body,
-                },
-                _ => unreachable!("recv_headed checked the shape"),
+                } => {
+                    let bind = if is_scalar(types.chan_ty(channel)) {
+                        format!(
+                            "{var} = 0; /* unbuffered channel: no payload */\n\
+                             fic_trace(FIC_EV_RECV, {channel}, {var});\n"
+                        )
+                    } else {
+                        // The binder is a struct living in the shared region;
+                        // the ring copy is a follow-up. Trace the event only.
+                        format!(
+                            "/* payload transport pending: {var} aliases the shared {channel} payload */\n\
+                             fic_trace(FIC_EV_RECV, {channel}, 0);\n"
+                        )
+                    };
+                    (format!("ch == (microkit_channel){channel}"), bind)
+                }
+                Event::IEVENT { irq, .. } => (
+                    "ch == (microkit_channel)irq_ch".to_string(),
+                    format!("fic_trace(FIC_EV_IRQ_AWAIT, irq_ch, {irq});\n"),
+                ),
+                _ => unreachable!("blocks() selected a receive or an await"),
             };
-            arms.push(arm);
-        }
-        let name = format!("FIC_LOC_{cur}_{}", machine.locations.len());
-        machine.locations.push(Location {
-            name: name.clone(),
-            arms,
-        });
-        Ok(format!("fic_loc = {name};\n"))
-    } else if recv_count == 0 {
-        // Computational choice: WF3 guarantees disjoint guards.
-        let mut out = String::new();
-        for (i, (guard, inner)) in heads.iter().enumerate() {
-            let Some(g) = guard else {
-                bail!(
-                    "{}: every branch of a computational choice must carry a \
-                     guard (WF3 disjointness)",
-                    ctx.pd_name
-                );
-            };
-            let body = walk(ctx, machine, cur, inner, k)?;
-            let kw = if i == 0 { "if" } else { "} else if" };
-            let _ = writeln!(out, "{kw} ({}) {{", c_expr(g));
-            out.push_str(&indent(&body, 1));
-        }
-        out.push_str("} else {\n");
-        let default_code = match default {
-            Some(d) => walk(ctx, machine, cur, d, k)?,
-            None => "fic_hang(); /* no branch enabled, no default */\n".to_string(),
-        };
-        out.push_str(&indent(&default_code, 1));
-        out.push_str("}\n");
-        Ok(out)
-    } else {
-        bail!(
-            "{}: a choice mixing receives with guarded computation is not \
-             supported by the C backend (split the process)",
-            ctx.pd_name
-        )
-    }
-}
-
-/// Split a branch into its head guard (if any) and the guarded process.
-fn strip_guard(p: &Process) -> (Option<&Expr>, &Process) {
-    match p {
-        Process::Guard(e, inner) => (Some(e), inner),
-        other => (None, other),
-    }
-}
-
-/// Allocate a fresh single-arm location and return the code that arms it.
-fn add_location(machine: &mut Machine, cur: &str, arm: Arm) -> String {
-    let name = format!("FIC_LOC_{cur}_{}", machine.locations.len());
-    machine.locations.push(Location {
-        name: name.clone(),
-        arms: vec![arm],
-    });
-    format!("fic_loc = {name};\n")
-}
-
-// ============================================================================
-// Computational processes and entry points
-// ============================================================================
-
-/// Render a computational process as a C function. Tail self-references
-/// become `continue` inside a `for (;;)` loop; references to other
-/// computational processes are plain calls.
-fn comp_fn(ctx: &PdCtx, machine: &mut Machine, decl: &ProcessDecl) -> Result<String> {
-    let mut looped = false;
-    let body = walk_comp(ctx, machine, decl, &decl.body, "return;\n", &mut looped)?;
-    let inner = if looped {
-        format!("for (;;) {{\n{}}}\n", indent(&body, 1))
-    } else {
-        body
-    };
-    Ok(format!(
-        "static void fic_proc_{}(void) {{\n{}}}\n",
-        decl.name,
-        indent(&inner, 1)
-    ))
-}
-
-/// `walk` specialised for computational bodies: a tail reference to the
-/// process itself becomes a loop back-edge instead of a C call.
-fn walk_comp(
-    ctx: &PdCtx,
-    machine: &mut Machine,
-    decl: &ProcessDecl,
-    p: &Process,
-    k: &str,
-    looped: &mut bool,
-) -> Result<String> {
-    match p {
-        Process::Seq(parts) => {
-            let mut code = k.to_string();
-            for part in parts.iter().rev() {
-                code = walk_comp(ctx, machine, decl, part, &code, looped)?;
-            }
-            Ok(code)
-        }
-        Process::Prefix(event, rest) => {
-            // The process is computational, so the event cannot block;
-            // recurse through walk_comp so a tail self-reference in the
-            // continuation still becomes a back-edge.
-            let action = prefix_action(event, &ctx.payloads)
-                .ok_or_else(|| anyhow!("{}: receive in a computational process", ctx.pd_name))?;
-            let rest_code = walk_comp(ctx, machine, decl, rest, k, looped)?;
-            Ok(format!("{action}{rest_code}"))
-        }
-        Process::Guard(expr, inner) => {
-            let inner_code = walk_comp(ctx, machine, decl, inner, k, looped)?;
-            Ok(format!(
-                "if ({}) {{\n{}}} else {{\n    fic_hang(); /* blocked guard */\n}}\n",
-                c_expr(expr),
-                indent(&inner_code, 1)
-            ))
-        }
-        Process::Choice { branches, default } => {
-            let heads: Vec<(Option<&Expr>, &Process)> = branches.iter().map(strip_guard).collect();
-            let mut out = String::new();
-            for (i, (guard, inner)) in heads.iter().enumerate() {
-                let Some(g) = guard else {
-                    bail!(
-                        "{}: every branch of a computational choice must carry a \
-                         guard (WF3 disjointness)",
-                        ctx.pd_name
-                    );
-                };
-                let body = walk_comp(ctx, machine, decl, inner, k, looped)?;
-                let kw = if i == 0 { "if" } else { "} else if" };
-                let _ = writeln!(out, "{kw} ({}) {{", c_expr(g));
-                out.push_str(&indent(&body, 1));
-            }
-            out.push_str("} else {\n");
-            let default_code = match default {
-                Some(d) => walk_comp(ctx, machine, decl, d, k, looped)?,
-                None => "fic_hang(); /* no branch enabled, no default */\n".to_string(),
-            };
-            out.push_str(&indent(&default_code, 1));
-            out.push_str("}\n");
-            Ok(out)
-        }
-        Process::ProcessRef { name, .. } if name == &decl.name => {
-            // The back-edge replaces the continuation, so it is only
-            // sound where the continuation is the function epilogue.
-            if !k.is_empty() && k != "return;\n" {
-                bail!(
-                    "{}: process `{name}` recurses on itself in non-tail \
-                     position (inlining is deferred to the EFSM IR, #190)",
-                    ctx.pd_name
-                );
-            }
-            *looped = true;
-            Ok("continue;\n".to_string())
-        }
-        _ => walk(ctx, machine, &decl.name, p, k),
-    }
-}
-
-/// Render `void init(void)`: the `microkit.init`-bound process body
-/// (straight-line, no receives), then arm the entry process's machine.
-fn init_entry(
-    ctx: &PdCtx,
-    machine: &mut Machine,
-    init_proc: &ProcessDecl,
-    entry: &ProcessDecl,
-) -> Result<String> {
-    let mut body = format!("microkit_dbg_puts(\"{}: init\\n\");\n", ctx.pd_name);
-    if ctx.blocking.contains(&init_proc.name) {
-        bail!(
-            "{}: the `microkit.init` process `{}` must not contain channel receives \
-             or IRQ awaits (Microkit init runs before any event delivery)",
-            ctx.pd_name,
-            init_proc.name
-        );
-    }
-    body.push_str(&walk(ctx, machine, &init_proc.name, &init_proc.body, "")?);
-    if ctx.blocking.contains(&entry.name) {
-        let _ = writeln!(body, "fic_run_{}();", entry.name);
-    } else {
-        // A handler with no blocking point runs once to completion.
-        let _ = writeln!(body, "fic_proc_{}();", entry.name);
-    }
-    Ok(format!("void init(void) {{\n{}}}\n", indent(&body, 1)))
-}
-
-/// Render `void notified(microkit_channel ch)`: dispatch on the current
-/// location, try each arm in order, fall through to the drop policy.
-fn notified_entry(machine: &Machine, payloads: &HashMap<&str, &Type>) -> String {
-    let mut out = String::from("void notified(microkit_channel ch) {\n    switch (fic_loc) {\n");
-    for loc in &machine.locations {
-        let _ = writeln!(out, "    case {}:", loc.name);
-        for arm in &loc.arms {
-            let test = match &arm.guard {
-                Some(g) => format!("{} && ({g})", arm.trigger.test()),
-                None => arm.trigger.test(),
+            let test = match &edge.guard {
+                Some(g) => format!("{test} && ({})", c_expr(g)),
+                None => test,
             };
             let _ = writeln!(out, "        if ({test}) {{");
-            match (&arm.trigger, &arm.binder) {
-                (Trigger::Chan(c), Some(var)) => {
-                    if payloads.contains_key(c.as_str()) {
-                        // Typed channel: the binder is a struct living in the
-                        // shared region. No scalar `= 0`; transport (the ring
-                        // copy) is a #201 follow-up. Trace logs the event only.
-                        let _ = writeln!(
-                            out,
-                            "            /* payload transport pending (#201): {var} aliases the shared {c} payload */\n            fic_trace(FIC_EV_RECV, {c}, 0);"
-                        );
-                    } else {
-                        let _ = writeln!(
-                            out,
-                            "            {var} = 0; /* unbuffered channel: no payload (#190) */\n            fic_trace(FIC_EV_RECV, {c}, {var});"
-                        );
-                    }
-                }
-                (Trigger::Chan(c), None) => {
-                    let _ = writeln!(out, "            fic_trace(FIC_EV_RECV, {c}, 0);");
-                }
-                (Trigger::Irq, _) => {
-                    let irq = arm.irq.unwrap_or(0);
-                    let _ = writeln!(
-                        out,
-                        "            fic_trace(FIC_EV_IRQ_AWAIT, irq_ch, {irq});"
-                    );
-                }
-            }
-            out.push_str(&indent(&arm.body, 3));
-            out.push_str("            return;\n        }\n");
+            out.push_str(&indent(&bind, 3));
+            let _ = writeln!(
+                out,
+                "            fic_run({}); return;\n        }}",
+                member(Graph::Notified, edge.target)
+            );
         }
         out.push_str("        break;\n");
     }
-    out.push_str("    case FIC_LOC_DONE:\n        break;\n    }\n    fic_drop(ch);\n}\n");
+    out.push_str("    default:\n        break;\n    }\n    fic_drop(ch);\n}\n");
     out
 }
 
@@ -1292,22 +882,46 @@ fn notified_entry(machine: &Machine, payloads: &HashMap<&str, &Type>) -> String 
 // Expression, statement, and type printers
 // ============================================================================
 
-/// Map a Fiducia type to its C spelling.
+/// The C spelling of a fic scalar.
+fn c_prim(p: PrimitiveType) -> &'static str {
+    match p {
+        PrimitiveType::Int | PrimitiveType::Int64 => "int64_t",
+        PrimitiveType::Int8 => "int8_t",
+        PrimitiveType::Int16 => "int16_t",
+        PrimitiveType::Int32 => "int32_t",
+        PrimitiveType::UInt | PrimitiveType::UInt64 => "uint64_t",
+        PrimitiveType::UInt8 | PrimitiveType::Byte => "uint8_t",
+        PrimitiveType::UInt16 => "uint16_t",
+        PrimitiveType::UInt32 => "uint32_t",
+        PrimitiveType::Bool => "bool",
+        PrimitiveType::Address => "uintptr_t",
+    }
+}
+
+/// The C spelling of a semantic type.
+fn c_ty(t: &Ty) -> String {
+    match t {
+        Ty::Prim(p) => c_prim(*p).to_string(),
+        Ty::AddrIn(_) => "uintptr_t".to_string(),
+        Ty::Struct(name) => format!("struct {name}"),
+        Ty::Array { elem, len } => format!("{}[{len}]", c_ty(elem)),
+    }
+}
+
+/// A C declarator `<type> <name>` for a semantic type, the array length on
+/// the declarator.
+fn c_decl_ty(t: &Ty, name: &str) -> String {
+    match t {
+        Ty::Array { elem, len } => format!("{}[{len}]", c_decl_ty(elem, name)),
+        _ => format!("{} {name}", c_ty(t)),
+    }
+}
+
+/// Map a surface type to its C spelling (headers and `sizeof`, where a
+/// named array length keeps its `#define`d name).
 fn c_type(t: &Type) -> String {
     match t {
-        Type::Primitive(p) => match p {
-            PrimitiveType::Int | PrimitiveType::Int64 => "int64_t",
-            PrimitiveType::Int8 => "int8_t",
-            PrimitiveType::Int16 => "int16_t",
-            PrimitiveType::Int32 => "int32_t",
-            PrimitiveType::UInt | PrimitiveType::UInt64 => "uint64_t",
-            PrimitiveType::UInt8 | PrimitiveType::Byte => "uint8_t",
-            PrimitiveType::UInt16 => "uint16_t",
-            PrimitiveType::UInt32 => "uint32_t",
-            PrimitiveType::Bool => "bool",
-            PrimitiveType::Address => "uintptr_t",
-        }
-        .to_string(),
+        Type::Primitive(p) => c_prim(*p).to_string(),
         Type::Struct(name) => format!("struct {name}"),
         // Valid inside `sizeof(...)`; declarations use `c_decl` so the
         // dimension lands on the declarator.
@@ -1315,9 +929,8 @@ fn c_type(t: &Type) -> String {
     }
 }
 
-/// Render a C declarator `<type> <name>`, placing any fixed-size array
-/// dimension after the name: `byte buf[N]` → `uint8_t buf[N]`. A `Named`
-/// length emits the constant name, which the system types header `#define`s.
+/// Render a C declarator `<type> <name>` for a surface type, placing any
+/// fixed-size array dimension after the name: `byte buf[N]` → `uint8_t buf[N]`.
 fn c_decl(ty: &Type, name: &str) -> String {
     match ty {
         Type::Array { elem, size } => format!("{}[{size}]", c_decl(elem, name)),
@@ -1402,9 +1015,10 @@ mod tests {
     use crate::parser::{parse_program, parse_system};
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build;
+    use crate::pass::tyctx::build as build_tyctx;
 
-    /// Build a Fiducia + ConstEnv from inline sources.
-    fn project(fis: &str, programs: &[(&str, &str)]) -> (Fiducia, ConstEnv) {
+    /// A Fiducia project from inline sources.
+    fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
         let system = parse_system(fis).expect("fis parses");
         let programs = programs
             .iter()
@@ -1413,10 +1027,15 @@ mod tests {
                 program: parse_program(src).expect("fi parses"),
             })
             .collect();
-        let fiducia = Fiducia { system, programs };
-        let table = build(&fiducia, ForeignModules::none()).expect("symbol table");
+        Fiducia { system, programs }
+    }
+
+    /// Symbol table, constants, typing context, then the C files.
+    fn emit(fiducia: &Fiducia) -> Result<Vec<CFile>> {
+        let table = build(fiducia, ForeignModules::none()).expect("symbol table");
         let env = eval(&table).expect("constant evaluation");
-        (fiducia, env)
+        let types = build_tyctx(&table, &env).expect("typing context");
+        generate(&table, &env, &types)
     }
 
     fn unit<'a>(files: &'a [CFile], name: &str) -> &'a str {
@@ -1427,6 +1046,27 @@ mod tests {
             .content
     }
 
+    /// The text of one `case` in `fic_run`.
+    fn run_case_of<'a>(c: &'a str, member: &str) -> &'a str {
+        let run = c
+            .split("static void fic_run(enum fic_loc_t at) {")
+            .nth(1)
+            .unwrap();
+        let start = run
+            .find(&format!("case {member}:"))
+            .unwrap_or_else(|| panic!("no case for {member}"));
+        let rest = &run[start..];
+        let end = rest[5..].find("case ").map_or(rest.len(), |i| i + 5);
+        &rest[..end]
+    }
+
+    /// The text of `notified()`.
+    fn notified_of(c: &str) -> &str {
+        c.split("void notified(microkit_channel ch) {")
+            .nth(1)
+            .unwrap()
+    }
+
     const FORWARDER_FIS: &str = "ProtectionDomain a(10);\n\
                                  ProtectionDomain b(20);\n\
                                  ProtectionDomain dd(30);\n\
@@ -1435,7 +1075,7 @@ mod tests {
 
     #[test]
     fn forwarder_machine() {
-        let (fiducia, env) = project(
+        let files = emit(&project(
             FORWARDER_FIS,
             &[(
                 "dd",
@@ -1444,32 +1084,59 @@ mod tests {
                  @bind(microkit.notified)\n\
                  proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
             )],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let c = unit(&files, "dd.c");
 
-        // One location for the receive; dispatch + re-arm.
-        assert!(c.contains("enum fic_loc_t { FIC_LOC_DONE, FIC_LOC_Notified_0 };"));
-        assert!(c.contains("case FIC_LOC_Notified_0:"));
-        assert!(c.contains("if (ch == (microkit_channel)o2d)"));
-        assert!(c.contains("microkit_notify((microkit_channel)d2i);"));
-        assert!(c.contains("fic_run_Notified();"));
-        assert!(c.contains("static uint64_t pkt; /* receive binder */"));
-        // init arms the machine.
+        // Every location of both graphs is an enum member, named.
+        assert!(c.contains("FIC_LOC_INIT_0, /* Init */"));
+        assert!(c.contains("FIC_LOC_0, /* Notified */"));
+        assert!(c.contains("FIC_LOC_2, /* L2 */"));
+        assert!(!c.contains("FIC_LOC_DONE"));
+        // The head parks; the receive is dispatched and resumes after it.
+        assert!(run_case_of(c, "FIC_LOC_0").contains("fic_loc = FIC_LOC_0; return;"));
+        let dispatch = notified_of(c);
+        assert!(dispatch.contains("if (ch == (microkit_channel)o2d)"));
+        assert!(dispatch.contains("fic_run(FIC_LOC_2); return;"));
+        // The send runs inline, then the exit.
+        let l2 = run_case_of(c, "FIC_LOC_2");
+        assert!(l2.contains("microkit_notify((microkit_channel)d2i);"));
+        assert!(l2.contains("at = FIC_LOC_1; continue;"));
+        // Σ(o2d) is a byte for a bare notification.
+        assert!(c.contains("static uint8_t pkt; /* receive binder on o2d */"));
+        // init runs its graph.
         assert!(c.contains("void init(void)"));
-        assert!(c.contains("fic_run_Notified();\n"));
+        assert!(c.contains("fic_run(FIC_LOC_INIT_0);"));
         // Channel ids are loader-patched globals.
         assert!(c.contains("uint64_t o2d; /* channel id */"));
         assert!(c.contains("uint64_t d2i; /* channel id */"));
     }
 
     #[test]
+    fn exit_rearms_the_head() {
+        let files = emit(&project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(run_case_of(c, "FIC_LOC_INIT_1").contains("at = FIC_LOC_0; continue;"));
+        assert!(run_case_of(c, "FIC_LOC_1").contains("at = FIC_LOC_0; continue;"));
+    }
+
+    #[test]
     fn typed_channel_payload_types_binder() {
         // A channel declaring `via buf<Slot>` types the receive binder as
-        // `struct Slot` (resolves #154) — a nested communication type, the
-        // datadiode's message/slot pair. Transport is a #201 follow-up, so
-        // the binder is neither zero-assigned (a struct can't take `= 0`)
-        // nor traced/cast as a scalar — both fall back to a 0 trace.
+        // `struct Slot` — a nested communication type, the datadiode's
+        // message/slot pair. Transport is a follow-up, so the binder is
+        // neither zero-assigned (a struct can't take `= 0`) nor traced/cast
+        // as a scalar — both fall back to a 0 trace.
         let fis = "struct Message { length: uint16; offset: uint32; }\n\
                    struct Slot { flags: uint16; msg: Message; }\n\
                    ProtectionDomain a(10);\n\
@@ -1477,7 +1144,7 @@ mod tests {
                    ProtectionDomain dd(30);\n\
                    Chan o2d = a <-> dd via ring_a<Slot>;\n\
                    Chan d2i = dd <-> b via ring_b<Slot>;";
-        let (fiducia, env) = project(
+        let files = emit(&project(
             fis,
             &[(
                 "dd",
@@ -1486,19 +1153,44 @@ mod tests {
                  @bind(microkit.notified)\n\
                  proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
             )],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let c = unit(&files, "dd.c");
 
-        // Binder typed from the channel payload, not the scalar default.
         assert!(c.contains("static struct Slot pkt; /* receive binder on o2d */"));
-        assert!(!c.contains("static uint64_t pkt"));
-        // No scalar `= 0` on a struct binder; transport is deferred.
+        assert!(!c.contains("static uint8_t pkt"));
         assert!(!c.contains("pkt = 0;"));
-        assert!(c.contains("payload transport pending (#201)"));
-        // Send on a typed channel traces 0 rather than casting the struct.
+        assert!(c.contains("payload transport pending"));
         assert!(c.contains("fic_trace(FIC_EV_SEND, d2i, 0);"));
         assert!(!c.contains("(uint64_t)(pkt)"));
+    }
+
+    #[test]
+    fn binder_reused_at_another_type_is_rejected() {
+        let fis = "struct Slot { flags: uint16; }\n\
+                   ProtectionDomain a(10);\n\
+                   ProtectionDomain b(20);\n\
+                   ProtectionDomain dd(30);\n\
+                   Chan o2d = a <-> dd via ring_a<Slot>;\n\
+                   Chan d2i = dd <-> b;";
+        let err = emit(&project(
+            fis,
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?m -> Skip [] d2i?m -> Skip; Notified(); }",
+            )],
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains(
+                "receive binder `m` is bound on `o2d` as `struct Slot` but on `d2i` as `uint8_t`"
+            ),
+            "got: {err}"
+        );
     }
 
     #[test]
@@ -1507,14 +1199,21 @@ mod tests {
                    ProtectionDomain a(10);\n\
                    ProtectionDomain dd(30);\n\
                    ProtectionDomain other(40);\n\
-                   Chan o2d = a --> dd via ring<Slot>;\n\
-                   Chan x = dd --> other;";
-        let prog = "@bind(microkit.init)\n\
+                   Chan o2d = a <-> dd via ring<Slot>;\n\
+                   Chan x = dd <-> other;";
+        let on_o2d = "@bind(microkit.init)\n\
+                      proc Init() { Skip; }\n\
+                      @bind(microkit.notified)\n\
+                      proc Notified() { o2d?p -> Notified(); }";
+        let on_x = "@bind(microkit.init)\n\
                     proc Init() { Skip; }\n\
                     @bind(microkit.notified)\n\
-                    proc Notified() { Skip; }";
-        let (fiducia, env) = project(fis, &[("a", prog), ("dd", prog), ("other", prog)]);
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+                    proc Notified() { x?y -> Notified(); }";
+        let files = emit(&project(
+            fis,
+            &[("a", on_o2d), ("dd", on_o2d), ("other", on_x)],
+        ))
+        .unwrap();
 
         for endpoint in ["a.c", "dd.c"] {
             let c = unit(&files, endpoint);
@@ -1531,8 +1230,7 @@ mod tests {
 
     #[test]
     fn pd_without_program_gets_stub() {
-        let (fiducia, env) = project(FORWARDER_FIS, &[]);
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        let files = emit(&project(FORWARDER_FIS, &[])).unwrap();
         let c = unit(&files, "a.c");
         assert!(c.contains("no .fi program"));
         assert!(c.contains("void notified(microkit_channel ch)"));
@@ -1540,7 +1238,7 @@ mod tests {
 
     #[test]
     fn computational_choice_with_default() {
-        let (fiducia, env) = project(
+        let files = emit(&project(
             FORWARDER_FIS,
             &[(
                 "dd",
@@ -1561,26 +1259,47 @@ mod tests {
                   default Skip;\n\
                  }",
             )],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let c = unit(&files, "dd.c");
 
-        assert!(c.contains("static void fic_proc_Handle(void)"));
-        assert!(c.contains("if (rx) {"));
-        assert!(c.contains("} else if (!(rx)) {"));
-        assert!(c.contains("fic_hang();"));
-        assert!(c.contains("fic_evt_probe();"));
+        // The helper is inlined at the location its reference reaches.
+        assert!(c.contains("FIC_LOC_2, /* Handle */"));
+        assert!(run_case_of(c, "FIC_LOC_2").contains("fic_evt_probe();"));
+        // The choice is a guard chain with Lean's default guard, then hang.
+        let choice = run_case_of(c, "FIC_LOC_3");
+        assert!(choice.contains("if (rx) {"), "{choice}");
+        assert!(choice.contains("microkit_notify((microkit_channel)d2i);"));
+        assert!(choice.contains("if (!(rx)) {"));
+        assert!(choice.contains("if (!(((rx) && (true)) || (((!(rx)) && (true)) || (false)))) {"));
+        assert!(choice.contains("at = FIC_LOC_1; continue;"));
+        assert!(choice.contains("fic_hang(); /* no edge enabled */"));
         assert!(c.contains("rx = poll();"));
         assert!(c.contains("#include <ext.c>"));
-        // Handle terminates; the Seq continues into the recursion
-        // (rendered inside the dispatch arm, hence indented).
-        assert!(c.contains("fic_proc_Handle();"));
-        assert!(c.contains("fic_run_Notified();"));
     }
 
     #[test]
-    fn tail_self_recursion_loops() {
-        let (fiducia, env) = project(
+    fn div_hangs() {
+        let files = emit(&project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?x -> Div; }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(run_case_of(c, "FIC_LOC_2").contains("fic_hang();\n            return;"));
+        assert!(c.contains("FIC_LOC_3, /* hang */"));
+        assert!(run_case_of(c, "FIC_LOC_3").contains("fic_hang();"));
+    }
+
+    #[test]
+    fn tail_reference_is_a_back_edge() {
+        let files = emit(&project(
             FORWARDER_FIS,
             &[(
                 "dd",
@@ -1594,16 +1313,75 @@ mod tests {
                   default (d2i!pkt -> Drain());\n\
                  }",
             )],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(c.contains("for (;;) {"));
-        assert!(c.contains("continue;"));
+        let drain = run_case_of(c, "FIC_LOC_2");
+        assert!(drain.starts_with("case FIC_LOC_2: /* Drain */"));
+        assert!(drain.contains("if (done) {"));
+        assert!(drain.contains("if (!(((done) && (true)) || (false))) {"));
+        assert!(drain.contains("at = FIC_LOC_2; continue;"), "{drain}");
+    }
+
+    #[test]
+    fn unguarded_edge_ends_the_chain() {
+        let files = emit(&project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "b: bool;\n\
+                 evt a: b = true;\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?x -> Step(); Notified(); }\n\
+                 proc Step() { a -> Skip [] [b] d2i!x -> Skip default Skip; }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        let step = run_case_of(c, "FIC_LOC_2");
+        assert!(
+            step.contains("fic_evt_a();\n            at = FIC_LOC_1; continue;"),
+            "{step}"
+        );
+        // Nothing after the unguarded edge: no guard test, no park, no hang.
+        assert!(!step.contains("if ("), "{step}");
+        assert!(!step.contains("fic_hang"), "{step}");
+    }
+
+    #[test]
+    fn mixed_location_runs_the_computation_first_then_parks() {
+        let files = emit(&project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "g: bool;\n\
+                 evt a: g = true;\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { Loop(); }\n\
+                 proc Loop() { [g] o2d?x -> Loop() [] [!g] a -> Loop(); }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        let head = run_case_of(c, "FIC_LOC_0");
+        assert!(head.contains("if (!(g)) {"));
+        assert!(
+            head.contains("fic_evt_a();\n                at = FIC_LOC_0; continue;"),
+            "{head}"
+        );
+        assert!(head.contains("/* mixed location: park after the computation */"));
+        assert!(head.contains("fic_loc = FIC_LOC_0; return;"));
+        // The receive's guard is evaluated at dispatch time.
+        assert!(notified_of(c).contains("if (ch == (microkit_channel)o2d && (g)) {"));
     }
 
     #[test]
     fn blocking_choice_dispatches_both_channels() {
-        let (fiducia, env) = project(
+        let files = emit(&project(
             FORWARDER_FIS,
             &[(
                 "dd",
@@ -1616,18 +1394,23 @@ mod tests {
                      Notified();\n\
                  }",
             )],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(c.contains("if (ch == (microkit_channel)o2d)"));
-        assert!(c.contains("if (ch == (microkit_channel)d2i)"));
-        // Both arms live under one location.
-        assert!(c.contains("enum fic_loc_t { FIC_LOC_DONE, FIC_LOC_Notified_0 };"));
+        let dispatch = notified_of(c);
+        assert!(dispatch.contains("if (ch == (microkit_channel)o2d)"));
+        assert!(dispatch.contains("if (ch == (microkit_channel)d2i)"));
+        // Both arms live under the one resume point.
+        assert_eq!(dispatch.matches("case FIC_LOC_").count(), 1);
+        assert!(c.contains("static uint8_t x; /* receive binder on o2d */"));
+        assert!(c.contains("static uint8_t y; /* receive binder on d2i */"));
     }
 
     #[test]
-    fn non_tail_blocking_call_is_rejected() {
-        let (fiducia, env) = project(
+    fn non_tail_blocking_helper_is_inlined() {
+        // A first reference to a helper flattens it in place: the receive
+        // resumes at the location that continues the caller's sequence.
+        let files = emit(&project(
             FORWARDER_FIS,
             &[(
                 "dd",
@@ -1637,23 +1420,67 @@ mod tests {
                  proc Notified() { Wait(); d2i!0 -> Skip; }\n\
                  proc Wait() { o2d?x -> Skip; }",
             )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(notified_of(c).contains("fic_run(FIC_LOC_2); return;"));
+        let after = run_case_of(c, "FIC_LOC_2");
+        assert!(after.contains("microkit_notify((microkit_channel)d2i);"));
+        assert!(after.contains("at = FIC_LOC_1; continue;"));
+    }
+
+    #[test]
+    fn receive_in_init_is_rejected() {
+        let err = emit(&project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { o2d?x -> Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?x -> Notified(); }",
+            )],
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("must not contain channel receives"),
+            "got: {err}"
         );
-        let err = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("tail position"), "got: {err}");
+    }
+
+    #[test]
+    fn event_params_come_from_the_signature() {
+        let files = emit(&project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "total: uint16;\n\
+                 evt bump.|n: uint16|: total = total + n;\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?x -> bump.total -> Notified(); }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(c.contains("static uint16_t total;"));
+        assert!(c.contains("static void fic_evt_bump(uint16_t n);"));
+        assert!(c.contains("static void fic_evt_bump(uint16_t n) {"));
+        assert!(run_case_of(c, "FIC_LOC_2").contains("fic_evt_bump(total);"));
     }
 
     #[test]
     fn types_header_structs_and_consts() {
-        let (fiducia, env) = project(
+        let files = emit(&project(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
              const RBD_COUNT: int = 64;\n\
              const RING_BYTES: int = RBD_COUNT * sizeof(Rbd);\n\
              ProtectionDomain a(10);",
             &[],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let h = unit(&files, "fic_types.h");
         assert!(h.contains("struct Rbd {"));
         assert!(h.contains("    uint16_t flags;"));
@@ -1666,7 +1493,7 @@ mod tests {
 
     #[test]
     fn pd_local_structs_emit_per_pd_header() {
-        let (fiducia, env) = project(
+        let files = emit(&project(
             "struct Packet { id: uint32; }\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain dd(30);\n\
@@ -1679,8 +1506,8 @@ mod tests {
                  @bind(microkit.notified)\n\
                  proc Notified() { o2d?x -> Notified(); }",
             )],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let h = unit(&files, "dd_types.h");
         assert!(h.contains("#ifndef FIC_DD_TYPES_H"));
         // Local fields may reference system structs, so the shared header
@@ -1696,7 +1523,7 @@ mod tests {
 
     #[test]
     fn pd_local_header_without_system_data_layer() {
-        let (fiducia, env) = project(
+        let files = emit(&project(
             "ProtectionDomain a(10);\n\
              ProtectionDomain dd(30);\n\
              Chan o2d = a <-> dd;",
@@ -1708,8 +1535,8 @@ mod tests {
                  @bind(microkit.notified)\n\
                  proc Notified() { o2d?x -> Notified(); }",
             )],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let h = unit(&files, "dd_types.h");
         // No system data layer — nothing to include.
         assert!(!h.contains("fic_types.h"));
@@ -1721,7 +1548,7 @@ mod tests {
 
     #[test]
     fn system_header_named_after_fis_stem() {
-        let (mut fiducia, env) = project(
+        let mut fiducia = project(
             "struct Packet { id: uint32; }\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain dd(30);\n\
@@ -1736,7 +1563,7 @@ mod tests {
             )],
         );
         fiducia.system.filename = "proj/datadiode.fis".into();
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        let files = emit(&fiducia).unwrap();
         assert!(!files.iter().any(|f| f.name == "fic_types.h"));
         let h = unit(&files, "datadiode_types.h");
         assert!(h.contains("#ifndef FIC_DATADIODE_TYPES_H"));
@@ -1749,7 +1576,7 @@ mod tests {
 
     #[test]
     fn pd_named_after_project_with_local_structs_rejected() {
-        let (mut fiducia, env) = project(
+        let mut fiducia = project(
             "struct Packet { id: uint32; }\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain dd(30);\n\
@@ -1764,7 +1591,7 @@ mod tests {
             )],
         );
         fiducia.system.filename = "dd.fis".into();
-        let err = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap_err();
+        let err = emit(&fiducia).unwrap_err();
         assert!(err.to_string().contains("would collide"));
     }
 
@@ -1772,8 +1599,9 @@ mod tests {
     fn bind_selects_entry() {
         // `@bind(microkit.notified)` — not the process name or declaration
         // order — selects the notification handler. Here the bound handler
-        // is declared second and named `Handler`.
-        let (fiducia, env) = project(
+        // is declared second and named `Handler`; `Other` is never
+        // referenced, so nothing of it is generated.
+        let files = emit(&project(
             FORWARDER_FIS,
             &[(
                 "dd",
@@ -1783,17 +1611,20 @@ mod tests {
                  @bind(microkit.notified)\n\
                  proc Handler() { d2i?y -> Handler(); }",
             )],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(c.contains("fic_run_Handler();"));
-        // The bound handler dispatches on its own channel (d2i), not `Other`'s.
-        assert!(c.contains("if (ch == (microkit_channel)d2i)"));
+        assert!(c.contains("FIC_LOC_0, /* Handler */"));
+        let dispatch = notified_of(c);
+        assert!(dispatch.contains("if (ch == (microkit_channel)d2i)"));
+        assert!(!dispatch.contains("if (ch == (microkit_channel)o2d)"));
+        assert!(c.contains("static uint8_t y; /* receive binder on d2i */"));
+        assert!(!c.contains("static uint8_t x;"));
     }
 
     #[test]
     fn irq_await_and_ack() {
-        let (fiducia, env) = project(
+        let files = emit(&project(
             "ProtectionDomain eth(99, 42);\n\
              ProtectionDomain dd(30);\n\
              Chan o2d = eth <-> dd;",
@@ -1804,11 +1635,32 @@ mod tests {
                  @bind(microkit.notified)\n\
                  proc Notified() { irq?42 -> o2d!1 -> irq!42 -> Notified(); }",
             )],
-        );
-        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
+        ))
+        .unwrap();
         let c = unit(&files, "eth.c");
         assert!(c.contains("uint64_t irq_ch; /* IRQ channel id */"));
-        assert!(c.contains("if (ch == (microkit_channel)irq_ch)"));
+        let dispatch = notified_of(c);
+        assert!(dispatch.contains("if (ch == (microkit_channel)irq_ch)"));
+        assert!(dispatch.contains("fic_trace(FIC_EV_IRQ_AWAIT, irq_ch, 42);"));
         assert!(c.contains("microkit_irq_ack((microkit_channel)irq_ch);"));
+    }
+
+    #[test]
+    fn init_graph_runs_before_the_handler() {
+        let files = emit(&project(
+            FORWARDER_FIS,
+            &[(
+                "dd",
+                "@bind(microkit.init)\n\
+                 proc Init() { d2i!0 -> Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?x -> Notified(); }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        let boot = run_case_of(c, "FIC_LOC_INIT_0");
+        assert!(boot.contains("microkit_notify((microkit_channel)d2i);"));
+        assert!(boot.contains("at = FIC_LOC_INIT_1; continue;"));
     }
 }

@@ -1,5 +1,5 @@
 // A sync channel whose sender has the HIGHER priority: seL4 protected
-// procedure calls go low-to-high, so the typing context rejects it.
+// procedure calls go low-to-high, so name resolution rejects it.
 ProtectionDomain hi(200);
 ProtectionDomain lo(10);
 

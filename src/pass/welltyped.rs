@@ -336,7 +336,8 @@ mod tests {
     fn mixed_sync_async_cycle() {
         // One async A --> B and one sync B --> A: 2-cycle mixing channel kinds.
         // Mirrors the worked example in the Lean mechanisation (WellTyped.lean §Wf2 doc).
-        assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20);
+        // A outranks B so the sync channel runs low-to-high and `resolve` accepts it.
+        assert!(wf2("ProtectionDomain A(30); ProtectionDomain B(20);
              Chan async_ab = A --> B;
              Sync Chan sync_ba = B --> A;")
         .is_err());

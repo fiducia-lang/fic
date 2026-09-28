@@ -14,6 +14,10 @@
 //!   composition must be declared.
 //! - **Channel buffer references**: a channel's `via buf` region must name a
 //!   declared `MemoryRegion`.
+//! - **Channel declarations**: sender and receiver are distinct PDs; a sync
+//!   channel's sender has strictly lower priority than its receiver (seL4
+//!   protected procedure calls go low-to-high); a buffer payload is a struct
+//!   or a scalar, never an array.
 //! - **Mapping memory region references**: a mapping's `memRegion` must name
 //!   a declared `MemoryRegion`.
 //! - **Memory region exclusivity**: a region backing a channel buffer may
@@ -44,8 +48,8 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::ast::{
-    CExpr, ChannelDecl, CommKind, Event, Expr, ExprKind, MappingDecl, MemoryRegionDecl, Process,
-    Program, ProtectionDomainDecl, Statement, StructDecl, System, Type,
+    CExpr, ChannelDecl, ChannelKind, CommKind, Event, Expr, ExprKind, MappingDecl,
+    MemoryRegionDecl, Process, Program, ProtectionDomainDecl, Statement, StructDecl, System, Type,
 };
 use crate::error::{Diagnostic, Diagnostics};
 use crate::symtab::{Decl, Namespace, SymbolTable};
@@ -85,6 +89,7 @@ pub fn resolve(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
     let ast = system.ast();
 
     resolve_channel_refs(ast, &system.pds, &mut errors);
+    check_channel_decls(ast, &system.pds, &mut errors);
     resolve_system_refs(ast, &system.pds, &mut errors);
 
     let mut mr_claims: HashMap<&str, Vec<MrClaim>> = HashMap::new();
@@ -256,6 +261,55 @@ fn resolve_channel_refs(
                 &system.filename,
                 errors,
             );
+        }
+    }
+}
+
+/// Check that every channel declaration is well-formed on its own terms:
+/// its endpoints are two distinct PDs, a sync channel runs from the lower
+/// priority to the higher (an seL4 protected procedure call), and a buffer
+/// payload is a struct or a scalar. An endpoint that does not resolve was
+/// already reported by [`resolve_channel_refs`] and is skipped here.
+fn check_channel_decls(
+    system: &System,
+    pds: &Namespace<'_, ProtectionDomainDecl>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let fis = &system.filename;
+    for ch in &system.channels {
+        if ch.sender == ch.receiver {
+            errors.push(Diagnostic::at(
+                format!(
+                    "channel '{}': sender and receiver are both '{}' — a channel connects two distinct protection domains",
+                    ch.name, ch.sender
+                ),
+                ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
+                fis.clone(),
+            ));
+        }
+        if ch.kind == ChannelKind::SyncUni {
+            if let (Some(s), Some(r)) = (pds.get(&ch.sender), pds.get(&ch.receiver)) {
+                if s.priority >= r.priority {
+                    errors.push(Diagnostic::at(
+                        format!(
+                            "sync channel '{}': sender '{}' (priority {}) must have strictly lower priority than receiver '{}' (priority {}) — seL4 protected procedure calls go low-to-high",
+                            ch.name, s.name, s.priority, r.name, r.priority
+                        ),
+                        ch.sender_offset..ch.sender_offset + ch.sender.len(),
+                        fis.clone(),
+                    ));
+                }
+            }
+        }
+        if let Some(Type::Array { .. }) = ch.buffer.as_ref().and_then(|b| b.payload.as_ref()) {
+            errors.push(Diagnostic::at(
+                format!(
+                    "channel '{}': buffer payload must be a struct or a scalar, not an array",
+                    ch.name
+                ),
+                ch.span.clone(),
+                fis.clone(),
+            ));
         }
     }
 }
@@ -866,6 +920,76 @@ Async Chan c = pd1 --> pd2 via ring<Mystery>;
         )
         .unwrap_err();
         assert!(err.0[0].to_string().contains("unknown type 'Rbd'"));
+    }
+
+    // ── Channel declarations: endpoints, sync priority order, payload ─────
+
+    #[test]
+    fn sync_channel_requires_lower_sender_priority() {
+        let err = check(
+            "ProtectionDomain hi(200);\nProtectionDomain lo(10);\nSync Chan c = hi --> lo;",
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(err.0.len(), 1);
+        assert!(
+            err.0[0].message().contains("strictly lower priority"),
+            "{}",
+            err.0[0].message()
+        );
+        assert!(check(
+            "ProtectionDomain hi(200);\nProtectionDomain lo(10);\nSync Chan c = lo --> hi;",
+            &[],
+        )
+        .is_ok());
+        // Async channels carry no priority premise.
+        assert!(check(
+            "ProtectionDomain hi(200);\nProtectionDomain lo(10);\nChan c = hi --> lo;",
+            &[],
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn channel_endpoints_must_differ() {
+        let err = check("ProtectionDomain a(10);\nChan c = a <-> a;", &[]).unwrap_err();
+        assert_eq!(err.0.len(), 1);
+        assert!(
+            err.0[0].message().contains("distinct protection domains"),
+            "{}",
+            err.0[0].message()
+        );
+    }
+
+    #[test]
+    fn array_payload_is_rejected() {
+        use crate::ast::{ArraySize, ChannelBuffer, PrimitiveType};
+
+        let mut system = parse_system(
+            "MemoryRegion ring(0x1000);\nProtectionDomain a(10);\nProtectionDomain b(20);\nChan c = a --> b via ring;",
+        )
+        .unwrap();
+        system.filename = "test.fis".into();
+        // The surface grammar has no array-payload spelling; force one to
+        // exercise the check directly.
+        system.channels[0].buffer = Some(ChannelBuffer {
+            region: "ring".to_owned(),
+            payload: Some(Type::Array {
+                elem: Box::new(Type::Primitive(PrimitiveType::Byte)),
+                size: ArraySize::Lit(4),
+            }),
+        });
+        let fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        let table = build(&fiducia, crate::ast::ForeignModules::none()).unwrap();
+        let err = resolve(&table).unwrap_err();
+        assert!(
+            err.0[0].message().contains("not an array"),
+            "{}",
+            err.0[0].message()
+        );
     }
 
     #[test]

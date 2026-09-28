@@ -75,6 +75,10 @@ pub struct TargetSection {
 /// mode = "verifyta"
 /// path = "/opt/uppaal/verifyta"  # optional
 /// args = []                      # optional extra flags
+///
+/// [verify.code]                  # optional — only if the project has .pnk imports
+/// path = "/opt/bin/pancake2viper"
+/// args = []
 /// ```
 ///
 /// A custom query file is a per-invocation input, not project
@@ -86,6 +90,25 @@ pub struct VerifySection {
     /// Path to the verifier binary. Optional — falls back to `$VERIFYTA` / PATH.
     pub path: Option<String>,
     /// Extra flags passed to the verifier after the model and query arguments.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// `[verify.code]` — the code-level (Viper) verifier that proves the
+    /// contracts the model assumes. Only meaningful when the project has
+    /// `.pnk` imports; absent entirely for a project that doesn't.
+    pub code: Option<CodeVerifierSection>,
+}
+
+/// `[verify.code]` — the verifier that proves a foreign implementation's
+/// contracts, mirroring `[verify]`'s own `path`/`args` shape. Today's one
+/// producer is `pancake2viper` (Viper/Silicon) for Pancake; the shape is
+/// tool-agnostic on purpose, since Rust (Prusti) and C (VST) are later
+/// producers of the same effect language.
+#[derive(Debug, Deserialize)]
+pub struct CodeVerifierSection {
+    /// Path to the code verifier binary. Optional — falls back to
+    /// `$PANCAKE2VIPER` / PATH.
+    pub path: Option<String>,
+    /// Extra flags passed to the code verifier after its own arguments.
     #[serde(default)]
     pub args: Vec<String>,
 }

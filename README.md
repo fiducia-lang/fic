@@ -101,7 +101,11 @@ fic path/to/project/ --emit=c
 fic path/to/project/ --emit=xta
 
 # Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);
-# checks the hand-written <src>/<name>.q, or the file passed with -q
+# checks the hand-written <src>/<name>.q, or the file passed with -q.
+# A project that imports Pancake (.pnk) additionally proves each PD's
+# Pancake program against its contracts with pancake2viper first — the
+# model substitutes those contracts for the calls, so it is only as
+# sound as they are.
 fire verify path/to/project/
 
 # Worked example — ping-pong (demo/pingpong/). Two PDs bounce a bounded
@@ -109,6 +113,11 @@ fire verify path/to/project/
 # completes (ping<->pong is a channel cycle, so WF2 is bypassed via
 # `allow_wf2_cycles` in fire.toml, with `fire verify` as the authority).
 fire verify demo/pingpong/
+
+# Worked example — ping-pong in Pancake (demo/pingpongpan/). Same rally, but
+# the device code is Pancake carrying Viper contracts: fire verify proves
+# the contracts with pancake2viper, then checks the model that assumes them.
+fire verify demo/pingpongpan/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's
 # event loop is C generated from its .fi; imports (.h/.c today; .rs/.pnk

@@ -17,7 +17,7 @@ use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::foreign::ForeignModules;
-use fic::pancake::ContractTable;
+use fic::pancake::{has_pancake_imports, types_pnk, types_pnk_name, ContractTable};
 use fic::parser::{format_errors, parse_foreign, parse_program, parse_system, Diagnostic};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
 use fic::pass::layout::{layout, VaddrLayout};
@@ -363,6 +363,27 @@ fn write_generated_c(
     Ok(gen_dir)
 }
 
+/// Write `build/gen/<project>_types.pnk`: the Pancake data layer, one
+/// `#define` per folded `.fis` constant, so a `.pnk` import's
+/// `#include "<project>_types.pnk"` resolves and a contract that names a
+/// constant matches what `fire verify`'s `cpp` preprocessing pass sees.
+/// Written under `--emit=xta` only when the project has `.pnk` imports —
+/// `pancake2viper` reads it, `fic` itself never does.
+fn write_pancake_types_header(dir: &Path, fiducia: &Fiducia, env: &ConstEnv) -> Result<()> {
+    let gen_dir = dir.join("build/gen");
+    fs::create_dir_all(&gen_dir)
+        .with_context(|| format!("failed to create {}", gen_dir.display()))?;
+    let stem = Path::new(&fiducia.system.filename)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("fic");
+    let path = gen_dir.join(types_pnk_name(stem));
+    write(&path, types_pnk(&fiducia.system, env, stem))
+        .with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(())
+}
+
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
 fn maybe_check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout, skip: bool) -> Result<()> {
     if !skip {
@@ -456,6 +477,9 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
+            if has_pancake_imports(&fiducia) {
+                write_pancake_types_header(input, &fiducia, &front.consts)?;
+            }
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(
                 &front.table,

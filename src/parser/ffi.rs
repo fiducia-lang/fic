@@ -193,11 +193,32 @@ pub fn parse(src: &str, path: PathBuf, lang: ForeignLang) -> Result<ForeignModul
 /// pointer typedef) stays an opaque `Scalar` under its own spelling, matching
 /// the surface-signature design (#349).
 fn foreign_type(ty: &Type<'_>) -> Option<ForeignType> {
-    let ty = if ty.get_kind() == TypeKind::Elaborated {
-        ty.get_canonical_type()
-    } else {
-        *ty
-    };
+    // Classify by the type's *declaration* first, not its `TypeKind` — the
+    // kind libclang reports for a plain typedef reference (`uint16_t`,
+    // `cb_t`) is not stable across LLVM releases: LLVM 22 reports
+    // `Typedef`, LLVM 21 reports `Elaborated` for the identical AST (found
+    // running this reader's own tests under nixpkgs' clang, a different
+    // release than the one this was first written against — see #349).
+    // `get_declaration()` sidesteps the whole `TypeKind` sugar question: a
+    // typedef, struct, union or enum *use* always resolves to its
+    // declaration regardless of which sugar node libclang wrapped it in
+    // that release, while a pointer, array or plain builtin has no
+    // declaration and falls through to the `TypeKind` match below.
+    if let Some(decl) = ty.get_declaration() {
+        return Some(match decl.get_kind() {
+            EntityKind::StructDecl | EntityKind::UnionDecl => ForeignType::Struct(decl.get_name()?),
+            EntityKind::EnumDecl => {
+                let underlying = decl.get_enum_underlying_type();
+                ForeignType::Scalar(
+                    underlying.map_or_else(|| "int".to_string(), |u| u.get_display_name()),
+                )
+            }
+            // Typedef (including a typedef'd pointer, e.g. a function-
+            // pointer typedef): stays an opaque scalar under its own name
+            // — fic does not model function-pointer signatures.
+            _ => ForeignType::Scalar(decl.get_name()?),
+        });
+    }
     Some(match ty.get_kind() {
         TypeKind::Void => ForeignType::Void,
         TypeKind::Pointer => ForeignType::Pointer(Box::new(foreign_type(&ty.get_pointee_type()?)?)),
@@ -211,18 +232,6 @@ fn foreign_type(ty: &Type<'_>) -> Option<ForeignType> {
         | TypeKind::VariableArray
         | TypeKind::DependentSizedArray => {
             ForeignType::Pointer(Box::new(foreign_type(&ty.get_element_type()?)?))
-        }
-        TypeKind::Record => {
-            let name = ty.get_declaration().and_then(|d| d.get_name())?;
-            ForeignType::Struct(name)
-        }
-        TypeKind::Enum => {
-            let underlying = ty
-                .get_declaration()
-                .and_then(|d| d.get_enum_underlying_type());
-            ForeignType::Scalar(
-                underlying.map_or_else(|| "int".to_string(), |u| u.get_display_name()),
-            )
         }
         _ => ForeignType::Scalar(strip_qualifiers(&ty.get_display_name())),
     })

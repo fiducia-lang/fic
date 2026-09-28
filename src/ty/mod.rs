@@ -8,10 +8,12 @@
 //! compiler uses (rustc `ty` vs `rustc_hir_typeck`, Clang `AST/` vs
 //! `Sema/`).
 //!
-//! Two kinds of types, as in the paper:
-//! - [`Ty`] — *value types* τ, classifying what expressions evaluate to.
-//! - [`SysTy`] — *system types* σ, classifying static configuration
-//!   entities (memory regions, mappings, channels, PDs, IRQs).
+//! [`Ty`] is the paper's *value type* τ, classifying what expressions
+//! evaluate to. The paper's *system types* σ (`Mem | Map τ | Chan τ | PD |
+//! IRQ`) need no enum of their own: Σ ([`context::SystemTypes`]) stores the
+//! τ of each channel and mapping directly, and every name in the symbol
+//! table's region/PD namespaces *is* a declared region/PD by construction
+//! (T-Mem, T-PDDecl are axioms).
 //!
 //! Surface types (`ast::Type`) are what the parser produces; a [`Ty`] is
 //! the checked, semantic form — the same syntax/semantics split as
@@ -49,8 +51,8 @@ pub enum Ty {
     /// surface spelling. Keyed by the region's name, like every other
     /// reference in the symbol table.
     AddrIn(String),
-    /// A nominal data-layer struct (the set 𝒮 collected by
-    /// `pass::data::check_data`).
+    /// A nominal data-layer struct (the set 𝒮: the symbol table's struct
+    /// namespaces, program falling back to system).
     Struct(String),
     /// A fixed-length array of a scalar or struct element.
     Array {
@@ -75,33 +77,12 @@ pub struct FnTy {
     pub variadic: bool,
 }
 
-/// A system type σ: `σ ::= Mem | Map τ | Chan τ | PD | IRQ`.
-///
-/// `Mem` and `PD` carry no payload here because their typing rules are
-/// axioms discharged by construction: every region name in the symbol
-/// table's `mrs` namespace *is* a declared region (T-Mem) and every PD
-/// name in `pds` a declared PD with a parser-checked priority
-/// (T-PDDecl) — the namespaces are the Σ entries.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SysTy {
-    /// An untyped memory region (a raw byte array).
-    Mem,
-    /// A mapping interpreting its region's slots as `τ` values.
-    Map(Ty),
-    /// A channel whose messages carry `τ` values.
-    Chan(Ty),
-    /// A protection domain.
-    Pd,
-    /// A hardware interrupt registered for a PD.
-    Irq,
-}
-
 impl Ty {
     /// Resolve a surface type to its semantic form.
     ///
-    /// `consts` is `DataEnv::const_values`, needed to fold a named
+    /// `consts` is `ConstEnv::const_values`, needed to fold a named
     /// array length (`byte[PACKET_SIZE]`). Struct names are taken as
-    /// given — existence in 𝒮 is `check_data`'s job, already run.
+    /// given — existence in 𝒮 is `pass::resolve`'s job, already run.
     ///
     /// # Errors
     ///

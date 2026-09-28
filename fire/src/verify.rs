@@ -1,36 +1,63 @@
-//! `fire verify` — emit a UPPAAL model via `fic` and run `verifyta` on it.
+//! `fire verify` — emit a UPPAAL model via `fic`, prove the contracts of any
+//! Pancake imports with `pancake2viper`, and run `verifyta` on the model.
+//!
+//! The two halves are one argument. A Pancake function's `ensures` clause is
+//! what `fic` substitutes into the model for a call to it, so the model is
+//! only as sound as those contracts: `pancake2viper` (Viper/Silicon) proves
+//! each Pancake program against its own contracts, and `verifyta` checks the
+//! system properties of the model that assumes them. Either half failing
+//! fails the run — code first, since a model is only worth checking once
+//! what it assumes is proved.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
 use crate::fic::{find_fic, invoke_fic_xta};
+use crate::pancake::write_pancake_programs;
+
+/// External tools `fire verify` drives.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Tools<'a> {
+    /// `verifyta` binary; falls back to `$VERIFYTA`, then PATH.
+    pub verifyta: Option<&'a str>,
+    /// Extra flags appended after verifyta's model and query arguments.
+    pub verifyta_args: &'a [String],
+    /// `pancake2viper` binary; falls back to `$PANCAKE2VIPER`, then PATH.
+    pub pancake2viper: Option<&'a str>,
+    /// Extra flags appended after pancake2viper's own arguments.
+    pub pancake2viper_args: &'a [String],
+}
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
-/// Emit a UPPAAL XTA model for `src` (via `fic --emit=xta`), then run
-/// `verifyta` on it and pretty-print per-query results.
+/// Emit a UPPAAL XTA model for `src` (via `fic --emit=xta`), verify any
+/// Pancake programs against their contracts, then run `verifyta` on the model
+/// and pretty-print per-query results.
 ///
 /// `xml_out` is the path written by `fic --emit=xta` (e.g. `build/foo.xml`).
 /// `q_path` is the user-authored query file to check.
-/// `verifyta_path` overrides `$VERIFYTA` / PATH lookup.
-/// `extra_args` are appended after the model and query file arguments.
-pub fn run_verify(
-    src: &Path,
-    xml_out: &Path,
-    q_path: &Path,
-    verifyta_path: Option<&str>,
-    extra_args: &[String],
-) -> Result<()> {
+pub fn run_verify(src: &Path, xml_out: &Path, q_path: &Path, tools: Tools<'_>) -> Result<()> {
     let fic_bin = find_fic();
     invoke_fic_xta(&fic_bin, src, xml_out)?;
+
+    // The contracts the model assumes must hold of the Pancake code, proved
+    // before the model built on top of them is checked. `fic` wrote
+    // `<project>_types.pnk` into this same directory (only when the project
+    // has `.pnk` imports); preprocessing each PD's program is fire's own
+    // job, since it is the one that needs the toolchain.
+    let gen_dir = src.join("build/gen");
+    let pancake = write_pancake_programs(src, &gen_dir)?;
+    if !pancake.is_empty() {
+        verify_pancake(&pancake, tools.pancake2viper, tools.pancake2viper_args)?;
+    }
 
     let q_content = std::fs::read_to_string(q_path)
         .with_context(|| format!("failed to read {}", q_path.display()))?;
     let query_texts = extract_query_texts(&q_content);
 
-    let verifyta = find_verifyta(verifyta_path)?;
+    let verifyta = find_verifyta(tools.verifyta)?;
     eprintln!("  ✓ Running verifyta: {}", verifyta.display());
 
     // -t 0 requests "some trace" (counterexample / witness path).
@@ -39,7 +66,7 @@ pub fn run_verify(
         .arg("0")
         .arg(xml_out)
         .arg(q_path)
-        .args(extra_args)
+        .args(tools.verifyta_args)
         .output()
         .with_context(|| format!("failed to run {}", verifyta.display()))?;
 
@@ -79,6 +106,98 @@ fn find_verifyta(toml_path: Option<&str>) -> Result<std::path::PathBuf> {
     }
     which::which("verifyta")
         .context("verifyta not found — set `path` in [verify], $VERIFYTA, or add it to PATH")
+}
+
+/// Locate the `pancake2viper` binary.
+///
+/// Resolution order: `toml_path` (from `[verify.code] path`) →
+/// `$PANCAKE2VIPER` → PATH. Absence is an error, never a skip: the UPPAAL
+/// model assumes the contracts this tool proves, so silently not running it
+/// would report a verified system on unverified code.
+fn find_pancake2viper(toml_path: Option<&str>) -> Result<PathBuf> {
+    if let Some(p) = toml_path {
+        return Ok(PathBuf::from(p));
+    }
+    if let Ok(path) = std::env::var("PANCAKE2VIPER") {
+        let p = PathBuf::from(path);
+        if p.exists() {
+            return Ok(p);
+        }
+    }
+    which::which("pancake2viper").context(
+        "pancake2viper not found, but this project imports Pancake — set `path` in \
+         [verify.code], $PANCAKE2VIPER, or add it to PATH. The UPPAAL model assumes the \
+         contracts it proves, so the run cannot be trusted without it",
+    )
+}
+
+// ── Pancake contract verification ─────────────────────────────────────────────
+
+/// The protection domain a preprocessed program belongs to.
+fn pd_of(program: &Path) -> String {
+    program
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_suffix(crate::pancake::PREPROCESSED_SUFFIX))
+        .unwrap_or("?")
+        .to_string()
+}
+
+/// Run `pancake2viper verify` on each Pancake program and print one row per
+/// PD. Fails if any program does not meet its contracts.
+fn verify_pancake(
+    programs: &[PathBuf],
+    tool_path: Option<&str>,
+    extra_args: &[String],
+) -> Result<()> {
+    let tool = find_pancake2viper(tool_path)?;
+    eprintln!("  ✓ Running pancake2viper: {}", tool.display());
+
+    let mut failures = Vec::new();
+    eprintln!();
+    for program in programs {
+        let pd = pd_of(program);
+        let output = Command::new(&tool)
+            .arg("verify")
+            .arg(program)
+            .args(extra_args)
+            .output()
+            .with_context(|| format!("failed to run {}", tool.display()))?;
+
+        let label = format!("Pancake  {pd}");
+        let padding = 55usize.saturating_sub(label.len());
+        if output.status.success() {
+            eprintln!("  {label}{:padding$}  {GREEN}PASS{RESET}", "");
+        } else {
+            eprintln!("  {label}{:padding$}  {RED}FAIL{RESET}", "");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            for line in stdout
+                .lines()
+                .chain(stderr.lines())
+                .rev()
+                .take(12)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+            {
+                if !line.trim().is_empty() {
+                    eprintln!("  {DIM}    {line}{RESET}");
+                }
+            }
+            failures.push(pd);
+        }
+    }
+
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        bail!(
+            "pancake2viper could not prove the contracts of: {} — the UPPAAL model assumes them, \
+             so its result would not hold of the code",
+            failures.join(", ")
+        )
+    }
 }
 
 // ── Query text extraction ─────────────────────────────────────────────────────

@@ -141,6 +141,29 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    | `LIBCLANG_PATH` | `foreign::c` (C reader) tests, and any test importing a `.h`/`.c` file | Directory containing `libclang`. Usually auto-detected (via `llvm-config`, default library paths, or Xcode's toolchain on macOS) without setting this — set it explicitly if `cargo test` reports libclang not found. |
    | `FIC_VERIFYTA`  | `--emit=xta` tests     | Path to the UPPAAL `verifyta` binary (or just `verifyta` if on PATH). When unset, the deadlock-verdict tests print a notice and skip; the always-run snapshot tests don't depend on this. |
 
+   ### Pancake toolchain (optional)
+
+   `fic` itself needs no toolchain to read `.pnk` imports or their Viper
+   contracts (`src/parser/foreign/pancake.rs` is a plain scanner) — every
+   `cargo test` above runs without one. Proving the contracts is `fire
+   verify`'s job, and it needs two external tools; see
+   [`demo/pingpongpan/`](demo/pingpongpan/).
+
+   ```bash
+   # 1. pancake2viper, which proves the Viper contracts against the Pancake
+   #    code. Needs a JDK and the Viper 4.3.1 toolchain; see
+   #    https://github.com/au-ts/pancake-transpiler
+   export PANCAKE2VIPER=/path/to/pancake2viper
+   export VIPER_HOME=/path/to/ViperTools/backends
+   export Z3_EXE=/path/to/ViperTools/z3/bin/z3
+
+   # 2. The CakeML compiler (verified Pancake backend), needed to actually
+   #    build the Pancake object into an image. Releases include a native
+   #    arm64 build; see https://cakeml.org/download
+   tar -xzf cake-arm8-64.tar.gz && (cd cake-arm8-64 && make)
+   export CAKE_ML=$PWD/cake-arm8-64/cake
+   ```
+
 8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.
 
 9. **Rebase and merge** — once approved, rebase-merge the PR into `main` (squash-merge is disabled on this repo — squashing breaks any stacked/descendant branches). Ensure the PR description includes `Closes #<issue>` so the issue is closed automatically.

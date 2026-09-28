@@ -28,11 +28,86 @@
 //! Calling convention, layout, symbol location and any runtime set-up
 //! (Pancake's heap initialisation) are the backend's concern, not the AST's.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+
+/// The foreign files a project has loaded, one [`ForeignModule`] per
+/// distinct file — the *loaded-modules store*, not part of the AST.
+///
+/// An `import` is an AST item of the program that writes it
+/// ([`Import`](crate::ast::Import)); what the imported file *contains* is
+/// shared by every program that imports it, so it lives here, beside the
+/// [`Fiducia`](crate::ast::Fiducia) AST rather than inside it — the split
+/// every compiler that reads foreign declarations makes (rustc's `CStore`
+/// beside `ast::Crate`, Swift's `ASTContext` loaded modules beside the
+/// `SourceFile`s, GHC's `HscEnv`). Built by the driver after all programs
+/// are parsed, borrowed by the symbol table.
+///
+/// Keyed by the file's **normalised** project-relative path — canonicalised
+/// (so `c/util.h`, `./c/util.h`, `c/../c/util.h` and, on a
+/// case-insensitive filesystem, `C/Util.h` are one file) and then made
+/// relative to the project directory again, so keys carry no machine-
+/// specific prefix; a file outside the project keeps its canonical absolute
+/// path. `BTreeMap` for deterministic iteration: diagnostics come out in
+/// the same order on every run.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ForeignModules {
+    modules: BTreeMap<PathBuf, ForeignModule>,
+}
+
+/// The store of a project that imports nothing.
+static NONE: ForeignModules = ForeignModules {
+    modules: BTreeMap::new(),
+};
+
+impl ForeignModules {
+    /// An empty store.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The empty store, borrowed for as long as needed: a symbol table built
+    /// over it borrows it for its whole life, so a temporary won't do.
+    pub fn none() -> &'static ForeignModules {
+        &NONE
+    }
+
+    /// Add a loaded module under its (normalised) path. A second module for
+    /// the same path is ignored: the file was read once and this is that
+    /// reading.
+    pub fn insert(&mut self, module: ForeignModule) {
+        self.modules.entry(module.path.clone()).or_insert(module);
+    }
+
+    /// The module loaded from `path` (normalised), if any.
+    pub fn get(&self, path: &Path) -> Option<&ForeignModule> {
+        self.modules.get(path)
+    }
+
+    /// Whether a module has been loaded from `path` (normalised).
+    pub fn contains(&self, path: &Path) -> bool {
+        self.modules.contains_key(path)
+    }
+
+    /// Every loaded module, in path order.
+    pub fn iter(&self) -> impl Iterator<Item = &ForeignModule> {
+        self.modules.values()
+    }
+
+    /// Number of loaded modules.
+    pub fn len(&self) -> usize {
+        self.modules.len()
+    }
+
+    /// Whether nothing has been loaded.
+    pub fn is_empty(&self) -> bool {
+        self.modules.is_empty()
+    }
+}
 
 /// The language an imported file is written in — decided by its extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -56,10 +131,13 @@ impl fmt::Display for ForeignLang {
 }
 
 /// One imported file and the functions it exports. Shared by every program
-/// that imports the same path: the file is read and parsed once.
+/// that imports the same file: it is read and parsed once, into
+/// [`ForeignModules`].
 #[derive(Debug, Clone, Serialize)]
 pub struct ForeignModule {
-    /// The path as written in the `import`, relative to the project directory.
+    /// The file's identity: its normalised project-relative path (see
+    /// [`ForeignModules`]) — the key it is stored under, and what an
+    /// [`Import`](crate::ast::Import) resolves to.
     pub path: PathBuf,
     /// Source language, from the extension.
     pub lang: ForeignLang,

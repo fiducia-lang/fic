@@ -47,7 +47,7 @@ use crate::symtab::SymbolTable;
 ///
 /// ```
 /// use fic::parser::parse_system;
-/// use fic::ast::Fiducia;
+/// use fic::ast::{Fiducia, ForeignModules};
 /// use fic::pass::resolve::resolve;
 /// use fic::pass::symtab::build as build_symtab;
 /// use fic::pass::materialize::materialize;
@@ -61,8 +61,8 @@ use crate::symtab::SymbolTable;
 ///     Chan bc = B --> C;
 /// "#;
 /// let system = parse_system(src).unwrap();
-/// let fiducia = Fiducia { system, programs: Vec::new(), foreign: Vec::new() };
-/// let symtab = build_symtab(&fiducia).unwrap();
+/// let fiducia = Fiducia { system, programs: Vec::new() };
+/// let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
 /// resolve(&symtab).unwrap();
 /// let layout = materialize(&symtab).unwrap();
 /// assert!(check_wf2(&symtab, &layout).is_ok());
@@ -72,7 +72,7 @@ use crate::symtab::SymbolTable;
 ///
 /// ```
 /// use fic::parser::parse_system;
-/// use fic::ast::Fiducia;
+/// use fic::ast::{Fiducia, ForeignModules};
 /// use fic::pass::resolve::resolve;
 /// use fic::pass::symtab::build as build_symtab;
 /// use fic::pass::materialize::materialize;
@@ -84,8 +84,8 @@ use crate::symtab::SymbolTable;
 ///     Chan ab = A <-> B;
 /// "#;
 /// let system = parse_system(src).unwrap();
-/// let fiducia = Fiducia { system, programs: Vec::new(), foreign: Vec::new() };
-/// let symtab = build_symtab(&fiducia).unwrap();
+/// let fiducia = Fiducia { system, programs: Vec::new() };
+/// let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
 /// resolve(&symtab).unwrap();
 /// let layout = materialize(&symtab).unwrap();
 /// assert!(check_wf2(&symtab, &layout).is_err());
@@ -237,6 +237,7 @@ fn dfs<'s>(
 mod tests {
     use super::*;
     use crate::ast::Fiducia;
+    use crate::ast::ForeignModules;
     use crate::parser::parse_system;
     use crate::pass::materialize::materialize;
     use crate::pass::resolve::resolve;
@@ -247,9 +248,9 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia).expect("resolve failed in test");
+        let symtab =
+            build_symtab(&fiducia, ForeignModules::none()).expect("resolve failed in test");
         resolve(&symtab).expect("resolve failed in test");
         let layout = materialize(&symtab).expect("layout failed in test");
         check_wf2(&symtab, &layout)

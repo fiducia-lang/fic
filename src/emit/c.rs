@@ -1393,6 +1393,7 @@ fn indent(code: &str, level: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::ForeignModules;
     use crate::ast::{Fiducia, PdProgram};
     use crate::parser::{parse_program, parse_system};
     use crate::pass::const_eval::eval;
@@ -1408,12 +1409,8 @@ mod tests {
                 program: parse_program(src).expect("fi parses"),
             })
             .collect();
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        let table = build(&fiducia).expect("symbol table");
+        let fiducia = Fiducia { system, programs };
+        let table = build(&fiducia, ForeignModules::none()).expect("symbol table");
         let env = eval(&table).expect("constant evaluation");
         (fiducia, env)
     }
@@ -1444,7 +1441,7 @@ mod tests {
                  proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
             )],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
 
         // One location for the receive; dispatch + re-arm.
@@ -1486,7 +1483,7 @@ mod tests {
                  proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
             )],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
 
         // Binder typed from the channel payload, not the scalar default.
@@ -1513,7 +1510,7 @@ mod tests {
                     @bind(microkit.notified)\n\
                     proc Notified() { Skip; }";
         let (fiducia, env) = project(fis, &[("a", prog), ("dd", prog), ("other", prog)]);
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
 
         for endpoint in ["a.c", "dd.c"] {
             let c = unit(&files, endpoint);
@@ -1531,7 +1528,7 @@ mod tests {
     #[test]
     fn pd_without_program_gets_stub() {
         let (fiducia, env) = project(FORWARDER_FIS, &[]);
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let c = unit(&files, "a.c");
         assert!(c.contains("no .fi program"));
         assert!(c.contains("void notified(microkit_channel ch)"));
@@ -1561,7 +1558,7 @@ mod tests {
                  }",
             )],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
 
         assert!(c.contains("static void fic_proc_Handle(void)"));
@@ -1594,7 +1591,7 @@ mod tests {
                  }",
             )],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("for (;;) {"));
         assert!(c.contains("continue;"));
@@ -1616,7 +1613,7 @@ mod tests {
                  }",
             )],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("if (ch == (microkit_channel)o2d)"));
         assert!(c.contains("if (ch == (microkit_channel)d2i)"));
@@ -1637,7 +1634,7 @@ mod tests {
                  proc Wait() { o2d?x -> Skip; }",
             )],
         );
-        let err = generate(&build(&fiducia).unwrap(), &env)
+        let err = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env)
             .unwrap_err()
             .to_string();
         assert!(err.contains("tail position"), "got: {err}");
@@ -1652,7 +1649,7 @@ mod tests {
              ProtectionDomain a(10);",
             &[],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let h = unit(&files, "fic_types.h");
         assert!(h.contains("struct Rbd {"));
         assert!(h.contains("    uint16_t flags;"));
@@ -1679,7 +1676,7 @@ mod tests {
                  proc Notified() { o2d?x -> Notified(); }",
             )],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let h = unit(&files, "dd_types.h");
         assert!(h.contains("#ifndef FIC_DD_TYPES_H"));
         // Local fields may reference system structs, so the shared header
@@ -1708,7 +1705,7 @@ mod tests {
                  proc Notified() { o2d?x -> Notified(); }",
             )],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let h = unit(&files, "dd_types.h");
         // No system data layer — nothing to include.
         assert!(!h.contains("fic_types.h"));
@@ -1735,7 +1732,7 @@ mod tests {
             )],
         );
         fiducia.system.filename = "proj/datadiode.fis".into();
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         assert!(!files.iter().any(|f| f.name == "fic_types.h"));
         let h = unit(&files, "datadiode_types.h");
         assert!(h.contains("#ifndef FIC_DATADIODE_TYPES_H"));
@@ -1763,7 +1760,7 @@ mod tests {
             )],
         );
         fiducia.system.filename = "dd.fis".into();
-        let err = generate(&build(&fiducia).unwrap(), &env).unwrap_err();
+        let err = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap_err();
         assert!(err.to_string().contains("would collide"));
     }
 
@@ -1783,7 +1780,7 @@ mod tests {
                  proc Handler() { d2i?y -> Handler(); }",
             )],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("fic_run_Handler();"));
         // The bound handler dispatches on its own channel (d2i), not `Other`'s.
@@ -1804,7 +1801,7 @@ mod tests {
                  proc Notified() { irq?42 -> o2d!1 -> irq!42 -> Notified(); }",
             )],
         );
-        let files = generate(&build(&fiducia).unwrap(), &env).unwrap();
+        let files = generate(&build(&fiducia, ForeignModules::none()).unwrap(), &env).unwrap();
         let c = unit(&files, "eth.c");
         assert!(c.contains("uint64_t irq_ch; /* IRQ channel id */"));
         assert!(c.contains("if (ch == (microkit_channel)irq_ch)"));

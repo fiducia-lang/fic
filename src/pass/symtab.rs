@@ -18,13 +18,15 @@
 //! *fields* inside one struct are not a namespace matter and stay with the
 //! struct checks.) Imports declare their alias in the program scope; each
 //! imported file's exported functions form a foreign scope of their own
-//! (#349), shared by every program that imports the path.
+//! (#349), shared by every program that imports the path — read from the
+//! [`ForeignModules`] store the driver loaded, which is not part of the AST.
 
-use crate::ast::{Fiducia, PdProgram, System};
+use crate::ast::{Fiducia, ForeignModules, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::symtab::{Clash, Decl, ProgramScope, SymbolTable, SystemScope};
 
-/// Build the project's symbol table.
+/// Build the project's symbol table over its AST and its loaded foreign
+/// modules.
 ///
 /// The first declaration of a name is kept; every later one is reported.
 ///
@@ -33,7 +35,10 @@ use crate::symtab::{Clash, Decl, ProgramScope, SymbolTable, SystemScope};
 /// One diagnostic per duplicate declaration of any kind, pointing at the
 /// later declaration, and one per program-local struct that shadows a
 /// system struct.
-pub fn build(fiducia: &Fiducia) -> Result<SymbolTable<'_>, Diagnostics> {
+pub fn build<'s>(
+    fiducia: &'s Fiducia,
+    foreign: &'s ForeignModules,
+) -> Result<SymbolTable<'s>, Diagnostics> {
     let mut errors = Vec::new();
 
     let mut table = SymbolTable::new(system_scope(&fiducia.system, &mut errors));
@@ -41,7 +46,7 @@ pub fn build(fiducia: &Fiducia) -> Result<SymbolTable<'_>, Diagnostics> {
         let scope = program_scope(pd_program, table.system(), &mut errors);
         table.declare_program(&pd_program.pd_name, scope);
     }
-    for module in &fiducia.foreign {
+    for module in foreign.iter() {
         let clashes = table.declare_foreign(module);
         report(clashes, &module.path.display().to_string(), &mut errors);
     }
@@ -114,11 +119,7 @@ mod tests {
                 }
             })
             .collect();
-        Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        }
+        Fiducia { system, programs }
     }
 
     const FIS: &str = "
@@ -140,7 +141,7 @@ mod tests {
     #[test]
     fn builds_both_scopes_and_attaches_the_pd() {
         let fiducia = project(FIS, &[("client", CLIENT_FI)]);
-        let table = build(&fiducia).expect("no duplicates");
+        let table = build(&fiducia, ForeignModules::none()).expect("no duplicates");
 
         assert!(table.system().mrs.contains("buf"));
         assert!(table.system().chans.contains("link"));
@@ -162,7 +163,7 @@ mod tests {
     #[test]
     fn program_without_a_matching_pd_has_no_own_pd() {
         let fiducia = project(FIS, &[("orphan", "")]);
-        let table = build(&fiducia).expect("not a duplicate-name problem");
+        let table = build(&fiducia, ForeignModules::none()).expect("not a duplicate-name problem");
         let scope = table.scope("orphan").expect("registered regardless");
         assert!(scope.program().own_pd().is_none());
     }
@@ -177,7 +178,7 @@ mod tests {
                    Chan link = a --> b;
                    Chan link = a --> b;";
         let fiducia = project(fis, &[]);
-        let err = build(&fiducia).expect_err("three duplicates");
+        let err = build(&fiducia, ForeignModules::none()).expect_err("three duplicates");
         let text = err.to_string();
         assert!(
             text.contains("memory region 'buf' declared more than once"),
@@ -220,7 +221,7 @@ mod tests {
                   proc Init() { Skip; }
                   proc Init() { Skip; }";
         let fiducia = project(FIS, &[("client", fi)]);
-        let err = build(&fiducia).expect_err("three duplicates");
+        let err = build(&fiducia, ForeignModules::none()).expect_err("three duplicates");
         let text = err.to_string();
         assert!(
             text.contains("variable 'counter' declared more than once"),
@@ -251,7 +252,7 @@ mod tests {
                     struct L { a: byte; }
                     struct L { b: byte; }"#;
         let fiducia = project(fis, &[("p", fi)]);
-        let err = build(&fiducia).expect_err("four duplicates");
+        let err = build(&fiducia, ForeignModules::none()).expect_err("four duplicates");
         let text = err.to_string();
         for expected in [
             "struct 'S' declared more than once",
@@ -270,7 +271,7 @@ mod tests {
             "struct Packet { id: uint32; }",
             &[("p", "struct Packet { id: uint64; }")],
         );
-        let err = build(&fiducia).expect_err("shadowing");
+        let err = build(&fiducia, ForeignModules::none()).expect_err("shadowing");
         assert_eq!(err.0.len(), 1);
         let d = &err.0[0];
         assert!(
@@ -287,7 +288,7 @@ mod tests {
         // Same field name twice inside one struct is the struct checks' job,
         // not the symbol table's.
         let fiducia = project("struct S { a: byte; a: byte; }", &[]);
-        assert!(build(&fiducia).is_ok());
+        assert!(build(&fiducia, ForeignModules::none()).is_ok());
     }
 
     #[test]
@@ -295,7 +296,7 @@ mod tests {
         let fi = r#"import "c/a.h" as dbg;
                     import "c/b.h" as dbg;"#;
         let fiducia = project(FIS, &[("client", fi)]);
-        let err = build(&fiducia).expect_err("duplicate alias");
+        let err = build(&fiducia, ForeignModules::none()).expect_err("duplicate alias");
         assert_eq!(err.0.len(), 1);
         assert!(err.0[0]
             .message()
@@ -310,7 +311,9 @@ mod tests {
         use std::path::PathBuf;
 
         let mut fiducia = project(FIS, &[("client", r#"import "c/dbg.h" as dbg;"#)]);
-        fiducia.foreign.push(
+        fiducia.programs[0].program.resolve_imports_as_written();
+        let mut foreign = ForeignModules::new();
+        foreign.insert(
             parse_foreign(
                 "void print(int v);",
                 PathBuf::from("c/dbg.h"),
@@ -318,7 +321,7 @@ mod tests {
             )
             .expect("libclang must be installed to run these tests"),
         );
-        let table = build(&fiducia).expect("no duplicates");
+        let table = build(&fiducia, &foreign).expect("no duplicates");
         let scope = table.scope("client").unwrap();
         assert_eq!(
             scope.foreign("dbg", "print").map(|f| f.to_string()),
@@ -333,7 +336,7 @@ mod tests {
                    ProtectionDomain b(101);
                    Chan a = a --> b;";
         let fiducia = project(fis, &[]);
-        let table = build(&fiducia).expect("names are grouped by kind");
+        let table = build(&fiducia, ForeignModules::none()).expect("names are grouped by kind");
         assert!(table.system().mrs.contains("a"));
         assert!(table.system().pds.contains("a"));
         assert!(table.system().chans.contains("a"));

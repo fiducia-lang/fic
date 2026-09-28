@@ -80,10 +80,30 @@ fn import_decl(input: &mut Input<'_>) -> PResult<Import> {
     .parse_next(input)?;
     let _ = ws.parse_next(input);
     Ok(match path.extension().and_then(|e| e.to_str()) {
-        Some("c") => Import::CFile { path, alias, span },
-        Some("h") => Import::CHeader { path, alias, span },
-        Some("rs") => Import::RustFile { path, alias, span },
-        Some("pnk") => Import::PancakeFile { path, alias, span },
+        Some("c") => Import::CFile {
+            path,
+            alias,
+            span,
+            resolved: None,
+        },
+        Some("h") => Import::CHeader {
+            path,
+            alias,
+            span,
+            resolved: None,
+        },
+        Some("rs") => Import::RustFile {
+            path,
+            alias,
+            span,
+            resolved: None,
+        },
+        Some("pnk") => Import::PancakeFile {
+            path,
+            alias,
+            span,
+            resolved: None,
+        },
         _ => unreachable!("file_path parser only accepts .c, .h, .rs, and .pnk"),
     })
 }
@@ -266,7 +286,9 @@ mod tests {
         let mut input = winnow::stream::LocatingSlice::new(src);
         let result = import_decl(&mut input).unwrap();
         match &result {
-            Import::PancakeFile { path, alias, span } => {
+            Import::PancakeFile {
+                path, alias, span, ..
+            } => {
                 assert_eq!(path.to_str(), Some("uart.pnk"));
                 assert_eq!(alias, "uart");
                 assert_eq!(*span, 0..src.len());

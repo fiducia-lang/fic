@@ -12,7 +12,7 @@ use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
-use fic::ast::{Fiducia, ForeignModule, PdProgram};
+use fic::ast::{Fiducia, ForeignModules, PdProgram};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
@@ -153,7 +153,7 @@ fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
 }
 
 /// Parse a Fiducia directory: discover files → parse .fis → parse .fi files.
-fn parse(dir: &Path) -> Result<Fiducia> {
+fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
     let (fis_path, fi_files) = discover_files(dir)?;
 
     let fis_content = read_to_string(&fis_path)
@@ -184,7 +184,7 @@ fn parse(dir: &Path) -> Result<Fiducia> {
         programs.push(PdProgram { pd_name, program });
     }
 
-    let foreign = parse_imports(dir, &programs)?;
+    let foreign = load_imports(dir, &mut programs)?;
 
     eprintln!(
         "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",
@@ -192,52 +192,63 @@ fn parse(dir: &Path) -> Result<Fiducia> {
         foreign.len()
     );
 
-    Ok(Fiducia {
-        system,
-        programs,
-        foreign,
-    })
+    Ok((Fiducia { system, programs }, foreign))
 }
 
-/// Read every file the programs import — once per distinct path, in the
-/// order the programs name them — into [`ForeignModule`]s. Paths resolve
-/// against the project directory, like `-I` does for the C build.
+/// Load every file the programs import — once per distinct file — into a
+/// [`ForeignModules`] store, recording on each `Import` the normalised path
+/// it resolved to. Runs after every program is parsed and before any pass:
+/// the passes stay pure functions of their inputs, and the import
+/// declarations of *all* programs are known before any file is loaded, so
+/// a header two programs share is read once.
 ///
-/// A missing or unreadable file is reported at the `import` that names
-/// it, in the style of a parse error.
-fn parse_imports(dir: &Path, programs: &[PdProgram]) -> Result<Vec<ForeignModule>> {
-    let mut modules: Vec<ForeignModule> = Vec::new();
+/// A missing or unreadable file, or one libclang cannot load, is reported
+/// at the `import` that names it, in the style of a parse error.
+fn load_imports(dir: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules> {
+    let mut modules = ForeignModules::new();
     for pd in programs {
-        for import in &pd.program.imports {
-            if modules.iter().any(|m| m.path == import.path()) {
-                continue;
-            }
-            let source = read_to_string(dir.join(import.path())).map_err(|err| {
-                let mut diag = Diagnostic::at(
-                    format!(
-                        "import \"{}\": cannot read the file: {err}",
-                        import.path().display()
-                    ),
-                    import.span().clone(),
-                    pd.program.filename.clone(),
-                );
+        let file = pd.program.filename.clone();
+        for import in &mut pd.program.imports {
+            let written = import.path().to_path_buf();
+            let span = import.span().clone();
+            let report = |msg: String| {
+                let mut diag = Diagnostic::at(msg, span.clone(), file.clone());
                 diag.resolve_source(); // load the .fi so the snippet shows line:col
-                anyhow!("{}", format_errors(&[diag], &pd.program.filename))
+                anyhow!("{}", format_errors(&[diag], &file))
+            };
+            let source = read_to_string(dir.join(&written)).map_err(|err| {
+                report(format!(
+                    "import \"{}\": cannot read the file: {err}",
+                    written.display()
+                ))
             })?;
-            let module = parse_foreign(&source, import.path().to_path_buf(), import.lang())
-                .map_err(|err| {
-                    let mut diag = Diagnostic::at(
-                        format!("import \"{}\": {err}", import.path().display()),
-                        import.span().clone(),
-                        pd.program.filename.clone(),
-                    );
-                    diag.resolve_source();
-                    anyhow!("{}", format_errors(&[diag], &pd.program.filename))
-                })?;
-            modules.push(module);
+            let path = normalize_import(dir, &written).map_err(|err| {
+                report(format!(
+                    "import \"{}\": cannot resolve the path: {err}",
+                    written.display()
+                ))
+            })?;
+            if !modules.contains(&path) {
+                let module = parse_foreign(&source, path.clone(), import.lang())
+                    .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
+                modules.insert(module);
+            }
+            import.set_resolved(path);
         }
     }
     Ok(modules)
+}
+
+/// One identity per file however the `import` spelled it: canonicalise
+/// (resolving `.`, `..`, symlinks and, on a case-insensitive filesystem, the
+/// on-disk casing), then strip the — also canonicalised — project directory
+/// back off, so the key is project-relative and carries no machine-specific
+/// prefix. A file outside the project keeps its canonical absolute path.
+fn normalize_import(dir: &Path, written: &Path) -> std::io::Result<PathBuf> {
+    let file = fs::canonicalize(dir.join(written))?;
+    let root = fs::canonicalize(dir)?;
+    let relative = file.strip_prefix(&root).ok().map(Path::to_path_buf);
+    Ok(relative.unwrap_or(file))
 }
 
 /// Everything the front end knows about a project once it has passed the
@@ -245,8 +256,8 @@ fn parse_imports(dir: &Path, programs: &[PdProgram]) -> Result<Vec<ForeignModule
 /// it is computed in the same scope right after [`parse`]:
 ///
 /// ```ignore
-/// let fiducia = parse(input)?;
-/// let front = front_end(&fiducia)?;
+/// let (fiducia, foreign) = parse(input)?;
+/// let front = front_end(&fiducia, &foreign)?;
 /// ```
 struct Front<'s> {
     /// What every name denotes — built once, read by every later pass.
@@ -261,8 +272,8 @@ struct Front<'s> {
 /// evaluate constants, materialize vaddrs — printing the standard messages.
 /// Information-flow typing and WF2 are separate steps ([`run_typecheck`],
 /// [`maybe_check_wf2`]) because not every emit target runs them.
-fn front_end(fiducia: &Fiducia) -> Result<Front<'_>> {
-    let table = build_symtab(fiducia)?;
+fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Front<'s>> {
+    let table = build_symtab(fiducia, foreign)?;
     eprintln!("  \u{2713} Built symbol table");
 
     resolve(&table)?;
@@ -359,8 +370,8 @@ fn main() -> Result<()> {
 
     // --check: front-end only, no artifact.
     if cli.check {
-        let fiducia = parse(input)?;
-        let front = front_end(&fiducia)?;
+        let (fiducia, foreign) = parse(input)?;
+        let front = front_end(&fiducia, &foreign)?;
         run_typecheck(&front.table)?;
         maybe_check_wf2(&front.table, &front.layout, cli.allow_wf2_cycles)?;
         return Ok(());
@@ -370,7 +381,7 @@ fn main() -> Result<()> {
         Some("rawast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             // Pre-resolve: dumps exactly what was parsed, no validation at all.
-            let fiducia = parse(input)?;
+            let (fiducia, _) = parse(input)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("ast") => {
@@ -379,20 +390,20 @@ fn main() -> Result<()> {
             // vaddrs are caught here too), but materialize never writes its
             // results back onto the AST, so the dumped JSON always shows
             // exactly the vaddrs the user wrote, nothing derived.
-            let fiducia = parse(input)?;
-            let _front = front_end(&fiducia)?;
+            let (fiducia, foreign) = parse(input)?;
+            let _front = front_end(&fiducia, &foreign)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("c") => {
-            let fiducia = parse(input)?;
-            let front = front_end(&fiducia)?;
+            let (fiducia, foreign) = parse(input)?;
+            let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
             write_generated_c(input, &front.table, &front.consts, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            let fiducia = parse(input)?;
-            let front = front_end(&fiducia)?;
+            let (fiducia, foreign) = parse(input)?;
+            let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(
@@ -403,8 +414,8 @@ fn main() -> Result<()> {
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
-            let fiducia = parse(input)?;
-            let front = front_end(&fiducia)?;
+            let (fiducia, foreign) = parse(input)?;
+            let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(
@@ -447,8 +458,8 @@ fn main() -> Result<()> {
             let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
             let config = Config::build_kernel_config(&args, &sdk)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
-            let fiducia = parse(input)?;
-            let front = front_end(&fiducia)?;
+            let (fiducia, foreign) = parse(input)?;
+            let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
             maybe_check_wf2(&front.table, &front.layout, cli.allow_wf2_cycles)?;
 

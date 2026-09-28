@@ -50,8 +50,8 @@ use crate::symtab::SymbolTable;
 /// let mut program = parse_program(r#"High Mapping m(secret, "rw");"#).unwrap();
 /// program.filename = "test.fi".into();
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
-/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd], foreign: Vec::new() };
-/// let table = fic::pass::symtab::build(&fiducia).unwrap();
+/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
+/// let table = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
 /// assert!(typecheck(&table).is_ok());
 /// ```
 ///
@@ -66,8 +66,8 @@ use crate::symtab::SymbolTable;
 /// let mut program = parse_program(r#"Low Mapping m(secret, "rw");"#).unwrap();
 /// program.filename = "test.fi".into();
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
-/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd], foreign: Vec::new() };
-/// let table = fic::pass::symtab::build(&fiducia).unwrap();
+/// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
+/// let table = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
 /// assert!(typecheck(&table).is_err());
 /// ```
 pub fn typecheck(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
@@ -101,17 +101,15 @@ pub fn typecheck(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::ForeignModules;
     use crate::ast::{Fiducia, PdProgram, System};
     use crate::parser::{parse_program, parse_system};
     use crate::pass::symtab::build;
 
     fn run(system: System, programs: Vec<PdProgram>) -> Result<(), Diagnostics> {
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        let table = build(&fiducia).expect("no duplicates in typecheck tests");
+        let fiducia = Fiducia { system, programs };
+        let table =
+            build(&fiducia, ForeignModules::none()).expect("no duplicates in typecheck tests");
         typecheck(&table)
     }
 

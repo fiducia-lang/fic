@@ -115,11 +115,7 @@ pub mod microkit {
                     program: parse_program(src).expect("fi parses"),
                 })
                 .collect();
-            Fiducia {
-                system,
-                programs,
-                foreign: Vec::new(),
-            }
+            Fiducia { system, programs }
         }
 
         const FIS: &str = "ProtectionDomain a(10);\n\

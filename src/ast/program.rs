@@ -52,6 +52,11 @@ pub enum Import {
         alias: String,
         /// Byte span of the whole `import ... ;` declaration.
         span: Range<usize>,
+        /// The file this import resolved to — its normalised path, the key
+        /// in [`ForeignModules`](crate::ast::ForeignModules) — recorded by
+        /// the driver when it loads the file. `None` until then (the parser
+        /// does no I/O), which the symbol table reads as "not loaded".
+        resolved: Option<PathBuf>,
     },
     /// Import a C header (separate driver): `import "eth.h" as eth`.
     /// The generated unit includes this header; the sibling `.c` is
@@ -63,6 +68,11 @@ pub enum Import {
         alias: String,
         /// Byte span of the whole `import ... ;` declaration.
         span: Range<usize>,
+        /// The file this import resolved to — its normalised path, the key
+        /// in [`ForeignModules`](crate::ast::ForeignModules) — recorded by
+        /// the driver when it loads the file. `None` until then (the parser
+        /// does no I/O), which the symbol table reads as "not loaded".
+        resolved: Option<PathBuf>,
     },
     /// Import a Rust file: `import "foo.rs" as foo`
     RustFile {
@@ -72,6 +82,11 @@ pub enum Import {
         alias: String,
         /// Byte span of the whole `import ... ;` declaration.
         span: Range<usize>,
+        /// The file this import resolved to — its normalised path, the key
+        /// in [`ForeignModules`](crate::ast::ForeignModules) — recorded by
+        /// the driver when it loads the file. `None` until then (the parser
+        /// does no I/O), which the symbol table reads as "not loaded".
+        resolved: Option<PathBuf>,
     },
     /// Import a Pancake file: `import "uart.pnk" as uart`
     PancakeFile {
@@ -81,6 +96,11 @@ pub enum Import {
         alias: String,
         /// Byte span of the whole `import ... ;` declaration.
         span: Range<usize>,
+        /// The file this import resolved to — its normalised path, the key
+        /// in [`ForeignModules`](crate::ast::ForeignModules) — recorded by
+        /// the driver when it loads the file. `None` until then (the parser
+        /// does no I/O), which the symbol table reads as "not loaded".
+        resolved: Option<PathBuf>,
     },
 }
 
@@ -121,6 +141,28 @@ impl Import {
             | Import::CHeader { span, .. }
             | Import::RustFile { span, .. }
             | Import::PancakeFile { span, .. } => span,
+        }
+    }
+
+    /// The normalised path of the loaded file — the key it is stored under
+    /// in [`ForeignModules`](crate::ast::ForeignModules) — or `None` if the
+    /// driver has not loaded it.
+    pub fn resolved(&self) -> Option<&Path> {
+        match self {
+            Import::CFile { resolved, .. }
+            | Import::CHeader { resolved, .. }
+            | Import::RustFile { resolved, .. }
+            | Import::PancakeFile { resolved, .. } => resolved.as_deref(),
+        }
+    }
+
+    /// Record the normalised path the driver loaded this import from.
+    pub fn set_resolved(&mut self, path: PathBuf) {
+        match self {
+            Import::CFile { resolved, .. }
+            | Import::CHeader { resolved, .. }
+            | Import::RustFile { resolved, .. }
+            | Import::PancakeFile { resolved, .. } => *resolved = Some(path),
         }
     }
 }

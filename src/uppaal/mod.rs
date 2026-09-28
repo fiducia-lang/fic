@@ -29,9 +29,16 @@ mod xml;
 
 /// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project.
 pub fn emit(table: &SymbolTable<'_>, env: &ConstEnv, xml_path: &str) -> Result<()> {
-    let nta = lower::lower(table, env)?;
-    let xml_string = xml::serialize(&nta);
+    let xml_string = render(table, env)?;
     std::fs::write(xml_path, xml_string)
-        .with_context(|| format!("Failed to write UPPAAL XML to {xml_path}"))?;
-    Ok(())
+        .with_context(|| format!("Failed to write UPPAAL XML to {xml_path}"))
+}
+
+/// Render the UPPAAL model as flat-system-1.5 XML.
+///
+/// Pure: no I/O. `emit` is this plus one `fs::write`; the benchmark times
+/// this function so file-system noise stays out of its samples (#358).
+pub fn render(table: &SymbolTable<'_>, env: &ConstEnv) -> Result<String> {
+    let nta = lower::lower(table, env)?;
+    Ok(xml::serialize(&nta))
 }

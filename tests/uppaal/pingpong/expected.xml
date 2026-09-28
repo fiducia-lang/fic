@@ -17,54 +17,60 @@ void tally() {
     rounds = (rounds) + (1);
 }
 </declaration>
-<location id="ping_Init">
+<location id="ping_init_0">
   <name>Init</name>
+  <committed/>
 </location>
-<location id="ping_Notified">
+<location id="ping_init_1">
+  <name>init_exit</name>
+  <committed/>
+</location>
+<location id="ping_notified_0">
   <name>Notified</name>
 </location>
-<location id="ping_step_0">
-  <name>L0</name>
+<location id="ping_notified_1">
+  <name>exit</name>
 </location>
-<location id="ping_step_1">
-  <name>L1</name>
-</location>
-<location id="ping_step_2">
+<location id="ping_notified_2">
   <name>L2</name>
 </location>
-<location id="ping_step_3">
+<location id="ping_notified_3">
   <name>L3</name>
 </location>
-<location id="ping_step_4">
+<location id="ping_notified_4">
   <name>L4</name>
 </location>
-<init ref="ping_Init"/>
+<init ref="ping_init_0"/>
 <transition>
-  <source ref="ping_Init"/><target ref="ping_step_0"/>
+  <source ref="ping_init_0"/><target ref="ping_init_1"/>
   <label kind="synchronisation">ball_c!</label>
 </transition>
 <transition>
-  <source ref="ping_step_0"/><target ref="ping_Notified"/>
+  <source ref="ping_init_1"/><target ref="ping_notified_0"/>
 </transition>
 <transition>
-  <source ref="ping_Notified"/><target ref="ping_step_1"/>
+  <source ref="ping_notified_0"/><target ref="ping_notified_3"/>
   <label kind="synchronisation">c_ball?</label>
 </transition>
 <transition>
-  <source ref="ping_step_1"/><target ref="ping_step_2"/>
+  <source ref="ping_notified_3"/><target ref="ping_notified_4"/>
   <label kind="assignment">say_ping()</label>
 </transition>
 <transition>
-  <source ref="ping_step_2"/><target ref="ping_step_3"/>
+  <source ref="ping_notified_4"/><target ref="ping_notified_2"/>
   <label kind="assignment">tally()</label>
 </transition>
 <transition>
-  <source ref="ping_step_3"/><target ref="ping_step_4"/>
+  <source ref="ping_notified_2"/><target ref="ping_notified_1"/>
   <label kind="guard">(rounds) &lt; (ROUNDS)</label>
   <label kind="synchronisation">ball_c!</label>
 </transition>
 <transition>
-  <source ref="ping_step_4"/><target ref="ping_Notified"/>
+  <source ref="ping_notified_2"/><target ref="ping_notified_1"/>
+  <label kind="guard">!((((rounds) &lt; (ROUNDS)) &amp;&amp; (true)) || (false))</label>
+</transition>
+<transition>
+  <source ref="ping_notified_1"/><target ref="ping_notified_0"/>
 </transition>
 </template>
 <template>
@@ -74,39 +80,47 @@ void say_pong() {
     // io.say_pong();
 }
 </declaration>
-<location id="pong_Init">
+<location id="pong_init_0">
   <name>Init</name>
+  <committed/>
 </location>
-<location id="pong_Notified">
+<location id="pong_init_1">
+  <name>init_exit</name>
+  <committed/>
+</location>
+<location id="pong_notified_0">
   <name>Notified</name>
 </location>
-<location id="pong_step_0">
-  <name>L0</name>
+<location id="pong_notified_1">
+  <name>exit</name>
 </location>
-<location id="pong_step_1">
-  <name>L1</name>
-</location>
-<location id="pong_step_2">
+<location id="pong_notified_2">
   <name>L2</name>
 </location>
-<init ref="pong_Init"/>
+<location id="pong_notified_3">
+  <name>L3</name>
+</location>
+<init ref="pong_init_0"/>
 <transition>
-  <source ref="pong_Init"/><target ref="pong_Notified"/>
+  <source ref="pong_init_0"/><target ref="pong_init_1"/>
 </transition>
 <transition>
-  <source ref="pong_Notified"/><target ref="pong_step_0"/>
+  <source ref="pong_init_1"/><target ref="pong_notified_0"/>
+</transition>
+<transition>
+  <source ref="pong_notified_0"/><target ref="pong_notified_2"/>
   <label kind="synchronisation">c_ball?</label>
 </transition>
 <transition>
-  <source ref="pong_step_0"/><target ref="pong_step_1"/>
+  <source ref="pong_notified_2"/><target ref="pong_notified_3"/>
   <label kind="assignment">say_pong()</label>
 </transition>
 <transition>
-  <source ref="pong_step_1"/><target ref="pong_step_2"/>
+  <source ref="pong_notified_3"/><target ref="pong_notified_1"/>
   <label kind="synchronisation">ball_c!</label>
 </transition>
 <transition>
-  <source ref="pong_step_2"/><target ref="pong_Notified"/>
+  <source ref="pong_notified_1"/><target ref="pong_notified_0"/>
 </transition>
 </template>
 <template>

@@ -258,10 +258,15 @@ impl<'p> Flattening<'p> {
     }
 }
 
+/// The reserved name of the computation event `Div` hangs on. A backend
+/// prints it as its own idea of divergence; a user event of this name is
+/// indistinguishable from `Div`.
+pub const HANG: &str = "hang";
+
 /// The `hang` event of `Div`.
 fn hang() -> Event {
     Event::CPEvent {
-        name: "hang".to_string(),
+        name: HANG.to_string(),
         carriers: Vec::new(),
         span: 0..0,
     }

@@ -10,4 +10,4 @@ pub mod ccfg;
 pub mod flatten;
 
 pub use ccfg::{Ccfg, Edge, LocalLabel, LocationId, Orchestration};
-pub use flatten::{flatten, flatten_pd};
+pub use flatten::{flatten, flatten_pd, HANG};

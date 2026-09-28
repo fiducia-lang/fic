@@ -24,8 +24,8 @@
 //!   rustc's `fn_sig`), not as an environment of their own.
 //! - **Φ** ([`ProgramTypes::phi`]): foreign function types per import
 //!   alias — the projection of the table's `ForeignFn` objects through
-//!   [`Ty::from_foreign`](crate::ty::Ty::from_foreign). A function whose
-//!   signature fic cannot represent is absent.
+//!   the language's [`ForeignTypes`](crate::ty::foreign::ForeignTypes)
+//!   lowering. A function whose signature fic cannot represent is absent.
 //!
 //! There is no environment of process names: the table's `processes`
 //! namespace already answers T-ProcRef.

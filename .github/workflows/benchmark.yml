@@ -458,8 +458,44 @@ jobs:
           # emit_dot/emit_xta) are side branches off that path and aren't
           # tracked here. `resolve` has an SLOC bucket but no time/heap
           # data — it never had its own bench-comparison column.
+          #
+          # The bench times the C-import reader (libclang, `parser/foreign.rs`)
+          # as its own `imports` checkpoint so a regression there is visible
+          # in PR review; this overview folds it into `parse` — the driver's
+          # parse phase is parse + load_imports (#351) — time summed, heap
+          # summed (the AST is alive while the headers load).
           CHECKPOINTS = ["parse", "resolve", "typecheck", "gen_img"]
           TIMED_CHECKPOINTS = ["parse", "typecheck", "gen_img"]
+          FOLD_INTO = {"imports": "parse"}
+
+          UNIT = {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0,
+                  "bytes": 1.0, "B": 1.0, "KB": 1024.0, "MB": 1024.0 ** 2}
+
+
+          def to_base(cell):
+              value, unit = cell.split()
+              return float(value) * UNIT[unit]
+
+
+          def fmt_time(seconds):
+              for unit in ("s", "ms", "µs", "ns"):
+                  if seconds >= UNIT[unit] or unit == "ns":
+                      return f"{seconds / UNIT[unit]:.2f} {unit}"
+
+
+          def fmt_heap(nbytes):
+              for unit in ("MB", "KB"):
+                  if nbytes >= UNIT[unit]:
+                      return f"{nbytes / UNIT[unit]:.1f} {unit}"
+              return f"{nbytes:.0f} bytes"
+
+
+          def fold(timing, heap):
+              for extra, into in FOLD_INTO.items():
+                  if extra in timing and into in timing:
+                      timing[into] = fmt_time(to_base(timing[into]) + to_base(timing[extra]))
+                  if extra in heap and into in heap:
+                      heap[into] = fmt_heap(to_base(heap[into]) + to_base(heap[extra]))
 
 
           def extract(text):
@@ -481,6 +517,7 @@ jobs:
 
           text = open("bench_output.txt").read()
           timing, heap = extract(text)
+          fold(timing, heap)
           sloc = {
               "parse": os.environ["SLOC_PARSE"],
               "resolve": os.environ["SLOC_RESOLVE"],

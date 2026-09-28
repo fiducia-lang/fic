@@ -1,7 +1,10 @@
 //! Well-typedness checks for `CoreFi` programs.
 //!
 //! This module implements the structural well-typedness conditions from the `CoreFi` paper
-//! (§6.1, Definition 6.1). Currently only **WF2** is implemented; WF1 and WF3 are deferred.
+//! (§6.1, Definition 6.1): **WF2**, and of the process-body conditions of the Lean
+//! formalisation (`WellFormed.lean`) those the Ccfg lowering relies on — `tailRec`
+//! ([`check_tail_rec`]) and `defaultRecvFree` ([`check_default_recv_free`]). WF1 and the
+//! rest of WF3 are deferred.
 //!
 //! ## WF2 — Acyclic channel dependency graph
 //!
@@ -31,10 +34,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::ChannelKind;
+use crate::ast::{ChannelKind, CommKind, Event, IrqKind, Process};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::pass::layout::VaddrLayout;
-use crate::symtab::SymbolTable;
+use crate::symtab::{ProgramScope, SymbolTable};
 
 /// Check WF2: the channel dependency graph must be acyclic.
 ///
@@ -233,6 +236,166 @@ fn dfs<'s>(
     }
 }
 
+/// Every reference to a process being lowered is in tail position
+/// (`WellFormed.lean`'s `tailRec`), so it is a back-edge to that process's
+/// head and the graph is finite. Walked from each bound entry point: a
+/// first reference to a helper opens it (Lean's `μ`), and inside a non-last
+/// operand of `;` every open process is out of reach — its continuation
+/// would need a return stack.
+///
+/// # Errors
+///
+/// One diagnostic per such reference, at the reference.
+pub fn check_tail_rec(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
+    let mut errors = Vec::new();
+    for (_, scope) in table.programs() {
+        let program = scope.program();
+        let file = &program.ast().filename;
+        for entry in program.processes.iter().filter(|p| !p.binds.is_empty()) {
+            let mut open = vec![(entry.name.as_str(), false)];
+            tail_rec(&entry.body, &mut open, program, file, &mut errors);
+        }
+    }
+    Diagnostics::finish(errors, ())
+}
+
+/// `open`: the processes whose bodies enclose `term`, each with whether a
+/// reference to it here would be non-tail.
+fn tail_rec<'s>(
+    term: &'s Process,
+    open: &mut Vec<(&'s str, bool)>,
+    program: &ProgramScope<'s>,
+    file: &str,
+    errors: &mut Vec<Diagnostic>,
+) {
+    match term {
+        Process::Skip | Process::Div | Process::Decl(_) => {}
+        Process::ProcessRef { name, span, .. } => {
+            if let Some((_, non_tail)) = open.iter().find(|(n, _)| n == name) {
+                if *non_tail {
+                    let inside = open.last().map_or("", |(n, _)| n);
+                    errors.push(Diagnostic::at(
+                        format!(
+                            "process `{name}` is referenced in non-tail position inside `{inside}` — its continuation would need a return stack"
+                        ),
+                        span.clone(),
+                        file.to_owned(),
+                    ));
+                }
+            } else if let Some(decl) = program.processes.get(name) {
+                open.push((name, false));
+                tail_rec(&decl.body, open, program, file, errors);
+                open.pop();
+            }
+        }
+        Process::Prefix(_, rest) | Process::Guard(_, rest) => {
+            tail_rec(rest, open, program, file, errors);
+        }
+        Process::Seq(parts) => {
+            let last = parts.len().saturating_sub(1);
+            for (i, part) in parts.iter().enumerate() {
+                if i == last {
+                    tail_rec(part, open, program, file, errors);
+                } else {
+                    let mut closed: Vec<_> = open.iter().map(|(n, _)| (*n, true)).collect();
+                    tail_rec(part, &mut closed, program, file, errors);
+                }
+            }
+        }
+        Process::Choice { branches, default } => {
+            for branch in branches.iter().chain(default.as_deref()) {
+                tail_rec(branch, open, program, file, errors);
+            }
+        }
+    }
+}
+
+/// No branch directly under a `default` heads a receive
+/// (`WellFormed.lean`'s `defaultRecvFree`): the default fires when no
+/// branch guard holds, and a guard cannot see that a buffer is empty.
+///
+/// # Errors
+///
+/// One diagnostic per such branch, at its receive.
+pub fn check_default_recv_free(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
+    let mut errors = Vec::new();
+    for (_, scope) in table.programs() {
+        let program = scope.program();
+        let file = &program.ast().filename;
+        for decl in program.processes.iter() {
+            default_recv_free(&decl.body, &decl.name, &decl.span, file, &mut errors);
+        }
+    }
+    Diagnostics::finish(errors, ())
+}
+
+fn default_recv_free(
+    term: &Process,
+    inside: &str,
+    decl_span: &std::ops::Range<usize>,
+    file: &str,
+    errors: &mut Vec<Diagnostic>,
+) {
+    match term {
+        Process::Skip | Process::Div | Process::Decl(_) | Process::ProcessRef { .. } => {}
+        Process::Prefix(_, rest) | Process::Guard(_, rest) => {
+            default_recv_free(rest, inside, decl_span, file, errors);
+        }
+        Process::Seq(parts) => {
+            for part in parts {
+                default_recv_free(part, inside, decl_span, file, errors);
+            }
+        }
+        Process::Choice { branches, default } => {
+            if default.is_some() {
+                for leaf in branches.iter().flat_map(branch_leaves) {
+                    let (chan, span) = match leaf {
+                        Process::Prefix(
+                            Event::CMEvent {
+                                channel,
+                                kind: CommKind::Recv { .. },
+                                span,
+                            },
+                            _,
+                        ) => (channel.clone(), span.clone()),
+                        Process::Prefix(
+                            Event::IEVENT {
+                                irq,
+                                kind: IrqKind::Await,
+                            },
+                            _,
+                        ) => (format!("irq {irq}"), decl_span.clone()),
+                        _ => continue,
+                    };
+                    errors.push(Diagnostic::at(
+                        format!(
+                            "process `{inside}`: a branch of a `default` choice may not begin with a receive (`{chan}?…`) — the default's guard cannot see an empty buffer"
+                        ),
+                        span,
+                        file.to_owned(),
+                    ));
+                }
+            }
+            for branch in branches.iter().chain(default.as_deref()) {
+                default_recv_free(branch, inside, decl_span, file, errors);
+            }
+        }
+    }
+}
+
+/// The leaves of a branch under the ⊤-guard convention (`branchesOf`):
+/// through guards and nested plain choices.
+fn branch_leaves(branch: &Process) -> Vec<&Process> {
+    match branch {
+        Process::Guard(_, inner) => branch_leaves(inner),
+        Process::Choice {
+            branches,
+            default: None,
+        } => branches.iter().flat_map(branch_leaves).collect(),
+        leaf => vec![leaf],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,6 +417,108 @@ mod tests {
         resolve(&symtab).expect("resolve failed in test");
         let layout = layout(&symtab).expect("layout failed in test");
         check_wf2(&symtab, &layout)
+    }
+
+    /// Both process-body checks over one program.
+    fn bodies(fis: &str, fi: &str) -> Result<(), Diagnostics> {
+        use crate::ast::PdProgram;
+        use crate::parser::parse_program;
+
+        let system = parse_system(fis).expect("fis parses");
+        let mut program = parse_program(fi).expect("fi parses");
+        program.filename = "p.fi".to_owned();
+        let fiducia = Fiducia {
+            system,
+            programs: vec![PdProgram {
+                pd_name: "p".to_owned(),
+                program,
+            }],
+        };
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).expect("no duplicates");
+        check_tail_rec(&symtab)?;
+        check_default_recv_free(&symtab)
+    }
+
+    const PD: &str =
+        "ProtectionDomain p(100);\nProtectionDomain q(101);\nChan c = q --> p;\nChan d = q --> p;";
+
+    #[test]
+    fn non_tail_reference_to_an_open_process_is_rejected() {
+        let err = bodies(
+            PD,
+            "@bind(microkit.init) proc Init() { Skip; }\n\
+             @bind(microkit.notified) proc Notified() { Loop(); }\n\
+             proc Loop() { a -> Loop(); b -> Skip; }",
+        )
+        .unwrap_err();
+        assert!(
+            err.0[0]
+                .message()
+                .contains("`Loop` is referenced in non-tail position inside `Loop`"),
+            "{}",
+            err.0[0].message()
+        );
+        assert_eq!(err.0[0].filename(), Some("p.fi"));
+
+        let err = bodies(
+            PD,
+            "@bind(microkit.init) proc Init() { Skip; }\n\
+             @bind(microkit.notified) proc Notified() { c?x -> Notified(); a -> Skip; }",
+        )
+        .unwrap_err();
+        assert!(err.0[0]
+            .message()
+            .contains("`Notified` is referenced in non-tail position"));
+
+        // A helper inlined in non-tail position may not reach back to the entry.
+        let err = bodies(
+            PD,
+            "@bind(microkit.init) proc Init() { Skip; }\n\
+             @bind(microkit.notified) proc Notified() { Step(); b -> Skip; }\n\
+             proc Step() { a -> Notified(); }",
+        )
+        .unwrap_err();
+        assert!(err.0[0]
+            .message()
+            .contains("`Notified` is referenced in non-tail position"));
+    }
+
+    #[test]
+    fn first_references_and_tail_references_are_fine() {
+        // `Drain()` non-tail inside `HandleRx` is a first reference (a closed
+        // loop of its own); `Drain()` inside `Drain` is a tail back-edge.
+        assert!(bodies(
+            PD,
+            "@bind(microkit.init) proc Init() { Skip; }\n\
+             @bind(microkit.notified) proc Notified() { c?x -> HandleRx(); Notified(); }\n\
+             proc HandleRx() { a -> Skip; Drain(); b -> Skip; }\n\
+             proc Drain() { poll -> Skip; [g] fwd -> Drain() [] [h] Drain() default Skip; }",
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn receive_under_default_is_rejected() {
+        let err = bodies(
+            PD,
+            "@bind(microkit.init) proc Init() { Skip; }\n\
+             @bind(microkit.notified) proc Notified() { [b] c?x -> Skip default a -> Skip; }",
+        )
+        .unwrap_err();
+        assert!(
+            err.0[0]
+                .message()
+                .contains("may not begin with a receive (`c?…`)"),
+            "{}",
+            err.0[0].message()
+        );
+        // A plain choice may head with receives.
+        assert!(bodies(
+            PD,
+            "@bind(microkit.init) proc Init() { Skip; }\n\
+             @bind(microkit.notified) proc Notified() { c?x -> Skip [] d?y -> Skip; }",
+        )
+        .is_ok());
     }
 
     // --- Passing cases ---

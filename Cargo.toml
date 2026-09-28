@@ -47,6 +47,9 @@ which = "8.0.2"
 # API baseline (function/type/entity walking only); any newer libclang found
 # at runtime works.
 clang = { version = "2", features = ["runtime", "clang_6_0"] }
+# Same crate `clang` builds on, for `get_library()` — the loaded libclang's
+# path, next to which Clang's bundled headers live (see parser/foreign.rs).
+clang-sys = { version = "1", features = ["runtime", "clang_6_0"] }
 
 [dev-dependencies]
 criterion = "0.8"

@@ -70,29 +70,67 @@ static LOAD_FAILURE: OnceLock<String> = OnceLock::new();
 /// libclang, driven directly (not through the `clang` executable), does not
 /// know where Clang's own bundled headers live — without `-resource-dir`,
 /// even `<stdint.h>`/`<stdbool.h>` fail to resolve, silently folding every
-/// fixed-width type to `int` via Clang's error-recovery default. Found once
-/// per process by asking a `clang` on `PATH` (`bindgen` does the same);
-/// absent one, parsing still proceeds, just without those headers resolving.
+/// fixed-width type to `int` via Clang's error-recovery default.
+///
+/// Found once per process, next to the libclang that is already loaded:
+/// every LLVM layout puts them at `<libdir>/clang/<major>` beside
+/// `libclang.{so,dylib}` (Homebrew, nixpkgs, Debian's `/usr/lib/llvm-NN/`),
+/// so no process needs spawning — `clang -print-resource-dir` costs ~30 ms
+/// per run, most of a `fic --check`. That spawn is the fallback for a
+/// libclang found somewhere without the `clang/` tree beside it (a distro
+/// symlink under `/usr/lib/<triple>/`); absent both, parsing still
+/// proceeds, just without those headers resolving. Call after `Clang::new()`.
 fn resource_dir() -> Option<&'static str> {
     static DIR: OnceLock<Option<String>> = OnceLock::new();
     DIR.get_or_init(|| {
-        let dir = Command::new("clang")
-            .arg("-print-resource-dir")
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .and_then(|out| String::from_utf8(out.stdout).ok())
-            .map(|s| s.trim().to_string());
+        let dir = resource_dir_beside_libclang().or_else(|| {
+            Command::new("clang")
+                .arg("-print-resource-dir")
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .and_then(|out| String::from_utf8(out.stdout).ok())
+                .map(|s| s.trim().to_string())
+        });
         if dir.is_none() {
             eprintln!(
-                "warning: no `clang` on PATH to locate Clang's bundled headers \
-                 (`clang -print-resource-dir`); `<stdint.h>` and friends will not \
-                 resolve in imported C files, and their types will read as `int`"
+                "warning: cannot locate Clang's bundled headers (no `clang/` tree \
+                 beside the loaded libclang, no `clang` on PATH); `<stdint.h>` \
+                 and friends will not resolve in imported C files, and their \
+                 types will read as `int`"
             );
         }
         dir
     })
     .as_deref()
+}
+
+/// `<libdir>/clang/<major>` for the loaded libclang, if that directory
+/// exists — `<major>` from `clang_getClangVersion` ("... version 22.1.8"),
+/// falling back to the single versioned directory present.
+fn resource_dir_beside_libclang() -> Option<String> {
+    let lib = clang_sys::get_library()?;
+    let libdir = lib.path().canonicalize().ok()?.parent()?.to_path_buf();
+    let tree = libdir.join("clang");
+    let major = clang::get_version()
+        .split("version ")
+        .nth(1)
+        .and_then(|v| v.split('.').next())
+        .map(str::to_owned);
+    let candidate = major
+        .map(|m| tree.join(m))
+        .filter(|d| d.join("include").is_dir());
+    let candidate = candidate.or_else(|| {
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(&tree)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|d| d.join("include").is_dir())
+            .collect();
+        dirs.sort();
+        dirs.pop()
+    })?;
+    Some(candidate.to_string_lossy().into_owned())
 }
 
 /// Read the exported functions of an imported file.

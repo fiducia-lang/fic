@@ -16,6 +16,7 @@ use fic::ast::{Fiducia, ForeignModules, PdProgram};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
+use fic::pancake::load_contracts;
 use fic::parser::{format_errors, parse_foreign, parse_program, parse_system, Diagnostic};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
 use fic::pass::layout::{layout, VaddrLayout};
@@ -442,6 +443,10 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
+            // Pancake imports: read every contract (via cake --explore) and
+            // check the call sites against them. No .pnk imports → no cake.
+            // The model does not substitute the summaries yet.
+            load_contracts(input, &fiducia, &front.consts)?;
             let out = output_path(input, "xml", cli.output.as_ref());
             emit_uppaal(
                 &front.table,

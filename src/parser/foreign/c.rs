@@ -1,22 +1,12 @@
-//! Foreign-source readers: the declarations a `.fi` program imports (#349).
-//!
-//! Everything that turns text into `ast/` lives under `parser/`, including
-//! the readers for the files an `import` names. Each reader produces a
-//! [`ForeignModule`] of exported functions with *surface* signatures
-//! ([`ForeignType`]) — no lowering to fic types happens here; the type
-//! system projects the result later (`ty::foreign`), and calling
-//! convention and symbol location are the backend's.
-//!
-//! # The C reader
+//! The C reader: the exported functions of an imported `.h`/`.c`.
 //!
 //! Embeds libclang (the `clang`/`clang-sys` crates, `runtime` feature) and
 //! walks its real AST, the same architecture Zig's `@cImport`, D's
 //! `ImportC`, and Swift's `ClangImporter` use — translate with a real C
-//! front end, then apply fic's own rules over the result (survey + refs:
-//! #349). libclang is loaded lazily, the first time a project actually
-//! imports a `.h`/`.c` file: a project with none never needs it installed,
-//! and a missing libclang at that point is a clean [`Diagnostic`], not a
-//! panic.
+//! front end, then apply fic's own rules over the result. libclang is
+//! loaded lazily, the first time a project actually imports a `.h`/`.c`
+//! file: a project with none never needs it installed, and a missing
+//! libclang at that point is a clean [`Diagnostic`], not a panic.
 //!
 //! Every top-level, non-`static`, non-`inline` function declared **in the
 //! imported file itself** (not pulled in from a successfully-resolved
@@ -45,8 +35,7 @@
 //! parameter decays to a pointer (C's own parameter-type-adjustment rule,
 //! so this is libclang's answer already, not something this reader does).
 //!
-//! Rust and Pancake readers are later slices of #349; until then their
-//! modules are returned `complete == false`.
+//! [`Diagnostic`]: crate::error::Diagnostic
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -133,11 +122,7 @@ fn resource_dir_beside_libclang() -> Option<String> {
     Some(candidate.to_string_lossy().into_owned())
 }
 
-/// Read the exported functions of an imported file.
-///
-/// Only C (`.c`/`.h`) is read today; a Rust or Pancake file yields an
-/// incomplete module whose alias still resolves but whose functions are
-/// unknown.
+/// Read the exported functions of a C file.
 ///
 /// `file` is where the source actually is on disk — what libclang is told,
 /// so a quoted `#include "sibling.h"` resolves against the file's own
@@ -148,24 +133,10 @@ fn resource_dir_beside_libclang() -> Option<String> {
 ///
 /// # Errors
 ///
-/// If `lang` is [`ForeignLang::C`] and libclang cannot be loaded (not
-/// installed, or not found on `LIBCLANG_PATH`), a message suitable for a
+/// If libclang cannot be loaded (not installed, or not found on
+/// `LIBCLANG_PATH`), a message suitable for a
 /// [`Diagnostic`](crate::error::Diagnostic) at the `import` site.
-pub fn parse(
-    src: &str,
-    file: &Path,
-    path: PathBuf,
-    lang: ForeignLang,
-) -> Result<ForeignModule, String> {
-    if lang != ForeignLang::C {
-        return Ok(ForeignModule {
-            path,
-            lang,
-            fns: Vec::new(),
-            complete: false,
-        });
-    }
-
+pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModule, String> {
     let _guard = CLANG_SLOT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -240,12 +211,14 @@ pub fn parse(
             ret,
             variadic: entity.is_variadic(),
             span: declarator_span(src, &entity),
+            annotations: Vec::new(),
+            impurity: None,
         });
     }
 
     Ok(ForeignModule {
         path,
-        lang,
+        lang: ForeignLang::C,
         fns,
         complete: true,
     })
@@ -367,7 +340,7 @@ mod tests {
 
     fn read(src: &str) -> ForeignModule {
         let path = PathBuf::from("c/test.h");
-        parse(src, &path, path.clone(), ForeignLang::C)
+        super::read(src, &path, path.clone())
             .expect("libclang must be installed to run these tests — see LIBCLANG_PATH")
     }
 
@@ -472,7 +445,7 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
         std::fs::write(c.join("b.h"), "typedef unsigned short my_t;\n").unwrap();
         let src = "#include \"b.h\"\nmy_t f(my_t x);\n";
         std::fs::write(c.join("a.h"), src).unwrap();
-        let m = parse(src, &c.join("a.h"), PathBuf::from("c/a.h"), ForeignLang::C).unwrap();
+        let m = super::read(src, &c.join("a.h"), PathBuf::from("c/a.h")).unwrap();
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(
             m.path,
@@ -575,19 +548,5 @@ enum Status take_status(enum Status s);
         );
         // An enum lowers to its (default) underlying integer type.
         assert_eq!(m.fns[4].ret, ForeignType::Scalar("int".into()));
-    }
-
-    #[test]
-    fn other_languages_are_incomplete_modules() {
-        let m = parse(
-            "fn x() {}",
-            Path::new("d.rs"),
-            PathBuf::from("d.rs"),
-            ForeignLang::Rust,
-        )
-        .unwrap();
-        assert!(!m.complete);
-        assert!(m.fns.is_empty());
-        assert_eq!(m.lang, ForeignLang::Rust);
     }
 }

@@ -22,7 +22,7 @@ pub use data::{ConstDecl, DataDecl, StructDecl, StructField};
 pub use event::{CommKind, Event, EvtDecl, IrqKind};
 pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
 pub use foreign::{
-    ForeignFn, ForeignLang, ForeignModule, ForeignModules, ForeignParam, ForeignType,
+    Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignModules, ForeignParam, ForeignType,
 };
 pub use infoflow::SecurityLabel;
 pub use process::{BindAnnotation, Process, ProcessDecl};

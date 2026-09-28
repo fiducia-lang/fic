@@ -1,4 +1,4 @@
-// One of each process-body fault the resolve pass reports (#321). Nothing
+// One of each process-body fault the resolve pass reports. Nothing
 // here is a duplicate declaration, so the symbol table builds cleanly.
 count: int;
 

@@ -65,6 +65,9 @@ fn write_template(out: &mut String, template: &Template) {
 fn write_location(out: &mut String, loc: &Location) {
     let _ = writeln!(out, "<location id=\"{}\">", escape_attr(&loc.id));
     let _ = writeln!(out, "  <name>{}</name>", escape_text(&loc.name));
+    if loc.committed {
+        out.push_str("  <committed/>\n");
+    }
     let _ = writeln!(out, "</location>");
 }
 
@@ -154,6 +157,7 @@ mod tests {
             locations: vec![Location {
                 id: "phil0_init".to_string(),
                 name: "Init".to_string(),
+                committed: false,
             }],
             init: "phil0_init".to_string(),
             transitions: Vec::new(),
@@ -164,9 +168,28 @@ mod tests {
         let xml = serialize(&nta);
         assert!(xml.contains("<name>Phil0</name>"));
         assert!(xml.contains("<location id=\"phil0_init\">"));
+        assert!(!xml.contains("<committed/>"));
         assert!(xml.contains("<init ref=\"phil0_init\"/>"));
         assert!(xml.contains("phil0 = Phil0();"));
         assert!(xml.contains("system phil0;"));
+    }
+
+    #[test]
+    fn committed_location_carries_the_element() {
+        let mut nta = Nta::default();
+        nta.templates.push(Template {
+            name: "Boot".to_string(),
+            declarations: Vec::new(),
+            locations: vec![Location {
+                id: "boot_0".to_string(),
+                name: "Init".to_string(),
+                committed: true,
+            }],
+            init: "boot_0".to_string(),
+            transitions: Vec::new(),
+        });
+        let xml = serialize(&nta);
+        assert!(xml.contains("<name>Init</name>\n  <committed/>\n</location>"));
     }
 
     #[test]

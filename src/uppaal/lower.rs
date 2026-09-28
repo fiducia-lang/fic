@@ -276,6 +276,7 @@ fn lower_pd(
         builder.locations.push(Location {
             id: head_id.clone(),
             name: uppaal_safe_location(&decl.name),
+            committed: false,
         });
         builder.process_heads.insert(decl.name.clone(), head_id);
     }
@@ -288,6 +289,7 @@ fn lower_pd(
         builder.locations.push(Location {
             id: id.clone(),
             name: "Init".to_string(),
+            committed: false,
         });
         return Ok(Template {
             name: builder.template_name,
@@ -346,6 +348,7 @@ fn lower_channel_template() -> Template {
     ch.locations.push(Location {
         id: init.clone(),
         name: "Init".to_string(),
+        committed: false,
     });
 
     // Ok(
@@ -415,6 +418,7 @@ impl<'a> TemplateBuilder<'a> {
         self.locations.push(Location {
             id: id.clone(),
             name: "Div".to_string(),
+            committed: false,
         });
         // Self-loop: divergence is exactly the inability to make
         // observable progress.
@@ -432,6 +436,7 @@ impl<'a> TemplateBuilder<'a> {
         self.locations.push(Location {
             id: id.clone(),
             name: format!("L{}", self.counter - 1),
+            committed: false,
         });
         id
     }

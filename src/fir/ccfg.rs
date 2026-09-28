@@ -38,6 +38,39 @@ pub struct Edge {
     pub target: LocationId,
 }
 
+/// The label an edge fires with (Λ^p): its event, plain or under a guard —
+/// `ev ℓ | gev g ℓ`. Lean's `PrimEvent` carries the evaluated value of a
+/// send or receive; statically the label carries the [`Event`] itself, and
+/// the value is the interpreter's.
+#[derive(Debug, Clone, Serialize)]
+pub enum LocalLabel<'a> {
+    /// An unguarded edge's label.
+    Ev(&'a Event),
+    /// A guarded edge's label `[g]ℓ`.
+    Gev(&'a Expr, &'a Event),
+}
+
+impl LocalLabel<'_> {
+    /// The underlying event.
+    pub fn base(&self) -> &Event {
+        match self {
+            LocalLabel::Ev(e) | LocalLabel::Gev(_, e) => e,
+        }
+    }
+}
+
+impl Edge {
+    /// The edge's label: `ev` when unguarded, `gev` when guarded; `None`
+    /// for an event-less edge, which has no label of its own.
+    pub fn label(&self) -> Option<LocalLabel<'_>> {
+        let evt = self.evt.as_ref()?;
+        Some(match &self.guard {
+            None => LocalLabel::Ev(evt),
+            Some(g) => LocalLabel::Gev(g, evt),
+        })
+    }
+}
+
 /// A communicating control-flow graph `(ℓ₀, X, E)`: one entry point, one
 /// invocation.
 #[derive(Debug, Clone, Serialize)]
@@ -149,6 +182,33 @@ mod tests {
         };
         assert!(e.guard.is_some());
         assert!(matches!(e.evt, Some(Event::IEVENT { .. })));
+    }
+
+    #[test]
+    fn labels_follow_the_guard_and_the_event() {
+        let evt = Event::CPEvent {
+            name: "tally".to_string(),
+            carriers: vec![],
+            span: 0..0,
+        };
+        let plain = Edge {
+            src: LocationId(0),
+            guard: None,
+            evt: Some(evt.clone()),
+            target: LocationId(1),
+        };
+        assert!(matches!(plain.label(), Some(LocalLabel::Ev(_))));
+
+        let guarded = Edge {
+            guard: Some(lit_true()),
+            ..plain.clone()
+        };
+        let label = guarded.label().expect("guarded edge has a label");
+        assert!(matches!(label, LocalLabel::Gev(..)));
+        assert!(matches!(label.base(), Event::CPEvent { name, .. } if name == "tally"));
+
+        let silent = Edge { evt: None, ..plain };
+        assert!(silent.label().is_none());
     }
 
     #[test]

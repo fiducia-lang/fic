@@ -1,7 +1,9 @@
 //! UPPAAL timed-automata emit mode.
 //!
-//! Lowers the validated `Fiducia` AST to a UPPAAL Network of Timed
-//! Automata (NTA) and serialises it to flat-system-1.5 XML.
+//! Prints each PD's `fir::Orchestration` (the Ccfg of each entry point,
+//! from `fir::flatten_pd`) as one template of a UPPAAL Network of Timed
+//! Automata (NTA) — `init` once, then the `notified` loop — and
+//! serialises the network to flat-system-1.5 XML.
 //!
 //! Queries are **user-authored**: which properties matter is
 //! application-dependent, so `fic` emits only the model. Write a `.q`
@@ -12,8 +14,8 @@
 //! `sdf.rs` since UPPAAL is a verification artefact):
 //!
 //! ```text
-//! discover → parse → validate → typecheck → lower → emit
-//!                                          └────→ uppaal::emit
+//! discover → parse → front end → typecheck → codegen → emit
+//!                                          └────→ flatten → uppaal::emit
 //! ```
 //!
 //! See issue #102 for the full translation scheme.

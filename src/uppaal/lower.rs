@@ -1,19 +1,24 @@
-//! Fiducia AST → UPPAAL NTA lowering.
+//! Fiducia → UPPAAL NTA lowering.
 //!
-//! Two passes:
-//! 1. Collect channels and emit global declarations.
-//! 2. Walk each PD's `Process:` declarations into a template subgraph.
+//! Three passes over the symbol table:
+//! 1. data-layer constants → global declarations;
+//! 2. channels → global declarations (async ones relayed by the
+//!    `ChannelAutogen` template);
+//! 3. each PD → one template: `fir::flatten_pd` gives the PD's
+//!    `Orchestration` (one `Ccfg` per entry point) and [`handler`] prints it
+//!    as `Lean4CoreFi`'s handler loop — `init` once, committed, then
+//!    `μX.(notified; X)`. Interleaving between PDs is UPPAAL's parallel
+//!    composition, as it is the glts's.
 //!
-//! Translation scheme summary (see #102 for the full table):
-//! - Bidirectional unbuffered `Chan` → native UPPAAL `chan c;`
-//! - Buffered `Async Chan via N` → `int[0,N] c_buf;` counter
-//! - Each PD → one `Template`
-//! - Computation events → template-local UPPAAL functions; edges that
-//!   prefix on the event carry update label `ev();`
-//! - Process algebra (`Skip` / `Div` / `Prefix` / `Seq` / `Choice` /
-//!   `Guard` / `ProcessRef`) → location/transition graph
+//! Translation scheme summary:
+//! - Unbuffered `Chan` → native UPPAAL `chan c;`
+//! - Computation events → template-local functions; an edge firing the
+//!   event carries update label `ev()`
+//! - Ccfg edge → transition: the guard printed as is, the event as
+//!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
+//!   is an unlabelled self-loop
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashSet};
 
 use anyhow::Result;
 
@@ -22,8 +27,8 @@ use crate::ast::{
     Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, Type, VarDecl,
 };
 use crate::eval::fold::ConstValue;
+use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::pass::const_eval::ConstEnv;
-use crate::platform::microkit::EntryPoints;
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
 use super::ir::{Location, Nta, Template, Transition};
@@ -204,16 +209,15 @@ fn collect_proc_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
     }
 }
 
-/// Lower one Fiducia `ProtectionDomain` into a UPPAAL template,
-/// walking the matching `Process:` declarations to populate locations
-/// and transitions.
+/// Lower one Fiducia `ProtectionDomain` into a UPPAAL template: its
+/// declarations, then its `Orchestration` printed by [`handler`].
 fn lower_pd(
     pd: &ProtectionDomainDecl,
     program: Option<&Program>,
     channels: &Namespace<'_, ChannelDecl>,
 ) -> Result<Template> {
-    let template_name = upper_camel(&pd.name);
-    let mut builder = TemplateBuilder::new(template_name, &pd.name);
+    let name = upper_camel(&pd.name);
+    let mut declarations = Vec::new();
 
     let processes: &[ProcessDecl] = match program {
         Some(p) => &p.processes,
@@ -232,7 +236,7 @@ fn lower_pd(
     // Process-body Decl nodes (e.g. `rx1: bool;` inside a proc) are also
     // hoisted here — they have no control-flow impact but are referenced
     // by guard expressions on transitions.
-    let mut seen_vars: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut seen_vars: HashSet<&str> = HashSet::new();
     let fmt_var = |v: &VarDecl| match &v.type_name {
         // Arrays declare without a scalar initialiser: `int buf[16];`.
         Type::Array { .. } => format!(
@@ -251,13 +255,13 @@ fn lower_pd(
 
     for v in vars {
         if seen_vars.insert(v.var_name.as_str()) {
-            builder.declarations.push(fmt_var(v));
+            declarations.push(fmt_var(v));
         }
     }
     for proc in processes {
         for v in collect_proc_decls(&proc.body) {
             if seen_vars.insert(v.var_name.as_str()) {
-                builder.declarations.push(fmt_var(v));
+                declarations.push(fmt_var(v));
             }
         }
     }
@@ -266,19 +270,7 @@ fn lower_pd(
     // that fire the event carry update label `name();` (see
     // `lower_event`). Body statements translate per `translate_stmt`.
     for ev in events {
-        builder.declarations.push(translate_event_function(ev));
-    }
-
-    // First pass: register a head location for every named process so
-    // that ProcessRef edges can refer to it.
-    for decl in processes {
-        let head_id = format!("{}_{}", pd.name, decl.name);
-        builder.locations.push(Location {
-            id: head_id.clone(),
-            name: uppaal_safe_location(&decl.name),
-            committed: false,
-        });
-        builder.process_heads.insert(decl.name.clone(), head_id);
+        declarations.push(translate_event_function(ev));
     }
 
     // A PD with no processes (declared in the `.fis` without a `.fi`, or a
@@ -286,293 +278,209 @@ fn lower_pd(
     // the template still loads, and stop.
     if processes.is_empty() {
         let id = format!("{}_init", pd.name);
-        builder.locations.push(Location {
-            id: id.clone(),
-            name: "Init".to_string(),
-            committed: false,
-        });
         return Ok(Template {
-            name: builder.template_name,
-            declarations: builder.declarations,
-            locations: builder.locations,
+            name,
+            declarations,
+            locations: vec![Location {
+                id: id.clone(),
+                name: "Init".to_string(),
+                committed: false,
+            }],
             init: id,
-            transitions: builder.transitions,
+            transitions: Vec::new(),
         });
     }
 
-    // Entry points are resolved strictly — the same conformance the C backend
-    // requires: a PD with a program must bind both `microkit.init` and
-    // `microkit.notified`. (Non-empty `processes` come from a program.)
     let prog = program.expect("non-empty processes imply a program");
-    let entries = EntryPoints::resolve(&pd.name, prog)?;
-
-    // Second pass: walk each body from its head. Composing init → notified:
-    // when the `microkit.init` process terminates (√), wire its tail location
-    // to the `microkit.notified` head so boot falls through into the event
-    // loop — mirroring the C backend, whose `init()` arms `notified()`.
-    // Without this edge the init branch dead-ends and the system deadlocks
-    // once the peer replies.
-    for decl in processes {
-        let head = builder.process_heads[&decl.name].clone();
-        let result = builder.walk(&head, &decl.body, None, channels);
-        if decl.name == entries.init.name {
-            if let WalkResult::Ended(tail) = result {
-                let notified_head = builder.process_heads[&entries.notified.name].clone();
-                builder.transitions.push(Transition {
-                    source: tail,
-                    target: notified_head,
-                    ..Transition::default()
-                });
-            }
-        }
-    }
-
-    // The template's initial location is the `microkit.init` process head.
-    let init = builder.process_heads[&entries.init.name].clone();
+    let orchestration = flatten_pd(&pd.name, prog)?;
+    let automaton = handler(&pd.name, &orchestration, channels);
 
     Ok(Template {
-        name: builder.template_name,
-        declarations: builder.declarations,
-        locations: builder.locations,
-        init,
-        transitions: builder.transitions,
+        name,
+        declarations,
+        locations: automaton.locations,
+        init: automaton.init,
+        transitions: automaton.transitions,
     })
 }
 
 fn lower_channel_template() -> Template {
-    let mut ch: TemplateBuilder<'_> =
-        TemplateBuilder::new("ChannelAutogen".to_owned(), "channel_autogen");
-
     let init = "InitChannel".to_owned();
-
-    ch.locations.push(Location {
-        id: init.clone(),
-        name: "Init".to_string(),
-        committed: false,
-    });
-
-    // Ok(
     Template {
-        name: ch.template_name,
-        declarations: ch.declarations,
-        locations: ch.locations,
+        name: "ChannelAutogen".to_owned(),
+        declarations: Vec::new(),
+        locations: vec![Location {
+            id: init.clone(),
+            name: "Init".to_string(),
+            committed: false,
+        }],
         init,
-        transitions: ch.transitions,
+        transitions: Vec::new(),
     }
-    // )
 }
 
-/// Outcome of walking a sub-process from a given location.
-#[derive(Debug, Clone)]
-enum WalkResult {
-    /// Walk fell through to a tail location (e.g. after a `Prefix`,
-    /// or a `Skip` that just stays at the current location).
-    Ended(String),
-    /// Walk transferred control via a `ProcessRef` — there is no
-    /// continuation in the local sub-graph.
-    Returned,
-    /// Walk entered a `Div` divergence loop — no continuation.
-    Diverged,
-}
-
-struct TemplateBuilder<'a> {
-    template_name: String,
-    pd_name: &'a str,
-    declarations: Vec<String>,
+/// The location graph of one template.
+struct Automaton {
     locations: Vec<Location>,
+    init: String,
     transitions: Vec<Transition>,
-    process_heads: HashMap<String, String>,
-    div_loc_id: Option<String>,
-    counter: u32,
 }
 
-impl<'a> TemplateBuilder<'a> {
-    fn new(template_name: String, pd_name: &'a str) -> Self {
-        Self {
-            template_name,
-            pd_name,
-            declarations: Vec::new(),
-            locations: Vec::new(),
-            transitions: Vec::new(),
-            process_heads: HashMap::new(),
-            div_loc_id: None,
-            counter: 0,
-        }
-    }
+/// Which entry-point graph a location belongs to — the tag keeps the two
+/// graphs' numbering (both head `0`, exit `1`) apart in one template.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Graph {
+    Init,
+    Notified,
+}
 
-    /// Reserve a fresh, deterministic location id (deterministic so
-    /// snapshot tests are stable across runs).
-    fn fresh_id(&mut self, hint: &str) -> String {
-        let id = format!("{}_{}_{}", self.pd_name, hint, self.counter);
-        self.counter += 1;
-        id
-    }
-
-    /// Lazily create the (single) `Div` location for this template
-    /// and return its id.
-    fn ensure_div(&mut self) -> String {
-        if let Some(id) = &self.div_loc_id {
-            return id.clone();
-        }
-        let id = format!("{}_div", self.pd_name);
-        self.locations.push(Location {
-            id: id.clone(),
-            name: "Div".to_string(),
-            committed: false,
-        });
-        // Self-loop: divergence is exactly the inability to make
-        // observable progress.
-        self.transitions.push(Transition {
-            source: id.clone(),
-            target: id.clone(),
-            ..Transition::default()
-        });
-        self.div_loc_id = Some(id.clone());
-        id
-    }
-
-    fn add_step(&mut self) -> String {
-        let id = self.fresh_id("step");
-        self.locations.push(Location {
-            id: id.clone(),
-            name: format!("L{}", self.counter - 1),
-            committed: false,
-        });
-        id
-    }
-
-    /// Walk one process expression, threading a "current location"
-    /// and an optional pending guard onto the next emitted edge.
-    fn walk(
-        &mut self,
-        current: &str,
-        p: &Process,
-        pending: Option<String>,
-        channels: &Namespace<'_, ChannelDecl>,
-    ) -> WalkResult {
-        match p {
-            Process::Skip => WalkResult::Ended(current.to_string()),
-            Process::Div => {
-                let div = self.ensure_div();
-                self.transitions.push(Transition {
-                    source: current.to_string(),
-                    target: div,
-                    guard: pending,
-                    ..Transition::default()
-                });
-                WalkResult::Diverged
-            }
-            Process::Prefix(event, rest) => {
-                let next = self.add_step();
-                let (sync, update) = lower_event(event, channels);
-                self.transitions.push(Transition {
-                    source: current.to_string(),
-                    target: next.clone(),
-                    guard: pending,
-                    sync,
-                    update,
-                });
-                self.walk(&next, rest, None, channels)
-            }
-            Process::Seq(parts) => {
-                let mut cur = current.to_string();
-                let mut pending = pending;
-                for piece in parts {
-                    match self.walk(&cur, piece, pending.take(), channels) {
-                        WalkResult::Ended(next) => cur = next,
-                        non_falling => return non_falling,
-                    }
-                }
-                WalkResult::Ended(cur)
-            }
-            Process::ProcessRef { name, .. } => {
-                if let Some(head) = self.process_heads.get(name).cloned() {
-                    self.transitions.push(Transition {
-                        source: current.to_string(),
-                        target: head,
-                        guard: pending,
-                        ..Transition::default()
-                    });
-                    WalkResult::Returned
-                } else {
-                    // Unknown process name — emit a divergence so the
-                    // model is still well-formed; validation should
-                    // have caught this earlier.
-                    let div = self.ensure_div();
-                    self.transitions.push(Transition {
-                        source: current.to_string(),
-                        target: div,
-                        guard: pending,
-                        ..Transition::default()
-                    });
-                    WalkResult::Diverged
-                }
-            }
-            Process::Choice { branches, default } => {
-                for b in branches {
-                    self.walk(current, b, pending.clone(), channels);
-                }
-                if let Some(d) = default {
-                    let neg = default_guard(branches);
-                    let combined = combine_guards(pending, neg);
-                    self.walk(current, d, combined, channels);
-                }
-                // Branches generally end via ProcessRef back to a head
-                // location (the philosophers shape) or via Skip on a
-                // dead-end leaf. There is no single "post-Choice"
-                // location to fall through to — callers in `Seq` will
-                // hit `Returned` and stop.
-                WalkResult::Returned
-            }
-            Process::Guard(expr, inner) => {
-                let g = translate_expr(expr);
-                let combined = combine_guards(pending, Some(g));
-                self.walk(current, inner, combined, channels)
-            }
-            Process::Decl(_) => {
-                // Variable declarations have no control-flow impact in the LTS.
-                WalkResult::Ended(current.to_string())
-            }
+impl Graph {
+    fn tag(self) -> &'static str {
+        match self {
+            Graph::Init => "init",
+            Graph::Notified => "notified",
         }
     }
 }
 
-/// Combine two optional guards with logical AND.
-fn combine_guards(a: Option<String>, b: Option<String>) -> Option<String> {
-    match (a, b) {
-        (None, None) => None,
-        (Some(x), None) | (None, Some(x)) => Some(x),
-        (Some(a), Some(b)) => Some(format!("({a}) && ({b})")),
+/// `Lean4CoreFi`'s `PDDecl.handler` over the two entry-point graphs:
+/// `init` runs once — every location of its graph is committed, so it lands
+/// in `notified`'s head in one step, as at boot — then `μX.(notified; X)`:
+/// the exit of `notified` rejoins its head.
+fn handler(
+    pd: &str,
+    orchestration: &Orchestration,
+    channels: &Namespace<'_, ChannelDecl>,
+) -> Automaton {
+    let mut seen = HashSet::new();
+    let mut automaton = Automaton {
+        locations: Vec::new(),
+        init: location_id(pd, Graph::Init, orchestration.init.init),
+        transitions: Vec::new(),
+    };
+    let notified_head = location_id(pd, Graph::Notified, orchestration.notified.init);
+
+    lower_graph(
+        pd,
+        Graph::Init,
+        &orchestration.init,
+        channels,
+        &mut seen,
+        &mut automaton,
+    );
+    for exit in &orchestration.init.exits {
+        automaton.transitions.push(silent(
+            location_id(pd, Graph::Init, *exit),
+            notified_head.clone(),
+        ));
+    }
+
+    lower_graph(
+        pd,
+        Graph::Notified,
+        &orchestration.notified,
+        channels,
+        &mut seen,
+        &mut automaton,
+    );
+    for exit in &orchestration.notified.exits {
+        automaton.transitions.push(silent(
+            location_id(pd, Graph::Notified, *exit),
+            notified_head.clone(),
+        ));
+    }
+
+    automaton
+}
+
+/// One graph's locations (in id order) and edges into `out`.
+fn lower_graph(
+    pd: &str,
+    graph: Graph,
+    ccfg: &Ccfg,
+    channels: &Namespace<'_, ChannelDecl>,
+    seen: &mut HashSet<String>,
+    out: &mut Automaton,
+) {
+    let mut ids: BTreeSet<LocationId> = BTreeSet::new();
+    ids.insert(ccfg.init);
+    ids.extend(ccfg.exits.iter().copied());
+    for e in &ccfg.edges {
+        ids.insert(e.src);
+        ids.insert(e.target);
+    }
+    for l in ids {
+        let raw = ccfg
+            .names
+            .get(&l)
+            .map_or_else(|| format!("L{}", l.0), Clone::clone);
+        out.locations.push(Location {
+            id: location_id(pd, graph, l),
+            name: location_name(graph, l, &raw, l == ccfg.init, seen),
+            committed: graph == Graph::Init,
+        });
+    }
+    for e in &ccfg.edges {
+        out.transitions.push(lower_edge(pd, graph, e, channels));
     }
 }
 
-/// Compute the "default" guard for a `Choice`: the negation of the
-/// disjunction of each branch's head guard. Returns `None` if the
-/// resulting guard is the trivial `true` (no branches), or
-/// `Some("false".into())` (or equivalent) if any branch has no head
-/// guard (since an unguarded branch is always enabled, making the
-/// default unreachable).
-fn default_guard(branches: &[Process]) -> Option<String> {
-    let mut guards: Vec<String> = Vec::new();
-    for b in branches {
-        match head_guard(b) {
-            Some(g) => guards.push(g),
-            None => return Some("false".to_string()),
-        }
-    }
-    if guards.is_empty() {
-        None
+fn location_id(pd: &str, graph: Graph, l: LocationId) -> String {
+    format!("{pd}_{}_{}", graph.tag(), l.0)
+}
+
+/// The display name — what queries reference. The `notified` graph keeps
+/// the Ccfg's names (`Notified`, `exit`, `L2`, a helper's name, `hang`);
+/// the `init` graph prefixes its non-head names with `init_`. Names are
+/// unique per template: a repeat gets its location number appended.
+fn location_name(
+    graph: Graph,
+    l: LocationId,
+    raw: &str,
+    is_head: bool,
+    seen: &mut HashSet<String>,
+) -> String {
+    let base = if !is_head && graph == Graph::Init {
+        format!("init_{raw}")
     } else {
-        Some(format!("!({})", guards.join(" || ")))
+        uppaal_safe_location(raw)
+    };
+    let name = if seen.contains(&base) {
+        format!("{base}_{}", l.0)
+    } else {
+        base
+    };
+    seen.insert(name.clone());
+    name
+}
+
+/// One Ccfg edge as a transition: guard as is; `hang` and silent edges
+/// unlabelled.
+fn lower_edge(
+    pd: &str,
+    graph: Graph,
+    edge: &Edge,
+    channels: &Namespace<'_, ChannelDecl>,
+) -> Transition {
+    let (sync, update) = match &edge.evt {
+        None => (None, None),
+        Some(Event::CPEvent { name, .. }) if name == HANG => (None, None),
+        Some(evt) => lower_event(evt, channels),
+    };
+    Transition {
+        source: location_id(pd, graph, edge.src),
+        target: location_id(pd, graph, edge.target),
+        guard: edge.guard.as_ref().map(translate_expr),
+        sync,
+        update,
     }
 }
 
-/// Extract the head guard of a process (the guard that gates entering
-/// it), or `None` if the process is unguarded at its head.
-fn head_guard(p: &Process) -> Option<String> {
-    match p {
-        Process::Guard(expr, _) => Some(translate_expr(expr)),
-        _ => None,
+fn silent(source: String, target: String) -> Transition {
+    Transition {
+        source,
+        target,
+        ..Transition::default()
     }
 }
 
@@ -815,7 +723,232 @@ fn upper_camel(snake: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::upper_camel;
+    use std::collections::HashSet;
+
+    use super::{handler, lower_pd, upper_camel, Automaton};
+    use crate::ast::{Fiducia, ForeignModules, PdProgram};
+    use crate::fir::flatten_pd;
+    use crate::parser::{parse_program, parse_system};
+    use crate::pass::symtab::build as build_symtab;
+    use crate::uppaal::ir::Transition;
+
+    const FIS: &str = "
+        const ROUNDS: int = 5;
+        ProtectionDomain pd(100);
+        ProtectionDomain peer(101);
+        Chan ball = pd <-> peer;
+        System = pd ||| peer;
+    ";
+
+    fn project(fi: &str) -> Fiducia {
+        let mut system = parse_system(FIS).expect("fis parses");
+        system.filename = "test.fis".to_owned();
+        let mut program = parse_program(fi).expect("fi parses");
+        program.filename = "pd.fi".to_owned();
+        Fiducia {
+            system,
+            programs: vec![PdProgram {
+                pd_name: "pd".to_owned(),
+                program,
+            }],
+        }
+    }
+
+    /// The `pd` template's automaton for one program.
+    fn automaton(fi: &str) -> Automaton {
+        let fiducia = project(fi);
+        let foreign = ForeignModules::new();
+        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
+        let orchestration = flatten_pd("pd", &fiducia.programs[0].program).expect("flattens");
+        handler("pd", &orchestration, &table.system().chans)
+    }
+
+    fn is_silent(t: &Transition) -> bool {
+        t.guard.is_none() && t.sync.is_none() && t.update.is_none()
+    }
+
+    fn edges<'a>(a: &'a Automaton, source: &str, target: &str) -> Vec<&'a Transition> {
+        a.transitions
+            .iter()
+            .filter(|t| t.source == source && t.target == target)
+            .collect()
+    }
+
+    const LOOP: &str = "
+        x: int;
+        evt a: x = x + 1;
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { a -> Notified(); }
+    ";
+
+    #[test]
+    fn init_exit_joins_notified_head() {
+        let a = automaton(LOOP);
+        assert_eq!(a.init, "pd_init_0");
+        let join = edges(&a, "pd_init_1", "pd_notified_0");
+        assert_eq!(join.len(), 1);
+        assert!(is_silent(join[0]));
+    }
+
+    #[test]
+    fn notified_exit_loops_to_head() {
+        let a = automaton(LOOP);
+        let fired = edges(&a, "pd_notified_0", "pd_notified_1");
+        assert_eq!(fired.len(), 1);
+        assert_eq!(fired[0].update.as_deref(), Some("a()"));
+        let back = edges(&a, "pd_notified_1", "pd_notified_0");
+        assert_eq!(back.len(), 1);
+        assert!(is_silent(back[0]));
+    }
+
+    #[test]
+    fn init_locations_are_committed_notified_are_not() {
+        let a = automaton(LOOP);
+        for l in &a.locations {
+            assert_eq!(l.committed, l.id.starts_with("pd_init_"), "{}", l.id);
+        }
+    }
+
+    #[test]
+    fn init_and_notified_locations_do_not_collide() {
+        let a = automaton(LOOP);
+        let ids: HashSet<&str> = a.locations.iter().map(|l| l.id.as_str()).collect();
+        let names: HashSet<&str> = a.locations.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(ids.len(), a.locations.len());
+        assert_eq!(names.len(), a.locations.len());
+        for expected in ["Init", "init_exit", "Notified", "exit"] {
+            assert!(names.contains(expected), "missing {expected}: {names:?}");
+        }
+    }
+
+    #[test]
+    fn div_is_an_unlabelled_self_loop_on_hang() {
+        let a = automaton(
+            "
+            x: int;
+            evt a: x = 1;
+            @bind(microkit.init)
+            proc Init() { Skip; }
+            @bind(microkit.notified)
+            proc Notified() { a -> Div; }
+            ",
+        );
+        let hang = a
+            .locations
+            .iter()
+            .find(|l| l.name == "hang")
+            .expect("a hang location");
+        let self_loop = edges(&a, &hang.id, &hang.id);
+        assert_eq!(self_loop.len(), 1);
+        assert!(is_silent(self_loop[0]));
+        let into = a
+            .transitions
+            .iter()
+            .filter(|t| t.target == hang.id && t.source != hang.id)
+            .collect::<Vec<_>>();
+        assert_eq!(into.len(), 1);
+        assert!(is_silent(into[0]));
+    }
+
+    #[test]
+    fn default_guard_keeps_lean_shape() {
+        let a = automaton(
+            "
+            rounds: int;
+            evt tally: rounds = rounds + 1;
+            @bind(microkit.init)
+            proc Init() { ball!0 -> Skip; }
+            @bind(microkit.notified)
+            proc Notified() {
+                ball?x -> tally -> Skip;
+                [rounds < ROUNDS] ball!0 -> Notified()
+             default Skip;
+            }
+            ",
+        );
+        let to_exit: Vec<_> = a
+            .transitions
+            .iter()
+            .filter(|t| t.target == "pd_notified_1")
+            .collect();
+        assert_eq!(to_exit.len(), 2, "{to_exit:?}");
+        let serve = to_exit
+            .iter()
+            .find(|t| t.sync.is_some())
+            .expect("the guarded send");
+        assert_eq!(serve.guard.as_deref(), Some("(rounds) < (ROUNDS)"));
+        assert_eq!(serve.sync.as_deref(), Some("ball_c!"));
+        let fallthrough = to_exit
+            .iter()
+            .find(|t| t.sync.is_none())
+            .expect("the default");
+        assert_eq!(
+            fallthrough.guard.as_deref(),
+            Some("!((((rounds) < (ROUNDS)) && (true)) || (false))")
+        );
+        assert!(fallthrough.update.is_none());
+    }
+
+    #[test]
+    fn guarded_skip_is_a_guarded_silent_edge() {
+        let a = automaton(
+            "
+            x: int;
+            evt a: x = 1;
+            @bind(microkit.init)
+            proc Init() { Skip; }
+            @bind(microkit.notified)
+            proc Notified() { a -> Skip; [x == 1] Skip; }
+            ",
+        );
+        let to_exit = edges(&a, "pd_notified_2", "pd_notified_1");
+        assert_eq!(to_exit.len(), 1);
+        assert_eq!(to_exit[0].guard.as_deref(), Some("(x) == (1)"));
+        assert!(to_exit[0].sync.is_none() && to_exit[0].update.is_none());
+    }
+
+    #[test]
+    fn repeated_helper_names_are_disambiguated() {
+        let a = automaton(
+            "
+            x: int;
+            evt a: x = 1;
+            evt b: x = 2;
+            evt s: x = 3;
+            @bind(microkit.init)
+            proc Init() { Skip; }
+            @bind(microkit.notified)
+            proc Notified() { a -> Step(); b -> Step(); }
+            proc Step() { s -> Skip; }
+            ",
+        );
+        let names: Vec<&str> = a.locations.iter().map(|l| l.name.as_str()).collect();
+        let unique: HashSet<&str> = names.iter().copied().collect();
+        assert_eq!(unique.len(), names.len(), "{names:?}");
+        assert!(names.contains(&"Step"), "{names:?}");
+        assert_eq!(
+            names.iter().filter(|n| n.starts_with("Step_")).count(),
+            1,
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn pd_without_program_keeps_the_stub() {
+        let fiducia = project(LOOP);
+        let foreign = ForeignModules::new();
+        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
+        let peer = &fiducia.system.protection_domains[1];
+        let template = lower_pd(peer, None, &table.system().chans).expect("stub");
+        assert_eq!(template.locations.len(), 1);
+        assert_eq!(template.locations[0].id, "peer_init");
+        assert_eq!(template.locations[0].name, "Init");
+        assert!(!template.locations[0].committed);
+        assert_eq!(template.init, "peer_init");
+        assert!(template.transitions.is_empty());
+    }
 
     #[test]
     fn upper_camel_single_segment() {

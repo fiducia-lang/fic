@@ -153,8 +153,13 @@ mod tests {
             .collect();
         let mut modules = ForeignModules::new();
         for (path, src) in foreign {
+            let lang = if path.ends_with(".pnk") {
+                ForeignLang::Pancake
+            } else {
+                ForeignLang::C
+            };
             modules.insert(
-                parse_foreign(src, Path::new(path), PathBuf::from(path), ForeignLang::C)
+                parse_foreign(src, Path::new(path), PathBuf::from(path), lang)
                     .expect("libclang must be installed to run these tests"),
             );
         }
@@ -250,6 +255,25 @@ mod tests {
             "static is not exported"
         );
         assert!(cx.foreign_ty("a", "nope", "put8").is_none());
+    }
+
+    #[test]
+    fn pancake_exports_lower_to_words() {
+        let (f, f_foreign) = project(
+            "ProtectionDomain a(10);",
+            &[("a", "import \"io.pnk\" as io;\nproc Init() { Skip; }")],
+            &[(
+                "io.pnk",
+                "export fun 1 tally(1 r) { return r + 1; }\nexport fun 1 poll() { return 0; }\n",
+            )],
+        );
+        let cx = context(&f, &f_foreign).expect("context");
+        let tally = cx.foreign_ty("a", "io", "tally").expect("lowered");
+        assert_eq!(tally.params, vec![Ty::Prim(PrimitiveType::UInt64)]);
+        assert_eq!(tally.ret, Some(Ty::Prim(PrimitiveType::UInt64)));
+        assert!(!tally.variadic);
+        let poll = cx.foreign_ty("a", "io", "poll").expect("lowered");
+        assert!(poll.params.is_empty());
     }
 
     #[test]

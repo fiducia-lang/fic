@@ -687,6 +687,8 @@ mod tests {
         for (path, src) in foreign {
             let lang = if path.ends_with(".rs") {
                 ForeignLang::Rust
+            } else if path.ends_with(".pnk") {
+                ForeignLang::Pancake
             } else {
                 ForeignLang::C
             };
@@ -738,6 +740,37 @@ mod tests {
             d.message()
         );
         assert_eq!(d.filename(), Some("test.fi"));
+    }
+
+    #[test]
+    fn pancake_exports_resolve_at_call_sites() {
+        // A `.pnk` is read without a toolchain: an `export fun` resolves, a
+        // non-exported `fun` and an unknown name are reported.
+        let pnk = "export fun 1 tally(1 r) { return r + 1; }\nfun 1 hidden(1 r) { return r; }\n";
+        assert!(check_with_foreign(
+            "ProtectionDomain a(10);",
+            &[(
+                "a",
+                "import \"io.pnk\" as io;\nv: int;\nevt e: v = io.tally(v);"
+            )],
+            &[("io.pnk", pnk)],
+        )
+        .is_ok());
+        let err = check_with_foreign(
+            "ProtectionDomain a(10);",
+            &[(
+                "a",
+                "import \"io.pnk\" as io;\nv: int;\nevt e: v = io.hidden(v);\nevt f: io.nope();",
+            )],
+            &[("io.pnk", pnk)],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("foreign function 'hidden' is not declared in \"io.pnk\""),
+            "{err}"
+        );
+        assert!(err.contains("foreign function 'nope'"), "{err}");
     }
 
     #[test]

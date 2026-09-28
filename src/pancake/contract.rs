@@ -9,7 +9,8 @@
 //! and bit operations are rejected with a message naming the construct.
 //!
 //! A function's summary is the `E` of its unique `ensures retval == E`
-//! clause (or `E == retval`), with `E` over parameters only. At a call site
+//! clause (or `E == retval`), with `E` over parameters and the `.fis`
+//! constants (which the model declares by name). At a call site
 //! `alias.f(args)` the model substitutes the rendered arguments for the
 //! parameters: `rounds = io.tally(rounds)` becomes `rounds = (rounds) + (1);`
 //! and a guard `[io.keep_playing(rounds)]` whose summary is `(r < 5 ? 1 : 0)`
@@ -24,7 +25,7 @@ use winnow::error::{ContextError, ErrMode};
 use winnow::prelude::*;
 use winnow::token::{literal, one_of, take_while};
 
-use super::explore::PancakeFn;
+use crate::ast::ForeignFn;
 use crate::parser::{Input, PResult};
 
 /// The error type behind [`PResult`], spelled out for `impl Parser` bounds.
@@ -479,43 +480,56 @@ pub struct FnContract {
     pub ensures: Vec<Term>,
     /// Original clause texts, for traceability comments in the model.
     pub clause_texts: Vec<String>,
-    /// `E` from the unique `ensures retval == E`, over parameters only.
-    /// `None` when the function's return value is unconstrained or only
-    /// constrained non-deterministically (a range, a disjunction).
+    /// `E` from the unique `ensures retval == E`, over parameters and
+    /// constants. `None` when the function's return value is unconstrained
+    /// or only constrained non-deterministically (a range, a disjunction).
     pub summary: Option<Term>,
+    /// Why calling the function has a side effect, from the reader; `None`
+    /// when none was found.
+    pub impurity: Option<String>,
 }
 
 impl FnContract {
-    /// Build and check the contract of a decoded function.
+    /// Build and check the contract of a foreign function from its
+    /// `requires`/`ensures` annotations; any other annotation is the
+    /// verifier's and is not read. `consts` are the `.fis` constants a
+    /// clause may name besides the parameters.
     ///
     /// # Errors
     ///
-    /// A clause outside the subset; an identifier that is not a parameter
-    /// (Pancake globals and the heap are not modelled); `retval` in a
-    /// `requires`; or two `retval == …` clauses.
-    pub fn from_function(func: &PancakeFn) -> Result<Self> {
+    /// A clause outside the subset; an identifier that is neither a
+    /// parameter nor a constant (Pancake globals and the heap are not
+    /// modelled); `retval` in a `requires`; or two `retval == …` clauses.
+    pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<Self> {
+        let params: Vec<String> = func
+            .params
+            .iter()
+            .map(|p| p.name.clone().unwrap_or_default())
+            .collect();
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
         let mut clause_texts = Vec::new();
 
-        for text in &func.requires {
-            let t = parse_term(text).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
-            if t.mentions_retval() {
-                bail!(
-                    "function `{}`: `requires {}` mentions `retval`, which only exists after the call",
-                    func.name,
-                    text.trim()
-                );
+        for annotation in &func.annotations {
+            let text = annotation.text.as_str();
+            if let Some(rest) = clause(text, "requires") {
+                let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
+                if t.mentions_retval() {
+                    bail!(
+                        "function `{}`: `requires {}` mentions `retval`, which only exists after the call",
+                        func.name,
+                        rest.trim()
+                    );
+                }
+                check_identifiers(&func.name, rest, &t, &params, consts)?;
+                clause_texts.push(format!("requires {}", rest.trim()));
+                requires.push(t);
+            } else if let Some(rest) = clause(text, "ensures") {
+                let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
+                check_identifiers(&func.name, rest, &t, &params, consts)?;
+                clause_texts.push(format!("ensures {}", rest.trim()));
+                ensures.push(t);
             }
-            check_identifiers(&func.name, text, &t, &func.params)?;
-            clause_texts.push(format!("requires {}", text.trim()));
-            requires.push(t);
-        }
-        for text in &func.ensures {
-            let t = parse_term(text).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
-            check_identifiers(&func.name, text, &t, &func.params)?;
-            clause_texts.push(format!("ensures {}", text.trim()));
-            ensures.push(t);
         }
 
         let mut summary = None;
@@ -535,11 +549,12 @@ impl FnContract {
 
         Ok(FnContract {
             name: func.name.clone(),
-            params: func.params.clone(),
+            params,
             requires,
             ensures,
             clause_texts,
             summary,
+            impurity: func.impurity.clone(),
         })
     }
 
@@ -578,12 +593,24 @@ fn deterministic_rhs(clause: &Term) -> Option<&Term> {
     }
 }
 
-fn check_identifiers(fn_name: &str, text: &str, t: &Term, params: &[String]) -> Result<()> {
+/// The clause text after `keyword`, when the annotation is that kind.
+fn clause<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
+    let rest = text.strip_prefix(keyword)?;
+    rest.starts_with(char::is_whitespace).then_some(rest)
+}
+
+fn check_identifiers(
+    fn_name: &str,
+    text: &str,
+    t: &Term,
+    params: &[String],
+    consts: &[&str],
+) -> Result<()> {
     for id in t.identifiers() {
-        if !params.iter().any(|p| p == id) {
+        if !params.iter().any(|p| p == id) && !consts.contains(&id) {
             bail!(
-                "function `{fn_name}`: clause `{}` refers to `{id}`, which is not a parameter \
-                 (Pancake globals and the heap are outside fic's contract subset)",
+                "function `{fn_name}`: clause `{}` refers to `{id}`, which is neither a parameter \
+                 nor a `.fis` constant (Pancake globals and the heap are outside fic's contract subset)",
                 text.trim()
             );
         }
@@ -595,14 +622,34 @@ fn check_identifiers(fn_name: &str, text: &str, t: &Term, params: &[String]) -> 
 mod tests {
     use super::*;
 
-    fn func(name: &str, params: &[&str], requires: &[&str], ensures: &[&str]) -> PancakeFn {
-        PancakeFn {
+    fn func(name: &str, params: &[&str], requires: &[&str], ensures: &[&str]) -> ForeignFn {
+        use crate::ast::{Annotation, ForeignParam, ForeignType};
+        let annotate = |kind: &str, texts: &[&str]| -> Vec<Annotation> {
+            texts
+                .iter()
+                .map(|t| Annotation {
+                    text: format!("{kind} {t}"),
+                    span: 0..0,
+                })
+                .collect()
+        };
+        ForeignFn {
             name: name.to_string(),
-            params: params.iter().map(|s| s.to_string()).collect(),
-            requires: requires.iter().map(|s| s.to_string()).collect(),
-            ensures: ensures.iter().map(|s| s.to_string()).collect(),
+            params: params
+                .iter()
+                .map(|p| ForeignParam {
+                    name: Some((*p).to_string()),
+                    ty: ForeignType::Word,
+                })
+                .collect(),
+            ret: ForeignType::Word,
+            variadic: false,
+            span: 0..0,
+            annotations: annotate("requires", requires)
+                .into_iter()
+                .chain(annotate("ensures", ensures))
+                .collect(),
             impurity: None,
-            callees: Vec::new(),
         }
     }
 
@@ -656,12 +703,10 @@ mod tests {
 
     #[test]
     fn summary_is_the_unique_retval_equation() {
-        let c = FnContract::from_function(&func(
-            "tally",
-            &["r"],
-            &["0 <= r && r < 5"],
-            &["retval == r + 1"],
-        ))
+        let c = FnContract::from_foreign(
+            &func("tally", &["r"], &["0 <= r && r < 5"], &["retval == r + 1"]),
+            &[],
+        )
         .unwrap();
         let args = c.bind(&["rounds".to_string()]).unwrap();
         assert_eq!(
@@ -674,38 +719,47 @@ mod tests {
         );
 
         // Flipped equation and old() are fine.
-        let c =
-            FnContract::from_function(&func("f", &["r"], &[], &["old(r) * 2 == retval"])).unwrap();
+        let c = FnContract::from_foreign(&func("f", &["r"], &[], &["old(r) * 2 == retval"]), &[])
+            .unwrap();
         assert_eq!(c.summary.unwrap().to_uppaal(&no_args()), "(r) * (2)");
 
         // A range alone gives no summary.
-        let c = FnContract::from_function(&func("poll", &[], &[], &["0 <= retval && retval <= 1"]))
-            .unwrap();
+        let c = FnContract::from_foreign(
+            &func("poll", &[], &[], &["0 <= retval && retval <= 1"]),
+            &[],
+        )
+        .unwrap();
         assert!(c.summary.is_none());
 
         // Two equations are ambiguous.
-        let err =
-            FnContract::from_function(&func("f", &["r"], &[], &["retval == r", "retval == r + 0"]))
-                .unwrap_err()
-                .to_string();
+        let err = FnContract::from_foreign(
+            &func("f", &["r"], &[], &["retval == r", "retval == r + 0"]),
+            &[],
+        )
+        .unwrap_err()
+        .to_string();
         assert!(err.contains("two `ensures retval == …`"), "{err}");
     }
 
     #[test]
     fn guard_rendering_simplifies_word_booleans() {
-        let c = FnContract::from_function(&func(
-            "keep_playing",
-            &["r"],
-            &["0 <= r"],
-            &["retval == (r < 5 ? 1 : 0)"],
-        ))
+        let c = FnContract::from_foreign(
+            &func(
+                "keep_playing",
+                &["r"],
+                &["0 <= r"],
+                &["retval == (r < 5 ? 1 : 0)"],
+            ),
+            &[],
+        )
         .unwrap();
         let args = c.bind(&["rounds".to_string()]).unwrap();
         let summary = c.summary.as_ref().unwrap();
         assert_eq!(summary.to_uppaal_bool(&args), "(rounds) < (5)");
         assert_eq!(summary.to_uppaal(&args), "((rounds) < (5)) ? (1) : (0)");
 
-        let c = FnContract::from_function(&func("f", &["r"], &[], &["retval == r + 1"])).unwrap();
+        let c =
+            FnContract::from_foreign(&func("f", &["r"], &[], &["retval == r + 1"]), &[]).unwrap();
         let args = c.bind(&["x".to_string()]).unwrap();
         assert_eq!(
             c.summary.as_ref().unwrap().to_uppaal_bool(&args),
@@ -715,11 +769,11 @@ mod tests {
 
     #[test]
     fn identifiers_must_be_parameters_and_retval_only_in_ensures() {
-        let err = FnContract::from_function(&func("f", &["r"], &[], &["retval == r + g"]))
+        let err = FnContract::from_foreign(&func("f", &["r"], &[], &["retval == r + g"]), &[])
             .unwrap_err()
             .to_string();
-        assert!(err.contains("`g`, which is not a parameter"), "{err}");
-        let err = FnContract::from_function(&func("f", &["r"], &["retval > 0"], &[]))
+        assert!(err.contains("`g`, which is neither a parameter"), "{err}");
+        let err = FnContract::from_foreign(&func("f", &["r"], &["retval > 0"], &[]), &[])
             .unwrap_err()
             .to_string();
         assert!(err.contains("mentions `retval`"), "{err}");
@@ -727,8 +781,8 @@ mod tests {
 
     #[test]
     fn arity_is_checked_at_bind() {
-        let c =
-            FnContract::from_function(&func("f", &["a", "b"], &[], &["retval == a + b"])).unwrap();
+        let c = FnContract::from_foreign(&func("f", &["a", "b"], &[], &["retval == a + b"]), &[])
+            .unwrap();
         assert!(c.bind(&["1".to_string()]).is_err());
         let args = c.bind(&["(x) + (1)".to_string(), "y".to_string()]).unwrap();
         assert_eq!(

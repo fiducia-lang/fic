@@ -1,0 +1,8 @@
+export fun 1 tally(1 r) {
+    /@ ensures retval == r + 1 @/
+    return r + 1;
+}
+
+fun 1 hidden(1 r) {
+    return r;
+}

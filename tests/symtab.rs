@@ -153,6 +153,26 @@ fn unknown_alias_and_unknown_foreign_function_are_reported() {
     );
 }
 
+/// A Pancake import is read without any toolchain: a call to an `export
+/// fun` passes and a call to an undeclared name is reported at the call.
+#[test]
+fn unknown_pancake_export_is_reported() {
+    let out = check("tests/symtab/imports-pnk");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    assert!(
+        stderr.contains(
+            "call 'io.nope': foreign function 'nope' is not declared in \"pancake/io.pnk\""
+        ),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("io.tally'"),
+        "the exported call must pass:\n{stderr}"
+    );
+    assert!(stderr.contains("p.fi:7:"), "points at the call:\n{stderr}");
+}
+
 /// The same alias imported twice is the symbol table's diagnostic, and the
 /// pipeline stops there.
 #[test]

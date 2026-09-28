@@ -21,7 +21,7 @@ use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
 use fic::pass::materialize::{materialize, VaddrLayout};
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
-use fic::pass::tyctx::{build as build_tyctx, check_wf as check_tyctx};
+use fic::pass::tyctx::{build as build_tyctx, check_ty_wf};
 use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
@@ -300,7 +300,7 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
     // judgement pass over bodies will be its first consumer; storing it
     // on `Front` today would be dead weight.
     let types = build_tyctx(&table, &consts)?;
-    check_tyctx(&types, &table)?;
+    check_ty_wf(&types, &table)?;
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
 
     let layout = materialize(&table)?;

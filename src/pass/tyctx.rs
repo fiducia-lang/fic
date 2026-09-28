@@ -9,7 +9,7 @@
 //!   type and produces the [`TypingContext`]. It fails only when a declared
 //!   type cannot be lowered (an array length naming an undeclared, non-
 //!   integer or negative constant).
-//! - [`check_wf`] is a *predicate* over the built context and the table:
+//! - [`check_ty_wf`] is a *predicate* over the built context and the table:
 //!   the declaration-level premises of the channel rules that no other pass
 //!   enforces — `p₁ ≠ p₂` for every channel, `p₁.pri < p₂.pri` for a sync
 //!   channel (seL4 protected procedure calls go low-to-high), and payload
@@ -161,7 +161,7 @@ fn lower_foreign(f: &ForeignFn) -> Option<FnTy> {
 ///   priority than its receiver (endpoints that do not resolve are skipped —
 ///   `resolve` reports those).
 /// - τ ∈ 𝒮 ∪ 𝒫: a channel whose element type is an array.
-pub fn check_wf(cx: &TypingContext<'_>, table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
+pub fn check_ty_wf(cx: &TypingContext<'_>, table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
     let mut errors: Vec<Diagnostic> = Vec::new();
     let system = table.system();
     let fis = &system.ast().filename;
@@ -248,7 +248,7 @@ mod tests {
         (Fiducia { system, programs }, modules)
     }
 
-    /// `symtab` → `const_eval` → `build` → `check_wf`, as `front_end` runs them.
+    /// `symtab` → `const_eval` → `build` → `check_ty_wf`, as `front_end` runs them.
     fn context<'s>(
         f: &'s Fiducia,
         foreign: &'s ForeignModules,
@@ -256,7 +256,7 @@ mod tests {
         let table = build_symtab(f, foreign).map_err(|d| d.to_string())?;
         let consts = eval_consts(&table).map_err(|d| d.to_string())?;
         let cx = build(&table, &consts).map_err(|d| d.to_string())?;
-        check_wf(&cx, &table).map_err(|d| d.to_string())?;
+        check_ty_wf(&cx, &table).map_err(|d| d.to_string())?;
         Ok(cx)
     }
 

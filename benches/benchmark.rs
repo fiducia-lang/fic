@@ -1,10 +1,10 @@
 use criterion::{criterion_group, criterion_main, Criterion};
-use fic::ast::{Fiducia, ForeignModules, PdProgram};
+use fic::ast::{Fiducia, ForeignLang, ForeignModules, PdProgram};
 use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
-use fic::parser::{parse_program, parse_system};
+use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
 use fic::pass::materialize::materialize;
 use fic::pass::resolve::resolve;
@@ -17,7 +17,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
 use std::fs;
 use std::hint::black_box;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A global allocator wrapper that tracks current and peak heap usage.
@@ -102,10 +102,78 @@ fn parse_project() -> (fic::ast::System, Vec<PdProgram>) {
         let pd_name = fi_path.file_stem().unwrap().to_str().unwrap().to_string();
         let mut program = parse_program(&content).unwrap();
         program.filename = fi_path.display().to_string();
+        for import in &mut program.imports {
+            let path = import.path().to_path_buf();
+            import.set_resolved(path);
+        }
         programs.push(PdProgram { pd_name, program });
     }
 
     (system, programs)
+}
+
+/// The C files the demo imports, read once: (on-disk location, identity,
+/// language, source). Identity = the path as written, which is already
+/// normal for the demo — the same value `parse_project` records on each
+/// `Import`, so the store and the imports line up as the driver's would.
+fn read_headers() -> Vec<(PathBuf, PathBuf, ForeignLang, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
+    let (_, programs) = parse_project();
+    let mut seen = HashSet::new();
+    let mut headers = Vec::new();
+    for pd in &programs {
+        for import in &pd.program.imports {
+            let written = import.path().to_path_buf();
+            if !seen.insert(written.clone()) {
+                continue;
+            }
+            let file = dir.join(&written);
+            let src = fs::read_to_string(&file).unwrap();
+            headers.push((file, written, import.lang(), src));
+        }
+    }
+    headers
+}
+
+/// The loaded-modules store the pipeline checkpoints consume — built once,
+/// *outside* their timed loops, so `symtab`/`resolve`/... exercise the real
+/// foreign paths (declarations, alias namespace, call-site resolution)
+/// without libclang's time inside them. The reader is timed on its own in
+/// `imports`.
+fn load_foreign() -> ForeignModules {
+    let mut store = ForeignModules::new();
+    for (file, path, lang, src) in read_headers() {
+        store.insert(parse_foreign(&src, &file, path, lang).expect("libclang"));
+    }
+    store
+}
+
+/// Pipeline checkpoint: read the imported C files with libclang, as
+/// `main::load_imports` does after parsing — the reader alone, sources
+/// already in memory. This is where the FFI's cost lives (a real
+/// preprocessor pass per header); `parse` stays the fic parser alone.
+/// Peak heap here is the Rust side only — libclang allocates through its
+/// own allocator, which the tracking allocator does not see.
+/// METRICS.md folds this row into its `parse` column (benchmark.yml).
+fn bench_checkpoint_imports(c: &mut Criterion) {
+    let headers = read_headers();
+    let (_, peak) = measure_memory(|| {
+        for (file, path, lang, src) in &headers {
+            parse_foreign(src, file, path.clone(), *lang).expect("libclang");
+        }
+    });
+    println!(
+        "checkpoint imports    peak heap: {peak} bytes ({:.1} KB)",
+        peak as f64 / 1024.0
+    );
+
+    c.bench_function("checkpoint: imports (datadiode)", |b| {
+        b.iter(|| {
+            for (file, path, lang, src) in &headers {
+                parse_foreign(black_box(src), file, path.clone(), *lang).expect("libclang");
+            }
+        });
+    });
 }
 
 /// Pipeline checkpoint: parse .fis + all .fi files (equivalent to --emit=rawast).
@@ -155,10 +223,11 @@ fn bench_checkpoint_parse(c: &mut Criterion) {
 
 /// Pipeline checkpoint: parse + symbol table (the declare phase).
 fn bench_checkpoint_symtab(c: &mut Criterion) {
+    let foreign = load_foreign();
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
-        build_symtab(&fiducia, ForeignModules::none()).unwrap();
+        build_symtab(&fiducia, &foreign).unwrap();
     });
     println!(
         "checkpoint symtab     peak heap: {peak} bytes ({:.1} KB)",
@@ -169,17 +238,18 @@ fn bench_checkpoint_symtab(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
-            build_symtab(black_box(&fiducia), ForeignModules::none()).unwrap();
+            build_symtab(black_box(&fiducia), &foreign).unwrap();
         });
     });
 }
 
 /// Pipeline checkpoint: parse + symtab + resolve + const_eval.
 fn bench_checkpoint_resolve(c: &mut Criterion) {
+    let foreign = load_foreign();
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+        let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
     });
@@ -192,7 +262,7 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+            let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
         });
@@ -202,10 +272,11 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
 /// Pipeline checkpoint: parse + symtab + resolve + const_eval + layout + typecheck
 /// (the full front-end, equivalent to `fic --check`).
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
+    let foreign = load_foreign();
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+        let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
         materialize(&symtab).unwrap();
@@ -220,7 +291,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+            let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
             materialize(&symtab).unwrap();
@@ -232,6 +303,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
 /// Emit checkpoint: full front-end + layout + typecheck + DOT graph
 /// emission (equivalent to `--emit=dot`).
 fn bench_checkpoint_emit_dot(c: &mut Criterion) {
+    let foreign = load_foreign();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     fs::create_dir_all(dir.join("build")).unwrap();
     let out_path = dir
@@ -242,7 +314,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+        let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
@@ -258,7 +330,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+            let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
             let layout = materialize(&symtab).unwrap();
@@ -273,6 +345,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
 /// so this checkpoint includes it even though UPPAAL itself doesn't read
 /// the resulting `VaddrLayout`.
 fn bench_checkpoint_emit_xta(c: &mut Criterion) {
+    let foreign = load_foreign();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     fs::create_dir_all(dir.join("build")).unwrap();
     let out_path = dir
@@ -283,7 +356,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+        let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         let env = eval_consts(&symtab).unwrap();
         materialize(&symtab).unwrap();
@@ -299,7 +372,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+            let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             let env = eval_consts(&symtab).unwrap();
             materialize(&symtab).unwrap();
@@ -311,6 +384,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
 
 /// Pipeline checkpoint: full image generation (equivalent to --emit=img)
 fn bench_checkpoint_gen_img(c: &mut Criterion) {
+    let foreign = load_foreign();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let board = "qemu_virt_aarch64".to_string();
     let profile = "debug".to_string();
@@ -335,7 +409,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+        let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         let env = eval_consts(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
@@ -372,7 +446,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
+            let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             let env = eval_consts(&symtab).unwrap();
             let layout = materialize(&symtab).unwrap();
@@ -407,6 +481,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_checkpoint_parse,
+    bench_checkpoint_imports,
     bench_checkpoint_symtab,
     bench_checkpoint_resolve,
     bench_checkpoint_typecheck,

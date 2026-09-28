@@ -1,233 +1,190 @@
-//! CCFG — the Communicating Control-Flow Graph.
+//! The communicating control-flow graph (Ccfg) of one entry point — the
+//! object `Lean4CoreFi`'s `Ccfg.lean` formalises:
 //!
-//! The flattened control-flow graph for one Microkit entry point (`init`
-//! or `notified` today; `protected` once [`crate::platform::microkit`]
-//! models it). Locations are bare control points; transitions carry a
-//! `guard` (a pure boolean precondition), and up to one of `comm` (a
-//! channel/IRQ action) or `comp` (a computation-event effect) — see
-//! [`Transition`] for why both reuse [`crate::ast::event::Event`]
-//! directly rather than introducing new wrapper types.
+//! ```text
+//! Edge  (ℓ, g, e, ℓ')   src, guard, at most one event, target
+//! Ccfg  (ℓ₀, X, E)       init, exits, edges
+//! ```
 //!
-//! A [`Ccfg`] is deliberately a flattened CFG, **not** a
-//! checkable/verification model: it is a shared syntactic artifact that
-//! both the executable-compilation backend and future model-checking
-//! backends build their own checkable model on top of. No enablement
-//! predicate for `comm` and no channel buffer semantics live here — both
-//! are runtime concerns owned by a pluggable channel library outside this
-//! crate.
-//!
-//! One PD's full behaviour, spanning all of its bound entry points, is an
-//! [`Orchestration`] — see `ast/process.rs`, which already documents
-//! `Process` as "the orchestration layer of a Fiducia protection domain."
+//! Locations are anonymous numbers. An edge carries at most one event —
+//! [`Event`] already unifies computation and channel events — and an
+//! event-less edge is a guarded edge to an exit, reduced silently into the
+//! next event. A graph is one invocation of its entry point: reaching an
+//! exit ends it, and re-invocation is the scheduler's, not an edge. The
+//! `Process → Ccfg` lowering is a later pass.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
 use crate::ast::{Event, Expr};
 
-/// Stable identifier for a [`Location`] — an index into [`Ccfg::locations`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+/// A control location: a number, with no store valuation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct LocationId(pub usize);
 
-/// A control location: source/destination of a [`Transition`].
-///
-/// Named "location" (not "state") deliberately — a location is a bare
-/// control point, not a full state (location + variable valuation),
-/// matching UPPAAL/UTAP's own vocabulary and avoiding collision with the
-/// model-checking sense of "state."
+/// An edge `(ℓ, g, e, ℓ')`.
 #[derive(Debug, Clone, Serialize)]
-pub struct Location {
-    /// This location's identity.
-    pub id: LocationId,
-    /// Display name for debugging/printing — e.g. the process name this
-    /// location was derived from, or a synthesized step label. Purely
-    /// cosmetic, carries no execution semantics; the location is
-    /// otherwise deliberately opaque (a resume/PC marker for the
-    /// executable backend, and committed/urgent flags, are both
-    /// deferred — no decision yet on where that metadata attaches).
-    pub name: String,
-}
-
-/// A directed edge between two locations.
-///
-/// Firing requires `guard ∧ comm-enabled` — enablement itself is not
-/// modelled here, it is a model-checking-backend concern built on top of
-/// this IR, not part of it. Once fired, `comp` applies its effect.
-///
-/// `comm` and `comp` both reuse [`Event`] as-is rather than introducing
-/// new wrapper types: `Event` already draws exactly the line this IR
-/// needs — [`Event::CPEvent`] ("**comp**utation event," the
-/// register-update side) versus [`Event::CMEvent`] / [`Event::IEVENT`]
-/// (channel/IRQ, the **comm**unication side). A single
-/// [`crate::ast::process::Process::Prefix`] only ever carries one atomic
-/// `Event`, so in practice exactly one of `comm` / `comp` is populated
-/// per transition — the two fields exist for the naming clarity of
-/// reading a transition's shape, not because both can hold data at once.
-#[derive(Debug, Clone, Serialize)]
-pub struct Transition {
+pub struct Edge {
     /// Source location.
-    pub source: LocationId,
+    pub src: LocationId,
+    /// Pending guard. `None` is "no guard", distinct from `[⊤]`.
+    pub guard: Option<Expr>,
+    /// The event fired: [`Event::CPEvent`] is a computation,
+    /// [`Event::CMEvent`] and [`Event::IEVENT`] are communication. `None` is
+    /// an event-less edge to an exit.
+    pub evt: Option<Event>,
     /// Target location.
     pub target: LocationId,
-    /// Pure boolean precondition over registers.
-    pub guard: Option<Expr>,
-    /// Channel/IRQ action. Expected to hold [`Event::CMEvent`] or
-    /// [`Event::IEVENT`].
-    pub comm: Option<Event>,
-    /// Computation-event effect. Expected to hold [`Event::CPEvent`].
-    pub comp: Option<Event>,
 }
 
-/// The flattened control-and-communication graph for one entry point.
-#[derive(Debug, Clone, Default, Serialize)]
+/// A communicating control-flow graph `(ℓ₀, X, E)`: one entry point, one
+/// invocation.
+#[derive(Debug, Clone, Serialize)]
 pub struct Ccfg {
-    /// Every location in this graph.
-    pub locations: Vec<Location>,
-    /// The entry location. `None` for an empty/not-yet-populated graph.
-    pub initial: Option<LocationId>,
-    /// Every transition in this graph.
-    pub transitions: Vec<Transition>,
-    /// Entry location for each named process flattened into this graph
-    /// (the bound process, plus any non-bound helper processes reachable
-    /// via `ProcessRef` back-edges) — lets a `ProcessRef` transition
-    /// target the right location. Mirrors
-    /// [`crate::uppaal::lower`]'s `TemplateBuilder::process_heads`.
-    pub process_heads: HashMap<String, LocationId>,
+    /// Where the invocation starts.
+    pub init: LocationId,
+    /// Where the invocation ends.
+    pub exits: BTreeSet<LocationId>,
+    /// Every edge, in lowering order.
+    pub edges: Vec<Edge>,
+    /// Which process or step a location came from. An annotation for
+    /// printing and diagnostics, read by nothing semantic.
+    pub names: BTreeMap<LocationId, String>,
 }
 
-/// One PD's full behaviour, spanning its bound entry points.
-///
-/// `protected` will join `init`/`notified` once
-/// [`crate::platform::microkit::EntryPoints`] models it.
+impl Ccfg {
+    /// A graph with only its initial location.
+    pub fn new(init: LocationId) -> Self {
+        Self {
+            init,
+            exits: BTreeSet::new(),
+            edges: Vec::new(),
+            names: BTreeMap::new(),
+        }
+    }
+}
+
+/// One protection domain's entry-point graphs.
 #[derive(Debug, Clone, Serialize)]
 pub struct Orchestration {
-    /// The protection domain this orchestration belongs to.
+    /// The protection domain.
     pub pd_name: String,
-    /// The `microkit.init` entry point's graph.
+    /// `microkit.init`.
     pub init: Ccfg,
-    /// The `microkit.notified` entry point's graph.
+    /// `microkit.notified`.
     pub notified: Ccfg,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{CommKind, IrqKind};
+    use crate::ast::{CommKind, ExprKind, IrqKind, Lit};
 
-    fn loc(id: usize, name: &str) -> Location {
-        Location {
-            id: LocationId(id),
-            name: name.to_string(),
+    fn lit_true() -> Expr {
+        Expr {
+            kind: ExprKind::Lit(Lit::Bool(true)),
+            span: 0..0,
         }
     }
 
     #[test]
-    fn transition_with_guard_only() {
-        let t = Transition {
-            source: LocationId(0),
+    fn event_less_edge_is_a_guarded_edge_to_an_exit() {
+        let mut g = Ccfg::new(LocationId(0));
+        g.exits.insert(LocationId(1));
+        g.edges.push(Edge {
+            src: LocationId(0),
+            guard: Some(lit_true()),
+            evt: None,
             target: LocationId(1),
-            guard: Some(Expr {
-                kind: crate::ast::ExprKind::Lit(crate::ast::Lit::Bool(true)),
-                span: 0..0,
-            }),
-            comm: None,
-            comp: None,
-        };
-        assert!(t.guard.is_some());
-        assert!(t.comm.is_none());
-        assert!(t.comp.is_none());
+        });
+        let e = &g.edges[0];
+        assert!(e.guard.is_some());
+        assert!(e.evt.is_none());
+        assert!(g.exits.contains(&e.target));
     }
 
     #[test]
-    fn transition_with_comm_only() {
-        let t = Transition {
-            source: LocationId(0),
-            target: LocationId(1),
+    fn edge_with_a_channel_event() {
+        let e = Edge {
+            src: LocationId(0),
             guard: None,
-            comm: Some(Event::CMEvent {
-                channel: "irq".to_string(),
+            evt: Some(Event::CMEvent {
+                channel: "ball".to_string(),
                 kind: CommKind::Recv {
                     var: "x".to_string(),
                 },
                 span: 0..0,
             }),
-            comp: None,
+            target: LocationId(1),
         };
-        assert!(matches!(t.comm, Some(Event::CMEvent { .. })));
+        assert!(matches!(e.evt, Some(Event::CMEvent { .. })));
     }
 
     #[test]
-    fn transition_with_comp_only() {
-        let t = Transition {
-            source: LocationId(0),
-            target: LocationId(1),
+    fn edge_with_a_computation_event() {
+        let e = Edge {
+            src: LocationId(0),
             guard: None,
-            comm: None,
-            comp: Some(Event::CPEvent {
-                name: "handle_irq".to_string(),
+            evt: Some(Event::CPEvent {
+                name: "tally".to_string(),
                 carriers: vec![],
                 span: 0..0,
             }),
+            target: LocationId(1),
         };
-        assert!(matches!(t.comp, Some(Event::CPEvent { .. })));
+        assert!(matches!(e.evt, Some(Event::CPEvent { .. })));
     }
 
     #[test]
-    fn transition_with_irq_comm_and_guard() {
-        let t = Transition {
-            source: LocationId(0),
-            target: LocationId(1),
-            guard: Some(Expr {
-                kind: crate::ast::ExprKind::Lit(crate::ast::Lit::Bool(true)),
-                span: 0..0,
-            }),
-            comm: Some(Event::IEVENT {
+    fn edge_with_an_irq_event_and_a_guard() {
+        let e = Edge {
+            src: LocationId(0),
+            guard: Some(lit_true()),
+            evt: Some(Event::IEVENT {
                 irq: 159,
                 kind: IrqKind::Await,
             }),
-            comp: None,
+            target: LocationId(1),
         };
-        assert!(t.guard.is_some());
-        assert!(matches!(t.comm, Some(Event::IEVENT { .. })));
+        assert!(e.guard.is_some());
+        assert!(matches!(e.evt, Some(Event::IEVENT { .. })));
     }
 
     #[test]
-    fn ccfg_construction_and_process_heads() {
-        let mut ccfg = Ccfg::default();
-        ccfg.locations.push(loc(0, "Notified"));
-        ccfg.locations.push(loc(1, "Notified_step_0"));
-        ccfg.initial = Some(LocationId(0));
-        ccfg.process_heads
-            .insert("Notified".to_string(), LocationId(0));
-        ccfg.transitions.push(Transition {
-            source: LocationId(0),
-            target: LocationId(1),
+    fn graph_has_an_init_exits_and_names() {
+        let mut g = Ccfg::new(LocationId(0));
+        g.names.insert(LocationId(0), "Notified".to_string());
+        g.names.insert(LocationId(1), "L1".to_string());
+        g.exits.insert(LocationId(1));
+        g.edges.push(Edge {
+            src: LocationId(0),
             guard: None,
-            comm: Some(Event::CMEvent {
-                channel: "irq".to_string(),
+            evt: Some(Event::CMEvent {
+                channel: "ball".to_string(),
                 kind: CommKind::Recv {
                     var: "x".to_string(),
                 },
                 span: 0..0,
             }),
-            comp: None,
+            target: LocationId(1),
         });
 
-        assert_eq!(ccfg.locations.len(), 2);
-        assert_eq!(ccfg.initial, Some(LocationId(0)));
-        assert_eq!(ccfg.process_heads["Notified"], LocationId(0));
+        assert_eq!(g.init, LocationId(0));
+        assert_eq!(g.exits.len(), 1);
+        assert_eq!(g.edges.len(), 1);
+        assert_eq!(g.names[&LocationId(0)], "Notified");
     }
 
     #[test]
     fn orchestration_wraps_init_and_notified() {
         let orch = Orchestration {
             pd_name: "dd".to_string(),
-            init: Ccfg::default(),
-            notified: Ccfg::default(),
+            init: Ccfg::new(LocationId(0)),
+            notified: Ccfg::new(LocationId(0)),
         };
         assert_eq!(orch.pd_name, "dd");
-        assert!(orch.init.locations.is_empty());
-        assert!(orch.notified.locations.is_empty());
+        assert!(orch.init.edges.is_empty());
+        assert!(orch.notified.exits.is_empty());
     }
 }

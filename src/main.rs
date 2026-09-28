@@ -460,23 +460,27 @@ fn main() -> Result<()> {
                 )
             })?;
 
-            let sdk_env = std::env::var("MICROKIT_SDK");
-            let sdk_dir = match sdk_env {
-                Ok(ref value) => Path::new(value),
-                Err(err) => bail!("Could not read MICROKIT_SDK environment variable: {err}"),
+            let args = Args {
+                sdf_path: Path::new("").to_path_buf(),
+                board: board.clone(),
+                config: build_profile.clone(),
+                report_path: input.join("build").join("report.txt"),
+                capdl_json_path: None,
+                viper_output_dir: None,
+                output_path: output_path(input, "img", cli.output.as_ref()),
+                search_paths: vec![input.join("build")],
+                requested_image_type: microkit_tool::argparse::RequestedImageType::Unspecified,
+                override_kernel: None,
             };
-            if !sdk_dir.exists() {
-                bail!("SDK directory '{}' does not exist.", sdk_dir.display());
-            }
-
-            let config = Config::from_board_profile(&board, &build_profile, sdk_dir)
+            let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
+            let config = Config::build_kernel_config(&args, &sdk)
                 .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
-            let (fiducia, data_env) = ast(input)?;
-            let layout = resolve_and_materialize(&fiducia)?;
-            run_typecheck(&fiducia)?;
-            maybe_check_wf2(&fiducia.system, &layout, cli.allow_wf2_cycles)?;
+            let (fiducia, foreign) = parse(input)?;
+            let front = front_end(&fiducia, &foreign)?;
+            run_typecheck(&front.table)?;
+            maybe_check_wf2(&front.table, &front.layout, cli.allow_wf2_cycles)?;
 
-            let mut system = lower(&config, &fiducia, &layout)?;
+            let mut system = lower(&config, &fiducia, &front.layout)?;
             let build_path = input.join("build");
             fs::create_dir_all(&build_path)
                 .with_context(|| format!("failed to create {}", build_path.display()))?;

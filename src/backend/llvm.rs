@@ -19,7 +19,7 @@ use crate::{
         UnaryOp,
     },
     backend::backend::{Backend, BackendContext, BackendType, BackendValue, Generatable},
-    fir::{Ccfg, Orchestration, Transition},
+    fir::{Ccfg, Edge, Orchestration},
     types::types::Type,
 };
 
@@ -70,7 +70,7 @@ impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> f
     fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
         for import in &context.current_pd.program.imports {
             match import {
-                crate::ast::Import::CHeader { path, alias } => {
+                crate::ast::Import::CHeader { path, alias, .. } => {
                     let clang = Clang::new().unwrap();
                     let index = Index::new(&clang, false, false);
                     let tu = index.parser(path).parse().unwrap();
@@ -128,13 +128,7 @@ impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> f
         for evtdecl in &context.current_pd.program.events {
             evtdecl.codegen(context);
         }
-        let name = self
-            .locations
-            .iter()
-            .find(|a| a.id == self.initial.unwrap())
-            .unwrap()
-            .name
-            .as_str();
+        let name = self.names[&self.init].as_str();
         // TODO: TEMPORARY
         let name = if name == "Init" {
             "init"
@@ -149,18 +143,18 @@ impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> f
         let entry = context.context.append_basic_block(function, "entry");
         context.builder.position_at_end(entry);
         context.current_fn = Some(function);
-        for transition in &self.transitions {
-            transition.codegen(context);
+        for edge in &self.edges {
+            edge.codegen(context);
         }
         AnyValueEnum::from(context.builder.build_return(None).unwrap())
     }
 }
 
-impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> for Transition {
+impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> for Edge {
     fn codegen(&self, context: &mut LLVMContext<'a>) -> AnyValueEnum<'a> {
-        if let Some(evt) = &self.comp {
+        if let Some(evt) = &self.evt {
             match evt {
-                Event::CPEvent { name, carriers } => {
+                Event::CPEvent { name, carriers, .. } => {
                     if let Some(guard) = &self.guard {
                         let cond_val = guard.codegen(context);
                         let cond_bool = context
@@ -205,7 +199,7 @@ impl<'a> Generatable<AnyTypeEnum<'a>, AnyValueEnum<'a>, LLVMContext<'a>, LLVM> f
                     }
                     // LLVMBuildCall
                 }
-                Event::CMEvent { channel, kind } => default(context), /*match kind {
+                Event::CMEvent { channel, kind, .. } => default(context), /*match kind {
                 CommKind::Send { expr } => {
                 let val = expr.codegen(context);
                 //LLVMBuildCall(context.builder, /* TODO */, /* TODO */, [channel, val], 2, b"microkit_notify\0".as_ptr() as *const _)

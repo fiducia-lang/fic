@@ -345,7 +345,7 @@ impl<'a, 's> Scope<'a, 's> {
 
     /// The foreign scope behind `alias`: the imported file's functions.
     pub fn foreign_scope(&self, alias: &str) -> Option<&'a ForeignScope<'s>> {
-        self.foreign.get(self.import(alias)?.path())
+        self.foreign.get(self.import(alias)?.resolved()?)
     }
 
     /// The foreign function `alias.name` denotes — alias → imported file →
@@ -648,12 +648,13 @@ mod tests {
         use std::path::PathBuf;
 
         let system = parse_system(FIS).unwrap();
-        let program = parse_program(
+        let mut program = parse_program(
             r#"import "c/util.h" as util;
                import "driver.rs" as drv;
                proc Init() { Skip; }"#,
         )
         .unwrap();
+        program.resolve_imports_as_written();
         let util = parse_foreign(
             "void put8(uint8_t x);\nstatic void hidden(void);",
             PathBuf::from("c/util.h"),

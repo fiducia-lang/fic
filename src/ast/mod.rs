@@ -21,7 +21,9 @@ pub use channel::{ChannelBuffer, ChannelDecl, ChannelKind};
 pub use data::{ConstDecl, DataDecl, StructDecl, StructField};
 pub use event::{CommKind, Event, EvtDecl, IrqKind};
 pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
-pub use foreign::{ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
+pub use foreign::{
+    ForeignFn, ForeignLang, ForeignModule, ForeignModules, ForeignParam, ForeignType,
+};
 pub use infoflow::SecurityLabel;
 pub use process::{BindAnnotation, Process, ProcessDecl};
 pub use program::{Import, MappingDecl};
@@ -78,10 +80,6 @@ pub struct Fiducia {
     pub system: System,
     /// Per-PD program implementations (one per `.fi` file).
     pub programs: Vec<PdProgram>,
-    /// The foreign files the programs import, one module per distinct
-    /// path, each read and parsed once (#349). Rust and Pancake modules
-    /// are present but `complete == false` until their readers exist.
-    pub foreign: Vec<ForeignModule>,
 }
 
 /// A `.fi` program bound to its protection domain by filename convention.
@@ -132,6 +130,19 @@ pub struct Program {
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
     pub filename: String,
+}
+
+impl Program {
+    /// Test support: mark every import as loaded under exactly the path it
+    /// was written with — what the driver records after normalisation when
+    /// the written path is already normal.
+    #[cfg(test)]
+    pub(crate) fn resolve_imports_as_written(&mut self) {
+        for import in &mut self.imports {
+            let path = import.path().to_path_buf();
+            import.set_resolved(path);
+        }
+    }
 }
 
 /// One resolved platform entry-point binding: `@bind(<platform>.<entry>)` on

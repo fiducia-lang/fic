@@ -538,7 +538,7 @@ mod tests {
         pds: &[(&str, &str)],
         foreign: &[(&str, &str)],
     ) -> Result<(), Diagnostics> {
-        use crate::ast::ForeignLang;
+        use crate::ast::{ForeignLang, ForeignModules};
         use crate::parser::parse_foreign;
         use std::path::PathBuf;
 
@@ -549,30 +549,27 @@ mod tests {
             .map(|(name, src)| {
                 let mut program = parse_program(src).unwrap();
                 program.filename = "test.fi".into();
+                program.resolve_imports_as_written();
                 PdProgram {
                     pd_name: (*name).into(),
                     program,
                 }
             })
             .collect();
-        let foreign = foreign
-            .iter()
-            .map(|(path, src)| {
-                let lang = if path.ends_with(".rs") {
-                    ForeignLang::Rust
-                } else {
-                    ForeignLang::C
-                };
+        let mut modules = ForeignModules::new();
+        for (path, src) in foreign {
+            let lang = if path.ends_with(".rs") {
+                ForeignLang::Rust
+            } else {
+                ForeignLang::C
+            };
+            modules.insert(
                 parse_foreign(src, PathBuf::from(path), lang)
-                    .expect("libclang must be installed to run these tests")
-            })
-            .collect();
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign,
-        };
-        let table = build(&fiducia).expect("no duplicates in resolve tests");
+                    .expect("libclang must be installed to run these tests"),
+            );
+        }
+        let fiducia = Fiducia { system, programs };
+        let table = build(&fiducia, &modules).expect("no duplicates in resolve tests");
         resolve(&table)
     }
 

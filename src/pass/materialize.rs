@@ -45,7 +45,7 @@ use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 ///
 /// ```ignore
 /// let fiducia = parse(input)?;
-/// let table = pass::symtab::build(&fiducia)?;
+/// let table = pass::symtab::build(&fiducia, fic::ast::ForeignModules::none())?;
 /// resolve(&table)?;
 /// let layout = materialize(&table)?;
 /// ```
@@ -437,6 +437,7 @@ mod allocate_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::ForeignModules;
     use crate::ast::{Fiducia, PdProgram};
     use crate::parser::{parse_program, parse_system};
     use crate::pass::resolve::resolve;
@@ -444,7 +445,7 @@ mod tests {
 
     /// Symbol table → resolve → materialize, as the pipeline runs them.
     fn layout(f: &Fiducia) -> Result<VaddrLayout<'_>, Diagnostics> {
-        let table = build(f).expect("no duplicates in materialize tests");
+        let table = build(f, ForeignModules::none()).expect("no duplicates in materialize tests");
         resolve(&table).expect("resolve failed in test");
         materialize(&table)
     }
@@ -463,11 +464,7 @@ mod tests {
                 }
             })
             .collect();
-        Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        }
+        Fiducia { system, programs }
     }
 
     #[test]

@@ -17,8 +17,8 @@
 //!     Chan ch = pd1 <-> pd2;
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
-//! let fiducia = fic::ast::Fiducia { system, programs: Vec::new(), foreign: Vec::new() };
-//! let symtab = fic::pass::symtab::build(&fiducia).unwrap();
+//! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
+//! let symtab = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
 //! fic::pass::resolve::resolve(&symtab).unwrap();
 //! let layout = fic::pass::materialize::materialize(&symtab).unwrap();
 //!
@@ -700,6 +700,7 @@ fn lower_buffer_maps(root: &mut FiduciaNode, ch: &ChannelDecl, layout: &VaddrLay
 
 #[cfg(test)]
 mod tests {
+    use crate::ast::ForeignModules;
     use std::path::PathBuf;
 
     use microkit_tool::argparse::Args;
@@ -739,9 +740,8 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
@@ -758,9 +758,8 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
@@ -782,9 +781,8 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
@@ -805,9 +803,8 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
@@ -835,12 +832,8 @@ mod tests {
             pd_name: "pd1".to_string(),
             program: pd_program,
         }];
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let fiducia = Fiducia { system, programs };
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
@@ -861,12 +854,8 @@ mod tests {
             pd_name: "pd1".to_string(),
             program: pd_program,
         }];
-        let fiducia = Fiducia {
-            system,
-            programs,
-            foreign: Vec::new(),
-        };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let fiducia = Fiducia { system, programs };
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
@@ -896,9 +885,8 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
@@ -962,7 +950,6 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
         let (channel_ids, _) = allocate_channel_and_irq_ids(&fiducia).unwrap();
 
@@ -979,7 +966,6 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
         let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(&fiducia).unwrap();
 
@@ -1000,7 +986,6 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
         assert!(allocate_channel_and_irq_ids(&fiducia).is_err());
     }

@@ -269,6 +269,7 @@ fn fmt_bytes(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::ForeignModules;
     use crate::parser::parse_system;
     use crate::pass::materialize::materialize;
     use crate::pass::resolve::resolve;
@@ -285,9 +286,8 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         let path = std::env::temp_dir().join("fic_dot_test_write_dot_renders_pds.dot");
@@ -314,9 +314,8 @@ mod tests {
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
-            foreign: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia).unwrap();
+        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         let path = std::env::temp_dir().join("fic_dot_test_buffer_rows.dot");

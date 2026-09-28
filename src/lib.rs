@@ -70,8 +70,8 @@
 //!
 //! ```
 //! let system = fic::parser::parse_system("ProtectionDomain test(100); MemoryRegion buf(0x1000);").unwrap();
-//! let fiducia = fic::ast::Fiducia { system, programs: Vec::new(), foreign: Vec::new() };
-//! let symtab = fic::pass::symtab::build(&fiducia).unwrap();
+//! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
+//! let symtab = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
 //! fic::pass::resolve::resolve(&symtab).unwrap();
 //! let layout = fic::pass::materialize::materialize(&symtab).unwrap();
 //! let args = microkit_tool::argparse::Args {

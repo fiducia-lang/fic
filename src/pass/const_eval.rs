@@ -287,6 +287,7 @@ fn field_size<'s>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::ForeignModules;
     use crate::ast::{Fiducia, PdProgram};
     use crate::parser::{parse_program, parse_system};
     use crate::pass::symtab::build;
@@ -297,7 +298,6 @@ mod tests {
         Fiducia {
             system: s,
             programs: Vec::new(),
-            foreign: Vec::new(),
         }
     }
 
@@ -316,7 +316,7 @@ mod tests {
     /// Symbol table → const_eval (resolve is not run: these tests target the
     /// pass alone, on inputs that resolve cleanly).
     fn consts(f: &Fiducia) -> Result<ConstEnv, Diagnostics> {
-        let table = build(f).expect("no duplicates in const_eval tests");
+        let table = build(f, ForeignModules::none()).expect("no duplicates in const_eval tests");
         eval(&table)
     }
 

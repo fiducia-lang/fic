@@ -540,7 +540,7 @@ mod tests {
     ) -> Result<(), Diagnostics> {
         use crate::ast::{ForeignLang, ForeignModules};
         use crate::parser::parse_foreign;
-        use std::path::PathBuf;
+        use std::path::{Path, PathBuf};
 
         let mut system = parse_system(fis).unwrap();
         system.filename = "test.fis".into();
@@ -564,7 +564,7 @@ mod tests {
                 ForeignLang::C
             };
             modules.insert(
-                parse_foreign(src, PathBuf::from(path), lang)
+                parse_foreign(src, Path::new(path), PathBuf::from(path), lang)
                     .expect("libclang must be installed to run these tests"),
             );
         }

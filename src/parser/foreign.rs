@@ -48,7 +48,7 @@
 //! Rust and Pancake readers are later slices of #349; until then their
 //! modules are returned `complete == false`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
@@ -64,6 +64,9 @@ use crate::ast::{ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignTyp
 /// this only matters under `cargo test`'s parallel harness.
 static CLANG_SLOT: Mutex<()> = Mutex::new(());
 
+/// The first libclang load failure, if any — see `parse`.
+static LOAD_FAILURE: OnceLock<String> = OnceLock::new();
+
 /// libclang, driven directly (not through the `clang` executable), does not
 /// know where Clang's own bundled headers live — without `-resource-dir`,
 /// even `<stdint.h>`/`<stdbool.h>` fail to resolve, silently folding every
@@ -73,13 +76,21 @@ static CLANG_SLOT: Mutex<()> = Mutex::new(());
 fn resource_dir() -> Option<&'static str> {
     static DIR: OnceLock<Option<String>> = OnceLock::new();
     DIR.get_or_init(|| {
-        Command::new("clang")
+        let dir = Command::new("clang")
             .arg("-print-resource-dir")
             .output()
             .ok()
             .filter(|out| out.status.success())
             .and_then(|out| String::from_utf8(out.stdout).ok())
-            .map(|s| s.trim().to_string())
+            .map(|s| s.trim().to_string());
+        if dir.is_none() {
+            eprintln!(
+                "warning: no `clang` on PATH to locate Clang's bundled headers \
+                 (`clang -print-resource-dir`); `<stdint.h>` and friends will not \
+                 resolve in imported C files, and their types will read as `int`"
+            );
+        }
+        dir
     })
     .as_deref()
 }
@@ -90,12 +101,24 @@ fn resource_dir() -> Option<&'static str> {
 /// incomplete module whose alias still resolves but whose functions are
 /// unknown.
 ///
+/// `file` is where the source actually is on disk — what libclang is told,
+/// so a quoted `#include "sibling.h"` resolves against the file's own
+/// directory whatever the process's working directory is. `path` is the
+/// module's identity (its normalised project-relative path, see
+/// [`ForeignModules`](crate::ast::ForeignModules)); the two coincide in
+/// tests, never in the driver.
+///
 /// # Errors
 ///
 /// If `lang` is [`ForeignLang::C`] and libclang cannot be loaded (not
 /// installed, or not found on `LIBCLANG_PATH`), a message suitable for a
 /// [`Diagnostic`](crate::error::Diagnostic) at the `import` site.
-pub fn parse(src: &str, path: PathBuf, lang: ForeignLang) -> Result<ForeignModule, String> {
+pub fn parse(
+    src: &str,
+    file: &Path,
+    path: PathBuf,
+    lang: ForeignLang,
+) -> Result<ForeignModule, String> {
     if lang != ForeignLang::C {
         return Ok(ForeignModule {
             path,
@@ -108,15 +131,23 @@ pub fn parse(src: &str, path: PathBuf, lang: ForeignLang) -> Result<ForeignModul
     let _guard = CLANG_SLOT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let clang = Clang::new()?;
+    // `Clang::new()` claims its process-wide slot *before* loading libclang
+    // and never releases it when the load fails, so every later call would
+    // report "an instance of `Clang` already exists" instead of the real
+    // reason. Remember the first failure and keep reporting that one — it
+    // matters for a long-lived process like fic-lsp.
+    let clang = match Clang::new() {
+        Ok(clang) => clang,
+        Err(err) => return Err(LOAD_FAILURE.get_or_init(|| err).clone()),
+    };
     let index = Index::new(&clang, false, false);
-    let unsaved = [Unsaved::new(&path, src)];
+    let unsaved = [Unsaved::new(file, src)];
     let mut args = vec!["-x".to_string(), "c".to_string()];
     if let Some(dir) = resource_dir() {
         args.push(format!("-resource-dir={dir}"));
     }
     let tu = index
-        .parser(&path)
+        .parser(file)
         .arguments(&args)
         .unsaved(&unsaved)
         .parse()
@@ -187,11 +218,10 @@ pub fn parse(src: &str, path: PathBuf, lang: ForeignLang) -> Result<ForeignModul
 /// enum with no tag, an unexposed dependent type); the caller skips the
 /// whole function rather than guess.
 ///
-/// Classification (pointer? record? enum?) looks through exactly one
-/// `Elaborated` sugar layer (`struct Slot` written with its tag keyword) —
-/// never through a `Typedef`, so a typedef'd name (`uint8_t`, a function-
-/// pointer typedef) stays an opaque `Scalar` under its own spelling, matching
-/// the surface-signature design (#349).
+/// A typedef'd name (`uint8_t`, a function-pointer typedef) stays an opaque
+/// `Scalar` under its own spelling — the surface-signature design (#349) —
+/// while `struct`/`union`/`enum` uses and raw pointers/arrays are
+/// classified structurally.
 fn foreign_type(ty: &Type<'_>) -> Option<ForeignType> {
     // Classify by the type's *declaration* first, not its `TypeKind` — the
     // kind libclang reports for a plain typedef reference (`uint16_t`,
@@ -263,9 +293,16 @@ fn strip_qualifiers(spelling: &str) -> String {
 /// first top-level `;` or `{` (parameter lists never contain string/char
 /// literals in C, so no lexing is needed to skip over one).
 fn declarator_span(src: &str, entity: &Entity<'_>) -> std::ops::Range<usize> {
+    // The *expansion* location: when the declaration starts with a macro
+    // (`bool f(void)` — `bool` expands from `<stdbool.h>`), the spelling
+    // location is an offset into the header that defines the macro, not
+    // into `src`.
     let start = entity
         .get_range()
-        .map_or(0, |r| r.get_start().get_spelling_location().offset as usize);
+        .map_or(0, |r| {
+            r.get_start().get_expansion_location().offset as usize
+        })
+        .min(src.len());
     let bytes = src.as_bytes();
     let mut depth = 0i32;
     let mut i = start;
@@ -291,7 +328,8 @@ mod tests {
     use super::*;
 
     fn read(src: &str) -> ForeignModule {
-        parse(src, PathBuf::from("c/test.h"), ForeignLang::C)
+        let path = PathBuf::from("c/test.h");
+        parse(src, &path, path.clone(), ForeignLang::C)
             .expect("libclang must be installed to run these tests — see LIBCLANG_PATH")
     }
 
@@ -377,6 +415,34 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
         let m = read(src);
         assert_eq!(&src[m.fns[0].span.clone()], "int a(void)");
         assert_eq!(&src[m.fns[1].span.clone()], "void b(int x)");
+
+        // A declaration that *starts* with a macro: the span must use the
+        // expansion location (in `src`), not the spelling location (in
+        // `<stdbool.h>`).
+        let src = "#include <stdbool.h>\nbool ready(void);\n";
+        let m = read(src);
+        assert_eq!(&src[m.fns[0].span.clone()], "bool ready(void)");
+    }
+
+    /// A quoted include resolves against the file's real directory, not the
+    /// process's working directory or the module's identity path.
+    #[test]
+    fn sibling_includes_resolve_against_the_files_own_directory() {
+        let dir = std::env::temp_dir().join(format!("fic-foreign-{}", std::process::id()));
+        let c = dir.join("c");
+        std::fs::create_dir_all(&c).unwrap();
+        std::fs::write(c.join("b.h"), "typedef unsigned short my_t;\n").unwrap();
+        let src = "#include \"b.h\"\nmy_t f(my_t x);\n";
+        std::fs::write(c.join("a.h"), src).unwrap();
+        let m = parse(src, &c.join("a.h"), PathBuf::from("c/a.h"), ForeignLang::C).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(
+            m.path,
+            PathBuf::from("c/a.h"),
+            "identity is the normalised path"
+        );
+        assert_eq!(m.fns[0].params[0].ty, ForeignType::Scalar("my_t".into()));
+        assert_eq!(m.fns[0].ret, ForeignType::Scalar("my_t".into()));
     }
 
     #[test]
@@ -475,7 +541,13 @@ enum Status take_status(enum Status s);
 
     #[test]
     fn other_languages_are_incomplete_modules() {
-        let m = parse("fn x() {}", PathBuf::from("d.rs"), ForeignLang::Rust).unwrap();
+        let m = parse(
+            "fn x() {}",
+            Path::new("d.rs"),
+            PathBuf::from("d.rs"),
+            ForeignLang::Rust,
+        )
+        .unwrap();
         assert!(!m.complete);
         assert!(m.fns.is_empty());
         assert_eq!(m.lang, ForeignLang::Rust);

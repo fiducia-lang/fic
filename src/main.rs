@@ -222,14 +222,14 @@ fn load_imports(dir: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules
                     written.display()
                 ))
             })?;
-            let path = normalize_import(dir, &written).map_err(|err| {
+            let (file, path) = resolve_import(dir, &written).map_err(|err| {
                 report(format!(
                     "import \"{}\": cannot resolve the path: {err}",
                     written.display()
                 ))
             })?;
             if !modules.contains(&path) {
-                let module = parse_foreign(&source, path.clone(), import.lang())
+                let module = parse_foreign(&source, &file, path.clone(), import.lang())
                     .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
                 modules.insert(module);
             }
@@ -239,16 +239,20 @@ fn load_imports(dir: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules
     Ok(modules)
 }
 
-/// One identity per file however the `import` spelled it: canonicalise
+/// Where an import's file really is, and its identity: canonicalise
 /// (resolving `.`, `..`, symlinks and, on a case-insensitive filesystem, the
-/// on-disk casing), then strip the — also canonicalised — project directory
-/// back off, so the key is project-relative and carries no machine-specific
-/// prefix. A file outside the project keeps its canonical absolute path.
-fn normalize_import(dir: &Path, written: &Path) -> std::io::Result<PathBuf> {
+/// on-disk casing) — that absolute path is what the reader hands libclang,
+/// so the file's own `#include "sibling.h"`s resolve — then strip the (also
+/// canonicalised) project directory back off for the identity, which is
+/// project-relative and carries no machine-specific prefix. A file outside
+/// the project keeps its canonical absolute path as its identity.
+fn resolve_import(dir: &Path, written: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
     let file = fs::canonicalize(dir.join(written))?;
     let root = fs::canonicalize(dir)?;
-    let relative = file.strip_prefix(&root).ok().map(Path::to_path_buf);
-    Ok(relative.unwrap_or(file))
+    let identity = file
+        .strip_prefix(&root)
+        .map_or_else(|_| file.clone(), Path::to_path_buf);
+    Ok((file, identity))
 }
 
 /// Everything the front end knows about a project once it has passed the

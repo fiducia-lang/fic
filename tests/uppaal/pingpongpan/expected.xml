@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
+<nta>
+<declaration>
+const int ROUNDS = 5;
+chan ball_c;
+chan c_ball;
+</declaration>
+<template>
+<name>Ping</name>
+<declaration>
+int rounds = 0;
+void say_ping() {
+    // io.say_ping(): Pancake call, no model state
+}
+void tally() {
+    rounds = (rounds) + (1);
+}
+</declaration>
+<location id="ping_init_0">
+  <name>Init</name>
+  <committed/>
+</location>
+<location id="ping_init_1">
+  <name>init_exit</name>
+  <committed/>
+</location>
+<location id="ping_notified_0">
+  <name>Notified</name>
+</location>
+<location id="ping_notified_1">
+  <name>exit</name>
+</location>
+<location id="ping_notified_2">
+  <name>L2</name>
+</location>
+<location id="ping_notified_3">
+  <name>L3</name>
+</location>
+<location id="ping_notified_4">
+  <name>L4</name>
+</location>
+<init ref="ping_init_0"/>
+<transition>
+  <source ref="ping_init_0"/><target ref="ping_init_1"/>
+  <label kind="synchronisation">ball_c!</label>
+</transition>
+<transition>
+  <source ref="ping_init_1"/><target ref="ping_notified_0"/>
+</transition>
+<transition>
+  <source ref="ping_notified_0"/><target ref="ping_notified_3"/>
+  <label kind="synchronisation">c_ball?</label>
+</transition>
+<transition>
+  <source ref="ping_notified_3"/><target ref="ping_notified_4"/>
+  <label kind="assignment">say_ping()</label>
+</transition>
+<transition>
+  <source ref="ping_notified_4"/><target ref="ping_notified_2"/>
+  <label kind="assignment">tally()</label>
+</transition>
+<transition>
+  <source ref="ping_notified_2"/><target ref="ping_notified_1"/>
+  <label kind="guard">(rounds) &lt; (ROUNDS)</label>
+  <label kind="synchronisation">ball_c!</label>
+</transition>
+<transition>
+  <source ref="ping_notified_2"/><target ref="ping_notified_1"/>
+  <label kind="guard">!((((rounds) &lt; (ROUNDS)) &amp;&amp; (true)) || (false))</label>
+</transition>
+<transition>
+  <source ref="ping_notified_1"/><target ref="ping_notified_0"/>
+</transition>
+</template>
+<template>
+<name>Pong</name>
+<declaration>
+void say_pong() {
+    // io.say_pong(): Pancake call, no model state
+}
+</declaration>
+<location id="pong_init_0">
+  <name>Init</name>
+  <committed/>
+</location>
+<location id="pong_init_1">
+  <name>init_exit</name>
+  <committed/>
+</location>
+<location id="pong_notified_0">
+  <name>Notified</name>
+</location>
+<location id="pong_notified_1">
+  <name>exit</name>
+</location>
+<location id="pong_notified_2">
+  <name>L2</name>
+</location>
+<location id="pong_notified_3">
+  <name>L3</name>
+</location>
+<init ref="pong_init_0"/>
+<transition>
+  <source ref="pong_init_0"/><target ref="pong_init_1"/>
+</transition>
+<transition>
+  <source ref="pong_init_1"/><target ref="pong_notified_0"/>
+</transition>
+<transition>
+  <source ref="pong_notified_0"/><target ref="pong_notified_2"/>
+  <label kind="synchronisation">c_ball?</label>
+</transition>
+<transition>
+  <source ref="pong_notified_2"/><target ref="pong_notified_3"/>
+  <label kind="assignment">say_pong()</label>
+</transition>
+<transition>
+  <source ref="pong_notified_3"/><target ref="pong_notified_1"/>
+  <label kind="synchronisation">ball_c!</label>
+</transition>
+<transition>
+  <source ref="pong_notified_1"/><target ref="pong_notified_0"/>
+</transition>
+</template>
+<template>
+<name>ChannelAutogen</name>
+<declaration>
+bool ball_c_rx;
+</declaration>
+<location id="InitChannel">
+  <name>Init</name>
+</location>
+<init ref="InitChannel"/>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="synchronisation">ball_c?</label>
+  <label kind="assignment">ball_c_rx := 1</label>
+</transition>
+<transition>
+  <source ref="InitChannel"/><target ref="InitChannel"/>
+  <label kind="guard">ball_c_rx</label>
+  <label kind="synchronisation">c_ball!</label>
+  <label kind="assignment">ball_c_rx := 0</label>
+</transition>
+</template>
+<system>
+ping = Ping();
+pong = Pong();
+system ping, pong, ChannelAutogen;
+</system>
+</nta>

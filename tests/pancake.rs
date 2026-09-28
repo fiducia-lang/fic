@@ -127,8 +127,8 @@ fn test_pingpongpan_contracts() {
     assert!(contracts.contract("pong", "io", "say_pong").is_some());
 }
 
-/// `--emit=xta` builds the contract table and reports it; the model does not
-/// substitute the summaries yet.
+/// `--emit=xta` builds the contract table, reports it, and prints the model
+/// with the summaries (byte for byte: `tests/uppaal/pingpongpan/expected.xml`).
 #[test]
 fn test_pingpongpan_xta_reads_contracts() {
     let out = temp("cli.xml");

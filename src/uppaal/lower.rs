@@ -14,6 +14,10 @@
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`
 //! - Computation events → template-local functions; an edge firing the
 //!   event carries update label `ev()`
+//! - Calls to Pancake imports → their contract summary (`ensures retval ==
+//!   E`, see `crate::pancake`): `x = io.f(a)` becomes `x = E[a/param];`
+//!   and a guard `[io.p(a)]` becomes the predicate's condition. Calls to
+//!   C imports stay opaque (a comment, or `0` in a guard — #262).
 //! - Ccfg edge → transition: the guard printed as is, the event as
 //!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
 //!   is an unlabelled self-loop
@@ -23,11 +27,13 @@ use std::collections::{BTreeSet, HashSet};
 use anyhow::Result;
 
 use crate::ast::{
-    ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, Expr, ExprKind, Lit, PrimitiveType,
-    Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, Type, VarDecl,
+    BinaryOp, CExpr, ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, Expr, ExprKind, Lit,
+    PrimitiveType, Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, Type, UnaryOp,
+    VarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
+use crate::pancake::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
@@ -40,7 +46,10 @@ use super::ir::{Location, Nta, Template, Transition};
 /// If a protection domain with a program does not bind both mandatory
 /// Microkit entry points (`microkit.init`, `microkit.notified`) — the same
 /// conformance the C backend enforces.
-pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv) -> Result<Nta> {
+///
+/// `contracts` supplies the summaries substituted for calls into Pancake
+/// imports; pass an empty table for a project without them.
+pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable) -> Result<Nta> {
     let system = table.system();
     let mut nta = Nta::default();
     let mut ch_template = lower_channel_template();
@@ -70,7 +79,7 @@ pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv) -> Result<Nta> {
     // Pass 2: PDs → templates.
     for pd in system.pds.iter() {
         let program = table.program(&pd.name).map(ProgramScope::ast);
-        let template = lower_pd(pd, program, &system.chans)?;
+        let template = lower_pd(pd, program, &system.chans, contracts)?;
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances
@@ -215,9 +224,14 @@ fn lower_pd(
     pd: &ProtectionDomainDecl,
     program: Option<&Program>,
     channels: &Namespace<'_, ChannelDecl>,
+    contracts: &ContractTable,
 ) -> Result<Template> {
     let name = upper_camel(&pd.name);
     let mut declarations = Vec::new();
+    let summaries = Summaries {
+        pd: &pd.name,
+        contracts,
+    };
 
     let processes: &[ProcessDecl] = match program {
         Some(p) => &p.processes,
@@ -268,9 +282,10 @@ fn lower_pd(
 
     // Computation events become template-local functions; transitions
     // that fire the event carry update label `name();` (see
-    // `lower_event`). Body statements translate per `translate_stmt`.
+    // `lower_event`). Body statements translate per `Summaries::stmt`,
+    // which substitutes Pancake contract summaries for calls.
     for ev in events {
-        declarations.push(translate_event_function(ev));
+        declarations.push(summaries.event_function(ev));
     }
 
     // A PD with no processes (declared in the `.fis` without a `.fi`, or a
@@ -293,7 +308,7 @@ fn lower_pd(
 
     let prog = program.expect("non-empty processes imply a program");
     let orchestration = flatten_pd(&pd.name, prog)?;
-    let automaton = handler(&pd.name, &orchestration, channels);
+    let automaton = handler(&pd.name, &orchestration, channels, &summaries);
 
     Ok(Template {
         name,
@@ -351,6 +366,7 @@ fn handler(
     pd: &str,
     orchestration: &Orchestration,
     channels: &Namespace<'_, ChannelDecl>,
+    summaries: &Summaries<'_>,
 ) -> Automaton {
     let mut seen = HashSet::new();
     let mut automaton = Automaton {
@@ -365,6 +381,7 @@ fn handler(
         Graph::Init,
         &orchestration.init,
         channels,
+        summaries,
         &mut seen,
         &mut automaton,
     );
@@ -380,6 +397,7 @@ fn handler(
         Graph::Notified,
         &orchestration.notified,
         channels,
+        summaries,
         &mut seen,
         &mut automaton,
     );
@@ -399,6 +417,7 @@ fn lower_graph(
     graph: Graph,
     ccfg: &Ccfg,
     channels: &Namespace<'_, ChannelDecl>,
+    summaries: &Summaries<'_>,
     seen: &mut HashSet<String>,
     out: &mut Automaton,
 ) {
@@ -421,7 +440,8 @@ fn lower_graph(
         });
     }
     for e in &ccfg.edges {
-        out.transitions.push(lower_edge(pd, graph, e, channels));
+        out.transitions
+            .push(lower_edge(pd, graph, e, channels, summaries));
     }
 }
 
@@ -454,13 +474,14 @@ fn location_name(
     name
 }
 
-/// One Ccfg edge as a transition: guard as is; `hang` and silent edges
-/// unlabelled.
+/// One Ccfg edge as a transition: guard via [`Summaries::guard`]; `hang`
+/// and silent edges unlabelled.
 fn lower_edge(
     pd: &str,
     graph: Graph,
     edge: &Edge,
     channels: &Namespace<'_, ChannelDecl>,
+    summaries: &Summaries<'_>,
 ) -> Transition {
     let (sync, update) = match &edge.evt {
         None => (None, None),
@@ -470,7 +491,7 @@ fn lower_edge(
     Transition {
         source: location_id(pd, graph, edge.src),
         target: location_id(pd, graph, edge.target),
-        guard: edge.guard.as_ref().map(translate_expr),
+        guard: edge.guard.as_ref().map(|g| summaries.guard(g)),
         sync,
         update,
     }
@@ -539,81 +560,144 @@ fn lower_event(
     }
 }
 
-/// Translate one `Events:` declaration into a template-local UPPAAL
-/// function. Pure assignments (`var = true|false;`) translate
-/// directly; opaque statements (external calls, Decl statements)
-/// land as comments inside the function body so the algebra still
-/// records that the event fired but UPPAAL exhibits no semantic
-/// effect.
-fn translate_event_function(ev: &EvtDecl) -> String {
-    let mut body = String::new();
-    for stmt in &ev.body {
-        body.push_str("    ");
-        body.push_str(&translate_stmt(stmt));
-        body.push('\n');
-    }
-    format!("void {}() {{\n{}}}", ev.name, body)
+/// Expression context. UPPAAL wants booleans in guards and as operands of
+/// `&&`/`||`/`!`, and integers elsewhere; it decides how a Pancake call's
+/// summary is rendered (a `c ? 1 : 0` predicate becomes plain `c` in
+/// boolean position, see [`crate::pancake::contract::Term::to_uppaal_bool`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cx {
+    Bool,
+    Int,
 }
 
-fn translate_stmt(s: &Statement) -> String {
-    match s {
-        Statement::Decl(d) => format!(
-            "{} {}{};",
-            uppaal_type(&d.type_name),
-            d.var_name,
-            array_suffix(&d.type_name)
-        ),
-        Statement::Assign(a) => format!("{} = {};", a.var_name, translate_expr(&a.rhs)),
-        Statement::Call(c) => format!("// {}.{}();", c.alias, c.fn_name),
-    }
+/// Renders expressions and event bodies for one PD, substituting the
+/// contract summary of every call into a Pancake import (`crate::pancake`).
+/// Every guard string — a branch guard and the negated default the Ccfg
+/// carries alike — passes through here, so substitution happens in exactly
+/// one place.
+struct Summaries<'a> {
+    pd: &'a str,
+    contracts: &'a ContractTable,
 }
 
-fn translate_expr(e: &Expr) -> String {
-    match &e.kind {
-        ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
-        ExprKind::Lit(Lit::Int(n)) => n.to_string(),
-        ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
-        ExprKind::Var(name) => name.clone(),
-        ExprKind::Call(c) => format!("/* {}.{}() */ 0", c.alias, c.fn_name),
-        ExprKind::Sizeof(_) => "/* sizeof */ 0".to_string(),
-        ExprKind::Unary { op, operand } => {
-            use crate::ast::UnaryOp;
-            let sym = match op {
-                UnaryOp::Neg => "-",
-                UnaryOp::Not => "!",
-                UnaryOp::BitNot => "~",
-            };
-            format!("{sym}({})", translate_expr(operand))
+impl Summaries<'_> {
+    /// Translate one `evt` declaration into a template-local UPPAAL
+    /// function. Assignments translate directly; a call whose value is
+    /// discarded has no model effect and lands as a comment (with its
+    /// contract, for traceability, when it is a Pancake call), so the
+    /// algebra still records that the event fired.
+    fn event_function(&self, ev: &EvtDecl) -> String {
+        let mut body = String::new();
+        for stmt in &ev.body {
+            body.push_str("    ");
+            body.push_str(&self.stmt(stmt));
+            body.push('\n');
         }
-        ExprKind::Field { expr, field } => format!("({}).{}", translate_expr(expr), field),
-        ExprKind::Binary { op, lhs, rhs } => {
-            use crate::ast::BinaryOp;
-            let sym = match op {
-                BinaryOp::Add => "+",
-                BinaryOp::Sub => "-",
-                BinaryOp::Mul => "*",
-                BinaryOp::Div => "/",
-                BinaryOp::Mod => "%",
-                BinaryOp::Eq => "==",
-                BinaryOp::Ne => "!=",
-                BinaryOp::Lt => "<",
-                BinaryOp::Le => "<=",
-                BinaryOp::Gt => ">",
-                BinaryOp::Ge => ">=",
-                BinaryOp::And => "&&",
-                BinaryOp::Or => "||",
-                BinaryOp::BitAnd => "&",
-                BinaryOp::BitOr => "|",
-                BinaryOp::BitXor => "^",
-                BinaryOp::Shl => "<<",
-                BinaryOp::Shr => ">>",
-            };
-            format!(
-                "({}) {} ({})",
-                translate_expr(lhs),
-                sym,
-                translate_expr(rhs)
-            )
+        format!("void {}() {{\n{}}}", ev.name, body)
+    }
+
+    fn stmt(&self, s: &Statement) -> String {
+        match s {
+            Statement::Decl(d) => format!(
+                "{} {}{};",
+                uppaal_type(&d.type_name),
+                d.var_name,
+                array_suffix(&d.type_name)
+            ),
+            Statement::Assign(a) => format!("{} = {};", a.var_name, self.expr(&a.rhs, Cx::Int)),
+            Statement::Call(c) => match self.contracts.contract(self.pd, &c.alias, &c.fn_name) {
+                Some(contract) => {
+                    let mut out = format!(
+                        "// {}.{}(): Pancake call, no model state",
+                        c.alias, c.fn_name
+                    );
+                    for clause in &contract.clause_texts {
+                        out.push_str("\n    //   ");
+                        out.push_str(clause);
+                    }
+                    out
+                }
+                None => format!("// {}.{}();", c.alias, c.fn_name),
+            },
+        }
+    }
+
+    /// A transition guard: boolean context.
+    fn guard(&self, e: &Expr) -> String {
+        self.expr(e, Cx::Bool)
+    }
+
+    fn expr(&self, e: &Expr, cx: Cx) -> String {
+        match &e.kind {
+            ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
+            ExprKind::Lit(Lit::Int(n)) => n.to_string(),
+            ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
+            ExprKind::Var(name) => name.clone(),
+            ExprKind::Call(c) => self.call(c, cx),
+            ExprKind::Sizeof(_) => "/* sizeof */ 0".to_string(),
+            ExprKind::Unary { op, operand } => {
+                let (sym, inner) = match op {
+                    UnaryOp::Neg => ("-", Cx::Int),
+                    UnaryOp::Not => ("!", Cx::Bool),
+                    UnaryOp::BitNot => ("~", Cx::Int),
+                };
+                format!("{sym}({})", self.expr(operand, inner))
+            }
+            ExprKind::Field { expr, field } => format!("({}).{}", self.expr(expr, Cx::Int), field),
+            ExprKind::Binary { op, lhs, rhs } => {
+                let (sym, inner) = match op {
+                    BinaryOp::Add => ("+", Cx::Int),
+                    BinaryOp::Sub => ("-", Cx::Int),
+                    BinaryOp::Mul => ("*", Cx::Int),
+                    BinaryOp::Div => ("/", Cx::Int),
+                    BinaryOp::Mod => ("%", Cx::Int),
+                    BinaryOp::Eq => ("==", Cx::Int),
+                    BinaryOp::Ne => ("!=", Cx::Int),
+                    BinaryOp::Lt => ("<", Cx::Int),
+                    BinaryOp::Le => ("<=", Cx::Int),
+                    BinaryOp::Gt => (">", Cx::Int),
+                    BinaryOp::Ge => (">=", Cx::Int),
+                    BinaryOp::And => ("&&", Cx::Bool),
+                    BinaryOp::Or => ("||", Cx::Bool),
+                    BinaryOp::BitAnd => ("&", Cx::Int),
+                    BinaryOp::BitOr => ("|", Cx::Int),
+                    BinaryOp::BitXor => ("^", Cx::Int),
+                    BinaryOp::Shl => ("<<", Cx::Int),
+                    BinaryOp::Shr => (">>", Cx::Int),
+                };
+                format!(
+                    "({}) {} ({})",
+                    self.expr(lhs, inner),
+                    sym,
+                    self.expr(rhs, inner)
+                )
+            }
+        }
+    }
+
+    /// A call in expression position. A Pancake import's call is replaced by
+    /// its contract summary with the rendered arguments substituted for the
+    /// parameters; any other import stays opaque (`0`, as before — #262).
+    /// The contract checks in `crate::pancake` guarantee a summary exists and
+    /// the arity matches for every value-position call, so the fallbacks
+    /// below are unreachable for validated projects.
+    fn call(&self, c: &CExpr, cx: Cx) -> String {
+        let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
+            return format!("/* {}.{}() */ 0", c.alias, c.fn_name);
+        };
+        let Some(summary) = &contract.summary else {
+            return format!(
+                "/* {}.{}(): no deterministic contract */ 0",
+                c.alias, c.fn_name
+            );
+        };
+        let args: Vec<String> = c.args.iter().map(|a| self.expr(a, Cx::Int)).collect();
+        let Ok(bound) = contract.bind(&args) else {
+            return format!("/* {}.{}(): arity mismatch */ 0", c.alias, c.fn_name);
+        };
+        match cx {
+            Cx::Bool => summary.to_uppaal_bool(&bound),
+            Cx::Int => summary.to_uppaal(&bound),
         }
     }
 }
@@ -725,11 +809,15 @@ fn upper_camel(snake: &str) -> String {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{handler, lower_pd, upper_camel, Automaton};
+    use super::{handler, lower, lower_pd, upper_camel, Automaton, Summaries};
+    use std::path::{Path, PathBuf};
+
     use crate::ast::{Fiducia, PdProgram};
     use crate::fir::flatten_pd;
-    use crate::foreign::ForeignModules;
-    use crate::parser::{parse_program, parse_system};
+    use crate::foreign::{ForeignLang, ForeignModules};
+    use crate::pancake::ContractTable;
+    use crate::parser::{parse_foreign, parse_program, parse_system};
+    use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;
     use crate::uppaal::ir::Transition;
 
@@ -761,7 +849,12 @@ mod tests {
         let foreign = ForeignModules::new();
         let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let orchestration = flatten_pd("pd", &fiducia.programs[0].program).expect("flattens");
-        handler("pd", &orchestration, &table.system().chans)
+        let no_contracts = ContractTable::default();
+        let summaries = Summaries {
+            pd: "pd",
+            contracts: &no_contracts,
+        };
+        handler("pd", &orchestration, &table.system().chans, &summaries)
     }
 
     fn is_silent(t: &Transition) -> bool {
@@ -942,13 +1035,172 @@ mod tests {
         let foreign = ForeignModules::new();
         let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let peer = &fiducia.system.protection_domains[1];
-        let template = lower_pd(peer, None, &table.system().chans).expect("stub");
+        let template =
+            lower_pd(peer, None, &table.system().chans, &ContractTable::default()).expect("stub");
         assert_eq!(template.locations.len(), 1);
         assert_eq!(template.locations[0].id, "peer_init");
         assert_eq!(template.locations[0].name, "Init");
         assert!(!template.locations[0].committed);
         assert_eq!(template.init, "peer_init");
         assert!(template.transitions.is_empty());
+    }
+
+    /// The demo's Pancake module, with its contracts.
+    const SOURCE: &str = "\
+export fun 1 say_ping() { @dbg(0, 0, 0, 1); return 0; }
+export fun 1 tally(1 r) {
+    /@ requires 0 <= r && r < ROUNDS @/
+    /@ ensures retval == r + 1 @/
+    return r + 1;
+}
+export fun 1 keep_playing(1 r) {
+    /@ requires 0 <= r @/
+    /@ ensures retval == (r < ROUNDS ? 1 : 0) @/
+    return r < ROUNDS;
+}
+";
+
+    /// The store holding `pingpong.pnk`, read by the Pancake reader.
+    fn pancake_module() -> ForeignModules {
+        let mut foreign = ForeignModules::new();
+        foreign.insert(
+            parse_foreign(
+                SOURCE,
+                Path::new("pingpong.pnk"),
+                PathBuf::from("pingpong.pnk"),
+                ForeignLang::Pancake,
+            )
+            .unwrap(),
+        );
+        foreign
+    }
+
+    #[test]
+    fn pancake_summaries_replace_calls_in_events_and_guards() {
+        let mut system = parse_system(
+            "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
+             Chan ball = ping <-> pong;\nSystem = ping ||| pong;",
+        )
+        .unwrap();
+        system.filename = "test.fis".to_owned();
+        let mut program = parse_program(
+            r#"
+import "pingpong.pnk" as io;
+rounds: int;
+evt say_ping: io.say_ping();
+evt tally:    rounds = io.tally(rounds);
+@bind(microkit.init)
+proc Init() { ball!0 -> Skip; }
+@bind(microkit.notified)
+proc Notified() {
+    ball?x -> say_ping -> tally -> Skip;
+    [io.keep_playing(rounds)] ball!0 -> Notified()
+ default Skip;
+}
+"#,
+        )
+        .unwrap();
+        program.filename = "ping.fi".to_owned();
+        program.resolve_imports_as_written();
+        let fiducia = Fiducia {
+            system,
+            programs: vec![PdProgram {
+                pd_name: "ping".to_string(),
+                program,
+            }],
+        };
+        let foreign = pancake_module();
+        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
+        let env = eval(&table).expect("constants fold");
+        let contracts = ContractTable::build(&table).unwrap();
+
+        let nta = lower(&table, &env, &contracts).unwrap();
+        let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
+        let decls = ping.declarations.join("\n");
+        assert!(decls.contains("rounds = (rounds) + (1);"), "{decls}");
+        assert!(
+            decls.contains("// io.say_ping(): Pancake call, no model state"),
+            "{decls}"
+        );
+        let guards: Vec<&str> = ping
+            .transitions
+            .iter()
+            .filter_map(|t| t.guard.as_deref())
+            .collect();
+        // The predicate's condition guards the send; the Ccfg's negated
+        // default guard (`default Skip`) is its complement, in the Lean
+        // shape `!((b₁ && true) || false)`.
+        assert!(guards.contains(&"(rounds) < (ROUNDS)"), "{guards:?}");
+        assert!(
+            guards
+                .iter()
+                .any(|g| g.starts_with("!(") && g.contains("(rounds) < (ROUNDS)")),
+            "{guards:?}"
+        );
+        assert!(
+            guards.iter().all(|g| !g.contains("keep_playing")),
+            "{guards:?}"
+        );
+
+        // Without contracts the same calls are opaque, as for C imports.
+        let nta = lower(&table, &env, &ContractTable::default()).unwrap();
+        let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
+        assert!(ping
+            .declarations
+            .join("\n")
+            .contains("rounds = /* io.tally() */ 0;"));
+    }
+
+    /// A Pancake call whose value is discarded changes no model state, but
+    /// the event function records the contract so a reader can see what the
+    /// model is (and is not) assuming.
+    #[test]
+    fn effect_only_pancake_call_keeps_its_contract_as_a_comment() {
+        let system = parse_system(
+            "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
+             Chan ball = ping <-> pong;",
+        )
+        .unwrap();
+        let mut program = parse_program(
+            r#"
+import "pingpong.pnk" as io;
+evt bump: io.tally(1);
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { ball?x -> bump -> Skip; }
+"#,
+        )
+        .unwrap();
+        program.resolve_imports_as_written();
+        let fiducia = Fiducia {
+            system,
+            programs: vec![PdProgram {
+                pd_name: "ping".to_string(),
+                program,
+            }],
+        };
+        let foreign = pancake_module();
+        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
+        let env = eval(&table).expect("constants fold");
+        let contracts = ContractTable::build(&table).unwrap();
+        let nta = lower(&table, &env, &contracts).unwrap();
+        let decls = nta
+            .templates
+            .iter()
+            .find(|t| t.name == "Ping")
+            .unwrap()
+            .declarations
+            .join("\n");
+        assert!(
+            decls.contains("// io.tally(): Pancake call, no model state"),
+            "{decls}"
+        );
+        assert!(
+            decls.contains("//   requires 0 <= r && r < ROUNDS"),
+            "{decls}"
+        );
+        assert!(decls.contains("//   ensures retval == r + 1"), "{decls}");
     }
 
     #[test]

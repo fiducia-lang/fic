@@ -5,6 +5,7 @@ use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::render as render_dot;
 use fic::foreign::{ForeignLang, ForeignModules};
+use fic::pancake::ContractTable;
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
 use fic::pass::layout::layout;
@@ -354,7 +355,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
         let env = eval_consts(&symtab).unwrap();
         layout(&symtab).unwrap();
         typecheck(&symtab).unwrap();
-        render_uppaal(&symtab, &env).unwrap();
+        render_uppaal(&symtab, &env, &ContractTable::default()).unwrap();
     });
     println!(
         "checkpoint emit_xta   peak heap: {peak} bytes ({:.1} KB)",
@@ -370,7 +371,14 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
             let env = eval_consts(&symtab).unwrap();
             layout(&symtab).unwrap();
             typecheck(&symtab).unwrap();
-            black_box(render_uppaal(black_box(&symtab), black_box(&env)).unwrap());
+            black_box(
+                render_uppaal(
+                    black_box(&symtab),
+                    black_box(&env),
+                    &ContractTable::default(),
+                )
+                .unwrap(),
+            );
         });
     });
 }

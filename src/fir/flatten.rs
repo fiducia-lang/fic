@@ -4,22 +4,21 @@
 //! `lower ρ ℓᵢ ℓₒ g` lowers `ρ` from location `ℓᵢ` under pending guard `g`
 //! so that termination of `ρ` reaches `ℓₒ`. One edge per event; a guard
 //! pends until the next event edge, a `default` arm runs under the negated
-//! branch guards, a tail call is a back-edge to the callee's head, and `;`
-//! joins a skip-like operand. Silent edges arise only for `Skip`, a call in
-//! tail position, and a guarded first call. A graph is one invocation:
-//! head `0`, exit `1`, fresh locations from `2`; a call of the entry
-//! process itself ends the invocation.
+//! branch guards, a tail reference is a back-edge to the referenced
+//! process's head, and `;` joins a skip-like operand. Silent edges arise
+//! only for `Skip`, a reference in tail position, and a guarded first
+//! reference. A graph is one invocation: head `0`, exit `1`, fresh
+//! locations from `2`; a reference to the entry process itself ends the
+//! invocation.
 //!
-//! Where Lean has `μX. P` and `X`, fic has named processes: the first call
-//! of a helper lowers its body there (`μ`), a call while it is being
-//! lowered is a back-edge (`X`), and a later call lowers its own copy.
+//! Where Lean has `μX. P` and `X`, fic has named processes: the first
+//! reference to a helper lowers its body there (`μ`), a reference while it
+//! is being lowered is a back-edge (`X`), and a later reference lowers its
+//! own copy.
 //!
-//! Two conditions the lowering needs are errors here until fic has a
-//! well-formedness pass for `WellFormed.lean`'s `tailRec` and
-//! `defaultRecvFree`: a process called in non-tail position (its
-//! continuation would need a return stack), and a receive heading a branch
-//! directly under a `default` (the default's guard cannot see an empty
-//! buffer).
+//! Assumes the well-formedness `pass::welltyped` checks: a process being
+//! lowered is referenced only in tail position (`tailRec`), and no receive
+//! heads a branch directly under a `default` (`defaultRecvFree`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -27,8 +26,7 @@ use std::ops::Range;
 use anyhow::{bail, Result};
 
 use crate::ast::{
-    BinaryOp, CommKind, Event, Expr, ExprKind, Fiducia, IrqKind, Lit, Process, ProcessDecl,
-    Program, UnaryOp,
+    BinaryOp, Event, Expr, ExprKind, Fiducia, Lit, Process, ProcessDecl, Program, UnaryOp,
 };
 use crate::platform::microkit::EntryPoints;
 
@@ -42,8 +40,8 @@ const EXIT: LocationId = LocationId(1);
 ///
 /// # Errors
 ///
-/// A program that does not bind both entry points, or one outside the
-/// lowerable fragment (see the module doc).
+/// A program that does not bind both entry points, or references a process
+/// it does not declare.
 pub fn flatten(fiducia: &Fiducia) -> Result<Vec<Orchestration>> {
     let mut out = Vec::new();
     for pd in &fiducia.system.protection_domains {
@@ -159,7 +157,7 @@ impl<'p> Lowering<'p> {
             }
             Process::ProcessRef { name, .. } => match self.head(name) {
                 Some(head) => self.edge(from, pending, None, head),
-                None => self.call(name, from, to, pending)?,
+                None => self.lower_ref(name, from, to, pending)?,
             },
             Process::Prefix(evt, rest) => match &**rest {
                 Process::Skip | Process::Decl(_) => self.edge(from, pending, Some(evt.clone()), to),
@@ -181,9 +179,7 @@ impl<'p> Lowering<'p> {
                     self.lower(branch, from, to, pending.clone())?;
                 }
                 if let Some(arm) = default {
-                    let heads = branches_of(branches);
-                    self.check_default_recv_free(&heads)?;
-                    let negated = default_guard(&heads);
+                    let negated = default_guard(&branches_of(branches));
                     self.lower(arm, from, to, Some(pend_guard(pending, &negated)))?;
                 }
             }
@@ -193,8 +189,8 @@ impl<'p> Lowering<'p> {
     }
 
     /// `P ; Q` right-nested over fic's n-ary `Seq`, Lean's five cases:
-    /// a skip-like operand joins, a bound call as `Q` sends `P` to its head,
-    /// otherwise `P` runs to a fresh location and `Q` from it.
+    /// a skip-like operand joins, a bound reference as `Q` sends `P` to its
+    /// head, otherwise `P` runs to a fresh location and `Q` from it.
     fn lower_seq(
         &mut self,
         parts: &'p [Process],
@@ -212,7 +208,6 @@ impl<'p> Lowering<'p> {
         if is_skip(first) {
             return self.lower_seq(rest, li, lo, g);
         }
-        self.check_tail_rec(first)?;
         if rest.iter().all(is_skip) {
             return self.lower(first, li, lo, g);
         }
@@ -226,10 +221,10 @@ impl<'p> Lowering<'p> {
         self.lower_seq(rest, m, lo, None)
     }
 
-    /// The first call of a helper: Lean's `μX. P` at this point. Unguarded,
-    /// its body starts at `li`; under a guard, a silent guarded edge to a
-    /// fresh head first, so the guard is checked once.
-    fn call(
+    /// The first reference to a helper: Lean's `μX. P` at this point.
+    /// Unguarded, its body starts at `li`; under a guard, a silent guarded
+    /// edge to a fresh head first, so the guard is checked once.
+    fn lower_ref(
         &mut self,
         name: &'p str,
         li: LocationId,
@@ -238,7 +233,7 @@ impl<'p> Lowering<'p> {
     ) -> Result<()> {
         let Some(decl) = self.by_name.get(name) else {
             bail!(
-                "{}: process `{name}` is not declared (called from `{}`)",
+                "{}: process `{name}` is not declared (referenced from `{}`)",
                 self.pd,
                 self.current()
             );
@@ -260,62 +255,6 @@ impl<'p> Lowering<'p> {
         let r = self.lower(&decl.body, head, lo, None);
         self.env.pop();
         r
-    }
-
-    /// `tailRec`: the left operand of a `;` refers to no process being
-    /// lowered (nor, through the helpers it would inline, to any).
-    fn check_tail_rec(&self, left: &'p Process) -> Result<()> {
-        let mut inlined = Vec::new();
-        if let Some(name) = self.bound_reference(left, &mut inlined) {
-            bail!(
-                "{}: process `{name}` is called in non-tail position inside `{}` — its continuation would need a return stack",
-                self.pd,
-                self.current()
-            );
-        }
-        Ok(())
-    }
-
-    /// A reference in `p` to a process on `env`, looking through helpers
-    /// `p` would inline (which bind their own name).
-    fn bound_reference(&self, p: &'p Process, inlined: &mut Vec<&'p str>) -> Option<&'p str> {
-        match p {
-            Process::Skip | Process::Div | Process::Decl(_) => None,
-            Process::ProcessRef { name, .. } => {
-                if inlined.contains(&name.as_str()) {
-                    return None;
-                }
-                if self.head(name).is_some() {
-                    return Some(name);
-                }
-                let decl = self.by_name.get(name.as_str())?;
-                inlined.push(name);
-                let r = self.bound_reference(&decl.body, inlined);
-                inlined.pop();
-                r
-            }
-            Process::Prefix(_, k) | Process::Guard(_, k) => self.bound_reference(k, inlined),
-            Process::Seq(parts) => parts.iter().find_map(|q| self.bound_reference(q, inlined)),
-            Process::Choice { branches, default } => branches
-                .iter()
-                .chain(default.as_deref())
-                .find_map(|q| self.bound_reference(q, inlined)),
-        }
-    }
-
-    /// `defaultRecvFree`: no branch directly under a `default` heads a
-    /// receive.
-    fn check_default_recv_free(&self, heads: &[(Expr, &Process)]) -> Result<()> {
-        for (_, leaf) in heads {
-            if let Some(chan) = recv_head(leaf) {
-                bail!(
-                    "{}: process `{}`: a branch of a `default` choice may not begin with a receive (`{chan}?…`) — the default's guard cannot see an empty buffer",
-                    self.pd,
-                    self.current()
-                );
-            }
-        }
-        Ok(())
     }
 }
 
@@ -397,29 +336,6 @@ fn default_guard(heads: &[(Expr, &Process)]) -> Expr {
     }
 }
 
-/// The channel a branch leaf receives on first, if its head event is a
-/// receive (`evtHead`, receive case; an interrupt await counts).
-fn recv_head(p: &Process) -> Option<String> {
-    match p {
-        Process::Prefix(
-            Event::CMEvent {
-                channel,
-                kind: CommKind::Recv { .. },
-                ..
-            },
-            _,
-        ) => Some(channel.clone()),
-        Process::Prefix(
-            Event::IEVENT {
-                irq,
-                kind: IrqKind::Await,
-            },
-            _,
-        ) => Some(format!("irq {irq}")),
-        _ => None,
-    }
-}
-
 fn lit(l: Lit) -> Expr {
     Expr {
         kind: ExprKind::Lit(l),
@@ -451,7 +367,7 @@ fn span_union(a: &Range<usize>, b: &Range<usize>) -> Range<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::PdProgram;
+    use crate::ast::{CommKind, IrqKind, PdProgram};
     use crate::parser::{parse_program, parse_system};
 
     /// Lower the process `name` of an inline `.fi` as an entry point.
@@ -671,67 +587,6 @@ mod tests {
                 e(0, "!(true || ((b && true) || false))", "d", 1)
             ]
         );
-    }
-
-    // ── The two conditions ─────────────────────────────────────────────
-
-    #[test]
-    fn non_tail_recursion_is_an_error() {
-        let err = graph(
-            "proc Notified() { Loop(); }\nproc Loop() { a -> Loop(); b -> Skip; }",
-            "Notified",
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(
-            err.contains("`Loop` is called in non-tail position"),
-            "{err}"
-        );
-
-        let err = graph(
-            "proc Notified() { c?x -> Notified(); a -> Skip; }",
-            "Notified",
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(
-            err.contains("`Notified` is called in non-tail position"),
-            "{err}"
-        );
-    }
-
-    #[test]
-    fn a_helper_that_calls_the_entry_may_not_be_inlined_non_tail() {
-        let err = graph(
-            "proc Notified() { Step(); b -> Skip; }\nproc Step() { a -> Notified(); }",
-            "Notified",
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(
-            err.contains("`Notified` is called in non-tail position"),
-            "{err}"
-        );
-    }
-
-    #[test]
-    fn receive_under_default_is_an_error() {
-        let err = graph(
-            "proc Notified() { [b] c?x -> Skip default d -> Skip; }",
-            "Notified",
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(
-            err.contains("may not begin with a receive (`c?…`)"),
-            "{err}"
-        );
-        // A plain choice may head with a receive.
-        assert!(graph(
-            "proc Notified() { c?x -> Skip [] d?y -> Skip; }",
-            "Notified"
-        )
-        .is_ok());
     }
 
     // ── Entry points and real fixtures ─────────────────────────────────

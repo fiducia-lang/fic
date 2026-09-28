@@ -26,8 +26,17 @@ struct Row<'a> {
 }
 
 /// Write a Graphviz DOT representation of `fiducia` to `path`.
-#[allow(clippy::too_many_lines)]
 pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<()> {
+    let out = render(fiducia, layout)?;
+    std::fs::write(path, out).with_context(|| format!("failed to write DOT file: {path}"))
+}
+
+/// Render the Graphviz DOT representation of `fiducia` as a string.
+///
+/// Pure: no I/O. `write_dot` is this plus one `fs::write`; the benchmark
+/// times this function so file-system noise stays out of its samples (#358).
+#[allow(clippy::too_many_lines)]
+pub fn render(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<String> {
     let mut out = String::new();
 
     let mut pd_rows: HashMap<&str, Vec<Row>> = HashMap::new();
@@ -242,8 +251,7 @@ pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<
 
     writeln!(out, "}}")?;
 
-    std::fs::write(path, &out).with_context(|| format!("failed to write DOT file: {path}"))?;
-    Ok(())
+    Ok(out)
 }
 
 /// Generate a stable DOT port name for a PD's mapping to a memory region.

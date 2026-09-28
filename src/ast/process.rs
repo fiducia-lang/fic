@@ -46,7 +46,7 @@ use super::types::Type;
 /// Maps the process to a platform's kernel entry point (e.g.
 /// `microkit.notified`). `fic` only *records* these — resolving them to a
 /// concrete entry point, and rejecting unknown or conflicting targets, is the
-/// project layer's job (`fire`) and lands with the binding work (#190).
+/// project layer's job (`fire`).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct BindAnnotation {
     /// Platform namespace (e.g. `microkit`, `cheri`).
@@ -71,7 +71,7 @@ pub struct ProcessDecl {
     /// Platform entry-point bindings from a single `@bind(...)` annotation
     /// (empty if absent). A process with no binding is *internal* — not
     /// directly callable by the kernel. `fic` records these only; resolving
-    /// them is deferred to the project layer (`fire`, #190).
+    /// them is deferred to the project layer (`fire`).
     pub binds: Vec<BindAnnotation>,
     /// Byte span of the `proc ... { ... }` declaration. A preceding
     /// `@bind(...)` annotation is not included; like the other declaration
@@ -105,7 +105,7 @@ pub enum Process {
     ProcessRef {
         /// Target name.
         name: String,
-        /// Argument identifiers (will become `Vec<Expr>` once #105 lands).
+        /// Argument identifiers (will become `Vec<Expr>` with the expression grammar).
         params: Vec<String>,
         /// Byte span of the reference, for diagnostics.
         span: Range<usize>,

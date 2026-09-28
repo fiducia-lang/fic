@@ -1,32 +1,12 @@
 //! Layout: mapping virtual address allocation.
 //!
-//! Mapping vaddrs are *derived* — an SDF artifact, not part of the `CoreFi`
-//! program a user wrote — so they are never stored on the AST.
-//! [`layout`] resolves them once, after name resolution
-//! (`pass::resolve`) and before typechecking, so exhaustion (out-of-vaddr-
-//! space, overlapping mappings) is reported as an ordinary diagnostic
-//! rather than surfacing late inside a backend's lowering pass. `emit::sdf`
-//! and `emit::dot` both consume the resulting [`VaddrLayout`] instead of
-//! each re-deriving vaddrs independently. Channel/IRQ id allocation used to
-//! live here too; it moved to `codegen.rs` (#233) since only the SDF/image
-//! backends need ids at all — unlike vaddr fitting, a channel's local slot
-//! number isn't a property of the abstract system worth checking
-//! universally.
-//!
-//! Also replaces `SystemTopology` (#151): its declaration-order PD/channel
-//! collection is folded in here as [`VaddrLayout::pd_names`]/
-//! [`VaddrLayout::pd_index`]/[`VaddrLayout::channels`], since every caller
-//! of that structural data already runs after a successful [`layout`]
-//! in practice.
-//!
-//! This module owns every check about a mapping's vaddr — *alignment*,
-//! *allocation* (missing vaddrs), and *overlap* — since `layout` now
-//! runs universally for every emit target (#233), the original reason to
-//! split alignment out into `pass::resolve` (so it wouldn't be skipped by
-//! targets that didn't call this pass) no longer applies. Keeping all
-//! three together also means one pass over a PD's mappings reports every
-//! vaddr problem at once, instead of stopping at the first `resolve`-time
-//! alignment error before a later `layout`-time overlap is ever seen.
+//! Vaddrs are derived, never stored on the AST. [`layout`] resolves them
+//! once, for every emit target, after name resolution, so a missing,
+//! misaligned or overlapping vaddr is an ordinary diagnostic rather than a
+//! backend failure; the backends read the resulting [`VaddrLayout`], which
+//! also carries the declaration-order PD and channel listing they number
+//! by. Channel/IRQ ids are allocated in `codegen.rs` instead — only the
+//! SDF-shaped backends need them.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -35,8 +15,7 @@ use crate::ast::{ChannelDecl, MemoryRegionDecl, Program};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
-/// Resolved mapping vaddrs for a [`Fiducia`], plus the declaration-order
-/// PD/channel listing `SystemTopology` used to provide.
+/// Resolved mapping vaddrs plus the declaration-order PD/channel listing.
 ///
 /// Borrows from the `Fiducia` the symbol table was built from, so it
 /// cannot be returned alongside a `Fiducia` from the same function (that's
@@ -61,7 +40,7 @@ pub struct VaddrLayout<'s> {
     pub mapping_vaddrs: HashMap<(&'s str, &'s str), u64>,
     /// `(pd name, region name)` -> resolved virtual address for a
     /// channel-buffer region (`via buf`), implicitly mapped into both
-    /// endpoint PDs (#239). Keyed by region name — a region backs at most
+    /// endpoint PDs. Keyed by region name — a region backs at most
     /// one channel and cannot also be explicitly mapped (`resolve`
     /// enforces both), so the key cannot collide with a mapping.
     pub buffer_vaddrs: HashMap<(&'s str, &'s str), u64>,
@@ -89,7 +68,7 @@ pub fn layout<'s>(table: &SymbolTable<'s>) -> Result<VaddrLayout<'s>, Diagnostic
     let channels: Vec<&ChannelDecl> = ast.channels.iter().collect();
 
     // Channel-buffer regions are implicitly mapped into both endpoint PDs
-    // (#239): collect each PD's buffers in channel declaration order so
+    // collect each PD's buffers in channel declaration order so
     // allocation is deterministic.
     let mut pd_buffers: HashMap<&str, Vec<(&ChannelDecl, &MemoryRegionDecl)>> = HashMap::new();
     for ch in &ast.channels {
@@ -546,7 +525,7 @@ mod tests {
         assert!(layout_of(&f).is_err());
     }
 
-    // --- Channel-buffer regions (#239) ---
+    // --- Channel-buffer regions ---
 
     #[test]
     fn buffer_region_allocated_in_both_endpoints() {
@@ -612,7 +591,7 @@ mod tests {
         assert!(layout.buffer_vaddrs.is_empty());
     }
 
-    // --- Explicit vaddr alignment (moved from pass::resolve — #233) ---
+    // --- Explicit vaddr alignment ---
 
     #[test]
     fn rejects_misaligned_explicit_vaddr() {

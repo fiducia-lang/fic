@@ -1,53 +1,21 @@
-//! Name resolution pass — the *define* phase: checks that every identifier
-//! reference names something declared in the [`SymbolTable`].
+//! Name resolution — the *define* phase: every reference names something
+//! the symbol table declares, and the declarations agree with each other.
+//! Reads the table and reports; builds nothing. Runs after the declare
+//! phase (`pass::symtab::build`) and before layout.
 //!
-//! Runs after [`pass::symtab::build`](crate::pass::symtab::build) (the
-//! *declare* phase, which owns every duplicate-name diagnostic) and before
-//! layout/typecheck. It reads the table and reports; it builds no
-//! table of its own.
-//!
-//! # Checks performed
-//!
-//! - **Channel PD references**: both a channel's `sender` and `receiver`
-//!   must name a declared `ProtectionDomain`.
-//! - **System composition PD references**: every PD named in a `System = ...`
-//!   composition must be declared.
-//! - **Channel buffer references**: a channel's `via buf` region must name a
-//!   declared `MemoryRegion`.
-//! - **Channel declarations**: sender and receiver are distinct PDs; a sync
-//!   channel's sender has strictly lower priority than its receiver (seL4
-//!   protected procedure calls go low-to-high); a buffer payload is a struct
-//!   or a scalar, never an array.
-//! - **Mapping memory region references**: a mapping's `memRegion` must name
-//!   a declared `MemoryRegion`.
-//! - **Memory region exclusivity**: a region backing a channel buffer may
-//!   only be used by that channel, never by an explicit `Mapping`.
-//! - **Struct field types** (#69, #124, #239): every field names a primitive
-//!   or a declared struct — a program-local struct may name system structs,
-//!   never the reverse — and a channel's buffer payload names a *system*
-//!   struct (communication types stay system-wide).
-//! - **No recursive structs**, directly or indirectly, so every struct has
-//!   a compile-time size (`pass::const_eval` relies on this).
-//! - **No duplicate fields** within one struct.
-//! - **Call sites** (`alias.fn(args)` in event bodies, guards and send
-//!   payloads): the alias names an import of the program, and — once the
-//!   imported file has been read — `fn` is one of its exported functions.
-//! - **Process bodies** (#321): `Name(args)` names a declared process of the
-//!   same program with that many parameters; `evt.x.y` names a declared
-//!   event with that many carriers; `c?x` / `c!e` names a declared channel.
-//! - **IRQ exclusivity** (#321): a hardware interrupt number is claimed by
-//!   at most one `ProtectionDomain`.
-//!
-//! # Future checks (TODO)
-//!
-//! - Duplicate channel endpoint IDs within a PD (once explicit channel IDs are
-//!   supported in `.fi` syntax).
-//! - A non-buffer MR mapped by more than one PD should be rejected — plain
-//!   shared memory belongs behind a channel buffer instead. The diode
-//!   fixture's buffers were converted in #239; whether device MRs
-//!   (`phys_addr` set) should be exempt from this check entirely (hardware
-//!   sharing may need its own exemption rather than going through a
-//!   channel at all) is still open.
+//! - Channel endpoints and `System = ...` members name declared PDs.
+//! - Channel buffers and mappings name declared regions; a buffer region
+//!   backs one channel and is never also mapped.
+//! - A channel joins two distinct PDs; a sync channel runs from the lower
+//!   priority to the higher; a payload is a struct or a scalar.
+//! - Struct fields name primitives or declared structs (a program's struct
+//!   may name system structs, never the reverse); no struct contains
+//!   itself; no duplicate fields; a channel payload is a system struct.
+//! - A call `alias.fn(..)` names an import and, once the file is read, a
+//!   function it exports.
+//! - A process body names declared processes (argument count), events
+//!   (carrier count) and channels. Variables are not resolved here.
+//! - An IRQ number is claimed by at most one PD.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -120,10 +88,8 @@ pub fn resolve(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
     Diagnostics::finish(errors, ())
 }
 
-/// Every reference inside a process body resolves: process references (name
-/// and argument count), computation events (name and carrier count), channel
-/// uses. Variables — globals, process arguments and locals, receive binders,
-/// event carriers — are the scope-chain check's business (#135), not this
+/// Every reference inside a process body resolves: processes (with argument
+/// count), events (with carrier count), channels. Variables are not this
 /// pass's.
 fn resolve_body_refs(table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>) {
     for (_, scope) in table.programs() {
@@ -513,8 +479,6 @@ fn resolve_pd<'s>(
                 filename: src.as_str(),
             });
     }
-
-    //TODO: check if MR is used by channel as buffer or if it is mapped to another PD
 }
 
 /// Struct field types and channel payloads name declared structs, and no
@@ -679,11 +643,7 @@ fn check_mr_exclusivity(mr_claims: &HashMap<&str, Vec<MrClaim>>, errors: &mut Ve
                 filename.to_string(),
             ));
         }
-        // TODO: a non-buffer MR mapped by more than one PD (`mapping_pds.len() > 1`)
-        // should also be rejected — plain shared memory belongs behind a channel
-        // buffer instead. Not enforced yet. Device MRs (`phys_addr` set) are a
-        // separate open question — hardware sharing may need its own exemption
-        // rather than going through a channel at all.
+        // A non-buffer region mapped by several PDs is allowed.
     }
 }
 
@@ -740,7 +700,7 @@ mod tests {
         resolve(&table)
     }
 
-    // ── Call sites: import aliases and foreign functions (#349) ───────────
+    // ── Call sites: import aliases and foreign functions ──────────────────
 
     const DBG_H: (&str, &str) = ("c/dbg.h", "void print(int v);\nint read(void);");
 
@@ -847,7 +807,7 @@ mod tests {
         assert_eq!(names, ["a", "b", "c"], "{:?}", err.to_string());
     }
 
-    // ── Process bodies and IRQs (#321) ────────────────────────────────────
+    // ── Process bodies and IRQs ───────────────────────────────────────────
 
     const FIS_PQ: &str = "ProtectionDomain p(100);\nProtectionDomain q(101);\nChan ball = p <-> q;";
 
@@ -994,8 +954,6 @@ Mapping reg(mr, 0x1000, "rw");
         assert!(err.0[0].to_string().contains("nonexistent"));
     }
 
-    // A non-buffer MR mapped by more than one PD is not yet rejected — see
-    // the TODO in the module doc comment.
     #[test]
     fn test_mr_mapped_by_multiple_pds_currently_allowed() {
         assert!(check(
@@ -1210,7 +1168,7 @@ Async Chan c = pd1 --> pd2 via ring<Mystery>;
     #[test]
     fn local_struct_not_usable_as_channel_payload() {
         // Channel buffer payload types resolve against system structs only —
-        // communication types stay system-wide (#239 item 2 revisits this).
+        // communication types stay system-wide.
         let err = check(
             r#"
 Low MemoryRegion ring(0x1000);

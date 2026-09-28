@@ -1,6 +1,4 @@
-//! Integration tests for the name-resolution pass (`pass::resolve`) —
-//! channel declaration checks (#352) and the process-body and IRQ checks
-//! from #321.
+//! Integration tests for the name-resolution pass (`pass::resolve`).
 //!
 //! Each test runs the `fic` CLI with `--check` on a fixture and inspects
 //! the exit status and stderr, like `tests/symtab.rs`.

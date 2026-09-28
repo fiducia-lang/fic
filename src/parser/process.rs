@@ -349,7 +349,7 @@ fn is_valid_choice_branch(p: &Process) -> bool {
 
 /// Is `e` structurally capable of being boolean-valued?
 ///
-/// Full authority is the type checker (#107/#116/#117) — this only
+/// Full authority is the type checker — this only
 /// rejects shapes that can never be boolean regardless of type info
 /// (arithmetic/bitwise, integer literals, `sizeof`) at the **top node**;
 /// arithmetic nested inside a comparison (`[a + b == c]`) is unaffected.
@@ -775,7 +775,7 @@ mod tests {
     #[test]
     fn test_guard_accepts_boolean_shapes() {
         // Arithmetic inside a comparison is fine; bare vars and calls are
-        // presumed boolean until the type checker (#107) judges them.
+        // presumed boolean until the type checker judges them.
         for ok in [
             "proc F() { [a + b == c] Skip; }",
             "proc F() { [eir % 2 == 1] Skip; }",

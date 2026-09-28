@@ -93,5 +93,6 @@ Pipeline: `discover → parse → pass → codegen → emit`; the pass order is 
 | `emit/xml.rs` | SDF IR → XML output (`--emit=sdf`) |
 | `emit/dot.rs` | Graphviz DOT graph generation (`--emit=dot`) |
 | `uppaal/` | UPPAAL XTA model emit (`--emit=xta`, from `SymbolTable` + `ConstEnv`) + future `fic verify` |
+| `fir/` | Fir, the IR between the AST and the backends. `fir/ccfg.rs`: the communicating control-flow graph of one entry point, `Ccfg { init, exits, edges }` with `Edge { src, guard, evt, target }` — the object Lean4CoreFi's `Ccfg.lean` formalises (anonymous numbered locations, at most one event per edge, event-less guarded edges to exits, one invocation per graph); `Orchestration` = one PD's `init` and `notified` graphs. Data only; the `Process → Ccfg` lowering is the next PR |
 
 Key libraries: **winnow 0.7** (parsing), **annotate-snippets 0.12** (error rendering), **anyhow** (CLI errors only), **microkit-tool** (git dep — `SystemDescription`, image generation)

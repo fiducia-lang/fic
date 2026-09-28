@@ -122,6 +122,12 @@
             MICROKIT_SDK = mkSdk pkgs;
 
             cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+            # `checks.tests` (below) is the authoritative test gate, and it's
+            # the one provisioned with libclang for parser/ffi.rs's C reader
+            # (#351). Crane's own default check phase would otherwise run
+            # `cargo test` a second time here, without that provisioning —
+            # skip it rather than duplicate the provisioning too.
+            doCheck = false;
           };
           checks = {
             # Include the final binary build so `nix flake check` is complete.

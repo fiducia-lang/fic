@@ -4,7 +4,7 @@
 //! the readers for the files an `import` names. Each reader produces a
 //! [`ForeignModule`] of exported functions with *surface* signatures
 //! ([`ForeignType`]) — no lowering to fic types happens here; the type
-//! system projects the result later (`Ty::from_foreign`), and calling
+//! system projects the result later (`ty::foreign`), and calling
 //! convention and symbol location are the backend's.
 //!
 //! # The C reader

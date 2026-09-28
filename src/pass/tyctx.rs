@@ -10,24 +10,29 @@
 //!   type cannot be lowered (an array length naming an undeclared, non-
 //!   integer or negative constant).
 //! - [`check_ty_wf`] is a *predicate* over the built context and the table:
-//!   the declaration-level premises of the channel rules that no other pass
-//!   enforces — `p₁ ≠ p₂` for every channel, `p₁.pri < p₂.pri` for a sync
+//!   the declaration-level premises of the typing rules that no other pass
+//!   enforces. Each declaration kind states its own premises through
+//!   `Premises` and the pass is one generic walk over the namespaces —
+//!   today only channels have any: `p₁ ≠ p₂`, `p₁.pri < p₂.pri` for a sync
 //!   channel (seL4 protected procedure calls go low-to-high), and payload
 //!   admissibility τ ∈ 𝒮 ∪ 𝒫 (a struct or scalar, never an array).
 //!
-//! Reference existence is `pass::resolve`'s, the mapping *Disj* invariant
-//! is `pass::materialize`'s, information flow is `pass::typecheck`'s; none
-//! is duplicated here. Runs after `pass::const_eval` (array lengths need
-//! folded constants) and before any judgement over bodies.
+//! Foreign signatures lower through `ty::foreign` — one lowering per
+//! language, chosen by the module's `ForeignLang`. Reference existence is
+//! `pass::resolve`'s, the mapping *Disj* invariant is `pass::materialize`'s,
+//! information flow is `pass::typecheck`'s; none is duplicated here. Runs
+//! after `pass::const_eval` (array lengths need folded constants) and before
+//! any judgement over bodies.
 
 use std::collections::HashMap;
 
-use crate::ast::{ChannelKind, ForeignFn, ForeignType, PrimitiveType};
+use crate::ast::{ChannelDecl, ChannelKind, PrimitiveType};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::pass::const_eval::ConstEnv;
-use crate::symtab::SymbolTable;
+use crate::symtab::{Decl, Namespace, SymbolTable};
 use crate::ty::context::TypingContext;
-use crate::ty::{FnTy, Ty};
+use crate::ty::foreign::lowering;
+use crate::ty::Ty;
 
 /// Build the typing context from the project's declarations.
 ///
@@ -117,10 +122,11 @@ pub fn build<'s>(
                 continue; // file not read — main::parse reported that
             };
             let fns = if foreign.complete() {
+                let lower = lowering(foreign.module().lang);
                 foreign
                     .fns
                     .iter()
-                    .filter_map(|f| lower_foreign(f).map(|ty| (f.name.as_str(), ty)))
+                    .filter_map(|f| lower.fn_ty(f).map(|ty| (f.name.as_str(), ty)))
                     .collect()
             } else {
                 HashMap::default()
@@ -132,77 +138,85 @@ pub fn build<'s>(
     Diagnostics::finish(errors, cx)
 }
 
-/// `Φ(alias.f)` from a foreign declaration; `None` when any parameter or
-/// the return type has no fic representation (the function is then
-/// untypeable and absent from Φ).
-fn lower_foreign(f: &ForeignFn) -> Option<FnTy> {
-    let params = f
-        .params
-        .iter()
-        .map(|p| Ty::from_foreign(&p.ty).ok())
-        .collect::<Option<Vec<Ty>>>()?;
-    let ret = match &f.ret {
-        ForeignType::Void => None,
-        other => Some(Ty::from_foreign(other).ok()?),
-    };
-    Some(FnTy {
-        params,
-        ret,
-        variadic: f.variadic,
-    })
+/// The premises of one declaration kind's typing rule that no other pass
+/// checks — one implementation per kind, so [`check_ty_wf`] is a single
+/// generic walk over the table's namespaces (rustc's `wfcheck` dispatches
+/// per item kind the same way). A reference that does not resolve is
+/// skipped, never reported twice: existence is `pass::resolve`'s.
+trait Premises {
+    /// Report every violated premise of `self` into `errors`.
+    fn check(&self, cx: &TypingContext<'_>, table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>);
 }
 
-/// The declaration-level premises of the channel rules.
-///
-/// # Errors
-///
-/// - `p₁ ≠ p₂`: a channel whose sender and receiver are the same PD.
-/// - T-SyncChan: a sync channel whose sender does not have strictly lower
-///   priority than its receiver (endpoints that do not resolve are skipped —
-///   `resolve` reports those).
-/// - τ ∈ 𝒮 ∪ 𝒫: a channel whose element type is an array.
-pub fn check_ty_wf(cx: &TypingContext<'_>, table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
-    let mut errors: Vec<Diagnostic> = Vec::new();
-    let system = table.system();
-    let fis = &system.ast().filename;
+/// Check every declaration of one kind.
+fn check_all<T: Decl + Premises>(
+    decls: &Namespace<'_, T>,
+    cx: &TypingContext<'_>,
+    table: &SymbolTable<'_>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    for decl in decls.iter() {
+        decl.check(cx, table, errors);
+    }
+}
 
-    for ch in system.chans.iter() {
-        if ch.sender == ch.receiver {
+impl Premises for ChannelDecl {
+    /// - `p₁ ≠ p₂`: sender and receiver are distinct PDs.
+    /// - T-SyncChan: a sync channel's sender has strictly lower priority than
+    ///   its receiver.
+    /// - τ ∈ 𝒮 ∪ 𝒫: the element type is a struct or scalar, never an array.
+    fn check(&self, cx: &TypingContext<'_>, table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>) {
+        let system = table.system();
+        let fis = &system.ast().filename;
+
+        if self.sender == self.receiver {
             errors.push(Diagnostic::at(
                 format!(
                     "channel '{}': sender and receiver are both '{}' — a channel connects two distinct protection domains",
-                    ch.name, ch.sender
+                    self.name, self.sender
                 ),
-                ch.receiver_offset..ch.receiver_offset + ch.receiver.len(),
+                self.receiver_offset..self.receiver_offset + self.receiver.len(),
                 fis.clone(),
             ));
         }
-        if ch.kind == ChannelKind::SyncUni {
-            if let (Some(s), Some(r)) = (system.pds.get(&ch.sender), system.pds.get(&ch.receiver)) {
+        if self.kind == ChannelKind::SyncUni {
+            if let (Some(s), Some(r)) =
+                (system.pds.get(&self.sender), system.pds.get(&self.receiver))
+            {
                 if s.priority >= r.priority {
                     errors.push(Diagnostic::at(
                         format!(
                             "sync channel '{}': sender '{}' (priority {}) must have strictly lower priority than receiver '{}' (priority {}) — seL4 protected procedure calls go low-to-high",
-                            ch.name, s.name, s.priority, r.name, r.priority
+                            self.name, s.name, s.priority, r.name, r.priority
                         ),
-                        ch.sender_offset..ch.sender_offset + ch.sender.len(),
+                        self.sender_offset..self.sender_offset + self.sender.len(),
                         fis.clone(),
                     ));
                 }
             }
         }
-        if let Some(Ty::Array { .. }) = cx.chan_ty(&ch.name) {
+        if let Some(Ty::Array { .. }) = cx.chan_ty(&self.name) {
             errors.push(Diagnostic::at(
                 format!(
                     "channel '{}': payload must be a struct or fixed-width scalar (τ ∈ 𝒮 ∪ 𝒫), not an array",
-                    ch.name
+                    self.name
                 ),
-                ch.span.clone(),
+                self.span.clone(),
                 fis.clone(),
             ));
         }
     }
+}
 
+/// The declaration-level premises of the typing rules, every kind that has
+/// any: see `Premises`.
+///
+/// # Errors
+///
+/// One diagnostic per violated premise, at the declaration.
+pub fn check_ty_wf(cx: &TypingContext<'_>, table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
+    let mut errors: Vec<Diagnostic> = Vec::new();
+    check_all(&table.system().chans, cx, table, &mut errors);
     Diagnostics::finish(errors, ())
 }
 

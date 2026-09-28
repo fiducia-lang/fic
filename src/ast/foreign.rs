@@ -8,7 +8,8 @@
 //! [`ForeignModule`] per distinct imported file lives in the
 //! [`ForeignModules`] store beside the AST; the symbol table indexes its
 //! functions like every other declaration kind, and the type system
-//! projects a [`ForeignFn`] to a function type (`Ty::from_foreign`).
+//! projects a [`ForeignFn`] to a function type (`ty::foreign`, one
+//! lowering per language).
 //!
 //! Signatures are kept in a **surface** form ([`ForeignType`]): the type as
 //! the foreign language spells it, reduced to what any C-ABI boundary can

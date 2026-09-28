@@ -8,4 +8,4 @@
 
 pub mod ccfg;
 
-pub use ccfg::{Ccfg, Edge, LocationId, Orchestration};
+pub use ccfg::{Ccfg, Edge, LocalLabel, LocationId, Orchestration};

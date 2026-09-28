@@ -13,6 +13,7 @@
    model. */
 A[] not deadlock
 
-/* The diode can complete a forward: dd reaches L1 — the state after
-   receiving on o2d (outer side) and re-sending on d2i (inner side). */
-E<> dd.L1
+/* The diode can start a forward: dd reaches Drain — the location after
+   receiving on o2d (outer side), where it drains the ring onto d2i (inner
+   side). Location names follow the Ccfg: a helper's head carries its name. */
+E<> dd.Drain

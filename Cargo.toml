@@ -40,7 +40,7 @@ num-bigint = "0.5.1"
 annotate-snippets = "0.12"
 microkit-tool = { git = "https://github.com/sfulham/microkit-dev"}
 which = "8.0.2"
-# The C foreign-source reader (parser/ffi.rs). `runtime`: libclang is loaded
+# The C foreign-source reader (parser/foreign.rs). `runtime`: libclang is loaded
 # lazily via dlopen the first time a project actually imports a `.h`/`.c`
 # file, not linked at build time — `cargo build`/`cargo test` never need it,
 # and neither does a project with no C import. `clang_6_0` is a conservative

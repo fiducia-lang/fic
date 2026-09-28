@@ -123,7 +123,7 @@
 
             cargoArtifacts = craneLib.buildDepsOnly commonArgs;
             # `checks.tests` (below) is the authoritative test gate, and it's
-            # the one provisioned with libclang for parser/ffi.rs's C reader
+            # the one provisioned with libclang for parser/foreign.rs's C reader
             # (#351). Crane's own default check phase would otherwise run
             # `cargo test` a second time here, without that provisioning —
             # skip it rather than duplicate the provisioning too.
@@ -177,7 +177,7 @@
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 MICROKIT_SDK = mkSdk pkgs;
-                # parser/ffi.rs's C reader embeds libclang (clang-sys's
+                # parser/foreign.rs's C reader embeds libclang (clang-sys's
                 # `runtime` feature — no libclang needed to *build* fic,
                 # only to run a test that actually reads a C header).
                 # `clang-unwrapped` supplies both: `-print-resource-dir`
@@ -204,7 +204,7 @@
               ++ [
                 pkgs.rust-analyzer-unwrapped
                 pkgs.scc # SLOC counting for scripts/sloc.py, used by metrics.yml
-                # parser/ffi.rs's C reader (#351): libclang, loaded lazily by
+                # parser/foreign.rs's C reader (#351): libclang, loaded lazily by
                 # clang-sys's `runtime` feature, only when a project actually
                 # imports a `.h`/`.c` file. `clang-unwrapped` supplies both
                 # libclang.so and the `clang` binary its `-print-resource-dir`

@@ -73,7 +73,7 @@ Pipeline: `discover → parse → pass → codegen → emit`; the pass order is 
 | `parser/expr.rs` | Expression grammar: literals, arithmetic/bitwise ops, calls; guards are full `Expr` |
 | `parser/lexer.rs` | Shared primitives: `identifier`, `keyword`, `reserved`, `symbol`, `ws` |
 | `parser/program.rs` | Grammar for `.fi` files |
-| `parser/ffi.rs` | Readers for imported foreign sources → `ast::ForeignModule` (#349): the C reader embeds libclang (`clang`/`clang-sys`, `runtime` feature — loaded lazily, only when a project actually imports a `.h`/`.c` file), exported ⇔ non-`static` non-`inline`; Rust (`syn`) and Pancake (cpp + `export fun` scanner) readers are later slices — their modules are `complete == false` |
+| `parser/foreign.rs` | Readers for imported foreign sources → `ast::ForeignModule` (#349): the C reader embeds libclang (`clang`/`clang-sys`, `runtime` feature — loaded lazily, only when a project actually imports a `.h`/`.c` file), exported ⇔ non-`static` non-`inline`; Rust (`syn`) and Pancake (cpp + `export fun` scanner) readers are later slices — their modules are `complete == false` |
 | `parser/system.rs` | Grammar for `.fis` files — all top-level items (memory regions, protection domains, channels, system composition) in one file; data-layer grammar lives in `parser/data.rs` |
 | `parser/data.rs` | Data-layer grammar (struct/const declarations) — shared fragments used by both the `.fis` and `.fi` surfaces (#239) |
 | `parser/types.rs` | Type expression grammar (`Address`, `PageSize`, `Permission`, language types) plus `SecurityLabel` keyword grammar (High/Low) |

@@ -350,13 +350,30 @@ jobs:
 
           # Criterion's `--baseline main` line is the canonical source of
           # the *time* delta (covers the per-sample variance correctly).
+          #
+          # Scoped to each checkpoint's own block: a checkpoint with no main
+          # baseline (new in the PR) prints no `change:` line, and a
+          # non-greedy scan across blocks would hand it the *next*
+          # checkpoint's delta and leave that one blank (seen: `imports`
+          # showing symtab's +5.9% while symtab showed "—").
+          #
+          # Criterion's verdict is kept too: a Δ it flags as "No change in
+          # performance detected" (p > 0.05) is the point estimate of a
+          # bootstrap whose interval spans zero — noise, not a result — and
+          # is marked "n.s." rather than printed as if it meant something.
           change = {}
-          for m in re.finditer(
-              r'checkpoint: (\w+) \(datadiode\).*?change:\s+\[\S+ (\S+) \S+\]',
-              pr_text,
-              re.DOTALL,
-          ):
-              change[m.group(1)] = m.group(2)
+          for block in re.split(r'(?=^checkpoint: \w+ \(datadiode\)$)', pr_text, flags=re.M):
+              head = re.match(r'checkpoint: (\w+) \(datadiode\)\n', block)
+              if not head:
+                  continue
+              body = block.split("\nBenchmarking ", 1)[0]
+              delta = re.search(r'change:\s+\[\S+ (\S+) \S+\]', body)
+              if not delta:
+                  continue
+              value = delta.group(1)
+              if "No change in performance detected" in body:
+                  value += " (n.s.)"
+              change[head.group(1)] = value
 
           pr_timing,   pr_heap   = extract(pr_text)
           main_timing, main_heap = extract(main_text)
@@ -416,6 +433,14 @@ jobs:
           print(f"> `ubuntu-latest` (Linux x86-64) · [workflow run]({run_url})\n")
           print(build_tbl)
           print(tbl)
+          print(
+              "Times are each run's median; Time Δ is criterion's bootstrap "
+              "estimate against the saved `main` baseline, so on a noisy "
+              "checkpoint it can disagree with the two medians — "
+              "*n.s.* marks a Δ criterion itself reports as no significant "
+              "change (p > 0.05). A `—` Δ is a checkpoint with no `main` "
+              "baseline yet."
+          )
           PYEOF
 
           python3 /tmp/parse.py \

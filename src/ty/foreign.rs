@@ -255,6 +255,8 @@ mod tests {
             ret,
             variadic: true,
             span: 0..0,
+            annotations: Vec::new(),
+            impurity: None,
         };
         let ok = C
             .fn_ty(&f(ForeignType::Void, vec![scalar("int")]))

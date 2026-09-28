@@ -24,10 +24,12 @@
 //! | `.h`   | C        | non-`static`, non-`inline` prototypes (the interface) |
 //! | `.c`   | C        | non-`static`, non-`inline` definitions               |
 //! | `.rs`  | Rust     | `#[no_mangle] pub extern "C" fn` (crate root; `mod` tree followed) |
-//! | `.pnk` | Pancake  | `export fun` (≤ 4 word arguments, one word return)   |
+//! | `.pnk` | Pancake  | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
 //!
 //! Calling convention, layout, symbol location and any runtime set-up
 //! (Pancake's heap initialisation) are the backend's concern, not the AST's.
+//! What an annotation *means* is the effect language's (`pancake::contract`
+//! reads Viper's `requires`/`ensures`); the AST keeps the text.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -164,6 +166,24 @@ pub struct ForeignFn {
     /// Byte span of the declaration in the imported file (the module's
     /// `path` is the diagnostic filename).
     pub span: Range<usize>,
+    /// The verifier annotations attached to the declaration, verbatim, in
+    /// source order — Pancake's leading `/@ … @/` blocks (`requires`,
+    /// `ensures`). Empty for a language whose reader reads none.
+    pub annotations: Vec<Annotation>,
+    /// Why calling the function has a side effect, when the reader found
+    /// one: an FFI call, a store, a shared-memory access, an exception, a
+    /// global written — directly or through a callee. `None` when none was
+    /// found, or when the reader does not look (C).
+    pub impurity: Option<String>,
+}
+
+/// One verifier annotation of a foreign declaration, as written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Annotation {
+    /// The text inside the annotation delimiters, trimmed.
+    pub text: String,
+    /// Byte span of the whole annotation in the imported file.
+    pub span: Range<usize>,
 }
 
 /// One parameter of a [`ForeignFn`]. The name is informational — C
@@ -252,6 +272,8 @@ mod tests {
             ret: ForeignType::Void,
             variadic: true,
             span: 0..0,
+            annotations: Vec::new(),
+            impurity: None,
         };
         assert_eq!(
             func.to_string(),

@@ -3,14 +3,14 @@ use fic::ast::{Fiducia, ForeignLang, ForeignModules, PdProgram};
 use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use fic::emit::c::generate as generate_c;
-use fic::emit::dot::write_dot;
+use fic::emit::dot::render as render_dot;
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
 use fic::pass::materialize::materialize;
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
 use fic::pass::typecheck::typecheck;
-use fic::uppaal::emit as emit_uppaal;
+use fic::uppaal::render as render_uppaal;
 use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -301,15 +301,10 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
 }
 
 /// Emit checkpoint: full front-end + layout + typecheck + DOT graph
-/// emission (equivalent to `--emit=dot`).
+/// rendering (equivalent to `--emit=dot` minus the final `fs::write`, so
+/// file-system noise stays out of the samples — #358).
 fn bench_checkpoint_emit_dot(c: &mut Criterion) {
     let foreign = load_foreign();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
-    fs::create_dir_all(dir.join("build")).unwrap();
-    let out_path = dir
-        .join("build/datadiode.dot")
-        .to_string_lossy()
-        .to_string();
 
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
@@ -319,7 +314,7 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
         eval_consts(&symtab).unwrap();
         let layout = materialize(&symtab).unwrap();
         typecheck(&symtab).unwrap();
-        write_dot(&fiducia, &layout, &out_path).unwrap();
+        render_dot(&fiducia, &layout).unwrap();
     });
     println!(
         "checkpoint emit_dot   peak heap: {peak} bytes ({:.1} KB)",
@@ -335,23 +330,17 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
             eval_consts(&symtab).unwrap();
             let layout = materialize(&symtab).unwrap();
             typecheck(&symtab).unwrap();
-            write_dot(black_box(&fiducia), black_box(&layout), &out_path).unwrap();
+            black_box(render_dot(black_box(&fiducia), black_box(&layout)).unwrap());
         });
     });
 }
 
-/// Emit checkpoint: full front-end + UPPAAL XTA model emission
-/// (equivalent to `--emit=xta`). Materialize now runs universally (#233),
-/// so this checkpoint includes it even though UPPAAL itself doesn't read
-/// the resulting `VaddrLayout`.
+/// Emit checkpoint: full front-end + UPPAAL XTA model rendering
+/// (equivalent to `--emit=xta` minus the final `fs::write` — #358).
+/// Materialize now runs universally (#233), so this checkpoint includes it
+/// even though UPPAAL itself doesn't read the resulting `VaddrLayout`.
 fn bench_checkpoint_emit_xta(c: &mut Criterion) {
     let foreign = load_foreign();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
-    fs::create_dir_all(dir.join("build")).unwrap();
-    let out_path = dir
-        .join("build/datadiode.xml")
-        .to_string_lossy()
-        .to_string();
 
     let (_, peak) = measure_memory(|| {
         let (system, programs) = parse_project();
@@ -361,7 +350,7 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
         let env = eval_consts(&symtab).unwrap();
         materialize(&symtab).unwrap();
         typecheck(&symtab).unwrap();
-        emit_uppaal(&symtab, &env, &out_path).unwrap();
+        render_uppaal(&symtab, &env).unwrap();
     });
     println!(
         "checkpoint emit_xta   peak heap: {peak} bytes ({:.1} KB)",
@@ -377,12 +366,17 @@ fn bench_checkpoint_emit_xta(c: &mut Criterion) {
             let env = eval_consts(&symtab).unwrap();
             materialize(&symtab).unwrap();
             typecheck(&symtab).unwrap();
-            emit_uppaal(&symtab, &env, &out_path).unwrap();
+            black_box(render_uppaal(black_box(&symtab), black_box(&env)).unwrap());
         });
     });
 }
 
-/// Pipeline checkpoint: full image generation (equivalent to --emit=img)
+/// Pipeline checkpoint: full image generation (equivalent to --emit=img).
+///
+/// Unlike `emit_dot`/`emit_xta`, this one writes files and shells out to
+/// the cross toolchain inside the timed loop by design — that *is* image
+/// generation — so its samples are I/O-bound and its Δ is not an emitter
+/// regression signal.
 fn bench_checkpoint_gen_img(c: &mut Criterion) {
     let foreign = load_foreign();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");

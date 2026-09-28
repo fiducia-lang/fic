@@ -1,38 +1,25 @@
 //! The typing context: the declaration-level type environments, built once
-//! from the symbol table and read by every typing judgement.
+//! from the symbol table by `pass::tyctx` and read by every typing
+//! judgement. Data only; immutable after the build; passed by `&`.
 //!
-//! What every compiler surveyed does (rustc's collect-then-check, Go's
-//! `packageObjects`, `CompCert`'s `bind_globdef`, `CakeML`'s `type_funs`,
-//! Appel's two-pass semantic analysis): the environment of *declarations*
-//! is built first, in one closed step, and body-level binders (receive
-//! variables, event carriers in scope, block locals) are added transiently
-//! while a body is checked — they never live here. It is data only; the
-//! pass that builds and validates it is `pass::tyctx`.
+//! A projection of the symbol table — same two scopes, same names, each
+//! declaration replaced by its type; nothing is re-resolved. Body-level
+//! binders (receive variables, carriers in scope, locals) are added
+//! transiently while a body is checked and never live here.
 //!
-//! The context is a **projection of the symbol table**: same two scopes,
-//! same names, with each declaration replaced by its type. Nothing is
-//! re-resolved. The environments, named as in the type-system paper but
-//! shaped by the table rather than the paper (a moving target):
-//!
-//! - **Σ** ([`SystemTypes`]): channel element types (`Σ(c) = Chan τ`),
-//!   mapping element types (`Σ(μ) = Map τ`, PD → mapping), and
-//!   the IRQ registered per PD. Regions and PDs need no entry — every name
-//!   in the table's `mrs`/`pds` namespaces is one by construction.
+//! - **Σ** ([`SystemTypes`]): each channel's element type (`Σ(c) = Chan
+//!   τ`), each mapping's (`Σ(μ) = Map τ`, PD → mapping), the IRQ per PD.
+//!   Regions and PDs need no entry: the table's namespaces are the proof.
 //! - **Γ** ([`ProgramTypes::gamma`]): a program's global variables.
-//! - **event signatures** ([`ProgramTypes::events`]): carrier types per
-//!   named event — stored like function signatures (Appel's `FunEntry`,
-//!   rustc's `fn_sig`), not as an environment of their own.
+//! - **Event signatures** ([`ProgramTypes::events`]): carrier types per
+//!   event, stored like function signatures.
 //! - **Φ** ([`ProgramTypes::phi`]): foreign function types per import
-//!   alias — the projection of the table's `ForeignFn` objects through
-//!   the language's [`ForeignTypes`](crate::ty::foreign::ForeignTypes)
-//!   lowering. A function whose signature fic cannot represent is absent.
+//!   alias, the table's `ForeignFn`s lowered by the language's
+//!   [`ForeignTypes`](crate::ty::foreign::ForeignTypes); a signature fic
+//!   cannot represent is absent.
 //!
-//! There is no environment of process names: the table's `processes`
-//! namespace already answers T-ProcRef.
-//!
-//! Immutable after the build, passed by `&` (`CompCert`'s `genv`/`cenv`,
-//! `CakeML`'s `tenv`): a later verification effort can specify each
-//! environment as a finite map and each check as a predicate over it.
+//! No environment of process names: the table's `processes` namespace
+//! answers that.
 
 use std::collections::HashMap;
 

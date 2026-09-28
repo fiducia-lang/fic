@@ -294,9 +294,7 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
         );
     }
 
-    // Declaration-level typing: lower every declared type. The context
-    // itself is dropped — the vanilla judgement pass over bodies will be
-    // its first consumer; storing it on `Front` today would be dead weight.
+    // Dropped until the judgement pass over bodies consumes it.
     let _types = build_tyctx(&table, &consts)?;
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
 

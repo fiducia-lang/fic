@@ -1,27 +1,19 @@
-//! Foreign surface types → fic types: the type system's side of the FFI
-//! boundary, one implementation per [`ForeignLang`].
+//! Foreign surface types → fic types: one [`ForeignTypes`] implementation
+//! per [`ForeignLang`], chosen through [`lowering`]. The mirror of the
+//! backend's per-target ABI (#338): that maps a fic type to a machine
+//! type, this maps a language's spelling to a fic type. What every
+//! language shares at a C-ABI boundary (a pointer is an address, a struct
+//! is nominal, a signature lowers only if each part does) is the trait's
+//! provided methods; each language supplies its scalar table.
 //!
-//! The mirror image of the backend's ABI layer (#338: one `abi::ABI`
-//! implementation per target, `Aarch64ABI`, mapping a fic type to a machine
-//! type). Here one [`ForeignTypes`] implementation per language maps that
-//! language's spellings to a fic [`Ty`]; what every language shares at a
-//! C-ABI boundary (a pointer is an address, a struct is nominal, a signature
-//! lowers only if each part does) is the trait's provided methods.
-//! `pass::tyctx` picks the implementation from the module's [`ForeignLang`]
-//! through [`lowering`] and never matches on the language itself.
-//!
-//! Widths follow the one target fic compiles for, `AArch64` LP64 (AAPCS64):
-//! C `int` is 32 bits, `long` and pointers are 64, and plain `char` is
-//! **unsigned**. A second target would make this per (language, target),
-//! exactly as the ABI is per target.
+//! Widths are `AArch64` LP64 (AAPCS64): C `int` is 32 bits, `long` and
+//! pointers 64, plain `char` **unsigned**. A shared per-target data model
+//! is #360.
 
 use crate::ast::{ForeignFn, ForeignLang, ForeignType, PrimitiveType};
 use crate::ty::{FnTy, Ty};
 
 /// How one foreign language's types lower to fic types.
-///
-/// An implementation supplies the language's scalar table (and its machine
-/// word, if it has one); the provided methods are the shared shape.
 pub trait ForeignTypes {
     /// The language this lowering is for (named in diagnostics).
     fn lang(&self) -> ForeignLang;

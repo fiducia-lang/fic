@@ -1,23 +1,11 @@
-//! Typing-context construction — the pass over the `ty::context` data.
-//!
-//! One closed function: [`build`] *lowers* every declared type in the
-//! symbol table to a fic type and produces the [`TypingContext`] (rustc's
-//! `collect`, `CompCert`'s `build_composite_env`). It fails only when a
-//! declared type cannot be lowered (an array length naming an undeclared,
-//! non-integer or negative constant). Foreign signatures lower through
-//! `ty::foreign` — one lowering per language, chosen by the module's
-//! `ForeignLang`.
-//!
-//! It checks nothing else. Facts about declarations that need no types —
-//! a channel's endpoints are distinct, a sync channel runs low-to-high
-//! priority, a payload is not an array — are `pass::resolve`'s, with every
-//! other check on the system description; reference existence is
-//! `pass::resolve`'s too, the mapping *Disj* invariant is
-//! `pass::materialize`'s, information flow is `pass::typecheck`'s. A
-//! predicate over the built context (rustc's `wfcheck`, `CompCert`'s
-//! `composite_env_consistent`) returns when a premise genuinely needs Σ or
-//! Γ. Runs after `pass::const_eval` (array lengths need folded constants)
-//! and before any judgement over bodies.
+//! Typing-context construction: [`build`] lowers every declared type in
+//! the symbol table and produces the [`TypingContext`]. It fails only when
+//! a declared type cannot be lowered (an array length naming an
+//! undeclared, non-integer or negative constant); foreign signatures lower
+//! through `ty::foreign`. It checks nothing else — declaration checks that
+//! need no types are `pass::resolve`'s. Runs after `pass::const_eval`
+//! (array lengths need folded constants), before any judgement over
+//! bodies.
 
 use std::collections::HashMap;
 

@@ -265,11 +265,9 @@ fn resolve_channel_refs(
     }
 }
 
-/// Check that every channel declaration is well-formed on its own terms:
-/// its endpoints are two distinct PDs, a sync channel runs from the lower
-/// priority to the higher (an seL4 protected procedure call), and a buffer
-/// payload is a struct or a scalar. An endpoint that does not resolve was
-/// already reported by [`resolve_channel_refs`] and is skipped here.
+/// Every channel joins two distinct PDs, a sync channel runs from the lower
+/// priority to the higher, and a buffer payload is a struct or a scalar.
+/// An unresolved endpoint was reported by [`resolve_channel_refs`].
 fn check_channel_decls(
     system: &System,
     pds: &Namespace<'_, ProtectionDomainDecl>,

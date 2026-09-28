@@ -1,28 +1,20 @@
-//! Semantic types for the vanilla type system (POPL type-system paper,
-//! §Vanilla Type System).
+//! Semantic types — data only; the passes that build and read them live
+//! under `pass/`.
 //!
-//! This module hosts type *data structures* only — the analogue of
-//! `rustc_middle::ty` (whose `context.rs` is the precedent for
-//! `context::TypingContext`). The passes that build and consult them
-//! live under `pass/`, mirroring the data/logic split every major
-//! compiler uses (rustc `ty` vs `rustc_hir_typeck`, Clang `AST/` vs
-//! `Sema/`).
+//! [`Ty`] is the value type τ of the vanilla type system: what an
+//! expression evaluates to. A surface `ast::Type` is what the parser
+//! produced; a `Ty` is its checked form, and the two differ only where
+//! the type system refines: [`Ty::AddrIn`] (`Addr(m)`, address provenance)
+//! has no surface spelling, and function types ([`FnTy`]) are second-class
+//! — they inhabit Φ only, never Γ, struct fields or channel payloads.
 //!
-//! [`Ty`] is the paper's *value type* τ, classifying what expressions
-//! evaluate to. The paper's *system types* σ (`Mem | Map τ | Chan τ | PD |
-//! IRQ`) need no enum of their own: Σ ([`context::SystemTypes`]) stores the
-//! τ of each channel and mapping directly, and every name in the symbol
-//! table's region/PD namespaces *is* a declared region/PD by construction
-//! (T-Mem, T-PDDecl are axioms).
+//! The system types σ (`Mem | Map τ | Chan τ | PD | IRQ`) need no enum:
+//! Σ ([`context::SystemTypes`]) stores each channel's and mapping's τ
+//! directly, and every name in the table's region/PD namespaces is a
+//! declared region/PD by construction.
 //!
-//! Surface types (`ast::Type`) are what the parser produces; a [`Ty`] is
-//! the checked, semantic form — the same syntax/semantics split as
-//! rustc's `ast::Ty` vs `ty::Ty`. The two diverge exactly where the
-//! paper refines: [`Ty::AddrIn`] (address provenance `Addr(m)`) has no
-//! surface spelling, and function types ([`FnTy`]) are second-class —
-//! they inhabit Φ only, never Γ, and cannot appear in struct fields,
-//! variable declarations, or channel payloads. Foreign spellings lower
-//! through [`foreign`] — one [`foreign::ForeignTypes`] per language.
+//! [`context`] holds the declaration-level environments; [`foreign`]
+//! lowers foreign-language spellings, one implementation per language.
 
 pub mod context;
 pub mod foreign;
@@ -32,29 +24,19 @@ use std::collections::HashMap;
 use crate::ast::{ArraySize, PrimitiveType, Type};
 use crate::eval::fold::ConstValue;
 
-/// A value type τ.
-///
-/// `τ ::= Int | Byte | Bool | Addr | Addr(m) | Struct{f̄:τ̄} | τ̄ → τ`
-/// in the paper; here scalars keep their surface widths (the paper's
-/// `Int`/`Byte`/`Bool`/`Addr` collapse), structs are nominal (fields
-/// live on the data-layer `StructDecl`), and function types live apart
-/// in [`FnTy`] because they are second-class. `Array` types classify
-/// declared program variables (`byte buf[16]`); they are never
-/// admissible as channel payloads (τ ∈ S ∪ P).
+/// A value type τ. Scalars keep their surface widths, structs are nominal
+/// (fields live on the `StructDecl`), function types live apart in
+/// [`FnTy`]. `Array` classifies declared variables (`byte buf[16]`), never
+/// a channel payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {
-    /// A fixed-width scalar, reusing the surface enum.
-    /// `Prim(Address)` is the *unrefined* `Addr`.
+    /// A fixed-width scalar; `Prim(Address)` is the unrefined `Addr`.
     Prim(PrimitiveType),
-    /// `Addr(m)` — an address statically known to point into the memory
-    /// region named `m` (paper: "Address provenance"). Introduced at
-    /// `μ.vaddr` (T-MapField), preserved by pointer arithmetic (T-BinOp
-    /// `aop`), forgotten by subtyping into `Prim(Address)` (T-Sub). No
-    /// surface spelling. Keyed by the region's name, like every other
-    /// reference in the symbol table.
+    /// `Addr(m)`: an address known to point into memory region `m`.
+    /// Introduced at `μ.vaddr`, preserved by pointer arithmetic, forgotten
+    /// by subtyping into `Prim(Address)`. Keyed by the region's name.
     AddrIn(String),
-    /// A nominal data-layer struct (the set 𝒮: the symbol table's struct
-    /// namespaces, program falling back to system).
+    /// A declared struct, by name.
     Struct(String),
     /// A fixed-length array of a scalar or struct element.
     Array {
@@ -65,10 +47,8 @@ pub enum Ty {
     },
 }
 
-/// The type of a foreign function: `τ̄ → τ`.
-///
-/// Second-class by design (paper: function types "inhabit Φ, never Γ"):
-/// no function pointers, no higher-order functions, not storable.
+/// The type of a foreign function, `τ̄ → τ`. Second-class: it lives in Φ
+/// only — no function pointers, nothing storable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FnTy {
     /// Argument types, in order.
@@ -80,16 +60,14 @@ pub struct FnTy {
 }
 
 impl Ty {
-    /// Resolve a surface type to its semantic form.
-    ///
-    /// `consts` is `ConstEnv::const_values`, needed to fold a named
-    /// array length (`byte[PACKET_SIZE]`). Struct names are taken as
-    /// given — existence in 𝒮 is `pass::resolve`'s job, already run.
+    /// Lower a surface type. `consts` (`ConstEnv::const_values`) folds a
+    /// named array length; struct names are taken as given (`resolve`
+    /// checked they exist).
     ///
     /// # Errors
     ///
-    /// A human-readable message when a named array length is undeclared,
-    /// non-integer, or negative — the caller attaches the span.
+    /// A named array length that is undeclared, non-integer or negative —
+    /// the caller attaches the span.
     pub fn from_surface(t: &Type, consts: &HashMap<String, ConstValue>) -> Result<Ty, String> {
         match t {
             Type::Primitive(p) => Ok(Ty::Prim(*p)),
@@ -120,8 +98,7 @@ impl Ty {
         }
     }
 
-    /// The subtyping relation `τ' <: τ` (T-Sub): reflexivity plus the
-    /// provenance-forgetting axiom `Addr(m) <: Addr` for every `m`.
+    /// `self <: other`: reflexive, plus `Addr(m) <: Addr` for every `m`.
     #[must_use]
     pub fn is_subtype(&self, other: &Ty) -> bool {
         self == other

@@ -13,10 +13,10 @@ in Fiducia rather than in the driver.
 Here the same arithmetic lives in **Pancake**, the verified systems language
 of the CakeML project, and carries **Viper contracts**. `fic` reads those
 contracts with the signatures and derives a *summary* of each call from
-them. This demo is the Pancake instance of function summarisation. Today
-`fic` does the extraction; substituting the summaries into the model,
-proving them with `pancake2viper`, and building the Pancake object into the
-image are the next steps.
+them, and the UPPAAL model uses those summaries in place of the calls. This
+demo is the Pancake instance of function summarisation. Proving the
+contracts with `pancake2viper` under `fire verify`, and building the Pancake
+object into the image, are the next steps.
 
 ## Files
 
@@ -26,6 +26,7 @@ image are the next steps.
 | `ping.fi` | The serving side: counts with `io.tally`, serves while `io.keep_playing` |
 | `pong.fi` | The returning side: logs and returns every ball |
 | `pingpong.pnk` | Pancake device code — four `export fun`s, two with contracts |
+| `pingpongpan.q` | The four `demo/pingpong` properties, now resting on the contracts |
 
 ## How a contract is read
 
@@ -70,14 +71,18 @@ fic demo/pingpongpan/ --check --allow-wf2-cycles
 fic demo/pingpongpan/ --emit=xta
 ```
 
-The second prints, before the model is written:
+The front end reports the table before the model is written:
 
 ```
   ✓ Summarised 8 Pancake function(s)
 ```
 
-The model itself does not use the summaries yet; its calls are still the
-opaque stubs of `demo/pingpong`.
+and the model uses it: `evt tally` becomes `rounds = (rounds) + (1);`, the
+guard becomes `(rounds) < (ROUNDS)`, and the console calls are recorded as
+Pancake calls with no model state. The result is `demo/pingpong`'s model
+line for line except for those comments
+(`tests/uppaal/pingpongpan/expected.xml`), and its four queries hold under
+`verifyta`.
 
 ## Design notes
 
@@ -98,7 +103,7 @@ the second shape.
 
 ## Limitations and next steps
 
-- The summaries are extracted but not yet substituted into the UPPAAL model,
+- The contracts are assumed by the model, not yet proved by `fire verify`;
   and the C backend does not yet declare or link Pancake exports.
 - Only deterministic contracts are summarised. A range (`ensures 0 <= retval
   && retval <= 1`) is rejected where the value is used; it should become a

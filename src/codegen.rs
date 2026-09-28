@@ -1,10 +1,10 @@
 //! Code generation — lowers a parsed AST to a `microkit_tool::SystemDescription`
 //! for Microkit image generation (fic's default emit mode).
 //!
-//! Also owns channel/IRQ id allocation (moved from `pass::materialize`,
+//! Also owns channel/IRQ id allocation (moved from `pass::layout`,
 //! #233): only the SDF/image backends (this module and `emit::sdf`) need
 //! ids at all, so allocation happens here rather than as part of universal
-//! materialization. `emit::sdf::lower` calls the same
+//! layout. `emit::sdf::lower` calls the same
 //! [`allocate_channel_and_irq_ids`] helper rather than duplicating it.
 //!
 //! # Example
@@ -20,7 +20,7 @@
 //! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
 //! let symtab = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
 //! fic::pass::resolve::resolve(&symtab).unwrap();
-//! let layout = fic::pass::materialize::materialize(&symtab).unwrap();
+//! let layout = fic::pass::layout::layout(&symtab).unwrap();
 //!
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),
@@ -52,7 +52,7 @@ use crate::ast::{
     ProtectionDomainDecl,
 };
 use crate::error::{Diagnostic, Diagnostics};
-use crate::pass::materialize::VaddrLayout;
+use crate::pass::layout::VaddrLayout;
 use microkit_tool::sdf::{parse, SdfAttribute, SdfLocation, SdfNode, SystemDescription};
 use microkit_tool::sel4::Config;
 
@@ -190,7 +190,7 @@ pub(crate) fn allocate_channel_and_irq_ids(
 }
 
 /// Lower a parsed [`System`] AST to the [`SDF`] IR, using vaddrs already
-/// resolved by [`materialize`](crate::pass::materialize::materialize) and
+/// resolved by [`layout`](crate::pass::layout::layout) and
 /// channel/IRQ ids allocated here.
 ///
 /// Converts each declaration type:
@@ -573,7 +573,7 @@ fn lower_mapping_setvars(
 }*/
 
 /// Map a channel's buffer region into both endpoint PDs (#239), at the
-/// vaddrs `materialize` allocated, with the region-name setvar candidates
+/// vaddrs `layout` allocated, with the region-name setvar candidates
 /// (`<region>_vaddr`/`_paddr`/`_size` — pruned like mapping setvars when
 /// the ELF doesn't reference them). Both ends get `rw`: the receive path
 /// also writes (slot flags are cleared on `read_next`).
@@ -709,7 +709,7 @@ mod tests {
     use super::*;
     use crate::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
-    use crate::pass::materialize::materialize;
+    use crate::pass::layout::layout;
     use crate::pass::resolve::resolve;
     use crate::pass::symtab::build as build_symtab;
 
@@ -743,7 +743,7 @@ mod tests {
         };
         let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.memory_regions.len(), 1);
@@ -761,7 +761,7 @@ mod tests {
         };
         let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 1);
@@ -784,7 +784,7 @@ mod tests {
         };
         let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 2);
@@ -806,7 +806,7 @@ mod tests {
         };
         let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.channels.len(), 1);
@@ -835,7 +835,7 @@ mod tests {
         let fiducia = Fiducia { system, programs };
         let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         assert_eq!(sdf.protection_domains[0].maps.len(), 1);
@@ -857,7 +857,7 @@ mod tests {
         let fiducia = Fiducia { system, programs };
         let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         let setvars = &sdf.protection_domains[0].setvars;
@@ -888,7 +888,7 @@ mod tests {
         };
         let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         let sdf = lower(&config, &fiducia, &layout).unwrap();
 
         for pd in &sdf.protection_domains {
@@ -912,7 +912,7 @@ mod tests {
         }
     }
 
-    // --- Channel/IRQ id allocation (moved from pass::materialize — #233) ---
+    // --- Channel/IRQ id allocation (moved from pass::layout — #233) ---
 
     #[test]
     fn test_channel_id_allocator() {

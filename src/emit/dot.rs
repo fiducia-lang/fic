@@ -14,7 +14,7 @@ use std::fmt::Write as FmtWrite;
 use anyhow::{Context, Result};
 
 use crate::ast::{ChannelKind, Fiducia};
-use crate::pass::materialize::VaddrLayout;
+use crate::pass::layout::VaddrLayout;
 
 /// One row per mapped region in a PD's address-space table: explicit
 /// `Mapping`s plus channel-buffer regions (implicitly mapped into both
@@ -279,7 +279,7 @@ mod tests {
     use super::*;
     use crate::ast::ForeignModules;
     use crate::parser::parse_system;
-    use crate::pass::materialize::materialize;
+    use crate::pass::layout::layout;
     use crate::pass::resolve::resolve;
     use crate::pass::symtab::build as build_symtab;
 
@@ -297,7 +297,7 @@ mod tests {
         };
         let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         let path = std::env::temp_dir().join("fic_dot_test_write_dot_renders_pds.dot");
         let path_str = path.to_str().unwrap();
 
@@ -325,7 +325,7 @@ mod tests {
         };
         let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = materialize(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
         let path = std::env::temp_dir().join("fic_dot_test_buffer_rows.dot");
         let path_str = path.to_str().unwrap();
 

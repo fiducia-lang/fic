@@ -33,7 +33,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::ChannelKind;
 use crate::error::{Diagnostic, Diagnostics};
-use crate::pass::materialize::VaddrLayout;
+use crate::pass::layout::VaddrLayout;
 use crate::symtab::SymbolTable;
 
 /// Check WF2: the channel dependency graph must be acyclic.
@@ -50,7 +50,7 @@ use crate::symtab::SymbolTable;
 /// use fic::ast::{Fiducia, ForeignModules};
 /// use fic::pass::resolve::resolve;
 /// use fic::pass::symtab::build as build_symtab;
-/// use fic::pass::materialize::materialize;
+/// use fic::pass::layout::layout;
 /// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
@@ -64,7 +64,7 @@ use crate::symtab::SymbolTable;
 /// let fiducia = Fiducia { system, programs: Vec::new() };
 /// let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
 /// resolve(&symtab).unwrap();
-/// let layout = materialize(&symtab).unwrap();
+/// let layout = layout(&symtab).unwrap();
 /// assert!(check_wf2(&symtab, &layout).is_ok());
 /// ```
 ///
@@ -75,7 +75,7 @@ use crate::symtab::SymbolTable;
 /// use fic::ast::{Fiducia, ForeignModules};
 /// use fic::pass::resolve::resolve;
 /// use fic::pass::symtab::build as build_symtab;
-/// use fic::pass::materialize::materialize;
+/// use fic::pass::layout::layout;
 /// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
@@ -87,7 +87,7 @@ use crate::symtab::SymbolTable;
 /// let fiducia = Fiducia { system, programs: Vec::new() };
 /// let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
 /// resolve(&symtab).unwrap();
-/// let layout = materialize(&symtab).unwrap();
+/// let layout = layout(&symtab).unwrap();
 /// assert!(check_wf2(&symtab, &layout).is_err());
 /// ```
 pub fn check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout) -> Result<(), Diagnostics> {
@@ -239,7 +239,7 @@ mod tests {
     use crate::ast::Fiducia;
     use crate::ast::ForeignModules;
     use crate::parser::parse_system;
-    use crate::pass::materialize::materialize;
+    use crate::pass::layout::layout;
     use crate::pass::resolve::resolve;
     use crate::pass::symtab::build as build_symtab;
 
@@ -252,7 +252,7 @@ mod tests {
         let symtab =
             build_symtab(&fiducia, ForeignModules::none()).expect("resolve failed in test");
         resolve(&symtab).expect("resolve failed in test");
-        let layout = materialize(&symtab).expect("layout failed in test");
+        let layout = layout(&symtab).expect("layout failed in test");
         check_wf2(&symtab, &layout)
     }
 

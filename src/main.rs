@@ -18,7 +18,7 @@ use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::parser::{format_errors, parse_foreign, parse_program, parse_system, Diagnostic};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
-use fic::pass::materialize::{materialize, VaddrLayout};
+use fic::pass::layout::{layout, VaddrLayout};
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
 use fic::pass::tyctx::build as build_tyctx;
@@ -274,8 +274,8 @@ struct Front<'s> {
 }
 
 /// Run the front end in order — declare (symbol table), define (resolve),
-/// evaluate constants, build and check the typing context, materialize
-/// vaddrs — printing the standard messages.
+/// evaluate constants, build the typing context, lay out vaddrs — printing
+/// the standard messages.
 /// Information-flow typing and WF2 are separate steps ([`run_typecheck`],
 /// [`maybe_check_wf2`]) because not every emit target runs them.
 fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Front<'s>> {
@@ -298,7 +298,7 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
     let _types = build_tyctx(&table, &consts)?;
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
 
-    let layout = materialize(&table)?;
+    let layout = layout(&table)?;
     eprintln!("  \u{2713} Resolved mapping vaddrs");
 
     Ok(Front {
@@ -396,8 +396,8 @@ fn main() -> Result<()> {
         }
         Some("ast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            // Resolve/materialize still run (so out-of-space/overlap/misaligned
-            // vaddrs are caught here too), but materialize never writes its
+            // Resolve/layout still run (so out-of-space/overlap/misaligned
+            // vaddrs are caught here too), but layout never writes its
             // results back onto the AST, so the dumped JSON always shows
             // exactly the vaddrs the user wrote, nothing derived.
             let (fiducia, foreign) = parse(input)?;

@@ -1,8 +1,8 @@
-//! Materialization: mapping virtual address allocation.
+//! Layout: mapping virtual address allocation.
 //!
 //! Mapping vaddrs are *derived* — an SDF artifact, not part of the `CoreFi`
 //! program a user wrote — so they are never stored on the AST.
-//! [`materialize`] resolves them once, after name resolution
+//! [`layout`] resolves them once, after name resolution
 //! (`pass::resolve`) and before typechecking, so exhaustion (out-of-vaddr-
 //! space, overlapping mappings) is reported as an ordinary diagnostic
 //! rather than surfacing late inside a backend's lowering pass. `emit::sdf`
@@ -16,17 +16,17 @@
 //! Also replaces `SystemTopology` (#151): its declaration-order PD/channel
 //! collection is folded in here as [`VaddrLayout::pd_names`]/
 //! [`VaddrLayout::pd_index`]/[`VaddrLayout::channels`], since every caller
-//! of that structural data already runs after a successful [`materialize`]
+//! of that structural data already runs after a successful [`layout`]
 //! in practice.
 //!
 //! This module owns every check about a mapping's vaddr — *alignment*,
-//! *allocation* (missing vaddrs), and *overlap* — since `materialize` now
+//! *allocation* (missing vaddrs), and *overlap* — since `layout` now
 //! runs universally for every emit target (#233), the original reason to
 //! split alignment out into `pass::resolve` (so it wouldn't be skipped by
 //! targets that didn't call this pass) no longer applies. Keeping all
 //! three together also means one pass over a PD's mappings reports every
 //! vaddr problem at once, instead of stopping at the first `resolve`-time
-//! alignment error before a later `materialize`-time overlap is ever seen.
+//! alignment error before a later `layout`-time overlap is ever seen.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -47,7 +47,7 @@ use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 /// let fiducia = parse(input)?;
 /// let table = pass::symtab::build(&fiducia, fic::ast::ForeignModules::none())?;
 /// resolve(&table)?;
-/// let layout = materialize(&table)?;
+/// let layout = layout(&table)?;
 /// ```
 #[derive(Debug)]
 pub struct VaddrLayout<'s> {
@@ -73,7 +73,7 @@ pub struct VaddrLayout<'s> {
 /// references are `resolve`'s responsibility, not this pass's) — a
 /// mapping whose memory region isn't found is silently skipped here
 /// rather than re-reported.
-pub fn materialize<'s>(table: &SymbolTable<'s>) -> Result<VaddrLayout<'s>, Diagnostics> {
+pub fn layout<'s>(table: &SymbolTable<'s>) -> Result<VaddrLayout<'s>, Diagnostics> {
     let mut errors = Vec::new();
     let system = table.system();
     let ast = system.ast();
@@ -443,11 +443,11 @@ mod tests {
     use crate::pass::resolve::resolve;
     use crate::pass::symtab::build;
 
-    /// Symbol table → resolve → materialize, as the pipeline runs them.
-    fn layout(f: &Fiducia) -> Result<VaddrLayout<'_>, Diagnostics> {
-        let table = build(f, ForeignModules::none()).expect("no duplicates in materialize tests");
+    /// Symbol table → resolve → layout, as the pipeline runs them.
+    fn layout_of(f: &Fiducia) -> Result<VaddrLayout<'_>, Diagnostics> {
+        let table = build(f, ForeignModules::none()).expect("no duplicates in layout tests");
         resolve(&table).expect("resolve failed in test");
-        materialize(&table)
+        layout(&table)
     }
 
     fn fiducia(sys_src: &str, programs: Vec<(&str, &str)>) -> Fiducia {
@@ -475,7 +475,7 @@ mod tests {
              Chan ch1 = b <-> a;",
             vec![],
         );
-        let layout = layout(&f).unwrap();
+        let layout = layout_of(&f).unwrap();
 
         assert_eq!(layout.pd_names, vec!["b", "a"]);
         assert_eq!(layout.pd_index.get("b"), Some(&0));
@@ -487,7 +487,7 @@ mod tests {
     #[test]
     fn empty_system_has_no_pds_or_channels() {
         let f = fiducia("", vec![]);
-        let layout = layout(&f).unwrap();
+        let layout = layout_of(&f).unwrap();
 
         assert!(layout.pd_names.is_empty());
         assert!(layout.pd_index.is_empty());
@@ -500,7 +500,7 @@ mod tests {
             "MemoryRegion mr1(0x1000);\nMemoryRegion mr2(0x2000);\nProtectionDomain pd1(100);",
             vec![("pd1", "Mapping m1(mr1, \"rw\");\nMapping m2(mr2, \"rw\");")],
         );
-        let layout = layout(&f).unwrap();
+        let layout = layout_of(&f).unwrap();
 
         assert_eq!(
             layout.mapping_vaddrs.get(&("pd1", "m1")),
@@ -526,7 +526,7 @@ mod tests {
                 ),
             )],
         );
-        let layout = layout(&f).unwrap();
+        let layout = layout_of(&f).unwrap();
 
         assert_eq!(
             layout.mapping_vaddrs.get(&("pd1", "m2")),
@@ -543,7 +543,7 @@ mod tests {
                 "Mapping m1(mr1, 0x1000, \"rw\");\nMapping m2(mr2, 0x2000, \"rw\");",
             )],
         );
-        assert!(layout(&f).is_err());
+        assert!(layout_of(&f).is_err());
     }
 
     // --- Channel-buffer regions (#239) ---
@@ -557,7 +557,7 @@ mod tests {
              Chan c = a --> b via ring;",
             vec![],
         );
-        let layout = layout(&f).unwrap();
+        let layout = layout_of(&f).unwrap();
 
         // Both endpoints get a vaddr, even without .fi programs.
         assert_eq!(
@@ -589,7 +589,7 @@ mod tests {
                 ),
             )],
         );
-        let layout = layout(&f).unwrap();
+        let layout = layout_of(&f).unwrap();
 
         // a's buffer skips past the pinned mapping; b's starts at the base.
         assert_eq!(
@@ -608,7 +608,7 @@ mod tests {
             "ProtectionDomain a(10);\nProtectionDomain b(20);\nChan c = a --> b;",
             vec![],
         );
-        let layout = layout(&f).unwrap();
+        let layout = layout_of(&f).unwrap();
         assert!(layout.buffer_vaddrs.is_empty());
     }
 
@@ -620,7 +620,7 @@ mod tests {
             "MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);",
             vec![("pd1", "Mapping m(buf, 0x1001, \"rw\");")],
         );
-        let err = layout(&f).unwrap_err();
+        let err = layout_of(&f).unwrap_err();
         assert!(err.0.iter().any(|d| d.to_string().contains("not aligned")));
     }
 
@@ -630,6 +630,6 @@ mod tests {
             "MemoryRegion buf(0x1000);\nProtectionDomain pd1(100);",
             vec![("pd1", "Mapping m(buf, 0x1000, \"rw\");")],
         );
-        assert!(layout(&f).is_ok());
+        assert!(layout_of(&f).is_ok());
     }
 }

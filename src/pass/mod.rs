@@ -1,6 +1,6 @@
 //! Compilation passes: analysis and checking over the parsed AST.
 pub mod const_eval;
-pub mod materialize;
+pub mod layout;
 pub mod resolve;
 pub mod symtab;
 pub mod tyctx;

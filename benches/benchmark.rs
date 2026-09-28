@@ -339,6 +339,8 @@ fn bench_checkpoint_emit_dot(c: &mut Criterion) {
 /// (equivalent to `--emit=xta` minus the final `fs::write` — #358).
 /// Layout now runs universally (#233), so this checkpoint includes it
 /// even though UPPAAL itself doesn't read the resulting `VaddrLayout`.
+/// `render` flattens each PD to its `fir::Orchestration` first, so this is
+/// the checkpoint that measures the `Process → Ccfg` flattening.
 fn bench_checkpoint_emit_xta(c: &mut Criterion) {
     let foreign = load_foreign();
 

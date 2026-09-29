@@ -118,10 +118,10 @@ impl fmt::Display for Xml<'_, Transition> {
     }
 }
 
-/// Each line of a text block on its own line, escaped.
-fn write_lines(f: &mut fmt::Formatter<'_>, lines: &[String]) -> fmt::Result {
+/// Each item of a text block on its own line, escaped.
+fn write_lines<T: fmt::Display>(f: &mut fmt::Formatter<'_>, lines: &[T]) -> fmt::Result {
     for line in lines {
-        write!(f, "\n{}", escape_text(line))?;
+        write!(f, "\n{}", escape_text(&line.to_string()))?;
     }
     Ok(())
 }
@@ -140,6 +140,7 @@ fn escape_attr(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::xta::{Expr, GlobalDecl, Instantiation, Type, TypeExpr, VarDecl};
     use super::*;
 
     #[test]
@@ -155,7 +156,12 @@ mod tests {
     #[test]
     fn channel_global_declaration_appears() {
         let mut nta = Nta::default();
-        nta.global_declarations.push("chan p0_left;".to_string());
+        nta.global_declarations
+            .push(GlobalDecl::Var(VarDecl::single(
+                TypeExpr::plain(Type::Chan),
+                "p0_left",
+                None,
+            )));
         let xml = serialize(&nta);
         assert!(xml.contains("chan p0_left;"));
     }
@@ -176,7 +182,12 @@ mod tests {
             init: "phil0_init".to_string(),
             transitions: Vec::new(),
         });
-        nta.instances.push("phil0 = Phil0();".to_string());
+        nta.instances.push(Instantiation {
+            name: "phil0".to_string(),
+            params: Vec::new(),
+            template: "Phil0".to_string(),
+            args: Vec::new(),
+        });
         nta.system_processes.push("phil0".to_string());
 
         let xml = serialize(&nta);
@@ -250,8 +261,14 @@ mod tests {
     #[test]
     fn xml_text_is_escaped() {
         let mut nta = Nta::default();
+        // Verbatim, so the test pins the escaping and not the expression
+        // printer's parenthesisation.
         nta.global_declarations
-            .push("int x = a < b && c > d;".to_string());
+            .push(GlobalDecl::Var(VarDecl::single(
+                TypeExpr::plain(Type::Int),
+                "x",
+                Some(Expr::Verbatim("a < b && c > d".to_string())),
+            )));
         let xml = serialize(&nta);
         assert!(xml.contains("a &lt; b"));
         assert!(xml.contains("&amp;&amp;"));

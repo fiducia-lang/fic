@@ -276,8 +276,8 @@ struct Front<'s> {
     types: TypingContext<'s>,
     /// Resolved mapping vaddrs plus the declaration-order PD/channel listing.
     layout: VaddrLayout<'s>,
-    /// The summaries of every Pancake call — its `ensures` on `retval` —
-    /// with the call sites checked against them.
+    /// Every Pancake function's contract (`requires`/`ensures`), with the
+    /// call sites checked against them.
     contracts: ContractTable,
 }
 
@@ -316,7 +316,7 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
     let contracts = ContractTable::build(&table)?;
     if !contracts.is_empty() {
         eprintln!(
-            "  \u{2713} Summarised {} Pancake function(s)",
+            "  \u{2713} Read {} Pancake contract(s)",
             contracts.function_count()
         );
     }

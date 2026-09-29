@@ -1,5 +1,5 @@
 //! Contract terms: the Viper-annotation subset fic understands, and the
-//! deterministic *summary* it derives for the UPPAAL model.
+//! deterministic *retval* it derives for the UPPAAL model.
 //!
 //! pancake2viper accepts the full Viper assertion language. fic reads only
 //! what it can turn into a model update or guard: integer and boolean
@@ -8,12 +8,16 @@
 //! `c ? a : b`. Permissions, quantifiers, `heap`, implication, function calls
 //! and bit operations are rejected with a message naming the construct.
 //!
-//! A function's summary is the `E` of its unique `ensures retval == E`
-//! clause (or `E == retval`), with `E` over parameters and the `.fis`
-//! constants (which the model declares by name). `uppaal::lower` renders
-//! `requires`/`summary` as one declared function per export — `assert`s
-//! then the `return` — with `Term::to_uppaal`'s parameter names doubling as
-//! the function's own formal parameters; no call-site substitution.
+//! A contract's deterministic value is the `E` of its unique `ensures
+//! retval == E` clause (or `E == retval`), with `E` over parameters and the
+//! `.fis` constants (which the model declares by name). `uppaal::lower`
+//! renders `requires`/`retval` as one declared function per export —
+//! `assert`s then the `return` — with `Term::to_uppaal`'s parameter names
+//! doubling as the function's own formal parameters; no call-site
+//! substitution. This is contract extraction, not summarisation: fic trusts
+//! and mechanically translates what the contract already states, rather
+//! than deriving anything by its own analysis — "summary" is reserved for a
+//! future, genuinely inferential approach (#149).
 
 use anyhow::{anyhow, bail, Result};
 use winnow::ascii::{digit1, hex_digit1, multispace0};
@@ -465,7 +469,7 @@ pub struct FnContract {
     /// `E` from the unique `ensures retval == E`, over parameters and
     /// constants. `None` when the function's return value is unconstrained
     /// or only constrained non-deterministically (a range, a disjunction).
-    pub summary: Option<Term>,
+    pub retval: Option<Term>,
     /// Why calling the function has a side effect, from the reader; `None`
     /// when none was found.
     pub impurity: Option<String>,
@@ -514,19 +518,19 @@ impl FnContract {
             }
         }
 
-        let mut summary = None;
+        let mut retval = None;
         for clause in &ensures {
             let Some(rhs) = deterministic_rhs(clause) else {
                 continue;
             };
-            if summary.is_some() {
+            if retval.is_some() {
                 bail!(
                     "function `{}`: two `ensures retval == …` clauses; fic needs exactly one \
-                     deterministic summary of the return value",
+                     deterministic value for the return",
                     func.name
                 );
             }
-            summary = Some(rhs.clone());
+            retval = Some(rhs.clone());
         }
 
         Ok(FnContract {
@@ -535,7 +539,7 @@ impl FnContract {
             requires,
             ensures,
             clause_texts,
-            summary,
+            retval,
             impurity: func.impurity.clone(),
         })
     }
@@ -662,13 +666,13 @@ mod tests {
     }
 
     #[test]
-    fn summary_is_the_unique_retval_equation() {
+    fn retval_is_the_unique_ensures_equation() {
         let c = FnContract::from_foreign(
             &func("tally", &["r"], &["0 <= r && r < 5"], &["retval == r + 1"]),
             &[],
         )
         .unwrap();
-        assert_eq!(c.summary.as_ref().unwrap().to_uppaal(), "(r) + (1)");
+        assert_eq!(c.retval.as_ref().unwrap().to_uppaal(), "(r) + (1)");
         assert_eq!(
             c.clause_texts,
             vec!["requires 0 <= r && r < 5", "ensures retval == r + 1"]
@@ -677,15 +681,15 @@ mod tests {
         // Flipped equation and old() are fine.
         let c = FnContract::from_foreign(&func("f", &["r"], &[], &["old(r) * 2 == retval"]), &[])
             .unwrap();
-        assert_eq!(c.summary.unwrap().to_uppaal(), "(r) * (2)");
+        assert_eq!(c.retval.unwrap().to_uppaal(), "(r) * (2)");
 
-        // A range alone gives no summary.
+        // A range alone gives no deterministic retval.
         let c = FnContract::from_foreign(
             &func("poll", &[], &[], &["0 <= retval && retval <= 1"]),
             &[],
         )
         .unwrap();
-        assert!(c.summary.is_none());
+        assert!(c.retval.is_none());
 
         // Two equations are ambiguous.
         let err = FnContract::from_foreign(

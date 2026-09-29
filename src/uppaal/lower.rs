@@ -57,7 +57,7 @@ use super::ir::{Location, Nta, Template, Transition};
 /// Microkit entry points (`microkit.init`, `microkit.notified`) — the same
 /// conformance the C backend enforces.
 ///
-/// `contracts` supplies the summaries declared as functions for calls into
+/// `contracts` supplies the contracts declared as functions for calls into
 /// Pancake imports; pass an empty table for a project without them.
 pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable) -> Result<Nta> {
     let system = table.system();
@@ -238,7 +238,7 @@ fn lower_pd(
 ) -> Result<Template> {
     let name = upper_camel(&pd.name);
     let mut declarations = Vec::new();
-    let summaries = Summaries {
+    let render = Contracts {
         pd: &pd.name,
         contracts,
     };
@@ -299,10 +299,10 @@ fn lower_pd(
 
     // Computation events become template-local functions; transitions
     // that fire the event carry update label `name();` (see
-    // `lower_event`). Body statements translate per `Summaries::stmt`,
+    // `lower_event`). Body statements translate per `Contracts::stmt`,
     // which calls the declared Pancake functions above.
     for ev in events {
-        declarations.push(summaries.event_function(ev));
+        declarations.push(render.event_function(ev));
     }
 
     // A PD with no processes (declared in the `.fis` without a `.fi`, or a
@@ -325,7 +325,7 @@ fn lower_pd(
 
     let prog = program.expect("non-empty processes imply a program");
     let orchestration = flatten_pd(&pd.name, prog)?;
-    let automaton = handler(&pd.name, &orchestration, channels, &summaries);
+    let automaton = handler(&pd.name, &orchestration, channels, &render);
 
     Ok(Template {
         name,
@@ -383,7 +383,7 @@ fn handler(
     pd: &str,
     orchestration: &Orchestration,
     channels: &Namespace<'_, ChannelDecl>,
-    summaries: &Summaries<'_>,
+    contracts: &Contracts<'_>,
 ) -> Automaton {
     let mut seen = HashSet::new();
     let mut automaton = Automaton {
@@ -398,7 +398,7 @@ fn handler(
         Graph::Init,
         &orchestration.init,
         channels,
-        summaries,
+        contracts,
         &mut seen,
         &mut automaton,
     );
@@ -414,7 +414,7 @@ fn handler(
         Graph::Notified,
         &orchestration.notified,
         channels,
-        summaries,
+        contracts,
         &mut seen,
         &mut automaton,
     );
@@ -434,7 +434,7 @@ fn lower_graph(
     graph: Graph,
     ccfg: &Ccfg,
     channels: &Namespace<'_, ChannelDecl>,
-    summaries: &Summaries<'_>,
+    contracts: &Contracts<'_>,
     seen: &mut HashSet<String>,
     out: &mut Automaton,
 ) {
@@ -458,7 +458,7 @@ fn lower_graph(
     }
     for e in &ccfg.edges {
         out.transitions
-            .push(lower_edge(pd, graph, e, channels, summaries));
+            .push(lower_edge(pd, graph, e, channels, contracts));
     }
 }
 
@@ -491,14 +491,14 @@ fn location_name(
     name
 }
 
-/// One Ccfg edge as a transition: guard via [`Summaries::guard`]; `hang`
+/// One Ccfg edge as a transition: guard via [`Contracts::guard`]; `hang`
 /// and silent edges unlabelled.
 fn lower_edge(
     pd: &str,
     graph: Graph,
     edge: &Edge,
     channels: &Namespace<'_, ChannelDecl>,
-    summaries: &Summaries<'_>,
+    contracts: &Contracts<'_>,
 ) -> Transition {
     let (sync, update) = match &edge.evt {
         None => (None, None),
@@ -508,7 +508,7 @@ fn lower_edge(
     Transition {
         source: location_id(pd, graph, edge.src),
         target: location_id(pd, graph, edge.target),
-        guard: edge.guard.as_ref().map(|g| summaries.guard(g)),
+        guard: edge.guard.as_ref().map(|g| contracts.guard(g)),
         sync,
         update,
     }
@@ -582,7 +582,7 @@ fn lower_event(
 /// the specific clause), then the deterministic `ensures` becomes the
 /// `return` — a `Term::Param` prints as its own name, exactly the
 /// function's formal parameter, no call-site substitution needed. `void`
-/// when there is no deterministic summary (called only for its `assert`s,
+/// when there is no deterministic retval (called only for its `assert`s,
 /// in statement position).
 fn pancake_function(alias: &str, contract: &FnContract) -> String {
     let params = contract
@@ -595,7 +595,7 @@ fn pancake_function(alias: &str, contract: &FnContract) -> String {
     for clause in &contract.requires {
         let _ = writeln!(body, "    assert({});", clause.to_uppaal());
     }
-    match &contract.summary {
+    match &contract.retval {
         Some(e) => {
             let _ = writeln!(body, "    return {};", e.to_uppaal());
             format!("int {alias}_{}({params}) {{\n{body}}}", contract.name)
@@ -606,7 +606,7 @@ fn pancake_function(alias: &str, contract: &FnContract) -> String {
 
 /// Expression context. UPPAAL wants booleans in guards and as operands of
 /// `&&`/`||`/`!`, and integers elsewhere; a Pancake call in boolean
-/// position becomes `(call) != 0` (see [`Summaries::call`]) since the
+/// position becomes `(call) != 0` (see [`Contracts::call`]) since the
 /// declared function always returns the Pancake word ABI's `int`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cx {
@@ -619,12 +619,12 @@ enum Cx {
 /// (`crate::foreign::pnk`). Every guard string — a branch guard and the
 /// negated default the Ccfg carries alike — passes through here, so this is
 /// the one place a Pancake call ever gets rendered.
-struct Summaries<'a> {
+struct Contracts<'a> {
     pd: &'a str,
     contracts: &'a ContractTable,
 }
 
-impl Summaries<'_> {
+impl Contracts<'_> {
     /// Translate one `evt` declaration into a template-local UPPAAL
     /// function. Assignments translate directly; a call whose value is
     /// discarded has no model effect and lands as a comment (with its
@@ -722,14 +722,14 @@ impl Summaries<'_> {
     /// call to its declared function (see [`pancake_function`]) — `assert`s
     /// and all — with the rendered arguments passed as real UPPAAL call
     /// arguments; any other import stays opaque (`0`, as before — #262).
-    /// The contract checks in `crate::foreign::pnk` guarantee a summary
+    /// The contract checks in `crate::foreign::pnk` guarantee a retval
     /// exists for every value-position call, so the fallback below is
     /// unreachable for validated projects.
     fn call(&self, c: &CExpr, cx: Cx) -> String {
         let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
             return format!("/* {}.{}() */ 0", c.alias, c.fn_name);
         };
-        if contract.summary.is_none() {
+        if contract.retval.is_none() {
             return format!(
                 "/* {}.{}(): no deterministic contract */ 0",
                 c.alias, c.fn_name
@@ -851,7 +851,7 @@ fn upper_camel(snake: &str) -> String {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{handler, lower, lower_pd, upper_camel, Automaton, Summaries};
+    use super::{handler, lower, lower_pd, upper_camel, Automaton, Contracts};
     use std::path::{Path, PathBuf};
 
     use crate::ast::{Fiducia, PdProgram};
@@ -892,11 +892,11 @@ mod tests {
         let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let orchestration = flatten_pd("pd", &fiducia.programs[0].program).expect("flattens");
         let no_contracts = ContractTable::default();
-        let summaries = Summaries {
+        let contracts = Contracts {
             pd: "pd",
             contracts: &no_contracts,
         };
-        handler("pd", &orchestration, &table.system().chans, &summaries)
+        handler("pd", &orchestration, &table.system().chans, &contracts)
     }
 
     fn is_silent(t: &Transition) -> bool {
@@ -1118,7 +1118,7 @@ export fun 1 keep_playing(1 r) {
     }
 
     #[test]
-    fn pancake_summaries_replace_calls_in_events_and_guards() {
+    fn pancake_contracts_become_declared_functions() {
         let mut system = parse_system(
             "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
              Chan ball = ping <-> pong;\nSystem = ping ||| pong;",

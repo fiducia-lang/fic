@@ -48,9 +48,9 @@ Queries reference the process *instance* names from the emitted model
    UPPAAL model).
 3. Locates the query file: the `-q` flag, or `<src>/<name>.q`. Errors
    if neither exists.
-4. Locates `verifyta` — `[verify] path` → `$VERIFYTA` → `PATH` — and
-   runs it with `-t 0` (request a counterexample / witness trace),
-   the model, the query file, and any `[verify] args`.
+4. Locates `verifyta` — `[verify.model_checker] path` → `$VERIFYTA` → `PATH` —
+   and runs it with `-t 0` (request a counterexample / witness trace),
+   the model, the query file, and any `[verify.model_checker] args`.
 5. Parses the output and prints one PASS / FAIL line per query.
    Exits non-zero if any query fails.
 

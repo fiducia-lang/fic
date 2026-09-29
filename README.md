@@ -65,7 +65,7 @@ board   = "qemu_virt_aarch64"
 profile = "debug"
 # sdk / gcc / ld — optional, fall back to $MICROKIT_SDK / $GCC / $LD
 
-[verify]
+[verify.model_checker]
 mode = "verifyta"
 # path / args — optional, fall back to $VERIFYTA / PATH
 ```

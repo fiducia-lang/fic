@@ -31,11 +31,12 @@ profile = "debug"
 # `fire verify`.
 allow_wf2_cycles = true
 
-[verify]
+[verify.model_checker]
 mode = "verifyta"
 # path = "/path/to/verifyta"  # optional — falls back to $VERIFYTA / PATH
 # args = []                   # optional extra flags
 
-[verify.code_verifier]
+[[verify.code_verifier]]
+language = "pancake"
 # path = "/path/to/pancake2viper" # optional — falls back to $PANCAKE2VIPER / PATH
 # args = []                       # optional extra flags

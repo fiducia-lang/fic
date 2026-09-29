@@ -37,9 +37,13 @@ profile = "debug"               # debug | release
 # sdk / gcc / ld — optional, fall back to $MICROKIT_SDK / $GCC / $LD
 # allow_wf2_cycles = true       # skip WF2 when `fire verify` covers deadlock-freedom
 
-[verify]
+[verify.model_checker]
 mode = "verifyta"               # verification engine
 # path / args — optional; path falls back to $VERIFYTA / PATH
+
+# [[verify.code_verifier]]      # optional — one entry per foreign language
+# language = "pancake"          # only needed by projects with .pnk imports
+# path / args — optional; path falls back to $PANCAKE2VIPER / PATH
 ```
 
 ## `[project]` — identity and sources
@@ -71,15 +75,29 @@ When `sdk` / `gcc` / `ld` are set they are passed to the `fic` child
 process as environment variables, overriding any values already in
 your environment — useful for pinning a toolchain per project.
 
-## `[verify]` — formal verification
+## `[verify.model_checker]` — the model checker
 
-Optional section; configures [`fire verify`](fire-verify.md).
+Configures the model checker [`fire verify`](fire-verify.md) runs against
+the emitted model.
 
 | Field | Required | Description |
 |-------|----------|-------------|
 | `mode` | yes | Verification engine. Currently `verifyta` (UPPAAL); `spin`, `prism`, … may follow. |
-| `path` | no | Path to the verifier binary. Falls back to `$VERIFYTA`, then to `verifyta` on `PATH`. |
+| `path` | no | Path to the model checker binary. Falls back to `$VERIFYTA`, then to `verifyta` on `PATH`. |
 | `args` | no | Extra flags appended after the model and query arguments. |
+
+## `[[verify.code_verifier]]` — code verifiers
+
+Optional array of tables, one entry per foreign language with a code
+verifier configured — each proves the contracts the model assumes for that
+language's imports (e.g. Pancake's `requires`/`ensures`). Absent for a
+project with no such imports.
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `language` | yes | Foreign language this entry verifies (`"pancake"` today). |
+| `path` | no | Path to the code verifier binary. Falls back to `$PANCAKE2VIPER`, then `pancake2viper` on `PATH`. |
+| `args` | no | Extra flags appended after the code verifier's own arguments. |
 
 ## Worked example
 

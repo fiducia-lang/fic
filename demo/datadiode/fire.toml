@@ -39,7 +39,7 @@ profile  = "debug"
 # gcc = "/usr/bin/aarch64-gcc"    # optional — falls back to $GCC
 # ld  = "/usr/bin/aarch64-ld"     # optional — falls back to $LD
 
-[verify]
+[verify.model_checker]
 mode = "verifyta"
 # path = "/path/to/verifyta"      # optional — falls back to $VERIFYTA / PATH
 # args = []                       # optional extra flags

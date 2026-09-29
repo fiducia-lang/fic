@@ -11,6 +11,8 @@ mod fic;
 mod pancake;
 mod qemu;
 mod verify;
+mod verifyta;
+mod viper;
 
 use config::ProjectConfig;
 

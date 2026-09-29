@@ -10,7 +10,8 @@
 //! pointers 64, plain `char` **unsigned**. A shared per-target data model
 //! is #360.
 
-use crate::ast::{ForeignFn, ForeignLang, ForeignType, PrimitiveType};
+use crate::ast::PrimitiveType;
+use crate::foreign::{ForeignFn, ForeignLang, ForeignType};
 use crate::ty::{FnTy, Ty};
 
 /// How one foreign language's types lower to fic types.
@@ -159,7 +160,7 @@ impl ForeignTypes for Pancake {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::ForeignParam;
+    use crate::foreign::ForeignParam;
 
     fn scalar(s: &str) -> ForeignType {
         ForeignType::Scalar(s.to_owned())

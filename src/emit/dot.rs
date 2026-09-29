@@ -277,7 +277,7 @@ fn fmt_bytes(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::ForeignModules;
+    use crate::foreign::ForeignModules;
     use crate::parser::parse_system;
     use crate::pass::layout::layout;
     use crate::pass::resolve::resolve;

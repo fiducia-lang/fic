@@ -24,7 +24,7 @@ use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 ///
 /// ```ignore
 /// let fiducia = parse(input)?;
-/// let table = pass::symtab::build(&fiducia, fic::ast::ForeignModules::none())?;
+/// let table = pass::symtab::build(&fiducia, fic::foreign::ForeignModules::none())?;
 /// resolve(&table)?;
 /// let layout = layout(&table)?;
 /// ```
@@ -416,8 +416,8 @@ mod allocate_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::ForeignModules;
     use crate::ast::{Fiducia, PdProgram};
+    use crate::foreign::ForeignModules;
     use crate::parser::{parse_program, parse_system};
     use crate::pass::resolve::resolve;
     use crate::pass::symtab::build;

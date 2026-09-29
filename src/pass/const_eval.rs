@@ -287,8 +287,8 @@ fn field_size<'s>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::ForeignModules;
     use crate::ast::{Fiducia, PdProgram};
+    use crate::foreign::ForeignModules;
     use crate::parser::{parse_program, parse_system};
     use crate::pass::symtab::build;
 

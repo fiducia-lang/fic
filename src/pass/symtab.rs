@@ -21,8 +21,9 @@
 //! (#349), shared by every program that imports the path — read from the
 //! [`ForeignModules`] store the driver loaded, which is not part of the AST.
 
-use crate::ast::{Fiducia, ForeignModules, PdProgram, System};
+use crate::ast::{Fiducia, PdProgram, System};
 use crate::error::{Diagnostic, Diagnostics};
+use crate::foreign::ForeignModules;
 use crate::symtab::{Clash, Decl, ProgramScope, SymbolTable, SystemScope};
 
 /// Build the project's symbol table over its AST and its loaded foreign
@@ -306,7 +307,7 @@ mod tests {
 
     #[test]
     fn foreign_modules_are_indexed_by_path() {
-        use crate::ast::ForeignLang;
+        use crate::foreign::ForeignLang;
         use crate::parser::parse_foreign;
         use std::path::{Path, PathBuf};
 

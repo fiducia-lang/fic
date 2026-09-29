@@ -45,9 +45,10 @@ use std::ops::Range;
 use std::path::Path;
 
 use crate::ast::{
-    ChannelDecl, ConstDecl, EvtDecl, ForeignFn, ForeignModule, Import, MappingDecl,
-    MemoryRegionDecl, ProcessDecl, Program, ProtectionDomainDecl, StructDecl, System, VarDecl,
+    ChannelDecl, ConstDecl, EvtDecl, Import, MappingDecl, MemoryRegionDecl, ProcessDecl, Program,
+    ProtectionDomainDecl, StructDecl, System, VarDecl,
 };
+use crate::foreign::{ForeignFn, ForeignModule};
 
 /// A named top-level declaration: what a [`Namespace`] needs to index it
 /// and what a duplicate diagnostic needs to point at it.
@@ -643,7 +644,7 @@ mod tests {
 
     #[test]
     fn imports_and_foreign_functions_resolve_through_the_alias() {
-        use crate::ast::ForeignLang;
+        use crate::foreign::ForeignLang;
         use crate::parser::parse_foreign;
         use std::path::PathBuf;
 

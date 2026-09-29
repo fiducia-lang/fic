@@ -1,9 +1,10 @@
 use criterion::{criterion_group, criterion_main, Criterion};
-use fic::ast::{Fiducia, ForeignLang, ForeignModules, PdProgram};
+use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
 use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::render as render_dot;
+use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
 use fic::pass::layout::layout;

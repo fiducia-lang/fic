@@ -25,7 +25,7 @@ use winnow::error::{ContextError, ErrMode};
 use winnow::prelude::*;
 use winnow::token::{literal, one_of, take_while};
 
-use crate::ast::ForeignFn;
+use crate::foreign::ForeignFn;
 use crate::parser::{Input, PResult};
 
 /// The error type behind [`PResult`], spelled out for `impl Parser` bounds.
@@ -623,7 +623,7 @@ mod tests {
     use super::*;
 
     fn func(name: &str, params: &[&str], requires: &[&str], ensures: &[&str]) -> ForeignFn {
-        use crate::ast::{Annotation, ForeignParam, ForeignType};
+        use crate::foreign::{Annotation, ForeignParam, ForeignType};
         let annotate = |kind: &str, texts: &[&str]| -> Vec<Annotation> {
             texts
                 .iter()

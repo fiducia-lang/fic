@@ -18,7 +18,7 @@
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
 //! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
-//! let symtab = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
+//! let symtab = fic::pass::symtab::build(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
 //! fic::pass::resolve::resolve(&symtab).unwrap();
 //! let layout = fic::pass::layout::layout(&symtab).unwrap();
 //!
@@ -700,7 +700,7 @@ fn lower_buffer_maps(root: &mut FiduciaNode, ch: &ChannelDecl, layout: &VaddrLay
 
 #[cfg(test)]
 mod tests {
-    use crate::ast::ForeignModules;
+    use crate::foreign::ForeignModules;
     use std::path::PathBuf;
 
     use microkit_tool::argparse::Args;

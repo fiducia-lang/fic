@@ -726,8 +726,9 @@ mod tests {
     use std::collections::HashSet;
 
     use super::{handler, lower_pd, upper_camel, Automaton};
-    use crate::ast::{Fiducia, ForeignModules, PdProgram};
+    use crate::ast::{Fiducia, PdProgram};
     use crate::fir::flatten_pd;
+    use crate::foreign::ForeignModules;
     use crate::parser::{parse_program, parse_system};
     use crate::pass::symtab::build as build_symtab;
     use crate::uppaal::ir::Transition;

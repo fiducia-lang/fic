@@ -12,10 +12,11 @@ use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
-use fic::ast::{Fiducia, ForeignModules, PdProgram};
+use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
+use fic::foreign::ForeignModules;
 use fic::pancake::ContractTable;
 use fic::parser::{format_errors, parse_foreign, parse_program, parse_system, Diagnostic};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};

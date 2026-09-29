@@ -183,7 +183,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
-    use crate::ast::{Fiducia, ForeignLang, ForeignModules, PdProgram};
+    use crate::ast::{Fiducia, PdProgram};
+    use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::symtab::build as build_symtab;
 

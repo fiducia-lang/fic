@@ -43,7 +43,7 @@ use std::sync::{Mutex, OnceLock};
 
 use clang::{Clang, Entity, EntityKind, Index, StorageClass, Type, TypeKind, Unsaved};
 
-use crate::ast::{ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
+use super::{ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
 
 /// libclang permits only one live `Clang` instance per **process**, not per
 /// thread (`Clang` is deliberately `!Send`/`!Sync`, so it can't itself be
@@ -128,7 +128,7 @@ fn resource_dir_beside_libclang() -> Option<String> {
 /// so a quoted `#include "sibling.h"` resolves against the file's own
 /// directory whatever the process's working directory is. `path` is the
 /// module's identity (its normalised project-relative path, see
-/// [`ForeignModules`](crate::ast::ForeignModules)); the two coincide in
+/// [`ForeignModules`](crate::foreign::ForeignModules)); the two coincide in
 /// tests, never in the driver.
 ///
 /// # Errors

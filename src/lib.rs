@@ -71,7 +71,7 @@
 //! ```
 //! let system = fic::parser::parse_system("ProtectionDomain test(100); MemoryRegion buf(0x1000);").unwrap();
 //! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
-//! let symtab = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
+//! let symtab = fic::pass::symtab::build(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
 //! fic::pass::resolve::resolve(&symtab).unwrap();
 //! let layout = fic::pass::layout::layout(&symtab).unwrap();
 //! let args = microkit_tool::argparse::Args {
@@ -118,6 +118,7 @@ pub mod emit;
 pub mod error;
 pub mod eval;
 pub mod fir;
+pub mod foreign;
 pub mod pancake;
 pub mod parser;
 pub mod pass;

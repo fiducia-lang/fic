@@ -1,13 +1,10 @@
 //! Pancake leaves: contracts as summaries for the UPPAAL model.
 //!
-//! A `.pnk` import brings a Pancake program into a protection domain. Its
-//! `export fun`s are compiled by the verified `CakeML`/Pancake compiler and
-//! called from the generated C; their Viper contracts (`/@ requires … @/`,
-//! `/@ ensures … @/`) come in with the signatures, read by the Pancake reader
-//! (this module's own [`pnk`]) into the symbol table's foreign modules, and
-//! are turned here into the UPPAAL model's summary of each call.
-//! pancake2viper proves the contracts against the code; UPPAAL assumes them
-//! (see `demo/pingpongpan/README.md`).
+//! A `.pnk` import's Viper contracts (`/@ requires … @/`, `/@ ensures … @/`)
+//! come in with its signatures, read by this module's own `pnk` into the
+//! symbol table's foreign modules, and are turned here into the UPPAAL
+//! model's summary of each call. `pancake2viper` proves the contracts
+//! against the code; UPPAAL assumes them (see `demo/pingpongpan/README.md`).
 //!
 //! ```text
 //! <pd>.fi imports a.pnk ─► ForeignModule (annotations) ─► contract::FnContract
@@ -17,11 +14,10 @@
 //!                                            uppaal::lower substitutes summaries
 //! ```
 //!
-//! This is the Pancake instance of function summarisation: because an
-//! exported Pancake function receives words and returns one word, and cannot
-//! see the generated C's state, its whole effect on the model is its return
-//! value — the summary is exactly the `ensures` on `retval`. No toolchain is
-//! involved in reading it.
+//! Summarisation is easy for Pancake specifically: an exported function
+//! takes and returns only words and can't see the generated C's state, so
+//! its whole effect on the model is its return value — the summary is
+//! exactly the `ensures` on `retval`.
 
 pub mod calls;
 pub mod contract;

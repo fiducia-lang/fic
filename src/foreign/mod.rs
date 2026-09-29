@@ -5,20 +5,18 @@
 //! types need nothing).
 //!
 //! fic reads the imported source itself and records each exported function
-//! as an AST node — the same role rustc's `ast::ForeignMod` /
-//! `ForeignItemKind::Fn` play, except that Rust makes the programmer write
-//! the `extern` block while fic derives it from the foreign file. One
-//! [`ForeignModule`] per distinct imported file lives in the
-//! [`ForeignModules`] store beside the rest of the AST; the symbol table
-//! indexes its functions like every other declaration kind, and the type
+//! as an AST node (rustc's `ast::ForeignMod`/`ForeignItemKind::Fn`, but
+//! derived rather than hand-written). One [`ForeignModule`] per imported
+//! file lives in [`ForeignModules`], beside the rest of the AST; the symbol
+//! table indexes its functions like any other declaration, and the type
 //! system projects a [`ForeignFn`] to a function type (`ty::foreign`, one
 //! lowering per language).
 //!
 //! Signatures are kept in a **surface** form ([`ForeignType`]): the type as
 //! the foreign language spells it, reduced to what any C-ABI boundary can
-//! express. No lowering to fic types happens here — that is the type
-//! system's job, and it is where `uint8_t` becomes a fic scalar, a pointer
-//! becomes `Address`, and `struct Slot` is matched against a fic struct.
+//! express. Lowering to fic types (`uint8_t` → a fic scalar, a pointer →
+//! `Address`, `struct Slot` → a fic struct) is the type system's job, not
+//! this module's.
 //!
 //! Which files can be imported, what counts as exported, and how each is
 //! read:
@@ -26,7 +24,7 @@
 //! | file      | language | reader                                                | exported functions |
 //! |-----------|----------|--------------------------------------------------------|--------------------|
 //! | `.h`/`.c` | C        | [`c`]: libclang, the real C front end                   | non-`static`, non-`inline` prototypes/definitions |
-//! | `.pnk`    | Pancake  | [`pnk`]: a scanner over the source, no toolchain — contracts live in `pnk::contract`    | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
+//! | `.pnk`    | Pancake  | [`pnk`]: a scanner, no toolchain (contracts in `pnk::contract`) | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
 //! | `.rs`     | Rust     | [`rust`]: none yet (`complete == false`)                | — |
 //!
 //! Calling convention, layout, symbol location and any runtime set-up

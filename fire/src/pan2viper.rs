@@ -6,6 +6,7 @@
 //! resolves via cpp's current-directory fallback — hence `current_dir(gen_dir)`
 //! below, where `fic` wrote that header.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -13,6 +14,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 
+use crate::config::CodeVerifierSection;
 use crate::project::Sources;
 use crate::verify::{print_row, CheckResult, Report, Verifier};
 
@@ -42,21 +44,28 @@ pub struct CodeVerifier<'a> {
     pub args: &'a [String],
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Default)]
 pub struct CodeVerifiers<'a> {
-    pub pancake: Option<CodeVerifier<'a>>,
+    pub by_ext: HashMap<&'a str, CodeVerifier<'a>>,
 }
 
 impl<'a> CodeVerifiers<'a> {
-    pub fn from_sections(sections: &'a [crate::config::CodeVerifierSection]) -> Self {
-        let pancake = sections
-            .iter()
-            .find(|c| c.language == "pancake")
-            .map(|c| CodeVerifier {
-                path: c.path.as_deref(),
-                args: c.args.as_slice(),
-            });
-        CodeVerifiers { pancake }
+    pub fn from_sections(sources: &'a Sources, sections: &'a [CodeVerifierSection]) -> Self {
+        let by_ext = sources
+            .foreign
+            .keys()
+            .filter_map(|ext| {
+                let section = sections.iter().find(|c| &c.language == ext)?;
+                Some((
+                    ext.as_str(),
+                    CodeVerifier {
+                        path: section.path.as_deref(),
+                        args: section.args.as_slice(),
+                    },
+                ))
+            })
+            .collect();
+        CodeVerifiers { by_ext }
     }
 }
 
@@ -72,7 +81,7 @@ impl Verifier for CodeVerifier<'_> {
     }
     fn not_found_hint(&self) -> String {
         "pancake2viper not found, but this project imports Pancake — set `path` in a \
-         [[verify.code_verifier]] entry (language = \"pancake\"), $PANCAKE2VIPER, or add it to \
+         [[verify.code_verifier]] entry (language = \"pnk\"), $PANCAKE2VIPER, or add it to \
          PATH. The UPPAAL model assumes the contracts it proves, so the run cannot be trusted \
          without it"
             .to_string()

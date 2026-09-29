@@ -65,7 +65,7 @@ pub struct ModelCheckerSection {
 /// `[[verify.code_verifier]]`, one per foreign language.
 #[derive(Debug, Deserialize)]
 pub struct CodeVerifierSection {
-    /// `"pancake"` today.
+    /// `"pnk"` today.
     pub language: String,
     /// Falls back to `$PANCAKE2VIPER` / PATH.
     pub path: Option<String>,

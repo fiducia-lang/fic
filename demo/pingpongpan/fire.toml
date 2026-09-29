@@ -39,6 +39,6 @@ mode = "verifyta"
 # args = []                   # optional extra flags
 
 [[verify.code_verifier]]
-language = "pancake"
+language = "pnk"
 # path = "/path/to/pancake2viper" # optional — falls back to $PANCAKE2VIPER / PATH
 # args = []                       # optional extra flags

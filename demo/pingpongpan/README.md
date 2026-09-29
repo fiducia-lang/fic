@@ -30,7 +30,7 @@ into the image is the next step.
 | `pong.fi` | The returning side: logs and returns every ball |
 | `pingpong.pnk` | Pancake device code — four `export fun`s, two with contracts |
 | `pingpongpan.q` | The four `demo/pingpong` properties, now resting on the contracts |
-| `fire.toml` | `fire verify`'s config — `[[verify.code_verifier]]` (`language = "pancake"`) is where `pancake2viper` is configured |
+| `fire.toml` | `fire verify`'s config — `[[verify.code_verifier]]` (`language = "pnk"`) is where `pancake2viper` is configured |
 
 ## How a contract is read
 

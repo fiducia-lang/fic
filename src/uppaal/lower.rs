@@ -31,7 +31,6 @@
 //!   is an unlabelled self-loop
 
 use std::collections::{BTreeSet, HashSet};
-use std::fmt::Write as _;
 
 use anyhow::Result;
 
@@ -43,11 +42,16 @@ use crate::ast::{
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::foreign::pnk::contract::FnContract;
+
 use crate::foreign::pnk::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
-use super::xta::{Location, LocationKind, Nta, Template, Transition};
+use super::xta::{
+    self, ArrayDim, AssignOp, BlockLocalDecl, DeclId, Declarator, FnDecl, GlobalDecl, Initializer,
+    Instantiation, Location, LocationKind, Nta, Param, ProcLocalDecl, Stmt, Template, Transition,
+    TypeExpr,
+};
 
 /// Lower a validated Fiducia project to a UPPAAL NTA.
 ///
@@ -70,12 +74,22 @@ pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable)
     {
         for c in system.consts.iter() {
             match env.const_values.get(&c.name) {
-                Some(ConstValue::Int(v)) => nta
-                    .global_declarations
-                    .push(format!("const int {} = {v};", c.name)),
-                Some(ConstValue::Bool(b)) => nta
-                    .global_declarations
-                    .push(format!("const bool {} = {b};", c.name)),
+                Some(ConstValue::Int(v)) => {
+                    nta.global_declarations
+                        .push(GlobalDecl::Var(xta::VarDecl::single(
+                            TypeExpr::constant(xta::Type::Int),
+                            &c.name,
+                            Some(xta::Expr::Int(i128::from(*v))),
+                        )));
+                }
+                Some(ConstValue::Bool(b)) => {
+                    nta.global_declarations
+                        .push(GlobalDecl::Var(xta::VarDecl::single(
+                            TypeExpr::constant(xta::Type::Bool),
+                            &c.name,
+                            Some(xta::Expr::Bool(*b)),
+                        )));
+                }
                 None => {}
             }
         }
@@ -92,8 +106,12 @@ pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable)
         let template = lower_pd(pd, program, &system.chans, contracts)?;
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
-        nta.instances
-            .push(format!("{instance} = {}();", template.name));
+        nta.instances.push(Instantiation {
+            name: instance.clone(),
+            params: Vec::new(),
+            template: template.name.clone(),
+            args: Vec::new(),
+        });
         nta.system_processes.push(instance);
         nta.templates.push(template);
     }
@@ -122,11 +140,17 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
                     guard <chan>_rx, and update <chan>_rx = 0.
                 */
                 ChannelKind::SyncUni => {
-                    nta.global_declarations.push(format!("chan {};", ch.name));
+                    nta.global_declarations.push(chan_decl(&ch.name));
                 }
                 ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
-                    nta.global_declarations.push(format!("chan {}_c;", ch.name));
-                    ch_b.declarations.push(format!("bool {}_c_rx;", ch.name));
+                    nta.global_declarations
+                        .push(chan_decl(&format!("{}_c", ch.name)));
+                    ch_b.declarations
+                        .push(ProcLocalDecl::Var(xta::VarDecl::single(
+                            TypeExpr::plain(xta::Type::Bool),
+                            format!("{}_c_rx", ch.name),
+                            None,
+                        )));
                     ch_b.transitions.push(Transition {
                         source: id.clone(),
                         target: id.clone(),
@@ -134,7 +158,8 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
                         sync: Some(format!("{}_c?", ch.name).to_owned()),
                         update: Some(format!("{}_c_rx := 1", ch.name).to_owned()),
                     });
-                    nta.global_declarations.push(format!("chan c_{};", ch.name));
+                    nta.global_declarations
+                        .push(chan_decl(&format!("c_{}", ch.name)));
                     ch_b.transitions.push(Transition {
                         source: id.clone(),
                         target: id.clone(),
@@ -189,12 +214,21 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
             // AST in a form usable here; defer until the first demo
             // exercises this path. Until then, leave a placeholder
             // comment so the omission is visible in the generated XML.
-            nta.global_declarations.push(format!(
-                "// TODO: buffered chan `{}` not yet translated",
+            nta.global_declarations.push(GlobalDecl::Comment(format!(
+                "TODO: buffered chan `{}` not yet translated",
                 ch.name
-            ));
+            )));
         }
     }
+}
+
+/// `chan <name>;` — a global channel declaration.
+fn chan_decl(name: &str) -> GlobalDecl {
+    GlobalDecl::Var(xta::VarDecl::single(
+        TypeExpr::plain(xta::Type::Chan),
+        name,
+        None,
+    ))
 }
 
 /// Collect all `Process::Decl` nodes reachable from `p`, walking
@@ -261,31 +295,15 @@ fn lower_pd(
     // hoisted here — they have no control-flow impact but are referenced
     // by guard expressions on transitions.
     let mut seen_vars: HashSet<&str> = HashSet::new();
-    let fmt_var = |v: &VarDecl| match &v.type_name {
-        // Arrays declare without a scalar initialiser: `int buf[16];`.
-        Type::Array { .. } => format!(
-            "{} {}{};",
-            uppaal_type(&v.type_name),
-            v.var_name,
-            array_suffix(&v.type_name)
-        ),
-        _ => format!(
-            "{} {} = {};",
-            uppaal_type(&v.type_name),
-            v.var_name,
-            uppaal_default(&v.type_name)
-        ),
-    };
-
     for v in vars {
         if seen_vars.insert(v.var_name.as_str()) {
-            declarations.push(fmt_var(v));
+            declarations.push(ProcLocalDecl::Var(var_decl(v)));
         }
     }
     for proc in processes {
         for v in collect_proc_decls(&proc.body) {
             if seen_vars.insert(v.var_name.as_str()) {
-                declarations.push(fmt_var(v));
+                declarations.push(ProcLocalDecl::Var(var_decl(v)));
             }
         }
     }
@@ -294,7 +312,7 @@ fn lower_pd(
     // event functions that call them: `requires` become `assert`s, the
     // deterministic `ensures` becomes the `return`.
     for (alias, contract) in contracts.functions(&pd.name) {
-        declarations.push(pancake_function(alias, contract));
+        declarations.push(ProcLocalDecl::Fn(pancake_function(alias, contract)));
     }
 
     // Computation events become template-local functions; transitions
@@ -302,7 +320,7 @@ fn lower_pd(
     // `lower_event`). Body statements translate per `Contracts::stmt`,
     // which calls the declared Pancake functions above.
     for ev in events {
-        declarations.push(render.event_function(ev));
+        declarations.push(ProcLocalDecl::Fn(render.event_function(ev)));
     }
 
     // A PD with no processes (declared in the `.fis` without a `.fi`, or a
@@ -594,23 +612,30 @@ fn lower_event(
 /// function's formal parameter, no call-site substitution needed. `void`
 /// when there is no deterministic retval (called only for its `assert`s,
 /// in statement position).
-fn pancake_function(alias: &str, contract: &FnContract) -> String {
+fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
     let params = contract
         .params
         .iter()
-        .map(|p| format!("int {p}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut body = String::new();
-    for clause in &contract.requires {
-        let _ = writeln!(body, "    assert({});", clause.to_uppaal());
-    }
-    match &contract.retval {
+        .map(|p| Param::value(TypeExpr::plain(xta::Type::Int), p))
+        .collect();
+    let mut body: Vec<Stmt> = contract
+        .requires
+        .iter()
+        .map(|clause| Stmt::Assert(xta::Expr::Verbatim(clause.to_uppaal())))
+        .collect();
+    let ret = match &contract.retval {
         Some(e) => {
-            let _ = writeln!(body, "    return {};", e.to_uppaal());
-            format!("int {alias}_{}({params}) {{\n{body}}}", contract.name)
+            body.push(Stmt::Return(Some(xta::Expr::Verbatim(e.to_uppaal()))));
+            xta::Type::Int
         }
-        None => format!("void {alias}_{}({params}) {{\n{body}}}", contract.name),
+        None => xta::Type::Void,
+    };
+    FnDecl {
+        ret: TypeExpr::plain(ret),
+        name: format!("{alias}_{}", contract.name),
+        params,
+        locals: Vec::new(),
+        body,
     }
 }
 
@@ -640,92 +665,121 @@ impl Contracts<'_> {
     /// discarded has no model effect and lands as a comment (with its
     /// contract, for traceability, when it is a Pancake call), so the
     /// algebra still records that the event fired.
-    fn event_function(&self, ev: &EvtDecl) -> String {
-        let mut body = String::new();
-        for stmt in &ev.body {
-            body.push_str("    ");
-            body.push_str(&self.stmt(stmt));
-            body.push('\n');
+    fn event_function(&self, ev: &EvtDecl) -> FnDecl {
+        FnDecl {
+            ret: TypeExpr::plain(xta::Type::Void),
+            name: ev.name.clone(),
+            params: Vec::new(),
+            locals: Vec::new(),
+            body: ev.body.iter().flat_map(|s| self.stmt(s)).collect(),
         }
-        format!("void {}() {{\n{}}}", ev.name, body)
     }
 
-    fn stmt(&self, s: &Statement) -> String {
+    /// One Fiducia statement as UPPAAL statements. A call whose value is
+    /// discarded expands to several: its traceability comment, one line per
+    /// contract clause, then the call itself.
+    fn stmt(&self, s: &Statement) -> Vec<Stmt> {
         match s {
-            Statement::Decl(d) => format!(
-                "{} {}{};",
-                uppaal_type(&d.type_name),
-                d.var_name,
-                array_suffix(&d.type_name)
-            ),
-            Statement::Assign(a) => format!("{} = {};", a.var_name, self.expr(&a.rhs, Cx::Int)),
+            Statement::Decl(d) => vec![Stmt::Decl(BlockLocalDecl::Var(xta::VarDecl {
+                ty: TypeExpr::plain(uppaal_type(&d.type_name)),
+                ids: vec![DeclId {
+                    decl: Declarator {
+                        name: d.var_name.clone(),
+                        array: array_dims(&d.type_name),
+                    },
+                    init: None,
+                }],
+            }))],
+            Statement::Assign(a) => vec![Stmt::Expr(xta::Expr::assign(
+                xta::Expr::ident(&a.var_name),
+                AssignOp::Assign,
+                self.expr(&a.rhs, Cx::Int),
+            ))],
             Statement::Call(c) => match self.contracts.contract(self.pd, &c.alias, &c.fn_name) {
                 Some(contract) => {
-                    let mut out = format!("// {}.{}(): Pancake call", c.alias, c.fn_name);
+                    let mut out = vec![Stmt::Comment(format!(
+                        "{}.{}(): Pancake call",
+                        c.alias, c.fn_name
+                    ))];
                     for clause in &contract.clause_texts {
-                        out.push_str("\n    //   ");
-                        out.push_str(clause);
+                        out.push(Stmt::Comment(format!("  {clause}")));
                     }
-                    let args: Vec<String> = c.args.iter().map(|a| self.expr(a, Cx::Int)).collect();
-                    let _ = write!(out, "\n    {}_{}({});", c.alias, c.fn_name, args.join(", "));
+                    out.push(Stmt::Expr(xta::Expr::Call {
+                        name: format!("{}_{}", c.alias, c.fn_name),
+                        args: c.args.iter().map(|a| self.expr(a, Cx::Int)).collect(),
+                    }));
                     out
                 }
-                None => format!("// {}.{}();", c.alias, c.fn_name),
+                None => vec![Stmt::Comment(format!("{}.{}();", c.alias, c.fn_name))],
             },
         }
     }
 
-    /// A transition guard: boolean context.
+    /// A transition guard: boolean context. Guards are transition *labels*,
+    /// so they leave this module as text.
     fn guard(&self, e: &Expr) -> String {
-        self.expr(e, Cx::Bool)
+        self.expr(e, Cx::Bool).to_string()
     }
 
-    fn expr(&self, e: &Expr, cx: Cx) -> String {
+    fn expr(&self, e: &Expr, cx: Cx) -> xta::Expr {
         match &e.kind {
-            ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
-            ExprKind::Lit(Lit::Int(n)) => n.to_string(),
-            ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
-            ExprKind::Var(name) => name.clone(),
+            ExprKind::Lit(Lit::Bool(b)) => xta::Expr::Bool(*b),
+            ExprKind::Lit(Lit::Int(n)) => xta::Expr::Int(i128::from(*n)),
+            // Hexadecimal is a spelling, not a value: keep it as written.
+            ExprKind::Lit(Lit::Hex(n)) => xta::Expr::Verbatim(format!("{n:#x}")),
+            ExprKind::Var(name) => xta::Expr::ident(name),
             ExprKind::Call(c) => self.call(c, cx),
-            ExprKind::Sizeof(_) => "/* sizeof */ 0".to_string(),
+            ExprKind::Sizeof(_) => xta::Expr::Verbatim("/* sizeof */ 0".to_string()),
             ExprKind::Unary { op, operand } => {
-                let (sym, inner) = match op {
-                    UnaryOp::Neg => ("-", Cx::Int),
-                    UnaryOp::Not => ("!", Cx::Bool),
-                    UnaryOp::BitNot => ("~", Cx::Int),
+                let (op, inner) = match op {
+                    UnaryOp::Neg => (xta::UnOp::Neg, Cx::Int),
+                    UnaryOp::Not => (xta::UnOp::Not, Cx::Bool),
+                    // UPPAAL has no bitwise complement in this printer's
+                    // subset; keep the C spelling.
+                    UnaryOp::BitNot => {
+                        return xta::Expr::Verbatim(format!("~({})", self.expr(operand, Cx::Int)))
+                    }
                 };
-                format!("{sym}({})", self.expr(operand, inner))
+                xta::Expr::unary(op, self.expr(operand, inner))
             }
-            ExprKind::Field { expr, field } => format!("({}).{}", self.expr(expr, Cx::Int), field),
+            ExprKind::Field { expr, field } => xta::Expr::Field {
+                base: Box::new(self.expr(expr, Cx::Int)),
+                name: field.clone(),
+            },
             ExprKind::Binary { op, lhs, rhs } => {
-                let (sym, inner) = match op {
-                    BinaryOp::Add => ("+", Cx::Int),
-                    BinaryOp::Sub => ("-", Cx::Int),
-                    BinaryOp::Mul => ("*", Cx::Int),
-                    BinaryOp::Div => ("/", Cx::Int),
-                    BinaryOp::Mod => ("%", Cx::Int),
-                    BinaryOp::Eq => ("==", Cx::Int),
-                    BinaryOp::Ne => ("!=", Cx::Int),
-                    BinaryOp::Lt => ("<", Cx::Int),
-                    BinaryOp::Le => ("<=", Cx::Int),
-                    BinaryOp::Gt => (">", Cx::Int),
-                    BinaryOp::Ge => (">=", Cx::Int),
-                    BinaryOp::And => ("&&", Cx::Bool),
-                    BinaryOp::Or => ("||", Cx::Bool),
-                    BinaryOp::BitAnd => ("&", Cx::Int),
-                    BinaryOp::BitOr => ("|", Cx::Int),
-                    BinaryOp::BitXor => ("^", Cx::Int),
-                    BinaryOp::Shl => ("<<", Cx::Int),
-                    BinaryOp::Shr => (">>", Cx::Int),
+                let (op, inner) = match op {
+                    BinaryOp::Add => (xta::BinOp::Add, Cx::Int),
+                    BinaryOp::Sub => (xta::BinOp::Sub, Cx::Int),
+                    BinaryOp::Mul => (xta::BinOp::Mul, Cx::Int),
+                    BinaryOp::Div => (xta::BinOp::Div, Cx::Int),
+                    BinaryOp::Mod => (xta::BinOp::Mod, Cx::Int),
+                    BinaryOp::Eq => (xta::BinOp::Eq, Cx::Int),
+                    BinaryOp::Ne => (xta::BinOp::Ne, Cx::Int),
+                    BinaryOp::Lt => (xta::BinOp::Lt, Cx::Int),
+                    BinaryOp::Le => (xta::BinOp::Le, Cx::Int),
+                    BinaryOp::Gt => (xta::BinOp::Gt, Cx::Int),
+                    BinaryOp::Ge => (xta::BinOp::Ge, Cx::Int),
+                    BinaryOp::And => (xta::BinOp::And, Cx::Bool),
+                    BinaryOp::Or => (xta::BinOp::Or, Cx::Bool),
+                    // Bit operators sit outside the printer's operator set.
+                    BinaryOp::BitAnd => return self.bitwise(lhs, "&", rhs),
+                    BinaryOp::BitOr => return self.bitwise(lhs, "|", rhs),
+                    BinaryOp::BitXor => return self.bitwise(lhs, "^", rhs),
+                    BinaryOp::Shl => return self.bitwise(lhs, "<<", rhs),
+                    BinaryOp::Shr => return self.bitwise(lhs, ">>", rhs),
                 };
-                format!(
-                    "({}) {} ({})",
-                    self.expr(lhs, inner),
-                    sym,
-                    self.expr(rhs, inner)
-                )
+                xta::Expr::binary(op, self.expr(lhs, inner), self.expr(rhs, inner))
             }
         }
+    }
+
+    /// A bit operator, rendered the way the operator set would render it.
+    fn bitwise(&self, lhs: &Expr, sym: &str, rhs: &Expr) -> xta::Expr {
+        xta::Expr::Verbatim(format!(
+            "({}) {sym} ({})",
+            self.expr(lhs, Cx::Int),
+            self.expr(rhs, Cx::Int)
+        ))
     }
 
     /// A call in expression position. A Pancake import's call becomes a
@@ -735,54 +789,77 @@ impl Contracts<'_> {
     /// The contract checks in `crate::foreign::pnk` guarantee a retval
     /// exists for every value-position call, so the fallback below is
     /// unreachable for validated projects.
-    fn call(&self, c: &CExpr, cx: Cx) -> String {
+    fn call(&self, c: &CExpr, cx: Cx) -> xta::Expr {
         let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
-            return format!("/* {}.{}() */ 0", c.alias, c.fn_name);
+            return xta::Expr::Verbatim(format!("/* {}.{}() */ 0", c.alias, c.fn_name));
         };
         if contract.retval.is_none() {
-            return format!(
+            return xta::Expr::Verbatim(format!(
                 "/* {}.{}(): no deterministic contract */ 0",
                 c.alias, c.fn_name
-            );
+            ));
         }
-        let args: Vec<String> = c.args.iter().map(|a| self.expr(a, Cx::Int)).collect();
-        let call = format!("{}_{}({})", c.alias, c.fn_name, args.join(", "));
+        let call = xta::Expr::Call {
+            name: format!("{}_{}", c.alias, c.fn_name),
+            args: c.args.iter().map(|a| self.expr(a, Cx::Int)).collect(),
+        };
         match cx {
-            Cx::Bool => format!("({call}) != 0"),
+            Cx::Bool => xta::Expr::Verbatim(format!("({call}) != 0")),
             Cx::Int => call,
         }
+    }
+}
+
+/// One Fiducia variable as a UPPAAL declaration. An array declares without
+/// an initialiser (`int buf[16];`), a scalar with its default (`int x = 0;`).
+fn var_decl(v: &VarDecl) -> xta::VarDecl {
+    let array = array_dims(&v.type_name);
+    let init = if array.is_empty() {
+        Some(Initializer::Expr(uppaal_default(&v.type_name)))
+    } else {
+        None
+    };
+    xta::VarDecl {
+        ty: TypeExpr::plain(uppaal_type(&v.type_name)),
+        ids: vec![DeclId {
+            decl: Declarator {
+                name: v.var_name.clone(),
+                array,
+            },
+            init,
+        }],
     }
 }
 
 /// Map a Fiducia type to a UPPAAL scalar type. UPPAAL has only
 /// `bool` and `int` (with optional ranges), so all integer widths
 /// collapse to `int`.
-fn uppaal_type(t: &Type) -> &'static str {
+fn uppaal_type(t: &Type) -> xta::Type {
     match t {
-        Type::Primitive(PrimitiveType::Bool) => "bool",
-        Type::Primitive(_) | Type::Struct(_) => "int",
+        Type::Primitive(PrimitiveType::Bool) => xta::Type::Bool,
+        Type::Primitive(_) | Type::Struct(_) => xta::Type::Int,
         // UPPAAL has arrays (`int a[N]`); the element type is the scalar here
-        // and the `[N]` dimension is emitted on the declarator (`array_suffix`).
+        // and the `[N]` dimension belongs to the declarator (`array_dims`).
         Type::Array { elem, .. } => uppaal_type(elem),
     }
 }
 
-/// UPPAAL array dimension suffix for the declarator (`[N]`), or empty for a
-/// scalar. `byte buf[16]` in Fiducia becomes `int buf[16];` in UPPAAL.
-fn array_suffix(t: &Type) -> String {
+/// The declarator's array dimensions, empty for a scalar. `byte buf[16]` in
+/// Fiducia becomes `int buf[16];` in UPPAAL.
+fn array_dims(t: &Type) -> Vec<ArrayDim> {
     match t {
-        Type::Array { size, .. } => format!("[{size}]"),
-        _ => String::new(),
+        Type::Array { size, .. } => vec![ArrayDim::Size(xta::Expr::Verbatim(size.to_string()))],
+        _ => Vec::new(),
     }
 }
 
 /// Default initialiser for a Fiducia type when emitting a UPPAAL
 /// global / template-local variable. `bool` → `false`; everything
 /// else → `0`.
-fn uppaal_default(t: &Type) -> &'static str {
+fn uppaal_default(t: &Type) -> xta::Expr {
     match t {
-        Type::Primitive(PrimitiveType::Bool) => "false",
-        _ => "0",
+        Type::Primitive(PrimitiveType::Bool) => xta::Expr::Bool(false),
+        _ => xta::Expr::Int(0),
     }
 }
 
@@ -861,7 +938,17 @@ fn upper_camel(snake: &str) -> String {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{handler, lower, lower_pd, upper_camel, Automaton, Contracts};
+    use super::{handler, lower, lower_pd, upper_camel, Automaton, Contracts, ProcLocalDecl};
+
+    /// A template's declarations as one block of text, for the assertions
+    /// below to match against.
+    fn decl_text(decls: &[ProcLocalDecl]) -> String {
+        decls
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
     use std::path::{Path, PathBuf};
 
     use crate::ast::{Fiducia, PdProgram};
@@ -1173,7 +1260,7 @@ proc Notified() {
 
         let nta = lower(&table, &env, &contracts).unwrap();
         let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
-        let decls = ping.declarations.join("\n");
+        let decls = decl_text(&ping.declarations);
         // The declared function: requires as assert(s), ensures as the return.
         assert!(
             decls.contains("int io_tally(int r) {\n    assert(((0) <= (r)) && ((r) < (ROUNDS)));\n    return (r) + (1);\n}"),
@@ -1208,10 +1295,7 @@ proc Notified() {
         // Without contracts the same calls are opaque, as for C imports.
         let nta = lower(&table, &env, &ContractTable::default()).unwrap();
         let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
-        assert!(ping
-            .declarations
-            .join("\n")
-            .contains("rounds = /* io.tally() */ 0;"));
+        assert!(decl_text(&ping.declarations).contains("rounds = /* io.tally() */ 0;"));
     }
 
     /// A Pancake call whose value is discarded still runs, for its
@@ -1248,13 +1332,8 @@ proc Notified() { ball?x -> bump -> Skip; }
         let env = eval(&table).expect("constants fold");
         let contracts = ContractTable::build(&table).unwrap();
         let nta = lower(&table, &env, &contracts).unwrap();
-        let decls = nta
-            .templates
-            .iter()
-            .find(|t| t.name == "Ping")
-            .unwrap()
-            .declarations
-            .join("\n");
+        let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
+        let decls = decl_text(&ping.declarations);
         assert!(decls.contains("// io.tally(): Pancake call"), "{decls}");
         assert!(
             decls.contains("//   requires 0 <= r && r < ROUNDS"),

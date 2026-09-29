@@ -10,18 +10,18 @@
 
 use std::fmt;
 
-use super::{Expr, GlobalDecl, Param, TypeExpr};
+use super::{Expr, GlobalDecl, Instantiation, Param, ProcLocalDecl, TypeExpr};
 
 /// A complete UPPAAL Network of Timed Automata.
 #[derive(Debug, Default)]
 pub struct Nta {
     /// Top-level (`<nta><declaration>`) global declarations: chans,
     /// shared variables, capacity constants.
-    pub global_declarations: Vec<String>,
+    pub global_declarations: Vec<GlobalDecl>,
     /// One template per Fiducia `ProtectionDomain`.
     pub templates: Vec<Template>,
     /// `<system>` instantiations, e.g. `phil0_inst = Phil0();`.
-    pub instances: Vec<String>,
+    pub instances: Vec<Instantiation>,
     /// Names of instances composed under `system ...;`.
     pub system_processes: Vec<String>,
 }
@@ -35,7 +35,11 @@ pub struct Template {
     pub params: Vec<Param>,
     /// Template-local declarations: bool/int variables and the
     /// auto-generated event functions (one per Fiducia event).
-    pub declarations: Vec<String>,
+    ///
+    /// [`ProcLocalDecl`], not [`GlobalDecl`]: UTAP admits only variables,
+    /// typedefs and functions inside a template (`ProcLocalDeclList`,
+    /// parser.y:786), so the scope rule is carried by the type.
+    pub declarations: Vec<ProcLocalDecl>,
     /// All locations in the template.
     pub locations: Vec<Location>,
     /// ID of the initial location (must reference one of `locations`).

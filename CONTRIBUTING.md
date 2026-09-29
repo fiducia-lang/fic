@@ -44,7 +44,7 @@ tar -xJf arm-gnu-toolchain.tar.xz
 export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
 export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 
-# 4. libclang (parser/foreign.rs's C reader, #351 — loaded lazily, only when a
+# 4. libclang (foreign/c.rs, #351 — loaded lazily, only when a
 #    project imports a `.h`/`.c` file; not needed to build fic itself)
 brew install llvm
 export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
@@ -69,7 +69,7 @@ tar -xJf arm-gnu-toolchain.tar.xz
 export GCC=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-gcc
 export LD=<path-to-arm-gnu-toolchain>/bin/aarch64-none-elf-ld
 
-# 4. libclang (parser/foreign.rs's C reader, #351 — loaded lazily, only when a
+# 4. libclang (foreign/c.rs, #351 — loaded lazily, only when a
 #    project imports a `.h`/`.c` file; not needed to build fic itself)
 sudo apt install libclang-dev clang
 export LIBCLANG_PATH=/usr/lib/llvm-<version>/lib   # find with: llvm-config --libdir
@@ -138,7 +138,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    | --------------- | ---------------------- | ------- |
    | `MICROKIT_SDK`  | image-generation tests | Path to the extracted Microkit SDK |
    | `GCC` / `LD`    | image-generation tests | Cross-compiler binaries |
-   | `LIBCLANG_PATH` | `parser::foreign` (C reader) tests, and any test importing a `.h`/`.c` file | Directory containing `libclang`. Usually auto-detected (via `llvm-config`, default library paths, or Xcode's toolchain on macOS) without setting this — set it explicitly if `cargo test` reports libclang not found. |
+   | `LIBCLANG_PATH` | `foreign::c` (C reader) tests, and any test importing a `.h`/`.c` file | Directory containing `libclang`. Usually auto-detected (via `llvm-config`, default library paths, or Xcode's toolchain on macOS) without setting this — set it explicitly if `cargo test` reports libclang not found. |
    | `FIC_VERIFYTA`  | `--emit=xta` tests     | Path to the UPPAAL `verifyta` binary (or just `verifyta` if on PATH). When unset, the deadlock-verdict tests print a notice and skip; the always-run snapshot tests don't depend on this. |
 
 8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.

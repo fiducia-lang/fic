@@ -24,6 +24,8 @@ board   = "qemu_virt_aarch64"
 profile = "debug"
 # sdk = "/path/to/microkit-sdk"            # optional — falls back to $MICROKIT_SDK
 # gcc = "/path/to/aarch64-none-elf-gcc"    # optional — falls back to $GCC
-# ld  = "/path/to/aarch64-none-elf-ld"     # optional — falls back to $LD]
+# ld  = "/path/to/aarch64-none-elf-ld"     # optional — falls back to $LD
+# Downloads: https://github.com/seL4/microkit/releases (SDK),
+#            https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads (gcc/ld)
 
 allow_wf2_cycles = true

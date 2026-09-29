@@ -8,11 +8,10 @@ use clap::{Parser, Subcommand};
 
 mod config;
 mod fic;
-mod pancake;
+mod pan2viper;
 mod qemu;
 mod verify;
 mod verifyta;
-mod viper;
 
 use config::ProjectConfig;
 

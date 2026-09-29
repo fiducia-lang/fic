@@ -4,7 +4,7 @@
 //! The two halves are one argument. `fic` declares a UPPAAL function per
 //! Pancake export (`requires` as `assert`s, `ensures` as the `return`), so
 //! the model is only as sound as those contracts: the code verifier
-//! (`pancake2viper`, Viper/Silicon — `crate::viper`) proves each Pancake
+//! (`pancake2viper`, Viper/Silicon — `crate::pan2viper`) proves each Pancake
 //! program against its own contracts, and the model checker (`verifyta` —
 //! `crate::verifyta`) checks the system properties of the model that assumes
 //! them. Either half failing fails the run — code first, since a model is
@@ -15,10 +15,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::fic::{find_fic, invoke_fic_xta};
-use crate::pancake::write_pancake_programs;
+use crate::pan2viper::write_pancake_programs;
 
+pub use crate::pan2viper::{CodeVerifier, CodeVerifiers};
 pub use crate::verifyta::ModelChecker;
-pub use crate::viper::{CodeVerifier, CodeVerifiers};
 
 /// A configured external verifier's binary path, with one resolution order
 /// (the configured `path`, then an env var, then PATH). `ModelChecker` and
@@ -105,7 +105,7 @@ pub fn run_verify(
     // before the model built on top of them is checked. `fic` wrote
     // `<project>_types.pnk` into this same directory (only when the project
     // has `.pnk` imports); concatenating each PD's imports in order is
-    // fire's own job (see `crate::pancake`), since it is the one that knows
+    // fire's own job (see `crate::pan2viper`), since it is the one that knows
     // the `.fi`-level import graph — `pancake2viper` does its own `cpp`.
     let gen_dir = src.join("build/gen");
     let pancake = write_pancake_programs(src, &gen_dir)?;

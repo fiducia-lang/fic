@@ -76,7 +76,9 @@ pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection
 
 /// Invoke `fic --emit=xta` and wait for it to finish.
 ///
-/// Emits a UPPAAL XTA model and companion `.q` query file to `out_xml`.
+/// Emits a UPPAAL XTA model to `out_xml`. The query file is user-authored,
+/// never emitted by `fic` — `fire verify` locates it separately (the `-q`
+/// flag, or the conventional `<src>/<name>.q`) and checks it itself.
 /// Inherits stdout/stderr. Returns an error if `fic` exits non-zero.
 pub fn invoke_fic_xta(fic: &Path, src: &Path, out_xml: &Path) -> Result<()> {
     let status = Command::new(fic)

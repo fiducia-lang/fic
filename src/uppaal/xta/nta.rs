@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use super::{Expr, GlobalDecl, Instantiation, Param, ProcLocalDecl, TypeExpr};
+use super::{joined, Expr, GlobalDecl, Instantiation, Param, ProcLocalDecl, TypeExpr};
 
 /// A complete UPPAAL Network of Timed Automata.
 #[derive(Debug, Default)]
@@ -136,8 +136,14 @@ impl fmt::Display for System {
             writeln!(f, "{decl}")?;
         }
         if !self.processes.is_empty() {
-            let groups: Vec<String> = self.processes.iter().map(|g| g.join(", ")).collect();
-            writeln!(f, "system {};", groups.join(" < "))?;
+            f.write_str("system ")?;
+            for (i, group) in self.processes.iter().enumerate() {
+                if i > 0 {
+                    f.write_str(" < ")?;
+                }
+                joined(f, group, ", ")?;
+            }
+            f.write_str(";\n")?;
         }
         Ok(())
     }

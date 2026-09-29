@@ -4,7 +4,7 @@ use std::fmt;
 
 use super::decl::BlockLocalDecl;
 use super::expr::Expr;
-use super::{join, INDENT};
+use super::{joined, INDENT};
 
 /// A statement of a function body (`OtherStatement`, parser.y:1045).
 #[derive(Debug, Clone, PartialEq)]
@@ -100,13 +100,13 @@ impl Stmt {
                 step,
                 body,
             } => {
-                writeln!(
-                    f,
-                    "{pad}for ({}; {}; {}) {{",
-                    join(init, ", "),
-                    join(cond, ", "),
-                    join(step, ", ")
-                )?;
+                write!(f, "{pad}for (")?;
+                joined(f, init, ", ")?;
+                f.write_str("; ")?;
+                joined(f, cond, ", ")?;
+                f.write_str("; ")?;
+                joined(f, step, ", ")?;
+                f.write_str(") {\n")?;
                 write_body(f, &[], body, depth + 1)?;
                 write!(f, "{pad}}}")
             }

@@ -68,15 +68,19 @@ pub struct TargetSection {
 }
 
 /// `[verify]` — formal verification configuration for `fire verify`.
+/// Holds no keys of its own; it's the parent of `[verify.model_checker]` and
+/// `[[verify.code_verifier]]`, mirroring the `ModelChecker`/`CodeVerifier`
+/// split `fire`'s own `verify` module makes internally.
 ///
 /// Example:
 /// ```toml
-/// [verify]
+/// [verify.model_checker]
 /// mode = "verifyta"
 /// path = "/opt/uppaal/verifyta"  # optional
 /// args = []                      # optional extra flags
 ///
-/// [verify.code_verifier]         # optional — only if the project has .pnk imports
+/// [[verify.code_verifier]]       # optional — only if the project has .pnk imports
+/// language = "pancake"
 /// path = "/opt/bin/pancake2viper"
 /// args = []
 /// ```
@@ -85,26 +89,41 @@ pub struct TargetSection {
 /// configuration — pass it on the command line: `fire verify -q <FILE>`.
 #[derive(Debug, Deserialize)]
 pub struct VerifySection {
-    /// Verification engine: `verifyta` (future: `spin`, `prism`, …).
-    pub mode: String,
-    /// Path to the verifier binary. Optional — falls back to `$VERIFYTA` / PATH.
-    pub path: Option<String>,
-    /// Extra flags passed to the verifier after the model and query arguments.
+    /// `[verify.model_checker]` — the model checker that checks the model's
+    /// own design-level properties (verifyta today).
+    pub model_checker: ModelCheckerSection,
+    /// `[[verify.code_verifier]]` — one entry per foreign language with a
+    /// code verifier configured, each proving the contracts the model
+    /// assumes for that language's imports. Empty for a project with none.
     #[serde(default)]
-    pub args: Vec<String>,
-    /// `[verify.code_verifier]` — the code-level (Viper) verifier that proves
-    /// the contracts the model assumes. Only meaningful when the project has
-    /// `.pnk` imports; absent entirely for a project that doesn't.
-    pub code_verifier: Option<CodeVerifierSection>,
+    pub code_verifier: Vec<CodeVerifierSection>,
 }
 
-/// `[verify.code_verifier]` — the verifier that proves a foreign implementation's
-/// contracts, mirroring `[verify]`'s own `path`/`args` shape. Today's one
+/// `[verify.model_checker]` — the model checker `fire verify` runs against
+/// the emitted model.
+#[derive(Debug, Deserialize)]
+pub struct ModelCheckerSection {
+    /// Verification engine: `verifyta` (future: `spin`, `prism`, …).
+    pub mode: String,
+    /// Path to the model checker binary. Optional — falls back to
+    /// `$VERIFYTA` / PATH.
+    pub path: Option<String>,
+    /// Extra flags passed to the model checker after the model and query
+    /// arguments.
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+/// `[[verify.code_verifier]]` — one code verifier per foreign language,
+/// mirroring `[verify.model_checker]`'s own `path`/`args` shape. Today's one
 /// producer is `pancake2viper` (Viper/Silicon) for Pancake; the shape is
 /// tool-agnostic on purpose, since Rust (Prusti) and C (VST) are later
-/// producers of the same effect language.
+/// producers of the same effect language, each its own array entry.
 #[derive(Debug, Deserialize)]
 pub struct CodeVerifierSection {
+    /// Foreign language this verifier proves contracts for (`"pancake"`
+    /// today).
+    pub language: String,
     /// Path to the code verifier binary. Optional — falls back to
     /// `$PANCAKE2VIPER` / PATH.
     pub path: Option<String>,

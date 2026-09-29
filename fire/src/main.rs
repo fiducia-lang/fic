@@ -249,22 +249,29 @@ fn main() -> Result<()> {
             };
 
             eprintln!("fire: verifying {}", cfg.project.name);
-            let (model_checker_path, model_checker_args, code_verifier) = match cfg.verify.as_ref()
+            let (model_checker_path, model_checker_args, code_verifiers) = match cfg.verify.as_ref()
             {
-                Some(v) if v.mode != "verifyta" => {
-                    bail!("unknown verify.mode \"{}\" (expected: verifyta)", v.mode)
+                Some(v) if v.model_checker.mode != "verifyta" => {
+                    bail!(
+                        "unknown verify.model_checker.mode \"{}\" (expected: verifyta)",
+                        v.model_checker.mode
+                    )
                 }
                 Some(v) => (
-                    v.path.as_deref(),
-                    v.args.as_slice(),
-                    v.code_verifier.as_ref(),
+                    v.model_checker.path.as_deref(),
+                    v.model_checker.args.as_slice(),
+                    v.code_verifier.as_slice(),
                 ),
-                None => (None, [].as_slice(), None),
+                None => (None, [].as_slice(), [].as_slice()),
             };
-            let pancake_verifier = code_verifier.map(|c| verify::CodeVerifier {
-                path: c.path.as_deref(),
-                args: c.args.as_slice(),
-            });
+            let pancake_verifier =
+                code_verifiers
+                    .iter()
+                    .find(|c| c.language == "pancake")
+                    .map(|c| verify::CodeVerifier {
+                        path: c.path.as_deref(),
+                        args: c.args.as_slice(),
+                    });
             verify::run_verify(
                 &src,
                 &xml_out,

@@ -32,7 +32,8 @@ impl Verifier for ModelChecker<'_> {
         "verifyta"
     }
     fn not_found_hint(&self) -> String {
-        "verifyta not found — set `path` in [verify], $VERIFYTA, or add it to PATH".to_string()
+        "verifyta not found — set `path` in [verify.model_checker], $VERIFYTA, or add it to PATH"
+            .to_string()
     }
     fn spec(&self) -> Option<&Path> {
         Some(self.query)

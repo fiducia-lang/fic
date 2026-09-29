@@ -159,9 +159,10 @@ impl Verifier for CodeVerifier<'_> {
         "pancake2viper"
     }
     fn not_found_hint(&self) -> String {
-        "pancake2viper not found, but this project imports Pancake — set `path` in \
-         [verify.code_verifier], $PANCAKE2VIPER, or add it to PATH. The UPPAAL model assumes \
-         the contracts it proves, so the run cannot be trusted without it"
+        "pancake2viper not found, but this project imports Pancake — set `path` in a \
+         [[verify.code_verifier]] entry (language = \"pancake\"), $PANCAKE2VIPER, or add it to \
+         PATH. The UPPAAL model assumes the contracts it proves, so the run cannot be trusted \
+         without it"
             .to_string()
     }
 }

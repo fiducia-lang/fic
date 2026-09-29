@@ -94,12 +94,13 @@ profile = "debug"               # debug | release
 # ld  = "/usr/bin/aarch64-ld"   # optional — falls back to $LD
 # allow_wf2_cycles = true       # skip WF2; use when `fire verify` establishes deadlock-freedom
 
-[verify]
+[verify.model_checker]
 mode = "verifyta"               # verifyta (future: spin, prism, …)
 # path = "/path/to/verifyta"    # optional — falls back to $VERIFYTA / PATH
 # args = []                     # optional extra flags
 
-[verify.code_verifier]           # only meaningful for projects with .pnk imports
+[[verify.code_verifier]]         # one entry per foreign language; only needed for .pnk imports
+language = "pancake"
 # path = "/path/to/pancake2viper" # optional — falls back to $PANCAKE2VIPER / PATH
 # args = []                       # optional extra flags
 ```
@@ -116,17 +117,17 @@ its verdict holds only if those contracts were proved. A missing
 ### Environment variables
 
 All toolchain paths in `fire.toml` (`[run.target] sdk/gcc/ld`,
-`[verify] path`, `[verify.code_verifier] path`) are optional. As an alternative,
-leave them unset and configure the toolchain once via these environment
-variables:
+`[verify.model_checker] path`, `[[verify.code_verifier]] path`) are optional.
+As an alternative, leave them unset and configure the toolchain once via
+these environment variables:
 
 | Variable        | Subcommand              | Description |
 |-----------------|--------------------------|-------------|
 | `FIRE_FIC`      | all                      | Override the path to the `fic` binary |
 | `MICROKIT_SDK`  | `build` / `run`          | Fallback when `[run.target] sdk` is not set |
 | `GCC` / `LD`    | `build` / `run`          | Cross compiler/linker for image builds. Fallback when `[run.target] gcc`/`ld` are not set |
-| `VERIFYTA`      | `verify`                | Fallback when `[verify] path` is not set |
-| `PANCAKE2VIPER` | `verify`                | Fallback when `[verify.code_verifier] path` is not set — needed only by projects that `import "*.pnk"` |
+| `VERIFYTA`      | `verify`                | Fallback when `[verify.model_checker] path` is not set |
+| `PANCAKE2VIPER` | `verify`                | Fallback when the `language = "pancake"` `[[verify.code_verifier]]` entry's `path` is not set — needed only by projects that `import "*.pnk"` |
 
 ## Language Reference
 

@@ -9,6 +9,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::config::CodeVerifierSection;
 use crate::fic::{find_fic, invoke_fic_xta};
+use crate::framac::{annotated_sources, FramaC};
 use crate::pan2viper::{pancake_source, Pan2Viper};
 use crate::project::Sources;
 
@@ -27,13 +28,24 @@ pub struct CodeVerifiers<'a> {
     pub by_ext: HashMap<&'a str, CodeVerifier<'a>>,
 }
 
+/// The verifier language a foreign extension belongs to: `fire.toml` names
+/// the language, so `language = "c"` covers both `.c` and `.h`.
+pub fn verifier_language(ext: &str) -> &str {
+    match ext {
+        "h" => "c",
+        other => other,
+    }
+}
+
 impl<'a> CodeVerifiers<'a> {
     pub fn from_sections(sources: &'a Sources, sections: &'a [CodeVerifierSection]) -> Self {
         let by_ext = sources
             .foreign
             .keys()
             .filter_map(|ext| {
-                let section = sections.iter().find(|c| &c.language == ext)?;
+                let section = sections
+                    .iter()
+                    .find(|c| c.language == verifier_language(ext))?;
                 Some((
                     ext.as_str(),
                     CodeVerifier {
@@ -167,22 +179,36 @@ fn run_checks(
     report: &mut Report,
 ) -> Result<()> {
     let gen_dir = sources.src.join("build/gen");
-    for ext in sources.foreign.keys() {
-        // Anything but "pnk" is opaque in the model (no contracts compiled
-        // from it) — nothing to verify.
-        if ext != "pnk" {
+    for (ext, files) in &sources.foreign {
+        // A language whose contracts do not reach the model has nothing to
+        // prove; C counts only when it is actually annotated.
+        let annotated: Vec<PathBuf> = match ext.as_str() {
+            "pnk" => Vec::new(),
+            "c" | "h" => annotated_sources(files)?,
+            _ => continue,
+        };
+        if ext != "pnk" && annotated.is_empty() {
             continue;
         }
-        let source = pancake_source(sources, &gen_dir)?.expect("pnk key implies a .pnk file");
-        let Some(&verifier) = code_verifiers.by_ext.get("pnk") else {
-            report.note("  ✗ no [[verify.code_verifier]] entry (language = \"pnk\") configured");
+
+        let lang = verifier_language(ext);
+        let Some(&verifier) = code_verifiers.by_ext.get(ext.as_str()) else {
+            report.note(format!(
+                "  ✗ no [[verify.code_verifier]] entry (language = \"{lang}\") configured"
+            ));
             bail!(
-                "this project has Pancake (.pnk) files but no code verifier is configured for \
-                 them — the UPPAAL model assumes the contracts pancake2viper proves, so the run \
-                 cannot be trusted without it"
+                "this project has contracts in .{ext} files but no code verifier is configured \
+                 for them — the UPPAAL model assumes those contracts, so the run cannot be \
+                 trusted without it"
             );
         };
-        Pan2Viper(verifier).verify(&source, &gen_dir, report)?;
+
+        if ext == "pnk" {
+            let source = pancake_source(sources, &gen_dir)?.expect("pnk key implies a .pnk file");
+            Pan2Viper(verifier).verify(&source, &gen_dir, report)?;
+        } else {
+            FramaC(verifier).verify(&annotated, report)?;
+        }
     }
 
     model_checker.check(xml_out, report)

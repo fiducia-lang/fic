@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 mod config;
 mod fic;
+mod framac;
 mod pan2viper;
 mod project;
 mod qemu;

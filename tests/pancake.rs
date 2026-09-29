@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use fic::ast::{Fiducia, PdProgram};
+use fic::foreign::pnk::ContractTable;
 use fic::foreign::{ForeignLang, ForeignModules};
-use fic::pancake::ContractTable;
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::symtab::build as build_symtab;
 

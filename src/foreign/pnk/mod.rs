@@ -4,7 +4,7 @@
 //! `export fun`s are compiled by the verified `CakeML`/Pancake compiler and
 //! called from the generated C; their Viper contracts (`/@ requires … @/`,
 //! `/@ ensures … @/`) come in with the signatures, read by the Pancake reader
-//! (`parser::foreign::pancake`) into the symbol table's foreign modules, and
+//! (this module's own [`pnk`]) into the symbol table's foreign modules, and
 //! are turned here into the UPPAAL model's summary of each call.
 //! pancake2viper proves the contracts against the code; UPPAAL assumes them
 //! (see `demo/pingpongpan/README.md`).
@@ -25,6 +25,12 @@
 
 pub mod calls;
 pub mod contract;
+// Named for the language, like `c.rs`/`rust.rs` in `foreign/` — coincides
+// with this directory's own name, not an accidental duplication.
+#[allow(clippy::module_inception)]
+mod pnk;
+
+pub(crate) use pnk::read;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;

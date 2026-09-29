@@ -44,12 +44,14 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use super::{Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
+use crate::foreign::{
+    Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType,
+};
 
 /// Read the exported functions of a Pancake file. Never fails: what the
 /// scanner cannot classify is left out, as the C reader leaves out a
 /// function whose type it cannot classify.
-pub(super) fn read(src: &str, path: PathBuf) -> ForeignModule {
+pub(crate) fn read(src: &str, path: PathBuf) -> ForeignModule {
     let mut funs = scan(src);
     propagate_impurity(&mut funs);
 

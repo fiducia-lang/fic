@@ -26,17 +26,17 @@
 //! | file      | language | reader                                                | exported functions |
 //! |-----------|----------|--------------------------------------------------------|--------------------|
 //! | `.h`/`.c` | C        | [`c`]: libclang, the real C front end                   | non-`static`, non-`inline` prototypes/definitions |
-//! | `.pnk`    | Pancake  | [`pancake`]: a scanner over the source, no toolchain    | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
+//! | `.pnk`    | Pancake  | [`pnk`]: a scanner over the source, no toolchain — contracts live in `pnk::contract`    | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
 //! | `.rs`     | Rust     | [`rust`]: none yet (`complete == false`)                | — |
 //!
 //! Calling convention, layout, symbol location and any runtime set-up
 //! (Pancake's heap initialisation) are the backend's concern, not this
 //! module's. What an annotation *means* is the effect language's
-//! (`pancake::contract` reads Viper's `requires`/`ensures`); this module
+//! (`pnk::contract` reads Viper's `requires`/`ensures`); this module
 //! keeps only the text.
 
 pub mod c;
-pub mod pancake;
+pub mod pnk;
 pub mod rust;
 
 use std::collections::BTreeMap;
@@ -280,7 +280,7 @@ pub fn parse(
 ) -> Result<ForeignModule, String> {
     match lang {
         ForeignLang::C => c::read(src, file, path),
-        ForeignLang::Pancake => Ok(pancake::read(src, path)),
+        ForeignLang::Pancake => Ok(pnk::read(src, path)),
         ForeignLang::Rust => Ok(rust::read(path)),
     }
 }

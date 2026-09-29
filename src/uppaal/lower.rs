@@ -15,17 +15,17 @@
 //! - Computation events → template-local functions; an edge firing the
 //!   event carries update label `ev()`
 //! - Calls to Pancake imports → a call to a declared UPPAAL function, one
-//!   per imported export (see `crate::pancake`): `requires` become `assert`s
-//!   inside it, `ensures retval == E` becomes its `return`. `x = io.f(a)`
-//!   becomes `x = io_f(a);`, a guard `[io.p(a)]` becomes `(io_p(a)) != 0`,
-//!   and a discarded-value call becomes a real call too (for its `assert`s)
-//!   behind a traceability comment. `requires` is deliberately not a guard:
-//!   that would change which edges are enabled, desynchronising the XTA
-//!   from the Ccfg it mirrors — an `assert` inside the call leaves
-//!   enabledness untouched and only aborts `verifyta` (with a `file:line`
-//!   pointer, confirmed empirically — no trace) if a reachable call
-//!   actually violates it. Calls to C imports stay opaque (a comment, or
-//!   `0` in a guard — #262).
+//!   per imported export (see `crate::foreign::pnk`): `requires` become
+//!   `assert`s inside it, `ensures retval == E` becomes its `return`. `x =
+//!   io.f(a)` becomes `x = io_f(a);`, a guard `[io.p(a)]` becomes
+//!   `(io_p(a)) != 0`, and a discarded-value call becomes a real call too
+//!   (for its `assert`s) behind a traceability comment. `requires` is
+//!   deliberately not a guard: that would change which edges are enabled,
+//!   desynchronising the XTA from the Ccfg it mirrors — an `assert` inside
+//!   the call leaves enabledness untouched and only aborts `verifyta` (with
+//!   a `file:line` pointer, confirmed empirically — no trace) if a
+//!   reachable call actually violates it. Calls to C imports stay opaque (a
+//!   comment, or `0` in a guard — #262).
 //! - Ccfg edge → transition: the guard printed as is, the event as
 //!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
 //!   is an unlabelled self-loop
@@ -42,8 +42,8 @@ use crate::ast::{
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
-use crate::pancake::contract::FnContract;
-use crate::pancake::ContractTable;
+use crate::foreign::pnk::contract::FnContract;
+use crate::foreign::pnk::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
@@ -616,7 +616,7 @@ enum Cx {
 }
 
 /// Renders expressions and event bodies for one PD, substituting the
-/// contract summary of every call into a Pancake import (`crate::pancake`).
+/// contract summary of every call into a Pancake import (`crate::foreign::pnk`).
 /// Every guard string — a branch guard and the negated default the Ccfg
 /// carries alike — passes through here, so substitution happens in exactly
 /// one place.
@@ -723,9 +723,9 @@ impl Summaries<'_> {
     /// call to its declared function (see [`pancake_function`]) — `assert`s
     /// and all — with the rendered arguments passed as real UPPAAL call
     /// arguments; any other import stays opaque (`0`, as before — #262).
-    /// The contract checks in `crate::pancake` guarantee a summary exists
-    /// for every value-position call, so the fallback below is unreachable
-    /// for validated projects.
+    /// The contract checks in `crate::foreign::pnk` guarantee a summary
+    /// exists for every value-position call, so the fallback below is
+    /// unreachable for validated projects.
     fn call(&self, c: &CExpr, cx: Cx) -> String {
         let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
             return format!("/* {}.{}() */ 0", c.alias, c.fn_name);
@@ -857,8 +857,8 @@ mod tests {
 
     use crate::ast::{Fiducia, PdProgram};
     use crate::fir::flatten_pd;
+    use crate::foreign::pnk::ContractTable;
     use crate::foreign::{ForeignLang, ForeignModules};
-    use crate::pancake::ContractTable;
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;

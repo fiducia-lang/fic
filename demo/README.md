@@ -6,7 +6,7 @@ README with the full walkthrough.
 | Demo | Focus | Highlight |
 |---|---|---|
 | `datadiode/` (this README) | information-flow types | one-way data flow proven by Fiducia's type-checker |
-| [`pingpong/`](pingpong/) | process algebra → UPPAAL verification | two PDs bounce a bounded notification; `fic --emit=xta` produces a model that `verifyta` deadlock-checks against a hand-written `pingpong.q`, proving deadlock-freedom until the rally completes |
+| [`pingpong/`](pingpong/) | process algebra → UPPAAL verification, C contracts | two PDs bounce a bounded notification; the C computation carries ACSL contracts that `fic` reads through Frama-C and declares in the model, and `fire verify` proves with Frama-C before `verifyta` deadlock-checks the model against a hand-written `pingpong.q` |
 | `echo-server/` | hand-written UPPAAL reference | the seed sDDF translation that `--emit=xta` mechanises; kept for comparison |
 
 The remainder of this file walks through the data diode demo.

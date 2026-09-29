@@ -56,9 +56,23 @@ fn run_emit_xta(input: &Path, out_xml: &Path) -> String {
     stderr
 }
 
+/// The C demo's contracts come from Frama-C, so its snapshot is the model
+/// *with* them. Skipped when Frama-C is absent: without it the calls stay
+/// opaque by design, and the difference would be a missing tool rather than
+/// a regression.
 #[test]
 fn test_pingpong_xta_snapshot() {
+    if !frama_c_available() {
+        eprintln!("skipping: frama-c not found; the C demo's ACSL cannot be read");
+        return;
+    }
     snapshot(DEMO);
+}
+
+/// `frama-c` on `$FRAMAC` or `PATH`.
+fn frama_c_available() -> bool {
+    let binary = env::var("FRAMAC").unwrap_or_else(|_| "frama-c".to_string());
+    Command::new(binary).arg("-version").output().is_ok()
 }
 
 /// The Pancake twin of the demo: the same model, except that `tally`'s and

@@ -5,14 +5,6 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-/// Spawn `qemu-system-aarch64` with the arguments from `fire.toml`.
-///
-/// Every occurrence of the literal string `{img}` in any argument is replaced
-/// with the absolute path to the built Microkit image before the process is
-/// launched.
-///
-/// Inherits stdin/stdout/stderr so QEMU's serial output streams directly to
-/// the terminal.
 pub fn run_qemu(args: &[String], img: &Path) -> Result<()> {
     let img_str = img.to_str().context("image path is not valid UTF-8")?;
     let resolved: Vec<String> = args.iter().map(|a| a.replace("{img}", img_str)).collect();

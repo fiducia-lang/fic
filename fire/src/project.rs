@@ -1,8 +1,4 @@
-//! Discover a project's source files once per `fire` invocation, so `build`,
-//! `run`, and `verify` each query the result instead of independently
-//! re-scanning `src`. Pure path resolution — no file's contents are read
-//! here; `pan2viper.rs` reads a discovered `.pnk` file's own text only when
-//! it actually concatenates it.
+//! Discover a project's source files once per `fire` invocation.
 
 use std::collections::HashMap;
 use std::fs;
@@ -13,44 +9,22 @@ use anyhow::{bail, Context, Result};
 
 use crate::config::ProjectConfig;
 
-/// Extensions `fic` reads as foreign imports (Pancake, C, Rust) — `Sources`
-/// catalogs every file under `src` with one of these, regardless of which
-/// (if any) `.fi` file imports it.
+/// Foreign import extensions `Sources` catalogs.
 const FOREIGN_EXTENSIONS: &[&str] = &["pnk", "c", "h", "rs"];
 
-/// Everything `fire` needs to know about one project, resolved once per
-/// invocation: `resolve_project`/`resolve_src`'s old jobs (parse `fire.toml`,
-/// resolve `project.src`, ensure `build/` exists) plus `Sources::discover`,
-/// so `build`/`run`/`verify` each start from the same one setup step instead
-/// of separately chaining several.
-///
-/// `toml` lives here rather than on `Sources`: it isn't even part of `src`
-/// in general (only `project_dir`, which `src` is resolved against — they
-/// coincide in every project today, but aren't the same thing). `fis` is a
-/// source file like any other and `sources.fis` is the discovered (possibly
-/// absent) fact; `Project.fis` is the validated copy — every real project
-/// has exactly one, so `Project::load` errors otherwise, the same way it
-/// already validates `src` and `build_dir`.
+/// Everything `fire` needs to know about one project.
 pub struct Project {
-    /// The resolved directory `fire.toml` lives in — kept for completeness
-    /// (distinct from `sources.src` in general, though they coincide in
-    /// every project today).
     #[allow(dead_code)]
     pub dir: PathBuf,
     pub config: ProjectConfig,
     pub build_dir: PathBuf,
-    /// `fire.toml` itself.
     pub toml: PathBuf,
-    /// The project's `.fis` file.
     #[allow(dead_code)]
     pub fis: PathBuf,
     pub sources: Sources,
 }
 
 impl Project {
-    /// Resolve `project_dir` (defaults to the current directory), read and
-    /// parse `fire.toml`, resolve `project.src` against it, ensure `build/`
-    /// exists, and discover its sources.
     pub fn load(project_dir: Option<PathBuf>) -> Result<Self> {
         let project_dir = project_dir.unwrap_or_else(|| PathBuf::from("."));
         let project_dir = project_dir
@@ -95,42 +69,18 @@ impl Project {
     }
 }
 
-/// A project's source files, discovered once. A neutral catalog of whatever
-/// `src` contains — unlike `Project`, it makes no claim about what a
-/// well-formed project must have.
+/// A project's source files, discovered once.
 pub struct Sources {
     pub src: PathBuf,
-    /// The project's `.fis` file, if `src` has one — `Sources` itself makes
-    /// no claim that one exists (`Project.fis` is the validated version), but
-    /// `discover` does still reject *more than one*, matching `fic`'s own
-    /// `discover_files` (`src/main.rs`): a `.fis` file's name is arbitrary
-    /// (no relation to `[project] name`), found only by scanning for the
-    /// extension, so silently keeping "whichever the walk saw last" would
-    /// hide a real project error instead of reporting it.
     #[allow(dead_code)]
     pub fis: Option<PathBuf>,
-    /// Every `.fi` file (one per PD), in file-name order. No current caller
-    /// reads this — kept for completeness, since it's part of the same
-    /// directory listing that finds `fis` and costs nothing extra to record.
     #[allow(dead_code)]
     pub fi_files: Vec<PathBuf>,
-    /// Every foreign source file under `src` (recursively), keyed by
-    /// extension. A directory-wide catalog, not tied to which `.fi` (if any)
-    /// imports it: e.g. `pan2viper::write_pancake_programs` concatenates
-    /// every discovered `.pnk` file together as one program, regardless of
-    /// which PD(s) import it.
     pub foreign: HashMap<String, Vec<PathBuf>>,
-    /// Every file under `src`, recursively, except `build/` — for the
-    /// mtime-based incremental checks `build`/`verify` each do.
     pub all_files: Vec<PathBuf>,
 }
 
 impl Sources {
-    /// Scan `src` (and every subdirectory except `build/`) in one pass,
-    /// classifying each file as it's visited: `.fis`, `.fi`, a foreign
-    /// extension (`pnk`/`c`/`h`/`rs`), or just counted for `latest_mtime`. An
-    /// explicit stack instead of recursion, so this is the one function, not
-    /// a public entry point plus a separate recursive helper.
     pub fn discover(src: &Path) -> Result<Self> {
         let mut sources = Sources {
             src: src.to_path_buf(),
@@ -183,7 +133,6 @@ impl Sources {
         Ok(sources)
     }
 
-    /// Latest modification time among every discovered file.
     pub fn latest_mtime(&self) -> SystemTime {
         self.all_files
             .iter()

@@ -1,24 +1,10 @@
-//! `pancake2viper`: concatenate every `.pnk` file the project has into the
-//! one program it expects, piped to `pancake2viper verify -` on stdin, to
-//! prove it against the `requires`/`ensures` contracts declared in its own
-//! source.
-//!
-//! `fic` reads a `.pnk` file's exported signatures and contracts straight
-//! off the source — no preprocessing, no toolchain (see `fic::foreign::pnk`).
-//! `pancake2viper` is pickier: it wants every `.pnk` file in one combined
-//! program, and its CLI takes exactly one input (a file or stdin). Checked
-//! directly against its source (`pancake2viper/src/pancake/parser.rs`'s
-//! `get_sexprs`): it already pipes whatever it's given through `cpp -P -C`
-//! itself before parsing, and its own README documents the multi-file idiom
-//! as `cat foo.pnk bar.pnk | pancake2viper verify -` — concatenation is the
-//! caller's job, expansion is pancake2viper's. `fire` follows that idiom
-//! directly: concatenate in memory, pipe to stdin, no intermediate file. (Its
-//! internal `cpp` call passes no `-I` flags, so a quoted `#include
-//! "<project>_types.pnk"` only resolves via the current-directory fallback —
-//! `verify_pancake` below runs `pancake2viper` from the generated-sources
-//! directory, where `fic` already wrote that header, for exactly this
-//! reason; piping via stdin rather than a named file doesn't change this,
-//! since cpp never sees a "including file" path either way.)
+//! Concatenate the project's `.pnk` files and pipe them to
+//! `pancake2viper verify -`, matching its own documented multi-file idiom
+//! (`cat foo.pnk bar.pnk | pancake2viper verify -`; its CLI takes exactly
+//! one input). It pipes that input through its own `cpp -P -C` with no `-I`
+//! flags either way, so a quoted `#include "<project>_types.pnk"` only
+//! resolves via cpp's current-directory fallback — hence `current_dir(gen_dir)`
+//! below, where `fic` wrote that header.
 
 use std::fs;
 use std::io::Write;
@@ -30,15 +16,6 @@ use anyhow::{bail, Context, Result};
 use crate::project::Sources;
 use crate::verify::{print_row, CheckResult, Report, Verifier};
 
-// ── Concatenating a project's Pancake files ───────────────────────────────────
-
-/// Concatenate every `.pnk` file the project has (`sources.foreign["pnk"]`)
-/// into the one program `pancake2viper` expects. `None` when the project has
-/// no `.pnk` files — no toolchain is touched.
-///
-/// Every discovered `.pnk` file is concatenated together regardless of which
-/// `.fi` (if any) imports it — `Sources` catalogs foreign files by
-/// extension, not by import graph (see `project::Sources`).
 pub fn pancake_source(sources: &Sources) -> Result<Option<String>> {
     let Some(pnk_files) = sources.foreign.get("pnk") else {
         return Ok(None);
@@ -59,31 +36,18 @@ pub fn pancake_source(sources: &Sources) -> Result<Option<String>> {
     Ok(Some(text))
 }
 
-// ── Proving the contracts ─────────────────────────────────────────────────────
-
-/// A low-level, code-level verifier: proves a foreign implementation's own
-/// contracts (what the model checker assumes). Today's one producer is
-/// `pancake2viper` (Viper/Silicon) for Pancake.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CodeVerifier<'a> {
-    /// Path to the code verifier binary; falls back to its own env var, then PATH.
     pub path: Option<&'a str>,
-    /// Extra flags appended after the code verifier's own arguments.
     pub args: &'a [String],
 }
 
-/// Every code verifier `fire verify` may drive, one per foreign language.
-/// Only Pancake exists today; a second language adds a field here, not a
-/// redesign.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CodeVerifiers<'a> {
     pub pancake: Option<CodeVerifier<'a>>,
 }
 
 impl<'a> CodeVerifiers<'a> {
-    /// Build from the project's `[[verify.code_verifier]]` list, matching
-    /// each entry to its field by `language`. The "pancake" string lives
-    /// here, next to the field it fills, rather than at the config call site.
     pub fn from_sections(sections: &'a [crate::config::CodeVerifierSection]) -> Self {
         let pancake = sections
             .iter()
@@ -115,10 +79,8 @@ impl Verifier for CodeVerifier<'_> {
     }
 }
 
-/// The project's combined Pancake program's `pancake2viper verify` outcome.
 struct PancakeResult {
     ok: bool,
-    /// The tool's last output lines, kept only on a failure.
     tail: Vec<String>,
 }
 
@@ -137,14 +99,6 @@ impl CheckResult for PancakeResult {
 }
 
 impl CodeVerifier<'_> {
-    /// Run `pancake2viper verify -` on `source` (piped to its stdin) and
-    /// print one row for it. Fails if it does not meet its contracts.
-    ///
-    /// Run from `gen_dir` rather than fire's own working directory:
-    /// `pancake2viper` pipes its input through its own `cpp -P -C` with no
-    /// `-I` flags (checked against its source), so a quoted `#include
-    /// "<project>_types.pnk"` only resolves via cpp's current-directory
-    /// fallback — and that generated header lives in `gen_dir`.
     pub(crate) fn verify_pancake(
         &self,
         source: &str,
@@ -213,11 +167,6 @@ impl CodeVerifier<'_> {
 mod tests {
     use super::*;
 
-    /// `#include`/`#define` survive untouched — expanding them is
-    /// `pancake2viper`'s own `cpp` pass, not `fire`'s, since running `cpp`
-    /// here too would just preprocess already-preprocessed text a second
-    /// time (verified against `pancake2viper`'s real source this session:
-    /// its `get_sexprs` already pipes its input through `cpp -P -C`).
     #[test]
     fn concatenation_leaves_includes_and_defines_unexpanded() {
         let dir = std::env::temp_dir().join(format!("fire-pancake-test-{}", std::process::id()));
@@ -236,10 +185,6 @@ mod tests {
             .expect("pnk files present");
         assert!(text.contains("#include \"types.pnk\""), "{text}");
         assert!(text.contains("return ROUNDS;"), "{text}");
-        // Both files present; concatenation order isn't guaranteed or
-        // meaningful (pancake2viper's own parser builds the whole program's
-        // symbol table before checking bodies, so declaration order across
-        // files doesn't affect correctness).
         assert!(text.contains("f()"), "{text}");
         assert!(text.contains("g()"), "{text}");
 

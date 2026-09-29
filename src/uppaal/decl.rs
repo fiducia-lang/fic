@@ -374,6 +374,13 @@ pub enum Expr {
         /// The field name.
         name: String,
     },
+    /// Pre-rendered UPPAAL text, spliced in as written.
+    ///
+    /// The escape hatch for what the enum cannot hold: a hexadecimal
+    /// literal, or one of the placeholder comments the lowering emits where
+    /// a foreign call has no usable contract (`/* io.f() */ 0`). Everything
+    /// that *can* be structured should be.
+    Verbatim(String),
 }
 
 impl Expr {
@@ -412,7 +419,8 @@ impl fmt::Display for Expr {
             Expr::Ternary { cond, then, els } => write!(f, "({cond}) ? ({then}) : ({els})"),
             Expr::Call { name, args } => write!(f, "{name}({})", join(args, ", ")),
             Expr::Index { base, index } => write!(f, "{base}[{index}]"),
-            Expr::Field { base, name } => write!(f, "{base}.{name}"),
+            Expr::Field { base, name } => write!(f, "({base}).{name}"),
+            Expr::Verbatim(text) => f.write_str(text),
         }
     }
 }
@@ -1302,6 +1310,15 @@ mod tests {
         };
         assert_eq!(e.to_string(), "((r) < (N)) ? (1) : (0)");
         assert_eq!(Expr::unary(UnOp::Not, Expr::ident("p")).to_string(), "!(p)");
+        assert_eq!(
+            Expr::Field {
+                base: Box::new(Expr::ident("pkt")),
+                name: "len".into(),
+            }
+            .to_string(),
+            "(pkt).len"
+        );
+        assert_eq!(Expr::Verbatim("0x1f".into()).to_string(), "0x1f");
         assert_eq!(
             Expr::Call {
                 name: "io_f".into(),

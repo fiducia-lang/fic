@@ -20,10 +20,9 @@ use crate::pan2viper::write_pancake_programs;
 pub use crate::pan2viper::{CodeVerifier, CodeVerifiers};
 pub use crate::verifyta::ModelChecker;
 
-/// A configured external verifier's binary path, with one resolution order
-/// (the configured `path`, then an env var, then PATH). `ModelChecker` and
-/// `CodeVerifier` share this instead of each repeating the same three-step
-/// lookup.
+/// A configured external verifier's binary path, resolved as configured
+/// `path` → env var → PATH. `ModelChecker` and `CodeVerifier` share this
+/// instead of each repeating the same lookup.
 pub(crate) trait Verifier {
     fn path(&self) -> Option<&str>;
     /// Env var checked when `path()` is unset.
@@ -33,10 +32,9 @@ pub(crate) trait Verifier {
     /// Message appended when neither `path()`, `$env_var()`, nor PATH resolve it.
     fn not_found_hint(&self) -> String;
 
-    /// The path to this verifier's specification, when it has one as a
-    /// single external artifact (a model checker's query file). `None` by
-    /// default: a code verifier's spec instead lives per-input (each
-    /// program carries its own contract), so there is no one path to give.
+    /// This verifier's specification, when it's one external file (a model
+    /// checker's query file). `None` by default: a code verifier's spec
+    /// lives per-input instead (each program carries its own contract).
     fn spec(&self) -> Option<&Path> {
         None
     }
@@ -55,12 +53,10 @@ pub(crate) trait Verifier {
     }
 }
 
-/// One row of a verification run's output: pass/fail, plus however much
-/// detail to show on a failure. `verifyta`'s per-query result
-/// (`verifyta::QueryResult`) and `pancake2viper`'s per-PD result
-/// (`viper::PancakeResult`) both implement this, so they share one
-/// row-rendering routine instead of each re-deriving the same padded label
-/// and dimmed detail block.
+/// One row of a verification run's output: pass/fail, plus detail to show on
+/// a failure. `verifyta::QueryResult` and `pan2viper::PancakeResult` both
+/// implement this, sharing one row-rendering routine instead of each
+/// re-deriving the same padded label and dimmed detail block.
 pub(crate) trait CheckResult {
     /// The row's own label, e.g. `"Q1  A[] not deadlock"` or `"Pancake  ping"`.
     fn label(&self) -> String;

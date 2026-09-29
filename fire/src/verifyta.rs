@@ -34,6 +34,9 @@ impl Verifier for ModelChecker<'_> {
     fn not_found_hint(&self) -> String {
         "verifyta not found — set `path` in [verify], $VERIFYTA, or add it to PATH".to_string()
     }
+    fn spec(&self) -> Option<&Path> {
+        Some(self.query)
+    }
 }
 
 impl ModelChecker<'_> {
@@ -47,6 +50,9 @@ impl ModelChecker<'_> {
 
         let verifyta = self.find()?;
         eprintln!("  ✓ Running verifyta: {}", verifyta.display());
+        if let Some(spec) = self.spec() {
+            eprintln!("  ✓ Query file: {}", spec.display());
+        }
 
         // -t 0 requests "some trace" (counterexample / witness path).
         let output = Command::new(&verifyta)

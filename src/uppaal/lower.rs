@@ -14,8 +14,8 @@
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`
 //! - Computation events → template-local functions; an edge firing the
 //!   event carries update label `ev()`
-//! - Calls to Pancake imports → a call to a declared UPPAAL function, one
-//!   per imported export (see `crate::foreign::pnk`): `requires` become
+//! - Calls to contracted imports → a call to a declared UPPAAL function,
+//!   one per contracted export (Pancake's Viper, C's ACSL): `requires` become
 //!   `assert`s inside it, `ensures retval == E` becomes its `return`. `x =
 //!   io.f(a)` becomes `x = io_f(a);`, a guard `[io.p(a)]` becomes
 //!   `(io_p(a)) != (0)`, and a discarded-value call becomes a real call too
@@ -24,8 +24,9 @@
 //!   desynchronising the XTA from the Ccfg it mirrors — an `assert` inside
 //!   the call leaves enabledness untouched and only aborts `verifyta` (with
 //!   a `file:line` pointer, confirmed empirically — no trace) if a
-//!   reachable call actually violates it. Calls to C imports stay opaque (a
-//!   comment, or `0` in a guard — #262).
+//!   reachable call actually violates it. A call into a C import is the
+//!   same once Frama-C has read its ACSL; a foreign call with no contract
+//!   at all stays opaque (a comment, or `0` in a guard — #262).
 //! - Ccfg edge → transition: the guard printed as is, the event as
 //!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
 //!   is an unlabelled self-loop

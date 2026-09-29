@@ -1,0 +1,120 @@
+# Demo: Ping-pong in C, with ACSL contracts
+
+Two protection domains bounce a notification back and forth five times, then
+stop. It is the smallest end-to-end exercise of the whole toolchain: the C
+backend, the separate-driver import model, the UPPAAL model, and — since the
+contracts landed — the C verifier.
+
+The computation lives in C and carries **ACSL** contracts, the specification
+language Frama-C checks. `fic` reads them alongside the signatures and
+declares one UPPAAL function per contracted C function, so the model computes
+what the code computes rather than duplicating it in Fiducia. `fire verify`
+proves those contracts with Frama-C *before* checking the model that assumes
+them.
+
+This is contract *extraction*, not summarisation: `fic` trusts and
+mechanically translates the contract as written and derives nothing by its
+own analysis.
+
+Its twin [`demo/pingpongpan`](../pingpongpan/) is the same system with the
+computation in Pancake and its contracts in Viper — same idea, different
+language and verifier.
+
+## Files
+
+| File | Role |
+|---|---|
+| `pingpong.fis` | System: the two PDs, the channel, and `const ROUNDS` |
+| `ping.fi` | The serving side: counts with `io.tally`, serves while `io.keep_playing` holds |
+| `pong.fi` | The returning side: logs and returns every ball |
+| `rounds.c` | The computation, with its ACSL contracts on the definitions |
+| `pingpong.h` / `pingpong.c` | Console output through Microkit: no contract, opaque in the model |
+| `pingpong.q` | The queries `verifyta` checks |
+
+### Why the C is split in two
+
+`rounds.c` has **no includes at all**, so Frama-C can parse it and prove the
+bodies against the contracts above them. `pingpong.c` talks to Microkit, and
+Frama-C could not preprocess `<microkit.h>` for a bare-metal AArch64 target.
+
+`fire verify` sends exactly the files that carry an annotation, so `rounds.c`
+is proved and `pingpong.c` is left alone. That split is the point, not an
+accident: the code you want checked is kept free of the platform.
+
+### Where the round bound lives
+
+`const ROUNDS` is declared once, in `pingpong.fis`. `keep_playing` takes the
+bound as a parameter rather than naming a C constant:
+
+```c
+/*@ ensures \result == (r < limit ? 1 : 0);
+  @ assigns \nothing;
+  @*/
+int keep_playing(int r, int limit) { return r < limit; }
+```
+
+and `ping.fi` passes it:
+
+```
+[io.keep_playing(rounds, ROUNDS)] ball!0 -> Notified()
+```
+
+So there is no second copy of `5` to drift, and the C needs no generated
+header to be analysable on its own.
+
+## What reaches the model
+
+| ACSL | Declared function | Fiducia use site | Call becomes |
+|---|---|---|---|
+| `ensures \result == r + 1` | `int io_tally(int r) { return (r) + (1); }` | `evt tally: rounds = io.tally(rounds);` | `rounds = io_tally(rounds);` |
+| `ensures \result == (r < limit ? 1 : 0)` | `int io_keep_playing(int r, int limit)` | `[io.keep_playing(rounds, ROUNDS)]` | `(io_keep_playing(rounds, ROUNDS)) != 0` |
+| *(none)* | — | `evt say_ping: log.say_ping();` | `// log.say_ping();` |
+
+A `requires` clause would become an `assert` inside the declared function,
+never a guard: turning a precondition into a guard would change which edges
+are enabled and desynchronise the model from the `Ccfg` it mirrors.
+
+`assigns \nothing;` is what makes `keep_playing` usable in a guard. A
+function with no `assigns` clause is treated as impure, because ACSL's own
+default permits everything.
+
+## Running it
+
+```sh
+fire verify demo/pingpong/   # Frama-C proves the ACSL, then verifyta checks the model
+fire build   demo/pingpong/  # → build/pingpong.img
+fire run     demo/pingpong/  # boots the image under QEMU
+```
+
+`fire verify` prints:
+
+```text
+  ✓ Read 2 foreign contract(s)
+  ✓ Running frama-c: …/frama-c
+
+  ACSL: rounds.c                                           PASS
+  ✓ Running verifyta: …/verifyta
+
+  Q1  A[] (deadlock imply ping.rounds == ROUNDS)           PASS
+  Q2  E<> ping.rounds == ROUNDS                            PASS
+  Q3  A[] ping.rounds <= ROUNDS                            PASS
+  Q4  E<> pong.L3                                          PASS
+```
+
+and `fire run` prints `ping` / `pong` five times before both handlers park.
+
+### Requirements
+
+Frama-C is needed only by the contract path. Without it, `fic` warns, the
+calls stay opaque in the model, and the build and the image are unaffected —
+you lose precision, not the demo. Install it with `opam install frama-c`, and
+point `fire` at it through `[[verify.code_verifier]] path`, `$FRAMAC`, or
+`PATH`.
+
+The demo's `[[verify.code_verifier]]` entry passes `-wp-prover qed`: these
+goals are discharged by WP's built-in simplifier, so no external prover
+(Alt-Ergo) has to be installed.
+
+`ping <-> pong` is a 2-cycle in the channel graph, which WF2 rejects; the
+bounce is bounded by `ROUNDS`, so `fire.toml` sets `allow_wf2_cycles = true`
+and deadlock-freedom is checked on the model instead.

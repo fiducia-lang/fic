@@ -4,13 +4,10 @@ Two protection domains bounce a notification back and forth five times. The
 topology is [`demo/pingpong`](../pingpong/)'s exactly; what changes is where
 the computation lives and what the compiler can find out about it.
 
-In `demo/pingpong` the device code is C. C is opaque to the compiler, so the
-generated UPPAAL model stubs every call out: an event call becomes a comment
-and a call in a guard becomes the constant `0`. That demo works only because
-its arithmetic — the round counter, the `rounds < ROUNDS` guard — is written
-in Fiducia rather than in the driver.
+In `demo/pingpong` the same computation lives in C and carries **ACSL**
+contracts, which `fic` reads through Frama-C.
 
-Here the same arithmetic lives in **Pancake**, the verified systems language
+Here it lives in **Pancake**, the verified systems language
 of the CakeML project, and carries **Viper contracts**. `fic` reads those
 contracts with the signatures and declares one UPPAAL function per Pancake
 export: its `requires` become `assert`s, its `ensures` becomes the `return`,

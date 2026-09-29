@@ -115,9 +115,11 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
-/// Emit a UPPAAL XTA model for `src` (via `fic --emit=xta`), verify any
-/// Pancake programs against their contracts, then run `verifyta` on the model
-/// and pretty-print per-query results.
+/// Emit a UPPAAL XTA model for `src` (via `fic --emit=xta`, skipped when
+/// `xml_out` is already newer than every source file — incremental, like
+/// `fire build`'s own image check), verify any Pancake programs against
+/// their contracts, then run `verifyta` on the model and pretty-print
+/// per-query results.
 ///
 /// `xml_out` is the path written by `fic --emit=xta` (e.g. `build/foo.xml`).
 /// `model_checker.query` is the user-authored query file to check.
@@ -147,8 +149,21 @@ fn run_checks(
     code_verifiers: CodeVerifiers<'_>,
     report: &mut Report,
 ) -> Result<()> {
-    let fic_bin = find_fic();
-    invoke_fic_xta(&fic_bin, src, xml_out)?;
+    // Incremental, like `fire build`'s own image check (`main::build_image`):
+    // skip re-emitting the model when it's already newer than every source
+    // file. `fire.toml` doesn't factor in here — nothing in it changes what
+    // `fic --emit=xta` produces.
+    let up_to_date = std::fs::metadata(xml_out)
+        .and_then(|m| m.modified())
+        .is_ok_and(|xml_mtime| {
+            crate::latest_mtime_under(src).is_ok_and(|latest| xml_mtime >= latest)
+        });
+    if up_to_date {
+        report.note(format!("  ✓ model up to date: {}", xml_out.display()));
+    } else {
+        let fic_bin = find_fic();
+        invoke_fic_xta(&fic_bin, src, xml_out)?;
+    }
 
     // The contracts the model assumes must hold of the Pancake code, proved
     // before the model built on top of them is checked. `fic` wrote

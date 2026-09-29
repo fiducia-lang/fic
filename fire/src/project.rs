@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
 use crate::config::ProjectConfig;
 
@@ -101,7 +101,12 @@ impl Project {
 pub struct Sources {
     pub src: PathBuf,
     /// The project's `.fis` file, if `src` has one — `Sources` itself makes
-    /// no claim that one exists; `Project.fis` is the validated version.
+    /// no claim that one exists (`Project.fis` is the validated version), but
+    /// `discover` does still reject *more than one*, matching `fic`'s own
+    /// `discover_files` (`src/main.rs`): a `.fis` file's name is arbitrary
+    /// (no relation to `[project] name`), found only by scanning for the
+    /// extension, so silently keeping "whichever the walk saw last" would
+    /// hide a real project error instead of reporting it.
     #[allow(dead_code)]
     pub fis: Option<PathBuf>,
     /// Every `.fi` file (one per PD), in file-name order. No current caller
@@ -151,7 +156,16 @@ impl Sources {
                 }
 
                 match path.extension().and_then(|e| e.to_str()) {
-                    Some("fis") => sources.fis = Some(path.clone()),
+                    Some("fis") => {
+                        if let Some(existing) = &sources.fis {
+                            bail!(
+                                "multiple .fis files found: {} and {}",
+                                existing.display(),
+                                path.display()
+                            );
+                        }
+                        sources.fis = Some(path.clone());
+                    }
                     Some("fi") => sources.fi_files.push(path.clone()),
                     Some(ext) if FOREIGN_EXTENSIONS.contains(&ext) => {
                         sources
@@ -218,6 +232,19 @@ mod tests {
 
         let sources = Sources::discover(&dir).unwrap();
         assert_eq!(sources.fis, None);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn errors_on_multiple_fis_files() {
+        let dir =
+            std::env::temp_dir().join(format!("fire-project-test-multifis-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.fis"), "").unwrap();
+        std::fs::write(dir.join("b.fis"), "").unwrap();
+
+        assert!(Sources::discover(&dir).is_err());
 
         std::fs::remove_dir_all(&dir).ok();
     }

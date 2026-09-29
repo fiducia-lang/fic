@@ -22,7 +22,7 @@
 
 use anyhow::{Context, Result};
 
-use crate::pancake::ContractTable;
+use crate::foreign::pnk::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 
@@ -32,7 +32,7 @@ mod xml;
 
 /// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project,
 /// substituting the summaries in `contracts` for calls into Pancake imports
-/// (see `crate::pancake`); an empty table leaves every foreign call opaque.
+/// (see `crate::foreign::pnk`); an empty table leaves every foreign call opaque.
 pub fn emit(
     table: &SymbolTable<'_>,
     env: &ConstEnv,

@@ -6,7 +6,6 @@ use std::path::PathBuf;
 
 use super::{ForeignLang, ForeignModule};
 
-/// Every `.rs` import is incomplete until the real reader lands.
 pub(super) fn read(path: PathBuf) -> ForeignModule {
     ForeignModule {
         path,

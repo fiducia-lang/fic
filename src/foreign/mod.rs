@@ -1,8 +1,8 @@
 //! Foreign declarations: the functions a program can call through an
 //! `import "file" as alias;` (#349), and the readers that produce them from
-//! the imported source — no lowering to fic types happens here, and no
-//! toolchain is embedded beyond what a reader itself needs (libclang for C;
-//! the Pancake reader and this module's own types need nothing).
+//! the imported source. No toolchain is embedded beyond what a reader
+//! itself needs (libclang for C; the Pancake reader and this module's own
+//! types need nothing).
 //!
 //! fic reads the imported source itself and records each exported function
 //! as an AST node — the same role rustc's `ast::ForeignMod` /

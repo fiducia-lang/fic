@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::fic::{find_fic, invoke_fic_xta};
-use crate::pan2viper::write_pancake_programs;
+use crate::pan2viper::pancake_source;
 use crate::project::Sources;
 
 pub use crate::pan2viper::CodeVerifiers;
@@ -122,16 +122,16 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
 /// mechanism) needs no arm here: there is nothing compiled from it for a
 /// verifier to prove, so its absence is correct, not unsupported.
 enum ContractLanguage {
-    Pancake(PathBuf),
+    Pancake(String),
 }
 
 /// Every contract-bearing foreign language actually present in the
 /// project, from its already-discovered `sources`, with what a verifier
 /// needs to check for each.
-fn discover_contract_languages(sources: &Sources, gen_dir: &Path) -> Result<Vec<ContractLanguage>> {
+fn discover_contract_languages(sources: &Sources) -> Result<Vec<ContractLanguage>> {
     let mut found = Vec::new();
-    if let Some(program) = write_pancake_programs(sources, gen_dir)? {
-        found.push(ContractLanguage::Pancake(program));
+    if let Some(source) = pancake_source(sources)? {
+        found.push(ContractLanguage::Pancake(source));
     }
     Ok(found)
 }
@@ -192,12 +192,12 @@ fn run_checks(
     // concatenating every discovered `.pnk` file is fire's own job (see
     // `crate::pan2viper`) — `pancake2viper` does its own `cpp`.
     let gen_dir = sources.src.join("build/gen");
-    for lang in discover_contract_languages(sources, &gen_dir)? {
+    for lang in discover_contract_languages(sources)? {
         match lang {
-            ContractLanguage::Pancake(program) => code_verifiers
+            ContractLanguage::Pancake(source) => code_verifiers
                 .pancake
                 .unwrap_or_default()
-                .verify_pancake(&program, &gen_dir, report)?,
+                .verify_pancake(&source, &gen_dir, report)?,
         }
     }
 

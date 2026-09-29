@@ -120,7 +120,13 @@ fn run_checks(
     }
 
     let gen_dir = sources.src.join("build/gen");
-    if let Some(source) = pancake_source(sources)? {
+    for ext in sources.foreign.keys() {
+        // Anything but "pnk" is opaque in the model (no contracts compiled
+        // from it) — nothing to verify.
+        if ext != "pnk" {
+            continue;
+        }
+        let source = pancake_source(sources)?.expect("pnk key implies a .pnk file");
         let Some(verifier) = code_verifiers.by_ext.get("pnk") else {
             report.note("  ✗ no [[verify.code_verifier]] entry (language = \"pnk\") configured");
             bail!(

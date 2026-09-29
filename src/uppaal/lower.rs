@@ -30,7 +30,7 @@
 //!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
 //!   is an unlabelled self-loop
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 
 use anyhow::Result;
@@ -580,12 +580,11 @@ fn lower_event(
 /// One PD-template-local UPPAAL function for a Pancake export: `requires`
 /// clauses become `assert`s (one each, so a violation's `file:line` names
 /// the specific clause), then the deterministic `ensures` becomes the
-/// `return` — no call-site substitution needed, the term renders with
-/// empty args so a `Param` prints as its own name, exactly the function's
-/// formal parameter. `void` when there is no deterministic summary (called
-/// only for its `assert`s, in statement position).
+/// `return` — a `Term::Param` prints as its own name, exactly the
+/// function's formal parameter, no call-site substitution needed. `void`
+/// when there is no deterministic summary (called only for its `assert`s,
+/// in statement position).
 fn pancake_function(alias: &str, contract: &FnContract) -> String {
-    let no_args = HashMap::new();
     let params = contract
         .params
         .iter()
@@ -594,11 +593,11 @@ fn pancake_function(alias: &str, contract: &FnContract) -> String {
         .join(", ");
     let mut body = String::new();
     for clause in &contract.requires {
-        let _ = writeln!(body, "    assert({});", clause.to_uppaal(&no_args));
+        let _ = writeln!(body, "    assert({});", clause.to_uppaal());
     }
     match &contract.summary {
         Some(e) => {
-            let _ = writeln!(body, "    return {};", e.to_uppaal(&no_args));
+            let _ = writeln!(body, "    return {};", e.to_uppaal());
             format!("int {alias}_{}({params}) {{\n{body}}}", contract.name)
         }
         None => format!("void {alias}_{}({params}) {{\n{body}}}", contract.name),

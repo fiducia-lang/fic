@@ -10,13 +10,10 @@
 //!
 //! A function's summary is the `E` of its unique `ensures retval == E`
 //! clause (or `E == retval`), with `E` over parameters and the `.fis`
-//! constants (which the model declares by name). At a call site
-//! `alias.f(args)` the model substitutes the rendered arguments for the
-//! parameters: `rounds = io.tally(rounds)` becomes `rounds = (rounds) + (1);`
-//! and a guard `[io.keep_playing(rounds)]` whose summary is `(r < 5 ? 1 : 0)`
-//! becomes `(rounds) < (5)`.
-
-use std::collections::HashMap;
+//! constants (which the model declares by name). `uppaal::lower` renders
+//! `requires`/`summary` as one declared function per export — `assert`s
+//! then the `return` — with `Term::to_uppaal`'s parameter names doubling as
+//! the function's own formal parameters; no call-site substitution.
 
 use anyhow::{anyhow, bail, Result};
 use winnow::ascii::{digit1, hex_digit1, multispace0};
@@ -189,38 +186,37 @@ impl Term {
         }
     }
 
-    /// Render as a UPPAAL expression, substituting `args` (parameter name →
-    /// already-rendered argument text) for parameters. Every binary node is
-    /// parenthesised — structure-faithful, like the model's own
-    /// expression printer — so substituted arguments can never re-associate.
-    pub fn to_uppaal(&self, args: &HashMap<&str, String>) -> String {
+    /// Render as a UPPAAL expression — a parameter prints as its own name,
+    /// the declared function's own formal parameter. Every binary node is
+    /// parenthesised — structure-faithful, like the model's own expression
+    /// printer.
+    pub fn to_uppaal(&self) -> String {
         match self {
             Term::Int(n) => n.to_string(),
             Term::Bool(b) => b.to_string(),
-            Term::Param(name) => args
-                .get(name.as_str())
-                .cloned()
-                .unwrap_or_else(|| name.clone()),
+            Term::Param(name) => name.clone(),
             Term::RetVal => "retval".to_string(),
-            Term::Old(t) => t.to_uppaal(args),
+            Term::Old(t) => t.to_uppaal(),
             Term::Unary { op, operand } => {
                 let sym = match op {
                     UnaryOp::Not => "!",
                     UnaryOp::Neg => "-",
                 };
-                format!("{sym}({})", operand.to_uppaal(args))
+                format!("{sym}({})", operand.to_uppaal())
             }
-            Term::Binary { op, lhs, rhs } => format!(
-                "({}) {} ({})",
-                lhs.to_uppaal(args),
-                op.symbol(),
-                rhs.to_uppaal(args)
-            ),
+            Term::Binary { op, lhs, rhs } => {
+                format!(
+                    "({}) {} ({})",
+                    lhs.to_uppaal(),
+                    op.symbol(),
+                    rhs.to_uppaal()
+                )
+            }
             Term::Ternary { cond, then, els } => format!(
                 "({}) ? ({}) : ({})",
-                cond.to_uppaal(args),
-                then.to_uppaal(args),
-                els.to_uppaal(args)
+                cond.to_uppaal(),
+                then.to_uppaal(),
+                els.to_uppaal()
             ),
         }
     }
@@ -621,32 +617,28 @@ mod tests {
         }
     }
 
-    fn no_args() -> HashMap<&'static str, String> {
-        HashMap::new()
-    }
-
     #[test]
     fn precedence_and_rendering() {
         let t = parse_term("1 + 2 * 3").unwrap();
-        assert_eq!(t.to_uppaal(&no_args()), "(1) + ((2) * (3))");
+        assert_eq!(t.to_uppaal(), "(1) + ((2) * (3))");
         let t = parse_term("0 <= r && r < 5").unwrap();
-        assert_eq!(t.to_uppaal(&no_args()), "((0) <= (r)) && ((r) < (5))");
+        assert_eq!(t.to_uppaal(), "((0) <= (r)) && ((r) < (5))");
         let t = parse_term("a - b - c").unwrap();
-        assert_eq!(t.to_uppaal(&no_args()), "((a) - (b)) - (c)");
+        assert_eq!(t.to_uppaal(), "((a) - (b)) - (c)");
         let t = parse_term("!(x == 1) || y >= 2").unwrap();
-        assert_eq!(t.to_uppaal(&no_args()), "(!((x) == (1))) || ((y) >= (2))");
+        assert_eq!(t.to_uppaal(), "(!((x) == (1))) || ((y) >= (2))");
         let t = parse_term("-x + 0x10").unwrap();
-        assert_eq!(t.to_uppaal(&no_args()), "(-(x)) + (16)");
+        assert_eq!(t.to_uppaal(), "(-(x)) + (16)");
         let t = parse_term(" old(r) + 1 ").unwrap();
-        assert_eq!(t.to_uppaal(&no_args()), "(r) + (1)");
+        assert_eq!(t.to_uppaal(), "(r) + (1)");
         let t = parse_term("c ? true : false").unwrap();
-        assert_eq!(t.to_uppaal(&no_args()), "(c) ? (true) : (false)");
+        assert_eq!(t.to_uppaal(), "(c) ? (true) : (false)");
     }
 
     #[test]
     fn multiline_clause_parses() {
         let t = parse_term("0 <= r &&\n     r < 10").unwrap();
-        assert_eq!(t.to_uppaal(&no_args()), "((0) <= (r)) && ((r) < (10))");
+        assert_eq!(t.to_uppaal(), "((0) <= (r)) && ((r) < (10))");
     }
 
     #[test]
@@ -676,10 +668,7 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert_eq!(
-            c.summary.as_ref().unwrap().to_uppaal(&no_args()),
-            "(r) + (1)"
-        );
+        assert_eq!(c.summary.as_ref().unwrap().to_uppaal(), "(r) + (1)");
         assert_eq!(
             c.clause_texts,
             vec!["requires 0 <= r && r < 5", "ensures retval == r + 1"]
@@ -688,7 +677,7 @@ mod tests {
         // Flipped equation and old() are fine.
         let c = FnContract::from_foreign(&func("f", &["r"], &[], &["old(r) * 2 == retval"]), &[])
             .unwrap();
-        assert_eq!(c.summary.unwrap().to_uppaal(&no_args()), "(r) * (2)");
+        assert_eq!(c.summary.unwrap().to_uppaal(), "(r) * (2)");
 
         // A range alone gives no summary.
         let c = FnContract::from_foreign(

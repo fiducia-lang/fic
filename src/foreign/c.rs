@@ -37,13 +37,22 @@
 //!
 //! [`Diagnostic`]: crate::error::Diagnostic
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 use clang::{Clang, Entity, EntityKind, Index, StorageClass, Type, TypeKind, Unsaved};
 
-use super::{ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
+use anyhow::{anyhow, Result};
+
+use super::contract::{ContractTable, PdContracts};
+use super::{Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
+use crate::ast::{Import, Program};
+use crate::symtab::SymbolTable;
+
+pub mod acsl;
+pub mod framac;
 
 /// libclang permits only one live `Clang` instance per **process**, not per
 /// thread (`Clang` is deliberately `!Send`/`!Sync`, so it can't itself be
@@ -149,6 +158,23 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
         Ok(clang) => clang,
         Err(err) => return Err(LOAD_FAILURE.get_or_init(|| err).clone()),
     };
+    // ACSL, when there is any: Clang drops the annotations with the rest of
+    // the comments, so Frama-C reads them instead. A file with no `/*@`
+    // never invokes it, and a failure loses only the contracts — the
+    // signatures, and the build, are unaffected.
+    let acsl_contracts = if framac::has_annotations(src) {
+        framac::contracts(file).unwrap_or_else(|e| {
+            eprintln!(
+                "warning: {}: ACSL present but Frama-C could not read it ({e}); \
+                 calls into this file stay opaque in the model",
+                file.display()
+            );
+            HashMap::new()
+        })
+    } else {
+        HashMap::new()
+    };
+
     let index = Index::new(&clang, false, false);
     let unsaved = [Unsaved::new(file, src)];
     let mut args = vec!["-x".to_string(), "c".to_string()];
@@ -205,13 +231,24 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
             continue; // a parameter type this reader can't classify: skip
         };
 
+        let span = declarator_span(src, &entity);
+        let annotations = match acsl_contracts.get(&name) {
+            Some(text) => vec![Annotation {
+                // Frama-C's text is normalised, not a slice of the file, so
+                // the span points at the function it belongs to.
+                text: text.clone(),
+                span: span.clone(),
+            }],
+            None => Vec::new(),
+        };
+
         fns.push(ForeignFn {
             name,
             params,
             ret,
             variadic: entity.is_variadic(),
-            span: declarator_span(src, &entity),
-            annotations: Vec::new(),
+            span,
+            annotations,
             impurity: None,
         });
     }
@@ -222,6 +259,75 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
         fns,
         complete: true,
     })
+}
+
+/// The `.c`/`.h` imports of a program, in import order: `(alias, path)`.
+pub fn c_imports(program: &Program) -> Vec<(&str, &Path)> {
+    program
+        .imports
+        .iter()
+        .filter_map(|i| match i {
+            Import::CFile { path, alias, .. } | Import::CHeader { path, alias, .. } => {
+                Some((alias.as_str(), path.as_path()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Read every ACSL contract a project's C imports declare.
+///
+/// The counterpart of `foreign::pnk::contracts`. A function with no
+/// annotations yields a contract with no clauses — harmless, and it keeps
+/// the table's shape uniform — so the model declares a function only where
+/// there is something to say.
+///
+/// # Errors
+///
+/// A clause outside fic's subset, or an identifier that is neither a
+/// parameter nor a `.fis` constant.
+pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
+    let consts: Vec<&str> = table
+        .system()
+        .consts
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    let mut out = ContractTable::default();
+    for (pd, scope) in table.programs() {
+        let program = scope.program().ast();
+        let mut pd_contracts = PdContracts::default();
+        let mut any = false;
+        for (alias, _) in c_imports(program) {
+            // A file that could not be read was reported by the driver.
+            let Some(foreign) = scope.foreign_scope(alias) else {
+                continue;
+            };
+            let module = foreign.module();
+            let mut functions = HashMap::new();
+            for f in &module.fns {
+                if f.annotations.is_empty() {
+                    continue;
+                }
+                let contract = acsl::from_foreign(f, &consts).map_err(|e| {
+                    anyhow!(
+                        "{}: ACSL contract error in \"{}\": {e}",
+                        program.filename,
+                        module.path.display()
+                    )
+                })?;
+                functions.insert(f.name.clone(), contract);
+            }
+            if !functions.is_empty() {
+                any = true;
+                pd_contracts.insert_alias(alias.to_owned(), functions);
+            }
+        }
+        if any {
+            out.insert_pd(pd.to_owned(), pd_contracts);
+        }
+    }
+    Ok(out)
 }
 
 /// A libclang [`Type`] reduced to a [`ForeignType`], as spelled. `None`

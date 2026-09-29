@@ -103,7 +103,7 @@ ping
 The front end reports the table before the model is written:
 
 ```
-  ✓ Read 8 Pancake contract(s)
+  ✓ Read 8 foreign contract(s)
 ```
 
 and the model declares `io_tally`/`io_keep_playing`/`io_say_ping`/`io_say_pong`

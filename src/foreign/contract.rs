@@ -348,6 +348,25 @@ impl ContractTable {
     }
 }
 
+/// Every contract a project declares, whatever language wrote it.
+///
+/// One call per reader, merged into one table: the backend asks
+/// `(pd, alias, function)` and does not care whether the answer came from a
+/// `.pnk`'s Viper or a `.c`'s ACSL.
+///
+/// # Errors
+///
+/// Whatever either reader rejects: a clause outside fic's subset, an
+/// identifier that is neither a parameter nor a `.fis` constant, or a
+/// Pancake call site that fails its usage check.
+pub fn build(table: &crate::symtab::SymbolTable<'_>) -> Result<ContractTable> {
+    let mut out = crate::foreign::pnk::contracts(table)?;
+    for (pd, contracts) in crate::foreign::c::contracts(table)?.pds {
+        out.insert_pd(pd, contracts);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

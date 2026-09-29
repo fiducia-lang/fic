@@ -47,13 +47,12 @@ pub struct CodeVerifiers<'a> {
     pub pancake: Option<CodeVerifier<'a>>,
 }
 
-/// A configured external verifier: a binary path with one resolution order
-/// (the configured `path`, then an env var, then PATH) and the extra flags
-/// forwarded straight through to it. `ModelChecker` and `CodeVerifier` share
-/// this instead of each repeating the same three-step lookup.
+/// A configured external verifier's binary path, with one resolution order
+/// (the configured `path`, then an env var, then PATH). `ModelChecker` and
+/// `CodeVerifier` share this instead of each repeating the same three-step
+/// lookup.
 trait Verifier {
     fn path(&self) -> Option<&str>;
-    fn args(&self) -> &[String];
     /// Env var checked when `path()` is unset.
     fn env_var(&self) -> &'static str;
     /// Binary name looked up on PATH as the last resort.
@@ -79,9 +78,6 @@ impl Verifier for ModelChecker<'_> {
     fn path(&self) -> Option<&str> {
         self.path
     }
-    fn args(&self) -> &[String] {
-        self.args
-    }
     fn env_var(&self) -> &'static str {
         "VERIFYTA"
     }
@@ -97,9 +93,6 @@ impl Verifier for CodeVerifier<'_> {
     fn path(&self) -> Option<&str> {
         self.path
     }
-    fn args(&self) -> &[String] {
-        self.args
-    }
     fn env_var(&self) -> &'static str {
         "PANCAKE2VIPER"
     }
@@ -111,6 +104,114 @@ impl Verifier for CodeVerifier<'_> {
          [verify.code_verifier], $PANCAKE2VIPER, or add it to PATH. The UPPAAL model assumes \
          the contracts it proves, so the run cannot be trusted without it"
             .to_string()
+    }
+}
+
+impl ModelChecker<'_> {
+    /// Run `verifyta` on `xml_out` against every query in `q_path`,
+    /// pretty-print per-query results, and fail if any query is not
+    /// satisfied.
+    fn check(&self, xml_out: &Path, q_path: &Path) -> Result<()> {
+        let q_content = std::fs::read_to_string(q_path)
+            .with_context(|| format!("failed to read {}", q_path.display()))?;
+        let query_texts = extract_query_texts(&q_content);
+
+        let verifyta = self.find()?;
+        eprintln!("  ✓ Running verifyta: {}", verifyta.display());
+
+        // -t 0 requests "some trace" (counterexample / witness path).
+        let output = Command::new(&verifyta)
+            .arg("-t")
+            .arg("0")
+            .arg(xml_out)
+            .arg(q_path)
+            .args(self.args)
+            .output()
+            .with_context(|| format!("failed to run {}", verifyta.display()))?;
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+
+        for line in stderr.lines() {
+            let clean = strip_ansi(line);
+            if clean.contains("[error]") {
+                eprintln!("  {clean}");
+            }
+        }
+
+        let results = parse_verifyta_output(&stdout, &query_texts);
+        display_results(&results);
+
+        if results.iter().any(|r| !r.satisfied) {
+            bail!("one or more queries failed");
+        }
+        Ok(())
+    }
+}
+
+impl CodeVerifier<'_> {
+    /// Run `pancake2viper verify` on each Pancake program and print one row
+    /// per PD. Fails if any program does not meet its contracts.
+    ///
+    /// Run from `gen_dir` (each `program` lives directly inside it, so a bare
+    /// file name resolves) rather than fire's own working directory:
+    /// `pancake2viper` pipes its input through its own `cpp -P -C` with no
+    /// `-I` flags (checked against its source), so a quoted `#include
+    /// "<project>_types.pnk"` only resolves via cpp's current-directory
+    /// fallback — and that generated header lives in `gen_dir` too.
+    fn verify_pancake(&self, programs: &[PathBuf], gen_dir: &Path) -> Result<()> {
+        let tool = self.find()?;
+        eprintln!("  ✓ Running pancake2viper: {}", tool.display());
+
+        let mut failures = Vec::new();
+        eprintln!();
+        for program in programs {
+            let pd = pd_of(program);
+            let file_name = program
+                .file_name()
+                .with_context(|| format!("{} has no file name", program.display()))?;
+            let output = Command::new(&tool)
+                .arg("verify")
+                .arg(file_name)
+                .args(self.args)
+                .current_dir(gen_dir)
+                .output()
+                .with_context(|| format!("failed to run {}", tool.display()))?;
+
+            let label = format!("Pancake  {pd}");
+            let padding = 55usize.saturating_sub(label.len());
+            if output.status.success() {
+                eprintln!("  {label}{:padding$}  {GREEN}PASS{RESET}", "");
+            } else {
+                eprintln!("  {label}{:padding$}  {RED}FAIL{RESET}", "");
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                for line in stdout
+                    .lines()
+                    .chain(stderr.lines())
+                    .rev()
+                    .take(12)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                {
+                    if !line.trim().is_empty() {
+                        eprintln!("  {DIM}    {line}{RESET}");
+                    }
+                }
+                failures.push(pd);
+            }
+        }
+
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            bail!(
+                "pancake2viper could not prove the contracts of: {} — the UPPAAL model assumes \
+                 them, so its result would not hold of the code",
+                failures.join(", ")
+            )
+        }
     }
 }
 
@@ -141,44 +242,13 @@ pub fn run_verify(
     let gen_dir = src.join("build/gen");
     let pancake = write_pancake_programs(src, &gen_dir)?;
     if !pancake.is_empty() {
-        let pancake_verifier = code_verifiers.pancake.unwrap_or_default();
-        verify_pancake(&pancake, &gen_dir, &pancake_verifier)?;
+        code_verifiers
+            .pancake
+            .unwrap_or_default()
+            .verify_pancake(&pancake, &gen_dir)?;
     }
 
-    let q_content = std::fs::read_to_string(q_path)
-        .with_context(|| format!("failed to read {}", q_path.display()))?;
-    let query_texts = extract_query_texts(&q_content);
-
-    let verifyta = model_checker.find()?;
-    eprintln!("  ✓ Running verifyta: {}", verifyta.display());
-
-    // -t 0 requests "some trace" (counterexample / witness path).
-    let output = Command::new(&verifyta)
-        .arg("-t")
-        .arg("0")
-        .arg(xml_out)
-        .arg(q_path)
-        .args(model_checker.args)
-        .output()
-        .with_context(|| format!("failed to run {}", verifyta.display()))?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-
-    for line in stderr.lines() {
-        let clean = strip_ansi(line);
-        if clean.contains("[error]") {
-            eprintln!("  {clean}");
-        }
-    }
-
-    let results = parse_verifyta_output(&stdout, &query_texts);
-    display_results(&results);
-
-    if results.iter().any(|r| !r.satisfied) {
-        bail!("one or more queries failed");
-    }
-    Ok(())
+    model_checker.check(xml_out, q_path)
 }
 
 // ── Pancake contract verification ─────────────────────────────────────────────
@@ -191,70 +261,6 @@ fn pd_of(program: &Path) -> String {
         .and_then(|n| n.strip_suffix(crate::pancake::CONCATENATED_SUFFIX))
         .unwrap_or("?")
         .to_string()
-}
-
-/// Run `pancake2viper verify` on each Pancake program and print one row per
-/// PD. Fails if any program does not meet its contracts.
-///
-/// Run from `gen_dir` (each `program` lives directly inside it, so a bare
-/// file name resolves) rather than fire's own working directory:
-/// `pancake2viper` pipes its input through its own `cpp -P -C` with no `-I`
-/// flags (checked against its source), so a quoted `#include
-/// "<project>_types.pnk"` only resolves via cpp's current-directory
-/// fallback — and that generated header lives in `gen_dir` too.
-fn verify_pancake(programs: &[PathBuf], gen_dir: &Path, verifier: &CodeVerifier<'_>) -> Result<()> {
-    let tool = verifier.find()?;
-    eprintln!("  ✓ Running pancake2viper: {}", tool.display());
-
-    let mut failures = Vec::new();
-    eprintln!();
-    for program in programs {
-        let pd = pd_of(program);
-        let file_name = program
-            .file_name()
-            .with_context(|| format!("{} has no file name", program.display()))?;
-        let output = Command::new(&tool)
-            .arg("verify")
-            .arg(file_name)
-            .args(verifier.args())
-            .current_dir(gen_dir)
-            .output()
-            .with_context(|| format!("failed to run {}", tool.display()))?;
-
-        let label = format!("Pancake  {pd}");
-        let padding = 55usize.saturating_sub(label.len());
-        if output.status.success() {
-            eprintln!("  {label}{:padding$}  {GREEN}PASS{RESET}", "");
-        } else {
-            eprintln!("  {label}{:padding$}  {RED}FAIL{RESET}", "");
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            for line in stdout
-                .lines()
-                .chain(stderr.lines())
-                .rev()
-                .take(12)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-            {
-                if !line.trim().is_empty() {
-                    eprintln!("  {DIM}    {line}{RESET}");
-                }
-            }
-            failures.push(pd);
-        }
-    }
-
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        bail!(
-            "pancake2viper could not prove the contracts of: {} — the UPPAAL model assumes them, \
-             so its result would not hold of the code",
-            failures.join(", ")
-        )
-    }
 }
 
 // ── Query text extraction ─────────────────────────────────────────────────────

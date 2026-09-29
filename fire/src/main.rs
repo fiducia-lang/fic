@@ -268,10 +268,10 @@ fn main() -> Result<()> {
             verify::run_verify(
                 &src,
                 &xml_out,
-                &query,
                 verify::ModelChecker {
                     path: model_checker_path,
                     args: model_checker_args,
+                    query: &query,
                 },
                 verify::CodeVerifiers {
                     pancake: pancake_verifier,

@@ -17,7 +17,7 @@ use anyhow::{Context, Result};
 use crate::fic::{find_fic, invoke_fic_xta};
 use crate::pan2viper::write_pancake_programs;
 
-pub use crate::pan2viper::{CodeVerifier, CodeVerifiers};
+pub use crate::pan2viper::CodeVerifiers;
 pub use crate::verifyta::ModelChecker;
 
 /// A configured external verifier's binary path, resolved as configured

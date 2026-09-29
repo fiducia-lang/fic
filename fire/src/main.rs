@@ -280,14 +280,6 @@ fn main() -> Result<()> {
                     ),
                     None => (None, [].as_slice(), [].as_slice()),
                 };
-            let pancake_verifier =
-                code_verifiers
-                    .iter()
-                    .find(|c| c.language == "pancake")
-                    .map(|c| verify::CodeVerifier {
-                        path: c.path.as_deref(),
-                        args: c.args.as_slice(),
-                    });
             verify::run_verify(
                 &src,
                 &xml_out,
@@ -296,9 +288,7 @@ fn main() -> Result<()> {
                     args: model_checker_args,
                     query: &query,
                 },
-                verify::CodeVerifiers {
-                    pancake: pancake_verifier,
-                },
+                verify::CodeVerifiers::from_sections(code_verifiers),
                 output.as_deref(),
             )?;
         }

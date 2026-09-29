@@ -148,6 +148,22 @@ pub struct CodeVerifiers<'a> {
     pub pancake: Option<CodeVerifier<'a>>,
 }
 
+impl<'a> CodeVerifiers<'a> {
+    /// Build from the project's `[[verify.code_verifier]]` list, matching
+    /// each entry to its field by `language`. The "pancake" string lives
+    /// here, next to the field it fills, rather than at the config call site.
+    pub fn from_sections(sections: &'a [crate::config::CodeVerifierSection]) -> Self {
+        let pancake = sections
+            .iter()
+            .find(|c| c.language == "pancake")
+            .map(|c| CodeVerifier {
+                path: c.path.as_deref(),
+                args: c.args.as_slice(),
+            });
+        CodeVerifiers { pancake }
+    }
+}
+
 impl Verifier for CodeVerifier<'_> {
     fn path(&self) -> Option<&str> {
         self.path

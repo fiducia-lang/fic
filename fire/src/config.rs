@@ -76,7 +76,7 @@ pub struct TargetSection {
 /// path = "/opt/uppaal/verifyta"  # optional
 /// args = []                      # optional extra flags
 ///
-/// [verify.code]                  # optional — only if the project has .pnk imports
+/// [verify.code_verifier]         # optional — only if the project has .pnk imports
 /// path = "/opt/bin/pancake2viper"
 /// args = []
 /// ```
@@ -92,13 +92,13 @@ pub struct VerifySection {
     /// Extra flags passed to the verifier after the model and query arguments.
     #[serde(default)]
     pub args: Vec<String>,
-    /// `[verify.code]` — the code-level (Viper) verifier that proves the
-    /// contracts the model assumes. Only meaningful when the project has
+    /// `[verify.code_verifier]` — the code-level (Viper) verifier that proves
+    /// the contracts the model assumes. Only meaningful when the project has
     /// `.pnk` imports; absent entirely for a project that doesn't.
-    pub code: Option<CodeVerifierSection>,
+    pub code_verifier: Option<CodeVerifierSection>,
 }
 
-/// `[verify.code]` — the verifier that proves a foreign implementation's
+/// `[verify.code_verifier]` — the verifier that proves a foreign implementation's
 /// contracts, mirroring `[verify]`'s own `path`/`args` shape. Today's one
 /// producer is `pancake2viper` (Viper/Silicon) for Pancake; the shape is
 /// tool-agnostic on purpose, since Rust (Prusti) and C (VST) are later

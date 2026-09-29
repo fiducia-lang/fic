@@ -33,7 +33,6 @@ Environment variables (build, run):
 Environment variables (verify):
   FIRE_FIC        Override the path to the `fic` binary
   VERIFYTA        Path to the verifyta binary (falls back to PATH)
-  GCC             Cross C preprocessor for .pnk imports (falls back to host cc)
   PANCAKE2VIPER   Path to the pancake2viper binary (falls back to PATH;
                   required for projects with .pnk imports)")]
 struct Cli {
@@ -249,14 +248,18 @@ fn main() -> Result<()> {
             };
 
             eprintln!("fire: verifying {}", cfg.project.name);
-            let (verifyta_path, extra_args, code) = match cfg.verify.as_ref() {
+            let (verifyta_path, extra_args, code_verifier) = match cfg.verify.as_ref() {
                 Some(v) if v.mode != "verifyta" => {
                     bail!("unknown verify.mode \"{}\" (expected: verifyta)", v.mode)
                 }
-                Some(v) => (v.path.as_deref(), v.args.as_slice(), v.code.as_ref()),
+                Some(v) => (
+                    v.path.as_deref(),
+                    v.args.as_slice(),
+                    v.code_verifier.as_ref(),
+                ),
                 None => (None, [].as_slice(), None),
             };
-            let (pancake2viper_path, pancake2viper_args) = match code {
+            let (pancake2viper_path, pancake2viper_args) = match code_verifier {
                 Some(c) => (c.path.as_deref(), c.args.as_slice()),
                 None => (None, [].as_slice()),
             };

@@ -1,12 +1,21 @@
-//! Preprocess a project's Pancake imports for `pancake2viper`.
+//! Concatenate a project's Pancake imports for `pancake2viper`.
 //!
 //! `fic` reads a `.pnk` file's exported signatures and contracts straight
 //! off the source — no preprocessing, no toolchain (see `fic::foreign::pnk`).
-//! `pancake2viper` is pickier: it wants the file `cake` will actually
-//! compile, `#include`/`#define` expanded, in one PD's declaration order.
-//! `fire verify` is the one place that needs that expanded form, so it does
-//! the preprocessing itself — this is the established Pancake practice
-//! (sDDF builds run `cat … | cpp -P`).
+//! `pancake2viper` is pickier: it wants one PD's imports in declaration
+//! order, as a single program. Checked directly against its source
+//! (`pancake2viper/src/pancake/parser.rs`'s `get_sexprs`): it already pipes
+//! whatever it's given through `cpp -P -C` itself before parsing, and its
+//! own README documents the multi-file idiom as `cat foo.pnk bar.pnk |
+//! pancake2viper verify -` — concatenation is the caller's job, expansion
+//! is pancake2viper's. `fire` used to run its own `cpp` pass first; that
+//! was a redundant second preprocessing of already-preprocessed text, not
+//! a need pancake2viper actually has, so `fire` now only concatenates and
+//! leaves `#include`/`#define` untouched for pancake2viper's own `cpp` to
+//! expand. (Its internal `cpp` call passes no `-I` flags, so a quoted
+//! `#include "<project>_types.pnk"` only resolves via the current-directory
+//! fallback — `fire/src/verify.rs` runs `pancake2viper` from the
+//! generated-sources directory for exactly this reason.)
 //!
 //! Discovering which `.fi` files import which `.pnk` files is a light text
 //! scan, not a `fic` parse: `fire` never links against the compiler, only
@@ -15,23 +24,23 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result};
 
-/// Suffix of the preprocessed per-PD Pancake program `fire` writes to the
+/// Suffix of the concatenated per-PD Pancake program `fire` writes to the
 /// generated-sources directory: `<pd>_pancake.pnk`. This is what
-/// `pancake2viper` is run on.
-pub const PREPROCESSED_SUFFIX: &str = "_pancake.pnk";
+/// `pancake2viper` is run on — `#include`/`#define` still unexpanded, that's
+/// its own `cpp` pass to do.
+pub const CONCATENATED_SUFFIX: &str = "_pancake.pnk";
 
-/// Preprocess every PD's `.pnk` imports and write `<pd>_pancake.pnk` into
-/// `gen_dir` (created if missing). Returns the written paths, in PD name
-/// order. A project with no `.pnk` imports writes nothing and returns an
-/// empty list — no toolchain is touched.
+/// Concatenate every PD's `.pnk` imports, in declaration order, and write
+/// `<pd>_pancake.pnk` into `gen_dir` (created if missing). Returns the
+/// written paths, in PD name order. A project with no `.pnk` imports writes
+/// nothing and returns an empty list — no toolchain is touched.
 ///
 /// # Errors
 ///
-/// A `.pnk` import that does not exist, or the C preprocessor failing.
+/// A `.pnk` import that does not exist.
 pub fn write_pancake_programs(src_dir: &Path, gen_dir: &Path) -> Result<Vec<PathBuf>> {
     let by_pd = discover_pnk_imports(src_dir)?;
     if by_pd.is_empty() {
@@ -52,13 +61,10 @@ pub fn write_pancake_programs(src_dir: &Path, gen_dir: &Path) -> Result<Vec<Path
                 text.push('\n');
             }
         }
-        let concat = gen_dir.join(format!("{pd}.cat.pnk"));
+        let concat = gen_dir.join(format!("{pd}{CONCATENATED_SUFFIX}"));
         fs::write(&concat, &text)
             .with_context(|| format!("failed to write {}", concat.display()))?;
-
-        let preprocessed = gen_dir.join(format!("{pd}{PREPROCESSED_SUFFIX}"));
-        preprocess(&concat, &[src_dir, gen_dir], &preprocessed)?;
-        out.push(preprocessed);
+        out.push(concat);
     }
     out.sort();
     Ok(out)
@@ -114,41 +120,6 @@ fn pnk_import_paths(fi_source: &str) -> Vec<String> {
     out
 }
 
-/// Run the C preprocessor over `input`, writing the result to `output`.
-/// Uses `$GCC` when set (the same cross-compiler build/run already needs),
-/// otherwise the host `cc`. `-nostdinc` keeps system headers out;
-/// `include_dirs` resolve `#include "…"` (the project directory, so a
-/// `.pnk` can sit beside a header it also names, and the generated-sources
-/// directory, for `<project>_types.pnk`).
-fn preprocess(input: &Path, include_dirs: &[&Path], output: &Path) -> Result<()> {
-    let (cpp, label) = match std::env::var("GCC") {
-        Ok(gcc) => (PathBuf::from(gcc), "$GCC".to_string()),
-        Err(_) => (PathBuf::from("cc"), "cc".to_string()),
-    };
-    let mut cmd = Command::new(&cpp);
-    cmd.args(["-E", "-P", "-x", "c", "-nostdinc"]);
-    for dir in include_dirs {
-        cmd.arg(format!("-I{}", dir.display()));
-    }
-    cmd.arg(input);
-    let result = cmd.output().with_context(|| {
-        format!(
-            "failed to run the C preprocessor ({label} = {})",
-            cpp.display()
-        )
-    })?;
-    if !result.status.success() {
-        anyhow::bail!(
-            "the C preprocessor failed on {}: {}",
-            input.display(),
-            String::from_utf8_lossy(&result.stderr)
-        );
-    }
-    fs::write(output, &result.stdout)
-        .with_context(|| format!("failed to write {}", output.display()))?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,20 +133,39 @@ mod tests {
         assert_eq!(pnk_import_paths(src), vec!["pingpong.pnk".to_string()]);
     }
 
+    /// `#include`/`#define` survive untouched — expanding them is
+    /// `pancake2viper`'s own `cpp` pass, not `fire`'s, since running `cpp`
+    /// here too would just preprocess already-preprocessed text a second
+    /// time (verified against `pancake2viper`'s real source this session:
+    /// its `get_sexprs` already pipes its input through `cpp -P -C`).
     #[test]
-    fn preprocessing_expands_includes_and_defines() {
+    fn concatenation_leaves_includes_and_defines_unexpanded() {
         let dir = std::env::temp_dir().join(format!("fire-pancake-test-{}", std::process::id()));
+        let gen_dir = dir.join("gen");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("types.pnk"), "#define ROUNDS 5\n").unwrap();
+        std::fs::write(
+            dir.join("ping.fi"),
+            "import \"a.pnk\" as io;\nimport \"b.pnk\" as io2;\n",
+        )
+        .unwrap();
         std::fs::write(
             dir.join("a.pnk"),
             "#include \"types.pnk\"\nexport fun 1 f() { return ROUNDS; }\n",
         )
         .unwrap();
-        let out = dir.join("out.pnk");
-        preprocess(&dir.join("a.pnk"), &[&dir], &out).unwrap();
-        let text = std::fs::read_to_string(&out).unwrap();
-        assert!(text.contains("return 5;"), "{text}");
+        std::fs::write(dir.join("b.pnk"), "export fun 1 g() { return 0; }\n").unwrap();
+
+        let written = write_pancake_programs(&dir, &gen_dir).unwrap();
+        assert_eq!(written, vec![gen_dir.join("ping_pancake.pnk")]);
+        let text = std::fs::read_to_string(&written[0]).unwrap();
+        assert!(text.contains("#include \"types.pnk\""), "{text}");
+        assert!(text.contains("return ROUNDS;"), "{text}");
+        // Both imports present, `a.pnk` before `b.pnk` (declaration order).
+        assert!(
+            text.find("f()").unwrap() < text.find("g()").unwrap(),
+            "{text}"
+        );
+
         std::fs::remove_dir_all(&dir).ok();
     }
 }

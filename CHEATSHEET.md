@@ -99,15 +99,16 @@ mode = "verifyta"               # verifyta (future: spin, prism, …)
 # path = "/path/to/verifyta"    # optional — falls back to $VERIFYTA / PATH
 # args = []                     # optional extra flags
 
-[verify.code]                   # only meaningful for projects with .pnk imports
+[verify.code_verifier]           # only meaningful for projects with .pnk imports
 # path = "/path/to/pancake2viper" # optional — falls back to $PANCAKE2VIPER / PATH
 # args = []                       # optional extra flags
 ```
 
-For a project that imports Pancake (`.pnk`), `fire verify` preprocesses each
-PD's Pancake program (the C preprocessor, `$GCC` or host `cc`) and runs
-`pancake2viper` on it *before* `verifyta`: the model declares one function
-per Pancake export (`requires` as `assert`s, `ensures` as the `return`), so
+For a project that imports Pancake (`.pnk`), `fire verify` concatenates each
+PD's `.pnk` imports in declaration order and runs `pancake2viper` on the
+result *before* `verifyta` (`pancake2viper` runs its own `cpp` internally, so
+`fire` doesn't preprocess): the model declares one function per Pancake
+export (`requires` as `assert`s, `ensures` as the `return`), so
 its verdict holds only if those contracts were proved. A missing
 `pancake2viper` is an error, not a skip. See
 [`demo/pingpongpan/`](demo/pingpongpan/).
@@ -115,7 +116,7 @@ its verdict holds only if those contracts were proved. A missing
 ### Environment variables
 
 All toolchain paths in `fire.toml` (`[run.target] sdk/gcc/ld`,
-`[verify] path`, `[verify.code] path`) are optional. As an alternative,
+`[verify] path`, `[verify.code_verifier] path`) are optional. As an alternative,
 leave them unset and configure the toolchain once via these environment
 variables:
 
@@ -123,9 +124,9 @@ variables:
 |-----------------|--------------------------|-------------|
 | `FIRE_FIC`      | all                      | Override the path to the `fic` binary |
 | `MICROKIT_SDK`  | `build` / `run`          | Fallback when `[run.target] sdk` is not set |
-| `GCC` / `LD`    | `build` / `run` / `verify` | Cross compiler/linker for image builds; `GCC` alone (falling back to host `cc`) also preprocesses `.pnk` imports for `verify`. Fallback when `[run.target] gcc`/`ld` are not set |
+| `GCC` / `LD`    | `build` / `run`          | Cross compiler/linker for image builds. Fallback when `[run.target] gcc`/`ld` are not set |
 | `VERIFYTA`      | `verify`                | Fallback when `[verify] path` is not set |
-| `PANCAKE2VIPER` | `verify`                | Fallback when `[verify.code] path` is not set — needed only by projects that `import "*.pnk"` |
+| `PANCAKE2VIPER` | `verify`                | Fallback when `[verify.code_verifier] path` is not set — needed only by projects that `import "*.pnk"` |
 
 ## Language Reference
 

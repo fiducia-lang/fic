@@ -230,7 +230,7 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("b.pnk"), "export fun 1 g() { return 0; }\n").unwrap();
 
-        let sources = Sources::discover(&dir.join("fire.toml"), &dir).unwrap();
+        let (sources, _fis) = Sources::discover(&dir).unwrap();
         let text = pancake_source(&sources)
             .unwrap()
             .expect("pnk files present");

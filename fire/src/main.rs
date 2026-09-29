@@ -119,7 +119,7 @@ fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
         // fire.toml factors in here (unlike verify's own check) since
         // board/profile/toolchain settings change what gets built.
         let mut latest = project.sources.latest_mtime();
-        if let Ok(toml_mtime) = fs::metadata(&project.sources.toml).and_then(|m| m.modified()) {
+        if let Ok(toml_mtime) = fs::metadata(&project.toml).and_then(|m| m.modified()) {
             latest = latest.max(toml_mtime);
         }
         if img_mtime >= latest {

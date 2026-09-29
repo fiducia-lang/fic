@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 
 use crate::config::ProjectConfig;
 
@@ -23,15 +23,26 @@ const FOREIGN_EXTENSIONS: &[&str] = &["pnk", "c", "h", "rs"];
 /// resolve `project.src`, ensure `build/` exists) plus `Sources::discover`,
 /// so `build`/`run`/`verify` each start from the same one setup step instead
 /// of separately chaining several.
+///
+/// `toml` and `fis` live here rather than on `Sources`: `toml` isn't even
+/// part of `src` in general (only `project_dir`, which `src` is resolved
+/// against — they coincide in every project today, but aren't the same
+/// thing), and every project has exactly one `.fis` file, a project-identity
+/// fact `Project::load` validates, not just one more entry in `Sources`'
+/// neutral catalog of whatever it finds.
 pub struct Project {
     /// The resolved directory `fire.toml` lives in — kept for completeness
     /// (distinct from `sources.src` in general, though they coincide in
-    /// every project today); no current caller needs it since `sources.toml`
-    /// covers the one thing that used to require it (the mtime check).
+    /// every project today).
     #[allow(dead_code)]
     pub dir: PathBuf,
     pub config: ProjectConfig,
     pub build_dir: PathBuf,
+    /// `fire.toml` itself.
+    pub toml: PathBuf,
+    /// The project's `.fis` file.
+    #[allow(dead_code)]
+    pub fis: PathBuf,
     pub sources: Sources,
 }
 
@@ -66,30 +77,29 @@ impl Project {
                 .with_context(|| format!("could not create build dir: {}", build_dir.display()))?;
         }
 
-        let sources = Sources::discover(&toml_path, &src)?;
+        let (sources, fis) = Sources::discover(&src)?;
+        let fis = fis.with_context(|| format!("no .fis file found in {}", src.display()))?;
 
         Ok(Project {
             dir: project_dir,
             config,
             build_dir,
+            toml: toml_path,
+            fis,
             sources,
         })
     }
 }
 
-/// A project's source files, discovered once.
+/// A project's source files, discovered once. A neutral catalog of whatever
+/// `src` contains — unlike `Project`, it makes no claim about what a
+/// well-formed project must have.
 pub struct Sources {
     pub src: PathBuf,
-    /// `fire.toml` itself.
-    pub toml: PathBuf,
-    /// The project's `.fis` file. Every project has exactly one; `discover`
-    /// errors if `src` has none, so this is always `Some` by the time it's
-    /// read.
-    #[allow(dead_code)]
-    pub fis: Option<PathBuf>,
     /// Every `.fi` file (one per PD), in file-name order. No current caller
     /// reads this — kept for completeness, since it's part of the same
-    /// directory listing that finds `fis` and costs nothing extra to record.
+    /// directory listing that finds the `.fis` file and costs nothing extra
+    /// to record.
     #[allow(dead_code)]
     pub fi_files: Vec<PathBuf>,
     /// Every foreign source file under `src` (recursively), keyed by
@@ -104,25 +114,20 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// Scan `src` (and every subdirectory except `build/`), classifying each
-    /// file as it's visited: `.fis`, `.fi`, a foreign extension
-    /// (`pnk`/`c`/`h`/`rs`), or just counted for `latest_mtime`. An explicit
-    /// stack instead of recursion, so this is the one function, not a public
-    /// entry point plus a separate recursive helper.
-    ///
-    /// `toml` is `fire.toml`'s own path — already resolved and read by
-    /// `Project::load` before this runs, so it's passed straight through
-    /// rather than re-derived from `src`'s parent (which isn't always the
-    /// same directory as `src` in general, only in every project today).
-    pub fn discover(toml: &Path, src: &Path) -> Result<Self> {
+    /// Scan `src` (and every subdirectory except `build/`) in one pass,
+    /// classifying each file as it's visited: `.fis` (returned separately —
+    /// `Sources` doesn't claim there is or isn't one), `.fi`, a foreign
+    /// extension (`pnk`/`c`/`h`/`rs`), or just counted for `latest_mtime`. An
+    /// explicit stack instead of recursion, so this is the one function, not
+    /// a public entry point plus a separate recursive helper.
+    pub fn discover(src: &Path) -> Result<(Self, Option<PathBuf>)> {
         let mut sources = Sources {
             src: src.to_path_buf(),
-            toml: toml.to_path_buf(),
-            fis: None,
             fi_files: Vec::new(),
             foreign: HashMap::new(),
             all_files: Vec::new(),
         };
+        let mut fis = None;
 
         let mut dirs = vec![src.to_path_buf()];
         while let Some(dir) = dirs.pop() {
@@ -140,7 +145,7 @@ impl Sources {
                 }
 
                 match path.extension().and_then(|e| e.to_str()) {
-                    Some("fis") => sources.fis = Some(path.clone()),
+                    Some("fis") => fis = Some(path.clone()),
                     Some("fi") => sources.fi_files.push(path.clone()),
                     Some(ext) if FOREIGN_EXTENSIONS.contains(&ext) => {
                         sources
@@ -155,11 +160,7 @@ impl Sources {
             }
         }
 
-        if sources.fis.is_none() {
-            bail!("no .fis file found in {}", src.display());
-        }
-
-        Ok(sources)
+        Ok((sources, fis))
     }
 
     /// Latest modification time among every discovered file.
@@ -187,8 +188,8 @@ mod tests {
         std::fs::write(dir.join("util.c"), "").unwrap();
         std::fs::write(dir.join("README.md"), "").unwrap();
 
-        let sources = Sources::discover(&dir.join("fire.toml"), &dir).unwrap();
-        assert_eq!(sources.fis, Some(dir.join("proj.fis")));
+        let (sources, fis) = Sources::discover(&dir).unwrap();
+        assert_eq!(fis, Some(dir.join("proj.fis")));
         let mut fi_files = sources.fi_files.clone();
         fi_files.sort();
         assert_eq!(fi_files, vec![dir.join("ping.fi"), dir.join("pong.fi")]);
@@ -203,13 +204,14 @@ mod tests {
     }
 
     #[test]
-    fn errors_without_a_fis_file() {
+    fn no_fis_file_is_none_not_an_error() {
         let dir =
             std::env::temp_dir().join(format!("fire-project-test-nofis-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("ping.fi"), "").unwrap();
 
-        assert!(Sources::discover(&dir.join("fire.toml"), &dir).is_err());
+        let (_, fis) = Sources::discover(&dir).unwrap();
+        assert_eq!(fis, None);
 
         std::fs::remove_dir_all(&dir).ok();
     }

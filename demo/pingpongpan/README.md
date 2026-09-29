@@ -12,9 +12,10 @@ in Fiducia rather than in the driver.
 
 Here the same arithmetic lives in **Pancake**, the verified systems language
 of the CakeML project, and carries **Viper contracts**. `fic` reads those
-contracts with the signatures and derives a *summary* of each call from
-them, and the UPPAAL model uses those summaries in place of the calls. This
-demo is the Pancake instance of function summarisation. Proving the
+contracts with the signatures and declares one UPPAAL function per Pancake
+export: its `requires` become `assert`s, its `ensures` becomes the `return`,
+and every call site — value, guard, or a discarded-value statement — calls
+it. This demo is the Pancake instance of function summarisation. Proving the
 contracts with `pancake2viper` under `fire verify`, and building the Pancake
 object into the image, are the next steps.
 
@@ -34,15 +35,15 @@ object into the image, are the next steps.
 `export fun` header (word shapes only: the boundary an export may cross),
 the leading run of `/@ … @/` annotations in its body (the position
 `pancake2viper` reads `requires`/`ensures` from), the functions it calls,
-and whether it has a side effect. A function's *summary* is the `E` of its
-unique `ensures retval == E`, with the call site's arguments substituted for
-the parameters.
+and whether it has a side effect. Each export becomes one declared UPPAAL
+function: every `requires` clause an `assert`, and the `E` of its unique
+`ensures retval == E` the `return`.
 
-| Pancake contract | Fiducia use site | Summary |
-|---|---|---|
-| `ensures retval == r + 1` | `evt tally: rounds = io.tally(rounds);` | `(rounds) + (1)` |
-| `ensures retval == (r < ROUNDS ? 1 : 0)` | `[io.keep_playing(rounds)]` | `(rounds) < (ROUNDS)` |
-| *(none — an FFI call)* | `evt say_ping: io.say_ping();` | *(no model state)* |
+| Pancake contract | Declared function | Fiducia use site | Call becomes |
+|---|---|---|---|
+| `requires 0 <= r && r < ROUNDS`<br>`ensures retval == r + 1` | `int io_tally(int r) { assert(...); return (r) + (1); }` | `evt tally: rounds = io.tally(rounds);` | `rounds = io_tally(rounds);` |
+| `requires 0 <= r`<br>`ensures retval == (r < ROUNDS ? 1 : 0)` | `int io_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(io_keep_playing(rounds)) != 0` |
+| *(none — an FFI call)* | `void io_say_ping() {}` | `evt say_ping: io.say_ping();` | `io_say_ping();` (behind a comment) |
 
 `ROUNDS` stays symbolic: a contract may name a `.fis` constant besides the
 function's parameters, and the model declares the constant under the same
@@ -77,12 +78,11 @@ The front end reports the table before the model is written:
   ✓ Summarised 8 Pancake function(s)
 ```
 
-and the model uses it: `evt tally` becomes `rounds = (rounds) + (1);`, the
-guard becomes `(rounds) < (ROUNDS)`, and the console calls are recorded as
-Pancake calls with no model state. The result is `demo/pingpong`'s model
-line for line except for those comments
-(`tests/uppaal/pingpongpan/expected.xml`), and its four queries hold under
-`verifyta`.
+and the model declares `io_tally`/`io_keep_playing`/`io_say_ping`/`io_say_pong`
+in each template, calling them from `evt tally`, the serve guard, and the
+console events respectively (`tests/uppaal/pingpongpan/expected.xml`), and
+its four queries hold under `verifyta` — which also means none of them ever
+call `tally`/`keep_playing` outside the precondition its `assert` checks.
 
 ## Design notes
 
@@ -92,6 +92,19 @@ entire effect on the model is therefore its return value, so the summary is
 exactly the `ensures` on `retval` — no frame reasoning, no write set. That
 is what makes summarisation tractable for Pancake specifically, where it is
 hard for C.
+
+**Why `requires` is an `assert`, not a guard.** A guard changes which edges
+are enabled — a `requires` guard would desynchronise the model from the
+`Ccfg` it mirrors (the same edge unconditional there, sometimes-disabled
+here). An `assert` inside the declared function leaves enabledness alone: it
+only runs when a reachable call actually reaches it, and only aborts
+`verifyta` if it's false there (confirmed empirically against `verifyta
+5.0.0` — an `assert` behind an unreachable guard is never evaluated). If you
+ever see `-- Aborted.` with `[error] Assertion failure.` and a `file:line`
+pointer, that's a Pancake precondition genuinely violated by the model, not
+an ordinary property counterexample — and it aborts the whole verification
+run, not just the query that found it; there is no execution trace, only the
+pointer to the violated clause.
 
 **Why the C keeps the event loop.** Two shapes exist for Pancake under
 Microkit. In micro-pan, Pancake owns `init`/`notified` on a Pancake
@@ -108,8 +121,9 @@ the second shape.
 - Only deterministic contracts are summarised. A range (`ensures 0 <= retval
   && retval <= 1`) is rejected where the value is used; it should become a
   UPPAAL `select` over the range.
-- `requires` clauses are not discharged at call sites.
 - Pancake globals and heap state are outside the contract subset, so a
-  stateful device driver is not yet summarisable this way.
+  stateful device driver is not yet summarisable this way — a later slice
+  (ghost fields mirroring shared memory as model globals) can generalise the
+  same `assert`/`return` scheme beyond `retval`.
 - A shape spelled through a `#define` (`fun f(word x)`) is not read: the
   scanner never guesses, so such a function is not exported to fic.

@@ -222,6 +222,7 @@ mod tests {
     fn concatenation_leaves_includes_and_defines_unexpanded() {
         let dir = std::env::temp_dir().join(format!("fire-pancake-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("proj.fis"), "").unwrap();
         std::fs::write(
             dir.join("a.pnk"),
             "#include \"types.pnk\"\nexport fun 1 f() { return ROUNDS; }\n",
@@ -229,7 +230,7 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("b.pnk"), "export fun 1 g() { return 0; }\n").unwrap();
 
-        let sources = Sources::discover(&dir, &dir).unwrap();
+        let sources = Sources::discover(&dir.join("fire.toml"), &dir).unwrap();
         let text = pancake_source(&sources)
             .unwrap()
             .expect("pnk files present");

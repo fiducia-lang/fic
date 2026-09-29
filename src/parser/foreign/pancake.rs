@@ -7,12 +7,18 @@
 //! involved — `cake` compiles the file and `pancake2viper` proves it; fic
 //! only needs to know what is exported and what it promises.
 //!
-//! `export [inline] fun [<shape>] <name>(<shape> <p>, …) { … }`. A function
-//! is exported to fic when every shape is the literal `1`, a machine word —
-//! the only shape an export may cross the boundary with. A function with a
-//! tuple shape, or a shape spelled through a `#define`, is skipped: the
-//! reader never guesses. `main` is never exported. An omitted return shape
-//! is a word.
+//! `[inline] [export] fun [<shape>] <name>(<shape> <p>, …) { … }` (modifier
+//! order and shape grammar match Pancake's own PEG,
+//! `panPEGScript.sml`/`panPtreeConversionScript.sml` in `CakeML/cakeml`'s
+//! `pancake/parser/`; this reader does not enforce the order, only `fun`'s
+//! position). A function is exported to fic when every shape is the literal
+//! `1`, a machine word — the only shape an export may cross the boundary
+//! with. A function with a tuple shape (`{…}`), or a named shape (a
+//! reference to a `struct` declaration — Pancake's `Named` shape,
+//! `panLangScript.sml`), is skipped: the reader never resolves a `struct`
+//! declaration, so it never guesses what such a shape's width is. `main` is
+//! never exported (`cake` itself rejects an exported `main`,
+//! `panStaticScript.sml`). An omitted return shape is a word.
 //!
 //! Per function: the *leading* run of `/@ … @/` blocks in the body (the
 //! position `pancake2viper` reads `requires`/`ensures` from), the functions
@@ -253,8 +259,9 @@ impl<'s> Cursor<'s> {
     }
 
     /// A shape at the cursor: digits, a balanced `{…}`/`<…>`, or an
-    /// identifier (a `#define`d shape this reader cannot resolve). Returns
-    /// whether it is the word `1`; `None` when there is no shape here.
+    /// identifier — a named `struct` reference (Pancake's `Named` shape)
+    /// this reader does not resolve. Returns whether it is the word `1`;
+    /// `None` when there is no shape here.
     fn shape(&mut self) -> Option<bool> {
         match self.peek()? {
             b if b.is_ascii_digit() => {

@@ -3,11 +3,12 @@
 //!
 //! The two halves are one argument. `fic` declares a UPPAAL function per
 //! Pancake export (`requires` as `assert`s, `ensures` as the `return`), so
-//! the model is only as sound as those contracts: `pancake2viper`
-//! (Viper/Silicon) proves each Pancake program against its own contracts,
-//! and `verifyta` checks the system properties of the model that assumes
-//! them. Either half failing fails the run — code first, since a model is
-//! only worth checking once what it assumes is proved.
+//! the model is only as sound as those contracts: the code verifier
+//! (`pancake2viper`, Viper/Silicon) proves each Pancake program against its
+//! own contracts, and the model checker (`verifyta`) checks the system
+//! properties of the model that assumes them. Either half failing fails the
+//! run — code first, since a model is only worth checking once what it
+//! assumes is proved.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,17 +18,100 @@ use anyhow::{bail, Context, Result};
 use crate::fic::{find_fic, invoke_fic_xta};
 use crate::pancake::write_pancake_programs;
 
-/// External tools `fire verify` drives.
+/// The high-level verifier: checks the model's own design-level properties.
+/// Today's one backend is `verifyta`.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Tools<'a> {
-    /// `verifyta` binary; falls back to `$VERIFYTA`, then PATH.
-    pub verifyta: Option<&'a str>,
-    /// Extra flags appended after verifyta's model and query arguments.
-    pub verifyta_args: &'a [String],
-    /// `pancake2viper` binary; falls back to `$PANCAKE2VIPER`, then PATH.
-    pub pancake2viper: Option<&'a str>,
-    /// Extra flags appended after pancake2viper's own arguments.
-    pub pancake2viper_args: &'a [String],
+pub struct ModelChecker<'a> {
+    /// Path to the model checker binary; falls back to `$VERIFYTA`, then PATH.
+    pub path: Option<&'a str>,
+    /// Extra flags appended after the model and query arguments.
+    pub args: &'a [String],
+}
+
+/// A low-level, code-level verifier: proves a foreign implementation's own
+/// contracts (what the model checker assumes). Today's one producer is
+/// `pancake2viper` (Viper/Silicon) for Pancake.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CodeVerifier<'a> {
+    /// Path to the code verifier binary; falls back to its own env var, then PATH.
+    pub path: Option<&'a str>,
+    /// Extra flags appended after the code verifier's own arguments.
+    pub args: &'a [String],
+}
+
+/// Every code verifier `fire verify` may drive, one per foreign language.
+/// Only Pancake exists today; a second language adds a field here, not a
+/// redesign.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CodeVerifiers<'a> {
+    pub pancake: Option<CodeVerifier<'a>>,
+}
+
+/// A configured external verifier: a binary path with one resolution order
+/// (the configured `path`, then an env var, then PATH) and the extra flags
+/// forwarded straight through to it. `ModelChecker` and `CodeVerifier` share
+/// this instead of each repeating the same three-step lookup.
+trait Verifier {
+    fn path(&self) -> Option<&str>;
+    fn args(&self) -> &[String];
+    /// Env var checked when `path()` is unset.
+    fn env_var(&self) -> &'static str;
+    /// Binary name looked up on PATH as the last resort.
+    fn bin_name(&self) -> &'static str;
+    /// Message appended when neither `path()`, `$env_var()`, nor PATH resolve it.
+    fn not_found_hint(&self) -> String;
+
+    fn find(&self) -> Result<PathBuf> {
+        if let Some(p) = self.path() {
+            return Ok(PathBuf::from(p));
+        }
+        if let Ok(path) = std::env::var(self.env_var()) {
+            let p = PathBuf::from(path);
+            if p.exists() {
+                return Ok(p);
+            }
+        }
+        which::which(self.bin_name()).context(self.not_found_hint())
+    }
+}
+
+impl Verifier for ModelChecker<'_> {
+    fn path(&self) -> Option<&str> {
+        self.path
+    }
+    fn args(&self) -> &[String] {
+        self.args
+    }
+    fn env_var(&self) -> &'static str {
+        "VERIFYTA"
+    }
+    fn bin_name(&self) -> &'static str {
+        "verifyta"
+    }
+    fn not_found_hint(&self) -> String {
+        "verifyta not found — set `path` in [verify], $VERIFYTA, or add it to PATH".to_string()
+    }
+}
+
+impl Verifier for CodeVerifier<'_> {
+    fn path(&self) -> Option<&str> {
+        self.path
+    }
+    fn args(&self) -> &[String] {
+        self.args
+    }
+    fn env_var(&self) -> &'static str {
+        "PANCAKE2VIPER"
+    }
+    fn bin_name(&self) -> &'static str {
+        "pancake2viper"
+    }
+    fn not_found_hint(&self) -> String {
+        "pancake2viper not found, but this project imports Pancake — set `path` in \
+         [verify.code_verifier], $PANCAKE2VIPER, or add it to PATH. The UPPAAL model assumes \
+         the contracts it proves, so the run cannot be trusted without it"
+            .to_string()
+    }
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────
@@ -38,7 +122,13 @@ pub struct Tools<'a> {
 ///
 /// `xml_out` is the path written by `fic --emit=xta` (e.g. `build/foo.xml`).
 /// `q_path` is the user-authored query file to check.
-pub fn run_verify(src: &Path, xml_out: &Path, q_path: &Path, tools: Tools<'_>) -> Result<()> {
+pub fn run_verify(
+    src: &Path,
+    xml_out: &Path,
+    q_path: &Path,
+    model_checker: ModelChecker<'_>,
+    code_verifiers: CodeVerifiers<'_>,
+) -> Result<()> {
     let fic_bin = find_fic();
     invoke_fic_xta(&fic_bin, src, xml_out)?;
 
@@ -51,19 +141,15 @@ pub fn run_verify(src: &Path, xml_out: &Path, q_path: &Path, tools: Tools<'_>) -
     let gen_dir = src.join("build/gen");
     let pancake = write_pancake_programs(src, &gen_dir)?;
     if !pancake.is_empty() {
-        verify_pancake(
-            &pancake,
-            &gen_dir,
-            tools.pancake2viper,
-            tools.pancake2viper_args,
-        )?;
+        let pancake_verifier = code_verifiers.pancake.unwrap_or_default();
+        verify_pancake(&pancake, &gen_dir, &pancake_verifier)?;
     }
 
     let q_content = std::fs::read_to_string(q_path)
         .with_context(|| format!("failed to read {}", q_path.display()))?;
     let query_texts = extract_query_texts(&q_content);
 
-    let verifyta = find_verifyta(tools.verifyta)?;
+    let verifyta = model_checker.find()?;
     eprintln!("  ✓ Running verifyta: {}", verifyta.display());
 
     // -t 0 requests "some trace" (counterexample / witness path).
@@ -72,7 +158,7 @@ pub fn run_verify(src: &Path, xml_out: &Path, q_path: &Path, tools: Tools<'_>) -
         .arg("0")
         .arg(xml_out)
         .arg(q_path)
-        .args(tools.verifyta_args)
+        .args(model_checker.args)
         .output()
         .with_context(|| format!("failed to run {}", verifyta.display()))?;
 
@@ -93,48 +179,6 @@ pub fn run_verify(src: &Path, xml_out: &Path, q_path: &Path, tools: Tools<'_>) -
         bail!("one or more queries failed");
     }
     Ok(())
-}
-
-// ── verifyta discovery ────────────────────────────────────────────────────────
-
-/// Locate the `verifyta` binary.
-///
-/// Resolution order: `toml_path` (from `[verify] path`) → `$VERIFYTA` → PATH.
-fn find_verifyta(toml_path: Option<&str>) -> Result<std::path::PathBuf> {
-    if let Some(p) = toml_path {
-        return Ok(std::path::PathBuf::from(p));
-    }
-    if let Ok(path) = std::env::var("VERIFYTA") {
-        let p = std::path::PathBuf::from(path);
-        if p.exists() {
-            return Ok(p);
-        }
-    }
-    which::which("verifyta")
-        .context("verifyta not found — set `path` in [verify], $VERIFYTA, or add it to PATH")
-}
-
-/// Locate the `pancake2viper` binary.
-///
-/// Resolution order: `toml_path` (from `[verify.code_verifier] path`) →
-/// `$PANCAKE2VIPER` → PATH. Absence is an error, never a skip: the UPPAAL
-/// model assumes the contracts this tool proves, so silently not running it
-/// would report a verified system on unverified code.
-fn find_pancake2viper(toml_path: Option<&str>) -> Result<PathBuf> {
-    if let Some(p) = toml_path {
-        return Ok(PathBuf::from(p));
-    }
-    if let Ok(path) = std::env::var("PANCAKE2VIPER") {
-        let p = PathBuf::from(path);
-        if p.exists() {
-            return Ok(p);
-        }
-    }
-    which::which("pancake2viper").context(
-        "pancake2viper not found, but this project imports Pancake — set `path` in \
-         [verify.code_verifier], $PANCAKE2VIPER, or add it to PATH. The UPPAAL model assumes \
-         the contracts it proves, so the run cannot be trusted without it",
-    )
 }
 
 // ── Pancake contract verification ─────────────────────────────────────────────
@@ -158,13 +202,8 @@ fn pd_of(program: &Path) -> String {
 /// flags (checked against its source), so a quoted `#include
 /// "<project>_types.pnk"` only resolves via cpp's current-directory
 /// fallback — and that generated header lives in `gen_dir` too.
-fn verify_pancake(
-    programs: &[PathBuf],
-    gen_dir: &Path,
-    tool_path: Option<&str>,
-    extra_args: &[String],
-) -> Result<()> {
-    let tool = find_pancake2viper(tool_path)?;
+fn verify_pancake(programs: &[PathBuf], gen_dir: &Path, verifier: &CodeVerifier<'_>) -> Result<()> {
+    let tool = verifier.find()?;
     eprintln!("  ✓ Running pancake2viper: {}", tool.display());
 
     let mut failures = Vec::new();
@@ -177,7 +216,7 @@ fn verify_pancake(
         let output = Command::new(&tool)
             .arg("verify")
             .arg(file_name)
-            .args(extra_args)
+            .args(verifier.args())
             .current_dir(gen_dir)
             .output()
             .with_context(|| format!("failed to run {}", tool.display()))?;

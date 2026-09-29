@@ -10,11 +10,24 @@ chan c_ball;
 <name>Ping</name>
 <declaration>
 int rounds = 0;
+int io_keep_playing(int r) {
+    assert((0) &lt;= (r));
+    return ((r) &lt; (ROUNDS)) ? (1) : (0);
+}
+void io_say_ping() {
+}
+void io_say_pong() {
+}
+int io_tally(int r) {
+    assert(((0) &lt;= (r)) &amp;&amp; ((r) &lt; (ROUNDS)));
+    return (r) + (1);
+}
 void say_ping() {
-    // io.say_ping(): Pancake call, no model state
+    // io.say_ping(): Pancake call
+    io_say_ping();
 }
 void tally() {
-    rounds = (rounds) + (1);
+    rounds = io_tally(rounds);
 }
 </declaration>
 <location id="ping_init_0">
@@ -62,12 +75,12 @@ void tally() {
 </transition>
 <transition>
   <source ref="ping_notified_2"/><target ref="ping_notified_1"/>
-  <label kind="guard">(rounds) &lt; (ROUNDS)</label>
+  <label kind="guard">(io_keep_playing(rounds)) != 0</label>
   <label kind="synchronisation">ball_c!</label>
 </transition>
 <transition>
   <source ref="ping_notified_2"/><target ref="ping_notified_1"/>
-  <label kind="guard">!((((rounds) &lt; (ROUNDS)) &amp;&amp; (true)) || (false))</label>
+  <label kind="guard">!((((io_keep_playing(rounds)) != 0) &amp;&amp; (true)) || (false))</label>
 </transition>
 <transition>
   <source ref="ping_notified_1"/><target ref="ping_notified_0"/>
@@ -76,8 +89,21 @@ void tally() {
 <template>
 <name>Pong</name>
 <declaration>
+int io_keep_playing(int r) {
+    assert((0) &lt;= (r));
+    return ((r) &lt; (ROUNDS)) ? (1) : (0);
+}
+void io_say_ping() {
+}
+void io_say_pong() {
+}
+int io_tally(int r) {
+    assert(((0) &lt;= (r)) &amp;&amp; ((r) &lt; (ROUNDS)));
+    return (r) + (1);
+}
 void say_pong() {
-    // io.say_pong(): Pancake call, no model state
+    // io.say_pong(): Pancake call
+    io_say_pong();
 }
 </declaration>
 <location id="pong_init_0">

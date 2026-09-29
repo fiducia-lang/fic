@@ -110,9 +110,14 @@ mode = "verifyta"               # verifyta (future: spin, prism, …)
 # path = "/path/to/verifyta"    # optional — falls back to $VERIFYTA / PATH
 # args = []                     # optional extra flags
 
-[[verify.code_verifier]]         # one entry per foreign language; only needed for .pnk imports
+[[verify.code_verifier]]         # one entry per foreign language whose contracts reach the model
 language = "pnk"
 # path = "/path/to/pancake2viper" # optional — falls back to $PANCAKE2VIPER / PATH
+# args = []                       # optional extra flags
+
+[[verify.code_verifier]]         # only needed if some imported .c/.h carries ACSL
+language = "c"                   # covers both .c and .h
+# path = "/path/to/frama-c"       # optional — falls back to $FRAMAC / PATH
 # args = []                       # optional extra flags
 ```
 
@@ -123,6 +128,13 @@ doesn't preprocess): the model declares one function per Pancake export
 (`requires` as `assert`s, `ensures` as the `return`), so its verdict holds
 only if those contracts were proved. A missing `pancake2viper` is an error,
 not a skip. See [`demo/pingpongpan/`](demo/pingpongpan/).
+
+The same holds for C: an imported `.c`/`.h` carrying ACSL (`/*@ requires … @*/`)
+has its contracts read by `frama-c -print` and declared in the model the same
+way, and `fire verify` proves them with `frama-c -wp` before `verifyta`. Only
+annotated files are involved — C with no ACSL never invokes Frama-C, stays
+opaque in the model, and needs no verifier entry. See
+[`demo/pingpong/`](demo/pingpong/).
 
 ### Environment variables
 
@@ -142,6 +154,7 @@ these environment variables (`nix develop` sets all of them but `FIRE_FIC`,
 | `CAKE_ML`       | `build`, `run`, `verify` | The CakeML compiler (rev 3440 or later) — needed only by projects that `import "*.pnk"`: `build` compiles each PD's Pancake into its image |
 | `RUSTC`         | `build`, `run`          | The Rust compiler that builds `filib` for an image with Pancake imports (default: `rustc` on `PATH`); needs the `aarch64-unknown-none` target |
 | `PANCAKE2VIPER_CAKE` | `verify` | The CakeML compiler `pancake2viper` parses with — rev 2960, the transpiler's own pin. It cannot read 3440's output, and `verify` fails, naming the functions it never saw, if given one it cannot read |
+| `FRAMAC`        | `build` / `run` / `verify` | The `frama-c` binary, for reading and proving ACSL. Fallback when the `language = "c"` `[[verify.code_verifier]]` entry's `path` is not set — needed only by projects whose imported C carries ACSL |
 
 ## Language Reference
 

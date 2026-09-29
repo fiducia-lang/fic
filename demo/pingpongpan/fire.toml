@@ -36,6 +36,6 @@ mode = "verifyta"
 # path = "/path/to/verifyta"  # optional — falls back to $VERIFYTA / PATH
 # args = []                   # optional extra flags
 
-[verify.code]
+[verify.code_verifier]
 # path = "/path/to/pancake2viper" # optional — falls back to $PANCAKE2VIPER / PATH
 # args = []                       # optional extra flags

@@ -45,12 +45,18 @@ pub fn run_verify(src: &Path, xml_out: &Path, q_path: &Path, tools: Tools<'_>) -
     // The contracts the model assumes must hold of the Pancake code, proved
     // before the model built on top of them is checked. `fic` wrote
     // `<project>_types.pnk` into this same directory (only when the project
-    // has `.pnk` imports); preprocessing each PD's program is fire's own
-    // job, since it is the one that needs the toolchain.
+    // has `.pnk` imports); concatenating each PD's imports in order is
+    // fire's own job (see `crate::pancake`), since it is the one that knows
+    // the `.fi`-level import graph — `pancake2viper` does its own `cpp`.
     let gen_dir = src.join("build/gen");
     let pancake = write_pancake_programs(src, &gen_dir)?;
     if !pancake.is_empty() {
-        verify_pancake(&pancake, tools.pancake2viper, tools.pancake2viper_args)?;
+        verify_pancake(
+            &pancake,
+            &gen_dir,
+            tools.pancake2viper,
+            tools.pancake2viper_args,
+        )?;
     }
 
     let q_content = std::fs::read_to_string(q_path)
@@ -110,7 +116,7 @@ fn find_verifyta(toml_path: Option<&str>) -> Result<std::path::PathBuf> {
 
 /// Locate the `pancake2viper` binary.
 ///
-/// Resolution order: `toml_path` (from `[verify.code] path`) →
+/// Resolution order: `toml_path` (from `[verify.code_verifier] path`) →
 /// `$PANCAKE2VIPER` → PATH. Absence is an error, never a skip: the UPPAAL
 /// model assumes the contracts this tool proves, so silently not running it
 /// would report a verified system on unverified code.
@@ -126,27 +132,35 @@ fn find_pancake2viper(toml_path: Option<&str>) -> Result<PathBuf> {
     }
     which::which("pancake2viper").context(
         "pancake2viper not found, but this project imports Pancake — set `path` in \
-         [verify.code], $PANCAKE2VIPER, or add it to PATH. The UPPAAL model assumes the \
-         contracts it proves, so the run cannot be trusted without it",
+         [verify.code_verifier], $PANCAKE2VIPER, or add it to PATH. The UPPAAL model assumes \
+         the contracts it proves, so the run cannot be trusted without it",
     )
 }
 
 // ── Pancake contract verification ─────────────────────────────────────────────
 
-/// The protection domain a preprocessed program belongs to.
+/// The protection domain a concatenated program belongs to.
 fn pd_of(program: &Path) -> String {
     program
         .file_name()
         .and_then(|n| n.to_str())
-        .and_then(|n| n.strip_suffix(crate::pancake::PREPROCESSED_SUFFIX))
+        .and_then(|n| n.strip_suffix(crate::pancake::CONCATENATED_SUFFIX))
         .unwrap_or("?")
         .to_string()
 }
 
 /// Run `pancake2viper verify` on each Pancake program and print one row per
 /// PD. Fails if any program does not meet its contracts.
+///
+/// Run from `gen_dir` (each `program` lives directly inside it, so a bare
+/// file name resolves) rather than fire's own working directory:
+/// `pancake2viper` pipes its input through its own `cpp -P -C` with no `-I`
+/// flags (checked against its source), so a quoted `#include
+/// "<project>_types.pnk"` only resolves via cpp's current-directory
+/// fallback — and that generated header lives in `gen_dir` too.
 fn verify_pancake(
     programs: &[PathBuf],
+    gen_dir: &Path,
     tool_path: Option<&str>,
     extra_args: &[String],
 ) -> Result<()> {
@@ -157,10 +171,14 @@ fn verify_pancake(
     eprintln!();
     for program in programs {
         let pd = pd_of(program);
+        let file_name = program
+            .file_name()
+            .with_context(|| format!("{} has no file name", program.display()))?;
         let output = Command::new(&tool)
             .arg("verify")
-            .arg(program)
+            .arg(file_name)
             .args(extra_args)
+            .current_dir(gen_dir)
             .output()
             .with_context(|| format!("failed to run {}", tool.display()))?;
 

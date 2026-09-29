@@ -108,14 +108,13 @@ language = "pancake"
 # args = []                       # optional extra flags
 ```
 
-For a project that imports Pancake (`.pnk`), `fire verify` concatenates each
-PD's `.pnk` imports in declaration order and runs `pancake2viper` on the
-result *before* `verifyta` (`pancake2viper` runs its own `cpp` internally, so
-`fire` doesn't preprocess): the model declares one function per Pancake
-export (`requires` as `assert`s, `ensures` as the `return`), so
-its verdict holds only if those contracts were proved. A missing
-`pancake2viper` is an error, not a skip. See
-[`demo/pingpongpan/`](demo/pingpongpan/).
+For a project with any `.pnk` files, `fire verify` concatenates every one of
+them into a single combined program and runs `pancake2viper` on the result
+*before* `verifyta` (`pancake2viper` runs its own `cpp` internally, so `fire`
+doesn't preprocess): the model declares one function per Pancake export
+(`requires` as `assert`s, `ensures` as the `return`), so its verdict holds
+only if those contracts were proved. A missing `pancake2viper` is an error,
+not a skip. See [`demo/pingpongpan/`](demo/pingpongpan/).
 
 ### Environment variables
 

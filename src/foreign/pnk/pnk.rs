@@ -1,44 +1,30 @@
 //! The Pancake reader: the `export fun`s of an imported `.pnk`, with the
-//! verifier annotations and the side-effect facts the contracts need.
+//! verifier annotations and side-effect facts the contracts need.
 //!
-//! A scanner over the source text, not a Pancake parser: it recognises
+//! A scanner over the source text, not a Pancake parser — recognises
 //! function headers, brace-delimited bodies, comments, `/@ … @/` annotation
-//! blocks and preprocessor lines, and reads nothing else. No toolchain is
-//! involved — `cake` compiles the file and `pancake2viper` proves it; fic
-//! only needs to know what is exported and what it promises.
+//! blocks and preprocessor lines, nothing else. No toolchain: `cake`
+//! compiles the file and `pancake2viper` proves it; fic only needs to know
+//! what is exported and what it promises.
 //!
-//! `[inline] [export] fun [<shape>] <name>(<shape> <p>, …) { … }` (modifier
-//! order and shape grammar match Pancake's own PEG,
-//! `panPEGScript.sml`/`panPtreeConversionScript.sml` in `CakeML/cakeml`'s
-//! `pancake/parser/`; this reader does not enforce the order, only `fun`'s
-//! position). A function is exported to fic when every shape is the literal
-//! `1`, a machine word — the only shape an export may cross the boundary
-//! with. A function with a tuple shape (`{…}`), or a named shape (a
-//! reference to a `struct` declaration — Pancake's `Named` shape,
-//! `panLangScript.sml`), is skipped: the reader never resolves a `struct`
-//! declaration, so it never guesses what such a shape's width is. `main` is
-//! never exported (`cake` itself rejects an exported `main`,
-//! `panStaticScript.sml`). An omitted return shape is a word.
+//! `[inline] [export] fun [<shape>] <name>(<shape> <p>, …) { … }` (grammar
+//! matches Pancake's own PEG, `panPEGScript.sml`/`panPtreeConversionScript.sml`
+//! in `CakeML/cakeml`'s `pancake/parser/`; order isn't enforced here). Only
+//! word-shaped (`1`) exports cross the boundary — a tuple (`{…}`) or named
+//! `struct` shape (`panLangScript.sml`'s `Named`) is skipped, never guessed.
+//! `main` is never exported (`cake` rejects that too, `panStaticScript.sml`).
+//! An omitted return shape is a word.
 //!
-//! Per function: the *leading* run of `/@ … @/` blocks in the body (the
-//! position `pancake2viper` reads `requires`/`ensures` from), the functions
-//! it calls, and why it is impure, if it is — an FFI call `@f(…)`, a store
-//! (`st`, `st8`, `st32`, `!st…`), a shared-memory load (`!ld…`), `raise`,
-//! or an assignment to a `global` — made transitive through callees. Loop
-//! invariants and in-body assertions are the verifier's; not read.
+//! Per function: the leading `/@ … @/` annotations, its callees, and why
+//! it's impure if it is — an FFI call, a store, a shared-memory access,
+//! `raise`, or a `global` write, transitive through callees.
 //!
-//! Why a scanner and not `cake`'s own frontend: checked directly against a
-//! captured `cake --pancake --explore` listing (`pan_fun_to_display_def`,
-//! `pancake/pan_passesScript.sml`) — that dump is real parsed shapes/params/
-//! body/annotation text, but it structurally never carries `export`/`inline`
-//! (dropped unconditionally by the printer, at every one of its tapped
-//! stages) and it runs after `cpp`, so a `.fis` constant used in a contract
-//! is already a bare literal by the time cake sees it. Neither gap is a
-//! flag away from being fixed. If Pancake ever grows a libclang-equivalent —
-//! a stable, versioned tool for reading a file's exported signatures
-//! (name, shape, export-ness) straight from the pre-`cpp` source, the way
-//! the C reader defers to libclang instead of hand-parsing — this scanner
-//! should retire in its favour, the same way #364 retired `cake --explore`.
+//! Why not `cake`'s own frontend: its `--explore` dump never carries
+//! `export`/`inline` (`pan_fun_to_display_def`, `pancake/pan_passesScript.sml`
+//! drops both unconditionally) and runs post-`cpp`, so a `.fis` constant is
+//! already a literal by the time cake sees it. If Pancake ever grows a
+//! libclang-equivalent — a stable, pre-`cpp` signature-only tool — this
+//! scanner should retire in its favour, as #364 retired `--explore`.
 
 use std::collections::HashMap;
 use std::ops::Range;

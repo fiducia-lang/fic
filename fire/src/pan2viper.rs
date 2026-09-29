@@ -30,7 +30,7 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-use crate::verify::{print_row, CheckResult, Verifier};
+use crate::verify::{print_row, CheckResult, Report, Verifier};
 
 // ── Concatenating a project's Pancake imports ─────────────────────────────────
 
@@ -199,12 +199,17 @@ impl CodeVerifier<'_> {
     /// `-I` flags (checked against its source), so a quoted `#include
     /// "<project>_types.pnk"` only resolves via cpp's current-directory
     /// fallback — and that generated header lives in `gen_dir` too.
-    pub(crate) fn verify_pancake(&self, programs: &[PathBuf], gen_dir: &Path) -> Result<()> {
+    pub(crate) fn verify_pancake(
+        &self,
+        programs: &[PathBuf],
+        gen_dir: &Path,
+        report: &mut Report,
+    ) -> Result<()> {
         let tool = self.find()?;
-        eprintln!("  ✓ Running pancake2viper: {}", tool.display());
+        report.note(format!("  ✓ Running pancake2viper: {}", tool.display()));
 
         let mut failures = Vec::new();
-        eprintln!();
+        report.note("");
         for program in programs {
             let pd = pd_of(program);
             let file_name = program
@@ -242,7 +247,7 @@ impl CodeVerifier<'_> {
                 ok,
                 tail,
             };
-            print_row(&result);
+            print_row(&result, report);
             if !ok {
                 failures.push(pd);
             }

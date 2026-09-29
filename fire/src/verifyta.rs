@@ -7,7 +7,7 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-use crate::verify::{print_row, CheckResult, Verifier};
+use crate::verify::{print_row, CheckResult, Report, Verifier};
 
 /// The high-level verifier: checks the model's own design-level properties.
 /// Today's one backend is `verifyta`.
@@ -44,15 +44,15 @@ impl ModelChecker<'_> {
     /// Run `verifyta` on `xml_out` against every query in `self.query`,
     /// pretty-print per-query results, and fail if any query is not
     /// satisfied.
-    pub(crate) fn check(&self, xml_out: &Path) -> Result<()> {
+    pub(crate) fn check(&self, xml_out: &Path, report: &mut Report) -> Result<()> {
         let q_content = std::fs::read_to_string(self.query)
             .with_context(|| format!("failed to read {}", self.query.display()))?;
         let query_texts = extract_query_texts(&q_content);
 
         let verifyta = self.find()?;
-        eprintln!("  ✓ Running verifyta: {}", verifyta.display());
+        report.note(format!("  ✓ Running verifyta: {}", verifyta.display()));
         if let Some(spec) = self.spec() {
-            eprintln!("  ✓ Query file: {}", spec.display());
+            report.note(format!("  ✓ Query file: {}", spec.display()));
         }
 
         // -t 0 requests "some trace" (counterexample / witness path).
@@ -71,12 +71,12 @@ impl ModelChecker<'_> {
         for line in stderr.lines() {
             let clean = strip_ansi(line);
             if clean.contains("[error]") {
-                eprintln!("  {clean}");
+                report.note(format!("  {clean}"));
             }
         }
 
         let results = parse_verifyta_output(&stdout, &query_texts);
-        display_results(&results);
+        display_results(&results, report);
 
         if results.iter().any(|r| !r.satisfied) {
             bail!("one or more queries failed");
@@ -85,12 +85,12 @@ impl ModelChecker<'_> {
     }
 }
 
-fn display_results(results: &[QueryResult]) {
-    eprintln!();
+fn display_results(results: &[QueryResult], report: &mut Report) {
+    report.note("");
     for r in results {
-        print_row(r);
+        print_row(r, report);
     }
-    eprintln!();
+    report.note("");
 }
 
 // ── Query text extraction ─────────────────────────────────────────────────────

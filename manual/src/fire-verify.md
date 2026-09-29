@@ -45,8 +45,9 @@ Queries reference the process *instance* names from the emitted model
 ## What it does
 
 1. Reads `fire.toml` and resolves the source directory.
-2. Invokes `fic <src> --emit=xta`, writing `build/<name>.xml` (the
-   UPPAAL model).
+2. Invokes `fic <src> --emit=xta`, writing `build/<name>.xml` (the UPPAAL
+   model) — skipped when it's already newer than every source file,
+   incremental like `fire build`'s own image check.
 3. Locates the query file: the `-q` flag, or `<src>/<name>.q`. Errors
    if neither exists.
 4. Locates `verifyta` — `[verify.model_checker] path` → `$VERIFYTA` → `PATH` —

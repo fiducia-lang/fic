@@ -72,9 +72,10 @@ enum Command {
     /// Emit a UPPAAL model via `fic --emit=xta` and run `verifyta` on it.
     ///
     /// Reads `fire.toml` from PROJECT_DIR to locate the source directory,
-    /// emits `build/<name>.xml`, then runs verifyta on the user-authored
-    /// query file and pretty-prints per-query PASS/FAIL results. When the
-    /// project imports Pancake (`.pnk`), every PD's Pancake program is first
+    /// emits `build/<name>.xml` (skipped when already up to date, like
+    /// `fire build`'s image), then runs verifyta on the user-authored query
+    /// file and pretty-prints per-query PASS/FAIL results. When the project
+    /// imports Pancake (`.pnk`), every PD's Pancake program is first
     /// verified against its contracts with pancake2viper — the model
     /// assumes those contracts, so both halves must pass. Pass `-o` to also
     /// save the report as plain text.
@@ -127,10 +128,9 @@ fn resolve_src(project_dir: &Path, config: &ProjectConfig) -> Result<(PathBuf, P
     Ok((src, build_dir))
 }
 
-/// Latest modification time among the project sources: every file under
-/// `src` except the `build/` output directory, plus `fire.toml` itself
-/// (board/profile changes must trigger a rebuild).
-fn latest_source_mtime(project_dir: &Path, src: &Path) -> Result<std::time::SystemTime> {
+/// Latest modification time among every file under `dir`, except the
+/// `build/` output directory.
+pub(crate) fn latest_mtime_under(dir: &Path) -> Result<std::time::SystemTime> {
     fn walk(dir: &Path, latest: &mut std::time::SystemTime) -> Result<()> {
         for entry in
             fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
@@ -150,7 +150,14 @@ fn latest_source_mtime(project_dir: &Path, src: &Path) -> Result<std::time::Syst
     }
 
     let mut latest = std::time::SystemTime::UNIX_EPOCH;
-    walk(src, &mut latest)?;
+    walk(dir, &mut latest)?;
+    Ok(latest)
+}
+
+/// Latest modification time among the project sources (`latest_mtime_under`)
+/// plus `fire.toml` itself (board/profile changes must trigger a rebuild).
+fn latest_source_mtime(project_dir: &Path, src: &Path) -> Result<std::time::SystemTime> {
+    let mut latest = latest_mtime_under(src)?;
     if let Ok(mtime) = fs::metadata(project_dir.join("fire.toml")).and_then(|m| m.modified()) {
         latest = latest.max(mtime);
     }

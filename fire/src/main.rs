@@ -1,19 +1,20 @@
 //! `fire` — build, run, and verify Fiducia projects.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
 
 mod config;
 mod fic;
 mod pan2viper;
+mod project;
 mod qemu;
 mod verify;
 mod verifyta;
 
-use config::ProjectConfig;
+use project::Project;
 
 #[derive(Parser)]
 #[command(name = "fire")]
@@ -75,10 +76,10 @@ enum Command {
     /// emits `build/<name>.xml` (skipped when already up to date, like
     /// `fire build`'s image), then runs verifyta on the user-authored query
     /// file and pretty-prints per-query PASS/FAIL results. When the project
-    /// imports Pancake (`.pnk`), every PD's Pancake program is first
-    /// verified against its contracts with pancake2viper — the model
-    /// assumes those contracts, so both halves must pass. Pass `-o` to also
-    /// save the report as plain text.
+    /// has any Pancake (`.pnk`) files, the project's combined Pancake
+    /// program is first verified against its contracts with pancake2viper —
+    /// the model assumes those contracts, so both halves must pass. Pass
+    /// `-o` to also save the report as plain text.
     Verify {
         /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
@@ -93,90 +94,14 @@ enum Command {
     },
 }
 
-fn resolve_project(project_dir: Option<PathBuf>) -> Result<(PathBuf, ProjectConfig)> {
-    let project_dir = project_dir.unwrap_or_else(|| PathBuf::from("."));
-    let project_dir = project_dir
-        .canonicalize()
-        .with_context(|| format!("project directory not found: {}", project_dir.display()))?;
-
-    let toml_path = project_dir.join("fire.toml");
-    let toml_str = fs::read_to_string(&toml_path)
-        .with_context(|| format!("could not read {}", toml_path.display()))?;
-    let config: ProjectConfig =
-        toml::from_str(&toml_str).with_context(|| format!("invalid {}", toml_path.display()))?;
-
-    Ok((project_dir, config))
-}
-
-/// Resolve `project.src` against the project directory and ensure `build/` exists.
-fn resolve_src(project_dir: &Path, config: &ProjectConfig) -> Result<(PathBuf, PathBuf)> {
-    let src = project_dir.join(&config.project.src);
-    let src = src.canonicalize().with_context(|| {
-        format!(
-            "src directory not found: {} (from project.src = {:?})",
-            src.display(),
-            config.project.src
-        )
-    })?;
-
-    let build_dir = src.join("build");
-    if !build_dir.exists() {
-        fs::create_dir_all(&build_dir)
-            .with_context(|| format!("could not create build dir: {}", build_dir.display()))?;
-    }
-
-    Ok((src, build_dir))
-}
-
-/// Latest modification time among every file under `dir`, except the
-/// `build/` output directory.
-pub(crate) fn latest_mtime_under(dir: &Path) -> Result<std::time::SystemTime> {
-    fn walk(dir: &Path, latest: &mut std::time::SystemTime) -> Result<()> {
-        for entry in
-            fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
-        {
-            let entry = entry?;
-            let path = entry.path();
-            if path.is_dir() {
-                if path.file_name().is_some_and(|n| n == "build") {
-                    continue;
-                }
-                walk(&path, latest)?;
-            } else if let Ok(mtime) = entry.metadata().and_then(|m| m.modified()) {
-                *latest = (*latest).max(mtime);
-            }
-        }
-        Ok(())
-    }
-
-    let mut latest = std::time::SystemTime::UNIX_EPOCH;
-    walk(dir, &mut latest)?;
-    Ok(latest)
-}
-
-/// Latest modification time among the project sources (`latest_mtime_under`)
-/// plus `fire.toml` itself (board/profile changes must trigger a rebuild).
-fn latest_source_mtime(project_dir: &Path, src: &Path) -> Result<std::time::SystemTime> {
-    let mut latest = latest_mtime_under(src)?;
-    if let Ok(mtime) = fs::metadata(project_dir.join("fire.toml")).and_then(|m| m.modified()) {
-        latest = latest.max(mtime);
-    }
-    Ok(latest)
-}
-
 /// Compile the project to a Microkit image; returns the image path.
 ///
 /// Like `cargo`, the build step always runs but is incremental: when the
 /// image is already newer than every source file (and `fire.toml`), the
 /// rebuild is skipped. The check is mtime-based — coarser than cargo's
 /// fingerprints, but safe: any source edit triggers a rebuild.
-fn build_image(
-    config: &ProjectConfig,
-    project_dir: &Path,
-    src: &Path,
-    build_dir: &Path,
-    output: Option<PathBuf>,
-) -> Result<PathBuf> {
+fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
+    let config = &project.config;
     let img = match output {
         Some(p) => {
             if p.is_absolute() {
@@ -185,11 +110,19 @@ fn build_image(
                 std::env::current_dir()?.join(p)
             }
         }
-        None => build_dir.join(format!("{}.img", config.project.name)),
+        None => project
+            .build_dir
+            .join(format!("{}.img", config.project.name)),
     };
 
     if let Ok(img_mtime) = fs::metadata(&img).and_then(|m| m.modified()) {
-        if img_mtime >= latest_source_mtime(project_dir, src)? {
+        // fire.toml factors in here (unlike verify's own check) since
+        // board/profile/toolchain settings change what gets built.
+        let mut latest = project.sources.latest_mtime();
+        if let Ok(toml_mtime) = fs::metadata(&project.sources.toml).and_then(|m| m.modified()) {
+            latest = latest.max(toml_mtime);
+        }
+        if img_mtime >= latest {
             eprintln!("  \u{2713} image up to date: {}", img.display());
             return Ok(img);
         }
@@ -200,7 +133,7 @@ fn build_image(
         config.project.name, config.run.target.board, config.run.target.profile
     );
     let fic_bin = fic::find_fic();
-    fic::invoke_fic(&fic_bin, src, &img, &config.run.target)?;
+    fic::invoke_fic(&fic_bin, &project.sources.src, &img, &config.run.target)?;
     eprintln!("  \u{2713} image: {}", img.display());
     Ok(img)
 }
@@ -213,23 +146,21 @@ fn main() -> Result<()> {
             project_dir,
             output,
         } => {
-            let (project_dir, config) = resolve_project(project_dir)?;
-            let (src, build_dir) = resolve_src(&project_dir, &config)?;
-            build_image(&config, &project_dir, &src, &build_dir, output)?;
+            let project = Project::load(project_dir)?;
+            build_image(&project, output)?;
         }
 
         Command::Run {
             project_dir,
             output,
         } => {
-            let (project_dir, config) = resolve_project(project_dir)?;
-            let (src, build_dir) = resolve_src(&project_dir, &config)?;
-            let img = build_image(&config, &project_dir, &src, &build_dir, output)?;
+            let project = Project::load(project_dir)?;
+            let img = build_image(&project, output)?;
 
-            match config.run.mode.as_str() {
+            match project.config.run.mode.as_str() {
                 "qemu" => {
                     eprintln!("fire: launching qemu-system-aarch64");
-                    qemu::run_qemu(&config.run.args, &img)?;
+                    qemu::run_qemu(&project.config.run.args, &img)?;
                 }
                 "hardware" => {
                     bail!("hardware deployment is not yet implemented");
@@ -243,17 +174,22 @@ fn main() -> Result<()> {
             query,
             output,
         } => {
-            let (project_dir, config) = resolve_project(project_dir)?;
-            let (src, build_dir) = resolve_src(&project_dir, &config)?;
+            let project = Project::load(project_dir)?;
+            let config = &project.config;
 
-            let xml_out = build_dir.join(format!("{}.xml", config.project.name));
+            let xml_out = project
+                .build_dir
+                .join(format!("{}.xml", config.project.name));
 
             // Queries are user-authored (application-dependent): -q flag,
             // or the conventional <src>/<name>.q next to the sources.
             let query = match query {
                 Some(q) => q,
                 None => {
-                    let conventional = src.join(format!("{}.q", config.project.name));
+                    let conventional = project
+                        .sources
+                        .src
+                        .join(format!("{}.q", config.project.name));
                     if !conventional.exists() {
                         bail!(
                             "no query file found: write {} or pass -q <QUERY_FILE>",
@@ -281,7 +217,7 @@ fn main() -> Result<()> {
                     None => (None, [].as_slice(), [].as_slice()),
                 };
             verify::run_verify(
-                &src,
+                &project.sources,
                 &xml_out,
                 verify::ModelChecker {
                     path: model_checker_path,

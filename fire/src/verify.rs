@@ -16,6 +16,7 @@ use anyhow::{Context, Result};
 
 use crate::fic::{find_fic, invoke_fic_xta};
 use crate::pan2viper::write_pancake_programs;
+use crate::project::Sources;
 
 pub use crate::pan2viper::CodeVerifiers;
 pub use crate::verifyta::ModelChecker;
@@ -121,27 +122,27 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
 /// mechanism) needs no arm here: there is nothing compiled from it for a
 /// verifier to prove, so its absence is correct, not unsupported.
 enum ContractLanguage {
-    Pancake(Vec<PathBuf>),
+    Pancake(PathBuf),
 }
 
-/// Every contract-bearing foreign language actually imported by the project
-/// at `src`, with what a verifier needs to check for each.
-fn discover_contract_languages(src: &Path, gen_dir: &Path) -> Result<Vec<ContractLanguage>> {
+/// Every contract-bearing foreign language actually present in the
+/// project, from its already-discovered `sources`, with what a verifier
+/// needs to check for each.
+fn discover_contract_languages(sources: &Sources, gen_dir: &Path) -> Result<Vec<ContractLanguage>> {
     let mut found = Vec::new();
-    let pancake = write_pancake_programs(src, gen_dir)?;
-    if !pancake.is_empty() {
-        found.push(ContractLanguage::Pancake(pancake));
+    if let Some(program) = write_pancake_programs(sources, gen_dir)? {
+        found.push(ContractLanguage::Pancake(program));
     }
     Ok(found)
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
-/// Emit a UPPAAL XTA model for `src` (via `fic --emit=xta`, skipped when
-/// `xml_out` is already newer than every source file — incremental, like
-/// `fire build`'s own image check), verify any Pancake programs against
-/// their contracts, then run `verifyta` on the model and pretty-print
-/// per-query results.
+/// Emit a UPPAAL XTA model for `sources.src` (via `fic --emit=xta`, skipped
+/// when `xml_out` is already newer than every source file — incremental,
+/// like `fire build`'s own image check), verify any Pancake programs
+/// against their contracts, then run `verifyta` on the model and
+/// pretty-print per-query results.
 ///
 /// `xml_out` is the path written by `fic --emit=xta` (e.g. `build/foo.xml`).
 /// `model_checker.query` is the user-authored query file to check.
@@ -149,14 +150,14 @@ fn discover_contract_languages(src: &Path, gen_dir: &Path) -> Result<Vec<Contrac
 /// written even when the run itself fails, so a failing report is still
 /// saved.
 pub fn run_verify(
-    src: &Path,
+    sources: &Sources,
     xml_out: &Path,
     model_checker: ModelChecker<'_>,
     code_verifiers: CodeVerifiers<'_>,
     report_out: Option<&Path>,
 ) -> Result<()> {
     let mut report = Report::default();
-    let result = run_checks(src, xml_out, model_checker, code_verifiers, &mut report);
+    let result = run_checks(sources, xml_out, model_checker, code_verifiers, &mut report);
 
     if let Some(path) = report_out {
         report.write_to(path)?;
@@ -165,7 +166,7 @@ pub fn run_verify(
 }
 
 fn run_checks(
-    src: &Path,
+    sources: &Sources,
     xml_out: &Path,
     model_checker: ModelChecker<'_>,
     code_verifiers: CodeVerifiers<'_>,
@@ -177,29 +178,26 @@ fn run_checks(
     // `fic --emit=xta` produces.
     let up_to_date = std::fs::metadata(xml_out)
         .and_then(|m| m.modified())
-        .is_ok_and(|xml_mtime| {
-            crate::latest_mtime_under(src).is_ok_and(|latest| xml_mtime >= latest)
-        });
+        .is_ok_and(|xml_mtime| xml_mtime >= sources.latest_mtime());
     if up_to_date {
         report.note(format!("  ✓ model up to date: {}", xml_out.display()));
     } else {
         let fic_bin = find_fic();
-        invoke_fic_xta(&fic_bin, src, xml_out)?;
+        invoke_fic_xta(&fic_bin, &sources.src, xml_out)?;
     }
 
     // Every contract-bearing language's claims must hold before the model
     // built on top of them is checked. `fic` wrote `<project>_types.pnk`
-    // into this same directory (only when the project has `.pnk` imports);
-    // concatenating each PD's imports in order is fire's own job (see
-    // `crate::pan2viper`), since it is the one that knows the `.fi`-level
-    // import graph — `pancake2viper` does its own `cpp`.
-    let gen_dir = src.join("build/gen");
-    for lang in discover_contract_languages(src, &gen_dir)? {
+    // into this same directory (only when the project has `.pnk` files);
+    // concatenating every discovered `.pnk` file is fire's own job (see
+    // `crate::pan2viper`) — `pancake2viper` does its own `cpp`.
+    let gen_dir = sources.src.join("build/gen");
+    for lang in discover_contract_languages(sources, &gen_dir)? {
         match lang {
-            ContractLanguage::Pancake(programs) => code_verifiers
+            ContractLanguage::Pancake(program) => code_verifiers
                 .pancake
                 .unwrap_or_default()
-                .verify_pancake(&programs, &gen_dir, report)?,
+                .verify_pancake(&program, &gen_dir, report)?,
         }
     }
 

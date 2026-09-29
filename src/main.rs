@@ -19,10 +19,8 @@ use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
-use fic::foreign::contract::ContractTable;
-use fic::foreign::pnk::{
-    contracts as pnk_contracts, has_pancake_imports, types_pnk, types_pnk_name,
-};
+use fic::foreign::contract::{build as build_contracts, ContractTable};
+use fic::foreign::pnk::{has_pancake_imports, types_pnk, types_pnk_name};
 use fic::foreign::ForeignModules;
 use fic::parser::{format_errors, parse_foreign, parse_program, parse_system, Diagnostic};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
@@ -314,10 +312,10 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
     let layout = layout(&table)?;
     eprintln!("  \u{2713} Resolved mapping vaddrs");
 
-    let contracts = pnk_contracts(&table)?;
+    let contracts = build_contracts(&table)?;
     if !contracts.is_empty() {
         eprintln!(
-            "  \u{2713} Read {} Pancake contract(s)",
+            "  \u{2713} Read {} foreign contract(s)",
             contracts.function_count()
         );
     }

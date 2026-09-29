@@ -156,7 +156,7 @@ fn test_pingpongpan_xta_reads_contracts() {
         .expect("run fic");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "fic --emit=xta failed: {stderr}");
-    assert!(stderr.contains("Read 8 Pancake contract(s)"), "{stderr}");
+    assert!(stderr.contains("Read 8 foreign contract(s)"), "{stderr}");
     assert!(out.is_file(), "expected {}", out.display());
     let _ = fs::remove_file(&out);
 }

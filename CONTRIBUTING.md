@@ -144,9 +144,9 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    ### Pancake toolchain (optional)
 
    `fic` itself needs no toolchain to read `.pnk` imports or their Viper
-   contracts (`src/parser/foreign/pancake.rs` is a plain scanner) — every
-   `cargo test` above runs without one. Proving the contracts is `fire
-   verify`'s job, and it needs two external tools; see
+   contracts (`src/foreign/pnk/pnk.rs` is a plain scanner) — every `cargo
+   test` above runs without one. Proving the contracts is `fire verify`'s
+   job, and it needs two external tools; see
    [`demo/pingpongpan/`](demo/pingpongpan/).
 
    ```bash

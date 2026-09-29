@@ -15,9 +15,10 @@ of the CakeML project, and carries **Viper contracts**. `fic` reads those
 contracts with the signatures and declares one UPPAAL function per Pancake
 export: its `requires` become `assert`s, its `ensures` becomes the `return`,
 and every call site — value, guard, or a discarded-value statement — calls
-it. This demo is the Pancake instance of function summarisation. Proving the
-contracts with `pancake2viper` under `fire verify`, and building the Pancake
-object into the image, are the next steps.
+it. This demo is the Pancake instance of function summarisation. `fire
+verify` proves the contracts with `pancake2viper` before checking the model
+that assumes them; building the Pancake object into the image is the next
+step.
 
 ## Files
 
@@ -28,6 +29,7 @@ object into the image, are the next steps.
 | `pong.fi` | The returning side: logs and returns every ball |
 | `pingpong.pnk` | Pancake device code — four `export fun`s, two with contracts |
 | `pingpongpan.q` | The four `demo/pingpong` properties, now resting on the contracts |
+| `fire.toml` | `fire verify`'s config — `[verify.code]` is where `pancake2viper` is configured |
 
 ## How a contract is read
 
@@ -70,6 +72,10 @@ fallback.
 # No Pancake toolchain is needed for either.
 fic demo/pingpongpan/ --check --allow-wf2-cycles
 fic demo/pingpongpan/ --emit=xta
+
+# Proves the contracts with pancake2viper, then checks the model against
+# pingpongpan.q — needs the Pancake toolchain (see CONTRIBUTING.md).
+fire verify demo/pingpongpan/
 ```
 
 The front end reports the table before the model is written:
@@ -116,8 +122,8 @@ the second shape.
 
 ## Limitations and next steps
 
-- The contracts are assumed by the model, not yet proved by `fire verify`;
-  and the C backend does not yet declare or link Pancake exports.
+- The C backend does not yet declare or link Pancake exports, so building
+  this demo into a bootable image is still the next step.
 - Only deterministic contracts are summarised. A range (`ensures 0 <= retval
   && retval <= 1`) is rejected where the value is used; it should become a
   UPPAAL `select` over the range.

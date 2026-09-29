@@ -104,8 +104,8 @@ fic path/to/project/ --emit=xta
 # checks the hand-written <src>/<name>.q, or the file passed with -q.
 # A project that imports Pancake (.pnk) additionally proves each PD's
 # Pancake program against its contracts with pancake2viper first — the
-# model substitutes those contracts for the calls, so it is only as
-# sound as they are.
+# model declares each contract as a function (requires as assert, ensures
+# as the return), so it is only as sound as those contracts are.
 fire verify path/to/project/
 
 # Worked example — ping-pong (demo/pingpong/). Two PDs bounce a bounded
@@ -120,8 +120,9 @@ fire verify demo/pingpong/
 fire verify demo/pingpongpan/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's
-# event loop is C generated from its .fi; imports (.h/.c today; .rs/.pnk
-# accepted, readers pending) are linked in — --check already verifies every
+# event loop is C generated from its .fi; only .h/.c imports are linked in
+# today (.pnk is read and its contracts checked, but not yet built into the
+# image; .rs has no reader yet) — --check already verifies every
 # alias.fn() call against the imported header's exported prototypes
 fic path/to/project/ --board=qemu_virt_aarch64 --build-profile=debug -o output.img
 

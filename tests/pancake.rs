@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use fic::ast::{Fiducia, PdProgram};
-use fic::foreign::pnk::ContractTable;
+use fic::foreign::contract::Term;
+use fic::foreign::pnk::contracts as pnk_contracts;
 use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::symtab::build as build_symtab;
@@ -94,11 +95,11 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 fn test_pingpongpan_contracts() {
     let (fiducia, foreign) = project();
     let table = build_symtab(&fiducia, &foreign).expect("symbol table");
-    let contracts = ContractTable::build(&table).expect("contracts build");
+    let contracts = pnk_contracts(&table).expect("contracts build");
 
-    assert!(contracts.is_pancake_alias("ping", "io"));
-    assert!(contracts.is_pancake_alias("pong", "io"));
-    assert!(!contracts.is_pancake_alias("ping", "eth"));
+    assert!(contracts.is_contracted_alias("ping", "io"));
+    assert!(contracts.is_contracted_alias("pong", "io"));
+    assert!(!contracts.is_contracted_alias("ping", "eth"));
     assert_eq!(contracts.function_count(), 8, "four exports, two PDs");
 
     // `ensures retval == r + 1`, over the function's own parameter `r` — the
@@ -107,7 +108,10 @@ fn test_pingpongpan_contracts() {
         .contract("ping", "io", "tally")
         .expect("tally is exported");
     let retval = tally.retval.as_ref().expect("tally is deterministic");
-    assert_eq!(retval.to_uppaal(), "(r) + (1)");
+    assert_eq!(
+        *retval,
+        Term::binary("+", Term::Param("r".into()), Term::Int(1))
+    );
 
     // `ensures retval == (r < ROUNDS ? 1 : 0)`: ROUNDS stays the constant the
     // model declares.
@@ -115,7 +119,18 @@ fn test_pingpongpan_contracts() {
         .contract("ping", "io", "keep_playing")
         .expect("keep_playing is exported");
     let retval = keep_playing.retval.as_ref().expect("deterministic");
-    assert_eq!(retval.to_uppaal(), "((r) < (ROUNDS)) ? (1) : (0)");
+    assert_eq!(
+        *retval,
+        Term::Ternary {
+            cond: Box::new(Term::binary(
+                "<",
+                Term::Param("r".into()),
+                Term::Param("ROUNDS".into())
+            )),
+            then: Box::new(Term::Int(1)),
+            els: Box::new(Term::Int(0)),
+        }
+    );
 
     // FFI calls carry no `retval` contract: nothing to extract as a value,
     // and they are impure.

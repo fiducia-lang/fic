@@ -40,7 +40,7 @@ use crate::ast::{
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
-use crate::foreign::pnk::ContractTable;
+use crate::foreign::contract::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
@@ -654,7 +654,7 @@ mod tests {
     use super::{handler, lower, lower_pd, upper_camel, Automaton, Contracts};
 
     use crate::fir::flatten_pd;
-    use crate::foreign::pnk::ContractTable;
+    use crate::foreign::contract::ContractTable;
     use crate::foreign::ForeignModules;
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;

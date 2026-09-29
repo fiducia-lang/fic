@@ -38,115 +38,66 @@ use anyhow::{anyhow, bail, Result};
 
 use crate::ast::{Fiducia, Import, Program, System};
 use crate::eval::fold::ConstValue;
+use crate::foreign::contract::{ContractTable, FnContract, PdContracts};
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 use calls::{collect_calls, Usage};
-use contract::FnContract;
+use contract::from_foreign;
 
-/// Contracts of every Pancake function callable from a project, keyed by
-/// protection domain and import alias. Empty when no PD imports `.pnk`.
-#[derive(Debug, Default)]
-pub struct ContractTable {
-    pds: HashMap<String, PdContracts>,
-}
-
-/// One PD's Pancake imports: alias → function name → contract.
-#[derive(Debug, Default)]
-struct PdContracts {
-    aliases: HashMap<String, HashMap<String, FnContract>>,
-}
-
-impl ContractTable {
-    /// Build the table from the symbol table's foreign modules and check
-    /// every Pancake call site of every program: a call whose value is used
-    /// has a deterministic retval, and a call in a guard is pure (the
-    /// generated C may evaluate a guard more than once, and a UPPAAL guard
-    /// must be side-effect free). That a callee exists and is exported is
-    /// `resolve`'s check; its arity is the typing context's.
-    ///
-    /// # Errors
-    ///
-    /// A contract outside fic's subset, or a call site that fails a check.
-    pub fn build(table: &SymbolTable<'_>) -> Result<ContractTable> {
-        let consts: Vec<&str> = table
-            .system()
-            .consts
-            .iter()
-            .map(|c| c.name.as_str())
-            .collect();
-        let mut out = ContractTable::default();
-        for (pd, scope) in table.programs() {
-            let program = scope.program().ast();
-            let imports = pancake_imports(program);
-            if imports.is_empty() {
-                continue;
-            }
-            let mut aliases: HashMap<String, HashMap<String, FnContract>> = HashMap::new();
-            for (alias, _) in imports {
-                let functions = aliases.entry(alias.to_owned()).or_default();
-                // A file that could not be read was reported by the driver.
-                let Some(foreign) = scope.foreign_scope(alias) else {
-                    continue;
-                };
-                let module = foreign.module();
-                for f in &module.fns {
-                    let contract = FnContract::from_foreign(f, &consts).map_err(|e| {
-                        anyhow!(
-                            "{}: Pancake contract error in \"{}\": {e}",
-                            program.filename,
-                            module.path.display()
-                        )
-                    })?;
-                    functions.entry(f.name.clone()).or_insert(contract);
-                }
-            }
-            check_calls(program, &aliases)?;
-            out.pds.insert(pd.to_owned(), PdContracts { aliases });
+/// Read every Pancake contract a project can call, and check every Pancake
+/// call site of every program: a call whose value is used has a
+/// deterministic retval, and a call in a guard is pure (the generated C may
+/// evaluate a guard more than once, and a UPPAAL guard must be side-effect
+/// free). That a callee exists and is exported is `resolve`'s check; its
+/// arity is the typing context's.
+///
+/// The table itself is language-neutral ([`crate::foreign::contract`]); this
+/// is the Pancake reader's contribution to it.
+///
+/// # Errors
+///
+/// A contract outside fic's subset, or a call site that fails a check.
+pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
+    let consts: Vec<&str> = table
+        .system()
+        .consts
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    let mut out = ContractTable::default();
+    for (pd, scope) in table.programs() {
+        let program = scope.program().ast();
+        let imports = pancake_imports(program);
+        if imports.is_empty() {
+            continue;
         }
-        Ok(out)
+        let mut aliases: HashMap<String, HashMap<String, FnContract>> = HashMap::new();
+        for (alias, _) in imports {
+            let functions = aliases.entry(alias.to_owned()).or_default();
+            // A file that could not be read was reported by the driver.
+            let Some(foreign) = scope.foreign_scope(alias) else {
+                continue;
+            };
+            let module = foreign.module();
+            for f in &module.fns {
+                let contract = from_foreign(f, &consts).map_err(|e| {
+                    anyhow!(
+                        "{}: Pancake contract error in \"{}\": {e}",
+                        program.filename,
+                        module.path.display()
+                    )
+                })?;
+                functions.entry(f.name.clone()).or_insert(contract);
+            }
+        }
+        check_calls(program, &aliases)?;
+        let mut pd_contracts = PdContracts::default();
+        for (alias, functions) in aliases {
+            pd_contracts.insert_alias(alias, functions);
+        }
+        out.insert_pd(pd.to_owned(), pd_contracts);
     }
-
-    /// `true` when `alias` names a Pancake import of `pd`.
-    pub fn is_pancake_alias(&self, pd: &str, alias: &str) -> bool {
-        self.pds
-            .get(pd)
-            .is_some_and(|p| p.aliases.contains_key(alias))
-    }
-
-    /// The contract of `alias.fn_name` in `pd`, if it is a Pancake call.
-    pub fn contract(&self, pd: &str, alias: &str, fn_name: &str) -> Option<&FnContract> {
-        self.pds.get(pd)?.aliases.get(alias)?.get(fn_name)
-    }
-
-    /// `true` when no PD has Pancake contracts.
-    pub fn is_empty(&self) -> bool {
-        self.pds.is_empty()
-    }
-
-    /// Number of Pancake functions across all PDs and aliases.
-    pub fn function_count(&self) -> usize {
-        self.pds
-            .values()
-            .flat_map(|p| p.aliases.values())
-            .map(HashMap::len)
-            .sum()
-    }
-
-    /// Every `(alias, contract)` pair `pd` imports, sorted by `(alias,
-    /// contract.name)` — deterministic, so the declared UPPAAL function per
-    /// pair comes out in the same order on every run.
-    pub fn functions(&self, pd: &str) -> Vec<(&str, &FnContract)> {
-        let Some(p) = self.pds.get(pd) else {
-            return Vec::new();
-        };
-        let mut out: Vec<(&str, &FnContract)> = p
-            .aliases
-            .iter()
-            .flat_map(|(alias, fns)| fns.values().map(move |c| (alias.as_str(), c)))
-            .collect();
-        out.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
-        out
-    }
+    Ok(out)
 }
 
 /// The `.pnk` imports of a program, in import order: `(alias, path)`.
@@ -263,6 +214,7 @@ mod tests {
 
     use super::*;
     use crate::ast::{Fiducia, PdProgram};
+    use crate::foreign::contract::Term;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::symtab::build as build_symtab;
@@ -315,7 +267,7 @@ fun 1 hidden(1 r) { return r; }
             .unwrap(),
         );
         let table = build_symtab(&fiducia, &foreign).unwrap();
-        ContractTable::build(&table)
+        contracts(&table)
     }
 
     fn load(fi: &str) -> Result<ContractTable> {
@@ -375,19 +327,30 @@ proc Notified() {
 "#,
         )
         .unwrap();
-        assert!(table.is_pancake_alias("ping", "io"));
-        assert!(!table.is_pancake_alias("ping", "eth"));
-        assert!(!table.is_pancake_alias("pong", "io"));
+        assert!(table.is_contracted_alias("ping", "io"));
+        assert!(!table.is_contracted_alias("ping", "eth"));
+        assert!(!table.is_contracted_alias("pong", "io"));
         assert_eq!(table.function_count(), 5, "exports only");
         assert!(table.contract("ping", "io", "hidden").is_none());
         assert!(table.contract("ping", "eth", "tally").is_none());
 
         let tally = table.contract("ping", "io", "tally").unwrap();
-        assert_eq!(tally.retval.as_ref().unwrap().to_uppaal(), "(r) + (1)");
+        assert_eq!(
+            tally.retval,
+            Some(Term::binary("+", Term::Param("r".into()), Term::Int(1)))
+        );
         let keep = table.contract("ping", "io", "keep_playing").unwrap();
         assert_eq!(
-            keep.retval.as_ref().unwrap().to_uppaal(),
-            "((r) < (ROUNDS)) ? (1) : (0)"
+            keep.retval,
+            Some(Term::Ternary {
+                cond: Box::new(Term::binary(
+                    "<",
+                    Term::Param("r".into()),
+                    Term::Param("ROUNDS".into())
+                )),
+                then: Box::new(Term::Int(1)),
+                els: Box::new(Term::Int(0)),
+            })
         );
         assert!(table
             .contract("ping", "io", "say_ping")

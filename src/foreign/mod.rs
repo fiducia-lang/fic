@@ -34,6 +34,7 @@
 //! keeps only the text.
 
 pub mod c;
+pub mod contract;
 pub mod pnk;
 pub mod rust;
 

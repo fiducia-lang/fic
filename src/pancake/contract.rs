@@ -224,20 +224,6 @@ impl Term {
             ),
         }
     }
-
-    /// Render a summary used in boolean position (a guard). A word-valued
-    /// predicate written as `c ? 1 : 0` becomes plain `c`; anything else is
-    /// compared against zero, C-style.
-    pub fn to_uppaal_bool(&self, args: &HashMap<&str, String>) -> String {
-        if let Term::Ternary { cond, then, els } = self {
-            let is_one = |t: &Term| matches!(t, Term::Int(1) | Term::Bool(true));
-            let is_zero = |t: &Term| matches!(t, Term::Int(0) | Term::Bool(false));
-            if is_one(then) && is_zero(els) {
-                return cond.to_uppaal(args);
-            }
-        }
-        format!("({}) != 0", self.to_uppaal(args))
-    }
 }
 
 // ============================================================================
@@ -557,24 +543,6 @@ impl FnContract {
             impurity: func.impurity.clone(),
         })
     }
-
-    /// Bind call-site argument texts to parameters, checking arity.
-    pub fn bind<'a>(&'a self, args: &[String]) -> Result<HashMap<&'a str, String>> {
-        if args.len() != self.params.len() {
-            bail!(
-                "`{}` takes {} argument(s) but is called with {}",
-                self.name,
-                self.params.len(),
-                args.len()
-            );
-        }
-        Ok(self
-            .params
-            .iter()
-            .map(String::as_str)
-            .zip(args.iter().cloned())
-            .collect())
-    }
 }
 
 /// `retval == E` or `E == retval` with `E` free of `retval` → `E`.
@@ -708,10 +676,9 @@ mod tests {
             &[],
         )
         .unwrap();
-        let args = c.bind(&["rounds".to_string()]).unwrap();
         assert_eq!(
-            c.summary.as_ref().unwrap().to_uppaal(&args),
-            "(rounds) + (1)"
+            c.summary.as_ref().unwrap().to_uppaal(&no_args()),
+            "(r) + (1)"
         );
         assert_eq!(
             c.clause_texts,
@@ -742,32 +709,6 @@ mod tests {
     }
 
     #[test]
-    fn guard_rendering_simplifies_word_booleans() {
-        let c = FnContract::from_foreign(
-            &func(
-                "keep_playing",
-                &["r"],
-                &["0 <= r"],
-                &["retval == (r < 5 ? 1 : 0)"],
-            ),
-            &[],
-        )
-        .unwrap();
-        let args = c.bind(&["rounds".to_string()]).unwrap();
-        let summary = c.summary.as_ref().unwrap();
-        assert_eq!(summary.to_uppaal_bool(&args), "(rounds) < (5)");
-        assert_eq!(summary.to_uppaal(&args), "((rounds) < (5)) ? (1) : (0)");
-
-        let c =
-            FnContract::from_foreign(&func("f", &["r"], &[], &["retval == r + 1"]), &[]).unwrap();
-        let args = c.bind(&["x".to_string()]).unwrap();
-        assert_eq!(
-            c.summary.as_ref().unwrap().to_uppaal_bool(&args),
-            "((x) + (1)) != 0"
-        );
-    }
-
-    #[test]
     fn identifiers_must_be_parameters_and_retval_only_in_ensures() {
         let err = FnContract::from_foreign(&func("f", &["r"], &[], &["retval == r + g"]), &[])
             .unwrap_err()
@@ -777,17 +718,5 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("mentions `retval`"), "{err}");
-    }
-
-    #[test]
-    fn arity_is_checked_at_bind() {
-        let c = FnContract::from_foreign(&func("f", &["a", "b"], &[], &["retval == a + b"]), &[])
-            .unwrap();
-        assert!(c.bind(&["1".to_string()]).is_err());
-        let args = c.bind(&["(x) + (1)".to_string(), "y".to_string()]).unwrap();
-        assert_eq!(
-            c.summary.as_ref().unwrap().to_uppaal(&args),
-            "((x) + (1)) + (y)"
-        );
     }
 }

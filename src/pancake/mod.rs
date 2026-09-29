@@ -123,6 +123,22 @@ impl ContractTable {
             .map(HashMap::len)
             .sum()
     }
+
+    /// Every `(alias, contract)` pair `pd` imports, sorted by `(alias,
+    /// contract.name)` — deterministic, so the declared UPPAAL function per
+    /// pair comes out in the same order on every run.
+    pub fn functions(&self, pd: &str) -> Vec<(&str, &FnContract)> {
+        let Some(p) = self.pds.get(pd) else {
+            return Vec::new();
+        };
+        let mut out: Vec<(&str, &FnContract)> = p
+            .aliases
+            .iter()
+            .flat_map(|(alias, fns)| fns.values().map(move |c| (alias.as_str(), c)))
+            .collect();
+        out.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
+        out
+    }
 }
 
 /// The `.pnk` imports of a program, in import order: `(alias, path)`.
@@ -275,17 +291,16 @@ proc Notified() {
         assert!(table.contract("ping", "io", "hidden").is_none());
         assert!(table.contract("ping", "eth", "tally").is_none());
 
+        let no_args = HashMap::new();
         let tally = table.contract("ping", "io", "tally").unwrap();
-        let bound = tally.bind(&["rounds".to_owned()]).unwrap();
         assert_eq!(
-            tally.summary.as_ref().unwrap().to_uppaal(&bound),
-            "(rounds) + (1)"
+            tally.summary.as_ref().unwrap().to_uppaal(&no_args),
+            "(r) + (1)"
         );
         let keep = table.contract("ping", "io", "keep_playing").unwrap();
-        let bound = keep.bind(&["rounds".to_owned()]).unwrap();
         assert_eq!(
-            keep.summary.as_ref().unwrap().to_uppaal_bool(&bound),
-            "(rounds) < (ROUNDS)"
+            keep.summary.as_ref().unwrap().to_uppaal(&no_args),
+            "((r) < (ROUNDS)) ? (1) : (0)"
         );
         assert!(table
             .contract("ping", "io", "say_ping")

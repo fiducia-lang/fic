@@ -14,15 +14,24 @@
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`
 //! - Computation events → template-local functions; an edge firing the
 //!   event carries update label `ev()`
-//! - Calls to Pancake imports → their contract summary (`ensures retval ==
-//!   E`, see `crate::pancake`): `x = io.f(a)` becomes `x = E[a/param];`
-//!   and a guard `[io.p(a)]` becomes the predicate's condition. Calls to
-//!   C imports stay opaque (a comment, or `0` in a guard — #262).
+//! - Calls to Pancake imports → a call to a declared UPPAAL function, one
+//!   per imported export (see `crate::pancake`): `requires` become `assert`s
+//!   inside it, `ensures retval == E` becomes its `return`. `x = io.f(a)`
+//!   becomes `x = io_f(a);`, a guard `[io.p(a)]` becomes `(io_p(a)) != 0`,
+//!   and a discarded-value call becomes a real call too (for its `assert`s)
+//!   behind a traceability comment. `requires` is deliberately not a guard:
+//!   that would change which edges are enabled, desynchronising the XTA
+//!   from the Ccfg it mirrors — an `assert` inside the call leaves
+//!   enabledness untouched and only aborts `verifyta` (with a `file:line`
+//!   pointer, confirmed empirically — no trace) if a reachable call
+//!   actually violates it. Calls to C imports stay opaque (a comment, or
+//!   `0` in a guard — #262).
 //! - Ccfg edge → transition: the guard printed as is, the event as
 //!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
 //!   is an unlabelled self-loop
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 
 use anyhow::Result;
 
@@ -33,6 +42,7 @@ use crate::ast::{
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
+use crate::pancake::contract::FnContract;
 use crate::pancake::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
@@ -280,10 +290,17 @@ fn lower_pd(
         }
     }
 
+    // One declared function per Pancake export this PD calls, before the
+    // event functions that call them: `requires` become `assert`s, the
+    // deterministic `ensures` becomes the `return`.
+    for (alias, contract) in contracts.functions(&pd.name) {
+        declarations.push(pancake_function(alias, contract));
+    }
+
     // Computation events become template-local functions; transitions
     // that fire the event carry update label `name();` (see
     // `lower_event`). Body statements translate per `Summaries::stmt`,
-    // which substitutes Pancake contract summaries for calls.
+    // which calls the declared Pancake functions above.
     for ev in events {
         declarations.push(summaries.event_function(ev));
     }
@@ -560,10 +577,38 @@ fn lower_event(
     }
 }
 
+/// One PD-template-local UPPAAL function for a Pancake export: `requires`
+/// clauses become `assert`s (one each, so a violation's `file:line` names
+/// the specific clause), then the deterministic `ensures` becomes the
+/// `return` — no call-site substitution needed, the term renders with
+/// empty args so a `Param` prints as its own name, exactly the function's
+/// formal parameter. `void` when there is no deterministic summary (called
+/// only for its `assert`s, in statement position).
+fn pancake_function(alias: &str, contract: &FnContract) -> String {
+    let no_args = HashMap::new();
+    let params = contract
+        .params
+        .iter()
+        .map(|p| format!("int {p}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut body = String::new();
+    for clause in &contract.requires {
+        let _ = writeln!(body, "    assert({});", clause.to_uppaal(&no_args));
+    }
+    match &contract.summary {
+        Some(e) => {
+            let _ = writeln!(body, "    return {};", e.to_uppaal(&no_args));
+            format!("int {alias}_{}({params}) {{\n{body}}}", contract.name)
+        }
+        None => format!("void {alias}_{}({params}) {{\n{body}}}", contract.name),
+    }
+}
+
 /// Expression context. UPPAAL wants booleans in guards and as operands of
-/// `&&`/`||`/`!`, and integers elsewhere; it decides how a Pancake call's
-/// summary is rendered (a `c ? 1 : 0` predicate becomes plain `c` in
-/// boolean position, see [`crate::pancake::contract::Term::to_uppaal_bool`]).
+/// `&&`/`||`/`!`, and integers elsewhere; a Pancake call in boolean
+/// position becomes `(call) != 0` (see [`Summaries::call`]) since the
+/// declared function always returns the Pancake word ABI's `int`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cx {
     Bool,
@@ -607,14 +652,13 @@ impl Summaries<'_> {
             Statement::Assign(a) => format!("{} = {};", a.var_name, self.expr(&a.rhs, Cx::Int)),
             Statement::Call(c) => match self.contracts.contract(self.pd, &c.alias, &c.fn_name) {
                 Some(contract) => {
-                    let mut out = format!(
-                        "// {}.{}(): Pancake call, no model state",
-                        c.alias, c.fn_name
-                    );
+                    let mut out = format!("// {}.{}(): Pancake call", c.alias, c.fn_name);
                     for clause in &contract.clause_texts {
                         out.push_str("\n    //   ");
                         out.push_str(clause);
                     }
+                    let args: Vec<String> = c.args.iter().map(|a| self.expr(a, Cx::Int)).collect();
+                    let _ = write!(out, "\n    {}_{}({});", c.alias, c.fn_name, args.join(", "));
                     out
                 }
                 None => format!("// {}.{}();", c.alias, c.fn_name),
@@ -675,29 +719,28 @@ impl Summaries<'_> {
         }
     }
 
-    /// A call in expression position. A Pancake import's call is replaced by
-    /// its contract summary with the rendered arguments substituted for the
-    /// parameters; any other import stays opaque (`0`, as before — #262).
-    /// The contract checks in `crate::pancake` guarantee a summary exists and
-    /// the arity matches for every value-position call, so the fallbacks
-    /// below are unreachable for validated projects.
+    /// A call in expression position. A Pancake import's call becomes a
+    /// call to its declared function (see [`pancake_function`]) — `assert`s
+    /// and all — with the rendered arguments passed as real UPPAAL call
+    /// arguments; any other import stays opaque (`0`, as before — #262).
+    /// The contract checks in `crate::pancake` guarantee a summary exists
+    /// for every value-position call, so the fallback below is unreachable
+    /// for validated projects.
     fn call(&self, c: &CExpr, cx: Cx) -> String {
         let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
             return format!("/* {}.{}() */ 0", c.alias, c.fn_name);
         };
-        let Some(summary) = &contract.summary else {
+        if contract.summary.is_none() {
             return format!(
                 "/* {}.{}(): no deterministic contract */ 0",
                 c.alias, c.fn_name
             );
-        };
+        }
         let args: Vec<String> = c.args.iter().map(|a| self.expr(a, Cx::Int)).collect();
-        let Ok(bound) = contract.bind(&args) else {
-            return format!("/* {}.{}(): arity mismatch */ 0", c.alias, c.fn_name);
-        };
+        let call = format!("{}_{}({})", c.alias, c.fn_name, args.join(", "));
         match cx {
-            Cx::Bool => summary.to_uppaal_bool(&bound),
-            Cx::Int => summary.to_uppaal(&bound),
+            Cx::Bool => format!("({call}) != 0"),
+            Cx::Int => call,
         }
     }
 }
@@ -1117,9 +1160,15 @@ proc Notified() {
         let nta = lower(&table, &env, &contracts).unwrap();
         let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
         let decls = ping.declarations.join("\n");
-        assert!(decls.contains("rounds = (rounds) + (1);"), "{decls}");
+        // The declared function: requires as assert(s), ensures as the return.
         assert!(
-            decls.contains("// io.say_ping(): Pancake call, no model state"),
+            decls.contains("int io_tally(int r) {\n    assert(((0) <= (r)) && ((r) < (ROUNDS)));\n    return (r) + (1);\n}"),
+            "{decls}"
+        );
+        // The event calls it, real arguments, no textual substitution.
+        assert!(decls.contains("rounds = io_tally(rounds);"), "{decls}");
+        assert!(
+            decls.contains("// io.say_ping(): Pancake call\n    io_say_ping();"),
             "{decls}"
         );
         let guards: Vec<&str> = ping
@@ -1127,18 +1176,18 @@ proc Notified() {
             .iter()
             .filter_map(|t| t.guard.as_deref())
             .collect();
-        // The predicate's condition guards the send; the Ccfg's negated
-        // default guard (`default Skip`) is its complement, in the Lean
-        // shape `!((b₁ && true) || false)`.
-        assert!(guards.contains(&"(rounds) < (ROUNDS)"), "{guards:?}");
+        // The predicate's condition guards the send, `!= 0` since the
+        // declared function returns a word; the Ccfg's negated default guard
+        // (`default Skip`) is its complement, in the Lean shape
+        // `!((b₁ && true) || false)`.
         assert!(
-            guards
-                .iter()
-                .any(|g| g.starts_with("!(") && g.contains("(rounds) < (ROUNDS)")),
+            guards.contains(&"(io_keep_playing(rounds)) != 0"),
             "{guards:?}"
         );
         assert!(
-            guards.iter().all(|g| !g.contains("keep_playing")),
+            guards
+                .iter()
+                .any(|g| g.starts_with("!(") && g.contains("(io_keep_playing(rounds)) != 0")),
             "{guards:?}"
         );
 
@@ -1151,9 +1200,9 @@ proc Notified() {
             .contains("rounds = /* io.tally() */ 0;"));
     }
 
-    /// A Pancake call whose value is discarded changes no model state, but
-    /// the event function records the contract so a reader can see what the
-    /// model is (and is not) assuming.
+    /// A Pancake call whose value is discarded still runs, for its
+    /// `assert`s, and the event function keeps its contract as a comment so
+    /// a reader can see what the model is (and is not) assuming.
     #[test]
     fn effect_only_pancake_call_keeps_its_contract_as_a_comment() {
         let system = parse_system(
@@ -1192,15 +1241,15 @@ proc Notified() { ball?x -> bump -> Skip; }
             .unwrap()
             .declarations
             .join("\n");
-        assert!(
-            decls.contains("// io.tally(): Pancake call, no model state"),
-            "{decls}"
-        );
+        assert!(decls.contains("// io.tally(): Pancake call"), "{decls}");
         assert!(
             decls.contains("//   requires 0 <= r && r < ROUNDS"),
             "{decls}"
         );
         assert!(decls.contains("//   ensures retval == r + 1"), "{decls}");
+        // The call itself still runs, for its assert — with the literal `1`
+        // argument, not a substituted term.
+        assert!(decls.contains("io_tally(1);"), "{decls}");
     }
 
     #[test]

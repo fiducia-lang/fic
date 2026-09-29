@@ -5,6 +5,7 @@
 //! table is built from the symbol table. Contract *proving*
 //! (`pancake2viper`) is not fic's job, so it is not exercised here.
 
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -100,22 +101,22 @@ fn test_pingpongpan_contracts() {
     assert!(!contracts.is_pancake_alias("ping", "eth"));
     assert_eq!(contracts.function_count(), 8, "four exports, two PDs");
 
-    // `ensures retval == r + 1`, with the call's argument for `r`.
+    // `ensures retval == r + 1`, over the function's own parameter `r` — the
+    // declared UPPAAL function takes real arguments, no substitution here.
+    let no_args = HashMap::new();
     let tally = contracts
         .contract("ping", "io", "tally")
         .expect("tally is exported");
     let summary = tally.summary.as_ref().expect("tally is deterministic");
-    let bound = tally.bind(&["rounds".to_string()]).expect("arity 1");
-    assert_eq!(summary.to_uppaal(&bound), "(rounds) + (1)");
+    assert_eq!(summary.to_uppaal(&no_args), "(r) + (1)");
 
     // `ensures retval == (r < ROUNDS ? 1 : 0)`: ROUNDS stays the constant the
-    // model declares; the `? 1 : 0` drops in boolean position.
+    // model declares.
     let keep_playing = contracts
         .contract("ping", "io", "keep_playing")
         .expect("keep_playing is exported");
     let summary = keep_playing.summary.as_ref().expect("deterministic");
-    let bound = keep_playing.bind(&["rounds".to_string()]).expect("arity 1");
-    assert_eq!(summary.to_uppaal_bool(&bound), "(rounds) < (ROUNDS)");
+    assert_eq!(summary.to_uppaal(&no_args), "((r) < (ROUNDS)) ? (1) : (0)");
 
     // FFI calls carry no `retval` contract: nothing to summarise, and they
     // are impure.

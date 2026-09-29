@@ -26,6 +26,19 @@
 //! (`st`, `st8`, `st32`, `!st…`), a shared-memory load (`!ld…`), `raise`,
 //! or an assignment to a `global` — made transitive through callees. Loop
 //! invariants and in-body assertions are the verifier's; not read.
+//!
+//! Why a scanner and not `cake`'s own frontend: checked directly against a
+//! captured `cake --pancake --explore` listing (`pan_fun_to_display_def`,
+//! `pancake/pan_passesScript.sml`) — that dump is real parsed shapes/params/
+//! body/annotation text, but it structurally never carries `export`/`inline`
+//! (dropped unconditionally by the printer, at every one of its tapped
+//! stages) and it runs after `cpp`, so a `.fis` constant used in a contract
+//! is already a bare literal by the time cake sees it. Neither gap is a
+//! flag away from being fixed. If Pancake ever grows a libclang-equivalent —
+//! a stable, versioned tool for reading a file's exported signatures
+//! (name, shape, export-ness) straight from the pre-`cpp` source, the way
+//! the C reader defers to libclang instead of hand-parsing — this scanner
+//! should retire in its favour, the same way #364 retired `cake --explore`.
 
 use std::collections::HashMap;
 use std::ops::Range;

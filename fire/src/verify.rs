@@ -33,6 +33,14 @@ pub(crate) trait Verifier {
     /// Message appended when neither `path()`, `$env_var()`, nor PATH resolve it.
     fn not_found_hint(&self) -> String;
 
+    /// The path to this verifier's specification, when it has one as a
+    /// single external artifact (a model checker's query file). `None` by
+    /// default: a code verifier's spec instead lives per-input (each
+    /// program carries its own contract), so there is no one path to give.
+    fn spec(&self) -> Option<&Path> {
+        None
+    }
+
     fn find(&self) -> Result<PathBuf> {
         if let Some(p) = self.path() {
             return Ok(PathBuf::from(p));

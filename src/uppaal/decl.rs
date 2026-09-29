@@ -1,0 +1,1314 @@
+//! The UTAP declaration language — a typed mirror of UPPAAL's declaration
+//! grammar.
+//!
+//! Ground truth is the UTAP parser itself (`UPPAALModelChecker/utap`,
+//! `src/parser.y`), not the UPPAAL manual: the types below follow its
+//! productions one for one, and the [`fmt::Display`] impls print what its
+//! own `src/PrettyPrinter.cpp` prints.
+//!
+//! # Three scopes, three grammars
+//!
+//! UTAP does not have one declaration list, it has three, and the local ones
+//! are strictly poorer:
+//!
+//! | Scope | UTAP production | This module |
+//! |---|---|---|
+//! | Global | `Declarations` (parser.y:494) | [`GlobalDecl`] |
+//! | Template-local | `ProcLocalDeclList` (parser.y:786) | [`ProcLocalDecl`] |
+//! | Block-local | `BlockLocalDeclList` (parser.y:1008) | [`BlockLocalDecl`] |
+//!
+//! A template admits only variables, typedefs and functions; a block only
+//! variables and typedefs. Having one enum per scope is the point of the
+//! module: the backend cannot put an instantiation inside a template, or a
+//! function inside a `for` body, because those values do not exist.
+//!
+//! # What is left out, and why
+//!
+//! - `ProcDecl` (textual `process P() { … }`) and the LSC forms. `fic` emits
+//!   XML, where a template is a `<template>` element with its own
+//!   `<declaration>` block — a textual process declaration could never be
+//!   constructed.
+//! - `switch` and `do`/`while` statements: nothing in the lowering emits
+//!   them, and an unused variant is a variant nobody checks.
+//!
+//! Everything else the global list admits is here, including the forms the
+//! lowering does not yet build ([`ExternDecl`], [`ChanPriority`],
+//! [`DynamicDecl`], before/after update), so that the module is a faithful
+//! description of the surface rather than of today's backend.
+
+#![allow(dead_code)] // the printer lands with the module; `lower.rs` adopts it next (#372)
+
+use std::fmt;
+
+/// Indent of one nesting level in a printed function body.
+const INDENT: &str = "    ";
+
+// ============================================================================
+// Types
+// ============================================================================
+
+/// A type prefix (`TypePrefix`, parser.y:759).
+///
+/// UTAP gives a type **one** prefix slot, not a set: `urgent broadcast` is a
+/// production of its own and is the only combination that parses. `const
+/// urgent` is a syntax error, which is why this is an enum and not a set of
+/// flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TypePrefix {
+    /// No prefix.
+    #[default]
+    None,
+    /// `urgent`.
+    Urgent,
+    /// `broadcast`.
+    Broadcast,
+    /// `urgent broadcast`.
+    UrgentBroadcast,
+    /// `const`.
+    Const,
+    /// `meta`.
+    Meta,
+}
+
+impl fmt::Display for TypePrefix {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let s = match self {
+            TypePrefix::None => "",
+            TypePrefix::Urgent => "urgent",
+            TypePrefix::Broadcast => "broadcast",
+            TypePrefix::UrgentBroadcast => "urgent broadcast",
+            TypePrefix::Const => "const",
+            TypePrefix::Meta => "meta",
+        };
+        f.write_str(s)
+    }
+}
+
+/// A base type (`Type`, parser.y:657), without its prefix.
+///
+/// Array dimensions are deliberately absent: UTAP attaches them to the
+/// *declarator*, not the type (`int a[4], b;` declares one array and one
+/// scalar), so they live on [`Declarator`] and [`DeclId`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Type {
+    /// A previously declared type name (`T_TYPENAME`).
+    Named(String),
+    /// `bool`.
+    Bool,
+    /// `int`.
+    Int,
+    /// `int[lo, hi]` — a bounded integer.
+    BoundedInt {
+        /// Inclusive lower bound.
+        lo: Expr,
+        /// Inclusive upper bound.
+        hi: Expr,
+    },
+    /// `double`.
+    Double,
+    /// `string`.
+    String,
+    /// `chan`.
+    Chan,
+    /// `clock`.
+    Clock,
+    /// `hybrid clock` — its own production, not a prefix plus `clock`.
+    HybridClock,
+    /// `void`.
+    Void,
+    /// `scalar[n]`.
+    Scalar(Expr),
+    /// `struct { … }`.
+    Struct(Vec<Field>),
+}
+
+impl fmt::Display for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Type::Named(name) => f.write_str(name),
+            Type::Bool => f.write_str("bool"),
+            Type::Int => f.write_str("int"),
+            Type::BoundedInt { lo, hi } => write!(f, "int[{lo}, {hi}]"),
+            Type::Double => f.write_str("double"),
+            Type::String => f.write_str("string"),
+            Type::Chan => f.write_str("chan"),
+            Type::Clock => f.write_str("clock"),
+            Type::HybridClock => f.write_str("hybrid clock"),
+            Type::Void => f.write_str("void"),
+            Type::Scalar(n) => write!(f, "scalar[{n}]"),
+            Type::Struct(fields) => {
+                f.write_str("struct {\n")?;
+                for field in fields {
+                    writeln!(f, "{INDENT}{field}")?;
+                }
+                f.write_str("}")
+            }
+        }
+    }
+}
+
+/// A prefixed type, as it appears in front of a declarator list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeExpr {
+    /// The single prefix slot.
+    pub prefix: TypePrefix,
+    /// The base type.
+    pub base: Type,
+}
+
+impl TypeExpr {
+    /// A type with no prefix.
+    pub fn plain(base: Type) -> Self {
+        TypeExpr {
+            prefix: TypePrefix::None,
+            base,
+        }
+    }
+
+    /// A `const`-prefixed type.
+    pub fn constant(base: Type) -> Self {
+        TypeExpr {
+            prefix: TypePrefix::Const,
+            base,
+        }
+    }
+}
+
+impl fmt::Display for TypeExpr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.prefix == TypePrefix::None {
+            write!(f, "{}", self.base)
+        } else {
+            write!(f, "{} {}", self.prefix, self.base)
+        }
+    }
+}
+
+/// One array dimension (`ArrayDecl2`, parser.y:627).
+///
+/// UTAP has two distinct productions, and they mean different things: a
+/// dimension given by a size, and a dimension indexed by a type (a `scalar`
+/// set or a bounded-integer typedef).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ArrayDim {
+    /// `[n]` — a dimension of the given size.
+    Size(Expr),
+    /// `[T]` — a dimension indexed by the given type.
+    IndexType(TypeExpr),
+}
+
+impl fmt::Display for ArrayDim {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ArrayDim::Size(e) => write!(f, "[{e}]"),
+            ArrayDim::IndexType(t) => write!(f, "[{t}]"),
+        }
+    }
+}
+
+/// A name with its array dimensions — UTAP's `Id ArrayDecl`, shared by
+/// typedef names (`TypeId`), struct fields (`FieldDeclId`) and parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Declarator {
+    /// The declared name.
+    pub name: String,
+    /// Array dimensions, outermost first; empty for a scalar.
+    pub array: Vec<ArrayDim>,
+}
+
+impl Declarator {
+    /// A scalar declarator.
+    pub fn scalar(name: impl Into<String>) -> Self {
+        Declarator {
+            name: name.into(),
+            array: Vec::new(),
+        }
+    }
+}
+
+impl fmt::Display for Declarator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.name)?;
+        for dim in &self.array {
+            write!(f, "{dim}")?;
+        }
+        Ok(())
+    }
+}
+
+/// One field group of a `struct` (`FieldDecl`, parser.y:739). Fields take no
+/// initialiser.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    /// The field type.
+    pub ty: TypeExpr,
+    /// The names declared at that type.
+    pub ids: Vec<Declarator>,
+}
+
+impl fmt::Display for Field {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {};", self.ty, join(&self.ids, ", "))
+    }
+}
+
+// ============================================================================
+// Expressions and statements
+// ============================================================================
+
+/// Unary operators of the printed subset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnOp {
+    /// Boolean negation `!`.
+    Not,
+    /// Arithmetic negation `-`.
+    Neg,
+}
+
+impl fmt::Display for UnOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            UnOp::Not => "!",
+            UnOp::Neg => "-",
+        })
+    }
+}
+
+/// Binary operators of the printed subset.
+#[allow(missing_docs)] // arithmetic, comparison and boolean operators, named after their symbols
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+}
+
+impl fmt::Display for BinOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Mod => "%",
+            BinOp::Eq => "==",
+            BinOp::Ne => "!=",
+            BinOp::Lt => "<",
+            BinOp::Le => "<=",
+            BinOp::Gt => ">",
+            BinOp::Ge => ">=",
+            BinOp::And => "&&",
+            BinOp::Or => "||",
+        })
+    }
+}
+
+/// An expression, as far as declarations and function bodies need one.
+///
+/// Compound forms print fully parenthesised. UPPAAL's precedence table is not
+/// C's — `T_MIN`/`T_MAX` and the bit operators sit in places a reader does not
+/// expect — so the printer never relies on it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    /// An integer literal.
+    Int(i128),
+    /// A floating-point literal.
+    Double(f64),
+    /// `true` / `false`.
+    Bool(bool),
+    /// A bare identifier.
+    Ident(String),
+    /// `op operand`.
+    Unary {
+        /// The operator.
+        op: UnOp,
+        /// The operand.
+        operand: Box<Expr>,
+    },
+    /// `lhs op rhs`.
+    Binary {
+        /// The operator.
+        op: BinOp,
+        /// Left operand.
+        lhs: Box<Expr>,
+        /// Right operand.
+        rhs: Box<Expr>,
+    },
+    /// `cond ? then : els`.
+    Ternary {
+        /// The condition.
+        cond: Box<Expr>,
+        /// Value when the condition holds.
+        then: Box<Expr>,
+        /// Value otherwise.
+        els: Box<Expr>,
+    },
+    /// `f(a, b)`.
+    Call {
+        /// The function name.
+        name: String,
+        /// The arguments, in order.
+        args: Vec<Expr>,
+    },
+    /// `base[index]`.
+    Index {
+        /// The indexed expression.
+        base: Box<Expr>,
+        /// The index.
+        index: Box<Expr>,
+    },
+    /// `base.name`.
+    Field {
+        /// The struct-valued expression.
+        base: Box<Expr>,
+        /// The field name.
+        name: String,
+    },
+}
+
+impl Expr {
+    /// An identifier expression.
+    pub fn ident(name: impl Into<String>) -> Self {
+        Expr::Ident(name.into())
+    }
+
+    /// `lhs op rhs`.
+    pub fn binary(op: BinOp, lhs: Expr, rhs: Expr) -> Self {
+        Expr::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
+    }
+
+    /// `op operand`.
+    pub fn unary(op: UnOp, operand: Expr) -> Self {
+        Expr::Unary {
+            op,
+            operand: Box::new(operand),
+        }
+    }
+}
+
+impl fmt::Display for Expr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Expr::Int(n) => write!(f, "{n}"),
+            Expr::Double(x) => write!(f, "{x}"),
+            Expr::Bool(b) => write!(f, "{b}"),
+            Expr::Ident(name) => f.write_str(name),
+            Expr::Unary { op, operand } => write!(f, "{op}({operand})"),
+            Expr::Binary { op, lhs, rhs } => write!(f, "({lhs}) {op} ({rhs})"),
+            Expr::Ternary { cond, then, els } => write!(f, "({cond}) ? ({then}) : ({els})"),
+            Expr::Call { name, args } => write!(f, "{name}({})", join(args, ", ")),
+            Expr::Index { base, index } => write!(f, "{base}[{index}]"),
+            Expr::Field { base, name } => write!(f, "{base}.{name}"),
+        }
+    }
+}
+
+/// A statement of a function body (`OtherStatement`, parser.y:1045).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stmt {
+    /// The empty statement, `;`.
+    Empty,
+    /// An expression evaluated for effect, `e;`.
+    Expr(Expr),
+    /// `lhs = rhs;`.
+    Assign {
+        /// The assigned location.
+        lhs: Expr,
+        /// The new value.
+        rhs: Expr,
+    },
+    /// `assert e;` — UTAP's assertion statement.
+    Assert(Expr),
+    /// `return e;`, or `return;` when the function is `void`.
+    Return(Option<Expr>),
+    /// `break;`.
+    Break,
+    /// `continue;`.
+    Continue,
+    /// `if (cond) { … } else { … }`.
+    If {
+        /// The condition.
+        cond: Expr,
+        /// The consequent.
+        then: Vec<Stmt>,
+        /// The alternative; empty for a bare `if`.
+        els: Vec<Stmt>,
+    },
+    /// `while (cond) { … }`.
+    While {
+        /// The condition.
+        cond: Expr,
+        /// The body.
+        body: Vec<Stmt>,
+    },
+    /// `for (init; cond; step) { … }`.
+    For {
+        /// Initialiser expressions.
+        init: Vec<Expr>,
+        /// Condition expressions.
+        cond: Vec<Expr>,
+        /// Step expressions.
+        step: Vec<Expr>,
+        /// The body.
+        body: Vec<Stmt>,
+    },
+    /// A nested block, with its own block-local declarations.
+    Block {
+        /// Block-local declarations, which must precede every statement.
+        decls: Vec<BlockLocalDecl>,
+        /// The statements.
+        body: Vec<Stmt>,
+    },
+    /// A block-local declaration in statement position.
+    Decl(BlockLocalDecl),
+    /// A comment line, printed as `// text`. Carries the traceability notes
+    /// the lowering attaches to a foreign call.
+    Comment(String),
+}
+
+impl Stmt {
+    /// Print at the given nesting depth. [`fmt::Display`] is this at depth 0.
+    fn fmt_at(&self, f: &mut fmt::Formatter<'_>, depth: usize) -> fmt::Result {
+        let pad = INDENT.repeat(depth);
+        match self {
+            Stmt::Empty => write!(f, "{pad};"),
+            Stmt::Expr(e) => write!(f, "{pad}{e};"),
+            Stmt::Assign { lhs, rhs } => write!(f, "{pad}{lhs} = {rhs};"),
+            Stmt::Assert(e) => write!(f, "{pad}assert({e});"),
+            Stmt::Return(Some(e)) => write!(f, "{pad}return {e};"),
+            Stmt::Return(None) => write!(f, "{pad}return;"),
+            Stmt::Break => write!(f, "{pad}break;"),
+            Stmt::Continue => write!(f, "{pad}continue;"),
+            Stmt::Comment(text) => {
+                write!(f, "{pad}//{}{text}", if text.is_empty() { "" } else { " " })
+            }
+            Stmt::Decl(d) => write!(f, "{pad}{d}"),
+            Stmt::If { cond, then, els } => {
+                writeln!(f, "{pad}if ({cond}) {{")?;
+                write_body(f, &[], then, depth + 1)?;
+                if els.is_empty() {
+                    write!(f, "{pad}}}")
+                } else {
+                    writeln!(f, "{pad}}} else {{")?;
+                    write_body(f, &[], els, depth + 1)?;
+                    write!(f, "{pad}}}")
+                }
+            }
+            Stmt::While { cond, body } => {
+                writeln!(f, "{pad}while ({cond}) {{")?;
+                write_body(f, &[], body, depth + 1)?;
+                write!(f, "{pad}}}")
+            }
+            Stmt::For {
+                init,
+                cond,
+                step,
+                body,
+            } => {
+                writeln!(
+                    f,
+                    "{pad}for ({}; {}; {}) {{",
+                    join(init, ", "),
+                    join(cond, ", "),
+                    join(step, ", ")
+                )?;
+                write_body(f, &[], body, depth + 1)?;
+                write!(f, "{pad}}}")
+            }
+            Stmt::Block { decls, body } => {
+                writeln!(f, "{pad}{{")?;
+                write_body(f, decls, body, depth + 1)?;
+                write!(f, "{pad}}}")
+            }
+        }
+    }
+}
+
+impl fmt::Display for Stmt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.fmt_at(f, 0)
+    }
+}
+
+/// Print a brace body: declarations first (UTAP requires it), then statements,
+/// each on its own line at `depth`.
+fn write_body(
+    f: &mut fmt::Formatter<'_>,
+    decls: &[BlockLocalDecl],
+    body: &[Stmt],
+    depth: usize,
+) -> fmt::Result {
+    let pad = INDENT.repeat(depth);
+    for decl in decls {
+        writeln!(f, "{pad}{decl}")?;
+    }
+    for stmt in body {
+        stmt.fmt_at(f, depth)?;
+        writeln!(f)?;
+    }
+    Ok(())
+}
+
+// ============================================================================
+// Declarations
+// ============================================================================
+
+/// One declared name of a [`VarDecl`] (`DeclId`, parser.y:593).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeclId {
+    /// The name and its array dimensions.
+    pub decl: Declarator,
+    /// The initialiser, when the declaration gives one.
+    pub init: Option<Initializer>,
+}
+
+impl DeclId {
+    /// A scalar name with no initialiser.
+    pub fn scalar(name: impl Into<String>) -> Self {
+        DeclId {
+            decl: Declarator::scalar(name),
+            init: None,
+        }
+    }
+
+    /// A scalar name initialised to `value`.
+    pub fn initialised(name: impl Into<String>, value: Expr) -> Self {
+        DeclId {
+            decl: Declarator::scalar(name),
+            init: Some(Initializer::Expr(value)),
+        }
+    }
+}
+
+impl fmt::Display for DeclId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.decl)?;
+        match &self.init {
+            Some(init) => write!(f, " = {init}"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A variable initialiser (`Initializer`, parser.y:606).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Initializer {
+    /// A scalar initialiser.
+    Expr(Expr),
+    /// A brace-enclosed list, for arrays and structs.
+    List(Vec<FieldInit>),
+}
+
+impl fmt::Display for Initializer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Initializer::Expr(e) => write!(f, "{e}"),
+            Initializer::List(items) => write!(f, "{{ {} }}", join(items, ", ")),
+        }
+    }
+}
+
+/// One element of a brace initialiser (`FieldInit`, parser.y:618), optionally
+/// labelled with the field it initialises.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldInit {
+    /// The field name, when the initialiser is labelled.
+    pub name: Option<String>,
+    /// The value.
+    pub value: Initializer,
+}
+
+impl fmt::Display for FieldInit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.name {
+            Some(name) => write!(f, "{name}: {}", self.value),
+            None => write!(f, "{}", self.value),
+        }
+    }
+}
+
+/// A variable declaration (`VariableDecl`, parser.y:581): one type, one or
+/// more declared names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VarDecl {
+    /// The declared type.
+    pub ty: TypeExpr,
+    /// The names declared at that type.
+    pub ids: Vec<DeclId>,
+}
+
+impl VarDecl {
+    /// A single scalar variable, with an optional initialiser.
+    pub fn single(ty: TypeExpr, name: impl Into<String>, init: Option<Expr>) -> Self {
+        let decl = Declarator::scalar(name);
+        VarDecl {
+            ty,
+            ids: vec![DeclId {
+                decl,
+                init: init.map(Initializer::Expr),
+            }],
+        }
+    }
+}
+
+impl fmt::Display for VarDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {};", self.ty, join(&self.ids, ", "))
+    }
+}
+
+/// A type declaration (`TypeDecl`, parser.y:637): `typedef T a, b[4];`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeDef {
+    /// The type being named.
+    pub ty: TypeExpr,
+    /// The names introduced for it.
+    pub ids: Vec<Declarator>,
+}
+
+impl fmt::Display for TypeDef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "typedef {} {};", self.ty, join(&self.ids, ", "))
+    }
+}
+
+/// A function parameter (`Parameter`, parser.y:572).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Param {
+    /// The parameter type.
+    pub ty: TypeExpr,
+    /// Passed by reference (`&`).
+    pub by_ref: bool,
+    /// The name and its array dimensions.
+    pub decl: Declarator,
+}
+
+impl Param {
+    /// A by-value scalar parameter.
+    pub fn value(ty: TypeExpr, name: impl Into<String>) -> Self {
+        Param {
+            ty,
+            by_ref: false,
+            decl: Declarator::scalar(name),
+        }
+    }
+}
+
+impl fmt::Display for Param {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.by_ref {
+            write!(f, "{} &{}", self.ty, self.decl)
+        } else {
+            write!(f, "{} {}", self.ty, self.decl)
+        }
+    }
+}
+
+/// A function declaration (`FunctionDecl`, parser.y:516).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FnDecl {
+    /// Return type; [`Type::Void`] for a procedure.
+    pub ret: TypeExpr,
+    /// The function name.
+    pub name: String,
+    /// Parameters, in order.
+    pub params: Vec<Param>,
+    /// Block-local declarations, which UTAP requires before the first
+    /// statement.
+    pub locals: Vec<BlockLocalDecl>,
+    /// The body.
+    pub body: Vec<Stmt>,
+}
+
+impl fmt::Display for FnDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            f,
+            "{} {}({}) {{",
+            self.ret,
+            self.name,
+            join(&self.params, ", ")
+        )?;
+        write_body(f, &self.locals, &self.body, 1)?;
+        f.write_str("}")
+    }
+}
+
+/// An external-library declaration (`ExternDecl`, parser.y:537):
+/// `import "lib" { … };`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExternDecl {
+    /// The library path, printed quoted.
+    pub library: String,
+    /// The forward declarations it provides.
+    pub decls: Vec<FwdDecl>,
+}
+
+impl fmt::Display for ExternDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "import \"{}\" {{", self.library)?;
+        for decl in &self.decls {
+            writeln!(f, "{INDENT}{decl};")?;
+        }
+        f.write_str("};")
+    }
+}
+
+/// One forward declaration of an [`ExternDecl`] (`FwdDecl`, parser.y:551).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FwdDecl {
+    /// The UPPAAL-side name, when it differs from the library symbol.
+    pub alias: Option<String>,
+    /// Return type.
+    pub ret: TypeExpr,
+    /// The library symbol.
+    pub name: String,
+    /// Parameters, in order.
+    pub params: Vec<Param>,
+}
+
+impl fmt::Display for FwdDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(alias) = &self.alias {
+            write!(f, "{alias} = ")?;
+        }
+        write!(
+            f,
+            "{} {}({})",
+            self.ret,
+            self.name,
+            join(&self.params, ", ")
+        )
+    }
+}
+
+/// A template instantiation (`Instantiation`, parser.y:368):
+/// `p = P(args);`, or a parameterised `p(int i) = P(i);`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Instantiation {
+    /// The instance name.
+    pub name: String,
+    /// Parameters of the instance itself; usually empty.
+    pub params: Vec<Param>,
+    /// The template being instantiated.
+    pub template: String,
+    /// Arguments passed to it.
+    pub args: Vec<Expr>,
+}
+
+impl fmt::Display for Instantiation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.name)?;
+        if !self.params.is_empty() {
+            write!(f, "({})", join(&self.params, ", "))?;
+        }
+        write!(f, " = {}({});", self.template, join(&self.args, ", "))
+    }
+}
+
+/// A channel-priority declaration (`PriorityDecl`, parser.y:396):
+/// `chan priority a, b < c < default;`.
+///
+/// Each element of `levels` is one comma-separated group of equal priority;
+/// the groups themselves are separated by `<`, in increasing order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChanPriority {
+    /// Priority levels, lowest first.
+    pub levels: Vec<Vec<ChanElement>>,
+}
+
+impl fmt::Display for ChanPriority {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let levels: Vec<String> = self.levels.iter().map(|l| join(l, ", ")).collect();
+        write!(f, "chan priority {};", levels.join(" < "))
+    }
+}
+
+/// One element of a [`ChanPriority`] list (`ChanElement`, parser.y:407).
+///
+/// Not an [`Expr`]: UTAP uses `<` as the list separator, so an element is an
+/// identifier with array indices and nothing more.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChanElement {
+    /// The `default` placeholder — where unlisted channels sit.
+    Default,
+    /// A channel, possibly indexed.
+    Chan {
+        /// The channel name.
+        name: String,
+        /// Array indices applied to it.
+        index: Vec<Expr>,
+    },
+}
+
+impl fmt::Display for ChanElement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ChanElement::Default => f.write_str("default"),
+            ChanElement::Chan { name, index } => {
+                f.write_str(name)?;
+                for i in index {
+                    write!(f, "[{i}]")?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// A dynamic-template declaration (`DynamicDeclaration`, parser.y:509).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DynamicDecl {
+    /// The template name.
+    pub name: String,
+    /// Its parameters.
+    pub params: Vec<Param>,
+}
+
+impl fmt::Display for DynamicDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "dynamic {}({});", self.name, join(&self.params, ", "))
+    }
+}
+
+// ============================================================================
+// The three scopes
+// ============================================================================
+
+/// A global declaration — one element of UTAP's `Declarations` list
+/// (parser.y:494), which is order-free and interleavable.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GlobalDecl {
+    /// A variable declaration.
+    Var(VarDecl),
+    /// A typedef.
+    Type(TypeDef),
+    /// A function.
+    Fn(FnDecl),
+    /// An `import "lib" { … };` block.
+    Extern(ExternDecl),
+    /// `before_update { … }`.
+    BeforeUpdate(Vec<Expr>),
+    /// `after_update { … }`.
+    AfterUpdate(Vec<Expr>),
+    /// A template instantiation.
+    Instantiation(Instantiation),
+    /// A channel-priority declaration.
+    ChanPriority(ChanPriority),
+    /// A dynamic-template declaration.
+    Dynamic(DynamicDecl),
+    /// A comment line, printed as `// text`.
+    Comment(String),
+}
+
+impl fmt::Display for GlobalDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GlobalDecl::Var(d) => write!(f, "{d}"),
+            GlobalDecl::Type(d) => write!(f, "{d}"),
+            GlobalDecl::Fn(d) => write!(f, "{d}"),
+            GlobalDecl::Extern(d) => write!(f, "{d}"),
+            GlobalDecl::BeforeUpdate(es) => write!(f, "before_update {{ {} }}", join(es, ", ")),
+            GlobalDecl::AfterUpdate(es) => write!(f, "after_update {{ {} }}", join(es, ", ")),
+            GlobalDecl::Instantiation(d) => write!(f, "{d}"),
+            GlobalDecl::ChanPriority(d) => write!(f, "{d}"),
+            GlobalDecl::Dynamic(d) => write!(f, "{d}"),
+            GlobalDecl::Comment(text) => write_comment(f, text),
+        }
+    }
+}
+
+/// A template-local declaration — one element of `ProcLocalDeclList`
+/// (parser.y:786).
+///
+/// UTAP admits only these three forms inside a template, and they must all
+/// precede the template's locations. No instantiation, no `import`, no
+/// `chan priority`, no nested template.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProcLocalDecl {
+    /// A variable declaration.
+    Var(VarDecl),
+    /// A typedef.
+    Type(TypeDef),
+    /// A function.
+    Fn(FnDecl),
+    /// A comment line, printed as `// text`.
+    Comment(String),
+}
+
+impl fmt::Display for ProcLocalDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProcLocalDecl::Var(d) => write!(f, "{d}"),
+            ProcLocalDecl::Type(d) => write!(f, "{d}"),
+            ProcLocalDecl::Fn(d) => write!(f, "{d}"),
+            ProcLocalDecl::Comment(text) => write_comment(f, text),
+        }
+    }
+}
+
+/// A block-local declaration — one element of `BlockLocalDeclList`
+/// (parser.y:1008), at the head of a function body or nested block.
+///
+/// Functions cannot nest, which is why there is no `Fn` variant here.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BlockLocalDecl {
+    /// A variable declaration.
+    Var(VarDecl),
+    /// A typedef.
+    Type(TypeDef),
+}
+
+impl fmt::Display for BlockLocalDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BlockLocalDecl::Var(d) => write!(f, "{d}"),
+            BlockLocalDecl::Type(d) => write!(f, "{d}"),
+        }
+    }
+}
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+/// Join displayable items with a separator.
+fn join<T: fmt::Display>(items: &[T], sep: &str) -> String {
+    items
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(sep)
+}
+
+/// Print `// text`, with no trailing space on an empty comment.
+fn write_comment(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result {
+    if text.is_empty() {
+        f.write_str("//")
+    } else {
+        write!(f, "// {text}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn int() -> TypeExpr {
+        TypeExpr::plain(Type::Int)
+    }
+
+    #[test]
+    fn const_int_variable() {
+        let d = GlobalDecl::Var(VarDecl::single(
+            TypeExpr::constant(Type::Int),
+            "ROUNDS",
+            Some(Expr::Int(5)),
+        ));
+        assert_eq!(d.to_string(), "const int ROUNDS = 5;");
+    }
+
+    #[test]
+    fn channel_declaration() {
+        let d = GlobalDecl::Var(VarDecl::single(TypeExpr::plain(Type::Chan), "ball", None));
+        assert_eq!(d.to_string(), "chan ball;");
+    }
+
+    #[test]
+    fn urgent_broadcast_is_one_prefix() {
+        let ty = TypeExpr {
+            prefix: TypePrefix::UrgentBroadcast,
+            base: Type::Chan,
+        };
+        assert_eq!(
+            VarDecl::single(ty, "go", None).to_string(),
+            "urgent broadcast chan go;"
+        );
+    }
+
+    #[test]
+    fn several_names_share_one_type() {
+        let d = VarDecl {
+            ty: int(),
+            ids: vec![
+                DeclId {
+                    decl: Declarator {
+                        name: "a".into(),
+                        array: vec![ArrayDim::Size(Expr::Int(4))],
+                    },
+                    init: None,
+                },
+                DeclId::initialised("b", Expr::Int(0)),
+            ],
+        };
+        // The array dimension belongs to the declarator, not the type: `a` is
+        // an array and `b` is not.
+        assert_eq!(d.to_string(), "int a[4], b = 0;");
+    }
+
+    #[test]
+    fn array_indexed_by_a_type() {
+        let d = VarDecl {
+            ty: int(),
+            ids: vec![DeclId {
+                decl: Declarator {
+                    name: "seat".into(),
+                    array: vec![ArrayDim::IndexType(TypeExpr::plain(Type::Named(
+                        "pid_t".into(),
+                    )))],
+                },
+                init: None,
+            }],
+        };
+        assert_eq!(d.to_string(), "int seat[pid_t];");
+    }
+
+    #[test]
+    fn bounded_int_and_scalar() {
+        assert_eq!(
+            VarDecl::single(
+                TypeExpr::plain(Type::BoundedInt {
+                    lo: Expr::Int(0),
+                    hi: Expr::ident("N")
+                }),
+                "i",
+                None
+            )
+            .to_string(),
+            "int[0, N] i;"
+        );
+        assert_eq!(
+            TypeDef {
+                ty: TypeExpr::plain(Type::Scalar(Expr::Int(3))),
+                ids: vec![Declarator::scalar("pid_t")],
+            }
+            .to_string(),
+            "typedef scalar[3] pid_t;"
+        );
+    }
+
+    #[test]
+    fn struct_typedef_prints_its_fields() {
+        let d = TypeDef {
+            ty: TypeExpr::plain(Type::Struct(vec![Field {
+                ty: int(),
+                ids: vec![Declarator::scalar("x"), Declarator::scalar("y")],
+            }])),
+            ids: vec![Declarator::scalar("point")],
+        };
+        assert_eq!(d.to_string(), "typedef struct {\n    int x, y;\n} point;");
+    }
+
+    #[test]
+    fn brace_initialiser_labels_its_fields() {
+        let init = Initializer::List(vec![
+            FieldInit {
+                name: Some("x".into()),
+                value: Initializer::Expr(Expr::Int(1)),
+            },
+            FieldInit {
+                name: None,
+                value: Initializer::Expr(Expr::Int(2)),
+            },
+        ]);
+        let d = VarDecl {
+            ty: TypeExpr::plain(Type::Named("point".into())),
+            ids: vec![DeclId {
+                decl: Declarator::scalar("p"),
+                init: Some(init),
+            }],
+        };
+        assert_eq!(d.to_string(), "point p = { x: 1, 2 };");
+    }
+
+    #[test]
+    fn function_with_assert_and_return() {
+        let d = ProcLocalDecl::Fn(FnDecl {
+            ret: int(),
+            name: "io_tally".into(),
+            params: vec![Param::value(int(), "r")],
+            locals: Vec::new(),
+            body: vec![
+                Stmt::Assert(Expr::binary(BinOp::Le, Expr::Int(0), Expr::ident("r"))),
+                Stmt::Return(Some(Expr::binary(
+                    BinOp::Add,
+                    Expr::ident("r"),
+                    Expr::Int(1),
+                ))),
+            ],
+        });
+        assert_eq!(
+            d.to_string(),
+            "int io_tally(int r) {\n    assert((0) <= (r));\n    return (r) + (1);\n}"
+        );
+    }
+
+    #[test]
+    fn void_function_with_no_parameters() {
+        let d = FnDecl {
+            ret: TypeExpr::plain(Type::Void),
+            name: "tally".into(),
+            params: Vec::new(),
+            locals: Vec::new(),
+            body: vec![Stmt::Assign {
+                lhs: Expr::ident("rounds"),
+                rhs: Expr::binary(BinOp::Add, Expr::ident("rounds"), Expr::Int(1)),
+            }],
+        };
+        assert_eq!(
+            d.to_string(),
+            "void tally() {\n    rounds = (rounds) + (1);\n}"
+        );
+    }
+
+    #[test]
+    fn by_reference_parameter_and_block_locals() {
+        let d = FnDecl {
+            ret: TypeExpr::plain(Type::Void),
+            name: "swap".into(),
+            params: vec![Param {
+                ty: int(),
+                by_ref: true,
+                decl: Declarator::scalar("a"),
+            }],
+            locals: vec![BlockLocalDecl::Var(VarDecl::single(
+                int(),
+                "t",
+                Some(Expr::Int(0)),
+            ))],
+            body: vec![Stmt::Assign {
+                lhs: Expr::ident("a"),
+                rhs: Expr::ident("t"),
+            }],
+        };
+        assert_eq!(
+            d.to_string(),
+            "void swap(int &a) {\n    int t = 0;\n    a = t;\n}"
+        );
+    }
+
+    #[test]
+    fn nested_statements_indent() {
+        let d = FnDecl {
+            ret: TypeExpr::plain(Type::Void),
+            name: "step".into(),
+            params: Vec::new(),
+            locals: Vec::new(),
+            body: vec![Stmt::If {
+                cond: Expr::ident("go"),
+                then: vec![Stmt::Assign {
+                    lhs: Expr::ident("n"),
+                    rhs: Expr::Int(1),
+                }],
+                els: vec![Stmt::Return(None)],
+            }],
+        };
+        assert_eq!(
+            d.to_string(),
+            "void step() {\n    if (go) {\n        n = 1;\n    } else {\n        return;\n    }\n}"
+        );
+    }
+
+    #[test]
+    fn comments_print_as_lines() {
+        assert_eq!(
+            GlobalDecl::Comment("TODO: buffered chan `ball` not yet translated".into()).to_string(),
+            "// TODO: buffered chan `ball` not yet translated"
+        );
+        // The continuation lines of a traceability block keep their own
+        // leading spaces inside the comment text.
+        assert_eq!(
+            Stmt::Comment("  requires 0 <= r".into()).to_string(),
+            "//   requires 0 <= r"
+        );
+    }
+
+    #[test]
+    fn instantiation_and_system_forms() {
+        let d = GlobalDecl::Instantiation(Instantiation {
+            name: "ping".into(),
+            params: Vec::new(),
+            template: "Ping".into(),
+            args: Vec::new(),
+        });
+        assert_eq!(d.to_string(), "ping = Ping();");
+    }
+
+    #[test]
+    fn chan_priority_levels_and_default() {
+        let d = ChanPriority {
+            levels: vec![
+                vec![
+                    ChanElement::Chan {
+                        name: "a".into(),
+                        index: Vec::new(),
+                    },
+                    ChanElement::Chan {
+                        name: "b".into(),
+                        index: vec![Expr::Int(0)],
+                    },
+                ],
+                vec![ChanElement::Default],
+            ],
+        };
+        assert_eq!(d.to_string(), "chan priority a, b[0] < default;");
+    }
+
+    #[test]
+    fn extern_block_and_dynamic() {
+        let d = ExternDecl {
+            library: "libm".into(),
+            decls: vec![FwdDecl {
+                alias: Some("root".into()),
+                ret: TypeExpr::plain(Type::Double),
+                name: "sqrt".into(),
+                params: vec![Param::value(TypeExpr::plain(Type::Double), "x")],
+            }],
+        };
+        assert_eq!(
+            d.to_string(),
+            "import \"libm\" {\n    root = double sqrt(double x);\n};"
+        );
+        assert_eq!(
+            DynamicDecl {
+                name: "Train".into(),
+                params: vec![Param::value(int(), "id")],
+            }
+            .to_string(),
+            "dynamic Train(int id);"
+        );
+    }
+
+    #[test]
+    fn expressions_parenthesise_conservatively() {
+        let e = Expr::Ternary {
+            cond: Box::new(Expr::binary(BinOp::Lt, Expr::ident("r"), Expr::ident("N"))),
+            then: Box::new(Expr::Int(1)),
+            els: Box::new(Expr::Int(0)),
+        };
+        assert_eq!(e.to_string(), "((r) < (N)) ? (1) : (0)");
+        assert_eq!(Expr::unary(UnOp::Not, Expr::ident("p")).to_string(), "!(p)");
+        assert_eq!(
+            Expr::Call {
+                name: "io_f".into(),
+                args: vec![Expr::ident("x"), Expr::Int(2)],
+            }
+            .to_string(),
+            "io_f(x, 2)"
+        );
+    }
+}

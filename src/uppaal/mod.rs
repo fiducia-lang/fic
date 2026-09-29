@@ -26,6 +26,7 @@ use crate::foreign::pnk::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 
+mod decl;
 mod ir;
 mod lower;
 mod xml;

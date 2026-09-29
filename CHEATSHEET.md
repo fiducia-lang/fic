@@ -57,6 +57,9 @@ fire verify demo/datadiode/
 
 # Check a different query file
 fire verify demo/datadiode/ -q path/to/custom.q
+
+# Save the report (plain text, same content as stderr) to a file
+fire verify demo/datadiode/ -o results.txt
 ```
 
 ```bash

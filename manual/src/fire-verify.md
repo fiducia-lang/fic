@@ -13,13 +13,14 @@ per-query PASS / FAIL results.
 ## Usage
 
 ```bash
-fire verify [PROJECT_DIR] [-q <QUERY_FILE>]
+fire verify [PROJECT_DIR] [-q <QUERY_FILE>] [-o <OUTPUT_FILE>]
 ```
 
 | Argument / flag | Description |
 |-----------------|-------------|
 | `PROJECT_DIR` | Directory containing `fire.toml`. Defaults to the current directory. |
 | `-q, --query <QUERY_FILE>` | Query file to check (defaults to the hand-written `<src>/<name>.q` next to the sources). |
+| `-o, --output <OUTPUT_FILE>` | Save the verification report as plain text (the same content printed to stderr, without ANSI color). Written even when the run fails. |
 
 ## Writing queries
 

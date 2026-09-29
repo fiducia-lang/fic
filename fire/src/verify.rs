@@ -70,9 +70,31 @@ pub(crate) const RED: &str = "\x1b[31m";
 pub(crate) const RESET: &str = "\x1b[0m";
 pub(crate) const DIM: &str = "\x1b[2m";
 
+/// A plain-text (no ANSI) transcript of the run, built up alongside the
+/// colored stderr output, so `fire verify -o <FILE>` can save it.
+#[derive(Default)]
+pub(crate) struct Report {
+    lines: Vec<String>,
+}
+
+impl Report {
+    /// Print `msg` to stderr and record the same text in the report.
+    pub(crate) fn note(&mut self, msg: impl std::fmt::Display) {
+        eprintln!("{msg}");
+        self.lines.push(msg.to_string());
+    }
+
+    /// Write the accumulated report to `path`, one entry per line.
+    fn write_to(&self, path: &Path) -> Result<()> {
+        std::fs::write(path, format!("{}\n", self.lines.join("\n")))
+            .with_context(|| format!("failed to write {}", path.display()))
+    }
+}
+
 /// Print one padded label + PASS/FAIL badge, and (on a failure) its detail
-/// lines, dimmed.
-pub(crate) fn print_row(r: &impl CheckResult) {
+/// lines, dimmed on the terminal; records the same content, unstyled, in
+/// `report`.
+pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
     let width = 55usize;
     let label = r.label();
     let padding = width.saturating_sub(label.len());
@@ -82,8 +104,12 @@ pub(crate) fn print_row(r: &impl CheckResult) {
         ("FAIL", RED)
     };
     eprintln!("  {label}{:padding$}  {colour}{badge}{RESET}", "");
+    report
+        .lines
+        .push(format!("  {label}{:padding$}  {badge}", ""));
     for line in r.detail() {
         eprintln!("  {DIM}{line}{RESET}");
+        report.lines.push(format!("  {line}"));
     }
 }
 
@@ -95,11 +121,31 @@ pub(crate) fn print_row(r: &impl CheckResult) {
 ///
 /// `xml_out` is the path written by `fic --emit=xta` (e.g. `build/foo.xml`).
 /// `model_checker.query` is the user-authored query file to check.
+/// `report_out`, if given, gets the same output as a plain-text file —
+/// written even when the run itself fails, so a failing report is still
+/// saved.
 pub fn run_verify(
     src: &Path,
     xml_out: &Path,
     model_checker: ModelChecker<'_>,
     code_verifiers: CodeVerifiers<'_>,
+    report_out: Option<&Path>,
+) -> Result<()> {
+    let mut report = Report::default();
+    let result = run_checks(src, xml_out, model_checker, code_verifiers, &mut report);
+
+    if let Some(path) = report_out {
+        report.write_to(path)?;
+    }
+    result
+}
+
+fn run_checks(
+    src: &Path,
+    xml_out: &Path,
+    model_checker: ModelChecker<'_>,
+    code_verifiers: CodeVerifiers<'_>,
+    report: &mut Report,
 ) -> Result<()> {
     let fic_bin = find_fic();
     invoke_fic_xta(&fic_bin, src, xml_out)?;
@@ -116,8 +162,8 @@ pub fn run_verify(
         code_verifiers
             .pancake
             .unwrap_or_default()
-            .verify_pancake(&pancake, &gen_dir)?;
+            .verify_pancake(&pancake, &gen_dir, report)?;
     }
 
-    model_checker.check(xml_out)
+    model_checker.check(xml_out, report)
 }

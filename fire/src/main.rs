@@ -76,7 +76,8 @@ enum Command {
     /// query file and pretty-prints per-query PASS/FAIL results. When the
     /// project imports Pancake (`.pnk`), every PD's Pancake program is first
     /// verified against its contracts with pancake2viper — the model
-    /// assumes those contracts, so both halves must pass.
+    /// assumes those contracts, so both halves must pass. Pass `-o` to also
+    /// save the report as plain text.
     Verify {
         /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
@@ -84,6 +85,10 @@ enum Command {
         /// Query file to check (defaults to `<src>/<name>.q` next to the sources)
         #[arg(short, long, value_name = "QUERY_FILE")]
         query: Option<PathBuf>,
+
+        /// Save the verification report (plain text) to this file
+        #[arg(short, long, value_name = "OUTPUT_FILE")]
+        output: Option<PathBuf>,
     },
 }
 
@@ -96,20 +101,20 @@ fn resolve_project(project_dir: Option<PathBuf>) -> Result<(PathBuf, ProjectConf
     let toml_path = project_dir.join("fire.toml");
     let toml_str = fs::read_to_string(&toml_path)
         .with_context(|| format!("could not read {}", toml_path.display()))?;
-    let cfg: ProjectConfig =
+    let config: ProjectConfig =
         toml::from_str(&toml_str).with_context(|| format!("invalid {}", toml_path.display()))?;
 
-    Ok((project_dir, cfg))
+    Ok((project_dir, config))
 }
 
 /// Resolve `project.src` against the project directory and ensure `build/` exists.
-fn resolve_src(project_dir: &Path, cfg: &ProjectConfig) -> Result<(PathBuf, PathBuf)> {
-    let src = project_dir.join(&cfg.project.src);
+fn resolve_src(project_dir: &Path, config: &ProjectConfig) -> Result<(PathBuf, PathBuf)> {
+    let src = project_dir.join(&config.project.src);
     let src = src.canonicalize().with_context(|| {
         format!(
             "src directory not found: {} (from project.src = {:?})",
             src.display(),
-            cfg.project.src
+            config.project.src
         )
     })?;
 
@@ -159,7 +164,7 @@ fn latest_source_mtime(project_dir: &Path, src: &Path) -> Result<std::time::Syst
 /// rebuild is skipped. The check is mtime-based — coarser than cargo's
 /// fingerprints, but safe: any source edit triggers a rebuild.
 fn build_image(
-    cfg: &ProjectConfig,
+    config: &ProjectConfig,
     project_dir: &Path,
     src: &Path,
     build_dir: &Path,
@@ -173,7 +178,7 @@ fn build_image(
                 std::env::current_dir()?.join(p)
             }
         }
-        None => build_dir.join(format!("{}.img", cfg.project.name)),
+        None => build_dir.join(format!("{}.img", config.project.name)),
     };
 
     if let Ok(img_mtime) = fs::metadata(&img).and_then(|m| m.modified()) {
@@ -185,10 +190,10 @@ fn build_image(
 
     eprintln!(
         "fire: building {} for {} ({})",
-        cfg.project.name, cfg.run.target.board, cfg.run.target.profile
+        config.project.name, config.run.target.board, config.run.target.profile
     );
     let fic_bin = fic::find_fic();
-    fic::invoke_fic(&fic_bin, src, &img, &cfg.run.target)?;
+    fic::invoke_fic(&fic_bin, src, &img, &config.run.target)?;
     eprintln!("  \u{2713} image: {}", img.display());
     Ok(img)
 }
@@ -201,23 +206,23 @@ fn main() -> Result<()> {
             project_dir,
             output,
         } => {
-            let (project_dir, cfg) = resolve_project(project_dir)?;
-            let (src, build_dir) = resolve_src(&project_dir, &cfg)?;
-            build_image(&cfg, &project_dir, &src, &build_dir, output)?;
+            let (project_dir, config) = resolve_project(project_dir)?;
+            let (src, build_dir) = resolve_src(&project_dir, &config)?;
+            build_image(&config, &project_dir, &src, &build_dir, output)?;
         }
 
         Command::Run {
             project_dir,
             output,
         } => {
-            let (project_dir, cfg) = resolve_project(project_dir)?;
-            let (src, build_dir) = resolve_src(&project_dir, &cfg)?;
-            let img = build_image(&cfg, &project_dir, &src, &build_dir, output)?;
+            let (project_dir, config) = resolve_project(project_dir)?;
+            let (src, build_dir) = resolve_src(&project_dir, &config)?;
+            let img = build_image(&config, &project_dir, &src, &build_dir, output)?;
 
-            match cfg.run.mode.as_str() {
+            match config.run.mode.as_str() {
                 "qemu" => {
                     eprintln!("fire: launching qemu-system-aarch64");
-                    qemu::run_qemu(&cfg.run.args, &img)?;
+                    qemu::run_qemu(&config.run.args, &img)?;
                 }
                 "hardware" => {
                     bail!("hardware deployment is not yet implemented");
@@ -226,18 +231,22 @@ fn main() -> Result<()> {
             }
         }
 
-        Command::Verify { project_dir, query } => {
-            let (project_dir, cfg) = resolve_project(project_dir)?;
-            let (src, build_dir) = resolve_src(&project_dir, &cfg)?;
+        Command::Verify {
+            project_dir,
+            query,
+            output,
+        } => {
+            let (project_dir, config) = resolve_project(project_dir)?;
+            let (src, build_dir) = resolve_src(&project_dir, &config)?;
 
-            let xml_out = build_dir.join(format!("{}.xml", cfg.project.name));
+            let xml_out = build_dir.join(format!("{}.xml", config.project.name));
 
             // Queries are user-authored (application-dependent): -q flag,
             // or the conventional <src>/<name>.q next to the sources.
             let query = match query {
                 Some(q) => q,
                 None => {
-                    let conventional = src.join(format!("{}.q", cfg.project.name));
+                    let conventional = src.join(format!("{}.q", config.project.name));
                     if !conventional.exists() {
                         bail!(
                             "no query file found: write {} or pass -q <QUERY_FILE>",
@@ -248,22 +257,22 @@ fn main() -> Result<()> {
                 }
             };
 
-            eprintln!("fire: verifying {}", cfg.project.name);
-            let (model_checker_path, model_checker_args, code_verifiers) = match cfg.verify.as_ref()
-            {
-                Some(v) if v.model_checker.mode != "verifyta" => {
-                    bail!(
-                        "unknown verify.model_checker.mode \"{}\" (expected: verifyta)",
-                        v.model_checker.mode
-                    )
-                }
-                Some(v) => (
-                    v.model_checker.path.as_deref(),
-                    v.model_checker.args.as_slice(),
-                    v.code_verifier.as_slice(),
-                ),
-                None => (None, [].as_slice(), [].as_slice()),
-            };
+            eprintln!("fire: verifying {}", config.project.name);
+            let (model_checker_path, model_checker_args, code_verifiers) =
+                match config.verify.as_ref() {
+                    Some(v) if v.model_checker.mode != "verifyta" => {
+                        bail!(
+                            "unknown verify.model_checker.mode \"{}\" (expected: verifyta)",
+                            v.model_checker.mode
+                        )
+                    }
+                    Some(v) => (
+                        v.model_checker.path.as_deref(),
+                        v.model_checker.args.as_slice(),
+                        v.code_verifier.as_slice(),
+                    ),
+                    None => (None, [].as_slice(), [].as_slice()),
+                };
             let pancake_verifier =
                 code_verifiers
                     .iter()
@@ -283,6 +292,7 @@ fn main() -> Result<()> {
                 verify::CodeVerifiers {
                     pancake: pancake_verifier,
                 },
+                output.as_deref(),
             )?;
         }
     }

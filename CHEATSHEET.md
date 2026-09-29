@@ -103,7 +103,7 @@ mode = "verifyta"               # verifyta (future: spin, prism, …)
 # args = []                     # optional extra flags
 
 [[verify.code_verifier]]         # one entry per foreign language; only needed for .pnk imports
-language = "pancake"
+language = "pnk"
 # path = "/path/to/pancake2viper" # optional — falls back to $PANCAKE2VIPER / PATH
 # args = []                       # optional extra flags
 ```
@@ -129,7 +129,7 @@ these environment variables:
 | `MICROKIT_SDK`  | `build` / `run`          | Fallback when `[run.target] sdk` is not set |
 | `GCC` / `LD`    | `build` / `run`          | Cross compiler/linker for image builds. Fallback when `[run.target] gcc`/`ld` are not set |
 | `VERIFYTA`      | `verify`                | Fallback when `[verify.model_checker] path` is not set |
-| `PANCAKE2VIPER` | `verify`                | Fallback when the `language = "pancake"` `[[verify.code_verifier]]` entry's `path` is not set — needed only by projects that `import "*.pnk"` |
+| `PANCAKE2VIPER` | `verify`                | Fallback when the `language = "pnk"` `[[verify.code_verifier]]` entry's `path` is not set — needed only by projects that `import "*.pnk"` |
 
 ## Language Reference
 

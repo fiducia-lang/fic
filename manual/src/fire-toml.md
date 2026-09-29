@@ -42,7 +42,7 @@ mode = "verifyta"               # verification engine
 # path / args — optional; path falls back to $VERIFYTA / PATH
 
 # [[verify.code_verifier]]      # optional — one entry per foreign language
-# language = "pancake"          # only needed by projects with .pnk imports
+# language = "pnk"          # only needed by projects with .pnk imports
 # path / args — optional; path falls back to $PANCAKE2VIPER / PATH
 ```
 
@@ -95,7 +95,7 @@ project with no such imports.
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `language` | yes | Foreign language this entry verifies (`"pancake"` today). |
+| `language` | yes | Foreign extension this entry verifies (`"pnk"` today). |
 | `path` | no | Path to the code verifier binary. Falls back to `$PANCAKE2VIPER`, then `pancake2viper` on `PATH`. |
 | `args` | no | Extra flags appended after the code verifier's own arguments. |
 

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
 use crate::fic::{find_fic, invoke_fic_xta};
 use crate::pan2viper::pancake_source;
@@ -85,27 +85,12 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
     }
 }
 
-/// A foreign language whose contracts `fic` compiles into real model logic,
-/// and therefore needs proving. No catch-all arm: a language that stays
-/// opaque in the model (C) has nothing to prove, so its absence is correct.
-enum ContractLanguage {
-    Pancake(String),
-}
-
-fn discover_contract_languages(sources: &Sources) -> Result<Vec<ContractLanguage>> {
-    let mut found = Vec::new();
-    if let Some(source) = pancake_source(sources)? {
-        found.push(ContractLanguage::Pancake(source));
-    }
-    Ok(found)
-}
-
 /// `report_out`, if given, is written even when the run itself fails.
 pub fn run_verify(
     sources: &Sources,
     xml_out: &Path,
     model_checker: ModelChecker<'_>,
-    code_verifiers: CodeVerifiers<'_>,
+    code_verifiers: &CodeVerifiers<'_>,
     report_out: Option<&Path>,
 ) -> Result<()> {
     let mut report = Report::default();
@@ -121,7 +106,7 @@ fn run_checks(
     sources: &Sources,
     xml_out: &Path,
     model_checker: ModelChecker<'_>,
-    code_verifiers: CodeVerifiers<'_>,
+    code_verifiers: &CodeVerifiers<'_>,
     report: &mut Report,
 ) -> Result<()> {
     let up_to_date = std::fs::metadata(xml_out)
@@ -135,13 +120,16 @@ fn run_checks(
     }
 
     let gen_dir = sources.src.join("build/gen");
-    for lang in discover_contract_languages(sources)? {
-        match lang {
-            ContractLanguage::Pancake(source) => code_verifiers
-                .pancake
-                .unwrap_or_default()
-                .verify_pancake(&source, &gen_dir, report)?,
-        }
+    if let Some(source) = pancake_source(sources)? {
+        let Some(verifier) = code_verifiers.by_ext.get("pnk") else {
+            report.note("  ✗ no [[verify.code_verifier]] entry (language = \"pnk\") configured");
+            bail!(
+                "this project has Pancake (.pnk) files but no code verifier is configured for \
+                 them — the UPPAAL model assumes the contracts pancake2viper proves, so the run \
+                 cannot be trusted without it"
+            );
+        };
+        verifier.verify_pancake(&source, &gen_dir, report)?;
     }
 
     model_checker.check(xml_out, report)

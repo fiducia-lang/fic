@@ -214,7 +214,7 @@ fn main() -> Result<()> {
                     args: model_checker_args,
                     query: &query,
                 },
-                verify::CodeVerifiers::from_sections(code_verifiers),
+                &verify::CodeVerifiers::from_sections(&project.sources, code_verifiers),
                 output.as_deref(),
             )?;
         }

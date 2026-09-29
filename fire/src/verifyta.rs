@@ -11,12 +11,14 @@ use crate::verify::{print_row, CheckResult, Verifier};
 
 /// The high-level verifier: checks the model's own design-level properties.
 /// Today's one backend is `verifyta`.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct ModelChecker<'a> {
     /// Path to the model checker binary; falls back to `$VERIFYTA`, then PATH.
     pub path: Option<&'a str>,
     /// Extra flags appended after the model and query arguments.
     pub args: &'a [String],
+    /// The user-authored query file to check the model against.
+    pub query: &'a Path,
 }
 
 impl Verifier for ModelChecker<'_> {
@@ -35,12 +37,12 @@ impl Verifier for ModelChecker<'_> {
 }
 
 impl ModelChecker<'_> {
-    /// Run `verifyta` on `xml_out` against every query in `q_path`,
+    /// Run `verifyta` on `xml_out` against every query in `self.query`,
     /// pretty-print per-query results, and fail if any query is not
     /// satisfied.
-    pub(crate) fn check(&self, xml_out: &Path, q_path: &Path) -> Result<()> {
-        let q_content = std::fs::read_to_string(q_path)
-            .with_context(|| format!("failed to read {}", q_path.display()))?;
+    pub(crate) fn check(&self, xml_out: &Path) -> Result<()> {
+        let q_content = std::fs::read_to_string(self.query)
+            .with_context(|| format!("failed to read {}", self.query.display()))?;
         let query_texts = extract_query_texts(&q_content);
 
         let verifyta = self.find()?;
@@ -51,7 +53,7 @@ impl ModelChecker<'_> {
             .arg("-t")
             .arg("0")
             .arg(xml_out)
-            .arg(q_path)
+            .arg(self.query)
             .args(self.args)
             .output()
             .with_context(|| format!("failed to run {}", verifyta.display()))?;

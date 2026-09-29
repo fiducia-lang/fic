@@ -90,11 +90,10 @@ pub(crate) fn print_row(r: &impl CheckResult) {
 /// and pretty-print per-query results.
 ///
 /// `xml_out` is the path written by `fic --emit=xta` (e.g. `build/foo.xml`).
-/// `q_path` is the user-authored query file to check.
+/// `model_checker.query` is the user-authored query file to check.
 pub fn run_verify(
     src: &Path,
     xml_out: &Path,
-    q_path: &Path,
     model_checker: ModelChecker<'_>,
     code_verifiers: CodeVerifiers<'_>,
 ) -> Result<()> {
@@ -116,5 +115,5 @@ pub fn run_verify(
             .verify_pancake(&pancake, &gen_dir)?;
     }
 
-    model_checker.check(xml_out, q_path)
+    model_checker.check(xml_out)
 }

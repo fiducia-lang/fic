@@ -1,9 +1,9 @@
-//! Pancake leaves: contracts as summaries for the UPPAAL model.
+//! Pancake leaves: contracts for the UPPAAL model.
 //!
 //! A `.pnk` import's Viper contracts (`/@ requires … @/`, `/@ ensures … @/`)
 //! come in with its signatures, read by this module's own `pnk` into the
 //! symbol table's foreign modules, and are turned here into the UPPAAL
-//! model's summary of each call. `pancake2viper` proves the contracts
+//! model's contract for each call. `pancake2viper` proves the contracts
 //! against the code; UPPAAL assumes them (see `demo/pingpongpan/README.md`).
 //!
 //! ```text
@@ -11,13 +11,16 @@
 //!                                                                  │
 //!                                                      ContractTable (per PD, per alias)
 //!                                                                  │
-//!                                            uppaal::lower declares summaries as functions
+//!                                            uppaal::lower declares contracts as functions
 //! ```
 //!
-//! Summarisation is easy for Pancake specifically: an exported function
-//! takes and returns only words and can't see the generated C's state, so
-//! its whole effect on the model is its return value — the summary is
-//! exactly the `ensures` on `retval`.
+//! Contract extraction is easy for Pancake specifically: an exported
+//! function takes and returns only words and can't see the generated C's
+//! state, so its whole effect on the model is its return value — exactly
+//! the `ensures` on `retval`. This is extraction, not summarisation: fic
+//! trusts and mechanically translates the contract as written, deriving
+//! nothing by its own analysis — "summary" is reserved for a future,
+//! genuinely inferential approach (#149).
 
 pub mod calls;
 pub mod contract;
@@ -56,7 +59,7 @@ struct PdContracts {
 impl ContractTable {
     /// Build the table from the symbol table's foreign modules and check
     /// every Pancake call site of every program: a call whose value is used
-    /// has a deterministic summary, and a call in a guard is pure (the
+    /// has a deterministic retval, and a call in a guard is pure (the
     /// generated C may evaluate a guard more than once, and a UPPAAL guard
     /// must be side-effect free). That a callee exists and is exported is
     /// `resolve`'s check; its arity is the typing context's.
@@ -198,7 +201,7 @@ pub fn types_pnk(system: &System, env: &ConstEnv, stem: &str) -> String {
     out
 }
 
-/// The call-site checks a contract needs: a deterministic summary where the
+/// The call-site checks a contract needs: a deterministic retval where the
 /// value is used, purity where the call guards.
 fn check_calls(
     program: &Program,
@@ -218,11 +221,11 @@ fn check_calls(
         match site.usage {
             Usage::Statement => {}
             Usage::Value | Usage::Guard => {
-                if contract.summary.is_none() {
+                if contract.retval.is_none() {
                     bail!(
                         "{file}: the value of `{alias}.{name}(…)` is used, but `{name}` has no \
-                         deterministic `ensures retval == …` clause; fic cannot summarise its \
-                         return value for the UPPAAL model (non-deterministic summaries are future work)"
+                         deterministic `ensures retval == …` clause; fic cannot extract its \
+                         return value for the UPPAAL model (non-deterministic contracts are future work)"
                     );
                 }
             }
@@ -337,22 +340,22 @@ proc Notified() {
         assert!(table.contract("ping", "eth", "tally").is_none());
 
         let tally = table.contract("ping", "io", "tally").unwrap();
-        assert_eq!(tally.summary.as_ref().unwrap().to_uppaal(), "(r) + (1)");
+        assert_eq!(tally.retval.as_ref().unwrap().to_uppaal(), "(r) + (1)");
         let keep = table.contract("ping", "io", "keep_playing").unwrap();
         assert_eq!(
-            keep.summary.as_ref().unwrap().to_uppaal(),
+            keep.retval.as_ref().unwrap().to_uppaal(),
             "((r) < (ROUNDS)) ? (1) : (0)"
         );
         assert!(table
             .contract("ping", "io", "say_ping")
             .unwrap()
-            .summary
+            .retval
             .is_none());
     }
 
     #[test]
-    fn value_uses_need_a_summary_and_guards_need_purity() {
-        // poll's range contract has no deterministic summary.
+    fn value_uses_need_a_retval_and_guards_need_purity() {
+        // poll's range contract has no deterministic retval.
         let err = load(r#"import "pingpong.pnk" as io; x: int; evt e: x = io.poll();"#)
             .unwrap_err()
             .to_string();
@@ -363,7 +366,7 @@ proc Notified() {
         // …but calling it for effect is fine.
         load(r#"import "pingpong.pnk" as io; evt e: io.poll();"#).unwrap();
 
-        // say_ping has no summary: rejected in a guard.
+        // say_ping has no retval: rejected in a guard.
         let err = load(
             r#"import "pingpong.pnk" as io;
 @bind(microkit.init) proc Init() { Skip; }
@@ -373,7 +376,7 @@ proc Notified() {
         .to_string();
         assert!(err.contains("no deterministic"), "{err}");
 
-        // logged has a summary but calls the FFI: rejected in a guard, fine as a value.
+        // logged has a retval but calls the FFI: rejected in a guard, fine as a value.
         let err = load(
             r#"import "pingpong.pnk" as io; r: int;
 @bind(microkit.init) proc Init() { Skip; }

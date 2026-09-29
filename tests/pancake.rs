@@ -87,8 +87,9 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
     assert!(stderr.contains("Type-checked"), "{stderr}");
 }
 
-/// The heart of the demo: one summary per contracted function, bound to
-/// the Fiducia call's arguments, read from the source alone.
+/// The heart of the demo: one contract per exported function, its
+/// deterministic retval bound to the Fiducia call's arguments, read from
+/// the source alone.
 #[test]
 fn test_pingpongpan_contracts() {
     let (fiducia, foreign) = project();
@@ -105,29 +106,30 @@ fn test_pingpongpan_contracts() {
     let tally = contracts
         .contract("ping", "io", "tally")
         .expect("tally is exported");
-    let summary = tally.summary.as_ref().expect("tally is deterministic");
-    assert_eq!(summary.to_uppaal(), "(r) + (1)");
+    let retval = tally.retval.as_ref().expect("tally is deterministic");
+    assert_eq!(retval.to_uppaal(), "(r) + (1)");
 
     // `ensures retval == (r < ROUNDS ? 1 : 0)`: ROUNDS stays the constant the
     // model declares.
     let keep_playing = contracts
         .contract("ping", "io", "keep_playing")
         .expect("keep_playing is exported");
-    let summary = keep_playing.summary.as_ref().expect("deterministic");
-    assert_eq!(summary.to_uppaal(), "((r) < (ROUNDS)) ? (1) : (0)");
+    let retval = keep_playing.retval.as_ref().expect("deterministic");
+    assert_eq!(retval.to_uppaal(), "((r) < (ROUNDS)) ? (1) : (0)");
 
-    // FFI calls carry no `retval` contract: nothing to summarise, and they
-    // are impure.
+    // FFI calls carry no `retval` contract: nothing to extract as a value,
+    // and they are impure.
     let say_ping = contracts
         .contract("ping", "io", "say_ping")
         .expect("say_ping is exported");
-    assert!(say_ping.summary.is_none());
+    assert!(say_ping.retval.is_none());
     assert!(say_ping.impurity.is_some());
     assert!(contracts.contract("pong", "io", "say_pong").is_some());
 }
 
 /// `--emit=xta` builds the contract table, reports it, and prints the model
-/// with the summaries (byte for byte: `tests/uppaal/pingpongpan/expected.xml`).
+/// with the contracts declared as functions (byte for byte:
+/// `tests/uppaal/pingpongpan/expected.xml`).
 #[test]
 fn test_pingpongpan_xta_reads_contracts() {
     let out = temp("cli.xml");
@@ -139,10 +141,7 @@ fn test_pingpongpan_xta_reads_contracts() {
         .expect("run fic");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "fic --emit=xta failed: {stderr}");
-    assert!(
-        stderr.contains("Summarised 8 Pancake function(s)"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("Read 8 Pancake contract(s)"), "{stderr}");
     assert!(out.is_file(), "expected {}", out.display());
     let _ = fs::remove_file(&out);
 }

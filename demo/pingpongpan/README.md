@@ -15,10 +15,11 @@ of the CakeML project, and carries **Viper contracts**. `fic` reads those
 contracts with the signatures and declares one UPPAAL function per Pancake
 export: its `requires` become `assert`s, its `ensures` becomes the `return`,
 and every call site — value, guard, or a discarded-value statement — calls
-it. This demo is the Pancake instance of function summarisation. `fire
-verify` proves the contracts with `pancake2viper` before checking the model
-that assumes them; building the Pancake object into the image is the next
-step.
+it. This is contract extraction, not summarisation: `fic` trusts and
+mechanically translates the contract as written — it derives nothing by
+its own analysis. `fire verify` proves the contracts with `pancake2viper`
+before checking the model that assumes them; building the Pancake object
+into the image is the next step.
 
 ## Files
 
@@ -81,7 +82,7 @@ fire verify demo/pingpongpan/
 The front end reports the table before the model is written:
 
 ```
-  ✓ Summarised 8 Pancake function(s)
+  ✓ Read 8 Pancake contract(s)
 ```
 
 and the model declares `io_tally`/`io_keep_playing`/`io_say_ping`/`io_say_pong`
@@ -92,12 +93,12 @@ call `tally`/`keep_playing` outside the precondition its `assert` checks.
 
 ## Design notes
 
-**Why summarisation is easy here.** An exported Pancake function takes up to
-four machine words, returns one, and cannot see the generated C's state. Its
-entire effect on the model is therefore its return value, so the summary is
+**Why contract extraction is easy here.** An exported Pancake function takes
+up to four machine words, returns one, and cannot see the generated C's
+state. Its entire effect on the model is therefore its return value,
 exactly the `ensures` on `retval` — no frame reasoning, no write set. That
-is what makes summarisation tractable for Pancake specifically, where it is
-hard for C.
+is what makes this tractable for Pancake specifically, where it is hard
+for C.
 
 **Why `requires` is an `assert`, not a guard.** A guard changes which edges
 are enabled — a `requires` guard would desynchronise the model from the
@@ -124,11 +125,11 @@ the second shape.
 
 - The C backend does not yet declare or link Pancake exports, so building
   this demo into a bootable image is still the next step.
-- Only deterministic contracts are summarised. A range (`ensures 0 <= retval
-  && retval <= 1`) is rejected where the value is used; it should become a
-  UPPAAL `select` over the range.
+- Only a deterministic `ensures retval == E` gives a value fic can extract.
+  A range (`ensures 0 <= retval && retval <= 1`) is rejected where the value
+  is used; it should become a UPPAAL `select` over the range.
 - Pancake globals and heap state are outside the contract subset, so a
-  stateful device driver is not yet summarisable this way — a later slice
+  stateful device driver is not yet expressible this way — a later slice
   (ghost fields mirroring shared memory as model globals) can generalise the
   same `assert`/`return` scheme beyond `retval`.
 - A shape spelled through a `#define` (`fun f(word x)`) is not read: the

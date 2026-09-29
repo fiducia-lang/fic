@@ -31,8 +31,9 @@ mod lower;
 mod xml;
 
 /// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project,
-/// substituting the summaries in `contracts` for calls into Pancake imports
-/// (see `crate::foreign::pnk`); an empty table leaves every foreign call opaque.
+/// declaring one function per `contracts` entry for calls into Pancake
+/// imports to use (see `crate::foreign::pnk`); an empty table leaves every
+/// foreign call opaque.
 pub fn emit(
     table: &SymbolTable<'_>,
     env: &ConstEnv,

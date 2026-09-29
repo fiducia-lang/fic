@@ -61,8 +61,8 @@ fn test_pingpong_xta_snapshot() {
 }
 
 /// The Pancake twin of the demo: the same model, except that `tally`'s and
-/// `keep_playing`'s effects come from their contracts and the two console
-/// calls are Pancake calls with no model state.
+/// `keep_playing`'s effects come from their declared functions and the two
+/// console calls are Pancake calls kept behind a traceability comment.
 #[test]
 fn test_pingpongpan_xta_snapshot() {
     snapshot("pingpongpan");

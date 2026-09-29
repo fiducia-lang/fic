@@ -693,8 +693,9 @@ mod tests {
                 ForeignLang::C
             };
             modules.insert(
-                parse_foreign(src, Path::new(path), PathBuf::from(path), lang)
-                    .expect("libclang must be installed to run these tests"),
+                parse_foreign(src, Path::new(path), PathBuf::from(path), lang).unwrap_or_else(
+                    |e| panic!("failed to read {path} (libclang must be installed for .h/.c): {e}"),
+                ),
             );
         }
         let fiducia = Fiducia { system, programs };

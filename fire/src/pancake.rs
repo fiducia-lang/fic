@@ -1,7 +1,7 @@
 //! Preprocess a project's Pancake imports for `pancake2viper`.
 //!
 //! `fic` reads a `.pnk` file's exported signatures and contracts straight
-//! off the source — no preprocessing, no toolchain (see `fic::pancake`).
+//! off the source — no preprocessing, no toolchain (see `fic::foreign::pnk`).
 //! `pancake2viper` is pickier: it wants the file `cake` will actually
 //! compile, `#include`/`#define` expanded, in one PD's declaration order.
 //! `fire verify` is the one place that needs that expanded form, so it does

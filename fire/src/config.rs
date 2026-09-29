@@ -67,10 +67,10 @@ pub struct TargetSection {
     pub allow_wf2_cycles: bool,
 }
 
-/// `[verify]` — formal verification configuration for `fire verify`.
-/// Holds no keys of its own; it's the parent of `[verify.model_checker]` and
-/// `[[verify.code_verifier]]`, mirroring the `ModelChecker`/`CodeVerifier`
-/// split `fire`'s own `verify` module makes internally.
+/// `[verify]` — formal verification configuration for `fire verify`. Holds
+/// no keys of its own; parent of `[verify.model_checker]` and
+/// `[[verify.code_verifier]]`, mirroring `fire::verify`'s own
+/// `ModelChecker`/`CodeVerifier` split.
 ///
 /// Example:
 /// ```toml
@@ -92,9 +92,9 @@ pub struct VerifySection {
     /// `[verify.model_checker]` — the model checker that checks the model's
     /// own design-level properties (verifyta today).
     pub model_checker: ModelCheckerSection,
-    /// `[[verify.code_verifier]]` — one entry per foreign language with a
-    /// code verifier configured, each proving the contracts the model
-    /// assumes for that language's imports. Empty for a project with none.
+    /// `[[verify.code_verifier]]` — one entry per foreign language, each
+    /// proving the contracts the model assumes for that language's imports.
+    /// Empty for a project with none.
     #[serde(default)]
     pub code_verifier: Vec<CodeVerifierSection>,
 }
@@ -115,10 +115,9 @@ pub struct ModelCheckerSection {
 }
 
 /// `[[verify.code_verifier]]` — one code verifier per foreign language,
-/// mirroring `[verify.model_checker]`'s own `path`/`args` shape. Today's one
-/// producer is `pancake2viper` (Viper/Silicon) for Pancake; the shape is
-/// tool-agnostic on purpose, since Rust (Prusti) and C (VST) are later
-/// producers of the same effect language, each its own array entry.
+/// mirroring `[verify.model_checker]`'s `path`/`args` shape. Today's one
+/// producer is `pancake2viper` (Viper/Silicon) for Pancake; later languages
+/// (Rust/Prusti, C/VST) each get their own array entry.
 #[derive(Debug, Deserialize)]
 pub struct CodeVerifierSection {
     /// Foreign language this verifier proves contracts for (`"pancake"`

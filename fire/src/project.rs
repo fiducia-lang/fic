@@ -103,9 +103,11 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// Scan `src` in one traversal, classifying each file as it's visited:
-    /// `.fis`, `.fi`, a foreign extension (`pnk`/`c`/`h`/`rs`), or just
-    /// counted for `latest_mtime`.
+    /// Scan `src` (and every subdirectory except `build/`), classifying each
+    /// file as it's visited: `.fis`, `.fi`, a foreign extension
+    /// (`pnk`/`c`/`h`/`rs`), or just counted for `latest_mtime`. An explicit
+    /// stack instead of recursion, so this is the one function, not a public
+    /// entry point plus a separate recursive helper.
     pub fn discover(project_dir: &Path, src: &Path) -> Result<Self> {
         let mut sources = Sources {
             src: src.to_path_buf(),
@@ -115,44 +117,43 @@ impl Sources {
             foreign: HashMap::new(),
             all_files: Vec::new(),
         };
-        sources.walk(src)?;
+
+        let mut dirs = vec![src.to_path_buf()];
+        while let Some(dir) = dirs.pop() {
+            for entry in
+                fs::read_dir(&dir).with_context(|| format!("failed to read {}", dir.display()))?
+            {
+                let entry = entry?;
+                let path = entry.path();
+                if path.is_dir() {
+                    if path.file_name().is_some_and(|n| n == "build") {
+                        continue;
+                    }
+                    dirs.push(path);
+                    continue;
+                }
+
+                match path.extension().and_then(|e| e.to_str()) {
+                    Some("fis") => sources.fis = Some(path.clone()),
+                    Some("fi") => sources.fi_files.push(path.clone()),
+                    Some(ext) if FOREIGN_EXTENSIONS.contains(&ext) => {
+                        sources
+                            .foreign
+                            .entry(ext.to_string())
+                            .or_default()
+                            .push(path.clone());
+                    }
+                    _ => {}
+                }
+                sources.all_files.push(path);
+            }
+        }
+
         sources.fi_files.sort();
         for files in sources.foreign.values_mut() {
             files.sort();
         }
         Ok(sources)
-    }
-
-    /// Recurse into `dir` (skipping `build/`), classifying each file as
-    /// it's visited.
-    fn walk(&mut self, dir: &Path) -> Result<()> {
-        for entry in
-            fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
-        {
-            let entry = entry?;
-            let path = entry.path();
-            if path.is_dir() {
-                if path.file_name().is_some_and(|n| n == "build") {
-                    continue;
-                }
-                self.walk(&path)?;
-                continue;
-            }
-
-            match path.extension().and_then(|e| e.to_str()) {
-                Some("fis") => self.fis = Some(path.clone()),
-                Some("fi") => self.fi_files.push(path.clone()),
-                Some(ext) if FOREIGN_EXTENSIONS.contains(&ext) => {
-                    self.foreign
-                        .entry(ext.to_string())
-                        .or_default()
-                        .push(path.clone());
-                }
-                _ => {}
-            }
-            self.all_files.push(path);
-        }
-        Ok(())
     }
 
     /// Latest modification time among every discovered file.

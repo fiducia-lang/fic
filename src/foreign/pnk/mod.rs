@@ -336,15 +336,11 @@ proc Notified() {
         assert!(table.contract("ping", "io", "hidden").is_none());
         assert!(table.contract("ping", "eth", "tally").is_none());
 
-        let no_args = HashMap::new();
         let tally = table.contract("ping", "io", "tally").unwrap();
-        assert_eq!(
-            tally.summary.as_ref().unwrap().to_uppaal(&no_args),
-            "(r) + (1)"
-        );
+        assert_eq!(tally.summary.as_ref().unwrap().to_uppaal(), "(r) + (1)");
         let keep = table.contract("ping", "io", "keep_playing").unwrap();
         assert_eq!(
-            keep.summary.as_ref().unwrap().to_uppaal(&no_args),
+            keep.summary.as_ref().unwrap().to_uppaal(),
             "((r) < (ROUNDS)) ? (1) : (0)"
         );
         assert!(table

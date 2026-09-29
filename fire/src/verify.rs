@@ -1,13 +1,13 @@
 //! `fire verify` — emit a UPPAAL model via `fic`, prove the contracts of any
 //! Pancake imports with `pancake2viper`, and run `verifyta` on the model.
 //!
-//! The two halves are one argument. A Pancake function's `ensures` clause is
-//! what `fic` substitutes into the model for a call to it, so the model is
-//! only as sound as those contracts: `pancake2viper` (Viper/Silicon) proves
-//! each Pancake program against its own contracts, and `verifyta` checks the
-//! system properties of the model that assumes them. Either half failing
-//! fails the run — code first, since a model is only worth checking once
-//! what it assumes is proved.
+//! The two halves are one argument. `fic` declares a UPPAAL function per
+//! Pancake export (`requires` as `assert`s, `ensures` as the `return`), so
+//! the model is only as sound as those contracts: `pancake2viper`
+//! (Viper/Silicon) proves each Pancake program against its own contracts,
+//! and `verifyta` checks the system properties of the model that assumes
+//! them. Either half failing fails the run — code first, since a model is
+//! only worth checking once what it assumes is proved.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

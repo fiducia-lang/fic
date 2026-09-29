@@ -11,7 +11,7 @@
 //!                                                                  │
 //!                                                      ContractTable (per PD, per alias)
 //!                                                                  │
-//!                                            uppaal::lower substitutes summaries
+//!                                            uppaal::lower declares summaries as functions
 //! ```
 //!
 //! Summarisation is easy for Pancake specifically: an exported function

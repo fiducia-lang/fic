@@ -57,8 +57,8 @@ use super::ir::{Location, Nta, Template, Transition};
 /// Microkit entry points (`microkit.init`, `microkit.notified`) — the same
 /// conformance the C backend enforces.
 ///
-/// `contracts` supplies the summaries substituted for calls into Pancake
-/// imports; pass an empty table for a project without them.
+/// `contracts` supplies the summaries declared as functions for calls into
+/// Pancake imports; pass an empty table for a project without them.
 pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable) -> Result<Nta> {
     let system = table.system();
     let mut nta = Nta::default();
@@ -614,11 +614,11 @@ enum Cx {
     Int,
 }
 
-/// Renders expressions and event bodies for one PD, substituting the
-/// contract summary of every call into a Pancake import (`crate::foreign::pnk`).
-/// Every guard string — a branch guard and the negated default the Ccfg
-/// carries alike — passes through here, so substitution happens in exactly
-/// one place.
+/// Renders expressions and event bodies for one PD, calling the declared
+/// function (see [`pancake_function`]) for every call into a Pancake import
+/// (`crate::foreign::pnk`). Every guard string — a branch guard and the
+/// negated default the Ccfg carries alike — passes through here, so this is
+/// the one place a Pancake call ever gets rendered.
 struct Summaries<'a> {
     pd: &'a str,
     contracts: &'a ContractTable,

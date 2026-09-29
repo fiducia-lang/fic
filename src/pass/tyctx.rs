@@ -160,8 +160,9 @@ mod tests {
                 ForeignLang::C
             };
             modules.insert(
-                parse_foreign(src, Path::new(path), PathBuf::from(path), lang)
-                    .expect("libclang must be installed to run these tests"),
+                parse_foreign(src, Path::new(path), PathBuf::from(path), lang).unwrap_or_else(
+                    |e| panic!("failed to read {path} (libclang must be installed for .h/.c): {e}"),
+                ),
             );
         }
         (Fiducia { system, programs }, modules)
@@ -291,7 +292,7 @@ mod tests {
                 PathBuf::from("drv.rs"),
                 ForeignLang::Rust,
             )
-            .expect("libclang must be installed to run these tests"),
+            .expect("the Rust reader never fails"),
         );
         let cx = context(&f, &f_foreign).expect("context");
         let phi = &cx.program("a").unwrap().phi;

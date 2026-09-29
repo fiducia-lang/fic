@@ -1,14 +1,6 @@
-//! `fire verify` — emit a UPPAAL model via `fic`, prove the contracts of any
-//! Pancake imports with `pancake2viper`, and run `verifyta` on the model.
-//!
-//! The two halves are one argument. `fic` declares a UPPAAL function per
-//! Pancake export (`requires` as `assert`s, `ensures` as the `return`), so
-//! the model is only as sound as those contracts: the code verifier
-//! (`pancake2viper`, Viper/Silicon — `crate::pan2viper`) proves each Pancake
-//! program against its own contracts, and the model checker (`verifyta` —
-//! `crate::verifyta`) checks the system properties of the model that assumes
-//! them. Either half failing fails the run — code first, since a model is
-//! only worth checking once what it assumes is proved.
+//! `fire verify`: prove any Pancake contracts with `pancake2viper`, then
+//! check the model (which assumes those contracts) with `verifyta`. Code
+//! first, since the model is only worth checking once what it assumes holds.
 
 use std::path::{Path, PathBuf};
 
@@ -21,21 +13,13 @@ use crate::project::Sources;
 pub use crate::pan2viper::CodeVerifiers;
 pub use crate::verifyta::ModelChecker;
 
-/// A configured external verifier's binary path, resolved as configured
-/// `path` → env var → PATH. `ModelChecker` and `CodeVerifier` share this
-/// instead of each repeating the same lookup.
 pub(crate) trait Verifier {
     fn path(&self) -> Option<&str>;
-    /// Env var checked when `path()` is unset.
     fn env_var(&self) -> &'static str;
-    /// Binary name looked up on PATH as the last resort.
     fn bin_name(&self) -> &'static str;
-    /// Message appended when neither `path()`, `$env_var()`, nor PATH resolve it.
     fn not_found_hint(&self) -> String;
 
-    /// This verifier's specification, when it's one external file (a model
-    /// checker's query file). `None` by default: a code verifier's spec
-    /// lives per-input instead (each program carries its own contract).
+    /// `None` by default: a code verifier's spec lives per-input instead.
     fn spec(&self) -> Option<&Path> {
         None
     }
@@ -54,15 +38,9 @@ pub(crate) trait Verifier {
     }
 }
 
-/// One row of a verification run's output: pass/fail, plus detail to show on
-/// a failure. `verifyta::QueryResult` and `pan2viper::PancakeResult` both
-/// implement this, sharing one row-rendering routine instead of each
-/// re-deriving the same padded label and dimmed detail block.
 pub(crate) trait CheckResult {
-    /// The row's own label, e.g. `"Q1  A[] not deadlock"` or `"Pancake  ping"`.
     fn label(&self) -> String;
     fn passed(&self) -> bool;
-    /// Extra lines to print, dimmed, when `passed()` is false; empty otherwise.
     fn detail(&self) -> Vec<String>;
 }
 
@@ -71,30 +49,23 @@ pub(crate) const RED: &str = "\x1b[31m";
 pub(crate) const RESET: &str = "\x1b[0m";
 pub(crate) const DIM: &str = "\x1b[2m";
 
-/// A plain-text (no ANSI) transcript of the run, built up alongside the
-/// colored stderr output, so `fire verify -o <FILE>` can save it.
 #[derive(Default)]
 pub(crate) struct Report {
     lines: Vec<String>,
 }
 
 impl Report {
-    /// Print `msg` to stderr and record the same text in the report.
     pub(crate) fn note(&mut self, msg: impl std::fmt::Display) {
         eprintln!("{msg}");
         self.lines.push(msg.to_string());
     }
 
-    /// Write the accumulated report to `path`, one entry per line.
     fn write_to(&self, path: &Path) -> Result<()> {
         std::fs::write(path, format!("{}\n", self.lines.join("\n")))
             .with_context(|| format!("failed to write {}", path.display()))
     }
 }
 
-/// Print one padded label + PASS/FAIL badge, and (on a failure) its detail
-/// lines, dimmed on the terminal; records the same content, unstyled, in
-/// `report`.
 pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
     let width = 55usize;
     let label = r.label();
@@ -114,20 +85,13 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
     }
 }
 
-/// A foreign language whose contracts `fic` compiles into real model logic
-/// (`assert`/`return` in a declared UPPAAL function) — and therefore needs a
-/// code verifier to prove before the model built on top of it can be
-/// trusted. Only Pancake makes such claims today. A language whose imports
-/// stay opaque in the model (C, until it gains its own contract-extraction
-/// mechanism) needs no arm here: there is nothing compiled from it for a
-/// verifier to prove, so its absence is correct, not unsupported.
+/// A foreign language whose contracts `fic` compiles into real model logic,
+/// and therefore needs proving. No catch-all arm: a language that stays
+/// opaque in the model (C) has nothing to prove, so its absence is correct.
 enum ContractLanguage {
     Pancake(String),
 }
 
-/// Every contract-bearing foreign language actually present in the
-/// project, from its already-discovered `sources`, with what a verifier
-/// needs to check for each.
 fn discover_contract_languages(sources: &Sources) -> Result<Vec<ContractLanguage>> {
     let mut found = Vec::new();
     if let Some(source) = pancake_source(sources)? {
@@ -136,19 +100,7 @@ fn discover_contract_languages(sources: &Sources) -> Result<Vec<ContractLanguage
     Ok(found)
 }
 
-// ── Entry point ───────────────────────────────────────────────────────────────
-
-/// Emit a UPPAAL XTA model for `sources.src` (via `fic --emit=xta`, skipped
-/// when `xml_out` is already newer than every source file — incremental,
-/// like `fire build`'s own image check), verify any Pancake programs
-/// against their contracts, then run `verifyta` on the model and
-/// pretty-print per-query results.
-///
-/// `xml_out` is the path written by `fic --emit=xta` (e.g. `build/foo.xml`).
-/// `model_checker.query` is the user-authored query file to check.
-/// `report_out`, if given, gets the same output as a plain-text file —
-/// written even when the run itself fails, so a failing report is still
-/// saved.
+/// `report_out`, if given, is written even when the run itself fails.
 pub fn run_verify(
     sources: &Sources,
     xml_out: &Path,
@@ -172,10 +124,6 @@ fn run_checks(
     code_verifiers: CodeVerifiers<'_>,
     report: &mut Report,
 ) -> Result<()> {
-    // Incremental, like `fire build`'s own image check (`main::build_image`):
-    // skip re-emitting the model when it's already newer than every source
-    // file. `fire.toml` doesn't factor in here — nothing in it changes what
-    // `fic --emit=xta` produces.
     let up_to_date = std::fs::metadata(xml_out)
         .and_then(|m| m.modified())
         .is_ok_and(|xml_mtime| xml_mtime >= sources.latest_mtime());
@@ -186,11 +134,6 @@ fn run_checks(
         invoke_fic_xta(&fic_bin, &sources.src, xml_out)?;
     }
 
-    // Every contract-bearing language's claims must hold before the model
-    // built on top of them is checked. `fic` wrote `<project>_types.pnk`
-    // into this same directory (only when the project has `.pnk` files);
-    // concatenating every discovered `.pnk` file is fire's own job (see
-    // `crate::pan2viper`) — `pancake2viper` does its own `cpp`.
     let gen_dir = sources.src.join("build/gen");
     for lang in discover_contract_languages(sources)? {
         match lang {

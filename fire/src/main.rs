@@ -94,12 +94,6 @@ enum Command {
     },
 }
 
-/// Compile the project to a Microkit image; returns the image path.
-///
-/// Like `cargo`, the build step always runs but is incremental: when the
-/// image is already newer than every source file (and `fire.toml`), the
-/// rebuild is skipped. The check is mtime-based — coarser than cargo's
-/// fingerprints, but safe: any source edit triggers a rebuild.
 fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
     let config = &project.config;
     let img = match output {
@@ -116,8 +110,6 @@ fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
     };
 
     if let Ok(img_mtime) = fs::metadata(&img).and_then(|m| m.modified()) {
-        // fire.toml factors in here (unlike verify's own check) since
-        // board/profile/toolchain settings change what gets built.
         let mut latest = project.sources.latest_mtime();
         if let Ok(toml_mtime) = fs::metadata(&project.toml).and_then(|m| m.modified()) {
             latest = latest.max(toml_mtime);
@@ -181,8 +173,6 @@ fn main() -> Result<()> {
                 .build_dir
                 .join(format!("{}.xml", config.project.name));
 
-            // Queries are user-authored (application-dependent): -q flag,
-            // or the conventional <src>/<name>.q next to the sources.
             let query = match query {
                 Some(q) => q,
                 None => {

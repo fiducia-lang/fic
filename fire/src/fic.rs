@@ -7,16 +7,6 @@ use anyhow::{bail, Context, Result};
 
 use crate::config::TargetSection;
 
-/// Resolve the path to the `fic` binary.
-///
-/// Resolution order:
-/// 1. `$FIRE_FIC` environment variable — explicit override for CI or
-///    development setups that keep `fic` outside the normal install location.
-/// 2. Sysroot-relative: the directory containing the `fire` binary itself.
-///    When both are installed via `cargo install`, they land in the same
-///    `~/.cargo/bin/` directory.
-/// 3. `"fic"` — let the OS resolve from `$PATH`. `Command::new` will produce
-///    a clear "not found" error if the binary is absent.
 pub fn find_fic() -> PathBuf {
     if let Ok(path) = std::env::var("FIRE_FIC") {
         return PathBuf::from(path);
@@ -32,12 +22,6 @@ pub fn find_fic() -> PathBuf {
     PathBuf::from("fic")
 }
 
-/// Invoke `fic` (image generation is its default mode) and wait for it
-/// to finish.
-///
-/// `target.sdk` / `gcc` / `ld` are set as environment variables on the child
-/// process when provided; they override any values already in the environment.
-/// Inherits stdout/stderr. Returns an error if `fic` exits non-zero.
 pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection) -> Result<()> {
     let mut cmd = Command::new(fic);
     cmd.args([
@@ -74,12 +58,6 @@ pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection
     Ok(())
 }
 
-/// Invoke `fic --emit=xta` and wait for it to finish.
-///
-/// Emits a UPPAAL XTA model to `out_xml`. The query file is user-authored,
-/// never emitted by `fic` — `fire verify` locates it separately (the `-q`
-/// flag, or the conventional `<src>/<name>.q`) and checks it itself.
-/// Inherits stdout/stderr. Returns an error if `fic` exits non-zero.
 pub fn invoke_fic_xta(fic: &Path, src: &Path, out_xml: &Path) -> Result<()> {
     let status = Command::new(fic)
         .args([

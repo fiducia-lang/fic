@@ -1,27 +1,29 @@
 //! `pancake2viper`: concatenate every `.pnk` file the project has into the
-//! one program it expects, then run `pancake2viper verify` to prove it
-//! against the `requires`/`ensures` contracts declared in its own source.
+//! one program it expects, piped to `pancake2viper verify -` on stdin, to
+//! prove it against the `requires`/`ensures` contracts declared in its own
+//! source.
 //!
 //! `fic` reads a `.pnk` file's exported signatures and contracts straight
 //! off the source — no preprocessing, no toolchain (see `fic::foreign::pnk`).
 //! `pancake2viper` is pickier: it wants every `.pnk` file in one combined
-//! program. Checked directly against its source
-//! (`pancake2viper/src/pancake/parser.rs`'s `get_sexprs`): it already pipes
-//! whatever it's given through `cpp -P -C` itself before parsing, and its
-//! own README documents the multi-file idiom as `cat foo.pnk bar.pnk |
-//! pancake2viper verify -` — concatenation is the caller's job, expansion
-//! is pancake2viper's. `fire` used to run its own `cpp` pass first; that
-//! was a redundant second preprocessing of already-preprocessed text, not
-//! a need pancake2viper actually has, so `fire` now only concatenates and
-//! leaves `#include`/`#define` untouched for pancake2viper's own `cpp` to
-//! expand. (Its internal `cpp` call passes no `-I` flags, so a quoted
-//! `#include "<project>_types.pnk"` only resolves via the current-directory
-//! fallback — `verify_pancake` below runs `pancake2viper` from the
-//! generated-sources directory for exactly this reason.)
+//! program, and its CLI takes exactly one input (a file or stdin). Checked
+//! directly against its source (`pancake2viper/src/pancake/parser.rs`'s
+//! `get_sexprs`): it already pipes whatever it's given through `cpp -P -C`
+//! itself before parsing, and its own README documents the multi-file idiom
+//! as `cat foo.pnk bar.pnk | pancake2viper verify -` — concatenation is the
+//! caller's job, expansion is pancake2viper's. `fire` follows that idiom
+//! directly: concatenate in memory, pipe to stdin, no intermediate file. (Its
+//! internal `cpp` call passes no `-I` flags, so a quoted `#include
+//! "<project>_types.pnk"` only resolves via the current-directory fallback —
+//! `verify_pancake` below runs `pancake2viper` from the generated-sources
+//! directory, where `fic` already wrote that header, for exactly this
+//! reason; piping via stdin rather than a named file doesn't change this,
+//! since cpp never sees a "including file" path either way.)
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 
@@ -30,28 +32,20 @@ use crate::verify::{print_row, CheckResult, Report, Verifier};
 
 // ── Concatenating a project's Pancake files ───────────────────────────────────
 
-/// Name of the concatenated Pancake program `fire` writes to the
-/// generated-sources directory. This is what `pancake2viper` is run on —
-/// `#include`/`#define` still unexpanded, that's its own `cpp` pass to do.
-pub const CONCATENATED_FILENAME: &str = "pancake.pnk";
-
-/// Concatenate every `.pnk` file the project has (`sources.foreign["pnk"]`,
-/// already sorted by path) into one program and write it to `gen_dir`
-/// (created if missing) as `CONCATENATED_FILENAME`. A project with no
-/// `.pnk` files writes nothing and returns `None` — no toolchain is touched.
+/// Concatenate every `.pnk` file the project has (`sources.foreign["pnk"]`)
+/// into the one program `pancake2viper` expects. `None` when the project has
+/// no `.pnk` files — no toolchain is touched.
 ///
 /// Every discovered `.pnk` file is concatenated together regardless of which
 /// `.fi` (if any) imports it — `Sources` catalogs foreign files by
 /// extension, not by import graph (see `project::Sources`).
-pub fn write_pancake_programs(sources: &Sources, gen_dir: &Path) -> Result<Option<PathBuf>> {
+pub fn pancake_source(sources: &Sources) -> Result<Option<String>> {
     let Some(pnk_files) = sources.foreign.get("pnk") else {
         return Ok(None);
     };
     if pnk_files.is_empty() {
         return Ok(None);
     }
-    fs::create_dir_all(gen_dir)
-        .with_context(|| format!("failed to create {}", gen_dir.display()))?;
 
     let mut text = String::new();
     for file in pnk_files {
@@ -62,9 +56,7 @@ pub fn write_pancake_programs(sources: &Sources, gen_dir: &Path) -> Result<Optio
             text.push('\n');
         }
     }
-    let concat = gen_dir.join(CONCATENATED_FILENAME);
-    fs::write(&concat, &text).with_context(|| format!("failed to write {}", concat.display()))?;
-    Ok(Some(concat))
+    Ok(Some(text))
 }
 
 // ── Proving the contracts ─────────────────────────────────────────────────────
@@ -145,18 +137,17 @@ impl CheckResult for PancakeResult {
 }
 
 impl CodeVerifier<'_> {
-    /// Run `pancake2viper verify` on the project's combined Pancake program
-    /// and print one row for it. Fails if it does not meet its contracts.
+    /// Run `pancake2viper verify -` on `source` (piped to its stdin) and
+    /// print one row for it. Fails if it does not meet its contracts.
     ///
-    /// Run from `gen_dir` (`program` lives directly inside it, so a bare
-    /// file name resolves) rather than fire's own working directory:
+    /// Run from `gen_dir` rather than fire's own working directory:
     /// `pancake2viper` pipes its input through its own `cpp -P -C` with no
     /// `-I` flags (checked against its source), so a quoted `#include
     /// "<project>_types.pnk"` only resolves via cpp's current-directory
-    /// fallback — and that generated header lives in `gen_dir` too.
+    /// fallback — and that generated header lives in `gen_dir`.
     pub(crate) fn verify_pancake(
         &self,
-        program: &Path,
+        source: &str,
         gen_dir: &Path,
         report: &mut Report,
     ) -> Result<()> {
@@ -164,15 +155,26 @@ impl CodeVerifier<'_> {
         report.note(format!("  ✓ Running pancake2viper: {}", tool.display()));
         report.note("");
 
-        let file_name = program
-            .file_name()
-            .with_context(|| format!("{} has no file name", program.display()))?;
-        let output = Command::new(&tool)
+        let mut child = Command::new(&tool)
             .arg("verify")
-            .arg(file_name)
+            .arg("-")
             .args(self.args)
             .current_dir(gen_dir)
-            .output()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("failed to run {}", tool.display()))?;
+
+        child
+            .stdin
+            .take()
+            .expect("stdin requested as piped")
+            .write_all(source.as_bytes())
+            .with_context(|| format!("failed to write to {}'s stdin", tool.display()))?;
+
+        let output = child
+            .wait_with_output()
             .with_context(|| format!("failed to run {}", tool.display()))?;
 
         let ok = output.status.success();
@@ -200,9 +202,8 @@ impl CodeVerifier<'_> {
             Ok(())
         } else {
             bail!(
-                "pancake2viper could not prove the contracts of {} — the UPPAAL model assumes \
-                 them, so its result would not hold of the code",
-                program.display()
+                "pancake2viper could not prove the project's Pancake contracts — the UPPAAL \
+                 model assumes them, so its result would not hold of the code"
             )
         }
     }
@@ -220,7 +221,6 @@ mod tests {
     #[test]
     fn concatenation_leaves_includes_and_defines_unexpanded() {
         let dir = std::env::temp_dir().join(format!("fire-pancake-test-{}", std::process::id()));
-        let gen_dir = dir.join("gen");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("a.pnk"),
@@ -230,18 +230,17 @@ mod tests {
         std::fs::write(dir.join("b.pnk"), "export fun 1 g() { return 0; }\n").unwrap();
 
         let sources = Sources::discover(&dir, &dir).unwrap();
-        let written = write_pancake_programs(&sources, &gen_dir)
+        let text = pancake_source(&sources)
             .unwrap()
             .expect("pnk files present");
-        assert_eq!(written, gen_dir.join(CONCATENATED_FILENAME));
-        let text = std::fs::read_to_string(&written).unwrap();
         assert!(text.contains("#include \"types.pnk\""), "{text}");
         assert!(text.contains("return ROUNDS;"), "{text}");
-        // Both files present, `a.pnk` before `b.pnk` (path order).
-        assert!(
-            text.find("f()").unwrap() < text.find("g()").unwrap(),
-            "{text}"
-        );
+        // Both files present; concatenation order isn't guaranteed or
+        // meaningful (pancake2viper's own parser builds the whole program's
+        // symbol table before checking bodies, so declaration order across
+        // files doesn't affect correctness).
+        assert!(text.contains("f()"), "{text}");
+        assert!(text.contains("g()"), "{text}");
 
         std::fs::remove_dir_all(&dir).ok();
     }

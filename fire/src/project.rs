@@ -103,25 +103,24 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// Scan `src` in one traversal: its top-level `.fis`/`.fi` files, every
-    /// foreign file anywhere under it (by extension), and every file for
-    /// `latest_mtime` — each file visited exactly once.
+    /// Scan `src` in one traversal, classifying each file as it's visited:
+    /// `.fis`, `.fi`, a foreign extension (`pnk`/`c`/`h`/`rs`), or just
+    /// counted for `latest_mtime`.
     pub fn discover(project_dir: &Path, src: &Path) -> Result<Self> {
-        let mut found = Found::default();
-        walk(src, true, &mut found)?;
-        found.fi_files.sort();
-        for files in found.foreign.values_mut() {
-            files.sort();
-        }
-
-        Ok(Sources {
+        let mut sources = Sources {
             src: src.to_path_buf(),
             toml: project_dir.join("fire.toml"),
-            fis: found.fis,
-            fi_files: found.fi_files,
-            foreign: found.foreign,
-            all_files: found.all_files,
-        })
+            fis: None,
+            fi_files: Vec::new(),
+            foreign: HashMap::new(),
+            all_files: Vec::new(),
+        };
+        walk(src, &mut sources)?;
+        sources.fi_files.sort();
+        for files in sources.foreign.values_mut() {
+            files.sort();
+        }
+        Ok(sources)
     }
 
     /// Latest modification time among every discovered file.
@@ -134,19 +133,9 @@ impl Sources {
     }
 }
 
-/// `walk`'s accumulator, built up in one pass over `src`.
-#[derive(Default)]
-struct Found {
-    all_files: Vec<PathBuf>,
-    fis: Option<PathBuf>,
-    fi_files: Vec<PathBuf>,
-    foreign: HashMap<String, Vec<PathBuf>>,
-}
-
-/// Recurse into `dir` (skipping `build/`), classifying each file exactly
-/// once: `.fis`/`.fi` only count at `top_level` (fic's own convention —
-/// they live directly in `src`), foreign-extension files count at any depth.
-fn walk(dir: &Path, top_level: bool, found: &mut Found) -> Result<()> {
+/// Recurse into `dir` (skipping `build/`), classifying each file into
+/// `sources` as it's visited.
+fn walk(dir: &Path, sources: &mut Sources) -> Result<()> {
     for entry in fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))? {
         let entry = entry?;
         let path = entry.path();
@@ -154,28 +143,23 @@ fn walk(dir: &Path, top_level: bool, found: &mut Found) -> Result<()> {
             if path.file_name().is_some_and(|n| n == "build") {
                 continue;
             }
-            walk(&path, false, found)?;
+            walk(&path, sources)?;
             continue;
         }
 
-        let ext = path.extension().and_then(|e| e.to_str());
-        if top_level {
-            match ext {
-                Some("fis") => found.fis = Some(path.clone()),
-                Some("fi") => found.fi_files.push(path.clone()),
-                _ => {}
-            }
-        }
-        if let Some(ext) = ext {
-            if FOREIGN_EXTENSIONS.contains(&ext) {
-                found
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("fis") => sources.fis = Some(path.clone()),
+            Some("fi") => sources.fi_files.push(path.clone()),
+            Some(ext) if FOREIGN_EXTENSIONS.contains(&ext) => {
+                sources
                     .foreign
                     .entry(ext.to_string())
                     .or_default()
                     .push(path.clone());
             }
+            _ => {}
         }
-        found.all_files.push(path);
+        sources.all_files.push(path);
     }
     Ok(())
 }

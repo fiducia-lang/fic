@@ -149,7 +149,9 @@ impl Sources {
             }
         }
 
-        sources.fi_files.sort();
+        // `foreign`'s order matters (write_pancake_programs concatenates it
+        // in this order) and read_dir's own order isn't guaranteed, so it's
+        // sorted for determinism. `fi_files` has no such reader yet.
         for files in sources.foreign.values_mut() {
             files.sort();
         }
@@ -183,10 +185,9 @@ mod tests {
 
         let sources = Sources::discover(&dir, &dir).unwrap();
         assert_eq!(sources.fis, Some(dir.join("proj.fis")));
-        assert_eq!(
-            sources.fi_files,
-            vec![dir.join("ping.fi"), dir.join("pong.fi")]
-        );
+        let mut fi_files = sources.fi_files.clone();
+        fi_files.sort();
+        assert_eq!(fi_files, vec![dir.join("ping.fi"), dir.join("pong.fi")]);
         assert_eq!(
             sources.foreign.get("pnk"),
             Some(&vec![dir.join("device.pnk")])

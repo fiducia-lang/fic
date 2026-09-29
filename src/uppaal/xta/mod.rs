@@ -85,13 +85,16 @@ pub use types::*;
 /// Indent of one nesting level in a printed function body.
 const INDENT: &str = "    ";
 
-/// Join displayable items with a separator.
-fn join<T: fmt::Display>(items: &[T], sep: &str) -> String {
-    items
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(sep)
+/// Write displayable items separated by `sep`, straight into the
+/// formatter — no intermediate `String` per item.
+fn joined<T: fmt::Display>(f: &mut fmt::Formatter<'_>, items: &[T], sep: &str) -> fmt::Result {
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            f.write_str(sep)?;
+        }
+        write!(f, "{item}")?;
+    }
+    Ok(())
 }
 
 /// Print `// text`, with no trailing space on an empty comment.

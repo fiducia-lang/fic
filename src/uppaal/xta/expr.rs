@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::join;
+use super::joined;
 
 /// Unary operators of the printed subset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,7 +295,7 @@ impl fmt::Display for Expr {
                 prefix: false,
                 operand,
             } => write!(f, "{operand}{step}"),
-            Expr::Comma(items) => f.write_str(&join(items, ", ")),
+            Expr::Comma(items) => joined(f, items, ", "),
             Expr::Verbatim(text) => f.write_str(text),
         }
     }

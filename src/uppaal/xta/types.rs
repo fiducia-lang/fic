@@ -4,7 +4,7 @@
 use std::fmt;
 
 use super::expr::Expr;
-use super::{join, INDENT};
+use super::{joined, INDENT};
 
 /// A type prefix (`TypePrefix`, parser.y:759).
 ///
@@ -207,7 +207,9 @@ pub struct Field {
 
 impl fmt::Display for Field {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {};", self.ty, join(&self.ids, ", "))
+        write!(f, "{} ", self.ty)?;
+        joined(f, &self.ids, ", ")?;
+        f.write_str(";")
     }
 }
 

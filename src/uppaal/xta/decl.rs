@@ -7,7 +7,7 @@ use std::fmt;
 use super::expr::Expr;
 use super::stmt::{write_body, Stmt};
 use super::types::{Declarator, TypeExpr};
-use super::{join, write_comment, INDENT};
+use super::{joined, write_comment, INDENT};
 
 /// One declared name of a [`VarDecl`] (`DeclId`, parser.y:593).
 #[derive(Debug, Clone, PartialEq)]
@@ -59,7 +59,11 @@ impl fmt::Display for Initializer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Initializer::Expr(e) => write!(f, "{e}"),
-            Initializer::List(items) => write!(f, "{{ {} }}", join(items, ", ")),
+            Initializer::List(items) => {
+                f.write_str("{ ")?;
+                joined(f, items, ", ")?;
+                f.write_str(" }")
+            }
         }
     }
 }
@@ -109,7 +113,9 @@ impl VarDecl {
 
 impl fmt::Display for VarDecl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {};", self.ty, join(&self.ids, ", "))
+        write!(f, "{} ", self.ty)?;
+        joined(f, &self.ids, ", ")?;
+        f.write_str(";")
     }
 }
 
@@ -124,7 +130,9 @@ pub struct TypeDef {
 
 impl fmt::Display for TypeDef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "typedef {} {};", self.ty, join(&self.ids, ", "))
+        write!(f, "typedef {} ", self.ty)?;
+        joined(f, &self.ids, ", ")?;
+        f.write_str(";")
     }
 }
 
@@ -178,13 +186,9 @@ pub struct FnDecl {
 
 impl fmt::Display for FnDecl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(
-            f,
-            "{} {}({}) {{",
-            self.ret,
-            self.name,
-            join(&self.params, ", ")
-        )?;
+        write!(f, "{} {}(", self.ret, self.name)?;
+        joined(f, &self.params, ", ")?;
+        f.write_str(") {\n")?;
         write_body(f, &self.locals, &self.body, 1)?;
         f.write_str("}")
     }
@@ -228,13 +232,9 @@ impl fmt::Display for FwdDecl {
         if let Some(alias) = &self.alias {
             write!(f, "{alias} = ")?;
         }
-        write!(
-            f,
-            "{} {}({})",
-            self.ret,
-            self.name,
-            join(&self.params, ", ")
-        )
+        write!(f, "{} {}(", self.ret, self.name)?;
+        joined(f, &self.params, ", ")?;
+        f.write_str(")")
     }
 }
 
@@ -256,9 +256,13 @@ impl fmt::Display for Instantiation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.name)?;
         if !self.params.is_empty() {
-            write!(f, "({})", join(&self.params, ", "))?;
+            f.write_str("(")?;
+            joined(f, &self.params, ", ")?;
+            f.write_str(")")?;
         }
-        write!(f, " = {}({});", self.template, join(&self.args, ", "))
+        write!(f, " = {}(", self.template)?;
+        joined(f, &self.args, ", ")?;
+        f.write_str(");")
     }
 }
 
@@ -275,8 +279,14 @@ pub struct ChanPriority {
 
 impl fmt::Display for ChanPriority {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let levels: Vec<String> = self.levels.iter().map(|l| join(l, ", ")).collect();
-        write!(f, "chan priority {};", levels.join(" < "))
+        f.write_str("chan priority ")?;
+        for (i, level) in self.levels.iter().enumerate() {
+            if i > 0 {
+                f.write_str(" < ")?;
+            }
+            joined(f, level, ", ")?;
+        }
+        f.write_str(";")
     }
 }
 
@@ -323,7 +333,9 @@ pub struct DynamicDecl {
 
 impl fmt::Display for DynamicDecl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "dynamic {}({});", self.name, join(&self.params, ", "))
+        write!(f, "dynamic {}(", self.name)?;
+        joined(f, &self.params, ", ")?;
+        f.write_str(");")
     }
 }
 
@@ -361,14 +373,21 @@ impl fmt::Display for GlobalDecl {
             GlobalDecl::Type(d) => write!(f, "{d}"),
             GlobalDecl::Fn(d) => write!(f, "{d}"),
             GlobalDecl::Extern(d) => write!(f, "{d}"),
-            GlobalDecl::BeforeUpdate(es) => write!(f, "before_update {{ {} }}", join(es, ", ")),
-            GlobalDecl::AfterUpdate(es) => write!(f, "after_update {{ {} }}", join(es, ", ")),
+            GlobalDecl::BeforeUpdate(es) => update_block(f, "before_update", es),
+            GlobalDecl::AfterUpdate(es) => update_block(f, "after_update", es),
             GlobalDecl::Instantiation(d) => write!(f, "{d}"),
             GlobalDecl::ChanPriority(d) => write!(f, "{d}"),
             GlobalDecl::Dynamic(d) => write!(f, "{d}"),
             GlobalDecl::Comment(text) => write_comment(f, text),
         }
     }
+}
+
+/// `before_update { … }` / `after_update { … }`.
+fn update_block(f: &mut fmt::Formatter<'_>, keyword: &str, exprs: &[Expr]) -> fmt::Result {
+    write!(f, "{keyword} {{ ")?;
+    joined(f, exprs, ", ")?;
+    f.write_str(" }")
 }
 
 /// A template-local declaration — one element of `ProcLocalDeclList`

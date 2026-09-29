@@ -28,3 +28,15 @@ profile = "debug"
 # ping<->pong is a 2-cycle in the channel graph; WF2 rejects it. The bounce is
 # bounded (ROUNDS) so it terminates; deadlock-freedom checked via `fire verify`.
 allow_wf2_cycles = true
+
+[verify.model_checker]
+mode = "verifyta"
+# path = "/path/to/verifyta"  # optional — falls back to $VERIFYTA / PATH
+# args = []                   # optional extra flags
+
+[[verify.code_verifier]]
+language = "c"                  # covers this project's .c/.h imports
+# path = "/path/to/frama-c"     # optional — falls back to $FRAMAC / PATH
+# `-wp` on its own would reach for Alt-Ergo. These goals are discharged by
+# WP's built-in simplifier, so the demo needs no external prover installed.
+args = ["-wp-prover", "qed"]

@@ -4,9 +4,9 @@ use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use super::foreign::ForeignLang;
-
 use serde::Serialize;
+
+use crate::foreign::ForeignLang;
 
 use super::infoflow::SecurityLabel;
 use super::types::{Address, Permission};
@@ -53,7 +53,7 @@ pub enum Import {
         /// Byte span of the whole `import ... ;` declaration.
         span: Range<usize>,
         /// The file this import resolved to — its normalised path, the key
-        /// in [`ForeignModules`](crate::ast::ForeignModules) — recorded by
+        /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
         /// the driver when it loads the file. `None` until then (the parser
         /// does no I/O), which the symbol table reads as "not loaded".
         resolved: Option<PathBuf>,
@@ -69,7 +69,7 @@ pub enum Import {
         /// Byte span of the whole `import ... ;` declaration.
         span: Range<usize>,
         /// The file this import resolved to — its normalised path, the key
-        /// in [`ForeignModules`](crate::ast::ForeignModules) — recorded by
+        /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
         /// the driver when it loads the file. `None` until then (the parser
         /// does no I/O), which the symbol table reads as "not loaded".
         resolved: Option<PathBuf>,
@@ -83,7 +83,7 @@ pub enum Import {
         /// Byte span of the whole `import ... ;` declaration.
         span: Range<usize>,
         /// The file this import resolved to — its normalised path, the key
-        /// in [`ForeignModules`](crate::ast::ForeignModules) — recorded by
+        /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
         /// the driver when it loads the file. `None` until then (the parser
         /// does no I/O), which the symbol table reads as "not loaded".
         resolved: Option<PathBuf>,
@@ -97,7 +97,7 @@ pub enum Import {
         /// Byte span of the whole `import ... ;` declaration.
         span: Range<usize>,
         /// The file this import resolved to — its normalised path, the key
-        /// in [`ForeignModules`](crate::ast::ForeignModules) — recorded by
+        /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
         /// the driver when it loads the file. `None` until then (the parser
         /// does no I/O), which the symbol table reads as "not loaded".
         resolved: Option<PathBuf>,
@@ -145,7 +145,7 @@ impl Import {
     }
 
     /// The normalised path of the loaded file — the key it is stored under
-    /// in [`ForeignModules`](crate::ast::ForeignModules) — or `None` if the
+    /// in [`ForeignModules`](crate::foreign::ForeignModules) — or `None` if the
     /// driver has not loaded it.
     pub fn resolved(&self) -> Option<&Path> {
         match self {

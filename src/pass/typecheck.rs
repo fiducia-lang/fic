@@ -51,7 +51,7 @@ use crate::symtab::SymbolTable;
 /// program.filename = "test.fi".into();
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
 /// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
-/// let table = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
+/// let table = fic::pass::symtab::build(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
 /// assert!(typecheck(&table).is_ok());
 /// ```
 ///
@@ -67,7 +67,7 @@ use crate::symtab::SymbolTable;
 /// program.filename = "test.fi".into();
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
 /// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
-/// let table = fic::pass::symtab::build(&fiducia, fic::ast::ForeignModules::none()).unwrap();
+/// let table = fic::pass::symtab::build(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
 /// assert!(typecheck(&table).is_err());
 /// ```
 pub fn typecheck(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
@@ -101,8 +101,8 @@ pub fn typecheck(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::ForeignModules;
     use crate::ast::{Fiducia, PdProgram, System};
+    use crate::foreign::ForeignModules;
     use crate::parser::{parse_program, parse_system};
     use crate::pass::symtab::build;
 

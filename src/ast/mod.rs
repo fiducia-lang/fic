@@ -9,7 +9,6 @@ pub mod channel;
 pub mod data;
 pub mod event;
 pub mod expr;
-pub mod foreign;
 pub mod infoflow;
 pub mod process;
 pub mod program;
@@ -21,9 +20,6 @@ pub use channel::{ChannelBuffer, ChannelDecl, ChannelKind};
 pub use data::{ConstDecl, DataDecl, StructDecl, StructField};
 pub use event::{CommKind, Event, EvtDecl, IrqKind};
 pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
-pub use foreign::{
-    Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignModules, ForeignParam, ForeignType,
-};
 pub use infoflow::SecurityLabel;
 pub use process::{BindAnnotation, Process, ProcessDecl};
 pub use program::{Import, MappingDecl};

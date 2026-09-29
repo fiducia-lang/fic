@@ -124,7 +124,8 @@ pub fn build<'s>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{Fiducia, ForeignLang, ForeignModules, PdProgram};
+    use crate::ast::{Fiducia, PdProgram};
+    use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval as eval_consts;
     use crate::pass::symtab::build as build_symtab;

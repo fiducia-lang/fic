@@ -665,7 +665,7 @@ mod tests {
         pds: &[(&str, &str)],
         foreign: &[(&str, &str)],
     ) -> Result<(), Diagnostics> {
-        use crate::ast::{ForeignLang, ForeignModules};
+        use crate::foreign::{ForeignLang, ForeignModules};
         use crate::parser::parse_foreign;
         use std::path::{Path, PathBuf};
 
@@ -1189,7 +1189,7 @@ Async Chan c = pd1 --> pd2 via ring<Mystery>;
             system,
             programs: Vec::new(),
         };
-        let table = build(&fiducia, crate::ast::ForeignModules::none()).unwrap();
+        let table = build(&fiducia, crate::foreign::ForeignModules::none()).unwrap();
         let err = resolve(&table).unwrap_err();
         assert!(
             err.0[0].message().contains("not an array"),

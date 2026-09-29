@@ -52,7 +52,8 @@ use crate::symtab::{ProgramScope, SymbolTable};
 ///
 /// ```
 /// use fic::parser::parse_system;
-/// use fic::ast::{Fiducia, ForeignModules};
+/// use fic::ast::Fiducia;
+/// use fic::foreign::ForeignModules;
 /// use fic::pass::resolve::resolve;
 /// use fic::pass::symtab::build as build_symtab;
 /// use fic::pass::layout::layout;
@@ -77,7 +78,8 @@ use crate::symtab::{ProgramScope, SymbolTable};
 ///
 /// ```
 /// use fic::parser::parse_system;
-/// use fic::ast::{Fiducia, ForeignModules};
+/// use fic::ast::Fiducia;
+/// use fic::foreign::ForeignModules;
 /// use fic::pass::resolve::resolve;
 /// use fic::pass::symtab::build as build_symtab;
 /// use fic::pass::layout::layout;
@@ -488,7 +490,7 @@ fn recv_headed<'s>(
 mod tests {
     use super::*;
     use crate::ast::Fiducia;
-    use crate::ast::ForeignModules;
+    use crate::foreign::ForeignModules;
     use crate::parser::parse_system;
     use crate::pass::layout::layout;
     use crate::pass::resolve::resolve;

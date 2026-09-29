@@ -44,7 +44,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use crate::ast::{Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
+use super::{Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
 
 /// Read the exported functions of a Pancake file. Never fails: what the
 /// scanner cannot classify is left out, as the C reader leaves out a

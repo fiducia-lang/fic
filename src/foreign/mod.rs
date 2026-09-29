@@ -1,14 +1,17 @@
 //! Foreign declarations: the functions a program can call through an
-//! `import "file" as alias;` (#349).
+//! `import "file" as alias;` (#349), and the readers that produce them from
+//! the imported source — no lowering to fic types happens here, and no
+//! toolchain is embedded beyond what a reader itself needs (libclang for C;
+//! the Pancake reader and this module's own types need nothing).
 //!
 //! fic reads the imported source itself and records each exported function
 //! as an AST node — the same role rustc's `ast::ForeignMod` /
 //! `ForeignItemKind::Fn` play, except that Rust makes the programmer write
 //! the `extern` block while fic derives it from the foreign file. One
 //! [`ForeignModule`] per distinct imported file lives in the
-//! [`ForeignModules`] store beside the AST; the symbol table indexes its
-//! functions like every other declaration kind, and the type system
-//! projects a [`ForeignFn`] to a function type (`ty::foreign`, one
+//! [`ForeignModules`] store beside the rest of the AST; the symbol table
+//! indexes its functions like every other declaration kind, and the type
+//! system projects a [`ForeignFn`] to a function type (`ty::foreign`, one
 //! lowering per language).
 //!
 //! Signatures are kept in a **surface** form ([`ForeignType`]): the type as
@@ -17,19 +20,24 @@
 //! system's job, and it is where `uint8_t` becomes a fic scalar, a pointer
 //! becomes `Address`, and `struct Slot` is matched against a fic struct.
 //!
-//! Which files can be imported, and what counts as exported:
+//! Which files can be imported, what counts as exported, and how each is
+//! read:
 //!
-//! | file   | language | exported functions                                   |
-//! |--------|----------|------------------------------------------------------|
-//! | `.h`   | C        | non-`static`, non-`inline` prototypes (the interface) |
-//! | `.c`   | C        | non-`static`, non-`inline` definitions               |
-//! | `.rs`  | Rust     | `#[no_mangle] pub extern "C" fn` (crate root; `mod` tree followed) |
-//! | `.pnk` | Pancake  | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
+//! | file      | language | reader                                                | exported functions |
+//! |-----------|----------|--------------------------------------------------------|--------------------|
+//! | `.h`/`.c` | C        | [`c`]: libclang, the real C front end                   | non-`static`, non-`inline` prototypes/definitions |
+//! | `.pnk`    | Pancake  | [`pancake`]: a scanner over the source, no toolchain    | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
+//! | `.rs`     | Rust     | [`rust`]: none yet (`complete == false`)                | — |
 //!
 //! Calling convention, layout, symbol location and any runtime set-up
-//! (Pancake's heap initialisation) are the backend's concern, not the AST's.
-//! What an annotation *means* is the effect language's (`pancake::contract`
-//! reads Viper's `requires`/`ensures`); the AST keeps the text.
+//! (Pancake's heap initialisation) are the backend's concern, not this
+//! module's. What an annotation *means* is the effect language's
+//! (`pancake::contract` reads Viper's `requires`/`ensures`); this module
+//! keeps only the text.
+
+pub mod c;
+pub mod pancake;
+pub mod rust;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -251,6 +259,32 @@ impl fmt::Display for ForeignFn {
     }
 }
 
+/// Read the exported functions of an imported file.
+///
+/// `file` is where the source actually is on disk (what the C reader
+/// hands libclang, so a quoted `#include "sibling.h"` resolves against the
+/// file's own directory); `path` is the module's identity — its normalised
+/// project-relative path, see [`ForeignModules`].
+/// The two coincide in tests, never in the driver.
+///
+/// # Errors
+///
+/// If `lang` is [`ForeignLang::C`] and libclang cannot be loaded (not
+/// installed, or not found on `LIBCLANG_PATH`), a message suitable for a
+/// [`Diagnostic`](crate::error::Diagnostic) at the `import` site.
+pub fn parse(
+    src: &str,
+    file: &Path,
+    path: PathBuf,
+    lang: ForeignLang,
+) -> Result<ForeignModule, String> {
+    match lang {
+        ForeignLang::C => c::read(src, file, path),
+        ForeignLang::Pancake => Ok(pancake::read(src, path)),
+        ForeignLang::Rust => Ok(rust::read(path)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,5 +318,33 @@ mod tests {
             "struct Slot"
         );
         assert_eq!(ForeignLang::Pancake.to_string(), "Pancake");
+    }
+
+    #[test]
+    fn rust_is_an_incomplete_module() {
+        let m = parse(
+            "fn x() {}",
+            Path::new("d.rs"),
+            PathBuf::from("d.rs"),
+            ForeignLang::Rust,
+        )
+        .unwrap();
+        assert!(!m.complete);
+        assert!(m.fns.is_empty());
+        assert_eq!(m.lang, ForeignLang::Rust);
+    }
+
+    #[test]
+    fn pancake_is_read_without_a_toolchain() {
+        let m = parse(
+            "export fun 1 f(1 x) { return x; }",
+            Path::new("d.pnk"),
+            PathBuf::from("d.pnk"),
+            ForeignLang::Pancake,
+        )
+        .unwrap();
+        assert!(m.complete);
+        assert_eq!(m.fns.len(), 1);
+        assert_eq!(m.lang, ForeignLang::Pancake);
     }
 }

@@ -27,7 +27,7 @@
 
 use anyhow::{Context, Result};
 
-use crate::foreign::pnk::ContractTable;
+use crate::foreign::contract::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 

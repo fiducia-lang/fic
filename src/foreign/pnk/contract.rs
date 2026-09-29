@@ -26,205 +26,12 @@ use winnow::error::{ContextError, ErrMode};
 use winnow::prelude::*;
 use winnow::token::{literal, one_of, take_while};
 
+use crate::foreign::contract::{FnContract, Term, UnaryOp};
 use crate::foreign::ForeignFn;
 use crate::parser::{Input, PResult};
 
 /// The error type behind [`PResult`], spelled out for `impl Parser` bounds.
 type PErr = ErrMode<ContextError>;
-
-/// Unary operators of the contract subset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnaryOp {
-    /// Boolean negation `!`.
-    Not,
-    /// Arithmetic negation `-`.
-    Neg,
-}
-
-/// Binary operators of the contract subset.
-#[allow(missing_docs)] // arithmetic, comparison and boolean operators, named after their symbols
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BinOp {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Mod,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    And,
-    Or,
-}
-
-impl BinOp {
-    fn symbol(self) -> &'static str {
-        match self {
-            BinOp::Add => "+",
-            BinOp::Sub => "-",
-            BinOp::Mul => "*",
-            BinOp::Div => "/",
-            BinOp::Mod => "%",
-            BinOp::Eq => "==",
-            BinOp::Ne => "!=",
-            BinOp::Lt => "<",
-            BinOp::Le => "<=",
-            BinOp::Gt => ">",
-            BinOp::Ge => ">=",
-            BinOp::And => "&&",
-            BinOp::Or => "||",
-        }
-    }
-
-    fn from_symbol(s: &str) -> Self {
-        match s {
-            "+" => BinOp::Add,
-            "-" => BinOp::Sub,
-            "*" => BinOp::Mul,
-            "/" => BinOp::Div,
-            "%" => BinOp::Mod,
-            "==" => BinOp::Eq,
-            "!=" => BinOp::Ne,
-            "<" => BinOp::Lt,
-            "<=" => BinOp::Le,
-            ">" => BinOp::Gt,
-            ">=" => BinOp::Ge,
-            "&&" => BinOp::And,
-            "||" => BinOp::Or,
-            _ => unreachable!("operator alternatives are exhaustive"),
-        }
-    }
-}
-
-/// A contract expression in fic's subset.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Term {
-    /// Integer literal.
-    Int(i128),
-    /// Boolean literal.
-    Bool(bool),
-    /// An identifier — a parameter once the contract is checked.
-    Param(String),
-    /// The function's return value.
-    RetVal,
-    /// `old(t)`: the value at entry. Parameters are immutable from the
-    /// caller's point of view, so `old(p)` renders as `p`.
-    Old(Box<Term>),
-    /// `!t` / `-t`.
-    Unary {
-        /// The operator.
-        op: UnaryOp,
-        /// The operand.
-        operand: Box<Term>,
-    },
-    /// `lhs op rhs`.
-    Binary {
-        /// The operator.
-        op: BinOp,
-        /// Left operand.
-        lhs: Box<Term>,
-        /// Right operand.
-        rhs: Box<Term>,
-    },
-    /// `cond ? then : els`.
-    Ternary {
-        /// The condition.
-        cond: Box<Term>,
-        /// Value when the condition holds.
-        then: Box<Term>,
-        /// Value otherwise.
-        els: Box<Term>,
-    },
-}
-
-impl Term {
-    fn binary(op: &str, lhs: Term, rhs: Term) -> Term {
-        Term::Binary {
-            op: BinOp::from_symbol(op),
-            lhs: Box::new(lhs),
-            rhs: Box::new(rhs),
-        }
-    }
-
-    /// `true` if the term mentions `retval`.
-    pub fn mentions_retval(&self) -> bool {
-        match self {
-            Term::RetVal => true,
-            Term::Int(_) | Term::Bool(_) | Term::Param(_) => false,
-            Term::Old(t) | Term::Unary { operand: t, .. } => t.mentions_retval(),
-            Term::Binary { lhs, rhs, .. } => lhs.mentions_retval() || rhs.mentions_retval(),
-            Term::Ternary { cond, then, els } => {
-                cond.mentions_retval() || then.mentions_retval() || els.mentions_retval()
-            }
-        }
-    }
-
-    /// Every identifier the term mentions, in first-occurrence order.
-    pub fn identifiers(&self) -> Vec<&str> {
-        let mut out = Vec::new();
-        self.collect_identifiers(&mut out);
-        out
-    }
-
-    fn collect_identifiers<'a>(&'a self, out: &mut Vec<&'a str>) {
-        match self {
-            Term::Param(name) => {
-                if !out.contains(&name.as_str()) {
-                    out.push(name);
-                }
-            }
-            Term::Int(_) | Term::Bool(_) | Term::RetVal => {}
-            Term::Old(t) | Term::Unary { operand: t, .. } => t.collect_identifiers(out),
-            Term::Binary { lhs, rhs, .. } => {
-                lhs.collect_identifiers(out);
-                rhs.collect_identifiers(out);
-            }
-            Term::Ternary { cond, then, els } => {
-                cond.collect_identifiers(out);
-                then.collect_identifiers(out);
-                els.collect_identifiers(out);
-            }
-        }
-    }
-
-    /// Render as a UPPAAL expression — a parameter prints as its own name,
-    /// the declared function's own formal parameter. Every binary node is
-    /// parenthesised — structure-faithful, like the model's own expression
-    /// printer.
-    pub fn to_uppaal(&self) -> String {
-        match self {
-            Term::Int(n) => n.to_string(),
-            Term::Bool(b) => b.to_string(),
-            Term::Param(name) => name.clone(),
-            Term::RetVal => "retval".to_string(),
-            Term::Old(t) => t.to_uppaal(),
-            Term::Unary { op, operand } => {
-                let sym = match op {
-                    UnaryOp::Not => "!",
-                    UnaryOp::Neg => "-",
-                };
-                format!("{sym}({})", operand.to_uppaal())
-            }
-            Term::Binary { op, lhs, rhs } => {
-                format!(
-                    "({}) {} ({})",
-                    lhs.to_uppaal(),
-                    op.symbol(),
-                    rhs.to_uppaal()
-                )
-            }
-            Term::Ternary { cond, then, els } => format!(
-                "({}) ? ({}) : ({})",
-                cond.to_uppaal(),
-                then.to_uppaal(),
-                els.to_uppaal()
-            ),
-        }
-    }
-}
 
 // ============================================================================
 // Grammar
@@ -453,112 +260,53 @@ pub fn parse_term(text: &str) -> Result<Term> {
 // Function contracts
 // ============================================================================
 
-/// The checked contract of one Pancake function.
-#[derive(Debug, Clone)]
-pub struct FnContract {
-    /// Function name.
-    pub name: String,
-    /// Parameter names in declaration order.
-    pub params: Vec<String>,
-    /// Parsed `requires` clauses.
-    pub requires: Vec<Term>,
-    /// Parsed `ensures` clauses.
-    pub ensures: Vec<Term>,
-    /// Original clause texts, for traceability comments in the model.
-    pub clause_texts: Vec<String>,
-    /// `E` from the unique `ensures retval == E`, over parameters and
-    /// constants. `None` when the function's return value is unconstrained
-    /// or only constrained non-deterministically (a range, a disjunction).
-    pub retval: Option<Term>,
-    /// Why calling the function has a side effect, from the reader; `None`
-    /// when none was found.
-    pub impurity: Option<String>,
-}
+/// Build and check the contract of a Pancake function from its
+/// `requires`/`ensures` annotations; any other annotation is the verifier's
+/// and is not read. `consts` are the `.fis` constants a clause may name
+/// besides the parameters.
+///
+/// Viper's syntax stops here: what comes out is the language-neutral
+/// [`FnContract`], and deriving its deterministic return value is
+/// [`FnContract::from_clauses`]'s job.
+///
+/// # Errors
+///
+/// A clause outside the subset; an identifier that is neither a parameter
+/// nor a constant (Pancake globals and the heap are not modelled); or a
+/// contract the shared checks reject.
+pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
+    let params: Vec<String> = func
+        .params
+        .iter()
+        .map(|p| p.name.clone().unwrap_or_default())
+        .collect();
+    let mut requires = Vec::new();
+    let mut ensures = Vec::new();
+    let mut clause_texts = Vec::new();
 
-impl FnContract {
-    /// Build and check the contract of a foreign function from its
-    /// `requires`/`ensures` annotations; any other annotation is the
-    /// verifier's and is not read. `consts` are the `.fis` constants a
-    /// clause may name besides the parameters.
-    ///
-    /// # Errors
-    ///
-    /// A clause outside the subset; an identifier that is neither a
-    /// parameter nor a constant (Pancake globals and the heap are not
-    /// modelled); `retval` in a `requires`; or two `retval == …` clauses.
-    pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<Self> {
-        let params: Vec<String> = func
-            .params
-            .iter()
-            .map(|p| p.name.clone().unwrap_or_default())
-            .collect();
-        let mut requires = Vec::new();
-        let mut ensures = Vec::new();
-        let mut clause_texts = Vec::new();
-
-        for annotation in &func.annotations {
-            let text = annotation.text.as_str();
-            if let Some(rest) = clause(text, "requires") {
-                let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
-                if t.mentions_retval() {
-                    bail!(
-                        "function `{}`: `requires {}` mentions `retval`, which only exists after the call",
-                        func.name,
-                        rest.trim()
-                    );
-                }
-                check_identifiers(&func.name, rest, &t, &params, consts)?;
-                clause_texts.push(format!("requires {}", rest.trim()));
-                requires.push(t);
-            } else if let Some(rest) = clause(text, "ensures") {
-                let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
-                check_identifiers(&func.name, rest, &t, &params, consts)?;
-                clause_texts.push(format!("ensures {}", rest.trim()));
-                ensures.push(t);
-            }
+    for annotation in &func.annotations {
+        let text = annotation.text.as_str();
+        if let Some(rest) = clause(text, "requires") {
+            let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
+            check_identifiers(&func.name, rest, &t, &params, consts)?;
+            clause_texts.push(format!("requires {}", rest.trim()));
+            requires.push(t);
+        } else if let Some(rest) = clause(text, "ensures") {
+            let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
+            check_identifiers(&func.name, rest, &t, &params, consts)?;
+            clause_texts.push(format!("ensures {}", rest.trim()));
+            ensures.push(t);
         }
-
-        let mut retval = None;
-        for clause in &ensures {
-            let Some(rhs) = deterministic_rhs(clause) else {
-                continue;
-            };
-            if retval.is_some() {
-                bail!(
-                    "function `{}`: two `ensures retval == …` clauses; fic needs exactly one \
-                     deterministic value for the return",
-                    func.name
-                );
-            }
-            retval = Some(rhs.clone());
-        }
-
-        Ok(FnContract {
-            name: func.name.clone(),
-            params,
-            requires,
-            ensures,
-            clause_texts,
-            retval,
-            impurity: func.impurity.clone(),
-        })
     }
-}
 
-/// `retval == E` or `E == retval` with `E` free of `retval` → `E`.
-fn deterministic_rhs(clause: &Term) -> Option<&Term> {
-    let Term::Binary {
-        op: BinOp::Eq,
-        lhs,
-        rhs,
-    } = clause
-    else {
-        return None;
-    };
-    match (lhs.as_ref(), rhs.as_ref()) {
-        (Term::RetVal, e) | (e, Term::RetVal) if !e.mentions_retval() => Some(e),
-        _ => None,
-    }
+    FnContract::from_clauses(
+        func.name.clone(),
+        params,
+        requires,
+        ensures,
+        clause_texts,
+        func.impurity.clone(),
+    )
 }
 
 /// The clause text after `keyword`, when the annotation is that kind.
@@ -621,28 +369,54 @@ mod tests {
         }
     }
 
+    /// A term as a fully parenthesised string, so the precedence
+    /// assertions below stay readable. The model's own printer lives in
+    /// `uppaal::decl`; this is the grammar's test, not the backend's.
+    fn shape(t: &Term) -> String {
+        match t {
+            Term::Int(n) => n.to_string(),
+            Term::Bool(b) => b.to_string(),
+            Term::Param(name) => name.clone(),
+            Term::RetVal => "retval".to_string(),
+            Term::Old(inner) => shape(inner),
+            Term::Unary { op, operand } => {
+                let sym = match op {
+                    UnaryOp::Not => "!",
+                    UnaryOp::Neg => "-",
+                };
+                format!("{sym}({})", shape(operand))
+            }
+            Term::Binary { op, lhs, rhs } => {
+                format!("({}) {} ({})", shape(lhs), op.symbol(), shape(rhs))
+            }
+            Term::Ternary { cond, then, els } => {
+                format!("({}) ? ({}) : ({})", shape(cond), shape(then), shape(els))
+            }
+        }
+    }
+
     #[test]
     fn precedence_and_rendering() {
         let t = parse_term("1 + 2 * 3").unwrap();
-        assert_eq!(t.to_uppaal(), "(1) + ((2) * (3))");
+        assert_eq!(shape(&t), "(1) + ((2) * (3))");
         let t = parse_term("0 <= r && r < 5").unwrap();
-        assert_eq!(t.to_uppaal(), "((0) <= (r)) && ((r) < (5))");
+        assert_eq!(shape(&t), "((0) <= (r)) && ((r) < (5))");
         let t = parse_term("a - b - c").unwrap();
-        assert_eq!(t.to_uppaal(), "((a) - (b)) - (c)");
+        assert_eq!(shape(&t), "((a) - (b)) - (c)");
         let t = parse_term("!(x == 1) || y >= 2").unwrap();
-        assert_eq!(t.to_uppaal(), "(!((x) == (1))) || ((y) >= (2))");
+        assert_eq!(shape(&t), "(!((x) == (1))) || ((y) >= (2))");
         let t = parse_term("-x + 0x10").unwrap();
-        assert_eq!(t.to_uppaal(), "(-(x)) + (16)");
+        assert_eq!(shape(&t), "(-(x)) + (16)");
         let t = parse_term(" old(r) + 1 ").unwrap();
-        assert_eq!(t.to_uppaal(), "(r) + (1)");
+        assert_eq!(shape(&t), "(r) + (1)");
         let t = parse_term("c ? true : false").unwrap();
-        assert_eq!(t.to_uppaal(), "(c) ? (true) : (false)");
+        assert_eq!(shape(&t), "(c) ? (true) : (false)");
     }
 
     #[test]
     fn multiline_clause_parses() {
         let t = parse_term("0 <= r &&\n     r < 10").unwrap();
-        assert_eq!(t.to_uppaal(), "((0) <= (r)) && ((r) < (10))");
+        assert_eq!(shape(&t), "((0) <= (r)) && ((r) < (10))");
     }
 
     #[test]
@@ -667,24 +441,23 @@ mod tests {
 
     #[test]
     fn retval_is_the_unique_ensures_equation() {
-        let c = FnContract::from_foreign(
+        let c = from_foreign(
             &func("tally", &["r"], &["0 <= r && r < 5"], &["retval == r + 1"]),
             &[],
         )
         .unwrap();
-        assert_eq!(c.retval.as_ref().unwrap().to_uppaal(), "(r) + (1)");
+        assert_eq!(shape(c.retval.as_ref().unwrap()), "(r) + (1)");
         assert_eq!(
             c.clause_texts,
             vec!["requires 0 <= r && r < 5", "ensures retval == r + 1"]
         );
 
         // Flipped equation and old() are fine.
-        let c = FnContract::from_foreign(&func("f", &["r"], &[], &["old(r) * 2 == retval"]), &[])
-            .unwrap();
-        assert_eq!(c.retval.unwrap().to_uppaal(), "(r) * (2)");
+        let c = from_foreign(&func("f", &["r"], &[], &["old(r) * 2 == retval"]), &[]).unwrap();
+        assert_eq!(shape(&c.retval.unwrap()), "(r) * (2)");
 
         // A range alone gives no deterministic retval.
-        let c = FnContract::from_foreign(
+        let c = from_foreign(
             &func("poll", &[], &[], &["0 <= retval && retval <= 1"]),
             &[],
         )
@@ -692,7 +465,7 @@ mod tests {
         assert!(c.retval.is_none());
 
         // Two equations are ambiguous.
-        let err = FnContract::from_foreign(
+        let err = from_foreign(
             &func("f", &["r"], &[], &["retval == r", "retval == r + 0"]),
             &[],
         )
@@ -703,13 +476,13 @@ mod tests {
 
     #[test]
     fn identifiers_must_be_parameters_and_retval_only_in_ensures() {
-        let err = FnContract::from_foreign(&func("f", &["r"], &[], &["retval == r + g"]), &[])
+        let err = from_foreign(&func("f", &["r"], &[], &["retval == r + g"]), &[])
             .unwrap_err()
             .to_string();
         assert!(err.contains("`g`, which is neither a parameter"), "{err}");
-        let err = FnContract::from_foreign(&func("f", &["r"], &["retval > 0"], &[]), &[])
+        let err = from_foreign(&func("f", &["r"], &["retval > 0"], &[]), &[])
             .unwrap_err()
             .to_string();
-        assert!(err.contains("mentions `retval`"), "{err}");
+        assert!(err.contains("only exists after the call"), "{err}");
     }
 }

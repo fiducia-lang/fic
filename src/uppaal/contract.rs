@@ -3,8 +3,9 @@
 //! as XTA declarations. The one place a foreign call becomes XTA.
 
 use crate::ast::{BinaryOp, CExpr, EvtDecl, Expr as AstExpr, ExprKind, Lit, Statement, UnaryOp};
-use crate::foreign::pnk::contract::FnContract;
-use crate::foreign::pnk::ContractTable;
+use crate::foreign::contract::{
+    BinOp as TermBinOp, ContractTable, FnContract, Term, UnaryOp as TermUnOp,
+};
 
 use super::lower::var_decl;
 use super::xta::{
@@ -27,11 +28,11 @@ pub(super) fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
     let mut body: Vec<Stmt> = contract
         .requires
         .iter()
-        .map(|clause| Stmt::Assert(Expr::Verbatim(clause.to_uppaal())))
+        .map(|clause| Stmt::Assert(term(clause)))
         .collect();
     let ret = match &contract.retval {
         Some(e) => {
-            body.push(Stmt::Return(Some(Expr::Verbatim(e.to_uppaal()))));
+            body.push(Stmt::Return(Some(term(e))));
             Type::Int
         }
         None => Type::Void,
@@ -42,6 +43,55 @@ pub(super) fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
         params,
         locals: Vec::new(),
         body,
+    }
+}
+
+/// A contract term as a UPPAAL expression — the one place a contract
+/// becomes UPPAAL syntax.
+///
+/// A parameter prints as its own name, which is also the declared
+/// function's formal parameter, so no call-site substitution is needed.
+/// `old(t)` is `t`: a parameter is immutable from the caller's point of
+/// view, so its entry value is its value.
+fn term(t: &Term) -> Expr {
+    match t {
+        Term::Int(n) => Expr::Int(*n),
+        Term::Bool(b) => Expr::Bool(*b),
+        Term::Param(name) => Expr::ident(name),
+        Term::RetVal => Expr::ident("retval"),
+        Term::Old(inner) => term(inner),
+        Term::Unary { op, operand } => {
+            let op = match op {
+                TermUnOp::Not => UnOp::Not,
+                TermUnOp::Neg => UnOp::Neg,
+            };
+            Expr::unary(op, term(operand))
+        }
+        Term::Binary { op, lhs, rhs } => Expr::binary(bin_op(*op), term(lhs), term(rhs)),
+        Term::Ternary { cond, then, els } => Expr::Ternary {
+            cond: Box::new(term(cond)),
+            then: Box::new(term(then)),
+            els: Box::new(term(els)),
+        },
+    }
+}
+
+/// The contract subset's operators are the printer's, one for one.
+fn bin_op(op: TermBinOp) -> BinOp {
+    match op {
+        TermBinOp::Add => BinOp::Add,
+        TermBinOp::Sub => BinOp::Sub,
+        TermBinOp::Mul => BinOp::Mul,
+        TermBinOp::Div => BinOp::Div,
+        TermBinOp::Mod => BinOp::Mod,
+        TermBinOp::Eq => BinOp::Eq,
+        TermBinOp::Ne => BinOp::Ne,
+        TermBinOp::Lt => BinOp::Lt,
+        TermBinOp::Le => BinOp::Le,
+        TermBinOp::Gt => BinOp::Gt,
+        TermBinOp::Ge => BinOp::Ge,
+        TermBinOp::And => BinOp::And,
+        TermBinOp::Or => BinOp::Or,
     }
 }
 
@@ -217,7 +267,8 @@ impl From<BinaryOp> for BinOp {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use crate::foreign::pnk::ContractTable;
+    use crate::foreign::contract::ContractTable;
+    use crate::foreign::pnk::contracts as pnk_contracts;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::parse_foreign;
     use crate::pass::const_eval::eval;
@@ -272,7 +323,7 @@ export fun 1 keep_playing(1 r) {
         let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let env = eval(&table).expect("constants fold");
         let contracts = if with_contracts {
-            ContractTable::build(&table).unwrap()
+            pnk_contracts(&table).unwrap()
         } else {
             ContractTable::default()
         };

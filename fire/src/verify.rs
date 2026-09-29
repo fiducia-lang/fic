@@ -113,6 +113,28 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
     }
 }
 
+/// A foreign language whose contracts `fic` compiles into real model logic
+/// (`assert`/`return` in a declared UPPAAL function) — and therefore needs a
+/// code verifier to prove before the model built on top of it can be
+/// trusted. Only Pancake makes such claims today. A language whose imports
+/// stay opaque in the model (C, until it gains its own contract-extraction
+/// mechanism) needs no arm here: there is nothing compiled from it for a
+/// verifier to prove, so its absence is correct, not unsupported.
+enum ContractLanguage {
+    Pancake(Vec<PathBuf>),
+}
+
+/// Every contract-bearing foreign language actually imported by the project
+/// at `src`, with what a verifier needs to check for each.
+fn discover_contract_languages(src: &Path, gen_dir: &Path) -> Result<Vec<ContractLanguage>> {
+    let mut found = Vec::new();
+    let pancake = write_pancake_programs(src, gen_dir)?;
+    if !pancake.is_empty() {
+        found.push(ContractLanguage::Pancake(pancake));
+    }
+    Ok(found)
+}
+
 // ── Entry point ───────────────────────────────────────────────────────────────
 
 /// Emit a UPPAAL XTA model for `src` (via `fic --emit=xta`, skipped when
@@ -165,19 +187,20 @@ fn run_checks(
         invoke_fic_xta(&fic_bin, src, xml_out)?;
     }
 
-    // The contracts the model assumes must hold of the Pancake code, proved
-    // before the model built on top of them is checked. `fic` wrote
-    // `<project>_types.pnk` into this same directory (only when the project
-    // has `.pnk` imports); concatenating each PD's imports in order is
-    // fire's own job (see `crate::pan2viper`), since it is the one that knows
-    // the `.fi`-level import graph — `pancake2viper` does its own `cpp`.
+    // Every contract-bearing language's claims must hold before the model
+    // built on top of them is checked. `fic` wrote `<project>_types.pnk`
+    // into this same directory (only when the project has `.pnk` imports);
+    // concatenating each PD's imports in order is fire's own job (see
+    // `crate::pan2viper`), since it is the one that knows the `.fi`-level
+    // import graph — `pancake2viper` does its own `cpp`.
     let gen_dir = src.join("build/gen");
-    let pancake = write_pancake_programs(src, &gen_dir)?;
-    if !pancake.is_empty() {
-        code_verifiers
-            .pancake
-            .unwrap_or_default()
-            .verify_pancake(&pancake, &gen_dir, report)?;
+    for lang in discover_contract_languages(src, &gen_dir)? {
+        match lang {
+            ContractLanguage::Pancake(programs) => code_verifiers
+                .pancake
+                .unwrap_or_default()
+                .verify_pancake(&programs, &gen_dir, report)?,
+        }
     }
 
     model_checker.check(xml_out, report)

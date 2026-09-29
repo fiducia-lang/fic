@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
 use crate::config::ProjectConfig;
 
@@ -66,7 +66,7 @@ impl Project {
                 .with_context(|| format!("could not create build dir: {}", build_dir.display()))?;
         }
 
-        let sources = Sources::discover(&project_dir, &src)?;
+        let sources = Sources::discover(&toml_path, &src)?;
 
         Ok(Project {
             dir: project_dir,
@@ -82,13 +82,14 @@ pub struct Sources {
     pub src: PathBuf,
     /// `fire.toml` itself.
     pub toml: PathBuf,
-    /// The project's `.fis` file, if `src` has one. No current caller reads
-    /// this — kept for completeness, since it's part of the same directory
-    /// listing that finds `fi_files` and costs nothing extra to record.
+    /// The project's `.fis` file. Every project has exactly one; `discover`
+    /// errors if `src` has none, so this is always `Some` by the time it's
+    /// read.
     #[allow(dead_code)]
     pub fis: Option<PathBuf>,
     /// Every `.fi` file (one per PD), in file-name order. No current caller
-    /// reads this either, for the same reason.
+    /// reads this — kept for completeness, since it's part of the same
+    /// directory listing that finds `fis` and costs nothing extra to record.
     #[allow(dead_code)]
     pub fi_files: Vec<PathBuf>,
     /// Every foreign source file under `src` (recursively), keyed by
@@ -108,10 +109,15 @@ impl Sources {
     /// (`pnk`/`c`/`h`/`rs`), or just counted for `latest_mtime`. An explicit
     /// stack instead of recursion, so this is the one function, not a public
     /// entry point plus a separate recursive helper.
-    pub fn discover(project_dir: &Path, src: &Path) -> Result<Self> {
+    ///
+    /// `toml` is `fire.toml`'s own path — already resolved and read by
+    /// `Project::load` before this runs, so it's passed straight through
+    /// rather than re-derived from `src`'s parent (which isn't always the
+    /// same directory as `src` in general, only in every project today).
+    pub fn discover(toml: &Path, src: &Path) -> Result<Self> {
         let mut sources = Sources {
             src: src.to_path_buf(),
-            toml: project_dir.join("fire.toml"),
+            toml: toml.to_path_buf(),
             fis: None,
             fi_files: Vec::new(),
             foreign: HashMap::new(),
@@ -149,12 +155,10 @@ impl Sources {
             }
         }
 
-        // `foreign`'s order matters (write_pancake_programs concatenates it
-        // in this order) and read_dir's own order isn't guaranteed, so it's
-        // sorted for determinism. `fi_files` has no such reader yet.
-        for files in sources.foreign.values_mut() {
-            files.sort();
+        if sources.fis.is_none() {
+            bail!("no .fis file found in {}", src.display());
         }
+
         Ok(sources)
     }
 
@@ -183,7 +187,7 @@ mod tests {
         std::fs::write(dir.join("util.c"), "").unwrap();
         std::fs::write(dir.join("README.md"), "").unwrap();
 
-        let sources = Sources::discover(&dir, &dir).unwrap();
+        let sources = Sources::discover(&dir.join("fire.toml"), &dir).unwrap();
         assert_eq!(sources.fis, Some(dir.join("proj.fis")));
         let mut fi_files = sources.fi_files.clone();
         fi_files.sort();
@@ -194,6 +198,18 @@ mod tests {
         );
         assert_eq!(sources.foreign.get("c"), Some(&vec![dir.join("util.c")]));
         assert_eq!(sources.foreign.get("md"), None);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn errors_without_a_fis_file() {
+        let dir =
+            std::env::temp_dir().join(format!("fire-project-test-nofis-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ping.fi"), "").unwrap();
+
+        assert!(Sources::discover(&dir.join("fire.toml"), &dir).is_err());
 
         std::fs::remove_dir_all(&dir).ok();
     }

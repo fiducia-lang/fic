@@ -199,4 +199,54 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    /// `pancake2viper` itself, on the real demo, when the toolchain is
+    /// installed. Skipped otherwise: proving contracts is optional by
+    /// design, and it needs ViperTools, a JVM and the CakeML compiler that
+    /// a machine testing fic need not carry.
+    ///
+    /// This is the only test that reaches the `Command::new` above. Without
+    /// it the whole Pancake proving path — and the demo's own parseability —
+    /// is exercised by nothing.
+    #[test]
+    fn pancake2viper_proves_the_demo_contracts() {
+        let verifier = CodeVerifier::default();
+        let Ok(tool) = verifier.find() else {
+            eprintln!("skipping: pancake2viper not found ($PANCAKE2VIPER or PATH)");
+            return;
+        };
+        eprintln!("using {}", tool.display());
+
+        // A copy of the demo rather than the demo in place: the generated
+        // header lives under an ignored `build/` that a bare checkout has
+        // not got, and `discover` skips `build` anyway, so the copy carries
+        // its own. ROUNDS matches `pingpongpan.fis`.
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("fire/ has a parent");
+        let demo = repo.join("demo/pingpongpan/pingpong.pnk");
+
+        let dir = std::env::temp_dir().join(format!("fire-pancake-demo-{}", std::process::id()));
+        let gen_dir = dir.join("build/gen");
+        std::fs::create_dir_all(&gen_dir).unwrap();
+        std::fs::write(dir.join("pingpongpan.fis"), "").unwrap();
+        std::fs::copy(&demo, dir.join("pingpong.pnk")).expect("the demo's Pancake source");
+        std::fs::write(
+            gen_dir.join("pingpongpan_types.pnk"),
+            "#ifndef FIC_PINGPONGPAN_TYPES_PNK\n\
+             #define FIC_PINGPONGPAN_TYPES_PNK\n\
+             #define ROUNDS 5\n\
+             #endif\n",
+        )
+        .unwrap();
+
+        let sources = Sources::discover(&dir).unwrap();
+        let source = pancake_source(&sources)
+            .unwrap()
+            .expect("the copied .pnk is discovered");
+
+        let result = verifier.verify_pancake(&source, &gen_dir, &mut Report::default());
+        std::fs::remove_dir_all(&dir).ok();
+        result.expect("pancake2viper proves the demo's contracts");
+    }
 }

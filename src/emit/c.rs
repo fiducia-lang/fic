@@ -67,8 +67,9 @@ use crate::ast::{
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
+use crate::foreign::pnk::calls::collect_calls;
 use crate::pass::const_eval::ConstEnv;
-use crate::symtab::{ProgramScope, SymbolTable};
+use crate::symtab::{ProgramScope, Scope, SymbolTable};
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
 
@@ -136,7 +137,12 @@ pub fn generate(
             }
         }
         let content = match program {
-            Some(p) => pd_unit(pd, p, system, data_header.as_deref(), env, types)?,
+            Some(p) => {
+                let scope = table
+                    .scope(&pd.name)
+                    .ok_or_else(|| anyhow!("{}: no scope for its program", pd.name))?;
+                pd_unit(pd, p, scope, system, data_header.as_deref(), env, types)?
+            }
             None => stub_unit(&pd.name, data_header.as_deref()),
         };
         files.push(CFile {
@@ -347,6 +353,7 @@ fn binders(ccfg: &Ccfg) -> Vec<(&str, &str)> {
 fn pd_unit<'s>(
     pd: &ProtectionDomainDecl,
     program: &ProgramScope<'s>,
+    scope: Scope<'_, 's>,
     system: &'s System,
     data_header: Option<&str>,
     env: &ConstEnv,
@@ -407,16 +414,22 @@ fn pd_unit<'s>(
                         path.display()
                     );
                 }
-                Import::PancakeFile { path, .. } => {
-                    bail!(
-                        "{}: Pancake import \"{}\" is not supported by the C backend yet",
-                        pd.name,
-                        path.display()
-                    );
-                }
+                // Compiled separately by CakeML and linked into the PD's ELF
+                // (compile.rs); declared by `pancake_section` below.
+                Import::PancakeFile { .. } => {}
             }
         }
         out.push('\n');
+    }
+
+    let pancake: Vec<&str> = p
+        .imports
+        .iter()
+        .filter(|i| matches!(i, Import::PancakeFile { .. }))
+        .map(Import::alias)
+        .collect();
+    if !pancake.is_empty() {
+        out.push_str(&pancake_section(&pd.name, program, &pancake, scope, types)?);
     }
 
     if !p.events.is_empty() {
@@ -430,7 +443,7 @@ fn pd_unit<'s>(
     out.push_str(&run_fn(&orchestration, types));
 
     out.push_str("/* ── Microkit entry points ── */\n");
-    out.push_str(&init_entry(&pd.name, &orchestration));
+    out.push_str(&init_entry(&pd.name, &orchestration, !pancake.is_empty()));
     out.push('\n');
     out.push_str(&notified_entry(&orchestration.notified, types));
 
@@ -809,11 +822,131 @@ fn is_scalar(ty: Option<&Ty>) -> bool {
     matches!(ty, Some(Ty::Prim(_) | Ty::AddrIn(_)))
 }
 
+/// Pancake memory per PD, in bytes: the `@base` heap, then the Pancake stack
+/// (au-ts/sddf's sizes).
+const PANCAKE_HEAP_BYTES: usize = 10 * 1024;
+const PANCAKE_STACK_BYTES: usize = 10 * 1024;
+
+/// The most parameters `CakeML` lets an exported function take from C.
+const PANCAKE_MAX_EXPORT_ARGS: usize = 4;
+
+/// Microkit entry points the generated C defines: an export of the same name
+/// would be a second global definition in the PD's ELF.
+const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
+
+/// The C side of a PD's Pancake imports. The `CakeML`-compiled object is
+/// linked alongside (compile.rs); here are the prototypes for the exports the
+/// program calls — a `.pnk` has no header to include — and the runtime
+/// contract `cml_main` expects: the memory it runs in, and `cml_exit` /
+/// `cml_err`, which it calls and which must not return.
+fn pancake_section(
+    pd: &str,
+    program: &ProgramScope<'_>,
+    aliases: &[&str],
+    scope: Scope<'_, '_>,
+    types: &TypingContext<'_>,
+) -> Result<String> {
+    // Over every export, called or not: cake compiles the whole file.
+    for alias in aliases {
+        let Some(module) = scope.foreign_scope(alias) else {
+            continue;
+        };
+        for f in module.fns.iter() {
+            if f.params.len() > PANCAKE_MAX_EXPORT_ARGS {
+                bail!(
+                    "{pd}: Pancake export `{}` (imported as `{alias}`) takes {} arguments; \
+                     C can call an exported Pancake function with at most \
+                     {PANCAKE_MAX_EXPORT_ARGS} (a CakeML limit)",
+                    f.name,
+                    f.params.len()
+                );
+            }
+            if MICROKIT_ENTRY_POINTS.contains(&f.name.as_str()) {
+                bail!(
+                    "{pd}: Pancake export `{}` (imported as `{alias}`) clashes with the \
+                     Microkit entry point the generated C defines under that name — \
+                     rename the export",
+                    f.name
+                );
+            }
+        }
+    }
+
+    let mut out =
+        String::from("/* ── Pancake imports: compiled by CakeML, linked alongside ── */\n");
+    let mut declared = HashSet::new();
+    for site in collect_calls(program.ast()) {
+        let call = site.call;
+        if !aliases.contains(&call.alias.as_str()) || !declared.insert(call.fn_name.as_str()) {
+            continue;
+        }
+        let f = types
+            .foreign_ty(pd, &call.alias, &call.fn_name)
+            .ok_or_else(|| {
+                anyhow!(
+                    "{pd}: no C signature for Pancake function `{}.{}`",
+                    call.alias,
+                    call.fn_name
+                )
+            })?;
+        let ret = f.ret.as_ref().map_or_else(|| "void".to_string(), c_ty);
+        let params = if f.params.is_empty() {
+            "void".to_string()
+        } else {
+            f.params.iter().map(c_ty).collect::<Vec<_>>().join(", ")
+        };
+        let _ = writeln!(out, "{ret} {}({params});", call.fn_name);
+    }
+
+    let heap_words = PANCAKE_HEAP_BYTES / 8;
+    let stack_words = PANCAKE_STACK_BYTES / 8;
+    let _ = write!(
+        out,
+        "\n\
+         /* CakeML runtime. init() gives cml_main() [cml_heap, cml_stack) as\n \
+         * Pancake's heap (@base) and [cml_stack, cml_stackend) as its stack;\n \
+         * only after that may an export be called. */\n\
+         extern void *cml_heap;\n\
+         extern void *cml_stack;\n\
+         extern void *cml_stackend;\n\
+         extern void cml_main(void);\n\
+         #define FIC_PNK_HEAP_WORDS {heap_words}\n\
+         #define FIC_PNK_STACK_WORDS {stack_words}\n\
+         static uint64_t fic_pnk_mem[FIC_PNK_HEAP_WORDS + FIC_PNK_STACK_WORDS]\n    \
+         __attribute__((aligned(16)));\n\
+         \n\
+         /* Called by CakeML-compiled code on exit, or on a runtime error such as\n \
+         * an export entered before cml_main() or re-entered from inside\n \
+         * Pancake. Must not return: report, then fault. */\n\
+         __attribute__((noreturn)) void cml_exit(int code) {{\n    \
+         (void)code;\n    \
+         microkit_dbg_puts(\"{pd}: Pancake exited\\n\");\n    \
+         __builtin_trap();\n\
+         }}\n\
+         __attribute__((noreturn)) void cml_err(int code) {{\n    \
+         (void)code;\n    \
+         microkit_dbg_puts(\"{pd}: Pancake runtime error\\n\");\n    \
+         __builtin_trap();\n\
+         }}\n\n"
+    );
+    Ok(out)
+}
+
 /// Render `void init(void)`: run the `init` graph; its exit continues into
-/// the `notified` head, where the machine parks for the first message.
-fn init_entry(pd: &str, orchestration: &Orchestration) -> String {
+/// the `notified` head, where the machine parks for the first message. A PD
+/// with Pancake imports first hands `CakeML` its memory and runs `cml_main()`,
+/// which must precede any call into an export.
+fn init_entry(pd: &str, orchestration: &Orchestration, pancake: bool) -> String {
+    let setup = if pancake {
+        "    cml_heap = fic_pnk_mem;\n\
+         \x20   cml_stack = fic_pnk_mem + FIC_PNK_HEAP_WORDS;\n\
+         \x20   cml_stackend = fic_pnk_mem + FIC_PNK_HEAP_WORDS + FIC_PNK_STACK_WORDS;\n\
+         \x20   cml_main();\n"
+    } else {
+        ""
+    };
     format!(
-        "void init(void) {{\n    microkit_dbg_puts(\"{pd}: init\\n\");\n    fic_run({});\n}}\n",
+        "void init(void) {{\n    microkit_dbg_puts(\"{pd}: init\\n\");\n{setup}    fic_run({});\n}}\n",
         member(Graph::Init, orchestration.init.init)
     )
 }
@@ -1010,9 +1143,11 @@ fn indent(code: &str, level: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
     use crate::ast::{Fiducia, PdProgram};
-    use crate::foreign::ForeignModules;
-    use crate::parser::{parse_program, parse_system};
+    use crate::foreign::{ForeignLang, ForeignModules};
+    use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build;
     use crate::pass::tyctx::build as build_tyctx;
@@ -1037,6 +1172,45 @@ mod tests {
         let types = build_tyctx(&table, &env).expect("typing context");
         generate(&table, &env, &types)
     }
+
+    /// As [`emit`], with `io.pnk` read as a Pancake module and every
+    /// import resolved to its written path, as the driver would.
+    fn emit_with_pancake(fiducia: &mut Fiducia, pnk: &str) -> Result<Vec<CFile>> {
+        let written = PathBuf::from("io.pnk");
+        let mut store = ForeignModules::new();
+        store.insert(
+            parse_foreign(pnk, &written, written.clone(), ForeignLang::Pancake)
+                .expect("the Pancake source reads"),
+        );
+        for pd in &mut fiducia.programs {
+            for import in &mut pd.program.imports {
+                import.set_resolved(import.path().to_path_buf());
+            }
+        }
+        let table = build(fiducia, &store).expect("symbol table");
+        let env = eval(&table).expect("constant evaluation");
+        let types = build_tyctx(&table, &env).expect("typing context");
+        generate(&table, &env, &types)
+    }
+
+    /// A PD calling a Pancake module in all three positions: a statement, an
+    /// assigned value, and a guard.
+    const PANCAKE_PD: &str = "x: int;\n\
+         evt hello: io.say();\n\
+         evt bump: x = io.inc(x);\n\
+         import \"io.pnk\" as io;\n\
+         @bind(microkit.init)\n\
+         proc Init() { Skip; }\n\
+         @bind(microkit.notified)\n\
+         proc Notified() {\n\
+             o2d?pkt -> Handle();\n\
+             Notified();\n\
+         }\n\
+         proc Handle() {\n\
+             hello -> bump -> Skip;\n\
+             [io.more(x)] d2i!pkt -> Skip\n\
+          default Skip;\n\
+         }";
 
     fn unit<'a>(files: &'a [CFile], name: &str) -> &'a str {
         &files
@@ -1662,5 +1836,82 @@ mod tests {
         let boot = run_case_of(c, "FIC_LOC_INIT_0");
         assert!(boot.contains("microkit_notify((microkit_channel)d2i);"));
         assert!(boot.contains("at = FIC_LOC_INIT_1; continue;"));
+    }
+
+    #[test]
+    fn pancake_import_declares_the_called_exports_and_sets_up_cakeml() {
+        let mut fiducia = project(FORWARDER_FIS, &[("dd", PANCAKE_PD)]);
+        let files = emit_with_pancake(
+            &mut fiducia,
+            "export fun 1 say() { return 0; }\n\
+             export fun 1 inc(1 r) { return r + 1; }\n\
+             export fun 1 more(1 r) { return r < 5; }\n\
+             export fun 1 unused(1 a, 1 b) { return a; }\n",
+        )
+        .expect("a Pancake import is supported");
+        let c = unit(&files, "dd.c");
+
+        // One prototype per called export, in Pancake's word type; an export
+        // nothing calls gets none.
+        assert!(c.contains("uint64_t say(void);"), "{c}");
+        assert!(c.contains("uint64_t inc(uint64_t);"), "{c}");
+        assert!(c.contains("uint64_t more(uint64_t);"), "{c}");
+        assert!(!c.contains("unused("), "{c}");
+
+        // The CakeML runtime contract.
+        assert!(c.contains("extern void *cml_heap;"));
+        assert!(c.contains("extern void cml_main(void);"));
+        assert!(c.contains("__attribute__((noreturn)) void cml_exit(int code)"));
+        assert!(c.contains("__attribute__((noreturn)) void cml_err(int code)"));
+        assert!(c.contains("__builtin_trap();"));
+
+        // init() hands CakeML its memory and runs cml_main() before the init
+        // graph — no export may be entered earlier.
+        let init = c.split("void init(void) {").nth(1).unwrap();
+        let main_at = init.find("cml_main();").expect("init runs cml_main");
+        let run_at = init.find("fic_run(").unwrap();
+        assert!(main_at < run_at, "{init}");
+        assert!(init.contains("cml_stack = fic_pnk_mem + FIC_PNK_HEAP_WORDS;"));
+
+        // A PD without Pancake imports carries none of it.
+        let stub = unit(&files, "a.c");
+        assert!(!stub.contains("cml_"), "{stub}");
+    }
+
+    #[test]
+    fn pancake_export_with_too_many_arguments_is_rejected() {
+        let mut fiducia = project(FORWARDER_FIS, &[("dd", PANCAKE_PD)]);
+        let err = emit_with_pancake(
+            &mut fiducia,
+            "export fun 1 say() { return 0; }\n\
+             export fun 1 inc(1 r) { return r + 1; }\n\
+             export fun 1 more(1 r) { return r < 5; }\n\
+             export fun 1 five(1 a, 1 b, 1 c, 1 d, 1 e) { return a; }\n",
+        )
+        .unwrap_err()
+        .to_string();
+        // Rejected though uncalled: cake compiles the whole file.
+        assert!(err.contains("`five`"), "{err}");
+        assert!(err.contains("takes 5 arguments"), "{err}");
+        assert!(err.contains("at most 4"), "{err}");
+    }
+
+    #[test]
+    fn pancake_export_named_like_a_microkit_entry_point_is_rejected() {
+        let mut fiducia = project(FORWARDER_FIS, &[("dd", PANCAKE_PD)]);
+        let err = emit_with_pancake(
+            &mut fiducia,
+            "export fun 1 say() { return 0; }\n\
+             export fun 1 inc(1 r) { return r + 1; }\n\
+             export fun 1 more(1 r) { return r < 5; }\n\
+             export fun 1 notified(1 ch) { return ch; }\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("`notified`"), "{err}");
+        assert!(
+            err.contains("clashes with the Microkit entry point"),
+            "{err}"
+        );
     }
 }

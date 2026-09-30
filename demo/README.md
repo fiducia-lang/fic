@@ -71,8 +71,11 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for prerequisites, including the
 `MICROKIT_SDK`/`GCC`/`LD` environment variables this demo needs.
 
 ```bash
-# 1. Build and install fic system-wide
-cargo install --path .
+# 1. Build and install fic and fire system-wide. `cargo install` takes one
+#    path and installs that package only, so the workspace member `fire`
+#    needs its own invocation.
+cargo install --path .       # fic
+cargo install --path fire    # fire
 
 # 2. Compile the data diode project to a bootable image (image generation
 #    is fic's default mode — no --emit flag needed)

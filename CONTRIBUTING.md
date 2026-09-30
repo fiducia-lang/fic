@@ -79,7 +79,8 @@ export LIBCLANG_PATH=/usr/lib/llvm-<version>/lib   # find with: llvm-config --li
 
 ```bash
 cargo build
-cargo install --path .
+cargo install --path .       # fic
+cargo install --path fire    # fire
 cd demo
 fic datadiode --board=qemu_virt_aarch64 --build-profile=debug
 ```

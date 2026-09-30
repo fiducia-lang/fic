@@ -184,18 +184,15 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    export VIPER_HOME=$PWD/ViperTools/backends
    export Z3_EXE=$PWD/ViperTools/z3/bin/z3   # chmod +x it if your unzip dropped the bit
 
-   # 2. The CakeML compiler (verified Pancake backend). Needed both to build
-   #    a Pancake object into an image AND by `fire verify`. Use rev 3440 —
-   #    newer than the transpiler's own pin (2960), whose export entry stub
-   #    clobbers the callee-saved x19–x24/x29 of any C that calls into
-   #    Pancake. 3440 saves them all and still parses for pancake2viper.
-   #    On Linux x86-64 fetch cake-x64-64.tar.gz instead.
+   # 2. The CakeML compiler (verified Pancake backend), for image builds and
+   #    `fire verify`. Rev 3440, not the transpiler's pin (2960): 2960's
+   #    export stub clobbers the callee-saved x19–x24/x29 of any C calling
+   #    into Pancake. On Linux x86-64 fetch cake-x64-64.tar.gz instead.
    curl -fsSLO https://cakeml.org/regression/artefacts/3440/cake-arm8-64.tar.gz
    tar -xzf cake-arm8-64.tar.gz && (cd cake-arm8-64 && make cake)
    export CAKE_ML=$PWD/cake-arm8-64/cake
-   #    With CAKE_ML set, an image build compiles each PD's `.pnk` imports
-   #    and links them in; a `.pnk`'s FFI shims (`ffi<name>` for each
-   #    `@<name>` it calls) go in a sibling `.c`, e.g. pingpong.c.
+   #    A `.pnk`'s FFI shims (`ffi<name>` per `@<name>` it calls) go in a
+   #    sibling `.c`, e.g. pingpong.c.
 
    # 3. pancake2viper itself, which proves the Viper contracts against the
    #    Pancake code. No binary releases exist and its CI is Ubuntu-only, so

@@ -15,17 +15,33 @@
 #   TOOLCHAIN_DIR  where everything lands (default: $HOME/pancake-toolchain)
 set -euo pipefail
 
-# Pins. VIPER_VERSION and CAKE_REV are the ones pancake-transpiler itself
-# pins (its `viper-toolchain` and `cake-toolchain` files); TRANSPILER_REV is
-# the commit demo/pingpongpan was verified against. Changing any of these
-# changes the script's hash, and with it the CI cache key.
+# Pins. VIPER_VERSION is the one pancake-transpiler itself pins (its
+# `viper-toolchain` file); TRANSPILER_REV is the commit demo/pingpongpan was
+# verified against. Changing any of these changes the script's hash, and with
+# it the CI cache key.
+#
+# CAKE_REV is deliberately newer than the transpiler's own pin (2960, in its
+# `cake-toolchain` file). Image builds link C that calls exported Pancake
+# functions, and 2960's entry stub saves only x25/x27/x28/x30 — it clobbers
+# the callee-saved x19–x24 and x29, silently corrupting the caller's C state.
+# CakeML fixed that in 195e546b85 ("…armv8 callee-saved registers"); 3440
+# saves and restores all of x19–x30, and is what au-ts/sddf pins. pancake2viper
+# parses correctly with it too, so one revision serves both uses.
 VIPER_VERSION=v4.3.1
-CAKE_REV=2960
+CAKE_REV=3440
 TRANSPILER_REV=de3b5ad3e98627cd4b4645b454a26d4042626ef9
 
 DIR="${TOOLCHAIN_DIR:-$HOME/pancake-toolchain}"
 : "${JAVA_HOME:?JAVA_HOME must point at a JDK 11–21}"
 mkdir -p "$DIR/bin"
+
+# Every pinned piece lives at a path carrying its pin, so bumping a pin
+# always fetches or builds afresh. A versionless path would be found already
+# present and silently keep the old version wherever the toolchain persists —
+# a developer machine, or a cache not keyed on this script.
+viper_dir="$DIR/ViperTools-$VIPER_VERSION"
+cake_root="$DIR/cakeml-$CAKE_REV"
+p2v="$DIR/bin/pancake2viper-${TRANSPILER_REV:0:12}"
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)
@@ -50,32 +66,33 @@ export "${jvm_libs?}"
 step() { echo "pancake-toolchain: $*" >&2; }
 
 # 1. ViperTools — the Viper backends (viperserver.jar) and a bundled z3.
-if [ ! -f "$DIR/ViperTools/backends/viperserver.jar" ]; then
+if [ ! -f "$viper_dir/backends/viperserver.jar" ]; then
   step "fetching ViperTools $VIPER_VERSION ($viper_zip)"
   curl -fsSL -o "$DIR/viper.zip" \
     "https://github.com/viperproject/viper-ide/releases/download/$VIPER_VERSION/$viper_zip"
-  unzip -q -o "$DIR/viper.zip" -d "$DIR/ViperTools"
+  unzip -q -o "$DIR/viper.zip" -d "$viper_dir"
   rm "$DIR/viper.zip"
 fi
 # Not every unzip keeps the exec bit; viper-ide's own installer re-sets it too.
-chmod +x "$DIR/ViperTools/z3/bin/z3"
-export VIPER_HOME="$DIR/ViperTools/backends"
-export Z3_EXE="$DIR/ViperTools/z3/bin/z3"
+chmod +x "$viper_dir/z3/bin/z3"
+export VIPER_HOME="$viper_dir/backends"
+export Z3_EXE="$viper_dir/z3/bin/z3"
 
 # 2. CakeML — needed by `verify` itself, not only by image builds:
 #    pancake2viper parses through `cake --pancake --explore`.
-if [ ! -x "$DIR/$cake/cake" ]; then
+if [ ! -x "$cake_root/$cake/cake" ]; then
   step "fetching CakeML rev $CAKE_REV ($cake)"
-  curl -fsSL "https://cakeml.org/regression/artefacts/$CAKE_REV/$cake.tar.gz" | tar -xz -C "$DIR"
-  make -s -C "$DIR/$cake" cake
+  mkdir -p "$cake_root"
+  curl -fsSL "https://cakeml.org/regression/artefacts/$CAKE_REV/$cake.tar.gz" | tar -xz -C "$cake_root"
+  make -s -C "$cake_root/$cake" cake
 fi
-export CAKE_ML="$DIR/$cake/cake"
+export CAKE_ML="$cake_root/$cake/cake"
 
 # 3. pancake2viper — no binary releases exist, so build it. Its build script
 #    reads VIPER_HOME and JAVA_HOME and fetches asm.jar from Maven. Only the
 #    binary is kept: the JNI wrappers are compiled in, and the build tree is
 #    gigabytes a cache should not carry.
-if [ ! -x "$DIR/bin/pancake2viper" ]; then
+if [ ! -x "$p2v" ]; then
   step "building pancake2viper at ${TRANSPILER_REV:0:12}"
   src="$DIR/pancake-transpiler"
   rm -rf "$src"
@@ -83,10 +100,10 @@ if [ ! -x "$DIR/bin/pancake2viper" ]; then
   git -C "$src" checkout -q "$TRANSPILER_REV"
   git -C "$src" submodule update -q --init --recursive
   (cd "$src" && cargo build -q --release -p pancake2viper)
-  cp "$src/target/release/pancake2viper" "$DIR/bin/pancake2viper"
+  cp "$src/target/release/pancake2viper" "$p2v"
   rm -rf "$src"
 fi
-export PANCAKE2VIPER="$DIR/bin/pancake2viper"
+export PANCAKE2VIPER="$p2v"
 
 # 4. Smoke test — one real proof, end to end: cake parses, the JVM loads,
 #    Silicon runs. Anything less would let a broken install report FAIL.

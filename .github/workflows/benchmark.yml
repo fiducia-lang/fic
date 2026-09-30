@@ -186,6 +186,12 @@ jobs:
             echo "::warning::main baseline build/run failed even with main's own bench file — skipping baseline comparison for this run"
             echo "BASELINE_OK=false" >> "$GITHUB_ENV"
           fi
+          # Verification metrics on main (benches/verify.rs), for the second
+          # table's main column. Tolerated to fail: a main without the
+          # `verify` bench target simply has no main column yet, and every
+          # row reads "—". No overlay as for benchmark.rs — the target needs
+          # its [[bench]] stanza in Cargo.toml too, not just the file.
+          nix develop --command cargo bench --bench verify > bench_verify_main.txt 2>&1 || true
           # Preserve the criterion baseline before cargo clean wipes target/.
           cp -r target/criterion /tmp/criterion-baseline 2>/dev/null || true
           # Clean-release build time on main, for the side-by-side build
@@ -245,6 +251,12 @@ jobs:
           if [ "$BENCH_STATUS" -ne 0 ]; then
             echo "::warning::cargo bench exited non-zero — see job output above for the failing checkpoint (gen_img currently fails on the datadiode fixture, issue #235)"
           fi
+          # Verification metrics (benches/verify.rs): the contract prover and
+          # the deadlock property on demo/pingpongpan. Each row reads SKIPPED
+          # when its tool is absent — this runner provisions neither
+          # pancake2viper nor verifyta, so today both do. Run after
+          # BENCH_STATUS is captured, so it cannot mask the criterion result.
+          nix develop --command cargo bench --bench verify 2>&1 | tee bench_verify.txt || true
 
       - name: Measure clean build time
         run: |
@@ -442,12 +454,60 @@ jobs:
               "itself reports as no significant change (p > 0.05). A `—` Δ "
               "is a checkpoint with no `main` baseline yet."
           )
+
+          # ---------------------------------------------------------------
+          # Verification table (benches/verify.rs). Each side's file may be
+          # absent or hold no `verify` lines (a main without the target, or
+          # a run that failed outright) — every cell then reads "—".
+          # ---------------------------------------------------------------
+          def verify_rows(path):
+              try:
+                  text = open(path).read()
+              except OSError:
+                  return {}
+              rows = {}
+              for m in re.finditer(r'^verify (contracts|model)\s+(.*)$', text, re.M):
+                  fields = dict(re.findall(r'(\w+): (\S+(?: \([^)]*\))?)', m.group(2)))
+                  rows[m.group(1)] = fields
+              return rows
+
+          pr_verify   = verify_rows(sys.argv[7]) if len(sys.argv) > 7 else {}
+          main_verify = verify_rows(sys.argv[8]) if len(sys.argv) > 8 else {}
+
+          verify_spec = [
+              ("Contracts — result",           "contracts", "result"),
+              ("Contracts — functions",        "contracts", "functions"),
+              ("Contracts — prover time (s)",  "contracts", "prover_time_s"),
+              ("Deadlock — result",            "model",     "result"),
+              ("Deadlock — states stored",     "model",     "states_stored"),
+              ("Deadlock — states explored",   "model",     "states_explored"),
+              ("Deadlock — CPU time (ms)",     "model",     "cpu_time_ms"),
+          ]
+          if pr_verify or main_verify:
+              vt  = "| Verification (`demo/pingpongpan`) | main | PR |\n"
+              vt += "| --------------------------------- | ---- | -- |\n"
+              for label, part, key in verify_spec:
+                  m_val = main_verify.get(part, {}).get(key, "—")
+                  p_val = pr_verify.get(part, {}).get(key, "—")
+                  vt += f"| {label} | {m_val} | {p_val} |\n"
+              print("\n### Verification\n")
+              print(vt)
+              print(
+                  "Both parts report the tools' own figures — Silicon's "
+                  "verification time and verifyta's state counts — never wall "
+                  "clock, which JVM startup makes swing ~78% run to run. The "
+                  "deadlock row is the `.q` file's deadlock property alone "
+                  "(`--query-index 0`). `SKIPPED` means the tool is not "
+                  "provisioned on this runner; the function count still "
+                  "reports, being read by fic itself."
+              )
           PYEOF
 
           python3 /tmp/parse.py \
               bench_output.txt bench_main.txt \
               "$BUILD_SECS" "$MAIN_BUILD_SECS" \
               "$SLOC" "$MAIN_SLOC" \
+              bench_verify.txt bench_verify_main.txt \
               > /tmp/comment.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md

@@ -301,8 +301,12 @@ cargo clean && cargo build --release && cargo test && fic demo/datadiode/ --emit
 
 ### Install After Changes
 
+`cargo install` installs the package at the given path only — `fire` is a
+workspace member, so it needs its own invocation.
+
 ```bash
-cargo install --path . --force
+cargo install --path . --force       # fic
+cargo install --path fire --force    # fire
 ```
 
 ## Testing Patterns
@@ -336,8 +340,9 @@ cargo clean && cargo build
 # Binary not found? Check PATH
 echo $PATH | grep cargo
 
-# Old version? Force reinstall
+# Old version? Force reinstall (both binaries)
 cargo install --path . --force
+cargo install --path fire --force
 
 # Weird errors? Update Rust
 rustup update

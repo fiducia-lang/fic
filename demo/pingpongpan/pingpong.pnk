@@ -1,8 +1,13 @@
 /* Ping-pong device code in Pancake, with Viper contracts.
  *
- * Read by `fic --emit=xta` through `cake --pancake --explore`. The `/@ … @/`
- * annotations are checked by `pancake2viper` (Viper/Silicon) and are what
- * fic extracts as each function's summary.
+ * Read by `fic --emit=xta` through `cake --pancake --explore`. The
+ * annotation comments below are checked by `pancake2viper` (Viper/Silicon)
+ * and are what fic extracts as each function's summary.
+ *
+ * Do not write the annotation delimiters inside a block comment: cake's
+ * Pancake lexer recognises them there too, so the closing one ends an
+ * annotation the opening one started and the rest of the comment body is
+ * lexed as code.
  *
  * ROUNDS comes from the .fis data layer through the generated header, so the
  * bound in `keep_playing`'s contract is the same constant the system

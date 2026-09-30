@@ -58,6 +58,14 @@ criterion = "0.8"
 name = "benchmark"
 harness = false
 
+# The verification metrics (contract prover + model checker) for one demo.
+# A separate target from `benchmark`: CI scopes that one with
+# `--bench benchmark -- --save-baseline main`, and criterion rejects the
+# unknown flags a plain `main` ignores. Run with `cargo bench --bench verify`.
+[[bench]]
+name = "verify"
+harness = false
+
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }

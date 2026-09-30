@@ -367,8 +367,9 @@ fn write_generated_c(
 /// `#define` per folded `.fis` constant, so a `.pnk` import's
 /// `#include "<project>_types.pnk"` resolves and a contract that names a
 /// constant matches what `fire verify`'s `cpp` preprocessing pass sees.
-/// Written under `--emit=xta` only when the project has `.pnk` imports —
-/// `pancake2viper` reads it, `fic` itself never does.
+/// Written, when the project has `.pnk` imports, by `--emit=xta` (for
+/// `pancake2viper`) and by the image build (for the preprocessing pass
+/// ahead of `cake`).
 fn write_pancake_types_header(dir: &Path, fiducia: &Fiducia, env: &ConstEnv) -> Result<()> {
     let gen_dir = dir.join("build/gen");
     fs::create_dir_all(&gen_dir)
@@ -538,6 +539,9 @@ fn main() -> Result<()> {
             // the unit #includes the header and the paired sibling `.c`
             // (e.g. eth.h → eth.c) is compiled and linked alongside. The
             // project directory joins the include path either way.
+            if has_pancake_imports(&fiducia) {
+                write_pancake_types_header(input, &fiducia, &front.consts)?;
+            }
             let gen_dir =
                 write_generated_c(input, &front.table, &front.consts, &front.types, None)?;
             let mut compiled = HashSet::new();

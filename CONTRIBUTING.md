@@ -162,6 +162,16 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    shells out to `cake --pancake --explore` to parse. Setting only the first
    three gets you a panic, not a diagnostic.
 
+   The quickest route is the script CI itself uses, which does all of the
+   below on Linux x86-64 or macOS arm64 and prints the variables to export —
+   only after a smoke test has proved one contract end to end:
+
+   ```bash
+   JAVA_HOME=/path/to/jdk-11-to-21 .github/scripts/pancake-toolchain.sh   # into ~/pancake-toolchain
+   ```
+
+   The steps it automates, for doing it by hand:
+
    ```bash
    # 1. The Viper 4.3.1 toolchain. Pick the archive matching your machine:
    #    ViperToolsLinux.zip, ViperToolsMac.zip, or ViperToolsMacARM.zip on

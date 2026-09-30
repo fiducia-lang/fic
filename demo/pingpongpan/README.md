@@ -18,8 +18,9 @@ and every call site — value, guard, or a discarded-value statement — calls
 it. This is contract extraction, not summarisation: `fic` trusts and
 mechanically translates the contract as written — it derives nothing by
 its own analysis. `fire verify` proves the contracts with `pancake2viper`
-before checking the model that assumes them; building the Pancake object
-into the image is the next step.
+before checking the model that assumes them, and `fire build` compiles the
+same Pancake with CakeML into each PD's image, where the generated C calls
+the exports directly.
 
 ## Files
 
@@ -29,6 +30,7 @@ into the image is the next step.
 | `ping.fi` | The serving side: counts with `io.tally`, serves while `io.keep_playing` |
 | `pong.fi` | The returning side: logs and returns every ball |
 | `pingpong.pnk` | Pancake device code — four `export fun`s, two with contracts |
+| `pingpong.c` | Its FFI shim: `ffidbg`, what `@dbg` compiles to, forwarding to `microkit_dbg_puts` |
 | `pingpongpan.q` | The four `demo/pingpong` properties, now resting on the contracts |
 | `fire.toml` | `fire verify`'s config — `[[verify.code_verifier]]` (`language = "pnk"`) is where `pancake2viper` is configured |
 
@@ -77,6 +79,23 @@ fic demo/pingpongpan/ --emit=xta
 # Proves the contracts with pancake2viper, then checks the model against
 # pingpongpan.q — needs the Pancake toolchain (see CONTRIBUTING.md).
 fire verify demo/pingpongpan/
+
+# Builds the image — each PD links a CakeML-compiled object beside its
+# generated C, so this needs CAKE_ML (rev 3440 or later) and the cross
+# toolchain — and boots it in QEMU.
+fire build demo/pingpongpan/
+fire run demo/pingpongpan/
+```
+
+Booted, both PDs initialise and the Pancake code prints the rally through
+`@dbg`, five rounds of it (`ROUNDS`), then goes quiet:
+
+```
+pong: init
+ping: init
+pong
+ping
+…
 ```
 
 The front end reports the table before the model is written:
@@ -123,8 +142,6 @@ the second shape.
 
 ## Limitations and next steps
 
-- The C backend does not yet declare or link Pancake exports, so building
-  this demo into a bootable image is still the next step.
 - Only a deterministic `ensures retval == E` gives a value fic can extract.
   A range (`ensures 0 <= retval && retval <= 1`) is rejected where the value
   is used; it should become a UPPAAL `select` over the range.

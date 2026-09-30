@@ -130,6 +130,7 @@ these environment variables:
 | `GCC` / `LD`    | `build` / `run`          | Cross compiler/linker for image builds. Fallback when `[run.target] gcc`/`ld` are not set |
 | `VERIFYTA`      | `verify`                | Fallback when `[verify.model_checker] path` is not set |
 | `PANCAKE2VIPER` | `verify`                | Fallback when the `language = "pnk"` `[[verify.code_verifier]]` entry's `path` is not set — needed only by projects that `import "*.pnk"` |
+| `CAKE_ML`       | `build`, `run`, `verify` | The CakeML compiler (rev 3440 or later) — needed only by projects that `import "*.pnk"`: `build` compiles each PD's Pancake into its image, and `pancake2viper` parses through it under `verify` |
 
 ## Language Reference
 

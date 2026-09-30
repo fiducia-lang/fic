@@ -193,6 +193,9 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    curl -fsSLO https://cakeml.org/regression/artefacts/3440/cake-arm8-64.tar.gz
    tar -xzf cake-arm8-64.tar.gz && (cd cake-arm8-64 && make cake)
    export CAKE_ML=$PWD/cake-arm8-64/cake
+   #    With CAKE_ML set, an image build compiles each PD's `.pnk` imports
+   #    and links them in; a `.pnk`'s FFI shims (`ffi<name>` for each
+   #    `@<name>` it calls) go in a sibling `.c`, e.g. pingpong.c.
 
    # 3. pancake2viper itself, which proves the Viper contracts against the
    #    Pancake code. No binary releases exist and its CI is Ubuntu-only, so

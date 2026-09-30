@@ -437,6 +437,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
                 &[dir.as_path(), gen_dir.as_path()],
                 dir.join("build").as_path(),
                 &driver_sources,
+                &[],
                 &mut compiled,
             )
             .unwrap();
@@ -476,6 +477,7 @@ fn bench_checkpoint_gen_img(c: &mut Criterion) {
                     &[dir.as_path(), gen_dir.as_path()],
                     dir.join("build").as_path(),
                     &driver_sources,
+                    &[],
                     &mut compiled,
                 )
                 .unwrap();

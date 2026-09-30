@@ -1,7 +1,9 @@
 //! C file compilation and Microkit image generation.
 
 use std::collections::HashSet;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use anyhow::{bail, Result};
 use microkit_tool::argparse::Args;
@@ -82,14 +84,143 @@ pub fn paired_driver_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Pat
     };
     let mut sources = Vec::new();
     for import in &program.ast().imports {
-        if let Import::CHeader { path, .. } = import {
-            let c = input.join(source_for_header(input, path));
-            if !sources.contains(&c) {
-                sources.push(c);
+        let c = match import {
+            Import::CHeader { path, .. } => input.join(source_for_header(input, path)),
+            // A Pancake import's FFI shims — one `ffi<name>` per `@<name>` it
+            // calls — live in a sibling `.c`, when it has any.
+            Import::PancakeFile { path, .. } => {
+                let c = input.join(path.with_extension("c"));
+                if !c.exists() {
+                    continue;
+                }
+                c
+            }
+            _ => continue,
+        };
+        if !sources.contains(&c) {
+            sources.push(c);
+        }
+    }
+    sources
+}
+
+/// The `.pnk` files a PD imports, on disk, in import order.
+pub fn pancake_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Path) -> Vec<PathBuf> {
+    let Some(program) = table.program(pd_name) else {
+        return Vec::new();
+    };
+    let mut sources = Vec::new();
+    for import in &program.ast().imports {
+        if let Import::PancakeFile { path, .. } = import {
+            let pnk = input.join(path);
+            if !sources.contains(&pnk) {
+                sources.push(pnk);
             }
         }
     }
     sources
+}
+
+/// The `-mcpu` a board's cores take (empty: the compiler's default).
+fn cpu_for(board: &str) -> &'static str {
+    match board {
+        "qemu_virt_aarch64" | "kria_k26" => "cortex-a53",
+        _ => "",
+    }
+}
+
+/// Compile a PD's Pancake imports into one object for its ELF.
+///
+/// The sources are concatenated first: `cml_main` and the `cml_*` memory
+/// pointers are global, so two separately compiled Pancake objects in one ELF
+/// would clash. The cross compiler preprocesses them (they `#include` the
+/// generated `<project>_types.pnk`), then `$CAKE_ML --pancake --target=arm8
+/// --main_return=true` compiles them — `--main_return` is what makes each
+/// `export fun` callable from C — and the result is assembled. Every
+/// intermediate is kept under `out_dir` as `<pd>.pnk.{i,S,o}`: the `.pnk.o`
+/// name cannot collide with a PD's `<pd>.o` or an import's `<stem>.o`.
+pub fn compile_pancake(
+    pd_name: &str,
+    sources: &[PathBuf],
+    board: &str,
+    include_dirs: &[&Path],
+    out_dir: &Path,
+) -> Result<PathBuf> {
+    let gcc = match std::env::var("GCC") {
+        Ok(value) => PathBuf::from(value),
+        Err(err) => bail!("Could not read GCC environment variable: {err}"),
+    };
+    let Ok(cake) = std::env::var("CAKE_ML") else {
+        bail!(
+            "{pd_name} imports Pancake, which needs the CakeML compiler: set CAKE_ML to a \
+             `cake` binary, rev 3440 or later (see CONTRIBUTING.md)"
+        );
+    };
+
+    let mut text = String::new();
+    for source in sources {
+        let src = fs::read_to_string(source)
+            .map_err(|e| anyhow::anyhow!("failed to read {}: {e}", source.display()))?;
+        text.push_str(&src);
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+    }
+    let joined = out_dir.join(format!("{pd_name}.pnk"));
+    fs::write(&joined, text)?;
+
+    let preprocessed = out_dir.join(format!("{pd_name}.pnk.i"));
+    let mut cpp = Command::new(&gcc);
+    cpp.args(["-E", "-P", "-x", "c", "-nostdinc"]);
+    for dir in include_dirs {
+        cpp.arg(format!("-I{}", dir.display()));
+    }
+    if !cpp
+        .arg(&joined)
+        .arg("-o")
+        .arg(&preprocessed)
+        .status()?
+        .success()
+    {
+        bail!("{pd_name}: failed to preprocess its Pancake sources");
+    }
+
+    let asm = out_dir.join(format!("{pd_name}.pnk.S"));
+    let compiled = Command::new(&cake)
+        .args(["--pancake", "--target=arm8", "--main_return=true"])
+        .stdin(File::open(&preprocessed)?)
+        .stdout(File::create(&asm)?)
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| anyhow::anyhow!("failed to run CAKE_ML ({cake}): {e}"))?;
+    if !compiled.status.success() {
+        // cake reports some errors on stdout, which went to the .S file.
+        let stdout = fs::read_to_string(&asm).unwrap_or_default();
+        let stderr = String::from_utf8_lossy(&compiled.stderr);
+        let detail: Vec<&str> = stderr.lines().chain(stdout.lines()).take(12).collect();
+        bail!(
+            "{pd_name}: cake failed to compile its Pancake sources:\n{}",
+            detail.join("\n")
+        );
+    }
+
+    let object = out_dir.join(format!("{pd_name}.pnk.o"));
+    let mut asm_cc = Command::new(&gcc);
+    let cpu = cpu_for(board);
+    if !cpu.is_empty() {
+        asm_cc.arg(format!("-mcpu={cpu}"));
+    }
+    if !asm_cc
+        .args(["-c", "-x", "assembler-with-cpp"])
+        .arg(&asm)
+        .arg("-o")
+        .arg(&object)
+        .status()?
+        .success()
+    {
+        bail!("{pd_name}: failed to assemble {}", asm.display());
+    }
+    Ok(object)
 }
 
 /// Compile a C source file and link it into a bare-metal ELF for the given Microkit board.
@@ -126,6 +257,7 @@ pub fn paired_driver_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Pat
 /// Returns an error if any environment variable is missing, the SDK board path
 /// does not exist, the compiler exits non-zero, or the linker exits non-zero.
 #[allow(clippy::too_many_lines, clippy::implicit_hasher)]
+#[allow(clippy::too_many_arguments)]
 pub fn compile_c_file(
     file: &Path,
     board: &String,
@@ -133,6 +265,7 @@ pub fn compile_c_file(
     include_dirs: &[&Path],
     out_dir: &Path,
     extra_sources: &[PathBuf],
+    extra_objects: &[PathBuf],
     compiled: &mut HashSet<PathBuf>,
 ) -> Result<()> {
     let cc_env = std::env::var("GCC");
@@ -148,10 +281,7 @@ pub fn compile_c_file(
         Err(err) => bail!("Could not read LD environment variable: {err}"),
     };
 
-    let cpu = match board.as_str() {
-        "qemu_virt_aarch64" | "kria_k26" => "cortex-a53",
-        _ => "",
-    };
+    let cpu = cpu_for(board);
 
     let sdk_env = std::env::var("MICROKIT_SDK");
     let sdk_dir = match sdk_env {
@@ -221,6 +351,10 @@ pub fn compile_c_file(
     ld.arg(format!("-L{}/lib", board_path.display()));
     for object in &objects {
         ld.arg(object.as_str());
+    }
+    // Objects built elsewhere, e.g. the PD's CakeML-compiled Pancake.
+    for object in extra_objects {
+        ld.arg(object);
     }
     let linked = ld
         .arg("-lmicrokit")

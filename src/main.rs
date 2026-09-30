@@ -7,7 +7,9 @@ use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
-use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
+use fic::compile::{
+    compile_c_file, compile_pancake, generate_image, paired_driver_sources, pancake_sources,
+};
 use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
@@ -547,6 +549,19 @@ fn main() -> Result<()> {
             let mut compiled = HashSet::new();
             for pd in system.protection_domains.as_slice() {
                 let driver_sources = paired_driver_sources(&front.table, &pd.name, input);
+                // A PD importing Pancake links one CakeML-compiled object.
+                let pancake = pancake_sources(&front.table, &pd.name, input);
+                let pancake_objects = if pancake.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![compile_pancake(
+                        &pd.name,
+                        &pancake,
+                        &board,
+                        &[input, &gen_dir],
+                        &build_path,
+                    )?]
+                };
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),
                     &board,
@@ -554,6 +569,7 @@ fn main() -> Result<()> {
                     &[input, &gen_dir],
                     &build_path,
                     &driver_sources,
+                    &pancake_objects,
                     &mut compiled,
                 )?;
             }

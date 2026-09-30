@@ -199,6 +199,35 @@
                 '';
               }
             );
+
+            # `fire`'s tests. `tests` above runs plain `cargo test`, which at
+            # this root selects the `fic` package only — so nothing in
+            # `fire/` has ever run here. `-p fire` rather than `--workspace`:
+            # the workspace also holds `fic-lsp`, which does not compile yet.
+            #
+            # Same toolchain provisioning as `tests` (fire/tests/build.rs
+            # builds real images, and `fic` reads the demos' C headers
+            # through libclang), plus the `fic` binary itself: `cargo test
+            # -p fire` builds `fire` but not another package's binary, and
+            # the build tests find `fic` beside `fire` in the target dir.
+            fire-tests = craneLib.cargoTest (
+              commonArgs
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+                cargoTestExtraArgs = "-p fire";
+                MICROKIT_SDK = mkSdk pkgs;
+                nativeBuildInputs = commonArgs.nativeBuildInputs ++ [
+                  pkgs.llvmPackages.clang-unwrapped
+                ];
+                preCheck = ''
+                  export GCC="${pkgs.pkgsCross.aarch64-embedded.stdenv.cc}/bin/aarch64-none-elf-gcc"
+                  export LD="${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld"
+                  export LIBCLANG_PATH="${pkgs.llvmPackages.libclang.lib}/lib"
+                  cargoWithProfile build --locked --bin fic
+                  echo "fire-test preCheck: GCC=$GCC LD=$LD LIBCLANG_PATH=$LIBCLANG_PATH"
+                '';
+              }
+            );
           };
           devShells.default = craneLib.devShell {
             packages =

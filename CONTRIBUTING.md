@@ -146,24 +146,53 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
    `fic` itself needs no toolchain to read `.pnk` imports or their Viper
    contracts (`src/foreign/pnk/pnk.rs` is a plain scanner) — every `cargo
-   test` above runs without one. Proving the contracts is `fire verify`'s
-   job, and it needs two external tools; see
-   [`demo/pingpongpan/`](demo/pingpongpan/).
+   test` above runs without one, and `fire`'s one prover test skips when the
+   toolchain is absent. Proving the contracts is `fire verify`'s job, and it
+   needs three external pieces; see [`demo/pingpongpan/`](demo/pingpongpan/).
+
+   `pancake2viper` resolves all four variables below on *every* invocation
+   and aborts if any is unset — `CAKE_ML` included, even for `verify`, which
+   shells out to `cake --pancake --explore` to parse. Setting only the first
+   three gets you a panic, not a diagnostic.
 
    ```bash
-   # 1. pancake2viper, which proves the Viper contracts against the Pancake
-   #    code. Needs a JDK and the Viper 4.3.1 toolchain; see
-   #    https://github.com/au-ts/pancake-transpiler
-   export PANCAKE2VIPER=/path/to/pancake2viper
-   export VIPER_HOME=/path/to/ViperTools/backends
-   export Z3_EXE=/path/to/ViperTools/z3/bin/z3
+   # 1. The Viper 4.3.1 toolchain. Pick the archive matching your machine:
+   #    ViperToolsLinux.zip, ViperToolsMac.zip, or ViperToolsMacARM.zip on
+   #    Apple Silicon (a native arm64 build — no Rosetta needed).
+   curl -fsSLO https://github.com/viperproject/viper-ide/releases/download/v4.3.1/ViperToolsMacARM.zip
+   unzip -q ViperToolsMacARM.zip -d ViperTools
+   export VIPER_HOME=$PWD/ViperTools/backends
+   export Z3_EXE=$PWD/ViperTools/z3/bin/z3   # chmod +x it if your unzip dropped the bit
 
-   # 2. The CakeML compiler (verified Pancake backend), needed to actually
-   #    build the Pancake object into an image. Releases include a native
-   #    arm64 build; see https://cakeml.org/download
-   tar -xzf cake-arm8-64.tar.gz && (cd cake-arm8-64 && make)
+   # 2. The CakeML compiler (verified Pancake backend). Needed both to build
+   #    a Pancake object into an image AND by `fire verify`. Pin the revision
+   #    the transpiler pins — its `cake-toolchain` file says which (2960).
+   curl -fsSLO https://cakeml.org/regression/artefacts/2960/cake-arm8-64.tar.gz
+   tar -xzf cake-arm8-64.tar.gz && (cd cake-arm8-64 && make cake)
    export CAKE_ML=$PWD/cake-arm8-64/cake
+
+   # 3. pancake2viper itself, which proves the Viper contracts against the
+   #    Pancake code. No binary releases exist and its CI is Ubuntu-only, so
+   #    build from source. Needs a JDK (11–21; Viper 4.3.1 is Feb-2024 Scala)
+   #    and network access — its build script fetches asm.jar from Maven.
+   git clone --recurse-submodules https://github.com/au-ts/pancake-transpiler
+   (cd pancake-transpiler && cargo build --release)
+   export PANCAKE2VIPER=$PWD/pancake-transpiler/target/release/pancake2viper
    ```
+
+   On macOS the build aborts with `Library not loaded: @rpath/libjli.dylib`:
+   `pancake2viper` embeds the JVM in-process via `jni`, which records no
+   rpath for it. Point the loader at the JDK — the macOS analogue of the
+   `LD_LIBRARY_PATH` upstream's Dockerfile sets — and both the build and the
+   binary work:
+
+   ```bash
+   export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
+   export DYLD_FALLBACK_LIBRARY_PATH=$JAVA_HOME/lib:$JAVA_HOME/lib/server:$JAVA_HOME/lib/jli
+   ```
+
+   With all of it set, `cargo test -p fire pancake2viper_proves` runs the
+   prover against `demo/pingpongpan/`; without it, that test skips.
 
 8. **Address review comments** — for each round of feedback, apply fixes and repeat steps 4–7. Keep the conversation respectful and constructive; once all comments are resolved, ask the reviewer for a final approval.
 

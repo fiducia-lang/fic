@@ -46,7 +46,7 @@ struct Cli {
 enum Command {
     /// Build a Microkit image without running it.
     ///
-    /// Reads `fire.toml` from PROJECT_DIR and compiles via `fic`
+    /// Reads `fire.toml` from `PROJECT_DIR` and compiles via `fic`
     /// to `build/<name>.img`.
     Build {
         /// Directory containing `fire.toml` (defaults to current directory)
@@ -59,7 +59,7 @@ enum Command {
 
     /// Build a Microkit image and launch it on QEMU or hardware.
     ///
-    /// Reads `fire.toml` from PROJECT_DIR, compiles via `fic`,
+    /// Reads `fire.toml` from `PROJECT_DIR`, compiles via `fic`,
     /// then launches on QEMU or hardware as configured.
     Run {
         /// Directory containing `fire.toml` (defaults to current directory)
@@ -72,7 +72,7 @@ enum Command {
 
     /// Emit a UPPAAL model via `fic --emit=xta` and run `verifyta` on it.
     ///
-    /// Reads `fire.toml` from PROJECT_DIR to locate the source directory,
+    /// Reads `fire.toml` from `PROJECT_DIR` to locate the source directory,
     /// emits `build/<name>.xml` (skipped when already up to date, like
     /// `fire build`'s image), then runs verifyta on the user-authored query
     /// file and pretty-prints per-query PASS/FAIL results. When the project
@@ -173,21 +173,20 @@ fn main() -> Result<()> {
                 .build_dir
                 .join(format!("{}.xml", config.project.name));
 
-            let query = match query {
-                Some(q) => q,
-                None => {
-                    let conventional = project
-                        .sources
-                        .src
-                        .join(format!("{}.q", config.project.name));
-                    if !conventional.exists() {
-                        bail!(
-                            "no query file found: write {} or pass -q <QUERY_FILE>",
-                            conventional.display()
-                        );
-                    }
-                    conventional
+            let query = if let Some(q) = query {
+                q
+            } else {
+                let conventional = project
+                    .sources
+                    .src
+                    .join(format!("{}.q", config.project.name));
+                if !conventional.exists() {
+                    bail!(
+                        "no query file found: write {} or pass -q <QUERY_FILE>",
+                        conventional.display()
+                    );
                 }
+                conventional
             };
 
             eprintln!("fire: verifying {}", config.project.name);

@@ -202,8 +202,8 @@ mod tests {
 
     /// `pancake2viper` itself, on the real demo, when the toolchain is
     /// installed. Skipped otherwise: proving contracts is optional by
-    /// design, and it needs ViperTools, a JVM and the CakeML compiler that
-    /// a machine testing fic need not carry.
+    /// design, and it needs `ViperTools`, a JVM and the `CakeML` compiler
+    /// that a machine testing fic need not carry.
     ///
     /// This is the only test that reaches the `Command::new` above. Without
     /// it the whole Pancake proving path — and the demo's own parseability —

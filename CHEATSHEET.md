@@ -329,6 +329,11 @@ cargo test test_memory_region_basic
 
 # With output
 cargo test -- --nocapture
+
+# fire's tests — NOT run by plain `cargo test`, which at the workspace root
+# selects the `fic` package only. Includes `fire build` on datadiode, foobar
+# and pingpong (needs `cargo build` first, for the `fic` binary)
+cargo test -p fire
 ```
 
 ## Troubleshooting
@@ -354,7 +359,7 @@ CI runs on PRs to `main` via one job in `.github/workflows/firs.yml`:
 
 | Job | Runs on | Steps |
 |-----|---------|-------|
-| `nix (ubuntu)` | ubuntu | `nix flake check -L` — runs `cargo test`, `cargo clippy -- -D warnings`, and `cargo fmt --check` as flake checks (`flake.nix`'s `tests`/`clippy`/`fmt` outputs) in a hermetic Nix sandbox |
+| `nix (ubuntu)` | ubuntu | `nix flake check -L` — runs `cargo test`, `cargo test -p fire`, `cargo clippy -- -D warnings`, and `cargo fmt --check` as flake checks (`flake.nix`'s `tests`/`fire-tests`/`clippy`/`fmt` outputs) in a hermetic Nix sandbox |
 
 ### Replicate CI locally
 
@@ -364,6 +369,7 @@ export MICROKIT_SDK=<path-to-microkit-sdk>
 
 # Replicate the underlying checks directly (faster than the full Nix sandbox)
 cargo test
+cargo build && cargo test -p fire
 cargo clippy -- -D warnings
 cargo fmt --check
 
@@ -371,11 +377,22 @@ cargo fmt --check
 nix flake check -L
 ```
 
+Nix reads tracked files' content from your working tree, so a local edit to a
+demo's `fire.toml` reaches the sandbox too. An absolute toolchain path there
+(`sdk = "/Users/…"`) does not exist inside it, and `fire-tests`' build of that
+demo fails locally while passing in CI. Keep machine paths in environment
+variables (`$MICROKIT_SDK`, `$GCC`, `$LD`, `$VERIFYTA`), which `fire.toml`
+falls back to, rather than in the manifest.
+
 ## Performance
 
 ```bash
-# Run criterion benchmarks (time + peak heap memory)
-cargo bench
+# Compiler checkpoints (criterion: time + peak heap memory)
+cargo bench --bench benchmark
+
+# Verification metrics on demo/pingpongpan — contract prover workload and
+# time, deadlock-property state counts. The tools' own figures, not wall clock
+cargo bench --bench verify
 
 # Build timing
 cargo build --release --timings

@@ -834,11 +834,9 @@ const PANCAKE_MAX_EXPORT_ARGS: usize = 4;
 /// would be a second global definition in the PD's ELF.
 const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 
-/// The C side of a PD's Pancake imports. The `CakeML`-compiled object is
-/// linked alongside (compile.rs); here are the prototypes for the exports the
-/// program calls — a `.pnk` has no header to include — and the runtime
-/// contract `cml_main` expects: the memory it runs in, and `cml_exit` /
-/// `cml_err`, which it calls and which must not return.
+/// The C side of a PD's Pancake imports: prototypes for the exports the
+/// program calls (a `.pnk` has no header to include), and the runtime
+/// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(
     pd: &str,
     program: &ProgramScope<'_>,
@@ -903,9 +901,8 @@ fn pancake_section(
     let _ = write!(
         out,
         "\n\
-         /* CakeML runtime. init() gives cml_main() [cml_heap, cml_stack) as\n \
-         * Pancake's heap (@base) and [cml_stack, cml_stackend) as its stack;\n \
-         * only after that may an export be called. */\n\
+         /* CakeML runtime: init() hands cml_main() its heap (@base) and\n \
+         * stack, and no export may be called before that. */\n\
          extern void *cml_heap;\n\
          extern void *cml_stack;\n\
          extern void *cml_stackend;\n\
@@ -915,9 +912,8 @@ fn pancake_section(
          static uint64_t fic_pnk_mem[FIC_PNK_HEAP_WORDS + FIC_PNK_STACK_WORDS]\n    \
          __attribute__((aligned(16)));\n\
          \n\
-         /* Called by CakeML-compiled code on exit, or on a runtime error such as\n \
-         * an export entered before cml_main() or re-entered from inside\n \
-         * Pancake. Must not return: report, then fault. */\n\
+         /* Called by CakeML-compiled code on exit or on a runtime error.\n \
+         * Must not return: report, then fault. */\n\
          __attribute__((noreturn)) void cml_exit(int code) {{\n    \
          (void)code;\n    \
          microkit_dbg_puts(\"{pd}: Pancake exited\\n\");\n    \
@@ -933,9 +929,8 @@ fn pancake_section(
 }
 
 /// Render `void init(void)`: run the `init` graph; its exit continues into
-/// the `notified` head, where the machine parks for the first message. A PD
-/// with Pancake imports first hands `CakeML` its memory and runs `cml_main()`,
-/// which must precede any call into an export.
+/// the `notified` head, where the machine parks for the first message. With
+/// Pancake imports, `cml_main()` runs first — no export may precede it.
 fn init_entry(pd: &str, orchestration: &Orchestration, pancake: bool) -> String {
     let setup = if pancake {
         "    cml_heap = fic_pnk_mem;\n\

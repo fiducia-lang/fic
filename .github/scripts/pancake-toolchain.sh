@@ -15,18 +15,10 @@
 #   TOOLCHAIN_DIR  where everything lands (default: $HOME/pancake-toolchain)
 set -euo pipefail
 
-# Pins. VIPER_VERSION is the one pancake-transpiler itself pins (its
-# `viper-toolchain` file); TRANSPILER_REV is the commit demo/pingpongpan was
-# verified against. Changing any of these changes the script's hash, and with
-# it the CI cache key.
-#
-# CAKE_REV is deliberately newer than the transpiler's own pin (2960, in its
-# `cake-toolchain` file). Image builds link C that calls exported Pancake
-# functions, and 2960's entry stub saves only x25/x27/x28/x30 — it clobbers
-# the callee-saved x19–x24 and x29, silently corrupting the caller's C state.
-# CakeML fixed that in 195e546b85 ("…armv8 callee-saved registers"); 3440
-# saves and restores all of x19–x30, and is what au-ts/sddf pins. pancake2viper
-# parses correctly with it too, so one revision serves both uses.
+# Pins. Changing any of these changes the script's hash, and with it the CI
+# cache key. CAKE_REV is deliberately newer than the transpiler's pin (2960),
+# whose export stub clobbers the callee-saved x19–x24/x29 of any C calling
+# into Pancake; 3440 is what au-ts/sddf pins.
 VIPER_VERSION=v4.3.1
 CAKE_REV=3440
 TRANSPILER_REV=de3b5ad3e98627cd4b4645b454a26d4042626ef9
@@ -35,10 +27,8 @@ DIR="${TOOLCHAIN_DIR:-$HOME/pancake-toolchain}"
 : "${JAVA_HOME:?JAVA_HOME must point at a JDK 11–21}"
 mkdir -p "$DIR/bin"
 
-# Every pinned piece lives at a path carrying its pin, so bumping a pin
-# always fetches or builds afresh. A versionless path would be found already
-# present and silently keep the old version wherever the toolchain persists —
-# a developer machine, or a cache not keyed on this script.
+# Each path carries its pin, so bumping one fetches afresh rather than finding
+# a versionless path already present and keeping the old build.
 viper_dir="$DIR/ViperTools-$VIPER_VERSION"
 cake_root="$DIR/cakeml-$CAKE_REV"
 p2v="$DIR/bin/pancake2viper-${TRANSPILER_REV:0:12}"

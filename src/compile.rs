@@ -131,14 +131,9 @@ fn cpu_for(board: &str) -> &'static str {
 
 /// Compile a PD's Pancake imports into one object for its ELF.
 ///
-/// The sources are concatenated first: `cml_main` and the `cml_*` memory
-/// pointers are global, so two separately compiled Pancake objects in one ELF
-/// would clash. The cross compiler preprocesses them (they `#include` the
-/// generated `<project>_types.pnk`), then `$CAKE_ML --pancake --target=arm8
-/// --main_return=true` compiles them — `--main_return` is what makes each
-/// `export fun` callable from C — and the result is assembled. Every
-/// intermediate is kept under `out_dir` as `<pd>.pnk.{i,S,o}`: the `.pnk.o`
-/// name cannot collide with a PD's `<pd>.o` or an import's `<stem>.o`.
+/// Concatenated first: `cml_main` and the `cml_*` pointers are global, so two
+/// Pancake objects in one ELF would clash. `--main_return=true` is what makes
+/// each `export fun` callable from C.
 pub fn compile_pancake(
     pd_name: &str,
     sources: &[PathBuf],

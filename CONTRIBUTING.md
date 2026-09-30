@@ -113,13 +113,20 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
 4. **Make changes** — implement, build, and test using `cargo` commands (`cargo -h` for options). Commit after each logical step; keep commits small and reviewable. Rebase onto `main` if the branch starts to drift.
 
-5. **Benchmark and record** — run `cargo bench` and compare results against `main`. Document notable changes in the PR description and flag any unexpected performance regressions.
+5. **Benchmark and record** — run the benchmarks and compare results against `main`. Document notable changes in the PR description and flag any unexpected performance regressions. CI does this for you once the PR is ready for review, posting both tables as a comment.
 
    ```bash
-   # On main
-   git stash && git checkout main && cargo bench -- --save-baseline main
-   # On your branch
-   git checkout - && git stash pop && cargo bench -- --baseline main
+   # Compiler checkpoints (criterion: time + peak heap). Scope with
+   # `--bench benchmark` — unscoped, cargo also runs the lib's test harness,
+   # which rejects `--save-baseline` and aborts the run.
+   git stash && git checkout main && cargo bench --bench benchmark -- --save-baseline main
+   git checkout - && git stash pop && cargo bench --bench benchmark -- --baseline main
+
+   # Verification metrics on demo/pingpongpan: the contract prover's
+   # workload and time, and the deadlock property's state counts. Needs
+   # the Pancake toolchain and verifyta (see below); each row reads SKIPPED
+   # without its tool.
+   cargo bench --bench verify
    ```
 
 6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `CLAUDE.md`'s architecture table for structural changes, `editors/vscode/README.md` for editor-related changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).

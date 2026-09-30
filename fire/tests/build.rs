@@ -31,11 +31,16 @@ fn builds_pingpong() {
     build_demo("pingpong");
 }
 
-// `demo/pingpongpan` is deliberately absent: the C backend rejects a Pancake
-// import ("not supported by the C backend yet"), so `fire build` cannot
-// succeed there. Asserting that *failure* would only have to be deleted once
-// the backend grows the support, so this asserts nothing about it. Its
-// verification path is covered by `benches/verify.rs` instead.
+/// The Pancake demo: each PD's ELF links a CakeML-compiled object (#390), so
+/// this also needs `CAKE_ML`.
+#[test]
+fn builds_pingpongpan() {
+    if std::env::var("CAKE_ML").is_err() {
+        eprintln!("fire build (pingpongpan): SKIPPED — CAKE_ML not set");
+        return;
+    }
+    build_demo("pingpongpan");
+}
 
 /// Build `demo/<demo>` through `fire`, or skip loudly when the environment
 /// cannot support it. Mirrors `tests/integration.rs`'s `build_image`: a

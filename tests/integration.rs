@@ -161,6 +161,48 @@ fn test_emit_img_pingpong() {
     build_image("pingpong", &["--allow-wf2-cycles"]);
 }
 
+/// The Pancake demo: each PD links a CakeML-compiled object beside its
+/// generated C (#390). Needs `CAKE_ML` besides the cross toolchain.
+#[test]
+fn test_emit_img_pingpongpan() {
+    if std::env::var("CAKE_ML").is_err() {
+        eprintln!("test_emit_img (pingpongpan): SKIPPED — CAKE_ML not set");
+        return;
+    }
+    build_image("pingpongpan", &["--allow-wf2-cycles"]);
+}
+
+/// Without `CAKE_ML`, a Pancake project's image build fails naming what is
+/// missing — not with a linker error about undefined exports. Runs wherever
+/// the cross toolchain does, `cake` or not.
+#[test]
+fn test_emit_img_pancake_without_cake_ml_says_so() {
+    if std::env::var("GCC").is_err() || std::env::var("LD").is_err() {
+        eprintln!("test_emit_img (no CAKE_ML): SKIPPED — GCC/LD cross-compiler env vars not set");
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/pingpongpan");
+    let img = std::env::temp_dir().join("fic_test_emit_img_no_cake.img");
+    let output = Command::new(env!("CARGO_BIN_EXE_fic"))
+        .args([
+            dir.to_str().unwrap(),
+            "--board",
+            "qemu_virt_aarch64",
+            "--build-profile",
+            "debug",
+            "--allow-wf2-cycles",
+            "--output",
+            img.to_str().unwrap(),
+        ])
+        .env_remove("CAKE_ML")
+        .output()
+        .expect("Failed to run fic");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "built without CAKE_ML: {stderr}");
+    assert!(stderr.contains("set CAKE_ML"), "{stderr}");
+    assert!(!img.exists());
+}
+
 /// Build `demo/<demo>` into an image with the cross toolchain, or skip loudly
 /// when `GCC`/`LD` are unset.
 fn build_image(demo: &str, extra_args: &[&str]) {

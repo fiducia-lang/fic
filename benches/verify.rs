@@ -18,8 +18,8 @@
 //!
 //! Each part is skipped, loudly and with a zero exit, when its tool is
 //! absent — resolved as `fire` resolves it (`$PANCAKE2VIPER`, `$VERIFYTA`).
-//! CI carries neither today, so both rows read SKIPPED there until the
-//! toolchain is provisioned.
+//! CI provisions the contract toolchain (`.github/scripts/pancake-toolchain.sh`)
+//! but not verifyta, so there the model row reads SKIPPED.
 
 use std::fs;
 use std::io::Write;

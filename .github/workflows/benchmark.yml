@@ -95,6 +95,41 @@ jobs:
           primary-key: benchmark-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock') }}
           restore-prefixes-first-match: benchmark-${{ runner.os }}-
 
+      # The Pancake contract toolchain — ViperTools, CakeML, pancake2viper —
+      # so the verification table's contracts row reports rather than reading
+      # SKIPPED. Provisioned before "Save main baseline", whose main-side
+      # `--bench verify` run needs it too. PR-review mode only: record mode
+      # renders no verification table.
+      #
+      # Built on the runner's own cargo, outside the nix dev shell; the
+      # environment it exports (PANCAKE2VIPER, VIPER_HOME, Z3_EXE, CAKE_ML,
+      # JAVA_HOME, LD_LIBRARY_PATH) passes through `nix develop` unchanged.
+      # The deadlock row stays SKIPPED: verifyta is not provisioned here.
+      - name: Set up JDK (pancake2viper)
+        if: steps.mode.outputs.record != 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          # What upstream's own Dockerfile uses; Viper 4.3.1 is Feb-2024 Scala.
+          java-version: '11'
+
+      # Keyed on the script, which carries every pin: bumping a version
+      # rebuilds, and nothing else does. Only the pancake2viper binary is
+      # kept — the transpiler's build tree is gigabytes.
+      - name: Cache Pancake toolchain
+        if: steps.mode.outputs.record != 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/pancake-toolchain
+          key: pancake-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/pancake-toolchain.sh') }}
+
+      # Informational, so never fatal: a failed install exports nothing, the
+      # row reads SKIPPED, and the rest of the benchmark proceeds.
+      - name: Provision Pancake toolchain
+        if: steps.mode.outputs.record != 'true'
+        continue-on-error: true
+        run: .github/scripts/pancake-toolchain.sh
+
       # The dev shell pulls in `pkgsCross.aarch64-embedded.stdenv.cc` for
       # cross-builds, which sets `CC` and `LD` to the AArch64 toolchain.
       # Two follow-on issues for `cargo bench`:
@@ -253,9 +288,9 @@ jobs:
           fi
           # Verification metrics (benches/verify.rs): the contract prover and
           # the deadlock property on demo/pingpongpan. Each row reads SKIPPED
-          # when its tool is absent — this runner provisions neither
-          # pancake2viper nor verifyta, so today both do. Run after
-          # BENCH_STATUS is captured, so it cannot mask the criterion result.
+          # when its tool is absent — pancake2viper is provisioned above, but
+          # verifyta is not, so the deadlock row does. Run after BENCH_STATUS
+          # is captured, so it cannot mask the criterion result.
           nix develop --command cargo bench --bench verify 2>&1 | tee bench_verify.txt || true
 
       - name: Measure clean build time

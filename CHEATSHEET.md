@@ -388,7 +388,7 @@ falls back to, rather than in the manifest.
 
 ```bash
 # Compiler checkpoints (criterion: time + peak heap memory)
-cargo bench --bench benchmark
+cargo bench --bench compile
 
 # Verification metrics on demo/pingpongpan — contract prover workload and
 # time, deadlock-property state counts. The tools' own figures, not wall clock

@@ -34,7 +34,7 @@ on:
     # Skip docs/editor-only PRs — nothing here affects the benchmarked
     # pipeline (parse/resolve/typecheck/emit/codegen/img on demo/datadiode),
     # so an 11-minute bench run buys no signal. demo/** is deliberately NOT
-    # ignored: benches/benchmark.rs reads its fixtures straight from
+    # ignored: benches/compile.rs reads its fixtures straight from
     # demo/datadiode.
     paths-ignore:
       - "**/*.md"
@@ -146,7 +146,7 @@ jobs:
       # cross-compile path, and override `CC_x86_64_unknown_linux_gnu=cc`
       # so cc-rs uses the host gcc for native deps.
       #
-      # `--bench benchmark` scopes `cargo bench` to the criterion target
+      # `--bench compile` scopes `cargo bench` to the criterion target
       # only — otherwise cargo also runs the default test harness on the
       # lib/bin, which doesn't understand criterion's `--save-baseline`
       # and exits with "Unrecognized option: 'save-baseline'".
@@ -157,9 +157,17 @@ jobs:
         run: |
           # Preserve the PR's bench file so the baseline runs the same
           # benchmark code as the PR branch (main's copy may be stale).
-          cp benches/benchmark.rs /tmp/benchmark_pr.rs
+          cp benches/compile.rs /tmp/bench_pr.rs
           git checkout main
-          cp /tmp/benchmark_pr.rs benches/benchmark.rs
+          # main names this criterion target `compile` once the rename from
+          # `benchmark` has landed, and `benchmark` before it. Overlay the
+          # PR's file onto whichever main has and run it under that name —
+          # criterion matches baselines by checkpoint name, not by target,
+          # so the comparison holds across the rename. Only a PR based on a
+          # pre-rename main still takes the `benchmark` branch.
+          if [ -f benches/compile.rs ]; then MAIN_BENCH=compile; else MAIN_BENCH=benchmark; fi
+          export MAIN_BENCH
+          cp /tmp/bench_pr.rs "benches/$MAIN_BENCH.rs"
           # main-side SLOC for the comment's SLOC row, computed here while
           # main is checked out (see the "Compute SLOC" step below for the
           # sed+scc method).
@@ -195,7 +203,7 @@ jobs:
             nix develop --command bash -c '
               export GCC="$CC"
               export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench benchmark -- --save-baseline main
+              cargo bench --bench "$MAIN_BENCH" -- --save-baseline main
             ' 2>&1 | tee bench_main.txt
             BASELINE_STATUS=${PIPESTATUS[0]}
             set -e
@@ -212,7 +220,7 @@ jobs:
             # sides. Renamed/added checkpoints degrade to "—" rows
             # instead of losing the whole baseline.
             echo "::notice::PR bench file incompatible with main's lib API — retrying baseline with main's own bench file"
-            git restore benches/benchmark.rs
+            git restore "benches/$MAIN_BENCH.rs"
             bench_baseline
           fi
           if baseline_usable; then
@@ -242,7 +250,7 @@ jobs:
           # cargo bench / build may rewrite Cargo.lock during dependency
           # resolution; discard those changes so `git checkout -` can
           # return to the PR branch cleanly.
-          git restore Cargo.lock benches/benchmark.rs
+          git restore Cargo.lock "benches/$MAIN_BENCH.rs"
           git checkout -
 
       # gen_img is currently known to panic on the datadiode fixture
@@ -269,7 +277,7 @@ jobs:
             nix develop --command bash -c '
               export GCC="$CC"
               export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench benchmark -- --baseline-lenient main
+              cargo bench --bench compile -- --baseline-lenient main
             ' 2>&1 | tee bench_output.txt
           else
             if [ "${{ steps.mode.outputs.record }}" != 'true' ]; then
@@ -278,7 +286,7 @@ jobs:
             nix develop --command bash -c '
               export GCC="$CC"
               export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench benchmark
+              cargo bench --bench compile
             ' 2>&1 | tee bench_output.txt
           fi
           BENCH_STATUS=${PIPESTATUS[0]}

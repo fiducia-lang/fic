@@ -117,10 +117,10 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
    ```bash
    # Compiler checkpoints (criterion: time + peak heap). Scope with
-   # `--bench benchmark` — unscoped, cargo also runs the lib's test harness,
+   # `--bench compile` — unscoped, cargo also runs the lib's test harness,
    # which rejects `--save-baseline` and aborts the run.
-   git stash && git checkout main && cargo bench --bench benchmark -- --save-baseline main
-   git checkout - && git stash pop && cargo bench --bench benchmark -- --baseline main
+   git stash && git checkout main && cargo bench --bench compile -- --save-baseline main
+   git checkout - && git stash pop && cargo bench --bench compile -- --baseline main
 
    # Verification metrics on demo/pingpongpan: the contract prover's
    # workload and time, and the deadlock property's state counts. Needs

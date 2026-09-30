@@ -1,5 +1,5 @@
 //! Verification metrics for one demo, reported per PR beside the compiler
-//! checkpoints in `benchmark.rs`.
+//! checkpoints in `compile.rs`.
 //!
 //! Two numbers the compiler benchmarks cannot see: what the contract prover
 //! had to discharge, and how large a state space the model checker had to

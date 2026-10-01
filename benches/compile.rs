@@ -62,13 +62,23 @@ unsafe impl GlobalAlloc for TrackingAllocator {
 #[global_allocator]
 static ALLOC: TrackingAllocator = TrackingAllocator::new();
 
-/// Run a closure and return (result, peak_bytes) during its execution.
+/// Run a closure and return (result, `peak_bytes`) during its execution.
 fn measure_memory<T>(f: impl FnOnce() -> T) -> (T, usize) {
     ALLOC.reset();
     let baseline = ALLOC.current();
     let result = f();
     let peak = ALLOC.peak();
     (result, peak - baseline)
+}
+
+/// The peak-heap line `benchmark.yml` reads: `checkpoint <name>  peak heap: <n> bytes (<k> KB)`.
+fn print_peak(name: &str, peak: usize) {
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "heap peaks are far below 2^52 bytes"
+    )]
+    let kb = peak as f64 / 1024.0;
+    println!("checkpoint {name:<10} peak heap: {peak} bytes ({kb:.1} KB)");
 }
 
 fn parse_project() -> (fic::ast::System, Vec<PdProgram>) {
@@ -144,15 +154,12 @@ fn load_foreign() -> ForeignModules {
 /// Rust side only: libclang allocates through its own allocator.
 fn bench_checkpoint_imports(c: &mut Criterion) {
     let headers = read_headers();
-    let (_, peak) = measure_memory(|| {
+    let ((), peak) = measure_memory(|| {
         for (file, path, lang, src) in &headers {
             parse_foreign(src, file, path.clone(), *lang).expect("libclang");
         }
     });
-    println!(
-        "checkpoint imports    peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
+    print_peak("imports", peak);
 
     c.bench_function("checkpoint: imports (datadiode)", |b| {
         b.iter(|| {
@@ -187,16 +194,13 @@ fn bench_checkpoint_parse(c: &mut Criterion) {
             .collect()
     };
 
-    let (_, peak) = measure_memory(|| {
+    let ((), peak) = measure_memory(|| {
         parse_system(&fis_input).unwrap();
         for content in &fi_contents {
             parse_program(content).unwrap();
         }
     });
-    println!(
-        "checkpoint parse      peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
+    print_peak("parse", peak);
 
     c.bench_function("checkpoint: parse (datadiode)", |b| {
         b.iter(|| {
@@ -211,15 +215,12 @@ fn bench_checkpoint_parse(c: &mut Criterion) {
 /// Pipeline checkpoint: parse + symbol table (the declare phase).
 fn bench_checkpoint_symtab(c: &mut Criterion) {
     let foreign = load_foreign();
-    let (_, peak) = measure_memory(|| {
+    let ((), peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         build_symtab(&fiducia, &foreign).unwrap();
     });
-    println!(
-        "checkpoint symtab     peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
+    print_peak("symtab", peak);
 
     c.bench_function("checkpoint: symtab (datadiode)", |b| {
         b.iter(|| {
@@ -230,20 +231,17 @@ fn bench_checkpoint_symtab(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse + symtab + resolve + const_eval.
+/// Pipeline checkpoint: parse + symtab + resolve + `const_eval`.
 fn bench_checkpoint_resolve(c: &mut Criterion) {
     let foreign = load_foreign();
-    let (_, peak) = measure_memory(|| {
+    let ((), peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
     });
-    println!(
-        "checkpoint resolve    peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
+    print_peak("resolve", peak);
 
     c.bench_function("checkpoint: resolve (datadiode)", |b| {
         b.iter(|| {
@@ -256,11 +254,11 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse + symtab + resolve + const_eval + layout + typecheck
+/// Pipeline checkpoint: parse + symtab + resolve + `const_eval` + layout + typecheck
 /// (the full front-end, equivalent to `fic --check`).
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let foreign = load_foreign();
-    let (_, peak) = measure_memory(|| {
+    let ((), peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
@@ -269,10 +267,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         layout(&symtab).unwrap();
         typecheck(&symtab).unwrap();
     });
-    println!(
-        "checkpoint typecheck  peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
+    print_peak("typecheck", peak);
 
     c.bench_function("checkpoint: typecheck (datadiode)", |b| {
         b.iter(|| {
@@ -310,10 +305,7 @@ fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
 fn bench_checkpoint_flatten(c: &mut Criterion) {
     let foreign = load_foreign();
     let (_, peak) = measure_memory(|| front_end_and_flatten(&foreign));
-    println!(
-        "checkpoint flatten    peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
+    print_peak("flatten", peak);
 
     c.bench_function("checkpoint: flatten (datadiode)", |b| {
         b.iter(|| black_box(front_end_and_flatten(&foreign)));

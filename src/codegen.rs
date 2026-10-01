@@ -667,12 +667,12 @@ fn lower_buffer_maps(root: &mut FiduciaNode, ch: &ChannelDecl, layout: &VaddrLay
     }
 }
 
-/// Drop mapping-derived setvar candidates whose symbol does not exist in the
-/// PD's compiled ELF, located via `search_paths`.
-///
-/// Channel-ID setvars (`SysSetVarKind::Id`) are kept unconditionally — they
-/// are required by the generated event-dispatch code, so a missing symbol
-/// there should still fail loudly in `microkit_tool::build`.
+// Drop mapping-derived setvar candidates whose symbol does not exist in the
+// PD's compiled ELF, located via `search_paths`.
+//
+// Channel-ID setvars (`SysSetVarKind::Id`) are kept unconditionally — they
+// are required by the generated event-dispatch code, so a missing symbol
+// there should still fail loudly in `microkit_tool::build`.
 /*pub fn prune_missing_setvars(
     system_description: &mut SystemDescription,
     search_paths: &[PathBuf],
@@ -768,7 +768,7 @@ mod tests {
         assert_eq!(sdf.protection_domains[0].name, "pd1");
         assert_eq!(sdf.protection_domains[0].sched_params.priority, 100);
         assert_eq!(sdf.protection_domains[0].sched_params.budget, 1000);
-        assert_eq!(sdf.protection_domains[0].sched_params.period, 100000);
+        assert_eq!(sdf.protection_domains[0].sched_params.period, 100_000);
     }
 
     #[test]

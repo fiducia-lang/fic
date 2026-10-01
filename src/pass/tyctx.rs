@@ -154,7 +154,7 @@ mod tests {
             .collect();
         let mut modules = ForeignModules::new();
         for (path, src) in foreign {
-            let lang = if path.ends_with(".pnk") {
+            let lang = if Path::new(path).extension().is_some_and(|x| x == "pnk") {
                 ForeignLang::Pancake
             } else {
                 ForeignLang::C

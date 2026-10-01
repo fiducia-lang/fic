@@ -514,7 +514,7 @@ int bar_three_c(int a) { return a; }
     #[test]
     fn constructs_the_old_scanner_could_not_parse() {
         let m = read(
-            r#"
+            r"
 typedef struct { uint32_t id; } packet_t;
 struct Ring { struct Slot slots[4]; };
 enum Kind { A, B };
@@ -525,7 +525,7 @@ void on_event(void (*cb)(int), int);
 __attribute__((noreturn)) void die(void);
 int after_the_junk(packet_t p);
 enum Status take_status(enum Status s);
-"#,
+",
         );
         assert_eq!(
             names(&m),

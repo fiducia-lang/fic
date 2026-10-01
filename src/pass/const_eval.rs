@@ -313,7 +313,7 @@ mod tests {
         fiducia
     }
 
-    /// Symbol table → const_eval (resolve is not run: these tests target the
+    /// Symbol table → `const_eval` (resolve is not run: these tests target the
     /// pass alone, on inputs that resolve cleanly).
     fn consts(f: &Fiducia) -> Result<ConstEnv, Diagnostics> {
         let table = build(f, ForeignModules::none()).expect("no duplicates in const_eval tests");
@@ -322,12 +322,12 @@ mod tests {
 
     #[test]
     fn sizes_and_consts_resolve() {
-        let env = consts(&sys(r#"
+        let env = consts(&sys(r"
 struct Packet { id: uint32; length: uint16; flag: uint8; }
 struct Header { packet: Packet; kind: uint8; }
 const RBD_COUNT: int = 64;
 const RING_BYTES: int = RBD_COUNT * sizeof(Header);
-"#))
+"))
         .unwrap();
         assert_eq!(env.struct_sizes["Packet"], 7);
         assert_eq!(env.struct_sizes["Header"], 8);
@@ -390,11 +390,11 @@ const RING_BYTES: int = RBD_COUNT * sizeof(Header);
     fn array_field_const_size() {
         // Array length references a const declared earlier; a later const can
         // take `sizeof` of the array-bearing struct.
-        let env = consts(&sys(r#"
+        let env = consts(&sys(r"
 const PACKET_BUFFER_SIZE: int = 2 * 1024;
 struct Packet { length: uint16; payload: byte[PACKET_BUFFER_SIZE]; }
 const RING_BYTES: int = 4 * sizeof(Packet);
-"#))
+"))
         .unwrap();
         assert_eq!(env.struct_sizes["Packet"], 2 + 2048);
         assert_eq!(env.const_values["RING_BYTES"], ConstValue::Int(4 * 2050));

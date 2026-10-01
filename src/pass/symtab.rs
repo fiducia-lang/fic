@@ -326,7 +326,9 @@ mod tests {
         let table = build(&fiducia, &foreign).expect("no duplicates");
         let scope = table.scope("client").unwrap();
         assert_eq!(
-            scope.foreign("dbg", "print").map(|f| f.to_string()),
+            scope
+                .foreign("dbg", "print")
+                .map(std::string::ToString::to_string),
             Some("void print(int v)".to_owned())
         );
     }

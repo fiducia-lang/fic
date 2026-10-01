@@ -6,11 +6,11 @@ name: Benchmark
 #   * PR review (pull_request: opened/reopened/ready_for_review, or
 #     workflow_dispatch on a non-main branch) — benchmark the PR
 #     branch against a main baseline, post a comparison as a PR
-#     comment. Benchmarks are slow (~7-9 min), so the trigger policy
+#     comment. Benchmarks take minutes, so the trigger policy
 #     is intentionally narrow: bench only fires when a PR transitions
 #     to a reviewable state, never on day-to-day commits.
 #     `synchronize` (every-commit push) is deliberately excluded so
-#     quiet edits don't kick off a 7-minute job — to re-bench after
+#     quiet edits don't kick off a benchmark job — to re-bench after
 #     responding to review feedback, mark the PR back to draft
 #     (`gh pr ready --undo`), push, then mark it ready for review
 #     again; that `ready_for_review` event re-triggers bench against
@@ -32,10 +32,9 @@ on:
     branches: [main]
     types: [opened, reopened, ready_for_review]
     # Skip docs/editor-only PRs — nothing here affects the benchmarked
-    # pipeline (parse/resolve/typecheck/emit/codegen/img on demo/datadiode),
-    # so an 11-minute bench run buys no signal. demo/** is deliberately NOT
-    # ignored: benches/compile.rs reads its fixtures straight from
-    # demo/datadiode.
+    # pipeline (the compiler checkpoints on demo/datadiode, `fire build` /
+    # `fire verify` on the demos), so a bench run buys no signal. demo/** is
+    # deliberately NOT ignored: the benchmarks read their fixtures from it.
     paths-ignore:
       - "**/*.md"
       - "editors/**"
@@ -95,11 +94,24 @@ jobs:
           primary-key: benchmark-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock') }}
           restore-prefixes-first-match: benchmark-${{ runner.os }}-
 
-      # The Pancake contract toolchain — ViperTools, CakeML, pancake2viper —
-      # so the verification table's contracts row reports rather than reading
-      # SKIPPED. Provisioned before "Save main baseline", whose main-side
-      # `--bench verify` run needs it too. PR-review mode only: record mode
-      # renders no verification table.
+      # Dependency builds, shared by the main baseline and the PR side: both
+      # run in this one target/, so main's build leaves only fic and fire to
+      # rebuild for the PR.
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: benchmark-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'flake.lock') }}
+          restore-keys: benchmark-cargo-${{ runner.os }}-
+
+      # The Pancake toolchain — ViperTools, CakeML, pancake2viper — for the
+      # `demo/pingpongpan` image build (CAKE_ML) on both sides and the PR's
+      # `fire verify` (the contracts row). Provisioned before "Save main
+      # baseline". PR-review mode only: record mode builds `datadiode` alone
+      # and renders no verification table.
       #
       # Built on the runner's own cargo, outside the nix dev shell; the
       # environment it exports (PANCAKE2VIPER, VIPER_HOME, Z3_EXE, CAKE_ML,
@@ -124,7 +136,7 @@ jobs:
           key: pancake-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/pancake-toolchain.sh') }}
 
       # Informational, so never fatal: a failed install exports nothing, the
-      # row reads SKIPPED, and the rest of the benchmark proceeds.
+      # pingpongpan rows read FAIL / SKIPPED, and the rest proceeds.
       - name: Provision Pancake toolchain
         if: steps.mode.outputs.record != 'true'
         continue-on-error: true
@@ -132,19 +144,24 @@ jobs:
 
       # The dev shell pulls in `pkgsCross.aarch64-embedded.stdenv.cc` for
       # cross-builds, which sets `CC` and `LD` to the AArch64 toolchain.
-      # Two follow-on issues for `cargo bench`:
+      # Two follow-on issues:
       #
       #   * cc-rs sees `CC=aarch64-none-elf-gcc` and uses it to build
       #     *native* host dependencies (e.g. `alloca` pulled in by
       #     criterion); the cross-gcc rejects host-only flags like `-m64`.
-      #   * `compile.rs` (used by the `--emit=img` benchmark path) reads
-      #     custom `GCC` and `LD` env vars (per CONTRIBUTING.md), not the
-      #     standard `CC`/`LD` Nix sets. Without `GCC`, the bench panics
-      #     with "Could not read GCC environment variable".
+      #   * fic's image build reads custom `GCC` and `LD` env vars (per
+      #     CONTRIBUTING.md), not the standard `CC`/`LD` Nix sets.
       #
-      # Fix: rebrand the dev-shell `CC`/`LD` as `GCC`/`LD` for the bench's
-      # cross-compile path, and override `CC_x86_64_unknown_linux_gnu=cc`
-      # so cc-rs uses the host gcc for native deps.
+      # Fix: rebrand the dev-shell `CC` as `GCC` for `fire build`, and
+      # override `CC_x86_64_unknown_linux_gnu=cc` so cc-rs uses the host gcc
+      # for native deps.
+      #
+      # Criterion runs at `--warm-up-time 1 --measurement-time 3` on both
+      # sides, so the saved baseline and the comparison sample alike.
+      #
+      # Images: `fire build` of each demo, the median of three from an empty
+      # build dir (.github/scripts/time-fire-build.sh) — the whole command, as
+      # a user runs it. On main the script is the PR's, copied aside.
       #
       # `--bench compile` scopes `cargo bench` to the criterion target
       # only — otherwise cargo also runs the default test harness on the
@@ -158,6 +175,8 @@ jobs:
           # Preserve the PR's bench file so the baseline runs the same
           # benchmark code as the PR branch (main's copy may be stale).
           cp benches/compile.rs /tmp/bench_pr.rs
+          cp .github/scripts/time-fire-build.sh /tmp/time-fire-build.sh
+          rm -rf target/criterion
           git checkout main
           # main names this criterion target `compile` once the rename from
           # `benchmark` has landed, and `benchmark` before it. Overlay the
@@ -189,21 +208,15 @@ jobs:
           # can't satisfy. Without `pipefail`, that failure would
           # otherwise be swallowed by `tee` and only surface later as an
           # opaque criterion panic ("Baseline 'main' must exist") in the
-          # next step — capture the real exit code here instead.
-          #
-          # gen_img is known to fail on the datadiode fixture (issue
-          # #235), which alone makes `cargo bench` exit non-zero — but
-          # every checkpoint that ran before it (parse/resolve/typecheck/
-          # emit_sdf/emit_dot/emit_xta) still got its baseline saved, so
-          # a run only counts as unusable if criterion produced no timing
-          # data at all; a lone missing gen_img entry just renders as "—"
-          # for that one row later.
+          # next step — capture the real exit code here instead. A run only
+          # counts as unusable if criterion produced no timing data at all;
+          # a checkpoint main lacks just renders as "—" for that row.
           bench_baseline() {
             set +e
             nix develop --command bash -c '
-              export GCC="$CC"
               export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench "$MAIN_BENCH" -- --save-baseline main
+              cargo bench --bench "$MAIN_BENCH" -- --save-baseline main \
+                --warm-up-time 1 --measurement-time 3
             ' 2>&1 | tee bench_main.txt
             BASELINE_STATUS=${PIPESTATUS[0]}
             set -e
@@ -229,45 +242,23 @@ jobs:
             echo "::warning::main baseline build/run failed even with main's own bench file — skipping baseline comparison for this run"
             echo "BASELINE_OK=false" >> "$GITHUB_ENV"
           fi
-          # Verification metrics on main (benches/verify.rs), for the second
-          # table's main column. Tolerated to fail: a main without the
-          # `verify` bench target simply has no main column yet, and every
-          # row reads "—". No overlay as for benchmark.rs — the target needs
-          # its [[bench]] stanza in Cargo.toml too, not just the file.
-          # The host-CC override, as for the compile bench: the dev shell's CC
-          # is the cross compiler, which cannot build criterion's alloca (#357).
-          # CAKE_ML is main's own verifier cake: main predates PANCAKE2VIPER_CAKE.
+          # main's images, for the image table's main column. No `fire
+          # verify` here: main's has no statistics lines until this lands.
           nix develop --command bash -c '
+            export GCC="$CC"
             export CC_x86_64_unknown_linux_gnu=cc
-            export CAKE_ML="$PANCAKE2VIPER_CAKE"
-            cargo bench --bench verify
-          ' > bench_verify_main.txt 2>&1 || true
-          # Preserve the criterion baseline before cargo clean wipes target/.
-          cp -r target/criterion /tmp/criterion-baseline 2>/dev/null || true
-          # Clean-release build time on main, for the side-by-side build
-          # time row.
-          nix develop --command cargo clean
-          mkdir -p target && cp -r /tmp/criterion-baseline target/criterion 2>/dev/null || true
-          MAIN_START=$(date +%s)
-          nix develop --command bash -c '
-            export CC_x86_64_unknown_linux_gnu=cc
-            cargo build --release
-          '
-          echo "MAIN_BUILD_SECS=$(( $(date +%s) - MAIN_START ))" >> $GITHUB_ENV
+            cargo build --release -p fic -p fire &&
+              /tmp/time-fire-build.sh bench_images_main.txt datadiode pingpongpan
+          ' || true
           # cargo bench / build may rewrite Cargo.lock during dependency
           # resolution; discard those changes so `git checkout -` can
           # return to the PR branch cleanly.
           git restore Cargo.lock "benches/$MAIN_BENCH.rs"
           git checkout -
 
-      # gen_img is currently known to panic on the datadiode fixture
-      # (issue #235: driver files predate the current codegen calling
-      # convention) — criterion still runs and prints every checkpoint
-      # registered before it. Capture the real exit code via PIPESTATUS
-      # (a bare `| tee` masks it) and continue deliberately rather than
-      # fail the whole job over an already-tracked, unrelated bug —
-      # whatever partial output landed in bench_output.txt is still
-      # valid for the checkpoints that ran before the panic.
+      # Capture criterion's exit code via PIPESTATUS (a bare `| tee` masks
+      # it) and continue: whatever output landed in bench_output.txt is
+      # still valid for the checkpoints that ran.
       - name: Run benchmark suite
         run: |
           set +e
@@ -282,36 +273,52 @@ jobs:
           # the no-baseline path there.
           if [ "${BASELINE_OK:-false}" = "true" ]; then
             nix develop --command bash -c '
-              export GCC="$CC"
               export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench compile -- --baseline-lenient main
+              cargo bench --bench compile -- --baseline-lenient main \
+                --warm-up-time 1 --measurement-time 3
             ' 2>&1 | tee bench_output.txt
           else
             if [ "${{ steps.mode.outputs.record }}" != 'true' ]; then
               echo "::notice::no main baseline available — reporting PR-only numbers, no comparison"
             fi
             nix develop --command bash -c '
-              export GCC="$CC"
               export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench compile
+              cargo bench --bench compile -- \
+                --warm-up-time 1 --measurement-time 3
             ' 2>&1 | tee bench_output.txt
           fi
           BENCH_STATUS=${PIPESTATUS[0]}
           set -e
           if [ "$BENCH_STATUS" -ne 0 ]; then
-            echo "::warning::cargo bench exited non-zero — see job output above for the failing checkpoint (gen_img currently fails on the datadiode fixture, issue #235)"
+            echo "::warning::cargo bench exited non-zero — see job output above for the failing checkpoint"
           fi
-          # Verification metrics (benches/verify.rs): the contract prover and
-          # the deadlock property on demo/pingpongpan. Each row reads SKIPPED
-          # when its tool is absent — pancake2viper is provisioned above, but
-          # verifyta is not, so the deadlock row does. Run after BENCH_STATUS
-          # is captured, so it cannot mask the criterion result.
+          # Images, then — PR-review mode — `fire verify` on the pingpongpan
+          # build the timing left behind: the model is up to date, so only
+          # the provers run. Its -o report carries the tools' own statistics
+          # (`verify contracts …` / `verify model …`); the model row reads
+          # SKIPPED, verifyta not being provisioned here. Q5 fails on
+          # purpose (#355), hence `|| true`.
+          if [ "${{ steps.mode.outputs.record }}" = 'true' ]; then
+            DEMOS=datadiode
+          else
+            DEMOS="datadiode pingpongpan"
+          fi
+          export DEMOS RECORD="${{ steps.mode.outputs.record }}"
           nix develop --command bash -c '
+            export GCC="$CC"
             export CC_x86_64_unknown_linux_gnu=cc
-            cargo bench --bench verify
-          ' 2>&1 | tee bench_verify.txt || true
+            cargo build --release -p fic -p fire &&
+              .github/scripts/time-fire-build.sh bench_images.txt $DEMOS
+            if [ "$RECORD" != true ]; then
+              FIRE_FIC="$PWD/target/release/fic" \
+                target/release/fire verify demo/pingpongpan -o bench_verify.txt || true
+            fi
+          ' || true
 
+      # Record mode only: METRICS.md's Build(s) column. PR review skips it —
+      # a clean build costs minutes and the cached target/ makes it moot.
       - name: Measure clean build time
+        if: steps.mode.outputs.record == 'true'
         run: |
           nix develop --command cargo clean
           START=$(date +%s)
@@ -384,10 +391,8 @@ jobs:
 
           pr_text   = open(sys.argv[1]).read()
           main_text = open(sys.argv[2]).read()
-          pr_build_secs   = int(sys.argv[3])
-          main_build_secs = int(sys.argv[4])
-          pr_sloc   = int(sys.argv[5])
-          main_sloc = int(sys.argv[6])
+          pr_sloc   = int(sys.argv[3])
+          main_sloc = int(sys.argv[4])
 
           # ---------------------------------------------------------------
           # Parse one criterion-output blob.
@@ -468,10 +473,7 @@ jobs:
               ("symtab",    "symtab"),
               ("resolve",   "resolve"),
               ("typecheck", "typecheck"),
-              ("emit_sdf",  "emit_sdf"),
-              ("emit_dot",  "emit_dot"),
-              ("emit_xta",  "emit_xta"),
-              ("gen_img",   "gen_img"),
+              ("flatten",   "flatten"),     # the front end + the Ccfg (fir)
           ]
 
           run_url = os.environ.get("RUN_URL", "")
@@ -488,11 +490,37 @@ jobs:
               h_delta = heap_delta(key)
               tbl += f"| {label} | {t_main} → {t_pr} | {t_delta} | {h_main} → {h_pr} | {h_delta} |\n"
 
-          # Build time row.
           build_tbl  = "| Metric | main | PR | Δ |\n"
           build_tbl += "| ------ | ---- | -- | - |\n"
-          build_tbl += f"| Clean release build | {main_build_secs}s | {pr_build_secs}s | {build_delta(main_build_secs, pr_build_secs)} |\n"
           build_tbl += f"| SLOC (excl. tests/comments) | {main_sloc} | {pr_sloc} | {build_delta(main_sloc, pr_sloc)} |\n"
+
+          # Image builds: `image <demo>  build_s: <median | FAIL>` lines
+          # from .github/scripts/time-fire-build.sh, one file per side.
+          def image_rows(path):
+              try:
+                  text = open(path).read()
+              except OSError:
+                  return {}
+              return dict(re.findall(r'^image (\S+)\s+build_s: (\S+)$', text, re.M))
+
+          pr_images   = image_rows(sys.argv[7]) if len(sys.argv) > 7 else {}
+          main_images = image_rows(sys.argv[8]) if len(sys.argv) > 8 else {}
+
+          def secs(v):
+              return f"{v} s" if v not in ("—", "FAIL") else v
+
+          def image_delta(before, after):
+              try:
+                  return build_delta(float(before), float(after))
+              except ValueError:
+                  return "—"
+
+          img_tbl  = "| Image build (`fire build`, median of 3) | main | PR | Δ |\n"
+          img_tbl += "| --------------------------------------- | ---- | -- | - |\n"
+          for demo in ("datadiode", "pingpongpan"):
+              m_val = main_images.get(demo, "—")
+              p_val = pr_images.get(demo, "—")
+              img_tbl += f"| `demo/{demo}` | {secs(m_val)} | {secs(p_val)} | {image_delta(m_val, p_val)} |\n"
 
           print("## Benchmark Results\n")
           print(f"> `ubuntu-latest` (Linux x86-64) · [workflow run]({run_url})\n")
@@ -501,17 +529,25 @@ jobs:
           print(
               "Time is criterion's *slope* estimate for each run; Time Δ is "
               "criterion's change in the *mean* against the saved `main` "
-              "baseline. On an outlier-heavy checkpoint (emit_dot/emit_xta "
-              "write a file inside the timed loop) the two statistics can "
-              "move in opposite directions — *n.s.* marks a Δ criterion "
-              "itself reports as no significant change (p > 0.05). A `—` Δ "
-              "is a checkpoint with no `main` baseline yet."
+              "baseline — the two statistics can move in opposite "
+              "directions. *n.s.* marks a Δ criterion itself reports as no "
+              "significant change (p > 0.05). A `—` Δ is a checkpoint with "
+              "no `main` baseline yet."
+          )
+          print("\n### Images\n")
+          print(img_tbl)
+          print(
+              "Wall time of the whole `fire build` — fic, the cross "
+              "compiler, cake for Pancake sources, the Microkit tool — and "
+              "the UPPAAL model `fire verify` reuses (main's `fire build` "
+              "writes no model until this lands). `FAIL` is a "
+              "build that did not complete; the job log has its tail."
           )
 
           # ---------------------------------------------------------------
-          # Verification table (benches/verify.rs). Each side's file may be
-          # absent or hold no `verify` lines (a main without the target, or
-          # a run that failed outright) — every cell then reads "—".
+          # Verification table (`fire verify -o`). Each side's file may be
+          # absent or hold no `verify` lines (main, which does not run it,
+          # or a run that failed outright) — every cell then reads "—".
           # ---------------------------------------------------------------
           def verify_rows(path):
               try:
@@ -524,8 +560,8 @@ jobs:
                   rows[m.group(1)] = fields
               return rows
 
-          pr_verify   = verify_rows(sys.argv[7]) if len(sys.argv) > 7 else {}
-          main_verify = verify_rows(sys.argv[8]) if len(sys.argv) > 8 else {}
+          pr_verify   = verify_rows(sys.argv[5]) if len(sys.argv) > 5 else {}
+          main_verify = verify_rows(sys.argv[6]) if len(sys.argv) > 6 else {}
 
           verify_spec = [
               ("Contracts — result",           "contracts", "result"),
@@ -549,19 +585,19 @@ jobs:
               print(
                   "Both parts report the tools' own figures — Silicon's "
                   "verification time and verifyta's state counts — never wall "
-                  "clock, which JVM startup makes swing ~78% run to run. The "
-                  "deadlock row is the `.q` file's deadlock property alone "
-                  "(`--query-index 0`). `SKIPPED` means the tool is not "
-                  "provisioned on this runner; the function count still "
-                  "reports, being read by fic itself."
+                  "clock, which JVM startup makes swing ~78% run to run — "
+                  "from `fire verify -o`'s report. The deadlock rows are the "
+                  "`.q` file's first query, its deadlock property. `SKIPPED` "
+                  "means the tool is not provisioned on this runner; the "
+                  "function count (the source's exports) still reports."
               )
           PYEOF
 
           python3 /tmp/parse.py \
               bench_output.txt bench_main.txt \
-              "$BUILD_SECS" "$MAIN_BUILD_SECS" \
               "$SLOC" "$MAIN_SLOC" \
               bench_verify.txt bench_verify_main.txt \
+              bench_images.txt bench_images_main.txt \
               > /tmp/comment.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md
@@ -605,6 +641,10 @@ jobs:
           # in PR review; this overview folds it into `parse` — the driver's
           # parse phase is parse + load_imports (#351) — time summed, heap
           # summed (the AST is alive while the headers load).
+          #
+          # `gen_img`'s time is the median `fire build demo/datadiode` wall
+          # time (bench_images.txt) from v2.28 on, criterion's in-process
+          # slope before; it has no heap figure.
           CHECKPOINTS = ["parse", "resolve", "typecheck", "gen_img"]
           TIMED_CHECKPOINTS = ["parse", "typecheck", "gen_img"]
           FOLD_INTO = {"imports": "parse"}
@@ -659,6 +699,13 @@ jobs:
           text = open("bench_output.txt").read()
           timing, heap = extract(text)
           fold(timing, heap)
+          try:
+              images = open("bench_images.txt").read()
+          except OSError:
+              images = ""
+          m = re.search(r"^image datadiode\s+build_s: ([\d.]+)$", images, re.M)
+          if m:
+              timing["gen_img"] = fmt_time(float(m.group(1)))
           sloc = {
               "parse": os.environ["SLOC_PARSE"],
               "resolve": os.environ["SLOC_RESOLVE"],
@@ -688,6 +735,8 @@ jobs:
                   "main-path pipeline stage (parse -> resolve -> typecheck "
                   "-> gen_img, each producing a new IR); the alternate emit "
                   "targets (emit_sdf/emit_dot/emit_xta) aren't broken out. "
+                  "From v2.28, `gen_img`'s time is the median wall time of "
+                  "`fire build demo/datadiode`, with no heap figure. "
                   "`resolve` has no time/heap data — it never had its own "
                   "bench-comparison column.\n\n"
               )

@@ -213,6 +213,9 @@ fn main() -> Result<()> {
             };
 
             eprintln!("fire: verifying {}", config.project.name);
+            if verify::build_model(&project.sources, &xml_out)? {
+                eprintln!("  \u{2713} model up to date: {}", xml_out.display());
+            }
             let (model_checker_path, model_checker_args, code_verifiers) =
                 match config.verify.as_ref() {
                     Some(v) if v.model_checker.mode != "verifyta" => {

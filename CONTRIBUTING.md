@@ -197,8 +197,11 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    done
    export CAKE_ML=$PWD/cake-3440/cake-arm8-64/cake
    export PANCAKE2VIPER_CAKE=$PWD/cake-2960/cake-arm8-64/cake
-   #    A `.pnk`'s FFI shims (`ffi<name>` per `@<name>` it calls) go in a
-   #    sibling `.c`, e.g. pingpong.c.
+   #    An image build also compiles filib, fic's runtime, which provides
+   #    Microkit's debug calls to Pancake (`@microkit_dbg_putc`, `_put8`,
+   #    `_put32`); that needs Rust's bare-metal target. Any other FFI a `.pnk`
+   #    calls needs its `ffi<name>` shim in a sibling `.c`.
+   rustup target add aarch64-unknown-none
 
    # 3. pancake2viper itself, which proves the Viper contracts against the
    #    Pancake code. No binary releases exist and its CI is Ubuntu-only, so

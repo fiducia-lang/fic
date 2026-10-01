@@ -30,9 +30,10 @@ the exports directly.
 | `ping.fi` | The serving side: counts with `io.tally`, serves while `io.keep_playing` |
 | `pong.fi` | The returning side: logs and returns every ball |
 | `pingpong.pnk` | Pancake device code — four `export fun`s, two with contracts |
-| `pingpong.c` | Its FFI shim: `ffidbg`, what `@dbg` compiles to, forwarding to `microkit_dbg_puts` |
 | `pingpongpan.q` | The four `demo/pingpong` properties, now resting on the contracts |
 | `fire.toml` | `fire verify`'s config — `[[verify.code_verifier]]` (`language = "pnk"`) is where `pancake2viper` is configured |
+
+There is no C. `say_ping` and `say_pong` print through `@microkit_dbg_putc`, one of the Microkit debug calls fic's runtime library `filib` provides to every PD that imports Pancake; the image build compiles `filib` and links it in, and its declaration to the verifier is generated.
 
 ## How a contract is read
 

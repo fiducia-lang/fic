@@ -34,18 +34,11 @@ use crate::foreign::{
     Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType,
 };
 
-use super::MICROKIT_PNK;
-
 /// Read the exported functions of a Pancake file. Never fails: what the
 /// scanner cannot classify is left out, as the C reader leaves out a
 /// function whose type it cannot classify.
-///
-/// `filib`'s wrappers reach the file through the generated header, which this
-/// scanner does not follow; they are read first so their callers' impurity
-/// names the FFI.
 pub(crate) fn read(src: &str, path: PathBuf) -> ForeignModule {
-    let mut funs = scan(MICROKIT_PNK);
-    funs.extend(scan(src));
+    let mut funs = scan(src);
     propagate_impurity(&mut funs);
 
     let mut fns: Vec<ForeignFn> = Vec::new();
@@ -703,17 +696,5 @@ export fun 1 keep_playing(1 r) {
         assert_eq!(by["raises"], Some("raises an exception"));
         assert_eq!(by["bumps"], Some("writes the global variable `counter`"));
         assert_eq!(by["compares"], None);
-    }
-
-    #[test]
-    fn a_filib_wrapper_is_known_and_impure_through_its_ffi() {
-        let m = module("export fun 1 hello() { microkit_dbg_putc(104); return 0; }\n");
-        assert_eq!(names(&m), ["hello"], "the wrappers are not exports");
-        assert_eq!(
-            m.fns[0].impurity.as_deref(),
-            Some(
-                "calls `microkit_dbg_putc`, which calls the foreign function `@microkit_dbg_putc`"
-            )
-        );
     }
 }

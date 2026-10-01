@@ -8,7 +8,8 @@ use std::process::exit;
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use fic::compile::{
-    compile_c_file, compile_pancake, generate_image, paired_driver_sources, pancake_sources,
+    compile_c_file, compile_filib, compile_pancake, generate_image, paired_driver_sources,
+    pancake_sources,
 };
 use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
@@ -547,20 +548,30 @@ fn main() -> Result<()> {
             let gen_dir =
                 write_generated_c(input, &front.table, &front.consts, &front.types, None)?;
             let mut compiled = HashSet::new();
+            // The runtime the Pancake objects call into — their FFIs among it.
+            let filib = if has_pancake_imports(&fiducia) {
+                Some(compile_filib(&build_path)?)
+            } else {
+                None
+            };
             for pd in system.protection_domains.as_slice() {
                 let driver_sources = paired_driver_sources(&front.table, &pd.name, input);
-                // A PD importing Pancake links one CakeML-compiled object.
+                // A PD importing Pancake links one CakeML-compiled object, then
+                // filib after it so the linker resolves its FFI calls.
                 let pancake = pancake_sources(&front.table, &pd.name, input);
                 let pancake_objects = if pancake.is_empty() {
                     Vec::new()
                 } else {
-                    vec![compile_pancake(
+                    let object = compile_pancake(
                         &pd.name,
                         &pancake,
                         &board,
                         &[input, &gen_dir],
                         &build_path,
-                    )?]
+                    )?;
+                    let mut objects = vec![object];
+                    objects.extend(filib.clone());
+                    objects
                 };
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),

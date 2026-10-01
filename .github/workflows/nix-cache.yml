@@ -22,6 +22,12 @@ concurrency:
   group: nix-cache-${{ github.ref }}
   cancel-in-progress: true
 
+# `actions: write`: purging main's previous entry goes through the cache
+# REST API, and a failed purge aborts the save.
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   warm:
     name: warm (ubuntu)

@@ -549,11 +549,9 @@ fn main() -> Result<()> {
                 write_generated_c(input, &front.table, &front.consts, &front.types, None)?;
             let mut compiled = HashSet::new();
             // The runtime the Pancake objects call into — their FFIs among it.
-            let filib = if has_pancake_imports(&fiducia) {
-                Some(compile_filib(&build_path)?)
-            } else {
-                None
-            };
+            // Built after the first of them, so a missing `CAKE_ML` is
+            // reported before a missing Rust target.
+            let mut filib = None;
             for pd in system.protection_domains.as_slice() {
                 let driver_sources = paired_driver_sources(&front.table, &pd.name, input);
                 // A PD importing Pancake links one CakeML-compiled object, then
@@ -569,9 +567,11 @@ fn main() -> Result<()> {
                         &[input, &gen_dir],
                         &build_path,
                     )?;
-                    let mut objects = vec![object];
-                    objects.extend(filib.clone());
-                    objects
+                    let filib = match &filib {
+                        Some(lib) => lib,
+                        None => filib.insert(compile_filib(&build_path)?),
+                    };
+                    vec![object, filib.clone()]
                 };
                 compile_c_file(
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),

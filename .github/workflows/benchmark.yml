@@ -1,40 +1,22 @@
 name: Benchmark
 
-# Two purposes sharing one bench-execution core, distinguished by
-# "record mode" (see "Determine run mode" below):
+# Two modes (see "Determine run mode"):
 #
-#   * PR review (pull_request: opened/reopened/ready_for_review, or
-#     workflow_dispatch on a non-main branch) — benchmark the PR
-#     branch against a main baseline, post a comparison as a PR
-#     comment. Benchmarks take minutes, so the trigger policy
-#     is intentionally narrow: bench only fires when a PR transitions
-#     to a reviewable state, never on day-to-day commits.
-#     `synchronize` (every-commit push) is deliberately excluded so
-#     quiet edits don't kick off a benchmark job — to re-bench after
-#     responding to review feedback, mark the PR back to draft
-#     (`gh pr ready --undo`), push, then mark it ready for review
-#     again; that `ready_for_review` event re-triggers bench against
-#     the new head.
+#   * PR review — pull_request opened/reopened/ready_for_review, or
+#     workflow_dispatch on a non-main branch: benchmark the PR against a
+#     main baseline and post the comparison as a PR comment. Pushes do not
+#     re-run it; to re-bench, mark the PR draft, push, and mark it ready.
 #
-#   * Post-merge recording (workflow_run on "Version Bump" completing,
-#     or workflow_dispatch on main) — benchmark main's tip (now
-#     including the version-bump commit) and append a METRICS.md row
-#     for this release. workflow_run instead of `push: tags:` —
-#     version-bump.yml pushes its tag via the default GITHUB_TOKEN, and
-#     GitHub doesn't fire other workflows from GITHUB_TOKEN-authored
-#     events (anti-recursion measure); a plain tag-push trigger here
-#     would silently never fire.
-#
-# The `concurrency` group cancels in-flight runs on rapid retoggles so
-# only the latest run completes.
+#   * Record — workflow_run after "Version Bump", or workflow_dispatch on
+#     main: benchmark main's tip and write its METRICS.md row. A tag-push
+#     trigger would never fire: version-bump.yml pushes the tag with
+#     GITHUB_TOKEN, whose events start no workflows.
 on:
   pull_request:
     branches: [main]
     types: [opened, reopened, ready_for_review]
-    # Skip docs/editor-only PRs — nothing here affects the benchmarked
-    # pipeline (the compiler checkpoints on demo/datadiode, `fire build` /
-    # `fire verify` on the demos), so a bench run buys no signal. demo/** is
-    # deliberately NOT ignored: the benchmarks read their fixtures from it.
+    # Nothing benchmarked lives here. demo/** is not ignored: the benchmarks
+    # read their fixtures from it.
     paths-ignore:
       - "**/*.md"
       - "editors/**"
@@ -59,18 +41,14 @@ jobs:
   benchmark:
     name: Run benchmarks
     runs-on: ubuntu-latest
-    # Belt-and-braces: even on `opened`/`reopened`, skip if the PR is
-    # still a draft. workflow_run only proceeds if Version Bump itself
-    # succeeded.
+    # A draft PR is skipped even on opened/reopened; workflow_run only after
+    # a successful Version Bump.
     if: |
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
 
     steps:
-      # Record mode: workflow_run (always post-merge), or workflow_dispatch
-      # against main (mirrors what a real post-merge run would do).
-      # Everything else is PR-review mode.
       - name: Determine run mode
         id: mode
         run: |
@@ -94,9 +72,8 @@ jobs:
           primary-key: benchmark-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock') }}
           restore-prefixes-first-match: benchmark-${{ runner.os }}-
 
-      # Dependency builds, shared by the main baseline and the PR side: both
-      # run in this one target/, so main's build leaves only fic and fire to
-      # rebuild for the PR.
+      # One target/ for both sides: after main's build, the PR rebuilds only
+      # fic and fire.
       - name: Cache cargo
         uses: actions/cache@v6
         with:
@@ -107,16 +84,11 @@ jobs:
           key: benchmark-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'flake.lock') }}
           restore-keys: benchmark-cargo-${{ runner.os }}-
 
-      # The Pancake toolchain — ViperTools, CakeML, pancake2viper — for the
-      # `demo/pingpongpan` image build (CAKE_ML) on both sides and the PR's
-      # `fire verify` (the contracts row). Provisioned before "Save main
-      # baseline". PR-review mode only: record mode builds `datadiode` alone
-      # and renders no verification table.
-      #
-      # Built on the runner's own cargo, outside the nix dev shell; the
-      # environment it exports (PANCAKE2VIPER, VIPER_HOME, Z3_EXE, CAKE_ML,
-      # JAVA_HOME, LD_LIBRARY_PATH) passes through `nix develop` unchanged.
-      # The deadlock row stays SKIPPED: verifyta is not provisioned here.
+      # The Pancake toolchain (ViperTools, CakeML, pancake2viper) for the
+      # pingpongpan image and `fire verify`, PR-review mode only. Built
+      # outside the nix shell; the variables it exports pass through
+      # `nix develop`. verifyta is not provisioned: the deadlock rows read
+      # SKIPPED.
       - name: Set up JDK (pancake2viper)
         if: steps.mode.outputs.record != 'true'
         uses: actions/setup-java@v6
@@ -125,9 +97,8 @@ jobs:
           # What upstream's own Dockerfile uses; Viper 4.3.1 is Feb-2024 Scala.
           java-version: '11'
 
-      # Keyed on the script, which carries every pin: bumping a version
-      # rebuilds, and nothing else does. Only the pancake2viper binary is
-      # kept — the transpiler's build tree is gigabytes.
+      # Keyed on the script, which carries every pin. Only the pancake2viper
+      # binary is kept, not its build tree.
       - name: Cache Pancake toolchain
         if: steps.mode.outputs.record != 'true'
         uses: actions/cache@v6
@@ -135,61 +106,30 @@ jobs:
           path: ~/pancake-toolchain
           key: pancake-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/pancake-toolchain.sh') }}
 
-      # Informational, so never fatal: a failed install exports nothing, the
-      # pingpongpan rows read FAIL / SKIPPED, and the rest proceeds.
+      # Never fatal: a failed install exports nothing, and the pingpongpan
+      # rows read FAIL / SKIPPED.
       - name: Provision Pancake toolchain
         if: steps.mode.outputs.record != 'true'
         continue-on-error: true
         run: .github/scripts/pancake-toolchain.sh
 
-      # The dev shell pulls in `pkgsCross.aarch64-embedded.stdenv.cc` for
-      # cross-builds, which sets `CC` and `LD` to the AArch64 toolchain.
-      # Two follow-on issues:
+      # The dev shell's `CC` is the AArch64 cross compiler: fic's image build
+      # reads it as `GCC`, and cc-rs, which would build host dependencies
+      # (criterion's `alloca`) with it, is pointed at the host's `cc`.
       #
-      #   * cc-rs sees `CC=aarch64-none-elf-gcc` and uses it to build
-      #     *native* host dependencies (e.g. `alloca` pulled in by
-      #     criterion); the cross-gcc rejects host-only flags like `-m64`.
-      #   * fic's image build reads custom `GCC` and `LD` env vars (per
-      #     CONTRIBUTING.md), not the standard `CC`/`LD` Nix sets.
-      #
-      # Fix: rebrand the dev-shell `CC` as `GCC` for `fire build`, and
-      # override `CC_x86_64_unknown_linux_gnu=cc` so cc-rs uses the host gcc
-      # for native deps.
-      #
-      # Criterion runs at `--warm-up-time 1 --measurement-time 3` on both
-      # sides, so the saved baseline and the comparison sample alike.
-      #
-      # Images: `fire build` of each demo, the median of three from an empty
-      # build dir (.github/scripts/time-fire-build.sh) — the whole command, as
-      # a user runs it. On main the script is the PR's, copied aside.
-      #
-      # `--bench compile` scopes `cargo bench` to the criterion target
-      # only — otherwise cargo also runs the default test harness on the
-      # lib/bin, which doesn't understand criterion's `--save-baseline`
-      # and exits with "Unrecognized option: 'save-baseline'".
-      #
-      # PR-review mode only — record mode has nothing to compare against.
+      # Both sides run criterion with the same settings, the PR's bench file
+      # (falling back to main's own) and the PR's image-timing script.
+      # `--bench compile`: without it cargo also runs the test harness, which
+      # rejects `--save-baseline`.
       - name: Save main baseline
         if: steps.mode.outputs.record != 'true'
         run: |
-          # Preserve the PR's bench file so the baseline runs the same
-          # benchmark code as the PR branch (main's copy may be stale).
           cp benches/compile.rs /tmp/bench_pr.rs
           cp .github/scripts/time-fire-build.sh /tmp/time-fire-build.sh
           rm -rf target/criterion
           git checkout main
-          # main names this criterion target `compile` once the rename from
-          # `benchmark` has landed, and `benchmark` before it. Overlay the
-          # PR's file onto whichever main has and run it under that name —
-          # criterion matches baselines by checkpoint name, not by target,
-          # so the comparison holds across the rename. Only a PR based on a
-          # pre-rename main still takes the `benchmark` branch.
-          if [ -f benches/compile.rs ]; then MAIN_BENCH=compile; else MAIN_BENCH=benchmark; fi
-          export MAIN_BENCH
-          cp /tmp/bench_pr.rs "benches/$MAIN_BENCH.rs"
-          # main-side SLOC for the comment's SLOC row, computed here while
-          # main is checked out (see the "Compute SLOC" step below for the
-          # sed+scc method).
+          cp /tmp/bench_pr.rs benches/compile.rs
+          # main's SLOC, by the "Compute SLOC" step's method.
           tmp_dir="$(mktemp -d)"
           i=0
           while IFS= read -r -d '' f; do
@@ -198,24 +138,15 @@ jobs:
           done < <(find src -name '*.rs' -print0)
           echo "MAIN_SLOC=$(nix develop --command scc "$tmp_dir" | awk '/^Rust/ { gsub(",", "", $6); print $6 }')" >> "$GITHUB_ENV"
           rm -rf "$tmp_dir"
-          # Capture main's criterion output so we can extract main-side
-          # times and peak-heap numbers for the side-by-side comparison.
-          #
-          # This overlay can legitimately fail to build: a PR that renames
-          # or moves a module the bench file imports (e.g. relocating
-          # `fic::ast`), or changes a lib API the bench calls (e.g. a
-          # pass signature), produces a bench file main's own source
-          # can't satisfy. Without `pipefail`, that failure would
-          # otherwise be swallowed by `tee` and only surface later as an
-          # opaque criterion panic ("Baseline 'main' must exist") in the
-          # next step — capture the real exit code here instead. A run only
-          # counts as unusable if criterion produced no timing data at all;
-          # a checkpoint main lacks just renders as "—" for that row.
+          # The PR's bench file need not build against main (a moved module,
+          # a changed signature), so the exit code is captured past `tee`. A
+          # run is unusable only if criterion timed nothing; a checkpoint
+          # main lacks reads "—".
           bench_baseline() {
             set +e
             nix develop --command bash -c '
               export CC_x86_64_unknown_linux_gnu=cc
-              cargo bench --bench "$MAIN_BENCH" -- --save-baseline main \
+              cargo bench --bench compile -- --save-baseline main \
                 --warm-up-time 1 --measurement-time 3
             ' 2>&1 | tee bench_main.txt
             BASELINE_STATUS=${PIPESTATUS[0]}
@@ -226,14 +157,10 @@ jobs:
           }
           bench_baseline
           if ! baseline_usable; then
-            # Fall back to main's own bench file: criterion matches
-            # baselines by benchmark name, so as long as the checkpoint
-            # names agree the time comparison still works — and the heap
-            # extraction reads the same println!() format from both
-            # sides. Renamed/added checkpoints degrade to "—" rows
-            # instead of losing the whole baseline.
+            # Criterion matches baselines by checkpoint name, so main's own
+            # bench file still compares wherever the names agree.
             echo "::notice::PR bench file incompatible with main's lib API — retrying baseline with main's own bench file"
-            git restore "benches/$MAIN_BENCH.rs"
+            git restore benches/compile.rs
             bench_baseline
           fi
           if baseline_usable; then
@@ -242,35 +169,28 @@ jobs:
             echo "::warning::main baseline build/run failed even with main's own bench file — skipping baseline comparison for this run"
             echo "BASELINE_OK=false" >> "$GITHUB_ENV"
           fi
-          # main's images, for the image table's main column. No `fire
-          # verify` here: main's has no statistics lines until this lands.
+          # main's images and verification. A main whose `fire verify` writes
+          # no statistics lines leaves that column "—".
           nix develop --command bash -c '
             export GCC="$CC"
             export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire &&
               /tmp/time-fire-build.sh bench_images_main.txt datadiode pingpongpan
+            FIRE_FIC="$PWD/target/release/fic" \
+              target/release/fire verify demo/pingpongpan -o bench_verify_main.txt || true
           ' || true
-          # cargo bench / build may rewrite Cargo.lock during dependency
-          # resolution; discard those changes so `git checkout -` can
-          # return to the PR branch cleanly.
-          git restore Cargo.lock "benches/$MAIN_BENCH.rs"
+          # cargo may rewrite Cargo.lock; `git checkout -` needs a clean tree.
+          git restore Cargo.lock benches/compile.rs
           git checkout -
 
-      # Capture criterion's exit code via PIPESTATUS (a bare `| tee` masks
-      # it) and continue: whatever output landed in bench_output.txt is
-      # still valid for the checkpoints that ran.
+      # A failing criterion run still leaves valid output for the checkpoints
+      # that ran, so its exit code is reported, not fatal.
       - name: Run benchmark suite
         run: |
           set +e
-          # Only pass a baseline when "Save main baseline" actually saved
-          # one. `--baseline-lenient` (criterion ≥ 0.4) compares every
-          # checkpoint that has a main baseline and simply reports the
-          # others uncompared — a checkpoint that is new in the PR (no
-          # `main` baseline) must not abort the run, which is what the
-          # strict `--baseline` does ("Baseline 'main' must exist before
-          # comparison is allowed"). Record mode never runs the baseline
-          # step, so BASELINE_OK stays unset (false) and this always takes
-          # the no-baseline path there.
+          # `--baseline-lenient`: a checkpoint new in the PR has no main
+          # baseline, which the strict `--baseline` aborts on. Record mode
+          # saves no baseline, so BASELINE_OK is unset there.
           if [ "${BASELINE_OK:-false}" = "true" ]; then
             nix develop --command bash -c '
               export CC_x86_64_unknown_linux_gnu=cc
@@ -292,12 +212,10 @@ jobs:
           if [ "$BENCH_STATUS" -ne 0 ]; then
             echo "::warning::cargo bench exited non-zero — see job output above for the failing checkpoint"
           fi
-          # Images, then — PR-review mode — `fire verify` on the pingpongpan
-          # build the timing left behind: the model is up to date, so only
-          # the provers run. Its -o report carries the tools' own statistics
-          # (`verify contracts …` / `verify model …`); the model row reads
-          # SKIPPED, verifyta not being provisioned here. Q5 fails on
-          # purpose (#355), hence `|| true`.
+          # Images, then (PR review) `fire verify` on the pingpongpan build
+          # the timing left behind, whose model is up to date. Its -o report
+          # ends in the tools' statistics lines. A failing query must not
+          # fail the job, hence `|| true`.
           if [ "${{ steps.mode.outputs.record }}" = 'true' ]; then
             DEMOS=datadiode
           else
@@ -315,8 +233,7 @@ jobs:
             fi
           ' || true
 
-      # Record mode only: METRICS.md's Build(s) column. PR review skips it —
-      # a clean build costs minutes and the cached target/ makes it moot.
+      # Record mode only: METRICS.md's Build(s) column.
       - name: Measure clean build time
         if: steps.mode.outputs.record == 'true'
         run: |
@@ -328,25 +245,13 @@ jobs:
           '
           echo "BUILD_SECS=$(( $(date +%s) - START ))" >> $GITHUB_ENV
 
-      # Every file in src/ places its #[cfg(test)] module(s) at the end,
-      # so truncating each file at the first occurrence (sed's
-      # `/pat/,$d`) drops all test code without needing a full Rust
-      # parser to find the matching brace. The truncated copies are
-      # counted with scc (https://github.com/boyter/scc, in the nix
-      # devshell), so comment/blank-line stripping is a well-tested
-      # tool's job, not a hand-rolled heuristic. sed/find/awk run in the
-      # plain runner shell — only scc itself needs the nix devshell.
+      # Every file in src/ keeps its #[cfg(test)] modules at the end, so
+      # truncating at the first one drops all test code; scc (in the dev
+      # shell) then counts code lines without comments or blanks.
       #
-      # Runs in both modes: record mode has main's tip checked out (this
-      # is the SLOC recorded to METRICS.md below); PR-review mode has the
-      # PR branch checked out (this is the comment's SLOC row).
-      #
-      # Also computes SLOC per main-path pipeline checkpoint (parse ->
-      # resolve -> typecheck -> gen_img, each producing a new IR on the
-      # way to an image; the alternate emit targets emit_sdf/emit_dot/
-      # emit_xta are side branches off that path and aren't broken out).
-      # Only record mode's METRICS.md row currently reads the per-bucket
-      # vars; PR-review mode's comment ignores them.
+      # The checked-out tree is main's tip in record mode and the PR in PR
+      # review. The per-checkpoint buckets (parse, resolve, typecheck,
+      # gen_img) feed only METRICS.md.
       - name: Compute SLOC
         run: |
           bucket_sloc() {
@@ -418,19 +323,10 @@ jobs:
                   timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
               return timing, heap
 
-          # Criterion's `--baseline main` line is the canonical source of
-          # the *time* delta (covers the per-sample variance correctly).
-          #
-          # Scoped to each checkpoint's own block: a checkpoint with no main
-          # baseline (new in the PR) prints no `change:` line, and a
-          # non-greedy scan across blocks would hand it the *next*
-          # checkpoint's delta and leave that one blank (seen: `imports`
-          # showing symtab's +5.9% while symtab showed "—").
-          #
-          # Criterion's verdict is kept too: a Δ it flags as "No change in
-          # performance detected" (p > 0.05) is the point estimate of a
-          # bootstrap whose interval spans zero — noise, not a result — and
-          # is marked "n.s." rather than printed as if it meant something.
+          # The time Δ is criterion's own `change:` line, read within each
+          # checkpoint's block: a checkpoint without a main baseline prints
+          # none, and must not take the next one's. A Δ criterion reports as
+          # "No change in performance detected" (p > 0.05) is marked n.s.
           change = {}
           for block in re.split(r'(?=^checkpoint: \w+ \(datadiode\)$)', pr_text, flags=re.M):
               head = re.match(r'checkpoint: (\w+) \(datadiode\)\n', block)
@@ -545,9 +441,8 @@ jobs:
           )
 
           # ---------------------------------------------------------------
-          # Verification table (`fire verify -o`). Each side's file may be
-          # absent or hold no `verify` lines (main, which does not run it,
-          # or a run that failed outright) — every cell then reads "—".
+          # Verification table (`fire verify -o`). A side whose file is absent
+          # or holds no `verify` lines reads "—".
           # ---------------------------------------------------------------
           def verify_rows(path):
               try:
@@ -629,22 +524,12 @@ jobs:
           import re
           from datetime import date
 
-          # Main-path pipeline checkpoints only (each produces a new IR:
-          # parse -> AST, resolve -> SymbolTable, typecheck -> checked AST,
-          # gen_img -> image). The alternate emit targets (emit_sdf/
-          # emit_dot/emit_xta) are side branches off that path and aren't
-          # tracked here. `resolve` has an SLOC bucket but no time/heap
-          # data — it never had its own bench-comparison column.
-          #
-          # The bench times the C-import reader (libclang, `parser/foreign.rs`)
-          # as its own `imports` checkpoint so a regression there is visible
-          # in PR review; this overview folds it into `parse` — the driver's
-          # parse phase is parse + load_imports (#351) — time summed, heap
-          # summed (the AST is alive while the headers load).
-          #
+          # The main-path stages, each producing a new IR (parse -> AST,
+          # resolve -> SymbolTable, typecheck -> checked AST, gen_img ->
+          # image). `resolve` has SLOC only. The `imports` checkpoint (the
+          # C-import reader) folds into `parse`, time and heap summed.
           # `gen_img`'s time is the median `fire build demo/datadiode` wall
-          # time (bench_images.txt) from v2.28 on, criterion's in-process
-          # slope before; it has no heap figure.
+          # time (bench_images.txt), with no heap figure.
           CHECKPOINTS = ["parse", "resolve", "typecheck", "gen_img"]
           TIMED_CHECKPOINTS = ["parse", "typecheck", "gen_img"]
           FOLD_INTO = {"imports": "parse"}

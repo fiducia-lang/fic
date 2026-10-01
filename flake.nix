@@ -35,15 +35,33 @@
       # filib, linked into every Pancake image, is built for this target.
       rustTargets = [ "aarch64-unknown-none" ];
       microkit-version = "2.3.0";
+      # The supported systems, each with its own Microkit SDK release.
+      sdks = {
+        x86_64-linux = {
+          platform = "linux-x86-64";
+          hash = "sha256-95nmS3e2Y0Mu3SC5Yy7lMDabyhEw7vjgwGMJpXAz4Hs=";
+        };
+        aarch64-linux = {
+          platform = "linux-aarch64";
+          hash = "sha256-Chv1S0xxaf2ROQ4OcATLorQ9iaNaiXrCresl+AW0iBI=";
+        };
+        aarch64-darwin = {
+          platform = "macos-aarch64";
+          hash = "sha256-7WtFeEf/BbcpNLCKtsJDWcypYXHxAAEMElL+p4KsVXc=";
+        };
+      };
       mkSdk =
         pkgs:
+        let
+          sdk = sdks.${pkgs.stdenv.hostPlatform.system};
+        in
         pkgs.fetchzip {
-          url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-linux-x86-64.tar.gz";
-          hash = "sha256-95nmS3e2Y0Mu3SC5Yy7lMDabyhEw7vjgwGMJpXAz4Hs=";
+          url = "https://github.com/seL4/microkit/releases/download/${microkit-version}/microkit-sdk-${microkit-version}-${sdk.platform}.tar.gz";
+          inherit (sdk) hash;
         };
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
-      systems = nixpkgs.lib.systems.flakeExposed;
+      systems = builtins.attrNames sdks;
 
       imports = [
         inputs.treefmt-nix.flakeModule

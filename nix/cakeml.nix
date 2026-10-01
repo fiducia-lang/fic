@@ -18,8 +18,6 @@ stdenv.mkDerivation {
     url = "https://cakeml.org/regression/artefacts/${toString rev}/${artefact}.tar.gz";
     hash = hashes.${artefact};
   };
-  # cake.S is position-dependent.
-  hardeningDisable = lib.optionals stdenv.hostPlatform.isLinux [ "pie" ];
   buildPhase = ''
     runHook preBuild
     make cake

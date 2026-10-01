@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use anyhow::{bail, Result};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 
 mod config;
 mod fic;
@@ -42,13 +42,20 @@ struct Cli {
     command: Command,
 }
 
+/// What `fire build --target` builds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Target {
+    Img,
+    Xta,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Build a Microkit image without running it, and the UPPAAL model.
     ///
     /// Reads `fire.toml` from `PROJECT_DIR` and compiles via `fic`
     /// to `build/<name>.img` and `build/<name>.xml`, the model
-    /// `fire verify` then reuses.
+    /// `fire verify` then reuses. `--target` picks which.
     Build {
         /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
@@ -56,6 +63,11 @@ enum Command {
         /// Override the output `.img` path
         #[arg(short, long)]
         output: Option<PathBuf>,
+
+        /// What to build: `img` (the Microkit boot image), `xta` (the UPPAAL
+        /// model), or both, comma-separated
+        #[arg(long, value_enum, value_delimiter = ',', default_values_t = [Target::Img, Target::Xta])]
+        target: Vec<Target>,
     },
 
     /// Build a Microkit image and launch it on QEMU or hardware.
@@ -138,12 +150,20 @@ fn main() -> Result<()> {
         Command::Build {
             project_dir,
             output,
+            target,
         } => {
+            if output.is_some() && !target.contains(&Target::Img) {
+                bail!("-o names the image, but --target does not include img");
+            }
             let project = Project::load(project_dir)?;
-            build_image(&project, output)?;
-            let model = project.model();
-            if verify::build_model(&project.sources, &model)? {
-                eprintln!("  \u{2713} model up to date: {}", model.display());
+            if target.contains(&Target::Img) {
+                build_image(&project, output)?;
+            }
+            if target.contains(&Target::Xta) {
+                let model = project.model();
+                if verify::build_model(&project.sources, &model)? {
+                    eprintln!("  \u{2713} model up to date: {}", model.display());
+                }
             }
         }
 
@@ -224,4 +244,25 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn targets(args: &[&str]) -> Vec<Target> {
+        let cli = Cli::try_parse_from([&["fire", "build"], args].concat()).unwrap();
+        let Command::Build { target, .. } = cli.command else {
+            unreachable!("parsed `fire build`")
+        };
+        target
+    }
+
+    #[test]
+    fn build_targets_default_to_both_and_split_on_commas() {
+        assert_eq!(targets(&[]), [Target::Img, Target::Xta]);
+        assert_eq!(targets(&["--target=xta"]), [Target::Xta]);
+        assert_eq!(targets(&["--target=xta,img"]), [Target::Xta, Target::Img]);
+        assert!(Cli::try_parse_from(["fire", "build", "--target=elf"]).is_err());
+    }
 }

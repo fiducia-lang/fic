@@ -184,13 +184,19 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    export VIPER_HOME=$PWD/ViperTools/backends
    export Z3_EXE=$PWD/ViperTools/z3/bin/z3   # chmod +x it if your unzip dropped the bit
 
-   # 2. The CakeML compiler (verified Pancake backend), for image builds and
-   #    `fire verify`. Rev 3440, not the transpiler's pin (2960): 2960's
-   #    export stub clobbers the callee-saved x19–x24/x29 of any C calling
-   #    into Pancake. On Linux x86-64 fetch cake-x64-64.tar.gz instead.
-   curl -fsSLO https://cakeml.org/regression/artefacts/3440/cake-arm8-64.tar.gz
-   tar -xzf cake-arm8-64.tar.gz && (cd cake-arm8-64 && make cake)
-   export CAKE_ML=$PWD/cake-arm8-64/cake
+   # 2. The CakeML compiler (verified Pancake backend), at two revisions —
+   #    no one revision serves both tools. 3440 for images: 2960's export
+   #    stub clobbers the callee-saved x19–x24/x29 of any C calling into
+   #    Pancake. 2960 for pancake2viper: it cannot parse 3440's `--explore`
+   #    output and silently verifies an empty program. On Linux x86-64 fetch
+   #    cake-x64-64.tar.gz instead.
+   for rev in 3440 2960; do
+     mkdir -p cake-$rev
+     curl -fsSL https://cakeml.org/regression/artefacts/$rev/cake-arm8-64.tar.gz | tar -xz -C cake-$rev
+     make -s -C cake-$rev/cake-arm8-64 cake
+   done
+   export CAKE_ML=$PWD/cake-3440/cake-arm8-64/cake
+   export PANCAKE2VIPER_CAKE=$PWD/cake-2960/cake-arm8-64/cake
    #    A `.pnk`'s FFI shims (`ffi<name>` per `@<name>` it calls) go in a
    #    sibling `.c`, e.g. pingpong.c.
 

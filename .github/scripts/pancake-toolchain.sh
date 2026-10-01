@@ -16,11 +16,16 @@
 set -euo pipefail
 
 # Pins. Changing any of these changes the script's hash, and with it the CI
-# cache key. CAKE_REV is deliberately newer than the transpiler's pin (2960),
-# whose export stub clobbers the callee-saved x19–x24/x29 of any C calling
-# into Pancake; 3440 is what au-ts/sddf pins.
+# cache key. Two CakeML revisions, because no one revision serves both tools:
+#   CAKE_REV           images. 2960's export stub clobbers the callee-saved
+#                      x19–x24/x29 of any C calling into Pancake (fixed upstream
+#                      in 195e546b85).
+#   VERIFIER_CAKE_REV  pancake2viper, which parses `cake --explore` and silently
+#                      drops every function 3440 prints — so it must stay at the
+#                      transpiler's own `cake-toolchain` pin.
 VIPER_VERSION=v4.3.1
 CAKE_REV=3440
+VERIFIER_CAKE_REV=2960
 TRANSPILER_REV=de3b5ad3e98627cd4b4645b454a26d4042626ef9
 
 DIR="${TOOLCHAIN_DIR:-$HOME/pancake-toolchain}"
@@ -31,6 +36,7 @@ mkdir -p "$DIR/bin"
 # a versionless path already present and keeping the old build.
 viper_dir="$DIR/ViperTools-$VIPER_VERSION"
 cake_root="$DIR/cakeml-$CAKE_REV"
+verifier_cake_root="$DIR/cakeml-$VERIFIER_CAKE_REV"
 p2v="$DIR/bin/pancake2viper-${TRANSPILER_REV:0:12}"
 
 case "$(uname -s)-$(uname -m)" in
@@ -68,15 +74,19 @@ chmod +x "$viper_dir/z3/bin/z3"
 export VIPER_HOME="$viper_dir/backends"
 export Z3_EXE="$viper_dir/z3/bin/z3"
 
-# 2. CakeML — needed by `verify` itself, not only by image builds:
-#    pancake2viper parses through `cake --pancake --explore`.
-if [ ! -x "$cake_root/$cake/cake" ]; then
-  step "fetching CakeML rev $CAKE_REV ($cake)"
-  mkdir -p "$cake_root"
-  curl -fsSL "https://cakeml.org/regression/artefacts/$CAKE_REV/$cake.tar.gz" | tar -xz -C "$cake_root"
-  make -s -C "$cake_root/$cake" cake
-fi
+# 2. CakeML, twice: one revision for images, one for pancake2viper (see Pins).
+fetch_cake() {
+  if [ ! -x "$2/$cake/cake" ]; then
+    step "fetching CakeML rev $1 ($cake)"
+    mkdir -p "$2"
+    curl -fsSL "https://cakeml.org/regression/artefacts/$1/$cake.tar.gz" | tar -xz -C "$2"
+    make -s -C "$2/$cake" cake
+  fi
+}
+fetch_cake "$CAKE_REV" "$cake_root"
+fetch_cake "$VERIFIER_CAKE_REV" "$verifier_cake_root"
 export CAKE_ML="$cake_root/$cake/cake"
+export PANCAKE2VIPER_CAKE="$verifier_cake_root/$cake/cake"
 
 # 3. pancake2viper — no binary releases exist, so build it. Its build script
 #    reads VIPER_HOME and JAVA_HOME and fetches asm.jar from Maven. Only the
@@ -89,6 +99,11 @@ if [ ! -x "$p2v" ]; then
   git clone -q https://github.com/au-ts/pancake-transpiler.git "$src"
   git -C "$src" checkout -q "$TRANSPILER_REV"
   git -C "$src" submodule update -q --init --recursive
+  pinned=$(tr -d '[:space:]' < "$src/cake-toolchain")
+  if [ "$pinned" != "$VERIFIER_CAKE_REV" ]; then
+    echo "pancake-toolchain: the transpiler pins cake $pinned but VERIFIER_CAKE_REV is $VERIFIER_CAKE_REV" >&2
+    exit 1
+  fi
   (cd "$src" && cargo build -q --release -p pancake2viper)
   cp "$src/target/release/pancake2viper" "$p2v"
   rm -rf "$src"
@@ -96,14 +111,18 @@ fi
 export PANCAKE2VIPER="$p2v"
 
 # 4. Smoke test — one real proof, end to end: cake parses, the JVM loads,
-#    Silicon runs. Anything less would let a broken install report FAIL.
+#    Silicon runs. It also checks `f` reached the Viper program, since
+#    pancake2viper verifies an empty one when it cannot read cake's output.
 step "smoke test"
 smoke='export fun 1 f() {
     /@ ensures retval == 1 @/
     return 1;
 }'
-if ! out=$(printf '%s\n' "$smoke" | "$PANCAKE2VIPER" verify - 2>&1) \
-   || ! grep -q "finished verification successfully" <<<"$out"; then
+smoke_vpr="$DIR/smoke.vpr"
+if ! out=$(printf '%s\n' "$smoke" \
+           | CAKE_ML="$PANCAKE2VIPER_CAKE" "$PANCAKE2VIPER" transpile-verify - "$smoke_vpr" 2>&1) \
+   || ! grep -q "finished verification successfully" <<<"$out" \
+   || ! grep -q "method f_f(" "$smoke_vpr"; then
   echo "pancake-toolchain: smoke test failed — environment NOT exported:" >&2
   echo "$out" | tail -15 >&2
   exit 1
@@ -111,7 +130,8 @@ fi
 step "ok — $(grep -o 'successfully in [0-9.]*s' <<<"$out")"
 
 for kv in "PANCAKE2VIPER=$PANCAKE2VIPER" "VIPER_HOME=$VIPER_HOME" "Z3_EXE=$Z3_EXE" \
-          "CAKE_ML=$CAKE_ML" "JAVA_HOME=$JAVA_HOME" "$jvm_libs"; do
+          "CAKE_ML=$CAKE_ML" "PANCAKE2VIPER_CAKE=$PANCAKE2VIPER_CAKE" \
+          "JAVA_HOME=$JAVA_HOME" "$jvm_libs"; do
   echo "$kv"
   if [ -n "${GITHUB_ENV:-}" ]; then echo "$kv" >> "$GITHUB_ENV"; fi
 done

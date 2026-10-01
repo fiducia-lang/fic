@@ -7,6 +7,14 @@ on:
   pull_request:
     branches: [main]
     types: [opened, reopened, ready_for_review, synchronize]
+    # Nothing `nix flake check` builds or tests lives here.
+    paths-ignore:
+      - "**/*.md"
+      - "editors/**"
+      - "book/**"
+      - "devdoc/**"
+      - "manual/**"
+      - "fic-lsp/**"
   workflow_dispatch:
 
 concurrency:

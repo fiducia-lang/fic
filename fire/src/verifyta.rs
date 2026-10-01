@@ -41,14 +41,18 @@ impl ModelChecker<'_> {
             .with_context(|| format!("failed to read {}", self.query.display()))?;
         let query_texts = extract_query_texts(&q_content);
 
-        let verifyta = self.find()?;
+        let verifyta = self.find().inspect_err(|_| {
+            report.stat("model", "result: SKIPPED (verifyta not found)");
+        })?;
         report.note(format!("  ✓ Running verifyta: {}", verifyta.display()));
         if let Some(spec) = self.spec() {
             report.note(format!("  ✓ Query file: {}", spec.display()));
         }
 
-        // -t 0 requests "some trace" (counterexample / witness path).
+        // -t 0 requests "some trace" (counterexample / witness path); -u the
+        // exploration statistics of each formula.
         let output = Command::new(&verifyta)
+            .arg("-u")
             .arg("-t")
             .arg("0")
             .arg(xml_out)
@@ -69,6 +73,9 @@ impl ModelChecker<'_> {
 
         let results = parse_verifyta_output(&stdout, &query_texts);
         display_results(&results, report);
+        if let Some(first) = results.first() {
+            report.stat("model", &first.stat());
+        }
 
         if results.iter().any(|r| !r.satisfied) {
             bail!("one or more queries failed");
@@ -120,6 +127,54 @@ struct QueryResult {
     satisfied: bool,
     trace: Vec<String>,
     final_state: Option<String>,
+    stats: Stats,
+}
+
+/// verifyta's `-u` figures for one formula.
+#[derive(Default)]
+struct Stats {
+    stored: Option<u64>,
+    explored: Option<u64>,
+    cpu_ms: Option<u64>,
+}
+
+impl Stats {
+    /// Reads one ` -- <name> : <n> <unit>` line; false if it is not one.
+    fn read(&mut self, line: &str) -> bool {
+        let Some((name, value)) = line
+            .trim()
+            .strip_prefix("-- ")
+            .and_then(|l| l.split_once(" : "))
+        else {
+            return false;
+        };
+        let slot = match name {
+            "States stored" => &mut self.stored,
+            "States explored" => &mut self.explored,
+            "CPU user time used" => &mut self.cpu_ms,
+            _ => return false,
+        };
+        *slot = value.split_whitespace().next().and_then(|n| n.parse().ok());
+        true
+    }
+}
+
+impl QueryResult {
+    fn stat(&self) -> String {
+        let show = |v: Option<u64>| v.map_or_else(|| "—".to_string(), |n| n.to_string());
+        format!(
+            "query: Q{}  result: {}  states_stored: {}  states_explored: {}  cpu_time_ms: {}",
+            self.index,
+            if self.satisfied {
+                "SATISFIED"
+            } else {
+                "NOT_SATISFIED"
+            },
+            show(self.stats.stored),
+            show(self.stats.explored),
+            show(self.stats.cpu_ms),
+        )
+    }
 }
 
 impl CheckResult for QueryResult {
@@ -158,6 +213,7 @@ fn parse_verifyta_output(stdout: &str, query_texts: &[String]) -> Vec<QueryResul
     let mut cur_satisfied = false;
     let mut cur_trace: Vec<String> = Vec::new();
     let mut cur_final: Option<String> = None;
+    let mut cur_stats = Stats::default();
 
     // Trace parsing micro-states:
     //   0 = not in a trace
@@ -180,6 +236,7 @@ fn parse_verifyta_output(stdout: &str, query_texts: &[String]) -> Vec<QueryResul
                     satisfied: cur_satisfied,
                     trace: std::mem::take(&mut cur_trace),
                     final_state: cur_final.take(),
+                    stats: std::mem::take(&mut cur_stats),
                 });
             }
         };
@@ -198,6 +255,7 @@ fn parse_verifyta_output(stdout: &str, query_texts: &[String]) -> Vec<QueryResul
             cur_trace.clear();
             cur_final = None;
             trace_state = 0;
+        } else if trace_state == 0 && cur_stats.read(line) {
         } else if line.contains("Formula is satisfied") {
             cur_satisfied = true;
             trace_state = 0;
@@ -256,4 +314,52 @@ fn format_transition(line: &str) -> Option<String> {
     }
 
     Some(format!("{src} → {tgt}{annotation}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // verifyta 5.0.0 `-u -t 0`, pingpongpan, abridged.
+    const OUT: &str = "\
+Options for the verification:
+  Generating some trace
+\x1b[2K
+Verifying formula 1 at demo/pingpongpan/pingpongpan.q:28
+\x1b[2K -- Formula is satisfied.
+ -- States stored : 77 states
+ -- States explored : 78 states
+ -- CPU user time used : 1 ms
+ -- Virtual memory used : 33936796 KiB
+ -- Resident memory used : 20344 KiB
+\x1b[2K
+Verifying formula 2 at demo/pingpongpan/pingpongpan.q:51
+\x1b[2K -- Formula is NOT satisfied.
+ -- States explored : 4 states
+ -- CPU user time used : 1 ms
+ -- Showing counterexample.
+
+State:
+( ping.Notified pong.Notified ChannelAutogen.Init )
+ping.rounds=0
+";
+
+    #[test]
+    fn statistics_are_read_per_formula() {
+        let queries = ["A[] !deadlock".to_string(), "A<> p".to_string()];
+        let results = parse_verifyta_output(OUT, &queries);
+        assert_eq!(results.len(), 2);
+        assert_eq!(
+            results[0].stat(),
+            "query: Q1  result: SATISFIED  states_stored: 77  states_explored: 78  cpu_time_ms: 1"
+        );
+        assert_eq!(
+            results[1].stat(),
+            "query: Q2  result: NOT_SATISFIED  states_stored: —  states_explored: 4  cpu_time_ms: 1"
+        );
+        assert_eq!(
+            results[1].final_state.as_deref(),
+            Some("( ping.Notified pong.Notified ChannelAutogen.Init )")
+        );
+    }
 }

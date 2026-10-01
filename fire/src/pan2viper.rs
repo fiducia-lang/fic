@@ -132,7 +132,16 @@ impl CodeVerifier<'_> {
         gen_dir: &Path,
         report: &mut Report,
     ) -> Result<()> {
-        let tool = self.find()?;
+        let names = exports(source);
+        let tool = self.find().inspect_err(|_| {
+            report.stat(
+                "contracts",
+                &format!(
+                    "result: SKIPPED (pancake2viper not found)  functions: {}",
+                    names.len()
+                ),
+            );
+        })?;
         report.note(format!("  ✓ Running pancake2viper: {}", tool.display()));
         report.note("");
 
@@ -167,11 +176,25 @@ impl CodeVerifier<'_> {
             .with_context(|| format!("failed to run {}", tool.display()))?;
 
         let program = fs::read_to_string(&viper).unwrap_or_default();
-        let missing: Vec<String> = exports(source)
-            .into_iter()
+        let missing: Vec<String> = names
+            .iter()
             .filter(|f| !program.contains(&format!("method f_{f}(")))
+            .cloned()
             .collect();
         let ok = output.status.success() && missing.is_empty();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        report.stat(
+            "contracts",
+            &format!(
+                "result: {}  functions: {}  transpiled: {}/{}  prover_time_s: {}",
+                if ok { "PASS" } else { "FAIL" },
+                names.len(),
+                names.len() - missing.len(),
+                names.len(),
+                prover_time(&stdout).unwrap_or("—"),
+            ),
+        );
         let tail = if ok {
             Vec::new()
         } else if output.status.success() {
@@ -182,8 +205,6 @@ impl CodeVerifier<'_> {
                 missing.join(", ")
             )]
         } else {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
             stdout
                 .lines()
                 .chain(stderr.lines())
@@ -210,6 +231,12 @@ impl CodeVerifier<'_> {
     }
 }
 
+/// Silicon's own verification time, in seconds: "… successfully in 1.45s.".
+fn prover_time(stdout: &str) -> Option<&str> {
+    let rest = &stdout[stdout.find("successfully in ")? + "successfully in ".len()..];
+    rest.split_once('s').map(|(t, _)| t.trim())
+}
+
 /// The functions `source` exports, by name, outside comments.
 fn exports(source: &str) -> Vec<String> {
     let mut code = String::with_capacity(source.len());
@@ -234,6 +261,14 @@ fn exports(source: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn prover_time_is_silicons_own_figure() {
+        let out = "Transpilation done.\nSilicon 1.1-SNAPSHOT (7287259b@(detached))\n\
+                   Silicon finished verification successfully in 1.45s.\n";
+        assert_eq!(prover_time(out), Some("1.45"));
+        assert_eq!(prover_time("Silicon found 1 error"), None);
+    }
 
     #[test]
     fn exports_are_read_outside_comments() {

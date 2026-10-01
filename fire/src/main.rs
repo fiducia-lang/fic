@@ -209,6 +209,7 @@ fn main() -> Result<()> {
                     None => (None, [].as_slice(), [].as_slice()),
                 };
             verify::run_verify(
+                &config.project.name,
                 &project.sources,
                 &xml_out,
                 verify::ModelChecker {

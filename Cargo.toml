@@ -54,19 +54,11 @@ clang-sys = { version = "1", features = ["runtime", "clang_6_0"] }
 [dev-dependencies]
 criterion = "0.8"
 
-# The compiler checkpoints: parse through gen_img, time + peak heap. Named
-# for what it measures, as `verify` is — `compile` for the pipeline that
-# `fire build` runs, `verify` for `fire verify`'s tools.
+# The compiler checkpoints, parse through flatten: time + peak heap. The image
+# and the verification tools are measured from `fire build` / `fire verify`
+# themselves, in CI (`benchmark.yml`).
 [[bench]]
 name = "compile"
-harness = false
-
-# The verification metrics (contract prover + model checker) for one demo.
-# A separate target from `compile`: CI scopes that one with
-# `--bench compile -- --save-baseline main`, and criterion rejects the
-# unknown flags a plain `main` ignores. Run with `cargo bench --bench verify`.
-[[bench]]
-name = "verify"
 harness = false
 
 [workspace.lints.clippy]

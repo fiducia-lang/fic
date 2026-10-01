@@ -129,6 +129,15 @@
             inherit viper-tools;
             cake = cake-2960;
           };
+          # What `fire build` / `fire verify` read for a Pancake project, for
+          # the dev shell and `fire-tests` alike. verifyta stays the user's.
+          pancakeEnv = {
+            CAKE_ML = lib.getExe cake-3440;
+            PANCAKE2VIPER_CAKE = lib.getExe cake-2960;
+            PANCAKE2VIPER = lib.getExe pancake2viper;
+            VIPER_HOME = "${viper-tools}/backends";
+            Z3_EXE = "${viper-tools}/z3/bin/z3";
+          };
         in
         {
           _module.args = {
@@ -257,7 +266,8 @@
               }
             );
           };
-          devShells.default = craneLib.devShell {
+          devShells.default = craneLib.devShell (
+            {
             packages =
               (commonArgs.nativeBuildInputs or [ ])
               ++ (commonArgs.buildInputs or [ ])
@@ -276,7 +286,12 @@
               pkgs.rust-bin.${rustChannel}.${rustVersion}.rust-src
             }/lib/rustlib/src/rust/library";
             MICROKIT_SDK = mkSdk pkgs;
-          };
+            # The image build's cross toolchain, by the names fic reads.
+            GCC = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc}/bin/aarch64-none-elf-gcc";
+            LD = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld";
+          }
+            // pancakeEnv
+          );
           /*
             formatter.default = craneLib.cargoClippy (
               commonArgs

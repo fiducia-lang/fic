@@ -113,7 +113,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
 
 4. **Make changes** — implement, build, and test using `cargo` commands (`cargo -h` for options). Commit after each logical step; keep commits small and reviewable. Rebase onto `main` if the branch starts to drift.
 
-5. **Benchmark and record** — run the benchmarks and compare results against `main`. Document notable changes in the PR description and flag any unexpected performance regressions. CI does this for you once the PR is ready for review, posting both tables as a comment.
+5. **Benchmark and record** — run the benchmarks and compare results against `main`. Document notable changes in the PR description and flag any unexpected performance regressions. CI does this for you once the PR is ready for review, posting its tables — checkpoints, image builds, verification — as a comment.
 
    ```bash
    # Compiler checkpoints (criterion: time + peak heap). Scope with
@@ -125,11 +125,12 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    git checkout main && cargo bench --bench compile -- --save-baseline main
    git checkout - && cargo bench --bench compile -- --baseline main
 
-   # Verification metrics on demo/pingpongpan: the contract prover's
-   # workload and time, and the deadlock property's state counts. Needs
-   # the Pancake toolchain and verifyta (see below); each row reads SKIPPED
-   # without its tool.
-   cargo bench --bench verify
+   # Image builds and verification, as CI measures them: `fire build` timed,
+   # then `fire verify -o`, whose report ends in the tools' own statistics
+   # (`verify contracts …`, `verify model …`). Needs the Pancake toolchain
+   # and verifyta (see below); each line reads SKIPPED without its tool.
+   time fire build demo/pingpongpan/
+   fire verify demo/pingpongpan/ -o report.txt; grep '^verify' report.txt
    ```
 
 6. **Update documentation** — update any affected docs: `README.md` and `CHEATSHEET.md` for CLI changes, `CLAUDE.md`'s architecture table for structural changes, `editors/vscode/README.md` for editor-related changes, and the Fiducia Language Reference under `book/` for any `.fis` / `.fi` syntax or semantics changes (build locally with `mdbook build book/` — see [CHEATSHEET.md → Language Reference](CHEATSHEET.md#language-reference)).

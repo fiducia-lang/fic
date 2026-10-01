@@ -26,10 +26,11 @@ fire --version
 `fire` reads a `fire.toml` manifest and dispatches to a subcommand —
 `build`, `run`, or `verify` (mimicking the `cargo` tools).
 
-### `fire build` — produce the image
+### `fire build` — produce the image and the model
 
 ```bash
-# Build the .img without launching (requires MICROKIT_SDK, GCC, LD)
+# Build build/<name>.img without launching (requires MICROKIT_SDK, GCC, LD),
+# and build/<name>.xml, the UPPAAL model `fire verify` then reuses
 fire build demo/datadiode/
 
 # Override the output image path
@@ -52,13 +53,16 @@ Queries are user-authored (application-dependent): `fire verify` checks
 `<src>/<name>.q` next to the sources, or the file passed with `-q`.
 
 ```bash
-# Emit the XTA model, then run verifyta on <src>/<name>.q
+# Emit the XTA model (unless `fire build` left it up to date), then run
+# verifyta on <src>/<name>.q
 fire verify demo/datadiode/
 
 # Check a different query file
 fire verify demo/datadiode/ -q path/to/custom.q
 
-# Save the report (plain text, same content as stderr) to a file
+# Save the report (plain text, as on stderr) to a file, plus the tools' own
+# statistics: `verify contracts …` (exports, transpiled, Silicon's time) and
+# `verify model …` (the first query's verifyta -u state counts, CPU time)
 fire verify demo/datadiode/ -o results.txt
 ```
 
@@ -393,9 +397,9 @@ falls back to, rather than in the manifest.
 # Compiler checkpoints (criterion: time + peak heap memory)
 cargo bench --bench compile
 
-# Verification metrics on demo/pingpongpan — contract prover workload and
-# time, deadlock-property state counts. The tools' own figures, not wall clock
-cargo bench --bench verify
+# Image build time and verification metrics: what CI's benchmark measures
+time fire build demo/pingpongpan/
+fire verify demo/pingpongpan/ -o report.txt && grep '^verify' report.txt
 
 # Build timing
 cargo build --release --timings

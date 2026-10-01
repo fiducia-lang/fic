@@ -126,7 +126,7 @@ fn run_checks(
         if ext != "pnk" {
             continue;
         }
-        let source = pancake_source(sources)?.expect("pnk key implies a .pnk file");
+        let source = pancake_source(sources, &gen_dir)?.expect("pnk key implies a .pnk file");
         let Some(verifier) = code_verifiers.by_ext.get("pnk") else {
             report.note("  ✗ no [[verify.code_verifier]] entry (language = \"pnk\") configured");
             bail!(

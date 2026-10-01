@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "filib"
-version = "2.26.0"
+version = "2.27.0"
 
 [[package]]
 name = "find-msvc-tools"

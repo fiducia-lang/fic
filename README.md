@@ -118,6 +118,7 @@ fire verify demo/pingpong/
 # Worked example — ping-pong in Pancake (demo/pingpongpan/). Same rally, but
 # the device code is Pancake carrying Viper contracts: fire verify proves
 # the contracts with pancake2viper, then checks the model that assumes them.
+# `nix develop` provides the Pancake toolchain (CakeML, pancake2viper).
 fire verify demo/pingpongpan/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's

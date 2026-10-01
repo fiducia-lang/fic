@@ -129,7 +129,8 @@ not a skip. See [`demo/pingpongpan/`](demo/pingpongpan/).
 All toolchain paths in `fire.toml` (`[run.target] sdk/gcc/ld`,
 `[verify.model_checker] path`, `[[verify.code_verifier]] path`) are optional.
 As an alternative, leave them unset and configure the toolchain once via
-these environment variables:
+these environment variables (`nix develop` sets all of them but `FIRE_FIC`,
+`VERIFYTA` and `RUSTC`, whose default the shell's toolchain already serves):
 
 | Variable        | Subcommand              | Description |
 |-----------------|--------------------------|-------------|
@@ -239,7 +240,8 @@ sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
 # Linux:
 sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 
-# Enter the dev shell
+# Enter the dev shell: MICROKIT_SDK, GCC/LD and the Pancake toolchain
+# (CakeML, pancake2viper, ViperTools) set; verifyta is yours
 nix develop
 
 # Update pinned dependencies

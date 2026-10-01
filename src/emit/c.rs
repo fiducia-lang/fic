@@ -63,6 +63,7 @@ use crate::ast::{
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::foreign::pnk::calls::collect_calls;
+use crate::foreign::pnk::MICROKIT_FFI;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{ProgramScope, Scope, SymbolTable};
 use crate::ty::context::TypingContext;
@@ -920,6 +921,15 @@ fn pancake_section(
          __builtin_trap();\n\
          }}\n\n"
     );
+    out.push_str("/* fic's Microkit FFI for Pancake. */\n");
+    for (name, call) in MICROKIT_FFI {
+        let _ = writeln!(
+            out,
+            "void ffi{name}(unsigned char *c, long clen, unsigned char *a, long alen) {{\n    \
+             (void)c;\n    (void)clen;\n    (void)a;\n    {call};\n}}"
+        );
+    }
+    out.push('\n');
     Ok(out)
 }
 
@@ -1854,6 +1864,14 @@ mod tests {
         assert!(c.contains("__attribute__((noreturn)) void cml_exit(int code)"));
         assert!(c.contains("__attribute__((noreturn)) void cml_err(int code)"));
         assert!(c.contains("__builtin_trap();"));
+
+        // fic's Microkit FFI, so the program needs no hand-written shim.
+        assert!(c.contains(
+            "void ffimicrokit_dbg_putc(unsigned char *c, long clen, unsigned char *a, long alen) {"
+        ));
+        assert!(c.contains("    microkit_dbg_putc((int)alen);"));
+        assert!(c.contains("    microkit_dbg_put8((seL4_Uint8)alen);"));
+        assert!(c.contains("    microkit_dbg_put32((seL4_Uint32)alen);"));
 
         // init() hands CakeML its memory and runs cml_main() before the init
         // graph — no export may be entered earlier.

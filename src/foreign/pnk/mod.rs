@@ -169,6 +169,19 @@ pub fn has_pancake_imports(fiducia: &Fiducia) -> bool {
         .any(|p| !pancake_imports(&p.program).is_empty())
 }
 
+/// The Microkit calls fic provides to Pancake, as `(name, C call)`. `@name(0, 0,
+/// 0, x)` calls the C symbol `ffi<name>`, which is also the verifier method
+/// pancake2viper expects; the scalar arrives in `alen`. Channel operations are
+/// absent on purpose: an event performed from Pancake is invisible to the model.
+pub const MICROKIT_FFI: [(&str, &str); 3] = [
+    ("microkit_dbg_putc", "microkit_dbg_putc((int)alen)"),
+    ("microkit_dbg_put8", "microkit_dbg_put8((seL4_Uint8)alen)"),
+    (
+        "microkit_dbg_put32",
+        "microkit_dbg_put32((seL4_Uint32)alen)",
+    ),
+];
+
 /// File name of the Pancake data-layer header: `<project>_types.pnk`.
 pub fn types_pnk_name(stem: &str) -> String {
     format!("{stem}_types.pnk")

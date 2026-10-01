@@ -69,8 +69,10 @@ jobs:
 
       - uses: nix-community/cache-nix-action@v7
         with:
-          primary-key: benchmark-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock') }}
+          primary-key: benchmark-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock', 'nix/**') }}
           restore-prefixes-first-match: benchmark-${{ runner.os }}-
+          # The dev shell's Pancake toolchain (nix/) lives in this store too.
+          gc-max-store-size-linux: 5G
 
       # One target/ for both sides: after main's build, the PR rebuilds only
       # fic and fire.
@@ -84,38 +86,15 @@ jobs:
           key: benchmark-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'flake.lock') }}
           restore-keys: benchmark-cargo-${{ runner.os }}-
 
-      # The Pancake toolchain (ViperTools, CakeML, pancake2viper) for the
-      # pingpongpan image and `fire verify`, PR-review mode only. Built
-      # outside the nix shell; the variables it exports pass through
-      # `nix develop`. verifyta is not provisioned: the deadlock rows read
-      # SKIPPED.
-      - name: Set up JDK (pancake2viper)
-        if: steps.mode.outputs.record != 'true'
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          # What upstream's own Dockerfile uses; Viper 4.3.1 is Feb-2024 Scala.
-          java-version: '11'
-
-      # Keyed on the script, which carries every pin. Only the pancake2viper
-      # binary is kept, not its build tree.
-      - name: Cache Pancake toolchain
-        if: steps.mode.outputs.record != 'true'
-        uses: actions/cache@v6
-        with:
-          path: ~/pancake-toolchain
-          key: pancake-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/pancake-toolchain.sh') }}
-
-      # Never fatal: a failed install exports nothing, and the pingpongpan
-      # rows read FAIL / SKIPPED.
-      - name: Provision Pancake toolchain
-        if: steps.mode.outputs.record != 'true'
-        continue-on-error: true
-        run: .github/scripts/pancake-toolchain.sh
-
-      # The dev shell's `CC` is the AArch64 cross compiler: fic's image build
-      # reads it as `GCC`, and cc-rs, which would build host dependencies
-      # (criterion's `alloca`) with it, is pointed at the host's `cc`.
+      # The dev shell carries the AArch64 cross compiler (as `GCC`/`LD`, the
+      # names fic reads) and the Pancake toolchain (nix/). verifyta is not
+      # provisioned: the deadlock rows read SKIPPED. The cross compiler is also
+      # `CC`, which cc-rs would build host dependencies (criterion's `alloca`)
+      # with, so cc-rs is pointed at the host's `cc`.
+      #
+      # main runs in main's own dev shell, which may lack both the `GCC` name
+      # and the Pancake toolchain: the PR shell's toolchain paths are carried
+      # across the checkout, and `GCC` falls back to `CC`.
       #
       # Both sides run criterion with the same settings, the PR's bench file
       # (falling back to main's own) and the PR's image-timing script.
@@ -126,6 +105,11 @@ jobs:
         run: |
           cp benches/compile.rs /tmp/bench_pr.rs
           cp .github/scripts/time-fire-build.sh /tmp/time-fire-build.sh
+          nix develop --command bash -c '
+            for v in CAKE_ML PANCAKE2VIPER_CAKE PANCAKE2VIPER VIPER_HOME Z3_EXE; do
+              echo "export $v=${!v}"
+            done
+          ' > /tmp/pancake-env.sh
           rm -rf target/criterion
           git checkout main
           cp /tmp/bench_pr.rs benches/compile.rs
@@ -172,7 +156,8 @@ jobs:
           # main's images and verification. A main whose `fire verify` writes
           # no statistics lines leaves that column "—".
           nix develop --command bash -c '
-            export GCC="$CC"
+            . /tmp/pancake-env.sh
+            export GCC="${GCC:-$CC}"
             export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire &&
               /tmp/time-fire-build.sh bench_images_main.txt datadiode pingpongpan
@@ -216,17 +201,11 @@ jobs:
           # the timing left behind, whose model is up to date. Its -o report
           # ends in the tools' statistics lines. A failing query must not
           # fail the job, hence `|| true`.
-          if [ "${{ steps.mode.outputs.record }}" = 'true' ]; then
-            DEMOS=datadiode
-          else
-            DEMOS="datadiode pingpongpan"
-          fi
-          export DEMOS RECORD="${{ steps.mode.outputs.record }}"
+          export RECORD="${{ steps.mode.outputs.record }}"
           nix develop --command bash -c '
-            export GCC="$CC"
             export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire &&
-              .github/scripts/time-fire-build.sh bench_images.txt $DEMOS
+              .github/scripts/time-fire-build.sh bench_images.txt datadiode pingpongpan
             if [ "$RECORD" != true ]; then
               FIRE_FIC="$PWD/target/release/fic" \
                 target/release/fire verify demo/pingpongpan -o bench_verify.txt || true

@@ -65,11 +65,11 @@ jobs:
           git push origin ${{ github.event.pull_request.base.ref }}
           git push origin --tags
 
-      # A minor or major release on main rebuilds main's caches, which key on
-      # the Cargo.lock it just rewrote. A push made with this token starts no
-      # workflow; a dispatch does.
+      # Every bump on main rebuilds main's caches, which key on the Cargo.lock
+      # it just rewrote. A push made with this token starts no workflow; a
+      # dispatch does.
       - name: Rebuild main's caches
-        if: steps.bump-type.outputs.type != 'patch' && github.event.pull_request.base.ref == 'main'
+        if: github.event.pull_request.base.ref == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run nix-cache.yml --ref main

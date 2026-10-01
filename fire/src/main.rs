@@ -22,7 +22,7 @@ use project::Project;
 #[command(about = "Build, run, and verify Fiducia projects")]
 #[command(long_about = "\
 Subcommands:
-  build   Build a Microkit image
+  build   Build a Microkit image and its UPPAAL model
   run     Build a Microkit image and launch it on QEMU or hardware
   verify  Emit a UPPAAL model and run verifyta on it
 
@@ -44,10 +44,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Build a Microkit image without running it.
+    /// Build a Microkit image without running it, and the UPPAAL model.
     ///
     /// Reads `fire.toml` from `PROJECT_DIR` and compiles via `fic`
-    /// to `build/<name>.img`.
+    /// to `build/<name>.img` and `build/<name>.xml`, the model
+    /// `fire verify` then reuses.
     Build {
         /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
@@ -140,6 +141,10 @@ fn main() -> Result<()> {
         } => {
             let project = Project::load(project_dir)?;
             build_image(&project, output)?;
+            let model = project.model();
+            if verify::build_model(&project.sources, &model)? {
+                eprintln!("  \u{2713} model up to date: {}", model.display());
+            }
         }
 
         Command::Run {
@@ -169,9 +174,7 @@ fn main() -> Result<()> {
             let project = Project::load(project_dir)?;
             let config = &project.config;
 
-            let xml_out = project
-                .build_dir
-                .join(format!("{}.xml", config.project.name));
+            let xml_out = project.model();
 
             let query = if let Some(q) = query {
                 q

@@ -85,6 +85,17 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
     }
 }
 
+/// Writes the model unless it is newer than every source; true if it was.
+pub fn build_model(sources: &Sources, xml_out: &Path) -> Result<bool> {
+    let up_to_date = std::fs::metadata(xml_out)
+        .and_then(|m| m.modified())
+        .is_ok_and(|xml_mtime| xml_mtime >= sources.latest_mtime());
+    if !up_to_date {
+        invoke_fic_xta(&find_fic(), &sources.src, xml_out)?;
+    }
+    Ok(up_to_date)
+}
+
 /// `report_out`, if given, is written even when the run itself fails.
 pub fn run_verify(
     sources: &Sources,
@@ -109,14 +120,8 @@ fn run_checks(
     code_verifiers: &CodeVerifiers<'_>,
     report: &mut Report,
 ) -> Result<()> {
-    let up_to_date = std::fs::metadata(xml_out)
-        .and_then(|m| m.modified())
-        .is_ok_and(|xml_mtime| xml_mtime >= sources.latest_mtime());
-    if up_to_date {
+    if build_model(sources, xml_out)? {
         report.note(format!("  ✓ model up to date: {}", xml_out.display()));
-    } else {
-        let fic_bin = find_fic();
-        invoke_fic_xta(&fic_bin, &sources.src, xml_out)?;
     }
 
     let gen_dir = sources.src.join("build/gen");

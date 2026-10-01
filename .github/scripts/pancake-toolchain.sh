@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Provision the Pancake contract toolchain — ViperTools, the CakeML compiler
-# and pancake2viper — so `cargo bench --bench verify` can report its contracts
-# row instead of SKIPPED.
+# and pancake2viper — so the benchmark can build `demo/pingpongpan` and its
+# `fire verify` report a contracts row instead of SKIPPED.
 #
 # Idempotent: each piece is skipped when already present, so a restored cache
 # costs one smoke test. The environment is exported only after that smoke test

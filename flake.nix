@@ -125,6 +125,10 @@
             };
           };
           viper-tools = pkgs.callPackage ./nix/viper-tools.nix { };
+          pancake2viper = pkgs.callPackage ./nix/pancake2viper.nix {
+            inherit viper-tools;
+            cake = cake-2960;
+          };
         in
         {
           _module.args = {
@@ -162,6 +166,7 @@
           packages.cake-3440 = cake-3440;
           packages.cake-2960 = cake-2960;
           packages.viper-tools = viper-tools;
+          packages.pancake2viper = pancake2viper;
 
           packages.default = craneLib.buildPackage {
             src = lib.cleanSourceWith {

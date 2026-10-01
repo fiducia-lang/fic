@@ -53,7 +53,9 @@ jobs:
           # (fic and fire inherit it, so either package reports the same value).
           VERSION=$(cargo metadata --no-deps --format-version 1 \
             | jq -r '.packages[] | select(.name == "fic") | .version')
-          cargo generate-lockfile
+          # Only the workspace's own entries: third-party crates move in a
+          # reviewed PR, never in this commit.
+          cargo update --workspace
           git add -u
           git commit -m "bump version: v${VERSION}"
           git tag "v${VERSION}"

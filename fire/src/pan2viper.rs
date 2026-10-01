@@ -1,15 +1,11 @@
-//! Concatenate the project's `.pnk` files and pipe them to
-//! `pancake2viper verify -`, matching its own documented multi-file idiom
-//! (`cat foo.pnk bar.pnk | pancake2viper verify -`; its CLI takes exactly
-//! one input). It pipes that input through its own `cpp -P -C` with no `-I`
-//! flags either way, so a quoted `#include "<project>_types.pnk"` only
-//! resolves via cpp's current-directory fallback — hence `current_dir(gen_dir)`
-//! below, where `fic` wrote that header.
+//! Concatenate the project's `.pnk` files and pipe them to `pancake2viper`,
+//! whose CLI takes exactly one input. It runs its own `cpp -P -C` with no
+//! `-I`, so `#include "<project>_types.pnk"` resolves only from the current
+//! directory: `current_dir(gen_dir)`, where `fic` wrote that header.
 //!
-//! That header is also prepended. pancake2viper reads `/@ method … @/`
-//! declarations with a regex over its raw input, before `cpp` runs, so a
-//! declaration reached only through `#include` is never seen; the header's
-//! include guard keeps the second copy inert.
+//! The header is also prepended: pancake2viper reads `/@ method … @/`
+//! declarations from its raw input, before `cpp`, so one reached only through
+//! `#include` is never seen. The include guard keeps the second copy inert.
 
 use std::collections::HashMap;
 use std::fs;

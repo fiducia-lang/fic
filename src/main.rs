@@ -202,12 +202,9 @@ fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
     Ok((Fiducia { system, programs }, foreign))
 }
 
-/// Load every file the programs import — once per distinct file — into a
+/// Load every file the programs import, once per distinct file, into a
 /// [`ForeignModules`] store, recording on each `Import` the normalised path
-/// it resolved to. Runs after every program is parsed and before any pass:
-/// the passes stay pure functions of their inputs, and the import
-/// declarations of *all* programs are known before any file is loaded, so
-/// a header two programs share is read once.
+/// it resolved to. Runs after parsing and before any pass.
 ///
 /// A missing or unreadable file, or one libclang cannot load, is reported
 /// at the `import` that names it, in the style of a parse error.
@@ -246,13 +243,11 @@ fn load_imports(dir: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules
     Ok(modules)
 }
 
-/// Where an import's file really is, and its identity: canonicalise
-/// (resolving `.`, `..`, symlinks and, on a case-insensitive filesystem, the
-/// on-disk casing) — that absolute path is what the reader hands libclang,
-/// so the file's own `#include "sibling.h"`s resolve — then strip the (also
-/// canonicalised) project directory back off for the identity, which is
-/// project-relative and carries no machine-specific prefix. A file outside
-/// the project keeps its canonical absolute path as its identity.
+/// Where an import's file is, and its identity. The canonical path (`.`,
+/// `..`, symlinks and on-disk casing resolved) goes to libclang, so the
+/// file's own `#include "sibling.h"`s resolve; the identity is that path
+/// relative to the canonical project directory, or the absolute path for a
+/// file outside the project.
 fn resolve_import(dir: &Path, written: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
     let file = fs::canonicalize(dir.join(written))?;
     let root = fs::canonicalize(dir)?;
@@ -421,7 +416,7 @@ fn main() -> Result<()> {
     }
 
     // An explicit --platform must name a platform fic supports; absent, we
-    // compile whatever the `@bind` annotations bind (#200).
+    // compile whatever the `@bind` annotations bind.
     if let Some(platform) = &cli.platform {
         require_supported(platform)?;
     }
@@ -559,7 +554,7 @@ fn main() -> Result<()> {
             let mut filib = None;
             for pd in system.protection_domains.as_slice() {
                 let driver_sources = paired_driver_sources(&front.table, &pd.name, input);
-                // A PD importing Pancake links one CakeML-compiled object, then
+                // A PD importing Pancake links its import set's object, then
                 // filib after it so the linker resolves its FFI calls.
                 let pancake = pancake_sources(&front.table, &pd.name, input);
                 let pancake_objects = if pancake.is_empty() {

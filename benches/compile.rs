@@ -107,10 +107,9 @@ fn parse_project() -> (fic::ast::System, Vec<PdProgram>) {
     (system, programs)
 }
 
-/// The C files the demo imports, read once: (on-disk location, identity,
-/// language, source). Identity = the path as written, which is already
-/// normal for the demo — the same value `parse_project` records on each
-/// `Import`, so the store and the imports line up as the driver's would.
+/// The C files the demo imports, read once: (on-disk location, the path as
+/// written — what `parse_project` records on each `Import` — language,
+/// source).
 fn read_headers() -> Vec<(PathBuf, PathBuf, ForeignLang, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
     let (_, programs) = parse_project();
@@ -130,11 +129,8 @@ fn read_headers() -> Vec<(PathBuf, PathBuf, ForeignLang, String)> {
     headers
 }
 
-/// The loaded-modules store the pipeline checkpoints consume — built once,
-/// *outside* their timed loops, so `symtab`/`resolve`/... exercise the real
-/// foreign paths (declarations, alias namespace, call-site resolution)
-/// without libclang's time inside them. The reader is timed on its own in
-/// `imports`.
+/// The loaded-modules store, built outside the timed loops: the checkpoints
+/// after `imports` exercise the foreign paths without libclang's time.
 fn load_foreign() -> ForeignModules {
     let mut store = ForeignModules::new();
     for (file, path, lang, src) in read_headers() {
@@ -143,13 +139,9 @@ fn load_foreign() -> ForeignModules {
     store
 }
 
-/// Pipeline checkpoint: read the imported C files with libclang, as
-/// `main::load_imports` does after parsing — the reader alone, sources
-/// already in memory. This is where the FFI's cost lives (a real
-/// preprocessor pass per header); `parse` stays the fic parser alone.
-/// Peak heap here is the Rust side only — libclang allocates through its
-/// own allocator, which the tracking allocator does not see.
-/// METRICS.md folds this row into its `parse` column (benchmark.yml).
+/// Pipeline checkpoint: the libclang C-import reader alone, sources in
+/// memory, as `main::load_imports` runs it after parsing. Peak heap is the
+/// Rust side only: libclang allocates through its own allocator.
 fn bench_checkpoint_imports(c: &mut Criterion) {
     let headers = read_headers();
     let (_, peak) = measure_memory(|| {

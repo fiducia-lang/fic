@@ -1,8 +1,8 @@
 //! `fire build` end to end, on the demos that are expected to produce an image.
 //!
 //! `fic`'s own image path is covered by `tests/integration.rs::test_emit_img`.
-//! This covers the layer above it — manifest parsing, source discovery, the
-//! up-to-date check and the `fic` invocation — which nothing exercised before.
+//! This covers the layer above it: manifest parsing, source discovery, the
+//! up-to-date check and the `fic` invocation.
 //!
 //! `fire` is a bin-only crate (its modules are private to the binary and it
 //! does not depend on `fic`), so these tests drive the built executable rather
@@ -31,8 +31,8 @@ fn builds_pingpong() {
     build_demo("pingpong");
 }
 
-/// The Pancake demo: each PD's ELF links a CakeML-compiled object (#390), so
-/// this also needs `CAKE_ML`.
+/// The Pancake demo: each PD's ELF links a CakeML-compiled object, so this
+/// also needs `CAKE_ML`.
 #[test]
 fn builds_pingpongpan() {
     if std::env::var("CAKE_ML").is_err() {

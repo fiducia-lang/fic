@@ -118,14 +118,22 @@ impl CodeVerifier<'_> {
         report.note(format!("  ✓ Running pancake2viper: {}", tool.display()));
         report.note("");
 
-        let mut child = Command::new(&tool)
-            .arg("verify")
+        // `transpile-verify` also writes the Viper program, which is how the
+        // run is checked for having verified anything at all.
+        let viper = gen_dir.join("pancake.vpr");
+        let mut cmd = Command::new(&tool);
+        cmd.arg("transpile-verify")
             .arg("-")
+            .arg(&viper)
             .args(self.args)
             .current_dir(gen_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Ok(cake) = std::env::var("PANCAKE2VIPER_CAKE") {
+            cmd.env("CAKE_ML", cake);
+        }
+        let mut child = cmd
             .spawn()
             .with_context(|| format!("failed to run {}", tool.display()))?;
 
@@ -140,9 +148,21 @@ impl CodeVerifier<'_> {
             .wait_with_output()
             .with_context(|| format!("failed to run {}", tool.display()))?;
 
-        let ok = output.status.success();
+        let program = fs::read_to_string(&viper).unwrap_or_default();
+        let missing: Vec<String> = exports(source)
+            .into_iter()
+            .filter(|f| !program.contains(&format!("method f_{f}(")))
+            .collect();
+        let ok = output.status.success() && missing.is_empty();
         let tail = if ok {
             Vec::new()
+        } else if output.status.success() {
+            vec![format!(
+                "pancake2viper never transpiled {} — it drops what it cannot parse, and this cake's \
+                 output is likely one of them; set PANCAKE2VIPER_CAKE to the transpiler's \
+                 cake-toolchain revision",
+                missing.join(", ")
+            )]
         } else {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -172,9 +192,38 @@ impl CodeVerifier<'_> {
     }
 }
 
+/// The functions `source` exports, by name, outside comments.
+fn exports(source: &str) -> Vec<String> {
+    let mut code = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("/*") {
+        code.push_str(&rest[..start]);
+        rest = rest[start..]
+            .find("*/")
+            .map_or("", |end| &rest[start + end + 2..]);
+    }
+    code.push_str(rest);
+
+    code.match_indices("export fun")
+        .filter_map(|(i, _)| {
+            let header = code[i + "export fun".len()..].split('(').next()?;
+            header.split_whitespace().last().map(str::to_owned)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exports_are_read_outside_comments() {
+        let src = "/* an `export fun 1 ghost()` in prose */\n\
+                   export fun 1 tally(1 r) { return r + 1; }\n\
+                   fun 1 helper() { return 0; }\n\
+                   export fun {1,1} pair(1 a) { return <a, a>; }\n";
+        assert_eq!(exports(src), vec!["tally", "pair"]);
+    }
 
     #[test]
     fn concatenation_leaves_includes_and_defines_unexpanded() {

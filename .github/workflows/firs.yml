@@ -38,3 +38,18 @@ jobs:
 
       - name: nix flake check
         run: nix flake check -L
+
+      # GC roots for the cache save, which collects garbage down to its size
+      # cap and keeps only what is rooted: the dev shell's profile (the
+      # toolchains: Rust, the cross compiler, the SDK, the Pancake ones) and
+      # crane's dependency layer with its vendored crates. Rooted even when
+      # an earlier step failed: a store saved without them is the one every
+      # later run under the same key restores.
+      - name: Root what the next run reuses
+        if: always()
+        run: |
+          mkdir -p .gcroots
+          nix develop --profile .gcroots/dev --command true
+          nix build -o .gcroots/deps \
+            .#checks.x86_64-linux.tests.cargoArtifacts \
+            .#checks.x86_64-linux.tests.cargoVendorDir

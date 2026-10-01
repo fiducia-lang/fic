@@ -65,7 +65,10 @@ fn build_demo(demo: &str) {
         .expect("fire/ has a parent")
         .join(format!("demo/{demo}"));
 
-    let img = std::env::temp_dir().join(format!("fire_test_build_{demo}.img"));
+    // Per process: the temp dir is shared by every checkout and run on the
+    // machine, and a stranger's newer image there reads as "up to date".
+    let img =
+        std::env::temp_dir().join(format!("fire_test_build_{demo}-{}.img", std::process::id()));
     let output = Command::new(env!("CARGO_BIN_EXE_fire"))
         .arg("build")
         .arg(&dir)

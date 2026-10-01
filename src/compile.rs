@@ -129,13 +129,24 @@ fn cpu_for(board: &str) -> &'static str {
     }
 }
 
-/// Compile a PD's Pancake imports into one object for its ELF.
+/// The name a Pancake compilation unit's files take in `build/`: its
+/// sources' stems in import order, joined by `+` (`pingpong`, `uart+timer`).
+pub fn pancake_unit_name(sources: &[PathBuf]) -> String {
+    sources
+        .iter()
+        .map(|s| s.file_stem().unwrap_or_default().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// Compile one import set — a PD's Pancake imports — into one object, which
+/// every PD importing the same set links.
 ///
 /// Concatenated first: `cml_main` and the `cml_*` pointers are global, so two
 /// Pancake objects in one ELF would clash. `--main_return=true` is what makes
-/// each `export fun` callable from C.
+/// each `export fun` callable from C. `unit` names the files in `out_dir`.
 pub fn compile_pancake(
-    pd_name: &str,
+    unit: &str,
     sources: &[PathBuf],
     board: &str,
     include_dirs: &[&Path],
@@ -147,7 +158,7 @@ pub fn compile_pancake(
     };
     let Ok(cake) = std::env::var("CAKE_ML") else {
         bail!(
-            "{pd_name} imports Pancake, which needs the CakeML compiler: set CAKE_ML to a \
+            "{unit}.pnk is Pancake, which needs the CakeML compiler: set CAKE_ML to a \
              `cake` binary, rev 3440 or later (see CONTRIBUTING.md)"
         );
     };
@@ -161,10 +172,10 @@ pub fn compile_pancake(
             text.push('\n');
         }
     }
-    let joined = out_dir.join(format!("{pd_name}.pnk"));
+    let joined = out_dir.join(format!("{unit}.pnk"));
     fs::write(&joined, text)?;
 
-    let preprocessed = out_dir.join(format!("{pd_name}.pnk.i"));
+    let preprocessed = out_dir.join(format!("{unit}.pnk.i"));
     let mut cpp = Command::new(&gcc);
     cpp.args(["-E", "-P", "-x", "c", "-nostdinc"]);
     for dir in include_dirs {
@@ -177,10 +188,10 @@ pub fn compile_pancake(
         .status()?
         .success()
     {
-        bail!("{pd_name}: failed to preprocess its Pancake sources");
+        bail!("{unit}.pnk: failed to preprocess");
     }
 
-    let asm = out_dir.join(format!("{pd_name}.pnk.S"));
+    let asm = out_dir.join(format!("{unit}.pnk.S"));
     let compiled = Command::new(&cake)
         .args(["--pancake", "--target=arm8", "--main_return=true"])
         .stdin(File::open(&preprocessed)?)
@@ -194,12 +205,12 @@ pub fn compile_pancake(
         let stderr = String::from_utf8_lossy(&compiled.stderr);
         let detail: Vec<&str> = stderr.lines().chain(stdout.lines()).take(12).collect();
         bail!(
-            "{pd_name}: cake failed to compile its Pancake sources:\n{}",
+            "{unit}.pnk: cake failed to compile it:\n{}",
             detail.join("\n")
         );
     }
 
-    let object = out_dir.join(format!("{pd_name}.pnk.o"));
+    let object = out_dir.join(format!("{unit}.pnk.o"));
     let mut asm_cc = Command::new(&gcc);
     let cpu = cpu_for(board);
     if !cpu.is_empty() {
@@ -213,7 +224,7 @@ pub fn compile_pancake(
         .status()?
         .success()
     {
-        bail!("{pd_name}: failed to assemble {}", asm.display());
+        bail!("{unit}.pnk: failed to assemble {}", asm.display());
     }
     Ok(object)
 }
@@ -426,8 +437,19 @@ pub fn generate_image(
 
 #[cfg(test)]
 mod tests {
-    use super::FILIB_SOURCES;
+    use super::{pancake_unit_name, FILIB_SOURCES};
     use crate::foreign::pnk::MICROKIT_FFI;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_pancake_unit_is_named_after_its_sources_in_import_order() {
+        let unit = |paths: &[&str]| {
+            pancake_unit_name(&paths.iter().map(PathBuf::from).collect::<Vec<_>>())
+        };
+        assert_eq!(unit(&["demo/pingpong.pnk"]), "pingpong");
+        assert_eq!(unit(&["drv/uart.pnk", "timer.pnk"]), "uart+timer");
+        assert_eq!(unit(&["timer.pnk", "drv/uart.pnk"]), "timer+uart");
+    }
 
     /// The verifier is told about `MICROKIT_FFI`; `filib` defines them. A name
     /// in one and not the other is a declaration with no definition, or the

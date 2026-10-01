@@ -1,0 +1,10 @@
+[package]
+name = "filib"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Runtime for Fiducia-generated systems: the code fic links into each protection domain"
+publish = false
+
+[lints]
+workspace = true

@@ -1,5 +1,5 @@
 [workspace]
-members = ["fire", "fic-lsp"]
+members = ["fire", "fic-lsp", "filib"]
 resolver = "2"
 
 [workspace.package]

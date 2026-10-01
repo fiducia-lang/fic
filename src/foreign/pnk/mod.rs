@@ -179,6 +179,11 @@ pub const MICROKIT_FFI: [&str; 3] = [
     "microkit_dbg_put32",
 ];
 
+/// `filib`'s Pancake wrappers over [`MICROKIT_FFI`], one function per FFI under
+/// its C name, so a program writes `microkit_dbg_putc(ch);` and never `CakeML`'s
+/// four-argument FFI shape. Part of [`types_pnk`]'s header.
+pub const MICROKIT_PNK: &str = include_str!("../../../filib/pnk/microkit.pnk");
+
 /// File name of the Pancake data-layer header: `<project>_types.pnk`.
 pub fn types_pnk_name(stem: &str) -> String {
     format!("{stem}_types.pnk")
@@ -186,8 +191,9 @@ pub fn types_pnk_name(stem: &str) -> String {
 
 /// The header a `.pnk` includes as `"<project>_types.pnk"`: one `#define` per
 /// folded constant, under the name the `.fis` declares and a contract prints;
-/// then a verifier declaration for each of [`MICROKIT_FFI`], so a program
-/// calling one declares nothing itself. Structs are not translated.
+/// then a verifier declaration for each of [`MICROKIT_FFI`] and the wrappers
+/// over them ([`MICROKIT_PNK`]), so a program calling one declares nothing
+/// itself. Structs are not translated.
 pub fn types_pnk(system: &System, env: &ConstEnv, stem: &str) -> String {
     let guard = format!("FIC_{}_TYPES_PNK", stem.to_ascii_uppercase());
     let mut out = String::new();
@@ -211,6 +217,8 @@ pub fn types_pnk(system: &System, env: &ConstEnv, stem: &str) -> String {
             "/@ method ffi{name}(c: Int, cl: Int, a: Int, al: Int) @/"
         );
     }
+    out.push('\n');
+    out.push_str(MICROKIT_PNK);
     let _ = writeln!(out, "\n#endif /* {guard} */");
     out
 }
@@ -347,6 +355,23 @@ fun 1 hidden(1 r) { return r; }
         // Inside the guard, so a second include declares nothing twice.
         let endif = header.find("#endif").unwrap();
         assert!(header.find("ffimicrokit_dbg_put32").unwrap() < endif);
+        assert!(header.find("fun 1 microkit_dbg_put32(").unwrap() < endif);
+    }
+
+    /// One wrapper per declared FFI, under its name, calling it.
+    #[test]
+    fn filib_wraps_every_microkit_ffi() {
+        for name in MICROKIT_FFI {
+            assert!(
+                MICROKIT_PNK.contains(&format!("fun 1 {name}(")),
+                "filib wraps no `{name}`"
+            );
+            assert!(
+                MICROKIT_PNK.contains(&format!("@{name}(0, 0, 0, ")),
+                "filib's `{name}` does not call its FFI"
+            );
+        }
+        assert_eq!(MICROKIT_PNK.matches("fun 1 ").count(), MICROKIT_FFI.len());
     }
 
     #[test]

@@ -75,8 +75,9 @@ jobs:
           # layer and the dev shell with its Pancake toolchain (nix/).
           gc-max-store-size-linux: 5G
 
-      # One target/ for both sides: after main's build, the PR rebuilds only
-      # fic and fire.
+      # Third-party crates only, in effect: each side cleans the workspace's
+      # own crates before building, so fic, fire and filib always compile
+      # from the commit under test.
       - name: Cache cargo
         uses: actions/cache@v6
         with:
@@ -114,6 +115,7 @@ jobs:
           rm -rf target/criterion
           git checkout main
           cp /tmp/bench_pr.rs benches/compile.rs
+          nix develop --command cargo clean --release -p fic -p fire -p filib -p fic-lsp
           # main's SLOC, by the "Compute SLOC" step's method.
           tmp_dir="$(mktemp -d)"
           i=0
@@ -173,6 +175,7 @@ jobs:
       # that ran, so its exit code is reported, not fatal.
       - name: Run benchmark suite
         run: |
+          nix develop --command cargo clean --release -p fic -p fire -p filib -p fic-lsp
           set +e
           # `--baseline-lenient`: a checkpoint new in the PR has no main
           # baseline, which the strict `--baseline` aborts on. Record mode

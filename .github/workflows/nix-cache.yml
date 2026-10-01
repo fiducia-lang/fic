@@ -9,7 +9,9 @@ name: Nix cache
 # dependency layer (shared by every check) and the dev shell, with the Pancake
 # toolchain (nix/). Everything else in the store is substituted from
 # cache.nixos.org on a miss anyway. It also warms Benchmark's cargo cache, by
-# the same key: the release `fic`/`fire` and the compile bench.
+# the same key, with the third-party crates the release `fic`/`fire` and the
+# compile bench need; the workspace's own crates are cleaned before saving,
+# so every run compiles them afresh.
 #
 # Runs only when an input of those changes, and replaces main's previous
 # entry (purge) rather than adding one beside it.
@@ -70,4 +72,5 @@ jobs:
             export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire
             cargo bench --bench compile --no-run
+            cargo clean --release -p fic -p fire -p filib -p fic-lsp
           '

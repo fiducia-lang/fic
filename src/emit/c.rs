@@ -1,8 +1,8 @@
 //! The interim C backend: each protection domain's `fir::Orchestration`
 //! printed as one freestanding C translation unit driving Microkit's event
-//! loop — a threaded state machine over the Ccfg's locations. Interim and
-//! never trusted: the mainline compilation target is the LLVM backend; this
-//! one is the human-readable reference and the differential-testing oracle.
+//! loop — a threaded state machine over the Ccfg's locations. Never trusted:
+//! the mainline target is the LLVM backend, and this one is the readable
+//! reference and the differential-testing oracle.
 //!
 //! ## Translation scheme
 //!
@@ -19,13 +19,12 @@
 //! | `hang` (`Div`) | `fic_hang()` — diagnostic print, then spin (Ω) |
 //! | no edge enabled | `fic_hang()` (Wf3 exhaustiveness rules it out) |
 //!
-//! Run to completion: at a location the non-blocking edges are tried in edge
-//! order (an unguarded one ends the chain); only then does the machine park.
-//! A guard is evaluated when its edge is tried, so a guard on a silent edge
-//! into a resume point runs at park time — Lean pends it onto the receive;
-//! the same for store-only guards. The `default` guard is printed as
-//! flattened, `!((g₁ && true) || …)`, so a guard that calls driver code may
-//! be evaluated more than once per step.
+//! Run to completion: non-blocking edges are tried in edge order (an
+//! unguarded one ends the chain), and only then does the machine park. A
+//! guard is evaluated when its edge is tried, so one on a silent edge into a
+//! resume point runs at park time. `default` is printed flattened,
+//! `!((g₁ && true) || …)`, so a guard calling driver code may run more than
+//! once per step.
 //!
 //! Types come from the typing context: globals from Γ, receive binders from
 //! Σ(c), event carriers from the event signature; process-body declarations,
@@ -36,24 +35,20 @@
 //! - The `init` graph must not receive (Lean's `initRecvFree`). The
 //!   `notified` graph is receive-headed (`pass::welltyped::check_recv_headed`),
 //!   which keeps `fic_run` from spinning at the head.
-//! - Unbuffered `Chan` carries no payload at runtime (Microkit notify is
-//!   a bare signal); receive binders are bound to `0`. This matches the
-//!   XTA backend, which also drops payloads on rendezvous channels, so
-//!   differential testing over the channel alphabet `Σ_c` stays aligned.
-//!   Payload transport arrives with buffered channels (Algorithm 1 rings).
-//! - Imported C files are textually `#include`d into the generated unit
-//!   (single translation unit): driver functions need no hand-written
-//!   prototypes and argument types are checked by the C compiler against
-//!   the real definitions. The prefixes `fic_` and `fic_evt_` are reserved
-//!   for generated code.
+//! - Unbuffered `Chan` carries no payload at runtime (Microkit notify is a
+//!   bare signal); receive binders are bound to `0`, matching the XTA
+//!   backend so differential testing over `Σ_c` stays aligned. Payload
+//!   transport arrives with buffered channels.
+//! - Imported C files are textually `#include`d into the generated unit, so
+//!   driver signatures are checked against the real definitions. `fic_` and
+//!   `fic_evt_` are reserved for generated code.
 //! - Emitted C stays in the `CompCert` subset (assignments, `switch`, loops,
 //!   calls, fixed-size types) to keep the verified-backend door open.
 //!
 //! ## Trace hook
 //!
-//! Compiling with `-DFIC_TRACE` enables a ring log of
-//! `(kind, channel, value)` observable events — the shared alphabet for
-//! execution-vs-UPPAAL differential testing.
+//! `-DFIC_TRACE` enables a ring log of `(kind, channel, value)` events — the
+//! shared alphabet for execution-vs-UPPAAL differential testing.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;

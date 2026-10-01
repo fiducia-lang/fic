@@ -218,39 +218,17 @@ pub fn compile_pancake(
     Ok(object)
 }
 
-/// Compile a C source file and link it into a bare-metal ELF for the given Microkit board.
+/// Compile a C source file and link it into a bare-metal ELF for the given
+/// Microkit board, with `$GCC` and `$LD` against the SDK's headers and linker
+/// script (`$MICROKIT_SDK`).
 ///
-/// Invokes the `AArch64` cross-compiler (`$GCC`) and linker (`$LD`) against the
-/// Microkit SDK headers and linker script for the specified board/profile pair.
+/// `extra_sources` are the separate-driver `.c` files paired with a PD's `.h`
+/// imports (`eth.c` with `eth.h`), compiled to `<out_dir>/<stem>.o` and linked
+/// beside `file`'s object.
 ///
-/// # Pipeline
-///
-/// 1. Compile `file` and each of `extra_sources` → `<out_dir>/<stem>.o`
-///    using `-mcpu`, `-nostdlib`, `-ffreestanding`, the SDK include path
-///    for the board, and one `-I` per entry in `include_dirs` (the project
-///    directory, so generated units can `#include` imported driver headers
-///    and sources). `extra_sources` are the separate-driver `.c` files
-///    paired with a PD's `.h` imports (e.g. `eth.c` paired with `eth.h`).
-///    A source already present in `compiled` (from an earlier call in the
-///    same build — driver TUs are commonly imported by several PDs) is
-///    skipped; its object from that earlier compile is reused as-is.
-///    Safe because per-PD compilation is otherwise uniform (same flags, no
-///    per-PD defines) — reconsider if that ever changes.
-/// 2. Link `file`'s object plus every `extra_sources` object against
-///    `libmicrokit` using `microkit.ld` → `<out_dir>/<stem>.elf`.
-///
-/// # Environment variables
-///
-/// | Variable | Description |
-/// |----------|-------------|
-/// | `GCC` | Full path to the `AArch64` cross-compiler binary |
-/// | `LD` | Full path to the `AArch64` cross-linker binary |
-/// | `MICROKIT_SDK` | Path to the extracted Microkit SDK |
-///
-/// # Errors
-///
-/// Returns an error if any environment variable is missing, the SDK board path
-/// does not exist, the compiler exits non-zero, or the linker exits non-zero.
+/// A source already in `compiled` is skipped and its earlier object reused —
+/// driver TUs are commonly imported by several PDs. That holds only while
+/// per-PD compilation stays uniform (same flags, no per-PD defines).
 #[allow(clippy::too_many_lines, clippy::implicit_hasher)]
 #[allow(clippy::too_many_arguments)]
 pub fn compile_c_file(
@@ -367,22 +345,12 @@ pub fn compile_c_file(
     Ok(())
 }
 
-/// Generate a bootable Microkit image from a system description and pre-built ELFs.
+/// Generate a bootable Microkit image from a system description and pre-built
+/// ELFs.
 ///
-/// Delegates to [`microkit_tool::build`], which packs the loader, seL4 kernel,
-/// and all protection domain ELFs (located via `search_paths`) into a single
-/// bootable image file at `output`. A build report is written to `report`.
-///
-/// # Environment variables
-///
-/// | Variable | Description |
-/// |----------|-------------|
-/// | `MICROKIT_SDK` | Path to the extracted Microkit SDK |
-///
-/// # Errors
-///
-/// Returns an error if `MICROKIT_SDK` is not set or if the underlying
-/// `microkit_tool::build` call fails (e.g. missing ELF, loader overflow).
+/// Delegates to [`microkit_tool::build`] (needs `$MICROKIT_SDK`), which packs
+/// the loader, the seL4 kernel and every PD ELF — located via `search_paths` —
+/// into `output`, with a build report at `report`.
 pub fn generate_image(
     kernel_config: &Config,
     system: &mut SystemDescription,

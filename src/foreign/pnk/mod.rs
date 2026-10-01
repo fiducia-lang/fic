@@ -169,18 +169,25 @@ pub fn has_pancake_imports(fiducia: &Fiducia) -> bool {
         .any(|p| !pancake_imports(&p.program).is_empty())
 }
 
+/// The Microkit calls `filib` provides to Pancake. `@name(0, 0, 0, x)` calls the
+/// C symbol `ffi<name>`, which is also the verifier method pancake2viper
+/// expects. Channel operations are absent on purpose: an event performed from
+/// Pancake is invisible to the model.
+pub const MICROKIT_FFI: [&str; 3] = [
+    "microkit_dbg_putc",
+    "microkit_dbg_put8",
+    "microkit_dbg_put32",
+];
+
 /// File name of the Pancake data-layer header: `<project>_types.pnk`.
 pub fn types_pnk_name(stem: &str) -> String {
     format!("{stem}_types.pnk")
 }
 
-/// The data layer for Pancake: one `#define` per folded constant, so a
-/// `.pnk` can `#include "<project>_types.pnk"` and use the same names the
-/// `.fis` declares — the same names the contract that mentions the constant
-/// prints (`pancake::contract`), so the two never disagree about spelling.
-/// Structs are not translated (Pancake has no named struct layout fic could
-/// mirror yet); `pancake2viper`'s preprocessing pass is what actually reads
-/// this file — `fic` only writes it.
+/// The header a `.pnk` includes as `"<project>_types.pnk"`: one `#define` per
+/// folded constant, under the name the `.fis` declares and a contract prints;
+/// then a verifier declaration for each of [`MICROKIT_FFI`], so a program
+/// calling one declares nothing itself. Structs are not translated.
 pub fn types_pnk(system: &System, env: &ConstEnv, stem: &str) -> String {
     let guard = format!("FIC_{}_TYPES_PNK", stem.to_ascii_uppercase());
     let mut out = String::new();
@@ -196,6 +203,13 @@ pub fn types_pnk(system: &System, env: &ConstEnv, stem: &str) -> String {
             }
             None => {}
         }
+    }
+    out.push_str("\n/* The Microkit FFIs fic provides. */\n");
+    for name in MICROKIT_FFI {
+        let _ = writeln!(
+            out,
+            "/@ method ffi{name}(c: Int, cl: Int, a: Int, al: Int) @/"
+        );
     }
     let _ = writeln!(out, "\n#endif /* {guard} */");
     out
@@ -305,6 +319,34 @@ fun 1 hidden(1 r) { return r; }
 
     fn load(fi: &str) -> Result<ContractTable> {
         table_for(fi, SOURCE)
+    }
+
+    #[test]
+    fn types_header_declares_the_microkit_ffis() {
+        let system =
+            parse_system("const ROUNDS: int = 5;\nProtectionDomain p(1);").expect("system parses");
+        let mut fiducia = Fiducia {
+            system,
+            programs: Vec::new(),
+        };
+        fiducia.system.filename = "pp.fis".into();
+        let foreign = ForeignModules::new();
+        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
+        let env = crate::pass::const_eval::eval(&table).expect("constants fold");
+
+        let header = types_pnk(&fiducia.system, &env, "pp");
+        assert!(header.contains("#define ROUNDS 5"), "{header}");
+        for name in ["putc", "put8", "put32"] {
+            assert!(
+                header.contains(&format!(
+                    "/@ method ffimicrokit_dbg_{name}(c: Int, cl: Int, a: Int, al: Int) @/"
+                )),
+                "{header}"
+            );
+        }
+        // Inside the guard, so a second include declares nothing twice.
+        let endif = header.find("#endif").unwrap();
+        assert!(header.find("ffimicrokit_dbg_put32").unwrap() < endif);
     }
 
     #[test]

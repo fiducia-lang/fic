@@ -51,10 +51,18 @@ pub(crate) const DIM: &str = "\x1b[2m";
 
 #[derive(Default)]
 pub(crate) struct Report {
+    demo: String,
     lines: Vec<String>,
 }
 
 impl Report {
+    /// A `verify <part>  demo: <name>  key: value …` line, to the report file
+    /// only — the format `benchmark.yml` reads its verification table from.
+    pub(crate) fn stat(&mut self, part: &str, fields: &str) {
+        self.lines
+            .push(format!("verify {part:<10} demo: {}  {fields}", self.demo));
+    }
+
     pub(crate) fn note(&mut self, msg: impl std::fmt::Display) {
         eprintln!("{msg}");
         self.lines.push(msg.to_string());
@@ -98,13 +106,17 @@ pub fn build_model(sources: &Sources, xml_out: &Path) -> Result<bool> {
 
 /// `report_out`, if given, is written even when the run itself fails.
 pub fn run_verify(
+    demo: &str,
     sources: &Sources,
     xml_out: &Path,
     model_checker: ModelChecker<'_>,
     code_verifiers: &CodeVerifiers<'_>,
     report_out: Option<&Path>,
 ) -> Result<()> {
-    let mut report = Report::default();
+    let mut report = Report {
+        demo: demo.to_string(),
+        ..Report::default()
+    };
     let result = run_checks(sources, xml_out, model_checker, code_verifiers, &mut report);
 
     if let Some(path) = report_out {

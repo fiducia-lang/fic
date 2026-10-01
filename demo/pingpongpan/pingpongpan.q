@@ -2,7 +2,7 @@
    `fire verify demo/pingpongpan/` (this file is the conventional
    <src>/<name>.q that fire verify picks up).
 
-   These are the same four properties as `demo/pingpong`, but they now rest
+   Formulas 1–4 are the same four properties as `demo/pingpong`, but they rest
    on a different foundation. There, `rounds` was incremented by a Fiducia
    assignment and the guard was a Fiducia expression, so the model was
    self-contained. Here both come from Pancake: the model's
@@ -41,3 +41,11 @@ A[] ping.rounds <= ROUNDS
    it received the ball and is about to return it. Location names follow
    the Ccfg numbering (head 0, exit 1, fresh from 2). */
 E<> pong.L3
+
+/* Inevitability — on every path the rally completes, not merely on some
+   (formula 2). EXPECTED TO FAIL for now, and kept failing on purpose: the
+   UPPAAL translation of channel communication does not force a pending
+   message to be delivered, so verifyta finds a path that parks with the ball
+   in flight (ChannelAutogen.ball_c_rx == 1) and rounds stuck below ROUNDS.
+   It should pass once the channel translation is fixed (#355). */
+A<> ping.rounds == ROUNDS

@@ -145,7 +145,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    # Nix
    nix flake check -L
    # Local machine
-   cargo test && cargo clippy -- -D warnings && cargo fmt --check
+   cargo test && cargo clippy -p fic -p fire --all-targets -- -D warnings && cargo fmt --check
    ```
 
    Some integration tests are gated on optional environment variables:

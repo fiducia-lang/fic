@@ -5,6 +5,11 @@
 //! flags either way, so a quoted `#include "<project>_types.pnk"` only
 //! resolves via cpp's current-directory fallback — hence `current_dir(gen_dir)`
 //! below, where `fic` wrote that header.
+//!
+//! That header is also prepended. pancake2viper reads `/@ method … @/`
+//! declarations with a regex over its raw input, before `cpp` runs, so a
+//! declaration reached only through `#include` is never seen; the header's
+//! include guard keeps the second copy inert.
 
 use std::collections::HashMap;
 use std::fs;
@@ -18,7 +23,7 @@ use crate::config::CodeVerifierSection;
 use crate::project::Sources;
 use crate::verify::{print_row, CheckResult, Report, Verifier};
 
-pub fn pancake_source(sources: &Sources) -> Result<Option<String>> {
+pub fn pancake_source(sources: &Sources, gen_dir: &Path) -> Result<Option<String>> {
     let Some(pnk_files) = sources.foreign.get("pnk") else {
         return Ok(None);
     };
@@ -27,6 +32,19 @@ pub fn pancake_source(sources: &Sources) -> Result<Option<String>> {
     }
 
     let mut text = String::new();
+    let header = sources
+        .fis
+        .as_deref()
+        .and_then(Path::file_stem)
+        .map(|stem| gen_dir.join(format!("{}_types.pnk", stem.to_string_lossy())));
+    if let Some(header) = header.filter(|h| h.exists()) {
+        let decls = fs::read_to_string(&header)
+            .with_context(|| format!("failed to read {}", header.display()))?;
+        text.push_str(&decls);
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+    }
     for file in pnk_files {
         let source = fs::read_to_string(file)
             .with_context(|| format!("failed to read Pancake source {}", file.display()))?;
@@ -238,7 +256,7 @@ mod tests {
         std::fs::write(dir.join("b.pnk"), "export fun 1 g() { return 0; }\n").unwrap();
 
         let sources = Sources::discover(&dir).unwrap();
-        let text = pancake_source(&sources)
+        let text = pancake_source(&sources, &dir.join("build/gen"))
             .unwrap()
             .expect("pnk files present");
         assert!(text.contains("#include \"types.pnk\""), "{text}");
@@ -254,9 +272,10 @@ mod tests {
     /// design, and it needs `ViperTools`, a JVM and the `CakeML` compiler
     /// that a machine testing fic need not carry.
     ///
-    /// This is the only test that reaches the `Command::new` above. Without
-    /// it the whole Pancake proving path — and the demo's own parseability —
-    /// is exercised by nothing.
+    /// The header comes from the real `fic`, so the test covers the FFI
+    /// declarations fic generates. It also checks the transpiled program
+    /// holds the demo's functions: pancake2viper drops any it cannot parse
+    /// without a word, and an empty program verifies.
     #[test]
     fn pancake2viper_proves_the_demo_contracts() {
         let verifier = CodeVerifier::default();
@@ -266,36 +285,49 @@ mod tests {
         };
         eprintln!("using {}", tool.display());
 
-        // A copy of the demo rather than the demo in place: the generated
-        // header lives under an ignored `build/` that a bare checkout has
-        // not got, and `discover` skips `build` anyway, so the copy carries
-        // its own. ROUNDS matches `pingpongpan.fis`.
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("fire/ has a parent");
-        let demo = repo.join("demo/pingpongpan/pingpong.pnk");
-
+        let demo = repo.join("demo/pingpongpan");
         let dir = std::env::temp_dir().join(format!("fire-pancake-demo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["pingpongpan.fis", "ping.fi", "pong.fi", "pingpong.pnk"] {
+            std::fs::copy(demo.join(f), dir.join(f)).expect("demo source");
+        }
         let gen_dir = dir.join("build/gen");
-        std::fs::create_dir_all(&gen_dir).unwrap();
-        std::fs::write(dir.join("pingpongpan.fis"), "").unwrap();
-        std::fs::copy(&demo, dir.join("pingpong.pnk")).expect("the demo's Pancake source");
-        std::fs::write(
-            gen_dir.join("pingpongpan_types.pnk"),
-            "#ifndef FIC_PINGPONGPAN_TYPES_PNK\n\
-             #define FIC_PINGPONGPAN_TYPES_PNK\n\
-             #define ROUNDS 5\n\
-             #endif\n",
-        )
-        .unwrap();
+        crate::fic::invoke_fic_xta(&crate::fic::find_fic(), &dir, &dir.join("build/m.xml"))
+            .expect("fic writes the model and the Pancake header");
 
         let sources = Sources::discover(&dir).unwrap();
-        let source = pancake_source(&sources)
+        let source = pancake_source(&sources, &gen_dir)
             .unwrap()
             .expect("the copied .pnk is discovered");
 
+        let viper = dir.join("build/demo.vpr");
+        let mut transpile = Command::new(&tool)
+            .args(["transpile", "-"])
+            .arg(&viper)
+            .current_dir(&gen_dir)
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("pancake2viper runs");
+        transpile
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(source.as_bytes())
+            .unwrap();
+        transpile.wait().unwrap();
+        let program = std::fs::read_to_string(&viper).unwrap_or_default();
+
         let result = verifier.verify_pancake(&source, &gen_dir, &mut Report::default());
         std::fs::remove_dir_all(&dir).ok();
+        for f in ["f_tally", "f_keep_playing", "f_say_ping"] {
+            assert!(
+                program.contains(&format!("method {f}(")),
+                "pancake2viper transpiled no `{f}` — its CAKE_ML may print a dump it cannot parse"
+            );
+        }
         result.expect("pancake2viper proves the demo's contracts");
     }
 }

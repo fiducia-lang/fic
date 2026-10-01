@@ -233,6 +233,7 @@ fn exports(source: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn exports_are_read_outside_comments() {
@@ -283,6 +284,26 @@ mod tests {
             return;
         };
         eprintln!("using {}", tool.display());
+        // This branch's fic, never an installed one: an older fic writes a
+        // header without the FFI declarations the demo's calls need.
+        let fic = std::env::var_os("FIRE_FIC").map_or_else(
+            || {
+                std::env::current_exe()
+                    .unwrap()
+                    .parent()
+                    .and_then(Path::parent)
+                    .expect("target/<profile>/deps/")
+                    .join("fic")
+            },
+            PathBuf::from,
+        );
+        if !fic.exists() {
+            eprintln!(
+                "skipping: {} not built (`cargo build -p fic`)",
+                fic.display()
+            );
+            return;
+        }
 
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -294,7 +315,7 @@ mod tests {
             std::fs::copy(demo.join(f), dir.join(f)).expect("demo source");
         }
         let gen_dir = dir.join("build/gen");
-        crate::fic::invoke_fic_xta(&crate::fic::find_fic(), &dir, &dir.join("build/m.xml"))
+        crate::fic::invoke_fic_xta(&fic, &dir, &dir.join("build/m.xml"))
             .expect("fic writes the model and the Pancake header");
 
         let sources = Sources::discover(&dir).unwrap();

@@ -273,9 +273,8 @@ mod tests {
     /// that a machine testing fic need not carry.
     ///
     /// The header comes from the real `fic`, so the test covers the FFI
-    /// declarations fic generates. It also checks the transpiled program
-    /// holds the demo's functions: pancake2viper drops any it cannot parse
-    /// without a word, and an empty program verifies.
+    /// declarations fic generates. `verify_pancake` itself fails a run that
+    /// never transpiled the demo's exports.
     #[test]
     fn pancake2viper_proves_the_demo_contracts() {
         let verifier = CodeVerifier::default();
@@ -303,31 +302,8 @@ mod tests {
             .unwrap()
             .expect("the copied .pnk is discovered");
 
-        let viper = dir.join("build/demo.vpr");
-        let mut transpile = Command::new(&tool)
-            .args(["transpile", "-"])
-            .arg(&viper)
-            .current_dir(&gen_dir)
-            .stdin(Stdio::piped())
-            .spawn()
-            .expect("pancake2viper runs");
-        transpile
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(source.as_bytes())
-            .unwrap();
-        transpile.wait().unwrap();
-        let program = std::fs::read_to_string(&viper).unwrap_or_default();
-
         let result = verifier.verify_pancake(&source, &gen_dir, &mut Report::default());
         std::fs::remove_dir_all(&dir).ok();
-        for f in ["f_tally", "f_keep_playing", "f_say_ping"] {
-            assert!(
-                program.contains(&format!("method {f}(")),
-                "pancake2viper transpiled no `{f}` — its CAKE_ML may print a dump it cannot parse"
-            );
-        }
         result.expect("pancake2viper proves the demo's contracts");
     }
 }

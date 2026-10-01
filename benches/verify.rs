@@ -285,7 +285,13 @@ fn pancake_source(dir: &Path) -> Option<String> {
     }
     paths.sort();
 
-    let mut text = String::new();
+    // The generated header first, as fire prepends it: pancake2viper reads
+    // its FFI declarations before cpp, so an #include never reaches it.
+    let mut text =
+        fs::read_to_string(dir.join(format!("build/gen/{DEMO}_types.pnk"))).unwrap_or_default();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
     for p in paths {
         text.push_str(&fs::read_to_string(p).ok()?);
         if !text.ends_with('\n') {

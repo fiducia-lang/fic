@@ -10,7 +10,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: test-pr-${{ github.event.pull_request.number || github.ref }}
+  # The draft state keeps a skipped draft run from cancelling a real one.
+  group: test-pr-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft }}
   cancel-in-progress: true
 
 jobs:

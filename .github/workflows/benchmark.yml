@@ -418,8 +418,7 @@ jobs:
           print(
               "Wall time of the whole `fire build` — fic, the cross "
               "compiler, cake for Pancake sources, the Microkit tool — and "
-              "the UPPAAL model `fire verify` reuses (main's `fire build` "
-              "writes no model until this lands). `FAIL` is a "
+              "the UPPAAL model `fire verify` reuses. `FAIL` is a "
               "build that did not complete; the job log has its tail."
           )
 

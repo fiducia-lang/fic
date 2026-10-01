@@ -75,3 +75,6 @@ demo/datadiode/exp/results/
 demo/echo-server/spin-updated/investigate.md
 demo/echo-server/PINS/channel_struct_investigation/
 demo/echo-server/code_comprehension/echo_server_notes.md
+
+# GC roots CI registers for its nix cache
+/.gcroots/

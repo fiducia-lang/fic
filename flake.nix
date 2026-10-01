@@ -124,6 +124,7 @@
               cake-arm8-64 = "sha256-FVW9iWI/OQvG9gur0H+v93h0Ddz2RGEgaMXX/whqINA=";
             };
           };
+          viper-tools = pkgs.callPackage ./nix/viper-tools.nix { };
         in
         {
           _module.args = {
@@ -160,6 +161,7 @@
           # Build the executable package.
           packages.cake-3440 = cake-3440;
           packages.cake-2960 = cake-2960;
+          packages.viper-tools = viper-tools;
 
           packages.default = craneLib.buildPackage {
             src = lib.cleanSourceWith {

@@ -19,7 +19,11 @@ sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install)
 # Linux
 sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon
 
-# Enter the dev shell (downloads everything on first run)
+# Enter the dev shell (downloads everything on first run, and builds
+# pancake2viper once). It sets MICROKIT_SDK, GCC/LD and the Pancake toolchain
+# (CAKE_ML, PANCAKE2VIPER_CAKE, PANCAKE2VIPER, VIPER_HOME, Z3_EXE); only
+# verifyta is yours to install. Systems: x86_64-linux, aarch64-darwin,
+# aarch64-linux.
 nix develop
 ```
 
@@ -166,15 +170,13 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    shells out to `cake --pancake --explore` to parse. Setting only the first
    three gets you a panic, not a diagnostic.
 
-   The quickest route is the script CI itself uses, which does all of the
-   below on Linux x86-64 or macOS arm64 and prints the variables to export —
-   only after a smoke test has proved one contract end to end:
+   The quickest route is `nix develop`, which provides all of it, pinned as
+   CI uses it (`nix/`): CakeML 3440 and 2960, ViperTools 4.3.1, and a
+   pancake2viper wrapped to find its JVM, `java`, `cpp` and cake 2960 by
+   itself. On aarch64-linux, which ViperTools has no release for, the z3 is
+   nixpkgs' rather than the 4.8.7 Silicon was released with — untested.
 
-   ```bash
-   JAVA_HOME=/path/to/jdk-11-to-21 .github/scripts/pancake-toolchain.sh   # into ~/pancake-toolchain
-   ```
-
-   The steps it automates, for doing it by hand:
+   Without nix, by hand:
 
    ```bash
    # 1. The Viper 4.3.1 toolchain. Pick the archive matching your machine:

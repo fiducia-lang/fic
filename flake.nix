@@ -247,8 +247,11 @@
             # Same provisioning as `tests`, plus the `fic` binary, which
             # `cargo test -p fire` does not build and the build tests look
             # for beside `fire`.
+            # With `pancakeEnv`, the Pancake image build and the contract proof
+            # run instead of skipping.
             fire-tests = craneLib.cargoTest (
               commonArgs
+              // pancakeEnv
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 cargoTestExtraArgs = "-p fire";

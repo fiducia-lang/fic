@@ -32,6 +32,8 @@
       rustVersion = "latest";
       # Profile (default or minimal)
       rustProfile = "default";
+      # filib, linked into every Pancake image, is built for this target.
+      rustTargets = [ "aarch64-unknown-none" ];
       microkit-version = "2.3.0";
       mkSdk =
         pkgs:
@@ -93,7 +95,10 @@
               overlays = [ inputs.rust-overlay.overlays.default ];
             };
             craneLib = (inputs.crane.mkLib pkgs).overrideToolchain (
-              pkgs: pkgs.rust-bin.${rustChannel}.${rustVersion}.${rustProfile}
+              pkgs:
+              pkgs.rust-bin.${rustChannel}.${rustVersion}.${rustProfile}.override {
+                targets = rustTargets;
+              }
             );
             commonArgs = {
               # Depending on your code base, you may have to customize the

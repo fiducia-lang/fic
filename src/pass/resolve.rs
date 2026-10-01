@@ -685,9 +685,9 @@ mod tests {
             .collect();
         let mut modules = ForeignModules::new();
         for (path, src) in foreign {
-            let lang = if path.ends_with(".rs") {
+            let lang = if Path::new(path).extension().is_some_and(|x| x == "rs") {
                 ForeignLang::Rust
-            } else if path.ends_with(".pnk") {
+            } else if Path::new(path).extension().is_some_and(|x| x == "pnk") {
                 ForeignLang::Pancake
             } else {
                 ForeignLang::C
@@ -826,7 +826,7 @@ mod tests {
         let mut names: Vec<&str> = err
             .0
             .iter()
-            .map(|d| d.message())
+            .map(Diagnostic::message)
             .map(|m| {
                 if m.contains("missing_a") {
                     "a"
@@ -855,11 +855,11 @@ mod tests {
             FIS_PQ,
             &[(
                 "p",
-                r#"rounds: int;
+                r"rounds: int;
                    evt tally: rounds = rounds + 1;
                    evt show.|n: int|: rounds = n;
                    proc Reply(pkt: int) { ball!pkt -> Skip; }
-                   proc Init() { local: int; ball?x -> show.x -> tally -> Reply(x); }"#,
+                   proc Init() { local: int; ball?x -> show.x -> tally -> Reply(x); }",
             )],
         )
         .is_ok());
@@ -897,9 +897,9 @@ mod tests {
             FIS_PQ,
             &[(
                 "p",
-                r#"n: int;
+                r"n: int;
                    evt show.|v: int|: n = v;
-                   proc Init() { ghost -> show -> show.n.n -> Skip; }"#,
+                   proc Init() { ghost -> show -> show.n.n -> Skip; }",
             )],
         )
         .unwrap_err();
@@ -1018,12 +1018,12 @@ Mapping b(mr, "r");
     #[test]
     fn test_channel_buffer_mr_not_also_mapped() {
         let err = check(
-            r#"
+            r"
 ProtectionDomain pd1(100);
 ProtectionDomain pd2(100);
 MemoryRegion mr(0x1000);
 Chan ch = pd1 --> pd2 via mr;
-"#,
+",
             &[("pd1", r#"Mapping m(mr, "rw");"#)],
         )
         .unwrap_err();
@@ -1038,24 +1038,24 @@ Chan ch = pd1 --> pd2 via mr;
     #[test]
     fn channel_payload_resolution() {
         assert!(check(
-            r#"
+            r"
 struct Packet { id: uint32; }
 Low MemoryRegion ring(0x1000);
 ProtectionDomain pd1(100);
 ProtectionDomain pd2(200);
 Async Chan c = pd1 --> pd2 via ring<Packet>;
-"#,
+",
             &[],
         )
         .is_ok());
 
         let err = check(
-            r#"
+            r"
 Low MemoryRegion ring(0x1000);
 ProtectionDomain pd1(100);
 ProtectionDomain pd2(200);
 Async Chan c = pd1 --> pd2 via ring<Mystery>;
-"#,
+",
             &[],
         )
         .unwrap_err();
@@ -1204,12 +1204,12 @@ Async Chan c = pd1 --> pd2 via ring<Mystery>;
         // Channel buffer payload types resolve against system structs only —
         // communication types stay system-wide.
         let err = check(
-            r#"
+            r"
 Low MemoryRegion ring(0x1000);
 ProtectionDomain pd1(100);
 ProtectionDomain pd2(200);
 Async Chan c = pd1 --> pd2 via ring<Rbd>;
-"#,
+",
             &[("pd1", "struct Rbd { flags: uint16; }")],
         )
         .unwrap_err();

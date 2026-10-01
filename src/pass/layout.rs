@@ -379,36 +379,36 @@ mod allocate_tests {
 
     #[test]
     fn test_vaddr_allocator_basic() {
-        let mut allocator = VAddrAllocator::new(0x200000, 0x80000000, 4096);
+        let mut allocator = VAddrAllocator::new(0x0020_0000, 0x8000_0000, 4096);
 
         // Allocate 4KB page
         let vaddr1 = allocator.allocate(0x1000, 0x1000);
-        assert_eq!(vaddr1, Some(0x200000));
+        assert_eq!(vaddr1, Some(0x0020_0000));
 
         // Allocate another 4KB page
         let vaddr2 = allocator.allocate(0x1000, 0x1000);
-        assert_eq!(vaddr2, Some(0x201000));
+        assert_eq!(vaddr2, Some(0x0020_1000));
     }
 
     #[test]
     fn test_vaddr_allocator_alignment() {
-        let mut allocator = VAddrAllocator::new(0x200000, 0x80000000, 4096);
+        let mut allocator = VAddrAllocator::new(0x0020_0000, 0x8000_0000, 4096);
 
         // Allocate with 2MB alignment
-        let vaddr = allocator.allocate(0x200000, 0x200000);
-        assert_eq!(vaddr, Some(0x200000)); // Already aligned
+        let vaddr = allocator.allocate(0x0020_0000, 0x0020_0000);
+        assert_eq!(vaddr, Some(0x0020_0000)); // Already aligned
 
         // Allocate 4KB after 2MB region
         let vaddr2 = allocator.allocate(0x1000, 0x1000);
-        assert_eq!(vaddr2, Some(0x400000));
+        assert_eq!(vaddr2, Some(0x0040_0000));
     }
 
     #[test]
     fn test_vaddr_allocator_overflow() {
-        let mut allocator = VAddrAllocator::new(0x200000, 0x300000, 4096); // Only ~1MB space
+        let mut allocator = VAddrAllocator::new(0x0020_0000, 0x0030_0000, 4096); // Only ~1MB space
 
         // Try to allocate 2MB (should fail)
-        let vaddr = allocator.allocate(0x200000, 0x1000);
+        let vaddr = allocator.allocate(0x0020_0000, 0x1000);
         assert_eq!(vaddr, None);
     }
 }
@@ -552,14 +552,12 @@ mod tests {
     #[test]
     fn buffer_allocation_avoids_explicit_mappings() {
         let f = fiducia(
-            &format!(
-                "MemoryRegion ring(0x1000);\n\
+            "MemoryRegion ring(0x1000);\n\
                  MemoryRegion scratch(0x1000);\n\
                  ProtectionDomain a(10);\n\
                  ProtectionDomain b(20);\n\
                  Chan c = a --> b via ring;\n\
-                 // scratch pinned at the allocator base in a's space\n"
-            ),
+                 // scratch pinned at the allocator base in a's space\n",
             vec![(
                 "a",
                 &format!(

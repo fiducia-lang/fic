@@ -772,8 +772,8 @@ mod tests {
              Chan my_chan = A <-> B;")
         .unwrap_err();
         let msg = format!("{err}");
-        assert!(msg.contains("A"), "expected PD 'A' in message: {msg}");
-        assert!(msg.contains("B"), "expected PD 'B' in message: {msg}");
+        assert!(msg.contains('A'), "expected PD 'A' in message: {msg}");
+        assert!(msg.contains('B'), "expected PD 'B' in message: {msg}");
         assert!(
             msg.contains("my_chan"),
             "expected channel name in message: {msg}"

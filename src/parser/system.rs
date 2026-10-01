@@ -370,7 +370,7 @@ mod tests {
         let input = "MemoryRegion buf(0x200000, 0x200000);";
         let mut remaining = LocatingSlice::new(input);
         let r = memory_region_decl(&mut remaining).unwrap();
-        assert_eq!(r.size, Address::new(0x200000));
+        assert_eq!(r.size, Address::new(0x0020_0000));
         assert_eq!(r.page_size, PageSize::Large);
         assert_eq!(r.phys_addr, None);
     }

@@ -147,10 +147,10 @@ mod tests {
     #[test]
     fn matching_labels_are_ok() {
         let system = parsed_system(
-            r#"
+            r"
 High MemoryRegion secret(0x1000);
 Low MemoryRegion public(0x1000);
-"#,
+",
         );
         let pd = parsed_pd(
             r#"

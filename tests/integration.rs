@@ -1,7 +1,7 @@
 //! Integration tests requiring external dependencies (compiled `fic` binary).
 //!
 //! CLI tests invoke `fic` via `CARGO_BIN_EXE_fic`. `test_emit_img`
-//! additionally needs the AArch64 cross toolchain (`GCC`/`LD` env vars)
+//! additionally needs the `AArch64` cross toolchain (`GCC`/`LD` env vars)
 //! and skips with a message where it isn't configured; every other test
 //! only needs `MICROKIT_SDK`.
 //!
@@ -142,7 +142,7 @@ fn test_emit_ast_json() {
 /// Integration test: image generation (fic's default mode) runs the full
 /// pipeline — parse → resolve → layout → typecheck → WF2 → lower → C compile → pack.
 ///
-/// Image generation invokes the AArch64 cross-compiler via the `GCC` /
+/// Image generation invokes the `AArch64` cross-compiler via the `GCC` /
 /// `LD` env vars (see CONTRIBUTING.md; `.cargo/config.toml` sets them for
 /// local runs, the nix flake for CI). Skips — loudly — where the
 /// toolchain isn't configured, so the test never fails on a machine

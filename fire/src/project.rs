@@ -67,6 +67,12 @@ impl Project {
             sources,
         })
     }
+
+    /// The UPPAAL model `fire build` writes and `fire verify` checks.
+    pub fn model(&self) -> PathBuf {
+        self.build_dir
+            .join(format!("{}.xml", self.config.project.name))
+    }
 }
 
 /// A project's source files, discovered once.

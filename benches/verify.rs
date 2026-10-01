@@ -108,7 +108,7 @@ fn emit_model(dir: &Path) -> Result<(), String> {
 /// the prover's output — a library call needs no toolchain, so the count is
 /// reported even when the prover is missing.
 fn contracts(dir: &Path) {
-    let functions = contract_count();
+    let (functions, names) = contracts_declared();
 
     let Some(tool) = find_tool("PANCAKE2VIPER", "pancake2viper") else {
         println!(
@@ -127,15 +127,20 @@ fn contracts(dir: &Path) {
     // own `cpp -P -C` with no `-I`, so the quoted include resolves only via
     // cpp's current-directory fallback. Same reasoning as fire's own call.
     let gen_dir = dir.join("build/gen");
-    let mut child = match Command::new(&tool)
-        .arg("verify")
+    let viper = gen_dir.join("bench.vpr");
+    let mut cmd = Command::new(&tool);
+    cmd.arg("transpile-verify")
         .arg("-")
+        .arg(&viper)
         .current_dir(&gen_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
+        .stderr(Stdio::piped());
+    // CAKE_ML is the image build's cake; see fire's pan2viper.rs.
+    if let Ok(cake) = std::env::var("PANCAKE2VIPER_CAKE") {
+        cmd.env("CAKE_ML", cake);
+    }
+    let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             println!("verify contracts  demo: {DEMO}  result: SKIPPED (spawn failed: {e})");
@@ -151,12 +156,25 @@ fn contracts(dir: &Path) {
     let out = child.wait_with_output().expect("wait for pancake2viper");
 
     let text = combined(&out);
-    let result = if out.status.success() { "PASS" } else { "FAIL" };
+    // A run that transpiled none of the exports verified an empty program.
+    let program = fs::read_to_string(&viper).unwrap_or_default();
+    let seen = names
+        .iter()
+        .filter(|n| program.contains(&format!("method f_{n}(")))
+        .count();
+    let result = if !out.status.success() {
+        "FAIL".to_string()
+    } else if seen < names.len() {
+        format!("FAIL (transpiled {seen} of {})", names.len())
+    } else {
+        "PASS".to_string()
+    };
     let prover_time = field(&text, "successfully in ", "s").unwrap_or_else(|| "—".to_string());
 
     println!(
         "verify contracts  demo: {DEMO}  result: {result}  functions: {functions}  \
-         prover_time_s: {prover_time}"
+         transpiled: {seen}/{}  prover_time_s: {prover_time}",
+        names.len()
     );
 }
 
@@ -208,7 +226,7 @@ fn model(dir: &Path) {
 
 /// The number of functions fic read a contract for — the prover's workload,
 /// straight from the front end.
-fn contract_count() -> usize {
+fn contracts_declared() -> (usize, Vec<String>) {
     let dir = demo_dir();
     let fis = dir.join(format!("{DEMO}.fis"));
     let mut system = parse_system(&fs::read_to_string(&fis).expect("read .fis")).expect("parse");
@@ -241,9 +259,15 @@ fn contract_count() -> usize {
 
     let fiducia = Fiducia { system, programs };
     let table = build_symtab(&fiducia, &foreign).expect("symbol table");
-    ContractTable::build(&table)
-        .expect("contract table")
-        .function_count()
+    let contracts = ContractTable::build(&table).expect("contract table");
+    let mut names: Vec<String> = PDS
+        .iter()
+        .flat_map(|pd| contracts.functions(pd))
+        .map(|(_, c)| c.name.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    (contracts.function_count(), names)
 }
 
 /// Every `.pnk` of the project concatenated, as the prover's documented

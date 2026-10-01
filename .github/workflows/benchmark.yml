@@ -520,6 +520,7 @@ jobs:
           verify_spec = [
               ("Contracts — result",           "contracts", "result"),
               ("Contracts — functions",        "contracts", "functions"),
+              ("Contracts — transpiled",       "contracts", "transpiled"),
               ("Contracts — prover time (s)",  "contracts", "prover_time_s"),
               ("Deadlock — result",            "model",     "result"),
               ("Deadlock — states stored",     "model",     "states_stored"),

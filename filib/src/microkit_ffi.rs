@@ -4,6 +4,12 @@
 //! `CakeML` hands an FFI two buffers, `(c, clen)` and `(a, alen)`; these scalar
 //! calls take their argument in `alen`. The names must match
 //! `fic::foreign::pnk::MICROKIT_FFI`, which declares them to the verifier.
+//!
+//! The public precedent is sDDF's own Pancake shims — `util/pancake_ffi.c`
+//! and its Pancake wrappers `util/util.pnk` in au-ts/sddf, as of
+//! `eb549782d7b6e9b1337c88f0b2ea269f8c7c1ba4` (#771). The `ffimicrokit_`
+//! naming follows them; recheck against those files when they change. One
+//! known difference: sDDF passes a scalar in `clen`, these take it in `alen`.
 
 use core::ffi::c_int;
 

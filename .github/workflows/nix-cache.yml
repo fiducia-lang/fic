@@ -8,7 +8,8 @@ name: Nix cache
 # It builds what is slow to build and absent from cache.nixos.org: crane's
 # dependency layer (shared by every check) and the dev shell, with the Pancake
 # toolchain (nix/). Everything else in the store is substituted from
-# cache.nixos.org on a miss anyway.
+# cache.nixos.org on a miss anyway. It also warms Benchmark's cargo cache, by
+# the same key: the release `fic`/`fire` and the compile bench.
 #
 # Runs only when an input of those changes, and replaces main's previous
 # entry (purge) rather than adding one beside it.
@@ -53,3 +54,20 @@ jobs:
           nix build -L --no-link \
             .#checks.x86_64-linux.tests.cargoArtifacts \
             .#devShells.x86_64-linux.default
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: benchmark-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'flake.lock') }}
+          restore-keys: benchmark-cargo-${{ runner.os }}-
+
+      - name: Build Benchmark's cargo targets
+        run: |
+          nix develop --command bash -c '
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo build --release -p fic -p fire
+            cargo bench --bench compile --no-run
+          '

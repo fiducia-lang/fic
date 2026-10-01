@@ -1,6 +1,8 @@
 //! Microkit's debug calls as Pancake FFIs.
 //!
-//! `@microkit_dbg_putc(0, 0, 0, ch)` in Pancake calls `ffimicrokit_dbg_putc`.
+//! `@microkit_dbg_putc(0, 0, 0, ch)` in Pancake calls `ffimicrokit_dbg_putc`;
+//! programs call it through the wrapper `microkit_dbg_putc(ch)` in
+//! `pnk/microkit.pnk`.
 //! `CakeML` hands an FFI two buffers, `(c, clen)` and `(a, alen)`; these scalar
 //! calls take their argument in `alen`. The names must match
 //! `fic::foreign::pnk::MICROKIT_FFI`, which declares them to the verifier.

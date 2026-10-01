@@ -1,21 +1,13 @@
 use criterion::{criterion_group, criterion_main, Criterion};
 use fic::ast::{Fiducia, PdProgram};
-use fic::codegen::lower;
-use fic::compile::{compile_c_file, generate_image, paired_driver_sources};
-use fic::emit::c::generate as generate_c;
-use fic::emit::dot::render as render_dot;
-use fic::foreign::pnk::ContractTable;
+use fic::fir::{flatten_pd, Orchestration};
 use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
 use fic::pass::layout::layout;
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
-use fic::pass::tyctx::build as build_tyctx;
 use fic::pass::typecheck::typecheck;
-use fic::uppaal::render as render_uppaal;
-use microkit_tool::argparse::Args;
-use microkit_tool::sel4::Config;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
 use std::fs;
@@ -303,188 +295,36 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
     });
 }
 
-/// Emit checkpoint: full front-end + layout + typecheck + DOT graph
-/// rendering (equivalent to `--emit=dot` minus the final `fs::write`, so
-/// file-system noise stays out of the samples — #358).
-fn bench_checkpoint_emit_dot(c: &mut Criterion) {
-    let foreign = load_foreign();
-
-    let (_, peak) = measure_memory(|| {
-        let (system, programs) = parse_project();
-        let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, &foreign).unwrap();
-        resolve(&symtab).unwrap();
-        eval_consts(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        typecheck(&symtab).unwrap();
-        render_dot(&fiducia, &layout).unwrap();
-    });
-    println!(
-        "checkpoint emit_dot   peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
-
-    c.bench_function("checkpoint: emit_dot (datadiode)", |b| {
-        b.iter(|| {
-            let (system, programs) = parse_project();
-            let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, &foreign).unwrap();
-            resolve(&symtab).unwrap();
-            eval_consts(&symtab).unwrap();
-            let layout = layout(&symtab).unwrap();
-            typecheck(&symtab).unwrap();
-            black_box(render_dot(black_box(&fiducia), black_box(&layout)).unwrap());
-        });
-    });
+/// The front end, then each PD's processes flattened into its
+/// `fir::Orchestration` — the Ccfg every backend receives, as
+/// `uppaal/lower.rs` calls it, with no backend after it.
+fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
+    let (system, programs) = parse_project();
+    let fiducia = Fiducia { system, programs };
+    let symtab = build_symtab(&fiducia, foreign).unwrap();
+    resolve(&symtab).unwrap();
+    eval_consts(&symtab).unwrap();
+    layout(&symtab).unwrap();
+    typecheck(&symtab).unwrap();
+    fiducia
+        .programs
+        .iter()
+        .filter(|pd| !pd.program.processes.is_empty())
+        .map(|pd| flatten_pd(&pd.pd_name, &pd.program).unwrap())
+        .collect()
 }
 
-/// Emit checkpoint: full front-end + UPPAAL XTA model rendering
-/// (equivalent to `--emit=xta` minus the final `fs::write` — #358).
-/// Layout now runs universally (#233), so this checkpoint includes it
-/// even though UPPAAL itself doesn't read the resulting `VaddrLayout`.
-/// `render` flattens each PD to its `fir::Orchestration` first, so this is
-/// the checkpoint that measures the `Process → Ccfg` flattening.
-fn bench_checkpoint_emit_xta(c: &mut Criterion) {
+/// Pipeline checkpoint: the front end + flattening into the Ccfg.
+fn bench_checkpoint_flatten(c: &mut Criterion) {
     let foreign = load_foreign();
-
-    let (_, peak) = measure_memory(|| {
-        let (system, programs) = parse_project();
-        let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, &foreign).unwrap();
-        resolve(&symtab).unwrap();
-        let env = eval_consts(&symtab).unwrap();
-        layout(&symtab).unwrap();
-        typecheck(&symtab).unwrap();
-        render_uppaal(&symtab, &env, &ContractTable::default()).unwrap();
-    });
+    let (_, peak) = measure_memory(|| front_end_and_flatten(&foreign));
     println!(
-        "checkpoint emit_xta   peak heap: {peak} bytes ({:.1} KB)",
+        "checkpoint flatten    peak heap: {peak} bytes ({:.1} KB)",
         peak as f64 / 1024.0
     );
 
-    c.bench_function("checkpoint: emit_xta (datadiode)", |b| {
-        b.iter(|| {
-            let (system, programs) = parse_project();
-            let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, &foreign).unwrap();
-            resolve(&symtab).unwrap();
-            let env = eval_consts(&symtab).unwrap();
-            layout(&symtab).unwrap();
-            typecheck(&symtab).unwrap();
-            black_box(
-                render_uppaal(
-                    black_box(&symtab),
-                    black_box(&env),
-                    &ContractTable::default(),
-                )
-                .unwrap(),
-            );
-        });
-    });
-}
-
-/// Pipeline checkpoint: full image generation (equivalent to --emit=img).
-///
-/// Unlike `emit_dot`/`emit_xta`, this one writes files and shells out to
-/// the cross toolchain inside the timed loop by design — that *is* image
-/// generation — so its samples are I/O-bound and its Δ is not an emitter
-/// regression signal.
-fn bench_checkpoint_gen_img(c: &mut Criterion) {
-    let foreign = load_foreign();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
-    let board = "qemu_virt_aarch64".to_string();
-    let profile = "debug".to_string();
-    let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
-
-    let report = dir.join("build/report.txt");
-    let out = dir.join("build/datadiode.img");
-    let search_paths = vec![dir.join("build")];
-    let args = Args {
-        sdf_path: Path::new("").to_path_buf(),
-        board: board.clone(),
-        config: profile.clone(),
-        report_path: report,
-        capdl_json_path: None,
-        viper_output_dir: None,
-        output_path: out,
-        search_paths,
-        requested_image_type: microkit_tool::argparse::RequestedImageType::Unspecified,
-        override_kernel: None,
-    };
-    let config = Config::build_kernel_config(&args, &sdk).expect("failed to load Microkit config");
-    let (_, peak) = measure_memory(|| {
-        let (system, programs) = parse_project();
-        let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, &foreign).unwrap();
-        resolve(&symtab).unwrap();
-        let env = eval_consts(&symtab).unwrap();
-        let types = build_tyctx(&symtab, &env).unwrap();
-        let layout = layout(&symtab).unwrap();
-        typecheck(&symtab).unwrap();
-        let mut sdf = lower(&config, &fiducia, &layout).unwrap();
-        let gen_dir = dir.join("build/gen");
-        fs::create_dir_all(&gen_dir).unwrap();
-        for f in generate_c(&symtab, &env, &types).unwrap() {
-            fs::write(gen_dir.join(&f.name), &f.content).unwrap();
-        }
-        let mut compiled = HashSet::new();
-        for pd in sdf.protection_domains.as_slice() {
-            let driver_sources = paired_driver_sources(&symtab, &pd.name, &dir);
-            compile_c_file(
-                gen_dir.join(format!("{}.c", pd.name)).as_path(),
-                &board,
-                &profile,
-                &[dir.as_path(), gen_dir.as_path()],
-                dir.join("build").as_path(),
-                &driver_sources,
-                &[],
-                &mut compiled,
-            )
-            .unwrap();
-        }
-        let search_paths = vec![dir.join("build")];
-        generate_image(&config, &mut sdf, &args, &sdk).unwrap();
-    });
-    println!(
-        "checkpoint gen_img    peak heap: {peak} bytes ({:.1} KB)",
-        peak as f64 / 1024.0
-    );
-
-    c.bench_function("checkpoint: gen_img (datadiode)", |b| {
-        b.iter(|| {
-            let (system, programs) = parse_project();
-            let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, &foreign).unwrap();
-            resolve(&symtab).unwrap();
-            let env = eval_consts(&symtab).unwrap();
-            let types = build_tyctx(&symtab, &env).unwrap();
-            let layout = layout(&symtab).unwrap();
-            typecheck(&symtab).unwrap();
-            let mut sdf =
-                lower(black_box(&config), black_box(&fiducia), black_box(&layout)).unwrap();
-            let gen_dir = dir.join("build/gen");
-            fs::create_dir_all(&gen_dir).unwrap();
-            for f in generate_c(&symtab, &env, &types).unwrap() {
-                fs::write(gen_dir.join(&f.name), &f.content).unwrap();
-            }
-            let mut compiled = HashSet::new();
-            for pd in sdf.protection_domains.as_slice() {
-                let driver_sources = paired_driver_sources(&symtab, &pd.name, &dir);
-                compile_c_file(
-                    gen_dir.join(format!("{}.c", pd.name)).as_path(),
-                    &board,
-                    &profile,
-                    &[dir.as_path(), gen_dir.as_path()],
-                    dir.join("build").as_path(),
-                    &driver_sources,
-                    &[],
-                    &mut compiled,
-                )
-                .unwrap();
-            }
-            let search_paths = vec![dir.join("build")];
-            generate_image(&config, &mut sdf, &args, &sdk).unwrap();
-        });
+    c.bench_function("checkpoint: flatten (datadiode)", |b| {
+        b.iter(|| black_box(front_end_and_flatten(&foreign)));
     });
 }
 
@@ -495,8 +335,6 @@ criterion_group!(
     bench_checkpoint_symtab,
     bench_checkpoint_resolve,
     bench_checkpoint_typecheck,
-    bench_checkpoint_emit_dot,
-    bench_checkpoint_emit_xta,
-    bench_checkpoint_gen_img,
+    bench_checkpoint_flatten,
 );
 criterion_main!(benches);

@@ -1,8 +1,7 @@
-# pancake2viper (au-ts/pancake-transpiler): Pancake + its `/@ … @/` contracts
-# → Viper, verified by Silicon. It embeds the JVM (jni) and also runs `cpp`,
-# `cake` and `java` (Silicon) as subprocesses, so the wrapper sets everything
-# it resolves at run time, CAKE_ML included: the cake it runs is always the
-# revision whose `--explore` output it can parse.
+# pancake2viper (au-ts/pancake-transpiler): Pancake and its `/@ … @/`
+# contracts to Viper, verified by Silicon. It embeds the JVM and runs `cpp`,
+# `cake` and `java` as subprocesses; the wrapper sets all of them, CAKE_ML to
+# the revision whose `--explore` output it can parse.
 {
   lib,
   stdenv,
@@ -35,8 +34,7 @@ rustPlatform.buildRustPackage {
   };
   cargoHash = "sha256-nX+9Eu6DdHyTUoIKyiBKjK1GmYT38R9feT998WGvHAQ=";
   cargoBuildFlags = [ "-p" "pancake2viper" ];
-  # Upstream's tests need cake, Viper and z3 at test time; `fire`'s gated
-  # test proves a real contract with this binary instead.
+  # Upstream's tests need the whole toolchain at test time.
   doCheck = false;
 
   nativeBuildInputs = [ makeWrapper ];

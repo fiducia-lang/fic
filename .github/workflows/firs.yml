@@ -1,20 +1,8 @@
 name: Test PR
 
-# CI runs on every PR push (the default `pull_request` types include
-# `synchronize`) plus on draft -> ready transitions. Drafts still skip
-# the job so work-in-progress commits don't burn CI minutes; once a PR
-# is out of draft, every push re-runs the check so reviewers see green
-# on the latest head.
-#
-# This is deliberately broader than the Benchmark trigger policy:
-# nix flake check is the safety net that catches regressions, so it
-# should run as often as feasible. Bench is slow and only meaningful
-# at review time, so it is gated on `ready_for_review` only.
-#
-# `workflow_dispatch` provides a manual override.
-#
-# `concurrency` cancels in-flight runs when a newer push arrives so
-# rapid push sequences only run the latest.
+# `nix flake check` on every push to a PR that is not a draft, and on the
+# draft -> ready transition; `workflow_dispatch` runs it by hand. A newer push
+# cancels the run in flight.
 on:
   pull_request:
     branches: [main]
@@ -29,7 +17,6 @@ jobs:
   nix:
     name: nix (ubuntu)
     runs-on: ubuntu-latest
-    # Skip drafts — push freely while drafting without burning CI.
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
 
     steps:
@@ -44,9 +31,8 @@ jobs:
         with:
           primary-key: nix-Linux-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock', 'nix/**') }}
           restore-prefixes-first-match: nix-Linux-
-          # One store for Test PR and Benchmark, warmed on main by
-          # nix-cache.yml (a PR can read only its own caches and main's). A
-          # PR saves its own only on a miss: one that changes these inputs.
+          # Shared with Benchmark and warmed on main by nix-cache.yml. A PR
+          # saves its own only on a miss, one that changes these inputs.
           gc-max-store-size-linux: 5G
 
       - name: nix flake check

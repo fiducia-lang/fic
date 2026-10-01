@@ -1,20 +1,12 @@
 name: Nix cache
 
-# Warms the nix store that Test PR and Benchmark restore from. Actions caches
-# are scoped by ref, and a pull request can read only its own and main's, so a
-# store saved by one PR helps no other: this job saves one on main, which every
-# PR restores (key prefix `nix-Linux-`).
-#
-# It builds what is slow to build and absent from cache.nixos.org: crane's
-# dependency layer (shared by every check) and the dev shell, with the Pancake
-# toolchain (nix/). Everything else in the store is substituted from
-# cache.nixos.org on a miss anyway. It also warms Benchmark's cargo cache, by
-# the same key, with the third-party crates the release `fic`/`fire` and the
-# compile bench need; the workspace's own crates are cleaned before saving,
-# so every run compiles them afresh.
-#
-# Runs only when an input of those changes, and replaces main's previous
-# entry (purge) rather than adding one beside it.
+# Saves on main the caches every PR restores (a PR can read only its own and
+# main's):
+#   * the nix store (`nix-Linux-`): crane's dependency layer and the dev shell
+#     with the Pancake toolchain (nix/); main's previous entry is purged.
+#   * Benchmark's cargo cache, by its key: third-party crates only, the
+#     workspace's own crates cleaned before saving.
+# Runs when one of their inputs changes.
 on:
   push:
     branches: [main]

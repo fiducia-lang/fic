@@ -105,6 +105,25 @@
             || (hFileFilter path type)
             || (pnkFileFilter path type)
             || (craneLib.filterCargoSources path type);
+
+          # The Pancake toolchain. Two CakeML revisions: 3440 builds images
+          # (2960's export entry clobbers callee-saved x19–x24/x29), 2960 is
+          # the only one pancake2viper can read (3440's `--explore` output
+          # parses to an empty program).
+          cake-3440 = pkgs.callPackage ./nix/cakeml.nix {
+            rev = 3440;
+            hashes = {
+              cake-x64-64 = "sha256-BrzsuD3uBkNrLJRMU2rOl9t5qZsKxb6yA3H7CHMN4H8=";
+              cake-arm8-64 = "sha256-6/rXxZ/BC6JBliAXXz1seJe5ZIlX0bh6uz3tDnch77o=";
+            };
+          };
+          cake-2960 = pkgs.callPackage ./nix/cakeml.nix {
+            rev = 2960;
+            hashes = {
+              cake-x64-64 = "sha256-QwqMhdIBNe5AJC0RuLRP48EBz3MSIBBDRERNNKZxWqw=";
+              cake-arm8-64 = "sha256-FVW9iWI/OQvG9gur0H+v93h0Ddz2RGEgaMXX/whqINA=";
+            };
+          };
         in
         {
           _module.args = {
@@ -139,6 +158,9 @@
           };
 
           # Build the executable package.
+          packages.cake-3440 = cake-3440;
+          packages.cake-2960 = cake-2960;
+
           packages.default = craneLib.buildPackage {
             src = lib.cleanSourceWith {
               src = ./.; # The original, unfiltered source

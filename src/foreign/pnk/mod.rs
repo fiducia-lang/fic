@@ -173,10 +173,11 @@ pub fn has_pancake_imports(fiducia: &Fiducia) -> bool {
 /// C symbol `ffi<name>`, which is also the verifier method pancake2viper
 /// expects. Channel operations are absent on purpose: an event performed from
 /// Pancake is invisible to the model.
-pub const MICROKIT_FFI: [&str; 3] = [
+pub const MICROKIT_FFI: [&str; 4] = [
     "microkit_dbg_putc",
     "microkit_dbg_put8",
     "microkit_dbg_put32",
+    "microkit_dbg_puts",
 ];
 
 /// File name of the Pancake data-layer header: `<project>_types.pnk`.
@@ -336,7 +337,7 @@ fun 1 hidden(1 r) { return r; }
 
         let header = types_pnk(&fiducia.system, &env, "pp");
         assert!(header.contains("#define ROUNDS 5"), "{header}");
-        for name in ["putc", "put8", "put32"] {
+        for name in ["putc", "put8", "put32", "puts"] {
             assert!(
                 header.contains(&format!(
                     "/@ method ffimicrokit_dbg_{name}(c: Int, cl: Int, a: Int, al: Int) @/"
@@ -346,7 +347,7 @@ fun 1 hidden(1 r) { return r; }
         }
         // Inside the guard, so a second include declares nothing twice.
         let endif = header.find("#endif").unwrap();
-        assert!(header.find("ffimicrokit_dbg_put32").unwrap() < endif);
+        assert!(header.find("ffimicrokit_dbg_puts").unwrap() < endif);
     }
 
     #[test]

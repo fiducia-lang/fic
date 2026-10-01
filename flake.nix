@@ -60,7 +60,7 @@
           ...
         }:
         let
-          # Only keeps markdown files
+          # Fiducia sources.
           fiFileFilter = path: _type: builtins.match ".*fi$" path != null;
           fisFileFilter = path: _type: builtins.match ".*fis$" path != null;
           # UPPAAL artefacts: snapshot fixtures for `--emit=uppaal`
@@ -130,11 +130,9 @@
             MICROKIT_SDK = mkSdk pkgs;
 
             cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-            # `checks.tests` (below) is the authoritative test gate, and it's
-            # the one provisioned with libclang for parser/foreign.rs's C reader
-            # (#351). Crane's own default check phase would otherwise run
-            # `cargo test` a second time here, without that provisioning —
-            # skip it rather than duplicate the provisioning too.
+            # The tests run in `checks.tests`, which has libclang for
+            # foreign/c.rs's C reader; crane's own check phase here would
+            # run them again without it.
             doCheck = false;
           };
           checks = {
@@ -163,36 +161,19 @@
             # suite). `test_emit_img` shells out to the AArch64
             # cross-compiler via the GCC/LD env vars.
             #
-            # Setting GCC/LD as plain derivation attrs doesn't survive to
-            # the actual test run, absolute path or not: this derivation
-            # also needs a *native* x86_64 toolchain to link the test
-            # binaries themselves, and that toolchain's cc-wrapper setup
-            # hook runs (during the generic build's setup phase, after
-            # derivation attrs are placed in the environment) an
-            # unconditional `export LD=<host ld>`, clobbering ours no
-            # matter its value. Observed as every test run linking against
-            # `.../binutils-2.46/bin/ld.bfd` (the generic host linker) and
-            # failing on AArch64 relocations it can't process
-            # ("Relocations in generic ELF (EM: 183)"), even after
-            # switching to an absolute cross-linker path.
-            #
-            # Fix: force the values via `preCheck`, which runs immediately
-            # before `checkPhase` (`cargo test`) — after every
-            # nativeBuildInput's setup hook has already run, so this
-            # export is the last word.
+            # GCC/LD are set in `preCheck`, not as derivation attributes: the
+            # native toolchain's cc-wrapper setup hook exports its own `LD`
+            # after the attributes are set, and `preCheck` runs after every
+            # setup hook.
             tests = craneLib.cargoTest (
               commonArgs
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 MICROKIT_SDK = mkSdk pkgs;
-                # parser/foreign.rs's C reader embeds libclang (clang-sys's
-                # `runtime` feature — no libclang needed to *build* fic,
-                # only to run a test that actually reads a C header).
-                # `clang-unwrapped` supplies both: `-print-resource-dir`
-                # (so `<stdint.h>`/`<stdbool.h>` resolve — libclang, driven
-                # directly rather than through the `clang` binary, doesn't
-                # know where Clang's own bundled headers live otherwise)
-                # and the libclang.so itself.
+                # foreign/c.rs's C reader loads libclang at run time, only
+                # for a test that reads a C header. `clang-unwrapped` gives
+                # both libclang.so and `-print-resource-dir`, where Clang's
+                # bundled headers (`<stdint.h>`) live.
                 nativeBuildInputs = commonArgs.nativeBuildInputs ++ [
                   pkgs.llvmPackages.clang-unwrapped
                 ];
@@ -205,16 +186,11 @@
               }
             );
 
-            # `fire`'s tests. `tests` above runs plain `cargo test`, which at
-            # this root selects the `fic` package only — so nothing in
-            # `fire/` has ever run here. `-p fire` rather than `--workspace`:
-            # the workspace also holds `fic-lsp`, which does not compile yet.
-            #
-            # Same toolchain provisioning as `tests` (fire/tests/build.rs
-            # builds real images, and `fic` reads the demos' C headers
-            # through libclang), plus the `fic` binary itself: `cargo test
-            # -p fire` builds `fire` but not another package's binary, and
-            # the build tests find `fic` beside `fire` in the target dir.
+            # `fire`'s tests: `tests` above covers only the `fic` package, and
+            # `--workspace` would take in `fic-lsp`, which does not compile.
+            # Same provisioning as `tests`, plus the `fic` binary, which
+            # `cargo test -p fire` does not build and the build tests look
+            # for beside `fire`.
             fire-tests = craneLib.cargoTest (
               commonArgs
               // {
@@ -240,12 +216,11 @@
               ++ (commonArgs.buildInputs or [ ])
               ++ [
                 pkgs.rust-analyzer-unwrapped
-                pkgs.scc # SLOC counting for scripts/sloc.py, used by metrics.yml
-                # parser/foreign.rs's C reader (#351): libclang, loaded lazily by
-                # clang-sys's `runtime` feature, only when a project actually
-                # imports a `.h`/`.c` file. `clang-unwrapped` supplies both
-                # libclang.so and the `clang` binary its `-print-resource-dir`
-                # shells out to, matched by construction.
+                pkgs.scc # SLOC counting, in benchmark.yml
+                # foreign/c.rs's C reader: libclang, loaded only when a
+                # project imports a `.h`/`.c` file. `clang-unwrapped` supplies
+                # libclang.so and the matching `clang` for its
+                # `-print-resource-dir`.
                 pkgs.llvmPackages.clang-unwrapped
               ];
 

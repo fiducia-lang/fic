@@ -3,10 +3,9 @@
 # and pancake2viper — so the benchmark can build `demo/pingpongpan` and its
 # `fire verify` report a contracts row instead of SKIPPED.
 #
-# Idempotent: each piece is skipped when already present, so a restored cache
-# costs one smoke test. The environment is exported only after that smoke test
-# passes: a broken toolchain must leave the row SKIPPED, never report FAIL,
-# which would read as the contracts failing rather than the install.
+# Idempotent: a piece already present is skipped. The environment is exported
+# only after a smoke test passes, so a broken install leaves the row SKIPPED
+# rather than FAIL.
 #
 # Needs JAVA_HOME (JDK 11–21; Viper 4.3.1 is Feb-2024 Scala), cargo, curl,
 # unzip, git and a C compiler. Writes KEY=VALUE lines to $GITHUB_ENV when set,
@@ -15,14 +14,12 @@
 #   TOOLCHAIN_DIR  where everything lands (default: $HOME/pancake-toolchain)
 set -euo pipefail
 
-# Pins. Changing any of these changes the script's hash, and with it the CI
-# cache key. Two CakeML revisions, because no one revision serves both tools:
-#   CAKE_REV           images. 2960's export stub clobbers the callee-saved
-#                      x19–x24/x29 of any C calling into Pancake (fixed upstream
-#                      in 195e546b85).
+# Pins; they are the CI cache key. Two CakeML revisions:
+#   CAKE_REV           images: 2960's export stub clobbers the callee-saved
+#                      x19–x24/x29 of any C calling into Pancake.
 #   VERIFIER_CAKE_REV  pancake2viper, which parses `cake --explore` and silently
-#                      drops every function 3440 prints — so it must stay at the
-#                      transpiler's own `cake-toolchain` pin.
+#                      drops every function 3440 prints: the transpiler's own
+#                      `cake-toolchain` pin.
 VIPER_VERSION=v4.3.1
 CAKE_REV=3440
 VERIFIER_CAKE_REV=2960
@@ -32,8 +29,7 @@ DIR="${TOOLCHAIN_DIR:-$HOME/pancake-toolchain}"
 : "${JAVA_HOME:?JAVA_HOME must point at a JDK 11–21}"
 mkdir -p "$DIR/bin"
 
-# Each path carries its pin, so bumping one fetches afresh rather than finding
-# a versionless path already present and keeping the old build.
+# Each path carries its pin, so a bumped pin fetches afresh.
 viper_dir="$DIR/ViperTools-$VIPER_VERSION"
 cake_root="$DIR/cakeml-$CAKE_REV"
 verifier_cake_root="$DIR/cakeml-$VERIFIER_CAKE_REV"
@@ -88,10 +84,9 @@ fetch_cake "$VERIFIER_CAKE_REV" "$verifier_cake_root"
 export CAKE_ML="$cake_root/$cake/cake"
 export PANCAKE2VIPER_CAKE="$verifier_cake_root/$cake/cake"
 
-# 3. pancake2viper — no binary releases exist, so build it. Its build script
-#    reads VIPER_HOME and JAVA_HOME and fetches asm.jar from Maven. Only the
-#    binary is kept: the JNI wrappers are compiled in, and the build tree is
-#    gigabytes a cache should not carry.
+# 3. pancake2viper, built from source (no releases). Its build script reads
+#    VIPER_HOME and JAVA_HOME and fetches asm.jar from Maven. Only the binary
+#    is kept; the JNI wrappers are compiled into it.
 if [ ! -x "$p2v" ]; then
   step "building pancake2viper at ${TRANSPILER_REV:0:12}"
   src="$DIR/pancake-transpiler"

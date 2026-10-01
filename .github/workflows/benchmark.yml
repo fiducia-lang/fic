@@ -69,9 +69,10 @@ jobs:
 
       - uses: nix-community/cache-nix-action@v7
         with:
-          primary-key: benchmark-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock', 'nix/**') }}
-          restore-prefixes-first-match: benchmark-${{ runner.os }}-
-          # The dev shell's Pancake toolchain (nix/) lives in this store too.
+          primary-key: nix-Linux-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock', 'nix/**') }}
+          restore-prefixes-first-match: nix-Linux-
+          # Test PR's store, warmed on main by nix-cache.yml: the dependency
+          # layer and the dev shell with its Pancake toolchain (nix/).
           gc-max-store-size-linux: 5G
 
       # One target/ for both sides: after main's build, the PR rebuilds only

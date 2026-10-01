@@ -42,10 +42,11 @@ jobs:
       - name: Cache Nix store
         uses: nix-community/cache-nix-action@v7
         with:
-          primary-key: nix-ubuntu-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock', 'nix/**') }}
-          restore-prefixes-first-match: nix-ubuntu-
-          # The Pancake toolchain (nix/: CakeML, ViperTools, pancake2viper,
-          # a JDK) is built once per pin and restored from here after.
+          primary-key: nix-Linux-${{ hashFiles('flake.nix', 'flake.lock', 'Cargo.lock', 'nix/**') }}
+          restore-prefixes-first-match: nix-Linux-
+          # One store for Test PR and Benchmark, warmed on main by
+          # nix-cache.yml (a PR can read only its own caches and main's). A
+          # PR saves its own only on a miss: one that changes these inputs.
           gc-max-store-size-linux: 5G
 
       - name: nix flake check

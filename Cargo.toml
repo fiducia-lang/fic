@@ -50,7 +50,8 @@ clang = { version = "2", features = ["runtime", "clang_6_0"] }
 clang-sys = { version = "1", features = ["runtime", "clang_6_0"] }
 
 [dev-dependencies]
-criterion = "0.8"
+# No `plotters`: it only draws the HTML reports, which nothing generates.
+criterion = { version = "0.8", default-features = false, features = ["rayon", "cargo_bench_support"] }
 
 # The compiler checkpoints, parse through flatten: time + peak heap. The image
 # and the verification tools are measured from `fire build` / `fire verify`

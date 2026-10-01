@@ -15,20 +15,30 @@
  */
 #include "pingpongpan_types.pnk"
 
-/* Console output. Pancake has no string literals, so the message is a small
- * integer for a C FFI shim to turn into a line of text. The FFI's own
- * (empty) contract has to be declared for the verifier. */
-/@ method ffidbg(c: Int, cl: Int, a: Int, al: Int) @/
-#define MSG_PING 1
-#define MSG_PONG 2
+/* Console output through fic's Microkit FFI, a character at a time:
+ * Pancake has no string literals. */
+#define CH_p 112
+#define CH_i 105
+#define CH_o 111
+#define CH_n 110
+#define CH_g 103
+#define CH_NL 10
 
 export fun 1 say_ping() {
-    @dbg(0, 0, 0, MSG_PING);
+    @microkit_dbg_putc(0, 0, 0, CH_p);
+    @microkit_dbg_putc(0, 0, 0, CH_i);
+    @microkit_dbg_putc(0, 0, 0, CH_n);
+    @microkit_dbg_putc(0, 0, 0, CH_g);
+    @microkit_dbg_putc(0, 0, 0, CH_NL);
     return 0;
 }
 
 export fun 1 say_pong() {
-    @dbg(0, 0, 0, MSG_PONG);
+    @microkit_dbg_putc(0, 0, 0, CH_p);
+    @microkit_dbg_putc(0, 0, 0, CH_o);
+    @microkit_dbg_putc(0, 0, 0, CH_n);
+    @microkit_dbg_putc(0, 0, 0, CH_g);
+    @microkit_dbg_putc(0, 0, 0, CH_NL);
     return 0;
 }
 

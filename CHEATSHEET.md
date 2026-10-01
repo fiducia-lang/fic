@@ -33,6 +33,10 @@ fire --version
 # and build/<name>.xml, the UPPAAL model `fire verify` then reuses
 fire build demo/datadiode/
 
+# Only one of them: the image (img) or the model (xta); comma-separate for both
+fire build --target=xta demo/datadiode/
+fire build --target=img demo/datadiode/
+
 # Override the output image path
 fire build -o /tmp/my.img demo/datadiode/
 ```

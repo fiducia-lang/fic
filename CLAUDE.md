@@ -26,7 +26,7 @@ Follow this workflow for every issue or task:
 - Update `README.md`, `CONTRIBUTING.md`, and `CHEATSHEET.md` to reflect any new or changed CLI options, usage, or project structure
 
 ### Phase 5: Deliver
-- Run CI locally with `nix flake check -L` — this is the exact "Test PR" job (`.github/workflows/firs.yml`): `fic`'s own `cargo clippy --release --locked -- -D warnings` (no `--workspace`, so `fire`'s clippy is separate — run `cargo clippy -p fire -- -D warnings` too), `treefmt`, `cargo doc`, full `cargo test`
+- Run CI locally with `nix flake check -L` — this is the exact "Test PR" job (`.github/workflows/firs.yml`): `cargo clippy -p fic -p fire --all-targets -- -D warnings` (tests and benches included), `treefmt`, `cargo doc`, full `cargo test`
 - Summarise what was built and any decisions made
 - Send a PR (`gh pr create`) using `.github/PULL_REQUEST_TEMPLATE.md`; first body line: "Drafted by `<agent>`; reviewed and submitted by @yanliu18"
 - Version tag: `[minor]` for any new feature or breaking/API change (no `[major]` tags pre-POC), no tag for bug fixes and docs

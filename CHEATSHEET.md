@@ -372,7 +372,7 @@ CI runs on PRs to `main` via one job in `.github/workflows/firs.yml`:
 
 | Job | Runs on | Steps |
 |-----|---------|-------|
-| `nix (ubuntu)` | ubuntu | `nix flake check -L` — runs `cargo test`, `cargo test -p fire`, `cargo clippy -- -D warnings`, and `cargo fmt --check` as flake checks (`flake.nix`'s `tests`/`fire-tests`/`clippy`/`fmt` outputs) in a hermetic Nix sandbox |
+| `nix (ubuntu)` | ubuntu | `nix flake check -L` — runs `cargo test`, `cargo test -p fire`, `cargo clippy -p fic -p fire --all-targets -- -D warnings`, and `cargo fmt --check` as flake checks (`flake.nix`'s `tests`/`fire-tests`/`clippy`/`fmt` outputs) in a hermetic Nix sandbox |
 
 ### Replicate CI locally
 
@@ -383,7 +383,7 @@ export MICROKIT_SDK=<path-to-microkit-sdk>
 # Replicate the underlying checks directly (faster than the full Nix sandbox)
 cargo test
 cargo build && cargo test -p fire
-cargo clippy -- -D warnings
+cargo clippy -p fic -p fire --all-targets -- -D warnings
 cargo fmt --check
 
 # Or replicate the nix job exactly

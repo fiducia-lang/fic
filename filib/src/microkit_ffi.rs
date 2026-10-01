@@ -44,3 +44,18 @@ pub extern "C" fn ffimicrokit_dbg_put32(_c: *mut u8, _clen: i64, _a: *mut u8, al
     // SAFETY: as above.
     unsafe { microkit_dbg_put32(alen as u32) }
 }
+
+/// `@microkit_dbg_puts(0, 0, 0, w)`: up to eight characters packed into one
+/// word, low byte first, ending at the first zero byte. Pancake has no string
+/// literals, so `"ping\n"` is `p | i << 8 | n << 16 | g << 24 | 10 << 32`.
+#[no_mangle]
+#[allow(clippy::cast_sign_loss)] // the word's bytes, whatever its sign
+pub extern "C" fn ffimicrokit_dbg_puts(_c: *mut u8, _clen: i64, _a: *mut u8, alen: i64) {
+    for byte in (alen as u64).to_le_bytes() {
+        if byte == 0 {
+            break;
+        }
+        // SAFETY: as above.
+        unsafe { microkit_dbg_putc(c_int::from(byte)) }
+    }
+}

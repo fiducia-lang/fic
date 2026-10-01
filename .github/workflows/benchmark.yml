@@ -74,12 +74,26 @@ jobs:
           # Test PR's store, warmed on main by nix-cache.yml: the dependency
           # layer and the dev shell with its Pancake toolchain (nix/).
           gc-max-store-size-linux: 5G
+          # Record mode runs on workflow_run, whose token cannot write caches.
+          save: ${{ steps.mode.outputs.record != 'true' }}
 
       # Third-party crates only, in effect: each side cleans the workspace's
       # own crates before building, so fic, fire and filib always compile
       # from the commit under test.
       - name: Cache cargo
+        if: steps.mode.outputs.record != 'true'
         uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: benchmark-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'flake.lock') }}
+          restore-keys: benchmark-cargo-${{ runner.os }}-
+
+      - name: Restore cargo cache (record mode saves none)
+        if: steps.mode.outputs.record == 'true'
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry

@@ -2,16 +2,50 @@
 //! check the model (which assumes those contracts) with `verifyta`. Code
 //! first, since the model is only worth checking once what it assumes holds.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use crate::config::CodeVerifierSection;
 use crate::fic::{find_fic, invoke_fic_xta};
-use crate::pan2viper::pancake_source;
+use crate::pan2viper::{pancake_source, Pan2Viper};
 use crate::project::Sources;
 
-pub use crate::pan2viper::CodeVerifiers;
 pub use crate::verifyta::ModelChecker;
+
+/// One `[[verify.code_verifier]]` entry's settings.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CodeVerifier<'a> {
+    pub path: Option<&'a str>,
+    pub args: &'a [String],
+}
+
+/// The configured code verifiers, by the foreign-file extension they verify.
+#[derive(Debug, Default)]
+pub struct CodeVerifiers<'a> {
+    pub by_ext: HashMap<&'a str, CodeVerifier<'a>>,
+}
+
+impl<'a> CodeVerifiers<'a> {
+    pub fn from_sections(sources: &'a Sources, sections: &'a [CodeVerifierSection]) -> Self {
+        let by_ext = sources
+            .foreign
+            .keys()
+            .filter_map(|ext| {
+                let section = sections.iter().find(|c| &c.language == ext)?;
+                Some((
+                    ext.as_str(),
+                    CodeVerifier {
+                        path: section.path.as_deref(),
+                        args: section.args.as_slice(),
+                    },
+                ))
+            })
+            .collect();
+        CodeVerifiers { by_ext }
+    }
+}
 
 pub(crate) trait Verifier {
     fn path(&self) -> Option<&str>;
@@ -144,7 +178,7 @@ fn run_checks(
             continue;
         }
         let source = pancake_source(sources, &gen_dir)?.expect("pnk key implies a .pnk file");
-        let Some(verifier) = code_verifiers.by_ext.get("pnk") else {
+        let Some(&verifier) = code_verifiers.by_ext.get("pnk") else {
             report.note("  ✗ no [[verify.code_verifier]] entry (language = \"pnk\") configured");
             bail!(
                 "this project has Pancake (.pnk) files but no code verifier is configured for \
@@ -152,7 +186,7 @@ fn run_checks(
                  cannot be trusted without it"
             );
         };
-        verifier.verify_pancake(&source, &gen_dir, report)?;
+        Pan2Viper(verifier).verify(&source, &gen_dir, report)?;
     }
 
     model_checker.check(xml_out, report)

@@ -7,7 +7,6 @@
 //! declarations from its raw input, before `cpp`, so one reached only through
 //! `#include` is never seen. The include guard keeps the second copy inert.
 
-use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -15,9 +14,8 @@ use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 
-use crate::config::CodeVerifierSection;
 use crate::project::Sources;
-use crate::verify::{print_row, CheckResult, Report, Verifier};
+use crate::verify::{print_row, CheckResult, CodeVerifier, Report, Verifier};
 
 pub fn pancake_source(sources: &Sources, gen_dir: &Path) -> Result<Option<String>> {
     let Some(pnk_files) = sources.foreign.get("pnk") else {
@@ -52,40 +50,12 @@ pub fn pancake_source(sources: &Sources, gen_dir: &Path) -> Result<Option<String
     Ok(Some(text))
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct CodeVerifier<'a> {
-    pub path: Option<&'a str>,
-    pub args: &'a [String],
-}
+/// pancake2viper, run with a `[[verify.code_verifier]]` entry's settings.
+pub(crate) struct Pan2Viper<'a>(pub CodeVerifier<'a>);
 
-#[derive(Debug, Default)]
-pub struct CodeVerifiers<'a> {
-    pub by_ext: HashMap<&'a str, CodeVerifier<'a>>,
-}
-
-impl<'a> CodeVerifiers<'a> {
-    pub fn from_sections(sources: &'a Sources, sections: &'a [CodeVerifierSection]) -> Self {
-        let by_ext = sources
-            .foreign
-            .keys()
-            .filter_map(|ext| {
-                let section = sections.iter().find(|c| &c.language == ext)?;
-                Some((
-                    ext.as_str(),
-                    CodeVerifier {
-                        path: section.path.as_deref(),
-                        args: section.args.as_slice(),
-                    },
-                ))
-            })
-            .collect();
-        CodeVerifiers { by_ext }
-    }
-}
-
-impl Verifier for CodeVerifier<'_> {
+impl Verifier for Pan2Viper<'_> {
     fn path(&self) -> Option<&str> {
-        self.path
+        self.0.path
     }
     fn env_var(&self) -> &'static str {
         "PANCAKE2VIPER"
@@ -121,13 +91,8 @@ impl CheckResult for PancakeResult {
     }
 }
 
-impl CodeVerifier<'_> {
-    pub(crate) fn verify_pancake(
-        &self,
-        source: &str,
-        gen_dir: &Path,
-        report: &mut Report,
-    ) -> Result<()> {
+impl Pan2Viper<'_> {
+    pub(crate) fn verify(&self, source: &str, gen_dir: &Path, report: &mut Report) -> Result<()> {
         let names = exports(source);
         let tool = self.find().inspect_err(|_| {
             report.stat(
@@ -148,7 +113,7 @@ impl CodeVerifier<'_> {
         cmd.arg("transpile-verify")
             .arg("-")
             .arg(&viper)
-            .args(self.args)
+            .args(self.0.args)
             .current_dir(gen_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -305,11 +270,11 @@ mod tests {
     /// that a machine testing fic need not carry.
     ///
     /// The header comes from the real `fic`, so the test covers the FFI
-    /// declarations fic generates. `verify_pancake` itself fails a run that
+    /// declarations fic generates. `Pan2Viper::verify` itself fails a run that
     /// never transpiled the demo's exports.
     #[test]
     fn pancake2viper_proves_the_demo_contracts() {
-        let verifier = CodeVerifier::default();
+        let verifier = Pan2Viper(CodeVerifier::default());
         let Ok(tool) = verifier.find() else {
             eprintln!("skipping: pancake2viper not found ($PANCAKE2VIPER or PATH)");
             return;
@@ -354,7 +319,7 @@ mod tests {
             .unwrap()
             .expect("the copied .pnk is discovered");
 
-        let result = verifier.verify_pancake(&source, &gen_dir, &mut Report::default());
+        let result = verifier.verify(&source, &gen_dir, &mut Report::default());
         std::fs::remove_dir_all(&dir).ok();
         result.expect("pancake2viper proves the demo's contracts");
     }

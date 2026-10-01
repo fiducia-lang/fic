@@ -234,7 +234,14 @@ jobs:
           # `verify` bench target simply has no main column yet, and every
           # row reads "—". No overlay as for benchmark.rs — the target needs
           # its [[bench]] stanza in Cargo.toml too, not just the file.
-          nix develop --command cargo bench --bench verify > bench_verify_main.txt 2>&1 || true
+          # The host-CC override, as for the compile bench: the dev shell's CC
+          # is the cross compiler, which cannot build criterion's alloca (#357).
+          # CAKE_ML is main's own verifier cake: main predates PANCAKE2VIPER_CAKE.
+          nix develop --command bash -c '
+            export CC_x86_64_unknown_linux_gnu=cc
+            export CAKE_ML="$PANCAKE2VIPER_CAKE"
+            cargo bench --bench verify
+          ' > bench_verify_main.txt 2>&1 || true
           # Preserve the criterion baseline before cargo clean wipes target/.
           cp -r target/criterion /tmp/criterion-baseline 2>/dev/null || true
           # Clean-release build time on main, for the side-by-side build
@@ -299,7 +306,10 @@ jobs:
           # when its tool is absent — pancake2viper is provisioned above, but
           # verifyta is not, so the deadlock row does. Run after BENCH_STATUS
           # is captured, so it cannot mask the criterion result.
-          nix develop --command cargo bench --bench verify 2>&1 | tee bench_verify.txt || true
+          nix develop --command bash -c '
+            export CC_x86_64_unknown_linux_gnu=cc
+            cargo bench --bench verify
+          ' 2>&1 | tee bench_verify.txt || true
 
       - name: Measure clean build time
         run: |

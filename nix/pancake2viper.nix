@@ -1,7 +1,8 @@
 # pancake2viper (au-ts/pancake-transpiler): Pancake + its `/@ … @/` contracts
-# → Viper, verified by Silicon. It embeds the JVM (jni), so the wrapper sets
-# everything it resolves at run time, CAKE_ML included: the cake it runs is
-# always the revision whose `--explore` output it can parse.
+# → Viper, verified by Silicon. It embeds the JVM (jni) and also runs `cpp`,
+# `cake` and `java` (Silicon) as subprocesses, so the wrapper sets everything
+# it resolves at run time, CAKE_ML included: the cake it runs is always the
+# revision whose `--explore` output it can parse.
 {
   lib,
   stdenv,
@@ -66,7 +67,13 @@ rustPlatform.buildRustPackage {
       --set VIPER_HOME ${viper-tools}/backends \
       --set Z3_EXE ${viper-tools}/z3/bin/z3 \
       --set CAKE_ML ${lib.getExe cake} \
-      --prefix ${libPathVar} : ${jvmLibs}
+      --prefix ${libPathVar} : ${jvmLibs} \
+      --prefix PATH : ${
+        lib.makeBinPath [
+          jdk21
+          stdenv.cc
+        ]
+      }
   '';
 
   meta = {

@@ -15,30 +15,24 @@
  */
 #include "pingpongpan_types.pnk"
 
-/* Console output through fic's Microkit FFI, a character at a time:
- * Pancake has no string literals. */
+/* Console output through fic's Microkit FFI. Pancake has no string
+ * literals, so each line is its characters packed into one word, low byte
+ * first, which `microkit_dbg_puts` prints in a single call. */
 #define CH_p 112
 #define CH_i 105
 #define CH_o 111
 #define CH_n 110
 #define CH_g 103
 #define CH_NL 10
+#define LINE5(a, b, c, d, e) ((a) | ((b) << 8) | ((c) << 16) | ((d) << 24) | ((e) << 32))
 
 export fun 1 say_ping() {
-    @microkit_dbg_putc(0, 0, 0, CH_p);
-    @microkit_dbg_putc(0, 0, 0, CH_i);
-    @microkit_dbg_putc(0, 0, 0, CH_n);
-    @microkit_dbg_putc(0, 0, 0, CH_g);
-    @microkit_dbg_putc(0, 0, 0, CH_NL);
+    @microkit_dbg_puts(0, 0, 0, LINE5(CH_p, CH_i, CH_n, CH_g, CH_NL));
     return 0;
 }
 
 export fun 1 say_pong() {
-    @microkit_dbg_putc(0, 0, 0, CH_p);
-    @microkit_dbg_putc(0, 0, 0, CH_o);
-    @microkit_dbg_putc(0, 0, 0, CH_n);
-    @microkit_dbg_putc(0, 0, 0, CH_g);
-    @microkit_dbg_putc(0, 0, 0, CH_NL);
+    @microkit_dbg_puts(0, 0, 0, LINE5(CH_p, CH_o, CH_n, CH_g, CH_NL));
     return 0;
 }
 

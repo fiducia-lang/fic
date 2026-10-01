@@ -166,10 +166,6 @@ fn run_checks(
     code_verifiers: &CodeVerifiers<'_>,
     report: &mut Report,
 ) -> Result<()> {
-    if build_model(sources, xml_out)? {
-        report.note(format!("  ✓ model up to date: {}", xml_out.display()));
-    }
-
     let gen_dir = sources.src.join("build/gen");
     for ext in sources.foreign.keys() {
         // Anything but "pnk" is opaque in the model (no contracts compiled

@@ -1,6 +1,6 @@
 //! Fiducia Compiler CLI
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, read_dir, read_to_string, write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
@@ -9,7 +9,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use fic::compile::{
     compile_c_file, compile_filib, compile_pancake, generate_image, paired_driver_sources,
-    pancake_sources,
+    pancake_sources, pancake_unit_name,
 };
 use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
@@ -548,6 +548,11 @@ fn main() -> Result<()> {
             let gen_dir =
                 write_generated_c(input, &front.table, &front.consts, &front.types, None)?;
             let mut compiled = HashSet::new();
+            // One object per distinct import set, linked into every PD that
+            // imports it; `unit_names` keeps two sets with the same stems
+            // (`a/x.pnk`, `b/x.pnk`) in separate files.
+            let mut pancake_units: HashMap<Vec<PathBuf>, PathBuf> = HashMap::new();
+            let mut unit_names = HashSet::new();
             // The runtime the Pancake objects call into — their FFIs among it.
             // Built after the first of them, so a missing `CAKE_ML` is
             // reported before a missing Rust target.
@@ -560,13 +565,27 @@ fn main() -> Result<()> {
                 let pancake_objects = if pancake.is_empty() {
                     Vec::new()
                 } else {
-                    let object = compile_pancake(
-                        &pd.name,
-                        &pancake,
-                        &board,
-                        &[input, &gen_dir],
-                        &build_path,
-                    )?;
+                    let object = if let Some(object) = pancake_units.get(&pancake) {
+                        object.clone()
+                    } else {
+                        let base = pancake_unit_name(&pancake);
+                        let mut unit = base.clone();
+                        for n in 2.. {
+                            if unit_names.insert(unit.clone()) {
+                                break;
+                            }
+                            unit = format!("{base}-{n}");
+                        }
+                        let object = compile_pancake(
+                            &unit,
+                            &pancake,
+                            &board,
+                            &[input, &gen_dir],
+                            &build_path,
+                        )?;
+                        pancake_units.insert(pancake.clone(), object.clone());
+                        object
+                    };
                     let filib = match &filib {
                         Some(lib) => lib,
                         None => filib.insert(compile_filib(&build_path)?),

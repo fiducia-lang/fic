@@ -557,37 +557,17 @@ fn lower_event(
     channels: &Namespace<'_, ChannelDecl>,
 ) -> (Option<String>, Option<String>) {
     match event {
-        Event::CMEvent {
-            channel,
-            kind: CommKind::Send { .. },
-            ..
-        } => {
+        Event::CMEvent { channel, kind, .. } => {
             let ch: &ChannelDecl = channels.get(channel).expect("Unknown channel type");
-            let ch_kind = ch.kind;
-            // let ch_tx = ch.sender.clone();
-            // let ch_rx = ch.receiver.clone();
-            match ch_kind {
-                ChannelKind::SyncUni => (Some(format!("{channel}!")), None),
-                ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
-                    (Some(format!("{channel}_c!")), None)
-                } // ChannelKind::AsyncBi => (Some(format!("{channel}_{ch_tx}_{ch_rx}_c!")), None),
-            }
-        }
-        Event::CMEvent {
-            channel,
-            kind: CommKind::Recv { .. },
-            ..
-        } => {
-            let ch: &ChannelDecl = channels.get(channel).expect("Unknown channel type");
-            let ch_kind = ch.kind;
-            // let ch_tx = ch.sender.clone();
-            // let ch_rx = ch.receiver.clone();
-            match ch_kind {
-                ChannelKind::SyncUni => (Some(format!("{channel}?")), None),
-                ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
-                    (Some(format!("c_{channel}?")), None)
-                } // ChannelKind::AsyncBi => (Some(format!("c_{channel}_{ch_rx}_{ch_tx}?")), None),
-            }
+            // An async channel is relayed by the `ChannelAutogen` template:
+            // the sender offers on `<c>_c`, the receiver takes from `c_<c>`.
+            let sync = match (ch.kind, kind) {
+                (ChannelKind::SyncUni, CommKind::Send { .. }) => format!("{channel}!"),
+                (ChannelKind::SyncUni, CommKind::Recv { .. }) => format!("{channel}?"),
+                (_, CommKind::Send { .. }) => format!("{channel}_c!"),
+                (_, CommKind::Recv { .. }) => format!("c_{channel}?"),
+            };
+            (Some(sync), None)
         }
         Event::CPEvent { name, .. } => {
             // Computation events translate to a call into the

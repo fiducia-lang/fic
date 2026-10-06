@@ -72,6 +72,8 @@ pub struct Nta {
 pub struct Template {
     /// Template name (`UpperCamelCase`).
     pub name: String,
+    /// Formal parameters (`<parameter>`, a `ParameterList`).
+    pub params: Vec<Param>,
     /// Template-local declarations: bool/int variables and the
     /// auto-generated event functions (one per Fiducia event).
     pub declarations: Vec<String>,
@@ -91,9 +93,67 @@ pub struct Location {
     pub id: String,
     /// Display name shown in the UPPAAL GUI.
     pub name: String,
-    /// Committed: no time passes here and the next transition of the
-    /// network leaves a committed location.
-    pub committed: bool,
+    /// The `invariant` label.
+    pub invariant: Option<Expr>,
+    /// Normal, urgent or committed.
+    pub kind: LocationKind,
+}
+
+/// What may happen at a location: UTAP marks a location urgent or
+/// committed, never both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LocationKind {
+    /// Time may pass.
+    #[default]
+    Normal,
+    /// No time passes here.
+    Urgent,
+    /// No time passes, and the network's next transition leaves a
+    /// committed location.
+    Committed,
+}
+
+/// One `select` binding: `name : type` (`SelectList`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Select {
+    /// The bound name.
+    pub name: String,
+    /// Its range, a bounded int or a scalar set.
+    pub ty: TypeExpr,
+}
+
+impl fmt::Display for Select {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} : {}", self.name, self.ty)
+    }
+}
+
+/// A synchronisation label (`SyncExpr`): `chan!` or `chan?`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sync {
+    /// The channel, possibly indexed (`ball[i]`).
+    pub chan: Expr,
+    /// Send or receive.
+    pub dir: SyncDir,
+}
+
+/// The direction of a [`Sync`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncDir {
+    /// `!`.
+    Send,
+    /// `?`.
+    Recv,
+}
+
+impl fmt::Display for Sync {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let dir = match self.dir {
+            SyncDir::Send => '!',
+            SyncDir::Recv => '?',
+        };
+        write!(f, "{}{dir}", self.chan)
+    }
 }
 
 /// A directed edge between two locations.
@@ -1265,6 +1325,32 @@ mod tests {
         assert_eq!(step(Step::Inc, false).to_string(), "x++");
         assert_eq!(step(Step::Dec, true).to_string(), "--x");
         assert_eq!(step(Step::Dec, false).to_string(), "x--");
+    }
+
+    #[test]
+    fn select_and_sync_labels() {
+        let sel = Select {
+            name: "i".to_string(),
+            ty: TypeExpr::plain(Type::BoundedInt {
+                lo: Expr::Int(0),
+                hi: Expr::Int(3),
+            }),
+        };
+        assert_eq!(sel.to_string(), "i : int[0, 3]");
+        let chan = Expr::Index {
+            base: Box::new(Expr::ident("ball")),
+            index: Box::new(Expr::ident("i")),
+        };
+        let send = Sync {
+            chan: chan.clone(),
+            dir: SyncDir::Send,
+        };
+        let recv = Sync {
+            chan,
+            dir: SyncDir::Recv,
+        };
+        assert_eq!(send.to_string(), "ball[i]!");
+        assert_eq!(recv.to_string(), "ball[i]?");
     }
 
     #[test]

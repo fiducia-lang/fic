@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use super::utap::{Location, Nta, Template, Transition};
+use super::utap::{Location, LocationKind, Nta, Template, Transition};
 
 /// Serialize an [`Nta`] to a UPPAAL flat-system-1.5 XML document.
 pub fn serialize(nta: &Nta) -> String {
@@ -41,6 +41,14 @@ fn write_global_declarations(out: &mut String, nta: &Nta) {
 fn write_template(out: &mut String, template: &Template) {
     let _ = writeln!(out, "<template>");
     let _ = writeln!(out, "<name>{}</name>", escape_text(&template.name));
+    if !template.params.is_empty() {
+        let params: Vec<String> = template.params.iter().map(ToString::to_string).collect();
+        let _ = writeln!(
+            out,
+            "<parameter>{}</parameter>",
+            escape_text(&params.join(", "))
+        );
+    }
 
     if !template.declarations.is_empty() {
         out.push_str("<declaration>");
@@ -65,8 +73,17 @@ fn write_template(out: &mut String, template: &Template) {
 fn write_location(out: &mut String, loc: &Location) {
     let _ = writeln!(out, "<location id=\"{}\">", escape_attr(&loc.id));
     let _ = writeln!(out, "  <name>{}</name>", escape_text(&loc.name));
-    if loc.committed {
-        out.push_str("  <committed/>\n");
+    if let Some(inv) = &loc.invariant {
+        let _ = writeln!(
+            out,
+            "  <label kind=\"invariant\">{}</label>",
+            escape_text(&inv.to_string())
+        );
+    }
+    match loc.kind {
+        LocationKind::Normal => {}
+        LocationKind::Urgent => out.push_str("  <urgent/>\n"),
+        LocationKind::Committed => out.push_str("  <committed/>\n"),
     }
     let _ = writeln!(out, "</location>");
 }
@@ -153,11 +170,13 @@ mod tests {
         let mut nta = Nta::default();
         nta.templates.push(Template {
             name: "Phil0".to_string(),
+            params: Vec::new(),
             declarations: Vec::new(),
             locations: vec![Location {
                 id: "phil0_init".to_string(),
                 name: "Init".to_string(),
-                committed: false,
+                invariant: None,
+                kind: LocationKind::Normal,
             }],
             init: "phil0_init".to_string(),
             transitions: Vec::new(),
@@ -175,15 +194,56 @@ mod tests {
     }
 
     #[test]
+    fn parameters_invariant_and_urgency_reach_the_xml() {
+        use crate::uppaal::utap::{BinOp, Declarator, Expr, Param, Type, TypeExpr};
+        let mut nta = Nta::default();
+        nta.templates.push(Template {
+            name: "Worker".to_string(),
+            params: vec![
+                Param {
+                    ty: TypeExpr::plain(Type::Int),
+                    by_ref: true,
+                    decl: Declarator::scalar("count"),
+                },
+                Param {
+                    ty: TypeExpr::constant(Type::Int),
+                    by_ref: false,
+                    decl: Declarator::scalar("id"),
+                },
+            ],
+            declarations: Vec::new(),
+            locations: vec![Location {
+                id: "w_0".to_string(),
+                name: "Busy".to_string(),
+                invariant: Some(Expr::binary(BinOp::Lt, Expr::ident("count"), Expr::Int(3))),
+                kind: LocationKind::Urgent,
+            }],
+            init: "w_0".to_string(),
+            transitions: Vec::new(),
+        });
+        let xml = serialize(&nta);
+        assert!(
+            xml.contains("<parameter>int &amp;count, const int id</parameter>"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains("<name>Busy</name>\n  <label kind=\"invariant\">(count) &lt; (3)</label>\n  <urgent/>\n</location>"),
+            "{xml}"
+        );
+    }
+
+    #[test]
     fn committed_location_carries_the_element() {
         let mut nta = Nta::default();
         nta.templates.push(Template {
             name: "Boot".to_string(),
+            params: Vec::new(),
             declarations: Vec::new(),
             locations: vec![Location {
                 id: "boot_0".to_string(),
                 name: "Init".to_string(),
-                committed: true,
+                invariant: None,
+                kind: LocationKind::Committed,
             }],
             init: "boot_0".to_string(),
             transitions: Vec::new(),

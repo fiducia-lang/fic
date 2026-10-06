@@ -100,22 +100,14 @@ pub struct Sync {
     pub dir: SyncDir,
 }
 
-/// The direction of a [`Sync`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncDir {
-    /// `!`.
-    Send,
-    /// `?`.
-    Recv,
+keywords! {
+    /// The direction of a [`Sync`].
+    pub enum SyncDir { Send => "!", Recv => "?" }
 }
 
 impl fmt::Display for Sync {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let dir = match self.dir {
-            SyncDir::Send => '!',
-            SyncDir::Recv => '?',
-        };
-        write!(f, "{}{dir}", self.chan)
+        write!(f, "{}{}", self.chan, self.dir)
     }
 }
 

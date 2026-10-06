@@ -69,6 +69,36 @@
 
 use std::fmt;
 
+/// An enum whose variants print as fixed keywords or operators: the
+/// variants and their spellings as one table, each variant documented by
+/// its spelling.
+macro_rules! keywords {
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident {
+            $( $(#[$vmeta:meta])* $variant:ident => $text:literal ),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        $vis enum $name {
+            $(
+                #[doc = concat!("`", $text, "`")]
+                $(#[$vmeta])*
+                $variant
+            ),+
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(match self {
+                    $( $name::$variant => $text ),+
+                })
+            }
+        }
+    };
+}
+
 mod decl;
 mod expr;
 mod nta;

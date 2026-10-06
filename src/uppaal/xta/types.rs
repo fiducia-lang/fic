@@ -6,40 +6,22 @@ use std::fmt;
 use super::expr::Expr;
 use super::{joined, INDENT};
 
-/// A type prefix (`TypePrefix`, parser.y:759).
-///
-/// UTAP gives a type **one** prefix slot, not a set: `urgent broadcast` is a
-/// production of its own and is the only combination that parses. `const
-/// urgent` is a syntax error, which is why this is an enum and not a set of
-/// flags.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TypePrefix {
-    /// No prefix.
-    #[default]
-    None,
-    /// `urgent`.
-    Urgent,
-    /// `broadcast`.
-    Broadcast,
-    /// `urgent broadcast`.
-    UrgentBroadcast,
-    /// `const`.
-    Const,
-    /// `meta`.
-    Meta,
-}
-
-impl fmt::Display for TypePrefix {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let s = match self {
-            TypePrefix::None => "",
-            TypePrefix::Urgent => "urgent",
-            TypePrefix::Broadcast => "broadcast",
-            TypePrefix::UrgentBroadcast => "urgent broadcast",
-            TypePrefix::Const => "const",
-            TypePrefix::Meta => "meta",
-        };
-        f.write_str(s)
+keywords! {
+    /// A type prefix (`TypePrefix`, parser.y:759).
+    ///
+    /// UTAP gives a type **one** prefix slot, not a set: `urgent broadcast` is a
+    /// production of its own and is the only combination that parses. `const
+    /// urgent` is a syntax error, which is why this is an enum and not a set of
+    /// flags.
+    #[derive(Default)]
+    pub enum TypePrefix {
+        #[default]
+        None => "",
+        Urgent => "urgent",
+        Broadcast => "broadcast",
+        UrgentBroadcast => "urgent broadcast",
+        Const => "const",
+        Meta => "meta",
     }
 }
 

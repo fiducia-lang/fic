@@ -1,10 +1,14 @@
 //! The UTAP declaration language — a typed mirror of UPPAAL's declaration
 //! grammar.
 //!
-//! Ground truth is the UTAP parser itself (`UPPAALModelChecker/utap`,
-//! `src/parser.y`), not the UPPAAL manual: the types below follow its
-//! productions one for one, and the [`fmt::Display`] impls print what its
-//! own `src/PrettyPrinter.cpp` prints.
+//! Ground truth is the UTAP parser itself, not the UPPAAL manual: the types
+//! below follow the productions of [`src/parser.y`] one for one, and the
+//! [`fmt::Display`] impls print what [`src/PrettyPrinter.cpp`] prints. Line
+//! numbers (`parser.y:494`) refer to [UPPAALModelChecker/utap] at `b5fe3b2`.
+//!
+//! [UPPAALModelChecker/utap]: https://github.com/UPPAALModelChecker/utap/tree/b5fe3b2d71f07f10c3dbd41a13d95ea179a4f0c0
+//! [`src/parser.y`]: https://github.com/UPPAALModelChecker/utap/blob/b5fe3b2d71f07f10c3dbd41a13d95ea179a4f0c0/src/parser.y
+//! [`src/PrettyPrinter.cpp`]: https://github.com/UPPAALModelChecker/utap/blob/b5fe3b2d71f07f10c3dbd41a13d95ea179a4f0c0/src/PrettyPrinter.cpp
 //!
 //! # Three scopes, three grammars
 //!
@@ -36,7 +40,7 @@
 //! [`DynamicDecl`], before/after update), so that the module is a faithful
 //! description of the surface rather than of today's backend.
 
-#![allow(dead_code)] // the printer lands with the module; `lower.rs` adopts it next (#372)
+#![allow(dead_code)] // `lower.rs` does not use the language yet
 
 use std::fmt;
 

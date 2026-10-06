@@ -10,6 +10,9 @@
 //! file against the emitted automata (e.g. `A[] not deadlock`) and run
 //! it with `fire verify` or `verifyta` directly.
 //!
+//! Within the module: `lower` builds the `utap` model (the network and its
+//! UTAP declarations) from each PD's Ccfg, and `xml` prints it.
+//!
 //! Pipeline placement (parallel to `dot` / `xml` / `img`, bypassing
 //! `sdf.rs` since UPPAAL is a verification artefact):
 //!
@@ -26,9 +29,8 @@ use crate::foreign::pnk::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 
-mod decl;
-mod ir;
 mod lower;
+mod utap;
 mod xml;
 
 /// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project,

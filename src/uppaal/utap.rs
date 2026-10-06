@@ -634,13 +634,6 @@ pub enum Stmt {
     Empty,
     /// An expression evaluated for effect, `e;`.
     Expr(Expr),
-    /// `lhs = rhs;`.
-    Assign {
-        /// The assigned location.
-        lhs: Expr,
-        /// The new value.
-        rhs: Expr,
-    },
     /// `assert e;` — UTAP's assertion statement.
     Assert(Expr),
     /// `return e;`, or `return;` when the function is `void`.
@@ -697,7 +690,6 @@ impl Stmt {
         match self {
             Stmt::Empty => write!(f, "{pad};"),
             Stmt::Expr(e) => write!(f, "{pad}{e};"),
-            Stmt::Assign { lhs, rhs } => write!(f, "{pad}{lhs} = {rhs};"),
             Stmt::Assert(e) => write!(f, "{pad}assert({e});"),
             Stmt::Return(Some(e)) => write!(f, "{pad}return {e};"),
             Stmt::Return(None) => write!(f, "{pad}return;"),
@@ -1441,10 +1433,11 @@ mod tests {
             name: "tally".into(),
             params: Vec::new(),
             locals: Vec::new(),
-            body: vec![Stmt::Assign {
-                lhs: Expr::ident("rounds"),
-                rhs: Expr::binary(BinOp::Add, Expr::ident("rounds"), Expr::Int(1)),
-            }],
+            body: vec![Stmt::Expr(Expr::assign(
+                Expr::ident("rounds"),
+                AssignOp::Assign,
+                Expr::binary(BinOp::Add, Expr::ident("rounds"), Expr::Int(1)),
+            ))],
         };
         assert_eq!(
             d.to_string(),
@@ -1467,10 +1460,11 @@ mod tests {
                 "t",
                 Some(Expr::Int(0)),
             ))],
-            body: vec![Stmt::Assign {
-                lhs: Expr::ident("a"),
-                rhs: Expr::ident("t"),
-            }],
+            body: vec![Stmt::Expr(Expr::assign(
+                Expr::ident("a"),
+                AssignOp::Assign,
+                Expr::ident("t"),
+            ))],
         };
         assert_eq!(
             d.to_string(),
@@ -1487,10 +1481,11 @@ mod tests {
             locals: Vec::new(),
             body: vec![Stmt::If {
                 cond: Expr::ident("go"),
-                then: vec![Stmt::Assign {
-                    lhs: Expr::ident("n"),
-                    rhs: Expr::Int(1),
-                }],
+                then: vec![Stmt::Expr(Expr::assign(
+                    Expr::ident("n"),
+                    AssignOp::Assign,
+                    Expr::Int(1),
+                ))],
                 els: vec![Stmt::Return(None)],
             }],
         };

@@ -156,6 +156,30 @@ impl fmt::Display for Sync {
     }
 }
 
+/// The `<system>` section (UTAP's `XTA` start symbol): declarations, most
+/// often instantiations, then the `system` line.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct System {
+    /// Declarations before the `system` line (`P1 = Worker(c, 1);`, …).
+    pub decls: Vec<GlobalDecl>,
+    /// The composed processes, by priority group, lowest first:
+    /// `[[a, b], [c]]` is `system a, b < c;` (`ProcessList`).
+    pub processes: Vec<Vec<String>>,
+}
+
+impl fmt::Display for System {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for decl in &self.decls {
+            writeln!(f, "{decl}")?;
+        }
+        if !self.processes.is_empty() {
+            let groups: Vec<String> = self.processes.iter().map(|g| g.join(", ")).collect();
+            writeln!(f, "system {};", groups.join(" < "))?;
+        }
+        Ok(())
+    }
+}
+
 /// A directed edge between two locations.
 #[derive(Debug, Default)]
 pub struct Transition {
@@ -1351,6 +1375,27 @@ mod tests {
         };
         assert_eq!(send.to_string(), "ball[i]!");
         assert_eq!(recv.to_string(), "ball[i]?");
+    }
+
+    #[test]
+    fn system_line_with_priority_groups() {
+        let system = System {
+            decls: vec![GlobalDecl::Instantiation(Instantiation {
+                name: "ping".to_string(),
+                params: Vec::new(),
+                template: "Ping".to_string(),
+                args: vec![Expr::Int(1)],
+            })],
+            processes: vec![
+                vec!["ping".to_string(), "pong".to_string()],
+                vec!["monitor".to_string()],
+            ],
+        };
+        assert_eq!(
+            system.to_string(),
+            "ping = Ping(1);\nsystem ping, pong < monitor;\n"
+        );
+        assert_eq!(System::default().to_string(), "");
     }
 
     #[test]

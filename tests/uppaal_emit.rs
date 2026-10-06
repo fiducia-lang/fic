@@ -13,10 +13,11 @@
 //!    UPDATE_EXPECTED=1 cargo test test_pingpong_xta_snapshot
 //!    ```
 //!
-//! 2. **`verifyta` tests (env-gated):** if `FIC_VERIFYTA` points at a
-//!    `verifyta` binary, run it on the generated model + the fixture's
-//!    user-authored query file and assert the expected verdict. Otherwise
-//!    the tests are skipped (printing a notice).
+//! 2. **`verifyta` tests (env-gated):** with a `verifyta` binary at
+//!    `$VERIFYTA` or on `PATH` (what `fire` reads too), run it on the
+//!    generated model + the fixture's user-authored query file and assert
+//!    the expected verdict. Otherwise the tests are skipped (printing a
+//!    notice).
 
 use std::env;
 use std::fs;
@@ -98,28 +99,19 @@ fn snapshot(demo: &str) {
 
 // ----- verifyta integration tests (env-gated) ----------------------------
 
-/// Locate the verifyta binary, if available. Set `FIC_VERIFYTA` to the
-/// absolute path (or just `verifyta` if it's on `$PATH`). Returns `None`
-/// when unset, in which case the verifyta tests are skipped.
+/// The verifyta binary: `$VERIFYTA`, else `verifyta` on `PATH`. `None`
+/// skips the verifyta tests.
 fn verifyta_path() -> Option<PathBuf> {
-    let raw = env::var_os("FIC_VERIFYTA")?;
-    let p = PathBuf::from(raw);
-    if p.is_absolute() {
-        assert!(
-            p.exists(),
-            "FIC_VERIFYTA points at {} which does not exist",
-            p.display()
-        );
-        Some(p)
-    } else {
-        Some(p)
-    }
+    env::var_os("VERIFYTA")
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .or_else(|| which::which("verifyta").ok())
 }
 
 /// Run verifyta on `model`/`query`, restricting to query index `i`
 /// (`--query-index` is 0-indexed).
 fn run_verifyta(model: &Path, query: &Path, query_index: u32) -> String {
-    let bin = verifyta_path().expect("FIC_VERIFYTA must be set for this test");
+    let bin = verifyta_path().expect("verifyta is available for this test");
     let output = Command::new(bin)
         .arg("--query-index")
         .arg(query_index.to_string())
@@ -148,7 +140,7 @@ fn emit_to_temp() -> (PathBuf, PathBuf) {
 #[test]
 fn test_pingpong_deadlock_free_modulo_completion() {
     if verifyta_path().is_none() {
-        eprintln!("FIC_VERIFYTA unset — skipping verifyta deadlock test");
+        eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping verifyta deadlock test");
         return;
     }
     let (xml, q) = emit_to_temp();
@@ -164,7 +156,7 @@ fn test_pingpong_deadlock_free_modulo_completion() {
 #[test]
 fn test_pingpong_rally_completes() {
     if verifyta_path().is_none() {
-        eprintln!("FIC_VERIFYTA unset — skipping verifyta liveness test");
+        eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping verifyta liveness test");
         return;
     }
     let (xml, q) = emit_to_temp();

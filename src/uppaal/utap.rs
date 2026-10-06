@@ -2,9 +2,25 @@
 //! and `xml` prints.
 //!
 //! Two parts: the network itself, a typed mirror of the flat-system-1.5
-//! schema ([`Nta`] → [`Template`] → [`Location`], [`Transition`]; no clocks,
-//! urgent locations or broadcast channels), and the UTAP language its
-//! declarations are written in.
+//! schema ([`Nta`] → [`Template`] → [`Location`], [`Transition`],
+//! [`System`]), and the UTAP language its declarations and labels are
+//! written in. The mirror is of UTAP's syntax: names and types are verifyta's
+//! to resolve.
+//!
+//! UTAP's XML reader parses each element with its own start symbol, which is
+//! what this module covers:
+//!
+//! | XML element | UTAP start symbol | Here |
+//! |---|---|---|
+//! | global `<declaration>` | `Declarations` | [`GlobalDecl`] |
+//! | template `<declaration>` | `ProcLocalDeclList` | [`ProcLocalDecl`] |
+//! | `<parameter>` | `ParameterList` | [`Param`] |
+//! | location `invariant` | `Expression` | [`Expr`] |
+//! | transition `select` | `SelectList` | [`Select`] |
+//! | transition `guard` | `Expression` | [`Expr`] |
+//! | transition `synchronisation` | `SyncExpr` | [`Sync`] |
+//! | transition `assignment` | `ExprList` | [`Expr`] (a [`Expr::Comma`] list) |
+//! | `<system>` | `XTA` | [`System`] |
 //!
 //! # The declaration language
 //!
@@ -41,6 +57,11 @@
 //!   constructed.
 //! - `switch` and `do`/`while` statements: nothing in the lowering emits
 //!   them, and an unused variant is a variant nobody checks.
+//! - Queries (`.q` files are user-written), clock rates, the probabilistic
+//!   forms (branchpoints, probabilities, exponential rates), `progress` and
+//!   `gantt`.
+//! - `**`: UTAP's grammar parses it, but verifyta 5.0.0 cannot build it as
+//!   an expression; `pow(a, b)` is the call form.
 //!
 //! Everything else the global list admits is here, including the forms the
 //! lowering does not yet build ([`ExternDecl`], [`ChanPriority`],

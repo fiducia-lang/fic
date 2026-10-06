@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn bitwise_min_max_pow_and_imply_print_as_utap_spells_them() {
+    fn bitwise_min_max_and_imply_print_as_utap_spells_them() {
         let cases = [
             (BinOp::BitAnd, "(x) & (1)"),
             (BinOp::BitOr, "(x) | (1)"),

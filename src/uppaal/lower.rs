@@ -47,7 +47,7 @@ use crate::foreign::pnk::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
-use super::utap::{Location, LocationKind, Nta, Template, Transition};
+use super::xta::{Location, LocationKind, Nta, Template, Transition};
 
 /// Lower a validated Fiducia project to a UPPAAL NTA.
 ///
@@ -871,7 +871,7 @@ mod tests {
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;
-    use crate::uppaal::utap::{LocationKind, Transition};
+    use crate::uppaal::xta::{LocationKind, Transition};
 
     const FIS: &str = "
         const ROUNDS: int = 5;

@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use super::utap::{Location, LocationKind, Nta, Template, Transition};
+use super::xta::{Location, LocationKind, Nta, Template, Transition};
 
 /// Serialize an [`Nta`] to a UPPAAL flat-system-1.5 XML document.
 pub fn serialize(nta: &Nta) -> String {
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn parameters_invariant_and_urgency_reach_the_xml() {
-        use crate::uppaal::utap::{BinOp, Declarator, Expr, Param, Type, TypeExpr};
+        use crate::uppaal::xta::{BinOp, Declarator, Expr, Param, Type, TypeExpr};
         let mut nta = Nta::default();
         nta.templates.push(Template {
             name: "Worker".to_string(),

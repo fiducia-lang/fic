@@ -167,6 +167,7 @@ pub struct Transition {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::uppaal::testing::{accepted, load_in_verifyta, verifyta};
     use crate::uppaal::xta::*;
 
     #[test]
@@ -214,38 +215,6 @@ mod tests {
             "ping = Ping(1);\nsystem ping, pong < monitor;\n"
         );
         assert_eq!(System::default().to_string(), "");
-    }
-
-    /// `$VERIFYTA`, else `verifyta` on `PATH`.
-    fn verifyta() -> Option<std::path::PathBuf> {
-        std::env::var_os("VERIFYTA")
-            .map(std::path::PathBuf::from)
-            .filter(|p| p.exists())
-            .or_else(|| which::which("verifyta").ok())
-    }
-
-    /// verifyta's report on `model` against one trivial query.
-    fn load_in_verifyta(verifyta: &std::path::Path, model: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("fic-xta-forms-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("m.xml"), model).unwrap();
-        std::fs::write(dir.join("m.q"), "E<> true\n").unwrap();
-        let out = std::process::Command::new(verifyta)
-            .arg(dir.join("m.xml"))
-            .arg(dir.join("m.q"))
-            // verifyta 5.0.0 crashes when USER is unset.
-            .env(
-                "USER",
-                std::env::var("USER").unwrap_or_else(|_| "fic".to_string()),
-            )
-            .output()
-            .expect("run verifyta");
-        std::fs::remove_dir_all(&dir).ok();
-        format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        )
     }
 
     fn esc(s: &str) -> String {
@@ -438,7 +407,7 @@ mod tests {
         );
         let text = load_in_verifyta(&verifyta, &model);
         assert!(
-            text.contains("Formula is satisfied") && !text.contains("error"),
+            accepted(&text),
             "verifyta rejected the model:\n{text}\n--- model ---\n{model}"
         );
     }

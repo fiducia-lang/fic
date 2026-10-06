@@ -297,13 +297,13 @@ fn lower_pd(
     let mut seen_vars: HashSet<&str> = HashSet::new();
     for v in vars {
         if seen_vars.insert(v.var_name.as_str()) {
-            declarations.push(ProcLocalDecl::Var(var_decl(v)));
+            declarations.push(ProcLocalDecl::Var(var_decl(v, true)));
         }
     }
     for proc in processes {
         for v in collect_proc_decls(&proc.body) {
             if seen_vars.insert(v.var_name.as_str()) {
-                declarations.push(ProcLocalDecl::Var(var_decl(v)));
+                declarations.push(ProcLocalDecl::Var(var_decl(v, true)));
             }
         }
     }
@@ -680,16 +680,7 @@ impl Contracts<'_> {
     /// contract clause, then the call itself.
     fn stmt(&self, s: &Statement) -> Vec<Stmt> {
         match s {
-            Statement::Decl(d) => vec![Stmt::Decl(BlockLocalDecl::Var(xta::VarDecl {
-                ty: TypeExpr::plain((&d.type_name).into()),
-                ids: vec![DeclId {
-                    decl: Declarator {
-                        name: d.var_name.clone(),
-                        array: array_dims(&d.type_name),
-                    },
-                    init: None,
-                }],
-            }))],
+            Statement::Decl(d) => vec![Stmt::Decl(BlockLocalDecl::Var(var_decl(d, false)))],
             Statement::Assign(a) => vec![Stmt::Expr(xta::Expr::assign(
                 xta::Expr::ident(&a.var_name),
                 AssignOp::Assign,
@@ -704,10 +695,7 @@ impl Contracts<'_> {
                     for clause in &contract.clause_texts {
                         out.push(Stmt::Comment(format!("  {clause}")));
                     }
-                    out.push(Stmt::Expr(xta::Expr::Call {
-                        name: format!("{}_{}", c.alias, c.fn_name),
-                        args: c.args.iter().map(|a| self.expr(a, Cx::Int)).collect(),
-                    }));
+                    out.push(Stmt::Expr(self.declared_call(c)));
                     out
                 }
                 None => vec![Stmt::Comment(format!("{}.{}();", c.alias, c.fn_name))],
@@ -770,13 +758,19 @@ impl Contracts<'_> {
                 c.alias, c.fn_name
             ));
         }
-        let call = xta::Expr::Call {
-            name: format!("{}_{}", c.alias, c.fn_name),
-            args: c.args.iter().map(|a| self.expr(a, Cx::Int)).collect(),
-        };
+        let call = self.declared_call(c);
         match cx {
             Cx::Bool => xta::Expr::Verbatim(format!("({call}) != 0")),
             Cx::Int => call,
+        }
+    }
+
+    /// The call to a Pancake export's declared function (see
+    /// [`pancake_function`]), its arguments rendered.
+    fn declared_call(&self, c: &CExpr) -> xta::Expr {
+        xta::Expr::Call {
+            name: format!("{}_{}", c.alias, c.fn_name),
+            args: c.args.iter().map(|a| self.expr(a, Cx::Int)).collect(),
         }
     }
 }
@@ -815,11 +809,12 @@ impl From<BinaryOp> for xta::BinOp {
     }
 }
 
-/// One Fiducia variable as a UPPAAL declaration. An array declares without
-/// an initialiser (`int buf[16];`), a scalar with its default (`int x = 0;`).
-fn var_decl(v: &VarDecl) -> xta::VarDecl {
+/// One Fiducia variable as a UPPAAL declaration. A template-local scalar
+/// is `initialised` to its default (`int x = 0;`); an array (`int buf[16];`)
+/// and a block-local declaration are not.
+fn var_decl(v: &VarDecl, initialised: bool) -> xta::VarDecl {
     let array = array_dims(&v.type_name);
-    let init = if array.is_empty() {
+    let init = if initialised && array.is_empty() {
         Some(Initializer::Expr(uppaal_default(&v.type_name)))
     } else {
         None

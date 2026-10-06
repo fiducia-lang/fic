@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use super::ir::{Location, Nta, Template, Transition};
+use super::utap::{Location, Nta, Template, Transition};
 
 /// Serialize an [`Nta`] to a UPPAAL flat-system-1.5 XML document.
 pub fn serialize(nta: &Nta) -> String {

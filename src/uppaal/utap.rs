@@ -1,5 +1,12 @@
-//! The UTAP declaration language — a typed mirror of UPPAAL's declaration
-//! grammar.
+//! The UPPAAL model in UTAP's terms: what `lower` builds from each PD's Ccfg
+//! and `xml` prints.
+//!
+//! Two parts: the network itself, a typed mirror of the flat-system-1.5
+//! schema ([`Nta`] → [`Template`] → [`Location`], [`Transition`]; no clocks,
+//! urgent locations or broadcast channels), and the UTAP language its
+//! declarations are written in.
+//!
+//! # The declaration language
 //!
 //! Ground truth is the UTAP parser itself, not the UPPAAL manual: the types
 //! below follow the productions of [`src/parser.y`] one for one, and the
@@ -10,7 +17,7 @@
 //! [`src/parser.y`]: https://github.com/UPPAALModelChecker/utap/blob/b5fe3b2d71f07f10c3dbd41a13d95ea179a4f0c0/src/parser.y
 //! [`src/PrettyPrinter.cpp`]: https://github.com/UPPAALModelChecker/utap/blob/b5fe3b2d71f07f10c3dbd41a13d95ea179a4f0c0/src/PrettyPrinter.cpp
 //!
-//! # Three scopes, three grammars
+//! ## Three scopes, three grammars
 //!
 //! UTAP does not have one declaration list, it has three, and the local ones
 //! are strictly poorer:
@@ -23,10 +30,10 @@
 //!
 //! A template admits only variables, typedefs and functions; a block only
 //! variables and typedefs. Having one enum per scope is the point of the
-//! module: the backend cannot put an instantiation inside a template, or a
+//! language: the backend cannot put an instantiation inside a template, or a
 //! function inside a `for` body, because those values do not exist.
 //!
-//! # What is left out, and why
+//! ## What is left out, and why
 //!
 //! - `ProcDecl` (textual `process P() { … }`) and the LSC forms. `fic` emits
 //!   XML, where a template is a `<template>` element with its own
@@ -40,9 +47,71 @@
 //! [`DynamicDecl`], before/after update), so that the module is a faithful
 //! description of the surface rather than of today's backend.
 
-#![allow(dead_code)] // `lower.rs` does not use the language yet
+#![allow(dead_code)] // `lower` does not build the declaration language yet
 
 use std::fmt;
+
+// ── The network ──────────────────────────────────────────────────────────────
+
+/// A complete UPPAAL Network of Timed Automata.
+#[derive(Debug, Default)]
+pub struct Nta {
+    /// Top-level (`<nta><declaration>`) global declarations: chans,
+    /// shared variables, capacity constants.
+    pub global_declarations: Vec<String>,
+    /// One template per Fiducia `ProtectionDomain`.
+    pub templates: Vec<Template>,
+    /// `<system>` instantiations, e.g. `phil0_inst = Phil0();`.
+    pub instances: Vec<String>,
+    /// Names of instances composed under `system ...;`.
+    pub system_processes: Vec<String>,
+}
+
+/// A UPPAAL template — the per-PD timed automaton.
+#[derive(Debug)]
+pub struct Template {
+    /// Template name (`UpperCamelCase`).
+    pub name: String,
+    /// Template-local declarations: bool/int variables and the
+    /// auto-generated event functions (one per Fiducia event).
+    pub declarations: Vec<String>,
+    /// All locations in the template.
+    pub locations: Vec<Location>,
+    /// ID of the initial location (must reference one of `locations`).
+    pub init: String,
+    /// Edges between locations.
+    pub transitions: Vec<Transition>,
+}
+
+/// A UPPAAL location (state).
+#[derive(Debug)]
+pub struct Location {
+    /// Stable identifier — referenced by `init` and by transition
+    /// `source` / `target`.
+    pub id: String,
+    /// Display name shown in the UPPAAL GUI.
+    pub name: String,
+    /// Committed: no time passes here and the next transition of the
+    /// network leaves a committed location.
+    pub committed: bool,
+}
+
+/// A directed edge between two locations.
+#[derive(Debug, Default)]
+pub struct Transition {
+    /// Source location id.
+    pub source: String,
+    /// Target location id.
+    pub target: String,
+    /// Optional guard label (UPPAAL boolean expression).
+    pub guard: Option<String>,
+    /// Optional synchronisation label, e.g. `c!` or `c?`.
+    pub sync: Option<String>,
+    /// Optional update label, e.g. `c_buf++` or `think();`.
+    pub update: Option<String>,
+}
+
+// ── The declaration language ─────────────────────────────────────────────────
 
 /// Indent of one nesting level in a printed function body.
 const INDENT: &str = "    ";

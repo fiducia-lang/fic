@@ -35,9 +35,9 @@ use std::collections::{BTreeSet, HashSet};
 use anyhow::Result;
 
 use crate::ast::{
-    BinaryOp, CExpr, ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, Expr, ExprKind, Lit,
-    PrimitiveType, Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, Type, UnaryOp,
-    VarDecl,
+    ArraySize, BinaryOp, CExpr, ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, Expr, ExprKind,
+    Lit, PrimitiveType, Process, ProcessDecl, Program, ProtectionDomainDecl, Statement, Type,
+    UnaryOp, VarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
@@ -681,7 +681,7 @@ impl Contracts<'_> {
     fn stmt(&self, s: &Statement) -> Vec<Stmt> {
         match s {
             Statement::Decl(d) => vec![Stmt::Decl(BlockLocalDecl::Var(xta::VarDecl {
-                ty: TypeExpr::plain(uppaal_type(&d.type_name)),
+                ty: TypeExpr::plain((&d.type_name).into()),
                 ids: vec![DeclId {
                     decl: Declarator {
                         name: d.var_name.clone(),
@@ -747,39 +747,10 @@ impl Contracts<'_> {
                 name: field.clone(),
             },
             ExprKind::Binary { op, lhs, rhs } => {
-                let (op, inner) = match op {
-                    BinaryOp::Add => (xta::BinOp::Add, Cx::Int),
-                    BinaryOp::Sub => (xta::BinOp::Sub, Cx::Int),
-                    BinaryOp::Mul => (xta::BinOp::Mul, Cx::Int),
-                    BinaryOp::Div => (xta::BinOp::Div, Cx::Int),
-                    BinaryOp::Mod => (xta::BinOp::Mod, Cx::Int),
-                    BinaryOp::Eq => (xta::BinOp::Eq, Cx::Int),
-                    BinaryOp::Ne => (xta::BinOp::Ne, Cx::Int),
-                    BinaryOp::Lt => (xta::BinOp::Lt, Cx::Int),
-                    BinaryOp::Le => (xta::BinOp::Le, Cx::Int),
-                    BinaryOp::Gt => (xta::BinOp::Gt, Cx::Int),
-                    BinaryOp::Ge => (xta::BinOp::Ge, Cx::Int),
-                    BinaryOp::And => (xta::BinOp::And, Cx::Bool),
-                    BinaryOp::Or => (xta::BinOp::Or, Cx::Bool),
-                    // Bit operators sit outside the printer's operator set.
-                    BinaryOp::BitAnd => return self.bitwise(lhs, "&", rhs),
-                    BinaryOp::BitOr => return self.bitwise(lhs, "|", rhs),
-                    BinaryOp::BitXor => return self.bitwise(lhs, "^", rhs),
-                    BinaryOp::Shl => return self.bitwise(lhs, "<<", rhs),
-                    BinaryOp::Shr => return self.bitwise(lhs, ">>", rhs),
-                };
-                xta::Expr::binary(op, self.expr(lhs, inner), self.expr(rhs, inner))
+                let cx = operand_cx(*op);
+                xta::Expr::binary((*op).into(), self.expr(lhs, cx), self.expr(rhs, cx))
             }
         }
-    }
-
-    /// A bit operator, rendered the way the operator set would render it.
-    fn bitwise(&self, lhs: &Expr, sym: &str, rhs: &Expr) -> xta::Expr {
-        xta::Expr::Verbatim(format!(
-            "({}) {sym} ({})",
-            self.expr(lhs, Cx::Int),
-            self.expr(rhs, Cx::Int)
-        ))
     }
 
     /// A call in expression position. A Pancake import's call becomes a
@@ -810,6 +781,40 @@ impl Contracts<'_> {
     }
 }
 
+/// The context the operands of `op` are read in: boolean for the logical
+/// operators, integer for every other.
+fn operand_cx(op: BinaryOp) -> Cx {
+    match op {
+        BinaryOp::And | BinaryOp::Or => Cx::Bool,
+        _ => Cx::Int,
+    }
+}
+
+impl From<BinaryOp> for xta::BinOp {
+    fn from(op: BinaryOp) -> Self {
+        match op {
+            BinaryOp::Add => xta::BinOp::Add,
+            BinaryOp::Sub => xta::BinOp::Sub,
+            BinaryOp::Mul => xta::BinOp::Mul,
+            BinaryOp::Div => xta::BinOp::Div,
+            BinaryOp::Mod => xta::BinOp::Mod,
+            BinaryOp::Eq => xta::BinOp::Eq,
+            BinaryOp::Ne => xta::BinOp::Ne,
+            BinaryOp::Lt => xta::BinOp::Lt,
+            BinaryOp::Le => xta::BinOp::Le,
+            BinaryOp::Gt => xta::BinOp::Gt,
+            BinaryOp::Ge => xta::BinOp::Ge,
+            BinaryOp::And => xta::BinOp::And,
+            BinaryOp::Or => xta::BinOp::Or,
+            BinaryOp::BitAnd => xta::BinOp::BitAnd,
+            BinaryOp::BitOr => xta::BinOp::BitOr,
+            BinaryOp::BitXor => xta::BinOp::BitXor,
+            BinaryOp::Shl => xta::BinOp::Shl,
+            BinaryOp::Shr => xta::BinOp::Shr,
+        }
+    }
+}
+
 /// One Fiducia variable as a UPPAAL declaration. An array declares without
 /// an initialiser (`int buf[16];`), a scalar with its default (`int x = 0;`).
 fn var_decl(v: &VarDecl) -> xta::VarDecl {
@@ -820,7 +825,7 @@ fn var_decl(v: &VarDecl) -> xta::VarDecl {
         None
     };
     xta::VarDecl {
-        ty: TypeExpr::plain(uppaal_type(&v.type_name)),
+        ty: TypeExpr::plain((&v.type_name).into()),
         ids: vec![DeclId {
             decl: Declarator {
                 name: v.var_name.clone(),
@@ -831,16 +836,16 @@ fn var_decl(v: &VarDecl) -> xta::VarDecl {
     }
 }
 
-/// Map a Fiducia type to a UPPAAL scalar type. UPPAAL has only
-/// `bool` and `int` (with optional ranges), so all integer widths
-/// collapse to `int`.
-fn uppaal_type(t: &Type) -> xta::Type {
-    match t {
-        Type::Primitive(PrimitiveType::Bool) => xta::Type::Bool,
-        Type::Primitive(_) | Type::Struct(_) => xta::Type::Int,
-        // UPPAAL has arrays (`int a[N]`); the element type is the scalar here
-        // and the `[N]` dimension belongs to the declarator (`array_dims`).
-        Type::Array { elem, .. } => uppaal_type(elem),
+/// The UPPAAL scalar type of a Fiducia type: `bool`, else `int` — UPPAAL
+/// has no widths. An array's dimension belongs to the declarator
+/// (`array_dims`), so its element type is the scalar here.
+impl From<&Type> for xta::Type {
+    fn from(t: &Type) -> Self {
+        match t {
+            Type::Primitive(PrimitiveType::Bool) => xta::Type::Bool,
+            Type::Primitive(_) | Type::Struct(_) => xta::Type::Int,
+            Type::Array { elem, .. } => xta::Type::from(&**elem),
+        }
     }
 }
 
@@ -848,7 +853,10 @@ fn uppaal_type(t: &Type) -> xta::Type {
 /// Fiducia becomes `int buf[16];` in UPPAAL.
 fn array_dims(t: &Type) -> Vec<ArrayDim> {
     match t {
-        Type::Array { size, .. } => vec![ArrayDim::Size(xta::Expr::Verbatim(size.to_string()))],
+        Type::Array { size, .. } => vec![ArrayDim::Size(match size {
+            ArraySize::Lit(n) => xta::Expr::Int(i128::from(*n)),
+            ArraySize::Named(name) => xta::Expr::ident(name),
+        })],
         _ => Vec::new(),
     }
 }

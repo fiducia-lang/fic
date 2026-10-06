@@ -47,7 +47,7 @@ use crate::foreign::pnk::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
-use super::utap::{Location, Nta, Template, Transition};
+use super::utap::{Location, LocationKind, Nta, Template, Transition};
 
 /// Lower a validated Fiducia project to a UPPAAL NTA.
 ///
@@ -312,11 +312,13 @@ fn lower_pd(
         let id = format!("{}_init", pd.name);
         return Ok(Template {
             name,
+            params: Vec::new(),
             declarations,
             locations: vec![Location {
                 id: id.clone(),
                 name: "Init".to_string(),
-                committed: false,
+                invariant: None,
+                kind: LocationKind::Normal,
             }],
             init: id,
             transitions: Vec::new(),
@@ -329,6 +331,7 @@ fn lower_pd(
 
     Ok(Template {
         name,
+        params: Vec::new(),
         declarations,
         locations: automaton.locations,
         init: automaton.init,
@@ -340,11 +343,13 @@ fn lower_channel_template() -> Template {
     let init = "InitChannel".to_owned();
     Template {
         name: "ChannelAutogen".to_owned(),
+        params: Vec::new(),
         declarations: Vec::new(),
         locations: vec![Location {
             id: init.clone(),
             name: "Init".to_string(),
-            committed: false,
+            invariant: None,
+            kind: LocationKind::Normal,
         }],
         init,
         transitions: Vec::new(),
@@ -453,7 +458,12 @@ fn lower_graph(
         out.locations.push(Location {
             id: location_id(pd, graph, l),
             name: location_name(graph, l, &raw, l == ccfg.init, seen),
-            committed: graph == Graph::Init,
+            invariant: None,
+            kind: if graph == Graph::Init {
+                LocationKind::Committed
+            } else {
+                LocationKind::Normal
+            },
         });
     }
     for e in &ccfg.edges {
@@ -861,7 +871,7 @@ mod tests {
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;
-    use crate::uppaal::utap::Transition;
+    use crate::uppaal::utap::{LocationKind, Transition};
 
     const FIS: &str = "
         const ROUNDS: int = 5;
@@ -943,7 +953,12 @@ mod tests {
     fn init_locations_are_committed_notified_are_not() {
         let a = automaton(LOOP);
         for l in &a.locations {
-            assert_eq!(l.committed, l.id.starts_with("pd_init_"), "{}", l.id);
+            assert_eq!(
+                l.kind == LocationKind::Committed,
+                l.id.starts_with("pd_init_"),
+                "{}",
+                l.id
+            );
         }
     }
 
@@ -1082,7 +1097,7 @@ mod tests {
         assert_eq!(template.locations.len(), 1);
         assert_eq!(template.locations[0].id, "peer_init");
         assert_eq!(template.locations[0].name, "Init");
-        assert!(!template.locations[0].committed);
+        assert_eq!(template.locations[0].kind, LocationKind::Normal);
         assert_eq!(template.init, "peer_init");
         assert!(template.transitions.is_empty());
     }

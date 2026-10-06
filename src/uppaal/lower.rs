@@ -887,7 +887,7 @@ mod tests {
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;
-    use crate::uppaal::xta::{LocationKind, Transition};
+    use crate::uppaal::xta::{LocationKind, Template, Transition};
 
     const FIS: &str = "
         const ROUNDS: int = 5;
@@ -897,15 +897,17 @@ mod tests {
         System = pd ||| peer;
     ";
 
-    fn project(fi: &str) -> Fiducia {
-        let mut system = parse_system(FIS).expect("fis parses");
+    /// A system with one program, that of `pd`.
+    fn project(fis: &str, pd: &str, fi: &str) -> Fiducia {
+        let mut system = parse_system(fis).expect("fis parses");
         system.filename = "test.fis".to_owned();
         let mut program = parse_program(fi).expect("fi parses");
-        program.filename = "pd.fi".to_owned();
+        program.filename = format!("{pd}.fi");
+        program.resolve_imports_as_written();
         Fiducia {
             system,
             programs: vec![PdProgram {
-                pd_name: "pd".to_owned(),
+                pd_name: pd.to_owned(),
                 program,
             }],
         }
@@ -913,7 +915,7 @@ mod tests {
 
     /// The `pd` template's automaton for one program.
     fn automaton(fi: &str) -> Automaton {
-        let fiducia = project(fi);
+        let fiducia = project(FIS, "pd", fi);
         let foreign = ForeignModules::new();
         let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let orchestration = flatten_pd("pd", &fiducia.programs[0].program).expect("flattens");
@@ -1104,7 +1106,7 @@ mod tests {
 
     #[test]
     fn pd_without_program_keeps_the_stub() {
-        let fiducia = project(LOOP);
+        let fiducia = project(FIS, "pd", LOOP);
         let foreign = ForeignModules::new();
         let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let peer = &fiducia.system.protection_domains[1];
@@ -1148,16 +1150,36 @@ export fun 1 keep_playing(1 r) {
         foreign
     }
 
+    const PING_FIS: &str = "
+        const ROUNDS: int = 5;
+        ProtectionDomain ping(100);
+        ProtectionDomain pong(101);
+        Chan ball = ping <-> pong;
+        System = ping ||| pong;
+    ";
+
+    /// The `Ping` template of a program importing `pingpong.pnk`, lowered
+    /// with its contracts or with none.
+    fn ping_template(fi: &str, with_contracts: bool) -> Template {
+        let fiducia = project(PING_FIS, "ping", fi);
+        let foreign = pancake_module();
+        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
+        let env = eval(&table).expect("constants fold");
+        let contracts = if with_contracts {
+            ContractTable::build(&table).unwrap()
+        } else {
+            ContractTable::default()
+        };
+        let nta = lower(&table, &env, &contracts).unwrap();
+        nta.templates
+            .into_iter()
+            .find(|t| t.name == "Ping")
+            .unwrap()
+    }
+
     #[test]
     fn pancake_contracts_become_declared_functions() {
-        let mut system = parse_system(
-            "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
-             Chan ball = ping <-> pong;\nSystem = ping ||| pong;",
-        )
-        .unwrap();
-        system.filename = "test.fis".to_owned();
-        let mut program = parse_program(
-            r#"
+        const FI: &str = r#"
 import "pingpong.pnk" as io;
 rounds: int;
 evt say_ping: io.say_ping();
@@ -1170,25 +1192,8 @@ proc Notified() {
     [io.keep_playing(rounds)] ball!0 -> Notified()
  default Skip;
 }
-"#,
-        )
-        .unwrap();
-        program.filename = "ping.fi".to_owned();
-        program.resolve_imports_as_written();
-        let fiducia = Fiducia {
-            system,
-            programs: vec![PdProgram {
-                pd_name: "ping".to_string(),
-                program,
-            }],
-        };
-        let foreign = pancake_module();
-        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
-        let env = eval(&table).expect("constants fold");
-        let contracts = ContractTable::build(&table).unwrap();
-
-        let nta = lower(&table, &env, &contracts).unwrap();
-        let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
+"#;
+        let ping = ping_template(FI, true);
         let decls = decl_text(&ping.declarations);
         // The declared function: requires as assert(s), ensures as the return.
         assert!(
@@ -1222,8 +1227,7 @@ proc Notified() {
         );
 
         // Without contracts the same calls are opaque, as for C imports.
-        let nta = lower(&table, &env, &ContractTable::default()).unwrap();
-        let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
+        let ping = ping_template(FI, false);
         assert!(decl_text(&ping.declarations).contains("rounds = /* io.tally() */ 0;"));
     }
 
@@ -1232,12 +1236,7 @@ proc Notified() {
     /// a reader can see what the model is (and is not) assuming.
     #[test]
     fn effect_only_pancake_call_keeps_its_contract_as_a_comment() {
-        let system = parse_system(
-            "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
-             Chan ball = ping <-> pong;",
-        )
-        .unwrap();
-        let mut program = parse_program(
+        let ping = ping_template(
             r#"
 import "pingpong.pnk" as io;
 evt bump: io.tally(1);
@@ -1246,22 +1245,8 @@ proc Init() { Skip; }
 @bind(microkit.notified)
 proc Notified() { ball?x -> bump -> Skip; }
 "#,
-        )
-        .unwrap();
-        program.resolve_imports_as_written();
-        let fiducia = Fiducia {
-            system,
-            programs: vec![PdProgram {
-                pd_name: "ping".to_string(),
-                program,
-            }],
-        };
-        let foreign = pancake_module();
-        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
-        let env = eval(&table).expect("constants fold");
-        let contracts = ContractTable::build(&table).unwrap();
-        let nta = lower(&table, &env, &contracts).unwrap();
-        let ping = nta.templates.iter().find(|t| t.name == "Ping").unwrap();
+            true,
+        );
         let decls = decl_text(&ping.declarations);
         assert!(decls.contains("// io.tally(): Pancake call"), "{decls}");
         assert!(

@@ -684,7 +684,7 @@ impl Contracts<'_> {
         }
         let call = self.declared_call(c);
         match cx {
-            Cx::Bool => xta::Expr::Verbatim(format!("({call}) != 0")),
+            Cx::Bool => xta::Expr::binary(xta::BinOp::Ne, call, xta::Expr::Int(0)),
             Cx::Int => call,
         }
     }
@@ -1216,13 +1216,13 @@ proc Notified() {
         // (`default Skip`) is its complement, in the Lean shape
         // `!((b₁ && true) || false)`.
         assert!(
-            guards.contains(&"(io_keep_playing(rounds)) != 0"),
+            guards.contains(&"(io_keep_playing(rounds)) != (0)"),
             "{guards:?}"
         );
         assert!(
             guards
                 .iter()
-                .any(|g| g.starts_with("!(") && g.contains("(io_keep_playing(rounds)) != 0")),
+                .any(|g| g.starts_with("!(") && g.contains("(io_keep_playing(rounds)) != (0)")),
             "{guards:?}"
         );
 

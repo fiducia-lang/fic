@@ -5,6 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::ast::{Fiducia, PdProgram};
+use crate::parser::{parse_program, parse_system};
+use crate::uppaal::xta::ProcLocalDecl;
+
 /// `$VERIFYTA`, else `verifyta` on `PATH`; `None` where neither exists, and
 /// a test that needs it skips.
 pub(super) fn verifyta() -> Option<PathBuf> {
@@ -43,4 +47,30 @@ pub(super) fn load_in_verifyta(verifyta: &Path, model: &str) -> String {
 /// was reported as an error.
 pub(super) fn accepted(report: &str) -> bool {
     report.contains("Formula is satisfied") && !report.contains("error")
+}
+
+/// A system with one program, that of `pd`.
+pub(super) fn project(fis: &str, pd: &str, fi: &str) -> Fiducia {
+    let mut system = parse_system(fis).expect("fis parses");
+    system.filename = "test.fis".to_owned();
+    let mut program = parse_program(fi).expect("fi parses");
+    program.filename = format!("{pd}.fi");
+    program.resolve_imports_as_written();
+    Fiducia {
+        system,
+        programs: vec![PdProgram {
+            pd_name: pd.to_owned(),
+            program,
+        }],
+    }
+}
+
+/// A template's declarations as one block of text, for assertions to match
+/// against.
+pub(super) fn decl_text(decls: &[ProcLocalDecl]) -> String {
+    decls
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
 }

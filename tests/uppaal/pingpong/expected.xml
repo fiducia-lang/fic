@@ -68,12 +68,12 @@ void tally() {
 </transition>
 <transition>
   <source ref="ping_notified_2"/><target ref="ping_notified_1"/>
-  <label kind="guard">(io_keep_playing(rounds, ROUNDS)) != 0</label>
+  <label kind="guard">(io_keep_playing(rounds, ROUNDS)) != (0)</label>
   <label kind="synchronisation">ball_c!</label>
 </transition>
 <transition>
   <source ref="ping_notified_2"/><target ref="ping_notified_1"/>
-  <label kind="guard">!((((io_keep_playing(rounds, ROUNDS)) != 0) &amp;&amp; (true)) || (false))</label>
+  <label kind="guard">!((((io_keep_playing(rounds, ROUNDS)) != (0)) &amp;&amp; (true)) || (false))</label>
 </transition>
 <transition>
   <source ref="ping_notified_1"/><target ref="ping_notified_0"/>

@@ -1,134 +1,129 @@
-//! UPPAAL NTA → flat-system-1.5 XML serializer.
+//! The flat-system-1.5 XML printer: each element of the network as [`Xml`],
+//! whose [`fmt::Display`] is its XML element. The text inside is what the
+//! `xta` types print.
 
-use std::fmt::Write;
+use std::fmt;
 
 use super::xta::{Location, LocationKind, Nta, Template, Transition};
 
 /// Serialize an [`Nta`] to a UPPAAL flat-system-1.5 XML document.
 pub fn serialize(nta: &Nta) -> String {
-    let mut out = String::new();
-    write_header(&mut out);
-    write_global_declarations(&mut out, nta);
-    for template in &nta.templates {
-        write_template(&mut out, template);
-    }
-    write_system(&mut out, nta);
-    out.push_str("</nta>\n");
-    out
+    Xml(nta).to_string()
 }
 
-fn write_header(out: &mut String) {
-    out.push_str(
-        r#"<?xml version="1.0" encoding="utf-8"?>
+/// A network element in its XML form.
+struct Xml<'a, T>(&'a T);
+
+const HEADER: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
 <nta>
-"#,
-    );
-}
+"#;
 
-fn write_global_declarations(out: &mut String, nta: &Nta) {
-    out.push_str("<declaration>");
-    for line in &nta.global_declarations {
-        out.push('\n');
-        out.push_str(&escape_text(line));
-    }
-    if !nta.global_declarations.is_empty() {
-        out.push('\n');
-    }
-    out.push_str("</declaration>\n");
-}
-
-fn write_template(out: &mut String, template: &Template) {
-    let _ = writeln!(out, "<template>");
-    let _ = writeln!(out, "<name>{}</name>", escape_text(&template.name));
-    if !template.params.is_empty() {
-        let params: Vec<String> = template.params.iter().map(ToString::to_string).collect();
-        let _ = writeln!(
-            out,
-            "<parameter>{}</parameter>",
-            escape_text(&params.join(", "))
-        );
-    }
-
-    if !template.declarations.is_empty() {
-        out.push_str("<declaration>");
-        for line in &template.declarations {
-            out.push('\n');
-            out.push_str(&escape_text(line));
+impl fmt::Display for Xml<'_, Nta> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let nta = self.0;
+        f.write_str(HEADER)?;
+        f.write_str("<declaration>")?;
+        write_lines(f, &nta.global_declarations)?;
+        if !nta.global_declarations.is_empty() {
+            f.write_str("\n")?;
         }
-        out.push('\n');
-        out.push_str("</declaration>\n");
+        f.write_str("</declaration>\n")?;
+        for template in &nta.templates {
+            write!(f, "{}", Xml(template))?;
+        }
+        f.write_str("<system>")?;
+        write_lines(f, &nta.instances)?;
+        if !nta.system_processes.is_empty() {
+            writeln!(f, "\nsystem {};", nta.system_processes.join(", "))?;
+        }
+        f.write_str("</system>\n</nta>\n")
     }
-
-    for loc in &template.locations {
-        write_location(out, loc);
-    }
-    let _ = writeln!(out, "<init ref=\"{}\"/>", escape_attr(&template.init));
-    for t in &template.transitions {
-        write_transition(out, t);
-    }
-    let _ = writeln!(out, "</template>");
 }
 
-fn write_location(out: &mut String, loc: &Location) {
-    let _ = writeln!(out, "<location id=\"{}\">", escape_attr(&loc.id));
-    let _ = writeln!(out, "  <name>{}</name>", escape_text(&loc.name));
-    if let Some(inv) = &loc.invariant {
-        let _ = writeln!(
-            out,
-            "  <label kind=\"invariant\">{}</label>",
-            escape_text(&inv.to_string())
-        );
+impl fmt::Display for Xml<'_, Template> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let template = self.0;
+        writeln!(f, "<template>")?;
+        writeln!(f, "<name>{}</name>", escape_text(&template.name))?;
+        if !template.params.is_empty() {
+            let params: Vec<String> = template.params.iter().map(ToString::to_string).collect();
+            writeln!(
+                f,
+                "<parameter>{}</parameter>",
+                escape_text(&params.join(", "))
+            )?;
+        }
+        if !template.declarations.is_empty() {
+            f.write_str("<declaration>")?;
+            write_lines(f, &template.declarations)?;
+            f.write_str("\n</declaration>\n")?;
+        }
+        for loc in &template.locations {
+            write!(f, "{}", Xml(loc))?;
+        }
+        writeln!(f, "<init ref=\"{}\"/>", escape_attr(&template.init))?;
+        for t in &template.transitions {
+            write!(f, "{}", Xml(t))?;
+        }
+        writeln!(f, "</template>")
     }
-    match loc.kind {
-        LocationKind::Normal => {}
-        LocationKind::Urgent => out.push_str("  <urgent/>\n"),
-        LocationKind::Committed => out.push_str("  <committed/>\n"),
-    }
-    let _ = writeln!(out, "</location>");
 }
 
-fn write_transition(out: &mut String, t: &Transition) {
-    let _ = writeln!(out, "<transition>");
-    let _ = writeln!(
-        out,
-        "  <source ref=\"{}\"/><target ref=\"{}\"/>",
-        escape_attr(&t.source),
-        escape_attr(&t.target)
-    );
-    if let Some(g) = &t.guard {
-        let _ = writeln!(out, "  <label kind=\"guard\">{}</label>", escape_text(g));
+impl fmt::Display for Xml<'_, Location> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let loc = self.0;
+        writeln!(f, "<location id=\"{}\">", escape_attr(&loc.id))?;
+        writeln!(f, "  <name>{}</name>", escape_text(&loc.name))?;
+        if let Some(inv) = &loc.invariant {
+            writeln!(
+                f,
+                "  <label kind=\"invariant\">{}</label>",
+                escape_text(&inv.to_string())
+            )?;
+        }
+        match loc.kind {
+            LocationKind::Normal => {}
+            LocationKind::Urgent => f.write_str("  <urgent/>\n")?,
+            LocationKind::Committed => f.write_str("  <committed/>\n")?,
+        }
+        writeln!(f, "</location>")
     }
-    if let Some(s) = &t.sync {
-        let _ = writeln!(
-            out,
-            "  <label kind=\"synchronisation\">{}</label>",
-            escape_text(s)
-        );
-    }
-    if let Some(u) = &t.update {
-        let _ = writeln!(
-            out,
-            "  <label kind=\"assignment\">{}</label>",
-            escape_text(u)
-        );
-    }
-    let _ = writeln!(out, "</transition>");
 }
 
-fn write_system(out: &mut String, nta: &Nta) {
-    out.push_str("<system>");
-    for line in &nta.instances {
-        out.push('\n');
-        out.push_str(&escape_text(line));
+impl fmt::Display for Xml<'_, Transition> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let t = self.0;
+        writeln!(f, "<transition>")?;
+        writeln!(
+            f,
+            "  <source ref=\"{}\"/><target ref=\"{}\"/>",
+            escape_attr(&t.source),
+            escape_attr(&t.target)
+        )?;
+        if let Some(g) = &t.guard {
+            writeln!(f, "  <label kind=\"guard\">{}</label>", escape_text(g))?;
+        }
+        if let Some(s) = &t.sync {
+            writeln!(
+                f,
+                "  <label kind=\"synchronisation\">{}</label>",
+                escape_text(s)
+            )?;
+        }
+        if let Some(u) = &t.update {
+            writeln!(f, "  <label kind=\"assignment\">{}</label>", escape_text(u))?;
+        }
+        writeln!(f, "</transition>")
     }
-    if !nta.system_processes.is_empty() {
-        out.push('\n');
-        out.push_str("system ");
-        out.push_str(&nta.system_processes.join(", "));
-        out.push_str(";\n");
+}
+
+/// Each line of a text block on its own line, escaped.
+fn write_lines(f: &mut fmt::Formatter<'_>, lines: &[String]) -> fmt::Result {
+    for line in lines {
+        write!(f, "\n{}", escape_text(line))?;
     }
-    out.push_str("</system>\n");
+    Ok(())
 }
 
 /// XML-escape character data.

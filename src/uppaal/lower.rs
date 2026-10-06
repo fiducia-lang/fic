@@ -36,7 +36,7 @@ use anyhow::Result;
 
 use crate::ast::{
     ArraySize, ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, PrimitiveType, Process,
-    ProcessDecl, Program, ProtectionDomainDecl, Type, VarDecl,
+    ProcessDecl, Program, ProtectionDomainDecl, Type as AstType, VarDecl as AstVarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
@@ -46,8 +46,8 @@ use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
 use super::contract::{pancake_function, Contracts};
 use super::xta::{
-    self, ArrayDim, DeclId, Declarator, GlobalDecl, Initializer, Instantiation, Location,
-    LocationKind, Nta, ProcLocalDecl, Template, Transition, TypeExpr,
+    ArrayDim, DeclId, Declarator, Expr, GlobalDecl, Initializer, Instantiation, Location,
+    LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeExpr, VarDecl,
 };
 
 /// Lower a validated Fiducia project to a UPPAAL NTA.
@@ -127,12 +127,11 @@ fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
             );
             nta.global_declarations.push(chan_decl(&offer));
             nta.global_declarations.push(chan_decl(&take));
-            ch_b.declarations
-                .push(ProcLocalDecl::Var(xta::VarDecl::single(
-                    TypeExpr::plain(xta::Type::Bool),
-                    &flag,
-                    None,
-                )));
+            ch_b.declarations.push(ProcLocalDecl::Var(VarDecl::single(
+                TypeExpr::plain(Type::Bool),
+                &flag,
+                None,
+            )));
             let id = &ch_b.init;
             ch_b.transitions.push(self_loop(
                 id,
@@ -164,34 +163,26 @@ fn self_loop(id: &str, guard: Option<String>, sync: String, update: String) -> T
 /// `const int N = 5;` — a folded data-layer constant.
 fn const_decl(name: &str, value: &ConstValue) -> GlobalDecl {
     let (ty, init) = match *value {
-        ConstValue::Int(v) => (xta::Type::Int, xta::Expr::Int(i128::from(v))),
-        ConstValue::Bool(b) => (xta::Type::Bool, xta::Expr::Bool(b)),
+        ConstValue::Int(v) => (Type::Int, Expr::Int(i128::from(v))),
+        ConstValue::Bool(b) => (Type::Bool, Expr::Bool(b)),
     };
-    GlobalDecl::Var(xta::VarDecl::single(
-        TypeExpr::constant(ty),
-        name,
-        Some(init),
-    ))
+    GlobalDecl::Var(VarDecl::single(TypeExpr::constant(ty), name, Some(init)))
 }
 
 /// `chan <name>;` — a global channel declaration.
 fn chan_decl(name: &str) -> GlobalDecl {
-    GlobalDecl::Var(xta::VarDecl::single(
-        TypeExpr::plain(xta::Type::Chan),
-        name,
-        None,
-    ))
+    GlobalDecl::Var(VarDecl::single(TypeExpr::plain(Type::Chan), name, None))
 }
 
 /// Collect all `Process::Decl` nodes reachable from `p`, walking
 /// recursively into `Seq`, `Choice`, `Guard`, and `Prefix`.
-fn collect_proc_decls(p: &Process) -> Vec<&VarDecl> {
+fn collect_proc_decls(p: &Process) -> Vec<&AstVarDecl> {
     let mut out = Vec::new();
     collect_proc_decls_inner(p, &mut out);
     out
 }
 
-fn collect_proc_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
+fn collect_proc_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a AstVarDecl>) {
     match p {
         Process::Decl(v) => out.push(v),
         Process::Seq(items) => {
@@ -229,7 +220,7 @@ fn lower_pd(
         contracts,
     };
 
-    let (processes, vars, events): (&[ProcessDecl], &[VarDecl], &[EvtDecl]) = match program {
+    let (processes, vars, events): (&[ProcessDecl], &[AstVarDecl], &[EvtDecl]) = match program {
         Some(p) => (&p.processes, &p.vars, &p.events),
         None => (&[], &[], &[]),
     };
@@ -531,14 +522,14 @@ fn lower_event(
 /// One Fiducia variable as a UPPAAL declaration. A template-local scalar
 /// is `initialised` to its default (`int x = 0;`); an array (`int buf[16];`)
 /// and a block-local declaration are not.
-pub(super) fn var_decl(v: &VarDecl, initialised: bool) -> xta::VarDecl {
+pub(super) fn var_decl(v: &AstVarDecl, initialised: bool) -> VarDecl {
     let array = array_dims(&v.type_name);
     let init = if initialised && array.is_empty() {
         Some(Initializer::Expr(uppaal_default(&v.type_name)))
     } else {
         None
     };
-    xta::VarDecl {
+    VarDecl {
         ty: TypeExpr::plain((&v.type_name).into()),
         ids: vec![DeclId {
             decl: Declarator {
@@ -553,23 +544,23 @@ pub(super) fn var_decl(v: &VarDecl, initialised: bool) -> xta::VarDecl {
 /// The UPPAAL scalar type of a Fiducia type: `bool`, else `int` — UPPAAL
 /// has no widths. An array's dimension belongs to the declarator
 /// (`array_dims`), so its element type is the scalar here.
-impl From<&Type> for xta::Type {
-    fn from(t: &Type) -> Self {
+impl From<&AstType> for Type {
+    fn from(t: &AstType) -> Self {
         match t {
-            Type::Primitive(PrimitiveType::Bool) => xta::Type::Bool,
-            Type::Primitive(_) | Type::Struct(_) => xta::Type::Int,
-            Type::Array { elem, .. } => xta::Type::from(&**elem),
+            AstType::Primitive(PrimitiveType::Bool) => Type::Bool,
+            AstType::Primitive(_) | AstType::Struct(_) => Type::Int,
+            AstType::Array { elem, .. } => Type::from(&**elem),
         }
     }
 }
 
 /// The declarator's array dimensions, empty for a scalar. `byte buf[16]` in
 /// Fiducia becomes `int buf[16];` in UPPAAL.
-fn array_dims(t: &Type) -> Vec<ArrayDim> {
+fn array_dims(t: &AstType) -> Vec<ArrayDim> {
     match t {
-        Type::Array { size, .. } => vec![ArrayDim::Size(match size {
-            ArraySize::Lit(n) => xta::Expr::Int(i128::from(*n)),
-            ArraySize::Named(name) => xta::Expr::ident(name),
+        AstType::Array { size, .. } => vec![ArrayDim::Size(match size {
+            ArraySize::Lit(n) => Expr::Int(i128::from(*n)),
+            ArraySize::Named(name) => Expr::ident(name),
         })],
         _ => Vec::new(),
     }
@@ -578,10 +569,10 @@ fn array_dims(t: &Type) -> Vec<ArrayDim> {
 /// Default initialiser for a Fiducia type when emitting a UPPAAL
 /// global / template-local variable. `bool` → `false`; everything
 /// else → `0`.
-fn uppaal_default(t: &Type) -> xta::Expr {
+fn uppaal_default(t: &AstType) -> Expr {
     match t {
-        Type::Primitive(PrimitiveType::Bool) => xta::Expr::Bool(false),
-        _ => xta::Expr::Int(0),
+        AstType::Primitive(PrimitiveType::Bool) => Expr::Bool(false),
+        _ => Expr::Int(0),
     }
 }
 

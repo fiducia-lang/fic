@@ -2,12 +2,14 @@
 //! guards, updates — and the contracts of the Pancake functions it calls,
 //! as XTA declarations. The one place a foreign call becomes XTA.
 
-use crate::ast::{BinaryOp, CExpr, EvtDecl, Expr, ExprKind, Lit, Statement, UnaryOp};
+use crate::ast::{BinaryOp, CExpr, EvtDecl, Expr as AstExpr, ExprKind, Lit, Statement, UnaryOp};
 use crate::foreign::pnk::contract::FnContract;
 use crate::foreign::pnk::ContractTable;
 
 use super::lower::var_decl;
-use super::xta::{self, AssignOp, BlockLocalDecl, FnDecl, Param, Stmt, TypeExpr};
+use super::xta::{
+    AssignOp, BinOp, BlockLocalDecl, Expr, FnDecl, Param, Stmt, Type, TypeExpr, UnOp,
+};
 
 /// One PD-template-local UPPAAL function for a Pancake export: `requires`
 /// clauses become `assert`s (one each, so a violation's `file:line` names
@@ -20,19 +22,19 @@ pub(super) fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
     let params = contract
         .params
         .iter()
-        .map(|p| Param::value(TypeExpr::plain(xta::Type::Int), p))
+        .map(|p| Param::value(TypeExpr::plain(Type::Int), p))
         .collect();
     let mut body: Vec<Stmt> = contract
         .requires
         .iter()
-        .map(|clause| Stmt::Assert(xta::Expr::Verbatim(clause.to_uppaal())))
+        .map(|clause| Stmt::Assert(Expr::Verbatim(clause.to_uppaal())))
         .collect();
     let ret = match &contract.retval {
         Some(e) => {
-            body.push(Stmt::Return(Some(xta::Expr::Verbatim(e.to_uppaal()))));
-            xta::Type::Int
+            body.push(Stmt::Return(Some(Expr::Verbatim(e.to_uppaal()))));
+            Type::Int
         }
-        None => xta::Type::Void,
+        None => Type::Void,
     };
     FnDecl {
         ret: TypeExpr::plain(ret),
@@ -71,7 +73,7 @@ impl Contracts<'_> {
     /// algebra still records that the event fired.
     pub(super) fn event_function(&self, ev: &EvtDecl) -> FnDecl {
         FnDecl {
-            ret: TypeExpr::plain(xta::Type::Void),
+            ret: TypeExpr::plain(Type::Void),
             name: ev.name.clone(),
             params: Vec::new(),
             locals: Vec::new(),
@@ -85,8 +87,8 @@ impl Contracts<'_> {
     fn stmt(&self, s: &Statement) -> Vec<Stmt> {
         match s {
             Statement::Decl(d) => vec![Stmt::Decl(BlockLocalDecl::Var(var_decl(d, false)))],
-            Statement::Assign(a) => vec![Stmt::Expr(xta::Expr::assign(
-                xta::Expr::ident(&a.var_name),
+            Statement::Assign(a) => vec![Stmt::Expr(Expr::assign(
+                Expr::ident(&a.var_name),
                 AssignOp::Assign,
                 self.expr(&a.rhs, Cx::Int),
             ))],
@@ -109,36 +111,36 @@ impl Contracts<'_> {
 
     /// A transition guard: boolean context. Guards are transition *labels*,
     /// so they leave this module as text.
-    pub(super) fn guard(&self, e: &Expr) -> String {
+    pub(super) fn guard(&self, e: &AstExpr) -> String {
         self.expr(e, Cx::Bool).to_string()
     }
 
-    fn expr(&self, e: &Expr, cx: Cx) -> xta::Expr {
+    fn expr(&self, e: &AstExpr, cx: Cx) -> Expr {
         match &e.kind {
-            ExprKind::Lit(Lit::Bool(b)) => xta::Expr::Bool(*b),
-            ExprKind::Lit(Lit::Int(n)) => xta::Expr::Int(i128::from(*n)),
+            ExprKind::Lit(Lit::Bool(b)) => Expr::Bool(*b),
+            ExprKind::Lit(Lit::Int(n)) => Expr::Int(i128::from(*n)),
             // UPPAAL reads decimal only.
-            ExprKind::Lit(Lit::Hex(n)) => xta::Expr::Int(i128::from(*n)),
-            ExprKind::Var(name) => xta::Expr::ident(name),
+            ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
+            ExprKind::Var(name) => Expr::ident(name),
             ExprKind::Call(c) => self.call(c, cx),
-            ExprKind::Sizeof(_) => xta::Expr::Verbatim("/* sizeof */ 0".to_string()),
+            ExprKind::Sizeof(_) => Expr::Verbatim("/* sizeof */ 0".to_string()),
             ExprKind::Unary { op, operand } => match op {
-                UnaryOp::Neg => xta::Expr::unary(xta::UnOp::Neg, self.expr(operand, Cx::Int)),
-                UnaryOp::Not => xta::Expr::unary(xta::UnOp::Not, self.expr(operand, Cx::Bool)),
+                UnaryOp::Neg => Expr::unary(UnOp::Neg, self.expr(operand, Cx::Int)),
+                UnaryOp::Not => Expr::unary(UnOp::Not, self.expr(operand, Cx::Bool)),
                 // UPPAAL has no `~`: the complement as `-x - 1`.
-                UnaryOp::BitNot => xta::Expr::binary(
-                    xta::BinOp::Sub,
-                    xta::Expr::unary(xta::UnOp::Neg, self.expr(operand, Cx::Int)),
-                    xta::Expr::Int(1),
+                UnaryOp::BitNot => Expr::binary(
+                    BinOp::Sub,
+                    Expr::unary(UnOp::Neg, self.expr(operand, Cx::Int)),
+                    Expr::Int(1),
                 ),
             },
-            ExprKind::Field { expr, field } => xta::Expr::Field {
+            ExprKind::Field { expr, field } => Expr::Field {
                 base: Box::new(self.expr(expr, Cx::Int)),
                 name: field.clone(),
             },
             ExprKind::Binary { op, lhs, rhs } => {
                 let cx = operand_cx(*op);
-                xta::Expr::binary((*op).into(), self.expr(lhs, cx), self.expr(rhs, cx))
+                Expr::binary((*op).into(), self.expr(lhs, cx), self.expr(rhs, cx))
             }
         }
     }
@@ -150,27 +152,27 @@ impl Contracts<'_> {
     /// The contract checks in `crate::foreign::pnk` guarantee a retval
     /// exists for every value-position call, so the fallback below is
     /// unreachable for validated projects.
-    fn call(&self, c: &CExpr, cx: Cx) -> xta::Expr {
+    fn call(&self, c: &CExpr, cx: Cx) -> Expr {
         let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
-            return xta::Expr::Verbatim(format!("/* {}.{}() */ 0", c.alias, c.fn_name));
+            return Expr::Verbatim(format!("/* {}.{}() */ 0", c.alias, c.fn_name));
         };
         if contract.retval.is_none() {
-            return xta::Expr::Verbatim(format!(
+            return Expr::Verbatim(format!(
                 "/* {}.{}(): no deterministic contract */ 0",
                 c.alias, c.fn_name
             ));
         }
         let call = self.declared_call(c);
         match cx {
-            Cx::Bool => xta::Expr::binary(xta::BinOp::Ne, call, xta::Expr::Int(0)),
+            Cx::Bool => Expr::binary(BinOp::Ne, call, Expr::Int(0)),
             Cx::Int => call,
         }
     }
 
     /// The call to a Pancake export's declared function (see
     /// [`pancake_function`]), its arguments rendered.
-    fn declared_call(&self, c: &CExpr) -> xta::Expr {
-        xta::Expr::Call {
+    fn declared_call(&self, c: &CExpr) -> Expr {
+        Expr::Call {
             name: format!("{}_{}", c.alias, c.fn_name),
             args: c.args.iter().map(|a| self.expr(a, Cx::Int)).collect(),
         }
@@ -186,27 +188,27 @@ fn operand_cx(op: BinaryOp) -> Cx {
     }
 }
 
-impl From<BinaryOp> for xta::BinOp {
+impl From<BinaryOp> for BinOp {
     fn from(op: BinaryOp) -> Self {
         match op {
-            BinaryOp::Add => xta::BinOp::Add,
-            BinaryOp::Sub => xta::BinOp::Sub,
-            BinaryOp::Mul => xta::BinOp::Mul,
-            BinaryOp::Div => xta::BinOp::Div,
-            BinaryOp::Mod => xta::BinOp::Mod,
-            BinaryOp::Eq => xta::BinOp::Eq,
-            BinaryOp::Ne => xta::BinOp::Ne,
-            BinaryOp::Lt => xta::BinOp::Lt,
-            BinaryOp::Le => xta::BinOp::Le,
-            BinaryOp::Gt => xta::BinOp::Gt,
-            BinaryOp::Ge => xta::BinOp::Ge,
-            BinaryOp::And => xta::BinOp::And,
-            BinaryOp::Or => xta::BinOp::Or,
-            BinaryOp::BitAnd => xta::BinOp::BitAnd,
-            BinaryOp::BitOr => xta::BinOp::BitOr,
-            BinaryOp::BitXor => xta::BinOp::BitXor,
-            BinaryOp::Shl => xta::BinOp::Shl,
-            BinaryOp::Shr => xta::BinOp::Shr,
+            BinaryOp::Add => BinOp::Add,
+            BinaryOp::Sub => BinOp::Sub,
+            BinaryOp::Mul => BinOp::Mul,
+            BinaryOp::Div => BinOp::Div,
+            BinaryOp::Mod => BinOp::Mod,
+            BinaryOp::Eq => BinOp::Eq,
+            BinaryOp::Ne => BinOp::Ne,
+            BinaryOp::Lt => BinOp::Lt,
+            BinaryOp::Le => BinOp::Le,
+            BinaryOp::Gt => BinOp::Gt,
+            BinaryOp::Ge => BinOp::Ge,
+            BinaryOp::And => BinOp::And,
+            BinaryOp::Or => BinOp::Or,
+            BinaryOp::BitAnd => BinOp::BitAnd,
+            BinaryOp::BitOr => BinOp::BitOr,
+            BinaryOp::BitXor => BinOp::BitXor,
+            BinaryOp::Shl => BinOp::Shl,
+            BinaryOp::Shr => BinOp::Shr,
         }
     }
 }

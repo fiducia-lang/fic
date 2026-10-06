@@ -31,6 +31,8 @@ use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 
 mod lower;
+#[cfg(test)]
+mod testing;
 mod xml;
 mod xta;
 

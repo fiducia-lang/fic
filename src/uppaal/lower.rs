@@ -639,23 +639,21 @@ impl Contracts<'_> {
         match &e.kind {
             ExprKind::Lit(Lit::Bool(b)) => xta::Expr::Bool(*b),
             ExprKind::Lit(Lit::Int(n)) => xta::Expr::Int(i128::from(*n)),
-            // Hexadecimal is a spelling, not a value: keep it as written.
-            ExprKind::Lit(Lit::Hex(n)) => xta::Expr::Verbatim(format!("{n:#x}")),
+            // UPPAAL reads decimal only.
+            ExprKind::Lit(Lit::Hex(n)) => xta::Expr::Int(i128::from(*n)),
             ExprKind::Var(name) => xta::Expr::ident(name),
             ExprKind::Call(c) => self.call(c, cx),
             ExprKind::Sizeof(_) => xta::Expr::Verbatim("/* sizeof */ 0".to_string()),
-            ExprKind::Unary { op, operand } => {
-                let (op, inner) = match op {
-                    UnaryOp::Neg => (xta::UnOp::Neg, Cx::Int),
-                    UnaryOp::Not => (xta::UnOp::Not, Cx::Bool),
-                    // UPPAAL has no bitwise complement in this printer's
-                    // subset; keep the C spelling.
-                    UnaryOp::BitNot => {
-                        return xta::Expr::Verbatim(format!("~({})", self.expr(operand, Cx::Int)))
-                    }
-                };
-                xta::Expr::unary(op, self.expr(operand, inner))
-            }
+            ExprKind::Unary { op, operand } => match op {
+                UnaryOp::Neg => xta::Expr::unary(xta::UnOp::Neg, self.expr(operand, Cx::Int)),
+                UnaryOp::Not => xta::Expr::unary(xta::UnOp::Not, self.expr(operand, Cx::Bool)),
+                // UPPAAL has no `~`: the complement as `-x - 1`.
+                UnaryOp::BitNot => xta::Expr::binary(
+                    xta::BinOp::Sub,
+                    xta::Expr::unary(xta::UnOp::Neg, self.expr(operand, Cx::Int)),
+                    xta::Expr::Int(1),
+                ),
+            },
             ExprKind::Field { expr, field } => xta::Expr::Field {
                 base: Box::new(self.expr(expr, Cx::Int)),
                 name: field.clone(),
@@ -887,6 +885,8 @@ mod tests {
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;
+    use crate::uppaal::testing::{accepted, load_in_verifyta, verifyta};
+    use crate::uppaal::xml::serialize;
     use crate::uppaal::xta::{LocationKind, Template, Transition};
 
     const FIS: &str = "
@@ -1257,6 +1257,39 @@ proc Notified() { ball?x -> bump -> Skip; }
         // The call itself still runs, for its assert — with the literal `1`
         // argument, not a substituted term.
         assert!(decls.contains("io_tally(1);"), "{decls}");
+    }
+
+    const HEX_AND_COMPLEMENT: &str = "
+        x: int;
+        evt mask: x = (0x10 & ~x) | (x >> 2);
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { mask -> Notified(); }
+    ";
+
+    /// UPPAAL has neither hexadecimal literals nor `~`: a hex literal lowers
+    /// to its decimal value and `~x` to `-x - 1`.
+    #[test]
+    fn hex_and_complement_lower_to_what_uppaal_reads() {
+        let fiducia = project(FIS, "pd", HEX_AND_COMPLEMENT);
+        let foreign = ForeignModules::new();
+        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
+        let env = eval(&table).expect("constants fold");
+        let nta = lower(&table, &env, &ContractTable::default()).unwrap();
+        let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();
+        let decls = decl_text(&pd.declarations);
+        assert!(
+            decls.contains("x = ((16) & ((-(x)) - (1))) | ((x) >> (2));"),
+            "{decls}"
+        );
+        let Some(verifyta) = verifyta() else {
+            eprintln!("skipping: verifyta not found ($VERIFYTA or PATH)");
+            return;
+        };
+        let model = serialize(&nta);
+        let text = load_in_verifyta(&verifyta, &model);
+        assert!(accepted(&text), "verifyta rejected the model:\n{text}");
     }
 
     #[test]

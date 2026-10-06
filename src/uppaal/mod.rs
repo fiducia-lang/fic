@@ -12,7 +12,8 @@
 //!
 //! Within the module: `lower` builds the `xta` model (the network, and its
 //! declarations and labels in XTA, the language UPPAAL reads) from each PD's
-//! Ccfg, and `xml` prints it.
+//! Ccfg, `contract` renders the PD's code and the contracts it calls into,
+//! and `xml` prints it.
 //!
 //! Pipeline placement (parallel to `dot` / `xml` / `img`, bypassing
 //! `sdf.rs` since UPPAAL is a verification artefact):
@@ -30,6 +31,7 @@ use crate::foreign::pnk::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 
+mod contract;
 mod lower;
 #[cfg(test)]
 mod testing;

@@ -5,133 +5,33 @@ use std::fmt;
 
 use super::joined;
 
-/// Unary operators of the printed subset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnOp {
-    /// Boolean negation `!`.
-    Not,
-    /// Arithmetic negation `-`.
-    Neg,
-    /// Unary plus `+`.
-    Plus,
+keywords! {
+    /// Unary operators of the printed subset.
+    pub enum UnOp { Not => "!", Neg => "-", Plus => "+" }
 }
 
-impl fmt::Display for UnOp {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            UnOp::Not => "!",
-            UnOp::Neg => "-",
-            UnOp::Plus => "+",
-        })
+keywords! {
+    /// Binary operators (`BinaryOp` in UTAP's grammar).
+    pub enum BinOp {
+        Add => "+", Sub => "-", Mul => "*", Div => "/", Mod => "%",
+        Eq => "==", Ne => "!=", Lt => "<", Le => "<=", Gt => ">", Ge => ">=",
+        And => "&&", Or => "||",
+        BitAnd => "&", BitOr => "|", BitXor => "^", Shl => "<<", Shr => ">>",
+        Min => "<?", Max => ">?", Imply => "imply",
     }
 }
 
-/// Binary operators (`BinaryOp` in UTAP's grammar).
-#[allow(missing_docs)] // named after the operators they print
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BinOp {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Mod,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    And,
-    Or,
-    BitAnd,
-    BitOr,
-    BitXor,
-    Shl,
-    Shr,
-    Min,
-    Max,
-    Imply,
-}
-
-impl fmt::Display for BinOp {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            BinOp::Add => "+",
-            BinOp::Sub => "-",
-            BinOp::Mul => "*",
-            BinOp::Div => "/",
-            BinOp::Mod => "%",
-            BinOp::Eq => "==",
-            BinOp::Ne => "!=",
-            BinOp::Lt => "<",
-            BinOp::Le => "<=",
-            BinOp::Gt => ">",
-            BinOp::Ge => ">=",
-            BinOp::And => "&&",
-            BinOp::Or => "||",
-            BinOp::BitAnd => "&",
-            BinOp::BitOr => "|",
-            BinOp::BitXor => "^",
-            BinOp::Shl => "<<",
-            BinOp::Shr => ">>",
-            BinOp::Min => "<?",
-            BinOp::Max => ">?",
-            BinOp::Imply => "imply",
-        })
+keywords! {
+    /// The operator of an assignment expression (`AssignOp`).
+    pub enum AssignOp {
+        Assign => "=", Add => "+=", Sub => "-=", Mul => "*=", Div => "/=", Mod => "%=",
+        BitAnd => "&=", BitOr => "|=", BitXor => "^=", Shl => "<<=", Shr => ">>=",
     }
 }
 
-/// The operator of an assignment expression (`AssignOp`).
-#[allow(missing_docs)] // named after the operators they print
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AssignOp {
-    Assign,
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Mod,
-    BitAnd,
-    BitOr,
-    BitXor,
-    Shl,
-    Shr,
-}
-
-impl fmt::Display for AssignOp {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            AssignOp::Assign => "=",
-            AssignOp::Add => "+=",
-            AssignOp::Sub => "-=",
-            AssignOp::Mul => "*=",
-            AssignOp::Div => "/=",
-            AssignOp::Mod => "%=",
-            AssignOp::BitAnd => "&=",
-            AssignOp::BitOr => "|=",
-            AssignOp::BitXor => "^=",
-            AssignOp::Shl => "<<=",
-            AssignOp::Shr => ">>=",
-        })
-    }
-}
-
-/// `++` or `--`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
-    /// `++`.
-    Inc,
-    /// `--`.
-    Dec,
-}
-
-impl fmt::Display for Step {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Step::Inc => "++",
-            Step::Dec => "--",
-        })
-    }
+keywords! {
+    /// `++` or `--`.
+    pub enum Step { Inc => "++", Dec => "--" }
 }
 
 /// An expression: what a declaration, a function body or a transition label

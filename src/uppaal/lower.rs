@@ -71,27 +71,9 @@ pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable)
 
     // Pass 0: data-layer constants → global declarations, folded to
     // their values (guard expressions reference them by name).
-    {
-        for c in system.consts.iter() {
-            match env.const_values.get(&c.name) {
-                Some(ConstValue::Int(v)) => {
-                    nta.global_declarations
-                        .push(GlobalDecl::Var(xta::VarDecl::single(
-                            TypeExpr::constant(xta::Type::Int),
-                            &c.name,
-                            Some(xta::Expr::Int(i128::from(*v))),
-                        )));
-                }
-                Some(ConstValue::Bool(b)) => {
-                    nta.global_declarations
-                        .push(GlobalDecl::Var(xta::VarDecl::single(
-                            TypeExpr::constant(xta::Type::Bool),
-                            &c.name,
-                            Some(xta::Expr::Bool(*b)),
-                        )));
-                }
-                None => {}
-            }
+    for c in system.consts.iter() {
+        if let Some(value) = env.const_values.get(&c.name) {
+            nta.global_declarations.push(const_decl(&c.name, value));
         }
     }
 
@@ -124,102 +106,75 @@ pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable)
 
 /// Add the global declaration line(s) for one Fiducia channel.
 fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
-    let id = ch_b.init.clone();
-    match &ch.buffer {
-        None => {
-            // Unbuffered channel — pure rendezvous in UPPAAL.
-            match &ch.kind {
-                /*
-                Add channels to the Channel template
-                for each channel:
-                    that has no _c prefix or suffix : ignore (synchronous, no channel needed)
-                    that ends in _c : Add a boolean <chan>_c_rx to the Channel local decls
-                        Add a transition to the Channel template, with synchronization <chan>_c?
-                        and update <chan>_rx = 1.
-                    that begins with c_ : Add a transition to the Channel template with sync c_<chan>! and
-                    guard <chan>_rx, and update <chan>_rx = 0.
-                */
-                ChannelKind::SyncUni => {
-                    nta.global_declarations.push(chan_decl(&ch.name));
-                }
-                ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
-                    nta.global_declarations
-                        .push(chan_decl(&format!("{}_c", ch.name)));
-                    ch_b.declarations
-                        .push(ProcLocalDecl::Var(xta::VarDecl::single(
-                            TypeExpr::plain(xta::Type::Bool),
-                            format!("{}_c_rx", ch.name),
-                            None,
-                        )));
-                    ch_b.transitions.push(Transition {
-                        source: id.clone(),
-                        target: id.clone(),
-                        guard: None,
-                        sync: Some(format!("{}_c?", ch.name).to_owned()),
-                        update: Some(format!("{}_c_rx := 1", ch.name).to_owned()),
-                    });
-                    nta.global_declarations
-                        .push(chan_decl(&format!("c_{}", ch.name)));
-                    ch_b.transitions.push(Transition {
-                        source: id.clone(),
-                        target: id.clone(),
-                        guard: Some(format!("{}_c_rx", ch.name).to_owned()),
-                        sync: Some(format!("c_{}!", ch.name).to_owned()),
-                        update: Some(format!("{}_c_rx := 0", ch.name).to_owned()),
-                    });
-                } // ChannelKind::AsyncBi => {
-                  //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.sender, ch.receiver));
-                  //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.sender, ch.receiver));
-                  //     ch_b.transitions.push(Transition {
-                  //         source: id.clone(),
-                  //         target: id.clone(),
-                  //         guard: None,
-                  //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.sender, ch.receiver)),
-                  //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.sender, ch.receiver))
-                  //     });
-
-                  //     nta.global_declarations.push(format!("chan {}_{}_{}_c;", ch.name, ch.receiver, ch.sender));
-                  //     ch_b.declarations.push(format!("bool {}_{}_{}_c_rx;", ch.name, ch.receiver, ch.sender));
-                  //     ch_b.transitions.push(Transition {
-                  //         source: id.clone(),
-                  //         target: id.clone(),
-                  //         guard: None,
-                  //         sync: Some(format!("{}_{}_{}_c?", ch.name, ch.receiver, ch.sender)),
-                  //         update: Some(format!("{}_{}_{}_c_rx := 1", ch.name, ch.receiver, ch.sender))
-                  //     });
-
-                  //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.sender, ch.receiver));
-                  //     ch_b.transitions.push(Transition {
-                  //         source: id.clone(),
-                  //         target: id.clone(),
-                  //         guard: Some(format!("{}_{}_{}_c_rx", ch.name,  ch.sender, ch.receiver)),
-                  //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.sender, ch.receiver)),
-                  //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.sender, ch.receiver))
-                  //     });
-
-                  //     nta.global_declarations.push(format!("chan c_{}_{}_{};", ch.name, ch.receiver, ch.sender));
-                  //     ch_b.transitions.push(Transition {
-                  //         source: id.clone(),
-                  //         target: id.clone(),
-                  //         guard: Some(format!("{}_{}_{}_c_rx", ch.name, ch.receiver, ch.sender)),
-                  //         sync: Some(format!("c_{}_{}_{}!", ch.name, ch.receiver, ch.sender)),
-                  //         update: Some(format!("{}_{}_{}_c_rx := 0", ch.name, ch.receiver, ch.sender))
-                  //     });
-                  // }
-            }
-        }
-        Some(_) => {
-            // Buffered channels (Async ... via N) need a counter
-            // encoding. The capacity is not yet surfaced through the
-            // AST in a form usable here; defer until the first demo
-            // exercises this path. Until then, leave a placeholder
-            // comment so the omission is visible in the generated XML.
-            nta.global_declarations.push(GlobalDecl::Comment(format!(
-                "TODO: buffered chan `{}` not yet translated",
-                ch.name
-            )));
+    if ch.buffer.is_some() {
+        // Buffered channels (Async ... via N) need a counter encoding; the
+        // capacity is not yet surfaced through the AST in a form usable
+        // here. The comment keeps the omission visible in the model.
+        nta.global_declarations.push(GlobalDecl::Comment(format!(
+            "TODO: buffered chan `{}` not yet translated",
+            ch.name
+        )));
+        return;
+    }
+    match ch.kind {
+        // Unbuffered and synchronous: a UPPAAL rendezvous.
+        ChannelKind::SyncUni => nta.global_declarations.push(chan_decl(&ch.name)),
+        // Asynchronous: relayed by the `ChannelAutogen` template. A send on
+        // `<c>_c` sets `<c>_c_rx`; while it is set, the relay offers
+        // `c_<c>` to the receiver and clears it.
+        ChannelKind::AsyncUni | ChannelKind::AsyncBi => {
+            let (offer, take, flag) = (
+                format!("{}_c", ch.name),
+                format!("c_{}", ch.name),
+                format!("{}_c_rx", ch.name),
+            );
+            nta.global_declarations.push(chan_decl(&offer));
+            nta.global_declarations.push(chan_decl(&take));
+            ch_b.declarations
+                .push(ProcLocalDecl::Var(xta::VarDecl::single(
+                    TypeExpr::plain(xta::Type::Bool),
+                    &flag,
+                    None,
+                )));
+            let id = &ch_b.init;
+            ch_b.transitions.push(self_loop(
+                id,
+                None,
+                format!("{offer}?"),
+                format!("{flag} := 1"),
+            ));
+            ch_b.transitions.push(self_loop(
+                id,
+                Some(flag.clone()),
+                format!("{take}!"),
+                format!("{flag} := 0"),
+            ));
         }
     }
+}
+
+/// A relay transition of the channel template.
+fn self_loop(id: &str, guard: Option<String>, sync: String, update: String) -> Transition {
+    Transition {
+        source: id.to_owned(),
+        target: id.to_owned(),
+        guard,
+        sync: Some(sync),
+        update: Some(update),
+    }
+}
+
+/// `const int N = 5;` — a folded data-layer constant.
+fn const_decl(name: &str, value: &ConstValue) -> GlobalDecl {
+    let (ty, init) = match *value {
+        ConstValue::Int(v) => (xta::Type::Int, xta::Expr::Int(i128::from(v))),
+        ConstValue::Bool(b) => (xta::Type::Bool, xta::Expr::Bool(b)),
+    };
+    GlobalDecl::Var(xta::VarDecl::single(
+        TypeExpr::constant(ty),
+        name,
+        Some(init),
+    ))
 }
 
 /// `chan <name>;` — a global channel declaration.
@@ -277,17 +232,9 @@ fn lower_pd(
         contracts,
     };
 
-    let processes: &[ProcessDecl] = match program {
-        Some(p) => &p.processes,
-        None => &[],
-    };
-    let vars: &[VarDecl] = match program {
-        Some(p) => &p.vars,
-        None => &[],
-    };
-    let events: &[EvtDecl] = match program {
-        Some(p) => &p.events,
-        None => &[],
+    let (processes, vars, events): (&[ProcessDecl], &[VarDecl], &[EvtDecl]) = match program {
+        Some(p) => (&p.processes, &p.vars, &p.events),
+        None => (&[], &[], &[]),
     };
 
     // Top-level vars become template-local declarations.
@@ -327,20 +274,11 @@ fn lower_pd(
     // pure-mapping PD) has no entry points — emit a stub `Init` location so
     // the template still loads, and stop.
     if processes.is_empty() {
-        let id = format!("{}_init", pd.name);
-        return Ok(Template {
+        return Ok(one_location(
             name,
-            params: Vec::new(),
+            format!("{}_init", pd.name),
             declarations,
-            locations: vec![Location {
-                id: id.clone(),
-                name: "Init".to_string(),
-                invariant: None,
-                kind: LocationKind::Normal,
-            }],
-            init: id,
-            transitions: Vec::new(),
-        });
+        ));
     }
 
     let prog = program.expect("non-empty processes imply a program");
@@ -358,11 +296,19 @@ fn lower_pd(
 }
 
 fn lower_channel_template() -> Template {
-    let init = "InitChannel".to_owned();
+    one_location(
+        "ChannelAutogen".to_owned(),
+        "InitChannel".to_owned(),
+        Vec::new(),
+    )
+}
+
+/// A template whose automaton is the single location `init`, named `Init`.
+fn one_location(name: String, init: String, declarations: Vec<ProcLocalDecl>) -> Template {
     Template {
-        name: "ChannelAutogen".to_owned(),
+        name,
         params: Vec::new(),
-        declarations: Vec::new(),
+        declarations,
         locations: vec![Location {
             id: init.clone(),
             name: "Init".to_string(),

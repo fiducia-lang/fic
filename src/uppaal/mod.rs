@@ -31,8 +31,8 @@ use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 
 mod lower;
-mod xta;
 mod xml;
+mod xta;
 
 /// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project,
 /// declaring one function per `contracts` entry for calls into Pancake

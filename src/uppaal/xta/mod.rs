@@ -46,19 +46,15 @@
 //! language: the backend cannot put an instantiation inside a template, or a
 //! function inside a `for` body, because those values do not exist.
 //!
-//! ## Two traps the types close
-//!
-//! [`TypePrefix`] is one slot, not a set: `urgent broadcast` is its own
-//! production and `const urgent` does not parse. Array dimensions hang off
-//! the *declarator*, not the type — `int a[4], b;` declares one array and one
-//! scalar.
+//! Two traps the types close: [`TypePrefix`] is one slot, not a set
+//! (`urgent broadcast` is its own production, `const urgent` does not
+//! parse), and array dimensions hang off the *declarator*, not the type
+//! (`int a[4], b;` declares one array and one scalar).
 //!
 //! ## What is left out, and why
 //!
-//! - `ProcDecl` (textual `process P() { … }`) and the LSC forms. `fic` emits
-//!   XML, where a template is a `<template>` element with its own
-//!   `<declaration>` block — a textual process declaration could never be
-//!   constructed.
+//! - A `ProcDecl` type of its own: a [`Template`] prints as one
+//!   (`process P() { … }`). The LSC forms.
 //! - `switch` and `do`/`while` statements: nothing in the lowering emits
 //!   them, and an unused variant is a variant nobody checks.
 //! - Queries (`.q` files are user-written), clock rates, the probabilistic

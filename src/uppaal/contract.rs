@@ -17,10 +17,7 @@ use super::xta::{
 /// clause), then the deterministic `ensures` as the `return`; `void` when
 /// there is none and the function is called only for its `assert`s. A
 /// `Term::Param` prints as its own name, which is the function's formal
-/// parameter — no call-site substitution. A `requires` is never a guard:
-/// that would desynchronise the XTA from the `Ccfg` it mirrors, whereas an
-/// `assert` leaves enabledness untouched and aborts `verifyta` only on a
-/// genuinely reachable violation.
+/// parameter — no call-site substitution.
 pub(super) fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
     let params = contract
         .params

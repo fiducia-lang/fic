@@ -1,15 +1,18 @@
-//! `fire verify`: prove any Pancake contracts with `pancake2viper`, then
-//! check the model (which assumes those contracts) with `verifyta`. Code
-//! first, since the model is only worth checking once what it assumes holds.
+//! `fire verify`: prove the project's contracts — Pancake's with
+//! `pancake2viper`, C's with Frama-C — then check the model (which assumes
+//! those contracts) with `verifyta`. Code first, since the model is only
+//! worth checking once what it assumes holds.
 
 use std::collections::HashMap;
+use std::fmt;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
 use crate::config::CodeVerifierSection;
 use crate::fic::{find_fic, invoke_fic_xta};
-use crate::framac::{annotated_sources, FramaC};
+use crate::framac::FramaC;
 use crate::pan2viper::{pancake_source, Pan2Viper};
 use crate::project::Sources;
 
@@ -22,32 +25,103 @@ pub struct CodeVerifier<'a> {
     pub args: &'a [String],
 }
 
-/// The configured code verifiers, by the foreign-file extension they verify.
-#[derive(Debug, Default)]
-pub struct CodeVerifiers<'a> {
-    pub by_ext: HashMap<&'a str, CodeVerifier<'a>>,
+/// A foreign language whose contracts reach the model, and so has a code
+/// verifier. The one place a file extension is interpreted: everything
+/// after this asks the language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Language {
+    /// `.pnk`, proved by `pancake2viper`.
+    Pancake,
+    /// `.c` and `.h`, proved by Frama-C.
+    C,
 }
 
-/// The verifier language a foreign extension belongs to: `fire.toml` names
-/// the language, so `language = "c"` covers both `.c` and `.h`.
-pub fn verifier_language(ext: &str) -> &str {
-    match ext {
-        "h" => "c",
-        other => other,
+impl Language {
+    /// Every language, in the order `fire verify` runs them.
+    pub const ALL: [Language; 2] = [Language::Pancake, Language::C];
+
+    /// The language a foreign file's extension belongs to; `None` for one no
+    /// verifier covers (`.rs`).
+    pub fn of_ext(ext: &str) -> Option<Self> {
+        match ext {
+            "pnk" => Some(Language::Pancake),
+            "c" | "h" => Some(Language::C),
+            _ => None,
+        }
     }
+
+    /// The `language = "…"` name a `[[verify.code_verifier]]` entry uses.
+    pub fn config_name(self) -> &'static str {
+        match self {
+            Language::Pancake => "pnk",
+            Language::C => "c",
+        }
+    }
+
+    /// The markers that open a contract annotation; a file with none has no
+    /// contract to prove.
+    fn annotation_markers(self) -> &'static [&'static str] {
+        match self {
+            Language::Pancake => &["/@"],
+            Language::C => &["/*@", "//@"],
+        }
+    }
+
+    /// The project's files in this language, in discovery order.
+    fn files(self, sources: &Sources) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = sources
+            .foreign
+            .iter()
+            .filter(|(ext, _)| Language::of_ext(ext) == Some(self))
+            .flat_map(|(_, files)| files.iter().cloned())
+            .collect();
+        files.sort();
+        files
+    }
+}
+
+impl fmt::Display for Language {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Language::Pancake => "Pancake",
+            Language::C => "C",
+        })
+    }
+}
+
+/// The files among `files` that carry a contract annotation of `lang`.
+pub fn annotated_sources(files: &[PathBuf], lang: Language) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for file in files {
+        let source = fs::read_to_string(file)
+            .with_context(|| format!("failed to read {lang} source {}", file.display()))?;
+        if lang
+            .annotation_markers()
+            .iter()
+            .any(|marker| source.contains(marker))
+        {
+            out.push(file.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// The configured code verifiers, by language.
+#[derive(Debug, Default)]
+pub struct CodeVerifiers<'a> {
+    pub by_lang: HashMap<Language, CodeVerifier<'a>>,
 }
 
 impl<'a> CodeVerifiers<'a> {
     pub fn from_sections(sources: &'a Sources, sections: &'a [CodeVerifierSection]) -> Self {
-        let by_ext = sources
+        let by_lang = sources
             .foreign
             .keys()
-            .filter_map(|ext| {
-                let section = sections
-                    .iter()
-                    .find(|c| c.language == verifier_language(ext))?;
+            .filter_map(|ext| Language::of_ext(ext))
+            .filter_map(|lang| {
+                let section = sections.iter().find(|c| c.language == lang.config_name())?;
                 Some((
-                    ext.as_str(),
+                    lang,
                     CodeVerifier {
                         path: section.path.as_deref(),
                         args: section.args.as_slice(),
@@ -55,7 +129,7 @@ impl<'a> CodeVerifiers<'a> {
                 ))
             })
             .collect();
-        CodeVerifiers { by_ext }
+        CodeVerifiers { by_lang }
     }
 }
 
@@ -179,37 +253,79 @@ fn run_checks(
     report: &mut Report,
 ) -> Result<()> {
     let gen_dir = sources.src.join("build/gen");
-    for (ext, files) in &sources.foreign {
-        // A language whose contracts do not reach the model has nothing to
-        // prove; C counts only when it is actually annotated.
-        let annotated: Vec<PathBuf> = match ext.as_str() {
-            "pnk" => Vec::new(),
-            "c" | "h" => annotated_sources(files)?,
-            _ => continue,
-        };
-        if ext != "pnk" && annotated.is_empty() {
+    for lang in Language::ALL {
+        let files = lang.files(sources);
+        if files.is_empty() {
+            continue;
+        }
+        // A file with no annotation has no contract, so nothing reaches the
+        // model and nothing needs proving — whatever the language.
+        let annotated = annotated_sources(&files, lang)?;
+        if annotated.is_empty() {
+            report.note(format!(
+                "  ✓ no contracts in the project's {lang} files; nothing to prove"
+            ));
             continue;
         }
 
-        let lang = verifier_language(ext);
-        let Some(&verifier) = code_verifiers.by_ext.get(ext.as_str()) else {
+        let Some(&verifier) = code_verifiers.by_lang.get(&lang) else {
+            let name = lang.config_name();
             report.note(format!(
-                "  ✗ no [[verify.code_verifier]] entry (language = \"{lang}\") configured"
+                "  ✗ no [[verify.code_verifier]] entry (language = \"{name}\") configured"
             ));
             bail!(
-                "this project has contracts in .{ext} files but no code verifier is configured \
-                 for them — the UPPAAL model assumes those contracts, so the run cannot be \
+                "this project has {lang} contracts but no code verifier is configured for \
+                 them — the UPPAAL model assumes those contracts, so the run cannot be \
                  trusted without it"
             );
         };
 
-        if ext == "pnk" {
-            let source = pancake_source(sources, &gen_dir)?.expect("pnk key implies a .pnk file");
-            Pan2Viper(verifier).verify(&source, &gen_dir, report)?;
-        } else {
-            FramaC(verifier).verify(&annotated, report)?;
+        match lang {
+            // pancake2viper takes the whole program, annotated files or not:
+            // an annotated export may call into an unannotated file.
+            Language::Pancake => {
+                let source = pancake_source(sources, &gen_dir)?.expect("a .pnk file was found");
+                Pan2Viper(verifier).verify(&source, &gen_dir, report)?;
+            }
+            Language::C => FramaC(verifier).verify(&annotated, report)?,
         }
     }
 
     model_checker.check(xml_out, report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_extension_names_its_language_once() {
+        assert_eq!(Language::of_ext("pnk"), Some(Language::Pancake));
+        assert_eq!(Language::of_ext("c"), Some(Language::C));
+        assert_eq!(Language::of_ext("h"), Some(Language::C));
+        assert_eq!(Language::of_ext("rs"), None);
+    }
+
+    #[test]
+    fn only_annotated_files_count_in_either_language() {
+        let dir = std::env::temp_dir().join("fire-verify-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let with_c = dir.join("with.h");
+        let without_c = dir.join("without.h");
+        let with_pnk = dir.join("with.pnk");
+        let without_pnk = dir.join("without.pnk");
+        std::fs::write(&with_c, "/*@ assigns \\nothing; */\nint f(void);\n").unwrap();
+        std::fs::write(&without_c, "/* plain */\nint g(void);\n").unwrap();
+        std::fs::write(
+            &with_pnk,
+            "export fun 1 f() {\n  /@ ensures retval == 0 @/\n  return 0;\n}\n",
+        )
+        .unwrap();
+        std::fs::write(&without_pnk, "export fun 1 g() { return 0; }\n").unwrap();
+
+        let found = annotated_sources(&[with_c.clone(), without_c], Language::C).unwrap();
+        assert_eq!(found, vec![with_c]);
+        let found = annotated_sources(&[without_pnk, with_pnk.clone()], Language::Pancake).unwrap();
+        assert_eq!(found, vec![with_pnk]);
+    }
 }

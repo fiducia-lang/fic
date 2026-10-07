@@ -225,7 +225,7 @@ fn lower_pred(v: &Value) -> Result<Term> {
             operand: Box::new(lower_pred(field(v, "pred")?)?),
         },
         "Pif" => Term::Ternary {
-            cond: Box::new(lower_term(field(v, "cond")?)?),
+            cond: Box::new(lower_cond(field(v, "cond")?)?),
             then: Box::new(lower_pred(field(v, "then")?)?),
             els: Box::new(lower_pred(field(v, "else")?)?),
         },
@@ -303,8 +303,9 @@ fn lower_term(v: &Value) -> Result<Term> {
                 lower_term(field(v, "rhs")?)?,
             )
         }
+        // Frama-C 33 types the condition as a predicate, 32 as a term.
         "Tif" => Term::Ternary {
-            cond: Box::new(lower_term(field(v, "cond")?)?),
+            cond: Box::new(lower_cond(field(v, "cond")?)?),
             then: Box::new(lower_term(field(v, "then")?)?),
             els: Box::new(lower_term(field(v, "else")?)?),
         },
@@ -314,6 +315,15 @@ fn lower_term(v: &Value) -> Result<Term> {
         "TCast" => return Err(outside("a C cast")),
         other => return Err(unsupported(other, v)),
     })
+}
+
+/// A node that may be either kind: predicate nodes are `P…`, terms `T…`.
+fn lower_cond(v: &Value) -> Result<Term> {
+    if node(v)?.starts_with('P') {
+        lower_pred(v)
+    } else {
+        lower_term(v)
+    }
 }
 
 /// `\at(t, L)`: `Old` is the entry value; `Here` is the value itself.
@@ -555,6 +565,13 @@ mod tests {
         );
         let c = lower(&keep, &[]).unwrap();
         assert_eq!(shape(c.retval.as_ref().unwrap()), "((r) < (5)) ? (1) : (0)");
+
+        // Frama-C 33 makes the condition a predicate.
+        let t = lower_term(&json!({"node": "Tif",
+            "cond": rel("Rlt", promote(var("r")), int(5)),
+            "then": int(1), "else": int(0)}))
+        .unwrap();
+        assert_eq!(shape(&t), "((r) < (5)) ? (1) : (0)");
 
         let t = lower_pred(&json!({"node": "Pnot", "pred":
             json!({"node": "Por",

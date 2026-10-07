@@ -29,9 +29,10 @@
 //!
 //! Calling convention, layout, symbol location and any runtime set-up
 //! (Pancake's heap initialisation) are the backend's concern, not this
-//! module's. What an annotation *means* is the effect language's
-//! (`pnk::contract` reads Viper's `requires`/`ensures`); this module
-//! keeps only the text.
+//! module's. What a contract *means* is the contract language's
+//! (`pnk::contract` reads Viper, `c::acsl` lowers Frama-C's ACSL); this
+//! module keeps what the reader found, in a [`ForeignContract`] beside the
+//! signature it belongs to.
 
 pub mod c;
 pub mod contract;
@@ -153,6 +154,10 @@ pub struct ForeignModule {
     pub lang: ForeignLang,
     /// Exported functions, in source order; first declaration of a name wins.
     pub fns: Vec<ForeignFn>,
+    /// What the file says about its functions, by name: Pancake records
+    /// every export (its purity analysis is a finding too); C only the
+    /// annotated ones.
+    pub contracts: BTreeMap<String, ForeignContract>,
     /// `false` while fic has no reader for this language: the alias is still
     /// a declaration, but nothing can be said about the functions behind it,
     /// so call sites are not checked against `fns`.
@@ -173,19 +178,32 @@ pub struct ForeignFn {
     /// Byte span of the declaration in the imported file (the module's
     /// `path` is the diagnostic filename).
     pub span: Range<usize>,
-    /// The verifier annotations attached to the declaration, as text, in
-    /// source order — Pancake's leading `/@ … @/` blocks verbatim; for C,
-    /// one per ACSL clause as Frama-C prints it. Empty for a language whose
-    /// reader reads none.
-    pub annotations: Vec<Annotation>,
-    /// The typed specification, when the reader has one: C's, as Frama-C
-    /// parsed it (see `foreign::c::framac`). `None` for the other languages.
-    pub spec: Option<c::acsl::FnSpec>,
+}
+
+/// What the imported file says about one function, in the language it said
+/// it: the verifier side of a [`ForeignFn`], kept apart from the signature
+/// because no backend reads it and no contract reader needs the signature's
+/// types.
+#[derive(Debug, Clone, Serialize)]
+pub struct ForeignContract {
+    /// The contract as the reader found it.
+    pub source: ContractSource,
     /// Why calling the function has a side effect, when the reader found
     /// one: an FFI call, a store, a shared-memory access, an exception, a
-    /// global written — directly or through a callee. `None` when none was
-    /// found, or when the reader does not look (C).
+    /// global written — directly or through a callee (Pancake's body
+    /// analysis). `None` when none was found, or when the reader does not
+    /// look (C: purity is the `assigns` clause's, read by `c::acsl`).
     pub impurity: Option<String>,
+}
+
+/// A contract in its own language.
+#[derive(Debug, Clone, Serialize)]
+pub enum ContractSource {
+    /// Pancake: the leading `/@ … @/` blocks, verbatim, in source order —
+    /// `pnk::contract` parses them.
+    Viper(Vec<Annotation>),
+    /// C: Frama-C's typed specification — `c::acsl` lowers it.
+    Acsl(c::acsl::FnSpec),
 }
 
 /// One verifier annotation of a foreign declaration, as written.
@@ -309,9 +327,6 @@ mod tests {
             ret: ForeignType::Void,
             variadic: true,
             span: 0..0,
-            annotations: Vec::new(),
-            spec: None,
-            impurity: None,
         };
         assert_eq!(
             func.to_string(),

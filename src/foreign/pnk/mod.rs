@@ -88,7 +88,11 @@ fn module_contracts(
 ) -> Result<HashMap<String, FnContract>> {
     let mut functions = HashMap::new();
     for f in &module.fns {
-        let contract = from_foreign(f, consts).map_err(|e| {
+        // The Pancake reader records every export.
+        let Some(found) = module.contracts.get(&f.name) else {
+            continue;
+        };
+        let contract = from_foreign(f, found, consts).map_err(|e| {
             anyhow!(
                 "{}: Pancake contract error in \"{}\": {e}",
                 program.filename,

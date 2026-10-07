@@ -151,15 +151,10 @@ mod tests {
         let tally = found.get("tally").expect("tally has a specification");
         assert_eq!(tally.params, ["r"]);
         // Frama-C has normalised: the macro is expanded, `\old` inserted.
-        let texts = crate::foreign::c::acsl::annotations(tally);
-        assert_eq!(
-            texts,
-            [
-                "requires 0 <= r < 5",
-                r"ensures \result == \old(r) + 1",
-                r"assigns \nothing"
-            ]
-        );
+        let b = &tally.behaviors[0];
+        assert_eq!(b.requires[0].text, "0 <= r < 5");
+        assert_eq!(b.ensures[0].text, r"\result == \old(r) + 1");
+        assert!(matches!(&b.assigns, crate::foreign::c::acsl::Assigns::Writes(w) if w.is_empty()));
 
         let contract = crate::foreign::c::acsl::from_foreign(
             &crate::foreign::ForeignFn {
@@ -171,10 +166,8 @@ mod tests {
                 ret: crate::foreign::ForeignType::Scalar("int".into()),
                 variadic: false,
                 span: 0..0,
-                annotations: Vec::new(),
-                spec: Some(tally.clone()),
-                impurity: None,
             },
+            tally,
             &[],
         )
         .expect("the typed specification is in fic's subset");

@@ -6,15 +6,11 @@ backend, the separate-driver import model, the UPPAAL model, and — since the
 contracts landed — the C verifier.
 
 The computation lives in C and carries **ACSL** contracts, the specification
-language Frama-C checks. `fic` reads them alongside the signatures and
-declares one UPPAAL function per contracted C function, so the model computes
-what the code computes rather than duplicating it in Fiducia. `fire verify`
-proves those contracts with Frama-C *before* checking the model that assumes
-them.
-
-This is contract *extraction*, not summarisation: `fic` trusts and
-mechanically translates the contract as written and derives nothing by its
-own analysis.
+language Frama-C checks. `fic` reads them through Frama-C (the `fic-acsl`
+plugin hands over the typed contract) and declares one UPPAAL function per
+contracted C function, so the model computes what the code computes rather
+than duplicating it in Fiducia. `fire verify` proves those contracts with
+Frama-C *before* checking the model that assumes them.
 
 Its twin [`demo/pingpongpan`](../pingpongpan/) is the same system with the
 computation in Pancake and its contracts in Viper — same idea, different
@@ -33,13 +29,11 @@ language and verifier.
 
 ### Why the C is split in two
 
-`rounds.c` has **no includes at all**, so Frama-C can parse it and prove the
-bodies against the contracts above them. `pingpong.c` talks to Microkit, and
-Frama-C could not preprocess `<microkit.h>` for a bare-metal AArch64 target.
-
-`fire verify` sends exactly the files that carry an annotation, so `rounds.c`
-is proved and `pingpong.c` is left alone. That split is the point, not an
-accident: the code you want checked is kept free of the platform.
+`rounds.c` has no includes, so Frama-C can parse it and prove the bodies
+against their contracts; `pingpong.c` talks to Microkit, whose headers
+Frama-C cannot preprocess for a bare-metal target. `fire verify` sends only
+the files that carry an annotation, so the code you want checked is kept
+free of the platform.
 
 ### Where the round bound lives
 
@@ -89,7 +83,7 @@ fire run     demo/pingpong/  # boots the image under QEMU
 `fire verify` prints:
 
 ```text
-  ✓ Read 2 foreign contract(s)
+  ✓ Read 2 C contract(s)
   ✓ Running frama-c: …/frama-c
 
   ACSL: rounds.c                                           PASS
@@ -105,11 +99,13 @@ and `fire run` prints `ping` / `pong` five times before both handlers park.
 
 ### Requirements
 
-Frama-C is needed only by the contract path. Without it, `fic` warns, the
-calls stay opaque in the model, and the build and the image are unaffected —
-you lose precision, not the demo. Install it with `opam install frama-c`, and
-point `fire` at it through `[[verify.code_verifier]] path`, `$FRAMAC`, or
-`PATH`.
+Frama-C and the `fic-acsl` plugin are needed only by the contract path.
+Without them `fic` warns, the calls stay opaque in the model, and the build
+and the image are unaffected — you lose precision, not the demo. Install
+Frama-C (`opam install frama-c`), then the plugin
+(`cd fic-acsl && dune build @install && dune install`, see
+[`fic-acsl/`](../../fic-acsl/)); `fire` finds `frama-c` through
+`[[verify.code_verifier]] path`, `$FRAMAC`, or `PATH`.
 
 The demo's `[[verify.code_verifier]]` entry passes `-wp-prover qed`: these
 goals are discharged by WP's built-in simplifier, so no external prover

@@ -72,9 +72,7 @@ impl FramaC<'_> {
         let mut failed = 0usize;
         for file in files {
             let mut cmd = Command::new(&tool);
-            // `-wp` alone: the functional contracts. Runtime-error goals
-            // (`-wp-rte`) and a prover choice (`-wp-prover`) are the
-            // project's call, through `args`.
+            // `-wp-rte` and the prover are the project's call, through `args`.
             cmd.arg("-wp");
             if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
                 cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));

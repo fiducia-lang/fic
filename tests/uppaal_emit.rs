@@ -56,10 +56,8 @@ fn run_emit_xta(input: &Path, out_xml: &Path) -> String {
     stderr
 }
 
-/// The C demo's contracts come from Frama-C, so its snapshot is the model
-/// *with* them. Skipped when Frama-C is absent: without it the calls stay
-/// opaque by design, and the difference would be a missing tool rather than
-/// a regression.
+/// The C demo's snapshot has its contracts in it, so it needs Frama-C with
+/// the plugin; without them the calls are opaque by design, not a regression.
 #[test]
 fn test_pingpong_xta_snapshot() {
     if !frama_c_available() {
@@ -69,9 +67,8 @@ fn test_pingpong_xta_snapshot() {
     snapshot(DEMO);
 }
 
-/// `frama-c` on `$FRAMAC` or `PATH`, with the `fic-acsl` plugin it needs:
-/// the option is unknown to a Frama-C without it, and the snapshot has the
-/// contracts in it.
+/// `frama-c` on `$FRAMAC` or `PATH`, with the `fic-acsl` plugin (the option
+/// is unknown without it).
 fn frama_c_available() -> bool {
     let binary = env::var("FRAMAC").unwrap_or_else(|_| "frama-c".to_string());
     let mut cmd = Command::new(binary);

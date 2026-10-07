@@ -65,11 +65,20 @@ impl FramaC<'_> {
     /// which case the model's assumptions do not hold of the code and the
     /// run stops before the model checker.
     pub(crate) fn verify(&self, files: &[PathBuf], report: &mut Report) -> Result<()> {
-        let tool = self.find()?;
+        let tool = self.find().inspect_err(|_| {
+            report.stat(
+                "contracts",
+                &format!(
+                    "result: SKIPPED (frama-c not found)  files: {}",
+                    files.len()
+                ),
+            );
+        })?;
         report.note(format!("  ✓ Running frama-c: {}", tool.display()));
         report.note("");
 
         let mut failed = 0usize;
+        let mut goals = (0usize, 0usize);
         for file in files {
             let mut cmd = Command::new(&tool);
             // `-wp-rte` and the prover are the project's call, through `args`.
@@ -86,6 +95,9 @@ impl FramaC<'_> {
             if !ok {
                 failed += 1;
             }
+            let (proved, total) = goals_proved(&output.stdout);
+            goals.0 += proved;
+            goals.1 += total;
             print_row(
                 &FramaCResult {
                     file: file_label(file),
@@ -95,6 +107,18 @@ impl FramaC<'_> {
                 report,
             );
         }
+
+        // WP's own count, so a run that proved nothing reads as 0/0.
+        report.stat(
+            "contracts",
+            &format!(
+                "result: {}  files: {}  goals: {}/{}",
+                if failed == 0 { "PASS" } else { "FAIL" },
+                files.len(),
+                goals.0,
+                goals.1
+            ),
+        );
 
         if failed == 0 {
             Ok(())
@@ -108,11 +132,33 @@ impl FramaC<'_> {
 }
 
 /// Frama-C's WP plugin reports unproved goals on stdout and still exits 0,
-/// so the summary line is what decides, not the status.
+/// so the summary is what decides, not the status. `Unknown` is a goal the
+/// prover could neither prove nor refute (an RTE goal Qed cannot discharge,
+/// say), which is unproved all the same.
 fn goals_unproved(stdout: &[u8]) -> bool {
-    String::from_utf8_lossy(stdout)
-        .lines()
-        .any(|l| l.contains("Unproved") || l.contains("Timeout") || l.contains("Failed"))
+    String::from_utf8_lossy(stdout).lines().any(|l| {
+        l.contains("Unproved")
+            || l.contains("Timeout")
+            || l.contains("Failed")
+            || l.contains("Unknown")
+    })
+}
+
+/// WP's summary, `[wp] Proved goals:   a / b`, summed over its occurrences.
+fn goals_proved(stdout: &[u8]) -> (usize, usize) {
+    let mut proved = 0;
+    let mut total = 0;
+    for line in String::from_utf8_lossy(stdout).lines() {
+        let Some(rest) = line.split("Proved goals:").nth(1) else {
+            continue;
+        };
+        let mut parts = rest.split('/').map(|p| p.trim().parse::<usize>().ok());
+        if let (Some(Some(a)), Some(Some(b))) = (parts.next(), parts.next()) {
+            proved += a;
+            total += b;
+        }
+    }
+    (proved, total)
 }
 
 fn file_label(file: &Path) -> String {
@@ -143,10 +189,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wp_goal_counts_are_summed_from_its_summary_lines() {
+        assert_eq!(
+            goals_proved(b"[wp] Proved goals:    2 / 3\n[wp] Unproved: tally_ensures\n"),
+            (2, 3)
+        );
+        assert_eq!(
+            goals_proved(b"[wp] Proved goals:   1 / 1\n[wp] Proved goals:    3 / 3\n"),
+            (4, 4)
+        );
+        assert_eq!(goals_proved(b"[kernel] Parsing x.c\n"), (0, 0));
+    }
+
+    #[test]
     fn an_unproved_goal_fails_even_on_a_zero_exit() {
         assert!(goals_unproved(
             b"[wp] Proved goals:    2 / 3\n[wp] Unproved: tally_ensures\n"
         ));
         assert!(!goals_unproved(b"[wp] Proved goals:    3 / 3\n"));
+        assert!(goals_unproved(
+            b"[wp] [Unknown] typed_tally_assert_rte_signed_overflow (Qed)\n[wp] Proved goals:    8 / 9\n  Unknown:         1\n"
+        ));
     }
 }

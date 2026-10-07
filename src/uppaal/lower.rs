@@ -6,9 +6,9 @@
 //!    `ChannelAutogen` template);
 //! 3. each PD → one template: `fir::flatten_pd` gives the PD's
 //!    `Orchestration` (one `Ccfg` per entry point) and [`handler`] prints it
-//!    as `Lean4CoreFi`'s handler loop — `init` once, committed, then
-//!    `μX.(notified; X)`. Interleaving between PDs is UPPAAL's parallel
-//!    composition, as it is the glts's.
+//!    under the platform's two rules — `init` once, committed (MK-Init), then
+//!    `notified`, its exit wired back to its head (MK-Restart). Interleaving
+//!    between PDs is UPPAAL's parallel composition, as it is the glts's.
 //!
 //! Translation scheme summary:
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`
@@ -331,10 +331,12 @@ impl Graph {
     }
 }
 
-/// `Lean4CoreFi`'s `PDDecl.handler` over the two entry-point graphs:
-/// `init` runs once — every location of its graph is committed, so it lands
-/// in `notified`'s head in one step, as at boot — then `μX.(notified; X)`:
-/// the exit of `notified` rejoins its head.
+/// The two entry-point graphs under the platform's rules. MK-Init
+/// (`Lean4CoreFi`'s `Boot`): `init` runs once — every location of its graph
+/// is committed, so every constructor finishes before any notification —
+/// and lands in `notified`'s head. MK-Restart (`GlobalState.invocation`):
+/// an exit of `notified` ends the invocation, and the back-edge to its head
+/// is the kernel re-invoking `notified`.
 fn handler(
     pd: &str,
     orchestration: &Orchestration,

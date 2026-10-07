@@ -4,9 +4,10 @@
 //! [`Ty`] is the value type τ of the vanilla type system: what an
 //! expression evaluates to. A surface `ast::Type` is what the parser
 //! produced; a `Ty` is its checked form, and the two differ only where
-//! the type system refines: the aliases `int`/`uint` are sized to
-//! `int64`/`uint64`, [`Ty::AddrIn`] (`Addr(m)`, address provenance)
-//! has no surface spelling, and function types ([`FnTy`]) are second-class
+//! the type system refines: `int`/`uint` are aliases of `int64`/`uint64`
+//! on every target (one width, one type), [`Ty::AddrIn`] (`Addr(m)`,
+//! address provenance) has no surface spelling, and function types
+//! ([`FnTy`]) are second-class
 //! — they inhabit Φ only, never Γ, struct fields or channel payloads.
 //!
 //! The system types σ (`Mem | Map τ | Chan τ | PD | IRQ`) need no enum:
@@ -26,9 +27,8 @@ use std::fmt::{self, Display, Formatter};
 use crate::ast::{ArraySize, PrimitiveType, Type};
 use crate::eval::fold::ConstValue;
 
-/// A value type τ. Scalars are sized — the surface aliases `int` and
-/// `uint` lower to `int64` and `uint64` — structs are nominal (fields live
-/// on the `StructDecl`), function types live apart in [`FnTy`]. `Array`
+/// A value type τ. Scalars are sized, structs are nominal (fields live on
+/// the `StructDecl`), function types live apart in [`FnTy`]. `Array`
 /// classifies declared variables (`byte buf[16]`), never a channel payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {
@@ -111,9 +111,7 @@ impl Ty {
     }
 }
 
-/// The sized type a surface spelling denotes: `int` is `int64` and `uint`
-/// is `uint64` on every target (as `emit/c.rs` already prints them); every
-/// other primitive is its own width.
+/// Resolves the `int`/`uint` aliases.
 fn sized(p: PrimitiveType) -> PrimitiveType {
     match p {
         PrimitiveType::Int => PrimitiveType::Int64,
@@ -122,9 +120,8 @@ fn sized(p: PrimitiveType) -> PrimitiveType {
     }
 }
 
+/// The type as a diagnostic names it.
 impl Display for Ty {
-    /// The type as a diagnostic names it: `int64`, `Addr(ring)`, `Slot`,
-    /// `byte[16]`.
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Ty::Prim(p) => write!(f, "{p}"),
@@ -169,7 +166,6 @@ mod tests {
                 Ok(Ty::Prim(sized))
             );
         }
-        // An array of the alias is sized through its element.
         let surface = Type::Array {
             elem: Box::new(Type::Primitive(PrimitiveType::Int)),
             size: ArraySize::Lit(4),

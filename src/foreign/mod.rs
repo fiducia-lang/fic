@@ -173,10 +173,14 @@ pub struct ForeignFn {
     /// Byte span of the declaration in the imported file (the module's
     /// `path` is the diagnostic filename).
     pub span: Range<usize>,
-    /// The verifier annotations attached to the declaration, verbatim, in
-    /// source order — Pancake's leading `/@ … @/` blocks (`requires`,
-    /// `ensures`). Empty for a language whose reader reads none.
+    /// The verifier annotations attached to the declaration, as text, in
+    /// source order — Pancake's leading `/@ … @/` blocks verbatim; for C,
+    /// one per ACSL clause as Frama-C prints it. Empty for a language whose
+    /// reader reads none.
     pub annotations: Vec<Annotation>,
+    /// The typed specification, when the reader has one: C's, as Frama-C
+    /// parsed it (see `foreign::c::framac`). `None` for the other languages.
+    pub spec: Option<c::acsl::FnSpec>,
     /// Why calling the function has a side effect, when the reader found
     /// one: an FFI call, a store, a shared-memory access, an exception, a
     /// global written — directly or through a callee. `None` when none was
@@ -306,6 +310,7 @@ mod tests {
             variadic: true,
             span: 0..0,
             annotations: Vec::new(),
+            spec: None,
             impurity: None,
         };
         assert_eq!(

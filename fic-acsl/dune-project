@@ -1,0 +1,6 @@
+(lang dune 3.13)
+(using dune_site 0.1)
+
+(package
+ (name frama-c-fic-acsl)
+ (synopsis "Frama-C plugin: each function's ACSL contract as JSON, for fic"))

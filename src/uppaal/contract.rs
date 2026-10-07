@@ -122,9 +122,8 @@ impl Contracts<'_> {
         }
     }
 
-    /// One Fiducia statement as UPPAAL statements. A contracted call whose
-    /// value is discarded is still a call, for its `assert`s; an opaque call
-    /// is a comment, so the event still records that it fired.
+    /// One Fiducia statement as UPPAAL statements: a contracted call stays
+    /// a call, for its `assert`s; an opaque one is a comment.
     fn stmt(&self, s: &Statement) -> Vec<Stmt> {
         match s {
             Statement::Decl(d) => vec![Stmt::Decl(BlockLocalDecl::Var(var_decl(d, false)))],
@@ -368,8 +367,7 @@ proc Notified() {
     }
 
     /// A contracted call whose value is discarded still runs, for its
-    /// `assert`s; its contract is in the declared function, not repeated as
-    /// a comment.
+    /// `assert`s, and is not repeated as a comment.
     #[test]
     fn effect_only_contracted_call_is_still_a_call() {
         let ping = ping_template(
@@ -384,8 +382,7 @@ proc Notified() { ball?x -> bump -> Skip; }
             true,
         );
         let decls = decl_text(&ping.declarations);
-        // The call runs, for its assert — with the literal `1` argument, not
-        // a substituted term — and nothing is said twice.
+        // The literal `1` is passed, not a substituted term.
         assert!(
             decls.contains("void bump() {\n    io_tally(1);\n}"),
             "{decls}"

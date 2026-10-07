@@ -103,8 +103,9 @@ jobs:
           restore-keys: benchmark-cargo-${{ runner.os }}-
 
       # The dev shell carries the AArch64 cross compiler (as `GCC`/`LD`, the
-      # names fic reads) and the Pancake toolchain (nix/). verifyta is not
-      # provisioned: the deadlock rows read SKIPPED. The cross compiler is also
+      # names fic reads), the Pancake toolchain and Frama-C with the fic-acsl
+      # plugin (nix/). verifyta is not provisioned: the deadlock rows read
+      # SKIPPED. The cross compiler is also
       # `CC`, which cc-rs would build host dependencies (criterion's `alloca`)
       # with, so cc-rs is pointed at the host's `cc`.
       #
@@ -177,9 +178,11 @@ jobs:
             export GCC="${GCC:-$CC}"
             export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire &&
-              /tmp/time-fire-build.sh bench_images_main.txt datadiode pingpongpan
+              /tmp/time-fire-build.sh bench_images_main.txt datadiode pingpongpan pingpong
             FIRE_FIC="$PWD/target/release/fic" \
               target/release/fire verify demo/pingpongpan -o bench_verify_main.txt || true
+            FIRE_FIC="$PWD/target/release/fic" \
+              target/release/fire verify demo/pingpong -o bench_verify_pingpong_main.txt || true
           ' || true
           # cargo may rewrite Cargo.lock; `git checkout -` needs a clean tree.
           git restore Cargo.lock benches/compile.rs
@@ -215,18 +218,20 @@ jobs:
           if [ "$BENCH_STATUS" -ne 0 ]; then
             echo "::warning::cargo bench exited non-zero — see job output above for the failing checkpoint"
           fi
-          # Images, then (PR review) `fire verify` on the pingpongpan build
-          # the timing left behind, whose model is up to date. Its -o report
-          # ends in the tools' statistics lines. A failing query must not
-          # fail the job, hence `|| true`.
+          # Images, then (PR review) `fire verify` on the two contract demos'
+          # builds the timing left behind, whose models are up to date. Each
+          # -o report ends in the tools' statistics lines. A failing query
+          # must not fail the job, hence `|| true`.
           export RECORD="${{ steps.mode.outputs.record }}"
           nix develop --command bash -c '
             export CC_x86_64_unknown_linux_gnu=cc
             cargo build --release -p fic -p fire &&
-              .github/scripts/time-fire-build.sh bench_images.txt datadiode pingpongpan
+              .github/scripts/time-fire-build.sh bench_images.txt datadiode pingpongpan pingpong
             if [ "$RECORD" != true ]; then
               FIRE_FIC="$PWD/target/release/fic" \
                 target/release/fire verify demo/pingpongpan -o bench_verify.txt || true
+              FIRE_FIC="$PWD/target/release/fic" \
+                target/release/fire verify demo/pingpong -o bench_verify_pingpong.txt || true
             fi
           ' || true
 
@@ -425,7 +430,7 @@ jobs:
 
           img_tbl  = "| Image build (`fire build`, median of 3) | main | PR | Δ |\n"
           img_tbl += "| --------------------------------------- | ---- | -- | - |\n"
-          for demo in ("datadiode", "pingpongpan"):
+          for demo in ("datadiode", "pingpongpan", "pingpong"):
               m_val = main_images.get(demo, "—")
               p_val = pr_images.get(demo, "—")
               img_tbl += f"| `demo/{demo}` | {secs(m_val)} | {secs(p_val)} | {image_delta(m_val, p_val)} |\n"
@@ -466,36 +471,54 @@ jobs:
                   rows[m.group(1)] = fields
               return rows
 
-          pr_verify   = verify_rows(sys.argv[5]) if len(sys.argv) > 5 else {}
-          main_verify = verify_rows(sys.argv[6]) if len(sys.argv) > 6 else {}
-
-          verify_spec = [
-              ("Contracts — result",           "contracts", "result"),
-              ("Contracts — functions",        "contracts", "functions"),
-              ("Contracts — transpiled",       "contracts", "transpiled"),
-              ("Contracts — prover time (s)",  "contracts", "prover_time_s"),
+          deadlock_rows = [
               ("Deadlock — result",            "model",     "result"),
               ("Deadlock — states stored",     "model",     "states_stored"),
               ("Deadlock — states explored",   "model",     "states_explored"),
               ("Deadlock — CPU time (ms)",     "model",     "cpu_time_ms"),
           ]
-          if pr_verify or main_verify:
-              vt  = "| Verification (`demo/pingpongpan`) | main | PR |\n"
+          # (demo, PR report argv, main report argv, the contract rows the
+          # demo's verifier writes): pancake2viper transpiles and times Silicon,
+          # Frama-C's WP counts goals.
+          demos = [
+              ("pingpongpan", 5, 6, [
+                  ("Contracts — result",           "contracts", "result"),
+                  ("Contracts — functions",        "contracts", "functions"),
+                  ("Contracts — transpiled",       "contracts", "transpiled"),
+                  ("Contracts — prover time (s)",  "contracts", "prover_time_s"),
+              ]),
+              ("pingpong", 9, 10, [
+                  ("Contracts — result",           "contracts", "result"),
+                  ("Contracts — files",            "contracts", "files"),
+                  ("Contracts — WP goals proved",  "contracts", "goals"),
+              ]),
+          ]
+          tables = []
+          for demo, pr_i, main_i, contract_rows in demos:
+              pr_verify   = verify_rows(sys.argv[pr_i]) if len(sys.argv) > pr_i else {}
+              main_verify = verify_rows(sys.argv[main_i]) if len(sys.argv) > main_i else {}
+              if not (pr_verify or main_verify):
+                  continue
+              vt  = f"| Verification (`demo/{demo}`) | main | PR |\n"
               vt += "| --------------------------------- | ---- | -- |\n"
-              for label, part, key in verify_spec:
+              for label, part, key in contract_rows + deadlock_rows:
                   m_val = main_verify.get(part, {}).get(key, "—")
                   p_val = pr_verify.get(part, {}).get(key, "—")
                   vt += f"| {label} | {m_val} | {p_val} |\n"
+              tables.append(vt)
+          if tables:
               print("\n### Verification\n")
-              print(vt)
+              for vt in tables:
+                  print(vt)
               print(
                   "Both parts report the tools' own figures — Silicon's "
-                  "verification time and verifyta's state counts — never wall "
-                  "clock, which JVM startup makes swing ~78% run to run — "
-                  "from `fire verify -o`'s report. The deadlock rows are the "
-                  "`.q` file's first query, its deadlock property. `SKIPPED` "
-                  "means the tool is not provisioned on this runner; the "
-                  "function count (the source's exports) still reports."
+                  "verification time, WP's proved-goal count, verifyta's state "
+                  "counts — never wall clock, which JVM startup makes swing "
+                  "~78% run to run — from `fire verify -o`'s report. The "
+                  "deadlock rows are the `.q` file's first query, its deadlock "
+                  "property. `SKIPPED` means the tool is not provisioned on this "
+                  "runner; the function count (the source's exports) still "
+                  "reports. A demo with no contracts on either side has no table."
               )
           PYEOF
 
@@ -504,6 +527,7 @@ jobs:
               "$SLOC" "$MAIN_SLOC" \
               bench_verify.txt bench_verify_main.txt \
               bench_images.txt bench_images_main.txt \
+              bench_verify_pingpong.txt bench_verify_pingpong_main.txt \
               > /tmp/comment.md
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md --edit-last 2>/dev/null || \
           gh pr comment "$PR_NUMBER" --body-file /tmp/comment.md

@@ -1,6 +1,5 @@
 //! `--emit=xta`: the UPPAAL model, as the text verifyta reads or, with
-//! `--layout`, laid out and written as the flat-system-1.5 XML the GUI
-//! opens — the one container that carries coordinates.
+//! `--layout`, laid out as the flat-system-1.5 XML the GUI opens.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -25,8 +24,6 @@ pub fn laid_out(nta: &Nta) -> String {
     Xml(nta).to_string()
 }
 
-// ── Placement ────────────────────────────────────────────────────────────────
-
 /// Horizontal distance between depths, vertical between branches.
 const DX: i32 = 180;
 const DY: i32 = 120;
@@ -35,8 +32,8 @@ const ORIGIN: (i32, i32) = (100, 100);
 
 /// Where each location of a template sits: x by depth from the initial
 /// location, breadth first over the transitions, y by the order of
-/// discovery within a depth. A PD's handler reads left to right, its
-/// branches top to bottom; what no transition reaches sits past the end.
+/// discovery within a depth; what no transition reaches sits past the
+/// last depth.
 struct Placement<'a> {
     at: HashMap<&'a str, (i32, i32)>,
     depth: HashMap<&'a str, usize>,
@@ -87,16 +84,13 @@ impl<'a> Placement<'a> {
         self.at.get(id).copied().unwrap_or(ORIGIN)
     }
 
-    /// A transition that goes back or stays: drawn through a nail below
-    /// the row, so it does not overlap the forward chain.
+    /// A transition to the same or a shallower depth.
     fn backward(&self, t: &Transition) -> bool {
         self.depth.get(t.target.as_str()) <= self.depth.get(t.source.as_str())
     }
 }
 
-// ── The XML ──────────────────────────────────────────────────────────────────
-
-/// A network element in its XML form, with its coordinates.
+/// A network element in its XML form.
 struct Xml<'a, T>(&'a T);
 
 /// A template's element with its placement.
@@ -198,8 +192,8 @@ impl fmt::Display for Placed<'_, Transition> {
         let t = self.0;
         let (sx, sy) = self.1.at(&t.source);
         let (tx, ty) = self.1.at(&t.target);
-        // Labels sit at the midpoint; a backward edge bends through a nail
-        // below the row, and its labels move down with it.
+        // A backward edge bends through a nail below the row, a self-loop
+        // through two above; labels sit on the nail, else at the midpoint.
         let nails: Vec<(i32, i32)> = if t.source == t.target {
             vec![(sx - 30, sy - 70), (sx + 30, sy - 70)]
         } else if self.1.backward(t) {

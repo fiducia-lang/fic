@@ -1,5 +1,5 @@
 //! The network (UTAP's `Document`): a typed mirror of the flat-system-1.5
-//! schema that `lower` fills and `xml` prints — [`Nta`] → [`Template`] →
+//! schema that `lower` fills and that prints itself as text — [`Nta`] → [`Template`] →
 //! [`Location`], [`Transition`] — with the label forms the XML reader parses
 //! with their own start symbols ([`Select`] for `SelectList`, [`Sync`] for
 //! `SyncExpr`) and the `<system>` section ([`System`], the `XTA` start
@@ -75,8 +75,8 @@ pub struct Template {
 }
 
 impl Template {
-    /// The name of the location `id` refers to: the identifier the textual
-    /// form uses, and what a query names.
+    /// The name of the location `id` refers to, the identifier the textual
+    /// form uses.
     fn location_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.locations
             .iter()
@@ -586,8 +586,7 @@ system w;
         assert_eq!(text, expected);
     }
 
-    /// The textual form loads in verifyta, which parses it with the same
-    /// grammar through its `XTA` start symbol. Skipped when verifyta is not
+    /// The textual form loads in verifyta. Skipped when verifyta is not
     /// installed.
     #[test]
     fn verifyta_loads_the_textual_form() {

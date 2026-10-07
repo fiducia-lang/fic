@@ -1,8 +1,8 @@
 //! The UPPAAL model in XTA, the language UPPAAL reads and UTAP parses: what
-//! `lower` builds from each PD's Ccfg and `xml` prints. The network ([`Nta`] and what it holds, `nta.rs`) and
-//! the language its declarations and labels are written in (`types.rs`,
-//! `expr.rs`, `stmt.rs`, `decl.rs`). A mirror of UTAP's syntax; names and
-//! types are verifyta's to resolve.
+//! `lower` builds from each PD's Ccfg, printing itself as text. The network
+//! ([`Nta`] and what it holds, `nta.rs`) and the language its declarations
+//! and labels are written in (`types.rs`, `expr.rs`, `stmt.rs`, `decl.rs`).
+//! A mirror of UTAP's syntax; names and types are verifyta's to resolve.
 //!
 //! UTAP's XML reader parses each element with its own start symbol, which is
 //! what this module covers:
@@ -114,8 +114,7 @@ pub use types::*;
 
 /// Every word UTAP's lexer reserves (`src/keywords.cpp` at `b5fe3b2`, all
 /// syntax variants together): none may name a process, an instance or a
-/// location. The textual grammar rejects them where the XML reader, which
-/// takes a location's name as data, does not.
+/// location.
 pub const KEYWORDS: &[&str] = &[
     "random_arcsine",
     "random_beta",

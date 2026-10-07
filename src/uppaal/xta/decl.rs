@@ -171,7 +171,7 @@ impl fmt::Display for Param {
 /// A function declaration (`FunctionDecl`, parser.y:516).
 #[derive(Debug, Clone, PartialEq)]
 pub struct FnDecl {
-    /// Return type; [`Type::Void`] for a procedure.
+    /// Return type; [`Type::Void`](super::types::Type::Void) for a procedure.
     pub ret: TypeExpr,
     /// The function name.
     pub name: String,

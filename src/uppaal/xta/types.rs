@@ -29,7 +29,7 @@ keywords! {
 ///
 /// Array dimensions are deliberately absent: UTAP attaches them to the
 /// *declarator*, not the type (`int a[4], b;` declares one array and one
-/// scalar), so they live on [`Declarator`] and [`DeclId`].
+/// scalar), so they live on [`Declarator`] and [`DeclId`](super::decl::DeclId).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Type {
     /// A previously declared type name (`T_TYPENAME`).

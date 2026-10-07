@@ -39,10 +39,11 @@ serde_json = "1.0"
 num-bigint = "0.5.1"
 annotate-snippets = "0.12"
 microkit-tool = { git = "https://github.com/sfulham/microkit-dev"}
-# The Pancake annotation parser (foreign/pnk/contract.rs), the revision
-# nix/pancake2viper.nix builds the verifier from. The fork carries the
-# `viper` feature gate (au-ts/pancake-transpiler#2); off, no JVM.
-pancake2viper = { git = "https://github.com/yanliu18/pancake-transpiler", rev = "ba15d4b14b7ff4fa3c665a35e53e845887beb40f", default-features = false }
+# The Pancake annotation parser (foreign/pnk/contract.rs), from the source
+# nix/pancake2viper.nix builds the verifier from. With no feature the crate
+# is the annotation parser and its IR alone — no JVM, no Pancake program
+# reader, no CLI (au-ts/pancake-transpiler#2, from Yan's fork).
+pancake2viper = { git = "https://github.com/yanliu18/pancake-transpiler", rev = "965bfe61acb6c69ccf12979e276f7791986f00b6", default-features = false }
 which = "8.0.2"
 # The C foreign-source reader (foreign/c.rs). `runtime`: libclang is loaded
 # with dlopen the first time a project imports a `.h`/`.c` file, so building

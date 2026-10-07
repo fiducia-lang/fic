@@ -48,7 +48,7 @@ use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 use super::contract::{pancake_function, Contracts};
 use super::xta::{
     ArrayDim, DeclId, Declarator, Expr, GlobalDecl, Initializer, Instantiation, Location,
-    LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeExpr, VarDecl,
+    LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeExpr, VarDecl, KEYWORDS,
 };
 
 /// Lower a validated Fiducia project to a UPPAAL NTA.
@@ -577,57 +577,20 @@ fn uppaal_default(t: &AstType) -> Expr {
     }
 }
 
-/// UPPAAL 5 keywords that are illegal as process/instance/location
-/// identifiers.
-const UPPAAL_KEYWORDS: &[&str] = &[
-    "simulate",
-    "system",
-    "process",
-    "state",
-    "init",
-    "trans",
-    "guard",
-    "sync",
-    "assign",
-    "urgent",
-    "committed",
-    "broadcast",
-    "chan",
-    "clock",
-    "int",
-    "bool",
-    "void",
-    "const",
-    "meta",
-    "for",
-    "while",
-    "do",
-    "if",
-    "else",
-    "return",
-    "true",
-    "false",
-    "deadlock",
-    "not",
-    "and",
-    "or",
-    "imply",
-];
-
-/// Return a UPPAAL-safe instance name for a PD, appending `_pd` when
-/// the raw name is a UPPAAL 5 reserved keyword (e.g. `simulate`).
+/// A UPPAAL-safe instance name for a PD: `_pd` appended when the raw name
+/// is one of UTAP's keywords (`simulate`, `system`, …).
 fn uppaal_safe_name(pd_name: &str) -> String {
-    if UPPAAL_KEYWORDS.contains(&pd_name) {
+    if KEYWORDS.contains(&pd_name) {
         format!("{pd_name}_pd")
     } else {
         pd_name.to_owned()
     }
 }
 
-/// Return a UPPAAL-safe location display name: `proc init`'s head
-/// location would otherwise render as the keyword `init`.
+/// A UPPAAL-safe location name: `proc init`'s head would otherwise be the
+/// keyword `init`, and the Ccfg's exit the keyword `exit`.
 fn uppaal_safe_location(name: &str) -> String {
-    if UPPAAL_KEYWORDS.contains(&name) {
+    if KEYWORDS.contains(&name) {
         upper_camel(name)
     } else {
         name.to_owned()
@@ -745,7 +708,7 @@ mod tests {
         let names: HashSet<&str> = a.locations.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(ids.len(), a.locations.len());
         assert_eq!(names.len(), a.locations.len());
-        for expected in ["Init", "init_exit", "Notified", "exit"] {
+        for expected in ["Init", "init_exit", "Notified", "Exit"] {
             assert!(names.contains(expected), "missing {expected}: {names:?}");
         }
     }

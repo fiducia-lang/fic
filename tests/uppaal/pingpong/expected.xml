@@ -35,7 +35,7 @@ void tally() {
   <name>Notified</name>
 </location>
 <location id="ping_notified_1">
-  <name>exit</name>
+  <name>Exit</name>
 </location>
 <location id="ping_notified_2">
   <name>L2</name>
@@ -98,7 +98,7 @@ void say_pong() {
   <name>Notified</name>
 </location>
 <location id="pong_notified_1">
-  <name>exit</name>
+  <name>Exit</name>
 </location>
 <location id="pong_notified_2">
   <name>L2</name>

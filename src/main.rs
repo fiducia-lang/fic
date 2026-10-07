@@ -313,11 +313,8 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
     eprintln!("  \u{2713} Resolved mapping vaddrs");
 
     let contracts = build_contracts(&table)?;
-    if !contracts.is_empty() {
-        eprintln!(
-            "  \u{2713} Read {} foreign contract(s)",
-            contracts.function_count()
-        );
+    for (lang, n) in contracts.function_counts() {
+        eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }
 
     Ok(Front {

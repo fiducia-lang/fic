@@ -17,6 +17,8 @@ use std::collections::HashMap;
 
 use anyhow::{bail, Result};
 
+use crate::foreign::ForeignLang;
+
 /// Unary operators of the contract subset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnaryOp {
@@ -180,6 +182,8 @@ impl Term {
 /// The checked contract of one foreign function.
 #[derive(Debug, Clone)]
 pub struct FnContract {
+    /// The language the contract was written in.
+    pub lang: ForeignLang,
     /// Function name.
     pub name: String,
     /// Parameter names in declaration order.
@@ -209,6 +213,7 @@ impl FnContract {
     /// A `requires` that mentions the return value, which only exists after
     /// the call; or two `ensures retval == …` clauses.
     pub fn from_clauses(
+        lang: ForeignLang,
         name: String,
         params: Vec<String>,
         requires: Vec<Term>,
@@ -238,6 +243,7 @@ impl FnContract {
         }
 
         Ok(FnContract {
+            lang,
             name,
             params,
             requires,
@@ -332,6 +338,24 @@ impl ContractTable {
             .sum()
     }
 
+    /// The same count per language, in a fixed order.
+    pub fn function_counts(&self) -> Vec<(ForeignLang, usize)> {
+        let mut counts: Vec<(ForeignLang, usize)> = Vec::new();
+        for c in self
+            .pds
+            .values()
+            .flat_map(|p| p.aliases.values())
+            .flat_map(HashMap::values)
+        {
+            match counts.iter_mut().find(|(l, _)| *l == c.lang) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((c.lang, 1)),
+            }
+        }
+        counts.sort_by_key(|(l, _)| l.to_string());
+        counts
+    }
+
     /// Every `(alias, contract)` pair `pd` imports, sorted by `(alias,
     /// name)` so the declared functions come out in one order.
     pub fn functions(&self, pd: &str) -> Vec<(&str, &FnContract)> {
@@ -378,6 +402,7 @@ mod tests {
     #[test]
     fn a_unique_retval_equality_is_the_deterministic_value() {
         let c = FnContract::from_clauses(
+            ForeignLang::Pancake,
             "tally".into(),
             vec!["r".into()],
             vec![Term::binary("<=", Term::Int(0), Term::Param("r".into()))],
@@ -399,6 +424,7 @@ mod tests {
     #[test]
     fn a_non_equality_ensures_leaves_the_return_free() {
         let c = FnContract::from_clauses(
+            ForeignLang::Pancake,
             "pick".into(),
             Vec::new(),
             Vec::new(),
@@ -413,6 +439,7 @@ mod tests {
     #[test]
     fn two_retval_equalities_are_rejected() {
         let err = FnContract::from_clauses(
+            ForeignLang::Pancake,
             "f".into(),
             Vec::new(),
             Vec::new(),
@@ -427,6 +454,7 @@ mod tests {
     #[test]
     fn retval_in_a_precondition_is_rejected() {
         let err = FnContract::from_clauses(
+            ForeignLang::Pancake,
             "f".into(),
             Vec::new(),
             vec![Term::binary("<", Term::RetVal, Term::Int(1))],
@@ -446,6 +474,7 @@ mod tests {
         let mut table = ContractTable::default();
         let mut pd = PdContracts::default();
         let contract = |name: &str| FnContract {
+            lang: ForeignLang::Pancake,
             name: name.into(),
             params: Vec::new(),
             requires: Vec::new(),

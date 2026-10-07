@@ -100,10 +100,12 @@ ping
 …
 ```
 
-The front end reports the table before the model is written:
+The front end reports the table before the model is written, one line per
+language it read contracts from (a project with annotated C gets a `C
+contract(s)` line beside this one):
 
 ```
-  ✓ Read 8 foreign contract(s)
+  ✓ Read 8 Pancake contract(s)
 ```
 
 and the model declares `io_tally`/`io_keep_playing`/`io_say_ping`/`io_say_pong`

@@ -18,8 +18,11 @@ plugin does nothing, so an installed plugin is inert in `fire verify`'s
 
 ## Build and install
 
-Needs the Frama-C development libraries and `dune` — the opam install of
-Frama-C provides both (`opam install frama-c`).
+Written against **Frama-C 33** (Arsenic), the version `nix/fic-acsl.nix` builds it
+against — `nix develop` provides Frama-C, the built plugin and `FRAMAC` /
+`FIC_ACSL_PLUGIN`, so under nix there is nothing to install. By hand, the opam
+install of Frama-C 33 provides the development libraries and `dune`
+(`opam install frama-c.33.0`); 32 differs in one constructor (`Tif`'s condition).
 
 ```sh
 cd fic-acsl
@@ -75,13 +78,13 @@ constructor:
 | `Prel` | `rel` (`Rlt Rgt Rle Rge Req Rneq`), `lhs`, `rhs` (terms) |
 | `Pand`, `Por`, `Pxor`, `Pimplies`, `Piff` | `lhs`, `rhs` (preds) |
 | `Pnot` | `pred` |
-| `Pif` | `cond` (term), `then`, `else` (preds) |
+| `Pif` | `cond` (a predicate — Frama-C 33), `then`, `else` (preds) |
 | `Pat` | `label` (`Old Here Pre Post …`), `pred` |
 | `TConst` | `const`: `{"kind": "Integer", "value": "5"}`, `{"kind": "Boolean", "value": true}`, … |
 | `TLval` | `host`: `{"kind": "TVar", "name"}`, `{"kind": "TResult"}`, `{"kind": "TMem", "term"}`; `offset`: true when a field/index offset follows |
 | `TUnOp` | `op` (`Neg BNot LNot`), `term` |
 | `TBinOp` | `op` (`PlusA MinusA Mult Div Mod Lt Gt Le Ge Eq Ne LAnd LOr …`), `lhs`, `rhs` |
-| `Tif` | `cond`, `then`, `else` |
+| `Tif` | `cond` (a predicate — Frama-C 33), `then`, `else` (terms) |
 | `Tat` | `label`, `term` |
 | `TCast` | `implicit` (true for Frama-C's own int→integer promotion), `term` |
 | anything else | `text`: the pretty-printed node |

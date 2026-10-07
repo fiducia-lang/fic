@@ -27,6 +27,7 @@
      {"node": "TLval", "host": {"kind": "TVar", "name": "r"}, "offset": false}
      {"node": "TLval", "host": {"kind": "TResult"}, "offset": false}
      {"node": "Tat", "label": "Old", "term": <term>}
+     {"node": "Tif", "cond": <pred>, "then": <term>, "else": <term>}   (Frama-C 33)
      {"node": "TConst", "const": {"kind": "Integer", "value": "5"}}
      {"node": "<other>", "text": "<pretty-printed>"}
 *)
@@ -34,7 +35,8 @@
 open Cil_types
 
 module Self = Plugin.Register (struct
-  let name = "fic-acsl"
+  (* Frama-C 33 requires the name to start with an uppercase letter. *)
+  let name = "Fic-ACSL"
   let shortname = "fic-acsl"
   let help = "each function's ACSL contract as a JSON object on stdout, for fic"
 end)
@@ -106,7 +108,7 @@ let termination = function
   | Returns -> "Returns"
 
 let constant = function
-  | Integer (i, _) -> `Assoc [ ("kind", str "Integer"); ("value", str (Integer.to_string i)) ]
+  | Integer (i, _) -> `Assoc [ ("kind", str "Integer"); ("value", str (Z.to_string i)) ]
   | Boolean b -> `Assoc [ ("kind", str "Boolean"); ("value", `Bool b) ]
   | LChr c -> `Assoc [ ("kind", str "LChr"); ("value", str (String.make 1 c)) ]
   | LEnum e -> `Assoc [ ("kind", str "LEnum"); ("name", str e.einame) ]
@@ -122,7 +124,7 @@ let rec term t =
   | TUnOp (op, a) -> node "TUnOp" [ ("op", str (unop op)); ("term", term a) ]
   | TBinOp (op, a, b) ->
       node "TBinOp" [ ("op", str (binop op)); ("lhs", term a); ("rhs", term b) ]
-  | Tif (c, a, b) -> node "Tif" [ ("cond", term c); ("then", term a); ("else", term b) ]
+  | Tif (c, a, b) -> node "Tif" [ ("cond", pred c); ("then", term a); ("else", term b) ]
   | Tat (a, l) -> node "Tat" [ ("label", str (label l)); ("term", term a) ]
   | TCast (implicit, _, a) -> node "TCast" [ ("implicit", `Bool implicit); ("term", term a) ]
   | other ->
@@ -135,7 +137,7 @@ and lhost = function
   | TResult _ -> `Assoc [ ("kind", str "TResult") ]
   | TMem a -> `Assoc [ ("kind", str "TMem"); ("term", term a) ]
 
-let rec pred p =
+and pred p =
   let two name a b = node name [ ("lhs", pred a); ("rhs", pred b) ] in
   match p.pred_content with
   | Ptrue -> node "Ptrue" []
@@ -147,7 +149,7 @@ let rec pred p =
   | Pimplies (a, b) -> two "Pimplies" a b
   | Piff (a, b) -> two "Piff" a b
   | Pnot a -> node "Pnot" [ ("pred", pred a) ]
-  | Pif (c, a, b) -> node "Pif" [ ("cond", term c); ("then", pred a); ("else", pred b) ]
+  | Pif (c, a, b) -> node "Pif" [ ("cond", pred c); ("then", pred a); ("else", pred b) ]
   | Pat (a, l) -> node "Pat" [ ("label", str (label l)); ("pred", pred a) ]
   | other ->
       node

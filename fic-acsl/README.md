@@ -54,9 +54,10 @@ fic then passes `-load-module $FIC_ACSL_PLUGIN`.
 ```
 
 `pred` is the typed tree, which is what fic reads. `text` is Frama-C's own
-pretty-print of that same tree, kept for the model's traceability comments;
-note that the printer re-chains a conjunction of comparisons, so the text
-says `0 <= r < 5` while the tree is the `Pand` of two `Prel`s. Frama-C has
+pretty-print of that same tree, which fic's diagnostics quote so a clause
+it cannot lower is named as it was written; note that the printer re-chains
+a conjunction of comparisons, so the text says `0 <= r < 5` while the tree
+is the `Pand` of two `Prel`s. Frama-C has
 also expanded the macro (`N` → `5`), wrapped each C `int` in an implicit
 cast to a logic integer, and inserted `\old` where an `ensures` names a
 parameter.

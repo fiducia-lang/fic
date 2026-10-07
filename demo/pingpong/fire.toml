@@ -37,6 +37,8 @@ mode = "verifyta"
 [[verify.code_verifier]]
 language = "c"                  # covers this project's .c/.h imports
 # path = "/path/to/frama-c"     # optional — falls back to $FRAMAC / PATH
-# `-wp` on its own would reach for Alt-Ergo. These goals are discharged by
-# WP's built-in simplifier, so the demo needs no external prover installed.
-args = ["-wp-prover", "qed"]
+# `-wp-rte` adds the runtime-error goals (here: `r + 1` must not overflow),
+# so the proof covers the body, not just the contract. `-wp` on its own would
+# reach for Alt-Ergo; these goals are discharged by WP's built-in simplifier,
+# so the demo needs no external prover installed.
+args = ["-wp-rte", "-wp-prover", "qed"]

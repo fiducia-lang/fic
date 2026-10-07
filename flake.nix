@@ -81,9 +81,10 @@
           # Fiducia sources.
           fiFileFilter = path: _type: builtins.match ".*fi$" path != null;
           fisFileFilter = path: _type: builtins.match ".*fis$" path != null;
-          # UPPAAL artefacts: snapshot fixtures for `--emit=uppaal`
-          # integration tests, and the hand-written reference models
-          # used by the echo-server playground.
+          # UPPAAL artefacts: the `--emit=xta` snapshot fixtures, the
+          # hand-written reference models of the echo-server playground,
+          # and the query files.
+          xtaFileFilter = path: _type: builtins.match ".*\\.xta$" path != null;
           xmlFileFilter = path: _type: builtins.match ".*\\.xml$" path != null;
           qFileFilter = path: _type: builtins.match ".*\\.q$" path != null;
           # Hand-written C driver sources paired with a PD's `.h` import
@@ -99,6 +100,7 @@
             path: type:
             (fiFileFilter path type)
             || (fisFileFilter path type)
+            || (xtaFileFilter path type)
             || (xmlFileFilter path type)
             || (qFileFilter path type)
             || (cFileFilter path type)

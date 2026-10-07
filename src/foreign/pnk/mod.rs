@@ -17,15 +17,11 @@
 //! Contract extraction is easy for Pancake specifically: an exported
 //! function takes and returns only words and can't see the generated C's
 //! state, so its whole effect on the model is its return value — exactly
-//! the `ensures` on `retval`. This is extraction, not summarisation: fic
-//! trusts and mechanically translates the contract as written, deriving
-//! nothing by its own analysis — "summary" is reserved for a future,
-//! genuinely inferential approach (#149).
+//! the `ensures` on `retval`.
 
 pub mod calls;
 pub mod contract;
-// Named for the language, like `c.rs`/`rust.rs` in `foreign/` — coincides
-// with this directory's own name, not an accidental duplication.
+// Named for the language, like `c.rs` and `rust.rs`.
 #[allow(clippy::module_inception)]
 mod pnk;
 
@@ -45,15 +41,12 @@ use crate::symtab::SymbolTable;
 use calls::{collect_calls, Usage};
 use contract::from_foreign;
 
-/// Read every Pancake contract a project can call, and check every Pancake
-/// call site of every program: a call whose value is used has a
-/// deterministic retval, and a call in a guard is pure (the generated C may
-/// evaluate a guard more than once, and a UPPAAL guard must be side-effect
-/// free). That a callee exists and is exported is `resolve`'s check; its
-/// arity is the typing context's.
-///
-/// The table itself is language-neutral ([`crate::foreign::contract`]); this
-/// is the Pancake reader's contribution to it.
+/// Read every Pancake contract a project can call into the language-neutral
+/// [`ContractTable`], and check every Pancake call site: a call whose value
+/// is used has a deterministic retval, and a call in a guard is pure (the
+/// generated C may evaluate a guard more than once, and a UPPAAL guard must
+/// be side-effect free). That a callee exists and is exported is `resolve`'s
+/// check; its arity is the typing context's.
 ///
 /// # Errors
 ///

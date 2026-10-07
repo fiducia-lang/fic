@@ -12,13 +12,12 @@ use super::xta::{
     AssignOp, BinOp, BlockLocalDecl, Expr, FnDecl, Param, Stmt, Type, TypeExpr, UnOp,
 };
 
-/// One PD-template-local UPPAAL function for a Pancake export: `requires`
-/// clauses become `assert`s (one each, so a violation's `file:line` names
-/// the specific clause), then the deterministic `ensures` becomes the
-/// `return` — a `Term::Param` prints as its own name, exactly the
-/// function's formal parameter, no call-site substitution needed. `void`
-/// when there is no deterministic retval (called only for its `assert`s,
-/// in statement position).
+/// One template-local UPPAAL function for a Pancake export: each `requires`
+/// clause an `assert` (one each, so a violation's `file:line` names the
+/// clause), then the deterministic `ensures` as the `return`; `void` when
+/// there is none and the function is called only for its `assert`s. A
+/// `Term::Param` prints as its own name, which is the function's formal
+/// parameter — no call-site substitution.
 pub(super) fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
     let params = contract
         .params
@@ -46,13 +45,8 @@ pub(super) fn pancake_function(alias: &str, contract: &FnContract) -> FnDecl {
     }
 }
 
-/// A contract term as a UPPAAL expression — the one place a contract
-/// becomes UPPAAL syntax.
-///
-/// A parameter prints as its own name, which is also the declared
-/// function's formal parameter, so no call-site substitution is needed.
-/// `old(t)` is `t`: a parameter is immutable from the caller's point of
-/// view, so its entry value is its value.
+/// A contract term as an XTA expression — the one place a contract becomes
+/// UPPAAL syntax.
 fn term(t: &Term) -> Expr {
     match t {
         Term::Int(n) => Expr::Int(*n),
@@ -110,21 +104,14 @@ enum Cx {
 }
 
 /// Renders expressions and event bodies for one PD, calling the declared
-/// function (see [`pancake_function`]) for every call into a Pancake import
-/// (`crate::foreign::pnk`). Every guard string — a branch guard and the
-/// negated default the Ccfg carries alike — passes through here, so this is
-/// the one place a Pancake call ever gets rendered.
+/// function (see [`pancake_function`]) for every call into a Pancake import.
 pub(super) struct Contracts<'a> {
     pub(super) pd: &'a str,
     pub(super) contracts: &'a ContractTable,
 }
 
 impl Contracts<'_> {
-    /// Translate one `evt` declaration into a template-local UPPAAL
-    /// function. Assignments translate directly; a call whose value is
-    /// discarded has no model effect and lands as a comment (with its
-    /// contract, for traceability, when it is a Pancake call), so the
-    /// algebra still records that the event fired.
+    /// One `evt` declaration as a template-local UPPAAL function.
     pub(super) fn event_function(&self, ev: &EvtDecl) -> FnDecl {
         FnDecl {
             ret: TypeExpr::plain(Type::Void),
@@ -135,9 +122,11 @@ impl Contracts<'_> {
         }
     }
 
-    /// One Fiducia statement as UPPAAL statements. A call whose value is
-    /// discarded expands to several: its traceability comment, one line per
-    /// contract clause, then the call itself.
+    /// One Fiducia statement as UPPAAL statements. A Pancake call whose
+    /// value is discarded expands to several: its traceability comment, one
+    /// line per contract clause, then the call itself, for its `assert`s;
+    /// an opaque call is a comment only, so the event still records that it
+    /// fired.
     fn stmt(&self, s: &Statement) -> Vec<Stmt> {
         match s {
             Statement::Decl(d) => vec![Stmt::Decl(BlockLocalDecl::Var(var_decl(d, false)))],
@@ -199,13 +188,11 @@ impl Contracts<'_> {
         }
     }
 
-    /// A call in expression position. A Pancake import's call becomes a
-    /// call to its declared function (see [`pancake_function`]) — `assert`s
-    /// and all — with the rendered arguments passed as real UPPAAL call
-    /// arguments; any other import stays opaque (`0`, as before — #262).
-    /// The contract checks in `crate::foreign::pnk` guarantee a retval
-    /// exists for every value-position call, so the fallback below is
-    /// unreachable for validated projects.
+    /// A call in expression position: a Pancake import's call becomes a call
+    /// to its declared function with the rendered arguments; any other
+    /// import stays opaque (`0`, as before — #262). `crate::foreign::pnk`
+    /// guarantees a retval for every value-position call, so the second
+    /// fallback is unreachable for checked projects.
     fn call(&self, c: &CExpr, cx: Cx) -> Expr {
         let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
             return Expr::Verbatim(format!("/* {}.{}() */ 0", c.alias, c.fn_name));

@@ -21,6 +21,7 @@ pub mod context;
 pub mod foreign;
 
 use std::collections::HashMap;
+use std::fmt::{self, Display, Formatter};
 
 use crate::ast::{ArraySize, PrimitiveType, Type};
 use crate::eval::fold::ConstValue;
@@ -121,6 +122,18 @@ fn sized(p: PrimitiveType) -> PrimitiveType {
     }
 }
 
+impl Display for Ty {
+    /// The type as a diagnostic names it: `int64`, `Addr(ring)`, `Slot`,
+    /// `byte[16]`.
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Ty::Prim(p) => write!(f, "{p}"),
+            Ty::AddrIn(region) => write!(f, "Addr({region})"),
+            Ty::Struct(name) => f.write_str(name),
+            Ty::Array { elem, len } => write!(f, "{elem}[{len}]"),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -168,6 +181,26 @@ mod tests {
                 len: 4,
             })
         );
+    }
+
+    #[test]
+    fn display_names_every_form() {
+        let cases = [
+            (Ty::Prim(PrimitiveType::Int64), "int64"),
+            (Ty::Prim(PrimitiveType::Address), "Address"),
+            (Ty::AddrIn("ring".to_owned()), "Addr(ring)"),
+            (Ty::Struct("Slot".to_owned()), "Slot"),
+            (
+                Ty::Array {
+                    elem: Box::new(Ty::Prim(PrimitiveType::Byte)),
+                    len: 16,
+                },
+                "byte[16]",
+            ),
+        ];
+        for (ty, text) in cases {
+            assert_eq!(ty.to_string(), text);
+        }
     }
 
     #[test]

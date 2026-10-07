@@ -140,6 +140,20 @@
             VIPER_HOME = "${viper-tools}/backends";
             Z3_EXE = "${viper-tools}/z3/bin/z3";
           };
+          # Frama-C, for a project whose C carries ACSL: fic reads the contracts
+          # through the fic-acsl plugin, `fire verify` proves them with WP.
+          # nixpkgs' default build, which the binary cache serves. Frama-C
+          # preprocesses with `$CPP`; the host compiler is `cc` everywhere,
+          # `gcc` only on Linux.
+          frama-c = pkgs.frama-c;
+          fic-acsl = pkgs.callPackage ./nix/fic-acsl.nix { inherit frama-c; };
+          framacEnv = {
+            FRAMAC = lib.getExe frama-c;
+            # Where buildDunePackage installs the module fic loads with
+            # `-load-module`.
+            FIC_ACSL_PLUGIN = "${fic-acsl}/lib/ocaml/${pkgs.ocamlPackages.ocaml.version}/site-lib/frama-c-fic-acsl/core/fic_acsl.cmxs";
+            CPP = "${pkgs.stdenv.cc}/bin/cc -E -C -I.";
+          };
         in
         {
           _module.args = {
@@ -178,6 +192,8 @@
           packages.cake-2960 = cake-2960;
           packages.viper-tools = viper-tools;
           packages.pancake2viper = pancake2viper;
+          packages.frama-c = frama-c;
+          packages.fic-acsl = fic-acsl;
 
           packages.default = craneLib.buildPackage {
             src = lib.cleanSourceWith {
@@ -196,6 +212,8 @@
           checks = {
             # Include the final binary build so `nix flake check` is complete.
             inherit (config.packages) default;
+            # The Frama-C plugin compiles against the Frama-C the shell provides.
+            inherit fic-acsl;
 
             clippy = craneLib.cargoClippy (
               commonArgs
@@ -225,8 +243,11 @@
             # native toolchain's cc-wrapper setup hook exports its own `LD`
             # after the attributes are set, and `preCheck` runs after every
             # setup hook.
+            # With `framacEnv`, the test that drives Frama-C and the plugin runs
+            # instead of skipping.
             tests = craneLib.cargoTest (
               commonArgs
+              // framacEnv
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 MICROKIT_SDK = mkSdk pkgs;
@@ -256,6 +277,7 @@
             fire-tests = craneLib.cargoTest (
               commonArgs
               // pancakeEnv
+              // framacEnv
               // {
                 cargoArtifacts = craneLib.buildDepsOnly commonArgs;
                 cargoTestExtraArgs = "-p fire";
@@ -298,6 +320,7 @@
             LD = "${pkgs.pkgsCross.aarch64-embedded.stdenv.cc.bintools.bintools}/bin/aarch64-none-elf-ld";
           }
             // pancakeEnv
+            // framacEnv
           );
           /*
             formatter.default = craneLib.cargoClippy (

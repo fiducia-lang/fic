@@ -285,17 +285,15 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
     let mut clause_texts = Vec::new();
 
     for annotation in &func.annotations {
-        let text = annotation.text.as_str();
-        if let Some(rest) = clause(text, "requires") {
-            let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
-            check_identifiers(&func.name, rest, &t, &params, consts)?;
-            clause_texts.push(format!("requires {}", rest.trim()));
-            requires.push(t);
-        } else if let Some(rest) = clause(text, "ensures") {
-            let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
-            check_identifiers(&func.name, rest, &t, &params, consts)?;
-            clause_texts.push(format!("ensures {}", rest.trim()));
-            ensures.push(t);
+        let Some((keyword, rest)) = clause(&annotation.text) else {
+            continue;
+        };
+        let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
+        check_identifiers(&func.name, rest, &t, &params, consts)?;
+        clause_texts.push(format!("{keyword} {}", rest.trim()));
+        match keyword {
+            "requires" => requires.push(t),
+            _ => ensures.push(t),
         }
     }
 
@@ -309,10 +307,13 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
     )
 }
 
-/// The clause text after `keyword`, when the annotation is that kind.
-fn clause<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
-    let rest = text.strip_prefix(keyword)?;
-    rest.starts_with(char::is_whitespace).then_some(rest)
+/// A `requires`/`ensures` annotation as its keyword and the clause text.
+fn clause(text: &str) -> Option<(&'static str, &str)> {
+    ["requires", "ensures"].into_iter().find_map(|keyword| {
+        let rest = text.strip_prefix(keyword)?;
+        rest.starts_with(char::is_whitespace)
+            .then_some((keyword, rest))
+    })
 }
 
 fn check_identifiers(

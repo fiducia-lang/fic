@@ -257,6 +257,7 @@ mod tests {
             variadic: true,
             span: 0..0,
             annotations: Vec::new(),
+            spec: None,
             impurity: None,
         };
         let ok = C

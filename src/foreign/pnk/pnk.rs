@@ -65,6 +65,7 @@ pub(crate) fn read(src: &str, path: PathBuf) -> ForeignModule {
             variadic: false,
             span: f.span,
             annotations: f.annotations,
+            spec: None,
             impurity: f.impurity,
         });
     }

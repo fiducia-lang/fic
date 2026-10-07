@@ -232,15 +232,19 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
         };
 
         let span = declarator_span(src, &entity);
-        let annotations = match acsl_contracts.get(&name) {
-            Some(text) => vec![Annotation {
-                // Frama-C's text is normalised, not a slice of the file, so
-                // the span points at the function it belongs to.
-                text: text.clone(),
+        let spec = acsl_contracts.get(&name).cloned();
+        // Frama-C's clauses are normalised, not slices of the file, so each
+        // annotation's span points at the function it belongs to.
+        let annotations = spec
+            .as_ref()
+            .map(acsl::annotations)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|text| Annotation {
+                text,
                 span: span.clone(),
-            }],
-            None => Vec::new(),
-        };
+            })
+            .collect();
 
         fns.push(ForeignFn {
             name,
@@ -249,6 +253,7 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
             variadic: entity.is_variadic(),
             span,
             annotations,
+            spec,
             impurity: None,
         });
     }

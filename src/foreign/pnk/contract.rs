@@ -352,6 +352,7 @@ mod tests {
                 .into_iter()
                 .chain(annotate("ensures", ensures))
                 .collect(),
+            spec: None,
             impurity: None,
         }
     }

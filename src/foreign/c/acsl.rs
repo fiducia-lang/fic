@@ -1,314 +1,156 @@
-//! The ACSL subset fic reads, and the [`FnContract`] it builds from it.
+//! The ACSL subset fic reads, lowered from Frama-C's typed logic AST.
 //!
 //! ACSL is C's contract language and the one Frama-C checks. This module is
-//! its reader, the counterpart of `foreign::pnk::contract` for Viper: it
-//! takes the clauses of a function contract and parses them into the
-//! language-neutral [`Term`]s of [`crate::foreign::contract`], which derives
-//! the deterministic return value the model uses.
+//! its reader, the counterpart of `foreign::pnk::contract` for Viper — but it
+//! parses nothing. Frama-C has already parsed and typed the annotations, and
+//! the `fic-acsl` plugin hands over the result as JSON (see
+//! [`super::framac`]): the `Cil_types` nodes under their constructor names.
+//! What is here is the lowering of that tree into the language-neutral
+//! [`Term`]s of [`crate::foreign::contract`], which derives the
+//! deterministic return value the model uses.
 //!
-//! The subset is the same shape as Pancake's — integer and boolean
-//! literals, parameters, the return value, arithmetic, comparisons, `! &&
-//! ||` and `c ? a : b` — spelled ACSL's way:
+//! The subset is the same shape as Pancake's: literals, parameters, the
+//! return value, `\old`, arithmetic, comparisons, `! && ||`, `? :`. Frama-C
+//! has normalised before fic sees anything — a chained `0 <= r < N` is
+//! already the conjunction, `N` from a `#define` is already `5`, `\old` is
+//! inserted where an `ensures` names a parameter, and every C-to-logic
+//! integer promotion is a cast flagged implicit, which lowers to its operand.
+//! Quantifiers, memory predicates and accesses (`\valid`, `*p`), implication,
+//! bit operators and C casts are outside the subset and are reported by the
+//! construct's ACSL name, so a contract never seems to have been read when
+//! it was not.
 //!
-//! | Viper | ACSL |
-//! |---|---|
-//! | `retval` | `\result` |
-//! | `old(e)` | `\old(e)` |
-//! | `requires 0 <= r && r < N` | `requires 0 <= r < N;` (chained, and clauses end in `;`) |
-//!
-//! Chained comparisons are genuine ACSL, not a C expression, and are read
-//! as the conjunction they abbreviate: `0 <= r < N` is `0 <= r && r < N`.
-//!
-//! An `assigns` clause is read only for what it says about purity:
-//! `assigns \nothing;` marks the function side-effect free, which is what
-//! lets it appear in a guard. Anything else — quantifiers, `\valid`, memory
-//! predicates, implication, labels — is outside the subset and is reported
-//! by name rather than silently dropped, so a contract never seems to have
-//! been read when it was not.
+//! Only the default behaviour is read; named behaviours, `assumes`,
+//! `terminates` and `exits` are the verifier's. An `assigns` clause is read
+//! only for purity: `assigns \nothing;` marks the function side-effect free,
+//! which is what lets it appear in a guard; anything else — including no
+//! clause at all, since ACSL's default permits everything — makes it impure.
 
 use anyhow::{anyhow, bail, Result};
-use winnow::ascii::{digit1, hex_digit1, multispace0};
-use winnow::combinator::{alt, delimited, opt, preceded, repeat};
-use winnow::error::{ContextError, ErrMode};
-use winnow::prelude::*;
-use winnow::token::{literal, one_of, take_while};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
 use crate::foreign::ForeignFn;
-use crate::parser::{Input, PResult};
 
-/// The error type behind [`PResult`], spelled out for `impl Parser` bounds.
-type PErr = ErrMode<ContextError>;
+/// Frama-C's name for the behaviour the top-level clauses belong to.
+const DEFAULT_BEHAVIOR: &str = "default!";
 
-// ============================================================================
-// Grammar
-// ============================================================================
-
-fn ws<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
-    multispace0.parse_next(input)
+/// A function's specification as the `fic-acsl` plugin prints it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FnSpec {
+    /// Function name.
+    pub name: String,
+    /// Formal parameter names, in order.
+    pub params: Vec<String>,
+    /// The behaviours; the unnamed one is `default!`.
+    pub behaviors: Vec<Behavior>,
 }
 
-/// One of `symbols` (tried in order, so list longer symbols first),
-/// surrounded by optional whitespace.
-fn op<'i>(symbols: &'static [&'static str]) -> impl Parser<Input<'i>, &'i str, PErr> {
-    move |input: &mut Input<'i>| {
-        delimited(
-            ws,
-            |i: &mut Input<'i>| {
-                for s in symbols {
-                    let matched: PResult<&str> = literal(*s).parse_next(i);
-                    if let Ok(matched) = matched {
-                        return Ok(matched);
-                    }
-                }
-                Err(ErrMode::Backtrack(ContextError::new()))
-            },
-            ws,
-        )
-        .parse_next(input)
-    }
+/// One ACSL behaviour.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Behavior {
+    /// Behaviour name.
+    pub name: String,
+    /// `requires` clauses.
+    pub requires: Vec<Clause>,
+    /// `ensures` clauses, with their termination kind.
+    pub ensures: Vec<Ensures>,
+    /// The `assigns` clause.
+    pub assigns: Assigns,
 }
 
-fn identifier<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
-    (
-        one_of(|c: char| c.is_ascii_alphabetic() || c == '_'),
-        take_while(0.., |c: char| c.is_ascii_alphanumeric() || c == '_'),
-    )
-        .take()
-        .parse_next(input)
-}
-
-fn integer(input: &mut Input<'_>) -> PResult<Term> {
-    alt((
-        preceded("0x", hex_digit1).try_map(|h: &str| i128::from_str_radix(h, 16)),
-        digit1.try_map(|d: &str| d.parse::<i128>()),
-    ))
-    .map(Term::Int)
-    .parse_next(input)
-}
-
-fn atom(input: &mut Input<'_>) -> PResult<Term> {
-    delimited(
-        ws,
-        alt((
-            delimited(('(', ws), term, (ws, ')')),
-            integer,
-            // ACSL's built-ins are backslash-prefixed, so they can never
-            // collide with a C identifier.
-            delimited((r"\old", ws, '(', ws), term, (ws, ')')).map(|t| Term::Old(Box::new(t))),
-            literal(r"\result").map(|_| Term::RetVal),
-            literal(r"\true").map(|_| Term::Bool(true)),
-            literal(r"\false").map(|_| Term::Bool(false)),
-            identifier.map(|name: &str| match name {
-                "true" => Term::Bool(true),
-                "false" => Term::Bool(false),
-                other => Term::Param(other.to_string()),
-            }),
-        )),
-        ws,
-    )
-    .parse_next(input)
-}
-
-fn unary(input: &mut Input<'_>) -> PResult<Term> {
-    alt((
-        preceded(op(&["!"]), unary).map(|t| Term::Unary {
-            op: UnaryOp::Not,
-            operand: Box::new(t),
-        }),
-        preceded(op(&["-"]), unary).map(|t| Term::Unary {
-            op: UnaryOp::Neg,
-            operand: Box::new(t),
-        }),
-        atom,
-    ))
-    .parse_next(input)
-}
-
-fn left_assoc<'i>(
-    input: &mut Input<'i>,
-    operand: fn(&mut Input<'i>) -> PResult<Term>,
-    symbols: &'static [&'static str],
-) -> PResult<Term> {
-    let first = operand(input)?;
-    repeat(0.., (op(symbols), operand))
-        .fold(
-            move || first.clone(),
-            |acc, (sym, rhs): (&str, Term)| Term::binary(sym, acc, rhs),
-        )
-        .parse_next(input)
-}
-
-fn mul(input: &mut Input<'_>) -> PResult<Term> {
-    left_assoc(input, unary, &["*", "/", "%"])
-}
-
-fn add(input: &mut Input<'_>) -> PResult<Term> {
-    left_assoc(input, mul, &["+", "-"])
-}
-
-/// A comparison, possibly chained. ACSL reads `a <= b < c` as the
-/// conjunction `a <= b && b < c`, so the operand between two operators is
-/// shared — and duplicated here, which is sound because the subset has no
-/// calls and so no repeated effect.
-fn cmp(input: &mut Input<'_>) -> PResult<Term> {
-    let first = add(input)?;
-    // Longest symbols first so `<=` is not read as `<` then `=`.
-    let rest: Vec<(&str, Term)> =
-        repeat(0.., (op(&["==", "!=", "<=", ">=", "<", ">"]), add)).parse_next(input)?;
-    if rest.is_empty() {
-        return Ok(first);
-    }
-    let mut lhs = first;
-    let mut conjuncts = Vec::with_capacity(rest.len());
-    for (sym, rhs) in rest {
-        conjuncts.push(Term::binary(sym, lhs, rhs.clone()));
-        lhs = rhs;
-    }
-    let mut out = conjuncts.remove(0);
-    for c in conjuncts {
-        out = Term::binary("&&", out, c);
-    }
-    Ok(out)
-}
-
-fn and(input: &mut Input<'_>) -> PResult<Term> {
-    left_assoc(input, cmp, &["&&"])
-}
-
-fn or(input: &mut Input<'_>) -> PResult<Term> {
-    left_assoc(input, and, &["||"])
-}
-
-fn term(input: &mut Input<'_>) -> PResult<Term> {
-    let cond = or(input)?;
-    let arms = opt((preceded(op(&["?"]), term), preceded(op(&[":"]), term))).parse_next(input)?;
-    Ok(match arms {
-        Some((then, els)) => Term::Ternary {
-            cond: Box::new(cond),
-            then: Box::new(then),
-            els: Box::new(els),
-        },
-        None => cond,
-    })
-}
-
-/// Name the first construct outside fic's subset, for a targeted message.
-fn unsupported_construct(text: &str) -> Option<String> {
-    const BUILTINS: &[(&str, &str)] = &[
-        (r"\forall", "a universal quantifier"),
-        (r"\exists", "an existential quantifier"),
-        (r"\valid", "a memory-validity predicate"),
-        (r"\valid_read", "a memory-validity predicate"),
-        (r"\separated", "a separation predicate"),
-        (r"\at", "a labelled value"),
-        (r"\sum", "a sum"),
-        (r"\let", "a local binding"),
-        (r"\lambda", "a lambda"),
-        (r"\nothing", "an assigns target"),
-    ];
-    for (needle, what) in BUILTINS {
-        if text.contains(needle) {
-            return Some(format!("{what} (`{needle}`)"));
-        }
-    }
-    if text.contains("==>") {
-        return Some("an implication (`==>`)".to_string());
-    }
-    if text.contains("<==>") {
-        return Some("an equivalence (`<==>`)".to_string());
-    }
-    None
-}
-
-/// Parse one ACSL clause body (the text after `requires` / `ensures`, with
-/// its terminating `;` already removed).
-///
-/// # Errors
-///
-/// A construct outside fic's subset, or text the grammar cannot consume in
-/// full.
-pub fn parse_term(text: &str) -> Result<Term> {
-    if let Some(what) = unsupported_construct(text) {
-        bail!(
-            "clause `{}` uses {what}, which is outside fic's contract subset",
-            text.trim()
-        );
-    }
-    delimited(ws, term, ws)
-        .parse(Input::new(text))
-        .map_err(|e| {
-            anyhow!(
-                "cannot parse clause `{}` at offset {} (fic supports arithmetic, comparisons, \
-                 `! && ||`, `? :`, `\\old(…)`, `\\result`, parameters)",
-                text.trim(),
-                e.offset()
-            )
-        })
-}
-
-// ============================================================================
-// Function contracts
-// ============================================================================
-
-/// One clause of a function contract, as the reader found it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One clause: Frama-C's pretty-print of it, and its tree.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Clause {
-    /// The clause keyword: `requires`, `ensures`, `assigns`, …
-    pub keyword: String,
-    /// Everything after the keyword, without the terminating `;`.
-    pub body: String,
+    /// The predicate as Frama-C prints it.
+    pub text: String,
+    /// The `Cil_types` predicate, node by node.
+    pub pred: Value,
 }
 
-/// Split an ACSL annotation block into clauses.
-///
-/// Takes the text *inside* `/*@ … */`, with or without leading `@` on
-/// continuation lines, and returns one [`Clause`] per `;`-terminated
-/// clause. A clause whose keyword fic does not read is still returned —
-/// deciding what to do with it is the caller's.
-pub fn clauses(text: &str) -> Vec<Clause> {
-    // Continuation lines conventionally start with `@`; strip it so a
-    // clause can span lines.
-    let cleaned: String = text
-        .lines()
-        .map(|l| l.trim().strip_prefix('@').unwrap_or_else(|| l.trim()))
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    cleaned
-        .split(';')
-        .filter_map(|clause| {
-            let clause = clause.trim();
-            if clause.is_empty() {
-                return None;
-            }
-            let (keyword, body) = clause.split_once(char::is_whitespace)?;
-            Some(Clause {
-                keyword: keyword.to_string(),
-                body: body.trim().to_string(),
-            })
-        })
-        .collect()
+/// One post-condition.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ensures {
+    /// `Normal`, or `Exits`/`Breaks`/`Continues`/`Returns`.
+    pub kind: String,
+    /// The predicate as Frama-C prints it.
+    pub text: String,
+    /// The `Cil_types` predicate.
+    pub pred: Value,
 }
 
-/// Build and check the contract of a C function from its ACSL annotations.
+/// An `assigns` clause.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Assigns {
+    /// No clause: `"any"`, anything may be written.
+    Any(String),
+    /// The written locations; empty for `assigns \nothing`.
+    Writes(Vec<Written>),
+}
+
+/// One location an `assigns` clause names.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Written {
+    /// The location as Frama-C prints it.
+    pub text: String,
+    /// Its `Cil_types` term.
+    pub term: Value,
+}
+
+impl FnSpec {
+    fn default_behavior(&self) -> Option<&Behavior> {
+        self.behaviors.iter().find(|b| b.name == DEFAULT_BEHAVIOR)
+    }
+}
+
+/// The default behaviour's clauses as text, one per clause — the
+/// annotations a `ForeignFn` carries for traceability.
+pub fn annotations(spec: &FnSpec) -> Vec<String> {
+    let Some(b) = spec.default_behavior() else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = b
+        .requires
+        .iter()
+        .map(|c| format!("requires {}", c.text))
+        .collect();
+    out.extend(b.ensures.iter().map(|e| format!("ensures {}", e.text)));
+    match &b.assigns {
+        Assigns::Any(_) => {}
+        Assigns::Writes(w) if w.is_empty() => out.push(r"assigns \nothing".to_string()),
+        Assigns::Writes(w) => out.push(format!(
+            "assigns {}",
+            w.iter()
+                .map(|x| x.text.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+    out
+}
+
+/// Build and check the contract of a C function from its specification.
 ///
 /// `consts` are the `.fis` constants a clause may name besides the
-/// parameters — the same rule Pancake's reader applies, and what lets an
-/// ACSL bound reference the generated `<project>_types.h` constant rather
-/// than a second copy of it.
-///
-/// Purity comes from `assigns`: `assigns \nothing;` says the function has
-/// no side effect, and anything else says it has one. A function with no
-/// `assigns` clause at all is treated as impure — ACSL's own default is
-/// that an unspecified `assigns` allows everything, and a guard is the one
-/// place where being wrong about this would matter.
+/// parameters — the same rule Pancake's reader applies.
 ///
 /// # Errors
 ///
-/// A clause outside the subset; an identifier that is neither a parameter
-/// nor a constant; or a contract the shared checks reject.
+/// No specification, or only named behaviours; a clause outside the subset;
+/// an identifier that is neither a parameter nor a constant; or a contract
+/// [`FnContract::from_clauses`] rejects.
 pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
+    let Some(spec) = &func.spec else {
+        bail!("function `{}` has no ACSL specification", func.name);
+    };
+    let Some(behavior) = spec.default_behavior() else {
+        bail!(
+            "function `{}`: only named behaviours; fic reads the default behaviour",
+            func.name
+        );
+    };
     let params: Vec<String> = func
         .params
         .iter()
@@ -317,34 +159,37 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
     let mut requires = Vec::new();
     let mut ensures = Vec::new();
     let mut clause_texts = Vec::new();
-    let mut assigns: Option<String> = None;
 
-    for annotation in &func.annotations {
-        for clause in clauses(&annotation.text) {
-            match clause.keyword.as_str() {
-                "requires" | "ensures" => {
-                    let t = parse_term(&clause.body)
-                        .map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
-                    check_identifiers(&func.name, &clause.body, &t, &params, consts)?;
-                    clause_texts.push(format!("{} {}", clause.keyword, clause.body));
-                    if clause.keyword == "requires" {
-                        requires.push(t);
-                    } else {
-                        ensures.push(t);
-                    }
-                }
-                "assigns" => assigns = Some(clause.body.clone()),
-                // Behaviours, `terminates`, `exits`, `allocates`: the
-                // verifier's, not the model's.
-                _ => {}
-            }
+    for c in &behavior.requires {
+        let t = lower_pred(&c.pred)
+            .map_err(|e| anyhow!("function `{}`: `requires {}` {e}", func.name, c.text))?;
+        check_identifiers(&func.name, &c.text, &t, &params, consts)?;
+        clause_texts.push(format!("requires {}", c.text));
+        requires.push(t);
+    }
+    for e in &behavior.ensures {
+        // Abrupt-termination post-conditions have no counterpart in a model
+        // where the call returns.
+        if e.kind != "Normal" {
+            continue;
         }
+        let t = lower_pred(&e.pred)
+            .map_err(|err| anyhow!("function `{}`: `ensures {}` {err}", func.name, e.text))?;
+        check_identifiers(&func.name, &e.text, &t, &params, consts)?;
+        clause_texts.push(format!("ensures {}", e.text));
+        ensures.push(t);
     }
 
-    let impurity = match assigns.as_deref().map(str::trim) {
-        Some(r"\nothing") => None,
-        Some(targets) => Some(format!("it assigns `{targets}`")),
-        None => Some("it has no `assigns` clause, so it may write anything".to_string()),
+    let impurity = match &behavior.assigns {
+        Assigns::Writes(w) if w.is_empty() => None,
+        Assigns::Writes(w) => Some(format!(
+            "it assigns `{}`",
+            w.iter()
+                .map(|x| x.text.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+        Assigns::Any(_) => Some("it has no `assigns` clause, so it may write anything".to_string()),
     };
 
     FnContract::from_clauses(
@@ -355,6 +200,203 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
         clause_texts,
         impurity,
     )
+}
+
+fn node(v: &Value) -> Result<&str> {
+    v.get("node")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow!("malformed fic-acsl JSON: a node without a `node` field"))
+}
+
+fn field<'a>(v: &'a Value, name: &str) -> Result<&'a Value> {
+    v.get(name).ok_or_else(|| {
+        let kind = node(v).unwrap_or("a node");
+        anyhow!("malformed fic-acsl JSON: `{kind}` without `{name}`")
+    })
+}
+
+fn text_field<'a>(v: &'a Value, name: &str) -> Result<&'a str> {
+    field(v, name)?
+        .as_str()
+        .ok_or_else(|| anyhow!("malformed fic-acsl JSON: `{name}` is not a string"))
+}
+
+/// A `Cil_types.predicate` as a [`Term`].
+fn lower_pred(v: &Value) -> Result<Term> {
+    Ok(match node(v)? {
+        "Ptrue" => Term::Bool(true),
+        "Pfalse" => Term::Bool(false),
+        "Prel" => {
+            let op = match text_field(v, "rel")? {
+                "Rlt" => "<",
+                "Rgt" => ">",
+                "Rle" => "<=",
+                "Rge" => ">=",
+                "Req" => "==",
+                "Rneq" => "!=",
+                other => bail!("malformed fic-acsl JSON: relation `{other}`"),
+            };
+            Term::binary(
+                op,
+                lower_term(field(v, "lhs")?)?,
+                lower_term(field(v, "rhs")?)?,
+            )
+        }
+        "Pand" => Term::binary(
+            "&&",
+            lower_pred(field(v, "lhs")?)?,
+            lower_pred(field(v, "rhs")?)?,
+        ),
+        "Por" => Term::binary(
+            "||",
+            lower_pred(field(v, "lhs")?)?,
+            lower_pred(field(v, "rhs")?)?,
+        ),
+        "Pnot" => Term::Unary {
+            op: UnaryOp::Not,
+            operand: Box::new(lower_pred(field(v, "pred")?)?),
+        },
+        "Pif" => Term::Ternary {
+            cond: Box::new(lower_term(field(v, "cond")?)?),
+            then: Box::new(lower_pred(field(v, "then")?)?),
+            els: Box::new(lower_pred(field(v, "else")?)?),
+        },
+        "Pat" => at(text_field(v, "label")?, lower_pred(field(v, "pred")?)?)?,
+        other => return Err(unsupported(other, v)),
+    })
+}
+
+/// A `Cil_types.term` as a [`Term`].
+fn lower_term(v: &Value) -> Result<Term> {
+    Ok(match node(v)? {
+        "TConst" => {
+            let c = field(v, "const")?;
+            match text_field(c, "kind")? {
+                "Integer" => Term::Int(
+                    text_field(c, "value")?
+                        .parse()
+                        .map_err(|e| anyhow!("integer constant: {e}"))?,
+                ),
+                "Boolean" => Term::Bool(
+                    field(c, "value")?
+                        .as_bool()
+                        .ok_or_else(|| anyhow!("malformed fic-acsl JSON: Boolean value"))?,
+                ),
+                kind => bail!("uses a {kind} constant, which is outside fic's contract subset"),
+            }
+        }
+        "TLval" => {
+            if field(v, "offset")?.as_bool() == Some(true) {
+                bail!("uses a field or index access, which is outside fic's contract subset");
+            }
+            let host = field(v, "host")?;
+            match text_field(host, "kind")? {
+                "TVar" => Term::Param(text_field(host, "name")?.to_string()),
+                "TResult" => Term::RetVal,
+                _ => bail!("uses a memory access `*p`, which is outside fic's contract subset"),
+            }
+        }
+        "TUnOp" => {
+            let op = match text_field(v, "op")? {
+                "Neg" => UnaryOp::Neg,
+                "LNot" => UnaryOp::Not,
+                _ => bail!("uses the bit operator `~`, which is outside fic's contract subset"),
+            };
+            Term::Unary {
+                op,
+                operand: Box::new(lower_term(field(v, "term")?)?),
+            }
+        }
+        "TBinOp" => {
+            let op = match text_field(v, "op")? {
+                "PlusA" => "+",
+                "MinusA" => "-",
+                "Mult" => "*",
+                "Div" => "/",
+                "Mod" => "%",
+                "Lt" => "<",
+                "Gt" => ">",
+                "Le" => "<=",
+                "Ge" => ">=",
+                "Eq" => "==",
+                "Ne" => "!=",
+                "LAnd" => "&&",
+                "LOr" => "||",
+                "Shiftlt" => return Err(outside("the bit operator `<<`")),
+                "Shiftrt" => return Err(outside("the bit operator `>>`")),
+                "BAnd" => return Err(outside("the bit operator `&`")),
+                "BOr" => return Err(outside("the bit operator `|`")),
+                "BXor" => return Err(outside("the bit operator `^`")),
+                _ => return Err(outside("pointer arithmetic")),
+            };
+            Term::binary(
+                op,
+                lower_term(field(v, "lhs")?)?,
+                lower_term(field(v, "rhs")?)?,
+            )
+        }
+        "Tif" => Term::Ternary {
+            cond: Box::new(lower_term(field(v, "cond")?)?),
+            then: Box::new(lower_term(field(v, "then")?)?),
+            els: Box::new(lower_term(field(v, "else")?)?),
+        },
+        "Tat" => at(text_field(v, "label")?, lower_term(field(v, "term")?)?)?,
+        // Frama-C's own promotion of a C integer to a logic integer.
+        "TCast" if field(v, "implicit")?.as_bool() == Some(true) => lower_term(field(v, "term")?)?,
+        "TCast" => return Err(outside("a C cast")),
+        other => return Err(unsupported(other, v)),
+    })
+}
+
+/// `\at(t, L)`: `Old` is the entry value; `Here` is the value itself.
+fn at(label: &str, inner: Term) -> Result<Term> {
+    match label {
+        "Old" => Ok(Term::Old(Box::new(inner))),
+        "Here" => Ok(inner),
+        other => Err(outside(&format!("the label `{other}`"))),
+    }
+}
+
+fn outside(what: &str) -> anyhow::Error {
+    anyhow!(
+        "uses {what}, which is outside fic's contract subset \
+         (arithmetic, comparisons, `! && ||`, `? :`, `\\old`, `\\result`, parameters)"
+    )
+}
+
+/// Name a node fic does not model by its ACSL construct.
+fn unsupported(node: &str, v: &Value) -> anyhow::Error {
+    let what = match node {
+        "Pforall" => r"the quantifier `\forall`".to_string(),
+        "Pexists" => r"the quantifier `\exists`".to_string(),
+        "Pimplies" => "implication `==>`".to_string(),
+        "Piff" => "equivalence `<==>`".to_string(),
+        "Pxor" => "exclusive or `^^`".to_string(),
+        "Papp" => "a predicate application".to_string(),
+        "Plet" | "Tlet" => r"`\let`".to_string(),
+        "Pvalid" => r"`\valid`".to_string(),
+        "Pvalid_read" => r"`\valid_read`".to_string(),
+        "Pinitialized" => r"`\initialized`".to_string(),
+        "Pseparated" => r"`\separated`".to_string(),
+        "Pfresh" | "Pallocable" | "Pfreeable" | "Pdangling" | "Pobject_pointer" => {
+            "a memory-state predicate".to_string()
+        }
+        "Tapp" => "a logic function application".to_string(),
+        "Tlambda" => "a lambda".to_string(),
+        "TSizeOf" | "TSizeOfE" | "TSizeOfStr" => "`sizeof`".to_string(),
+        "TAlignOf" | "TAlignOfE" => "`alignof`".to_string(),
+        "TAddrOf" => "address-of `&`".to_string(),
+        "TStartOf" => "an array".to_string(),
+        "Tnull" => r"`\null`".to_string(),
+        "Trange" | "Tempty_set" | "Tunion" | "Tinter" | "Tcomprehension" => "a set".to_string(),
+        "TUpdate" => r"`\with`".to_string(),
+        "Tbase_addr" | "Toffset" | "Tblock_length" => "a block-address function".to_string(),
+        other => match v.get("text").and_then(Value::as_str) {
+            Some(text) => format!("`{text}` ({other})"),
+            None => format!("`{other}`"),
+        },
+    };
+    outside(&what)
 }
 
 fn check_identifiers(
@@ -377,12 +419,16 @@ fn check_identifiers(
 }
 
 #[cfg(test)]
+// The fixture builders take `Value`s by value so a nested tree reads as one.
+#[allow(clippy::needless_pass_by_value)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
-    use crate::foreign::{Annotation, ForeignParam, ForeignType};
+    use crate::foreign::{ForeignParam, ForeignType};
 
     /// A term as a fully parenthesised string, so the assertions below stay
-    /// readable. The model's own printer lives in `uppaal::decl`.
+    /// readable.
     fn shape(t: &Term) -> String {
         match t {
             Term::Int(n) => n.to_string(),
@@ -406,7 +452,47 @@ mod tests {
         }
     }
 
-    fn func(name: &str, params: &[&str], annotation: &str) -> ForeignFn {
+    // Fixtures as the plugin prints them (captured from Frama-C 32 on a
+    // header with `#define N 5`).
+    fn int(n: i64) -> Value {
+        json!({"node": "TConst", "const": {"kind": "Integer", "value": n.to_string()}})
+    }
+    fn var(name: &str) -> Value {
+        json!({"node": "TLval", "host": {"kind": "TVar", "name": name}, "offset": false})
+    }
+    fn result() -> Value {
+        json!({"node": "TLval", "host": {"kind": "TResult"}, "offset": false})
+    }
+    fn promote(t: Value) -> Value {
+        json!({"node": "TCast", "implicit": true, "term": t})
+    }
+    fn old(t: Value) -> Value {
+        json!({"node": "Tat", "label": "Old", "term": t})
+    }
+    fn rel(r: &str, a: Value, b: Value) -> Value {
+        json!({"node": "Prel", "rel": r, "lhs": a, "rhs": b})
+    }
+    fn binop(op: &str, a: Value, b: Value) -> Value {
+        json!({"node": "TBinOp", "op": op, "lhs": a, "rhs": b})
+    }
+    fn clause(text: &str, pred: Value) -> Clause {
+        Clause {
+            text: text.into(),
+            pred,
+        }
+    }
+    fn ensures(text: &str, pred: Value) -> Ensures {
+        Ensures {
+            kind: "Normal".into(),
+            text: text.into(),
+            pred,
+        }
+    }
+    fn nothing() -> Assigns {
+        Assigns::Writes(Vec::new())
+    }
+
+    fn func(name: &str, params: &[&str], behavior: Behavior) -> ForeignFn {
         ForeignFn {
             name: name.to_string(),
             params: params
@@ -419,118 +505,240 @@ mod tests {
             ret: ForeignType::Scalar("int".to_string()),
             variadic: false,
             span: 0..0,
-            annotations: vec![Annotation {
-                text: annotation.to_string(),
-                span: 0..0,
-            }],
+            annotations: Vec::new(),
+            spec: Some(FnSpec {
+                name: name.to_string(),
+                params: params.iter().map(|p| (*p).to_string()).collect(),
+                behaviors: vec![behavior],
+            }),
             impurity: None,
         }
     }
 
-    #[test]
-    fn acsl_spellings_of_the_return_value_and_entry_value() {
-        let t = parse_term(r"\result == \old(r) + 1").unwrap();
-        assert_eq!(shape(&t), r"(\result) == ((r) + (1))");
+    fn default(requires: Vec<Clause>, ensures: Vec<Ensures>, assigns: Assigns) -> Behavior {
+        Behavior {
+            name: DEFAULT_BEHAVIOR.into(),
+            requires,
+            ensures,
+            assigns,
+        }
+    }
+
+    /// `tally`: `requires 0 <= r < N; ensures \result == r + 1; assigns \nothing;`
+    fn tally() -> ForeignFn {
+        func(
+            "tally",
+            &["r"],
+            default(
+                vec![clause(
+                    "0 <= r < 5",
+                    json!({"node": "Pand",
+                        "lhs": rel("Rle", int(0), promote(var("r"))),
+                        "rhs": rel("Rlt", promote(var("r")), int(5))}),
+                )],
+                vec![ensures(
+                    r"\result == \old(r) + 1",
+                    rel(
+                        "Req",
+                        promote(result()),
+                        binop("PlusA", promote(old(var("r"))), int(1)),
+                    ),
+                )],
+                nothing(),
+            ),
+        )
     }
 
     #[test]
-    fn a_chained_comparison_is_the_conjunction_it_abbreviates() {
-        let t = parse_term("0 <= r < ROUNDS").unwrap();
-        assert_eq!(shape(&t), "((0) <= (r)) && ((r) < (ROUNDS))");
-    }
-
-    #[test]
-    fn precedence_matches_c() {
+    fn frama_c_normalised_clauses_lower_to_the_subset() {
+        let c = from_foreign(&tally(), &[]).unwrap();
+        // The chained comparison arrived as a conjunction; the macro as 5;
+        // the promotions and `\old` vanish.
+        assert_eq!(shape(&c.requires[0]), "((0) <= (r)) && ((r) < (5))");
+        assert_eq!(shape(c.retval.as_ref().unwrap()), "(r) + (1)");
         assert_eq!(
-            shape(&parse_term("1 + 2 * 3").unwrap()),
-            "(1) + ((2) * (3))"
+            c.clause_texts,
+            ["requires 0 <= r < 5", r"ensures \result == \old(r) + 1"]
         );
+        assert!(c.impurity.is_none(), "assigns \\nothing is pure");
         assert_eq!(
-            shape(&parse_term("a - b - c").unwrap()),
-            "((a) - (b)) - (c)"
-        );
-        assert_eq!(
-            shape(&parse_term("!(x == 1) || y >= 2").unwrap()),
-            "(!((x) == (1))) || ((y) >= (2))"
-        );
-        assert_eq!(shape(&parse_term("c ? 1 : 0").unwrap()), "(c) ? (1) : (0)");
-    }
-
-    #[test]
-    fn constructs_outside_the_subset_are_named() {
-        let err = parse_term(r"\forall integer i; 0 <= i")
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("universal quantifier"), "{err}");
-        let err = parse_term("a ==> b").unwrap_err().to_string();
-        assert!(err.contains("implication"), "{err}");
-        let err = parse_term(r"\valid(p)").unwrap_err().to_string();
-        assert!(err.contains("memory-validity"), "{err}");
-    }
-
-    #[test]
-    fn a_block_splits_into_clauses_across_lines() {
-        let found =
-            clauses("requires 0 <= r;\n  @ ensures \\result == r + 1;\n  @ assigns \\nothing;");
-        assert_eq!(
-            found,
-            vec![
-                Clause {
-                    keyword: "requires".into(),
-                    body: "0 <= r".into()
-                },
-                Clause {
-                    keyword: "ensures".into(),
-                    body: r"\result == r + 1".into()
-                },
-                Clause {
-                    keyword: "assigns".into(),
-                    body: r"\nothing".into()
-                },
+            annotations(tally().spec.as_ref().unwrap()),
+            [
+                "requires 0 <= r < 5",
+                r"ensures \result == \old(r) + 1",
+                r"assigns \nothing"
             ]
         );
     }
 
     #[test]
-    fn a_contract_yields_its_deterministic_return_value() {
-        let c = from_foreign(
-            &func(
-                "tally",
-                &["r"],
-                "requires 0 <= r < ROUNDS;\n@ ensures \\result == r + 1;\n@ assigns \\nothing;",
+    fn a_conditional_and_the_logical_operators_lower() {
+        let keep = func(
+            "keep_playing",
+            &["r"],
+            default(
+                Vec::new(),
+                vec![ensures(
+                    r"\result == (\old(r) < 5 ? 1 : 0)",
+                    rel(
+                        "Req",
+                        promote(result()),
+                        json!({"node": "Tif",
+                            "cond": binop("Lt", promote(old(var("r"))), int(5)),
+                            "then": int(1), "else": int(0)}),
+                    ),
+                )],
+                nothing(),
             ),
-            &["ROUNDS"],
-        )
-        .expect("contract builds");
-        assert_eq!(shape(c.retval.as_ref().unwrap()), "(r) + (1)");
-        assert_eq!(c.requires.len(), 1);
-        assert_eq!(
-            c.clause_texts,
-            vec!["requires 0 <= r < ROUNDS", r"ensures \result == r + 1"]
         );
-        assert!(c.impurity.is_none(), "assigns \\nothing is pure");
+        let c = from_foreign(&keep, &[]).unwrap();
+        assert_eq!(shape(c.retval.as_ref().unwrap()), "((r) < (5)) ? (1) : (0)");
+
+        let t = lower_pred(&json!({"node": "Pnot", "pred":
+            json!({"node": "Por",
+                "lhs": rel("Req", var("x"), int(1)),
+                "rhs": json!({"node": "Pif", "cond": var("c"),
+                    "then": {"node": "Ptrue"}, "else": {"node": "Pfalse"}})})}))
+        .unwrap();
+        assert_eq!(shape(&t), "!(((x) == (1)) || ((c) ? (true) : (false)))");
+        let t = lower_term(&json!({"node": "TUnOp", "op": "Neg", "term": var("r")})).unwrap();
+        assert_eq!(shape(&t), "-(r)");
+    }
+
+    #[test]
+    fn a_range_leaves_the_return_free_and_no_assigns_is_impure() {
+        let poll = func(
+            "poll",
+            &[],
+            default(
+                Vec::new(),
+                vec![ensures(
+                    r"0 <= \result <= 1",
+                    json!({"node": "Pand",
+                        "lhs": rel("Rle", int(0), promote(result())),
+                        "rhs": rel("Rle", promote(result()), int(1))}),
+                )],
+                Assigns::Any("any".into()),
+            ),
+        );
+        let c = from_foreign(&poll, &[]).unwrap();
+        assert!(c.retval.is_none());
+        assert_eq!(
+            c.impurity.as_deref(),
+            Some("it has no `assigns` clause, so it may write anything")
+        );
     }
 
     #[test]
     fn purity_comes_from_assigns() {
-        let impure = from_foreign(&func("touch", &[], r"assigns count;"), &["count"]).unwrap();
-        assert_eq!(impure.impurity.as_deref(), Some("it assigns `count`"));
+        let f = func(
+            "bump",
+            &[],
+            default(
+                Vec::new(),
+                Vec::new(),
+                Assigns::Writes(vec![Written {
+                    text: "count".into(),
+                    term: var("count"),
+                }]),
+            ),
+        );
+        let c = from_foreign(&f, &[]).unwrap();
+        assert_eq!(c.impurity.as_deref(), Some("it assigns `count`"));
+        assert_eq!(annotations(f.spec.as_ref().unwrap()), ["assigns count"]);
+    }
 
-        let unspecified = from_foreign(&func("log", &[], "ensures \\result == 0;"), &[]).unwrap();
+    #[test]
+    fn constructs_outside_the_subset_are_named() {
+        let err = |pred: Value| {
+            from_foreign(
+                &func(
+                    "f",
+                    &["p"],
+                    default(vec![clause("…", pred)], Vec::new(), nothing()),
+                ),
+                &[],
+            )
+            .unwrap_err()
+            .to_string()
+        };
+        assert!(err(json!({"node": "Pvalid", "text": r"\valid(p)"})).contains(r"`\valid`"));
+        assert!(err(
+            json!({"node": "Pimplies", "lhs": {"node": "Ptrue"}, "rhs": {"node": "Ptrue"}})
+        )
+        .contains("implication"));
+        assert!(err(json!({"node": "Pforall", "text": "…"})).contains(r"\forall"));
+        let deref =
+            json!({"node": "TLval", "host": {"kind": "TMem", "term": var("p")}, "offset": false});
+        assert!(err(rel("Req", result(), deref)).contains("memory access"));
         assert!(
-            unspecified
-                .impurity
-                .as_deref()
-                .is_some_and(|w| w.contains("no `assigns` clause")),
-            "an unspecified assigns must not read as pure"
+            err(rel("Req", result(), binop("BAnd", var("p"), int(1)))).contains("bit operator `&`")
+        );
+        assert!(err(rel(
+            "Req",
+            result(),
+            json!({"node": "TCast", "implicit": false, "term": var("p")})
+        ))
+        .contains("a C cast"));
+        let novel = err(json!({"node": "Pbrand_new", "text": "something"}));
+        assert!(novel.contains("`something` (Pbrand_new)"), "{novel}");
+        // The clause is named, so the user can find it.
+        assert!(novel.contains("`requires …`"), "{novel}");
+    }
+
+    #[test]
+    fn identifiers_are_parameters_or_fis_constants() {
+        let f = |rhs: &str| {
+            func(
+                "f",
+                &["r"],
+                default(
+                    Vec::new(),
+                    vec![ensures("…", rel("Req", result(), var(rhs)))],
+                    nothing(),
+                ),
+            )
+        };
+        let err = from_foreign(&f("g"), &[]).unwrap_err().to_string();
+        assert!(err.contains("`g`, which is neither a parameter"), "{err}");
+        from_foreign(&f("ROUNDS"), &["ROUNDS"]).unwrap();
+    }
+
+    #[test]
+    fn only_the_default_behaviour_is_read() {
+        let mut f = tally();
+        f.spec.as_mut().unwrap().behaviors[0].name = "fast".into();
+        let err = from_foreign(&f, &[]).unwrap_err().to_string();
+        assert!(err.contains("only named behaviours"), "{err}");
+
+        let mut f = tally();
+        f.spec.as_mut().unwrap().behaviors[0].ensures[0].kind = "Exits".into();
+        let c = from_foreign(&f, &[]).unwrap();
+        assert!(
+            c.retval.is_none(),
+            "an `exits` post-condition is not a return value"
         );
     }
 
     #[test]
-    fn an_unknown_identifier_is_rejected() {
-        let err = from_foreign(&func("f", &["r"], "ensures \\result == r + g;"), &[])
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("`g`, which is neither a parameter"), "{err}");
+    fn the_plugins_json_deserialises() {
+        #[derive(Deserialize)]
+        struct Dump {
+            functions: Vec<FnSpec>,
+        }
+        let text = r#"{"functions":[{"name":"tally","params":["r"],"behaviors":[{"name":"default!",
+            "requires":[{"text":"0 <= r < 5","pred":{"node":"Ptrue"}}],
+            "ensures":[{"kind":"Normal","text":"x","pred":{"node":"Ptrue"}}],
+            "assigns":[]}]},
+            {"name":"poll","params":[],"behaviors":[{"name":"default!","requires":[],"ensures":[],"assigns":"any"}]}]}"#;
+        let d: Dump = serde_json::from_str(text).unwrap();
+        assert_eq!(d.functions.len(), 2);
+        assert!(
+            matches!(d.functions[0].behaviors[0].assigns, Assigns::Writes(ref w) if w.is_empty())
+        );
+        assert!(matches!(
+            d.functions[1].behaviors[0].assigns,
+            Assigns::Any(_)
+        ));
     }
 }

@@ -155,7 +155,7 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    | `MICROKIT_SDK`  | image-generation tests | Path to the extracted Microkit SDK |
    | `GCC` / `LD`    | image-generation tests | Cross-compiler binaries |
    | `LIBCLANG_PATH` | `foreign::c` (C reader) tests, and any test importing a `.h`/`.c` file | Directory containing `libclang`. Usually auto-detected (via `llvm-config`, default library paths, or Xcode's toolchain on macOS) without setting this — set it explicitly if `cargo test` reports libclang not found. |
-   | `FIC_VERIFYTA`  | `--emit=xta` tests     | Path to the UPPAAL `verifyta` binary (or just `verifyta` if on PATH). When unset, the deadlock-verdict tests print a notice and skip; the always-run snapshot tests don't depend on this. |
+   | `VERIFYTA`      | `--emit=xta` tests     | Path to the UPPAAL `verifyta` binary; `verifyta` on PATH also works (what `fire` reads too). When neither is found, the verdict tests print a notice and skip; the always-run snapshot tests don't depend on this. |
 
    ### Pancake toolchain (optional)
 

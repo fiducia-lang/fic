@@ -98,7 +98,8 @@ dot -Tpng path/to/project/project.dot -o topology.png
 # without building an image — written to <project>/build/gen/
 fic path/to/project/ --emit=c
 
-# Emit a UPPAAL timed-automata model; queries are user-authored
+# Emit a UPPAAL timed-automata model (.xta); queries are user-authored.
+# --layout writes it laid out as the XML the UPPAAL GUI opens instead
 fic path/to/project/ --emit=xta
 
 # Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);

@@ -107,7 +107,7 @@ contract(s)` line beside this one):
 
 and the model declares `io_tally`/`io_keep_playing`/`io_say_ping`/`io_say_pong`
 in each template, calling them from `evt tally`, the serve guard, and the
-console events respectively (`tests/uppaal/pingpongpan/expected.xml`), and
+console events respectively (`tests/uppaal/pingpongpan/expected.xta`), and
 its four queries hold under `verifyta` — which also means none of them ever
 call `tally`/`keep_playing` outside the precondition its `assert` checks.
 

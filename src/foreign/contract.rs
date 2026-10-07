@@ -1,20 +1,17 @@
 //! The contract IR — what an imported function's annotations say, in a form
 //! independent of the language they were written in.
 //!
-//! A verifier annotation is written in whatever assertion language its
-//! verifier speaks: Viper for a `.pnk` file, ACSL for a `.c` one. Once
-//! parsed, though, what fic keeps is the same either way — a [`Term`] over
-//! parameters, constants and `retval`, a [`FnContract`] per function, and a
-//! [`ContractTable`] keyed by `(pd, alias, function)`. The per-language
-//! readers produce these; nothing here knows how they were spelled.
-//!
-//! Nothing here knows what they are *for*, either. Rendering a contract as
-//! UPPAAL syntax is `uppaal::lower`'s business — this module has no printer
-//! beyond [`BinOp::symbol`], which is the operator's own name.
+//! A verifier annotation is written in its verifier's assertion language:
+//! Viper for a `.pnk` file, ACSL for a `.c` one. Once parsed, fic keeps the
+//! same thing either way — a [`Term`] over parameters, constants and
+//! `retval`, a [`FnContract`] per function, and a [`ContractTable`] keyed by
+//! `(pd, alias, function)`. The per-language readers produce these; rendering
+//! them as UPPAAL syntax is `uppaal::contract`'s business, and this module
+//! has no printer.
 //!
 //! This is contract *extraction*, not summarisation: fic trusts and
-//! mechanically translates what an annotation already states, deriving
-//! nothing by its own analysis (#149).
+//! mechanically translates what an annotation states, deriving nothing by
+//! its own analysis (#149).
 
 use std::collections::HashMap;
 
@@ -49,8 +46,7 @@ pub enum BinOp {
 }
 
 impl BinOp {
-    /// The operator's source spelling — the same in every assertion
-    /// language fic reads.
+    /// The operator's spelling.
     pub fn symbol(self) -> &'static str {
         match self {
             BinOp::Add => "+",
@@ -73,8 +69,8 @@ impl BinOp {
     ///
     /// # Panics
     ///
-    /// On a symbol outside the subset. Callers are parsers whose
-    /// alternatives are exactly these spellings.
+    /// On a spelling outside the subset; callers are parsers whose
+    /// alternatives are exactly these.
     pub fn from_symbol(s: &str) -> Self {
         match s {
             "+" => BinOp::Add,
@@ -204,18 +200,14 @@ pub struct FnContract {
 }
 
 impl FnContract {
-    /// Assemble a contract from clauses a reader has already parsed, and
-    /// derive its deterministic return value.
-    ///
-    /// The derivation is the part that is about contracts rather than about
-    /// a syntax, so it is shared: whichever language wrote them, a unique
-    /// `retval == E` with `E` free of `retval` is the value the model uses.
+    /// Assemble a contract from clauses a reader has parsed, deriving its
+    /// deterministic return value: the `E` of a unique `retval == E` with
+    /// `E` free of `retval`.
     ///
     /// # Errors
     ///
     /// A `requires` that mentions the return value, which only exists after
-    /// the call; or two `ensures retval == …` clauses, leaving no single
-    /// value for the return.
+    /// the call; or two `ensures retval == …` clauses.
     pub fn from_clauses(
         name: String,
         params: Vec<String>,
@@ -341,8 +333,7 @@ impl ContractTable {
     }
 
     /// Every `(alias, contract)` pair `pd` imports, sorted by `(alias,
-    /// contract.name)` — deterministic, so the declared UPPAAL function per
-    /// pair comes out in the same order on every run.
+    /// name)` so the declared functions come out in one order.
     pub fn functions(&self, pd: &str) -> Vec<(&str, &FnContract)> {
         let Some(p) = self.pds.get(pd) else {
             return Vec::new();

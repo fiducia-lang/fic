@@ -1,5 +1,4 @@
-//! Contract terms: the Viper-annotation subset fic understands, and the
-//! deterministic *retval* it derives for the UPPAAL model.
+//! Contract terms: the Viper-annotation subset fic reads.
 //!
 //! pancake2viper accepts the full Viper assertion language. fic reads only
 //! what it can turn into a model update or guard: integer and boolean
@@ -7,17 +6,8 @@
 //! comparisons, boolean connectives (`! && ||`) and the conditional operator
 //! `c ? a : b`. Permissions, quantifiers, `heap`, implication, function calls
 //! and bit operations are rejected with a message naming the construct.
-//!
-//! A contract's deterministic value is the `E` of its unique `ensures
-//! retval == E` clause (or `E == retval`), with `E` over parameters and the
-//! `.fis` constants (which the model declares by name). `uppaal::lower`
-//! renders `requires`/`retval` as one declared function per export —
-//! `assert`s then the `return` — with `Term::to_uppaal`'s parameter names
-//! doubling as the function's own formal parameters; no call-site
-//! substitution. This is contract extraction, not summarisation: fic trusts
-//! and mechanically translates what the contract already states, rather
-//! than deriving anything by its own analysis — "summary" is reserved for a
-//! future, genuinely inferential approach (#149).
+//! What comes out is the language-neutral [`FnContract`]; nothing here is
+//! about UPPAAL.
 
 use anyhow::{anyhow, bail, Result};
 use winnow::ascii::{digit1, hex_digit1, multispace0};
@@ -260,20 +250,16 @@ pub fn parse_term(text: &str) -> Result<Term> {
 // Function contracts
 // ============================================================================
 
-/// Build and check the contract of a Pancake function from its
-/// `requires`/`ensures` annotations; any other annotation is the verifier's
-/// and is not read. `consts` are the `.fis` constants a clause may name
-/// besides the parameters.
-///
-/// Viper's syntax stops here: what comes out is the language-neutral
-/// [`FnContract`], and deriving its deterministic return value is
-/// [`FnContract::from_clauses`]'s job.
+/// The contract of a Pancake function from its `requires`/`ensures`
+/// annotations; any other annotation is the verifier's and is not read.
+/// `consts` are the `.fis` constants a clause may name besides the
+/// parameters.
 ///
 /// # Errors
 ///
 /// A clause outside the subset; an identifier that is neither a parameter
 /// nor a constant (Pancake globals and the heap are not modelled); or a
-/// contract the shared checks reject.
+/// contract [`FnContract::from_clauses`] rejects.
 pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
     let params: Vec<String> = func
         .params
@@ -371,8 +357,7 @@ mod tests {
     }
 
     /// A term as a fully parenthesised string, so the precedence
-    /// assertions below stay readable. The model's own printer lives in
-    /// `uppaal::decl`; this is the grammar's test, not the backend's.
+    /// assertions stay readable.
     fn shape(t: &Term) -> String {
         match t {
             Term::Int(n) => n.to_string(),

@@ -5,7 +5,8 @@
  * constant ROUNDS is its only copy.
  */
 
-/*@ ensures \result == r + 1;
+/*@ requires r < 2147483647;
+  @ ensures \result == r + 1;
   @ assigns \nothing;
   @*/
 int tally(int r) { return r + 1; }

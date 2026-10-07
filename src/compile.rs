@@ -1,4 +1,17 @@
 //! C file compilation and Microkit image generation.
+//!
+//! Pancake: one object per distinct import set, not per PD — `cml_main` and
+//! the `cml_*` pointers are global, so an ELF can hold one Pancake object,
+//! and PDs importing the same set share it ([`compile_pancake`], named by
+//! [`pancake_unit_name`]). Preprocessed with `$GCC`, compiled with
+//! `$CAKE_ML --pancake --target=arm8 --main_return=true`. The image build
+//! needs CakeML regression rev **3440 or later**: older revisions clobber the
+//! callee-saved x19–x24/x29 on export entry. pancake2viper meanwhile reads
+//! only rev 2960, so `fire verify` takes that one as `PANCAKE2VIPER_CAKE` and
+//! fails unless every export reaches its Viper program; `nix develop` sets
+//! both. [`paired_driver_sources`] pairs `x.h` → `x.c` and `x.pnk` → `x.c`
+//! (shims for FFIs beyond `filib`'s). `compile_filib` builds the runtime
+//! once per image and it is linked after each Pancake object.
 
 use std::collections::HashSet;
 use std::fs::{self, File};

@@ -46,6 +46,13 @@
 //! language: the backend cannot put an instantiation inside a template, or a
 //! function inside a `for` body, because those values do not exist.
 //!
+//! ## Two traps the types close
+//!
+//! [`TypePrefix`] is one slot, not a set: `urgent broadcast` is its own
+//! production and `const urgent` does not parse. Array dimensions hang off
+//! the *declarator*, not the type — `int a[4], b;` declares one array and one
+//! scalar.
+//!
 //! ## What is left out, and why
 //!
 //! - `ProcDecl` (textual `process P() { … }`) and the LSC forms. `fic` emits

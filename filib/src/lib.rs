@@ -1,6 +1,12 @@
 //! Runtime for Fiducia-generated systems: the code `fic` links into a
-//! protection domain beside what it generates. `fic` embeds these sources and
-//! compiles them for `aarch64-unknown-none` when an image needs them.
+//! protection domain beside what it generates. `fic` embeds these sources
+//! (`fic::compile::FILIB_SOURCES`) and compiles them for `aarch64-unknown-none`
+//! when an image needs them; with the panic handler gated on
+//! `target_os = "none"`, the same crate builds as a host `rlib` for the
+//! workspace and clippy.
+//!
+//! The `ffimicrokit_` prefix is reserved. Channel operations are absent on
+//! purpose: an event performed from Pancake would be invisible to the model.
 
 #![no_std]
 

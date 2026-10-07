@@ -1,254 +1,31 @@
-//! Contract terms: the Viper-annotation subset fic reads.
+//! Pancake contracts: pancake2viper's annotation IR, lowered to the contract IR.
 //!
-//! pancake2viper accepts the full Viper assertion language. fic reads only
-//! what it can turn into a model update or guard: integer and boolean
-//! literals, parameters, `retval`, `old(…)`, arithmetic (`+ - * / %`),
-//! comparisons, boolean connectives (`! && ||`) and the conditional operator
-//! `c ? a : b`. Permissions, quantifiers, `heap`, implication, function calls
-//! and bit operations are rejected with a message naming the construct.
-//! What comes out is the language-neutral [`FnContract`]; nothing here is
-//! about UPPAAL.
+//! A `.pnk` contract is written in pancake2viper's annotation language — a
+//! Viper dialect with Pancake's operators (`==` beside `===`, the signed `<`
+//! beside the unsigned `<+`, `@biw`, `@base`). fic does not parse it: the
+//! `pancake2viper` crate does, with the parser the verifier binary itself
+//! runs, at the same pinned revision (`Cargo.toml`, `nix/pancake2viper.nix`),
+//! so what fic reads cannot drift from what the prover proves. This module
+//! is the counterpart of `foreign::c::acsl` for Viper: it lowers the
+//! `ir::Expr` of each `requires`/`ensures` into the language-neutral
+//! [`Term`]s of [`crate::foreign::contract`], which derives the deterministic
+//! return value the model uses.
+//!
+//! The subset is the same shape as C's: integer and boolean literals,
+//! parameters, `retval`, `old(…)`, arithmetic (`+ - * / %`), the signed
+//! comparisons (`< <= > >=`; `<+` and friends are the unsigned ones), `==`
+//! and `!=`, `! && ||` and `c ? a : b`. Permissions, quantifiers, the heap,
+//! implication, calls, bit operators and shifts are outside it and are
+//! reported by the construct's name, so a contract never seems to have been
+//! read when it was not. Any annotation other than `requires`/`ensures` (a
+//! `trusted`, an invariant) is the verifier's and is not read.
 
 use anyhow::{anyhow, bail, Result};
-use winnow::ascii::{digit1, hex_digit1, multispace0};
-use winnow::combinator::{alt, delimited, opt, preceded, repeat};
-use winnow::error::{ContextError, ErrMode};
-use winnow::prelude::*;
-use winnow::token::{literal, one_of, take_while};
+use pancake2viper::annotation::parse_annot;
+use pancake2viper::ir::{AnnotationType, BinOpType, Expr, Quantifier, UnOpType};
 
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
 use crate::foreign::{ContractSource, ForeignContract, ForeignFn, ForeignLang};
-use crate::parser::{Input, PResult};
-
-/// The error type behind [`PResult`], spelled out for `impl Parser` bounds.
-type PErr = ErrMode<ContextError>;
-
-// ============================================================================
-// Grammar
-// ============================================================================
-
-fn ws<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
-    multispace0.parse_next(input)
-}
-
-/// One of `symbols` (tried in order, so list longer symbols first),
-/// surrounded by optional whitespace.
-fn op<'i>(symbols: &'static [&'static str]) -> impl Parser<Input<'i>, &'i str, PErr> {
-    move |input: &mut Input<'i>| {
-        delimited(
-            ws,
-            |i: &mut Input<'i>| {
-                for s in symbols {
-                    let matched: PResult<&str> = literal(*s).parse_next(i);
-                    if let Ok(matched) = matched {
-                        return Ok(matched);
-                    }
-                }
-                Err(ErrMode::Backtrack(ContextError::new()))
-            },
-            ws,
-        )
-        .parse_next(input)
-    }
-}
-
-fn identifier<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
-    (
-        one_of(|c: char| c.is_ascii_alphabetic() || c == '_'),
-        take_while(0.., |c: char| c.is_ascii_alphanumeric() || c == '_'),
-    )
-        .take()
-        .parse_next(input)
-}
-
-fn integer(input: &mut Input<'_>) -> PResult<Term> {
-    alt((
-        preceded("0x", hex_digit1).try_map(|h: &str| i128::from_str_radix(h, 16)),
-        digit1.try_map(|d: &str| d.parse::<i128>()),
-    ))
-    .map(Term::Int)
-    .parse_next(input)
-}
-
-fn atom(input: &mut Input<'_>) -> PResult<Term> {
-    delimited(
-        ws,
-        alt((
-            delimited(('(', ws), term, (ws, ')')),
-            integer,
-            delimited(("old", ws, '(', ws), term, (ws, ')')).map(|t| Term::Old(Box::new(t))),
-            identifier.map(|name: &str| match name {
-                "true" => Term::Bool(true),
-                "false" => Term::Bool(false),
-                "retval" => Term::RetVal,
-                other => Term::Param(other.to_string()),
-            }),
-        )),
-        ws,
-    )
-    .parse_next(input)
-}
-
-fn unary(input: &mut Input<'_>) -> PResult<Term> {
-    alt((
-        preceded(op(&["!"]), unary).map(|t| Term::Unary {
-            op: UnaryOp::Not,
-            operand: Box::new(t),
-        }),
-        preceded(op(&["-"]), unary).map(|t| Term::Unary {
-            op: UnaryOp::Neg,
-            operand: Box::new(t),
-        }),
-        atom,
-    ))
-    .parse_next(input)
-}
-
-fn left_assoc<'i>(
-    input: &mut Input<'i>,
-    operand: fn(&mut Input<'i>) -> PResult<Term>,
-    symbols: &'static [&'static str],
-) -> PResult<Term> {
-    let first = operand(input)?;
-    repeat(0.., (op(symbols), operand))
-        .fold(
-            move || first.clone(),
-            |acc, (sym, rhs): (&str, Term)| Term::binary(sym, acc, rhs),
-        )
-        .parse_next(input)
-}
-
-fn mul(input: &mut Input<'_>) -> PResult<Term> {
-    left_assoc(input, unary, &["*", "/", "%"])
-}
-
-fn add(input: &mut Input<'_>) -> PResult<Term> {
-    left_assoc(input, mul, &["+", "-"])
-}
-
-fn cmp(input: &mut Input<'_>) -> PResult<Term> {
-    let lhs = add(input)?;
-    // Longest symbols first so `<=` is not read as `<` then `=`.
-    let tail = opt((op(&["==", "!=", "<=", ">=", "<", ">"]), add)).parse_next(input)?;
-    Ok(match tail {
-        Some((sym, rhs)) => Term::binary(sym, lhs, rhs),
-        None => lhs,
-    })
-}
-
-fn and(input: &mut Input<'_>) -> PResult<Term> {
-    left_assoc(input, cmp, &["&&"])
-}
-
-fn or(input: &mut Input<'_>) -> PResult<Term> {
-    left_assoc(input, and, &["||"])
-}
-
-fn term(input: &mut Input<'_>) -> PResult<Term> {
-    let cond = or(input)?;
-    let arms = opt((preceded(op(&["?"]), term), preceded(op(&[":"]), term))).parse_next(input)?;
-    Ok(match arms {
-        Some((then, els)) => Term::Ternary {
-            cond: Box::new(cond),
-            then: Box::new(then),
-            els: Box::new(els),
-        },
-        None => cond,
-    })
-}
-
-/// Name the first construct outside fic's subset, for a targeted message.
-fn unsupported_construct(text: &str) -> Option<String> {
-    let has_word = |w: &str| {
-        text.match_indices(w).any(|(i, _)| {
-            let before = text[..i].chars().next_back();
-            let after = text[i + w.len()..].chars().next();
-            !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-                && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-        })
-    };
-    if text.contains("<==>") {
-        return Some("equivalence `<==>`".into());
-    }
-    if text.contains("==>") {
-        return Some("implication `==>`".into());
-    }
-    for kw in ["forall", "exists"] {
-        if has_word(kw) {
-            return Some(format!("the quantifier `{kw}`"));
-        }
-    }
-    for kw in ["acc", "heap", "unfolding", "result", "perm", "let"] {
-        if has_word(kw) {
-            return Some(format!(
-                "`{kw}` (permissions, heap and Viper functions are not modelled)"
-            ));
-        }
-    }
-    for sym in ["<=+", ">=+", "<+", ">+"] {
-        if text.contains(sym) {
-            return Some(format!("the unsigned comparison `{sym}`"));
-        }
-    }
-    for sym in ["<<", ">>", "^"] {
-        if text.contains(sym) {
-            return Some(format!("the bit operator `{sym}`"));
-        }
-    }
-    let single = |c: char| {
-        text.char_indices()
-            .any(|(i, ch)| ch == c && !text[..i].ends_with(c) && !text[i + 1..].starts_with(c))
-    };
-    if single('&') {
-        return Some("the bit operator `&`".into());
-    }
-    if single('|') {
-        return Some("the bit operator `|`".into());
-    }
-    // A call: identifier (other than `old`) followed by `(`.
-    let mut rest = text;
-    while let Some(pos) = rest.find('(') {
-        let head = rest[..pos].trim_end();
-        let ident: String = head
-            .chars()
-            .rev()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        if !ident.is_empty() && ident != "old" {
-            return Some(format!("a call to `{ident}(…)`"));
-        }
-        rest = &rest[pos + 1..];
-    }
-    None
-}
-
-/// Parse one contract clause (the text after `requires`/`ensures`).
-pub fn parse_term(text: &str) -> Result<Term> {
-    if let Some(what) = unsupported_construct(text) {
-        bail!(
-            "contract clause `{}` uses {what}, which is outside fic's contract subset \
-             (arithmetic, comparisons, `! && ||`, `? :`, `old(…)`, `retval`, parameters)",
-            text.trim()
-        );
-    }
-    delimited(ws, term, ws)
-        .parse(Input::new(text))
-        .map_err(|e| {
-            anyhow!(
-                "cannot parse contract clause `{}` at offset {} \
-                 (fic supports arithmetic, comparisons, `! && ||`, `? :`, `old(…)`, `retval`, parameters)",
-                text.trim(),
-                e.offset()
-            )
-        })
-}
-
-// ============================================================================
-// Function contracts
-// ============================================================================
 
 /// The contract of a Pancake function from its `requires`/`ensures`
 /// annotations; any other annotation is the verifier's and is not read.
@@ -257,9 +34,9 @@ pub fn parse_term(text: &str) -> Result<Term> {
 ///
 /// # Errors
 ///
-/// A clause outside the subset; an identifier that is neither a parameter
-/// nor a constant (Pancake globals and the heap are not modelled); or a
-/// contract [`FnContract::from_clauses`] rejects.
+/// A clause pancake2viper cannot parse, or outside the subset; an identifier
+/// that is neither a parameter nor a constant (Pancake globals and the heap
+/// are not modelled); or a contract [`FnContract::from_clauses`] rejects.
 pub fn from_foreign(
     func: &ForeignFn,
     found: &ForeignContract,
@@ -277,15 +54,17 @@ pub fn from_foreign(
     let mut ensures = Vec::new();
 
     for annotation in annotations {
-        let Some((keyword, rest)) = clause(&annotation.text) else {
-            continue;
+        let text = annotation.text.trim();
+        let parsed = parse(text).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
+        let clauses = match parsed.typ {
+            AnnotationType::Precondition => &mut requires,
+            AnnotationType::Postcondition => &mut ensures,
+            _ => continue,
         };
-        let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
-        check_identifiers(&func.name, rest, &t, &params, consts)?;
-        match keyword {
-            "requires" => requires.push(t),
-            _ => ensures.push(t),
-        }
+        let t = lower(&parsed.expr)
+            .map_err(|e| anyhow!("function `{}`: contract clause `{text}` {e}", func.name))?;
+        check_identifiers(&func.name, text, &t, &params, consts)?;
+        clauses.push(t);
     }
 
     FnContract::from_clauses(
@@ -298,13 +77,90 @@ pub fn from_foreign(
     )
 }
 
-/// A `requires`/`ensures` annotation as its keyword and the clause text.
-fn clause(text: &str) -> Option<(&'static str, &str)> {
-    ["requires", "ensures"].into_iter().find_map(|keyword| {
-        let rest = text.strip_prefix(keyword)?;
-        rest.starts_with(char::is_whitespace)
-            .then_some((keyword, rest))
+/// One annotation, as pancake2viper parses it.
+///
+/// `is_stmt = true` selects the grammar rule that insists on consuming the
+/// whole text: the other one stops at the first thing it cannot read and
+/// would let `requires 1 +` through as `requires 1`.
+fn parse(text: &str) -> Result<pancake2viper::ir::Annotation> {
+    parse_annot(text, true).map_err(|e| anyhow!("cannot parse contract clause `{text}`:\n{e}"))
+}
+
+/// A pancake2viper expression as a [`Term`].
+fn lower(e: &Expr) -> Result<Term> {
+    Ok(match e {
+        Expr::Const(n) => Term::Int(i128::from(*n)),
+        Expr::BoolLit(b) => Term::Bool(*b),
+        Expr::Var(v) if v.name == "retval" => Term::RetVal,
+        Expr::Var(v) => Term::Param(v.name.clone()),
+        Expr::Old(old) => Term::Old(Box::new(lower(&old.expr)?)),
+        Expr::UnOp(u) => Term::Unary {
+            op: match u.optype {
+                UnOpType::Neg => UnaryOp::Not,
+                UnOpType::Minus => UnaryOp::Neg,
+            },
+            operand: Box::new(lower(&u.right)?),
+        },
+        Expr::BinOp(b) => {
+            let op = match b.optype {
+                BinOpType::Add => "+",
+                BinOpType::Sub => "-",
+                BinOpType::Mul => "*",
+                BinOpType::Div => "/",
+                BinOpType::Modulo => "%",
+                BinOpType::PancakeEqual => "==",
+                BinOpType::PancakeNotEqual => "!=",
+                BinOpType::SignedLt => "<",
+                BinOpType::SignedLte => "<=",
+                BinOpType::SignedGt => ">",
+                BinOpType::SignedGte => ">=",
+                BinOpType::BoolAnd => "&&",
+                BinOpType::BoolOr => "||",
+                BinOpType::Lt => return Err(outside("the unsigned comparison `<+`")),
+                BinOpType::Lte => return Err(outside("the unsigned comparison `<=+`")),
+                BinOpType::Gt => return Err(outside("the unsigned comparison `>+`")),
+                BinOpType::Gte => return Err(outside("the unsigned comparison `>=+`")),
+                BinOpType::Imp => return Err(outside("implication `==>`")),
+                BinOpType::Iff => return Err(outside("equivalence `<==>`")),
+                BinOpType::ViperEqual => return Err(outside("Viper equality `===`")),
+                BinOpType::ViperNotEqual => return Err(outside("Viper inequality `!==`")),
+                BinOpType::BitAnd => return Err(outside("the bit operator `&`")),
+                BinOpType::BitOr => return Err(outside("the bit operator `|`")),
+                BinOpType::BitXor => return Err(outside("the bit operator `^`")),
+            };
+            Term::binary(op, lower(&b.left)?, lower(&b.right)?)
+        }
+        Expr::Ternary(t) => Term::Ternary {
+            cond: Box::new(lower(&t.cond)?),
+            then: Box::new(lower(&t.left)?),
+            els: Box::new(lower(&t.right)?),
+        },
+        Expr::Quantified(q) => {
+            return Err(outside(match q.quantifier {
+                Quantifier::Forall => "the quantifier `forall`",
+                Quantifier::Exists => "the quantifier `exists`",
+            }))
+        }
+        Expr::AccessPredicate(_) | Expr::AccessSlice(_) | Expr::UnfoldingIn(_) => {
+            return Err(outside(
+                "`acc` (permissions and predicates are not modelled)",
+            ))
+        }
+        Expr::Load(_) | Expr::LoadBits(_) | Expr::BaseAddr | Expr::BytesInWord => {
+            return Err(outside("the heap"))
+        }
+        Expr::FunctionCall(c) => return Err(outside(&format!("a call to `{}(…)`", c.fname))),
+        Expr::MethodCall(c) => return Err(outside(&format!("a call to `{}(…)`", c.fname))),
+        Expr::Shift(_) => return Err(outside("a shift")),
+        other => return Err(outside(&format!("`{other}`"))),
     })
+}
+
+fn outside(what: &str) -> anyhow::Error {
+    anyhow!(
+        "uses {what}, which is outside fic's contract subset \
+         (arithmetic, comparisons, `! && ||`, `? :`, `old(…)`, `retval`, parameters)"
+    )
 }
 
 fn check_identifiers(
@@ -329,24 +185,10 @@ fn check_identifiers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::foreign::{Annotation, ForeignParam, ForeignType};
 
-    /// A Pancake export with its `requires`/`ensures`, lowered.
-    fn build(
-        name: &str,
-        params: &[&str],
-        requires: &[&str],
-        ensures: &[&str],
-    ) -> Result<FnContract> {
-        use crate::foreign::{Annotation, ForeignParam, ForeignType};
-        let annotate = |kind: &str, texts: &[&str]| -> Vec<Annotation> {
-            texts
-                .iter()
-                .map(|t| Annotation {
-                    text: format!("{kind} {t}"),
-                    span: 0..0,
-                })
-                .collect()
-        };
+    /// A Pancake export with its annotations, lowered.
+    fn build_with(name: &str, params: &[&str], annotations: &[&str]) -> Result<FnContract> {
         let func = ForeignFn {
             name: name.to_string(),
             params: params
@@ -362,14 +204,38 @@ mod tests {
         };
         let found = ForeignContract {
             source: ContractSource::Viper(
-                annotate("requires", requires)
-                    .into_iter()
-                    .chain(annotate("ensures", ensures))
+                annotations
+                    .iter()
+                    .map(|t| Annotation {
+                        text: (*t).to_string(),
+                        span: 0..0,
+                    })
                     .collect(),
             ),
             impurity: None,
         };
         from_foreign(&func, &found, &[])
+    }
+
+    /// A Pancake export with its `requires`/`ensures`, lowered.
+    fn build(
+        name: &str,
+        params: &[&str],
+        requires: &[&str],
+        ensures: &[&str],
+    ) -> Result<FnContract> {
+        let annotations: Vec<String> = requires
+            .iter()
+            .map(|t| format!("requires {t}"))
+            .chain(ensures.iter().map(|t| format!("ensures {t}")))
+            .collect();
+        let refs: Vec<&str> = annotations.iter().map(String::as_str).collect();
+        build_with(name, params, &refs)
+    }
+
+    /// One clause's expression, lowered.
+    fn lower_text(text: &str) -> Result<Term> {
+        lower(&parse(text)?.expr)
     }
 
     /// A term as a fully parenthesised string, so the precedence
@@ -398,53 +264,54 @@ mod tests {
     }
 
     #[test]
-    fn precedence_and_rendering() {
-        let t = parse_term("1 + 2 * 3").unwrap();
+    fn precedence_is_pancake2vipers() {
+        let t = lower_text("requires 1 + 2 * 3").unwrap();
         assert_eq!(shape(&t), "(1) + ((2) * (3))");
-        let t = parse_term("0 <= r && r < 5").unwrap();
+        let t = lower_text("requires 0 <= r && r < 5").unwrap();
         assert_eq!(shape(&t), "((0) <= (r)) && ((r) < (5))");
-        let t = parse_term("a - b - c").unwrap();
+        let t = lower_text("requires a - b - c").unwrap();
         assert_eq!(shape(&t), "((a) - (b)) - (c)");
-        let t = parse_term("!(x == 1) || y >= 2").unwrap();
+        let t = lower_text("requires !(x == 1) || y >= 2").unwrap();
         assert_eq!(shape(&t), "(!((x) == (1))) || ((y) >= (2))");
-        let t = parse_term("-x + 0x10").unwrap();
+        let t = lower_text("requires -x + 0x10").unwrap();
         assert_eq!(shape(&t), "(-(x)) + (16)");
-        let t = parse_term(" old(r) + 1 ").unwrap();
-        assert_eq!(shape(&t), "(r) + (1)");
-        let t = parse_term("c ? true : false").unwrap();
+        let t = lower_text(" ensures old(r) + 1 == retval ").unwrap();
+        assert_eq!(shape(&t), "((r) + (1)) == (retval)");
+        let t = lower_text("ensures c ? true : false").unwrap();
         assert_eq!(shape(&t), "(c) ? (true) : (false)");
     }
 
     #[test]
-    fn multiline_clause_parses() {
-        let t = parse_term("0 <= r &&\n     r < 10").unwrap();
+    fn a_clause_may_span_lines() {
+        let t = lower_text("requires 0 <= r &&\n     r < 10").unwrap();
         assert_eq!(shape(&t), "((0) <= (r)) && ((r) < (10))");
     }
 
     #[test]
-    fn unsupported_constructs_are_named() {
-        let err = parse_term("forall i: Int :: i >= 0")
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("quantifier `forall`"), "{err}");
-        let err = parse_term("acc(heap[0])").unwrap_err().to_string();
-        assert!(err.contains("`acc`"), "{err}");
-        let err = parse_term("x ==> y").unwrap_err().to_string();
-        assert!(err.contains("implication"), "{err}");
-        let err = parse_term("f(x) == 1").unwrap_err().to_string();
-        assert!(err.contains("call to `f(…)`"), "{err}");
-        let err = parse_term("x & 1").unwrap_err().to_string();
-        assert!(err.contains("bit operator `&`"), "{err}");
-        let err = parse_term("x <+ y").unwrap_err().to_string();
-        assert!(err.contains("unsigned comparison"), "{err}");
-        assert!(parse_term("1 +").is_err());
-        assert!(parse_term("(1").is_err());
+    fn constructs_outside_the_subset_are_named() {
+        let err = |text: &str| lower_text(text).unwrap_err().to_string();
+        assert!(err("requires forall i: Int :: i >= 0").contains("quantifier `forall`"));
+        assert!(err("requires acc(heap[0])").contains("`acc`"));
+        assert!(err("requires x ==> y").contains("implication"));
+        assert!(err("requires f(x) == 1").contains("call to `f(…)`"));
+        assert!(err("requires x & 1").contains("bit operator `&`"));
+        assert!(err("requires x <+ y").contains("unsigned comparison `<+`"));
+        assert!(err("requires x === y").contains("Viper equality"));
+        // Syntax errors are pancake2viper's to report, and the whole text
+        // must parse: `1 +` is not `1`.
+        assert!(err("requires 1 +").contains("cannot parse"));
+        assert!(err("requires (1").contains("cannot parse"));
+        assert!(
+            err("assumes x").contains("cannot parse"),
+            "not an annotation keyword"
+        );
     }
 
     #[test]
     fn retval_is_the_unique_ensures_equation() {
         let c = build("tally", &["r"], &["0 <= r && r < 5"], &["retval == r + 1"]).unwrap();
         assert_eq!(shape(c.retval.as_ref().unwrap()), "(r) + (1)");
+        assert_eq!(c.requires.len(), 1);
 
         // Flipped equation and old() are fine.
         let c = build("f", &["r"], &[], &["old(r) * 2 == retval"]).unwrap();
@@ -471,5 +338,12 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("only exists after the call"), "{err}");
+    }
+
+    #[test]
+    fn other_annotations_are_the_verifiers() {
+        let c = build_with("f", &["r"], &["trusted", "ensures retval == r"]).unwrap();
+        assert_eq!(shape(c.retval.as_ref().unwrap()), "r");
+        assert!(c.requires.is_empty());
     }
 }

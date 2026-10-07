@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
-use crate::foreign::ForeignFn;
+use crate::foreign::{ForeignFn, ForeignLang};
 
 /// Frama-C's name for the behaviour the top-level clauses belong to.
 const DEFAULT_BEHAVIOR: &str = "default!";
@@ -193,6 +193,7 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
     };
 
     FnContract::from_clauses(
+        ForeignLang::C,
         func.name.clone(),
         params,
         requires,

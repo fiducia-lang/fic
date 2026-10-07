@@ -17,7 +17,7 @@ use winnow::prelude::*;
 use winnow::token::{literal, one_of, take_while};
 
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
-use crate::foreign::ForeignFn;
+use crate::foreign::{ForeignFn, ForeignLang};
 use crate::parser::{Input, PResult};
 
 /// The error type behind [`PResult`], spelled out for `impl Parser` bounds.
@@ -284,6 +284,7 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
     }
 
     FnContract::from_clauses(
+        ForeignLang::Pancake,
         func.name.clone(),
         params,
         requires,

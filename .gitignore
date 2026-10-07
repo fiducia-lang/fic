@@ -78,3 +78,4 @@ demo/echo-server/code_comprehension/echo_server_notes.md
 
 # GC roots CI registers for its nix cache
 /.gcroots/
+fic-acsl/_build/

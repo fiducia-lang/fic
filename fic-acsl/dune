@@ -1,0 +1,14 @@
+; The plugin is one module, built as a library so Frama-C's `-load-module`
+; and the plugins site can both load it.
+(library
+ (name fic_acsl)
+ (public_name frama-c-fic-acsl.core)
+ (flags -open Frama_c_kernel :standard)
+ (libraries frama-c.kernel yojson))
+
+; `dune install` puts it in Frama-C's plugins site, where every `frama-c`
+; auto-loads it; it does nothing unless `-fic-acsl-json` is given.
+(plugin
+ (name fic-acsl)
+ (libraries frama-c-fic-acsl.core)
+ (site (frama-c plugins)))

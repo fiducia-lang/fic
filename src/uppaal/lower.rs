@@ -19,14 +19,12 @@
 //!   `assert`s inside it, `ensures retval == E` becomes its `return`. `x =
 //!   io.f(a)` becomes `x = io_f(a);`, a guard `[io.p(a)]` becomes
 //!   `(io_p(a)) != (0)`, and a discarded-value call becomes a real call too
-//!   (for its `assert`s). `requires` is
-//!   deliberately not a guard: that would change which edges are enabled,
-//!   desynchronising the XTA from the Ccfg it mirrors — an `assert` inside
-//!   the call leaves enabledness untouched and only aborts `verifyta` (with
-//!   a `file:line` pointer, confirmed empirically — no trace) if a
-//!   reachable call actually violates it. A call into a C import is the
-//!   same once Frama-C has read its ACSL; a foreign call with no contract
-//!   at all stays opaque (a comment, or `0` in a guard — #262).
+//!   (for its `assert`s). `requires` is not a guard: that would change
+//!   which edges are enabled, desynchronising the XTA from the Ccfg it
+//!   mirrors; an `assert` inside the call leaves enabledness untouched and
+//!   only aborts `verifyta` if a reachable call violates it. A call into a
+//!   C import is the same once Frama-C has read its ACSL; a foreign call
+//!   with no contract at all stays opaque (a comment, or `0` in a guard).
 //! - Ccfg edge → transition: the guard printed as is, the event as
 //!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
 //!   is an unlabelled self-loop

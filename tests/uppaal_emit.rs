@@ -120,9 +120,8 @@ fn snapshot(demo: &str) {
     );
 }
 
-/// `--layout` writes the GUI's XML: every location, name and label placed,
-/// and the same model — checked by shape, not byte for byte, so a placement
-/// tweak does not churn a golden.
+/// `--layout` writes the GUI's XML with every location and name placed;
+/// checked by shape, not byte for byte.
 #[test]
 fn test_pingpongpan_layout_places_every_location() {
     let out = env::temp_dir().join("fic-xta-pingpongpan-layout.xml");

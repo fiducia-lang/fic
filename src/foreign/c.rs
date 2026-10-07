@@ -244,8 +244,7 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
         });
     }
 
-    // Only an exported function's specification is a contract: Frama-C
-    // reports every function in the file, libclang only the exported ones.
+    // Frama-C reports every function; only the exported ones have contracts.
     let mut acsl_contracts = acsl_contracts;
     let contracts = ffi
         .iter()

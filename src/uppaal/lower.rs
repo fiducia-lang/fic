@@ -28,9 +28,6 @@
 //! - Ccfg edge → transition: the guard printed as is, the event as
 //!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
 //!   is an unlabelled self-loop
-//!
-//! Follow-ups: interrupts as environment-sourced async channels, and buffered
-//! channels (a counter encoding; `Async … via N` is a TODO today).
 
 use std::collections::{BTreeSet, HashSet};
 

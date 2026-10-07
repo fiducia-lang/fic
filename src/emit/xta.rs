@@ -1,9 +1,8 @@
 //! `--emit=xta`: the UPPAAL model, as the text verifyta reads or, with
 //! `--layout`, laid out as the flat-system-1.5 XML the GUI opens.
 //!
-//! The text is what the model prints of itself and what the snapshots hold;
-//! the XML is the one container that carries coordinates, so it is written
-//! only on request and checked by shape, not byte for byte.
+//! The text is what the model prints of itself; the XML is the one
+//! container that carries coordinates.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;

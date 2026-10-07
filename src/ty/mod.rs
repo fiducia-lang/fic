@@ -111,8 +111,8 @@ impl Ty {
     }
 }
 
-/// The sized type a surface spelling denotes: `int` is `int64`, `uint` is
-/// `uint64` (the platform word, as `emit/c.rs` already prints them); every
+/// The sized type a surface spelling denotes: `int` is `int64` and `uint`
+/// is `uint64` on every target (as `emit/c.rs` already prints them); every
 /// other primitive is its own width.
 fn sized(p: PrimitiveType) -> PrimitiveType {
     match p {

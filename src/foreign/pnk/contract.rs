@@ -17,7 +17,7 @@ use winnow::prelude::*;
 use winnow::token::{literal, one_of, take_while};
 
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
-use crate::foreign::{ForeignFn, ForeignLang};
+use crate::foreign::{ContractSource, ForeignContract, ForeignFn, ForeignLang};
 use crate::parser::{Input, PResult};
 
 /// The error type behind [`PResult`], spelled out for `impl Parser` bounds.
@@ -260,7 +260,14 @@ pub fn parse_term(text: &str) -> Result<Term> {
 /// A clause outside the subset; an identifier that is neither a parameter
 /// nor a constant (Pancake globals and the heap are not modelled); or a
 /// contract [`FnContract::from_clauses`] rejects.
-pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
+pub fn from_foreign(
+    func: &ForeignFn,
+    found: &ForeignContract,
+    consts: &[&str],
+) -> Result<FnContract> {
+    let ContractSource::Viper(annotations) = &found.source else {
+        bail!("function `{}`: not a Pancake contract", func.name);
+    };
     let params: Vec<String> = func
         .params
         .iter()
@@ -268,15 +275,13 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
         .collect();
     let mut requires = Vec::new();
     let mut ensures = Vec::new();
-    let mut clause_texts = Vec::new();
 
-    for annotation in &func.annotations {
+    for annotation in annotations {
         let Some((keyword, rest)) = clause(&annotation.text) else {
             continue;
         };
         let t = parse_term(rest).map_err(|e| anyhow!("function `{}`: {e}", func.name))?;
         check_identifiers(&func.name, rest, &t, &params, consts)?;
-        clause_texts.push(format!("{keyword} {}", rest.trim()));
         match keyword {
             "requires" => requires.push(t),
             _ => ensures.push(t),
@@ -289,8 +294,7 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
         params,
         requires,
         ensures,
-        clause_texts,
-        func.impurity.clone(),
+        found.impurity.clone(),
     )
 }
 
@@ -326,7 +330,13 @@ fn check_identifiers(
 mod tests {
     use super::*;
 
-    fn func(name: &str, params: &[&str], requires: &[&str], ensures: &[&str]) -> ForeignFn {
+    /// A Pancake export with its `requires`/`ensures`, lowered.
+    fn build(
+        name: &str,
+        params: &[&str],
+        requires: &[&str],
+        ensures: &[&str],
+    ) -> Result<FnContract> {
         use crate::foreign::{Annotation, ForeignParam, ForeignType};
         let annotate = |kind: &str, texts: &[&str]| -> Vec<Annotation> {
             texts
@@ -337,7 +347,7 @@ mod tests {
                 })
                 .collect()
         };
-        ForeignFn {
+        let func = ForeignFn {
             name: name.to_string(),
             params: params
                 .iter()
@@ -349,13 +359,17 @@ mod tests {
             ret: ForeignType::Word,
             variadic: false,
             span: 0..0,
-            annotations: annotate("requires", requires)
-                .into_iter()
-                .chain(annotate("ensures", ensures))
-                .collect(),
-            spec: None,
+        };
+        let found = ForeignContract {
+            source: ContractSource::Viper(
+                annotate("requires", requires)
+                    .into_iter()
+                    .chain(annotate("ensures", ensures))
+                    .collect(),
+            ),
             impurity: None,
-        }
+        };
+        from_foreign(&func, &found, &[])
     }
 
     /// A term as a fully parenthesised string, so the precedence
@@ -429,46 +443,31 @@ mod tests {
 
     #[test]
     fn retval_is_the_unique_ensures_equation() {
-        let c = from_foreign(
-            &func("tally", &["r"], &["0 <= r && r < 5"], &["retval == r + 1"]),
-            &[],
-        )
-        .unwrap();
+        let c = build("tally", &["r"], &["0 <= r && r < 5"], &["retval == r + 1"]).unwrap();
         assert_eq!(shape(c.retval.as_ref().unwrap()), "(r) + (1)");
-        assert_eq!(
-            c.clause_texts,
-            vec!["requires 0 <= r && r < 5", "ensures retval == r + 1"]
-        );
 
         // Flipped equation and old() are fine.
-        let c = from_foreign(&func("f", &["r"], &[], &["old(r) * 2 == retval"]), &[]).unwrap();
+        let c = build("f", &["r"], &[], &["old(r) * 2 == retval"]).unwrap();
         assert_eq!(shape(&c.retval.unwrap()), "(r) * (2)");
 
         // A range alone gives no deterministic retval.
-        let c = from_foreign(
-            &func("poll", &[], &[], &["0 <= retval && retval <= 1"]),
-            &[],
-        )
-        .unwrap();
+        let c = build("poll", &[], &[], &["0 <= retval && retval <= 1"]).unwrap();
         assert!(c.retval.is_none());
 
         // Two equations are ambiguous.
-        let err = from_foreign(
-            &func("f", &["r"], &[], &["retval == r", "retval == r + 0"]),
-            &[],
-        )
-        .unwrap_err()
-        .to_string();
+        let err = build("f", &["r"], &[], &["retval == r", "retval == r + 0"])
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("two `ensures retval == …`"), "{err}");
     }
 
     #[test]
     fn identifiers_must_be_parameters_and_retval_only_in_ensures() {
-        let err = from_foreign(&func("f", &["r"], &[], &["retval == r + g"]), &[])
+        let err = build("f", &["r"], &[], &["retval == r + g"])
             .unwrap_err()
             .to_string();
         assert!(err.contains("`g`, which is neither a parameter"), "{err}");
-        let err = from_foreign(&func("f", &["r"], &["retval > 0"], &[]), &[])
+        let err = build("f", &["r"], &["retval > 0"], &[])
             .unwrap_err()
             .to_string();
         assert!(err.contains("only exists after the call"), "{err}");

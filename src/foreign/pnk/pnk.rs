@@ -26,12 +26,14 @@
 //! libclang-equivalent — a stable, pre-`cpp` signature-only tool — this
 //! scanner should retire in its favour, as #364 retired `--explore`.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
 
 use crate::foreign::{
-    Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType,
+    Annotation, ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule,
+    ForeignParam, ForeignType,
 };
 
 /// Read the exported functions of a Pancake file. Never fails: what the
@@ -42,6 +44,7 @@ pub(crate) fn read(src: &str, path: PathBuf) -> ForeignModule {
     propagate_impurity(&mut funs);
 
     let mut fns: Vec<ForeignFn> = Vec::new();
+    let mut contracts = BTreeMap::new();
     for f in funs {
         if !f.exported || f.name == "main" || !f.ret_word {
             continue;
@@ -64,16 +67,21 @@ pub(crate) fn read(src: &str, path: PathBuf) -> ForeignModule {
             ret: ForeignType::Word,
             variadic: false,
             span: f.span,
-            annotations: f.annotations,
-            spec: None,
-            impurity: f.impurity,
         });
+        contracts.insert(
+            f.name.to_owned(),
+            ForeignContract {
+                source: ContractSource::Viper(f.annotations),
+                impurity: f.impurity,
+            },
+        );
     }
 
     ForeignModule {
         path,
         lang: ForeignLang::Pancake,
         fns,
+        contracts,
         complete: true,
     }
 }
@@ -578,6 +586,18 @@ export fun 1 keep_playing(1 r) {
         m.fns.iter().map(|f| f.name.as_str()).collect()
     }
 
+    /// The `i`th export's annotations, as the reader kept them.
+    fn annotations(m: &ForeignModule, i: usize) -> &[Annotation] {
+        match &m.contracts[&m.fns[i].name].source {
+            ContractSource::Viper(a) => a,
+            ContractSource::Acsl(_) => unreachable!("a Pancake module"),
+        }
+    }
+
+    fn impurity(m: &ForeignModule, i: usize) -> Option<&str> {
+        m.contracts[&m.fns[i].name].impurity.as_deref()
+    }
+
     #[test]
     fn the_demo_exports_four_word_functions() {
         let m = module(DEMO);
@@ -598,11 +618,7 @@ export fun 1 keep_playing(1 r) {
     fn leading_annotations_are_kept_verbatim() {
         let m = module(DEMO);
         let texts = |i: usize| -> Vec<&str> {
-            m.fns[i]
-                .annotations
-                .iter()
-                .map(|a| a.text.as_str())
-                .collect()
+            annotations(&m, i).iter().map(|a| a.text.as_str()).collect()
         };
         assert_eq!(
             texts(2),
@@ -616,19 +632,16 @@ export fun 1 keep_playing(1 r) {
             texts(0).is_empty(),
             "the file-level `method` block is not a function's"
         );
-        let span = &m.fns[2].annotations[0].span;
+        let span = &annotations(&m, 2)[0].span;
         assert_eq!(&DEMO[span.clone()], "/@ requires 0 <= r && r < ROUNDS @/");
     }
 
     #[test]
     fn ffi_calls_make_a_function_impure_and_arithmetic_does_not() {
         let m = module(DEMO);
-        assert_eq!(
-            m.fns[0].impurity.as_deref(),
-            Some("calls the foreign function `@dbg`")
-        );
-        assert!(m.fns[2].impurity.is_none());
-        assert!(m.fns[3].impurity.is_none());
+        assert_eq!(impurity(&m, 0), Some("calls the foreign function `@dbg`"));
+        assert!(impurity(&m, 2).is_none());
+        assert!(impurity(&m, 3).is_none());
     }
 
     #[test]
@@ -658,7 +671,7 @@ export fun 1 keep_playing(1 r) {
              export fun 1 real() { /* { */ return 1; /* } */ }\n",
         );
         assert_eq!(names(&m), ["real"]);
-        assert!(m.fns[0].annotations.is_empty());
+        assert!(annotations(&m, 0).is_empty());
     }
 
     #[test]
@@ -677,9 +690,9 @@ export fun 1 keep_playing(1 r) {
              export fun 1 compares() { return counter == 1; }\n",
         );
         let by: std::collections::HashMap<&str, Option<&str>> = m
-            .fns
+            .contracts
             .iter()
-            .map(|f| (f.name.as_str(), f.impurity.as_deref()))
+            .map(|(name, c)| (name.as_str(), c.impurity.as_deref()))
             .collect();
         assert_eq!(
             by["via_store"],

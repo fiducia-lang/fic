@@ -192,8 +192,6 @@ pub struct FnContract {
     pub requires: Vec<Term>,
     /// Parsed `ensures` clauses.
     pub ensures: Vec<Term>,
-    /// Original clause texts, for traceability comments in the model.
-    pub clause_texts: Vec<String>,
     /// `E` from the unique `ensures retval == E`, over parameters and
     /// constants. `None` when the function's return value is unconstrained
     /// or only constrained non-deterministically (a range, a disjunction).
@@ -218,13 +216,12 @@ impl FnContract {
         params: Vec<String>,
         requires: Vec<Term>,
         ensures: Vec<Term>,
-        clause_texts: Vec<String>,
         impurity: Option<String>,
     ) -> Result<Self> {
-        if let Some(i) = requires.iter().position(Term::mentions_retval) {
+        if requires.iter().any(Term::mentions_retval) {
             bail!(
-                "function `{name}`: `{}` mentions the return value, which only exists after the call",
-                clause_texts.get(i).map_or("requires …", String::as_str)
+                "function `{name}`: a `requires` clause mentions the return value, which only \
+                 exists after the call"
             );
         }
 
@@ -248,7 +245,6 @@ impl FnContract {
             params,
             requires,
             ensures,
-            clause_texts,
             retval,
             impurity,
         })
@@ -411,7 +407,6 @@ mod tests {
                 Term::Param("r".into()),
                 Term::Int(1),
             ))],
-            vec!["requires 0 <= r".into(), "ensures retval == r + 1".into()],
             None,
         )
         .expect("contract builds");
@@ -429,7 +424,6 @@ mod tests {
             Vec::new(),
             Vec::new(),
             vec![Term::binary("<", Term::RetVal, Term::Int(8))],
-            vec!["ensures retval < 8".into()],
             None,
         )
         .expect("contract builds");
@@ -444,7 +438,6 @@ mod tests {
             Vec::new(),
             Vec::new(),
             vec![retval_eq(Term::Int(0)), retval_eq(Term::Int(1))],
-            Vec::new(),
             None,
         )
         .expect_err("two deterministic values");
@@ -459,7 +452,6 @@ mod tests {
             Vec::new(),
             vec![Term::binary("<", Term::RetVal, Term::Int(1))],
             Vec::new(),
-            vec!["requires retval < 1".into()],
             None,
         )
         .expect_err("retval before the call");
@@ -479,7 +471,6 @@ mod tests {
             params: Vec::new(),
             requires: Vec::new(),
             ensures: Vec::new(),
-            clause_texts: Vec::new(),
             retval: None,
             impurity: None,
         };

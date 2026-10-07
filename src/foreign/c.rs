@@ -47,7 +47,10 @@ use clang::{Clang, Entity, EntityKind, Index, StorageClass, Type, TypeKind, Unsa
 use anyhow::{anyhow, Result};
 
 use super::contract::{ContractTable, PdContracts};
-use super::{Annotation, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType};
+use super::{
+    ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignParam,
+    ForeignType,
+};
 use crate::ast::{Import, Program};
 use crate::symtab::SymbolTable;
 
@@ -232,36 +235,37 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
         };
 
         let span = declarator_span(src, &entity);
-        let spec = acsl_contracts.get(&name).cloned();
-        // Frama-C's clauses are normalised, not slices of the file, so each
-        // annotation's span points at the function it belongs to.
-        let annotations = spec
-            .as_ref()
-            .map(acsl::annotations)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|text| Annotation {
-                text,
-                span: span.clone(),
-            })
-            .collect();
-
         fns.push(ForeignFn {
             name,
             params,
             ret,
             variadic: entity.is_variadic(),
             span,
-            annotations,
-            spec,
-            impurity: None,
         });
     }
+
+    // Only an exported function's specification is a contract: Frama-C
+    // reports every function in the file, libclang only the exported ones.
+    let mut acsl_contracts = acsl_contracts;
+    let contracts = fns
+        .iter()
+        .filter_map(|f| {
+            let spec = acsl_contracts.remove(&f.name)?;
+            Some((
+                f.name.clone(),
+                ForeignContract {
+                    source: ContractSource::Acsl(spec),
+                    impurity: None,
+                },
+            ))
+        })
+        .collect();
 
     Ok(ForeignModule {
         path,
         lang: ForeignLang::C,
         fns,
+        contracts,
         complete: true,
     })
 }
@@ -310,18 +314,21 @@ pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
             };
             let module = foreign.module();
             let mut functions = HashMap::new();
-            for f in &module.fns {
-                if f.annotations.is_empty() {
+            for (name, contract) in &module.contracts {
+                let (Some(f), ContractSource::Acsl(spec)) = (
+                    module.fns.iter().find(|f| &f.name == name),
+                    &contract.source,
+                ) else {
                     continue;
-                }
-                let contract = acsl::from_foreign(f, &consts).map_err(|e| {
+                };
+                let contract = acsl::from_foreign(f, spec, &consts).map_err(|e| {
                     anyhow!(
                         "{}: ACSL contract error in \"{}\": {e}",
                         program.filename,
                         module.path.display()
                     )
                 })?;
-                functions.insert(f.name.clone(), contract);
+                functions.insert(name.clone(), contract);
             }
             if !functions.is_empty() {
                 any = true;

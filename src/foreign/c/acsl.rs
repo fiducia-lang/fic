@@ -105,32 +105,6 @@ impl FnSpec {
     }
 }
 
-/// The default behaviour's clauses as text, one per clause — the
-/// annotations a `ForeignFn` carries for traceability.
-pub fn annotations(spec: &FnSpec) -> Vec<String> {
-    let Some(b) = spec.default_behavior() else {
-        return Vec::new();
-    };
-    let mut out: Vec<String> = b
-        .requires
-        .iter()
-        .map(|c| format!("requires {}", c.text))
-        .collect();
-    out.extend(b.ensures.iter().map(|e| format!("ensures {}", e.text)));
-    match &b.assigns {
-        Assigns::Any(_) => {}
-        Assigns::Writes(w) if w.is_empty() => out.push(r"assigns \nothing".to_string()),
-        Assigns::Writes(w) => out.push(format!(
-            "assigns {}",
-            w.iter()
-                .map(|x| x.text.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-    }
-    out
-}
-
 /// Build and check the contract of a C function from its specification.
 ///
 /// `consts` are the `.fis` constants a clause may name besides the
@@ -138,13 +112,10 @@ pub fn annotations(spec: &FnSpec) -> Vec<String> {
 ///
 /// # Errors
 ///
-/// No specification, or only named behaviours; a clause outside the subset;
+/// Only named behaviours; a clause outside the subset;
 /// an identifier that is neither a parameter nor a constant; or a contract
 /// [`FnContract::from_clauses`] rejects.
-pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
-    let Some(spec) = &func.spec else {
-        bail!("function `{}` has no ACSL specification", func.name);
-    };
+pub fn from_foreign(func: &ForeignFn, spec: &FnSpec, consts: &[&str]) -> Result<FnContract> {
     let Some(behavior) = spec.default_behavior() else {
         bail!(
             "function `{}`: only named behaviours; fic reads the default behaviour",
@@ -158,13 +129,11 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
         .collect();
     let mut requires = Vec::new();
     let mut ensures = Vec::new();
-    let mut clause_texts = Vec::new();
 
     for c in &behavior.requires {
         let t = lower_pred(&c.pred)
             .map_err(|e| anyhow!("function `{}`: `requires {}` {e}", func.name, c.text))?;
         check_identifiers(&func.name, &c.text, &t, &params, consts)?;
-        clause_texts.push(format!("requires {}", c.text));
         requires.push(t);
     }
     for e in &behavior.ensures {
@@ -176,7 +145,6 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
         let t = lower_pred(&e.pred)
             .map_err(|err| anyhow!("function `{}`: `ensures {}` {err}", func.name, e.text))?;
         check_identifiers(&func.name, &e.text, &t, &params, consts)?;
-        clause_texts.push(format!("ensures {}", e.text));
         ensures.push(t);
     }
 
@@ -198,7 +166,6 @@ pub fn from_foreign(func: &ForeignFn, consts: &[&str]) -> Result<FnContract> {
         params,
         requires,
         ensures,
-        clause_texts,
         impurity,
     )
 }
@@ -493,27 +460,33 @@ mod tests {
         Assigns::Writes(Vec::new())
     }
 
-    fn func(name: &str, params: &[&str], behavior: Behavior) -> ForeignFn {
-        ForeignFn {
-            name: name.to_string(),
-            params: params
-                .iter()
-                .map(|p| ForeignParam {
-                    name: Some((*p).to_string()),
-                    ty: ForeignType::Scalar("int".to_string()),
-                })
-                .collect(),
-            ret: ForeignType::Scalar("int".to_string()),
-            variadic: false,
-            span: 0..0,
-            annotations: Vec::new(),
-            spec: Some(FnSpec {
+    type Case = (ForeignFn, FnSpec);
+
+    fn func(name: &str, params: &[&str], behavior: Behavior) -> Case {
+        (
+            ForeignFn {
+                name: name.to_string(),
+                params: params
+                    .iter()
+                    .map(|p| ForeignParam {
+                        name: Some((*p).to_string()),
+                        ty: ForeignType::Scalar("int".to_string()),
+                    })
+                    .collect(),
+                ret: ForeignType::Scalar("int".to_string()),
+                variadic: false,
+                span: 0..0,
+            },
+            FnSpec {
                 name: name.to_string(),
                 params: params.iter().map(|p| (*p).to_string()).collect(),
                 behaviors: vec![behavior],
-            }),
-            impurity: None,
-        }
+            },
+        )
+    }
+
+    fn lower(case: &Case, consts: &[&str]) -> Result<FnContract> {
+        from_foreign(&case.0, &case.1, consts)
     }
 
     fn default(requires: Vec<Clause>, ensures: Vec<Ensures>, assigns: Assigns) -> Behavior {
@@ -526,7 +499,7 @@ mod tests {
     }
 
     /// `tally`: `requires 0 <= r < N; ensures \result == r + 1; assigns \nothing;`
-    fn tally() -> ForeignFn {
+    fn tally() -> Case {
         func(
             "tally",
             &["r"],
@@ -552,24 +525,12 @@ mod tests {
 
     #[test]
     fn frama_c_normalised_clauses_lower_to_the_subset() {
-        let c = from_foreign(&tally(), &[]).unwrap();
+        let c = lower(&tally(), &[]).unwrap();
         // The chained comparison arrived as a conjunction; the macro as 5;
         // the promotions and `\old` vanish.
         assert_eq!(shape(&c.requires[0]), "((0) <= (r)) && ((r) < (5))");
         assert_eq!(shape(c.retval.as_ref().unwrap()), "(r) + (1)");
-        assert_eq!(
-            c.clause_texts,
-            ["requires 0 <= r < 5", r"ensures \result == \old(r) + 1"]
-        );
         assert!(c.impurity.is_none(), "assigns \\nothing is pure");
-        assert_eq!(
-            annotations(tally().spec.as_ref().unwrap()),
-            [
-                "requires 0 <= r < 5",
-                r"ensures \result == \old(r) + 1",
-                r"assigns \nothing"
-            ]
-        );
     }
 
     #[test]
@@ -592,7 +553,7 @@ mod tests {
                 nothing(),
             ),
         );
-        let c = from_foreign(&keep, &[]).unwrap();
+        let c = lower(&keep, &[]).unwrap();
         assert_eq!(shape(c.retval.as_ref().unwrap()), "((r) < (5)) ? (1) : (0)");
 
         let t = lower_pred(&json!({"node": "Pnot", "pred":
@@ -622,7 +583,7 @@ mod tests {
                 Assigns::Any("any".into()),
             ),
         );
-        let c = from_foreign(&poll, &[]).unwrap();
+        let c = lower(&poll, &[]).unwrap();
         assert!(c.retval.is_none());
         assert_eq!(
             c.impurity.as_deref(),
@@ -644,15 +605,14 @@ mod tests {
                 }]),
             ),
         );
-        let c = from_foreign(&f, &[]).unwrap();
+        let c = lower(&f, &[]).unwrap();
         assert_eq!(c.impurity.as_deref(), Some("it assigns `count`"));
-        assert_eq!(annotations(f.spec.as_ref().unwrap()), ["assigns count"]);
     }
 
     #[test]
     fn constructs_outside_the_subset_are_named() {
         let err = |pred: Value| {
-            from_foreign(
+            lower(
                 &func(
                     "f",
                     &["p"],
@@ -700,21 +660,21 @@ mod tests {
                 ),
             )
         };
-        let err = from_foreign(&f("g"), &[]).unwrap_err().to_string();
+        let err = lower(&f("g"), &[]).unwrap_err().to_string();
         assert!(err.contains("`g`, which is neither a parameter"), "{err}");
-        from_foreign(&f("ROUNDS"), &["ROUNDS"]).unwrap();
+        lower(&f("ROUNDS"), &["ROUNDS"]).unwrap();
     }
 
     #[test]
     fn only_the_default_behaviour_is_read() {
         let mut f = tally();
-        f.spec.as_mut().unwrap().behaviors[0].name = "fast".into();
-        let err = from_foreign(&f, &[]).unwrap_err().to_string();
+        f.1.behaviors[0].name = "fast".into();
+        let err = lower(&f, &[]).unwrap_err().to_string();
         assert!(err.contains("only named behaviours"), "{err}");
 
         let mut f = tally();
-        f.spec.as_mut().unwrap().behaviors[0].ensures[0].kind = "Exits".into();
-        let c = from_foreign(&f, &[]).unwrap();
+        f.1.behaviors[0].ensures[0].kind = "Exits".into();
+        let c = lower(&f, &[]).unwrap();
         assert!(
             c.retval.is_none(),
             "an `exits` post-condition is not a return value"

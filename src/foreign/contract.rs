@@ -304,14 +304,23 @@ impl PdContracts {
     pub fn has_alias(&self, alias: &str) -> bool {
         self.aliases.contains_key(alias)
     }
+
+    /// The contract of `alias.fn_name`, if there is one.
+    pub fn contract(&self, alias: &str, fn_name: &str) -> Option<&FnContract> {
+        self.aliases.get(alias)?.get(fn_name)
+    }
 }
 
 impl ContractTable {
-    /// Record one PD's contracts. A second call for the same PD replaces
-    /// the first — each reader owns the aliases of its own language, and a
-    /// PD's aliases are collected per language before being inserted.
+    /// Record one reader's contracts for `pd`. A PD can import a `.pnk` and
+    /// a `.c`, so a second call for the same PD adds its aliases to the
+    /// first; an alias belongs to one import, so nothing conflicts.
     pub fn insert_pd(&mut self, pd: String, contracts: PdContracts) {
-        self.pds.insert(pd, contracts);
+        self.pds
+            .entry(pd)
+            .or_default()
+            .aliases
+            .extend(contracts.aliases);
     }
 
     /// `true` when `alias` names an annotated import of `pd`.
@@ -321,7 +330,7 @@ impl ContractTable {
 
     /// The contract of `alias.fn_name` in `pd`, if there is one.
     pub fn contract(&self, pd: &str, alias: &str, fn_name: &str) -> Option<&FnContract> {
-        self.pds.get(pd)?.aliases.get(alias)?.get(fn_name)
+        self.pds.get(pd)?.contract(alias, fn_name)
     }
 
     /// `true` when no PD has contracts.

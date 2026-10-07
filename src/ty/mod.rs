@@ -4,7 +4,8 @@
 //! [`Ty`] is the value type τ of the vanilla type system: what an
 //! expression evaluates to. A surface `ast::Type` is what the parser
 //! produced; a `Ty` is its checked form, and the two differ only where
-//! the type system refines: [`Ty::AddrIn`] (`Addr(m)`, address provenance)
+//! the type system refines: the aliases `int`/`uint` are sized to
+//! `int64`/`uint64`, [`Ty::AddrIn`] (`Addr(m)`, address provenance)
 //! has no surface spelling, and function types ([`FnTy`]) are second-class
 //! — they inhabit Φ only, never Γ, struct fields or channel payloads.
 //!
@@ -24,10 +25,10 @@ use std::collections::HashMap;
 use crate::ast::{ArraySize, PrimitiveType, Type};
 use crate::eval::fold::ConstValue;
 
-/// A value type τ. Scalars keep their surface widths, structs are nominal
-/// (fields live on the `StructDecl`), function types live apart in
-/// [`FnTy`]. `Array` classifies declared variables (`byte buf[16]`), never
-/// a channel payload.
+/// A value type τ. Scalars are sized — the surface aliases `int` and
+/// `uint` lower to `int64` and `uint64` — structs are nominal (fields live
+/// on the `StructDecl`), function types live apart in [`FnTy`]. `Array`
+/// classifies declared variables (`byte buf[16]`), never a channel payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {
     /// A fixed-width scalar; `Prim(Address)` is the unrefined `Addr`.
@@ -70,7 +71,7 @@ impl Ty {
     /// the caller attaches the span.
     pub fn from_surface(t: &Type, consts: &HashMap<String, ConstValue>) -> Result<Ty, String> {
         match t {
-            Type::Primitive(p) => Ok(Ty::Prim(*p)),
+            Type::Primitive(p) => Ok(Ty::Prim(sized(*p))),
             Type::Struct(name) => Ok(Ty::Struct(name.clone())),
             Type::Array { elem, size } => {
                 let len = match size {
@@ -109,6 +110,18 @@ impl Ty {
     }
 }
 
+/// The sized type a surface spelling denotes: `int` is `int64`, `uint` is
+/// `uint64` (the platform word, as `emit/c.rs` already prints them); every
+/// other primitive is its own width.
+fn sized(p: PrimitiveType) -> PrimitiveType {
+    match p {
+        PrimitiveType::Int => PrimitiveType::Int64,
+        PrimitiveType::UInt => PrimitiveType::UInt64,
+        p => p,
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +139,35 @@ mod tests {
         assert!(!refined.is_subtype(&Ty::Prim(PrimitiveType::Int)));
         // Reflexive on every form.
         assert!(refined.is_subtype(&refined));
+    }
+
+    #[test]
+    fn from_surface_sizes_the_int_aliases() {
+        let consts = no_consts();
+        for (surface, sized) in [
+            (PrimitiveType::Int, PrimitiveType::Int64),
+            (PrimitiveType::UInt, PrimitiveType::UInt64),
+            (PrimitiveType::Int32, PrimitiveType::Int32),
+            (PrimitiveType::Byte, PrimitiveType::Byte),
+            (PrimitiveType::Address, PrimitiveType::Address),
+        ] {
+            assert_eq!(
+                Ty::from_surface(&Type::Primitive(surface), &consts),
+                Ok(Ty::Prim(sized))
+            );
+        }
+        // An array of the alias is sized through its element.
+        let surface = Type::Array {
+            elem: Box::new(Type::Primitive(PrimitiveType::Int)),
+            size: ArraySize::Lit(4),
+        };
+        assert_eq!(
+            Ty::from_surface(&surface, &consts),
+            Ok(Ty::Array {
+                elem: Box::new(Ty::Prim(PrimitiveType::Int64)),
+                len: 4,
+            })
+        );
     }
 
     #[test]

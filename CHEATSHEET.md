@@ -30,8 +30,11 @@ fire --version
 
 ```bash
 # Build build/<name>.img without launching (requires MICROKIT_SDK, GCC, LD),
-# and build/<name>.xml, the UPPAAL model `fire verify` then reuses
+# and build/<name>.xta, the UPPAAL model `fire verify` then reuses
 fire build demo/datadiode/
+
+# Also write the model laid out as build/<name>.xml, for the UPPAAL GUI
+fire build demo/datadiode/ --target=xta --layout
 
 # Only one of them: the image (img) or the model (xta); comma-separate for both
 fire build --target=xta demo/datadiode/
@@ -83,7 +86,7 @@ fire --version
 
 ```toml
 [project]
-name = "datadiode"     # used as the output stem: build/<name>.img / build/<name>.xml
+name = "datadiode"     # used as the output stem: build/<name>.img / build/<name>.xta
 src  = "."             # dir with .fis/.fi files, relative to this file
 
 [run]
@@ -212,9 +215,12 @@ dot -Tpng path/to/project/project.dot -o topology.png
 # without building an image — written to <project>/build/gen/
 fic path/to/project/ --emit=c
 
-# Emit a UPPAAL timed-automata model (.xml); write your own query
-# file (.q) against the emitted automata (e.g. `A[] not deadlock`)
+# Emit a UPPAAL timed-automata model (.xta, the text verifyta reads); write
+# your own query file (.q) against the emitted automata (e.g. `A[] not deadlock`)
 fic path/to/project/ --emit=xta
+
+# The same model laid out as the XML the UPPAAL GUI opens (<project>.xml)
+fic path/to/project/ --emit=xta --layout
 
 # Emit and verify in one step (requires verifyta on PATH or $VERIFYTA);
 # checks <src>/<name>.q, or the file passed with -q:
@@ -224,7 +230,7 @@ fire verify path/to/project/ -q path/to/custom.q
 # Worked example — ping-pong (demo/pingpong/): two PDs bounce a bounded
 # notification. Ships a hand-written pingpong.q proving deadlock-freedom
 # until the rally completes; the model snapshot lives in
-# tests/uppaal/pingpong/expected.xml.
+# tests/uppaal/pingpong/expected.xta.
 fire verify demo/pingpong/
 
 # Generate a bootable Microkit image (fic's default mode) — each PD's

@@ -130,11 +130,18 @@ only if those contracts were proved. A missing `pancake2viper` is an error,
 not a skip. See [`demo/pingpongpan/`](demo/pingpongpan/).
 
 The same holds for C: an imported `.c`/`.h` carrying ACSL (`/*@ requires … @*/`)
-has its contracts read by `frama-c -print` and declared in the model the same
-way, and `fire verify` proves them with `frama-c -wp` before `verifyta`. Only
-annotated files are involved — C with no ACSL never invokes Frama-C, stays
-opaque in the model, and needs no verifier entry. See
-[`demo/pingpong/`](demo/pingpong/).
+has its contracts read from Frama-C's own parse — the `fic-acsl` plugin in
+[`fic-acsl/`](fic-acsl/) prints each specification's typed logic AST as JSON,
+which `fic` lowers to the model's declared functions the same way — and
+`fire verify` proves them with `frama-c -wp` before `verifyta`. Only annotated
+files are involved — C with no ACSL never invokes Frama-C, stays opaque in the
+model, and needs no verifier entry. Build and install the plugin once:
+
+```bash
+cd fic-acsl && dune build @install && dune install   # into Frama-C's plugins site
+```
+
+See [`demo/pingpong/`](demo/pingpong/).
 
 ### Environment variables
 
@@ -155,6 +162,7 @@ these environment variables (`nix develop` sets all of them but `FIRE_FIC`,
 | `RUSTC`         | `build`, `run`          | The Rust compiler that builds `filib` for an image with Pancake imports (default: `rustc` on `PATH`); needs the `aarch64-unknown-none` target |
 | `PANCAKE2VIPER_CAKE` | `verify` | The CakeML compiler `pancake2viper` parses with — rev 2960, the transpiler's own pin. It cannot read 3440's output, and `verify` fails, naming the functions it never saw, if given one it cannot read |
 | `FRAMAC`        | `build` / `run` / `verify` | The `frama-c` binary, for reading and proving ACSL. Fallback when the `language = "c"` `[[verify.code_verifier]]` entry's `path` is not set — needed only by projects whose imported C carries ACSL |
+| `FIC_ACSL_PLUGIN` | `build` / `run` / `verify` | A built but uninstalled `fic_acsl.cmxs` (see [`fic-acsl/`](fic-acsl/)); `fic` passes it to Frama-C with `-load-module`. Unset once the plugin is installed into Frama-C's plugins site |
 
 ## Language Reference
 

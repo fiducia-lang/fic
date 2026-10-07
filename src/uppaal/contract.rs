@@ -122,11 +122,9 @@ impl Contracts<'_> {
         }
     }
 
-    /// One Fiducia statement as UPPAAL statements. A Pancake call whose
-    /// value is discarded expands to several: its traceability comment, one
-    /// line per contract clause, then the call itself, for its `assert`s;
-    /// an opaque call is a comment only, so the event still records that it
-    /// fired.
+    /// One Fiducia statement as UPPAAL statements. A contracted call whose
+    /// value is discarded is still a call, for its `assert`s; an opaque call
+    /// is a comment, so the event still records that it fired.
     fn stmt(&self, s: &Statement) -> Vec<Stmt> {
         match s {
             Statement::Decl(d) => vec![Stmt::Decl(BlockLocalDecl::Var(var_decl(d, false)))],
@@ -136,17 +134,7 @@ impl Contracts<'_> {
                 self.expr(&a.rhs, Cx::Int),
             ))],
             Statement::Call(c) => match self.contracts.contract(self.pd, &c.alias, &c.fn_name) {
-                Some(contract) => {
-                    let mut out = vec![Stmt::Comment(format!(
-                        "{}.{}(): Pancake call",
-                        c.alias, c.fn_name
-                    ))];
-                    for clause in &contract.clause_texts {
-                        out.push(Stmt::Comment(format!("  {clause}")));
-                    }
-                    out.push(Stmt::Expr(self.declared_call(c)));
-                    out
-                }
+                Some(_) => vec![Stmt::Expr(self.declared_call(c))],
                 None => vec![Stmt::Comment(format!("{}.{}();", c.alias, c.fn_name))],
             },
         }
@@ -351,7 +339,7 @@ proc Notified() {
         // The event calls it, real arguments, no textual substitution.
         assert!(decls.contains("rounds = io_tally(rounds);"), "{decls}");
         assert!(
-            decls.contains("// io.say_ping(): Pancake call\n    io_say_ping();"),
+            decls.contains("void say_ping() {\n    io_say_ping();\n}"),
             "{decls}"
         );
         let guards: Vec<&str> = ping
@@ -379,11 +367,11 @@ proc Notified() {
         assert!(decl_text(&ping.declarations).contains("rounds = /* io.tally() */ 0;"));
     }
 
-    /// A Pancake call whose value is discarded still runs, for its
-    /// `assert`s, and the event function keeps its contract as a comment so
-    /// a reader can see what the model is (and is not) assuming.
+    /// A contracted call whose value is discarded still runs, for its
+    /// `assert`s; its contract is in the declared function, not repeated as
+    /// a comment.
     #[test]
-    fn effect_only_pancake_call_keeps_its_contract_as_a_comment() {
+    fn effect_only_contracted_call_is_still_a_call() {
         let ping = ping_template(
             r#"
 import "pingpong.pnk" as io;
@@ -396,14 +384,12 @@ proc Notified() { ball?x -> bump -> Skip; }
             true,
         );
         let decls = decl_text(&ping.declarations);
-        assert!(decls.contains("// io.tally(): Pancake call"), "{decls}");
+        // The call runs, for its assert — with the literal `1` argument, not
+        // a substituted term — and nothing is said twice.
         assert!(
-            decls.contains("//   requires 0 <= r && r < ROUNDS"),
+            decls.contains("void bump() {\n    io_tally(1);\n}"),
             "{decls}"
         );
-        assert!(decls.contains("//   ensures retval == r + 1"), "{decls}");
-        // The call itself still runs, for its assert — with the literal `1`
-        // argument, not a substituted term.
-        assert!(decls.contains("io_tally(1);"), "{decls}");
+        assert!(!decls.contains("// io.tally"), "{decls}");
     }
 }

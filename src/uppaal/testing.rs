@@ -23,10 +23,16 @@ pub(super) fn verifyta() -> Option<PathBuf> {
 pub(super) fn load_in_verifyta(verifyta: &Path, model: &str) -> String {
     let dir = env::temp_dir().join(format!("fic-xta-forms-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("m.xml"), model).unwrap();
+    // verifyta picks its reader by the extension: XML, or the textual form.
+    let name = if model.starts_with("<?xml") {
+        "m.xml"
+    } else {
+        "m.xta"
+    };
+    fs::write(dir.join(name), model).unwrap();
     fs::write(dir.join("m.q"), "E<> true\n").unwrap();
     let out = Command::new(verifyta)
-        .arg(dir.join("m.xml"))
+        .arg(dir.join(name))
         .arg(dir.join("m.q"))
         // verifyta 5.0.0 crashes when USER is unset.
         .env(

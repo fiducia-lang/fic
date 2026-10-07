@@ -44,12 +44,16 @@ pub fn var_decl(input: &mut Input<'_>) -> PResult<VarDecl> {
 }
 
 fn assign(input: &mut Input<'_>) -> PResult<Assign> {
-    seq! ( Assign {
+    let (mut assign, span) = seq! ( Assign {
         var_name: terminated(identifier.map(str::to_string),(ws, '=' , ws)),
         rhs: parse_expr,
         _: (ws, ';'),
+        span: "".value(0..0usize),
     })
-    .parse_next(input)
+    .with_span()
+    .parse_next(input)?;
+    assign.span = span;
+    Ok(assign)
 }
 
 /// Parse a call statement: `alias.fn_name(args) ;`.
@@ -113,6 +117,7 @@ mod tests {
         match stmt {
             Statement::Assign(a) => {
                 assert_eq!(a.var_name, "result");
+                assert_eq!(a.span, 0..input.len(), "the whole statement, `;` included");
                 match a.rhs.kind {
                     ExprKind::Call(c) => {
                         assert_eq!(c.alias, "eth");

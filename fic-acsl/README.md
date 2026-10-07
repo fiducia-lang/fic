@@ -42,10 +42,24 @@ fic then passes `-load-module $FIC_ACSL_PLUGIN`.
   {"name": "tally", "params": ["r"],
    "behaviors": [
      {"name": "default!",
-      "requires": [{"text": "0 <= r < 5", "pred": PRED}],
+      "requires": [
+        {"text": "0 <= r < 5",
+         "pred": {"node": "Pand",
+                  "lhs": {"node": "Prel", "rel": "Rle", "lhs": {"node": "TConst", "const": {"kind": "Integer", "value": "0"}},
+                                                        "rhs": {"node": "TCast", "implicit": true, "term": {"node": "TLval", "host": {"kind": "TVar", "name": "r"}, "offset": false}}},
+                  "rhs": {"node": "Prel", "rel": "Rlt", "lhs": {"node": "TCast", "implicit": true, "term": {"node": "TLval", "host": {"kind": "TVar", "name": "r"}, "offset": false}},
+                                                        "rhs": {"node": "TConst", "const": {"kind": "Integer", "value": "5"}}}}}],
       "ensures":  [{"kind": "Normal", "text": "\\result == \\old(r) + 1", "pred": PRED}],
-      "assigns":  "any"}]}]}
+      "assigns":  []}]}]}
 ```
+
+`pred` is the typed tree, which is what fic reads. `text` is Frama-C's own
+pretty-print of that same tree, kept for the model's traceability comments;
+note that the printer re-chains a conjunction of comparisons, so the text
+says `0 <= r < 5` while the tree is the `Pand` of two `Prel`s. Frama-C has
+also expanded the macro (`N` → `5`), wrapped each C `int` in an implicit
+cast to a logic integer, and inserted `\old` where an `ensures` names a
+parameter.
 
 `assigns` is `"any"` when the clause is absent, else a list of
 `{"text", "term"}` (empty for `assigns \nothing;`). Only the user-written

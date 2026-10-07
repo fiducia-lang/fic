@@ -68,8 +68,16 @@ impl Project {
         })
     }
 
-    /// The UPPAAL model `fire build` writes and `fire verify` checks.
+    /// The UPPAAL model `fire build` writes and `fire verify` checks: the
+    /// textual form verifyta reads.
     pub fn model(&self) -> PathBuf {
+        self.build_dir
+            .join(format!("{}.xta", self.config.project.name))
+    }
+
+    /// The same model laid out as the XML the UPPAAL GUI opens
+    /// (`fire build --layout`).
+    pub fn laid_out_model(&self) -> PathBuf {
         self.build_dir
             .join(format!("{}.xml", self.config.project.name))
     }

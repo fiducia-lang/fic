@@ -55,8 +55,9 @@ enum Command {
     /// Build a Microkit image without running it, and the UPPAAL model.
     ///
     /// Reads `fire.toml` from `PROJECT_DIR` and compiles via `fic`
-    /// to `build/<name>.img` and `build/<name>.xml`, the model
-    /// `fire verify` then reuses. `--target` picks which.
+    /// to `build/<name>.img` and `build/<name>.xta`, the model
+    /// `fire verify` then reuses. `--target` picks which; `--layout` also
+    /// writes the model laid out as `build/<name>.xml`, for the UPPAAL GUI.
     Build {
         /// Directory containing `fire.toml` (defaults to current directory)
         project_dir: Option<PathBuf>,
@@ -69,6 +70,11 @@ enum Command {
         /// model), or both, comma-separated
         #[arg(long, value_enum, value_delimiter = ',', default_values_t = [Target::Img, Target::Xta])]
         target: Vec<Target>,
+
+        /// With the `xta` target: also write the model laid out as the XML
+        /// the UPPAAL GUI opens, `build/<name>.xml`
+        #[arg(long)]
+        layout: bool,
     },
 
     /// Build a Microkit image and launch it on QEMU or hardware.
@@ -87,7 +93,7 @@ enum Command {
     /// Emit a UPPAAL model via `fic --emit=xta` and run `verifyta` on it.
     ///
     /// Reads `fire.toml` from `PROJECT_DIR` to locate the source directory,
-    /// emits `build/<name>.xml` (skipped when already up to date, like
+    /// emits `build/<name>.xta` (skipped when already up to date, like
     /// `fire build`'s image), then runs verifyta on the user-authored query
     /// file and pretty-prints per-query PASS/FAIL results. When the project
     /// has any Pancake (`.pnk`) files, the project's combined Pancake
@@ -144,6 +150,25 @@ fn build_image(project: &Project, output: Option<PathBuf>) -> Result<PathBuf> {
     Ok(img)
 }
 
+/// The model `fire verify` reads and, with `layout`, the GUI's laid-out
+/// XML beside it; each skipped when newer than every source.
+fn build_models(project: &Project, layout: bool) -> Result<()> {
+    let model = project.model();
+    if verify::build_model(&project.sources, &model, false)? {
+        eprintln!("  \u{2713} model up to date: {}", model.display());
+    }
+    if layout {
+        let laid_out = project.laid_out_model();
+        if verify::build_model(&project.sources, &laid_out, true)? {
+            eprintln!(
+                "  \u{2713} laid-out model up to date: {}",
+                laid_out.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -152,19 +177,20 @@ fn main() -> Result<()> {
             project_dir,
             output,
             target,
+            layout,
         } => {
             if output.is_some() && !target.contains(&Target::Img) {
                 bail!("-o names the image, but --target does not include img");
+            }
+            if layout && !target.contains(&Target::Xta) {
+                bail!("--layout lays out the model, but --target does not include xta");
             }
             let project = Project::load(project_dir)?;
             if target.contains(&Target::Img) {
                 build_image(&project, output)?;
             }
             if target.contains(&Target::Xta) {
-                let model = project.model();
-                if verify::build_model(&project.sources, &model)? {
-                    eprintln!("  \u{2713} model up to date: {}", model.display());
-                }
+                build_models(&project, layout)?;
             }
         }
 
@@ -195,7 +221,7 @@ fn main() -> Result<()> {
             let project = Project::load(project_dir)?;
             let config = &project.config;
 
-            let xml_out = project.model();
+            let model = project.model();
 
             let query = if let Some(q) = query {
                 q
@@ -214,8 +240,8 @@ fn main() -> Result<()> {
             };
 
             eprintln!("fire: verifying {}", config.project.name);
-            if verify::build_model(&project.sources, &xml_out)? {
-                eprintln!("  \u{2713} model up to date: {}", xml_out.display());
+            if verify::build_model(&project.sources, &model, false)? {
+                eprintln!("  \u{2713} model up to date: {}", model.display());
             }
             let (model_checker_path, model_checker_args, code_verifiers) =
                 match config.verify.as_ref() {
@@ -235,7 +261,7 @@ fn main() -> Result<()> {
             verify::run_verify(
                 &config.project.name,
                 &project.sources,
-                &xml_out,
+                &model,
                 verify::ModelChecker {
                     path: model_checker_path,
                     args: model_checker_args,

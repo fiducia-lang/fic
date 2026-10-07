@@ -58,14 +58,18 @@ pub fn invoke_fic(fic: &Path, src: &Path, out_img: &Path, target: &TargetSection
     Ok(())
 }
 
-pub fn invoke_fic_xta(fic: &Path, src: &Path, out_xml: &Path) -> Result<()> {
-    let status = Command::new(fic)
-        .args([
-            src.to_str().context("src path is not valid UTF-8")?,
-            "--emit=xta",
-            "--output",
-            out_xml.to_str().context("output path is not valid UTF-8")?,
-        ])
+/// `fic <src> --emit=xta [--layout] -o <out>`: the model as text, or laid
+/// out as the GUI's XML.
+pub fn invoke_fic_xta(fic: &Path, src: &Path, out: &Path, layout: bool) -> Result<()> {
+    let mut cmd = Command::new(fic);
+    cmd.arg(src.to_str().context("src path is not valid UTF-8")?)
+        .arg("--emit=xta");
+    if layout {
+        cmd.arg("--layout");
+    }
+    let status = cmd
+        .arg("--output")
+        .arg(out.to_str().context("output path is not valid UTF-8")?)
         .status()
         .with_context(|| {
             format!(

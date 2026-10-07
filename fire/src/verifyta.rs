@@ -36,7 +36,7 @@ impl Verifier for ModelChecker<'_> {
 }
 
 impl ModelChecker<'_> {
-    pub(crate) fn check(&self, xml_out: &Path, report: &mut Report) -> Result<()> {
+    pub(crate) fn check(&self, model: &Path, report: &mut Report) -> Result<()> {
         let q_content = std::fs::read_to_string(self.query)
             .with_context(|| format!("failed to read {}", self.query.display()))?;
         let query_texts = extract_query_texts(&q_content);
@@ -55,7 +55,7 @@ impl ModelChecker<'_> {
             .arg("-u")
             .arg("-t")
             .arg("0")
-            .arg(xml_out)
+            .arg(model)
             .arg(self.query)
             .args(self.args)
             .output()

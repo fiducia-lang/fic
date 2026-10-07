@@ -214,12 +214,13 @@ pub(crate) fn print_row(r: &impl CheckResult, report: &mut Report) {
 }
 
 /// Writes the model unless it is newer than every source; true if it was.
-pub fn build_model(sources: &Sources, xml_out: &Path) -> Result<bool> {
-    let up_to_date = std::fs::metadata(xml_out)
+/// `layout` asks for the GUI's laid-out XML instead of the text.
+pub fn build_model(sources: &Sources, model: &Path, layout: bool) -> Result<bool> {
+    let up_to_date = std::fs::metadata(model)
         .and_then(|m| m.modified())
-        .is_ok_and(|xml_mtime| xml_mtime >= sources.latest_mtime());
+        .is_ok_and(|model_mtime| model_mtime >= sources.latest_mtime());
     if !up_to_date {
-        invoke_fic_xta(&find_fic(), &sources.src, xml_out)?;
+        invoke_fic_xta(&find_fic(), &sources.src, model, layout)?;
     }
     Ok(up_to_date)
 }
@@ -228,7 +229,7 @@ pub fn build_model(sources: &Sources, xml_out: &Path) -> Result<bool> {
 pub fn run_verify(
     demo: &str,
     sources: &Sources,
-    xml_out: &Path,
+    model: &Path,
     model_checker: ModelChecker<'_>,
     code_verifiers: &CodeVerifiers<'_>,
     report_out: Option<&Path>,
@@ -237,7 +238,7 @@ pub fn run_verify(
         demo: demo.to_string(),
         ..Report::default()
     };
-    let result = run_checks(sources, xml_out, model_checker, code_verifiers, &mut report);
+    let result = run_checks(sources, model, model_checker, code_verifiers, &mut report);
 
     if let Some(path) = report_out {
         report.write_to(path)?;
@@ -247,7 +248,7 @@ pub fn run_verify(
 
 fn run_checks(
     sources: &Sources,
-    xml_out: &Path,
+    model: &Path,
     model_checker: ModelChecker<'_>,
     code_verifiers: &CodeVerifiers<'_>,
     report: &mut Report,
@@ -291,7 +292,7 @@ fn run_checks(
         }
     }
 
-    model_checker.check(xml_out, report)
+    model_checker.check(model, report)
 }
 
 #[cfg(test)]

@@ -60,13 +60,16 @@ header to be analysable on its own.
 
 | ACSL | Declared function | Fiducia use site | Call becomes |
 |---|---|---|---|
-| `ensures \result == r + 1` | `int io_tally(int r) { return (r) + (1); }` | `evt tally: rounds = io.tally(rounds);` | `rounds = io_tally(rounds);` |
+| `requires r < 2147483647;` `ensures \result == r + 1` | `int io_tally(int r) { assert((r) < (2147483647)); return (r) + (1); }` | `evt tally: rounds = io.tally(rounds);` | `rounds = io_tally(rounds);` |
 | `ensures \result == (r < limit ? 1 : 0)` | `int io_keep_playing(int r, int limit)` | `[io.keep_playing(rounds, ROUNDS)]` | `(io_keep_playing(rounds, ROUNDS)) != 0` |
 | *(none)* | — | `evt say_ping: log.say_ping();` | `// log.say_ping();` |
 
-A `requires` clause would become an `assert` inside the declared function,
+A `requires` clause becomes an `assert` inside the declared function,
 never a guard: turning a precondition into a guard would change which edges
-are enabled and desynchronise the model from the `Ccfg` it mirrors.
+are enabled and desynchronise the model from the `Ccfg` it mirrors. So
+`tally`'s precondition is checked from both sides: Frama-C proves the body
+free of overflow under it, and `verifyta` aborts if any reachable call in
+the model ever violates it.
 
 `assigns \nothing;` is what makes `keep_playing` usable in a guard. A
 function with no `assigns` clause is treated as impure, because ACSL's own
@@ -107,9 +110,11 @@ Frama-C (`opam install frama-c`), then the plugin
 [`fic-acsl/`](../../fic-acsl/)); `fire` finds `frama-c` through
 `[[verify.code_verifier]] path`, `$FRAMAC`, or `PATH`.
 
-The demo's `[[verify.code_verifier]]` entry passes `-wp-prover qed`: these
-goals are discharged by WP's built-in simplifier, so no external prover
-(Alt-Ergo) has to be installed.
+The demo's `[[verify.code_verifier]]` entry passes `-wp-rte -wp-prover qed`.
+`-wp-rte` adds the runtime-error goals, so the proof covers the body — `r + 1`
+cannot overflow under `tally`'s `requires` — and not only the contract.
+These goals are discharged by WP's built-in simplifier, so no external
+prover (Alt-Ergo) has to be installed.
 
 `ping <-> pong` is a 2-cycle in the channel graph, which WF2 rejects; the
 bounce is bounded by `ROUNDS`, so `fire.toml` sets `allow_wf2_cycles = true`

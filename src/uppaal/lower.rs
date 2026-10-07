@@ -10,6 +10,12 @@
 //!    `notified`, its exit wired back to its head (MK-Restart). Interleaving
 //!    between PDs is UPPAAL's parallel composition, as it is the glts's.
 //!
+//! The model is a slight over-approximation of the application, not a
+//! bisimulation of it: constructors run in any order rather than by
+//! priority, and PDs interleave freely, without the scheduler's priorities
+//! or run to completion (#217). An invariant verified on it holds of the
+//! application; a counterexample may be one the platform cannot produce.
+//!
 //! Translation scheme summary:
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`
 //! - Computation events → template-local functions; an edge firing the

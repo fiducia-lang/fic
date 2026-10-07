@@ -26,6 +26,32 @@ pub struct Nta {
     pub system_processes: Vec<String>,
 }
 
+impl fmt::Display for Nta {
+    /// The model in UPPAAL's textual form (`.xta`, UTAP's `XTA` start
+    /// symbol): the global declarations, each template as a process
+    /// declaration, the instantiations, then the `system` line.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for decl in &self.global_declarations {
+            writeln!(f, "{decl}")?;
+        }
+        for template in &self.templates {
+            write!(f, "\n{template}")?;
+        }
+        if !self.instances.is_empty() || !self.system_processes.is_empty() {
+            writeln!(f)?;
+        }
+        for instance in &self.instances {
+            writeln!(f, "{instance}")?;
+        }
+        if !self.system_processes.is_empty() {
+            f.write_str("system ")?;
+            joined(f, &self.system_processes, ", ")?;
+            writeln!(f, ";")?;
+        }
+        Ok(())
+    }
+}
+
 /// A UPPAAL template — the per-PD timed automaton.
 #[derive(Debug)]
 pub struct Template {
@@ -46,6 +72,91 @@ pub struct Template {
     pub init: String,
     /// Edges between locations.
     pub transitions: Vec<Transition>,
+}
+
+impl Template {
+    /// The name of the location `id` refers to: the identifier the textual
+    /// form uses, and what a query names.
+    fn location_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.locations
+            .iter()
+            .find(|l| l.id == id)
+            .map_or(id, |l| l.name.as_str())
+    }
+
+    fn write_kind(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        keyword: &str,
+        kind: LocationKind,
+    ) -> fmt::Result {
+        let names: Vec<&str> = self
+            .locations
+            .iter()
+            .filter(|l| l.kind == kind)
+            .map(|l| l.name.as_str())
+            .collect();
+        if names.is_empty() {
+            return Ok(());
+        }
+        write!(f, "{keyword} ")?;
+        joined(f, &names, ", ")?;
+        writeln!(f, ";")
+    }
+}
+
+impl fmt::Display for Template {
+    /// A process declaration (`ProcDecl`, parser.y): the declarations, the
+    /// locations as `state` with their invariants, the committed and urgent
+    /// ones, `init`, and the transitions with their labels.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "process {}(", self.name)?;
+        joined(f, &self.params, ", ")?;
+        writeln!(f, ") {{")?;
+        for decl in &self.declarations {
+            writeln!(f, "{decl}")?;
+        }
+        f.write_str("state ")?;
+        for (i, loc) in self.locations.iter().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            f.write_str(&loc.name)?;
+            if let Some(inv) = &loc.invariant {
+                write!(f, " {{ {inv} }}")?;
+            }
+        }
+        writeln!(f, ";")?;
+        self.write_kind(f, "commit", LocationKind::Committed)?;
+        self.write_kind(f, "urgent", LocationKind::Urgent)?;
+        writeln!(f, "init {};", self.location_name(&self.init))?;
+        if !self.transitions.is_empty() {
+            writeln!(f, "trans")?;
+            for (i, t) in self.transitions.iter().enumerate() {
+                if i > 0 {
+                    writeln!(f, ",")?;
+                }
+                write!(
+                    f,
+                    "    {} -> {} {{",
+                    self.location_name(&t.source),
+                    self.location_name(&t.target)
+                )?;
+                for (keyword, label) in [
+                    ("guard", &t.guard),
+                    ("sync", &t.sync),
+                    ("assign", &t.update),
+                ] {
+                    if let Some(label) = label {
+                        write!(f, " {keyword} {label};")?;
+                    }
+                }
+                f.write_str(" }")?;
+            }
+            writeln!(f, ";")?;
+        }
+        writeln!(f, "}}")
+    }
 }
 
 /// A UPPAAL location (state).
@@ -379,6 +490,117 @@ mod tests {
             decls: vec![worker("w0", 0), worker("w1", 1)],
             processes: vec![vec!["w0".to_string()], vec!["w1".to_string()]],
         }
+    }
+
+    /// A network with every element the textual form prints.
+    fn worker_nta() -> Nta {
+        let x = Expr::ident;
+        let template = Template {
+            name: "Worker".to_string(),
+            params: vec![
+                Param {
+                    ty: TypeExpr::plain(Type::Int),
+                    by_ref: true,
+                    decl: Declarator::scalar("count"),
+                },
+                Param::value(TypeExpr::constant(Type::Int), "id"),
+            ],
+            declarations: vec![ProcLocalDecl::Var(VarDecl::single(
+                TypeExpr::plain(Type::Int),
+                "n",
+                Some(Expr::Int(0)),
+            ))],
+            locations: vec![
+                Location {
+                    id: "l0".to_string(),
+                    name: "Idle".to_string(),
+                    invariant: None,
+                    kind: LocationKind::Committed,
+                },
+                Location {
+                    id: "l1".to_string(),
+                    name: "Busy".to_string(),
+                    invariant: Some(Expr::binary(BinOp::Le, x("count"), Expr::Int(100))),
+                    kind: LocationKind::Urgent,
+                },
+            ],
+            init: "l0".to_string(),
+            transitions: vec![
+                Transition {
+                    source: "l0".to_string(),
+                    target: "l1".to_string(),
+                    guard: Some("(count) < (3)".to_string()),
+                    sync: Some("go!".to_string()),
+                    update: Some("count = (count) + (1), n++".to_string()),
+                },
+                Transition {
+                    source: "l1".to_string(),
+                    target: "l0".to_string(),
+                    guard: None,
+                    sync: Some("go?".to_string()),
+                    update: None,
+                },
+            ],
+        };
+        Nta {
+            global_declarations: vec![
+                GlobalDecl::Var(VarDecl::single(
+                    TypeExpr::plain(Type::Int),
+                    "y",
+                    Some(Expr::Int(0)),
+                )),
+                GlobalDecl::Var(VarDecl::single(TypeExpr::plain(Type::Chan), "go", None)),
+            ],
+            templates: vec![template],
+            instances: vec![Instantiation {
+                name: "w".to_string(),
+                params: Vec::new(),
+                template: "Worker".to_string(),
+                args: vec![x("y"), Expr::Int(1)],
+            }],
+            system_processes: vec!["w".to_string()],
+        }
+    }
+
+    #[test]
+    fn textual_form_is_a_process_declaration() {
+        let text = worker_nta().to_string();
+        let expected = "\
+int y = 0;
+chan go;
+
+process Worker(int &count, const int id) {
+int n = 0;
+state Idle, Busy { (count) <= (100) };
+commit Idle;
+urgent Busy;
+init Idle;
+trans
+    Idle -> Busy { guard (count) < (3); sync go!; assign count = (count) + (1), n++; },
+    Busy -> Idle { sync go?; };
+}
+
+w = Worker(y, 1);
+system w;
+";
+        assert_eq!(text, expected);
+    }
+
+    /// The textual form loads in verifyta, which parses it with the same
+    /// grammar through its `XTA` start symbol. Skipped when verifyta is not
+    /// installed.
+    #[test]
+    fn verifyta_loads_the_textual_form() {
+        let Some(verifyta) = verifyta() else {
+            eprintln!("skipping: verifyta not found ($VERIFYTA or PATH)");
+            return;
+        };
+        let model = worker_nta().to_string();
+        let text = load_in_verifyta(&verifyta, &model);
+        assert!(
+            accepted(&text),
+            "verifyta rejected the model:\n{text}\n--- model ---\n{model}"
+        );
     }
 
     /// Every form this module prints, in one model `verifyta` must load:

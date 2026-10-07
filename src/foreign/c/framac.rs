@@ -59,10 +59,20 @@ struct Dump {
 /// Frama-C's own, trimmed, with the plugin's README named where that is the
 /// cause.
 pub fn contracts(file: &Path) -> Result<HashMap<String, FnSpec>, String> {
+    match run(file, std::env::var("FIC_ACSL_PLUGIN").ok().as_deref()) {
+        // `$FIC_ACSL_PLUGIN` left set after `dune install`: the installed
+        // copy was auto-loaded first, and Frama-C refuses a second load. The
+        // installed one serves.
+        Err(e) if e.contains("already loaded") => run(file, None),
+        other => other,
+    }
+}
+
+fn run(file: &Path, plugin: Option<&str>) -> Result<HashMap<String, FnSpec>, String> {
     let binary = std::env::var("FRAMAC").unwrap_or_else(|_| "frama-c".to_string());
     let mut cmd = Command::new(&binary);
     cmd.arg("-quiet").arg("-no-unicode");
-    if let Ok(plugin) = std::env::var("FIC_ACSL_PLUGIN") {
+    if let Some(plugin) = plugin {
         cmd.arg("-load-module").arg(plugin);
     }
     cmd.arg("-fic-acsl-json");

@@ -104,17 +104,17 @@ pub fn build<'s>(
             let Some(foreign) = scope.foreign_scope(alias) else {
                 continue; // file not read — main::parse reported that
             };
-            let fns = if foreign.complete() {
+            let ffi = if foreign.complete() {
                 let lower = lowering(foreign.module().lang);
                 foreign
-                    .fns
+                    .ffi
                     .iter()
                     .filter_map(|f| lower.fn_ty(f).map(|ty| (f.name.as_str(), ty)))
                     .collect()
             } else {
                 HashMap::default()
             };
-            types.phi.insert(alias, fns);
+            types.phi.insert(alias, ffi);
         }
     }
 

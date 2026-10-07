@@ -153,14 +153,16 @@ pub struct ForeignModule {
     /// Source language, from the extension.
     pub lang: ForeignLang,
     /// Exported functions, in source order; first declaration of a name wins.
-    pub fns: Vec<ForeignFn>,
+    /// The FFI surface, in source order: the exported functions `symtab`
+    /// resolves `alias.f` against and the backends call.
+    pub ffi: Vec<ForeignFn>,
     /// What the file says about its functions, by name: Pancake records
     /// every export (its purity analysis is a finding too); C only the
     /// annotated ones.
     pub contracts: BTreeMap<String, ForeignContract>,
     /// `false` while fic has no reader for this language: the alias is still
     /// a declaration, but nothing can be said about the functions behind it,
-    /// so call sites are not checked against `fns`.
+    /// so call sites are not checked against `ffi`.
     pub complete: bool,
 }
 
@@ -349,7 +351,7 @@ mod tests {
         )
         .unwrap();
         assert!(!m.complete);
-        assert!(m.fns.is_empty());
+        assert!(m.ffi.is_empty());
         assert_eq!(m.lang, ForeignLang::Rust);
     }
 
@@ -363,7 +365,7 @@ mod tests {
         )
         .unwrap();
         assert!(m.complete);
-        assert_eq!(m.fns.len(), 1);
+        assert_eq!(m.ffi.len(), 1);
         assert_eq!(m.lang, ForeignLang::Pancake);
     }
 }

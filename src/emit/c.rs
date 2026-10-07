@@ -844,7 +844,7 @@ fn pancake_section(
         let Some(module) = scope.foreign_scope(alias) else {
             continue;
         };
-        for f in module.fns.iter() {
+        for f in module.ffi.iter() {
             if f.params.len() > PANCAKE_MAX_EXPORT_ARGS {
                 bail!(
                     "{pd}: Pancake export `{}` (imported as `{alias}`) takes {} arguments; \

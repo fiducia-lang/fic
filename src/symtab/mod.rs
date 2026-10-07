@@ -311,7 +311,7 @@ declare_all_namespaces!(ProgramScope {
 pub struct ForeignScope<'s> {
     module: &'s ForeignModule,
     /// Exported functions.
-    pub fns: Namespace<'s, ForeignFn>,
+    pub ffi: Namespace<'s, ForeignFn>,
 }
 
 impl<'s> ForeignScope<'s> {
@@ -322,7 +322,7 @@ impl<'s> ForeignScope<'s> {
 
     /// Whether fic has read this file's declarations. `false` for languages
     /// without a reader yet: the alias resolves, the functions are unknown,
-    /// so call sites must not be checked against `fns`.
+    /// so call sites must not be checked against `ffi`.
     pub fn complete(&self) -> bool {
         self.module.complete
     }
@@ -352,7 +352,7 @@ impl<'a, 's> Scope<'a, 's> {
     /// The foreign function `alias.name` denotes — alias → imported file →
     /// exported function.
     pub fn foreign(&self, alias: &str, name: &str) -> Option<&'s ForeignFn> {
-        self.foreign_scope(alias)?.fns.get(name)
+        self.foreign_scope(alias)?.ffi.get(name)
     }
 
     /// The enclosing system scope.
@@ -403,11 +403,11 @@ impl<'s> SymbolTable<'s> {
     /// so this is normally empty). A second module for the same path is
     /// ignored — `main::parse` reads each path once.
     pub(crate) fn declare_foreign(&mut self, module: &'s ForeignModule) -> Vec<Clash<'s>> {
-        let mut fns = Namespace::new(&module.fns);
-        let clashes = fns.declare_all();
+        let mut ffi = Namespace::new(&module.ffi);
+        let clashes = ffi.declare_all();
         self.foreign
             .entry(module.path.as_path())
-            .or_insert(ForeignScope { module, fns });
+            .or_insert(ForeignScope { module, ffi });
         clashes
     }
 

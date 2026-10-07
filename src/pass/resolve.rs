@@ -211,7 +211,7 @@ fn resolve_call_refs(table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>) {
             let Some(foreign) = scope.foreign_scope(&call.alias) else {
                 return; // file not read — main::parse reports that
             };
-            if foreign.complete() && !foreign.fns.contains(&call.fn_name) {
+            if foreign.complete() && !foreign.ffi.contains(&call.fn_name) {
                 errors.push(Diagnostic::at(
                     format!(
                         "{context}: foreign function '{}' is not declared in \"{}\"",

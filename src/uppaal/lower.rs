@@ -623,7 +623,6 @@ mod tests {
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;
     use crate::uppaal::testing::{accepted, decl_text, load_in_verifyta, project, verifyta};
-    use crate::uppaal::xml::serialize;
     use crate::uppaal::xta::{LocationKind, Transition};
 
     const FIS: &str = "
@@ -869,7 +868,7 @@ mod tests {
             eprintln!("skipping: verifyta not found ($VERIFYTA or PATH)");
             return;
         };
-        let model = serialize(&nta);
+        let model = nta.to_string();
         let text = load_in_verifyta(&verifyta, &model);
         assert!(accepted(&text), "verifyta rejected the model:\n{text}");
     }

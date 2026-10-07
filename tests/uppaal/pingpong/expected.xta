@@ -1,0 +1,60 @@
+const int ROUNDS = 5;
+chan ball_c;
+chan c_ball;
+
+process Ping() {
+int rounds = 0;
+int io_keep_playing(int r, int limit) {
+    return ((r) < (limit)) ? (1) : (0);
+}
+int io_tally(int r) {
+    return (r) + (1);
+}
+void say_ping() {
+    // log.say_ping();
+}
+void tally() {
+    rounds = io_tally(rounds);
+}
+state Init, init_exit, Notified, Exit, L2, L3, L4;
+commit Init, init_exit;
+init Init;
+trans
+    Init -> init_exit { sync ball_c!; },
+    init_exit -> Notified { },
+    Notified -> L3 { sync c_ball?; },
+    L3 -> L4 { assign say_ping(); },
+    L4 -> L2 { assign tally(); },
+    L2 -> Exit { guard (io_keep_playing(rounds, ROUNDS)) != (0); sync ball_c!; },
+    L2 -> Exit { guard !((((io_keep_playing(rounds, ROUNDS)) != (0)) && (true)) || (false)); },
+    Exit -> Notified { };
+}
+
+process Pong() {
+void say_pong() {
+    // io.say_pong();
+}
+state Init, init_exit, Notified, Exit, L2, L3;
+commit Init, init_exit;
+init Init;
+trans
+    Init -> init_exit { },
+    init_exit -> Notified { },
+    Notified -> L2 { sync c_ball?; },
+    L2 -> L3 { assign say_pong(); },
+    L3 -> Exit { sync ball_c!; },
+    Exit -> Notified { };
+}
+
+process ChannelAutogen() {
+bool ball_c_rx;
+state Init;
+init Init;
+trans
+    Init -> Init { sync ball_c?; assign ball_c_rx := 1; },
+    Init -> Init { guard ball_c_rx; sync c_ball!; assign ball_c_rx := 0; };
+}
+
+ping = Ping();
+pong = Pong();
+system ping, pong, ChannelAutogen;

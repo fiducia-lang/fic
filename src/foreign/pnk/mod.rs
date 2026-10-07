@@ -39,6 +39,7 @@ use anyhow::{anyhow, bail, Result};
 use crate::ast::{Fiducia, Import, Program, System};
 use crate::eval::fold::ConstValue;
 use crate::foreign::contract::{ContractTable, FnContract, PdContracts};
+use crate::foreign::ForeignModule;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
 use calls::{collect_calls, Usage};
@@ -71,33 +72,39 @@ pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
         if imports.is_empty() {
             continue;
         }
-        let mut aliases: HashMap<String, HashMap<String, FnContract>> = HashMap::new();
-        for (alias, _) in imports {
-            let functions = aliases.entry(alias.to_owned()).or_default();
-            // A file that could not be read was reported by the driver.
-            let Some(foreign) = scope.foreign_scope(alias) else {
-                continue;
-            };
-            let module = foreign.module();
-            for f in &module.fns {
-                let contract = from_foreign(f, &consts).map_err(|e| {
-                    anyhow!(
-                        "{}: Pancake contract error in \"{}\": {e}",
-                        program.filename,
-                        module.path.display()
-                    )
-                })?;
-                functions.entry(f.name.clone()).or_insert(contract);
-            }
-        }
-        check_calls(program, &aliases)?;
         let mut pd_contracts = PdContracts::default();
-        for (alias, functions) in aliases {
-            pd_contracts.insert_alias(alias, functions);
+        for (alias, _) in imports {
+            // A file that could not be read was reported by the driver.
+            let functions = match scope.foreign_scope(alias) {
+                Some(foreign) => module_contracts(program, foreign.module(), &consts)?,
+                None => HashMap::new(),
+            };
+            pd_contracts.insert_alias(alias.to_owned(), functions);
         }
+        check_calls(program, &pd_contracts)?;
         out.insert_pd(pd.to_owned(), pd_contracts);
     }
     Ok(out)
+}
+
+/// The contract of every function `module` exports, by name.
+fn module_contracts(
+    program: &Program,
+    module: &ForeignModule,
+    consts: &[&str],
+) -> Result<HashMap<String, FnContract>> {
+    let mut functions = HashMap::new();
+    for f in &module.fns {
+        let contract = from_foreign(f, consts).map_err(|e| {
+            anyhow!(
+                "{}: Pancake contract error in \"{}\": {e}",
+                program.filename,
+                module.path.display()
+            )
+        })?;
+        functions.entry(f.name.clone()).or_insert(contract);
+    }
+    Ok(functions)
 }
 
 /// The `.pnk` imports of a program, in import order: `(alias, path)`.
@@ -169,19 +176,13 @@ pub fn types_pnk(system: &System, env: &ConstEnv, stem: &str) -> String {
 
 /// The call-site checks a contract needs: a deterministic retval where the
 /// value is used, purity where the call guards.
-fn check_calls(
-    program: &Program,
-    aliases: &HashMap<String, HashMap<String, FnContract>>,
-) -> Result<()> {
+fn check_calls(program: &Program, contracts: &PdContracts) -> Result<()> {
     let file = &program.filename;
     for site in collect_calls(program) {
         let alias = &site.call.alias;
         let name = &site.call.fn_name;
-        let Some(functions) = aliases.get(alias) else {
-            continue;
-        };
-        // An unknown export is `resolve`'s diagnostic.
-        let Some(contract) = functions.get(name) else {
+        // Not a Pancake alias, or an unknown export (`resolve`'s diagnostic).
+        let Some(contract) = contracts.contract(alias, name) else {
             continue;
         };
         match site.usage {

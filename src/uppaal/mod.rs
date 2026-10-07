@@ -12,8 +12,9 @@
 //!
 //! Within the module: `lower` builds the `xta` model (the network, and its
 //! declarations and labels in XTA, the language UPPAAL reads) from each PD's
-//! Ccfg, `contract` renders the PD's code and the contracts it calls into,
-//! and `xml` prints it.
+//! Ccfg, and `contract` renders the PD's code and the contracts it calls
+//! into. The model prints itself as text; `emit::xta` writes it, or lays it
+//! out as the GUI's XML.
 //!
 //! Pipeline placement (parallel to `dot` / `xml` / `img`, bypassing
 //! `sdf.rs` since UPPAAL is a verification artefact):
@@ -25,7 +26,7 @@
 //!
 //! See issue #102 for the full translation scheme.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use crate::foreign::contract::ContractTable;
 use crate::pass::const_eval::ConstEnv;
@@ -35,33 +36,16 @@ mod contract;
 mod lower;
 #[cfg(test)]
 mod testing;
-mod xml;
-mod xta;
+pub mod xta;
 
-/// Emit a UPPAAL model (`<output>.xml`) for the given Fiducia project,
-/// declaring one function per `contracts` entry for calls into Pancake
-/// imports to use (see `crate::foreign::pnk`); an empty table leaves every
-/// foreign call opaque.
-pub fn emit(
-    table: &SymbolTable<'_>,
-    env: &ConstEnv,
-    contracts: &ContractTable,
-    xml_path: &str,
-) -> Result<()> {
-    let xml_string = render(table, env, contracts)?;
-    std::fs::write(xml_path, xml_string)
-        .with_context(|| format!("Failed to write UPPAAL XML to {xml_path}"))
-}
+pub use xta::Nta;
 
-/// Render the UPPAAL model as flat-system-1.5 XML.
+/// The UPPAAL model of a Fiducia project, declaring one function per
+/// `contracts` entry for calls into Pancake imports to use (see
+/// `crate::foreign::pnk`); an empty table leaves every foreign call opaque.
+/// `emit::xta` prints it.
 ///
-/// Pure: no I/O. `emit` is this plus one `fs::write`; the benchmark times
-/// this function so file-system noise stays out of its samples (#358).
-pub fn render(
-    table: &SymbolTable<'_>,
-    env: &ConstEnv,
-    contracts: &ContractTable,
-) -> Result<String> {
-    let nta = lower::lower(table, env, contracts)?;
-    Ok(xml::serialize(&nta))
+/// Pure: no I/O, so the benchmark can time it without file-system noise.
+pub fn model(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable) -> Result<Nta> {
+    lower::lower(table, env, contracts)
 }

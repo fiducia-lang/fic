@@ -19,6 +19,7 @@ use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
+use fic::emit::xta as emit_xta;
 use fic::foreign::contract::{build as build_contracts, ContractTable};
 use fic::foreign::pnk::{has_pancake_imports, types_pnk, types_pnk_name};
 use fic::foreign::ForeignModules;
@@ -33,7 +34,7 @@ use fic::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tai
 use fic::platform::require_supported;
 use fic::symtab::SymbolTable;
 use fic::ty::context::TypingContext;
-use fic::uppaal::emit as emit_uppaal;
+use fic::uppaal::model as uppaal_model;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -62,12 +63,18 @@ struct Cli {
                     (default: <project>.system)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
                     render with: dot -Tpng <project>.dot -o <project>.png\n  \
-            xta     UPPAAL XTA model           (default: <project>.xml;\n            \
-                    write your own .q query file against the emitted automata)\n\n\
+            xta     UPPAAL model, textual     (default: <project>.xta;\n            \
+                    write your own .q query file against the emitted automata;\n            \
+                    --layout lays it out as the GUI's XML, <project>.xml)\n\n\
             Without --emit, fic compiles to a Microkit bootable image\n\
             (default: <project>.img; requires --board and --build-profile)."
     )]
     emit: Option<String>,
+
+    /// With --emit=xta: lay the model out and write it as the XML the UPPAAL
+    /// GUI opens, instead of the textual form verifyta reads
+    #[arg(long, requires = "emit")]
+    layout: bool,
 
     /// Run the front-end only (parse, resolve, layout, typecheck, WF2)
     /// without producing any artifact
@@ -428,6 +435,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    if cli.layout && cli.emit.as_deref() != Some("xta") {
+        bail!("--layout applies to --emit=xta only");
+    }
+
     match cli.emit.as_deref() {
         Some("rawast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
@@ -477,13 +488,10 @@ fn main() -> Result<()> {
             if has_pancake_imports(&fiducia) {
                 write_pancake_types_header(input, &fiducia, &front.consts)?;
             }
-            let out = output_path(input, "xml", cli.output.as_ref());
-            emit_uppaal(
-                &front.table,
-                &front.consts,
-                &front.contracts,
-                out.to_str().context("invalid output path")?,
-            )?;
+            let nta = uppaal_model(&front.table, &front.consts, &front.contracts)?;
+            let ext = if cli.layout { "xml" } else { "xta" };
+            let out = output_path(input, ext, cli.output.as_ref());
+            emit_xta::write(&nta, &out, cli.layout)?;
             eprintln!("  \u{2713} UPPAAL model written to {}", out.display());
         }
         // Default: compile to a Microkit bootable image.

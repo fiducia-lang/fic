@@ -18,18 +18,16 @@ use std::ops::Range;
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 use winnow::error::{ContextError, ParseError};
 
-/// How serious a diagnostic is: an error fails the check, a warning is
-/// printed and the check goes on.
+/// Whether a diagnostic fails its pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
-    /// The program is rejected.
+    /// Fails the pass.
     Error,
-    /// The program is accepted; the user is told.
+    /// Printed; the pass goes on.
     Warning,
 }
 
 impl Severity {
-    /// The rendered prefix, `error` or `warning`.
     fn label(self) -> &'static str {
         match self {
             Severity::Error => "error",
@@ -37,7 +35,6 @@ impl Severity {
         }
     }
 
-    /// The `annotate-snippets` level this severity renders at.
     fn level(self) -> Level<'static> {
         match self {
             Severity::Error => Level::ERROR,
@@ -49,8 +46,7 @@ impl Severity {
 /// A compiler diagnostic with source context for rich rendering.
 ///
 /// Displays as a rustc-style diagnostic with the span highlighted in the
-/// original source text. An error unless built with
-/// [`warn_at`](Self::warn_at).
+/// original source text.
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
     severity: Severity,
@@ -86,8 +82,7 @@ impl Diagnostic {
         }
     }
 
-    /// Create a warning without source text, the counterpart of
-    /// [`at`](Self::at).
+    /// Create a warning without source text.
     pub fn warn_at(message: String, span: Range<usize>, filename: String) -> Self {
         Self {
             severity: Severity::Warning,
@@ -109,7 +104,7 @@ impl Diagnostic {
         }
     }
 
-    /// Whether this is an error or a warning.
+    /// Error or warning.
     pub fn severity(&self) -> Severity {
         self.severity
     }
@@ -211,9 +206,7 @@ impl Diagnostics {
     ///
     /// Every pass follows the same shape — collect diagnostics into a
     /// `Vec` as it walks the AST, then decide `Ok`/`Err` at the end — so
-    /// this replaces that boilerplate at each call site. A pass that also
-    /// warns drains its warnings with [`warnings`](Self::warnings) first:
-    /// everything still in `errors` fails the pass.
+    /// this replaces that boilerplate at each call site.
     pub fn finish<T>(errors: Vec<Diagnostic>, value: T) -> Result<T, Self> {
         if errors.is_empty() {
             Ok(value)
@@ -224,9 +217,8 @@ impl Diagnostics {
         }
     }
 
-    /// Take the warnings out of a pass's accumulated diagnostics, in
-    /// order and with sources resolved, leaving the errors behind for
-    /// [`finish`](Self::finish). The caller prints the result.
+    /// Take the warnings out of `diagnostics`, leaving the errors for
+    /// [`finish`](Self::finish).
     pub fn warnings(diagnostics: &mut Vec<Diagnostic>) -> Self {
         let (warnings, errors) = diagnostics
             .drain(..)
@@ -275,7 +267,6 @@ mod tests {
         assert_eq!(error.severity(), Severity::Error);
         assert_eq!(error.to_string(), "error: x shadows y\n --> p.fi");
 
-        // With source text the snippet renderer carries the level.
         let rendered = Diagnostic::new("odd".to_owned(), 0..1, "x: int;".to_owned());
         assert!(rendered.to_string().contains("error"));
         let rendered = Diagnostic {
@@ -301,7 +292,6 @@ mod tests {
         assert_eq!(texts(&found), ["e1", "e2"]);
         assert!(Diagnostics::finish(found, ()).is_err());
 
-        // Nothing but warnings: the pass succeeds.
         let mut only = vec![Diagnostic::warn_at("w".to_owned(), 0..1, "p.fi".to_owned())];
         let warnings = Diagnostics::warnings(&mut only);
         assert_eq!(warnings.0.len(), 1);

@@ -39,12 +39,9 @@ serde_json = "1.0"
 num-bigint = "0.5.1"
 annotate-snippets = "0.12"
 microkit-tool = { git = "https://github.com/sfulham/microkit-dev"}
-# The Pancake annotation parser and IR (foreign/pnk/contract.rs): the same
-# code the `pancake2viper` verifier runs, so fic's reading of a `/@ … @/`
-# contract cannot drift from the prover's. Yan's fork is au-ts PR #2, the
-# `viper` cargo feature; with it off the crate is the front end alone, no
-# JVM. Repoint to au-ts and the same revision as nix/pancake2viper.nix when
-# that PR merges.
+# The Pancake annotation parser (foreign/pnk/contract.rs), the revision
+# nix/pancake2viper.nix builds the verifier from. The fork carries the
+# `viper` feature gate (au-ts/pancake-transpiler#2); off, no JVM.
 pancake2viper = { git = "https://github.com/yanliu18/pancake-transpiler", rev = "ba15d4b14b7ff4fa3c665a35e53e845887beb40f", default-features = false }
 which = "8.0.2"
 # The C foreign-source reader (foreign/c.rs). `runtime`: libclang is loaded

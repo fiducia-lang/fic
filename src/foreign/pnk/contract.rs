@@ -1,24 +1,17 @@
 //! Pancake contracts: pancake2viper's annotation IR, lowered to the contract IR.
 //!
-//! A `.pnk` contract is written in pancake2viper's annotation language — a
-//! Viper dialect with Pancake's operators (`==` beside `===`, the signed `<`
-//! beside the unsigned `<+`, `@biw`, `@base`). fic does not parse it: the
-//! `pancake2viper` crate does, with the parser the verifier binary itself
-//! runs, at the same pinned revision (`Cargo.toml`, `nix/pancake2viper.nix`),
-//! so what fic reads cannot drift from what the prover proves. This module
-//! is the counterpart of `foreign::c::acsl` for Viper: it lowers the
-//! `ir::Expr` of each `requires`/`ensures` into the language-neutral
-//! [`Term`]s of [`crate::foreign::contract`], which derives the deterministic
-//! return value the model uses.
+//! The `pancake2viper` crate parses each `/@ … @/` annotation — the same
+//! parser the verifier runs, at the revision `Cargo.toml` and
+//! `nix/pancake2viper.nix` share. This module is `foreign::c::acsl`'s
+//! counterpart for Viper: the `ir::Expr` of each `requires`/`ensures`
+//! becomes a [`Term`] of [`crate::foreign::contract`].
 //!
-//! The subset is the same shape as C's: integer and boolean literals,
-//! parameters, `retval`, `old(…)`, arithmetic (`+ - * / %`), the signed
-//! comparisons (`< <= > >=`; `<+` and friends are the unsigned ones), `==`
-//! and `!=`, `! && ||` and `c ? a : b`. Permissions, quantifiers, the heap,
-//! implication, calls, bit operators and shifts are outside it and are
-//! reported by the construct's name, so a contract never seems to have been
-//! read when it was not. Any annotation other than `requires`/`ensures` (a
-//! `trusted`, an invariant) is the verifier's and is not read.
+//! The subset matches C's: integer and boolean literals, parameters,
+//! `retval`, `old(…)`, `+ - * / %`, the signed comparisons (`<+` and friends
+//! are unsigned), `==`/`!=`, `! && ||` and `c ? a : b`. Permissions,
+//! quantifiers, the heap, implication, calls, bit operators and shifts are
+//! rejected by name. Any other annotation (`trusted`, an invariant) is the
+//! verifier's and is not read.
 
 use anyhow::{anyhow, bail, Result};
 use pancake2viper::annotation::parse_annot;
@@ -77,11 +70,8 @@ pub fn from_foreign(
     )
 }
 
-/// One annotation, as pancake2viper parses it.
-///
-/// `is_stmt = true` selects the grammar rule that insists on consuming the
-/// whole text: the other one stops at the first thing it cannot read and
-/// would let `requires 1 +` through as `requires 1`.
+/// One annotation, as pancake2viper parses it. `true`: the whole text must
+/// parse (the other rule stops at the first unreadable token).
 fn parse(text: &str) -> Result<pancake2viper::ir::Annotation> {
     parse_annot(text, true).map_err(|e| anyhow!("cannot parse contract clause `{text}`:\n{e}"))
 }
@@ -297,8 +287,7 @@ mod tests {
         assert!(err("requires x & 1").contains("bit operator `&`"));
         assert!(err("requires x <+ y").contains("unsigned comparison `<+`"));
         assert!(err("requires x === y").contains("Viper equality"));
-        // Syntax errors are pancake2viper's to report, and the whole text
-        // must parse: `1 +` is not `1`.
+        // Syntax errors are pancake2viper's; `1 +` is not `1`.
         assert!(err("requires 1 +").contains("cannot parse"));
         assert!(err("requires (1").contains("cannot parse"));
         assert!(

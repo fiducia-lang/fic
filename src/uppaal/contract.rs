@@ -60,14 +60,8 @@ fn term(t: &Term) -> Expr {
         Term::Param(name) => Expr::ident(name),
         Term::RetVal => Expr::ident("retval"),
         Term::Old(inner) => term(inner),
-        Term::Unary { op, operand } => {
-            let op = match op {
-                TermUnOp::Not => UnOp::Not,
-                TermUnOp::Neg => UnOp::Neg,
-            };
-            Expr::unary(op, term(operand))
-        }
-        Term::Binary { op, lhs, rhs } => Expr::binary(bin_op(*op), term(lhs), term(rhs)),
+        Term::Unary { op, operand } => Expr::unary((*op).into(), term(operand)),
+        Term::Binary { op, lhs, rhs } => Expr::binary((*op).into(), term(lhs), term(rhs)),
         Term::Ternary { cond, then, els } => Expr::Ternary {
             cond: Box::new(term(cond)),
             then: Box::new(term(then)),
@@ -76,22 +70,32 @@ fn term(t: &Term) -> Expr {
     }
 }
 
-/// The contract subset's operators are the printer's, one for one.
-fn bin_op(op: TermBinOp) -> BinOp {
-    match op {
-        TermBinOp::Add => BinOp::Add,
-        TermBinOp::Sub => BinOp::Sub,
-        TermBinOp::Mul => BinOp::Mul,
-        TermBinOp::Div => BinOp::Div,
-        TermBinOp::Mod => BinOp::Mod,
-        TermBinOp::Eq => BinOp::Eq,
-        TermBinOp::Ne => BinOp::Ne,
-        TermBinOp::Lt => BinOp::Lt,
-        TermBinOp::Le => BinOp::Le,
-        TermBinOp::Gt => BinOp::Gt,
-        TermBinOp::Ge => BinOp::Ge,
-        TermBinOp::And => BinOp::And,
-        TermBinOp::Or => BinOp::Or,
+impl From<TermUnOp> for UnOp {
+    fn from(op: TermUnOp) -> Self {
+        match op {
+            TermUnOp::Not => UnOp::Not,
+            TermUnOp::Neg => UnOp::Neg,
+        }
+    }
+}
+
+impl From<TermBinOp> for BinOp {
+    fn from(op: TermBinOp) -> Self {
+        match op {
+            TermBinOp::Add => BinOp::Add,
+            TermBinOp::Sub => BinOp::Sub,
+            TermBinOp::Mul => BinOp::Mul,
+            TermBinOp::Div => BinOp::Div,
+            TermBinOp::Mod => BinOp::Mod,
+            TermBinOp::Eq => BinOp::Eq,
+            TermBinOp::Ne => BinOp::Ne,
+            TermBinOp::Lt => BinOp::Lt,
+            TermBinOp::Le => BinOp::Le,
+            TermBinOp::Gt => BinOp::Gt,
+            TermBinOp::Ge => BinOp::Ge,
+            TermBinOp::And => BinOp::And,
+            TermBinOp::Or => BinOp::Or,
+        }
     }
 }
 

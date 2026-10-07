@@ -160,10 +160,16 @@ See [`editors/vscode/README.md`](editors/vscode/README.md). If you change the la
    ### Pancake toolchain (optional)
 
    `fic` itself needs no toolchain to read `.pnk` imports or their Viper
-   contracts (`src/foreign/pnk/pnk.rs` is a plain scanner) — every `cargo
-   test` above runs without one, and `fire`'s one prover test skips when the
-   toolchain is absent. Proving the contracts is `fire verify`'s job, and it
-   needs three external pieces; see [`demo/pingpongpan/`](demo/pingpongpan/).
+   contracts: `src/foreign/pnk/pnk.rs` is a plain scanner, and the contracts
+   are parsed by the `pancake2viper` *crate*, a git dependency `cargo`
+   fetches on the first build (nix vendors it) with its Viper backend
+   compiled out, so no JVM. It is pinned to Yan's fork — the branch of
+   au-ts/pancake-transpiler#2, which adds that feature gate — at the same
+   source revision `nix/pancake2viper.nix` builds the verifier binary from;
+   both move to au-ts when the PR merges. Every `cargo test` above runs
+   without the toolchain, and `fire`'s one prover test skips when it is
+   absent. Proving the contracts is `fire verify`'s job, and it needs three
+   external pieces; see [`demo/pingpongpan/`](demo/pingpongpan/).
 
    `pancake2viper` resolves all four variables below on *every* invocation
    and aborts if any is unset — `CAKE_ML` included, even for `verify`, which

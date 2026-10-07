@@ -146,17 +146,20 @@ impl Term {
         }
     }
 
+    /// The direct subterms.
+    fn children(&self) -> impl Iterator<Item = &Term> {
+        let (a, b, c) = match self {
+            Term::Int(_) | Term::Bool(_) | Term::Param(_) | Term::RetVal => (None, None, None),
+            Term::Old(t) | Term::Unary { operand: t, .. } => (Some(&**t), None, None),
+            Term::Binary { lhs, rhs, .. } => (Some(&**lhs), Some(&**rhs), None),
+            Term::Ternary { cond, then, els } => (Some(&**cond), Some(&**then), Some(&**els)),
+        };
+        [a, b, c].into_iter().flatten()
+    }
+
     /// `true` if the term mentions the return value.
     pub fn mentions_retval(&self) -> bool {
-        match self {
-            Term::RetVal => true,
-            Term::Int(_) | Term::Bool(_) | Term::Param(_) => false,
-            Term::Old(t) | Term::Unary { operand: t, .. } => t.mentions_retval(),
-            Term::Binary { lhs, rhs, .. } => lhs.mentions_retval() || rhs.mentions_retval(),
-            Term::Ternary { cond, then, els } => {
-                cond.mentions_retval() || then.mentions_retval() || els.mentions_retval()
-            }
-        }
+        matches!(self, Term::RetVal) || self.children().any(Term::mentions_retval)
     }
 
     /// Every identifier the term mentions, in first-occurrence order.
@@ -167,23 +170,13 @@ impl Term {
     }
 
     fn collect_identifiers<'a>(&'a self, out: &mut Vec<&'a str>) {
-        match self {
-            Term::Param(name) => {
-                if !out.contains(&name.as_str()) {
-                    out.push(name);
-                }
+        if let Term::Param(name) = self {
+            if !out.contains(&name.as_str()) {
+                out.push(name);
             }
-            Term::Int(_) | Term::Bool(_) | Term::RetVal => {}
-            Term::Old(t) | Term::Unary { operand: t, .. } => t.collect_identifiers(out),
-            Term::Binary { lhs, rhs, .. } => {
-                lhs.collect_identifiers(out);
-                rhs.collect_identifiers(out);
-            }
-            Term::Ternary { cond, then, els } => {
-                cond.collect_identifiers(out);
-                then.collect_identifiers(out);
-                els.collect_identifiers(out);
-            }
+        }
+        for child in self.children() {
+            child.collect_identifiers(out);
         }
     }
 }

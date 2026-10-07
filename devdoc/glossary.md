@@ -71,15 +71,3 @@ small-step semantics as structured data (issue #147). The layer the
 Lean translation-validity proof anchors on; not reached yet. The
 `summarise` stage (#149) fills its computation events with
 assignment-only Blocks.
-
-## Deprecated terms (map old → new)
-
-These appeared in earlier issues, PR comments, and drafts; prefer the
-replacements in anything new.
-
-| Old | New | Why |
-|---|---|---|
-| spine | orchestration | ad hoc coinage; "orchestration" was already the codebase's own term |
-| leaf (code/functions) | foreign function(s) / foreign implementation(s) | aligns with the tech report's existing vocabulary |
-| printer | emitter | matches `src/emit/` and `--emit=`; same thinness invariant |
-| EFSM (as the IR's name) | Ccfg | the #190 EFSM-crate plan was superseded by the in-tree Fir/Ccfg design (PR #313, issue #333) |

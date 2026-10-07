@@ -55,9 +55,10 @@ The primitive types accepted in declarations are:
 | Byte alias        | `byte` (8-bit)                                              |
 | Address           | `Address`                                                   |
 
-`int` and `uint` without a width default to 32-bit. `byte` is an alias
-for `uint8`. There is no `void` type — every declared variable has a
-concrete, storable type.
+`int` and `uint` without a width are the platform word: aliases of
+`int64` and `uint64`, and the type system treats them as exactly those
+types. `byte` is an alias for `uint8`. There is no `void` type — every
+declared variable has a concrete, storable type.
 
 ## Struct types and arrays
 

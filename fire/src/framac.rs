@@ -4,32 +4,16 @@
 //! step checks the contract against the code. Frama-C's WP plugin does, so
 //! `fire verify` runs it first — the model assumes what it proves.
 //!
-//! Only files that actually carry an annotation are sent: a project's other
-//! C is opaque in the model and has nothing to check.
+//! `verify` sends only the files that carry an annotation (`verify.rs`'s
+//! gate): a project's other C is opaque in the model and has nothing to
+//! check.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
 use crate::verify::{print_row, CheckResult, CodeVerifier, Report, Verifier};
-
-/// The annotated C files of a project, in discovery order.
-///
-/// A file with no `/*@` has no contract to prove — the same gate `fic`'s
-/// own reader applies before invoking Frama-C.
-pub fn annotated_sources(files: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    let mut out = Vec::new();
-    for file in files {
-        let source = fs::read_to_string(file)
-            .with_context(|| format!("failed to read C source {}", file.display()))?;
-        if source.contains("/*@") || source.contains("//@") {
-            out.push(file.clone());
-        }
-    }
-    Ok(out)
-}
 
 struct FramaCResult {
     file: String,
@@ -156,19 +140,6 @@ fn tail(output: &std::process::Output) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_annotated_files_are_sent() {
-        let dir = std::env::temp_dir().join("fire-framac-test");
-        std::fs::create_dir_all(&dir).unwrap();
-        let with = dir.join("with.h");
-        let without = dir.join("without.h");
-        std::fs::write(&with, "/*@ assigns \\nothing; */\nint f(void);\n").unwrap();
-        std::fs::write(&without, "/* plain */\nint g(void);\n").unwrap();
-
-        let found = annotated_sources(&[with.clone(), without]).unwrap();
-        assert_eq!(found, vec![with]);
-    }
 
     #[test]
     fn an_unproved_goal_fails_even_on_a_zero_exit() {

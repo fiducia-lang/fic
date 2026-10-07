@@ -49,7 +49,7 @@ function: every `requires` clause an `assert`, and the `E` of its unique
 |---|---|---|---|
 | `requires 0 <= r && r < ROUNDS`<br>`ensures retval == r + 1` | `int io_tally(int r) { assert(...); return (r) + (1); }` | `evt tally: rounds = io.tally(rounds);` | `rounds = io_tally(rounds);` |
 | `requires 0 <= r`<br>`ensures retval == (r < ROUNDS ? 1 : 0)` | `int io_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(io_keep_playing(rounds)) != (0)` |
-| *(none — an FFI call)* | `void io_say_ping() {}` | `evt say_ping: io.say_ping();` | `io_say_ping();` (behind a comment) |
+| *(none — an FFI call)* | `void io_say_ping() {}` | `evt say_ping: io.say_ping();` | `io_say_ping();` |
 
 `ROUNDS` stays symbolic: a contract may name a `.fis` constant besides the
 function's parameters, and the model declares the constant under the same

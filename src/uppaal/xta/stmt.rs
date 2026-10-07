@@ -57,8 +57,8 @@ pub enum Stmt {
     },
     /// A block-local declaration in statement position.
     Decl(BlockLocalDecl),
-    /// A comment line, printed as `// text`. Carries the traceability notes
-    /// the lowering attaches to a foreign call.
+    /// A comment line, printed as `// text` — an opaque foreign call, which
+    /// has no model effect, is recorded as one.
     Comment(String),
 }
 

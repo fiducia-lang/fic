@@ -23,7 +23,6 @@ int io_tally(int r) {
     return (r) + (1);
 }
 void say_ping() {
-    // io.say_ping(): Pancake call
     io_say_ping();
 }
 void tally() {
@@ -102,7 +101,6 @@ int io_tally(int r) {
     return (r) + (1);
 }
 void say_pong() {
-    // io.say_pong(): Pancake call
     io_say_pong();
 }
 </declaration>

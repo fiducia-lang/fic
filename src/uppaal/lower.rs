@@ -19,7 +19,7 @@
 //!   `assert`s inside it, `ensures retval == E` becomes its `return`. `x =
 //!   io.f(a)` becomes `x = io_f(a);`, a guard `[io.p(a)]` becomes
 //!   `(io_p(a)) != (0)`, and a discarded-value call becomes a real call too
-//!   (for its `assert`s) behind a traceability comment. `requires` is
+//!   (for its `assert`s). `requires` is
 //!   deliberately not a guard: that would change which edges are enabled,
 //!   desynchronising the XTA from the Ccfg it mirrors — an `assert` inside
 //!   the call leaves enabledness untouched and only aborts `verifyta` (with

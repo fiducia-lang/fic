@@ -206,13 +206,14 @@ mod tests {
             cx.mapping_ty("a", "store"),
             Some(&Ty::Prim(PrimitiveType::Byte))
         );
+        // `int` is sized to the platform word on the way into Γ.
         assert_eq!(
             cx.var_ty("a", "rounds"),
-            Some(&Ty::Prim(PrimitiveType::Int))
+            Some(&Ty::Prim(PrimitiveType::Int64))
         );
         assert_eq!(
             cx.event_sig("a", "tally"),
-            Some(&[Ty::Prim(PrimitiveType::Int)][..])
+            Some(&[Ty::Prim(PrimitiveType::Int64)][..])
         );
         assert!(cx.program("a").unwrap().phi.contains_key("impl"));
         assert!(cx.program("nope").is_none());

@@ -339,7 +339,8 @@ impl From<Address> for u64 {
 /// Covers signed/unsigned integers of various widths, booleans, `byte`, and `Address`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub enum PrimitiveType {
-    /// Arbitrary-precision signed integer.
+    /// Signed integer of the platform word: an alias of `int64` (the type
+    /// system sizes it, `ty::Ty::from_surface`).
     Int,
     /// 8-bit signed integer.
     Int8,
@@ -349,7 +350,7 @@ pub enum PrimitiveType {
     Int32,
     /// 64-bit signed integer.
     Int64,
-    /// Arbitrary-precision unsigned integer.
+    /// Unsigned integer of the platform word: an alias of `uint64`.
     UInt,
     /// 8-bit unsigned integer.
     UInt8,

@@ -206,7 +206,7 @@ mod tests {
             cx.mapping_ty("a", "store"),
             Some(&Ty::Prim(PrimitiveType::Byte))
         );
-        // `int` is sized to the platform word on the way into Γ.
+        // `int` is an alias of `int64`: Γ holds the sized type.
         assert_eq!(
             cx.var_ty("a", "rounds"),
             Some(&Ty::Prim(PrimitiveType::Int64))

@@ -1,16 +1,12 @@
-// The serving side. Every computation step is a C function with an ACSL
-// contract: `tally` counts the bounce and `keep_playing` decides whether to
-// serve again. Neither is opaque to fic — it reads their `ensures` clauses
-// through Frama-C and declares each one in the UPPAAL model, so the model
-// computes what the code computes instead of guessing.
+// The serving side. Its computation is C with ACSL contracts (`rounds.c`),
+// which fic reads and declares in the model.
 import "pingpong.h" as log;
 import "rounds.c" as io;
 
 // Round counter; bounded by ROUNDS through `keep_playing`'s argument.
 rounds: int;
 
-// Console output has no model effect: `say_ping` has no contract (it writes
-// to the console through Microkit), so there is nothing to summarise.
+// Console output: no contract, no model effect.
 evt say_ping: log.say_ping();
 
 // `tally` is pure and total: `ensures \result == r + 1`.
@@ -25,9 +21,6 @@ proc Init() {
 // Each time pong returns the ball: log and count, then serve again while
 // `keep_playing` holds — after which ping stops serving, so pong is never
 // notified again and both handlers wait at their heads.
-//
-// ROUNDS is passed in rather than written into the C: the `.fis` data layer
-// stays the only place the bound lives.
 @bind(microkit.notified)
 proc Notified() {
     ball?x -> say_ping -> tally -> Skip;

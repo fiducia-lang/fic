@@ -191,7 +191,7 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
         .parse()
         .map_err(|err| format!("libclang could not parse \"{}\": {err}", path.display()))?;
 
-    let mut fns: Vec<ForeignFn> = Vec::new();
+    let mut ffi: Vec<ForeignFn> = Vec::new();
     for entity in tu.get_entity().get_children() {
         // `Entity::is_in_main_file()` is built on the declaration's *range*,
         // whose start is a spelling location — wrong the moment the return
@@ -205,7 +205,7 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
         let Some(name) = entity.get_name() else {
             continue;
         };
-        if fns.iter().any(|f| f.name == name) {
+        if ffi.iter().any(|f| f.name == name) {
             continue; // first declaration of a name wins
         }
         if entity.get_storage_class() == Some(StorageClass::Static) || entity.is_inline_function() {
@@ -235,7 +235,7 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
         };
 
         let span = declarator_span(src, &entity);
-        fns.push(ForeignFn {
+        ffi.push(ForeignFn {
             name,
             params,
             ret,
@@ -247,7 +247,7 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
     // Only an exported function's specification is a contract: Frama-C
     // reports every function in the file, libclang only the exported ones.
     let mut acsl_contracts = acsl_contracts;
-    let contracts = fns
+    let contracts = ffi
         .iter()
         .filter_map(|f| {
             let spec = acsl_contracts.remove(&f.name)?;
@@ -264,7 +264,7 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
     Ok(ForeignModule {
         path,
         lang: ForeignLang::C,
-        fns,
+        ffi,
         contracts,
         complete: true,
     })
@@ -316,7 +316,7 @@ pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
             let mut functions = HashMap::new();
             for (name, contract) in &module.contracts {
                 let (Some(f), ContractSource::Acsl(spec)) = (
-                    module.fns.iter().find(|f| &f.name == name),
+                    module.ffi.iter().find(|f| &f.name == name),
                     &contract.source,
                 ) else {
                     continue;
@@ -463,7 +463,7 @@ mod tests {
     }
 
     fn names(m: &ForeignModule) -> Vec<&str> {
-        m.fns.iter().map(|f| f.name.as_str()).collect()
+        m.ffi.iter().map(|f| f.name.as_str()).collect()
     }
 
     #[test]
@@ -506,7 +506,7 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
                 "virtio_net_up",
             ]
         );
-        let push = &m.fns[2];
+        let push = &m.ffi[2];
         assert_eq!(push.ret, ForeignType::Void);
         assert_eq!(push.params.len(), 2);
         assert_eq!(
@@ -519,20 +519,20 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
         // `struct Slot` resolves even though its defining header
         // (`datadiode_types.h`) is unresolved: Clang forward-declares the
         // tag when it's first referenced.
-        let forward = &m.fns[3];
+        let forward = &m.ffi[3];
         assert_eq!(forward.params[0].ty, ForeignType::Struct("Slot".into()));
 
-        let payload = &m.fns[4];
+        let payload = &m.ffi[4];
         assert_eq!(
             payload.ret,
             ForeignType::Pointer(Box::new(ForeignType::Void))
         );
 
-        let two = &m.fns[6];
+        let two = &m.ffi[6];
         assert_eq!(two.params[0].name, None);
         assert_eq!(two.params[0].ty, ForeignType::Scalar("int".into()));
 
-        let up = &m.fns[7];
+        let up = &m.ffi[7];
         // libclang normalises the user's `unsigned` to its full spelling.
         assert_eq!(up.params[1].ty, ForeignType::Scalar("unsigned int".into()));
         assert_eq!(up.ret, ForeignType::Scalar("int".into()));
@@ -542,15 +542,15 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
     fn spans_cover_the_declarator_only() {
         let src = "int a(void);\n\nvoid b(int x) {\n  return;\n}\n";
         let m = read(src);
-        assert_eq!(&src[m.fns[0].span.clone()], "int a(void)");
-        assert_eq!(&src[m.fns[1].span.clone()], "void b(int x)");
+        assert_eq!(&src[m.ffi[0].span.clone()], "int a(void)");
+        assert_eq!(&src[m.ffi[1].span.clone()], "void b(int x)");
 
         // A declaration that *starts* with a macro: the span must use the
         // expansion location (in `src`), not the spelling location (in
         // `<stdbool.h>`).
         let src = "#include <stdbool.h>\nbool ready(void);\n";
         let m = read(src);
-        assert_eq!(&src[m.fns[0].span.clone()], "bool ready(void)");
+        assert_eq!(&src[m.ffi[0].span.clone()], "bool ready(void)");
     }
 
     /// A quoted include resolves against the file's real directory, not the
@@ -570,8 +570,8 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
             PathBuf::from("c/a.h"),
             "identity is the normalised path"
         );
-        assert_eq!(m.fns[0].params[0].ty, ForeignType::Scalar("my_t".into()));
-        assert_eq!(m.fns[0].ret, ForeignType::Scalar("my_t".into()));
+        assert_eq!(m.ffi[0].params[0].ty, ForeignType::Scalar("my_t".into()));
+        assert_eq!(m.ffi[0].ret, ForeignType::Scalar("my_t".into()));
     }
 
     #[test]
@@ -593,7 +593,7 @@ int bar_three_c(int a) { return a; }
 "#,
         );
         assert_eq!(names(&m), ["puthex16", "bar_lookup", "bar_three_c"]);
-        assert!(m.fns[1].params.is_empty());
+        assert!(m.ffi[1].params.is_empty());
     }
 
     #[test]
@@ -606,21 +606,21 @@ int bar_three_c(int a) { return a; }
              char *const *names(void);\n",
         );
         assert_eq!(names(&m), ["eth_log", "set_mac", "fill", "names"]);
-        assert!(m.fns[0].variadic);
+        assert!(m.ffi[0].variadic);
         assert_eq!(
-            m.fns[0].params[0].ty,
+            m.ffi[0].params[0].ty,
             ForeignType::Pointer(Box::new(ForeignType::Scalar("char".into())))
         );
         assert_eq!(
-            m.fns[2].params[0].ty,
+            m.ffi[2].params[0].ty,
             ForeignType::Pointer(Box::new(ForeignType::Scalar("uint8_t".into())))
         );
         assert_eq!(
-            m.fns[2].params[1].ty,
+            m.ffi[2].params[1].ty,
             ForeignType::Scalar("unsigned long long".into())
         );
         assert_eq!(
-            m.fns[3].ret,
+            m.ffi[3].ret,
             ForeignType::Pointer(Box::new(ForeignType::Pointer(Box::new(
                 ForeignType::Scalar("char".into())
             ))))
@@ -656,15 +656,15 @@ enum Status take_status(enum Status s);
             ]
         );
         // A typedef'd pointer stays an opaque scalar under its typedef name.
-        assert_eq!(m.fns[0].params[0].ty, ForeignType::Scalar("cb_t".into()));
+        assert_eq!(m.ffi[0].params[0].ty, ForeignType::Scalar("cb_t".into()));
         // An inline (non-typedef'd) function-pointer parameter is now
         // representable too, opaquely.
-        assert!(matches!(m.fns[1].params[0].ty, ForeignType::Pointer(_)));
+        assert!(matches!(m.ffi[1].params[0].ty, ForeignType::Pointer(_)));
         assert_eq!(
-            m.fns[3].params[0].ty,
+            m.ffi[3].params[0].ty,
             ForeignType::Scalar("packet_t".into())
         );
         // An enum lowers to its (default) underlying integer type.
-        assert_eq!(m.fns[4].ret, ForeignType::Scalar("int".into()));
+        assert_eq!(m.ffi[4].ret, ForeignType::Scalar("int".into()));
     }
 }

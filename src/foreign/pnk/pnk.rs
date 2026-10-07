@@ -43,7 +43,7 @@ pub(crate) fn read(src: &str, path: PathBuf) -> ForeignModule {
     let mut funs = scan(src);
     propagate_impurity(&mut funs);
 
-    let mut fns: Vec<ForeignFn> = Vec::new();
+    let mut ffi: Vec<ForeignFn> = Vec::new();
     let mut contracts = BTreeMap::new();
     for f in funs {
         if !f.exported || f.name == "main" || !f.ret_word {
@@ -52,10 +52,10 @@ pub(crate) fn read(src: &str, path: PathBuf) -> ForeignModule {
         let Some(params) = f.params else {
             continue; // a shape that is not a word, or one this reader cannot read
         };
-        if fns.iter().any(|g| g.name == f.name) {
+        if ffi.iter().any(|g| g.name == f.name) {
             continue; // first declaration of a name wins
         }
-        fns.push(ForeignFn {
+        ffi.push(ForeignFn {
             name: f.name.to_owned(),
             params: params
                 .into_iter()
@@ -80,7 +80,7 @@ pub(crate) fn read(src: &str, path: PathBuf) -> ForeignModule {
     ForeignModule {
         path,
         lang: ForeignLang::Pancake,
-        fns,
+        ffi,
         contracts,
         complete: true,
     }
@@ -583,19 +583,19 @@ export fun 1 keep_playing(1 r) {
     }
 
     fn names(m: &ForeignModule) -> Vec<&str> {
-        m.fns.iter().map(|f| f.name.as_str()).collect()
+        m.ffi.iter().map(|f| f.name.as_str()).collect()
     }
 
     /// The `i`th export's annotations, as the reader kept them.
     fn annotations(m: &ForeignModule, i: usize) -> &[Annotation] {
-        match &m.contracts[&m.fns[i].name].source {
+        match &m.contracts[&m.ffi[i].name].source {
             ContractSource::Viper(a) => a,
             ContractSource::Acsl(_) => unreachable!("a Pancake module"),
         }
     }
 
     fn impurity(m: &ForeignModule, i: usize) -> Option<&str> {
-        m.contracts[&m.fns[i].name].impurity.as_deref()
+        m.contracts[&m.ffi[i].name].impurity.as_deref()
     }
 
     #[test]
@@ -604,14 +604,14 @@ export fun 1 keep_playing(1 r) {
         assert!(m.complete);
         assert_eq!(m.lang, ForeignLang::Pancake);
         assert_eq!(names(&m), ["say_ping", "say_pong", "tally", "keep_playing"]);
-        let tally = &m.fns[2];
+        let tally = &m.ffi[2];
         assert_eq!(tally.params.len(), 1);
         assert_eq!(tally.params[0].name.as_deref(), Some("r"));
         assert_eq!(tally.params[0].ty, ForeignType::Word);
         assert_eq!(tally.ret, ForeignType::Word);
         assert!(!tally.variadic);
         assert_eq!(&DEMO[tally.span.clone()], "export fun 1 tally(1 r)");
-        assert!(m.fns[0].params.is_empty());
+        assert!(m.ffi[0].params.is_empty());
     }
 
     #[test]
@@ -657,7 +657,7 @@ export fun 1 keep_playing(1 r) {
              export fun 1 quick(1 a) { return a; }\n",
         );
         assert_eq!(names(&m), ["no_shape", "quick"]);
-        assert_eq!(m.fns[1].params.len(), 2, "first declaration of a name wins");
+        assert_eq!(m.ffi[1].params.len(), 2, "first declaration of a name wins");
     }
 
     #[test]

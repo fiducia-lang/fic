@@ -87,7 +87,7 @@ fn module_contracts(
     consts: &[&str],
 ) -> Result<HashMap<String, FnContract>> {
     let mut functions = HashMap::new();
-    for f in &module.fns {
+    for f in &module.ffi {
         // The Pancake reader records every export.
         let Some(found) = module.contracts.get(&f.name) else {
             continue;

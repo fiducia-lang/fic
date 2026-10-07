@@ -12,7 +12,7 @@
 //! | the `notified` graph | `fic_run(at)`: `for (;;) switch (at)`, one `case` per location |
 //! | an edge `(ℓ, g, e, ℓ')`, `e` non-blocking | `if (g) { action; at = ℓ'; continue; }` |
 //! | a blocking edge (`c?x`, `irq?N`) | ℓ is a *resume point*: `fic_run` parks (`fic_loc = ℓ; return;`), `notified(ch)` dispatches on `ch` and resumes at ℓ' |
-//! | an exit | `at = head; continue;` — the handler loop `μX.(notified; X)` |
+//! | an exit | `at = head; continue;` — MK-Restart, a fresh invocation of `notified` |
 //! | `c!e` | `microkit_notify(c)` inline (an async send never blocks) |
 //! | `irq!N` | `microkit_irq_ack(irq_ch)` inline |
 //! | `evt` | call to the generated `fic_evt_<name>()` |
@@ -709,7 +709,7 @@ fn run_fn(orchestration: &Orchestration, types: &TypingContext<'_>) -> String {
 
 /// The `case` of one location: its non-blocking out-edges in edge order,
 /// then park (a blocking out-edge exists), hang (no edge enabled), or —
-/// for an exit — the handler loop back to the head.
+/// for an exit — back to the head (MK-Restart).
 fn run_case(
     graph: Graph,
     ccfg: &Ccfg,

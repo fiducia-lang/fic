@@ -63,16 +63,25 @@ fn run_emit_xta(input: &Path, out_xml: &Path) -> String {
 #[test]
 fn test_pingpong_xta_snapshot() {
     if !frama_c_available() {
-        eprintln!("skipping: frama-c not found; the C demo's ACSL cannot be read");
+        eprintln!("skipping: frama-c with the fic-acsl plugin not found; the C demo's ACSL cannot be read");
         return;
     }
     snapshot(DEMO);
 }
 
-/// `frama-c` on `$FRAMAC` or `PATH`.
+/// `frama-c` on `$FRAMAC` or `PATH`, with the `fic-acsl` plugin it needs:
+/// the option is unknown to a Frama-C without it, and the snapshot has the
+/// contracts in it.
 fn frama_c_available() -> bool {
     let binary = env::var("FRAMAC").unwrap_or_else(|_| "frama-c".to_string());
-    Command::new(binary).arg("-version").output().is_ok()
+    let mut cmd = Command::new(binary);
+    if let Ok(plugin) = env::var("FIC_ACSL_PLUGIN") {
+        cmd.arg("-load-module").arg(plugin);
+    }
+    cmd.arg("-fic-acsl-json")
+        .arg("-version")
+        .output()
+        .is_ok_and(|out| out.status.success())
 }
 
 /// The Pancake twin of the demo: the same model, except that `tally`'s and

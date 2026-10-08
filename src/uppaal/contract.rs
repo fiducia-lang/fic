@@ -175,11 +175,11 @@ impl Contracts<'_> {
         }
     }
 
-    /// A call in expression position: a Pancake import's call becomes a call
-    /// to its declared function with the rendered arguments; any other
-    /// import stays opaque (`0`, as before — #262). `crate::foreign::pnk`
-    /// guarantees a retval for every value-position call, so the second
-    /// fallback is unreachable for checked projects.
+    /// A call in expression position: a call into a contracted import
+    /// (Pancake or C) becomes a call to its declared function with the
+    /// rendered arguments; an uncontracted one stays opaque (`0`). For
+    /// Pancake, `crate::foreign::pnk` guarantees a retval for every
+    /// value-position call, so the second fallback is unreachable there.
     fn call(&self, c: &CExpr, cx: Cx) -> Expr {
         let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
             return Expr::Verbatim(format!("/* {}.{}() */ 0", c.alias, c.fn_name));
@@ -197,7 +197,7 @@ impl Contracts<'_> {
         }
     }
 
-    /// The call to a Pancake export's declared function (see
+    /// The call to a contracted export's declared function (see
     /// [`pancake_function`]), its arguments rendered.
     fn declared_call(&self, c: &CExpr) -> Expr {
         Expr::Call {

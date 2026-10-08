@@ -12,6 +12,10 @@ use crate::config::ProjectConfig;
 /// Foreign import extensions `Sources` catalogs.
 const FOREIGN_EXTENSIONS: &[&str] = &["pnk", "c", "h", "rs"];
 
+/// The headers `fic` generates into the project on every run: neither
+/// sources nor inputs to the staleness check.
+const GENERATED: &[&str] = &["include/gen/types.h", "include/gen/types.pnk"];
+
 /// Everything `fire` needs to know about one project.
 pub struct Project {
     #[allow(dead_code)]
@@ -104,6 +108,7 @@ impl Sources {
             all_files: Vec::new(),
         };
 
+        let generated: Vec<PathBuf> = GENERATED.iter().map(|g| src.join(g)).collect();
         let mut dirs = vec![src.to_path_buf()];
         while let Some(dir) = dirs.pop() {
             for entry in
@@ -116,6 +121,9 @@ impl Sources {
                         continue;
                     }
                     dirs.push(path);
+                    continue;
+                }
+                if generated.contains(&path) {
                     continue;
                 }
 
@@ -170,6 +178,10 @@ mod tests {
         std::fs::write(dir.join("device.pnk"), "").unwrap();
         std::fs::write(dir.join("util.c"), "").unwrap();
         std::fs::write(dir.join("README.md"), "").unwrap();
+        std::fs::create_dir_all(dir.join("include/gen")).unwrap();
+        std::fs::write(dir.join("include/gen/types.pnk"), "").unwrap();
+        std::fs::write(dir.join("include/gen/types.h"), "").unwrap();
+        std::fs::write(dir.join("include/mine.h"), "").unwrap();
 
         let sources = Sources::discover(&dir).unwrap();
         assert_eq!(sources.fis, Some(dir.join("proj.fis")));
@@ -182,6 +194,11 @@ mod tests {
         );
         assert_eq!(sources.foreign.get("c"), Some(&vec![dir.join("util.c")]));
         assert_eq!(sources.foreign.get("md"), None);
+        // The generated headers are not sources; the user's own are.
+        assert_eq!(
+            sources.foreign.get("h"),
+            Some(&vec![dir.join("include/mine.h")])
+        );
 
         std::fs::remove_dir_all(&dir).ok();
     }

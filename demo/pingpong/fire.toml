@@ -1,15 +1,12 @@
-# Fiducia project manifest for the ping-pong demo.
-# Build:         fire build demo/pingpong/
-# Build and run: fire run demo/pingpong/
+# fire build | run | verify demo/pingpong/
 
 [project]
 name = "pingpong"
-# Source directory containing pingpong.fis and the .fi / .c / .h files.
 src = "."
 
 [run]
 mode = "qemu"
-# {img} is substituted with the absolute path to the built .img file.
+# {img}: the built image.
 args = [
     "-machine", "virt,virtualization=on",
     "-cpu",     "cortex-a53",
@@ -22,23 +19,15 @@ args = [
 [run.target]
 board   = "qemu_virt_aarch64"
 profile = "debug"
-# sdk = "/path/to/microkit-sdk"            # optional — falls back to $MICROKIT_SDK
-# gcc = "/path/to/aarch64-none-elf-gcc"    # optional — falls back to $GCC
-# ld  = "/path/to/aarch64-none-elf-ld"     # optional — falls back to $LD
-# ping<->pong is a 2-cycle in the channel graph; WF2 rejects it. The bounce is
-# bounded (ROUNDS) so it terminates; deadlock-freedom checked via `fire verify`.
+# sdk, gcc, ld default to $MICROKIT_SDK, $GCC, $LD.
+# ping<->pong is a 2-cycle; pingpong.q decides deadlock freedom instead.
 allow_wf2_cycles = true
 
 [verify.model_checker]
-mode = "verifyta"
-# path = "/path/to/verifyta"  # optional — falls back to $VERIFYTA / PATH
-# args = []                   # optional extra flags
+mode = "verifyta"  # path defaults to $VERIFYTA, then PATH
 
 [[verify.code_verifier]]
-language = "c"                  # covers this project's .c/.h imports
-# path = "/path/to/frama-c"     # optional — falls back to $FRAMAC / PATH
-# `-wp-rte` adds the runtime-error goals (here: `r + 1` must not overflow),
-# so the proof covers the body, not just the contract. `-wp` on its own would
-# reach for Alt-Ergo; these goals are discharged by WP's built-in simplifier,
-# so the demo needs no external prover installed.
+language = "c"  # path defaults to $FRAMAC, then PATH
+# -wp-rte: prove the bodies free of runtime errors too; qed: WP's own
+# simplifier, so no external prover.
 args = ["-wp-rte", "-wp-prover", "qed"]

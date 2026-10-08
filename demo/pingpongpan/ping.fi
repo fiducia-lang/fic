@@ -1,29 +1,18 @@
-// The serving side. Every computation step is a Pancake function: `tally`
-// counts the bounce and `keep_playing` decides whether to serve again.
-// Neither is opaque to fic: it reads their contracts and declares each in
-// the model, its `ensures` as the return — `(rounds) + (1)` and
-// `(rounds) < (ROUNDS)`.
+// The serving side; its computation is pingpong.pnk, under Viper contracts.
 import "pingpong.pnk" as io;
 
-// Round counter; bounded by ROUNDS through `keep_playing`'s contract.
 rounds: int;
 
-// Console output has no model effect: `say_ping` is an FFI call, so its
-// contract says nothing about `retval` and there is nothing to summarise.
 evt say_ping: io.say_ping();
-
-// `tally` is pure: `ensures retval == r + 1`.
 evt tally:    rounds = io.tally(rounds);
 
-// Serve the first ball to pong. Boot entry point (Microkit's void init(void)).
+// Serve the first ball.
 @bind(microkit.init)
 proc Init() {
     ball!0 -> Skip;
 }
 
-// Each time pong returns the ball: log and count, then serve again while
-// `keep_playing` holds — after which the machine parks and pong stops being
-// notified.
+// Log and count each return; serve again while `keep_playing` holds.
 @bind(microkit.notified)
 proc Notified() {
     ball?x -> say_ping -> tally -> Skip;

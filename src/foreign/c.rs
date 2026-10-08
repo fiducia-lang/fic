@@ -14,13 +14,10 @@
 //! functions have no linkable symbol. The first declaration of a name wins,
 //! so a prototype and its definition in one `.c` count once.
 //!
-//! The search path is the file's own directory and the project's
-//! `include/` (where the generated `gen/types.h` is). An unresolved
-//! `#include` (an SDK header fic doesn't know the path to) is **not**
-//! treated as failure: Clang reports it and recovers, forward-declaring any
-//! tag type (`struct`/`enum`) referenced afterwards as opaque, so every
-//! function whose signature doesn't depend on an unresolved *typedef* still
-//! reads correctly.
+//! The search path is the file's own directory and `<project>/include`. An
+//! unresolved `#include` is not a failure: Clang recovers, forward-declaring
+//! any tag type referenced afterwards, so a signature that avoids an
+//! unresolved typedef still reads correctly.
 //!
 //! Types are kept as spelled, not canonicalised: `unsigned int` →
 //! `Scalar("unsigned int")`, `uint8_t` → `Scalar("uint8_t")`, `const
@@ -140,8 +137,8 @@ fn resource_dir_beside_libclang() -> Option<String> {
 /// directory whatever the process's working directory is. `path` is the
 /// module's identity (its normalised project-relative path, see
 /// [`ForeignModules`](crate::foreign::ForeignModules)); the two coincide in
-/// tests, never in the driver. `includes` join the include path of both
-/// libclang and Frama-C (the driver passes `<project>/include`).
+/// tests, never in the driver. `includes` join libclang's and Frama-C's
+/// include path.
 ///
 /// # Errors
 ///

@@ -282,8 +282,7 @@ impl fmt::Display for ForeignFn {
 /// file's own directory); `path` is the module's identity — its normalised
 /// project-relative path, see [`ForeignModules`].
 /// The two coincide in tests, never in the driver. `includes` join a C
-/// file's include path (the driver passes `<project>/include`, where the
-/// generated `gen/types.h` is).
+/// file's include path.
 ///
 /// # Errors
 ///

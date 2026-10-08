@@ -3,7 +3,8 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{self, Command};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::ast::{Fiducia, PdProgram};
 use crate::parser::{parse_program, parse_system};
@@ -21,7 +22,10 @@ pub(super) fn verifyta() -> Option<PathBuf> {
 /// verifyta's report on `model` against one trivial query, stdout and
 /// stderr together.
 pub(super) fn load_in_verifyta(verifyta: &Path, model: &str) -> String {
-    let dir = env::temp_dir().join(format!("fic-xta-forms-{}", std::process::id()));
+    // One directory per call: tests run in parallel within one process.
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let dir = env::temp_dir().join(format!("fic-xta-forms-{}-{call}", process::id()));
     fs::create_dir_all(&dir).unwrap();
     // verifyta picks its reader by the extension: XML, or the textual form.
     let name = if model.starts_with("<?xml") {

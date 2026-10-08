@@ -1,5 +1,4 @@
-/* Ping-pong console driver. Separate translation unit: the fic-generated PD
- * units #include "pingpong.h" and this file is compiled + linked beside them. */
+/* Console output; compiled and linked beside the generated units. */
 #include <microkit.h>
 
 #include "pingpong.h"

@@ -1,16 +1,12 @@
-# Fiducia project manifest for the Pancake ping-pong demo.
-# Build:         fire build demo/pingpongpan/
-# Build and run: fire run demo/pingpongpan/
-# Verify:        fire verify demo/pingpongpan/
+# fire build | run | verify demo/pingpongpan/
 
 [project]
 name = "pingpongpan"
-# Source directory containing pingpongpan.fis and the .fi / .pnk files.
 src = "."
 
 [run]
 mode = "qemu"
-# {img} is substituted with the absolute path to the built .img file.
+# {img}: the built image.
 args = [
     "-machine", "virt,virtualization=on",
     "-cpu",     "cortex-a53",
@@ -23,22 +19,12 @@ args = [
 [run.target]
 board   = "qemu_virt_aarch64"
 profile = "debug"
-# sdk = "/path/to/microkit-sdk"           # optional — falls back to $MICROKIT_SDK
-# gcc = "/path/to/aarch64-none-elf-gcc"   # optional — falls back to $GCC
-# ld  = "/path/to/aarch64-none-elf-ld"    # optional — falls back to $LD
-# Downloads: https://github.com/seL4/microkit/releases (SDK),
-#            https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads (gcc/ld)
-# ping<->pong is a 2-cycle in the channel graph; WF2 rejects it. The bounce is
-# bounded (keep_playing) so it terminates; deadlock-freedom checked via
-# `fire verify`.
+# sdk, gcc, ld default to $MICROKIT_SDK, $GCC, $LD.
+# ping<->pong is a 2-cycle; pingpongpan.q decides deadlock freedom instead.
 allow_wf2_cycles = true
 
 [verify.model_checker]
-mode = "verifyta"
-# path = "/path/to/verifyta"  # optional — falls back to $VERIFYTA / PATH
-# args = []                   # optional extra flags
+mode = "verifyta"  # path defaults to $VERIFYTA, then PATH
 
 [[verify.code_verifier]]
-language = "pnk"
-# path = "/path/to/pancake2viper" # optional — falls back to $PANCAKE2VIPER / PATH
-# args = []                       # optional extra flags
+language = "pnk"  # path defaults to $PANCAKE2VIPER, then PATH

@@ -1,26 +1,19 @@
-// The serving side. Its computation is C with ACSL contracts (`rounds.c`),
-// which fic reads and declares in the model.
+// The serving side; its computation is rounds.c, under ACSL contracts.
 import "pingpong.h" as log;
 import "rounds.c" as io;
 
-// Round counter; bounded by ROUNDS through `keep_playing`'s contract.
 rounds: int;
 
-// Console output: no contract, no model effect.
 evt say_ping: log.say_ping();
-
-// `tally` is pure: `ensures \result == r + 1`.
 evt tally:    rounds = io.tally(rounds);
 
-// Serve the first ball to pong. Boot entry point (Microkit's void init(void)).
+// Serve the first ball.
 @bind(microkit.init)
 proc Init() {
     ball!0 -> Skip;
 }
 
-// Each time pong returns the ball: log and count, then serve again while
-// `keep_playing` holds — after which ping stops serving, so pong is never
-// notified again and both handlers wait at their heads.
+// Log and count each return; serve again while `keep_playing` holds.
 @bind(microkit.notified)
 proc Notified() {
     ball?x -> say_ping -> tally -> Skip;

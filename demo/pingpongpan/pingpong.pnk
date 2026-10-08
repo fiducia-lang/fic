@@ -1,23 +1,13 @@
-/* Ping-pong device code in Pancake, with Viper contracts.
+/* Ping-pong device code in Pancake, with Viper contracts. ROUNDS is the
+ * .fis constant, from the generated header.
  *
- * Read by `fic --emit=xta` through `cake --pancake --explore`. The
- * annotation comments below are checked by `pancake2viper` (Viper/Silicon)
- * and are what fic extracts as each function's summary.
- *
- * Do not write the annotation delimiters inside a block comment: cake's
- * Pancake lexer recognises them there too, so the closing one ends an
- * annotation the opening one started and the rest of the comment body is
- * lexed as code.
- *
- * ROUNDS comes from the .fis data layer through the generated header, so the
- * bound in `keep_playing`'s contract is the same constant the system
- * declares — there is no second copy to drift.
+ * Never write the annotation delimiters inside a block comment: cake's
+ * lexer sees them there too, and the rest of the comment is lexed as code.
  */
 #include "gen/types.pnk"
 
-/* Console output through fic's Microkit FFI. Pancake has no string
- * literals, so each line is its characters packed into one word, low byte
- * first, which `microkit_dbg_puts` prints in a single call. */
+/* Pancake has no string literals: a line is its characters packed into one
+ * word, low byte first, for one `microkit_dbg_puts` call. */
 #define CH_p 112
 #define CH_i 105
 #define CH_o 111
@@ -36,18 +26,14 @@ export fun 1 say_pong() {
     return 0;
 }
 
-/* Count one bounce. The `ensures` is the summary of `evt tally`'s call:
- * `(rounds) + (1)`. The `requires` bounds the caller — Viper
- * proves the body against it; fic does not yet check it at the call site. */
+/* Count one bounce. The model asserts the `requires` at every call. */
 export fun 1 tally(1 r) {
     /@ requires 0 <= r && r < ROUNDS @/
     /@ ensures retval == r + 1 @/
     return r + 1;
 }
 
-/* Serve again? A word-valued predicate: the `ensures` summarises to
- * `(rounds) < (5)`. Pure — no FFI, no memory, no globals — which is what
- * lets fic accept it in a guard position at all. */
+/* Serve again? Pure (no FFI, memory or globals), so it may be a guard. */
 export fun 1 keep_playing(1 r) {
     /@ requires 0 <= r @/
     /@ ensures retval == (r < ROUNDS ? 1 : 0) @/

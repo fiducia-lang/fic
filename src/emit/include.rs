@@ -5,6 +5,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{bail, Context, Result};
 
@@ -45,7 +47,11 @@ pub fn write(project: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
     Ok(include)
 }
 
-/// Write `content`, unless `path` is a file fic did not write.
+/// Distinguishes this process's temporary files.
+static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+/// Write `content`, unless `path` is a file fic did not write. Written
+/// beside and renamed into place, so a concurrent run never reads it partial.
 fn write_generated(path: &Path, content: &str) -> Result<()> {
     if let Ok(existing) = fs::read_to_string(path) {
         if !existing.starts_with(MARKER) {
@@ -56,7 +62,13 @@ fn write_generated(path: &Path, content: &str) -> Result<()> {
             );
         }
     }
-    fs::write(path, content).with_context(|| format!("failed to write {}", path.display()))
+    let tmp = path.with_extension(format!(
+        "tmp.{}.{}",
+        process::id(),
+        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&tmp, content).with_context(|| format!("failed to write {}", tmp.display()))?;
+    fs::rename(&tmp, path).with_context(|| format!("failed to write {}", path.display()))
 }
 
 #[cfg(test)]

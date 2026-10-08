@@ -215,7 +215,7 @@ fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
 /// Load every file the programs import, once per distinct file, into a
 /// [`ForeignModules`] store, recording on each `Import` the normalised path
 /// it resolved to. Runs after parsing and before any pass, with `include`
-/// (`<project>/include`) on the C readers' include path.
+/// on the C readers' include path.
 ///
 /// A missing or unreadable file, or one libclang cannot load, is reported
 /// at the `import` that names it, in the style of a parse error.
@@ -255,8 +255,7 @@ fn load_imports(dir: &Path, include: &Path, programs: &mut [PdProgram]) -> Resul
     Ok(modules)
 }
 
-/// Write the generated headers under `<project>/include/gen/` (see
-/// [`fic::emit::include`]) and return `<project>/include`.
+/// Write `include/gen/` ([`fic::emit::include`]); return `<project>/include`.
 fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
     let include = emit_include::write(dir, fiducia)?;
     if include.join("gen").is_dir() {

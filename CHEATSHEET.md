@@ -145,17 +145,11 @@ under `__FRAMAC__` (a `#define` would reach the model as its value). See
 
 ### Generated headers: `include/gen/`
 
-`fic` writes the `.fis` data layer into the project's `include/` directory
-before reading any import: `include/gen/types.h` for C (structs and
-constants) when the `.fis` declares any, and `include/gen/types.pnk` for
-Pancake (constants and the Microkit FFI declarations) when a program imports
-Pancake. Hand-written code includes them as `"gen/types.h"` /
-`"gen/types.pnk"`; every tool that reads it — libclang, Frama-C, the image
-build's compiler and `cpp`, `pancake2viper` — gets `<project>/include` on its
-include path. The rest of `include/` is yours: `fic` writes only those two
-files, regenerates them on every build, and refuses to replace a file it did
-not generate. Ignore them in git (`include/gen/types.h`,
-`include/gen/types.pnk`), not the directory.
+`fic` writes the `.fis` data layer to `include/gen/types.h` (C) and
+`include/gen/types.pnk` (Pancake) on every run, before reading any import;
+code includes them as `"gen/types.h"` / `"gen/types.pnk"`, and every tool
+gets `<project>/include` on its include path. `include/gen/` is fic's —
+ignore it in git; the rest of `include/` is yours.
 Build and install the plugin once:
 
 ```bash

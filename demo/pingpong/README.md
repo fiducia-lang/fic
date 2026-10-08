@@ -51,13 +51,9 @@ through `include/gen/types.pnk`:
 int64_t keep_playing(int64_t r) { return r < ROUNDS; }
 ```
 
-`fic` writes that header before it reads the contracts, and every tool that
-reads `rounds.c` (libclang, both Frama-C runs, the image build's compiler)
-has `include/` on its include path. Frama-C expands macros inside ACSL, so under Frama-C the
-header declares each constant as a named `static const`
-(`static const int64_t ROUNDS = 5;`) rather than a `#define`; the contract
-then reaches the model as `ROUNDS`, not `5`. The compiler still sees the
-`#define`. So there is no second copy of `5` to drift.
+Frama-C expands macros inside ACSL, so under Frama-C the header declares
+each constant as a named `static const` (`static const int64_t ROUNDS = 5;`)
+instead of a `#define`: the contract reaches the model as `ROUNDS`, not `5`.
 
 ## What reaches the model
 

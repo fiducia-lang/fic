@@ -57,8 +57,8 @@ impl Verifier for FramaC<'_> {
 }
 
 impl FramaC<'_> {
-    /// Run Frama-C's WP plugin over each annotated file, with `include`
-    /// (`<project>/include`) on the include path.
+    /// Run Frama-C's WP plugin over each annotated file, with `include` on
+    /// the include path.
     ///
     /// # Errors
     ///

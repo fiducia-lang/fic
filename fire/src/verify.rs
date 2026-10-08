@@ -288,7 +288,7 @@ fn run_checks(
                 let source = pancake_source(sources, &gen_dir)?.expect("a .pnk file was found");
                 Pan2Viper(verifier).verify(&source, &gen_dir, report)?;
             }
-            Language::C => FramaC(verifier).verify(&annotated, report)?,
+            Language::C => FramaC(verifier).verify(&annotated, &gen_dir, report)?,
         }
     }
 

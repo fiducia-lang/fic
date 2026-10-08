@@ -57,14 +57,20 @@ impl Verifier for FramaC<'_> {
 }
 
 impl FramaC<'_> {
-    /// Run Frama-C's WP plugin over each annotated file.
+    /// Run Frama-C's WP plugin over each annotated file, with `gen_dir`
+    /// (`build/gen/`) on the include path.
     ///
     /// # Errors
     ///
     /// Frama-C missing, or a file whose contracts it cannot prove — in
     /// which case the model's assumptions do not hold of the code and the
     /// run stops before the model checker.
-    pub(crate) fn verify(&self, files: &[PathBuf], report: &mut Report) -> Result<()> {
+    pub(crate) fn verify(
+        &self,
+        files: &[PathBuf],
+        gen_dir: &Path,
+        report: &mut Report,
+    ) -> Result<()> {
         let tool = self.find().inspect_err(|_| {
             report.stat(
                 "contracts",
@@ -86,6 +92,8 @@ impl FramaC<'_> {
             if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
                 cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
             }
+            // `<project>_types.h`, which `fic --emit=xta` wrote there.
+            cmd.arg(format!("-cpp-extra-args=-I{}", gen_dir.display()));
             cmd.args(self.0.args).arg(file);
 
             let output = cmd

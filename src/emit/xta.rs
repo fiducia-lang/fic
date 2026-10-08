@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -19,7 +20,10 @@ pub fn write(nta: &Nta, path: &Path, layout: bool) -> Result<()> {
     } else {
         nta.to_string()
     };
-    std::fs::write(path, text).with_context(|| format!("Failed to write {}", path.display()))
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).with_context(|| format!("Failed to create {}", dir.display()))?;
+    }
+    fs::write(path, text).with_context(|| format!("Failed to write {}", path.display()))
 }
 
 /// The model laid out, as flat-system-1.5 XML.

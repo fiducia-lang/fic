@@ -1,8 +1,3 @@
-// ---------------------------------------------------------------------
-// Memory regions
-// MemoryRegionDecl ::= SecurityLabel? 'MemoryRegion' ident '(' size (',' page_size)? (',' phys_addr)? ')' ';'
-// ---------------------------------------------------------------------
-
 const NUM_CLIENTS:int = 1;
 const QUEUE_CAPACITY:int = 1;
 const ETH_QUEUE_CAPACITY:int = NUM_CLIENTS*QUEUE_CAPACITY;
@@ -62,14 +57,12 @@ Low MemoryRegion data_client0_tx(0x3000);
 // Low MemoryRegion data_client1_rx(0x3000);
 // Low MemoryRegion data_client1_tx(0x3000);
 
-Low MemoryRegion data_rx_device(0x3000); //shared by RxVirt and copiers
+Low MemoryRegion data_rx_device(0x3000);
 
 Low MemoryRegion data_copy0_client0(0x3000); 
 // Low MemoryRegion data_copy1_client1(0x3000);
 
-// ---------------------------------------------------------------------
-// Protection domains (priority, irq)
-// ---------------------------------------------------------------------
+// ProtectionDomain name(priority, irq)
 ProtectionDomain device(102, 97);
 ProtectionDomain eth_driver(101);
 ProtectionDomain virt_rx(99);
@@ -77,10 +70,6 @@ ProtectionDomain virt_tx(100);
 ProtectionDomain copy(98);
 ProtectionDomain client(97);
 
-
-// ---------------------------------------------------------------------
-// Channels
-// ---------------------------------------------------------------------
 
 Chan dev_eth_irq = device --> eth_driver; 
 Chan eth_dev_irq = eth_driver --> device;
@@ -96,7 +85,4 @@ Chan client_copy_free = client --> copy;
 Chan copy_client_active = copy --> client;
 
 
-// ---------------------------------------------------------------------
-// System composition
-// ---------------------------------------------------------------------
 System = device ||| eth_driver ||| virt_rx ||| virt_tx ||| copy ||| client;

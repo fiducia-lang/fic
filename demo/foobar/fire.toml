@@ -1,6 +1,6 @@
 [project]
 name = "foobar"
-# Source directory containing foobar.fis and the .fi / .c / .h files.
+# Relative to this file.
 src = "."
 
 [run]
@@ -18,11 +18,9 @@ args = [
 [run.target]
 board   = "qemu_virt_aarch64"
 profile = "debug"
-# sdk = "/path/to/microkit-sdk"            # optional — falls back to $MICROKIT_SDK
-# gcc = "/path/to/aarch64-none-elf-gcc"    # optional — falls back to $GCC
-# ld  = "/path/to/aarch64-none-elf-ld"     # optional — falls back to $LD
-# Downloads: https://github.com/seL4/microkit/releases (SDK),
-#            https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads (gcc/ld)
+# sdk = "/path/to/microkit-sdk"            # default $MICROKIT_SDK
+# gcc = "/path/to/aarch64-none-elf-gcc"    # default $GCC
+# ld  = "/path/to/aarch64-none-elf-ld"     # default $LD
 
 
 allow_wf2_cycles = true

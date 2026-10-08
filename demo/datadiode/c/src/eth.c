@@ -6,19 +6,16 @@
 #include "c/util.h"
 #include "c/virtio_net.h"
 
-/* Loader-patched mapping symbols (same names in both eth PDs; the
- * backing regions differ per PD). `_paddr` is patched only when
- * declared, so it's defined here. */
+/* The loader patches `_paddr` only if the symbol exists, so it is
+ * defined here. */
 extern uintptr_t vwin_vaddr;
 extern uintptr_t dma_vaddr;
 uintptr_t dma_paddr;
 
-/* Current received frame + its classification. */
 static uint8_t cur[VIRTIO_NET_BUF_SIZE];
 static uint16_t cur_len;
 static int cur_kind;
 
-/* Scratch frame for replies / slot delivery. */
 static uint8_t scratch[VIRTIO_NET_BUF_SIZE];
 
 void eth_setup(int nth)
@@ -45,7 +42,6 @@ int eth_poll(void)
         cur_kind = 0;
         return 0;
     }
-    /* Classify (mirrors the reference eth.c). */
     cur_kind = 0;
     if (cur_len >= sizeof(struct eth_header)) {
         struct eth_header *hdr = (struct eth_header *)cur;
@@ -57,7 +53,7 @@ int eth_poll(void)
         microkit_dbg_puts("\n");
         if (!(mac_match(hdr->dest_mac, fic_eth_mac) ||
               mac_match(hdr->dest_mac, (const uint8_t *)"\xff\xff\xff\xff\xff\xff"))) {
-            cur_kind = 1; /* not for us → forward across the diode */
+            cur_kind = 1;
         } else if (swap16(hdr->ethertype) == ETHERTYPE_ARP) {
             cur_kind = 2;
         } else if (swap16(hdr->ethertype) == ETHERTYPE_IPV4) {
@@ -83,8 +79,6 @@ void eth_stage_forward(void)
     microkit_dbg_puts("\n");
 }
 
-/* Build the reply for the current ARP request / ICMP echo request into
- * the scratch frame. Compact port of the reference handle_arp/handle_ping. */
 uint16_t eth_make_reply(void)
 {
     uint16_t len = cur_len;
@@ -132,7 +126,7 @@ void eth_send_frame(uint16_t len)
 void eth_send_slot(struct Slot m)
 {
     uint16_t len = d2i_current_len();
-    (void)m; /* header travels via the ring; binder aliasing is #201 */
+    (void)m;
     mycpy(scratch, d2i_payload(m), len);
     microkit_dbg_puts(microkit_name);
     microkit_dbg_puts(": delivered len=");

@@ -3,7 +3,7 @@
 
 #include "gen/types.h"
 
-//PD1_PD2 : PD1 woken up by PD2
+// a_b: PD a woken up by PD b
 
 void client_copy(void);
 void client_tx(void);

@@ -42,7 +42,7 @@ bool virt_used_full(uintptr_t shared_ptr) {
 void virt_avail_enqueue(uintptr_t shared_ptr, int c) {
     struct Virtq *shared = (struct Virtq *)shared_ptr;
     int b = shared->avail_active[shared->avail_tail];
-    if(b) return; //queue points to an active index, so queue is full, do nothing
+    if(b) return; // full: the element is dropped
     else {
     shared->avail[shared->avail_tail] = c;
     shared->avail_active[shared->avail_tail] = 1;
@@ -53,7 +53,7 @@ void virt_avail_enqueue(uintptr_t shared_ptr, int c) {
 void virt_used_enqueue(uintptr_t shared_ptr, int c) {
     struct Virtq *shared = (struct Virtq *)shared_ptr;
     int b = shared->used_active[shared->used_tail];
-    if(b) return; //queue points to an active index, so queue is full, do nothing
+    if(b) return; // full: the element is dropped
     else {
     shared->used[shared->used_tail] = c;
     shared->used_active[shared->used_tail] = 1;

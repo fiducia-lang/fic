@@ -1,11 +1,7 @@
-// Data diode system: eth_outer → dd → eth_inner. One-way dataflow,
-// Low → High, driven by real QEMU virtio-net devices (data-diode#4) —
-// no simulate PD, the reference's true 3-PD topology.
+// Data diode: eth_outer → dd → eth_inner, one-way Low → High.
 
-// Communication types (#201 two-tier): what crosses o2d/d2i — the
-// reference channel.h's message/slot pair. Field order keeps the packed
-// fic layout equal to natural C layout (the generated _Static_asserts
-// check this).
+// Field order keeps the packed fic layout equal to the natural C layout
+// (checked by the generated _Static_asserts).
 struct Message {
     length: uint16;
     kind: uint16;
@@ -20,23 +16,20 @@ struct Slot {
 
 const SLOT_SIZE: int = 2 * 1024;
 
-// The diode's slot rings (channel buffers, implicitly mapped into both
-// endpoints — #242).
+// Slot rings, mapped into both endpoints of their channel.
 Low MemoryRegion eth_outer_output(0x200000, 0x200000);
 High MemoryRegion eth_inner_input(0x200000, 0x200000);
 
-// virtio-mmio device window: one 4 KiB page covers slots 24..31, where
-// QEMU places the two -device virtio-net-device NICs (0xa003000). Both
-// eth PDs map it and each binds a different device (see the .fi nth).
+// One 4 KiB page of QEMU virt's virtio-mmio slots 24..31, where both NICs
+// sit; each eth PD binds a different device in it.
 MemoryRegion virtio_window(0x1000, 0x1000, 0xa003000);
 
-// Per-PD virtio DMA (rings + buffers); no fixed phys addr, so the tool
-// places each contiguously and patches <name>_paddr.
+// Virtio rings + buffers; physically contiguous, paddr patched by the tool.
 Low MemoryRegion outer_dma(0x200000, 0x200000);
 High MemoryRegion inner_dma(0x200000, 0x200000);
 
-// IRQ = 48 + mmio-slot. QEMU assigns the first -device to the highest
-// slot (31 → IRQ 79), the second to slot 30 → IRQ 78.
+// IRQ = 48 + mmio slot. QEMU puts the first -device in slot 31 (IRQ 79),
+// the second in slot 30 (IRQ 78).
 ProtectionDomain eth_outer(99, 79);
 ProtectionDomain dd(150);
 ProtectionDomain eth_inner(199, 78);

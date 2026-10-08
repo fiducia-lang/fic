@@ -1,4 +1,4 @@
-// The diode PD: forwards slots one way, o2d → d2i (reference dd.fi flow).
+// Forwards slots one way, o2d → d2i.
 import "c/channel.h" as chan;
 import "c/util.h" as util;
 
@@ -7,8 +7,7 @@ proc Init() {
     setup -> Skip;
 }
 
-// A notification on o2d means eth_outer produced at least one slot;
-// drain the ring, respecting downstream capacity, then wait again.
+// One o2d notification may cover several slots: drain the ring.
 @bind(microkit.notified)
 proc Notified() {
     o2d?pkt -> Drain();
@@ -23,13 +22,9 @@ proc Drain() {
 
 evt setup: chan.dd_setup();
 
-// Forward the current slot across the diode. The carrier is the typed
-// receive binder (struct Slot) — the communication type crossing into
-// the driver call.
 evt forward.|pkt: Slot|: chan.dd_forward(pkt);
 
 evt next_msg: chan.o2d_read_next();
 
-// Downstream ring full: drop rather than block (the diode never
-// back-pressures the Low side).
+// d2i full: drop, never back-pressure the Low side.
 evt drop_full: chan.dd_drop_full();

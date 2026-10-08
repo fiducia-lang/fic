@@ -2,8 +2,8 @@
 
 Two protection domains bounce a notification back and forth five times, then
 stop. It is the smallest end-to-end exercise of the whole toolchain: the C
-backend, the separate-driver import model, the UPPAAL model, and — since the
-contracts landed — the C verifier.
+backend, the separate-driver import model, the UPPAAL model, and the C
+verifier.
 
 The computation lives in C and carries **ACSL** contracts, the specification
 language Frama-C checks. `fic` reads them through Frama-C (the `fic-acsl`
@@ -106,9 +106,9 @@ fire run     demo/pingpong/  # boots the image under QEMU
   Q5  A<> ping.rounds == ROUNDS                            FAIL
 ```
 
-Q5 fails on purpose, as in the Pancake twin: the UPPAAL channel translation
-does not yet force a pending message to be delivered, so `verifyta` finds a
-path with the ball in flight. It should pass once #355 lands.
+Q5 fails, as in the Pancake twin: the UPPAAL channel translation does not
+force a pending message to be delivered, so `verifyta` finds a path with the
+ball in flight.
 
 and `fire run` prints `ping` / `pong` five times before both handlers park.
 

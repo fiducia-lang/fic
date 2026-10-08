@@ -1,4 +1,4 @@
-//! Constant evaluation (#69, #124, #239, #122): fold every `const`, size
+//! Constant evaluation: fold every `const`, size
 //! every struct, and check folded values against their declared types.
 //!
 //! A **mandatory, closed pass** — not an optimisation. Array lengths like
@@ -41,12 +41,12 @@ use crate::symtab::SymbolTable;
 /// packed struct sizes.
 #[derive(Debug, Default)]
 pub struct ConstEnv {
-    /// Byte size of each system struct (fields packed in declaration
-    /// order; alignment/padding is tracked separately under #122).
+    /// Byte size of each system struct, fields packed in declaration
+    /// order with no alignment padding.
     pub struct_sizes: HashMap<String, u64>,
     /// Folded value of each declared constant.
     pub const_values: HashMap<String, ConstValue>,
-    /// Byte sizes of program-local structs (#239), keyed by PD name then
+    /// Byte sizes of program-local structs, keyed by PD name then
     /// struct name. PDs whose programs declare no structs have no entry.
     pub local_struct_sizes: HashMap<String, HashMap<String, u64>>,
 }
@@ -329,7 +329,7 @@ mod tests {
         }
     }
 
-    /// A project with one PD program, for program-local struct tests (#239).
+    /// A project with one PD program, for program-local struct tests.
     fn with_prog(fis: &str, fi: &str) -> Fiducia {
         let mut fiducia = sys(fis);
         let mut program = parse_program(fi).unwrap();

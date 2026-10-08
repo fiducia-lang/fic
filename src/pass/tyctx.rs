@@ -248,8 +248,7 @@ mod tests {
         assert!(fun.variadic);
 
         // An enum lowers to its underlying integer type (`int` when the
-        // enum is only forward-declared) — libclang resolves it, the old
-        // scanner couldn't (#351).
+        // enum is only forward-declared), as libclang resolves it.
         let g = cx.foreign_ty("a", "dbg", "g").expect("enum param lowers");
         assert_eq!(g.params, vec![Ty::Prim(PrimitiveType::Int32)]);
         assert!(

@@ -305,7 +305,7 @@ declare_all_namespaces!(ProgramScope {
     processes
 });
 
-/// One imported file's exported functions, by name (#349). Shared by every
+/// One imported file's exported functions, by name. Shared by every
 /// program importing that path.
 #[derive(Debug)]
 pub struct ForeignScope<'s> {

@@ -17,8 +17,8 @@
 //! program-local struct may not reuse a system struct's name. (Duplicate
 //! *fields* inside one struct are not a namespace matter and stay with the
 //! struct checks.) Imports declare their alias in the program scope; each
-//! imported file's exported functions form a foreign scope of their own
-//! (#349), shared by every program that imports the path — read from the
+//! imported file's exported functions form a foreign scope of their own,
+//! shared by every program that imports the path — read from the
 //! [`ForeignModules`] store the driver loaded, which is not part of the AST.
 
 use crate::ast::{Fiducia, PdProgram, System};

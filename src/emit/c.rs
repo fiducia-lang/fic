@@ -834,7 +834,7 @@ fn action(event: &Event, types: &TypingContext<'_>) -> String {
             ..
         } => {
             // A scalar channel traces the sent value; a struct payload
-            // cannot be traced as a scalar (the ring copy is a follow-up).
+            // is not copied into the ring and cannot be traced as a scalar.
             let val = if is_scalar(types.chan_ty(channel)) {
                 format!("(uint64_t)({})", c_expr(expr))
             } else {
@@ -1022,8 +1022,8 @@ fn notified_entry(ccfg: &Ccfg, types: &TypingContext<'_>) -> String {
                              fic_trace(FIC_EV_RECV, {channel}, {var});\n"
                         )
                     } else {
-                        // The binder is a struct living in the shared region;
-                        // the ring copy is a follow-up. Trace the event only.
+                        // The binder is a struct living in the shared region,
+                        // not copied out of the ring. Trace the event only.
                         format!(
                             "/* payload transport pending: {var} aliases the shared {channel} payload */\n\
                              fic_trace(FIC_EV_RECV, {channel}, 0);\n"
@@ -1352,7 +1352,7 @@ mod tests {
     fn typed_channel_payload_types_binder() {
         // A channel declaring `via buf<Slot>` types the receive binder as
         // `struct Slot` — a nested communication type, the datadiode's
-        // message/slot pair. Transport is a follow-up, so the binder is
+        // message/slot pair. The payload is not transported, so the binder is
         // neither zero-assigned (a struct can't take `= 0`) nor traced/cast
         // as a scalar — both fall back to a 0 trace.
         let fis = "struct Message { length: uint16; offset: uint32; }\n\

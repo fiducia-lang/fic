@@ -353,16 +353,14 @@ pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
 /// whole function rather than guess.
 ///
 /// A typedef'd name (`uint8_t`, a function-pointer typedef) stays an opaque
-/// `Scalar` under its own spelling — the surface-signature design (#349) —
+/// `Scalar` under its own spelling — a surface signature —
 /// while `struct`/`union`/`enum` uses and raw pointers/arrays are
 /// classified structurally.
 fn foreign_type(ty: &Type<'_>) -> Option<ForeignType> {
     // Classify by the type's *declaration* first, not its `TypeKind` — the
     // kind libclang reports for a plain typedef reference (`uint16_t`,
     // `cb_t`) is not stable across LLVM releases: LLVM 22 reports
-    // `Typedef`, LLVM 21 reports `Elaborated` for the identical AST (found
-    // running this reader's own tests under nixpkgs' clang, a different
-    // release than the one this was first written against — see #349).
+    // `Typedef`, LLVM 21 reports `Elaborated` for the identical AST.
     // `get_declaration()` sidesteps the whole `TypeKind` sugar question: a
     // typedef, struct, union or enum *use* always resolves to its
     // declaration regardless of which sugar node libclang wrapped it in
@@ -390,7 +388,7 @@ fn foreign_type(ty: &Type<'_>) -> Option<ForeignType> {
         // array sugar on `ParmVarDecl::get_type()` — unlike the function's
         // own prototype, which C already adjusts to a pointer — so this
         // reader applies the same array-to-pointer parameter adjustment by
-        // hand (C11 §6.7.6.3p7), matching the old scanner's `[...]` → `*` rule.
+        // hand (C11 §6.7.6.3p7).
         TypeKind::IncompleteArray
         | TypeKind::ConstantArray
         | TypeKind::VariableArray
@@ -403,8 +401,7 @@ fn foreign_type(ty: &Type<'_>) -> Option<ForeignType> {
 
 /// Qualifiers do not change the call (`const`/`volatile`/`restrict`), so
 /// they are dropped from a scalar's spelling — libclang's `get_display_name`
-/// includes them (`"const char"`, `"volatile uint8_t"`) where the old
-/// hand-rolled scanner never did.
+/// includes them (`"const char"`, `"volatile uint8_t"`).
 fn strip_qualifiers(spelling: &str) -> String {
     const QUALIFIER: &[&str] = &[
         "const",
@@ -632,10 +629,10 @@ int bar_three_c(int a) { return a; }
         );
     }
 
-    /// Constructs the hand-rolled scanner couldn't handle at all — libclang
-    /// gets every one of these right, a strict improvement (#349 follow-up).
+    /// Typedefs, struct and enum declarations, a global, function pointers
+    /// and attributes around the functions: only the functions are read.
     #[test]
-    fn constructs_the_old_scanner_could_not_parse() {
+    fn only_functions_are_read_among_other_declarations() {
         let m = read(
             r"
 typedef struct { uint32_t id; } packet_t;

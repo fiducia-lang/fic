@@ -4,9 +4,8 @@
 // which `--emit=xta` reads and summarises per call. See README.md.
 
 // Data layer: reaches the Pancake side through the generated
-// `pingpongpan_types.pnk`, so the
-// contract on `keep_playing` bounds the rally by the same constant the
-// system declares.
+// `include/gen/types.pnk`, so the contract on `keep_playing` bounds the
+// rally by the same constant the system declares.
 const ROUNDS: int = 5;
 
 ProtectionDomain ping(100);

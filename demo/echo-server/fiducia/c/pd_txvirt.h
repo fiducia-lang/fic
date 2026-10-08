@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "echo_server_types.h"
+#include "gen/types.h"
 
 void init_txvirt(void);
 bool txvirt_return(void);

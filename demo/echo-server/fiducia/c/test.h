@@ -1,7 +1,7 @@
 #ifndef TEST_H
 #define TEST_H
 
-#include "echo_server_types.h"
+#include "gen/types.h"
 
 //PD1_PD2 : PD1 woken up by PD2
 

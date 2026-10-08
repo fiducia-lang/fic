@@ -2,7 +2,7 @@
 #define QUEUE_H
 
 #include <stdbool.h>
-#include "echo_server_types.h"
+#include "gen/types.h"
 
 void queue_init(uintptr_t shared_ptr);
 bool is_empty(uintptr_t shared_ptr);

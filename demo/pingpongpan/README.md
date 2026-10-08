@@ -50,8 +50,8 @@ function: every `requires` clause an `assert`, and the `E` of its unique
 
 `ROUNDS` stays symbolic: a contract may name a `.fis` constant besides the
 function's parameters, and the model declares the constant under the same
-name. (`cake` and `pancake2viper` see it through `pingpongpan_types.pnk`,
-one `#define` per `.fis` constant, which the build writes.)
+name. (`cake` and `pancake2viper` see it through `include/gen/types.pnk`,
+one `#define` per `.fis` constant, which `fic` writes.)
 
 Rules `fic` enforces, so a contract can never silently go missing:
 

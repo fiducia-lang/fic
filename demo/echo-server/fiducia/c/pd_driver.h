@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "echo_server_types.h"
+#include "gen/types.h"
 
 void init_driver(void);
 bool eth_tx_return(void);

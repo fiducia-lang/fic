@@ -2,7 +2,7 @@
 #define VIRTQUEUE_H
 
 #include <stdbool.h>
-#include "echo_server_types.h"
+#include "gen/types.h"
 
 void virtqueue_init(uintptr_t shared_ptr);
 bool virt_avail_empty(uintptr_t shared_ptr);

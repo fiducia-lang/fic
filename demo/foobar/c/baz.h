@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <microkit.h>
-#include "foobar_types.h"
+#include "gen/types.h"
 
 int double_val(int a);
 int triple_val(int a);

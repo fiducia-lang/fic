@@ -57,8 +57,8 @@ impl Verifier for FramaC<'_> {
 }
 
 impl FramaC<'_> {
-    /// Run Frama-C's WP plugin over each annotated file, with `gen_dir`
-    /// (`build/gen/`) on the include path.
+    /// Run Frama-C's WP plugin over each annotated file, with `include`
+    /// (`<project>/include`) on the include path.
     ///
     /// # Errors
     ///
@@ -68,7 +68,7 @@ impl FramaC<'_> {
     pub(crate) fn verify(
         &self,
         files: &[PathBuf],
-        gen_dir: &Path,
+        include: &Path,
         report: &mut Report,
     ) -> Result<()> {
         let tool = self.find().inspect_err(|_| {
@@ -92,8 +92,8 @@ impl FramaC<'_> {
             if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
                 cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
             }
-            // `<project>_types.h`, which `fic --emit=xta` wrote there.
-            cmd.arg(format!("-cpp-extra-args=-I{}", gen_dir.display()));
+            // `gen/types.h`, which `fic` wrote there.
+            cmd.arg(format!("-cpp-extra-args=-I{}", include.display()));
             cmd.args(self.0.args).arg(file);
 
             let output = cmd

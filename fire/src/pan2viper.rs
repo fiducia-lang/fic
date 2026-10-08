@@ -1,7 +1,7 @@
 //! Concatenate the project's `.pnk` files and pipe them to `pancake2viper`,
 //! whose CLI takes exactly one input. It runs its own `cpp -P -C` with no
-//! `-I`, so `#include "<project>_types.pnk"` resolves only from the current
-//! directory: `current_dir(gen_dir)`, where `fic` wrote that header.
+//! `-I`, so `#include "gen/types.pnk"` resolves only from the current
+//! directory: `current_dir(<project>/include)`, where `fic` wrote that header.
 //!
 //! The header is also prepended: pancake2viper reads `/@ method … @/`
 //! declarations from its raw input, before `cpp`, so one reached only through
@@ -17,7 +17,7 @@ use anyhow::{bail, Context, Result};
 use crate::project::Sources;
 use crate::verify::{print_row, CheckResult, CodeVerifier, Report, Verifier};
 
-pub fn pancake_source(sources: &Sources, gen_dir: &Path) -> Result<Option<String>> {
+pub fn pancake_source(sources: &Sources, include: &Path) -> Result<Option<String>> {
     let Some(pnk_files) = sources.foreign.get("pnk") else {
         return Ok(None);
     };
@@ -26,12 +26,8 @@ pub fn pancake_source(sources: &Sources, gen_dir: &Path) -> Result<Option<String
     }
 
     let mut text = String::new();
-    let header = sources
-        .fis
-        .as_deref()
-        .and_then(Path::file_stem)
-        .map(|stem| gen_dir.join(format!("{}_types.pnk", stem.to_string_lossy())));
-    if let Some(header) = header.filter(|h| h.exists()) {
+    let header = include.join("gen/types.pnk");
+    if header.exists() {
         let decls = fs::read_to_string(&header)
             .with_context(|| format!("failed to read {}", header.display()))?;
         text.push_str(&decls);
@@ -92,7 +88,15 @@ impl CheckResult for PancakeResult {
 }
 
 impl Pan2Viper<'_> {
-    pub(crate) fn verify(&self, source: &str, gen_dir: &Path, report: &mut Report) -> Result<()> {
+    /// Run pancake2viper over `source` from `include`, writing the Viper
+    /// program to `out_dir`.
+    pub(crate) fn verify(
+        &self,
+        source: &str,
+        include: &Path,
+        out_dir: &Path,
+        report: &mut Report,
+    ) -> Result<()> {
         let names = exports(source);
         let tool = self.find().inspect_err(|_| {
             report.stat(
@@ -108,13 +112,15 @@ impl Pan2Viper<'_> {
 
         // `transpile-verify` also writes the Viper program, which is how the
         // run is checked for having verified anything at all.
-        let viper = gen_dir.join("pancake.vpr");
+        fs::create_dir_all(out_dir)
+            .with_context(|| format!("failed to create {}", out_dir.display()))?;
+        let viper = out_dir.join("pancake.vpr");
         let mut cmd = Command::new(&tool);
         cmd.arg("transpile-verify")
             .arg("-")
             .arg(&viper)
             .args(self.0.args)
-            .current_dir(gen_dir)
+            .current_dir(include)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -247,16 +253,16 @@ mod tests {
         std::fs::write(dir.join("proj.fis"), "").unwrap();
         std::fs::write(
             dir.join("a.pnk"),
-            "#include \"types.pnk\"\nexport fun 1 f() { return ROUNDS; }\n",
+            "#include \"gen/types.pnk\"\nexport fun 1 f() { return ROUNDS; }\n",
         )
         .unwrap();
         std::fs::write(dir.join("b.pnk"), "export fun 1 g() { return 0; }\n").unwrap();
 
         let sources = Sources::discover(&dir).unwrap();
-        let text = pancake_source(&sources, &dir.join("build/gen"))
+        let text = pancake_source(&sources, &dir.join("include"))
             .unwrap()
             .expect("pnk files present");
-        assert!(text.contains("#include \"types.pnk\""), "{text}");
+        assert!(text.contains("#include \"gen/types.pnk\""), "{text}");
         assert!(text.contains("return ROUNDS;"), "{text}");
         assert!(text.contains("f()"), "{text}");
         assert!(text.contains("g()"), "{text}");
@@ -310,16 +316,21 @@ mod tests {
         for f in ["pingpongpan.fis", "ping.fi", "pong.fi", "pingpong.pnk"] {
             std::fs::copy(demo.join(f), dir.join(f)).expect("demo source");
         }
-        let gen_dir = dir.join("build/gen");
+        let include = dir.join("include");
         crate::fic::invoke_fic_xta(&fic, &dir, &dir.join("build/m.xta"), false)
             .expect("fic writes the model and the Pancake header");
 
         let sources = Sources::discover(&dir).unwrap();
-        let source = pancake_source(&sources, &gen_dir)
+        let source = pancake_source(&sources, &include)
             .unwrap()
             .expect("the copied .pnk is discovered");
 
-        let result = verifier.verify(&source, &gen_dir, &mut Report::default());
+        let result = verifier.verify(
+            &source,
+            &include,
+            &dir.join("build/gen"),
+            &mut Report::default(),
+        );
         std::fs::remove_dir_all(&dir).ok();
         result.expect("pancake2viper proves the demo's contracts");
     }

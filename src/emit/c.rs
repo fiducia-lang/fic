@@ -52,19 +52,21 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 
 use crate::ast::{
     BinaryOp, CExpr, CommKind, ConstDecl, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit,
-    PrimitiveType, Process, Program, ProtectionDomainDecl, Statement, StructDecl, System, Type,
-    UnaryOp, VarDecl,
+    PdProgram, PrimitiveType, Process, Program, ProtectionDomainDecl, Statement, StructDecl,
+    System, Type, UnaryOp, VarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::foreign::pnk::calls::collect_calls;
-use crate::pass::const_eval::ConstEnv;
+use crate::foreign::ForeignLang;
+use crate::pass::const_eval::{data_layer, ConstEnv};
 use crate::symtab::{ProgramScope, Scope, SymbolTable};
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
@@ -146,11 +148,40 @@ pub fn generate(
     Ok(files)
 }
 
+/// Write `<gen_dir>/<project>_types.h` before the passes run, when a
+/// program imports C and the `.fis` declares a data layer: a C import may
+/// include it and name its constants in ACSL. The constants are folded from
+/// the AST. Returns the directories to read C imports against.
+///
+/// # Errors
+///
+/// `gen_dir` cannot be created or the header cannot be written.
+pub fn write_data_header(
+    gen_dir: &Path,
+    system: &System,
+    programs: &[PdProgram],
+) -> Result<Vec<PathBuf>> {
+    let imports_c = programs
+        .iter()
+        .flat_map(|pd| &pd.program.imports)
+        .any(|import| import.lang() == ForeignLang::C);
+    let Some(header) = imports_c
+        .then(|| data_header(system, &data_layer(system)))
+        .flatten()
+    else {
+        return Ok(Vec::new());
+    };
+    fs::create_dir_all(gen_dir)
+        .with_context(|| format!("failed to create {}", gen_dir.display()))?;
+    let path = gen_dir.join(&header.name);
+    fs::write(&path, &header.content)
+        .with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(vec![gen_dir.to_path_buf()])
+}
+
 /// The system data-layer header (`<project>_types.h`), if the `.fis`
-/// declares a data layer. Generated with the C units, and written on its own
-/// at load time for a C import that includes it.
-#[must_use]
-pub fn data_header(system: &System, env: &ConstEnv) -> Option<CFile> {
+/// declares a data layer.
+fn data_header(system: &System, env: &ConstEnv) -> Option<CFile> {
     if system.structs.is_empty() && system.consts.is_empty() {
         return None;
     }

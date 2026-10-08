@@ -253,6 +253,7 @@ fn run_checks(
     code_verifiers: &CodeVerifiers<'_>,
     report: &mut Report,
 ) -> Result<()> {
+    let include = sources.src.join("include");
     let gen_dir = sources.src.join("build/gen");
     for lang in Language::ALL {
         let files = lang.files(sources);
@@ -285,10 +286,10 @@ fn run_checks(
             // pancake2viper takes the whole program, annotated files or not:
             // an annotated export may call into an unannotated file.
             Language::Pancake => {
-                let source = pancake_source(sources, &gen_dir)?.expect("a .pnk file was found");
-                Pan2Viper(verifier).verify(&source, &gen_dir, report)?;
+                let source = pancake_source(sources, &include)?.expect("a .pnk file was found");
+                Pan2Viper(verifier).verify(&source, &include, &gen_dir, report)?;
             }
-            Language::C => FramaC(verifier).verify(&annotated, &gen_dir, report)?,
+            Language::C => FramaC(verifier).verify(&annotated, &include, report)?,
         }
     }
 

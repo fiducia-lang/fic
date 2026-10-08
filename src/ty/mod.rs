@@ -18,6 +18,7 @@
 //! [`context`] holds the declaration-level environments; [`foreign`]
 //! lowers foreign-language spellings, one implementation per language.
 
+pub mod bindings;
 pub mod context;
 pub mod foreign;
 

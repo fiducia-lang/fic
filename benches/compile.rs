@@ -144,7 +144,7 @@ fn read_headers() -> Vec<(PathBuf, PathBuf, ForeignLang, String)> {
 fn load_foreign() -> ForeignModules {
     let mut store = ForeignModules::new();
     for (file, path, lang, src) in read_headers() {
-        store.insert(parse_foreign(&src, &file, path, lang).expect("libclang"));
+        store.insert(parse_foreign(&src, &file, path, lang, &[]).expect("libclang"));
     }
     store
 }
@@ -156,7 +156,7 @@ fn bench_checkpoint_imports(c: &mut Criterion) {
     let headers = read_headers();
     let ((), peak) = measure_memory(|| {
         for (file, path, lang, src) in &headers {
-            parse_foreign(src, file, path.clone(), *lang).expect("libclang");
+            parse_foreign(src, file, path.clone(), *lang, &[]).expect("libclang");
         }
     });
     print_peak("imports", peak);
@@ -164,7 +164,7 @@ fn bench_checkpoint_imports(c: &mut Criterion) {
     c.bench_function("checkpoint: imports (datadiode)", |b| {
         b.iter(|| {
             for (file, path, lang, src) in &headers {
-                parse_foreign(black_box(src), file, path.clone(), *lang).expect("libclang");
+                parse_foreign(black_box(src), file, path.clone(), *lang, &[]).expect("libclang");
             }
         });
     });

@@ -6,12 +6,17 @@
    [run.target] allow_wf2_cycles in fire.toml — these queries are the
    deadlock authority that justifies that bypass.
 
-   STATUS (verifyta, UPPAAL 5.0): all four formulas hold. Each template is
-   the PD's handler loop: the @bind(microkit.init) process runs once from
-   the initial location (committed, so boot is atomic) and falls through
-   to the @bind(microkit.notified) head; notified's exit rejoins its head
-   for the next invocation. So Init serves the first ball, then both PDs
-   run their notified loop and the bounce proceeds to completion.
+   Formulas 1–4 hold (verifyta, UPPAAL 5.0); formula 5 fails by design
+   until #355. Each template follows the platform's two rules: the
+   @bind(microkit.init) process runs once from the initial location
+   (committed, MK-Init) and falls through to the @bind(microkit.notified)
+   head; notified's exit returns to its head, the kernel re-invoking it
+   (MK-Restart). So Init serves the first ball, then both PDs serve
+   notifications and the bounce proceeds to completion.
+
+   `rounds` is incremented by `tally`'s `ensures` and the guard is
+   `keep_playing`'s, both read from the ACSL in rounds.c; `fire verify`
+   proves those contracts with Frama-C before running these queries.
 
    Note on formula 1: the rally is *bounded* — after ROUNDS, ping stops
    serving and both PDs go quiescent. That terminal state has no enabled
@@ -35,3 +40,11 @@ A[] ping.rounds <= ROUNDS
    it received the ball and is about to return it. Location names follow
    the Ccfg numbering (head 0, exit 1, fresh from 2). */
 E<> pong.L3
+
+/* Inevitability — on every path the rally completes, not merely on some
+   (formula 2). EXPECTED TO FAIL for now, and kept failing on purpose: the
+   UPPAAL translation of channel communication does not force a pending
+   message to be delivered, so verifyta finds a path that parks with the ball
+   in flight (ChannelAutogen.ball_c_rx == 1) and rounds stuck below ROUNDS.
+   It should pass once the channel translation is fixed (#355). */
+A<> ping.rounds == ROUNDS

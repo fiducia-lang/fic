@@ -29,40 +29,47 @@ language and verifier.
 
 ### Why the C is split in two
 
-`rounds.c` has no includes, so Frama-C can parse it and prove the bodies
-against their contracts; `pingpong.c` talks to Microkit, whose headers
-Frama-C cannot preprocess for a bare-metal target. `fire verify` sends only
-the files that carry an annotation, so the code you want checked is kept
-free of the platform.
+`rounds.c` includes only `<stdint.h>` and the generated data-layer header,
+so Frama-C can parse it and prove the bodies against their contracts;
+`pingpong.c` talks to Microkit, whose headers Frama-C cannot preprocess for
+a bare-metal target. `fire verify` sends only the files that carry an
+annotation, so the code you want checked is kept free of the platform.
 
 ### Where the round bound lives
 
-`const ROUNDS` is declared once, in `pingpong.fis`. `keep_playing` takes the
-bound as a parameter rather than naming a C constant:
+`const ROUNDS` is declared once, in `pingpong.fis`, and reaches the C
+through the generated `pingpong_types.h`, as it reaches the Pancake twin
+through `pingpongpan_types.pnk`:
 
 ```c
-/*@ ensures \result == (r < limit ? 1 : 0);
+#include "pingpong_types.h"
+
+/*@ requires 0 <= r;
+  @ ensures \result == (r < ROUNDS ? 1 : 0);
   @ assigns \nothing;
   @*/
-int keep_playing(int r, int limit) { return r < limit; }
+int64_t keep_playing(int64_t r) { return r < ROUNDS; }
 ```
 
-and `ping.fi` passes it:
-
-```
-[io.keep_playing(rounds, ROUNDS)] ball!0 -> Notified()
-```
-
-So there is no second copy of `5` to drift, and the C needs no generated
-header to be analysable on its own.
+`fic` writes that header to `build/gen/` before it reads the contracts, and
+both Frama-C runs (`fic`'s read, `fire verify`'s proof) put `build/gen/` on
+the include path. Frama-C expands macros inside ACSL, so under Frama-C the
+header declares each constant as a named `static const`
+(`static const int64_t ROUNDS = 5;`) rather than a `#define`; the contract
+then reaches the model as `ROUNDS`, not `5`. The compiler still sees the
+`#define`. So there is no second copy of `5` to drift.
 
 ## What reaches the model
 
 | ACSL | Declared function | Fiducia use site | Call becomes |
 |---|---|---|---|
-| `requires r < 2147483647;` `ensures \result == r + 1` | `int io_tally(int r) { assert((r) < (2147483647)); return (r) + (1); }` | `evt tally: rounds = io.tally(rounds);` | `rounds = io_tally(rounds);` |
-| `ensures \result == (r < limit ? 1 : 0)` | `int io_keep_playing(int r, int limit)` | `[io.keep_playing(rounds, ROUNDS)]` | `(io_keep_playing(rounds, ROUNDS)) != 0` |
+| `requires 0 <= r && r < ROUNDS;`<br>`ensures \result == r + 1` | `int io_tally(int r) { assert(...); return (r) + (1); }` | `evt tally: rounds = io.tally(rounds);` | `rounds = io_tally(rounds);` |
+| `requires 0 <= r;`<br>`ensures \result == (r < ROUNDS ? 1 : 0)` | `int io_keep_playing(int r) { ... }` | `[io.keep_playing(rounds)]` | `(io_keep_playing(rounds)) != (0)` |
 | *(none)* | — | `evt say_ping: log.say_ping();` | `// log.say_ping();` |
+
+The two contracted functions are the Pancake twin's, clause for clause, and
+the model declares them identically; only the console calls differ (opaque
+here, empty declared functions there).
 
 A `requires` clause becomes an `assert` inside the declared function,
 never a guard: turning a precondition into a guard would change which edges
@@ -96,7 +103,12 @@ fire run     demo/pingpong/  # boots the image under QEMU
   Q2  E<> ping.rounds == ROUNDS                            PASS
   Q3  A[] ping.rounds <= ROUNDS                            PASS
   Q4  E<> pong.L3                                          PASS
+  Q5  A<> ping.rounds == ROUNDS                            FAIL
 ```
+
+Q5 fails on purpose, as in the Pancake twin: the UPPAAL channel translation
+does not yet force a pending message to be delivered, so `verifyta` finds a
+path with the ball in flight. It should pass once #355 lands.
 
 and `fire run` prints `ping` / `pong` five times before both handlers park.
 

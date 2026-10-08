@@ -2,8 +2,6 @@
 
 #include <microkit.h>
 
-/* NOTE: assumes packet-buffer alignment, so unrolled 64-byte copies are
- * safe (reference implementation's mycpy). */
 void mycpy(volatile void *dst, volatile const void *src, unsigned int length)
 {
     volatile uint64_t *d = dst;
@@ -80,7 +78,6 @@ uint64_t now(void)
     return r;
 }
 
-/* Same values the baseline observes on QEMU, for log comparability. */
 const uint8_t fic_eth_mac[6] = {0x00, 0x16, 0x3e, 0x12, 0x34, 0x56};
 const uint8_t fic_eth_ip[4] = {10, 141, 2, 80};
 

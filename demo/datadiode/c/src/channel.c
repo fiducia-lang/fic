@@ -4,15 +4,12 @@
 
 #include "c/util.h"
 
-/* Loader-patched buffer symbols, defined by the generated unit of every
- * endpoint PD. Weak: a PD that touches only one ring (eth_outer → o2d,
- * eth_inner → d2i) has no definition for the other ring's region — the
- * unused reference resolves to 0 and its functions are simply never
- * called there. */
+/* Weak: eth_outer and eth_inner each map only one ring's region; the
+ * other resolves to 0 and is never used there. */
 extern uintptr_t eth_outer_output_vaddr __attribute__((weak));
 extern uintptr_t eth_inner_input_vaddr __attribute__((weak));
 
-/* Per-PD ring cursors (each PD links its own copy of this TU). */
+/* Per PD: each PD links its own copy of this file. */
 static unsigned o2d_read_index;
 static unsigned o2d_write_index;
 static unsigned d2i_read_index;
@@ -59,16 +56,15 @@ bool d2i_has_msg(void)
     return slot_at(eth_inner_input_vaddr, d2i_write_index)->flags != 0;
 }
 
-/* Forward the current o2d slot across the diode: copy header + payload
- * into the d2i ring. `pkt` is the receive binder the model passed —
- * the slot header as dd observed it. */
+/* Copy the o2d slot under the read cursor into d2i; the header is read
+ * from the ring, not from `pkt`. */
 void dd_forward(struct Slot pkt)
 {
     volatile const struct Slot *src = slot_at(eth_outer_output_vaddr, o2d_read_index);
     volatile struct Slot *dst = slot_at(eth_inner_input_vaddr, d2i_write_index);
 
     uint16_t len = src->msg.length;
-    (void)pkt; /* header travels via the ring; binder aliasing is #201 */
+    (void)pkt;
     mycpy((volatile uint8_t *)dst + SLOT_HEADER, (volatile const uint8_t *)src + SLOT_HEADER,
           len);
     dst->msg.length = len;
@@ -82,8 +78,6 @@ void dd_forward(struct Slot pkt)
     microkit_dbg_puts("\n");
 }
 
-/* Downstream ring full — the diode drops rather than blocking (the
- * baseline's "PASS: outer can't pass buffer" case). */
 void dd_drop_full(void)
 {
     microkit_dbg_puts("dd: can't pass buffer (no space for inner)\n");
@@ -96,8 +90,7 @@ volatile const void *d2i_payload(struct Slot m)
            ((uintptr_t)SLOT_SIZE * d2i_read_index) + SLOT_HEADER;
 }
 
-/* Length of the slot under the read cursor. The receive binder's copy
- * is the #201 pending-transport gap, so consumers read the ring. */
+/* Length of the d2i slot under the read cursor. */
 uint16_t d2i_current_len(void)
 {
     return slot_at(eth_inner_input_vaddr, d2i_read_index)->msg.length;

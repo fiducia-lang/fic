@@ -29,7 +29,7 @@ bool is_full(uintptr_t shared_ptr) {
 void enqueue(uintptr_t shared_ptr, int c) {
     struct Queue *shared = (struct Queue *)shared_ptr;
     int b = shared->active[shared->tail];
-    if(b) return; //queue points to an active index, so queue is full, do nothing
+    if(b) return; // full: the element is dropped
     else {
     shared->buffer[shared->tail] = c;
     shared->active[shared->tail] = 1;
@@ -52,19 +52,16 @@ void transfer(uintptr_t from_ptr, uintptr_t to_ptr) {
     enqueue(to_ptr, buf);
 }
 
-//Indicate to producer of the queue that consumer requires signalling.
 void signal_request(uintptr_t shared_ptr) {
     struct Queue *shared = (struct Queue *)shared_ptr;
     shared->signalled = 1;
 }
 
-// Consumer of the queue requires signalling.
 bool signal_require(uintptr_t shared_ptr) {
     struct Queue *shared = (struct Queue *)shared_ptr;
     return shared->signalled;
 }
 
-// Indicate to producer of the queue that consumer has been signalled.
 void signal_cancel(uintptr_t shared_ptr) {
     struct Queue *shared = (struct Queue *)shared_ptr;
     shared->signalled = 0;

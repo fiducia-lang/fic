@@ -1,17 +1,15 @@
-// eth_inner PD: the High-side NIC driver. Receives forwarded slots from
-// the diode (d2i) and transmits them out its own virtio-net device. Its
-// own NIC receive path just drains+drops (the diode delivers no traffic
-// back toward the Low side). Control flow lives here (data-diode#4).
+// High-side NIC: transmits slots received on d2i; its own RX is acked
+// and dropped.
 import "c/eth.h" as eth;
 import "c/channel.h" as chan;
 import "c/util.h" as util;
 import "c/virtio_net.h" as vio;
 
-// Mapping names match eth_outer's so one eth.c serves both PDs.
+// Mapping names match eth_outer's: one eth.c serves both PDs.
 High Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
 High Mapping dma(inner_dma, 0x2_400_000, "rw", false);
 
-// Event names follow the paper's running example (§3/§5).
+// nth=0: the inner NIC (second -device) is in the lower mmio slot.
 evt setup: eth.eth_setup(0);
 
 evt handle_irq: eth.eth_clear_irq();
@@ -22,7 +20,6 @@ evt next_msg: chan.d2i_read_next();
 
 @bind(microkit.init)
 proc Init() {
-    // nth=0: the second -device (inner NIC) lands in the lower mmio slot.
     setup -> Skip;
 }
 
@@ -33,13 +30,10 @@ proc Notified() {
     Notified();
 }
 
-// Transmit the received slot's payload, then release the ring slot. The
-// carrier is the typed Slot binder from d2i.
 proc Deliver() {
     send_frame.m -> next_msg -> Skip;
 }
 
-// Own-NIC interrupt: ack and drop (nothing flows inner → outer).
 proc DrainNic() {
     handle_irq -> Skip;
     irq!78 -> Skip;

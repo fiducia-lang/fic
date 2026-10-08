@@ -1,15 +1,6 @@
-/* Slot-ring transport over the diode's channel-buffer regions.
- *
- * The o2d ring lives in `eth_outer_output`, the d2i ring in
- * `eth_inner_input` — both loader-patched as `<region>_vaddr` into each
- * endpoint PD (the channels declare `via <region><Slot>`). Each 2 KiB
- * slot starts with the communication type `struct Slot` (gen/types.h);
- * the payload bytes follow the header inside the same slot, and
- * `msg.offset` records the payload's byte offset from the region base.
- *
- * Fixes folded in from the reference channel.c: `has_msg` read an
- * undefined `index`; the .fis bound both rings to o2d (`set_buffer`
- * mixup) — here each ring is keyed to its own region symbol.
+/* Slot rings: o2d in `eth_outer_output`, d2i in `eth_inner_input`. Each
+ * SLOT_SIZE slot is a `struct Slot` header followed by its payload;
+ * `msg.offset` is the payload's byte offset from the region base.
  */
 #ifndef CHANNEL_H
 #define CHANNEL_H
@@ -22,7 +13,6 @@
 #define SLOT_HEADER ((uint32_t)sizeof(struct Slot))
 #define MAX_INDEX 1024 /* 0x200000 region / SLOT_SIZE slots */
 
-/* dd: one-shot setup banner. */
 void dd_setup(void);
 
 /* o2d ring (producer: eth_outer; consumer: dd). */

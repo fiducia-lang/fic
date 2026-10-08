@@ -2,7 +2,7 @@
 
 #include <microkit.h>
 
-/* ── virtio-mmio register block (VIRTIO 1.2 §4.2.2; from sDDF) ───────── */
+/* ── virtio-mmio register block (VIRTIO 1.2 §4.2.2) ──────────────────── */
 
 #define VIRTIO_MMIO_MAGIC 0x74726976u
 #define VIRTIO_DEVICE_ID_NET 1
@@ -131,9 +131,8 @@ static int scan(uintptr_t window_vaddr, unsigned nth)
     return -1;
 }
 
-/* Carve one queue's rings + buffers out of the DMA area at `off`,
- * returning the offset past it. All ring pointers are 4 KiB aligned —
- * stricter than the spec asks, simpler to reason about. */
+/* Lay out one queue at DMA offset `off`, each ring on its own 4 KiB
+ * page; returns the offset past it. */
 static uintptr_t vq_carve(struct vq *q, uintptr_t dma_vaddr, uintptr_t dma_paddr, uintptr_t off)
 {
     uintptr_t desc_off = off;
@@ -161,7 +160,6 @@ static uintptr_t vq_carve(struct vq *q, uintptr_t dma_vaddr, uintptr_t dma_paddr
     return bufs_off + (uintptr_t)Q * VIRTIO_NET_BUF_SIZE;
 }
 
-/* Program one virtqueue's addresses into the transport. */
 static void vq_install(unsigned sel, const struct vq *q, uintptr_t dma_vaddr, uintptr_t dma_paddr)
 {
     uint64_t desc = (uintptr_t)q->desc - dma_vaddr + dma_paddr;
@@ -170,7 +168,7 @@ static void vq_install(unsigned sel, const struct vq *q, uintptr_t dma_vaddr, ui
 
     regs->QueueSel = sel;
     if (regs->QueueNumMax < Q) {
-        return; /* init() checks QueueReady afterwards */
+        return; /* caller checks QueueReady */
     }
     regs->QueueNum = Q;
     regs->QueueDescLow = (uint32_t)desc;
@@ -197,12 +195,12 @@ static int virtio_net_init(uintptr_t regs_vaddr, uintptr_t dma_vaddr, uintptr_t 
         return -3;
     }
 
-    /* Reset, then acknowledge (VIRTIO 1.2 §3.1.1 driver requirements). */
+    /* VIRTIO 1.2 §3.1.1 initialisation sequence. */
     regs->Status = 0;
     regs->Status = STATUS_ACKNOWLEDGE;
     regs->Status = STATUS_ACKNOWLEDGE | STATUS_DRIVER;
 
-    /* Feature negotiation: VERSION_1 only — no offloads, raw frames. */
+    /* VERSION_1 only: no offloads. */
     regs->DriverFeaturesSel = 0;
     regs->DriverFeatures = 0;
     regs->DriverFeaturesSel = 1;
@@ -225,7 +223,6 @@ static int virtio_net_init(uintptr_t regs_vaddr, uintptr_t dma_vaddr, uintptr_t 
         return -5;
     }
 
-    /* Pre-post every RX buffer as device-writable. */
     for (unsigned i = 0; i < Q; i++) {
         rxq.desc[i].flags = VIRTQ_DESC_F_WRITE;
         rxq.avail->ring[i] = (uint16_t)i;
@@ -270,7 +267,6 @@ bool virtio_net_rx(uint8_t *dst, uint16_t *len)
     *len = frame_len;
     rxq.last_used++;
 
-    /* Re-post the buffer. */
     rxq.avail->ring[rxq.avail->idx % Q] = id;
     barrier();
     rxq.avail->idx++;

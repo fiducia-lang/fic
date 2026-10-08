@@ -1,9 +1,3 @@
-/* Shared low-level helpers for the datadiode drivers: packet-buffer
- * copies, debug-log formatting, timing, and Ethernet packet types.
- *
- * Narrow, parameter-matching functions only — no init()/notified(); the
- * generated per-PD units own the Microkit entry points (#239).
- */
 #ifndef UTIL_H
 #define UTIL_H
 
@@ -11,28 +5,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Copy between packet buffers. Assumes 64-byte-aligned regions, so the
- * copy is unrolled in 64-byte blocks (from the reference implementation). */
+/* Copies `length` rounded up to 64 bytes: both buffers must be 8-byte
+ * aligned with room for the rounding. */
 void mycpy(volatile void *dst, volatile const void *src, unsigned int length);
 
-/* Advance a ring index with wrap-around. */
 void advance_buffer_index(unsigned *index, unsigned max_count);
 
-/* Debug-log number formatting (microkit_dbg_puts-based). */
 void put8(uint8_t x);
 void puthex16(uint16_t x);
 void puthex64(uint64_t x);
 
-/* Generic-timer counter (cntpct_el0) — the conformance/perf timestamp. */
+/* Generic-timer counter (cntpct_el0). */
 uint64_t now(void);
-
-/* Ethernet packet types + helpers for the datadiode eth PDs.
- *
- * Trimmed to the packet layouts and helpers the model/driver use; the
- * device-ring descriptors and i.MX ENET register file that the earlier
- * (simulated) version carried are gone — the virtio-net driver owns its
- * own descriptors (data-diode#4).
- */
 
 #define ETHERTYPE_IPV4 0x0800
 #define ETHERTYPE_ARP 0x0806
@@ -78,8 +62,7 @@ struct icmp {
     uint16_t rest_of_header;
 } PACKED;
 
-/* eth_outer's fixed identity — the host addresses ping/ARP traffic here;
- * foreign-destination frames are what the diode forwards. */
+/* eth_outer's own addresses; frames to any other MAC are forwarded. */
 extern const uint8_t fic_eth_mac[6];
 extern const uint8_t fic_eth_ip[4];
 

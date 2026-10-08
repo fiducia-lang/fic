@@ -11,11 +11,11 @@ void enqueue(uintptr_t shared_ptr, int c);
 int dequeue(uintptr_t shared_ptr);
 void transfer(uintptr_t from_ptr, uintptr_t to_ptr);
 
-// Indicate to producer of the queue that consumer requires signalling.
+// Consumer: ask the producer for a notification.
 void signal_request(uintptr_t shared_ptr);
-// Consumer of the queue requires signalling.
+// Producer: does the consumer want a notification?
 bool signal_require(uintptr_t shared_ptr);
-// Indicate to producer of the queue that consumer has been signalled.
+// Producer: the consumer has been notified.
 void signal_cancel(uintptr_t shared_ptr);
 
 #endif

@@ -1,25 +1,21 @@
-// eth_outer PD: the Low-side NIC driver. Receives from a QEMU virtio-net
-// device; frames not addressed to us are forwarded across the diode,
-// ARP/ping for us are answered locally. Control flow lives here; the
-// virtio driver behind eth.h is a narrow set of helpers (data-diode#4).
+// Low-side NIC: forwards frames not addressed to us across the diode,
+// answers ARP/ping for us locally.
 import "c/eth.h" as eth;
 import "c/channel.h" as chan;
 import "c/util.h" as util;
 import "c/virtio_net.h" as vio;
 
-// vwin: the shared virtio-mmio window (device registers). dma: this PD's
-// virtio ring/buffer region. Mapping names match eth_inner's so one
-// eth.c serves both PDs; the backing regions differ.
+// Mapping names match eth_inner's: one eth.c serves both PDs.
 Low Mapping vwin(virtio_window, 0x2_000_000, "rw", false);
 Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);
 
-// Frame classification, refreshed per poll. Names follow the paper's
-// running example (§3/§5): rx — a frame was polled; kind — its class
-// (1 = pass/forward, 2|3 = reply/ARP-or-ICMP, 0 = drop).
+// Set by each poll: rx = 1 if a frame was read; kind 1 = forward,
+// 2 = ARP for us, 3 = IPv4 for us, 0 = drop.
 rx: int;
 kind: int;
 reply_len: uint16;
 
+// nth=1: the outer NIC (first -device) is in the higher mmio slot.
 evt setup: eth.eth_setup(1);
 
 evt handle_irq: eth.eth_clear_irq();
@@ -37,7 +33,6 @@ evt send_frame.|len: uint16|: eth.eth_send_frame(len);
 
 @bind(microkit.init)
 proc Init() {
-    // nth=1: the first -device (outer NIC) lands in the higher mmio slot.
     setup -> Skip;
 }
 
@@ -47,8 +42,6 @@ proc Notified() {
     Notified();
 }
 
-// Drain the receive ring: forward foreign frames, answer ARP/ping for us,
-// until the ring is empty; then re-arm the interrupt.
 proc HandleRx() {
     handle_irq -> Skip;
     Drain();

@@ -17,8 +17,6 @@ void init_txvirt(void) {
     if(!((struct Queue *)q_cli0_tx_a_vaddr)->init_done) queue_init(q_cli0_tx_a_vaddr);
     if(!((struct Queue *)q_tx_cli0_f_vaddr)->init_done) queue_init(q_tx_cli0_f_vaddr);
 
-    //request free buffers from driver, and active buffers from clients
-
     signal_request(q_eth_tx_f_vaddr);
     signal_request(q_cli0_tx_a_vaddr);
 

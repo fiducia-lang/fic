@@ -661,6 +661,7 @@ mod tests {
             Path::new("c/util.h"),
             PathBuf::from("c/util.h"),
             ForeignLang::C,
+            &[],
         )
         .expect("libclang must be installed to run these tests");
         let drv = parse_foreign(
@@ -668,6 +669,7 @@ mod tests {
             Path::new("driver.rs"),
             PathBuf::from("driver.rs"),
             ForeignLang::Rust,
+            &[],
         )
         .unwrap();
 

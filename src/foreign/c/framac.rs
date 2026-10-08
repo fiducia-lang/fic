@@ -27,7 +27,7 @@
 //! a path to a built `fic_acsl.cmxs`, loads an uninstalled build instead.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
@@ -58,17 +58,25 @@ struct Dump {
 /// (an unresolvable `#include`, a syntax error in a clause). The message is
 /// Frama-C's own, trimmed, with the plugin's README named where that is the
 /// cause.
-pub fn contracts(file: &Path) -> Result<HashMap<String, FnSpec>, String> {
-    match run(file, std::env::var("FIC_ACSL_PLUGIN").ok().as_deref()) {
+pub fn contracts(file: &Path, includes: &[PathBuf]) -> Result<HashMap<String, FnSpec>, String> {
+    match run(
+        file,
+        includes,
+        std::env::var("FIC_ACSL_PLUGIN").ok().as_deref(),
+    ) {
         // `$FIC_ACSL_PLUGIN` left set after `dune install`: the installed
         // copy was auto-loaded first, and Frama-C refuses a second load. The
         // installed one serves.
-        Err(e) if e.contains("already loaded") => run(file, None),
+        Err(e) if e.contains("already loaded") => run(file, includes, None),
         other => other,
     }
 }
 
-fn run(file: &Path, plugin: Option<&str>) -> Result<HashMap<String, FnSpec>, String> {
+fn run(
+    file: &Path,
+    includes: &[PathBuf],
+    plugin: Option<&str>,
+) -> Result<HashMap<String, FnSpec>, String> {
     let binary = std::env::var("FRAMAC").unwrap_or_else(|_| "frama-c".to_string());
     let mut cmd = Command::new(&binary);
     cmd.arg("-quiet").arg("-no-unicode");
@@ -78,6 +86,10 @@ fn run(file: &Path, plugin: Option<&str>) -> Result<HashMap<String, FnSpec>, Str
     cmd.arg("-fic-acsl-json");
     // Sibling headers resolve the way the C reader resolves them.
     if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
+        cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
+    }
+    // And generated ones (`<project>_types.h`) where the driver wrote them.
+    for dir in includes {
         cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
     }
     cmd.arg(file);
@@ -138,7 +150,7 @@ mod tests {
         let header = dir.join("io.h");
         std::fs::write(&header, HEADER).expect("write header");
 
-        let found = match contracts(&header) {
+        let found = match contracts(&header, &[]) {
             Ok(found) => found,
             Err(e) if e.contains("could not run") || e.contains("fic-acsl plugin") => {
                 eprintln!("skipping: {e}");

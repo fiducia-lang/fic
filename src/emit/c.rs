@@ -57,8 +57,9 @@ use std::path::Path;
 use anyhow::{anyhow, bail, Result};
 
 use crate::ast::{
-    BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit, PrimitiveType,
-    Process, Program, ProtectionDomainDecl, Statement, StructDecl, System, Type, UnaryOp, VarDecl,
+    BinaryOp, CExpr, CommKind, ConstDecl, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit,
+    PrimitiveType, Process, Program, ProtectionDomainDecl, Statement, StructDecl, System, Type,
+    UnaryOp, VarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
@@ -102,15 +103,11 @@ pub fn generate(
     let mut files = Vec::new();
     let system = table.system().ast();
 
-    let has_data = !system.structs.is_empty() || !system.consts.is_empty();
-    let stem = system_header_stem(system);
-    let data_header = has_data.then(|| format!("{stem}_types.h"));
-    if let Some(name) = &data_header {
-        files.push(CFile {
-            name: name.clone(),
-            content: types_header(system, env, &stem),
-        });
-    }
+    let data_header = data_header(system, env).map(|f| {
+        let name = f.name.clone();
+        files.push(f);
+        name
+    });
 
     for pd in &system.protection_domains {
         let program = table.program(&pd.name);
@@ -147,6 +144,21 @@ pub fn generate(
     }
 
     Ok(files)
+}
+
+/// The system data-layer header (`<project>_types.h`), if the `.fis`
+/// declares a data layer. Generated with the C units, and written on its own
+/// at load time for a C import that includes it.
+#[must_use]
+pub fn data_header(system: &System, env: &ConstEnv) -> Option<CFile> {
+    if system.structs.is_empty() && system.consts.is_empty() {
+        return None;
+    }
+    let stem = system_header_stem(system);
+    Some(CFile {
+        name: format!("{stem}_types.h"),
+        content: types_header(system, env, &stem),
+    })
 }
 
 /// Stem of the system types header: the `.fis` file's stem (project
@@ -198,16 +210,27 @@ fn types_header(system: &System, env: &ConstEnv, stem: &str) -> String {
         render_struct(&mut out, s, env.struct_sizes.get(&s.name));
     }
 
-    for c in &system.consts {
-        match env.const_values.get(&c.name) {
-            Some(ConstValue::Int(v)) => {
-                let _ = writeln!(out, "#define {} {v}", c.name);
-            }
-            Some(ConstValue::Bool(b)) => {
-                let _ = writeln!(out, "#define {} {b}", c.name);
-            }
-            None => {}
+    // Frama-C expands macros inside ACSL too, so a contract naming a
+    // constant would reach fic as its value. Under Frama-C each constant is
+    // a named C object instead, which the contract keeps by name.
+    let consts: Vec<(&ConstDecl, String)> = system
+        .consts
+        .iter()
+        .filter_map(|c| match env.const_values.get(&c.name)? {
+            ConstValue::Int(v) => Some((c, v.to_string())),
+            ConstValue::Bool(b) => Some((c, b.to_string())),
+        })
+        .collect();
+    if !consts.is_empty() {
+        out.push_str("#ifdef __FRAMAC__\n");
+        for (c, v) in &consts {
+            let _ = writeln!(out, "static const {} = {v};", c_decl(&c.ty, &c.name));
         }
+        out.push_str("#else\n");
+        for (c, v) in &consts {
+            let _ = writeln!(out, "#define {} {v}", c.name);
+        }
+        out.push_str("#endif\n");
     }
 
     let _ = writeln!(out, "\n#endif /* {guard} */");
@@ -1169,7 +1192,7 @@ mod tests {
         let written = PathBuf::from("io.pnk");
         let mut store = ForeignModules::new();
         store.insert(
-            parse_foreign(pnk, &written, written.clone(), ForeignLang::Pancake)
+            parse_foreign(pnk, &written, written.clone(), ForeignLang::Pancake, &[])
                 .expect("the Pancake source reads"),
         );
         for pd in &mut fiducia.programs {
@@ -1651,6 +1674,13 @@ mod tests {
         assert!(h.contains("_Static_assert(sizeof(struct Rbd) == 8"));
         assert!(h.contains("#define RBD_COUNT 64"));
         assert!(h.contains("#define RING_BYTES 512"));
+        // Under Frama-C each constant is a named object, not a macro.
+        assert!(h.contains(
+            "#ifdef __FRAMAC__\n\
+             static const int64_t RBD_COUNT = 64;\n\
+             static const int64_t RING_BYTES = 512;\n\
+             #else\n"
+        ));
         // Units include the data layer.
         assert!(unit(&files, "a.c").contains("#include \"fic_types.h\""));
     }

@@ -261,6 +261,7 @@ fun 1 hidden(1 r) { return r; }
                 Path::new("pingpong.pnk"),
                 PathBuf::from("pingpong.pnk"),
                 ForeignLang::Pancake,
+                &[],
             )
             .unwrap(),
         );

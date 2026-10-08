@@ -279,6 +279,7 @@ export fun 1 keep_playing(1 r) {
                 Path::new("pingpong.pnk"),
                 PathBuf::from("pingpong.pnk"),
                 ForeignLang::Pancake,
+                &[],
             )
             .unwrap(),
         );

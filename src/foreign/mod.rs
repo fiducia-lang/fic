@@ -281,7 +281,9 @@ impl fmt::Display for ForeignFn {
 /// hands libclang, so a quoted `#include "sibling.h"` resolves against the
 /// file's own directory); `path` is the module's identity — its normalised
 /// project-relative path, see [`ForeignModules`].
-/// The two coincide in tests, never in the driver.
+/// The two coincide in tests, never in the driver. `includes` are the
+/// directories of generated headers (the driver's `build/gen/`, holding
+/// `<project>_types.h`) that a C file's ACSL is read against.
 ///
 /// # Errors
 ///
@@ -293,9 +295,10 @@ pub fn parse(
     file: &Path,
     path: PathBuf,
     lang: ForeignLang,
+    includes: &[PathBuf],
 ) -> Result<ForeignModule, String> {
     match lang {
-        ForeignLang::C => c::read(src, file, path),
+        ForeignLang::C => c::read(src, file, path, includes),
         ForeignLang::Pancake => Ok(pnk::read(src, path)),
         ForeignLang::Rust => Ok(rust::read(path)),
     }
@@ -341,6 +344,7 @@ mod tests {
             Path::new("d.rs"),
             PathBuf::from("d.rs"),
             ForeignLang::Rust,
+            &[],
         )
         .unwrap();
         assert!(!m.complete);
@@ -355,6 +359,7 @@ mod tests {
             Path::new("d.pnk"),
             PathBuf::from("d.pnk"),
             ForeignLang::Pancake,
+            &[],
         )
         .unwrap();
         assert!(m.complete);

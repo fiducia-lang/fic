@@ -160,7 +160,7 @@ mod tests {
                 ForeignLang::C
             };
             modules.insert(
-                parse_foreign(src, Path::new(path), PathBuf::from(path), lang).unwrap_or_else(
+                parse_foreign(src, Path::new(path), PathBuf::from(path), lang, &[]).unwrap_or_else(
                     |e| panic!("failed to read {path} (libclang must be installed for .h/.c): {e}"),
                 ),
             );
@@ -291,6 +291,7 @@ mod tests {
                 Path::new("drv.rs"),
                 PathBuf::from("drv.rs"),
                 ForeignLang::Rust,
+                &[],
             )
             .expect("the Rust reader never fails"),
         );

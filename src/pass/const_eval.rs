@@ -32,7 +32,7 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{ConstDecl, PrimitiveType, StructDecl, Type};
+use crate::ast::{ConstDecl, PrimitiveType, StructDecl, System, Type};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::eval::fold::{array_len, fold_const, ConstValue};
 use crate::symtab::SymbolTable;
@@ -49,6 +49,34 @@ pub struct ConstEnv {
     /// Byte sizes of program-local structs (#239), keyed by PD name then
     /// struct name. PDs whose programs declare no structs have no entry.
     pub local_struct_sizes: HashMap<String, HashMap<String, u64>>,
+}
+
+/// Fold the `.fis` data layer from its AST alone, before the symbol table
+/// exists: the values the C types header carries when a C import's ACSL is
+/// read against it, at load time. Diagnostics are dropped — [`eval`]
+/// reports them; a constant that does not fold is absent.
+#[must_use]
+pub fn data_layer(system: &System) -> ConstEnv {
+    let mut errors = Vec::new();
+    let in_system = |name: &str| system.structs.iter().find(|s| s.name == name);
+    let const_values = fold_consts(
+        system.consts.iter(),
+        &in_system,
+        &system.filename,
+        &mut errors,
+    );
+    let struct_sizes = size_all(
+        system.structs.iter(),
+        &in_system,
+        &const_values,
+        &system.filename,
+        &mut errors,
+    );
+    ConstEnv {
+        struct_sizes,
+        const_values,
+        local_struct_sizes: HashMap::new(),
+    }
 }
 
 /// Fold the constants and size the structs of the project indexed by `table`.
@@ -332,6 +360,21 @@ const RING_BYTES: int = RBD_COUNT * sizeof(Header);
         assert_eq!(env.struct_sizes["Packet"], 7);
         assert_eq!(env.struct_sizes["Header"], 8);
         assert_eq!(env.const_values["RING_BYTES"], ConstValue::Int(512));
+    }
+
+    #[test]
+    fn data_layer_folds_from_the_ast() {
+        let f = sys(r"
+struct Header { id: uint32; kind: uint8; }
+const RBD_COUNT: int = 64;
+const RING_BYTES: int = RBD_COUNT * sizeof(Header);
+const BAD: int8 = 300;
+");
+        let env = data_layer(&f.system);
+        assert_eq!(env.struct_sizes["Header"], 5);
+        assert_eq!(env.const_values["RING_BYTES"], ConstValue::Int(320));
+        // Out of range: `eval` reports it; here it is only absent.
+        assert!(!env.const_values.contains_key("BAD"));
     }
 
     #[test]

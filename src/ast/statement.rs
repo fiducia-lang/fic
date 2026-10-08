@@ -58,7 +58,6 @@ pub struct Assign {
     pub var_name: String,
     /// The right-hand side expression.
     pub rhs: Expr,
-    /// Byte span of the whole statement, `x = e;`, so a diagnostic about
-    /// the target (not just `rhs`) has somewhere to point.
+    /// Byte span of the whole statement, `x = e;`.
     pub span: Range<usize>,
 }

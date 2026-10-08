@@ -14,14 +14,13 @@
 //! functions have no linkable symbol. The first declaration of a name wins,
 //! so a prototype and its definition in one `.c` count once.
 //!
-//! An unresolved `#include` (the project's own not-yet-generated
-//! `<project>_types.h`, an SDK header fic doesn't know the path to) is
-//! **not** treated as failure: Clang reports it and recovers, forward-
-//! declaring any tag type (`struct`/`enum`) referenced afterwards as
-//! opaque, so every function whose signature doesn't depend on an
-//! unresolved *typedef* still reads correctly (checked against all of
-//! fic's own demo headers). No `-I` search path is passed yet; add one if
-//! a real signature ever needs it.
+//! The search path is the file's own directory and the project's
+//! `include/` (where the generated `gen/types.h` is). An unresolved
+//! `#include` (an SDK header fic doesn't know the path to) is **not**
+//! treated as failure: Clang reports it and recovers, forward-declaring any
+//! tag type (`struct`/`enum`) referenced afterwards as opaque, so every
+//! function whose signature doesn't depend on an unresolved *typedef* still
+//! reads correctly.
 //!
 //! Types are kept as spelled, not canonicalised: `unsigned int` →
 //! `Scalar("unsigned int")`, `uint8_t` → `Scalar("uint8_t")`, `const
@@ -141,8 +140,8 @@ fn resource_dir_beside_libclang() -> Option<String> {
 /// directory whatever the process's working directory is. `path` is the
 /// module's identity (its normalised project-relative path, see
 /// [`ForeignModules`](crate::foreign::ForeignModules)); the two coincide in
-/// tests, never in the driver. `includes` are where generated headers are,
-/// for Frama-C.
+/// tests, never in the driver. `includes` join the include path of both
+/// libclang and Frama-C (the driver passes `<project>/include`).
 ///
 /// # Errors
 ///
@@ -190,6 +189,7 @@ pub(super) fn read(
     if let Some(dir) = resource_dir() {
         args.push(format!("-resource-dir={dir}"));
     }
+    args.extend(includes.iter().map(|dir| format!("-I{}", dir.display())));
     let tu = index
         .parser(file)
         .arguments(&args)
@@ -477,7 +477,7 @@ mod tests {
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "datadiode_types.h"
+#include "gen/types.h"
 
 #define SLOT_HEADER ((uint32_t)sizeof(struct Slot))
 #define MAX_INDEX 1024 /* 0x200000 region / SLOT_SIZE slots */
@@ -519,7 +519,7 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
         assert_eq!(push.params[1].ty, ForeignType::Scalar("uint16_t".into()));
 
         // `struct Slot` resolves even though its defining header
-        // (`datadiode_types.h`) is unresolved: Clang forward-declares the
+        // (`gen/types.h`) is unresolved: Clang forward-declares the
         // tag when it's first referenced.
         let forward = &m.ffi[3];
         assert_eq!(forward.params[0].ty, ForeignType::Struct("Slot".into()));

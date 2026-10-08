@@ -52,21 +52,18 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::fs;
-use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 
 use crate::ast::{
     BinaryOp, CExpr, CommKind, ConstDecl, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit,
-    PdProgram, PrimitiveType, Process, Program, ProtectionDomainDecl, Statement, StructDecl,
-    System, Type, UnaryOp, VarDecl,
+    PrimitiveType, Process, Program, ProtectionDomainDecl, Statement, StructDecl, System, Type,
+    UnaryOp, VarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::foreign::pnk::calls::collect_calls;
-use crate::foreign::ForeignLang;
-use crate::pass::const_eval::{data_layer, ConstEnv};
+use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{ProgramScope, Scope, SymbolTable};
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
@@ -75,17 +72,16 @@ use crate::ty::Ty;
 #[derive(Debug)]
 pub struct CFile {
     /// File name relative to the generated-sources directory
-    /// (e.g. `datadiode_types.h`, `eth_outer.c`).
+    /// (e.g. `eth_outer.c`, `dd_types.h`).
     pub name: String,
     /// Full file content.
     pub content: String,
 }
 
 /// Generate the C sources for a validated Fiducia project: one `.c`
-/// translation unit per protection domain, plus the system types header
-/// (`<project>_types.h`, named after the `.fis` file's stem) when the
-/// system declares a data layer and `<pd>_types.h` for each PD whose
-/// program declares local structs.
+/// translation unit per protection domain, and `<pd>_types.h` for each PD
+/// whose program declares local structs. The units include the system data
+/// layer as [`DATA_HEADER`], which [`super::include`] writes.
 ///
 /// Kernel entry points are selected by `@bind` (see
 /// [`crate::platform::microkit`]): the process bound to `microkit.init`
@@ -105,27 +101,15 @@ pub fn generate(
     let mut files = Vec::new();
     let system = table.system().ast();
 
-    let data_header = data_header(system, env).map(|f| {
-        let name = f.name.clone();
-        files.push(f);
-        name
-    });
+    let has_data = !system.structs.is_empty() || !system.consts.is_empty();
+    let data_header = has_data.then(|| DATA_HEADER.to_string());
 
     for pd in &system.protection_domains {
         let program = table.program(&pd.name);
         if let Some(p) = program {
             if !p.structs.is_empty() {
-                let name = format!("{}_types.h", pd.name);
-                if Some(&name) == data_header.as_ref() {
-                    bail!(
-                        "protection domain `{}` declares local structs, but its \
-                         types header `{name}` would collide with the system \
-                         data-layer header — rename the PD or the `.fis` file",
-                        pd.name
-                    );
-                }
                 files.push(CFile {
-                    name,
+                    name: format!("{}_types.h", pd.name),
                     content: pd_types_header(&pd.name, p.ast(), env, data_header.as_deref()),
                 });
             }
@@ -148,63 +132,9 @@ pub fn generate(
     Ok(files)
 }
 
-/// Write `<gen_dir>/<project>_types.h` before the passes run, when a
-/// program imports C and the `.fis` declares a data layer: a C import may
-/// include it and name its constants in ACSL. The constants are folded from
-/// the AST. Returns the directories to read C imports against.
-///
-/// # Errors
-///
-/// `gen_dir` cannot be created or the header cannot be written.
-pub fn write_data_header(
-    gen_dir: &Path,
-    system: &System,
-    programs: &[PdProgram],
-) -> Result<Vec<PathBuf>> {
-    let imports_c = programs
-        .iter()
-        .flat_map(|pd| &pd.program.imports)
-        .any(|import| import.lang() == ForeignLang::C);
-    let Some(header) = imports_c
-        .then(|| data_header(system, &data_layer(system)))
-        .flatten()
-    else {
-        return Ok(Vec::new());
-    };
-    fs::create_dir_all(gen_dir)
-        .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    let path = gen_dir.join(&header.name);
-    fs::write(&path, &header.content)
-        .with_context(|| format!("failed to write {}", path.display()))?;
-    Ok(vec![gen_dir.to_path_buf()])
-}
-
-/// The system data-layer header (`<project>_types.h`), if the `.fis`
-/// declares a data layer.
-fn data_header(system: &System, env: &ConstEnv) -> Option<CFile> {
-    if system.structs.is_empty() && system.consts.is_empty() {
-        return None;
-    }
-    let stem = system_header_stem(system);
-    Some(CFile {
-        name: format!("{stem}_types.h"),
-        content: types_header(system, env, &stem),
-    })
-}
-
-/// Stem of the system types header: the `.fis` file's stem (project
-/// `datadiode.fis` → `datadiode_types.h`), so the shared header carries the
-/// project's name and a PD's local header can only collide when the PD is
-/// named after the project itself — rejected in [`generate`]. Falls back to
-/// `fic` when the system carries no filename (unit-test fixtures).
-fn system_header_stem(system: &System) -> String {
-    Path::new(&system.filename)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("fic")
-        .to_string()
-}
+/// How a C file includes the system data layer, with `<project>/include`
+/// on its include path.
+pub const DATA_HEADER: &str = "gen/types.h";
 
 /// `#include` guard for a generated types header. Filename stems may contain
 /// characters that are invalid in a macro name (e.g. `-`); map them to `_`.
@@ -223,17 +153,19 @@ fn header_guard(stem: &str) -> String {
 }
 
 // ============================================================================
-// <project>_types.h — the data layer
+// gen/types.h — the data layer
 // ============================================================================
 
 /// Render the shared data-layer header: struct declarations and folded
-/// constants from the `.fis`, used by generated units and importable by
-/// hand-written driver code. Named after the `.fis` stem (see
-/// [`system_header_stem`]).
-fn types_header(system: &System, env: &ConstEnv, stem: &str) -> String {
-    let guard = header_guard(stem);
+/// constants from the `.fis`, included by generated units and by
+/// hand-written driver code.
+pub(crate) fn types_header(system: &System, env: &ConstEnv) -> String {
+    let guard = header_guard("gen");
     let mut out = String::new();
-    out.push_str("/* Generated by fic — the system data layer. Do not edit. */\n");
+    out.push_str(
+        "/* Generated by fic from the .fis data layer on every build. Do not edit:\n   \
+         change the .fis instead. */\n",
+    );
     let _ = writeln!(out, "#ifndef {guard}\n#define {guard}\n");
     out.push_str("#include <stdbool.h>\n#include <stdint.h>\n\n");
 
@@ -1190,9 +1122,10 @@ mod tests {
     use std::path::PathBuf;
 
     use crate::ast::{Fiducia, PdProgram};
+    use crate::emit::include::MARKER;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
-    use crate::pass::const_eval::eval;
+    use crate::pass::const_eval::{data_layer, eval};
     use crate::pass::symtab::build;
     use crate::pass::tyctx::build as build_tyctx;
 
@@ -1691,15 +1624,17 @@ mod tests {
 
     #[test]
     fn types_header_structs_and_consts() {
-        let files = emit(&project(
+        let fiducia = project(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
              const RBD_COUNT: int = 64;\n\
              const RING_BYTES: int = RBD_COUNT * sizeof(Rbd);\n\
              ProtectionDomain a(10);",
             &[],
-        ))
-        .unwrap();
-        let h = unit(&files, "fic_types.h");
+        );
+        let files = emit(&fiducia).unwrap();
+        let h = types_header(&fiducia.system, &data_layer(&fiducia.system));
+        assert!(h.starts_with(MARKER));
+        assert!(h.contains("#ifndef FIC_GEN_TYPES_H"));
         assert!(h.contains("struct Rbd {"));
         assert!(h.contains("    uint16_t flags;"));
         assert!(h.contains("_Static_assert(sizeof(struct Rbd) == 8"));
@@ -1712,8 +1647,11 @@ mod tests {
              static const int64_t RING_BYTES = 512;\n\
              #else\n"
         ));
-        // Units include the data layer.
-        assert!(unit(&files, "a.c").contains("#include \"fic_types.h\""));
+        // Units include the data layer, which is not one of their files.
+        assert!(unit(&files, "a.c").contains("#include \"gen/types.h\""));
+        assert!(!files
+            .iter()
+            .any(|f| f.name.contains("types.h") && f.name != "a_types.h"));
     }
 
     #[test]
@@ -1737,7 +1675,7 @@ mod tests {
         assert!(h.contains("#ifndef FIC_DD_TYPES_H"));
         // Local fields may reference system structs, so the shared header
         // is pulled in.
-        assert!(h.contains("#include \"fic_types.h\""));
+        assert!(h.contains("#include \"gen/types.h\""));
         assert!(h.contains("struct Rbd {"));
         assert!(h.contains("    struct Packet pkt;"));
         assert!(h.contains("_Static_assert(sizeof(struct Rbd) == 6"));
@@ -1764,15 +1702,15 @@ mod tests {
         .unwrap();
         let h = unit(&files, "dd_types.h");
         // No system data layer — nothing to include.
-        assert!(!h.contains("fic_types.h"));
+        assert!(!h.contains("gen/types.h"));
         assert!(h.contains("_Static_assert(sizeof(struct Rbd) == 2"));
         let c = unit(&files, "dd.c");
         assert!(c.contains("#include \"dd_types.h\""));
-        assert!(!c.contains("fic_types.h"));
+        assert!(!c.contains("gen/types.h"));
     }
 
     #[test]
-    fn system_header_named_after_fis_stem() {
+    fn system_header_is_gen_types_h_whatever_the_fis_is_named() {
         let mut fiducia = project(
             "struct Packet { id: uint32; }\n\
              ProtectionDomain a(10);\n\
@@ -1787,37 +1725,14 @@ mod tests {
                  proc Notified() { o2d?x -> Notified(); }",
             )],
         );
-        fiducia.system.filename = "proj/datadiode.fis".into();
+        // A PD named after the project keeps its own header apart.
+        fiducia.system.filename = "proj/dd.fis".into();
         let files = emit(&fiducia).unwrap();
-        assert!(!files.iter().any(|f| f.name == "fic_types.h"));
-        let h = unit(&files, "datadiode_types.h");
-        assert!(h.contains("#ifndef FIC_DATADIODE_TYPES_H"));
         // Stub and program units, plus the PD-local header, all pull in
-        // the project-named system header.
-        assert!(unit(&files, "a.c").contains("#include \"datadiode_types.h\""));
-        assert!(unit(&files, "dd.c").contains("#include \"datadiode_types.h\""));
-        assert!(unit(&files, "dd_types.h").contains("#include \"datadiode_types.h\""));
-    }
-
-    #[test]
-    fn pd_named_after_project_with_local_structs_rejected() {
-        let mut fiducia = project(
-            "struct Packet { id: uint32; }\n\
-             ProtectionDomain a(10);\n\
-             ProtectionDomain dd(30);\n\
-             Chan o2d = a <-> dd;",
-            &[(
-                "dd",
-                "struct Rbd { flags: uint16; }\n\
-                 @bind(microkit.init)\n\
-                 proc Init() { Skip; }\n\
-                 @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> Notified(); }",
-            )],
-        );
-        fiducia.system.filename = "dd.fis".into();
-        let err = emit(&fiducia).unwrap_err();
-        assert!(err.to_string().contains("would collide"));
+        // the one system header.
+        assert!(unit(&files, "a.c").contains("#include \"gen/types.h\""));
+        assert!(unit(&files, "dd.c").contains("#include \"gen/types.h\""));
+        assert!(unit(&files, "dd_types.h").contains("#include \"gen/types.h\""));
     }
 
     #[test]

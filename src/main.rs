@@ -15,13 +15,13 @@ use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
-use fic::ast::{Fiducia, PdProgram, System};
+use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
-use fic::emit::c::{generate as generate_c, write_data_header};
+use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
+use fic::emit::include as emit_include;
 use fic::emit::xta as emit_xta;
 use fic::foreign::contract::{build as build_contracts, ContractTable};
-use fic::foreign::pnk::{has_pancake_imports, types_pnk, types_pnk_name};
 use fic::foreign::ForeignModules;
 use fic::parser::{format_errors, parse_foreign, parse_program, parse_system, Diagnostic};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
@@ -199,7 +199,9 @@ fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
         programs.push(PdProgram { pd_name, program });
     }
 
-    let foreign = load_imports(dir, &system, &mut programs)?;
+    let mut fiducia = Fiducia { system, programs };
+    let include = write_include(dir, &fiducia)?;
+    let foreign = load_imports(dir, &include, &mut fiducia.programs)?;
 
     eprintln!(
         "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",
@@ -207,21 +209,18 @@ fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
         foreign.len()
     );
 
-    Ok((Fiducia { system, programs }, foreign))
+    Ok((fiducia, foreign))
 }
 
 /// Load every file the programs import, once per distinct file, into a
 /// [`ForeignModules`] store, recording on each `Import` the normalised path
-/// it resolved to. Runs after parsing and before any pass.
-///
-/// A C import may include the generated `<project>_types.h` and name its
-/// constants in ACSL, so the header is written to `build/gen/` first and
-/// Frama-C reads with that directory on its include path.
+/// it resolved to. Runs after parsing and before any pass, with `include`
+/// (`<project>/include`) on the C readers' include path.
 ///
 /// A missing or unreadable file, or one libclang cannot load, is reported
 /// at the `import` that names it, in the style of a parse error.
-fn load_imports(dir: &Path, system: &System, programs: &mut [PdProgram]) -> Result<ForeignModules> {
-    let includes = write_data_header(&dir.join("build/gen"), system, programs)?;
+fn load_imports(dir: &Path, include: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules> {
+    let includes = [include.to_path_buf()];
     let mut modules = ForeignModules::new();
     for pd in programs {
         let file = pd.program.filename.clone();
@@ -254,6 +253,19 @@ fn load_imports(dir: &Path, system: &System, programs: &mut [PdProgram]) -> Resu
         }
     }
     Ok(modules)
+}
+
+/// Write the generated headers under `<project>/include/gen/` (see
+/// [`fic::emit::include`]) and return `<project>/include`.
+fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
+    let include = emit_include::write(dir, fiducia)?;
+    if include.join("gen").is_dir() {
+        eprintln!(
+            "  \u{2713} Wrote the data-layer headers to {}",
+            include.join("gen").display()
+        );
+    }
+    Ok(include)
 }
 
 /// Where an import's file is, and its identity. The canonical path (`.`,
@@ -371,28 +383,6 @@ fn write_generated_c(
     Ok(gen_dir)
 }
 
-/// Write `build/gen/<project>_types.pnk`: the Pancake data layer, one
-/// `#define` per folded `.fis` constant, so a `.pnk` import's
-/// `#include "<project>_types.pnk"` resolves and a contract that names a
-/// constant matches what `fire verify`'s `cpp` preprocessing pass sees.
-/// Written, when the project has `.pnk` imports, by `--emit=xta` (for
-/// `pancake2viper`) and by the image build (for the preprocessing pass
-/// ahead of `cake`).
-fn write_pancake_types_header(dir: &Path, fiducia: &Fiducia, env: &ConstEnv) -> Result<()> {
-    let gen_dir = dir.join("build/gen");
-    fs::create_dir_all(&gen_dir)
-        .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    let stem = Path::new(&fiducia.system.filename)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("fic");
-    let path = gen_dir.join(types_pnk_name(stem));
-    write(&path, types_pnk(&fiducia.system, env, stem))
-        .with_context(|| format!("failed to write {}", path.display()))?;
-    Ok(())
-}
-
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
 fn maybe_check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout, skip: bool) -> Result<()> {
     if !skip {
@@ -490,9 +480,6 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
-            if has_pancake_imports(&fiducia) {
-                write_pancake_types_header(input, &fiducia, &front.consts)?;
-            }
             let nta = uppaal_model(&front.table, &front.consts, &front.contracts)?;
             let ext = if cli.layout { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
@@ -548,9 +535,7 @@ fn main() -> Result<()> {
             // the unit #includes the header and the paired sibling `.c`
             // (e.g. eth.h → eth.c) is compiled and linked alongside. The
             // project directory joins the include path either way.
-            if has_pancake_imports(&fiducia) {
-                write_pancake_types_header(input, &fiducia, &front.consts)?;
-            }
+            let include = input.join(emit_include::DIR);
             let gen_dir =
                 write_generated_c(input, &front.table, &front.consts, &front.types, None)?;
             let mut compiled = HashSet::new();
@@ -586,7 +571,7 @@ fn main() -> Result<()> {
                             &unit,
                             &pancake,
                             &board,
-                            &[input, &gen_dir],
+                            &[input, &include, &gen_dir],
                             &build_path,
                         )?;
                         pancake_units.insert(pancake.clone(), object.clone());
@@ -602,7 +587,7 @@ fn main() -> Result<()> {
                     gen_dir.join(format!("{}.c", pd.name)).as_path(),
                     &board,
                     &build_profile,
-                    &[input, &gen_dir],
+                    &[input, &include, &gen_dir],
                     &build_path,
                     &driver_sources,
                     &pancake_objects,

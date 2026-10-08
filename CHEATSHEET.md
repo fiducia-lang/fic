@@ -138,7 +138,12 @@ has its contracts read from Frama-C's own parse — the `fic-acsl` plugin in
 which `fic` lowers to the model's declared functions the same way — and
 `fire verify` proves them with `frama-c -wp` before `verifyta`. Only annotated
 files are involved — C with no ACSL never invokes Frama-C, stays opaque in the
-model, and needs no verifier entry. Build and install the plugin once:
+model, and needs no verifier entry. A contract may name a `.fis` constant
+through `#include "<project>_types.h"`: `fic` writes that header to
+`build/gen/` before reading, with each constant a named `static const` under
+`__FRAMAC__` (a `#define` would reach the model as its value), and both reads
+put `build/gen/` on the include path. See [`demo/pingpong/`](demo/pingpong/).
+Build and install the plugin once:
 
 ```bash
 cd fic-acsl && dune build @install && dune install   # into Frama-C's plugins site

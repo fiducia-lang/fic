@@ -139,10 +139,23 @@ which `fic` lowers to the model's declared functions the same way — and
 `fire verify` proves them with `frama-c -wp` before `verifyta`. Only annotated
 files are involved — C with no ACSL never invokes Frama-C, stays opaque in the
 model, and needs no verifier entry. A contract may name a `.fis` constant
-through `#include "<project>_types.h"`: `fic` writes that header to
-`build/gen/` before reading, with each constant a named `static const` under
-`__FRAMAC__` (a `#define` would reach the model as its value), and both reads
-put `build/gen/` on the include path. See [`demo/pingpong/`](demo/pingpong/).
+through `#include "gen/types.h"`, with each constant a named `static const`
+under `__FRAMAC__` (a `#define` would reach the model as its value). See
+[`demo/pingpong/`](demo/pingpong/).
+
+### Generated headers: `include/gen/`
+
+`fic` writes the `.fis` data layer into the project's `include/` directory
+before reading any import: `include/gen/types.h` for C (structs and
+constants) when the `.fis` declares any, and `include/gen/types.pnk` for
+Pancake (constants and the Microkit FFI declarations) when a program imports
+Pancake. Hand-written code includes them as `"gen/types.h"` /
+`"gen/types.pnk"`; every tool that reads it — libclang, Frama-C, the image
+build's compiler and `cpp`, `pancake2viper` — gets `<project>/include` on its
+include path. The rest of `include/` is yours: `fic` writes only those two
+files, regenerates them on every build, and refuses to replace a file it did
+not generate. Ignore them in git (`include/gen/types.h`,
+`include/gen/types.pnk`), not the directory.
 Build and install the plugin once:
 
 ```bash
@@ -215,9 +228,9 @@ fic path/to/project/ --emit=sdf -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
-# Emit the generated C state machines (one per PD + <project>_types.h
-# for the system data layer + <pd>_types.h for program-local structs)
-# without building an image — written to <project>/build/gen/
+# Emit the generated C state machines (one per PD + <pd>_types.h for
+# program-local structs) without building an image — written to
+# <project>/build/gen/; the data layer is <project>/include/gen/types.h
 fic path/to/project/ --emit=c
 
 # Emit a UPPAAL timed-automata model (.xta, the text verifyta reads); write

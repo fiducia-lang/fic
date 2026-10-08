@@ -93,9 +93,9 @@ fic path/to/project/ --emit=sdf -o system.xml
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
-# Emit the generated C state machines (one per PD + <project>_types.h
-# for the system data layer + <pd>_types.h for program-local structs)
-# without building an image — written to <project>/build/gen/
+# Emit the generated C state machines (one per PD + <pd>_types.h for
+# program-local structs) without building an image — written to
+# <project>/build/gen/; the data layer is <project>/include/gen/types.h
 fic path/to/project/ --emit=c
 
 # Emit a UPPAAL timed-automata model (.xta); queries are user-authored.

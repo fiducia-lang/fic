@@ -3,13 +3,13 @@
 import "pingpong.h" as log;
 import "rounds.c" as io;
 
-// Round counter; bounded by ROUNDS through `keep_playing`'s argument.
+// Round counter; bounded by ROUNDS through `keep_playing`'s contract.
 rounds: int;
 
 // Console output: no contract, no model effect.
 evt say_ping: log.say_ping();
 
-// `tally` is pure and total: `ensures \result == r + 1`.
+// `tally` is pure: `ensures \result == r + 1`.
 evt tally:    rounds = io.tally(rounds);
 
 // Serve the first ball to pong. Boot entry point (Microkit's void init(void)).
@@ -24,6 +24,6 @@ proc Init() {
 @bind(microkit.notified)
 proc Notified() {
     ball?x -> say_ping -> tally -> Skip;
-    [io.keep_playing(rounds, ROUNDS)] ball!0 -> Notified()
+    [io.keep_playing(rounds)] ball!0 -> Notified()
  default Skip;
 }

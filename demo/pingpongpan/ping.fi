@@ -1,9 +1,8 @@
 // The serving side. Every computation step is a Pancake function: `tally`
 // counts the bounce and `keep_playing` decides whether to serve again.
-// Neither is opaque to fic: it reads their `ensures` clauses and derives a
-// summary per call — `(rounds) + (1)` and `(rounds) < (5)`. Substituting
-// those into the UPPAAL template instead of a stubbed constant is the next
-// step (#262).
+// Neither is opaque to fic: it reads their contracts and declares each in
+// the model, its `ensures` as the return — `(rounds) + (1)` and
+// `(rounds) < (ROUNDS)`.
 import "pingpong.pnk" as io;
 
 // Round counter; bounded by ROUNDS through `keep_playing`'s contract.
@@ -13,7 +12,7 @@ rounds: int;
 // contract says nothing about `retval` and there is nothing to summarise.
 evt say_ping: io.say_ping();
 
-// `tally` is pure and total: `ensures retval == r + 1`.
+// `tally` is pure: `ensures retval == r + 1`.
 evt tally:    rounds = io.tally(rounds);
 
 // Serve the first ball to pong. Boot entry point (Microkit's void init(void)).

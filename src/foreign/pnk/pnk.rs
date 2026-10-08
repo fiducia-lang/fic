@@ -548,7 +548,7 @@ mod tests {
     use super::*;
 
     const DEMO: &str = r#"/* Ping-pong device code in Pancake, with Viper contracts. */
-#include "pingpongpan_types.pnk"
+#include "gen/types.pnk"
 
 /@ method ffidbg(c: Int, cl: Int, a: Int, al: Int) @/
 #define MSG_PING 1

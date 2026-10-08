@@ -88,7 +88,7 @@ fn run(
     if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
         cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
     }
-    // And generated ones (`<project>_types.h`) where the driver wrote them.
+    // And the project's include directory (`gen/types.h`).
     for dir in includes {
         cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
     }

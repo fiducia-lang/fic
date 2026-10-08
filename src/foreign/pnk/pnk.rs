@@ -22,9 +22,7 @@
 //! Why not `cake`'s own frontend: its `--explore` dump never carries
 //! `export`/`inline` (`pan_fun_to_display_def`, `pancake/pan_passesScript.sml`
 //! drops both unconditionally) and runs post-`cpp`, so a `.fis` constant is
-//! already a literal by the time cake sees it. If Pancake ever grows a
-//! libclang-equivalent — a stable, pre-`cpp` signature-only tool — this
-//! scanner should retire in its favour, as #364 retired `--explore`.
+//! already a literal by the time cake sees it.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;

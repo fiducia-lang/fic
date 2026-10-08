@@ -13,7 +13,7 @@
  * bound in `keep_playing`'s contract is the same constant the system
  * declares — there is no second copy to drift.
  */
-#include "pingpongpan_types.pnk"
+#include "gen/types.pnk"
 
 /* Console output through fic's Microkit FFI. Pancake has no string
  * literals, so each line is its characters packed into one word, low byte

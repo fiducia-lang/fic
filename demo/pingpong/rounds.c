@@ -10,7 +10,7 @@
  */
 #include <stdint.h>
 
-#include "pingpong_types.h"
+#include "gen/types.h"
 
 /* Count one bounce. The `ensures` is the summary of `evt tally`'s call:
  * `(rounds) + (1)`. The `requires` bounds the caller: Frama-C proves the

@@ -4,9 +4,8 @@
 // model (`import "pingpong.h"`: the generated unit includes the header and the
 // paired `pingpong.c` is compiled and linked alongside it).
 
-// Data layer (#69): a shared layout constant, emitted into pingpong_types.h
-// (the system types header is named after this file) and referenced by the
-// ping guard below.
+// Data layer: a shared constant, written into include/gen/types.h, where
+// rounds.c's contracts read it.
 const ROUNDS: int = 5;
 
 ProtectionDomain ping(100);

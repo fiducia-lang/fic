@@ -12,7 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "datadiode_types.h"
+#include "gen/types.h"
 
 /* Boot: bring up the `nth` virtio-net device in the shared MMIO window
  * (nth distinguishes the outer vs inner NIC — see the .fi call sites). */

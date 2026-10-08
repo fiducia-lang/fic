@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "foobar_types.h"
+#include "gen/types.h"
 
 // for memory manipulation
 

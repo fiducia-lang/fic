@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "echo_server_types.h"
+#include "gen/types.h"
 
 void put8(uint8_t x);
 void put16(uint16_t x);

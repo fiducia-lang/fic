@@ -38,11 +38,11 @@ annotation, so the code you want checked is kept free of the platform.
 ### Where the round bound lives
 
 `const ROUNDS` is declared once, in `pingpong.fis`, and reaches the C
-through the generated `pingpong_types.h`, as it reaches the Pancake twin
-through `pingpongpan_types.pnk`:
+through the generated `include/gen/types.h`, as it reaches the Pancake twin
+through `include/gen/types.pnk`:
 
 ```c
-#include "pingpong_types.h"
+#include "gen/types.h"
 
 /*@ requires 0 <= r;
   @ ensures \result == (r < ROUNDS ? 1 : 0);
@@ -51,9 +51,9 @@ through `pingpongpan_types.pnk`:
 int64_t keep_playing(int64_t r) { return r < ROUNDS; }
 ```
 
-`fic` writes that header to `build/gen/` before it reads the contracts, and
-both Frama-C runs (`fic`'s read, `fire verify`'s proof) put `build/gen/` on
-the include path. Frama-C expands macros inside ACSL, so under Frama-C the
+`fic` writes that header before it reads the contracts, and every tool that
+reads `rounds.c` (libclang, both Frama-C runs, the image build's compiler)
+has `include/` on its include path. Frama-C expands macros inside ACSL, so under Frama-C the
 header declares each constant as a named `static const`
 (`static const int64_t ROUNDS = 5;`) rather than a `#define`; the contract
 then reaches the model as `ROUNDS`, not `5`. The compiler still sees the

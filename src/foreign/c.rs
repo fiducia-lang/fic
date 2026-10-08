@@ -141,14 +141,20 @@ fn resource_dir_beside_libclang() -> Option<String> {
 /// directory whatever the process's working directory is. `path` is the
 /// module's identity (its normalised project-relative path, see
 /// [`ForeignModules`](crate::foreign::ForeignModules)); the two coincide in
-/// tests, never in the driver.
+/// tests, never in the driver. `includes` are where generated headers are,
+/// for Frama-C.
 ///
 /// # Errors
 ///
 /// If libclang cannot be loaded (not installed, or not found on
 /// `LIBCLANG_PATH`), a message suitable for a
 /// [`Diagnostic`](crate::error::Diagnostic) at the `import` site.
-pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModule, String> {
+pub(super) fn read(
+    src: &str,
+    file: &Path,
+    path: PathBuf,
+    includes: &[PathBuf],
+) -> Result<ForeignModule, String> {
     let _guard = CLANG_SLOT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -166,7 +172,7 @@ pub(super) fn read(src: &str, file: &Path, path: PathBuf) -> Result<ForeignModul
     // never invokes it, and a failure loses only the contracts — the
     // signatures, and the build, are unaffected.
     let acsl_contracts = if framac::has_annotations(src) {
-        framac::contracts(file).unwrap_or_else(|e| {
+        framac::contracts(file, includes).unwrap_or_else(|e| {
             eprintln!(
                 "warning: {}: ACSL present but Frama-C could not read it ({e}); \
                  calls into this file stay opaque in the model",
@@ -457,7 +463,7 @@ mod tests {
 
     fn read(src: &str) -> ForeignModule {
         let path = PathBuf::from("c/test.h");
-        super::read(src, &path, path.clone())
+        super::read(src, &path, path.clone(), &[])
             .expect("libclang must be installed to run these tests — see LIBCLANG_PATH")
     }
 
@@ -562,7 +568,7 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
         std::fs::write(c.join("b.h"), "typedef unsigned short my_t;\n").unwrap();
         let src = "#include \"b.h\"\nmy_t f(my_t x);\n";
         std::fs::write(c.join("a.h"), src).unwrap();
-        let m = super::read(src, &c.join("a.h"), PathBuf::from("c/a.h")).unwrap();
+        let m = super::read(src, &c.join("a.h"), PathBuf::from("c/a.h"), &[]).unwrap();
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(
             m.path,

@@ -55,7 +55,7 @@ fn project() -> (Fiducia, ForeignModules) {
                 let file = dir.join(&written);
                 let src = fs::read_to_string(&file).expect("read the import");
                 foreign.insert(
-                    parse_foreign(&src, &file, written.clone(), ForeignLang::Pancake)
+                    parse_foreign(&src, &file, written.clone(), ForeignLang::Pancake, &[])
                         .expect("read the import"),
                 );
             }

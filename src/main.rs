@@ -15,16 +15,16 @@ use microkit_tool::argparse::Args;
 use microkit_tool::sel4::Config;
 use serde::Serialize;
 
-use fic::ast::{Fiducia, PdProgram};
+use fic::ast::{Fiducia, PdProgram, System};
 use fic::codegen::lower;
-use fic::emit::c::generate as generate_c;
+use fic::emit::c::{data_header, generate as generate_c};
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
 use fic::foreign::contract::{build as build_contracts, ContractTable};
 use fic::foreign::pnk::{has_pancake_imports, types_pnk, types_pnk_name};
-use fic::foreign::ForeignModules;
+use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{format_errors, parse_foreign, parse_program, parse_system, Diagnostic};
-use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
+use fic::pass::const_eval::{data_layer, eval as eval_consts, ConstEnv};
 use fic::pass::layout::{layout, VaddrLayout};
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
@@ -199,7 +199,7 @@ fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
         programs.push(PdProgram { pd_name, program });
     }
 
-    let foreign = load_imports(dir, &mut programs)?;
+    let foreign = load_imports(dir, &system, &mut programs)?;
 
     eprintln!(
         "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",
@@ -214,9 +214,14 @@ fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
 /// [`ForeignModules`] store, recording on each `Import` the normalised path
 /// it resolved to. Runs after parsing and before any pass.
 ///
+/// A C import may include the generated `<project>_types.h` and name its
+/// constants in ACSL, so the header is written to `build/gen/` first and
+/// Frama-C reads with that directory on its include path.
+///
 /// A missing or unreadable file, or one libclang cannot load, is reported
 /// at the `import` that names it, in the style of a parse error.
-fn load_imports(dir: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules> {
+fn load_imports(dir: &Path, system: &System, programs: &mut [PdProgram]) -> Result<ForeignModules> {
+    let includes = write_c_data_header(dir, system, programs)?;
     let mut modules = ForeignModules::new();
     for pd in programs {
         let file = pd.program.filename.clone();
@@ -241,7 +246,7 @@ fn load_imports(dir: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules
                 ))
             })?;
             if !modules.contains(&path) {
-                let module = parse_foreign(&source, &file, path.clone(), import.lang())
+                let module = parse_foreign(&source, &file, path.clone(), import.lang(), &includes)
                     .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
                 modules.insert(module);
             }
@@ -249,6 +254,32 @@ fn load_imports(dir: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules
         }
     }
     Ok(modules)
+}
+
+/// Write `build/gen/<project>_types.h` when a program imports C and the
+/// `.fis` declares a data layer, folded from the AST (the passes have not
+/// run yet). Returns the directories to read C imports' ACSL against.
+fn write_c_data_header(
+    dir: &Path,
+    system: &System,
+    programs: &[PdProgram],
+) -> Result<Vec<PathBuf>> {
+    let imports_c = programs
+        .iter()
+        .flat_map(|pd| &pd.program.imports)
+        .any(|import| import.lang() == ForeignLang::C);
+    let Some(header) = imports_c
+        .then(|| data_header(system, &data_layer(system)))
+        .flatten()
+    else {
+        return Ok(Vec::new());
+    };
+    let gen_dir = dir.join("build/gen");
+    fs::create_dir_all(&gen_dir)
+        .with_context(|| format!("failed to create {}", gen_dir.display()))?;
+    let path = gen_dir.join(&header.name);
+    write(&path, &header.content).with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(vec![gen_dir])
 }
 
 /// Where an import's file is, and its identity. The canonical path (`.`,

@@ -320,6 +320,7 @@ mod tests {
                 Path::new("c/dbg.h"),
                 PathBuf::from("c/dbg.h"),
                 ForeignLang::C,
+                &[],
             )
             .expect("libclang must be installed to run these tests"),
         );

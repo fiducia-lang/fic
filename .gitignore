@@ -54,9 +54,8 @@ env.sh
 
 # Build artifacts from fic emit targets (--emit=img/ir/dot/xta) and tests
 **/build/
-# fic's generated data-layer headers; the rest of include/ is the user's
-**/include/gen/types.h
-**/include/gen/types.pnk
+# fic's generated headers; the rest of include/ is the user's
+**/include/gen/
 **/*.o
 **/*.elf
 **/*.img

@@ -41,17 +41,13 @@ use std::sync::{Mutex, OnceLock};
 
 use clang::{Clang, Entity, EntityKind, Index, StorageClass, Type, TypeKind, Unsaved};
 
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 
-use super::{acsl, framac};
-use crate::ast::{Import, Program};
-use crate::foreign::contract::{ContractTable, PdContracts};
-use crate::foreign::Reader;
+use super::framac;
 use crate::foreign::{
     ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignParam,
-    ForeignType,
+    ForeignType, Reader,
 };
-use crate::symtab::SymbolTable;
 
 /// libclang permits only one live `Clang` instance per **process**, not per
 /// thread (`Clang` is deliberately `!Send`/`!Sync`, so it can't itself be
@@ -284,78 +280,6 @@ fn read(
         contracts,
         complete: true,
     })
-}
-
-/// The `.c`/`.h` imports of a program, in import order: `(alias, path)`.
-pub fn c_imports(program: &Program) -> Vec<(&str, &Path)> {
-    program
-        .imports
-        .iter()
-        .filter_map(|i| match i {
-            Import::CFile { path, alias, .. } | Import::CHeader { path, alias, .. } => {
-                Some((alias.as_str(), path.as_path()))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// Read every ACSL contract a project's C imports declare.
-///
-/// The counterpart of `foreign::pnk::contracts`. A function with no
-/// annotations yields a contract with no clauses — harmless, and it keeps
-/// the table's shape uniform — so the model declares a function only where
-/// there is something to say.
-///
-/// # Errors
-///
-/// A clause outside fic's subset, or an identifier that is neither a
-/// parameter nor a `.fis` constant.
-pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
-    let consts: Vec<&str> = table
-        .system()
-        .consts
-        .iter()
-        .map(|c| c.name.as_str())
-        .collect();
-    let mut out = ContractTable::default();
-    for (pd, scope) in table.programs() {
-        let program = scope.program().ast();
-        let mut pd_contracts = PdContracts::default();
-        let mut any = false;
-        for (alias, _) in c_imports(program) {
-            // A file that could not be read was reported by the driver.
-            let Some(foreign) = scope.foreign_scope(alias) else {
-                continue;
-            };
-            let module = foreign.module();
-            let mut functions = HashMap::new();
-            for (name, contract) in &module.contracts {
-                let (Some(f), ContractSource::Acsl(spec)) = (
-                    module.ffi.iter().find(|f| &f.name == name),
-                    &contract.source,
-                ) else {
-                    continue;
-                };
-                let contract = acsl::from_foreign(f, spec, &consts).map_err(|e| {
-                    anyhow!(
-                        "{}: ACSL contract error in \"{}\": {e}",
-                        program.filename,
-                        module.path.display()
-                    )
-                })?;
-                functions.insert(name.clone(), contract);
-            }
-            if !functions.is_empty() {
-                any = true;
-                pd_contracts.insert_alias(alias.to_owned(), functions);
-            }
-        }
-        if any {
-            out.insert_pd(pd.to_owned(), pd_contracts);
-        }
-    }
-    Ok(out)
 }
 
 /// A libclang [`Type`] reduced to a [`ForeignType`], as spelled. `None`

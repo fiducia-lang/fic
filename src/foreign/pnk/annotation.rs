@@ -1,4 +1,4 @@
-//! Pancake contracts: pancake2viper's annotation IR, lowered to the contract IR.
+//! Pancake contracts: pancake2viper's annotation IR, lifted to the contract IR.
 //!
 //! The `pancake2viper` crate parses each `/@ … @/` annotation — the same
 //! parser the verifier runs, at the revision `Cargo.toml` and
@@ -17,8 +17,19 @@ use anyhow::{anyhow, bail, Result};
 use pancake2viper::annotation::parse_annot;
 use pancake2viper::ir::{AnnotationType, BinOpType, Expr, Quantifier, UnOpType};
 
+use super::Pancake;
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
-use crate::foreign::{ContractSource, ForeignContract, ForeignFn, ForeignLang};
+use crate::foreign::{ContractSource, ForeignContract, ForeignFn, ForeignLang, Lift};
+
+impl Lift for Pancake {
+    fn notation(&self) -> &'static str {
+        "Pancake"
+    }
+
+    fn lift(&self, f: &ForeignFn, found: &ForeignContract, consts: &[&str]) -> Result<FnContract> {
+        from_foreign(f, found, consts)
+    }
+}
 
 /// The contract of a Pancake function from its `requires`/`ensures`
 /// annotations; any other annotation is the verifier's and is not read.
@@ -54,7 +65,7 @@ pub fn from_foreign(
             AnnotationType::Postcondition => &mut ensures,
             _ => continue,
         };
-        let t = lower(&parsed.expr)
+        let t = lift(&parsed.expr)
             .map_err(|e| anyhow!("function `{}`: contract clause `{text}` {e}", func.name))?;
         check_identifiers(&func.name, text, &t, &params, consts)?;
         clauses.push(t);
@@ -77,19 +88,19 @@ fn parse(text: &str) -> Result<pancake2viper::ir::Annotation> {
 }
 
 /// A pancake2viper expression as a [`Term`].
-fn lower(e: &Expr) -> Result<Term> {
+fn lift(e: &Expr) -> Result<Term> {
     Ok(match e {
         Expr::Const(n) => Term::Int(i128::from(*n)),
         Expr::BoolLit(b) => Term::Bool(*b),
         Expr::Var(v) if v.name == "retval" => Term::RetVal,
         Expr::Var(v) => Term::Param(v.name.clone()),
-        Expr::Old(old) => Term::Old(Box::new(lower(&old.expr)?)),
+        Expr::Old(old) => Term::Old(Box::new(lift(&old.expr)?)),
         Expr::UnOp(u) => Term::Unary {
             op: match u.optype {
                 UnOpType::Neg => UnaryOp::Not,
                 UnOpType::Minus => UnaryOp::Neg,
             },
-            operand: Box::new(lower(&u.right)?),
+            operand: Box::new(lift(&u.right)?),
         },
         Expr::BinOp(b) => {
             let op = match b.optype {
@@ -118,12 +129,12 @@ fn lower(e: &Expr) -> Result<Term> {
                 BinOpType::BitOr => return Err(outside("the bit operator `|`")),
                 BinOpType::BitXor => return Err(outside("the bit operator `^`")),
             };
-            Term::binary(op, lower(&b.left)?, lower(&b.right)?)
+            Term::binary(op, lift(&b.left)?, lift(&b.right)?)
         }
         Expr::Ternary(t) => Term::Ternary {
-            cond: Box::new(lower(&t.cond)?),
-            then: Box::new(lower(&t.left)?),
-            els: Box::new(lower(&t.right)?),
+            cond: Box::new(lift(&t.cond)?),
+            then: Box::new(lift(&t.left)?),
+            els: Box::new(lift(&t.right)?),
         },
         Expr::Quantified(q) => {
             return Err(outside(match q.quantifier {
@@ -177,7 +188,7 @@ mod tests {
     use super::*;
     use crate::foreign::{Annotation, ForeignParam, ForeignType};
 
-    /// A Pancake export with its annotations, lowered.
+    /// A Pancake export with its annotations, lifted.
     fn build_with(name: &str, params: &[&str], annotations: &[&str]) -> Result<FnContract> {
         let func = ForeignFn {
             name: name.to_string(),
@@ -207,7 +218,7 @@ mod tests {
         from_foreign(&func, &found, &[])
     }
 
-    /// A Pancake export with its `requires`/`ensures`, lowered.
+    /// A Pancake export with its `requires`/`ensures`, lifted.
     fn build(
         name: &str,
         params: &[&str],
@@ -223,9 +234,9 @@ mod tests {
         build_with(name, params, &refs)
     }
 
-    /// One clause's expression, lowered.
+    /// One clause's expression, lifted.
     fn lower_text(text: &str) -> Result<Term> {
-        lower(&parse(text)?.expr)
+        lift(&parse(text)?.expr)
     }
 
     /// A term as a fully parenthesised string, so the precedence

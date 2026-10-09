@@ -21,8 +21,8 @@ use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::emit::include as emit_include;
 use fic::emit::xta as emit_xta;
-use fic::foreign::contract::{build as build_contracts, ContractTable};
-use fic::foreign::{load as load_foreign, ForeignModules};
+use fic::foreign::contract::ContractTable;
+use fic::foreign::{extract as extract_contracts, load as load_foreign, ForeignModules};
 use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
 use fic::pass::layout::{layout, VaddrLayout};
@@ -278,7 +278,7 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
     let layout = layout(&table)?;
     eprintln!("  \u{2713} Resolved mapping vaddrs");
 
-    let contracts = build_contracts(&table)?;
+    let contracts = extract_contracts(&table)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

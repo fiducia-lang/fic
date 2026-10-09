@@ -204,7 +204,7 @@ mod tests {
             ForeignType::Void,
             ForeignType::Word,
         ] {
-            assert!(C.lower(&bad).is_err(), "{bad}");
+            assert!(C.lower(&bad).is_err(), "{bad:?}");
         }
     }
 

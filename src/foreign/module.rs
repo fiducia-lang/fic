@@ -207,71 +207,12 @@ pub enum ForeignType {
     Word,
 }
 
-impl fmt::Display for ForeignType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ForeignType::Void => f.write_str("void"),
-            ForeignType::Scalar(s) => f.write_str(s),
-            ForeignType::Pointer(inner) => write!(f, "{inner}*"),
-            ForeignType::Struct(name) => write!(f, "struct {name}"),
-            ForeignType::Word => f.write_str("word"),
-        }
-    }
-}
-
-impl fmt::Display for ForeignFn {
-    /// `ret name(param, param, ...)` — a C-style prototype, for diagnostics.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}(", self.ret, self.name)?;
-        for (i, p) in self.params.iter().enumerate() {
-            if i > 0 {
-                f.write_str(", ")?;
-            }
-            write!(f, "{}", p.ty)?;
-            if let Some(name) = &p.name {
-                write!(f, " {name}")?;
-            }
-        }
-        if self.variadic {
-            if !self.params.is_empty() {
-                f.write_str(", ")?;
-            }
-            f.write_str("...")?;
-        }
-        f.write_str(")")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn prototype_display() {
-        let func = ForeignFn {
-            name: "o2d_push".into(),
-            params: vec![
-                ForeignParam {
-                    name: Some("payload".into()),
-                    ty: ForeignType::Pointer(Box::new(ForeignType::Void)),
-                },
-                ForeignParam {
-                    name: None,
-                    ty: ForeignType::Scalar("uint16_t".into()),
-                },
-            ],
-            ret: ForeignType::Void,
-            variadic: true,
-            span: 0..0,
-        };
-        assert_eq!(
-            func.to_string(),
-            "void o2d_push(void* payload, uint16_t, ...)"
-        );
-        assert_eq!(
-            ForeignType::Struct("Slot".into()).to_string(),
-            "struct Slot"
-        );
+    fn lang_display() {
         assert_eq!(ForeignLang::Pancake.to_string(), "Pancake");
     }
 }

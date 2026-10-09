@@ -299,7 +299,7 @@ jobs:
           echo "SLOC_PARSE=$(bucket_sloc src/ast src/parser src/platform.rs)" >> "$GITHUB_ENV"
           echo "SLOC_RESOLVE=$(bucket_sloc src/symtab src/pass/symtab.rs src/pass/resolve.rs src/pass/const_eval.rs src/eval)" >> "$GITHUB_ENV"
           echo "SLOC_TYPECHECK=$(bucket_sloc src/pass/typecheck.rs src/pass/welltyped.rs src/pass/layout.rs)" >> "$GITHUB_ENV"
-          echo "SLOC_GEN_IMG=$(bucket_sloc src/codegen.rs src/emit/c.rs src/compile.rs src/config.rs)" >> "$GITHUB_ENV"
+          echo "SLOC_GEN_IMG=$(bucket_sloc src/codegen src/emit/c.rs src/config.rs)" >> "$GITHUB_ENV"
 
       - name: Post PR comment
         if: steps.mode.outputs.record != 'true'

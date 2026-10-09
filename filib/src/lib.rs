@@ -1,6 +1,6 @@
 //! Runtime for Fiducia-generated systems: the code `fic` links into a
 //! protection domain beside what it generates. `fic` embeds these sources
-//! (`fic::compile::FILIB_SOURCES`) and compiles them for `aarch64-unknown-none`
+//! (`fic::codegen::build::FILIB_SOURCES`) and compiles them for `aarch64-unknown-none`
 //! when an image needs them. No channel operations: an event performed from
 //! Pancake would be invisible to the model.
 

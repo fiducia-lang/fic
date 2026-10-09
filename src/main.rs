@@ -7,7 +7,7 @@ use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
-use fic::compile::{
+use fic::codegen::build::{
     compile_c_file, compile_filib, compile_pancake, generate_image, paired_driver_sources,
     pancake_sources, pancake_unit_name,
 };
@@ -16,7 +16,7 @@ use microkit_tool::sel4::Config;
 use serde::Serialize;
 
 use fic::ast::{Fiducia, PdProgram};
-use fic::codegen::lower;
+use fic::codegen::system::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;

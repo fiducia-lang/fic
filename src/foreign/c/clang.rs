@@ -241,7 +241,7 @@ fn read(
             contracts.insert(
                 name.clone(),
                 ForeignContract {
-                    annotations,
+                    contracts: annotations,
                     impurity: None,
                 },
             );
@@ -431,7 +431,7 @@ mod tests {
              //@ ensures \\result == 0;\nint poll(void);\n\
              /* Pure. */\n/*@ assigns \\nothing; */\nint keep(int r);\n",
         );
-        let text = |f: &str| m.contracts.get(f).map(|c| c.annotations[0].text.as_str());
+        let text = |f: &str| m.contracts.get(f).map(|c| c.contracts[0].text.as_str());
         assert_eq!(
             text("tally"),
             Some("requires 0 <= r;\n    ensures \\result == r + 1;")

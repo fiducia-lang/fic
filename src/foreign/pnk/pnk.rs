@@ -87,7 +87,7 @@ fn read(src: &str, path: PathBuf) -> ForeignModule {
         contracts.insert(
             f.name.to_owned(),
             ForeignContract {
-                annotations: f.annotations,
+                contracts: f.annotations,
                 impurity: f.impurity,
             },
         );
@@ -606,7 +606,7 @@ export fun 1 keep_playing(1 r) {
 
     /// The `i`th export's annotations, as the reader kept them.
     fn annotations(m: &ForeignModule, i: usize) -> &[Annotation] {
-        &m.contracts[&m.ffi[i].name].annotations
+        &m.contracts[&m.ffi[i].name].contracts
     }
 
     fn impurity(m: &ForeignModule, i: usize) -> Option<&str> {

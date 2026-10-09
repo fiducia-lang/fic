@@ -151,9 +151,9 @@ pub struct ForeignFn {
 /// it is impure. Lifted into the neutral IR at extraction.
 #[derive(Debug, Clone, Serialize)]
 pub struct ForeignContract {
-    /// The annotations in source order: Pancake's `/@ … @/` blocks, a C
-    /// function's `/*@ … */` comment.
-    pub annotations: Vec<Annotation>,
+    /// The contract's blocks in source order: Pancake's `/@ … @/`, C's
+    /// `/*@ … */` and `//@`.
+    pub contracts: Vec<Annotation>,
     /// Why a call has a side effect, when the reader found one — an FFI
     /// call, a store, a shared-memory access, `raise`, a global written,
     /// directly or through a callee. `None` for a pure function, or a reader

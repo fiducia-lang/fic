@@ -37,6 +37,7 @@ pub mod contract;
 mod load;
 mod module;
 pub mod pnk;
+mod rs;
 
 pub use load::{load, parse, Reader};
 pub use module::{

@@ -1,4 +1,4 @@
-//! Code generation — lowers a parsed AST to a `microkit_tool::SystemDescription`
+//! The system description: lowers the AST to a `microkit_tool::SystemDescription`
 //! for Microkit image generation (fic's default emit mode).
 //!
 //! Also owns channel/IRQ id allocation (#233): only the image needs ids, so
@@ -33,7 +33,7 @@
 //! };
 //!let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
 //!let config = microkit_tool::sel4::Config::build_kernel_config(&args, &sdk).unwrap();
-//! let sdf = fic::codegen::lower(&config, &fiducia, &layout).unwrap();
+//! let sdf = fic::codegen::system::lower(&config, &fiducia, &layout).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);

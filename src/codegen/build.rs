@@ -17,7 +17,6 @@ use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 
 use crate::ast::Import;
 use crate::symtab::SymbolTable;
-//use crate::codegen::prune_missing_setvars;
 
 /// Top-level directory names conventionally used to hold public headers,
 /// paired with a sibling `src/` directory holding the matching `.c`.
@@ -237,10 +236,10 @@ pub fn compile_pancake(
 /// `filib`'s sources, embedded so an installed `fic` needs no checkout to build
 /// the runtime it links into a PD.
 pub const FILIB_SOURCES: [(&str, &str); 2] = [
-    ("lib.rs", include_str!("../filib/src/lib.rs")),
+    ("lib.rs", include_str!("../../filib/src/lib.rs")),
     (
         "microkit_ffi.rs",
-        include_str!("../filib/src/microkit_ffi.rs"),
+        include_str!("../../filib/src/microkit_ffi.rs"),
     ),
 ];
 

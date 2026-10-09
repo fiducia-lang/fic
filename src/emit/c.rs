@@ -311,7 +311,7 @@ fn pd_unit<'s>(
                     );
                 }
                 // Compiled separately by CakeML and linked into the PD's ELF
-                // (compile.rs); declared by `pancake_section` below.
+                // (`codegen/build.rs`); declared by `pancake_section` below.
                 Import::PancakeFile { .. } => {}
             }
         }

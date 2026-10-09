@@ -1,4 +1,5 @@
-//! The C reader: the exported functions of an imported `.h`/`.c`.
+//! The C reader, through libclang: the exported functions of an imported
+//! `.h`/`.c`.
 //!
 //! Embeds libclang (the `clang`/`clang-sys` crates, `runtime` feature) and
 //! walks its real AST, the same architecture Zig's `@cImport`, D's
@@ -42,16 +43,14 @@ use clang::{Clang, Entity, EntityKind, Index, StorageClass, Type, TypeKind, Unsa
 
 use anyhow::{anyhow, Result};
 
-use super::contract::{ContractTable, PdContracts};
-use super::{
+use super::{acsl, framac};
+use crate::ast::{Import, Program};
+use crate::foreign::contract::{ContractTable, PdContracts};
+use crate::foreign::{
     ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignParam,
     ForeignType,
 };
-use crate::ast::{Import, Program};
 use crate::symtab::SymbolTable;
-
-pub mod acsl;
-pub mod framac;
 
 /// libclang permits only one live `Clang` instance per **process**, not per
 /// thread (`Clang` is deliberately `!Send`/`!Sync`, so it can't itself be
@@ -145,7 +144,7 @@ fn resource_dir_beside_libclang() -> Option<String> {
 /// If libclang cannot be loaded (not installed, or not found on
 /// `LIBCLANG_PATH`), a message suitable for a
 /// [`Diagnostic`](crate::error::Diagnostic) at the `import` site.
-pub(super) fn read(
+pub(crate) fn read(
     src: &str,
     file: &Path,
     path: PathBuf,

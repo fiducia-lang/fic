@@ -5,8 +5,8 @@
 //! misaligned or overlapping vaddr is an ordinary diagnostic rather than a
 //! backend failure; the backends read the resulting [`VaddrLayout`], which
 //! also carries the declaration-order PD and channel listing they number
-//! by. Channel/IRQ ids are allocated in `codegen.rs` instead — only the
-//! SDF-shaped backends need them.
+//! by. Channel/IRQ ids are allocated in `codegen/system.rs` instead —
+//! only the image needs them.
 
 use std::collections::HashMap;
 use std::ops::Range;

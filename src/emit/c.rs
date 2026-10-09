@@ -62,7 +62,7 @@ use crate::ast::{
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
-use crate::foreign::pnk::calls::collect_calls;
+use crate::foreign::calls::collect_calls;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{ProgramScope, Scope, SymbolTable};
 use crate::ty::context::TypingContext;

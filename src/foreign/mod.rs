@@ -24,15 +24,16 @@
 //! | file      | language | reader                                                | exported functions |
 //! |-----------|----------|--------------------------------------------------------|--------------------|
 //! | `.h`/`.c` | C        | [`c`]: libclang, the real C front end                   | non-`static`, non-`inline` prototypes/definitions |
-//! | `.pnk`    | Pancake  | [`pnk`]: a scanner, no toolchain; its `/@ … @/` contracts parsed by the `pancake2viper` crate and lowered in `pnk::contract` | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
+//! | `.pnk`    | Pancake  | [`pnk`]: a scanner, no toolchain; its `/@ … @/` contracts parsed by the `pancake2viper` crate and lowered in `pnk::annotation` | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
 //! | `.rs`     | Rust     | none yet: an incomplete module (`complete == false`)    | — |
 //!
 //! Calling convention, layout, symbol location and any runtime set-up
 //! (Pancake's heap initialisation) are the backend's concern, not this
 //! module's. This module keeps what the reader found — a [`ForeignContract`]
-//! beside each signature; `pnk::contract` and `c::acsl` give it meaning.
+//! beside each signature; `pnk::annotation` and `c::acsl` give it meaning.
 
 pub mod c;
+pub mod calls;
 pub mod contract;
 mod load;
 mod module;

@@ -597,8 +597,10 @@ mod tests {
     use crate::foreign::ForeignModules;
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;
-    use crate::uppaal::testing::{accepted, decl_text, load_in_verifyta, project, verifyta};
-    use crate::uppaal::xta::{LocationKind, Transition};
+    use crate::verify::uppaal::testing::{
+        accepted, decl_text, load_in_verifyta, project, verifyta,
+    };
+    use crate::verify::uppaal::xta::{LocationKind, Transition};
 
     const FIS: &str = "
         const ROUNDS: int = 5;

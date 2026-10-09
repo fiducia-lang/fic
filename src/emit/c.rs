@@ -1,5 +1,5 @@
 //! `--emit=c`: the C backend's sources, written to `<project>/build/gen/`
-//! (or `-o`). The image build writes them the same way before compiling.
+//! (or `-o`) and not compiled.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,9 +27,7 @@ pub fn write(
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;
     let files = generate(table, env, types)?;
     for f in &files {
-        let path = gen_dir.join(&f.name);
-        fs::write(&path, &f.content)
-            .with_context(|| format!("failed to write {}", path.display()))?;
+        f.write(&gen_dir)?;
     }
     eprintln!(
         "  \u{2713} Generated {} C file(s) in {}",

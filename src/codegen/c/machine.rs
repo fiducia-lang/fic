@@ -52,8 +52,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 
 use crate::ast::{
     CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit, Program,
@@ -78,6 +80,15 @@ pub struct CFile {
     pub name: String,
     /// Full file content.
     pub content: String,
+}
+
+impl CFile {
+    /// Write the file into `dir`.
+    pub fn write(&self, dir: &Path) -> Result<()> {
+        let path = dir.join(&self.name);
+        fs::write(&path, &self.content)
+            .with_context(|| format!("failed to write {}", path.display()))
+    }
 }
 
 /// Generate the C sources for a validated Fiducia project: one `.c`

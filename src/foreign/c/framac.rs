@@ -34,15 +34,6 @@ use serde::Deserialize;
 
 use super::acsl::FnSpec;
 
-/// `true` if the source has something for Frama-C to read.
-///
-/// `/*@` is ACSL's annotation marker and is not otherwise valid C, so this
-/// has no false positives worth worrying about — and a false positive only
-/// costs one Frama-C invocation whose result is empty.
-pub fn has_annotations(src: &str) -> bool {
-    src.contains("/*@") || src.contains("//@")
-}
-
 /// What the plugin prints: every function with a user-written specification.
 #[derive(Deserialize)]
 struct Dump {
@@ -188,12 +179,5 @@ mod tests {
 
         let poll = found.get("poll").expect("poll has a specification");
         assert_eq!(poll.behaviors[0].ensures.len(), 1);
-    }
-
-    #[test]
-    fn annotation_markers_are_detected() {
-        assert!(has_annotations("/*@ requires x; */\nint f(int x);"));
-        assert!(has_annotations("//@ assigns \\nothing;"));
-        assert!(!has_annotations("/* an ordinary comment */\nint f(void);"));
     }
 }

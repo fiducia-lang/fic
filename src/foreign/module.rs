@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::c::acsl;
-
 /// The foreign files a project has loaded, one [`ForeignModule`] per
 /// distinct file — the *loaded-modules store*, not part of the AST.
 ///
@@ -115,14 +113,17 @@ pub struct ForeignModule {
     /// [`ForeignModules`]) — the key it is stored under, and what an
     /// [`Import`](crate::ast::Import) resolves to.
     pub path: PathBuf,
+    /// Where the file was read from on disk, with the include path it was
+    /// read with: what a verifier needs to read it again.
+    pub file: PathBuf,
+    /// The include directories it was read with.
+    pub includes: Vec<PathBuf>,
     /// Source language, from the extension.
     pub lang: ForeignLang,
-    /// Exported functions, in source order; first declaration of a name wins.
     /// The exported functions, in source order; the first declaration of a
     /// name wins. What `alias.f` resolves to, and what the backends call.
     pub ffi: Vec<ForeignFn>,
-    /// Each function's contract, by name: every Pancake export, and the
-    /// annotated C functions.
+    /// Each function's contract as written, by name.
     pub contracts: BTreeMap<String, ForeignContract>,
     /// `false` while fic has no reader for this language: the alias is still
     /// a declaration, but nothing can be said about the functions behind it,
@@ -146,26 +147,18 @@ pub struct ForeignFn {
     pub span: Range<usize>,
 }
 
-/// The verifier side of a [`ForeignFn`]: its contract as the reader found
-/// it, and why it is impure.
+/// The verifier side of a [`ForeignFn`]: its contract as written, and why
+/// it is impure. Lifted into the neutral IR at extraction.
 #[derive(Debug, Clone, Serialize)]
 pub struct ForeignContract {
-    /// The contract as the reader found it.
-    pub source: ContractSource,
+    /// The annotations in source order: Pancake's `/@ … @/` blocks, a C
+    /// function's `/*@ … */` comment.
+    pub annotations: Vec<Annotation>,
     /// Why a call has a side effect, when the reader found one — an FFI
     /// call, a store, a shared-memory access, `raise`, a global written,
     /// directly or through a callee. `None` for a pure function, or a reader
     /// that does not look (C).
     pub impurity: Option<String>,
-}
-
-/// A contract in its own language.
-#[derive(Debug, Clone, Serialize)]
-pub enum ContractSource {
-    /// Pancake's leading `/@ … @/` blocks, verbatim, in source order.
-    Viper(Vec<Annotation>),
-    /// Frama-C's typed specification of a C function.
-    Acsl(acsl::FnSpec),
 }
 
 /// One verifier annotation of a foreign declaration, as written.

@@ -46,6 +46,6 @@ pub use export::{export, Header, DIR as INCLUDE_DIR, MARKER};
 pub use extract::{extract, Lift};
 pub use load::{load, parse, Reader};
 pub use module::{
-    Annotation, ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule,
-    ForeignModules, ForeignParam, ForeignType,
+    Annotation, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignModules,
+    ForeignParam, ForeignType,
 };

@@ -40,8 +40,8 @@ use std::collections::{BTreeSet, HashSet};
 use anyhow::Result;
 
 use crate::ast::{
-    ArraySize, ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, PrimitiveType, Process,
-    ProcessDecl, Program, ProtectionDomainDecl, Type as AstType, VarDecl as AstVarDecl,
+    ArraySize, ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, PrimitiveType, ProcessDecl,
+    Program, ProtectionDomainDecl, Type as AstType, VarDecl as AstVarDecl,
 };
 use crate::eval::fold::ConstValue;
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
@@ -179,37 +179,6 @@ fn chan_decl(name: &str) -> GlobalDecl {
     GlobalDecl::Var(VarDecl::single(TypeExpr::plain(Type::Chan), name, None))
 }
 
-/// Collect all `Process::Decl` nodes reachable from `p`, walking
-/// recursively into `Seq`, `Choice`, `Guard`, and `Prefix`.
-fn collect_proc_decls(p: &Process) -> Vec<&AstVarDecl> {
-    let mut out = Vec::new();
-    collect_proc_decls_inner(p, &mut out);
-    out
-}
-
-fn collect_proc_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a AstVarDecl>) {
-    match p {
-        Process::Decl(v) => out.push(v),
-        Process::Seq(items) => {
-            for i in items {
-                collect_proc_decls_inner(i, out);
-            }
-        }
-        Process::Choice { branches, default } => {
-            for b in branches {
-                collect_proc_decls_inner(b, out);
-            }
-            if let Some(d) = default {
-                collect_proc_decls_inner(d, out);
-            }
-        }
-        Process::Guard(_, inner) | Process::Prefix(_, inner) => {
-            collect_proc_decls_inner(inner, out);
-        }
-        Process::Skip | Process::Div | Process::ProcessRef { .. } => {}
-    }
-}
-
 /// Lower one Fiducia `ProtectionDomain` into a UPPAAL template: its
 /// declarations, then its `Orchestration` printed by [`handler`].
 fn lower_pd(
@@ -241,7 +210,7 @@ fn lower_pd(
         }
     }
     for proc in processes {
-        for v in collect_proc_decls(&proc.body) {
+        for v in proc.body.decls() {
             if seen_vars.insert(v.var_name.as_str()) {
                 declarations.push(ProcLocalDecl::Var(var_decl(v, true)));
             }

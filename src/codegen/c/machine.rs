@@ -56,8 +56,8 @@ use std::fmt::Write as _;
 use anyhow::{anyhow, bail, Result};
 
 use crate::ast::{
-    BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit, Process,
-    Program, ProtectionDomainDecl, Statement, System, Type, UnaryOp, VarDecl,
+    BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit, Program,
+    ProtectionDomainDecl, Statement, System, Type, UnaryOp,
 };
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::foreign::c::header::{c_decl, c_prim, c_type, header_guard};
@@ -403,7 +403,7 @@ fn machine_state(
         }
     }
     for decl in &p.processes {
-        for v in collect_decls(&decl.body) {
+        for v in decl.body.decls() {
             if seen.insert(&v.var_name) {
                 let ty = Ty::from_surface(&v.type_name, &env.const_values)
                     .map_err(|e| anyhow!("{pd}: variable `{}`: {e}", v.var_name))?;
@@ -550,34 +550,6 @@ fn params(pd: &str, ev: &EvtDecl, types: &TypingContext<'_>) -> Result<String> {
         .map(|(ty, (_, name))| c_decl_ty(ty, name))
         .collect::<Vec<_>>()
         .join(", "))
-}
-
-/// Collect all `Process::Decl` nodes (hoisted to static state).
-fn collect_decls(p: &Process) -> Vec<&VarDecl> {
-    let mut out = Vec::new();
-    collect_decls_inner(p, &mut out);
-    out
-}
-
-fn collect_decls_inner<'a>(p: &'a Process, out: &mut Vec<&'a VarDecl>) {
-    match p {
-        Process::Decl(v) => out.push(v),
-        Process::Prefix(_, rest) | Process::Guard(_, rest) => collect_decls_inner(rest, out),
-        Process::Seq(parts) => {
-            for q in parts {
-                collect_decls_inner(q, out);
-            }
-        }
-        Process::Choice { branches, default } => {
-            for b in branches {
-                collect_decls_inner(b, out);
-            }
-            if let Some(d) = default {
-                collect_decls_inner(d, out);
-            }
-        }
-        Process::Skip | Process::Div | Process::ProcessRef { .. } => {}
-    }
 }
 
 // ============================================================================

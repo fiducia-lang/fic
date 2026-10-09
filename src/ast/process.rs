@@ -115,3 +115,33 @@ pub enum Process {
     /// side effects belong exclusively in `evt` declarations.
     Decl(VarDecl),
 }
+
+impl Process {
+    /// Every [`Process::Decl`] in the body, in source order.
+    pub fn decls(&self) -> Vec<&VarDecl> {
+        let mut out = Vec::new();
+        self.push_decls(&mut out);
+        out
+    }
+
+    fn push_decls<'a>(&'a self, out: &mut Vec<&'a VarDecl>) {
+        match self {
+            Process::Decl(v) => out.push(v),
+            Process::Prefix(_, rest) | Process::Guard(_, rest) => rest.push_decls(out),
+            Process::Seq(parts) => {
+                for q in parts {
+                    q.push_decls(out);
+                }
+            }
+            Process::Choice { branches, default } => {
+                for b in branches {
+                    b.push_decls(out);
+                }
+                if let Some(d) = default {
+                    d.push_decls(out);
+                }
+            }
+            Process::Skip | Process::Div | Process::ProcessRef { .. } => {}
+        }
+    }
+}

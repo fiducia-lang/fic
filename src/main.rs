@@ -54,14 +54,12 @@ struct Cli {
     #[arg(
         long,
         value_name = "FORMAT",
-        help = "FORMAT: rawast | ast | c | sdf | dot | xta (see --help for details)",
+        help = "FORMAT: rawast | ast | c | dot | xta (see --help for details)",
         long_help = "FORMAT:\n\n  \
             rawast  parsed AST as JSON (before name resolution)\n  \
             ast     resolved AST as JSON (after name resolution)\n  \
             c       generated C state machines, one per protection domain\n            \
                     (default: <project>/build/gen/; -o overrides the directory)\n  \
-            sdf     SDF IR as XML — debug bridge for Microkit developers\n            \
-                    (default: <project>.system)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
                     render with: dot -Tpng <project>.dot -o <project>.png\n  \
             xta     UPPAAL model, textual     (default: <project>.xta;\n            \
@@ -540,7 +538,7 @@ fn main() -> Result<()> {
             generate_image(&config, &mut system, &args, &sdk)?;
         }
         Some(other) => {
-            bail!("Unknown emit type '{other}' (expected: rawast, ast, c, sdf, dot, xta)")
+            bail!("Unknown emit type '{other}' (expected: rawast, ast, c, dot, xta)")
         }
     }
 

@@ -1,11 +1,8 @@
 //! Code generation — lowers a parsed AST to a `microkit_tool::SystemDescription`
 //! for Microkit image generation (fic's default emit mode).
 //!
-//! Also owns channel/IRQ id allocation (moved from `pass::layout`,
-//! #233): only the SDF/image backends (this module and `emit::sdf`) need
-//! ids at all, so allocation happens here rather than as part of universal
-//! layout. `emit::sdf::lower` calls the same
-//! [`allocate_channel_and_irq_ids`] helper rather than duplicating it.
+//! Also owns channel/IRQ id allocation (#233): only the image needs ids, so
+//! they are allocated here rather than in the universal layout.
 //!
 //! # Example
 //!
@@ -142,9 +139,7 @@ type ChannelAndIrqIds<'s> = (Vec<(u32, u32)>, HashMap<&'s str, u32>);
 /// PD (both are just "slot N in this PD's notification table"), so they
 /// must be allocated from the same counter, in declaration order, to
 /// guarantee they never collide.
-pub(crate) fn allocate_channel_and_irq_ids(
-    fiducia: &Fiducia,
-) -> Result<ChannelAndIrqIds<'_>, Diagnostics> {
+fn allocate_channel_and_irq_ids(fiducia: &Fiducia) -> Result<ChannelAndIrqIds<'_>, Diagnostics> {
     let mut errors = Vec::new();
     let mut id_alloc = ChannelIdAllocator::new();
     let mut irq_ids = HashMap::new();

@@ -1,18 +1,12 @@
 //! Fiducia Compiler CLI
 
-use std::collections::{HashMap, HashSet};
-use std::fs::{self, read_dir, read_to_string, write};
+use std::fs::{read_dir, read_to_string, write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
-use fic::codegen::build::{
-    compile_c_file, compile_filib, compile_pancake, generate_image, paired_driver_sources,
-    pancake_sources, pancake_unit_name,
-};
-use microkit_tool::argparse::Args;
-use microkit_tool::sel4::Config;
+use fic::codegen::build::Image;
 use serde::Serialize;
 
 use fic::ast::{Fiducia, PdProgram};
@@ -21,9 +15,7 @@ use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
 use fic::foreign::contract::ContractTable;
-use fic::foreign::{
-    export, extract as extract_contracts, load as load_foreign, ForeignModules, INCLUDE_DIR,
-};
+use fic::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
 use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
 use fic::pass::layout::{layout, VaddrLayout};
@@ -409,99 +401,21 @@ fn main() -> Result<()> {
                 )
             })?;
 
-            let search_paths = vec![input.join("build")];
             let out = output_path(input, "img", cli.output.as_ref());
-            let args = Args {
-                sdf_path: Path::new("").to_path_buf(),
-                board: board.clone(),
-                config: build_profile.clone(),
-                report_path: input.join("build").join("report.txt"),
-                capdl_json_path: None,
-                viper_output_dir: None,
-                output_path: out,
-                search_paths,
-                requested_image_type: microkit_tool::argparse::RequestedImageType::Unspecified,
-                override_kernel: None,
-            };
-
-            let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
-            let config = Config::build_kernel_config(&args, &sdk)
-                .map_err(|e| anyhow!("unsupported board/profile ({board}/{build_profile}): {e}"))?;
+            let image = Image::configure(input, board, build_profile, out)?;
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
             maybe_check_wf2(&front.table, &front.layout, cli.allow_wf2_cycles)?;
 
-            let mut system = lower(&config, &fiducia, &front.layout)?;
-            let build_path = input.join("build");
-            fs::create_dir_all(&build_path)
-                .with_context(|| format!("failed to create {}", build_path.display()))?;
-
-            // Each PD's program is the generated state machine. A `.c`
-            // import is #include'd into the generated unit (single
-            // translation unit); a `.h` import is the separate-driver form —
-            // the unit #includes the header and the paired sibling `.c`
-            // (e.g. eth.h → eth.c) is compiled and linked alongside. The
-            // project directory joins the include path either way.
-            let include = input.join(INCLUDE_DIR);
-            let gen_dir = write_c(input, &front.table, &front.consts, &front.types, None)?;
-            let mut compiled = HashSet::new();
-            // One object per distinct import set, linked into every PD that
-            // imports it; `unit_names` keeps two sets with the same stems
-            // (`a/x.pnk`, `b/x.pnk`) in separate files.
-            let mut pancake_units: HashMap<Vec<PathBuf>, PathBuf> = HashMap::new();
-            let mut unit_names = HashSet::new();
-            // The runtime the Pancake objects call into — their FFIs among it.
-            // Built after the first of them, so a missing `CAKE_ML` is
-            // reported before a missing Rust target.
-            let mut filib = None;
-            for pd in system.protection_domains.as_slice() {
-                let driver_sources = paired_driver_sources(&front.table, &pd.name, input);
-                // A PD importing Pancake links its import set's object, then
-                // filib after it so the linker resolves its FFI calls.
-                let pancake = pancake_sources(&front.table, &pd.name, input);
-                let pancake_objects = if pancake.is_empty() {
-                    Vec::new()
-                } else {
-                    let object = if let Some(object) = pancake_units.get(&pancake) {
-                        object.clone()
-                    } else {
-                        let base = pancake_unit_name(&pancake);
-                        let mut unit = base.clone();
-                        for n in 2.. {
-                            if unit_names.insert(unit.clone()) {
-                                break;
-                            }
-                            unit = format!("{base}-{n}");
-                        }
-                        let object = compile_pancake(
-                            &unit,
-                            &pancake,
-                            &board,
-                            &[input, &include, &gen_dir],
-                            &build_path,
-                        )?;
-                        pancake_units.insert(pancake.clone(), object.clone());
-                        object
-                    };
-                    let filib = match &filib {
-                        Some(lib) => lib,
-                        None => filib.insert(compile_filib(&build_path)?),
-                    };
-                    vec![object, filib.clone()]
-                };
-                compile_c_file(
-                    gen_dir.join(format!("{}.c", pd.name)).as_path(),
-                    &board,
-                    &build_profile,
-                    &[input, &include, &gen_dir],
-                    &build_path,
-                    &driver_sources,
-                    &pancake_objects,
-                    &mut compiled,
-                )?;
-            }
-            generate_image(&config, &mut system, &args, &sdk)?;
+            let mut system = lower(&image.config, &fiducia, &front.layout)?;
+            image.build(
+                input,
+                &front.table,
+                &front.consts,
+                &front.types,
+                &mut system,
+            )?;
         }
         Some(other) => {
             bail!("Unknown emit type '{other}' (expected: rawast, ast, c, dot, xta)")

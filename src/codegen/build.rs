@@ -1,22 +1,151 @@
-//! C file compilation and Microkit image generation.
+//! The image build: [`Image::configure`] sets up the Microkit target,
+//! [`Image::build`] generates each PD's C, compiles it with what it links
+//! against, and assembles the image.
 //!
-//! Pancake sources become one object per distinct import set
+//! Each PD's program is the generated state machine. A `.c` import is
+//! `#include`d into the generated unit (single translation unit); a `.h`
+//! import is the separate-driver form: the unit includes the header and the
+//! paired sibling `.c` (`paired_driver_sources`) is compiled and linked
+//! alongside. Pancake sources become one object per distinct import set
 //! (`compile_pancake`); `filib` is built once per image (`compile_filib`)
-//! and linked after each; `paired_driver_sources` pairs `x.h` and `x.pnk`
-//! with their `x.c`.
+//! and linked after each.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use anyhow::{bail, Result};
-use microkit_tool::argparse::Args;
+use anyhow::{anyhow, bail, Context, Result};
+use microkit_tool::argparse::{Args, RequestedImageType};
 use microkit_tool::sdk::Sdk;
 use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 
 use crate::ast::Import;
+use crate::codegen::c::generate;
+use crate::foreign::INCLUDE_DIR;
+use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
+use crate::ty::context::TypingContext;
+
+/// A Microkit image to build: the board, the build profile, and the kernel
+/// configuration they give.
+pub struct Image {
+    board: String,
+    profile: String,
+    args: Args,
+    sdk: Sdk,
+    /// The kernel configuration, which [`crate::codegen::system::lower`] reads.
+    pub config: Config,
+}
+
+impl Image {
+    /// The target for `board` and `profile`, the image written to `out`.
+    pub fn configure(project: &Path, board: String, profile: String, out: PathBuf) -> Result<Self> {
+        let build = project.join("build");
+        let args = Args {
+            sdf_path: PathBuf::new(),
+            board: board.clone(),
+            config: profile.clone(),
+            report_path: build.join("report.txt"),
+            capdl_json_path: None,
+            viper_output_dir: None,
+            output_path: out,
+            search_paths: vec![build],
+            requested_image_type: RequestedImageType::Unspecified,
+            override_kernel: None,
+        };
+        let sdk = Sdk::discover().unwrap();
+        let config = Config::build_kernel_config(&args, &sdk)
+            .map_err(|e| anyhow!("unsupported board/profile ({board}/{profile}): {e}"))?;
+        Ok(Image {
+            board,
+            profile,
+            args,
+            sdk,
+            config,
+        })
+    }
+
+    /// Generate each PD's C into `<project>/build/gen/`, compile it with its
+    /// drivers, its Pancake object and `filib`, and assemble the image from
+    /// `system`.
+    pub fn build(
+        &self,
+        project: &Path,
+        table: &SymbolTable<'_>,
+        env: &ConstEnv,
+        types: &TypingContext<'_>,
+        system: &mut SystemDescription,
+    ) -> Result<()> {
+        let build = project.join("build");
+        let gen_dir = build.join("gen");
+        fs::create_dir_all(&gen_dir)
+            .with_context(|| format!("failed to create {}", gen_dir.display()))?;
+        let files = generate(table, env, types)?;
+        for f in &files {
+            f.write(&gen_dir)?;
+        }
+        eprintln!(
+            "  \u{2713} Generated {} C file(s) in {}",
+            files.len(),
+            gen_dir.display()
+        );
+
+        let include = project.join(INCLUDE_DIR);
+        let include_dirs = [project, &include, &gen_dir];
+        let mut compiled = HashSet::new();
+        // One object per distinct import set, linked into every PD that
+        // imports it; `unit_names` keeps two sets with the same stems
+        // (`a/x.pnk`, `b/x.pnk`) in separate files.
+        let mut pancake_units: HashMap<Vec<PathBuf>, PathBuf> = HashMap::new();
+        let mut unit_names = HashSet::new();
+        // Built after the first Pancake object, so a missing `CAKE_ML` is
+        // reported before a missing Rust target.
+        let mut filib = None;
+        for pd in &system.protection_domains {
+            let driver_sources = paired_driver_sources(table, &pd.name, project);
+            // A PD importing Pancake links its import set's object, then
+            // filib after it so the linker resolves its FFI calls.
+            let pancake = pancake_sources(table, &pd.name, project);
+            let pancake_objects = if pancake.is_empty() {
+                Vec::new()
+            } else {
+                let object = if let Some(object) = pancake_units.get(&pancake) {
+                    object.clone()
+                } else {
+                    let base = pancake_unit_name(&pancake);
+                    let mut unit = base.clone();
+                    for n in 2.. {
+                        if unit_names.insert(unit.clone()) {
+                            break;
+                        }
+                        unit = format!("{base}-{n}");
+                    }
+                    let object =
+                        compile_pancake(&unit, &pancake, &self.board, &include_dirs, &build)?;
+                    pancake_units.insert(pancake.clone(), object.clone());
+                    object
+                };
+                let filib = match &filib {
+                    Some(lib) => lib,
+                    None => filib.insert(compile_filib(&build)?),
+                };
+                vec![object, filib.clone()]
+            };
+            compile_c_file(
+                &gen_dir.join(format!("{}.c", pd.name)),
+                &self.board,
+                &self.profile,
+                &include_dirs,
+                &build,
+                &driver_sources,
+                &pancake_objects,
+                &mut compiled,
+            )?;
+        }
+        generate_image(&self.config, system, &self.args, &self.sdk)
+    }
+}
 
 /// Top-level directory names conventionally used to hold public headers,
 /// paired with a sibling `src/` directory holding the matching `.c`.
@@ -82,7 +211,7 @@ fn source_for_header(input: &Path, header_path: &Path) -> PathBuf {
 /// in the project directory is returned — see [`source_for_header`] for the
 /// supported layouts. `.c` imports are inlined into the generated unit,
 /// so they are not paired.
-pub fn paired_driver_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Path) -> Vec<PathBuf> {
+fn paired_driver_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Path) -> Vec<PathBuf> {
     let Some(program) = table.program(pd_name) else {
         return Vec::new();
     };
@@ -109,7 +238,7 @@ pub fn paired_driver_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Pat
 }
 
 /// The `.pnk` files a PD imports, on disk, in import order.
-pub fn pancake_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Path) -> Vec<PathBuf> {
+fn pancake_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Path) -> Vec<PathBuf> {
     let Some(program) = table.program(pd_name) else {
         return Vec::new();
     };
@@ -135,7 +264,7 @@ fn cpu_for(board: &str) -> &'static str {
 
 /// The name a Pancake compilation unit's files take in `build/`: its
 /// sources' stems in import order, joined by `+` (`pingpong`, `uart+timer`).
-pub fn pancake_unit_name(sources: &[PathBuf]) -> String {
+fn pancake_unit_name(sources: &[PathBuf]) -> String {
     sources
         .iter()
         .map(|s| s.file_stem().unwrap_or_default().to_string_lossy())
@@ -149,7 +278,7 @@ pub fn pancake_unit_name(sources: &[PathBuf]) -> String {
 /// Concatenated first: `cml_main` and the `cml_*` pointers are global, so two
 /// Pancake objects in one ELF would clash. `--main_return=true` is what makes
 /// each `export fun` callable from C. `unit` names the files in `out_dir`.
-pub fn compile_pancake(
+fn compile_pancake(
     unit: &str,
     sources: &[PathBuf],
     board: &str,
@@ -248,7 +377,7 @@ const FILIB_TARGET: &str = "aarch64-unknown-none";
 
 /// Build `filib` as a static library for linking into a PD, with `$RUSTC`
 /// (else `rustc`). Once per image: every PD gets the same library.
-pub fn compile_filib(out_dir: &Path) -> Result<PathBuf> {
+fn compile_filib(out_dir: &Path) -> Result<PathBuf> {
     let src_dir = out_dir.join("filib");
     fs::create_dir_all(&src_dir)?;
     for (name, text) in FILIB_SOURCES {
@@ -306,7 +435,7 @@ pub fn compile_filib(out_dir: &Path) -> Result<PathBuf> {
 /// per-PD compilation stays uniform (same flags, no per-PD defines).
 #[allow(clippy::too_many_lines, clippy::implicit_hasher)]
 #[allow(clippy::too_many_arguments)]
-pub fn compile_c_file(
+fn compile_c_file(
     file: &Path,
     board: &String,
     config: &String,
@@ -426,7 +555,7 @@ pub fn compile_c_file(
 /// Delegates to [`microkit_tool::build`] (needs `$MICROKIT_SDK`), which packs
 /// the loader, the seL4 kernel and every PD ELF — located via `search_paths` —
 /// into `output`, with a build report at `report`.
-pub fn generate_image(
+fn generate_image(
     kernel_config: &Config,
     system: &mut SystemDescription,
     args: &Args,

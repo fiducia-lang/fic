@@ -251,9 +251,9 @@ mod tests {
     use crate::parser::parse_foreign;
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build as build_symtab;
-    use crate::uppaal::lower::lower;
-    use crate::uppaal::testing::{decl_text, project};
-    use crate::uppaal::xta::Template;
+    use crate::verify::uppaal::lower::lower;
+    use crate::verify::uppaal::testing::{decl_text, project};
+    use crate::verify::uppaal::xta::Template;
 
     /// The demo's Pancake module, with its contracts.
     const SOURCE: &str = "\

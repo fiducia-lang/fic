@@ -284,7 +284,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
 
 /// The front end, then each PD's processes flattened into its
 /// `fir::Orchestration` — the Ccfg every backend receives, as
-/// `uppaal/lower.rs` calls it, with no backend after it.
+/// `verify/uppaal/lower.rs` calls it, with no backend after it.
 fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
     let (system, programs) = parse_project();
     let fiducia = Fiducia { system, programs };

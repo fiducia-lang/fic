@@ -270,8 +270,8 @@ pub struct Transition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::uppaal::testing::{accepted, load_in_verifyta, verifyta};
-    use crate::uppaal::xta::*;
+    use crate::verify::uppaal::testing::{accepted, load_in_verifyta, verifyta};
+    use crate::verify::uppaal::xta::*;
 
     #[test]
     fn select_and_sync_labels() {

@@ -35,7 +35,7 @@ use fic::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tai
 use fic::platform::require_supported;
 use fic::symtab::SymbolTable;
 use fic::ty::context::TypingContext;
-use fic::uppaal::model as uppaal_model;
+use fic::verify::uppaal::model as uppaal_model;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]

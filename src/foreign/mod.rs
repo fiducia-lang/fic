@@ -35,12 +35,14 @@
 pub mod c;
 pub mod calls;
 pub mod contract;
+pub(crate) mod export;
 mod extract;
 mod load;
 mod module;
 pub mod pnk;
 mod rs;
 
+pub use export::{export, Header, DIR as INCLUDE_DIR, MARKER};
 pub use extract::{extract, Lift};
 pub use load::{load, parse, Reader};
 pub use module::{

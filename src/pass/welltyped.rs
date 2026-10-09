@@ -38,8 +38,8 @@ use std::collections::BTreeMap;
 use crate::ast::{ChannelKind, CommKind, Event, IrqKind, Process};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::pass::layout::VaddrLayout;
-use crate::platform::microkit::EntryPoints;
 use crate::symtab::{ProgramScope, SymbolTable};
+use crate::target::microkit::EntryPoints;
 
 /// Check WF2: the channel dependency graph must be acyclic.
 ///

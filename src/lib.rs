@@ -118,7 +118,7 @@ pub mod fir;
 pub mod foreign;
 pub mod parser;
 pub mod pass;
-pub mod platform;
 pub mod symtab;
+pub mod target;
 pub mod ty;
 pub mod verify;

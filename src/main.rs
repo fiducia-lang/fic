@@ -32,8 +32,8 @@ use fic::pass::symtab::build as build_symtab;
 use fic::pass::tyctx::build as build_tyctx;
 use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec, check_wf2};
-use fic::platform::require_supported;
 use fic::symtab::SymbolTable;
+use fic::target::require_supported;
 use fic::ty::context::TypingContext;
 use fic::verify::uppaal::model as uppaal_model;
 
@@ -103,7 +103,7 @@ struct Cli {
     /// Omit to compile whatever the `@bind(...)` annotations bind (platform
     /// -agnostic). When given, the platform must be one `fic` supports, else
     /// compilation is rejected. Entry points are not passed on the CLI — each
-    /// platform's are defined in `platform.rs`.
+    /// platform's are defined in `target.rs`.
     #[arg(long)]
     platform: Option<String>,
 }

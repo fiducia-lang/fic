@@ -28,7 +28,7 @@ use anyhow::{bail, Result};
 use crate::ast::{
     BinaryOp, Event, Expr, ExprKind, Fiducia, Lit, Process, ProcessDecl, Program, UnaryOp,
 };
-use crate::platform::microkit::EntryPoints;
+use crate::target::microkit::EntryPoints;
 
 use super::ccfg::{Ccfg, Edge, LocationId, Orchestration};
 

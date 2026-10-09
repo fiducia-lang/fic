@@ -85,7 +85,7 @@ pub struct CFile {
 /// whose program declares local structs. The units include [`DATA_HEADER`].
 ///
 /// Kernel entry points are selected by `@bind` (see
-/// [`crate::platform::microkit`]): the process bound to `microkit.init`
+/// [`crate::target::microkit`]): the process bound to `microkit.init`
 /// becomes `init()`, and the one bound to `microkit.notified` becomes the
 /// `notified()` event loop. The process *name* is not special.
 ///

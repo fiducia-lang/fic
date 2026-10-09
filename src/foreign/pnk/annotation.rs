@@ -55,7 +55,7 @@ pub fn from_foreign(
     found: &ForeignContract,
     consts: &[&str],
 ) -> Result<FnContract> {
-    let annotations = &found.annotations;
+    let annotations = &found.contracts;
     let params: Vec<String> = func
         .params
         .iter()
@@ -211,7 +211,7 @@ mod tests {
             span: 0..0,
         };
         let found = ForeignContract {
-            annotations: annotations
+            contracts: annotations
                 .iter()
                 .map(|t| Annotation {
                     text: (*t).to_string(),

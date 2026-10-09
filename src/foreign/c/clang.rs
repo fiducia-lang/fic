@@ -34,7 +34,7 @@
 //!
 //! [`Diagnostic`]: crate::error::Diagnostic
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
@@ -43,10 +43,9 @@ use clang::{Clang, Entity, EntityKind, Index, StorageClass, Type, TypeKind, Unsa
 
 use anyhow::Result;
 
-use super::framac;
 use crate::foreign::{
-    ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignParam,
-    ForeignType, Reader,
+    Annotation, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType,
+    Reader,
 };
 
 /// libclang permits only one live `Clang` instance per **process**, not per
@@ -173,26 +172,15 @@ fn read(
         Ok(clang) => clang,
         Err(err) => return Err(LOAD_FAILURE.get_or_init(|| err).clone()),
     };
-    // ACSL, when there is any: Clang drops the annotations with the rest of
-    // the comments, so Frama-C reads them instead. A file with no `/*@`
-    // never invokes it, and a failure loses only the contracts — the
-    // signatures, and the build, are unaffected.
-    let acsl_contracts = if framac::has_annotations(src) {
-        framac::contracts(file, includes).unwrap_or_else(|e| {
-            eprintln!(
-                "warning: {}: ACSL present but Frama-C could not read it ({e}); \
-                 calls into this file stay opaque in the model",
-                file.display()
-            );
-            HashMap::new()
-        })
-    } else {
-        HashMap::new()
-    };
-
     let index = Index::new(&clang, false, false);
     let unsaved = [Unsaved::new(file, src)];
-    let mut args = vec!["-x".to_string(), "c".to_string()];
+    // Every comment attaches to the declaration after it, so a function's
+    // ACSL is read as written; Frama-C parses it at extraction.
+    let mut args = vec![
+        "-x".to_string(),
+        "c".to_string(),
+        "-fparse-all-comments".to_string(),
+    ];
     if let Some(dir) = resource_dir() {
         args.push(format!("-resource-dir={dir}"));
     }
@@ -205,6 +193,7 @@ fn read(
         .map_err(|err| format!("libclang could not parse \"{}\": {err}", path.display()))?;
 
     let mut ffi: Vec<ForeignFn> = Vec::new();
+    let mut contracts = BTreeMap::new();
     for entity in tu.get_entity().get_children() {
         // `Entity::is_in_main_file()` is built on the declaration's *range*,
         // whose start is a spelling location — wrong the moment the return
@@ -247,6 +236,16 @@ fn read(
             continue; // a parameter type this reader can't classify: skip
         };
 
+        let annotations = acsl(&entity);
+        if !annotations.is_empty() {
+            contracts.insert(
+                name.clone(),
+                ForeignContract {
+                    annotations,
+                    impurity: None,
+                },
+            );
+        }
         let span = declarator_span(src, &entity);
         ffi.push(ForeignFn {
             name,
@@ -257,24 +256,10 @@ fn read(
         });
     }
 
-    // Frama-C reports every function; only the exported ones have contracts.
-    let mut acsl_contracts = acsl_contracts;
-    let contracts = ffi
-        .iter()
-        .filter_map(|f| {
-            let spec = acsl_contracts.remove(&f.name)?;
-            Some((
-                f.name.clone(),
-                ForeignContract {
-                    source: ContractSource::Acsl(spec),
-                    impurity: None,
-                },
-            ))
-        })
-        .collect();
-
     Ok(ForeignModule {
         path,
+        file: file.to_path_buf(),
+        includes: includes.to_vec(),
         lang: ForeignLang::C,
         ffi,
         contracts,
@@ -352,6 +337,41 @@ fn strip_qualifiers(spelling: &str) -> String {
         .join(" ")
 }
 
+/// The ACSL blocks (`/*@ … */`, `//@ …`) in the comment libclang attached to
+/// `entity`, delimiters stripped. libclang merges adjacent comments, so a
+/// plain comment above the contract arrives in the same string.
+fn acsl(entity: &Entity<'_>) -> Vec<Annotation> {
+    let (Some(comment), Some(range)) = (entity.get_comment(), entity.get_comment_range()) else {
+        return Vec::new();
+    };
+    let base = range.get_start().get_file_location().offset as usize;
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < comment.len() {
+        let rest = &comment[i..];
+        let (end, body) = if rest.starts_with("/*") {
+            let end = rest.find("*/").map_or(rest.len(), |e| e + 2);
+            let body = rest[..end]
+                .strip_prefix("/*@")
+                .map(|b| b.strip_suffix("*/").unwrap_or(b));
+            (end, body)
+        } else if rest.starts_with("//") {
+            let end = rest.find('\n').unwrap_or(rest.len());
+            (end, rest[..end].strip_prefix("//@"))
+        } else {
+            (rest.chars().next().map_or(1, char::len_utf8), None)
+        };
+        if let Some(body) = body {
+            out.push(Annotation {
+                text: body.trim().to_owned(),
+                span: base + i..base + i + end,
+            });
+        }
+        i += end;
+    }
+    out
+}
+
 /// The byte range covering just `ret name(params)`, stopping before the
 /// trailing `;` or the function body — libclang's own declaration range
 /// spans the whole body for a definition, which makes for a poor
@@ -401,6 +421,25 @@ mod tests {
 
     fn names(m: &ForeignModule) -> Vec<&str> {
         m.ffi.iter().map(|f| f.name.as_str()).collect()
+    }
+
+    #[test]
+    fn acsl_comments_are_kept_with_their_function() {
+        let m = read(
+            "/*@ requires 0 <= r;\n    ensures \\result == r + 1; */\nint tally(int r);\n\
+             /* an ordinary comment */\nint other(int x);\n\
+             //@ ensures \\result == 0;\nint poll(void);\n\
+             /* Pure. */\n/*@ assigns \\nothing; */\nint keep(int r);\n",
+        );
+        let text = |f: &str| m.contracts.get(f).map(|c| c.annotations[0].text.as_str());
+        assert_eq!(
+            text("tally"),
+            Some("requires 0 <= r;\n    ensures \\result == r + 1;")
+        );
+        assert_eq!(text("poll"), Some("ensures \\result == 0;"));
+        assert_eq!(text("other"), None, "an ordinary comment is not ACSL");
+        // libclang merges the plain comment above a contract with it.
+        assert_eq!(text("keep"), Some("assigns \\nothing;"));
     }
 
     #[test]

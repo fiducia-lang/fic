@@ -1,7 +1,8 @@
 //! Contract extraction: every imported function's contract, lifted from its
 //! own notation into the neutral IR ([`FnContract`]) by its language's
 //! [`Lift`], collected per protection domain and import alias into one
-//! [`ContractTable`]. Contract *extraction*, never summarisation: fic trusts
+//! [`ContractTable`]. Each file is lifted once, however many programs import
+//! it. Contract *extraction*, never summarisation: fic trusts
 //! the contract as written and translates it mechanically; the verifiers
 //! (`frama-c -wp`, `pancake2viper`) prove it against the code.
 //!
@@ -11,12 +12,13 @@
 //! Pancake contracts are checked today.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use anyhow::{anyhow, bail, Result};
 
 use super::calls::{collect_calls, Usage};
 use super::contract::{ContractTable, FnContract, PdContracts};
-use super::{c, pnk, ForeignContract, ForeignFn, ForeignLang};
+use super::{c, pnk, ForeignLang, ForeignModule};
 use crate::ast::Program;
 use crate::symtab::SymbolTable;
 
@@ -25,14 +27,14 @@ pub trait Lift {
     /// What a lifting error calls the contract's notation.
     fn notation(&self) -> &'static str;
 
-    /// `f`'s contract `found`, in the neutral IR. `consts` are the `.fis`
-    /// constants a clause may name.
+    /// Every contract of `module` in the neutral IR, by function name.
+    /// `consts` are the `.fis` constants a clause may name.
     ///
     /// # Errors
     ///
     /// A clause outside fic's subset, or an identifier that is neither a
     /// parameter nor a constant.
-    fn lift(&self, f: &ForeignFn, found: &ForeignContract, consts: &[&str]) -> Result<FnContract>;
+    fn lift(&self, module: &ForeignModule, consts: &[&str]) -> Result<HashMap<String, FnContract>>;
 }
 
 /// The lifting for `lang`; `None` for a language with no contracts.
@@ -57,6 +59,7 @@ pub fn extract(table: &SymbolTable<'_>) -> Result<ContractTable> {
         .map(|c| c.name.as_str())
         .collect();
     let mut out = ContractTable::default();
+    let mut lifted: HashMap<&Path, HashMap<String, FnContract>> = HashMap::new();
     for (pd, scope) in table.programs() {
         let program = scope.program().ast();
         let mut pd_contracts = PdContracts::default();
@@ -70,12 +73,8 @@ pub fn extract(table: &SymbolTable<'_>) -> Result<ContractTable> {
                 continue;
             };
             let module = foreign.module();
-            let mut functions = HashMap::new();
-            for f in &module.ffi {
-                let Some(found) = module.contracts.get(&f.name) else {
-                    continue;
-                };
-                let contract = lift.lift(f, found, &consts).map_err(|e| {
+            if !lifted.contains_key(module.path.as_path()) {
+                let contracts = lift.lift(module, &consts).map_err(|e| {
                     anyhow!(
                         "{}: {} contract error in \"{}\": {e}",
                         program.filename,
@@ -83,8 +82,9 @@ pub fn extract(table: &SymbolTable<'_>) -> Result<ContractTable> {
                         module.path.display()
                     )
                 })?;
-                functions.entry(f.name.clone()).or_insert(contract);
+                lifted.insert(module.path.as_path(), contracts);
             }
+            let functions = lifted[module.path.as_path()].clone();
             if !functions.is_empty() {
                 any = true;
                 pd_contracts.insert_alias(import.alias().to_owned(), functions);

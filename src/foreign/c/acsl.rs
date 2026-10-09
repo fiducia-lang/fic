@@ -25,13 +25,15 @@
 //! which is what lets it appear in a guard; anything else — including no
 //! clause at all, since ACSL's default permits everything — makes it impure.
 
+use std::collections::HashMap;
+
 use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::C;
+use super::{framac, C};
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
-use crate::foreign::{ContractSource, ForeignContract, ForeignFn, ForeignLang, Lift};
+use crate::foreign::{ForeignFn, ForeignLang, ForeignModule, Lift};
 
 /// Frama-C's name for the behaviour the top-level clauses belong to.
 const DEFAULT_BEHAVIOR: &str = "default!";
@@ -110,11 +112,30 @@ impl Lift for C {
         "ACSL"
     }
 
-    fn lift(&self, f: &ForeignFn, found: &ForeignContract, consts: &[&str]) -> Result<FnContract> {
-        let ContractSource::Acsl(spec) = &found.source else {
-            bail!("function `{}`: not an ACSL contract", f.name);
+    // Frama-C reads the whole file once; every exported function it
+    // specifies is lifted, as before. A failure loses only the contracts.
+    fn lift(&self, module: &ForeignModule, consts: &[&str]) -> Result<HashMap<String, FnContract>> {
+        if module.contracts.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let specs = match framac::contracts(&module.file, &module.includes) {
+            Ok(specs) => specs,
+            Err(e) => {
+                eprintln!(
+                    "warning: {}: ACSL present but Frama-C could not read it ({e}); \
+                     calls into this file stay opaque in the model",
+                    module.file.display()
+                );
+                return Ok(HashMap::new());
+            }
         };
-        from_foreign(f, spec, consts)
+        let mut out = HashMap::new();
+        for f in &module.ffi {
+            if let Some(spec) = specs.get(&f.name) {
+                out.insert(f.name.clone(), from_foreign(f, spec, consts)?);
+            }
+        }
+        Ok(out)
     }
 }
 

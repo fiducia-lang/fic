@@ -13,21 +13,30 @@
 //! rejected by name. Any other annotation (`trusted`, an invariant) is the
 //! verifier's and is not read.
 
+use std::collections::HashMap;
+
 use anyhow::{anyhow, bail, Result};
 use pancake2viper::annotation::parse_annot;
 use pancake2viper::ir::{AnnotationType, BinOpType, Expr, Quantifier, UnOpType};
 
 use super::Pancake;
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
-use crate::foreign::{ContractSource, ForeignContract, ForeignFn, ForeignLang, Lift};
+use crate::foreign::{ForeignContract, ForeignFn, ForeignLang, ForeignModule, Lift};
 
 impl Lift for Pancake {
     fn notation(&self) -> &'static str {
         "Pancake"
     }
 
-    fn lift(&self, f: &ForeignFn, found: &ForeignContract, consts: &[&str]) -> Result<FnContract> {
-        from_foreign(f, found, consts)
+    fn lift(&self, module: &ForeignModule, consts: &[&str]) -> Result<HashMap<String, FnContract>> {
+        let mut out = HashMap::new();
+        for f in &module.ffi {
+            if let Some(found) = module.contracts.get(&f.name) {
+                let contract = from_foreign(f, found, consts)?;
+                out.entry(f.name.clone()).or_insert(contract);
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -46,9 +55,7 @@ pub fn from_foreign(
     found: &ForeignContract,
     consts: &[&str],
 ) -> Result<FnContract> {
-    let ContractSource::Viper(annotations) = &found.source else {
-        bail!("function `{}`: not a Pancake contract", func.name);
-    };
+    let annotations = &found.annotations;
     let params: Vec<String> = func
         .params
         .iter()
@@ -204,15 +211,13 @@ mod tests {
             span: 0..0,
         };
         let found = ForeignContract {
-            source: ContractSource::Viper(
-                annotations
-                    .iter()
-                    .map(|t| Annotation {
-                        text: (*t).to_string(),
-                        span: 0..0,
-                    })
-                    .collect(),
-            ),
+            annotations: annotations
+                .iter()
+                .map(|t| Annotation {
+                    text: (*t).to_string(),
+                    span: 0..0,
+                })
+                .collect(),
             impurity: None,
         };
         from_foreign(&func, &found, &[])

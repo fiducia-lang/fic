@@ -30,8 +30,8 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::foreign::{
-    Annotation, ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule,
-    ForeignParam, ForeignType, Reader,
+    Annotation, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType,
+    Reader,
 };
 
 pub(crate) struct Pancake;
@@ -40,11 +40,15 @@ impl Reader for Pancake {
     fn read(
         &self,
         src: &str,
-        _: &Path,
+        file: &Path,
         path: PathBuf,
-        _: &[PathBuf],
+        includes: &[PathBuf],
     ) -> Result<ForeignModule, String> {
-        Ok(read(src, path))
+        Ok(ForeignModule {
+            file: file.to_path_buf(),
+            includes: includes.to_vec(),
+            ..read(src, path)
+        })
     }
 }
 
@@ -83,14 +87,16 @@ fn read(src: &str, path: PathBuf) -> ForeignModule {
         contracts.insert(
             f.name.to_owned(),
             ForeignContract {
-                source: ContractSource::Viper(f.annotations),
+                annotations: f.annotations,
                 impurity: f.impurity,
             },
         );
     }
 
     ForeignModule {
+        file: path.clone(),
         path,
+        includes: Vec::new(),
         lang: ForeignLang::Pancake,
         ffi,
         contracts,
@@ -600,10 +606,7 @@ export fun 1 keep_playing(1 r) {
 
     /// The `i`th export's annotations, as the reader kept them.
     fn annotations(m: &ForeignModule, i: usize) -> &[Annotation] {
-        match &m.contracts[&m.ffi[i].name].source {
-            ContractSource::Viper(a) => a,
-            ContractSource::Acsl(_) => unreachable!("a Pancake module"),
-        }
+        &m.contracts[&m.ffi[i].name].annotations
     }
 
     fn impurity(m: &ForeignModule, i: usize) -> Option<&str> {

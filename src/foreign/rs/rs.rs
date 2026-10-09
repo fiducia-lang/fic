@@ -12,12 +12,14 @@ impl Reader for Rust {
     fn read(
         &self,
         _: &str,
-        _: &Path,
+        file: &Path,
         path: PathBuf,
-        _: &[PathBuf],
+        includes: &[PathBuf],
     ) -> Result<ForeignModule, String> {
         Ok(ForeignModule {
             path,
+            file: file.to_path_buf(),
+            includes: includes.to_vec(),
             lang: ForeignLang::Rust,
             ffi: Vec::new(),
             contracts: BTreeMap::new(),

@@ -19,10 +19,11 @@ use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::lower;
 use fic::emit::c::generate as generate_c;
 use fic::emit::dot::write_dot;
-use fic::emit::include as emit_include;
 use fic::emit::xta as emit_xta;
 use fic::foreign::contract::ContractTable;
-use fic::foreign::{extract as extract_contracts, load as load_foreign, ForeignModules};
+use fic::foreign::{
+    export, extract as extract_contracts, load as load_foreign, ForeignModules, INCLUDE_DIR,
+};
 use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
 use fic::pass::layout::{layout, VaddrLayout};
@@ -212,9 +213,9 @@ fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
     Ok((fiducia, foreign))
 }
 
-/// Write `include/gen/` ([`fic::emit::include`]); return `<project>/include`.
+/// Write `include/gen/` ([`fic::foreign::export`]); return `<project>/include`.
 fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
-    let include = emit_include::write(dir, fiducia)?;
+    let include = export(dir, fiducia)?;
     if include.join("gen").is_dir() {
         eprintln!(
             "  \u{2713} Wrote the data-layer headers to {}",
@@ -477,7 +478,7 @@ fn main() -> Result<()> {
             // the unit #includes the header and the paired sibling `.c`
             // (e.g. eth.h → eth.c) is compiled and linked alongside. The
             // project directory joins the include path either way.
-            let include = input.join(emit_include::DIR);
+            let include = input.join(INCLUDE_DIR);
             let gen_dir =
                 write_generated_c(input, &front.table, &front.consts, &front.types, None)?;
             let mut compiled = HashSet::new();

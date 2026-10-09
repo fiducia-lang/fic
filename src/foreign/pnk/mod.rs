@@ -21,11 +21,11 @@
 
 pub mod calls;
 pub mod contract;
-// Named for the language, like `c.rs` and `rust.rs`.
+// The reader, named for the language.
 #[allow(clippy::module_inception)]
 mod pnk;
 
-pub(crate) use pnk::read;
+pub(crate) use pnk::Pancake;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;

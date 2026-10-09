@@ -27,17 +27,32 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::foreign::{
     Annotation, ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule,
-    ForeignParam, ForeignType,
+    ForeignParam, ForeignType, Reader,
 };
+
+/// The Pancake reader.
+pub(crate) struct Pancake;
+
+impl Reader for Pancake {
+    fn read(
+        &self,
+        src: &str,
+        _: &Path,
+        path: PathBuf,
+        _: &[PathBuf],
+    ) -> Result<ForeignModule, String> {
+        Ok(read(src, path))
+    }
+}
 
 /// Read the exported functions of a Pancake file. Never fails: what the
 /// scanner cannot classify is left out, as the C reader leaves out a
 /// function whose type it cannot classify.
-pub(crate) fn read(src: &str, path: PathBuf) -> ForeignModule {
+fn read(src: &str, path: PathBuf) -> ForeignModule {
     let mut funs = scan(src);
     propagate_impurity(&mut funs);
 

@@ -56,8 +56,8 @@ use std::fmt::Write as _;
 use anyhow::{anyhow, bail, Result};
 
 use crate::ast::{
-    BinaryOp, CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit, Program,
-    ProtectionDomainDecl, Statement, System, Type, UnaryOp,
+    CExpr, CommKind, Event, EvtDecl, Expr, ExprKind, Import, IrqKind, Lit, Program,
+    ProtectionDomainDecl, Statement, System, Type,
 };
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::foreign::c::header::{c_decl, c_prim, c_type, header_guard};
@@ -897,7 +897,7 @@ fn c_call(c: &CExpr) -> String {
     format!("{}({args})", c.fn_name)
 }
 
-/// Render a Fiducia expression as C. Operators map one-to-one; every
+/// Render a Fiducia expression as C, whose operators fic spells alike; every
 /// binary node is parenthesised (structure-faithful, like the XTA
 /// printer) so C precedence can never disagree with the parse.
 fn c_expr(e: &Expr) -> String {
@@ -908,37 +908,10 @@ fn c_expr(e: &Expr) -> String {
         ExprKind::Var(name) => name.clone(),
         ExprKind::Call(c) => c_call(c),
         ExprKind::Sizeof(t) => format!("sizeof({})", c_type(t)),
-        ExprKind::Unary { op, operand } => {
-            let sym = match op {
-                UnaryOp::Neg => "-",
-                UnaryOp::Not => "!",
-                UnaryOp::BitNot => "~",
-            };
-            format!("{sym}({})", c_expr(operand))
-        }
+        ExprKind::Unary { op, operand } => format!("{}({})", op.symbol(), c_expr(operand)),
         ExprKind::Field { expr, field } => format!("({}).{field}", c_expr(expr)),
         ExprKind::Binary { op, lhs, rhs } => {
-            let sym = match op {
-                BinaryOp::Add => "+",
-                BinaryOp::Sub => "-",
-                BinaryOp::Mul => "*",
-                BinaryOp::Div => "/",
-                BinaryOp::Mod => "%",
-                BinaryOp::Eq => "==",
-                BinaryOp::Ne => "!=",
-                BinaryOp::Lt => "<",
-                BinaryOp::Le => "<=",
-                BinaryOp::Gt => ">",
-                BinaryOp::Ge => ">=",
-                BinaryOp::And => "&&",
-                BinaryOp::Or => "||",
-                BinaryOp::BitAnd => "&",
-                BinaryOp::BitOr => "|",
-                BinaryOp::BitXor => "^",
-                BinaryOp::Shl => "<<",
-                BinaryOp::Shr => ">>",
-            };
-            format!("({}) {sym} ({})", c_expr(lhs), c_expr(rhs))
+            format!("({}) {} ({})", c_expr(lhs), op.symbol(), c_expr(rhs))
         }
     }
 }

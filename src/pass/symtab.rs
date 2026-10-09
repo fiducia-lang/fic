@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn foreign_modules_are_indexed_by_path() {
-        use crate::foreign::ForeignLang;
+        use crate::foreign::{ForeignLang, ForeignType};
         use crate::parser::parse_foreign;
         use std::path::{Path, PathBuf};
 
@@ -326,12 +326,11 @@ mod tests {
         );
         let table = build(&fiducia, &foreign).expect("no duplicates");
         let scope = table.scope("client").unwrap();
-        assert_eq!(
-            scope
-                .foreign("dbg", "print")
-                .map(std::string::ToString::to_string),
-            Some("void print(int v)".to_owned())
-        );
+        let print = scope.foreign("dbg", "print").expect("exported");
+        assert_eq!(print.ret, ForeignType::Void);
+        assert_eq!(print.params.len(), 1);
+        assert_eq!(print.params[0].ty, ForeignType::Scalar("int".to_owned()));
+        assert_eq!(print.params[0].name.as_deref(), Some("v"));
     }
 
     #[test]

@@ -46,6 +46,7 @@ use anyhow::{anyhow, Result};
 use super::{acsl, framac};
 use crate::ast::{Import, Program};
 use crate::foreign::contract::{ContractTable, PdContracts};
+use crate::foreign::Reader;
 use crate::foreign::{
     ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignParam,
     ForeignType,
@@ -56,7 +57,7 @@ use crate::symtab::SymbolTable;
 /// thread (`Clang` is deliberately `!Send`/`!Sync`, so it can't itself be
 /// shared across threads — this lock instead serialises the *time windows*
 /// in which each call's instance is alive, which is all the guarantee needs).
-/// Real usage (`main::parse_imports`) is single-threaded and never contends;
+/// Real usage (`main::load_imports`) is single-threaded and never contends;
 /// this only matters under `cargo test`'s parallel harness.
 static CLANG_SLOT: Mutex<()> = Mutex::new(());
 
@@ -129,6 +130,21 @@ fn resource_dir_beside_libclang() -> Option<String> {
     Some(candidate.to_string_lossy().into_owned())
 }
 
+/// The C reader.
+pub(crate) struct C;
+
+impl Reader for C {
+    fn read(
+        &self,
+        src: &str,
+        file: &Path,
+        path: PathBuf,
+        includes: &[PathBuf],
+    ) -> Result<ForeignModule, String> {
+        read(src, file, path, includes)
+    }
+}
+
 /// Read the exported functions of a C file.
 ///
 /// `file` is where the source actually is on disk — what libclang is told,
@@ -144,7 +160,7 @@ fn resource_dir_beside_libclang() -> Option<String> {
 /// If libclang cannot be loaded (not installed, or not found on
 /// `LIBCLANG_PATH`), a message suitable for a
 /// [`Diagnostic`](crate::error::Diagnostic) at the `import` site.
-pub(crate) fn read(
+fn read(
     src: &str,
     file: &Path,
     path: PathBuf,

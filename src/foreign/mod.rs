@@ -25,7 +25,7 @@
 //! |-----------|----------|--------------------------------------------------------|--------------------|
 //! | `.h`/`.c` | C        | [`c`]: libclang, the real C front end                   | non-`static`, non-`inline` prototypes/definitions |
 //! | `.pnk`    | Pancake  | [`pnk`]: a scanner, no toolchain; its `/@ … @/` contracts parsed by the `pancake2viper` crate and lowered in `pnk::contract` | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
-//! | `.rs`     | Rust     | [`rust`]: none yet (`complete == false`)                | — |
+//! | `.rs`     | Rust     | none yet: an incomplete module (`complete == false`)    | — |
 //!
 //! Calling convention, layout, symbol location and any runtime set-up
 //! (Pancake's heap initialisation) are the backend's concern, not this
@@ -34,76 +34,12 @@
 
 pub mod c;
 pub mod contract;
+mod load;
 mod module;
 pub mod pnk;
-pub mod rust;
 
-use std::path::{Path, PathBuf};
-
+pub use load::{parse, Reader};
 pub use module::{
     Annotation, ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule,
     ForeignModules, ForeignParam, ForeignType,
 };
-
-/// Read the exported functions of an imported file.
-///
-/// `file` is where the source actually is on disk (what the C reader
-/// hands libclang, so a quoted `#include "sibling.h"` resolves against the
-/// file's own directory); `path` is the module's identity — its normalised
-/// project-relative path, see [`ForeignModules`].
-/// The two coincide in tests, never in the driver. `includes` join a C
-/// file's include path.
-///
-/// # Errors
-///
-/// If `lang` is [`ForeignLang::C`] and libclang cannot be loaded (not
-/// installed, or not found on `LIBCLANG_PATH`), a message suitable for a
-/// [`Diagnostic`](crate::error::Diagnostic) at the `import` site.
-pub fn parse(
-    src: &str,
-    file: &Path,
-    path: PathBuf,
-    lang: ForeignLang,
-    includes: &[PathBuf],
-) -> Result<ForeignModule, String> {
-    match lang {
-        ForeignLang::C => c::read(src, file, path, includes),
-        ForeignLang::Pancake => Ok(pnk::read(src, path)),
-        ForeignLang::Rust => Ok(rust::read(path)),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rust_is_an_incomplete_module() {
-        let m = parse(
-            "fn x() {}",
-            Path::new("d.rs"),
-            PathBuf::from("d.rs"),
-            ForeignLang::Rust,
-            &[],
-        )
-        .unwrap();
-        assert!(!m.complete);
-        assert!(m.ffi.is_empty());
-        assert_eq!(m.lang, ForeignLang::Rust);
-    }
-
-    #[test]
-    fn pancake_is_read_without_a_toolchain() {
-        let m = parse(
-            "export fun 1 f(1 x) { return x; }",
-            Path::new("d.pnk"),
-            PathBuf::from("d.pnk"),
-            ForeignLang::Pancake,
-            &[],
-        )
-        .unwrap();
-        assert!(m.complete);
-        assert_eq!(m.ffi.len(), 1);
-        assert_eq!(m.lang, ForeignLang::Pancake);
-    }
-}

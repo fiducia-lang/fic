@@ -1,7 +1,7 @@
 //! The ACSL subset fic reads, lowered from Frama-C's typed logic AST.
 //!
 //! ACSL is C's contract language and the one Frama-C checks. This module is
-//! its reader, the counterpart of `foreign::pnk::contract` for Viper — but it
+//! its reader, the counterpart of `foreign::pnk::annotation` for Viper — but it
 //! parses nothing. Frama-C has already parsed and typed the annotations, and
 //! the `fic-acsl` plugin hands over the result as JSON (see
 //! [`super::framac`]): the `Cil_types` nodes under their constructor names.

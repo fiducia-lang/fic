@@ -19,8 +19,7 @@
 //! state, so its whole effect on the model is its return value — exactly
 //! the `ensures` on `retval`.
 
-pub mod calls;
-pub mod contract;
+pub mod annotation;
 // The reader, named for the language.
 #[allow(clippy::module_inception)]
 mod pnk;
@@ -34,12 +33,12 @@ use anyhow::{anyhow, bail, Result};
 
 use crate::ast::{Fiducia, Import, Program, System};
 use crate::eval::fold::ConstValue;
+use crate::foreign::calls::{collect_calls, Usage};
 use crate::foreign::contract::{ContractTable, FnContract, PdContracts};
 use crate::foreign::ForeignModule;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::SymbolTable;
-use calls::{collect_calls, Usage};
-use contract::from_foreign;
+use annotation::from_foreign;
 
 /// Read every Pancake contract a project can call into the language-neutral
 /// [`ContractTable`], and check every Pancake call site: a call whose value

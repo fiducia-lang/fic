@@ -34,7 +34,6 @@ use crate::foreign::{
     ForeignParam, ForeignType, Reader,
 };
 
-/// The Pancake reader.
 pub(crate) struct Pancake;
 
 impl Reader for Pancake {

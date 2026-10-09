@@ -6,8 +6,7 @@
 //! A reader turns a file into its exported functions with their surface
 //! signatures and each function's contract as written: the FFI spec. Each
 //! language's reader lives in its directory (`c/clang.rs`, `pnk/pnk.rs`,
-//! `rs/rs.rs` — Rust's a stub: an incomplete module whose calls go
-//! unchecked).
+//! `rs/rs.rs`).
 
 use std::fs::{self, read_to_string};
 use std::path::{Path, PathBuf};
@@ -20,9 +19,10 @@ use crate::error::{format_errors, Diagnostic};
 
 /// One foreign language's reader.
 pub trait Reader {
-    /// The exported functions of the file `src`, read from `file` on disk,
-    /// stored under its identity `path`. `includes` join a C file's include
-    /// path.
+    /// The exported functions of `src`. `file` is where it is on disk, so a
+    /// C file's `#include "sibling.h"` resolves against its own directory;
+    /// `path` is the module's identity (see [`ForeignModules`]); the two
+    /// coincide in tests. `includes` join a C file's include path.
     ///
     /// # Errors
     ///
@@ -45,12 +45,7 @@ fn reader(lang: ForeignLang) -> &'static dyn Reader {
     }
 }
 
-/// Read one imported file with its language's reader.
-///
-/// `file` is where the source is on disk, so a C file's quoted
-/// `#include "sibling.h"` resolves against its own directory; `path` is the
-/// module's identity (see [`ForeignModules`]). The two coincide in tests,
-/// never in [`load`].
+/// Read one imported file with its language's [`Reader`].
 ///
 /// # Errors
 ///
@@ -65,9 +60,8 @@ pub fn parse(
     reader(lang).read(src, file, path, includes)
 }
 
-/// Load every file the programs import, once per distinct file, recording
-/// on each `Import` the normalised path it resolved to. `include` joins the
-/// C readers' include path.
+/// Load every import of `programs`; `include` joins the C readers' include
+/// path.
 ///
 /// # Errors
 ///

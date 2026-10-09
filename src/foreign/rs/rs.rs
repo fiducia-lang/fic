@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 use crate::foreign::{ForeignLang, ForeignModule, Reader};
 
-/// The Rust reader.
 pub(crate) struct Rust;
 
 impl Reader for Rust {

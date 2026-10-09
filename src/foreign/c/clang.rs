@@ -130,7 +130,6 @@ fn resource_dir_beside_libclang() -> Option<String> {
     Some(candidate.to_string_lossy().into_owned())
 }
 
-/// The C reader.
 pub(crate) struct C;
 
 impl Reader for C {

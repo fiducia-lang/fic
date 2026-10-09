@@ -5,11 +5,15 @@
 //! container that carries coordinates.
 
 use std::collections::{HashMap, VecDeque};
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::fs;
+use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use quick_xml::events::{BytesDecl, BytesText, Event};
+use quick_xml::writer::ElementWriter;
+use quick_xml::Writer;
 
 use crate::uppaal::xta::{Location, LocationKind, Nta, Template, Transition};
 
@@ -28,7 +32,11 @@ pub fn write(nta: &Nta, path: &Path, layout: bool) -> Result<()> {
 
 /// The model laid out, as flat-system-1.5 XML.
 pub fn laid_out(nta: &Nta) -> String {
-    Xml(nta).to_string()
+    let mut w = Writer::new_with_indent(Vec::new(), b' ', 2);
+    network(&mut w, nta).expect("writing to a Vec cannot fail");
+    let mut xml = String::from_utf8(w.into_inner()).expect("quick-xml writes UTF-8");
+    xml.push('\n');
+    xml
 }
 
 /// Horizontal distance between depths, vertical between branches.
@@ -97,170 +105,145 @@ impl<'a> Placement<'a> {
     }
 }
 
-/// A network element in its XML form.
-struct Xml<'a, T>(&'a T);
+type Xml = Writer<Vec<u8>>;
 
-/// A template's element with its placement.
-struct Placed<'a, T>(&'a T, &'a Placement<'a>);
+const DOCTYPE: &str = "nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' \
+    'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'";
 
-const HEADER: &str = r#"<?xml version="1.0" encoding="utf-8"?>
-<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.5//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_5.dtd'>
-<nta>
-"#;
-
-impl fmt::Display for Xml<'_, Nta> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let nta = self.0;
-        f.write_str(HEADER)?;
-        f.write_str("<declaration>")?;
-        write_lines(f, &nta.global_declarations)?;
-        if !nta.global_declarations.is_empty() {
-            f.write_str("\n")?;
+/// The network: global declarations, templates, system.
+fn network(w: &mut Xml, nta: &Nta) -> io::Result<()> {
+    w.write_event(Event::Decl(BytesDecl::new("1.0", Some("utf-8"), None)))?;
+    w.write_event(Event::DocType(BytesText::from_escaped(DOCTYPE)))?;
+    w.create_element("nta").write_inner_content(|w| {
+        text(w, "declaration", &lines(&nta.global_declarations))?;
+        for t in &nta.templates {
+            template(w, t)?;
         }
-        f.write_str("</declaration>\n")?;
-        for template in &nta.templates {
-            write!(f, "{}", Xml(template))?;
-        }
-        f.write_str("<system>")?;
-        write_lines(f, &nta.instances)?;
+        let mut system = lines(&nta.instances);
         if !nta.system_processes.is_empty() {
-            writeln!(f, "\nsystem {};", nta.system_processes.join(", "))?;
+            let _ = writeln!(system, "\nsystem {};", nta.system_processes.join(", "));
         }
-        f.write_str("</system>\n</nta>\n")
-    }
+        text(w, "system", &system)
+    })?;
+    Ok(())
 }
 
-impl fmt::Display for Xml<'_, Template> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let template = self.0;
-        let placement = Placement::of(template);
-        writeln!(f, "<template>")?;
-        writeln!(f, "<name>{}</name>", escape_text(&template.name))?;
-        if !template.params.is_empty() {
-            let params: Vec<String> = template.params.iter().map(ToString::to_string).collect();
-            writeln!(
-                f,
-                "<parameter>{}</parameter>",
-                escape_text(&params.join(", "))
-            )?;
+fn template(w: &mut Xml, t: &Template) -> io::Result<()> {
+    let placement = Placement::of(t);
+    w.create_element("template").write_inner_content(|w| {
+        text(w, "name", &t.name)?;
+        if !t.params.is_empty() {
+            let params: Vec<String> = t.params.iter().map(ToString::to_string).collect();
+            text(w, "parameter", &params.join(", "))?;
         }
-        if !template.declarations.is_empty() {
-            f.write_str("<declaration>")?;
-            write_lines(f, &template.declarations)?;
-            f.write_str("\n</declaration>\n")?;
+        if !t.declarations.is_empty() {
+            text(w, "declaration", &lines(&t.declarations))?;
         }
-        for loc in &template.locations {
-            write!(f, "{}", Placed(loc, &placement))?;
+        for loc in &t.locations {
+            location(w, loc, &placement)?;
         }
-        writeln!(f, "<init ref=\"{}\"/>", escape_attr(&template.init))?;
-        for t in &template.transitions {
-            write!(f, "{}", Placed(t, &placement))?;
+        w.create_element("init")
+            .with_attribute(("ref", t.init.as_str()))
+            .write_empty()?;
+        for tr in &t.transitions {
+            transition(w, tr, &placement)?;
         }
-        writeln!(f, "</template>")
-    }
+        Ok(())
+    })?;
+    Ok(())
 }
 
-impl fmt::Display for Placed<'_, Location> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let loc = self.0;
-        let (x, y) = self.1.at(&loc.id);
-        writeln!(
-            f,
-            "<location id=\"{}\" x=\"{x}\" y=\"{y}\">",
-            escape_attr(&loc.id)
-        )?;
-        writeln!(
-            f,
-            "  <name x=\"{}\" y=\"{}\">{}</name>",
-            x - 10,
-            y - 34,
-            escape_text(&loc.name)
-        )?;
+fn location(w: &mut Xml, loc: &Location, placement: &Placement<'_>) -> io::Result<()> {
+    let (x, y) = placement.at(&loc.id);
+    placed(w, "location", &[("id", &loc.id)], (x, y)).write_inner_content(|w| {
+        placed(w, "name", &[], (x - 10, y - 34)).write_text_content(BytesText::new(&loc.name))?;
         if let Some(inv) = &loc.invariant {
-            writeln!(
-                f,
-                "  <label kind=\"invariant\" x=\"{}\" y=\"{}\">{}</label>",
-                x - 10,
-                y + 18,
-                escape_text(&inv.to_string())
-            )?;
+            placed(w, "label", &[("kind", "invariant")], (x - 10, y + 18))
+                .write_text_content(BytesText::new(&inv.to_string()))?;
         }
         match loc.kind {
             LocationKind::Normal => {}
-            LocationKind::Urgent => f.write_str("  <urgent/>\n")?,
-            LocationKind::Committed => f.write_str("  <committed/>\n")?,
+            LocationKind::Urgent => _ = w.create_element("urgent").write_empty()?,
+            LocationKind::Committed => _ = w.create_element("committed").write_empty()?,
         }
-        writeln!(f, "</location>")
-    }
+        Ok(())
+    })?;
+    Ok(())
 }
 
-impl fmt::Display for Placed<'_, Transition> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let t = self.0;
-        let (sx, sy) = self.1.at(&t.source);
-        let (tx, ty) = self.1.at(&t.target);
-        // A backward edge bends through a nail below the row, a self-loop
-        // through two above; labels sit on the nail, else at the midpoint.
-        let nails: Vec<(i32, i32)> = if t.source == t.target {
-            vec![(sx - 30, sy - 70), (sx + 30, sy - 70)]
-        } else if self.1.backward(t) {
-            vec![(i32::midpoint(sx, tx), sy.max(ty) + 90)]
-        } else {
-            Vec::new()
-        };
-        let (lx, ly) = match nails.as_slice() {
-            [] => (i32::midpoint(sx, tx), i32::midpoint(sy, ty)),
-            [nail] => *nail,
-            [a, b, ..] => (i32::midpoint(a.0, b.0), a.1),
-        };
-        writeln!(f, "<transition>")?;
-        writeln!(
-            f,
-            "  <source ref=\"{}\"/><target ref=\"{}\"/>",
-            escape_attr(&t.source),
-            escape_attr(&t.target)
-        )?;
+fn transition(w: &mut Xml, t: &Transition, placement: &Placement<'_>) -> io::Result<()> {
+    let (sx, sy) = placement.at(&t.source);
+    let (tx, ty) = placement.at(&t.target);
+    // A backward edge bends through a nail below the row, a self-loop
+    // through two above; labels sit on the nail, else at the midpoint.
+    let nails: Vec<(i32, i32)> = if t.source == t.target {
+        vec![(sx - 30, sy - 70), (sx + 30, sy - 70)]
+    } else if placement.backward(t) {
+        vec![(i32::midpoint(sx, tx), sy.max(ty) + 90)]
+    } else {
+        Vec::new()
+    };
+    let (lx, ly) = match nails.as_slice() {
+        [] => (i32::midpoint(sx, tx), i32::midpoint(sy, ty)),
+        [nail] => *nail,
+        [a, b, ..] => (i32::midpoint(a.0, b.0), a.1),
+    };
+    w.create_element("transition").write_inner_content(|w| {
+        w.create_element("source")
+            .with_attribute(("ref", t.source.as_str()))
+            .write_empty()?;
+        w.create_element("target")
+            .with_attribute(("ref", t.target.as_str()))
+            .write_empty()?;
         let labels = [
             ("guard", &t.guard, -44),
             ("synchronisation", &t.sync, -28),
             ("assignment", &t.update, -12),
         ];
         for (kind, label, dy) in labels {
-            if let Some(text) = label {
-                writeln!(
-                    f,
-                    "  <label kind=\"{kind}\" x=\"{}\" y=\"{}\">{}</label>",
-                    lx - 20,
-                    ly + dy,
-                    escape_text(text)
-                )?;
+            if let Some(label) = label {
+                placed(w, "label", &[("kind", kind)], (lx - 20, ly + dy))
+                    .write_text_content(BytesText::new(label))?;
             }
         }
-        for (x, y) in nails {
-            writeln!(f, "  <nail x=\"{x}\" y=\"{y}\"/>")?;
+        for nail in nails {
+            placed(w, "nail", &[], nail).write_empty()?;
         }
-        writeln!(f, "</transition>")
-    }
-}
-
-/// Each item of a text block on its own line, escaped.
-fn write_lines<T: fmt::Display>(f: &mut fmt::Formatter<'_>, lines: &[T]) -> fmt::Result {
-    for line in lines {
-        write!(f, "\n{}", escape_text(&line.to_string()))?;
-    }
+        Ok(())
+    })?;
     Ok(())
 }
 
-/// XML-escape character data.
-fn escape_text(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+/// `<tag>text</tag>`.
+fn text(w: &mut Xml, tag: &str, content: &str) -> io::Result<()> {
+    w.create_element(tag)
+        .write_text_content(BytesText::new(content))?;
+    Ok(())
 }
 
-/// XML-escape an attribute value (text escapes plus quote).
-fn escape_attr(s: &str) -> String {
-    escape_text(s).replace('"', "&quot;")
+/// An element the GUI places: its attributes, then `x` and `y`.
+fn placed<'a>(
+    w: &'a mut Xml,
+    tag: &'a str,
+    attrs: &[(&str, &str)],
+    (x, y): (i32, i32),
+) -> ElementWriter<'a, Vec<u8>> {
+    w.create_element(tag)
+        .with_attributes(attrs.iter().copied())
+        .with_attribute(("x", x.to_string().as_str()))
+        .with_attribute(("y", y.to_string().as_str()))
+}
+
+/// A text block, one item per line.
+fn lines<T: fmt::Display>(items: &[T]) -> String {
+    let mut s = String::new();
+    for item in items {
+        let _ = write!(s, "\n{item}");
+    }
+    if !s.is_empty() {
+        s.push('\n');
+    }
+    s
 }
 
 #[cfg(test)]
@@ -348,12 +331,12 @@ mod tests {
         });
         assert!(
             xml.contains(
-                "<source ref=\"exit\"/><target ref=\"a\"/>\n  <nail x=\"460\" y=\"190\"/>"
+                "<source ref=\"exit\"/>\n      <target ref=\"a\"/>\n      <nail x=\"460\" y=\"190\"/>"
             ),
             "{xml}"
         );
         assert!(
-            xml.contains("<nail x=\"430\" y=\"30\"/>\n  <nail x=\"490\" y=\"30\"/>"),
+            xml.contains("<nail x=\"430\" y=\"30\"/>\n      <nail x=\"490\" y=\"30\"/>"),
             "{xml}"
         );
         assert!(
@@ -368,7 +351,7 @@ mod tests {
             templates: vec![handler()],
             ..Nta::default()
         });
-        assert!(xml.contains("<location id=\"init\" x=\"100\" y=\"100\">\n  <name x=\"90\" y=\"66\">Init</name>\n  <committed/>\n</location>"), "{xml}");
+        assert!(xml.contains("<location id=\"init\" x=\"100\" y=\"100\">\n      <name x=\"90\" y=\"66\">Init</name>\n      <committed/>\n    </location>"), "{xml}");
         assert_eq!(xml.matches("<location id=").count(), 5);
         assert_eq!(xml.matches("<name x=").count(), 5);
     }
@@ -415,7 +398,7 @@ mod tests {
             "{xml}"
         );
         assert!(
-            xml.contains("<label kind=\"invariant\" x=\"90\" y=\"118\">(count) &lt; (3)</label>\n  <urgent/>\n</location>"),
+            xml.contains("<label kind=\"invariant\" x=\"90\" y=\"118\">(count) &lt; (3)</label>\n      <urgent/>\n    </location>"),
             "{xml}"
         );
     }

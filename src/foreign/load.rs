@@ -5,17 +5,16 @@
 //!
 //! A reader turns a file into its exported functions with their surface
 //! signatures and each function's contract as written: the FFI spec. Each
-//! language's reader lives in its directory (`c/clang.rs`, `pnk/pnk.rs`);
-//! Rust has none yet, so its imports load as an incomplete module whose
-//! calls go unchecked.
+//! language's reader lives in its directory (`c/clang.rs`, `pnk/pnk.rs`,
+//! `rs/rs.rs` — Rust's a stub: an incomplete module whose calls go
+//! unchecked).
 
-use std::collections::BTreeMap;
 use std::fs::{self, read_to_string};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 
-use super::{c, pnk, ForeignLang, ForeignModule, ForeignModules};
+use super::{c, pnk, rs, ForeignLang, ForeignModule, ForeignModules};
 use crate::ast::PdProgram;
 use crate::error::{format_errors, Diagnostic};
 
@@ -37,33 +36,12 @@ pub trait Reader {
     ) -> Result<ForeignModule, String>;
 }
 
-/// No reader yet: the alias resolves, the functions are unknown.
-struct Rust;
-
-impl Reader for Rust {
-    fn read(
-        &self,
-        _: &str,
-        _: &Path,
-        path: PathBuf,
-        _: &[PathBuf],
-    ) -> Result<ForeignModule, String> {
-        Ok(ForeignModule {
-            path,
-            lang: ForeignLang::Rust,
-            ffi: Vec::new(),
-            contracts: BTreeMap::new(),
-            complete: false,
-        })
-    }
-}
-
 /// The reader for `lang`.
 fn reader(lang: ForeignLang) -> &'static dyn Reader {
     match lang {
         ForeignLang::C => &c::C,
         ForeignLang::Pancake => &pnk::Pancake,
-        ForeignLang::Rust => &Rust,
+        ForeignLang::Rust => &rs::Rust,
     }
 }
 

@@ -174,8 +174,7 @@ fn read(
     };
     let index = Index::new(&clang, false, false);
     let unsaved = [Unsaved::new(file, src)];
-    // Every comment attaches to the declaration after it, so a function's
-    // ACSL is read as written; Frama-C parses it at extraction.
+    // Attach every comment to its declaration: a function's ACSL is kept.
     let mut args = vec![
         "-x".to_string(),
         "c".to_string(),
@@ -337,9 +336,8 @@ fn strip_qualifiers(spelling: &str) -> String {
         .join(" ")
 }
 
-/// The ACSL blocks (`/*@ … */`, `//@ …`) in the comment libclang attached to
-/// `entity`, delimiters stripped. libclang merges adjacent comments, so a
-/// plain comment above the contract arrives in the same string.
+/// The ACSL blocks in the comment attached to `entity`, delimiters stripped.
+/// libclang merges adjacent comments, so a plain one above may share it.
 fn acsl(entity: &Entity<'_>) -> Vec<Annotation> {
     let (Some(comment), Some(range)) = (entity.get_comment(), entity.get_comment_range()) else {
         return Vec::new();
@@ -438,7 +436,6 @@ mod tests {
         );
         assert_eq!(text("poll"), Some("ensures \\result == 0;"));
         assert_eq!(text("other"), None, "an ordinary comment is not ACSL");
-        // libclang merges the plain comment above a contract with it.
         assert_eq!(text("keep"), Some("assigns \\nothing;"));
     }
 

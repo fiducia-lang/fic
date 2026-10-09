@@ -113,10 +113,9 @@ pub struct ForeignModule {
     /// [`ForeignModules`]) — the key it is stored under, and what an
     /// [`Import`](crate::ast::Import) resolves to.
     pub path: PathBuf,
-    /// Where the file was read from on disk, with the include path it was
-    /// read with: what a verifier needs to read it again.
+    /// Where the file was read from on disk.
     pub file: PathBuf,
-    /// The include directories it was read with.
+    /// The include path it was read with; a verifier reads it the same way.
     pub includes: Vec<PathBuf>,
     /// Source language, from the extension.
     pub lang: ForeignLang,

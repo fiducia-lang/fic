@@ -112,8 +112,7 @@ impl Lift for C {
         "ACSL"
     }
 
-    // Frama-C reads the whole file once; every exported function it
-    // specifies is lifted, as before. A failure loses only the contracts.
+    // One Frama-C run per file; a failure loses only the contracts.
     fn lift(&self, module: &ForeignModule, consts: &[&str]) -> Result<HashMap<String, FnContract>> {
         if module.contracts.is_empty() {
             return Ok(HashMap::new());

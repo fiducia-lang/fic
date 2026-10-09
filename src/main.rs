@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::system::lower;
-use fic::emit::c::generate as generate_c;
+use fic::codegen::c::generate as generate_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
 use fic::foreign::contract::ContractTable;

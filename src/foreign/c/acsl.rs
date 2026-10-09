@@ -27,14 +27,10 @@
 //!
 //! # Running Frama-C
 //!
-//! Once per file with ACSL, at extraction. The plugin (`fic-acsl/`) runs
-//! inside Frama-C after parsing and typing and prints every specified
-//! function as one JSON line; it decides nothing. When Frama-C is missing or
-//! fails, the contracts are dropped and the calls stay opaque in the model:
-//! a contract sharpens the model, it is never a condition for compiling.
-//! The binary is `$FRAMAC`, else `frama-c` on `PATH`; the plugin is
-//! Frama-C's to find once installed, or `$FIC_ACSL_PLUGIN` names a built
-//! `fic_acsl.cmxs`.
+//! Once per file with ACSL, at extraction; the `fic-acsl/` plugin prints each
+//! specified function as JSON. A failure drops the contracts, leaving the
+//! calls opaque. The binary is `$FRAMAC` or `frama-c`; `$FIC_ACSL_PLUGIN`
+//! names a plugin build that is not installed.
 
 use std::collections::HashMap;
 use std::env;
@@ -449,20 +445,14 @@ struct Dump {
     functions: Vec<FnSpec>,
 }
 
-/// Every function's user-written ACSL specification in `file`, keyed by
-/// function name, as Frama-C parsed and typed it.
+/// Every user-written ACSL specification in `file`, by function name.
 ///
 /// # Errors
 ///
-/// Frama-C missing; the plugin not installed; or Frama-C exiting non-zero
-/// (an unresolvable `#include`, a syntax error in a clause). The message is
-/// Frama-C's own, trimmed, with the plugin's README named where that is the
-/// cause.
+/// Frama-C missing or failing, or the plugin not installed: Frama-C's message.
 fn specs(file: &Path, includes: &[PathBuf]) -> Result<HashMap<String, FnSpec>, String> {
     match run(file, includes, env::var("FIC_ACSL_PLUGIN").ok().as_deref()) {
-        // `$FIC_ACSL_PLUGIN` left set after `dune install`: the installed
-        // copy was auto-loaded first, and Frama-C refuses a second load. The
-        // installed one serves.
+        // An installed plugin was auto-loaded; a second load is refused.
         Err(e) if e.contains("already loaded") => run(file, includes, None),
         other => other,
     }
@@ -480,11 +470,10 @@ fn run(
         cmd.arg("-load-module").arg(plugin);
     }
     cmd.arg("-fic-acsl-json");
-    // Sibling headers resolve the way the C reader resolves them.
+    // The file's own directory and the include path, as the C reader.
     if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
         cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
     }
-    // And the driver's include directories.
     for dir in includes {
         cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
     }
@@ -504,7 +493,7 @@ fn run(
         }
         return Err(log.to_string());
     }
-    // The plugin's object is the last line; anything before it is Frama-C's log.
+    // The last line is the plugin's; the rest is Frama-C's log.
     let json = stdout
         .lines()
         .rev()
@@ -858,9 +847,7 @@ mod tests {
          int poll(void);\n\
          void plain(void);\n";
 
-    /// Frama-C with the plugin, when both are installed. Skipped otherwise:
-    /// the contract path is optional by design, and CI machines need not
-    /// carry an OCaml toolchain to test the compiler.
+    /// Skipped without Frama-C and the plugin: contracts are optional.
     #[test]
     fn frama_c_hands_over_its_typed_specifications() {
         let dir = env::temp_dir().join("fic-framac-test");

@@ -57,7 +57,7 @@ use crate::symtab::SymbolTable;
 /// thread (`Clang` is deliberately `!Send`/`!Sync`, so it can't itself be
 /// shared across threads — this lock instead serialises the *time windows*
 /// in which each call's instance is alive, which is all the guarantee needs).
-/// Real usage (`main::load_imports`) is single-threaded and never contends;
+/// Real usage (`foreign::load`) is single-threaded and never contends;
 /// this only matters under `cargo test`'s parallel harness.
 static CLANG_SLOT: Mutex<()> = Mutex::new(());
 

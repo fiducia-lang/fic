@@ -38,7 +38,7 @@ mod load;
 mod module;
 pub mod pnk;
 
-pub use load::{parse, Reader};
+pub use load::{load, parse, Reader};
 pub use module::{
     Annotation, ContractSource, ForeignContract, ForeignFn, ForeignLang, ForeignModule,
     ForeignModules, ForeignParam, ForeignType,

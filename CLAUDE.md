@@ -64,7 +64,6 @@ Pipeline: `discover → parse → pass → codegen → emit`; the pass order is 
 |----------|------|
 | `main.rs` | CLI (`clap`); `front_end()` runs the passes and carries their results (`Front`) to the backends |
 | `error.rs` | `Diagnostic` / `Diagnostics`, the compiler-wide diagnostics, each an error or a warning (`Severity`) |
-| `config.rs` | Compiler configuration types |
 | `platform.rs` | `@bind` → kernel entry points (`microkit::EntryPoints`); `init` + `notified` mandatory, resolved at parse time; `--platform` selection |
 | `eval/fold.rs` | Compile-time constant evaluation over `ConstValue`: literals, const refs, `sizeof`, arithmetic/bitwise/logical ops. Pure library, driven by `pass/const_eval.rs`; `ConstValue` is also read by `codegen/c/` and `uppaal/` |
 | `ast/` | AST node types, one file per node family; `mod.rs` holds `System`/`Program`/`Fiducia` and flat-re-exports the rest. `parser/` depends on `ast/`, never the reverse |

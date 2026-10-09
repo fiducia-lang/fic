@@ -1,10 +1,10 @@
-//! The ACSL subset fic reads, lowered from Frama-C's typed logic AST.
+//! The ACSL subset fic reads, lifted from Frama-C's typed logic AST.
 //!
 //! ACSL is C's contract language and the one Frama-C checks. This module
 //! parses nothing. Frama-C has already parsed and typed the annotations, and
 //! the `fic-acsl` plugin hands over the result as JSON (see
 //! [`super::framac`]): the `Cil_types` nodes under their constructor names.
-//! What is here is the lowering of that tree into the language-neutral
+//! What is here is the lifting of that tree into the language-neutral
 //! [`Term`]s of [`crate::foreign::contract`], which derives the
 //! deterministic return value the model uses.
 //!
@@ -13,7 +13,7 @@
 //! has normalised before fic sees anything — a chained `0 <= r < N` is
 //! already the conjunction, `N` from a `#define` is already `5`, `\old` is
 //! inserted where an `ensures` names a parameter, and every C-to-logic
-//! integer promotion is a cast flagged implicit, which lowers to its operand.
+//! integer promotion is a cast flagged implicit, which lifts to its operand.
 //! Quantifiers, memory predicates and accesses (`\valid`, `*p`), implication,
 //! bit operators and C casts are outside the subset and are reported by the
 //! construct's ACSL name, so a contract never seems to have been read when
@@ -29,8 +29,9 @@ use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::C;
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
-use crate::foreign::{ForeignFn, ForeignLang};
+use crate::foreign::{ContractSource, ForeignContract, ForeignFn, ForeignLang, Lift};
 
 /// Frama-C's name for the behaviour the top-level clauses belong to.
 const DEFAULT_BEHAVIOR: &str = "default!";
@@ -101,6 +102,19 @@ pub struct Written {
 impl FnSpec {
     fn default_behavior(&self) -> Option<&Behavior> {
         self.behaviors.iter().find(|b| b.name == DEFAULT_BEHAVIOR)
+    }
+}
+
+impl Lift for C {
+    fn notation(&self) -> &'static str {
+        "ACSL"
+    }
+
+    fn lift(&self, f: &ForeignFn, found: &ForeignContract, consts: &[&str]) -> Result<FnContract> {
+        let ContractSource::Acsl(spec) = &found.source else {
+            bail!("function `{}`: not an ACSL contract", f.name);
+        };
+        from_foreign(f, spec, consts)
     }
 }
 
@@ -494,7 +508,7 @@ mod tests {
         )
     }
 
-    fn lower(case: &Case, consts: &[&str]) -> Result<FnContract> {
+    fn lift(case: &Case, consts: &[&str]) -> Result<FnContract> {
         from_foreign(&case.0, &case.1, consts)
     }
 
@@ -534,7 +548,7 @@ mod tests {
 
     #[test]
     fn frama_c_normalised_clauses_lower_to_the_subset() {
-        let c = lower(&tally(), &[]).unwrap();
+        let c = lift(&tally(), &[]).unwrap();
         // The chained comparison arrived as a conjunction; the macro as 5;
         // the promotions and `\old` vanish.
         assert_eq!(shape(&c.requires[0]), "((0) <= (r)) && ((r) < (5))");
@@ -562,7 +576,7 @@ mod tests {
                 nothing(),
             ),
         );
-        let c = lower(&keep, &[]).unwrap();
+        let c = lift(&keep, &[]).unwrap();
         assert_eq!(shape(c.retval.as_ref().unwrap()), "((r) < (5)) ? (1) : (0)");
 
         // Frama-C 33 makes the condition a predicate.
@@ -599,7 +613,7 @@ mod tests {
                 Assigns::Any("any".into()),
             ),
         );
-        let c = lower(&poll, &[]).unwrap();
+        let c = lift(&poll, &[]).unwrap();
         assert!(c.retval.is_none());
         assert_eq!(
             c.impurity.as_deref(),
@@ -621,14 +635,14 @@ mod tests {
                 }]),
             ),
         );
-        let c = lower(&f, &[]).unwrap();
+        let c = lift(&f, &[]).unwrap();
         assert_eq!(c.impurity.as_deref(), Some("it assigns `count`"));
     }
 
     #[test]
     fn constructs_outside_the_subset_are_named() {
         let err = |pred: Value| {
-            lower(
+            lift(
                 &func(
                     "f",
                     &["p"],
@@ -676,21 +690,21 @@ mod tests {
                 ),
             )
         };
-        let err = lower(&f("g"), &[]).unwrap_err().to_string();
+        let err = lift(&f("g"), &[]).unwrap_err().to_string();
         assert!(err.contains("`g`, which is neither a parameter"), "{err}");
-        lower(&f("ROUNDS"), &["ROUNDS"]).unwrap();
+        lift(&f("ROUNDS"), &["ROUNDS"]).unwrap();
     }
 
     #[test]
     fn only_the_default_behaviour_is_read() {
         let mut f = tally();
         f.1.behaviors[0].name = "fast".into();
-        let err = lower(&f, &[]).unwrap_err().to_string();
+        let err = lift(&f, &[]).unwrap_err().to_string();
         assert!(err.contains("only named behaviours"), "{err}");
 
         let mut f = tally();
         f.1.behaviors[0].ensures[0].kind = "Exits".into();
-        let c = lower(&f, &[]).unwrap();
+        let c = lift(&f, &[]).unwrap();
         assert!(
             c.retval.is_none(),
             "an `exits` post-condition is not a return value"

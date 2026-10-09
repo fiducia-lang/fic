@@ -5,4 +5,3 @@ mod clang;
 pub mod framac;
 
 pub(crate) use clang::C;
-pub use clang::{c_imports, contracts};

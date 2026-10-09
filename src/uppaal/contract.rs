@@ -246,7 +246,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use crate::foreign::contract::ContractTable;
-    use crate::foreign::pnk::contracts as pnk_contracts;
+    use crate::foreign::extract;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::parse_foreign;
     use crate::pass::const_eval::eval;
@@ -302,7 +302,7 @@ export fun 1 keep_playing(1 r) {
         let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let env = eval(&table).expect("constants fold");
         let contracts = if with_contracts {
-            pnk_contracts(&table).unwrap()
+            extract(&table).unwrap()
         } else {
             ContractTable::default()
         };

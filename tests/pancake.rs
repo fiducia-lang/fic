@@ -12,7 +12,7 @@ use std::process::Command;
 
 use fic::ast::{Fiducia, PdProgram};
 use fic::foreign::contract::Term;
-use fic::foreign::pnk::contracts as pnk_contracts;
+use fic::foreign::extract;
 use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::symtab::build as build_symtab;
@@ -95,7 +95,7 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 fn test_pingpongpan_contracts() {
     let (fiducia, foreign) = project();
     let table = build_symtab(&fiducia, &foreign).expect("symbol table");
-    let contracts = pnk_contracts(&table).expect("contracts build");
+    let contracts = extract(&table).expect("contracts build");
 
     assert!(contracts.is_contracted_alias("ping", "io"));
     assert!(contracts.is_contracted_alias("pong", "io"));

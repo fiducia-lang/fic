@@ -22,8 +22,8 @@ use fic::emit::dot::write_dot;
 use fic::emit::include as emit_include;
 use fic::emit::xta as emit_xta;
 use fic::foreign::contract::{build as build_contracts, ContractTable};
-use fic::foreign::ForeignModules;
-use fic::parser::{format_errors, parse_foreign, parse_program, parse_system, Diagnostic};
+use fic::foreign::{load as load_foreign, ForeignModules};
+use fic::parser::{format_errors, parse_program, parse_system};
 use fic::pass::const_eval::{eval as eval_consts, ConstEnv};
 use fic::pass::layout::{layout, VaddrLayout};
 use fic::pass::resolve::resolve;
@@ -201,7 +201,7 @@ fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
 
     let mut fiducia = Fiducia { system, programs };
     let include = write_include(dir, &fiducia)?;
-    let foreign = load_imports(dir, &include, &mut fiducia.programs)?;
+    let foreign = load_foreign(dir, &include, &mut fiducia.programs)?;
 
     eprintln!(
         "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",
@@ -210,49 +210,6 @@ fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
     );
 
     Ok((fiducia, foreign))
-}
-
-/// Load every file the programs import, once per distinct file, into a
-/// [`ForeignModules`] store, recording on each `Import` the normalised path
-/// it resolved to. Runs after parsing and before any pass, with `include`
-/// on the C readers' include path.
-///
-/// A missing or unreadable file, or one libclang cannot load, is reported
-/// at the `import` that names it, in the style of a parse error.
-fn load_imports(dir: &Path, include: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules> {
-    let includes = [include.to_path_buf()];
-    let mut modules = ForeignModules::new();
-    for pd in programs {
-        let file = pd.program.filename.clone();
-        for import in &mut pd.program.imports {
-            let written = import.path().to_path_buf();
-            let span = import.span().clone();
-            let report = |msg: String| {
-                let mut diag = Diagnostic::at(msg, span.clone(), file.clone());
-                diag.resolve_source(); // load the .fi so the snippet shows line:col
-                anyhow!("{}", format_errors(&[diag], &file))
-            };
-            let source = read_to_string(dir.join(&written)).map_err(|err| {
-                report(format!(
-                    "import \"{}\": cannot read the file: {err}",
-                    written.display()
-                ))
-            })?;
-            let (file, path) = resolve_import(dir, &written).map_err(|err| {
-                report(format!(
-                    "import \"{}\": cannot resolve the path: {err}",
-                    written.display()
-                ))
-            })?;
-            if !modules.contains(&path) {
-                let module = parse_foreign(&source, &file, path.clone(), import.lang(), &includes)
-                    .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
-                modules.insert(module);
-            }
-            import.set_resolved(path);
-        }
-    }
-    Ok(modules)
 }
 
 /// Write `include/gen/` ([`fic::emit::include`]); return `<project>/include`.
@@ -265,20 +222,6 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
         );
     }
     Ok(include)
-}
-
-/// Where an import's file is, and its identity. The canonical path (`.`,
-/// `..`, symlinks and on-disk casing resolved) goes to libclang, so the
-/// file's own `#include "sibling.h"`s resolve; the identity is that path
-/// relative to the canonical project directory, or the absolute path for a
-/// file outside the project.
-fn resolve_import(dir: &Path, written: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
-    let file = fs::canonicalize(dir.join(written))?;
-    let root = fs::canonicalize(dir)?;
-    let identity = file
-        .strip_prefix(&root)
-        .map_or_else(|_| file.clone(), Path::to_path_buf);
-    Ok((file, identity))
 }
 
 /// Everything the front end knows about a project once it has passed the

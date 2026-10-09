@@ -1,4 +1,7 @@
-//! Reading an imported file with its language's [`Reader`].
+//! Loading imports: every file the programs import is read once, by its
+//! language's [`Reader`], into the [`ForeignModules`] store, and each
+//! `Import` records the normalised path it resolved to — the one write the
+//! front end makes to the AST.
 //!
 //! A reader turns a file into its exported functions with their surface
 //! signatures and each function's contract as written: the FFI spec. Each
@@ -7,9 +10,14 @@
 //! calls go unchecked.
 
 use std::collections::BTreeMap;
+use std::fs::{self, read_to_string};
 use std::path::{Path, PathBuf};
 
-use super::{c, pnk, ForeignLang, ForeignModule};
+use anyhow::{anyhow, Result};
+
+use super::{c, pnk, ForeignLang, ForeignModule, ForeignModules};
+use crate::ast::PdProgram;
+use crate::error::{format_errors, Diagnostic};
 
 /// One foreign language's reader.
 pub trait Reader {
@@ -63,7 +71,7 @@ fn reader(lang: ForeignLang) -> &'static dyn Reader {
 ///
 /// `file` is where the source is on disk, so a C file's quoted
 /// `#include "sibling.h"` resolves against its own directory; `path` is the
-/// module's identity (see [`ForeignModules`](super::ForeignModules)). The two coincide in tests,
+/// module's identity (see [`ForeignModules`]). The two coincide in tests,
 /// never in [`load`].
 ///
 /// # Errors
@@ -77,6 +85,62 @@ pub fn parse(
     includes: &[PathBuf],
 ) -> Result<ForeignModule, String> {
     reader(lang).read(src, file, path, includes)
+}
+
+/// Load every file the programs import, once per distinct file, recording
+/// on each `Import` the normalised path it resolved to. `include` joins the
+/// C readers' include path.
+///
+/// # Errors
+///
+/// A missing or unreadable file, or one its reader rejects, reported at the
+/// `import` that names it.
+pub fn load(dir: &Path, include: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules> {
+    let includes = [include.to_path_buf()];
+    let mut modules = ForeignModules::new();
+    for pd in programs {
+        let file = pd.program.filename.clone();
+        for import in &mut pd.program.imports {
+            let written = import.path().to_path_buf();
+            let span = import.span().clone();
+            let report = |msg: String| {
+                let mut diag = Diagnostic::at(msg, span.clone(), file.clone());
+                diag.resolve_source();
+                anyhow!("{}", format_errors(&[diag], &file))
+            };
+            let source = read_to_string(dir.join(&written)).map_err(|err| {
+                report(format!(
+                    "import \"{}\": cannot read the file: {err}",
+                    written.display()
+                ))
+            })?;
+            let (on_disk, path) = resolve(dir, &written).map_err(|err| {
+                report(format!(
+                    "import \"{}\": cannot resolve the path: {err}",
+                    written.display()
+                ))
+            })?;
+            if !modules.contains(&path) {
+                let module = parse(&source, &on_disk, path.clone(), import.lang(), &includes)
+                    .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
+                modules.insert(module);
+            }
+            import.set_resolved(path);
+        }
+    }
+    Ok(modules)
+}
+
+/// Where an import's file is, and its identity: the canonical path (`.`,
+/// `..`, symlinks and on-disk casing resolved), and that path relative to
+/// the canonical project directory — or absolute, for a file outside it.
+fn resolve(dir: &Path, written: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
+    let file = fs::canonicalize(dir.join(written))?;
+    let root = fs::canonicalize(dir)?;
+    let identity = file
+        .strip_prefix(&root)
+        .map_or_else(|_| file.clone(), Path::to_path_buf);
+    Ok((file, identity))
 }
 
 #[cfg(test)]

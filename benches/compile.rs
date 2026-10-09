@@ -150,7 +150,7 @@ fn load_foreign() -> ForeignModules {
 }
 
 /// Pipeline checkpoint: the libclang C-import reader alone, sources in
-/// memory, as `main::load_imports` runs it after parsing. Peak heap is the
+/// memory, as `foreign::load` runs it after parsing. Peak heap is the
 /// Rust side only: libclang allocates through its own allocator.
 fn bench_checkpoint_imports(c: &mut Criterion) {
     let headers = read_headers();

@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use fic::ast::{Fiducia, PdProgram};
 use fic::codegen::system::lower;
-use fic::codegen::c::generate as generate_c;
+use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
 use fic::foreign::contract::ContractTable;
@@ -291,39 +291,6 @@ fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Fr
     })
 }
 
-/// Write the generated C sources to `<dir>/build/gen/` (or `out_dir`)
-/// and return the directory they were written to.
-///
-/// The C target is Microkit: kernel entry points are selected by
-/// `@bind(microkit.init)` / `@bind(microkit.notified)` (see
-/// [`fic::platform::microkit`]), which `generate_c` resolves per PD.
-fn write_generated_c(
-    dir: &Path,
-    table: &SymbolTable<'_>,
-    env: &ConstEnv,
-    types: &TypingContext<'_>,
-    out_dir: Option<&PathBuf>,
-) -> Result<PathBuf> {
-    // Microkit ABI: every PD with a program must bind both `microkit.init`
-    // and `microkit.notified`. `generate_c` enforces this per PD (its
-    // `EntryPoints::resolve` errors on a missing binding); pure verification
-    // paths (`--emit=xta`) go through the lenient lowering instead.
-    let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
-    fs::create_dir_all(&gen_dir)
-        .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    let files = generate_c(table, env, types)?;
-    for f in &files {
-        write(gen_dir.join(&f.name), &f.content)
-            .with_context(|| format!("failed to write {}", gen_dir.join(&f.name).display()))?;
-    }
-    eprintln!(
-        "  \u{2713} Generated {} C file(s) in {}",
-        files.len(),
-        gen_dir.display()
-    );
-    Ok(gen_dir)
-}
-
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
 fn maybe_check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout, skip: bool) -> Result<()> {
     if !skip {
@@ -396,7 +363,7 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             run_typecheck(&front.table)?;
-            write_generated_c(
+            write_c(
                 input,
                 &front.table,
                 &front.consts,
@@ -477,8 +444,7 @@ fn main() -> Result<()> {
             // (e.g. eth.h → eth.c) is compiled and linked alongside. The
             // project directory joins the include path either way.
             let include = input.join(INCLUDE_DIR);
-            let gen_dir =
-                write_generated_c(input, &front.table, &front.consts, &front.types, None)?;
+            let gen_dir = write_c(input, &front.table, &front.consts, &front.types, None)?;
             let mut compiled = HashSet::new();
             // One object per distinct import set, linked into every PD that
             // imports it; `unit_names` keeps two sets with the same stems

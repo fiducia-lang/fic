@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use super::C;
 use crate::ast::{ConstDecl, Fiducia, PrimitiveType, StructDecl, Type};
 use crate::foreign::Header;
+use crate::ty::Ty;
 
 impl Header for C {
     fn file(&self) -> &'static str {
@@ -79,7 +80,7 @@ fn render_struct(out: &mut String, s: &StructDecl, size: Option<&u64>) {
 }
 
 /// The C spelling of a fic scalar.
-pub(crate) fn c_prim(p: PrimitiveType) -> &'static str {
+fn c_prim(p: PrimitiveType) -> &'static str {
     match p {
         PrimitiveType::Int | PrimitiveType::Int64 => "int64_t",
         PrimitiveType::Int8 => "int8_t",
@@ -109,6 +110,25 @@ pub(crate) fn c_decl(ty: &Type, name: &str) -> String {
     match ty {
         Type::Array { elem, size } => format!("{}[{size}]", c_decl(elem, name)),
         _ => format!("{} {name}", c_type(ty)),
+    }
+}
+
+/// The C spelling of a semantic type.
+pub(crate) fn c_ty(t: &Ty) -> String {
+    match t {
+        Ty::Prim(p) => c_prim(*p).to_string(),
+        Ty::AddrIn(_) => "uintptr_t".to_string(),
+        Ty::Struct(name) => format!("struct {name}"),
+        Ty::Array { elem, len } => format!("{}[{len}]", c_ty(elem)),
+    }
+}
+
+/// A C declarator `<type> <name>` for a semantic type, the array length on
+/// the declarator.
+pub(crate) fn c_decl_ty(t: &Ty, name: &str) -> String {
+    match t {
+        Ty::Array { elem, len } => format!("{}[{len}]", c_decl_ty(elem, name)),
+        _ => format!("{} {name}", c_ty(t)),
     }
 }
 

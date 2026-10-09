@@ -60,7 +60,7 @@ use crate::ast::{
     ProtectionDomainDecl, Statement, System, Type,
 };
 use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
-use crate::foreign::c::header::{c_decl, c_prim, c_type, header_guard};
+use crate::foreign::c::header::{c_decl, c_decl_ty, c_ty, c_type, header_guard};
 use crate::foreign::c::C;
 use crate::foreign::calls::collect_calls;
 use crate::foreign::export::skeleton;
@@ -868,27 +868,8 @@ fn notified_entry(ccfg: &Ccfg, types: &TypingContext<'_>) -> String {
 }
 
 // ============================================================================
-// Expression, statement, and type printers
+// Expression printers
 // ============================================================================
-
-/// The C spelling of a semantic type.
-fn c_ty(t: &Ty) -> String {
-    match t {
-        Ty::Prim(p) => c_prim(*p).to_string(),
-        Ty::AddrIn(_) => "uintptr_t".to_string(),
-        Ty::Struct(name) => format!("struct {name}"),
-        Ty::Array { elem, len } => format!("{}[{len}]", c_ty(elem)),
-    }
-}
-
-/// A C declarator `<type> <name>` for a semantic type, the array length on
-/// the declarator.
-fn c_decl_ty(t: &Ty, name: &str) -> String {
-    match t {
-        Ty::Array { elem, len } => format!("{}[{len}]", c_decl_ty(elem, name)),
-        _ => format!("{} {name}", c_ty(t)),
-    }
-}
 
 /// Render a call expression: the import alias is a Fiducia namespace,
 /// the C symbol is the bare function name.

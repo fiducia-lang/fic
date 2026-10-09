@@ -1,7 +1,5 @@
-//! Pancake's `gen/types.pnk`: a `#define` per folded constant, under the
-//! name the `.fis` declares and a contract prints, then a verifier
-//! declaration for each of [`MICROKIT_FFI`], so a program calling one
-//! declares nothing itself. Structs are not translated.
+//! Pancake's `gen/types.pnk`: the folded constants as `#define`s and the
+//! verifier declarations of [`MICROKIT_FFI`]. Structs are not translated.
 
 use std::fmt::Write as _;
 
@@ -28,6 +26,8 @@ impl Header for Pancake {
         }
     }
 
+    // Deprecated: goes with filib's Pancake debug FFIs, once debug output is
+    // written in the `.fi` program.
     fn trailer(&self, out: &mut String) {
         out.push_str("\n/* The Microkit FFIs fic provides. */\n");
         for name in MICROKIT_FFI {

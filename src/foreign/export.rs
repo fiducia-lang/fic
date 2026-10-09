@@ -22,7 +22,7 @@ use crate::ast::{ConstDecl, Fiducia, StructDecl, System};
 use crate::eval::fold::ConstValue;
 use crate::pass::const_eval::{data_layer, ConstEnv};
 
-/// Relative to the project.
+/// The include directory, relative to the project.
 pub const DIR: &str = "include";
 
 /// The first line of every file fic writes.

@@ -28,9 +28,8 @@ impl Header for C {
         render_struct(out, s, size);
     }
 
-    // Frama-C expands macros inside ACSL too, so a contract naming a
-    // constant would reach fic as its value. Under Frama-C each constant is
-    // a named C object instead, which the contract keeps by name.
+    // Under Frama-C a constant is a named object, so a contract keeps its
+    // name; Frama-C would expand a macro to its value.
     fn constants(&self, out: &mut String, consts: &[(&ConstDecl, String)]) {
         if consts.is_empty() {
             return;
@@ -47,8 +46,7 @@ impl Header for C {
     }
 }
 
-/// `#include` guard for a generated types header. Filename stems may contain
-/// characters that are invalid in a macro name (e.g. `-`); map them to `_`.
+/// The include guard for `stem`; characters invalid in a macro become `_`.
 pub(crate) fn header_guard(stem: &str) -> String {
     let stem: String = stem
         .chars()
@@ -70,8 +68,7 @@ pub(crate) fn render_struct(out: &mut String, s: &StructDecl, size: Option<&u64>
         let _ = writeln!(out, "    {};", c_decl(&f.ty, &f.name));
     }
     out.push_str("};\n");
-    // The compiler computed the packed size; if the C ABI pads differently
-    // the layouts diverge silently, so fail the C build instead.
+    // A C ABI that pads differently from fic's packed size fails the build.
     if let Some(size) = size {
         let _ = writeln!(
             out,
@@ -97,20 +94,17 @@ pub(crate) fn c_prim(p: PrimitiveType) -> &'static str {
     }
 }
 
-/// A surface type in C (headers and `sizeof`, where a named array length
-/// keeps its `#define`d name).
+/// A surface type in C; a named array length keeps its `#define`d name.
 pub(crate) fn c_type(t: &Type) -> String {
     match t {
         Type::Primitive(p) => c_prim(*p).to_string(),
         Type::Struct(name) => format!("struct {name}"),
-        // Valid inside `sizeof(...)`; declarations use `c_decl` so the
-        // dimension lands on the declarator.
+        // For `sizeof`; a declaration uses `c_decl`.
         Type::Array { elem, size } => format!("{}[{size}]", c_type(elem)),
     }
 }
 
-/// A C declarator `<type> <name>` for a surface type, any fixed-size array
-/// dimension after the name: `byte buf[N]` → `uint8_t buf[N]`.
+/// `<type> <name>`, an array's dimension after the name: `uint8_t buf[N]`.
 pub(crate) fn c_decl(ty: &Type, name: &str) -> String {
     match ty {
         Type::Array { elem, size } => format!("{}[{size}]", c_decl(elem, name)),
@@ -142,7 +136,6 @@ mod tests {
         assert!(h.contains("_Static_assert(sizeof(struct Rbd) == 8"));
         assert!(h.contains("#define RBD_COUNT 64"));
         assert!(h.contains("#define RING_BYTES 512"));
-        // Under Frama-C each constant is a named object, not a macro.
         assert!(h.contains(
             "#ifdef __FRAMAC__\n\
              static const int64_t RBD_COUNT = 64;\n\

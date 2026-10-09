@@ -654,7 +654,7 @@ jobs:
                   "Each checkpoint column is SLOC/time/heap for that "
                   "main-path pipeline stage (parse -> resolve -> typecheck "
                   "-> gen_img, each producing a new IR); the alternate emit "
-                  "targets (emit_sdf/emit_dot/emit_xta) aren't broken out. "
+                  "targets (emit_dot/emit_xta) aren't broken out. "
                   "From v2.28, `gen_img`'s time is the median wall time of "
                   "`fire build demo/datadiode`, with no heap figure. "
                   "`resolve` has no time/heap data — it never had its own "

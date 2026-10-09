@@ -58,11 +58,12 @@ When asked to address PR review comments:
 - **Working directory**: repo root for both `cargo` and `git` commands
 
 ## Compiler Architecture (`src/`)
-Pipeline: `discover → parse → pass → codegen → emit`; the pass order is `symtab → resolve → const_eval → tyctx → layout → typecheck → welltyped`, driven by `main.rs`'s `front_end()`, which builds one `SymbolTable` and threads it to every pass and backend
+Pipeline: `discover → parse → pass → codegen → emit`; the pass order is `symtab → resolve → const_eval → tyctx → layout → typecheck → welltyped`, driven by `frontend.rs`'s `front_end()`, which builds one `SymbolTable` and threads it to every pass and backend
 
 | File/Dir | Role |
 |----------|------|
-| `main.rs` | CLI (`clap`); `front_end()` runs the passes and carries their results (`Front`) to the backends |
+| `main.rs` | CLI (`clap`): picks the target, then runs the front end and that target's backend |
+| `frontend.rs` | `parse()`: a project directory → `Fiducia` + `ForeignModules`; `front_end()` runs the passes and carries their results (`Front`) to the backends |
 | `error.rs` | `Diagnostic` / `Diagnostics`, the compiler-wide diagnostics, each an error or a warning (`Severity`) |
 | `platform.rs` | `@bind` → kernel entry points (`microkit::EntryPoints`); `init` + `notified` mandatory, resolved at parse time; `--platform` selection |
 | `eval/fold.rs` | Compile-time constant evaluation over `ConstValue`: literals, const refs, `sizeof`, arithmetic/bitwise/logical ops. Pure library, driven by `pass/const_eval.rs`; `ConstValue` is also read by `codegen/c/` and `verify/uppaal/` |

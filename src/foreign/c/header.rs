@@ -62,7 +62,7 @@ pub(crate) fn header_guard(stem: &str) -> String {
 }
 
 /// One struct declaration plus its layout `_Static_assert`.
-pub(crate) fn render_struct(out: &mut String, s: &StructDecl, size: Option<&u64>) {
+fn render_struct(out: &mut String, s: &StructDecl, size: Option<&u64>) {
     let _ = writeln!(out, "struct {} {{", s.name);
     for f in &s.fields {
         let _ = writeln!(out, "    {};", c_decl(&f.ty, &f.name));

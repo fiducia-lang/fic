@@ -1,4 +1,4 @@
-//! Rust: no reader yet.
+//! Rust.
 
 // The reader, named for the language.
 #[allow(clippy::module_inception)]

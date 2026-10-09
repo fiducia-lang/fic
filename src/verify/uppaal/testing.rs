@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::ast::{Fiducia, PdProgram};
 use crate::parser::{parse_program, parse_system};
-use crate::uppaal::xta::ProcLocalDecl;
+use crate::verify::uppaal::xta::ProcLocalDecl;
 
 /// `$VERIFYTA`, else `verifyta` on `PATH`; `None` where neither exists, and
 /// a test that needs it skips.

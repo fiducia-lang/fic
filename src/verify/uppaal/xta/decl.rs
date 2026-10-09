@@ -442,7 +442,7 @@ impl fmt::Display for BlockLocalDecl {
 
 #[cfg(test)]
 mod tests {
-    use crate::uppaal::xta::*;
+    use crate::verify::uppaal::xta::*;
 
     fn int() -> TypeExpr {
         TypeExpr::plain(Type::Int)

@@ -203,7 +203,7 @@ impl fmt::Display for Expr {
 
 #[cfg(test)]
 mod tests {
-    use crate::uppaal::xta::*;
+    use crate::verify::uppaal::xta::*;
 
     fn x() -> Expr {
         Expr::ident("x")

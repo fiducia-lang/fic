@@ -1,14 +1,13 @@
-//! The image build: [`Image::configure`] sets up the Microkit target,
-//! [`Image::build`] generates each PD's C, compiles it with what it links
-//! against, and assembles the image.
+//! The image build, [`Image`].
 //!
 //! Each PD's program is the generated state machine. A `.c` import is
 //! `#include`d into the generated unit (single translation unit); a `.h`
 //! import is the separate-driver form: the unit includes the header and the
 //! paired sibling `.c` (`paired_driver_sources`) is compiled and linked
-//! alongside. Pancake sources become one object per distinct import set
-//! (`compile_pancake`); `filib` is built once per image (`compile_filib`)
-//! and linked after each.
+//! alongside. Pancake sources become one object per distinct import set,
+//! linked into every PD that imports it (`compile_pancake`); `filib` is
+//! built once per image (`compile_filib`) and linked after each object, so
+//! the linker resolves its FFI calls.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -94,8 +93,7 @@ impl Image {
         let include = project.join(INCLUDE_DIR);
         let include_dirs = [project, &include, &gen_dir];
         let mut compiled = HashSet::new();
-        // One object per distinct import set, linked into every PD that
-        // imports it; `unit_names` keeps two sets with the same stems
+        // `unit_names` keeps two import sets with the same stems
         // (`a/x.pnk`, `b/x.pnk`) in separate files.
         let mut pancake_units: HashMap<Vec<PathBuf>, PathBuf> = HashMap::new();
         let mut unit_names = HashSet::new();
@@ -104,8 +102,6 @@ impl Image {
         let mut filib = None;
         for pd in &system.protection_domains {
             let driver_sources = paired_driver_sources(table, &pd.name, project);
-            // A PD importing Pancake links its import set's object, then
-            // filib after it so the linker resolves its FFI calls.
             let pancake = pancake_sources(table, &pd.name, project);
             let pancake_objects = if pancake.is_empty() {
                 Vec::new()

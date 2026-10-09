@@ -3,9 +3,9 @@
 //!
 //! A scanner over the source text, not a Pancake parser — recognises
 //! function headers, brace-delimited bodies, comments, `/@ … @/` annotation
-//! blocks and preprocessor lines, nothing else. No toolchain: `cake`
-//! compiles the file and `pancake2viper` proves it; fic only needs to know
-//! what is exported and what it promises.
+//! blocks and preprocessor lines, nothing else. No external tool runs: `cake`
+//! compiles the file and `pancake2viper` proves it, later; fic only needs to
+//! know what is exported and what it promises.
 //!
 //! `[inline] [export] fun [<shape>] <name>(<shape> <p>, …) { … }` (grammar
 //! matches Pancake's own PEG, `panPEGScript.sml`/`panPtreeConversionScript.sml`

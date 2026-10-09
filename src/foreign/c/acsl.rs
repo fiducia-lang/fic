@@ -1,7 +1,6 @@
 //! The ACSL subset fic reads, lowered from Frama-C's typed logic AST.
 //!
-//! ACSL is C's contract language and the one Frama-C checks. This module is
-//! its reader, the counterpart of `foreign::pnk::annotation` for Viper — but it
+//! ACSL is C's contract language and the one Frama-C checks. This module
 //! parses nothing. Frama-C has already parsed and typed the annotations, and
 //! the `fic-acsl` plugin hands over the result as JSON (see
 //! [`super::framac`]): the `Cil_types` nodes under their constructor names.
@@ -9,7 +8,7 @@
 //! [`Term`]s of [`crate::foreign::contract`], which derives the
 //! deterministic return value the model uses.
 //!
-//! The subset is the same shape as Pancake's: literals, parameters, the
+//! The subset: literals, parameters, the
 //! return value, `\old`, arithmetic, comparisons, `! && ||`, `? :`. Frama-C
 //! has normalised before fic sees anything — a chained `0 <= r < N` is
 //! already the conjunction, `N` from a `#define` is already `5`, `\old` is
@@ -108,7 +107,7 @@ impl FnSpec {
 /// Build and check the contract of a C function from its specification.
 ///
 /// `consts` are the `.fis` constants a clause may name besides the
-/// parameters — the same rule Pancake's reader applies.
+/// parameters.
 ///
 /// # Errors
 ///

@@ -131,6 +131,7 @@ fn test_pingpongpan_layout_places_every_location() {
     assert!(locations > 0, "{xml}");
     let placed = xml
         .lines()
+        .map(str::trim_start)
         .filter(|l| l.starts_with("<location id="))
         .filter(|l| l.contains(" x=\"") && l.contains(" y=\""))
         .count();

@@ -37,6 +37,7 @@ toml = "1.1"
 serde_json = "1.0"
 num-bigint = "0.5.1"
 annotate-snippets = "0.12"
+quick-xml = "0.42"
 microkit-tool = { git = "https://github.com/sfulham/microkit-dev"}
 # The Pancake annotation parser (foreign/pnk/contract.rs), from the source
 # nix/pancake2viper.nix builds the verifier from. With no feature the crate

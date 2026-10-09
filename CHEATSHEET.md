@@ -214,10 +214,6 @@ fic path/to/project/ --emit=rawast
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
 
-# Emit SDF IR as XML (seL4 Microkit system description)
-fic path/to/project/ --emit=sdf
-fic path/to/project/ --emit=sdf -o system.xml
-
 # Emit a Graphviz DOT topology graph and render it
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
@@ -348,7 +344,7 @@ cargo check && cargo test && cargo fmt && cargo clippy
 ### Full Build & Test
 
 ```bash
-cargo clean && cargo build --release && cargo test && fic demo/datadiode/ --emit=sdf
+cargo clean && cargo build --release && cargo test && fic demo/datadiode/ --check
 ```
 
 ### Install After Changes
@@ -369,9 +365,6 @@ cargo test --test integration
 
 # Lowering tests
 cargo test lower::tests
-
-# SDF tests
-cargo test sdf::tests
 
 # Parser tests
 cargo test parser::program::tests

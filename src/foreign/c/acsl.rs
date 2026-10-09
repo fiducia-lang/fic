@@ -2,8 +2,8 @@
 //!
 //! ACSL is C's contract language and the one Frama-C checks. This module
 //! parses nothing. Frama-C has already parsed and typed the annotations, and
-//! the `fic-acsl` plugin hands over the result as JSON (see
-//! [`super::framac`]): the `Cil_types` nodes under their constructor names.
+//! the `fic-acsl` plugin hands over the result as JSON: the `Cil_types`
+//! nodes under their constructor names.
 //! What is here is the lifting of that tree into the language-neutral
 //! [`Term`]s of [`crate::foreign::contract`], which derives the
 //! deterministic return value the model uses.
@@ -24,14 +24,28 @@
 //! only for purity: `assigns \nothing;` marks the function side-effect free,
 //! which is what lets it appear in a guard; anything else — including no
 //! clause at all, since ACSL's default permits everything — makes it impure.
+//!
+//! # Running Frama-C
+//!
+//! Once per file with ACSL, at extraction. The plugin (`fic-acsl/`) runs
+//! inside Frama-C after parsing and typing and prints every specified
+//! function as one JSON line; it decides nothing. When Frama-C is missing or
+//! fails, the contracts are dropped and the calls stay opaque in the model:
+//! a contract sharpens the model, it is never a condition for compiling.
+//! The binary is `$FRAMAC`, else `frama-c` on `PATH`; the plugin is
+//! Frama-C's to find once installed, or `$FIC_ACSL_PLUGIN` names a built
+//! `fic_acsl.cmxs`.
 
 use std::collections::HashMap;
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{framac, C};
+use super::C;
 use crate::foreign::contract::{FnContract, Term, UnaryOp};
 use crate::foreign::{ForeignFn, ForeignLang, ForeignModule, Lift};
 
@@ -117,7 +131,7 @@ impl Lift for C {
         if module.contracts.is_empty() {
             return Ok(HashMap::new());
         }
-        let specs = match framac::contracts(&module.file, &module.includes) {
+        let specs = match specs(&module.file, &module.includes) {
             Ok(specs) => specs,
             Err(e) => {
                 eprintln!(
@@ -429,10 +443,91 @@ fn check_identifiers(
     Ok(())
 }
 
+/// What the plugin prints: every function with a user-written specification.
+#[derive(Deserialize)]
+struct Dump {
+    functions: Vec<FnSpec>,
+}
+
+/// Every function's user-written ACSL specification in `file`, keyed by
+/// function name, as Frama-C parsed and typed it.
+///
+/// # Errors
+///
+/// Frama-C missing; the plugin not installed; or Frama-C exiting non-zero
+/// (an unresolvable `#include`, a syntax error in a clause). The message is
+/// Frama-C's own, trimmed, with the plugin's README named where that is the
+/// cause.
+fn specs(file: &Path, includes: &[PathBuf]) -> Result<HashMap<String, FnSpec>, String> {
+    match run(file, includes, env::var("FIC_ACSL_PLUGIN").ok().as_deref()) {
+        // `$FIC_ACSL_PLUGIN` left set after `dune install`: the installed
+        // copy was auto-loaded first, and Frama-C refuses a second load. The
+        // installed one serves.
+        Err(e) if e.contains("already loaded") => run(file, includes, None),
+        other => other,
+    }
+}
+
+fn run(
+    file: &Path,
+    includes: &[PathBuf],
+    plugin: Option<&str>,
+) -> Result<HashMap<String, FnSpec>, String> {
+    let binary = env::var("FRAMAC").unwrap_or_else(|_| "frama-c".to_string());
+    let mut cmd = Command::new(&binary);
+    cmd.arg("-quiet").arg("-no-unicode");
+    if let Some(plugin) = plugin {
+        cmd.arg("-load-module").arg(plugin);
+    }
+    cmd.arg("-fic-acsl-json");
+    // Sibling headers resolve the way the C reader resolves them.
+    if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
+        cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
+    }
+    // And the driver's include directories.
+    for dir in includes {
+        cmd.arg(format!("-cpp-extra-args=-I{}", dir.display()));
+    }
+    cmd.arg(file);
+
+    let out = cmd
+        .output()
+        .map_err(|e| format!("could not run `{binary}`: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    if !out.status.success() {
+        let log = format!("{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+        let log = log.trim();
+        if log.contains("-fic-acsl-json") && log.contains("unknown") {
+            return Err(format!(
+                "the fic-acsl plugin is not installed (see fic-acsl/README.md): {log}"
+            ));
+        }
+        return Err(log.to_string());
+    }
+    // The plugin's object is the last line; anything before it is Frama-C's log.
+    let json = stdout
+        .lines()
+        .rev()
+        .find(|l| l.trim_start().starts_with('{'))
+        .ok_or_else(|| {
+            "frama-c printed no contract JSON — is the fic-acsl plugin installed? \
+             (see fic-acsl/README.md)"
+                .to_string()
+        })?;
+    let dump: Dump = serde_json::from_str(json).map_err(|e| format!("fic-acsl JSON: {e}"))?;
+    Ok(dump
+        .functions
+        .into_iter()
+        .map(|f| (f.name.clone(), f))
+        .collect())
+}
+
 #[cfg(test)]
 // The fixture builders take `Value`s by value so a nested tree reads as one.
 #[allow(clippy::needless_pass_by_value)]
 mod tests {
+    use std::fs;
+
     use serde_json::json;
 
     use super::*;
@@ -751,5 +846,65 @@ mod tests {
             d.functions[1].behaviors[0].assigns,
             Assigns::Any(_)
         ));
+    }
+
+    const HEADER: &str = "#define N 5\n\
+         /*@ requires 0 <= r < N;\n\
+           @ ensures \\result == r + 1;\n\
+           @ assigns \\nothing;\n\
+           @*/\n\
+         int tally(int r);\n\
+         /*@ ensures 0 <= \\result <= 1; */\n\
+         int poll(void);\n\
+         void plain(void);\n";
+
+    /// Frama-C with the plugin, when both are installed. Skipped otherwise:
+    /// the contract path is optional by design, and CI machines need not
+    /// carry an OCaml toolchain to test the compiler.
+    #[test]
+    fn frama_c_hands_over_its_typed_specifications() {
+        let dir = env::temp_dir().join("fic-framac-test");
+        fs::create_dir_all(&dir).expect("temp dir");
+        let header = dir.join("io.h");
+        fs::write(&header, HEADER).expect("write header");
+
+        let found = match specs(&header, &[]) {
+            Ok(found) => found,
+            Err(e) if e.contains("could not run") || e.contains("fic-acsl plugin") => {
+                eprintln!("skipping: {e}");
+                return;
+            }
+            Err(e) => panic!("frama-c failed: {e}"),
+        };
+        assert!(!found.contains_key("plain"), "no specification, no entry");
+
+        let tally = found.get("tally").expect("tally has a specification");
+        assert_eq!(tally.params, ["r"]);
+        // Frama-C has normalised: the macro is expanded, `\old` inserted.
+        let b = &tally.behaviors[0];
+        assert_eq!(b.requires[0].text, "0 <= r < 5");
+        assert_eq!(b.ensures[0].text, r"\result == \old(r) + 1");
+        assert!(matches!(&b.assigns, Assigns::Writes(w) if w.is_empty()));
+
+        let contract = from_foreign(
+            &ForeignFn {
+                name: "tally".into(),
+                params: vec![ForeignParam {
+                    name: Some("r".into()),
+                    ty: ForeignType::Scalar("int".into()),
+                }],
+                ret: ForeignType::Scalar("int".into()),
+                variadic: false,
+                span: 0..0,
+            },
+            tally,
+            &[],
+        )
+        .expect("the typed specification is in fic's subset");
+        assert!(contract.retval.is_some(), "a deterministic return value");
+        assert!(contract.impurity.is_none(), "assigns \\nothing is pure");
+
+        let poll = found.get("poll").expect("poll has a specification");
+        assert_eq!(poll.behaviors[0].ensures.len(), 1);
     }
 }

@@ -23,8 +23,6 @@ use crate::symtab::SymbolTable;
 
 mod contract;
 mod lower;
-#[cfg(test)]
-mod testing;
 pub mod xta;
 
 pub use xta::Nta;

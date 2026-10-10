@@ -364,8 +364,8 @@ cargo install --path fire --force    # fire
 # Integration tests
 cargo test --test integration
 
-# The UPPAAL lowering's tests (tests/uppaal_lower.rs; helpers in tests/common/)
-cargo test --test uppaal_lower
+# Lowering tests
+cargo test lower::tests
 
 # Parser tests
 cargo test parser::program::tests

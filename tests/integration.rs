@@ -42,6 +42,41 @@ fn test_project_compile() {
     );
 }
 
+/// `--emit=rast`: the resolved AST, every reference an id.
+#[test]
+fn test_emit_rast_json() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
+    let output = Command::new(env!("CARGO_BIN_EXE_fic"))
+        .args([dir.to_str().unwrap(), "--emit", "rast"])
+        .output()
+        .expect("Failed to run fic");
+    assert!(
+        output.status.success(),
+        "fic exited with error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
+
+    // `Chan o2d = eth_outer --> dd via eth_outer_output<Slot>`: PDs 0 → 1,
+    // region 0, each end with its buffer mapped.
+    let o2d = &json["chans"][0];
+    assert_eq!(o2d["name"], "o2d");
+    assert_eq!(
+        (&o2d["sender"]["pd"], &o2d["receiver"]["pd"]),
+        (&0.into(), &1.into())
+    );
+    assert_eq!(o2d["buffer"]["region"], 0);
+    assert!(o2d["sender"]["vaddr"].is_u64() && o2d["receiver"]["vaddr"].is_u64());
+    // Each program points back at its PD.
+    let programs = json["programs"].as_array().expect("programs");
+    assert_eq!(programs.len(), 3);
+    for (i, p) in programs.iter().enumerate() {
+        let pd = p["pd"].as_u64().expect("pd id");
+        assert_eq!(json["pds"][usize::try_from(pd).unwrap()]["program"], i);
+    }
+}
+
 /// Integration test: --emit=ast on a project directory produces valid JSON
 #[test]
 fn test_emit_ast_json() {

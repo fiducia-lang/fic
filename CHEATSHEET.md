@@ -210,10 +210,13 @@ fic path/to/project/ --check
 # Emit the raw parsed AST as JSON (before name resolution)
 fic path/to/project/ --emit=rawast
 
-# Emit the resolved AST as JSON (after name resolution + vaddr layout,
-# which validates but never writes back — vaddrs shown are exactly what you wrote)
+# Emit the AST as JSON after the front end's checks (name resolution +
+# vaddr layout validate but never write back — vaddrs shown are exactly what you wrote)
 fic path/to/project/ --emit=ast
 fic path/to/project/ --emit=ast -o ast.json
+
+# Emit the resolved AST (rast) as JSON: every name an id, vaddrs allocated
+fic path/to/project/ --emit=rast
 
 # Emit a Graphviz DOT topology graph and render it
 fic path/to/project/ --emit=dot

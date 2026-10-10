@@ -18,6 +18,7 @@ use crate::pass::resolve::resolve;
 use crate::pass::symtab::build as build_symtab;
 use crate::pass::tyctx::build as build_tyctx;
 use crate::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
+use crate::rast::{build as build_rast, Rast};
 use crate::symtab::SymbolTable;
 use crate::ty::context::TypingContext;
 
@@ -125,11 +126,14 @@ pub struct Front<'s> {
     pub types: TypingContext<'s>,
     /// Resolved mapping vaddrs plus the declaration-order PD/channel listing.
     pub layout: VaddrLayout<'s>,
+    /// The resolved AST: every name an id. Built from the results above;
+    /// no backend reads it yet.
+    pub rast: Rast,
 }
 
 /// Run the passes in order: declare (symbol table), define (resolve), check
 /// process bodies, evaluate constants, build the typing context, lay out
-/// vaddrs.
+/// vaddrs, build the resolved AST.
 pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Front<'s>> {
     let table = build_symtab(fiducia, foreign)?;
     eprintln!("  \u{2713} Built symbol table");
@@ -157,11 +161,15 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
     let layout = layout(&table)?;
     eprintln!("  \u{2713} Resolved mapping vaddrs");
 
+    let rast = build_rast(fiducia, &layout)?;
+    eprintln!("  \u{2713} Built the resolved AST");
+
     Ok(Front {
         table,
         consts,
         types,
         layout,
+        rast,
     })
 }
 

@@ -38,10 +38,11 @@ struct Cli {
     #[arg(
         long,
         value_name = "FORMAT",
-        help = "FORMAT: rawast | ast | c | dot | xta (see --help for details)",
+        help = "FORMAT: rawast | ast | rast | c | dot | xta (see --help for details)",
         long_help = "FORMAT:\n\n  \
             rawast  parsed AST as JSON (before name resolution)\n  \
-            ast     resolved AST as JSON (after name resolution)\n  \
+            ast     parsed AST as JSON, after the front end's checks\n  \
+            rast    resolved AST as JSON: every name an id, vaddrs allocated\n  \
             c       generated C state machines, one per protection domain\n            \
                     (default: <project>/build/gen/; -o overrides the directory)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
@@ -189,6 +190,12 @@ fn main() -> Result<()> {
             let _front = front_end(&fiducia, &foreign)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
+        Some("rast") => {
+            // Inspection path — WF2 is intentionally skipped (no deployment target).
+            let (fiducia, foreign) = parse(input)?;
+            let front = front_end(&fiducia, &foreign)?;
+            emit_ast_json(&front.rast, cli.output.as_ref())?;
+        }
         Some("c") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
@@ -257,7 +264,7 @@ fn main() -> Result<()> {
             )?;
         }
         Some(other) => {
-            bail!("Unknown emit type '{other}' (expected: rawast, ast, c, dot, xta)")
+            bail!("Unknown emit type '{other}' (expected: rawast, ast, rast, c, dot, xta)")
         }
     }
 

@@ -68,7 +68,7 @@ impl Diagnostic {
         }
     }
 
-    /// Create an error without source text (for validate/typecheck).
+    /// Create an error without source text (for a pass that has only the span).
     ///
     /// Call [`resolve_source`](Self::resolve_source) later to load source
     /// from the file for rich rendering.

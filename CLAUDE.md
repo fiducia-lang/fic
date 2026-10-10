@@ -58,7 +58,7 @@ When asked to address PR review comments:
 - **Working directory**: repo root for both `cargo` and `git` commands
 
 ## Compiler Architecture (`src/`)
-Pipeline: `discover → parse → pass → codegen → emit`; the pass order is `symtab → resolve → const_eval → tyctx → layout → typecheck → welltyped`, driven by `frontend.rs`'s `front_end()`, which builds one `SymbolTable` and threads it to every pass and backend
+Pipeline: `discover → parse → pass → codegen → emit`; the pass order is `symtab → resolve → const_eval → tyctx → layout → infoflow → welltyped`, driven by `frontend.rs`'s `front_end()`, which builds one `SymbolTable` and threads it to every pass and backend
 
 | File/Dir | Role |
 |----------|------|
@@ -81,7 +81,7 @@ Pipeline: `discover → parse → pass → codegen → emit`; the pass order is 
 | `pass/resolve.rs` | Name resolution, the *define* phase: every reference-existence check, containment direction, struct recursion and duplicate fields, memory-region and IRQ exclusivity, channel declaration rules, call sites, process bodies. Returns `()` |
 | `pass/layout.rs` | `layout()` → `VaddrLayout`: mapping vaddr alignment, allocation and overlap, plus the declaration-order PD/channel listing. Runs for every emit target; channel/IRQ ids are `codegen/system.rs`'s |
 | `pass/tyctx.rs` | `build(&SymbolTable, &ConstEnv)` → `TypingContext`, lowering every declared type in one closed pass (unlowerable foreign signatures are absent) |
-| `pass/typecheck.rs` | Information flow: no High→Low leak via mappings |
+| `pass/infoflow.rs` | Information flow: no High→Low leak via mappings |
 | `pass/welltyped.rs` | WF2 channel-graph acyclicity, and Lean4CoreFi's Ccfg preconditions: `check_tail_rec`, `check_default_recv_free`, `check_recv_headed` |
 | `codegen/` | The compilation backends. `c/`: `machine.rs` prints each PD's `fir::Orchestration` as one threaded state machine (`fic_run`), receive/IRQ-await locations as resume points dispatched from `notified()`, `init()` running the init graph; `.pnk` exports called directly. Interim and never trusted: the trace oracle for the LLVM backend. `system.rs`: AST → `microkit_tool::SystemDescription` for the image, owning channel/IRQ id allocation. `build.rs`: `Image` — `configure` sets up the Microkit target from board and profile, `build` generates each PD's C into `build/gen/`, compiles it and assembles the image; one Pancake object per distinct import set (`$GCC`, `$CAKE_ML`, rev ≥ 3440), `filib` built once per image and linked after it, `paired_driver_sources` for FFI shims |
 | `filib/` | fic's PD runtime, `#![no_std]`: Microkit's scalar debug calls as the Pancake FFIs `ffimicrokit_dbg_*` (the names `foreign::pnk::MICROKIT_FFI` declares; no channel operations). Embedded in `fic` via `codegen::build::FILIB_SOURCES` |

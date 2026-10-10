@@ -44,7 +44,7 @@ use crate::symtab::SymbolTable;
 /// ```
 /// use fic::parser::{parse_system, parse_program};
 /// use fic::ast::PdProgram;
-/// use fic::pass::typecheck::typecheck;
+/// use fic::pass::infoflow::infoflow;
 ///
 /// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();
 /// let mut program = parse_program(r#"High Mapping m(secret, "rw");"#).unwrap();
@@ -52,7 +52,7 @@ use crate::symtab::SymbolTable;
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
 /// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
 /// let table = fic::pass::symtab::build(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
-/// assert!(typecheck(&table).is_ok());
+/// assert!(infoflow(&table).is_ok());
 /// ```
 ///
 /// Downward flow (High MR through Low mapping) is rejected:
@@ -60,7 +60,7 @@ use crate::symtab::SymbolTable;
 /// ```
 /// use fic::parser::{parse_system, parse_program};
 /// use fic::ast::PdProgram;
-/// use fic::pass::typecheck::typecheck;
+/// use fic::pass::infoflow::infoflow;
 ///
 /// let system = parse_system("High MemoryRegion secret(0x1000);").unwrap();
 /// let mut program = parse_program(r#"Low Mapping m(secret, "rw");"#).unwrap();
@@ -68,9 +68,9 @@ use crate::symtab::SymbolTable;
 /// let pd = PdProgram { pd_name: "pd1".into(), program };
 /// let fiducia = fic::ast::Fiducia { system, programs: vec![pd] };
 /// let table = fic::pass::symtab::build(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
-/// assert!(typecheck(&table).is_err());
+/// assert!(infoflow(&table).is_err());
 /// ```
-pub fn typecheck(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
+pub fn infoflow(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     let mrs = &table.system().mrs;
 
@@ -108,9 +108,9 @@ mod tests {
 
     fn run(system: System, programs: Vec<PdProgram>) -> Result<(), Diagnostics> {
         let fiducia = Fiducia { system, programs };
-        let table =
-            build(&fiducia, ForeignModules::none()).expect("no duplicates in typecheck tests");
-        typecheck(&table)
+        let table = build(&fiducia, ForeignModules::none())
+            .expect("no duplicates in information-flow tests");
+        infoflow(&table)
     }
 
     fn parsed_system(input: &str) -> System {

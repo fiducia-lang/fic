@@ -4,10 +4,10 @@ use fic::fir::{flatten_pd, Orchestration};
 use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
+use fic::pass::infoflow::infoflow;
 use fic::pass::layout::layout;
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
-use fic::pass::typecheck::typecheck;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
 use std::fs;
@@ -254,7 +254,7 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse + symtab + resolve + `const_eval` + layout + typecheck
+/// Pipeline checkpoint: parse + symtab + resolve + `const_eval` + layout + information flow
 /// (the full front-end, equivalent to `fic --check`).
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let foreign = load_foreign();
@@ -265,7 +265,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
         layout(&symtab).unwrap();
-        typecheck(&symtab).unwrap();
+        infoflow(&symtab).unwrap();
     });
     print_peak("typecheck", peak);
 
@@ -277,7 +277,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
             layout(&symtab).unwrap();
-            typecheck(&symtab).unwrap();
+            infoflow(&symtab).unwrap();
         });
     });
 }
@@ -292,7 +292,7 @@ fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
     resolve(&symtab).unwrap();
     eval_consts(&symtab).unwrap();
     layout(&symtab).unwrap();
-    typecheck(&symtab).unwrap();
+    infoflow(&symtab).unwrap();
     fiducia
         .programs
         .iter()

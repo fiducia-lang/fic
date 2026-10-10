@@ -126,8 +126,7 @@ pub struct Front<'s> {
     pub types: TypingContext<'s>,
     /// Resolved mapping vaddrs plus the declaration-order PD/channel listing.
     pub layout: VaddrLayout<'s>,
-    /// The resolved AST: every name an id. Built from the results above;
-    /// no backend reads it yet.
+    /// The resolved AST: every name an id, built from the results above.
     pub rast: Rast,
 }
 

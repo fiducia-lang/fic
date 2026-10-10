@@ -1,10 +1,9 @@
 //! Expressions, resolved: a variable is the declaration it denotes, a call
 //! the foreign function it reaches, `m.vaddr` the mapping.
 //!
-//! A struct field stays a name: choosing it needs the base's type, which
-//! is `tast`'s (as rustc resolves fields in typeck).
+//! A struct field stays a name: choosing it needs the base's type.
 //!
-//! [`lower`] resolves an AST expression against a [`Scope`]: the system
+//! `lower` resolves an AST expression against a `Scope`: the system
 //! consts for a const's value, a body's frames for a body.
 
 use std::ops::Range;
@@ -65,7 +64,7 @@ pub enum ExprKind {
     Field {
         /// The struct value.
         base: Box<Expr>,
-        /// The field, by name until `tast`.
+        /// The field, by name.
         name: String,
     },
 }
@@ -86,7 +85,7 @@ pub enum VarRef {
 pub enum Callee {
     /// A function fic has read.
     Foreign(ForeignFnRef),
-    /// A function of an import whose language fic does not read yet: the
+    /// A function of an import in a language fic has no reader for: the
     /// alias is known, the function is not.
     Unread {
         /// The import.

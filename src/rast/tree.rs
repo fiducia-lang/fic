@@ -6,8 +6,7 @@
 //! are copied, so it outlives the AST it was built from.
 //!
 //! `build` runs after the front end's passes, so every name it looks up
-//! has been checked. It keeps its own name → id maps rather than reading
-//! the symbol table: each declaration's id is its position in the AST,
+//! has been checked and each declaration's id is its position in the AST,
 //! duplicates having been rejected. A lookup that fails all the same is
 //! reported as an ordinary diagnostic.
 
@@ -47,13 +46,12 @@ pub struct Rast {
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
     /// Every imported file, by its normalised path: the key into
-    /// [`ForeignModules`](crate::foreign::ForeignModules), which stays the store of the files' contents
-    /// beside the tree (as rustc's crate store beside HIR).
+    /// [`ForeignModules`], which holds the
+    /// files' contents.
     pub modules: IdVec<ModuleId, PathBuf>,
 }
 
-/// A type as written, its names resolved. Lowering it to a semantic type
-/// is `tast`'s.
+/// A type as written, its names resolved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum TypeRef {
     /// `int32`, `bool`, `Address`, ...

@@ -1,5 +1,6 @@
-//! The `.fis` declarations, resolved: memory regions, protection domains,
-//! channels, structs, consts and the `System =` composition.
+//! The `.fis` declarations, resolved: channels, structs, consts and the
+//! `System =` composition. Memory regions and protection domains name
+//! nothing, so `Rast` holds the AST's own nodes for them.
 //!
 //! A channel names its endpoint PDs and its buffer's region by id, and each
 //! endpoint carries the vaddr the buffer is mapped at in that PD, read from
@@ -10,52 +11,16 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{self, Address, ChannelKind, PageSize, SecurityLabel, Type};
+use crate::ast::{self, ChannelKind, Type};
 use crate::error::Diagnostic;
 use crate::pass::layout::VaddrLayout;
 
 use super::expr::{lower, Scope};
 #[cfg(test)]
 use super::id::{ChanId, ConstId, StructId};
-use super::id::{IdVec, LocalStructId, MappingId, MrId, PdId, ProgId};
+use super::id::{IdVec, LocalStructId, MappingId, MrId, PdId};
 use super::tree::{type_ref, Names};
 use super::{Callee, Expr, Rast, TypeRef, VarRef};
-
-/// A shared memory region.
-#[derive(Debug, Clone, Serialize)]
-pub struct MemoryRegion {
-    /// Its name.
-    pub name: String,
-    /// Security label.
-    pub label: SecurityLabel,
-    /// Size in bytes.
-    pub size: Address,
-    /// Page size.
-    pub page_size: PageSize,
-    /// Fixed physical address, if any.
-    pub phys_addr: Option<Address>,
-    /// Byte span in the `.fis`.
-    pub span: Range<usize>,
-}
-
-/// A protection domain.
-#[derive(Debug, Clone, Serialize)]
-pub struct Pd {
-    /// Its name.
-    pub name: String,
-    /// Scheduling priority.
-    pub priority: u8,
-    /// The IRQ it handles, if any.
-    pub irq: Option<u16>,
-    /// Scheduling budget.
-    pub budget: u32,
-    /// Scheduling period.
-    pub period: u32,
-    /// The program implementing it, if a `.fi` does.
-    pub program: Option<ProgId>,
-    /// Byte span in the `.fis`.
-    pub span: Range<usize>,
-}
 
 /// A channel between two protection domains.
 #[derive(Debug, Clone, Serialize)]
@@ -156,25 +121,10 @@ pub(super) fn build<'s>(
         modules: IdVec::new(),
     };
     for mr in &system.memory_regions {
-        rast.mrs.push(MemoryRegion {
-            name: mr.name.clone(),
-            label: mr.security_label,
-            size: mr.size,
-            page_size: mr.page_size,
-            phys_addr: mr.phys_addr,
-            span: mr.span.clone(),
-        });
+        rast.mrs.push(mr.clone());
     }
     for pd in &system.protection_domains {
-        rast.pds.push(Pd {
-            name: pd.name.clone(),
-            priority: pd.priority,
-            irq: pd.irq,
-            budget: pd.budget,
-            period: pd.period,
-            program: None,
-            span: pd.span.clone(),
-        });
+        rast.pds.push(pd.clone());
     }
     for s in &system.structs {
         match structure(s, names, None) {

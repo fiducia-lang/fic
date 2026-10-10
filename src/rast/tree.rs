@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, Fiducia, PrimitiveType, Type};
+use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, Type};
 use crate::error::Diagnostics;
 use crate::foreign::ForeignModules;
 use crate::pass::layout::VaddrLayout;
@@ -24,7 +24,7 @@ use super::id::{
     ChanId, ConstId, IdVec, Idx, LocalStructId, ModuleId, MrId, PdId, ProgId, StructId,
 };
 use super::{program, system};
-use super::{Channel, Composition, Const, MemoryRegion, Pd, Program, Struct};
+use super::{Channel, Composition, Const, Program, Struct};
 
 /// A resolved project: every name a reference to the node it denotes.
 #[derive(Debug, Clone, Serialize)]
@@ -32,9 +32,9 @@ pub struct Rast {
     /// The `.fis` file, for diagnostics.
     pub file: String,
     /// Memory regions, in source order.
-    pub mrs: IdVec<MrId, MemoryRegion>,
+    pub mrs: IdVec<MrId, MemoryRegionDecl>,
     /// Protection domains, in source order.
-    pub pds: IdVec<PdId, Pd>,
+    pub pds: IdVec<PdId, ProtectionDomainDecl>,
     /// Channels, in source order.
     pub chans: IdVec<ChanId, Channel>,
     /// System structs, in source order.
@@ -107,9 +107,7 @@ pub fn build<'s>(
         if let Some(program) =
             program::build(pd_program, &mut rast, &names, foreign, layout, &mut errors)
         {
-            let pd = program.pd;
-            let id = rast.programs.push(program);
-            rast.pds[pd].program = Some(id);
+            rast.programs.push(program);
         }
     }
     let warnings = Diagnostics::warnings(&mut errors);

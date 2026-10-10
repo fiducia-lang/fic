@@ -408,8 +408,8 @@ mod tests {
         let rast = built(FIS, &[("a", A)]).expect("builds").0;
         let p = &rast.programs[ProgId::new(0)];
         assert_eq!(p.pd, PdId::new(0));
-        assert_eq!(rast.pds[PdId::new(0)].program, Some(ProgId::new(0)));
-        assert_eq!(rast.pds[PdId::new(1)].program, None);
+        assert_eq!(rast.pds[p.pd].name, "a");
+        assert_eq!(rast.programs.len(), 1, "b has no program");
         let names: Vec<_> = p.processes.iter().map(|q| q.name.as_str()).collect();
         assert_eq!(names, ["Init", "Notified", "Helper"]);
         let entries: Vec<_> = p

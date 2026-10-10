@@ -46,11 +46,11 @@ pub fn infoflow(rast: &Rast) -> Result<(), Diagnostics> {
     for program in rast.programs.iter() {
         for mapping in program.mappings.iter() {
             let mr = &rast.mrs[mapping.region];
-            if !mr.label.flows_to(&mapping.label) {
+            if !mr.security_label.flows_to(&mapping.label) {
                 errors.push(Diagnostic::at(
                     format!(
                         "information flow violation: {} memory region '{}' is accessed through {} mapping '{}'",
-                        mr.label, mr.name, mapping.label, mapping.name
+                        mr.security_label, mr.name, mapping.label, mapping.name
                     ),
                     mapping.span.clone(),
                     program.file.clone(),

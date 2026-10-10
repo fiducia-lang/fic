@@ -201,7 +201,7 @@ pub fn render(rast: &Rast) -> Result<String> {
              <TR><TD>{}{}</TD></TR>\
              <TR><TD><FONT COLOR=\"#888888\">[{}]</FONT></TD></TR>\
              </TABLE>>];",
-            mr.name, mr.name, size_str, phys, mr.label,
+            mr.name, mr.name, size_str, phys, mr.security_label,
         )?;
     }
 

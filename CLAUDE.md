@@ -63,7 +63,7 @@ Pipeline: `discover → parse → pass → codegen → emit`; the pass order is 
 | File/Dir | Role |
 |----------|------|
 | `main.rs` | CLI (`clap`): picks the target, then runs the front end and that target's backend |
-| `frontend.rs` | `parse()`: a project directory → `Fiducia` + `ForeignModules`; `front_end()` runs the passes and carries their results (`Front`) to the backends; `contracts()` reads the imports' contracts, for `--emit=xta` and `--check` only (an image build never runs Frama-C) |
+| `frontend.rs` | `parse()`: a project directory → `Fiducia` + `ForeignModules`; `front_end()` runs the passes and carries their results (`Front`) to the backends; `contracts()` reads the imports' contracts, for `--emit=xta` and `--check` only |
 | `error.rs` | `Diagnostic` / `Diagnostics`, the compiler-wide diagnostics, each an error or a warning (`Severity`) |
 | `platform.rs` | `@bind` → kernel entry points (`microkit::EntryPoints`); `init` + `notified` mandatory, resolved at parse time; `--platform` selection |
 | `eval/fold.rs` | Compile-time constant evaluation over `ConstValue`: literals, const refs, `sizeof`, arithmetic/bitwise/logical ops. Pure library, driven by `pass/const_eval.rs`; `ConstValue` is also read by `codegen/c/` and `verify/uppaal/` |

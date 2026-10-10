@@ -68,12 +68,12 @@ fn test_emit_rast_json() {
     );
     assert_eq!(o2d["buffer"]["region"], 0);
     assert!(o2d["sender"]["vaddr"].is_u64() && o2d["receiver"]["vaddr"].is_u64());
-    // Each program points back at its PD.
+    // Each program, in file order, names its PD by id.
     let programs = json["programs"].as_array().expect("programs");
     assert_eq!(programs.len(), 3);
-    for (i, p) in programs.iter().enumerate() {
-        let pd = p["pd"].as_u64().expect("pd id");
-        assert_eq!(json["pds"][usize::try_from(pd).unwrap()]["program"], i);
+    for (p, pd) in programs.iter().zip(["dd", "eth_inner", "eth_outer"]) {
+        let id = usize::try_from(p["pd"].as_u64().expect("pd id")).unwrap();
+        assert_eq!(json["pds"][id]["name"], pd);
     }
 }
 

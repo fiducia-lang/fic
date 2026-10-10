@@ -6,6 +6,11 @@
 //! declaration. Duplicates are rejected and vaddrs allocated before a
 //! `Rast` exists. Types stay as written (`TypeRef`), and constants
 //! unevaluated.
+//!
+//! `rast` defines a node only where resolution changes its content; a
+//! declaration that names nothing (a memory region, a protection domain) is
+//! the AST's own node, cloned into its arena. `rast` owns all its data, so
+//! the AST can be dropped once it is built.
 
 pub mod body;
 pub mod expr;
@@ -22,7 +27,5 @@ pub use id::{
     ModuleId, MrId, PdId, ProcId, ProgId, StructId,
 };
 pub use program::{Entry, EventDecl, Global, Import, Mapping, ProcessDecl, Program};
-pub use system::{
-    Buffer, Channel, ChannelEnd, Composition, Const, Field, MemoryRegion, Pd, Struct,
-};
+pub use system::{Buffer, Channel, ChannelEnd, Composition, Const, Field, Struct};
 pub use tree::{build, ArrayLen, Rast, StructRef, TypeRef};

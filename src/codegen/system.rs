@@ -43,9 +43,9 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::ast::{ChannelKind, Permission};
+use crate::ast::{ChannelKind, MemoryRegionDecl, Permission, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::{Channel, Mapping, MemoryRegion, Pd, Rast};
+use crate::rast::{Channel, Mapping, Rast};
 use microkit_tool::sdf::{parse, SdfAttribute, SdfLocation, SdfNode, SystemDescription};
 use microkit_tool::sel4::Config;
 
@@ -227,7 +227,7 @@ pub fn lower(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnost
     Ok(parse(Path::new(""), &root, config, &vec![]).unwrap())
 }
 
-fn lower_memory_region(root: &mut FiduciaNode, decl: &MemoryRegion) {
+fn lower_memory_region(root: &mut FiduciaNode, decl: &MemoryRegionDecl) {
     let location = SdfLocation { row: 0, col: 0 };
     let mut node = FiduciaNode {
         tag_name: Arc::from("memory_region"),
@@ -264,7 +264,11 @@ fn lower_memory_region(root: &mut FiduciaNode, decl: &MemoryRegion) {
     root.children.push(node);
 }
 
-fn lower_protection_domain(root: &mut FiduciaNode, irq_id: Option<u32>, decl: &Pd) {
+fn lower_protection_domain(
+    root: &mut FiduciaNode,
+    irq_id: Option<u32>,
+    decl: &ProtectionDomainDecl,
+) {
     let program_name = format!("{}.elf", decl.name);
     let program_image = Path::new(&program_name).to_path_buf();
 

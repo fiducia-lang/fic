@@ -56,6 +56,7 @@ When asked to address PR review comments:
 - **Project root**: the git repo root (also the Cargo crate root)
 - **CI workflows**: `.github/workflows/`
 - **Working directory**: repo root for both `cargo` and `git` commands
+- **Tests**: a test that needs only the public API is an integration test, `tests/*.rs`, sharing `tests/common/`; a test of a private item stays inline (`#[cfg(test)] mod tests`)
 
 ## Compiler Architecture (`src/`)
 Pipeline: `discover → parse → pass → codegen → emit`; the pass order is `symtab → resolve → const_eval → tyctx → layout → infoflow → welltyped`, driven by `frontend.rs`'s `front_end()`, which builds one `SymbolTable` and threads it to every pass and backend
@@ -88,7 +89,7 @@ Pipeline: `discover → parse → pass → codegen → emit`; the pass order is 
 | `emit/c.rs` | `--emit=c`: writes `codegen/c/`'s sources to `<project>/build/gen/` (or `-o`), uncompiled |
 | `emit/dot.rs` | Graphviz DOT (`--emit=dot`) |
 | `emit/xta.rs` | `--emit=xta`'s entry point: textual XTA (`<project>.xta`, what verifyta reads) or, with `--layout`, the laid-out flat-system-1.5 XML the GUI opens (`<project>.xml`), written through quick-xml's `Writer`. Snapshots are the text; the XML is checked by shape |
-| `verify/uppaal/` | The UPPAAL model (`--emit=xta`, printed by `emit/xta.rs`): `lower.rs` prints each PD's `Orchestration` as one template (`init` committed, MK-Init; `notified`'s exit back to its head, MK-Restart; interleaving between PDs is UPPAAL's parallel composition); `contract.rs` renders bodies, guards and updates — the one place a foreign call becomes XTA: a contracted export (Viper or ACSL) is a declared function (`requires` as `assert`s, never a guard; the deterministic `ensures` as the `return`), an uncontracted call stays opaque; `testing.rs` is the test support. `fire verify` runs `verifyta` on the text |
+| `verify/uppaal/` | The UPPAAL model (`--emit=xta`, printed by `emit/xta.rs`): `lower.rs` prints each PD's `Orchestration` as one template (`init` committed, MK-Init; `notified`'s exit back to its head, MK-Restart; interleaving between PDs is UPPAAL's parallel composition); `contract.rs` renders bodies, guards and updates — the one place a foreign call becomes XTA: a contracted export (Viper or ACSL) is a declared function (`requires` as `assert`s, never a guard; the deterministic `ensures` as the `return`), an uncontracted call stays opaque; `fire verify` runs `verifyta` on the text |
 | `verify/uppaal/xta/` | The UPPAAL model in XTA, a syntax-level mirror of UTAP's grammar (its `parser.y` is ground truth, never the manual) that prints itself as text (`Display for Nta`; `KEYWORDS` is UTAP's reserved-word table, kept out of names), one file per node family: `nta.rs` (network, labels, `System`), `types.rs`, `expr.rs`, `stmt.rs`, `decl.rs`. One declaration enum per UTAP scope, the local grammars being strictly poorer |
 | `fir/` | Fir, the IR between AST and backends: `ccfg.rs` — `Ccfg` and `Orchestration` (one PD's `init` and `notified` graphs), the object Lean4CoreFi's `Ccfg.lean` formalises; `flatten.rs` — `Process → Ccfg`, assuming `pass/welltyped.rs`'s checks |
 

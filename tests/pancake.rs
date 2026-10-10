@@ -16,8 +16,8 @@ use fic::ast::{Fiducia, PdProgram};
 use fic::foreign::contract::Term;
 use fic::foreign::extract;
 use fic::foreign::{ForeignLang, ForeignModules};
+use fic::frontend::front_end;
 use fic::parser::{parse_foreign, parse_program, parse_system};
-use fic::pass::symtab::build as build_symtab;
 
 use common::manifest_dir;
 
@@ -94,8 +94,8 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 #[test]
 fn test_pingpongpan_contracts() {
     let (fiducia, foreign) = project();
-    let table = build_symtab(&fiducia, &foreign).expect("symbol table");
-    let contracts = extract(&table).expect("contracts build");
+    let front = front_end(&fiducia, &foreign).expect("front end");
+    let contracts = extract(&front.rast, &foreign).expect("contracts build");
 
     assert!(contracts.is_contracted_alias("ping", "io"));
     assert!(contracts.is_contracted_alias("pong", "io"));

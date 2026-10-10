@@ -252,7 +252,8 @@ mod tests {
     use crate::parser::parse_foreign;
     use crate::parser::{parse_program, parse_system};
     use crate::pass::const_eval::eval;
-    use crate::pass::symtab::build as build_symtab;
+    use crate::pass::{layout::layout, resolve::resolve, symtab::build as build_symtab};
+    use crate::rast::build;
     use crate::verify::uppaal::lower::lower;
     use crate::verify::uppaal::xta::ProcLocalDecl;
     use crate::verify::uppaal::xta::Template;
@@ -330,7 +331,10 @@ export fun 1 keep_playing(1 r) {
         let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let env = eval(&table).expect("constants fold");
         let contracts = if with_contracts {
-            extract(&table).unwrap()
+            resolve(&table).expect("resolves");
+            let layout = layout(&table).expect("lays out");
+            let (rast, _) = build(&fiducia, &foreign, &layout).expect("builds");
+            extract(&rast, &foreign).unwrap()
         } else {
             ContractTable::default()
         };

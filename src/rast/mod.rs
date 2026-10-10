@@ -25,4 +25,4 @@ pub use program::{Entry, EventDecl, Global, Import, Mapping, ProcessDecl, Progra
 pub use system::{
     Buffer, Channel, ChannelEnd, Composition, Const, Field, MemoryRegion, Pd, Struct,
 };
-pub use tree::{ArrayLen, Rast, StructRef, TypeRef};
+pub use tree::{build, ArrayLen, Rast, StructRef, TypeRef};

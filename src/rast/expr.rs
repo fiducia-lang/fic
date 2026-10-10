@@ -3,12 +3,16 @@
 //!
 //! A struct field stays a name: choosing it needs the base's type, which
 //! is `tast`'s (as rustc resolves fields in typeck).
+//!
+//! [`lower`] resolves an AST expression against a [`Scope`]: the system
+//! consts for a const's value, a body's frames for a body.
 
 use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{BinaryOp, Lit, UnaryOp};
+use crate::ast::{self, BinaryOp, Lit, Type, UnaryOp};
+use crate::error::Diagnostic;
 
 use super::id::{ConstId, GlobalId, ImportId, LocalId, MappingId, ModuleId};
 use super::TypeRef;
@@ -100,4 +104,120 @@ pub struct ForeignFnRef {
     pub module: ModuleId,
     /// Index into the file's functions.
     pub index: u32,
+}
+
+/// What an expression's names can denote where it is written.
+pub(super) trait Scope {
+    /// The variable or const `name`.
+    fn var(&self, name: &str) -> Option<VarRef>;
+    /// The mapping `name`.
+    fn mapping(&self, name: &str) -> Option<MappingId>;
+    /// The function `alias.name`; `Err` says why it does not resolve.
+    fn callee(&self, alias: &str, name: &str) -> Result<Callee, String>;
+    /// `ty` with its names resolved; `Err` says which does not.
+    fn type_ref(&self, ty: &Type) -> Result<TypeRef, String>;
+}
+
+/// Resolve `e` in `scope`. Each name that does not resolve is reported to
+/// `errors` (against `file`), and the expression is then `None`.
+pub(super) fn lower(
+    e: &ast::Expr,
+    scope: &impl Scope,
+    file: &str,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Expr> {
+    let kind = match &e.kind {
+        ast::ExprKind::Lit(lit) => ExprKind::Lit(lit.clone()),
+        ast::ExprKind::Var(name) => match scope.var(name) {
+            Some(var) => ExprKind::Var(var),
+            None if scope.mapping(name).is_some() => {
+                return fail(
+                    errors,
+                    file,
+                    format!("mapping '{name}' is not a value; use '{name}.vaddr'"),
+                    &e.span,
+                )
+            }
+            None => {
+                return fail(
+                    errors,
+                    file,
+                    format!("variable '{name}' is not declared"),
+                    &e.span,
+                )
+            }
+        },
+        ast::ExprKind::Field { expr, field } => match mapping_base(expr, scope) {
+            Some(m) if field == "vaddr" => ExprKind::Vaddr(m),
+            Some(_) => {
+                return fail(
+                    errors,
+                    file,
+                    format!("'{field}' is not a field of a mapping; only 'vaddr' is"),
+                    &e.span,
+                )
+            }
+            None => ExprKind::Field {
+                base: Box::new(lower(expr, scope, file, errors)?),
+                name: field.clone(),
+            },
+        },
+        ast::ExprKind::Call(call) => {
+            let callee = scope.callee(&call.alias, &call.fn_name);
+            let args: Vec<_> = call
+                .args
+                .iter()
+                .map(|a| lower(a, scope, file, errors))
+                .collect();
+            let callee = match callee {
+                Ok(callee) => callee,
+                Err(message) => return fail(errors, file, message, &call.span),
+            };
+            ExprKind::Call {
+                callee,
+                args: args.into_iter().collect::<Option<_>>()?,
+            }
+        }
+        ast::ExprKind::Sizeof(ty) => match scope.type_ref(ty) {
+            Ok(ty) => ExprKind::Sizeof(ty),
+            Err(message) => return fail(errors, file, message, &e.span),
+        },
+        ast::ExprKind::Unary { op, operand } => ExprKind::Unary {
+            op: *op,
+            operand: Box::new(lower(operand, scope, file, errors)?),
+        },
+        ast::ExprKind::Binary { op, lhs, rhs } => {
+            let lhs = lower(lhs, scope, file, errors);
+            let rhs = lower(rhs, scope, file, errors);
+            ExprKind::Binary {
+                op: *op,
+                lhs: Box::new(lhs?),
+                rhs: Box::new(rhs?),
+            }
+        }
+    };
+    Some(Expr {
+        kind,
+        span: e.span.clone(),
+    })
+}
+
+/// The mapping `base` names, when it is a bare name that denotes no
+/// variable but a mapping.
+fn mapping_base(base: &ast::Expr, scope: &impl Scope) -> Option<MappingId> {
+    match &base.kind {
+        ast::ExprKind::Var(name) if scope.var(name).is_none() => scope.mapping(name),
+        _ => None,
+    }
+}
+
+/// Report `message` at `span`; the expression does not resolve.
+fn fail<T>(
+    errors: &mut Vec<Diagnostic>,
+    file: &str,
+    message: String,
+    span: &Range<usize>,
+) -> Option<T> {
+    errors.push(Diagnostic::at(message, span.clone(), file.to_owned()));
+    None
 }

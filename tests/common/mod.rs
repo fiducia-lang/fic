@@ -1,5 +1,5 @@
-//! Helpers shared by the integration tests; each `tests/*.rs` is its own
-//! crate and uses some of them.
+//! Helpers the integration tests share; each `tests/*.rs` is a crate of
+//! its own.
 #![allow(dead_code)]
 
 use std::env;
@@ -35,8 +35,8 @@ pub fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
     Fiducia { system, programs }
 }
 
-/// A system with one program, that of `pd`, named as on disk and its
-/// imports resolved as written.
+/// [`project`] with one program, `pd`'s, its files named and its imports
+/// resolved as written.
 pub fn single(fis: &str, pd: &str, fi: &str) -> Fiducia {
     let mut fiducia = project(fis, &[(pd, fi)]);
     fiducia.system.filename = String::from("test.fis");

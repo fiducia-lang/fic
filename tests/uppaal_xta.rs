@@ -320,8 +320,7 @@ system w;
     assert_eq!(text, expected);
 }
 
-/// The textual form loads in verifyta. Skipped when verifyta is not
-/// installed.
+/// The textual form loads in verifyta.
 #[test]
 fn verifyta_loads_the_textual_form() {
     let Some(verifyta) = verifyta() else {
@@ -336,9 +335,8 @@ fn verifyta_loads_the_textual_form() {
     );
 }
 
-/// Every form this module prints, in one model `verifyta` must load:
-/// the check that the printer's syntax is UTAP's. Skipped when verifyta
-/// is not installed.
+/// Every form the printer prints, in one model `verifyta` must load:
+/// the check that its syntax is UTAP's.
 #[test]
 fn verifyta_loads_every_printed_form() {
     let Some(verifyta) = verifyta() else {

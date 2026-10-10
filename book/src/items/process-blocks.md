@@ -234,3 +234,7 @@ proc Stuck() { Div; }
   lifted: future versions will allow statements directly in `proc` bodies,
   with flexible interleaving of statements and process expressions.
 - Recursion is modeled as a sub-process call by name.
+- A receive binder is visible only in the continuation of its prefix
+  (`c?x -> P`), not after the `;` and not inside a referenced process:
+  pass it as an argument, `c?x -> Drain(x)` with `proc Drain(x: T)`. An
+  entry point (`@bind`) takes no parameters.

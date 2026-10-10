@@ -20,27 +20,30 @@ reserved but not yet parsed.
 
 ## Scopes
 
-Variables can appear in two positions inside a `.fi` file:
+Variables can appear in three positions inside a `.fi` file:
 
 - **Global** — at the top level of the file, alongside `Mapping` and
   `import` declarations. Globals are visible everywhere in the PD,
   read/write inside event bodies.
-- **Local** — inside a computation [event body](event-blocks.md). Locals
-  shadow globals of the same name. Their scope ends where the enclosing
-  event's body ends — implicitly, at the next top-level item (`evt`,
-  `proc`, `import`, `Mapping`), since there is no explicit terminator
-  keyword.
+- **Event local** — inside a computation [event body](event-blocks.md),
+  from its declaration to the end of the event (the next top-level item,
+  since there is no explicit terminator keyword).
+- **Process variable** — inside a [process body](process-blocks.md): a
+  parameter (`proc Drain(pkt: Slot)`, read-only, in scope for the whole
+  body), a declaration `x: T;` (in scope for the rest of its sequence),
+  or a receive binder `c?x` (in scope for the rest of its prefix).
 
-Process bodies cannot declare variables; any state needed by guards or
-process expressions must be promoted to a global.
-
-The full scope-resolution order inside an event body is:
+A name in a body is looked up among that body's own variables first,
+then the program's globals, then the system's constants:
 
 ```text
-local → carrier → global
+body variable → global → constant
 ```
 
-Carriers are the read-only inputs declared in the event header — see
+Event and process variables never see each other: a process value reaches
+an event only as a carrier. Shadowing a global, a mapping or a constant is
+a warning; declaring a name twice in one body while the first is still in
+scope is an error. Carriers are read-only — see
 [Event Declarations](event-blocks.md#carriers).
 
 ## Primitive types
@@ -89,7 +92,8 @@ evt handle_packet.|size: int|:
 ## Validation
 
 - A variable name is unique within its enclosing scope (multiple globals
-  with the same name are rejected; a local may legally shadow a global).
+  with the same name are rejected; a body variable may shadow a global,
+  with a warning).
 - The type must be a recognised primitive, `Address`, a fixed-size array
   of one, or a struct name that resolves to a real `.fis` struct
   declaration.

@@ -8,6 +8,7 @@ use fic::pass::infoflow::infoflow;
 use fic::pass::layout::layout;
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
+use fic::rast::build as build_rast;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
 use std::fs;
@@ -254,7 +255,7 @@ fn bench_checkpoint_resolve(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse + symtab + resolve + `const_eval` + layout + information flow
+/// Pipeline checkpoint: parse + symtab + resolve + `const_eval` + layout + rast + information flow
 /// (the full front-end, equivalent to `fic --check`).
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let foreign = load_foreign();
@@ -264,8 +265,9 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
-        layout(&symtab).unwrap();
-        infoflow(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
+        let (rast, _) = build_rast(&fiducia, &foreign, &layout).unwrap();
+        infoflow(&rast).unwrap();
     });
     print_peak("typecheck", peak);
 
@@ -276,8 +278,9 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
             let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
-            layout(&symtab).unwrap();
-            infoflow(&symtab).unwrap();
+            let layout = layout(&symtab).unwrap();
+            let (rast, _) = build_rast(&fiducia, &foreign, &layout).unwrap();
+            infoflow(&rast).unwrap();
         });
     });
 }
@@ -291,8 +294,9 @@ fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
     let symtab = build_symtab(&fiducia, foreign).unwrap();
     resolve(&symtab).unwrap();
     eval_consts(&symtab).unwrap();
-    layout(&symtab).unwrap();
-    infoflow(&symtab).unwrap();
+    let layout = layout(&symtab).unwrap();
+    let (rast, _) = build_rast(&fiducia, foreign, &layout).unwrap();
+    infoflow(&rast).unwrap();
     fiducia
         .programs
         .iter()

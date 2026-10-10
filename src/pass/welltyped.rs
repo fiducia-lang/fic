@@ -34,12 +34,11 @@
 //! budget; substitute Johnson's algorithm here if graphs ever grow substantially.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
-use crate::ast::{ChannelKind, CommKind, Event, IrqKind, Process};
+use crate::ast::{ChannelKind, IrqKind};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::pass::layout::VaddrLayout;
-use crate::platform::microkit::EntryPoints;
-use crate::symtab::{ProgramScope, SymbolTable};
+use crate::rast::{ChanId, Comm, Idx, Proc, ProcId, Program, Rast};
 
 /// Check WF2: the channel dependency graph must be acyclic.
 ///
@@ -51,12 +50,10 @@ use crate::symtab::{ProgramScope, SymbolTable};
 /// An acyclic topology (data-diode style A→B→C) passes:
 ///
 /// ```
-/// use fic::parser::parse_system;
 /// use fic::ast::Fiducia;
 /// use fic::foreign::ForeignModules;
-/// use fic::pass::resolve::resolve;
-/// use fic::pass::symtab::build as build_symtab;
-/// use fic::pass::layout::layout;
+/// use fic::frontend::front_end;
+/// use fic::parser::parse_system;
 /// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
@@ -66,23 +63,18 @@ use crate::symtab::{ProgramScope, SymbolTable};
 ///     Chan ab = A --> B;
 ///     Chan bc = B --> C;
 /// "#;
-/// let system = parse_system(src).unwrap();
-/// let fiducia = Fiducia { system, programs: Vec::new() };
-/// let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-/// resolve(&symtab).unwrap();
-/// let layout = layout(&symtab).unwrap();
-/// assert!(check_wf2(&symtab, &layout).is_ok());
+/// let fiducia = Fiducia { system: parse_system(src).unwrap(), programs: Vec::new() };
+/// let front = front_end(&fiducia, ForeignModules::none()).unwrap();
+/// assert!(check_wf2(&front.rast).is_ok());
 /// ```
 ///
 /// A bidirectional channel produces a 2-cycle and fails:
 ///
 /// ```
-/// use fic::parser::parse_system;
 /// use fic::ast::Fiducia;
 /// use fic::foreign::ForeignModules;
-/// use fic::pass::resolve::resolve;
-/// use fic::pass::symtab::build as build_symtab;
-/// use fic::pass::layout::layout;
+/// use fic::frontend::front_end;
+/// use fic::parser::parse_system;
 /// use fic::pass::welltyped::check_wf2;
 ///
 /// let src = r#"
@@ -90,55 +82,41 @@ use crate::symtab::{ProgramScope, SymbolTable};
 ///     ProtectionDomain B(20);
 ///     Chan ab = A <-> B;
 /// "#;
-/// let system = parse_system(src).unwrap();
-/// let fiducia = Fiducia { system, programs: Vec::new() };
-/// let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-/// resolve(&symtab).unwrap();
-/// let layout = layout(&symtab).unwrap();
-/// assert!(check_wf2(&symtab, &layout).is_err());
+/// let fiducia = Fiducia { system: parse_system(src).unwrap(), programs: Vec::new() };
+/// let front = front_end(&fiducia, ForeignModules::none()).unwrap();
+/// assert!(check_wf2(&front.rast).is_err());
 /// ```
-pub fn check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout) -> Result<(), Diagnostics> {
-    let system = table.system();
-    // --- 1. PD names/index and channels in declaration order (from `VaddrLayout`) ---
-    let pd_names = &layout.pd_names;
-    let pd_index = &layout.pd_index;
-    let channels = &layout.channels;
-
-    if channels.is_empty() {
+pub fn check_wf2(rast: &Rast) -> Result<(), Diagnostics> {
+    // --- 1. PDs and channels in declaration order ---
+    if rast.chans.is_empty() {
         return Ok(());
     }
 
-    let n = pd_names.len();
+    let n = rast.pds.len();
     if n == 0 {
         return Ok(());
     }
 
     // --- 3. Build adjacency map: receiver → sender edges ---
-    // adj[u][v] = representative channel name for the u → v edge (u depends on v).
+    // adj[u][v] = representative channel for the u → v edge (u depends on v).
     // BTreeMap gives deterministic (sorted) iteration and collapses parallel channels
     // between the same PD pair to a single edge, matching the `dependsOn` relation.
-    let mut adj: Vec<BTreeMap<usize, &str>> = vec![BTreeMap::new(); n];
+    let mut adj: Vec<BTreeMap<usize, ChanId>> = vec![BTreeMap::new(); n];
 
-    for ch in channels {
-        // Skip channels whose PDs weren't declared (validate catches that separately).
-        let Some(&a) = pd_index.get(ch.sender.as_str()) else {
-            continue;
-        };
-        let Some(&b) = pd_index.get(ch.receiver.as_str()) else {
-            continue;
-        };
+    for (id, ch) in rast.chans.iter_enumerated() {
+        let (a, b) = (ch.sender.pd.index(), ch.receiver.pd.index());
 
         match ch.kind {
             // Unidirectional: pd_a is sender, pd_b is receiver.
             // Edge: receiver (pd_b) → sender (pd_a).
             ChannelKind::SyncUni | ChannelKind::AsyncUni => {
-                adj[b].entry(a).or_insert(ch.name.as_str());
+                adj[b].entry(a).or_insert(id);
             }
             // Bidirectional: both PDs are sender and receiver.
             // Two edges: pd_b → pd_a and pd_a → pd_b.
             ChannelKind::AsyncBi => {
-                adj[b].entry(a).or_insert(ch.name.as_str());
-                adj[a].entry(b).or_insert(ch.name.as_str());
+                adj[b].entry(a).or_insert(id);
+                adj[a].entry(b).or_insert(id);
             }
         }
     }
@@ -147,11 +125,11 @@ pub fn check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout) -> Result<(), Di
     // For each start node, DFS only explores nodes with index > start (strict).
     // This guarantees each cycle is found exactly once, rooted at its minimum-index node.
     // See module doc for complexity; substitute Johnson's full algorithm here if n grows.
-    let mut all_cycles: Vec<(Vec<usize>, Vec<&str>)> = Vec::new(); // (pd_indices, channel_names)
+    let mut all_cycles: Vec<(Vec<usize>, Vec<ChanId>)> = Vec::new(); // (pd_indices, channels)
 
     for start in 0..n {
         let mut path_nodes: Vec<usize> = vec![start];
-        let mut path_edges: Vec<&str> = Vec::new();
+        let mut path_edges: Vec<ChanId> = Vec::new();
         let mut visited: Vec<bool> = vec![false; n];
         visited[start] = true;
 
@@ -175,13 +153,18 @@ pub fn check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout) -> Result<(), Di
 
     for (cycle_pds, cycle_chans) in &all_cycles {
         // Build the cycle description: "PdA → PdB → PdC → PdA (via channels: c1, c2, c3)"
-        let pd_path: Vec<&str> = cycle_pds.iter().map(|&i| pd_names[i]).collect();
-        let chan_list = cycle_chans.join(", ");
+        let pd_name = |i: usize| rast.pds[Idx::new(i)].name.as_str();
+        let pd_path: Vec<&str> = cycle_pds.iter().map(|&i| pd_name(i)).collect();
+        let chan_names: Vec<&str> = cycle_chans
+            .iter()
+            .map(|&c| rast.chans[c].name.as_str())
+            .collect();
+        let chan_list = chan_names.join(", ");
 
         let msg = format!(
             "WF2 violation: channel dependency graph contains a cycle: {} → {} (via channel{}: {})",
             pd_path.join(" → "),
-            pd_names[cycle_pds[0]], // close the loop
+            pd_name(cycle_pds[0]), // close the loop
             if cycle_chans.len() == 1 { "" } else { "s" },
             chan_list,
         );
@@ -190,13 +173,9 @@ pub fn check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout) -> Result<(), Di
         // TODO: extend `Diagnostic` with multi-annotation support so all channels
         // in the cycle can be highlighted (requires `annotate-snippets` multi-span
         // and a `Diagnostic::with_secondary_spans` API).
-        let span = system
-            .chans
-            .get(cycle_chans[0])
-            .map(|ch| ch.span.clone())
-            .unwrap_or(0..0);
+        let span = rast.chans[cycle_chans[0]].span.clone();
 
-        errors.push(Diagnostic::at(msg, span, system.ast().filename.clone()));
+        errors.push(Diagnostic::at(msg, span, rast.file.clone()));
     }
 
     let mut diags = Diagnostics(errors);
@@ -209,14 +188,14 @@ pub fn check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout) -> Result<(), Di
 /// Recurses only into nodes with index > `start` (strict); records a cycle
 /// when a back-edge directly to `start` is found. Each cycle is therefore
 /// reported exactly once — rooted at its minimum-index node.
-fn dfs<'s>(
+fn dfs(
     start: usize,
     current: usize,
-    adj: &[BTreeMap<usize, &'s str>],
+    adj: &[BTreeMap<usize, ChanId>],
     path_nodes: &mut Vec<usize>,
-    path_edges: &mut Vec<&'s str>,
+    path_edges: &mut Vec<ChanId>,
     visited: &mut Vec<bool>,
-    all_cycles: &mut Vec<(Vec<usize>, Vec<&'s str>)>,
+    all_cycles: &mut Vec<(Vec<usize>, Vec<ChanId>)>,
 ) {
     for (&next, &edge_label) in &adj[current] {
         if next == start {
@@ -250,14 +229,14 @@ fn dfs<'s>(
 /// # Errors
 ///
 /// One diagnostic per such reference, at the reference.
-pub fn check_tail_rec(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
+pub fn check_tail_rec(rast: &Rast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (_, scope) in table.programs() {
-        let program = scope.program();
-        let file = &program.ast().filename;
-        for entry in program.processes.iter().filter(|p| !p.binds.is_empty()) {
-            let mut open = vec![(entry.name.as_str(), false)];
-            tail_rec(&entry.body, &mut open, program, file, &mut errors);
+    for program in rast.programs.iter() {
+        for (id, entry) in program.processes.iter_enumerated() {
+            if program.entries.iter().any(|e| e.process == id) {
+                let mut open = vec![(id, false)];
+                tail_rec(&entry.body, &mut open, program, &mut errors);
+            }
         }
     }
     Diagnostics::finish(errors, ())
@@ -265,50 +244,52 @@ pub fn check_tail_rec(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
 
 /// `open`: the processes whose bodies enclose `term`, each with whether a
 /// reference to it here would be non-tail.
-fn tail_rec<'s>(
-    term: &'s Process,
-    open: &mut Vec<(&'s str, bool)>,
-    program: &ProgramScope<'s>,
-    file: &str,
+fn tail_rec(
+    term: &Proc,
+    open: &mut Vec<(ProcId, bool)>,
+    program: &Program,
     errors: &mut Vec<Diagnostic>,
 ) {
     match term {
-        Process::Skip | Process::Div | Process::Decl(_) => {}
-        Process::ProcessRef { name, span, .. } => {
-            if let Some((_, non_tail)) = open.iter().find(|(n, _)| n == name) {
+        Proc::Skip | Proc::Div | Proc::Decl(_) => {}
+        Proc::Ref { process, span, .. } => {
+            if let Some((_, non_tail)) = open.iter().find(|(p, _)| p == process) {
                 if *non_tail {
-                    let inside = open.last().map_or("", |(n, _)| n);
+                    let name = &program.processes[*process].name;
+                    let inside = open
+                        .last()
+                        .map_or("", |(p, _)| program.processes[*p].name.as_str());
                     errors.push(Diagnostic::at(
                         format!(
                             "process `{name}` is referenced in non-tail position inside `{inside}` — its continuation would need a return stack"
                         ),
                         span.clone(),
-                        file.to_owned(),
+                        program.file.clone(),
                     ));
                 }
-            } else if let Some(decl) = program.processes.get(name) {
-                open.push((name, false));
-                tail_rec(&decl.body, open, program, file, errors);
+            } else {
+                open.push((*process, false));
+                tail_rec(&program.processes[*process].body, open, program, errors);
                 open.pop();
             }
         }
-        Process::Prefix(_, rest) | Process::Guard(_, rest) => {
-            tail_rec(rest, open, program, file, errors);
+        Proc::Prefix(_, rest) | Proc::Guard(_, rest) => {
+            tail_rec(rest, open, program, errors);
         }
-        Process::Seq(parts) => {
+        Proc::Seq(parts) => {
             let last = parts.len().saturating_sub(1);
             for (i, part) in parts.iter().enumerate() {
                 if i == last {
-                    tail_rec(part, open, program, file, errors);
+                    tail_rec(part, open, program, errors);
                 } else {
-                    let mut closed: Vec<_> = open.iter().map(|(n, _)| (*n, true)).collect();
-                    tail_rec(part, &mut closed, program, file, errors);
+                    let mut closed: Vec<_> = open.iter().map(|(p, _)| (*p, true)).collect();
+                    tail_rec(part, &mut closed, program, errors);
                 }
             }
         }
-        Process::Choice { branches, default } => {
+        Proc::Choice { branches, default } => {
             for branch in branches.iter().chain(default.as_deref()) {
-                tail_rec(branch, open, program, file, errors);
+                tail_rec(branch, open, program, errors);
             }
         }
     }
@@ -321,67 +302,69 @@ fn tail_rec<'s>(
 /// # Errors
 ///
 /// One diagnostic per such branch, at its receive.
-pub fn check_default_recv_free(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
+pub fn check_default_recv_free(rast: &Rast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (_, scope) in table.programs() {
-        let program = scope.program();
-        let file = &program.ast().filename;
+    for program in rast.programs.iter() {
         for decl in program.processes.iter() {
-            default_recv_free(&decl.body, &decl.name, &decl.span, file, &mut errors);
+            let inside = Inside {
+                rast,
+                name: &decl.name,
+                span: &decl.span,
+                file: &program.file,
+            };
+            default_recv_free(&decl.body, &inside, &mut errors);
         }
     }
     Diagnostics::finish(errors, ())
 }
 
-fn default_recv_free(
-    term: &Process,
-    inside: &str,
-    decl_span: &std::ops::Range<usize>,
-    file: &str,
-    errors: &mut Vec<Diagnostic>,
-) {
+/// The process a `default_recv_free` walk is in, for its diagnostics.
+struct Inside<'a> {
+    rast: &'a Rast,
+    name: &'a str,
+    span: &'a Range<usize>,
+    file: &'a str,
+}
+
+fn default_recv_free(term: &Proc, inside: &Inside<'_>, errors: &mut Vec<Diagnostic>) {
     match term {
-        Process::Skip | Process::Div | Process::Decl(_) | Process::ProcessRef { .. } => {}
-        Process::Prefix(_, rest) | Process::Guard(_, rest) => {
-            default_recv_free(rest, inside, decl_span, file, errors);
+        Proc::Skip | Proc::Div | Proc::Decl(_) | Proc::Ref { .. } => {}
+        Proc::Prefix(_, rest) | Proc::Guard(_, rest) => {
+            default_recv_free(rest, inside, errors);
         }
-        Process::Seq(parts) => {
+        Proc::Seq(parts) => {
             for part in parts {
-                default_recv_free(part, inside, decl_span, file, errors);
+                default_recv_free(part, inside, errors);
             }
         }
-        Process::Choice { branches, default } => {
+        Proc::Choice { branches, default } => {
             if default.is_some() {
                 for leaf in branches.iter().flat_map(branch_leaves) {
                     let (chan, span) = match leaf {
-                        Process::Prefix(
-                            Event::CMEvent {
-                                channel,
-                                kind: CommKind::Recv { .. },
-                                span,
-                            },
-                            _,
-                        ) => (channel.clone(), span.clone()),
-                        Process::Prefix(
-                            Event::IEVENT {
+                        Proc::Prefix(Comm::Recv { chan, span, .. }, _) => {
+                            (inside.rast.chans[*chan].name.clone(), span.clone())
+                        }
+                        Proc::Prefix(
+                            Comm::Irq {
                                 irq,
                                 kind: IrqKind::Await,
                             },
                             _,
-                        ) => (format!("irq {irq}"), decl_span.clone()),
+                        ) => (format!("irq {irq}"), inside.span.clone()),
                         _ => continue,
                     };
                     errors.push(Diagnostic::at(
                         format!(
-                            "process `{inside}`: a branch of a `default` choice may not begin with a receive (`{chan}?…`) — the default's guard cannot see an empty buffer"
+                            "process `{}`: a branch of a `default` choice may not begin with a receive (`{chan}?…`) — the default's guard cannot see an empty buffer",
+                            inside.name
                         ),
                         span,
-                        file.to_owned(),
+                        inside.file.to_owned(),
                     ));
                 }
             }
             for branch in branches.iter().chain(default.as_deref()) {
-                default_recv_free(branch, inside, decl_span, file, errors);
+                default_recv_free(branch, inside, errors);
             }
         }
     }
@@ -389,10 +372,10 @@ fn default_recv_free(
 
 /// The leaves of a branch under the ⊤-guard convention (`branchesOf`):
 /// through guards and nested plain choices.
-fn branch_leaves(branch: &Process) -> Vec<&Process> {
+fn branch_leaves(branch: &Proc) -> Vec<&Proc> {
     match branch {
-        Process::Guard(_, inner) => branch_leaves(inner),
-        Process::Choice {
+        Proc::Guard(_, inner) => branch_leaves(inner),
+        Proc::Choice {
             branches,
             default: None,
         } => branches.iter().flat_map(branch_leaves).collect(),
@@ -410,25 +393,30 @@ fn branch_leaves(branch: &Process) -> Vec<&Process> {
 /// # Errors
 ///
 /// One diagnostic per such entry point, at its declaration.
-pub fn check_recv_headed(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
+pub fn check_recv_headed(rast: &Rast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (pd, scope) in table.programs() {
-        let program = scope.program();
-        let file = &program.ast().filename;
+    for program in rast.programs.iter() {
+        let bound = |entry: &str| {
+            program
+                .entries
+                .iter()
+                .find(|e| e.platform == "microkit" && e.entry == entry)
+                .map(|e| e.process)
+        };
         // An unbound entry point is the backend's diagnostic, not this one's.
-        let Ok(entries) = EntryPoints::resolve(pd, program.ast()) else {
+        let (Some(_), Some(notified)) = (bound("init"), bound("notified")) else {
             continue;
         };
-        let notified = entries.notified;
-        let mut visiting = vec![notified.name.as_str()];
-        if !recv_headed(&notified.body, program, &mut visiting) {
+        let decl = &program.processes[notified];
+        let mut visiting = vec![notified];
+        if !recv_headed(&decl.body, program, &mut visiting) {
             errors.push(Diagnostic::at(
                 format!(
                     "process `{}` bound to `microkit.notified` is not receive-headed: each path at its head must begin with a receive (`c?x`) or an IRQ await (`irq?N`) — the kernel invokes it for a message",
-                    notified.name
+                    decl.name
                 ),
-                notified.span.clone(),
-                file.to_owned(),
+                decl.span.clone(),
+                program.file.clone(),
             ));
         }
     }
@@ -437,96 +425,61 @@ pub fn check_recv_headed(table: &SymbolTable<'_>) -> Result<(), Diagnostics> {
 
 /// `visiting`: the processes whose bodies are being unfolded, so a
 /// reference back to one of them is not unfolded again.
-fn recv_headed<'s>(
-    term: &'s Process,
-    program: &ProgramScope<'s>,
-    visiting: &mut Vec<&'s str>,
-) -> bool {
+fn recv_headed(term: &Proc, program: &Program, visiting: &mut Vec<ProcId>) -> bool {
     match term {
-        Process::Prefix(
-            Event::CMEvent {
-                kind: CommKind::Recv { .. },
-                ..
-            }
-            | Event::IEVENT {
+        Proc::Prefix(
+            Comm::Recv { .. }
+            | Comm::Irq {
                 kind: IrqKind::Await,
                 ..
             },
             _,
         ) => true,
-        Process::Choice {
+        Proc::Choice {
             branches,
             default: None,
         } => branches.iter().all(|b| recv_headed(b, program, visiting)),
         // Declarations are not steps: the head is the first step after them.
-        Process::Seq(parts) => parts
+        Proc::Seq(parts) => parts
             .iter()
-            .find(|p| !matches!(p, Process::Decl(_)))
+            .find(|p| !matches!(p, Proc::Decl(_)))
             .is_some_and(|first| recv_headed(first, program, visiting)),
-        Process::ProcessRef { name, .. } => {
-            if visiting.contains(&name.as_str()) {
+        Proc::Ref { process, .. } => {
+            if visiting.contains(process) {
                 return false;
             }
-            match program.processes.get(name) {
-                Some(decl) => {
-                    visiting.push(name);
-                    let headed = recv_headed(&decl.body, program, visiting);
-                    visiting.pop();
-                    headed
-                }
-                None => false,
-            }
+            visiting.push(*process);
+            let headed = recv_headed(&program.processes[*process].body, program, visiting);
+            visiting.pop();
+            headed
         }
-        Process::Skip
-        | Process::Div
-        | Process::Decl(_)
-        | Process::Prefix(..)
-        | Process::Guard(..)
-        | Process::Choice { .. } => false,
+        Proc::Skip
+        | Proc::Div
+        | Proc::Decl(_)
+        | Proc::Prefix(..)
+        | Proc::Guard(..)
+        | Proc::Choice { .. } => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::Fiducia;
-    use crate::foreign::ForeignModules;
-    use crate::parser::parse_system;
-    use crate::pass::layout::layout;
-    use crate::pass::resolve::resolve;
-    use crate::pass::symtab::build as build_symtab;
+    use crate::rast::tree::built;
 
     fn wf2(src: &str) -> Result<(), Diagnostics> {
-        let system = parse_system(src).expect("parse failed in test");
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
-        let symtab =
-            build_symtab(&fiducia, ForeignModules::none()).expect("resolve failed in test");
-        resolve(&symtab).expect("resolve failed in test");
-        let layout = layout(&symtab).expect("layout failed in test");
-        check_wf2(&symtab, &layout)
+        let (rast, _) = built(src, &[]).expect("builds");
+        check_wf2(&rast)
     }
 
-    /// Both process-body checks over one program.
-    fn bodies(fis: &str, fi: &str) -> Result<(), Diagnostics> {
-        use crate::ast::PdProgram;
-        use crate::parser::parse_program;
+    /// The events and guard variables the body fixtures use.
+    const DECLS: &str = "g: bool; h: bool; b: bool;\nevt a:\nevt b:\nevt poll:\nevt fwd:\n";
 
-        let system = parse_system(fis).expect("fis parses");
-        let mut program = parse_program(fi).expect("fi parses");
-        program.filename = "p.fi".to_owned();
-        let fiducia = Fiducia {
-            system,
-            programs: vec![PdProgram {
-                pd_name: "p".to_owned(),
-                program,
-            }],
-        };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).expect("no duplicates");
-        check_tail_rec(&symtab)?;
-        check_default_recv_free(&symtab)
+    /// Both process-body checks over one program `p`.
+    fn bodies(fis: &str, fi: &str) -> Result<(), Diagnostics> {
+        let (rast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        check_tail_rec(&rast)?;
+        check_default_recv_free(&rast)
     }
 
     const PD: &str =
@@ -611,23 +564,10 @@ mod tests {
         .is_ok());
     }
 
-    /// The receive-headed check over one program.
+    /// The receive-headed check over one program `p`.
     fn heads(fi: &str) -> Result<(), Diagnostics> {
-        use crate::ast::PdProgram;
-        use crate::parser::parse_program;
-
-        let system = parse_system(PD).expect("fis parses");
-        let mut program = parse_program(fi).expect("fi parses");
-        program.filename = "p.fi".to_owned();
-        let fiducia = Fiducia {
-            system,
-            programs: vec![PdProgram {
-                pd_name: "p".to_owned(),
-                program,
-            }],
-        };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).expect("no duplicates");
-        check_recv_headed(&symtab)
+        let (rast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        check_recv_headed(&rast)
     }
 
     #[test]
@@ -655,7 +595,7 @@ mod tests {
         }
         for body in [
             "c?x -> Notified();",
-            "x: int; c?x -> Notified();",
+            "y: int; c?x -> Notified();",
             "c?x -> a -> Skip [] d?y -> Skip; Notified();",
             "Loop();",
             "irq?7 -> Notified();",

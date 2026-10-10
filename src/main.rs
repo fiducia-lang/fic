@@ -15,10 +15,9 @@ use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
 use fic::frontend::{contracts, front_end, parse};
 use fic::pass::infoflow::infoflow;
-use fic::pass::layout::VaddrLayout;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
-use fic::symtab::SymbolTable;
+use fic::rast::Rast;
 use fic::verify::uppaal::model as uppaal_model;
 
 #[derive(ClapParser)]
@@ -122,17 +121,17 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
 }
 
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
-fn maybe_check_wf2(table: &SymbolTable<'_>, layout: &VaddrLayout, skip: bool) -> Result<()> {
+fn maybe_check_wf2(rast: &Rast, skip: bool) -> Result<()> {
     if !skip {
-        check_wf2(table, layout)?;
+        check_wf2(rast)?;
         eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
     }
     Ok(())
 }
 
 /// Type-check information flow, printing the standard message.
-fn run_infoflow(table: &SymbolTable<'_>) -> Result<()> {
-    infoflow(table)?;
+fn run_infoflow(rast: &Rast) -> Result<()> {
+    infoflow(rast)?;
     eprintln!("  \u{2713} Type-checked information flow");
     Ok(())
 }
@@ -164,8 +163,8 @@ fn main() -> Result<()> {
         let (fiducia, foreign) = parse(input)?;
         let front = front_end(&fiducia, &foreign)?;
         contracts(&front.table)?;
-        run_infoflow(&front.table)?;
-        maybe_check_wf2(&front.table, &front.layout, cli.allow_wf2_cycles)?;
+        run_infoflow(&front.rast)?;
+        maybe_check_wf2(&front.rast, cli.allow_wf2_cycles)?;
         return Ok(());
     }
 
@@ -199,7 +198,7 @@ fn main() -> Result<()> {
         Some("c") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            run_infoflow(&front.table)?;
+            run_infoflow(&front.rast)?;
             write_c(
                 input,
                 &front.table,
@@ -212,7 +211,7 @@ fn main() -> Result<()> {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            run_infoflow(&front.table)?;
+            run_infoflow(&front.rast)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(
                 &fiducia,
@@ -225,7 +224,7 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             let contracts = contracts(&front.table)?;
-            run_infoflow(&front.table)?;
+            run_infoflow(&front.rast)?;
             let nta = uppaal_model(&front.table, &front.consts, &contracts)?;
             let ext = if cli.layout { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
@@ -251,8 +250,8 @@ fn main() -> Result<()> {
             let image = Image::configure(input, board, build_profile, out)?;
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            run_infoflow(&front.table)?;
-            maybe_check_wf2(&front.table, &front.layout, cli.allow_wf2_cycles)?;
+            run_infoflow(&front.rast)?;
+            maybe_check_wf2(&front.rast, cli.allow_wf2_cycles)?;
 
             let mut system = lower(&image.config, &fiducia, &front.layout)?;
             image.build(

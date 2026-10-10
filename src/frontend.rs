@@ -124,9 +124,6 @@ pub struct Front<'s> {
     pub types: TypingContext<'s>,
     /// Resolved mapping vaddrs plus the declaration-order PD/channel listing.
     pub layout: VaddrLayout<'s>,
-    /// Every Pancake function's contract (`requires`/`ensures`), with the
-    /// call sites checked against them.
-    pub contracts: ContractTable,
 }
 
 /// Run the front end in order — declare (symbol table), define (resolve),
@@ -161,16 +158,21 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
     let layout = layout(&table)?;
     eprintln!("  \u{2713} Resolved mapping vaddrs");
 
-    let contracts = extract_contracts(&table)?;
-    for (lang, n) in contracts.function_counts() {
-        eprintln!("  \u{2713} Read {n} {lang} contract(s)");
-    }
-
     Ok(Front {
         table,
         consts,
         types,
         layout,
-        contracts,
     })
+}
+
+/// Every imported function's contract, lifted from its notation (Frama-C
+/// for C), with the call sites checked against them. Only the model and
+/// `--check` read them: the image runs without them.
+pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
+    let contracts = extract_contracts(table)?;
+    for (lang, n) in contracts.function_counts() {
+        eprintln!("  \u{2713} Read {n} {lang} contract(s)");
+    }
+    Ok(contracts)
 }

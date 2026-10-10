@@ -13,7 +13,7 @@ use fic::codegen::system::lower;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
-use fic::frontend::{front_end, parse};
+use fic::frontend::{contracts, front_end, parse};
 use fic::pass::layout::VaddrLayout;
 use fic::pass::typecheck::typecheck;
 use fic::pass::welltyped::check_wf2;
@@ -162,6 +162,7 @@ fn main() -> Result<()> {
     if cli.check {
         let (fiducia, foreign) = parse(input)?;
         let front = front_end(&fiducia, &foreign)?;
+        contracts(&front.table)?;
         run_typecheck(&front.table)?;
         maybe_check_wf2(&front.table, &front.layout, cli.allow_wf2_cycles)?;
         return Ok(());
@@ -216,8 +217,9 @@ fn main() -> Result<()> {
         Some("xta") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
+            let contracts = contracts(&front.table)?;
             run_typecheck(&front.table)?;
-            let nta = uppaal_model(&front.table, &front.consts, &front.contracts)?;
+            let nta = uppaal_model(&front.table, &front.consts, &contracts)?;
             let ext = if cli.layout { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
             emit_xta::write(&nta, &out, cli.layout)?;

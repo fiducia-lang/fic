@@ -1,30 +1,21 @@
 //! The C backend end to end: inline projects through the front end to
 //! `generate`, asserting on the C it writes.
 
+mod common;
+
 use std::path::PathBuf;
 
 use anyhow::Result;
 
-use fic::ast::{Fiducia, PdProgram};
+use fic::ast::Fiducia;
 use fic::codegen::c::{generate, CFile};
 use fic::foreign::{ForeignLang, ForeignModules};
-use fic::parser::{parse_foreign, parse_program, parse_system};
+use fic::parser::parse_foreign;
 use fic::pass::const_eval::eval;
 use fic::pass::symtab::build;
 use fic::pass::tyctx::build as build_tyctx;
 
-/// A Fiducia project from inline sources.
-fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
-    let system = parse_system(fis).expect("fis parses");
-    let programs = programs
-        .iter()
-        .map(|(pd, src)| PdProgram {
-            pd_name: (*pd).to_string(),
-            program: parse_program(src).expect("fi parses"),
-        })
-        .collect();
-    Fiducia { system, programs }
-}
+use common::project;
 
 /// Symbol table, constants, typing context, then the C files.
 fn emit(fiducia: &Fiducia) -> Result<Vec<CFile>> {

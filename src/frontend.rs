@@ -1,6 +1,7 @@
 //! The front end: a project directory parsed ([`parse`]) and taken through
 //! the declaration-level passes ([`front_end`]), printing the standard
-//! progress lines. Shared by every target of the `fic` CLI.
+//! progress lines. Contracts ([`contracts`]), information-flow typing and
+//! WF2 are separate steps, run only by the targets that need them.
 
 use std::fs::{read_dir, read_to_string};
 use std::path::{Path, PathBuf};
@@ -126,11 +127,9 @@ pub struct Front<'s> {
     pub layout: VaddrLayout<'s>,
 }
 
-/// Run the front end in order — declare (symbol table), define (resolve),
-/// evaluate constants, build the typing context, lay out vaddrs — printing
-/// the standard messages.
-/// Information-flow typing and WF2 are separate steps because not every
-/// emit target runs them.
+/// Run the passes in order: declare (symbol table), define (resolve), check
+/// process bodies, evaluate constants, build the typing context, lay out
+/// vaddrs.
 pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Front<'s>> {
     let table = build_symtab(fiducia, foreign)?;
     eprintln!("  \u{2713} Built symbol table");
@@ -166,9 +165,8 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
     })
 }
 
-/// Every imported function's contract, lifted from its notation (Frama-C
-/// for C), with the call sites checked against them. Only the model and
-/// `--check` read them: the image runs without them.
+/// Every imported function's contract, lifted from its notation, with the
+/// call sites checked against them.
 pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
     let contracts = extract_contracts(table)?;
     for (lang, n) in contracts.function_counts() {

@@ -16,11 +16,10 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Result};
 
-use super::calls::{collect_calls, Usage};
+use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract, PdContracts};
-use super::{c, pnk, ForeignLang, ForeignModule};
-use crate::ast::Program;
-use crate::symtab::SymbolTable;
+use super::{c, pnk, ForeignLang, ForeignModule, ForeignModules};
+use crate::rast::{Callee, Program, Rast};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
@@ -51,33 +50,26 @@ fn lifting(lang: ForeignLang) -> Option<&'static dyn Lift> {
 /// # Errors
 ///
 /// A contract outside fic's subset, or a call site that fails a check.
-pub fn extract(table: &SymbolTable<'_>) -> Result<ContractTable> {
-    let consts: Vec<&str> = table
-        .system()
-        .consts
-        .iter()
-        .map(|c| c.name.as_str())
-        .collect();
+pub fn extract(rast: &Rast, foreign: &ForeignModules) -> Result<ContractTable> {
+    let consts: Vec<&str> = rast.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted: HashMap<&Path, HashMap<String, FnContract>> = HashMap::new();
-    for (pd, scope) in table.programs() {
-        let program = scope.program().ast();
+    for program in rast.programs.iter() {
         let mut pd_contracts = PdContracts::default();
         let mut any = false;
-        for import in &program.imports {
-            let Some(lift) = lifting(import.lang()) else {
+        for import in program.imports.iter() {
+            let Some(lift) = lifting(import.lang) else {
                 continue;
             };
             // A file that could not be read was reported by `load`.
-            let Some(foreign) = scope.foreign_scope(import.alias()) else {
+            let Some(module) = foreign.get(&rast.modules[import.module]) else {
                 continue;
             };
-            let module = foreign.module();
             if !lifted.contains_key(module.path.as_path()) {
                 let contracts = lift.lift(module, &consts).map_err(|e| {
                     anyhow!(
                         "{}: {} contract error in \"{}\": {e}",
-                        program.filename,
+                        program.file,
                         lift.notation(),
                         module.path.display()
                     )
@@ -87,12 +79,12 @@ pub fn extract(table: &SymbolTable<'_>) -> Result<ContractTable> {
             let functions = lifted[module.path.as_path()].clone();
             if !functions.is_empty() {
                 any = true;
-                pd_contracts.insert_alias(import.alias().to_owned(), functions);
+                pd_contracts.insert_alias(import.alias.clone(), functions);
             }
         }
-        check_calls(program, &pd_contracts)?;
+        check_calls(rast, program, foreign, &pd_contracts)?;
         if any {
-            out.insert_pd(pd.to_owned(), pd_contracts);
+            out.insert_pd(rast.pds[program.pd].name.clone(), pd_contracts);
         }
     }
     Ok(out)
@@ -100,11 +92,23 @@ pub fn extract(table: &SymbolTable<'_>) -> Result<ContractTable> {
 
 /// A deterministic retval where a call's value is used, purity where the
 /// call guards; Pancake contracts only.
-fn check_calls(program: &Program, contracts: &PdContracts) -> Result<()> {
-    let file = &program.filename;
-    for site in collect_calls(program) {
-        let alias = &site.call.alias;
-        let name = &site.call.fn_name;
+fn check_calls(
+    rast: &Rast,
+    program: &Program,
+    foreign: &ForeignModules,
+    contracts: &PdContracts,
+) -> Result<()> {
+    let file = &program.file;
+    for site in call_sites(program) {
+        // A function of an unread file has no contract.
+        let Callee::Foreign { import, function } = site.callee else {
+            continue;
+        };
+        let alias = &program.imports[*import].alias;
+        let Some(module) = foreign.get(&rast.modules[function.module]) else {
+            continue;
+        };
+        let name = &module.ffi[function.index as usize].name;
         let Some(contract) = contracts.contract(alias, name) else {
             continue;
         };
@@ -144,7 +148,8 @@ mod tests {
     use crate::foreign::contract::Term;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
-    use crate::pass::symtab::build as build_symtab;
+    use crate::pass::{layout::layout, resolve::resolve, symtab::build as build_symtab};
+    use crate::rast::build;
 
     const SOURCE: &str = "\
 export fun 1 say_ping() { @dbg(0, 0, 0, 1); return 0; }
@@ -172,7 +177,11 @@ fun 1 hidden(1 r) { return r; }
 
     /// A project with one program and one Pancake module, `pingpong.pnk`.
     fn table_for(fi: &str, pnk: &str) -> Result<ContractTable> {
-        let system = parse_system("const ROUNDS: int = 5;\nProtectionDomain ping(100);").unwrap();
+        let system = parse_system(
+            "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
+             Chan ball = ping <-> pong;\nChan c = pong --> ping;",
+        )
+        .unwrap();
         let mut program = parse_program(fi).unwrap();
         program.filename = "ping.fi".to_owned();
         program.resolve_imports_as_written();
@@ -195,7 +204,10 @@ fun 1 hidden(1 r) { return r; }
             .unwrap(),
         );
         let table = build_symtab(&fiducia, &foreign).unwrap();
-        extract(&table)
+        resolve(&table).expect("resolves");
+        let layout = layout(&table).expect("lays out");
+        let (rast, _) = build(&fiducia, &foreign, &layout).expect("builds");
+        extract(&rast, &foreign)
     }
 
     fn load(fi: &str) -> Result<ContractTable> {

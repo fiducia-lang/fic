@@ -162,7 +162,7 @@ fn main() -> Result<()> {
     if cli.check {
         let (fiducia, foreign) = parse(input)?;
         let front = front_end(&fiducia, &foreign)?;
-        contracts(&front.table)?;
+        contracts(&front.rast, &foreign)?;
         run_infoflow(&front.rast)?;
         maybe_check_wf2(&front.rast, cli.allow_wf2_cycles)?;
         return Ok(());
@@ -219,7 +219,7 @@ fn main() -> Result<()> {
         Some("xta") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            let contracts = contracts(&front.table)?;
+            let contracts = contracts(&front.rast, &foreign)?;
             run_infoflow(&front.rast)?;
             let nta = uppaal_model(&front.table, &front.consts, &contracts)?;
             let ext = if cli.layout { "xml" } else { "xta" };

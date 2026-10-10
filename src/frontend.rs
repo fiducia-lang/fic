@@ -177,8 +177,8 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
 
 /// Every imported function's contract, lifted from its notation, with the
 /// call sites checked against them.
-pub fn contracts(table: &SymbolTable<'_>) -> Result<ContractTable> {
-    let contracts = extract_contracts(table)?;
+pub fn contracts(rast: &Rast, foreign: &ForeignModules) -> Result<ContractTable> {
+    let contracts = extract_contracts(rast, foreign)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

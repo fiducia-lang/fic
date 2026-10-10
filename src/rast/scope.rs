@@ -72,10 +72,13 @@ impl Scope for BodyScope<'_, '_, '_> {
         let module = self.outer.foreign.get(&self.outer.modules[import.module]);
         match module {
             Some(m) if m.complete => match m.ffi.iter().position(|f| f.name == name) {
-                Some(index) => Ok(Callee::Foreign(ForeignFnRef {
-                    module: import.module,
-                    index: u32::try_from(index).expect("fewer than 2^32 functions"),
-                })),
+                Some(index) => Ok(Callee::Foreign {
+                    import: id,
+                    function: ForeignFnRef {
+                        module: import.module,
+                        index: u32::try_from(index).expect("fewer than 2^32 functions"),
+                    },
+                }),
                 None => Err(format!("foreign function '{alias}.{name}' is not declared")),
             },
             _ => Ok(Callee::Unread {

@@ -84,7 +84,13 @@ pub enum VarRef {
 #[derive(Debug, Clone, Serialize)]
 pub enum Callee {
     /// A function fic has read.
-    Foreign(ForeignFnRef),
+    Foreign {
+        /// The import the call is written through: its alias names the
+        /// function in contracts and in the model.
+        import: ImportId,
+        /// The function.
+        function: ForeignFnRef,
+    },
     /// A function of an import in a language fic has no reader for: the
     /// alias is known, the function is not.
     Unread {

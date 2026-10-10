@@ -60,6 +60,8 @@ pub struct Import {
     /// Whether a C import is a header (separate driver) rather than a file
     /// inlined into the unit.
     pub header: bool,
+    /// The path as written, relative to the project.
+    pub path: PathBuf,
     /// The file it loaded.
     pub module: ModuleId,
     /// Byte span in the `.fi`.
@@ -342,6 +344,7 @@ fn imports(p: &ast::Program, rast: &mut Rast, cx: &mut Cx<'_, '_>, program: &mut
             alias: import.alias().to_owned(),
             lang: import.lang(),
             header: matches!(import, ast::Import::CHeader { .. }),
+            path: import.path().to_path_buf(),
             module,
             span: import.span().clone(),
         });

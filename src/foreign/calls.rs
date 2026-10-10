@@ -3,6 +3,7 @@
 //! and the contract checks need.
 
 use crate::ast::{CExpr, CommKind, Event, Expr, ExprKind, Process, Program, Statement};
+use crate::rast;
 
 /// How a call's return value is consumed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,15 +111,94 @@ fn calls_in_process<'a>(p: &'a Process, out: &mut Vec<CallSite<'a>>) {
     }
 }
 
+/// One call site in the resolved AST.
+#[derive(Debug, Clone)]
+pub struct Site<'a> {
+    /// What is called.
+    pub callee: &'a rast::Callee,
+    /// How the result is used.
+    pub usage: Usage,
+}
+
+/// Every call site of a resolved program, in the order of
+/// [`collect_calls`].
+pub fn call_sites(program: &rast::Program) -> Vec<Site<'_>> {
+    let mut out = Vec::new();
+    for ev in program.events.iter() {
+        for stmt in &ev.body {
+            match stmt {
+                rast::Stmt::Call(e) => sites_in_expr(e, Usage::Statement, &mut out),
+                rast::Stmt::Assign { rhs, .. } => sites_in_expr(rhs, Usage::Value, &mut out),
+                rast::Stmt::Decl(_) => {}
+            }
+        }
+    }
+    for decl in program.processes.iter() {
+        sites_in_proc(&decl.body, &mut out);
+    }
+    out
+}
+
+fn sites_in_expr<'a>(e: &'a rast::Expr, usage: Usage, out: &mut Vec<Site<'a>>) {
+    match &e.kind {
+        rast::ExprKind::Call { callee, args } => {
+            out.push(Site { callee, usage });
+            let inner = if usage == Usage::Guard {
+                Usage::Guard
+            } else {
+                Usage::Value
+            };
+            for arg in args {
+                sites_in_expr(arg, inner, out);
+            }
+        }
+        rast::ExprKind::Unary { operand, .. } => sites_in_expr(operand, usage, out),
+        rast::ExprKind::Field { base, .. } => sites_in_expr(base, usage, out),
+        rast::ExprKind::Binary { lhs, rhs, .. } => {
+            sites_in_expr(lhs, usage, out);
+            sites_in_expr(rhs, usage, out);
+        }
+        rast::ExprKind::Lit(_)
+        | rast::ExprKind::Var(_)
+        | rast::ExprKind::Vaddr(_)
+        | rast::ExprKind::Sizeof(_) => {}
+    }
+}
+
+fn sites_in_proc<'a>(p: &'a rast::Proc, out: &mut Vec<Site<'a>>) {
+    match p {
+        rast::Proc::Prefix(comm, rest) => {
+            if let rast::Comm::Send { expr, .. } = comm {
+                sites_in_expr(expr, Usage::Value, out);
+            }
+            sites_in_proc(rest, out);
+        }
+        rast::Proc::Guard(expr, inner) => {
+            sites_in_expr(expr, Usage::Guard, out);
+            sites_in_proc(inner, out);
+        }
+        rast::Proc::Seq(parts) => {
+            for part in parts {
+                sites_in_proc(part, out);
+            }
+        }
+        rast::Proc::Choice { branches, default } => {
+            for b in branches.iter().chain(default.as_deref()) {
+                sites_in_proc(b, out);
+            }
+        }
+        rast::Proc::Skip | rast::Proc::Div | rast::Proc::Ref { .. } | rast::Proc::Decl(_) => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::parser::parse_program;
+    use crate::rast::tree::built;
+    use crate::rast::{Idx, ProgId};
 
-    #[test]
-    fn finds_calls_with_their_usage() {
-        let program = parse_program(
-            r#"
+    const PROGRAM: &str = r#"
 import "pingpong.pnk" as io;
 rounds: int;
 evt say_ping: io.say_ping();
@@ -132,25 +212,52 @@ proc Notified() {
     [io.keep_playing(rounds) && !io.done()] ball!0 -> Notified()
  default Skip;
 }
-"#,
-        )
-        .unwrap();
-        let sites = collect_calls(&program);
-        let summary: Vec<(String, Usage)> = sites
+"#;
+
+    const EXPECTED: [(&str, Usage); 7] = [
+        ("io.say_ping", Usage::Statement),
+        ("io.tally", Usage::Value),
+        ("io.log", Usage::Statement),
+        ("io.peek", Usage::Value),
+        ("io.first", Usage::Value),
+        ("io.keep_playing", Usage::Guard),
+        ("io.done", Usage::Guard),
+    ];
+
+    #[test]
+    fn finds_calls_with_their_usage() {
+        let program = parse_program(PROGRAM).unwrap();
+        let summary: Vec<(String, Usage)> = collect_calls(&program)
             .iter()
             .map(|s| (format!("{}.{}", s.call.alias, s.call.fn_name), s.usage))
             .collect();
-        assert_eq!(
-            summary,
-            vec![
-                ("io.say_ping".to_string(), Usage::Statement),
-                ("io.tally".to_string(), Usage::Value),
-                ("io.log".to_string(), Usage::Statement),
-                ("io.peek".to_string(), Usage::Value),
-                ("io.first".to_string(), Usage::Value),
-                ("io.keep_playing".to_string(), Usage::Guard),
-                ("io.done".to_string(), Usage::Guard),
-            ]
-        );
+        let expected: Vec<(String, Usage)> = EXPECTED
+            .iter()
+            .map(|(n, u)| ((*n).to_owned(), *u))
+            .collect();
+        assert_eq!(summary, expected);
+    }
+
+    #[test]
+    fn resolved_sites_come_in_the_same_order() {
+        let fis = "ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
+                   Chan ball = ping <-> pong;";
+        let (rast, _) = built(fis, &[("ping", PROGRAM)]).expect("builds");
+        let program = &rast.programs[ProgId::new(0)];
+        let summary: Vec<(String, Usage)> = call_sites(program)
+            .iter()
+            .map(|s| match s.callee {
+                rast::Callee::Unread { import, name } => (
+                    format!("{}.{name}", program.imports[*import].alias),
+                    s.usage,
+                ),
+                rast::Callee::Foreign { .. } => panic!("no module is read here"),
+            })
+            .collect();
+        let expected: Vec<(String, Usage)> = EXPECTED
+            .iter()
+            .map(|(n, u)| ((*n).to_owned(), *u))
+            .collect();
+        assert_eq!(summary, expected);
     }
 }

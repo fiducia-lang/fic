@@ -5,15 +5,38 @@
 //! an event's carriers and locals. A use refers to its entry, so a backend
 //! allocates one slot per entry, and two variables of one name in
 //! different scopes are two entries.
+//!
+//! # Scopes
+//!
+//! A body's names are looked up in its frames, innermost first, then the
+//! program's globals, then the system's consts. Event and process scopes
+//! are disjoint: a process value reaches an event only through a carrier.
+//!
+//! - A process's parameters are in scope for its whole body; a `x: T;`
+//!   from there to the end of its sequence; a receive binder `c?x` for the
+//!   prefix's continuation only, so it is gone at the `;`.
+//! - Each branch of a choice starts from the same frames: a sibling's
+//!   binder is invisible.
+//! - A reference `P(args)` resolves its arguments where it is written and
+//!   does not enter `P`: a binder reaches a helper only as an argument.
+//! - An event's carriers are in scope for its whole body and read-only;
+//!   its `x: T;` from there to the end.
+//!
+//! Redeclaring a name of the same body that is still in scope is an
+//! error; shadowing a global, a mapping or a system const is a warning.
 
+use std::mem::take;
 use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::IrqKind;
+use crate::ast::{self, CommKind, IrqKind, Statement, Type};
+use crate::error::Diagnostic;
 
-use super::id::{ChanId, EventId, LocalId, ProcId};
-use super::{Expr, TypeRef, VarRef};
+use super::expr::{call, fail, lower, Scope};
+use super::id::{ChanId, EventId, IdVec, LocalId, ProcId};
+use super::scope::{BodyScope, Outer};
+use super::{EventDecl, Expr, ProcessDecl, TypeRef, VarRef};
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
@@ -135,4 +158,518 @@ pub enum Stmt {
     },
     /// `alias.f(args);`, an [`ExprKind::Call`](super::ExprKind::Call).
     Call(Expr),
+}
+
+/// Lower `ast`'s body into `decl`, whose `locals` already hold the
+/// parameters.
+pub(super) fn process(
+    ast: &ast::ProcessDecl,
+    decl: &mut ProcessDecl,
+    entry: bool,
+    outer: &Outer<'_, '_>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let mut w = Walker::new(
+        outer,
+        format!("process '{}': ", ast.name),
+        false,
+        decl,
+        errors,
+    );
+    if entry && !decl.params.is_empty() {
+        w.error("an entry point takes no parameters", &ast.span);
+    }
+    for &id in &decl.params {
+        w.open(id, "parameter");
+    }
+    let body = w.proc(&ast.body);
+    decl.locals = take(&mut w.locals);
+    decl.body = body.unwrap_or(Proc::Skip);
+}
+
+/// Lower `ast`'s statements into `decl`, whose `locals` already hold the
+/// carriers.
+pub(super) fn event(
+    ast: &ast::EvtDecl,
+    decl: &mut EventDecl,
+    outer: &Outer<'_, '_>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let mut w = Walker::new(outer, format!("event '{}': ", ast.name), true, decl, errors);
+    for &id in &decl.carriers {
+        w.open(id, "carrier");
+    }
+    decl.body = ast.body.iter().filter_map(|s| w.stmt(s)).collect();
+    decl.locals = take(&mut w.locals);
+}
+
+/// One body's walk: its variable table, and the frames in scope.
+struct Walker<'w, 'a, 's> {
+    scope: BodyScope<'w, 'a, 's>,
+    locals: IdVec<LocalId, Local>,
+    errors: &'w mut Vec<Diagnostic>,
+}
+
+impl<'w, 'a, 's> Walker<'w, 'a, 's> {
+    fn new<D: HasLocals>(
+        outer: &'w Outer<'a, 's>,
+        context: String,
+        event: bool,
+        decl: &mut D,
+        errors: &'w mut Vec<Diagnostic>,
+    ) -> Self {
+        Self {
+            scope: BodyScope {
+                outer,
+                context,
+                event,
+                frames: Vec::new(),
+            },
+            locals: take(decl.locals()),
+            errors,
+        }
+    }
+
+    fn error(&mut self, message: &str, span: &Range<usize>) {
+        fail::<()>(&self.scope, self.errors, message, span);
+    }
+
+    fn expr(&mut self, e: &ast::Expr) -> Option<Expr> {
+        lower(e, &self.scope, self.errors)
+    }
+
+    /// The variable `name`, reported at `span` when it denotes none.
+    fn var(&mut self, name: &str, span: &Range<usize>) -> Option<VarRef> {
+        let var = self.scope.var(name);
+        if var.is_none() {
+            let message = self.scope.undeclared(name);
+            self.error(&message, span);
+        }
+        var
+    }
+
+    /// Bring `locals[id]` into scope; `what` names it in diagnostics.
+    fn open(&mut self, id: LocalId, what: &str) {
+        let (name, span) = (self.locals[id].name.clone(), self.locals[id].span.clone());
+        if self.scope.frames.iter().any(|(n, _)| *n == name) {
+            let body = if self.scope.event { "event" } else { "process" };
+            self.error(
+                &format!("'{name}' is already declared in this {body}"),
+                &span,
+            );
+        } else if let Some(kind) = self.scope.outer.shadowed(&name) {
+            self.errors.push(Diagnostic::warn_at(
+                format!(
+                    "{}{what} '{name}' shadows {kind} '{name}'",
+                    self.scope.context
+                ),
+                span.clone(),
+                self.scope.outer.file.to_owned(),
+            ));
+        }
+        self.scope.frames.push((name, id));
+    }
+
+    /// Declare a new variable of this body and bring it into scope.
+    fn declare(
+        &mut self,
+        name: &str,
+        ty: Option<&Type>,
+        kind: LocalKind,
+        span: &Range<usize>,
+    ) -> LocalId {
+        let ty = ty.and_then(|t| match self.scope.type_ref(t) {
+            Ok(t) => Some(t),
+            Err(message) => {
+                self.error(&message, span);
+                None
+            }
+        });
+        let id = self.locals.push(Local {
+            name: name.to_owned(),
+            ty,
+            kind,
+            span: span.clone(),
+        });
+        let what = if matches!(kind, LocalKind::Binder { .. }) {
+            "receive binder"
+        } else {
+            "local"
+        };
+        self.open(id, what);
+        id
+    }
+
+    fn proc(&mut self, p: &ast::Process) -> Option<Proc> {
+        Some(match p {
+            ast::Process::Skip => Proc::Skip,
+            ast::Process::Div => Proc::Div,
+            ast::Process::Prefix(evt, rest) => {
+                let mark = self.scope.frames.len();
+                let comm = self.comm(evt);
+                let rest = self.proc(rest);
+                self.scope.frames.truncate(mark);
+                Proc::Prefix(comm?, Box::new(rest?))
+            }
+            ast::Process::Seq(items) => {
+                let mark = self.scope.frames.len();
+                let items: Vec<_> = items.iter().map(|q| self.proc(q)).collect();
+                self.scope.frames.truncate(mark);
+                Proc::Seq(items.into_iter().collect::<Option<_>>()?)
+            }
+            ast::Process::Choice { branches, default } => {
+                let mark = self.scope.frames.len();
+                let arm = |w: &mut Self, q: &ast::Process| {
+                    let q = w.proc(q);
+                    w.scope.frames.truncate(mark);
+                    q
+                };
+                let branches: Vec<_> = branches.iter().map(|b| arm(self, b)).collect();
+                let default = match default {
+                    Some(d) => Some(Box::new(arm(self, d)?)),
+                    None => None,
+                };
+                Proc::Choice {
+                    branches: branches.into_iter().collect::<Option<_>>()?,
+                    default,
+                }
+            }
+            ast::Process::Guard(g, inner) => {
+                let g = self.expr(g);
+                let inner = self.proc(inner);
+                Proc::Guard(g?, Box::new(inner?))
+            }
+            ast::Process::ProcessRef { name, params, span } => {
+                let process = self.scope.outer.processes.get(name.as_str()).copied();
+                let args: Vec<_> = params.iter().map(|a| self.var(a, span)).collect();
+                let Some(process) = process else {
+                    self.error(&format!("process '{name}' is not declared"), span);
+                    return None;
+                };
+                Proc::Ref {
+                    process,
+                    args: args.into_iter().collect::<Option<_>>()?,
+                    span: span.clone(),
+                }
+            }
+            ast::Process::Decl(v) => {
+                Proc::Decl(self.declare(&v.var_name, Some(&v.type_name), LocalKind::Decl, &v.span))
+            }
+        })
+    }
+
+    /// The event a prefix fires. A receive declares its binder, left in
+    /// scope for the caller to drop after the continuation.
+    fn comm(&mut self, evt: &ast::Event) -> Option<Comm> {
+        Some(match evt {
+            ast::Event::CPEvent {
+                name,
+                carriers,
+                span,
+            } => {
+                let event = self.scope.outer.events.get(name.as_str()).copied();
+                let args: Vec<_> = carriers.iter().map(|a| self.var(a, span)).collect();
+                let Some(event) = event else {
+                    self.error(&format!("event '{name}' is not declared"), span);
+                    return None;
+                };
+                Comm::Event {
+                    event,
+                    args: args.into_iter().collect::<Option<_>>()?,
+                    span: span.clone(),
+                }
+            }
+            ast::Event::CMEvent {
+                channel,
+                kind,
+                span,
+            } => {
+                let Some(&chan) = self.scope.outer.names.chans.get(channel.as_str()) else {
+                    self.error(&format!("channel '{channel}' is not declared"), span);
+                    return None;
+                };
+                match kind {
+                    CommKind::Send { expr } => Comm::Send {
+                        chan,
+                        expr: self.expr(expr)?,
+                        span: span.clone(),
+                    },
+                    CommKind::Recv { var } => Comm::Recv {
+                        chan,
+                        binder: self.declare(var, None, LocalKind::Binder { chan }, span),
+                        span: span.clone(),
+                    },
+                }
+            }
+            ast::Event::IEVENT { irq, kind } => Comm::Irq {
+                irq: *irq,
+                kind: *kind,
+            },
+        })
+    }
+
+    fn stmt(&mut self, s: &Statement) -> Option<Stmt> {
+        Some(match s {
+            Statement::Decl(v) => Stmt::Decl(self.declare(
+                &v.var_name,
+                Some(&v.type_name),
+                LocalKind::EventDecl,
+                &v.span,
+            )),
+            Statement::Assign(a) => {
+                let target = self.var(&a.var_name, &a.span);
+                let rhs = self.expr(&a.rhs);
+                let target = target?;
+                let read_only = match target {
+                    VarRef::Local(id) if self.locals[id].kind == LocalKind::Carrier => {
+                        Some(format!(
+                            "cannot assign to carrier '{}' (carriers are read-only)",
+                            a.var_name
+                        ))
+                    }
+                    VarRef::Const(_) => Some(format!("cannot assign to constant '{}'", a.var_name)),
+                    _ => None,
+                };
+                if let Some(message) = read_only {
+                    self.error(&message, &a.span);
+                    return None;
+                }
+                Stmt::Assign {
+                    target,
+                    rhs: rhs?,
+                    span: a.span.clone(),
+                }
+            }
+            Statement::Call(c) => Stmt::Call(call(c, &self.scope, self.errors)?),
+        })
+    }
+}
+
+/// A declaration owning a body's variable table.
+trait HasLocals {
+    fn locals(&mut self) -> &mut IdVec<LocalId, Local>;
+}
+
+impl HasLocals for ProcessDecl {
+    fn locals(&mut self) -> &mut IdVec<LocalId, Local> {
+        &mut self.locals
+    }
+}
+
+impl HasLocals for EventDecl {
+    fn locals(&mut self) -> &mut IdVec<LocalId, Local> {
+        &mut self.locals
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::Diagnostics;
+    use crate::rast::tree::built;
+    use crate::rast::{ExprKind, GlobalId, Idx, MappingId, ProgId, Rast};
+
+    const FIS: &str = "const K: int = 1;
+        MemoryRegion mr(0x1000);
+        ProtectionDomain a(1);
+        ProtectionDomain b(2);
+        Chan c = a <-> b;";
+
+    /// Program `a` with the entry points around `rest`.
+    fn program(rest: &str) -> Result<(Rast, Diagnostics), Diagnostics> {
+        let src = format!(
+            r#"import "c/x.h" as x;
+            Mapping m(mr, "rw");
+            g: int;
+            @bind(microkit.init)
+            proc Init() {{ Skip; }}
+            @bind(microkit.notified)
+            proc Notified() {{ Skip; }}
+            {rest}"#
+        );
+        built(FIS, &[("a", &src)])
+    }
+
+    fn errors(rest: &str) -> String {
+        program(rest).expect_err("rejected").to_string()
+    }
+
+    fn proc<'r>(rast: &'r Rast, name: &str) -> &'r ProcessDecl {
+        let p = &rast.programs[ProgId::new(0)];
+        p.processes
+            .iter()
+            .find(|q| q.name == name)
+            .expect("declared")
+    }
+
+    #[test]
+    fn a_binder_passed_to_a_helper_is_its_argument() {
+        let (rast, _) = program(
+            "proc P() { c?v -> Helper(v); }
+             proc Helper(w: byte) { e.w -> Skip; }
+             evt e.|p: byte|: x.f(p);",
+        )
+        .expect("builds");
+        let p = proc(&rast, "P");
+        let v = LocalId::new(0);
+        assert_eq!(
+            p.locals[v].kind,
+            LocalKind::Binder {
+                chan: ChanId::new(0)
+            }
+        );
+        let Proc::Prefix(Comm::Recv { binder, .. }, rest) = &p.body else {
+            panic!("c?v -> ...: {:?}", p.body);
+        };
+        assert_eq!(*binder, v);
+        assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Local(v)]));
+        let helper = proc(&rast, "Helper");
+        let Proc::Prefix(Comm::Event { args, .. }, _) = &helper.body else {
+            panic!("e.w -> Skip");
+        };
+        assert_eq!(args, &[VarRef::Local(helper.params[0])]);
+    }
+
+    #[test]
+    fn a_binder_is_gone_at_the_semicolon() {
+        let e = errors("proc P() { c?v -> Skip; e.v -> Skip; } evt e.|p: byte|: x.f(p);");
+        assert!(
+            e.contains("process 'P': variable 'v' is not declared"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_helper_does_not_see_its_callers_binder() {
+        let e =
+            errors("proc P() { c?v -> H(); } proc H() { e.v -> Skip; } evt e.|p: byte|: x.f(p);");
+        assert!(
+            e.contains("process 'H': variable 'v' is not declared"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn sibling_branches_bind_the_same_name_twice() {
+        let (rast, warnings) = program(
+            "proc P() { [g > 0] c?v -> e.v -> Skip [] [g == 0] c?v -> e.v -> Skip; }
+             evt e.|p: byte|: x.f(p);",
+        )
+        .expect("builds");
+        assert!(warnings.is_empty());
+        assert_eq!(proc(&rast, "P").locals.len(), 2);
+    }
+
+    #[test]
+    fn a_local_is_in_scope_for_the_rest_of_its_sequence() {
+        let (rast, _) = program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
+        let p = proc(&rast, "P");
+        let Proc::Seq(items) = &p.body else {
+            panic!("a sequence");
+        };
+        let Proc::Guard(g, _) = &items[1] else {
+            panic!("[t > 0] Skip");
+        };
+        let ExprKind::Binary { lhs, .. } = &g.kind else {
+            panic!("t > 0");
+        };
+        assert!(matches!(lhs.kind, ExprKind::Var(VarRef::Local(t)) if t == LocalId::new(0)));
+    }
+
+    #[test]
+    fn redeclaring_in_scope_is_an_error() {
+        let e = errors("proc P() { t: int; t: int; Skip; }");
+        assert!(
+            e.contains("process 'P': 't' is already declared in this process"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_entry_point_takes_no_parameters() {
+        let src = "@bind(microkit.init)
+            proc Init(k: int) { Skip; }
+            @bind(microkit.notified)
+            proc Notified() { Skip; }";
+        let e = built(FIS, &[("a", src)]).expect_err("rejected").to_string();
+        assert!(
+            e.contains("process 'Init': an entry point takes no parameters"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_event_sees_only_its_carriers() {
+        let e = errors("proc P() { c?v -> e -> Skip; } evt e: x.f(v);");
+        assert!(
+            e.contains("event 'e': variable 'v' is not declared (process 'P' declares 'v'"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn carriers_and_consts_are_read_only() {
+        let e = errors("evt e.|p: int|: p = 1;");
+        assert!(e.contains("event 'e': cannot assign to carrier 'p'"), "{e}");
+        let e = errors("evt e: K = 1;");
+        assert!(
+            e.contains("event 'e': cannot assign to constant 'K'"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_event_assigns_its_locals_and_the_globals() {
+        let (rast, _) = program("evt e: t: int; t = g; g = t;").expect("builds");
+        let e = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
+        let targets: Vec<_> = e
+            .body
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Assign { target, .. } => Some(*target),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                VarRef::Local(LocalId::new(0)),
+                VarRef::Global(GlobalId::new(0))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mapping_is_a_value_only_as_its_vaddr() {
+        let (rast, _) = program("evt e: g = m.vaddr;").expect("builds");
+        let e = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
+        let Stmt::Assign { rhs, .. } = &e.body[0] else {
+            panic!("g = m.vaddr");
+        };
+        assert!(matches!(rhs.kind, ExprKind::Vaddr(m) if m == MappingId::new(0)));
+        let e = errors("evt e: g = m;");
+        assert!(
+            e.contains("event 'e': mapping 'm' is not a value; use 'm.vaddr'"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn shadowing_a_global_a_mapping_or_a_const_warns() {
+        let (_, warnings) = program("proc P(g: int) { m: int; c?K -> Skip; }")
+            .expect("builds: shadowing is not an error");
+        let w = warnings.to_string();
+        assert!(
+            w.contains("process 'P': parameter 'g' shadows program variable 'g'"),
+            "{w}"
+        );
+        assert!(
+            w.contains("process 'P': local 'm' shadows mapping 'm'"),
+            "{w}"
+        );
+        assert!(
+            w.contains("process 'P': receive binder 'K' shadows constant 'K'"),
+            "{w}"
+        );
+    }
 }

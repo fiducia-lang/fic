@@ -106,7 +106,8 @@ pub struct ForeignFnRef {
     pub index: u32,
 }
 
-/// What an expression's names can denote where it is written.
+/// What an expression's names can denote where it is written, and where
+/// to report the ones that denote nothing.
 pub(super) trait Scope {
     /// The variable or const `name`.
     fn var(&self, name: &str) -> Option<VarRef>;
@@ -116,14 +117,21 @@ pub(super) trait Scope {
     fn callee(&self, alias: &str, name: &str) -> Result<Callee, String>;
     /// `ty` with its names resolved; `Err` says which does not.
     fn type_ref(&self, ty: &Type) -> Result<TypeRef, String>;
+    /// Why `name` denotes no variable.
+    fn undeclared(&self, name: &str) -> String {
+        format!("variable '{name}' is not declared")
+    }
+    /// The file diagnostics point into.
+    fn file(&self) -> &str;
+    /// What every diagnostic is prefixed with: `process 'P': `, ...
+    fn context(&self) -> &str;
 }
 
 /// Resolve `e` in `scope`. Each name that does not resolve is reported to
-/// `errors` (against `file`), and the expression is then `None`.
+/// `errors`, and the expression is then `None`.
 pub(super) fn lower(
     e: &ast::Expr,
     scope: &impl Scope,
-    file: &str,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Expr> {
     let kind = match &e.kind {
@@ -131,64 +139,34 @@ pub(super) fn lower(
         ast::ExprKind::Var(name) => match scope.var(name) {
             Some(var) => ExprKind::Var(var),
             None if scope.mapping(name).is_some() => {
-                return fail(
-                    errors,
-                    file,
-                    format!("mapping '{name}' is not a value; use '{name}.vaddr'"),
-                    &e.span,
-                )
+                let message = format!("mapping '{name}' is not a value; use '{name}.vaddr'");
+                return fail(scope, errors, &message, &e.span);
             }
-            None => {
-                return fail(
-                    errors,
-                    file,
-                    format!("variable '{name}' is not declared"),
-                    &e.span,
-                )
-            }
+            None => return fail(scope, errors, &scope.undeclared(name), &e.span),
         },
         ast::ExprKind::Field { expr, field } => match mapping_base(expr, scope) {
             Some(m) if field == "vaddr" => ExprKind::Vaddr(m),
             Some(_) => {
-                return fail(
-                    errors,
-                    file,
-                    format!("'{field}' is not a field of a mapping; only 'vaddr' is"),
-                    &e.span,
-                )
+                let message = format!("'{field}' is not a field of a mapping; only 'vaddr' is");
+                return fail(scope, errors, &message, &e.span);
             }
             None => ExprKind::Field {
-                base: Box::new(lower(expr, scope, file, errors)?),
+                base: Box::new(lower(expr, scope, errors)?),
                 name: field.clone(),
             },
         },
-        ast::ExprKind::Call(call) => {
-            let callee = scope.callee(&call.alias, &call.fn_name);
-            let args: Vec<_> = call
-                .args
-                .iter()
-                .map(|a| lower(a, scope, file, errors))
-                .collect();
-            let callee = match callee {
-                Ok(callee) => callee,
-                Err(message) => return fail(errors, file, message, &call.span),
-            };
-            ExprKind::Call {
-                callee,
-                args: args.into_iter().collect::<Option<_>>()?,
-            }
-        }
+        ast::ExprKind::Call(c) => return call(c, scope, errors),
         ast::ExprKind::Sizeof(ty) => match scope.type_ref(ty) {
             Ok(ty) => ExprKind::Sizeof(ty),
-            Err(message) => return fail(errors, file, message, &e.span),
+            Err(message) => return fail(scope, errors, &message, &e.span),
         },
         ast::ExprKind::Unary { op, operand } => ExprKind::Unary {
             op: *op,
-            operand: Box::new(lower(operand, scope, file, errors)?),
+            operand: Box::new(lower(operand, scope, errors)?),
         },
         ast::ExprKind::Binary { op, lhs, rhs } => {
-            let lhs = lower(lhs, scope, file, errors);
-            let rhs = lower(rhs, scope, file, errors);
+            let lhs = lower(lhs, scope, errors);
+            let rhs = lower(rhs, scope, errors);
             ExprKind::Binary {
                 op: *op,
                 lhs: Box::new(lhs?),
@@ -202,6 +180,27 @@ pub(super) fn lower(
     })
 }
 
+/// Resolve the call `alias.f(args)` in `scope`, as [`lower`].
+pub(super) fn call(
+    c: &ast::CExpr,
+    scope: &impl Scope,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Expr> {
+    let callee = scope.callee(&c.alias, &c.fn_name);
+    let args: Vec<_> = c.args.iter().map(|a| lower(a, scope, errors)).collect();
+    let callee = match callee {
+        Ok(callee) => callee,
+        Err(message) => return fail(scope, errors, &message, &c.span),
+    };
+    Some(Expr {
+        kind: ExprKind::Call {
+            callee,
+            args: args.into_iter().collect::<Option<_>>()?,
+        },
+        span: c.span.clone(),
+    })
+}
+
 /// The mapping `base` names, when it is a bare name that denotes no
 /// variable but a mapping.
 fn mapping_base(base: &ast::Expr, scope: &impl Scope) -> Option<MappingId> {
@@ -211,13 +210,18 @@ fn mapping_base(base: &ast::Expr, scope: &impl Scope) -> Option<MappingId> {
     }
 }
 
-/// Report `message` at `span`; the expression does not resolve.
-fn fail<T>(
+/// Report `message` at `span`, prefixed with the scope's context; the
+/// expression does not resolve.
+pub(super) fn fail<T>(
+    scope: &impl Scope,
     errors: &mut Vec<Diagnostic>,
-    file: &str,
-    message: String,
+    message: &str,
     span: &Range<usize>,
 ) -> Option<T> {
-    errors.push(Diagnostic::at(message, span.clone(), file.to_owned()));
+    errors.push(Diagnostic::at(
+        format!("{}{message}", scope.context()),
+        span.clone(),
+        scope.file().to_owned(),
+    ));
     None
 }

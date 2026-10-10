@@ -1,8 +1,18 @@
-//! The phases of the tree. One set of body node types (`Expr`, ...) serves
-//! every IR from the parse tree on, each node generic over a [`Phase`]
-//! that says what its phase-specific leaves hold: a name as written in
-//! [`Parsed`], an id in `rast`'s `Resolved`. A form one phase lacks has
-//! [`Never`] there. After GHC's "Trees that Grow".
+//! The phases of the tree. One set of body node types (`Expr`, `Process`,
+//! `Event`) serves every IR from the parse tree on, each node generic over
+//! a [`Phase`] that says what its phase-specific leaves hold: a name as
+//! written in [`Parsed`], an id in `rast`'s `Resolved`. A form one phase
+//! lacks has [`Never`] there. After GHC's "Trees that Grow" (`HsExpr
+//! GhcPs/GhcRn/GhcTc`). Declarations are not shared: each IR keeps its own.
+//!
+//! # When a step needs its own tree
+//!
+//! A step that only changes what the leaves hold (names to ids, then
+//! types, then folded constants) is a new phase of this tree: one more
+//! marker and its associated types. A step that changes the tree's shape
+//! (a desugaring that adds, drops or reorders nodes, such as parameter
+//! copies or channel kinds) gets its own types, as rustc's AST → HIR → THIR
+//! and fic's own `Process` → `Ccfg` do.
 
 use std::fmt::Debug;
 

@@ -186,7 +186,7 @@ pub(super) fn build<'s>(
     }
     for c in &system.consts {
         let ty = type_ref(&c.ty, names, None);
-        let value = lower(&c.value, &ConstScope(names), file, errors);
+        let value = lower(&c.value, &ConstScope(names, file), errors);
         match (ty, value) {
             (Ok(ty), Some(value)) => {
                 rast.consts.push(Const {
@@ -301,7 +301,7 @@ fn pd(name: &str, names: &Names<'_>) -> Result<PdId, String> {
 }
 
 /// A const's value sees the system consts and nothing else.
-struct ConstScope<'a, 's>(&'a Names<'s>);
+struct ConstScope<'a, 's>(&'a Names<'s>, &'a str);
 
 impl Scope for ConstScope<'_, '_> {
     fn var(&self, name: &str) -> Option<VarRef> {
@@ -315,6 +315,12 @@ impl Scope for ConstScope<'_, '_> {
     }
     fn type_ref(&self, ty: &Type) -> Result<TypeRef, String> {
         type_ref(ty, self.0, None)
+    }
+    fn file(&self) -> &str {
+        self.1
+    }
+    fn context(&self) -> &'static str {
+        ""
     }
 }
 
@@ -335,7 +341,7 @@ mod tests {
 
     #[test]
     fn channel_ends_name_their_pds_and_buffer_vaddrs() {
-        let rast = built(FIS, &[]).expect("builds");
+        let rast = built(FIS, &[]).expect("builds").0;
         let ch = &rast.chans[ChanId::new(0)];
         assert_eq!((ch.sender.pd, ch.receiver.pd), (PdId::new(0), PdId::new(1)));
         assert!(ch.sender.vaddr.is_some() && ch.receiver.vaddr.is_some());
@@ -349,7 +355,7 @@ mod tests {
 
     #[test]
     fn types_and_consts_name_their_declarations() {
-        let rast = built(FIS, &[]).expect("builds");
+        let rast = built(FIS, &[]).expect("builds").0;
         let data = &rast.structs[StructId::new(0)].fields[1];
         assert!(matches!(
             data.ty,
@@ -363,7 +369,7 @@ mod tests {
 
     #[test]
     fn composition_lists_its_pds() {
-        let rast = built(FIS, &[]).expect("builds");
+        let rast = built(FIS, &[]).expect("builds").0;
         let composition = rast.composition.expect("written");
         assert_eq!(composition.pds, vec![PdId::new(0), PdId::new(1)]);
     }
@@ -374,7 +380,8 @@ mod tests {
             "ProtectionDomain a(1); ProtectionDomain b(2); Chan c = a <-> b;",
             &[],
         )
-        .expect("builds");
+        .expect("builds")
+        .0;
         let ch = &rast.chans[ChanId::new(0)];
         assert!(ch.buffer.is_none() && ch.sender.vaddr.is_none());
     }

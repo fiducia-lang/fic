@@ -181,7 +181,7 @@ pub(super) fn type_ref(
 /// Test support: the resolved AST of inline sources, after the passes
 /// `front_end` runs before it.
 #[cfg(test)]
-pub(super) fn built(
+pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
 ) -> Result<(Rast, Diagnostics), Diagnostics> {

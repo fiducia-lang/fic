@@ -130,20 +130,15 @@ pub struct Front<'s> {
     pub rast: Rast,
 }
 
-/// Run the passes in order: declare (symbol table), define (resolve), check
-/// process bodies, evaluate constants, build the typing context, lay out
-/// vaddrs, build the resolved AST.
+/// Run the passes in order: declare (symbol table), define (resolve),
+/// evaluate constants, build the typing context, lay out vaddrs, build the
+/// resolved AST, check process bodies.
 pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Front<'s>> {
     let table = build_symtab(fiducia, foreign)?;
     eprintln!("  \u{2713} Built symbol table");
 
     resolve(&table)?;
     eprintln!("  \u{2713} Resolved names");
-
-    check_tail_rec(&table)?;
-    check_default_recv_free(&table)?;
-    check_recv_headed(&table)?;
-    eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     let consts = eval_consts(&table)?;
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
@@ -165,6 +160,11 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Built the resolved AST");
+
+    check_tail_rec(&rast)?;
+    check_default_recv_free(&rast)?;
+    check_recv_headed(&rast)?;
+    eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     Ok(Front {
         table,

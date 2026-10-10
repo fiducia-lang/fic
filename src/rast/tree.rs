@@ -22,7 +22,8 @@ use crate::foreign::ForeignModules;
 use crate::pass::layout::VaddrLayout;
 
 use super::id::{
-    ChanId, ConstId, IdVec, Idx, LocalStructId, MappingId, ModuleId, MrId, PdId, ProgId, StructId,
+    ChanId, ConstId, EventId, IdVec, Idx, LocalId, LocalStructId, MappingId, ModuleId, MrId, PdId,
+    ProcId, ProgId, StructId,
 };
 use super::{program, system};
 use super::{Callee, Channel, Composition, Const, MemoryRegion, Pd, Program, Struct, VarRef};
@@ -63,6 +64,11 @@ impl Phase for Resolved {
     /// By name until `tast`, which knows the base's type.
     type Field = String;
     type Vaddr = MappingId;
+    type Proc = ProcId;
+    type Event = EventId;
+    type Chan = ChanId;
+    type Binder = LocalId;
+    type Decl = LocalId;
 }
 
 /// A type as written, its names resolved. Lowering it to a semantic type

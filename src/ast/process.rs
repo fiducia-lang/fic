@@ -38,6 +38,7 @@ use std::ops::Range;
 
 use super::event::Event;
 use super::expr::Expr;
+use super::phase::{Parsed, Phase};
 use super::statement::VarDecl;
 use super::types::Type;
 
@@ -81,39 +82,40 @@ pub struct ProcessDecl {
 
 /// A process expression.
 #[derive(Debug, Clone, Serialize)]
-pub enum Process {
+#[serde(bound = "")]
+pub enum Process<P: Phase = Parsed> {
     /// Successful termination.
     Skip,
     /// Divergence (Ω): infinite-loop terminal.
     Div,
     /// `evnt -> ρ` — event prefix.
-    Prefix(Event, Box<Process>),
+    Prefix(Event<P>, Box<Process<P>>),
     /// `ρ₁ ; ρ₂ ; ... ; ρₙ` — sequential composition.
-    Seq(Vec<Process>),
+    Seq(Vec<Process<P>>),
     /// `ρ₁ [] ρ₂ [] ... ρₙ` — external choice, with an optional
     /// `default` arm taken when no branch's guard succeeds.
     Choice {
         /// The guarded branches.
-        branches: Vec<Process>,
+        branches: Vec<Process<P>>,
         /// The fallback when no branch's guard succeeds. `None` means
         /// the choice has no default arm.
-        default: Option<Box<Process>>,
+        default: Option<Box<Process<P>>>,
     },
     /// `[guard] ρ` — guarded process.
-    Guard(Expr, Box<Process>),
+    Guard(Expr<P>, Box<Process<P>>),
     /// `Name(args)?` — reference to another process, by name.
     ProcessRef {
         /// Target name.
-        name: String,
+        name: P::Proc,
         /// Argument identifiers (will become `Vec<Expr>` with the expression grammar).
-        params: Vec<String>,
+        params: Vec<P::Var>,
         /// Byte span of the reference, for diagnostics.
         span: Range<usize>,
     },
     /// A local variable declaration inside a process body: `ident ':' Type ';'`.
     /// Assignments and external calls are not permitted in process bodies —
     /// side effects belong exclusively in `evt` declarations.
-    Decl(VarDecl),
+    Decl(P::Decl),
 }
 
 impl Process {

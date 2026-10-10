@@ -8,6 +8,7 @@ use std::fmt::Debug;
 
 use serde::Serialize;
 
+use super::statement::VarDecl;
 use super::types::Type;
 
 /// What a phase puts in the leaves that change from phase to phase.
@@ -22,6 +23,16 @@ pub trait Phase: Debug + Clone + Serialize {
     type Field: Debug + Clone + Serialize;
     /// `m.vaddr`, when the phase has it as its own form.
     type Vaddr: Debug + Clone + Serialize;
+    /// A process reference's target.
+    type Proc: Debug + Clone + Serialize;
+    /// A computation event's target.
+    type Event: Debug + Clone + Serialize;
+    /// A channel.
+    type Chan: Debug + Clone + Serialize;
+    /// A receive binder `c?x`.
+    type Binder: Debug + Clone + Serialize;
+    /// A process body's `x: T;`.
+    type Decl: Debug + Clone + Serialize;
 }
 
 /// No value: the type of a form a phase does not have.
@@ -39,6 +50,11 @@ impl Phase for Parsed {
     type Field = String;
     /// `m.vaddr` parses as a field access.
     type Vaddr = Never;
+    type Proc = String;
+    type Event = String;
+    type Chan = String;
+    type Binder = String;
+    type Decl = VarDecl;
 }
 
 /// `alias.fn_name`, the callee of a parsed call.

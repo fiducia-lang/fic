@@ -30,13 +30,13 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{self, CommKind, IrqKind, Statement, Type};
+use crate::ast::{self, CommKind, Statement, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{call, fail, lower, Scope};
-use super::id::{ChanId, EventId, IdVec, LocalId, ProcId};
+use super::id::{ChanId, IdVec, LocalId};
 use super::scope::{BodyScope, Outer};
-use super::{EventDecl, Expr, ProcessDecl, TypeRef, VarRef};
+use super::{EventDecl, Expr, ProcessDecl, Resolved, TypeRef, VarRef};
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
@@ -70,77 +70,14 @@ pub enum LocalKind {
     EventDecl,
 }
 
-/// A process term.
-#[derive(Debug, Clone, Serialize)]
-pub enum Proc {
-    /// Successful termination.
-    Skip,
-    /// Divergence.
-    Div,
-    /// `c -> ρ`.
-    Prefix(Comm, Box<Proc>),
-    /// `ρ₁ ; ... ; ρₙ`.
-    Seq(Vec<Proc>),
-    /// `ρ₁ [] ... [] ρₙ`, with an optional `default` arm.
-    Choice {
-        /// The branches.
-        branches: Vec<Proc>,
-        /// The fallback when no branch's guard holds.
-        default: Option<Box<Proc>>,
-    },
-    /// `[g] ρ`.
-    Guard(Expr, Box<Proc>),
-    /// `Name(args)`: a reference to a process of the same program.
-    Ref {
-        /// The process.
-        process: ProcId,
-        /// The arguments, one per parameter.
-        args: Vec<VarRef>,
-        /// Byte span of the reference.
-        span: Range<usize>,
-    },
-    /// `x: T;`: declares the local.
-    Decl(LocalId),
-}
+/// A process term: the tree's [`ast::Process`] in the [`Resolved`]
+/// phase. A reference names its process and passes variables; a `x: T;`
+/// is its entry in the body's `locals`.
+pub type Proc = ast::Process<Resolved>;
 
-/// The event a prefix fires.
-#[derive(Debug, Clone, Serialize)]
-pub enum Comm {
-    /// A computation event `e(args)`.
-    Event {
-        /// The event.
-        event: EventId,
-        /// The arguments, one per carrier.
-        args: Vec<VarRef>,
-        /// Byte span of the use.
-        span: Range<usize>,
-    },
-    /// `c!e`.
-    Send {
-        /// The channel.
-        chan: ChanId,
-        /// The payload.
-        expr: Expr,
-        /// Byte span of the use.
-        span: Range<usize>,
-    },
-    /// `c?x`.
-    Recv {
-        /// The channel.
-        chan: ChanId,
-        /// The binder, an entry of the process's `locals`.
-        binder: LocalId,
-        /// Byte span of the use.
-        span: Range<usize>,
-    },
-    /// `irq?N` / `irq!N`.
-    Irq {
-        /// The IRQ number.
-        irq: u32,
-        /// Await or acknowledge.
-        kind: IrqKind,
-    },
-}
+/// The event a prefix fires: the tree's [`ast::Event`], resolved. A
+/// receive's binder is its entry in the body's `locals`.
+pub type Comm = ast::Event<Resolved>;
 
 /// An event statement.
 #[derive(Debug, Clone, Serialize)]
@@ -346,9 +283,9 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     self.error(&format!("process '{name}' is not declared"), span);
                     return None;
                 };
-                Proc::Ref {
-                    process,
-                    args: args.into_iter().collect::<Option<_>>()?,
+                Proc::ProcessRef {
+                    name: process,
+                    params: args.into_iter().collect::<Option<_>>()?,
                     span: span.clone(),
                 }
             }
@@ -373,9 +310,9 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     self.error(&format!("event '{name}' is not declared"), span);
                     return None;
                 };
-                Comm::Event {
-                    event,
-                    args: args.into_iter().collect::<Option<_>>()?,
+                Comm::CPEvent {
+                    name: event,
+                    carriers: args.into_iter().collect::<Option<_>>()?,
                     span: span.clone(),
                 }
             }
@@ -388,20 +325,21 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     self.error(&format!("channel '{channel}' is not declared"), span);
                     return None;
                 };
-                match kind {
-                    CommKind::Send { expr } => Comm::Send {
-                        chan,
+                let kind = match kind {
+                    CommKind::Send { expr } => CommKind::Send {
                         expr: self.expr(expr)?,
-                        span: span.clone(),
                     },
-                    CommKind::Recv { var } => Comm::Recv {
-                        chan,
-                        binder: self.declare(var, None, LocalKind::Binder { chan }, span),
-                        span: span.clone(),
+                    CommKind::Recv { var } => CommKind::Recv {
+                        var: self.declare(var, None, LocalKind::Binder { chan }, span),
                     },
+                };
+                Comm::CMEvent {
+                    channel: chan,
+                    kind,
+                    span: span.clone(),
                 }
             }
-            ast::Event::IEVENT { irq, kind } => Comm::Irq {
+            ast::Event::IEVENT { irq, kind } => Comm::IEVENT {
                 irq: *irq,
                 kind: *kind,
             },
@@ -467,7 +405,7 @@ mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::built;
-    use crate::rast::{ExprKind, GlobalId, Idx, MappingId, ProgId, Rast};
+    use crate::rast::{EventId, ExprKind, GlobalId, Idx, MappingId, ProgId, Rast};
 
     const FIS: &str = "const K: int = 1;
         MemoryRegion mr(0x1000);
@@ -518,16 +456,25 @@ mod tests {
                 chan: ChanId::new(0)
             }
         );
-        let Proc::Prefix(Comm::Recv { binder, .. }, rest) = &p.body else {
+        let Proc::Prefix(
+            Comm::CMEvent {
+                kind: CommKind::Recv { var: binder },
+                ..
+            },
+            rest,
+        ) = &p.body
+        else {
             panic!("c?v -> ...: {:?}", p.body);
         };
         assert_eq!(*binder, v);
-        assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Local(v)]));
+        assert!(
+            matches!(&**rest, Proc::ProcessRef { params, .. } if params == &[VarRef::Local(v)])
+        );
         let helper = proc(&rast, "Helper");
-        let Proc::Prefix(Comm::Event { args, .. }, _) = &helper.body else {
+        let Proc::Prefix(Comm::CPEvent { carriers, .. }, _) = &helper.body else {
             panic!("e.w -> Skip");
         };
-        assert_eq!(args, &[VarRef::Local(helper.params[0])]);
+        assert_eq!(carriers, &[VarRef::Local(helper.params[0])]);
     }
 
     #[test]

@@ -19,31 +19,34 @@ use std::ops::Range;
 use serde::Serialize;
 
 use super::expr::Expr;
+use super::phase::{Parsed, Phase};
 use super::statement::Statement;
 use super::types::Type;
 
-/// An event at a process-prefix use site.
+/// An event at a process-prefix use site. Generic over the [`Phase`]:
+/// `Event` alone is the parse tree's.
 #[derive(Debug, Clone, Serialize)]
-pub enum Event {
+#[serde(bound = "")]
+pub enum Event<P: Phase = Parsed> {
     /// Computation-event reference: `name` or `name.x.y`. The full
     /// declaration ([`EvtDecl`]) lives in an `Events:` section and is
     /// resolved at validation time.
     CPEvent {
         /// Name of the referenced computation event.
-        name: String,
+        name: P::Event,
         /// Carrier identifiers passed at the use site. Bare names for
         /// now; will become `Vec<Expr>` once the expression grammar
         /// lands.
-        carriers: Vec<String>,
+        carriers: Vec<P::Var>,
         /// Byte span of the use site, for diagnostics.
         span: Range<usize>,
     },
     /// PD-to-PD channel I/O: `c?x` or `c!e`.
     CMEvent {
         /// Channel name (resolved against `.fis` declarations).
-        channel: String,
+        channel: P::Chan,
         /// Direction and direction-specific payload.
-        kind: CommKind,
+        kind: CommKind<P>,
         /// Byte span of the use site, for diagnostics.
         span: Range<usize>,
     },
@@ -59,16 +62,17 @@ pub enum Event {
 
 /// Direction of a [`Event::CMEvent`].
 #[derive(Debug, Clone, Serialize)]
-pub enum CommKind {
+#[serde(bound = "")]
+pub enum CommKind<P: Phase = Parsed> {
     /// `c?x` — receive, binding the value to `x`.
     Recv {
         /// Local variable receiving the value.
-        var: String,
+        var: P::Binder,
     },
     /// `c!e` — send.
     Send {
         /// Payload expression.
-        expr: Expr,
+        expr: Expr<P>,
     },
 }
 

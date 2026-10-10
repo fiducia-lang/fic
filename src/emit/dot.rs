@@ -1,6 +1,6 @@
 //! Graphviz DOT graph generation for Fiducia system topology.
 //!
-//! Generates a `.dot` file from a compiled [`Fiducia`] AST showing:
+//! Generates a `.dot` file from the resolved AST showing:
 //! - Protection domains as virtual address-space columns (HTML label tables)
 //! - Memory regions as plain rectangles
 //! - Channel connections between PDs (solid directed edges)
@@ -13,8 +13,8 @@ use std::fmt::Write as FmtWrite;
 
 use anyhow::{Context, Result};
 
-use crate::ast::{ChannelKind, Fiducia};
-use crate::pass::layout::VaddrLayout;
+use crate::ast::ChannelKind;
+use crate::rast::Rast;
 
 /// One row per mapped region in a PD's address-space table: explicit
 /// `Mapping`s plus channel-buffer regions (implicitly mapped into both
@@ -25,56 +25,51 @@ struct Row<'a> {
     perms: &'a str,
 }
 
-/// Write a Graphviz DOT representation of `fiducia` to `path`.
-pub fn write_dot(fiducia: &Fiducia, layout: &VaddrLayout, path: &str) -> Result<()> {
-    let out = render(fiducia, layout)?;
+/// Write a Graphviz DOT representation of `rast` to `path`.
+pub fn write_dot(rast: &Rast, path: &str) -> Result<()> {
+    let out = render(rast)?;
     std::fs::write(path, out).with_context(|| format!("failed to write DOT file: {path}"))
 }
 
-/// Render the Graphviz DOT representation of `fiducia` as a string.
+/// Render the Graphviz DOT representation of `rast` as a string.
 ///
 /// Pure: no I/O. `write_dot` is this plus one `fs::write`; the benchmark
 /// times this function so file-system noise stays out of its samples (#358).
 #[allow(clippy::too_many_lines)]
-pub fn render(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<String> {
+pub fn render(rast: &Rast) -> Result<String> {
     let mut out = String::new();
+    let pd_name = |pd| rast.pds[pd].name.as_str();
 
     let mut pd_rows: HashMap<&str, Vec<Row>> = HashMap::new();
-    for prog in &fiducia.programs {
-        let rows = pd_rows.entry(prog.pd_name.as_str()).or_default();
-        for m in &prog.program.mappings {
+    for prog in rast.programs.iter() {
+        let rows = pd_rows.entry(pd_name(prog.pd)).or_default();
+        for m in prog.mappings.iter() {
             rows.push(Row {
-                region: m.mem_region.as_str(),
-                vaddr: layout
-                    .mapping_vaddrs
-                    .get(&(prog.pd_name.as_str(), m.name.as_str()))
-                    .copied(),
+                region: rast.mrs[m.region].name.as_str(),
+                vaddr: Some(m.vaddr),
                 perms: m.perms.as_str(),
             });
         }
     }
-    for ch in &fiducia.system.channels {
+    for ch in rast.chans.iter() {
         let Some(buffer) = &ch.buffer else { continue };
-        for pd in [ch.sender.as_str(), ch.receiver.as_str()] {
-            let rows = pd_rows.entry(pd).or_default();
-            if rows.iter().any(|r| r.region == buffer.region) {
+        let region = rast.mrs[buffer.region].name.as_str();
+        for end in [ch.sender, ch.receiver] {
+            let rows = pd_rows.entry(pd_name(end.pd)).or_default();
+            if rows.iter().any(|r| r.region == region) {
                 continue; // self-loop channel: one row is enough
             }
             rows.push(Row {
-                region: buffer.region.as_str(),
-                vaddr: layout
-                    .buffer_vaddrs
-                    .get(&(pd, buffer.region.as_str()))
-                    .copied(),
+                region,
+                vaddr: end.vaddr,
                 perms: "rw",
             });
         }
     }
 
     // Build a map of mr_name -> size (bytes) for vaddr range display
-    let mr_sizes: HashMap<&str, u64> = fiducia
-        .system
-        .memory_regions
+    let mr_sizes: HashMap<&str, u64> = rast
+        .mrs
         .iter()
         .map(|mr| (mr.name.as_str(), mr.size.value()))
         .collect();
@@ -89,13 +84,12 @@ pub fn render(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<String> {
     writeln!(out, "    edge  [fontname=\"Helvetica\", fontsize=9];")?;
     writeln!(out)?;
 
-    // PD names for rank alignment, and channels for the edge loop below.
-    let pd_names = &layout.pd_names;
-    let channels = &layout.channels;
+    // PD names for rank alignment, in declaration order.
+    let pd_names: Vec<&str> = rast.pds.iter().map(|pd| pd.name.as_str()).collect();
 
     // Protection domain nodes — HTML table showing virtual address space layout
     writeln!(out, "    // Protection Domains (virtual address space)")?;
-    for pd in &fiducia.system.protection_domains {
+    for pd in rast.pds.iter() {
         // Sort rows descending by vaddr (highest at top, like a memory diagram)
         let mut sorted: Vec<&Row> = pd_rows
             .get(pd.name.as_str())
@@ -193,7 +187,7 @@ pub fn render(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<String> {
          \n        color=\"#aaaaaa\"; fontname=\"Helvetica\"; fontsize=12;"
     )?;
 
-    for mr in &fiducia.system.memory_regions {
+    for mr in rast.mrs.iter() {
         let size_str = fmt_bytes(mr.size.value());
         let phys = mr
             .phys_addr
@@ -207,7 +201,7 @@ pub fn render(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<String> {
              <TR><TD>{}{}</TD></TR>\
              <TR><TD><FONT COLOR=\"#888888\">[{}]</FONT></TD></TR>\
              </TABLE>>];",
-            mr.name, mr.name, size_str, phys, mr.security_label,
+            mr.name, mr.name, size_str, phys, mr.label,
         )?;
     }
 
@@ -216,7 +210,7 @@ pub fn render(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<String> {
 
     // Channel edges — solid, between PD nodes, direction from ChannelKind
     writeln!(out, "    // Channels")?;
-    for ch in channels {
+    for ch in rast.chans.iter() {
         let (dir, suffix) = match ch.kind {
             ChannelKind::AsyncBi => ("both", ""),
             ChannelKind::AsyncUni => ("forward", ""),
@@ -226,7 +220,10 @@ pub fn render(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<String> {
             out,
             "    {:?} -> {:?} [xlabel=\"{}{}\", style=solid, dir={dir}, \
              color=\"#333333\", penwidth=1.5, constraint=false];",
-            ch.sender, ch.receiver, ch.name, suffix,
+            pd_name(ch.sender.pd),
+            pd_name(ch.receiver.pd),
+            ch.name,
+            suffix,
         )?;
     }
     writeln!(out)?;
@@ -234,15 +231,15 @@ pub fn render(fiducia: &Fiducia, layout: &VaddrLayout) -> Result<String> {
     // Mapping edges — dashed, anchored from the specific port row in the PD
     // table. Covers explicit mappings and channel-buffer regions alike.
     writeln!(out, "    // Mappings")?;
-    for pd_name in pd_names {
-        let Some(rows) = pd_rows.get(pd_name) else {
+    for pd in &pd_names {
+        let Some(rows) = pd_rows.get(pd) else {
             continue;
         };
         for row in rows {
-            let port = mapping_port(pd_name, row.region);
+            let port = mapping_port(pd, row.region);
             writeln!(
                 out,
-                "    {pd_name:?}:{port} -> {:?} [style=dashed, color=\"#888888\", arrowsize=0.7, \
+                "    {pd:?}:{port} -> {:?} [style=dashed, color=\"#888888\", arrowsize=0.7, \
                  xlabel=\"{}\", fontcolor=\"#666666\", fontsize=9];",
                 row.region, row.perms,
             )?;
@@ -277,34 +274,23 @@ fn fmt_bytes(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::foreign::ForeignModules;
-    use crate::parser::parse_system;
-    use crate::pass::layout::layout;
-    use crate::pass::resolve::resolve;
-    use crate::pass::symtab::build as build_symtab;
+    use crate::rast::tree::built;
+
+    fn dot(fis: &str) -> String {
+        let (rast, _) = built(fis, &[]).expect("builds");
+        let path = std::env::temp_dir().join(format!("fic_dot_test_{}.dot", fis.len()));
+        let path_str = path.to_str().unwrap();
+        write_dot(&rast, path_str).unwrap();
+        let out = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        out
+    }
 
     #[test]
     fn write_dot_renders_pds_and_channel_edges() {
-        let system = parse_system(
-            "ProtectionDomain a(10);\n\
+        let out = dot("ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
-             Chan ch1 = a <-> b;",
-        )
-        .unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let path = std::env::temp_dir().join("fic_dot_test_write_dot_renders_pds.dot");
-        let path_str = path.to_str().unwrap();
-
-        write_dot(&fiducia, &layout, path_str).unwrap();
-        let out = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
-
+             Chan ch1 = a <-> b;");
         assert!(out.contains("\"a\""));
         assert!(out.contains("\"b\""));
         assert!(out.contains("\"a\" -> \"b\" [xlabel=\"ch1\""));
@@ -312,27 +298,10 @@ mod tests {
 
     #[test]
     fn buffer_region_rows_and_edges_in_both_endpoints() {
-        let system = parse_system(
-            "MemoryRegion ring(0x1000);\n\
+        let out = dot("MemoryRegion ring(0x1000);\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
-             Chan c = a --> b via ring;",
-        )
-        .unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let path = std::env::temp_dir().join("fic_dot_test_buffer_rows.dot");
-        let path_str = path.to_str().unwrap();
-
-        write_dot(&fiducia, &layout, path_str).unwrap();
-        let out = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
-
+             Chan c = a --> b via ring;");
         // Both endpoints show the buffer region in their address space and
         // a dashed mapping edge to it.
         assert!(out.contains("\"a\":m_a_ring -> \"ring\""));

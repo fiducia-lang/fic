@@ -71,9 +71,7 @@
 //! ```
 //! let system = fic::parser::parse_system("ProtectionDomain test(100); MemoryRegion buf(0x1000);").unwrap();
 //! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
-//! let symtab = fic::pass::symtab::build(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
-//! fic::pass::resolve::resolve(&symtab).unwrap();
-//! let layout = fic::pass::layout::layout(&symtab).unwrap();
+//! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),
 //!   board: "qemu_virt_aarch64".to_string(),
@@ -89,7 +87,7 @@
 //!let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
 //!let config = microkit_tool::sel4::Config::build_kernel_config(&args, &sdk).unwrap();
 //!
-//! let sdf = fic::codegen::system::lower(&config, &fiducia, &layout).unwrap();
+//! let sdf = fic::codegen::system::lower(&config, &front.rast).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.memory_regions[0].name, "buf");
 //! ```

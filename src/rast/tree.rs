@@ -16,16 +16,16 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, Fiducia, PrimitiveType, Type};
+use crate::ast::{ArraySize, Fiducia, Phase, PrimitiveType, Type};
 use crate::error::Diagnostics;
 use crate::foreign::ForeignModules;
 use crate::pass::layout::VaddrLayout;
 
 use super::id::{
-    ChanId, ConstId, IdVec, Idx, LocalStructId, ModuleId, MrId, PdId, ProgId, StructId,
+    ChanId, ConstId, IdVec, Idx, LocalStructId, MappingId, ModuleId, MrId, PdId, ProgId, StructId,
 };
 use super::{program, system};
-use super::{Channel, Composition, Const, MemoryRegion, Pd, Program, Struct};
+use super::{Callee, Channel, Composition, Const, MemoryRegion, Pd, Program, Struct, VarRef};
 
 /// A resolved project: every name a reference to the node it denotes.
 #[derive(Debug, Clone, Serialize)]
@@ -50,6 +50,19 @@ pub struct Rast {
     /// [`ForeignModules`](crate::foreign::ForeignModules), which stays the store of the files' contents
     /// beside the tree (as rustc's crate store beside HIR).
     pub modules: IdVec<ModuleId, PathBuf>,
+}
+
+/// The resolved phase of the tree: every name an id.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Resolved;
+
+impl Phase for Resolved {
+    type Var = VarRef;
+    type Callee = Callee;
+    type Type = TypeRef;
+    /// By name until `tast`, which knows the base's type.
+    type Field = String;
+    type Vaddr = MappingId;
 }
 
 /// A type as written, its names resolved. Lowering it to a semantic type

@@ -54,6 +54,7 @@ pub fn collect_calls(program: &Program) -> Vec<CallSite<'_>> {
 
 fn calls_in_expr<'a>(e: &'a Expr, usage: Usage, out: &mut Vec<CallSite<'a>>) {
     match &e.kind {
+        ExprKind::Vaddr(never) => match *never {},
         ExprKind::Call(c) => {
             out.push(CallSite { call: c, usage });
             for arg in &c.args {
@@ -138,7 +139,12 @@ proc Notified() {
         let sites = collect_calls(&program);
         let summary: Vec<(String, Usage)> = sites
             .iter()
-            .map(|s| (format!("{}.{}", s.call.alias, s.call.fn_name), s.usage))
+            .map(|s| {
+                (
+                    format!("{}.{}", s.call.callee.alias, s.call.callee.fn_name),
+                    s.usage,
+                )
+            })
             .collect();
         assert_eq!(
             summary,

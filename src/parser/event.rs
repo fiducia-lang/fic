@@ -123,8 +123,8 @@ mod tests {
         assert_eq!(evt.body.len(), 1);
         match &evt.body[0] {
             Statement::Call(c) => {
-                assert_eq!(c.alias, "eth");
-                assert_eq!(c.fn_name, "handle_irq");
+                assert_eq!(c.callee.alias, "eth");
+                assert_eq!(c.callee.fn_name, "handle_irq");
             }
             _ => panic!("expected Statement::Call"),
         }

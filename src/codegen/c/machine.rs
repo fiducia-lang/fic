@@ -310,7 +310,7 @@ pub(super) fn notified_entry(ccfg: &Ccfg, types: &TypingContext<'_>) -> String {
 /// the C symbol is the bare function name.
 pub(super) fn c_call(c: &CExpr) -> String {
     let args = c.args.iter().map(c_expr).collect::<Vec<_>>().join(", ");
-    format!("{}({args})", c.fn_name)
+    format!("{}({args})", c.callee.fn_name)
 }
 
 /// Render a Fiducia expression as C, whose operators fic spells alike; every
@@ -318,6 +318,7 @@ pub(super) fn c_call(c: &CExpr) -> String {
 /// printer) so C precedence can never disagree with the parse.
 pub(super) fn c_expr(e: &Expr) -> String {
     match &e.kind {
+        ExprKind::Vaddr(never) => match *never {},
         ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
         ExprKind::Lit(Lit::Int(n)) => n.to_string(),
         ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),

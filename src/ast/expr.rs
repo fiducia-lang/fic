@@ -45,7 +45,7 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use super::types::Type;
+use super::phase::{Parsed, Phase};
 
 // ============================================================================
 // Literal values
@@ -189,48 +189,56 @@ impl BinaryOp {
 /// string passed to the top-level parser, present on every node (not just
 /// the outermost) so diagnostics can point to the precise sub-expression
 /// that caused a type error or validation failure.
+///
+/// Generic over the [`Phase`]: `Expr` alone is the parse tree's.
 #[derive(Debug, Clone, Serialize)]
-pub struct Expr {
+#[serde(bound = "")]
+pub struct Expr<P: Phase = Parsed> {
     /// The expression's variant and payload.
-    pub kind: ExprKind,
+    pub kind: ExprKind<P>,
     /// Byte offset range `[start, end)` in the source string.
     pub span: Range<usize>,
 }
 
 /// The variant and payload of an [`Expr`].
 #[derive(Debug, Clone, Serialize)]
-pub enum ExprKind {
+#[serde(bound = "")]
+pub enum ExprKind<P: Phase = Parsed> {
     /// A literal value.
     Lit(Lit),
     /// A variable reference: `x`.
-    Var(String),
+    Var(P::Var),
     /// A function call: `alias.fn_name(args)`.
-    Call(CExpr),
+    Call(CExpr<P>),
     /// `sizeof(T)` — byte size of type `T`.
-    Sizeof(Type),
+    Sizeof(P::Type),
     /// Unary operation: `-e`, `!e`, `~e`.
     Unary {
         /// The operator.
         op: UnaryOp,
         /// Operand.
-        operand: Box<Expr>,
+        operand: Box<Expr<P>>,
     },
     /// Binary operation: `lhs op rhs`.
     Binary {
         /// The operator.
         op: BinaryOp,
         /// Left-hand side.
-        lhs: Box<Expr>,
+        lhs: Box<Expr<P>>,
         /// Right-hand side.
-        rhs: Box<Expr>,
+        rhs: Box<Expr<P>>,
     },
     /// Field access: `expr.field`.
     Field {
         /// The expression being accessed.
-        expr: Box<Expr>,
-        /// The field name.
-        field: String,
+        expr: Box<Expr<P>>,
+        /// The field.
+        field: P::Field,
     },
+    /// `m.vaddr`, a mapping's virtual address, in a phase that resolves
+    /// it ([`Never`](super::Never) in the parse tree, where it is a field
+    /// access).
+    Vaddr(P::Vaddr),
 }
 
 // ============================================================================
@@ -243,13 +251,13 @@ pub enum ExprKind {
 /// alias is required — there are no local callables. Arguments are
 /// parsed as comma-separated expressions.
 #[derive(Debug, Clone, Serialize)]
-pub struct CExpr {
-    /// Module/import alias prefix (the `as` name from an `import` declaration).
-    pub alias: String,
-    /// Function name being called.
-    pub fn_name: String,
+#[serde(bound = "")]
+pub struct CExpr<P: Phase = Parsed> {
+    /// What is called: `alias.fn_name` as written ([`FnPath`](super::FnPath)), or what
+    /// it resolves to.
+    pub callee: P::Callee,
     /// Argument expressions, in order.
-    pub args: Vec<Expr>,
+    pub args: Vec<Expr<P>>,
     /// Byte span of the whole `alias.fn(args)` call.
     pub span: Range<usize>,
 }

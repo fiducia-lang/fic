@@ -197,10 +197,10 @@ fn resolve_call_refs(table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>) {
         let program = scope.program().ast();
         let file = &program.filename;
         for_each_call(program, &mut |call: &CExpr| {
-            let context = format!("call '{}.{}'", call.alias, call.fn_name);
+            let context = format!("call '{}.{}'", call.callee.alias, call.callee.fn_name);
             let Some(import) = require(
                 &scope.program().imports,
-                &call.alias,
+                &call.callee.alias,
                 call.span.clone(),
                 &context,
                 file,
@@ -208,14 +208,14 @@ fn resolve_call_refs(table: &SymbolTable<'_>, errors: &mut Vec<Diagnostic>) {
             ) else {
                 return;
             };
-            let Some(foreign) = scope.foreign_scope(&call.alias) else {
+            let Some(foreign) = scope.foreign_scope(&call.callee.alias) else {
                 return; // file not read — main::parse reports that
             };
-            if foreign.complete() && !foreign.ffi.contains(&call.fn_name) {
+            if foreign.complete() && !foreign.ffi.contains(&call.callee.fn_name) {
                 errors.push(Diagnostic::at(
                     format!(
                         "{context}: foreign function '{}' is not declared in \"{}\"",
-                        call.fn_name,
+                        call.callee.fn_name,
                         import.path().display()
                     ),
                     call.span.clone(),
@@ -252,6 +252,7 @@ fn visit_call(call: &CExpr, f: &mut dyn FnMut(&CExpr)) {
 
 fn walk_expr(expr: &Expr, f: &mut dyn FnMut(&CExpr)) {
     match &expr.kind {
+        ExprKind::Vaddr(never) => match *never {},
         ExprKind::Call(call) => visit_call(call, f),
         ExprKind::Binary { lhs, rhs, .. } => {
             walk_expr(lhs, f);

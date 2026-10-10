@@ -528,16 +528,18 @@ fn pancake_section(
     let mut declared = HashSet::new();
     for site in collect_calls(program.ast()) {
         let call = site.call;
-        if !aliases.contains(&call.alias.as_str()) || !declared.insert(call.fn_name.as_str()) {
+        if !aliases.contains(&call.callee.alias.as_str())
+            || !declared.insert(call.callee.fn_name.as_str())
+        {
             continue;
         }
         let f = types
-            .foreign_ty(pd, &call.alias, &call.fn_name)
+            .foreign_ty(pd, &call.callee.alias, &call.callee.fn_name)
             .ok_or_else(|| {
                 anyhow!(
                     "{pd}: no C signature for Pancake function `{}.{}`",
-                    call.alias,
-                    call.fn_name
+                    call.callee.alias,
+                    call.callee.fn_name
                 )
             })?;
         let ret = f.ret.as_ref().map_or_else(|| "void".to_string(), c_ty);
@@ -546,7 +548,7 @@ fn pancake_section(
         } else {
             f.params.iter().map(c_ty).collect::<Vec<_>>().join(", ")
         };
-        let _ = writeln!(out, "{ret} {}({params});", call.fn_name);
+        let _ = writeln!(out, "{ret} {}({params});", call.callee.fn_name);
     }
 
     let heap_words = PANCAKE_HEAP_BYTES / 8;

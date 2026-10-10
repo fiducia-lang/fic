@@ -17,7 +17,7 @@ pub mod system;
 pub mod tree;
 
 pub use body::{Comm, Local, LocalKind, Proc, Stmt};
-pub use expr::{Callee, Expr, ExprKind, ForeignFnRef, VarRef};
+pub use expr::{Call, Callee, Expr, ExprKind, ForeignFnRef, VarRef};
 pub use id::{
     ChanId, ConstId, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId, MappingId,
     ModuleId, MrId, PdId, ProcId, ProgId, StructId,
@@ -26,4 +26,4 @@ pub use program::{Entry, EventDecl, Global, Import, Mapping, ProcessDecl, Progra
 pub use system::{
     Buffer, Channel, ChannelEnd, Composition, Const, Field, MemoryRegion, Pd, Struct,
 };
-pub use tree::{build, ArrayLen, Rast, StructRef, TypeRef};
+pub use tree::{build, ArrayLen, Rast, Resolved, StructRef, TypeRef};

@@ -102,8 +102,8 @@ mod tests {
         let stmt = parse(&mut remaining).unwrap();
         match stmt {
             Statement::Call(c) => {
-                assert_eq!(c.alias, "eth");
-                assert_eq!(c.fn_name, "send_packet");
+                assert_eq!(c.callee.alias, "eth");
+                assert_eq!(c.callee.fn_name, "send_packet");
             }
             _ => panic!("expected Statement::Call"),
         }
@@ -120,8 +120,8 @@ mod tests {
                 assert_eq!(a.span, 0..input.len(), "the whole statement, `;` included");
                 match a.rhs.kind {
                     ExprKind::Call(c) => {
-                        assert_eq!(c.alias, "eth");
-                        assert_eq!(c.fn_name, "recv_packet");
+                        assert_eq!(c.callee.alias, "eth");
+                        assert_eq!(c.callee.fn_name, "recv_packet");
                     }
                     _ => panic!("expected ExprKind::Call on RHS"),
                 }

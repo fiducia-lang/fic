@@ -103,8 +103,8 @@ pub fn extract(table: &SymbolTable<'_>) -> Result<ContractTable> {
 fn check_calls(program: &Program, contracts: &PdContracts) -> Result<()> {
     let file = &program.filename;
     for site in collect_calls(program) {
-        let alias = &site.call.alias;
-        let name = &site.call.fn_name;
+        let alias = &site.call.callee.alias;
+        let name = &site.call.callee.fn_name;
         let Some(contract) = contracts.contract(alias, name) else {
             continue;
         };

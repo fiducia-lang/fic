@@ -37,6 +37,7 @@ pub fn fold_const(
 ) -> Result<ConstValue, String> {
     use ConstValue::{Bool, Int};
     match &expr.kind {
+        ExprKind::Vaddr(never) => match *never {},
         ExprKind::Lit(Lit::Int(v)) => Ok(Int(*v)),
         #[allow(clippy::cast_possible_wrap)]
         ExprKind::Lit(Lit::Hex(v)) => Ok(Int(*v as i64)),

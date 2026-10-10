@@ -49,7 +49,7 @@ use winnow::Parser;
 
 use winnow::ascii::dec_uint;
 
-use crate::ast::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
+use crate::ast::{BinaryOp, CExpr, Expr, ExprKind, FnPath, Lit, UnaryOp};
 use crate::parser::lexer::{bool_literal, hex, identifier, reserved, ws, Input};
 use crate::parser::types::parse as parse_type;
 use crate::parser::PResult;
@@ -63,8 +63,10 @@ use crate::parser::PResult;
 /// Arguments are comma-separated full expressions.
 pub fn call_expr(input: &mut Input<'_>) -> PResult<CExpr> {
     let (mut call, span) = seq!(CExpr {
-        alias: terminated(identifier.map(str::to_string), '.'),
-        fn_name: identifier.map(str::to_string),
+        callee: seq!(FnPath {
+            alias: terminated(identifier.map(str::to_string), '.'),
+            fn_name: identifier.map(str::to_string),
+        }),
         _: ('(', ws),
         args: separated(0.., parse, (ws, ',', ws)),
         _: (ws, ')'),
@@ -191,6 +193,7 @@ fn is_fieldable(e: &ExprKind) -> bool {
 /// message is chosen by shape rather than built dynamically.
 fn field_base_error_msg(e: &ExprKind) -> &'static str {
     match e {
+        ExprKind::Vaddr(never) => match *never {},
         ExprKind::Lit(_) => "field access requires a variable or call on the left, found a literal",
         ExprKind::Sizeof(_) => {
             "field access requires a variable or call on the left, found `sizeof(...)`"
@@ -632,8 +635,8 @@ mod tests {
         let e = parse_expr("eth.has_rx()");
         match e.kind {
             ExprKind::Call(c) => {
-                assert_eq!(c.alias, "eth");
-                assert_eq!(c.fn_name, "has_rx");
+                assert_eq!(c.callee.alias, "eth");
+                assert_eq!(c.callee.fn_name, "has_rx");
                 assert!(c.args.is_empty());
             }
             other => panic!("expected ExprKind::Call, got {other:?}"),
@@ -645,7 +648,7 @@ mod tests {
         let e = parse_expr("eth.isforward(pkt)");
         match e.kind {
             ExprKind::Call(c) => {
-                assert_eq!(c.fn_name, "isforward");
+                assert_eq!(c.callee.fn_name, "isforward");
                 assert!(matches!(c.args[0].kind, ExprKind::Var(ref n) if n == "pkt"));
             }
             other => panic!("expected ExprKind::Call, got {other:?}"),
@@ -670,8 +673,8 @@ mod tests {
     fn test_call_expr_basic() {
         let mut remaining = LocatingSlice::new("eth.send_packet()");
         let cexpr = call_expr(&mut remaining).unwrap();
-        assert_eq!(cexpr.alias, "eth");
-        assert_eq!(cexpr.fn_name, "send_packet");
+        assert_eq!(cexpr.callee.alias, "eth");
+        assert_eq!(cexpr.callee.fn_name, "send_packet");
         assert!(cexpr.args.is_empty());
         assert_eq!(*remaining, "");
     }
@@ -680,8 +683,8 @@ mod tests {
     fn test_call_expr_single_arg() {
         let mut remaining = LocatingSlice::new("eth.handle_irq(eth)");
         let cexpr = call_expr(&mut remaining).unwrap();
-        assert_eq!(cexpr.alias, "eth");
-        assert_eq!(cexpr.fn_name, "handle_irq");
+        assert_eq!(cexpr.callee.alias, "eth");
+        assert_eq!(cexpr.callee.fn_name, "handle_irq");
         assert!(matches!(cexpr.args[0].kind, ExprKind::Var(ref n) if n == "eth"));
     }
 
@@ -689,7 +692,7 @@ mod tests {
     fn test_call_expr_multiple_args() {
         let mut remaining = LocatingSlice::new("ethc.reply(req, len, resp)");
         let cexpr = call_expr(&mut remaining).unwrap();
-        assert_eq!(cexpr.fn_name, "reply");
+        assert_eq!(cexpr.callee.fn_name, "reply");
         assert_eq!(cexpr.args.len(), 3);
     }
 

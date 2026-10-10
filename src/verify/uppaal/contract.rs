@@ -132,10 +132,18 @@ impl Contracts<'_> {
                 AssignOp::Assign,
                 self.expr(&a.rhs, Cx::Int),
             ))],
-            Statement::Call(c) => match self.contracts.contract(self.pd, &c.alias, &c.fn_name) {
-                Some(_) => vec![Stmt::Expr(self.declared_call(c))],
-                None => vec![Stmt::Comment(format!("{}.{}();", c.alias, c.fn_name))],
-            },
+            Statement::Call(c) => {
+                match self
+                    .contracts
+                    .contract(self.pd, &c.callee.alias, &c.callee.fn_name)
+                {
+                    Some(_) => vec![Stmt::Expr(self.declared_call(c))],
+                    None => vec![Stmt::Comment(format!(
+                        "{}.{}();",
+                        c.callee.alias, c.callee.fn_name
+                    ))],
+                }
+            }
         }
     }
 
@@ -147,6 +155,7 @@ impl Contracts<'_> {
 
     fn expr(&self, e: &AstExpr, cx: Cx) -> Expr {
         match &e.kind {
+            ExprKind::Vaddr(never) => match *never {},
             ExprKind::Lit(Lit::Bool(b)) => Expr::Bool(*b),
             ExprKind::Lit(Lit::Int(n)) => Expr::Int(i128::from(*n)),
             // UPPAAL reads decimal only.
@@ -181,13 +190,16 @@ impl Contracts<'_> {
     /// Pancake, `crate::foreign::pnk` guarantees a retval for every
     /// value-position call, so the second fallback is unreachable there.
     fn call(&self, c: &CExpr, cx: Cx) -> Expr {
-        let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
-            return Expr::Verbatim(format!("/* {}.{}() */ 0", c.alias, c.fn_name));
+        let Some(contract) = self
+            .contracts
+            .contract(self.pd, &c.callee.alias, &c.callee.fn_name)
+        else {
+            return Expr::Verbatim(format!("/* {}.{}() */ 0", c.callee.alias, c.callee.fn_name));
         };
         if contract.retval.is_none() {
             return Expr::Verbatim(format!(
                 "/* {}.{}(): no deterministic contract */ 0",
-                c.alias, c.fn_name
+                c.callee.alias, c.callee.fn_name
             ));
         }
         let call = self.declared_call(c);
@@ -201,7 +213,7 @@ impl Contracts<'_> {
     /// [`pancake_function`]), its arguments rendered.
     fn declared_call(&self, c: &CExpr) -> Expr {
         Expr::Call {
-            name: format!("{}_{}", c.alias, c.fn_name),
+            name: format!("{}_{}", c.callee.alias, c.callee.fn_name),
             args: c.args.iter().map(|a| self.expr(a, Cx::Int)).collect(),
         }
     }

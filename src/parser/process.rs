@@ -356,6 +356,7 @@ fn is_valid_choice_branch(p: &Process) -> bool {
 fn is_boolean_shaped(e: &Expr) -> bool {
     use crate::ast::{BinaryOp, Lit, UnaryOp};
     match &e.kind {
+        ExprKind::Vaddr(never) => match *never {},
         ExprKind::Lit(Lit::Bool(_))
         | ExprKind::Var(_)
         | ExprKind::Call(_)

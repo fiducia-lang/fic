@@ -1,8 +1,9 @@
 //! Expressions, resolved: a variable is the declaration it denotes, a call
 //! the foreign function it reaches, `m.vaddr` the mapping.
 //!
-//! A struct field stays a name: choosing it needs the base's type, which
-//! is `tast`'s (as rustc resolves fields in typeck).
+//! The forms are the parse tree's own ([`ast::ExprKind`]), in the
+//! [`Resolved`] phase. A struct field stays a name: choosing it needs the
+//! base's type, which is `tast`'s (as rustc resolves fields in typeck).
 //!
 //! [`lower`] resolves an AST expression against a [`Scope`]: the system
 //! consts for a const's value, a body's frames for a body.
@@ -11,64 +12,20 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{self, BinaryOp, Lit, Type, UnaryOp};
+use crate::ast::{self, Type};
 use crate::error::Diagnostic;
 
 use super::id::{ConstId, GlobalId, ImportId, LocalId, MappingId, ModuleId};
-use super::TypeRef;
+use super::{Resolved, TypeRef};
 
-/// An expression.
-#[derive(Debug, Clone, Serialize)]
-pub struct Expr {
-    /// What it is.
-    pub kind: ExprKind,
-    /// Byte span in its file.
-    pub span: Range<usize>,
-}
+/// An expression: the tree's [`ast::Expr`] in the [`Resolved`] phase.
+pub type Expr = ast::Expr<Resolved>;
 
-/// The expression forms.
-#[derive(Debug, Clone, Serialize)]
-pub enum ExprKind {
-    /// A literal.
-    Lit(Lit),
-    /// A variable or const.
-    Var(VarRef),
-    /// `m.vaddr`: a mapping's virtual address, the only way a mapping is a
-    /// value.
-    Vaddr(MappingId),
-    /// `alias.f(args)`.
-    Call {
-        /// What is called.
-        callee: Callee,
-        /// Arguments, in order.
-        args: Vec<Expr>,
-    },
-    /// `sizeof(T)`.
-    Sizeof(TypeRef),
-    /// `-e`, `!e`, `~e`.
-    Unary {
-        /// The operator.
-        op: UnaryOp,
-        /// Operand.
-        operand: Box<Expr>,
-    },
-    /// `lhs op rhs`.
-    Binary {
-        /// The operator.
-        op: BinaryOp,
-        /// Left-hand side.
-        lhs: Box<Expr>,
-        /// Right-hand side.
-        rhs: Box<Expr>,
-    },
-    /// `base.name` on a struct value.
-    Field {
-        /// The struct value.
-        base: Box<Expr>,
-        /// The field, by name until `tast`.
-        name: String,
-    },
-}
+/// The expression forms, resolved.
+pub type ExprKind = ast::ExprKind<Resolved>;
+
+/// A call, resolved.
+pub type Call = ast::CExpr<Resolved>;
 
 /// What a variable name denotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -135,6 +92,7 @@ pub(super) fn lower(
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Expr> {
     let kind = match &e.kind {
+        ast::ExprKind::Vaddr(never) => match *never {},
         ast::ExprKind::Lit(lit) => ExprKind::Lit(lit.clone()),
         ast::ExprKind::Var(name) => match scope.var(name) {
             Some(var) => ExprKind::Var(var),
@@ -151,8 +109,8 @@ pub(super) fn lower(
                 return fail(scope, errors, &message, &e.span);
             }
             None => ExprKind::Field {
-                base: Box::new(lower(expr, scope, errors)?),
-                name: field.clone(),
+                expr: Box::new(lower(expr, scope, errors)?),
+                field: field.clone(),
             },
         },
         ast::ExprKind::Call(c) => return call(c, scope, errors),
@@ -186,17 +144,18 @@ pub(super) fn call(
     scope: &impl Scope,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Expr> {
-    let callee = scope.callee(&c.alias, &c.fn_name);
+    let callee = scope.callee(&c.callee.alias, &c.callee.fn_name);
     let args: Vec<_> = c.args.iter().map(|a| lower(a, scope, errors)).collect();
     let callee = match callee {
         Ok(callee) => callee,
         Err(message) => return fail(scope, errors, &message, &c.span),
     };
     Some(Expr {
-        kind: ExprKind::Call {
+        kind: ExprKind::Call(Call {
             callee,
             args: args.into_iter().collect::<Option<_>>()?,
-        },
+            span: c.span.clone(),
+        }),
         span: c.span.clone(),
     })
 }

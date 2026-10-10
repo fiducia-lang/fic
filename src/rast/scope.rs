@@ -1,7 +1,7 @@
 //! What a name in a body denotes: the body's frames, innermost first,
-//! then the program's globals, then the system's consts ([`BodyScope`]);
+//! then the program's globals, then the system's consts (`BodyScope`);
 //! and the program's and system's declarations a body can name
-//! ([`Outer`]). The scope rules themselves are `body.rs`'s walk.
+//! (`Outer`). The scope rules themselves are `body.rs`'s walk.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

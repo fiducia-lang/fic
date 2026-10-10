@@ -1,7 +1,7 @@
 //! Ids: a node another node refers to lives in an arena, an [`IdVec`], and
-//! is referred to by its index there, a `u32` newtype per kind (rustc's
-//! `IndexVec`). A kind's id indexes only its own arena, so a `ChanId` can
-//! never look up a process.
+//! is referred to by its index there, a `u32` newtype per kind. A kind's
+//! id indexes only its own arena, so a `ChanId` can never look up a
+//! process.
 //!
 //! System items are indexed in [`Rast`](super::Rast)'s arenas, a
 //! program's items in its [`Program`](super::Program)'s, and a body's

@@ -114,7 +114,7 @@ pub struct Field {
     pub span: Range<usize>,
 }
 
-/// A system const. Its value is folded in `tast`.
+/// A system const.
 #[derive(Debug, Clone, Serialize)]
 pub struct Const {
     /// Its name.

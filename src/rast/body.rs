@@ -43,8 +43,8 @@ use super::{EventDecl, Expr, ProcessDecl, TypeRef, VarRef};
 pub struct Local {
     /// Its name.
     pub name: String,
-    /// Its declared type; `None` for a receive binder, which takes its
-    /// channel's payload type in `tast`.
+    /// Its declared type; `None` for a receive binder, whose type is its
+    /// channel's payload.
     pub ty: Option<TypeRef>,
     /// What declared it.
     pub kind: LocalKind,

@@ -1,12 +1,11 @@
 //! `rast`, the resolved AST: the program as written, with every name an
-//! id. Between the AST and `tast` (the typed AST) in the chain
-//! `ast → rast → tast → ccfg`.
+//! id.
 //!
 //! Every reference names the node it denotes: a channel its endpoint PDs,
 //! a mapping its region, a call its foreign function, a variable its
 //! declaration. Duplicates are rejected and vaddrs allocated before a
 //! `Rast` exists. Types stay as written (`TypeRef`), and constants
-//! unevaluated; both are `tast`'s.
+//! unevaluated.
 
 pub mod body;
 pub mod expr;

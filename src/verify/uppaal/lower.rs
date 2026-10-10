@@ -4,7 +4,7 @@
 //! 1. data-layer constants → global declarations;
 //! 2. channels → global declarations (async ones relayed by the
 //!    `ChannelAutogen` template);
-//! 3. each PD → one template: `fir::flatten_pd` gives the PD's
+//! 3. each PD → one template: `ccfg::flatten_pd` gives the PD's
 //!    `Orchestration` (one `Ccfg` per entry point) and [`handler`] prints it
 //!    under the platform's two rules — `init` once, committed (MK-Init), then
 //!    `notified`, its exit wired back to its head (MK-Restart). Interleaving
@@ -43,8 +43,8 @@ use crate::ast::{
     ArraySize, ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, PrimitiveType, ProcessDecl,
     Program, ProtectionDomainDecl, Type as AstType, VarDecl as AstVarDecl,
 };
+use crate::ccfg::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::eval::fold::ConstValue;
-use crate::fir::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::foreign::contract::ContractTable;
 use crate::pass::const_eval::ConstEnv;
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
@@ -593,7 +593,7 @@ mod tests {
     use super::{handler, lower_pd, upper_camel, Automaton, Contracts};
 
     use crate::ast::{Fiducia, PdProgram};
-    use crate::fir::flatten_pd;
+    use crate::ccfg::flatten_pd;
     use crate::foreign::contract::ContractTable;
     use crate::foreign::ForeignModules;
     use crate::parser::{parse_program, parse_system};

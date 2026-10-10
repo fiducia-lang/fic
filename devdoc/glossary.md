@@ -11,7 +11,7 @@ terms in new issues, PRs, and docs.
 and all communication: the `init()`/`notified()` bodies, channel
 dispatch, and every `microkit_*`/`seL4_*` call, lowered from the `.fi`
 process algebra via the Ccfg. Matches the `Orchestration` IR type
-(`src/fir/ccfg.rs`, one per PD) and `src/ast/process.rs`'s own framing
+(`src/ccfg/graph.rs`, one per PD) and `src/ast/process.rs`'s own framing
 ("a process is the orchestration layer of a Fiducia protection
 domain"). The orchestration communicates; foreign functions compute.
 
@@ -29,7 +29,7 @@ Matches standard FFI ("foreign function interface") usage. Use
 call.
 
 **Ccfg** — Communicating Control-Flow Graph: the compiler IR between
-the AST and all backends (`src/fir/`, PR #313, issue #333). One Ccfg
+the AST and all backends (`src/ccfg/`, PR #313, issue #333). One Ccfg
 per bound entry point; locations are bare control points; transitions
 carry a guard (`ast::Expr`) plus comm/comp (`ast::Event`, reused
 as-is). All semantic lowering happens once, into the Ccfg; backends

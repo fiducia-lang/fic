@@ -1,4 +1,4 @@
-//! The interim C backend: each protection domain's `fir::Orchestration`
+//! The interim C backend: each protection domain's `ccfg::Orchestration`
 //! printed as one freestanding C translation unit driving Microkit's event
 //! loop — a threaded state machine over the Ccfg's locations. Never trusted:
 //! the mainline target is the LLVM backend, and this one is the readable
@@ -34,7 +34,7 @@ use std::path::Path;
 use anyhow::{anyhow, bail, Context, Result};
 
 use crate::ast::{EvtDecl, Import, Program, ProtectionDomainDecl, Statement, System, Type};
-use crate::fir::{flatten_pd, Orchestration};
+use crate::ccfg::{flatten_pd, Orchestration};
 use crate::foreign::c::header::{c_decl, c_decl_ty, c_ty, header_guard};
 use crate::foreign::c::C;
 use crate::foreign::calls::collect_calls;

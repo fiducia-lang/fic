@@ -30,7 +30,7 @@ use crate::ast::{
 };
 use crate::platform::microkit::EntryPoints;
 
-use super::ccfg::{Ccfg, Edge, LocationId, Orchestration};
+use super::graph::{Ccfg, Edge, LocationId, Orchestration};
 
 /// Every entry-point graph: head `0`, exit `1`.
 const HEAD: LocationId = LocationId(0);

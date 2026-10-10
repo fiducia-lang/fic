@@ -1,6 +1,6 @@
 use criterion::{criterion_group, criterion_main, Criterion};
 use fic::ast::{Fiducia, PdProgram};
-use fic::fir::{flatten_pd, Orchestration};
+use fic::ccfg::{flatten_pd, Orchestration};
 use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
@@ -283,7 +283,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
 }
 
 /// The front end, then each PD's processes flattened into its
-/// `fir::Orchestration` — the Ccfg every backend receives, as
+/// `ccfg::Orchestration` — the Ccfg every backend receives, as
 /// `verify/uppaal/lower.rs` calls it, with no backend after it.
 fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
     let (system, programs) = parse_project();

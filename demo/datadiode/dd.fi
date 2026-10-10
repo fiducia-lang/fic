@@ -10,12 +10,12 @@ proc Init() {
 // One o2d notification may cover several slots: drain the ring.
 @bind(microkit.notified)
 proc Notified() {
-    o2d?pkt -> Drain();
+    o2d?pkt -> Drain(pkt);
     Notified();
 }
 
-proc Drain() {
-        [chan.o2d_has_msg() && !chan.d2i_has_msg()] forward.pkt -> d2i!pkt -> next_msg -> Drain()
+proc Drain(pkt: Slot) {
+        [chan.o2d_has_msg() && !chan.d2i_has_msg()] forward.pkt -> d2i!pkt -> next_msg -> Drain(pkt)
      [] [chan.o2d_has_msg() && chan.d2i_has_msg()] drop_full -> Skip
      default Skip;
 }

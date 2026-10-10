@@ -79,11 +79,9 @@ an error. Three kinds of variable names can appear in an event body:
 | Carrier | The event's `.|name: type|` clause    | no       |
 | Local   | Inside the body via `name: Type;`     | yes      |
 
-A name is looked up among the event's locals and carriers first, then
-the program's globals, then the system's constants. An event sees no
-process variable: a value reaches it only as a carrier. A local or
-carrier that shadows a global, a mapping or a constant is a warning; a
-second local of the same name in one event is an error. To carry
+An event sees its own locals and carriers, then the program's globals and
+the system's constants, never a process variable; lookup and shadowing
+are in [Scopes](variable-declarations.md#scopes). To carry
 mutable state across event invocations, use a [global](variable-declarations.md);
 to carry mutable scratch within one invocation, declare a local variable.
 

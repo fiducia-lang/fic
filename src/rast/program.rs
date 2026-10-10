@@ -5,18 +5,23 @@
 //! index the program's arenas and need no PD beside them. Events and
 //! processes each own the table of their body's variables (`body.rs`).
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{Permission, SecurityLabel};
+use crate::ast::{self, PdProgram, Permission, SecurityLabel, Type};
+use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
+use crate::pass::layout::VaddrLayout;
 
 use super::id::{
-    EventId, GlobalId, IdVec, ImportId, LocalId, LocalStructId, MappingId, ModuleId, MrId, PdId,
-    ProcId,
+    EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId, MappingId, ModuleId, MrId,
+    PdId, ProcId,
 };
-use super::{Local, Proc, Stmt, Struct, TypeRef};
+use super::system::structure;
+use super::tree::{index, type_ref, Names};
+use super::{Local, LocalKind, Proc, Rast, Stmt, Struct, TypeRef};
 
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
@@ -127,4 +132,295 @@ pub struct Entry {
     pub entry: String,
     /// The bound process.
     pub process: ProcId,
+}
+
+/// Build one program's declarations, interning its imports' files in
+/// `rast.modules`. Bodies are A3's: a process's is `Skip`, an event's
+/// empty. `None` when the `.fi` names no protection domain.
+pub(super) fn build<'s>(
+    pd_program: &'s PdProgram,
+    rast: &mut Rast,
+    names: &Names<'s>,
+    layout: &VaddrLayout<'s>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Program> {
+    let p = &pd_program.program;
+    let pd_name = pd_program.pd_name.as_str();
+    let mut cx = Cx {
+        names,
+        local: index(p.structs.iter().map(|s| s.name.as_str())),
+        file: &p.filename,
+        errors,
+    };
+    let Some(&pd) = names.pds.get(pd_name) else {
+        cx.error(
+            format!(
+                "the system declares no protection domain '{pd_name}' for this file to implement"
+            ),
+            &(0..0),
+        );
+        return None;
+    };
+    let mut program = Program {
+        pd,
+        file: p.filename.clone(),
+        imports: IdVec::new(),
+        structs: IdVec::new(),
+        mappings: IdVec::new(),
+        globals: IdVec::new(),
+        events: IdVec::new(),
+        processes: IdVec::new(),
+        entries: Vec::new(),
+    };
+    imports(p, rast, &mut cx, &mut program);
+    for s in &p.structs {
+        match structure(s, names, Some(&cx.local)) {
+            Ok(s) => {
+                program.structs.push(s);
+            }
+            Err(message) => cx.error(message, &s.span),
+        }
+    }
+    for m in &p.mappings {
+        if let Some(m) = mapping(m, pd_name, layout, &mut cx) {
+            program.mappings.push(m);
+        }
+    }
+    for v in &p.vars {
+        match cx.ty(&v.type_name) {
+            Ok(ty) => {
+                program.globals.push(Global {
+                    name: v.var_name.clone(),
+                    ty,
+                    span: v.span.clone(),
+                });
+            }
+            Err(message) => cx.error(message, &v.span),
+        }
+    }
+    for ev in &p.events {
+        let (locals, carriers) = cx.locals(&ev.carriers, LocalKind::Carrier, &ev.span);
+        program.events.push(EventDecl {
+            name: ev.name.clone(),
+            carriers,
+            locals,
+            body: Vec::new(),
+            span: ev.span.clone(),
+        });
+    }
+    for proc in &p.processes {
+        let (locals, params) = cx.locals(&proc.params, LocalKind::Param, &proc.span);
+        program.processes.push(ProcessDecl {
+            name: proc.name.clone(),
+            params,
+            locals,
+            body: Proc::Skip,
+            span: proc.span.clone(),
+        });
+    }
+    program.entries = p
+        .entry_bindings
+        .iter()
+        .map(|b| Entry {
+            platform: b.platform.clone(),
+            entry: b.entry.clone(),
+            process: ProcId::new(b.process),
+        })
+        .collect();
+    Some(program)
+}
+
+/// What building one program's declarations reads and reports to.
+struct Cx<'a, 's> {
+    names: &'a Names<'s>,
+    /// The program's own structs, which a type looks in first.
+    local: HashMap<&'s str, LocalStructId>,
+    file: &'a str,
+    errors: &'a mut Vec<Diagnostic>,
+}
+
+impl Cx<'_, '_> {
+    fn error(&mut self, message: String, span: &Range<usize>) {
+        self.errors
+            .push(Diagnostic::at(message, span.clone(), self.file.to_owned()));
+    }
+
+    fn ty(&self, ty: &Type) -> Result<TypeRef, String> {
+        type_ref(ty, self.names, Some(&self.local))
+    }
+
+    /// A body's first locals, the declared `(type, name)` pairs of a
+    /// signature; returns the table and their ids in order.
+    fn locals(
+        &mut self,
+        decls: &[(Type, String)],
+        kind: LocalKind,
+        span: &Range<usize>,
+    ) -> (IdVec<LocalId, Local>, Vec<LocalId>) {
+        let mut locals = IdVec::new();
+        let mut ids = Vec::new();
+        for (ty, name) in decls {
+            match self.ty(ty) {
+                Ok(ty) => ids.push(locals.push(Local {
+                    name: name.clone(),
+                    ty: Some(ty),
+                    kind,
+                    span: span.clone(),
+                })),
+                Err(message) => self.error(message, span),
+            }
+        }
+        (locals, ids)
+    }
+}
+
+/// Each import, its file interned in `rast.modules`.
+fn imports(p: &ast::Program, rast: &mut Rast, cx: &mut Cx<'_, '_>, program: &mut Program) {
+    for import in &p.imports {
+        let Some(path) = import.resolved() else {
+            cx.error(
+                format!("import '{}' was not loaded", import.alias()),
+                import.span(),
+            );
+            continue;
+        };
+        let found = rast
+            .modules
+            .iter_enumerated()
+            .find_map(|(id, m)| (m.as_path() == path).then_some(id));
+        let module = found.unwrap_or_else(|| rast.modules.push(path.to_path_buf()));
+        program.imports.push(Import {
+            alias: import.alias().to_owned(),
+            lang: import.lang(),
+            header: matches!(import, ast::Import::CHeader { .. }),
+            module,
+            span: import.span().clone(),
+        });
+    }
+}
+
+/// A mapping, its region resolved and its vaddr read from the layout.
+fn mapping(
+    m: &ast::MappingDecl,
+    pd_name: &str,
+    layout: &VaddrLayout<'_>,
+    cx: &mut Cx<'_, '_>,
+) -> Option<Mapping> {
+    let Some(&region) = cx.names.mrs.get(m.mem_region.as_str()) else {
+        cx.error(
+            format!("memory region '{}' is not declared", m.mem_region),
+            &m.span,
+        );
+        return None;
+    };
+    let Some(&vaddr) = layout.mapping_vaddrs.get(&(pd_name, m.name.as_str())) else {
+        cx.error(format!("mapping '{}' has no vaddr", m.name), &m.span);
+        return None;
+    };
+    Some(Mapping {
+        name: m.name.clone(),
+        region,
+        vaddr,
+        perms: m.perms,
+        cached: m.cached,
+        label: m.security_label,
+        span: m.span.clone(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rast::tree::built;
+    use crate::rast::{ProgId, StructId, StructRef};
+
+    const FIS: &str = "struct Slot { seq: uint16; }
+        MemoryRegion mr(0x1000);
+        ProtectionDomain a(1);
+        ProtectionDomain b(2);";
+
+    const A: &str = r#"import "c/x.h" as x;
+        struct Desc { flags: uint8; }
+        Mapping m(mr, "rw");
+        d: Desc;
+        s: Slot;
+        @bind(microkit.init)
+        proc Init() { Skip; }
+        @bind(microkit.notified)
+        proc Notified() { Skip; }
+        proc Helper(k: int) { Skip; }
+        evt e.|p: Slot|: x.f(p);"#;
+
+    #[test]
+    fn declarations_are_built_in_source_order() {
+        let rast = built(FIS, &[("a", A)]).expect("builds");
+        let p = &rast.programs[ProgId::new(0)];
+        assert_eq!(p.pd, PdId::new(0));
+        assert_eq!(rast.pds[PdId::new(0)].program, Some(ProgId::new(0)));
+        assert_eq!(rast.pds[PdId::new(1)].program, None);
+        let names: Vec<_> = p.processes.iter().map(|q| q.name.as_str()).collect();
+        assert_eq!(names, ["Init", "Notified", "Helper"]);
+        let entries: Vec<_> = p
+            .entries
+            .iter()
+            .map(|e| (e.entry.as_str(), e.process))
+            .collect();
+        assert_eq!(
+            entries,
+            [("init", ProcId::new(0)), ("notified", ProcId::new(1))]
+        );
+    }
+
+    #[test]
+    fn struct_types_name_the_local_or_the_system_struct() {
+        let rast = built(FIS, &[("a", A)]).expect("builds");
+        let p = &rast.programs[ProgId::new(0)];
+        assert_eq!(
+            p.globals[GlobalId::new(0)].ty,
+            TypeRef::Struct(StructRef::Local(LocalStructId::new(0)))
+        );
+        assert_eq!(
+            p.globals[GlobalId::new(1)].ty,
+            TypeRef::Struct(StructRef::System(StructId::new(0)))
+        );
+    }
+
+    #[test]
+    fn mapping_has_its_region_and_allocated_vaddr() {
+        let rast = built(FIS, &[("a", A)]).expect("builds");
+        let m = &rast.programs[ProgId::new(0)].mappings[MappingId::new(0)];
+        assert_eq!(m.region, MrId::new(0));
+        assert!(m.vaddr > 0);
+    }
+
+    #[test]
+    fn parameters_and_carriers_open_their_bodys_locals() {
+        let rast = built(FIS, &[("a", A)]).expect("builds");
+        let p = &rast.programs[ProgId::new(0)];
+        let helper = &p.processes[ProcId::new(2)];
+        assert_eq!(helper.params, [LocalId::new(0)]);
+        assert_eq!(helper.locals[LocalId::new(0)].kind, LocalKind::Param);
+        let e = &p.events[EventId::new(0)];
+        assert_eq!(e.locals[e.carriers[0]].name, "p");
+        assert_eq!(e.locals[e.carriers[0]].kind, LocalKind::Carrier);
+    }
+
+    #[test]
+    fn imports_of_one_file_share_its_module() {
+        let b = r#"import "c/x.h" as y;
+            @bind(microkit.init)
+            proc Init() { Skip; }
+            @bind(microkit.notified)
+            proc Notified() { Skip; }"#;
+        let rast = built(FIS, &[("a", A), ("b", b)]).expect("builds");
+        assert_eq!(rast.modules.len(), 1);
+        let module = |p: usize| rast.programs[ProgId::new(p)].imports[ImportId::new(0)].module;
+        assert_eq!(module(0), module(1));
+    }
+
+    #[test]
+    fn a_file_naming_no_pd_is_reported() {
+        let err = built(FIS, &[("ghost", "")]).expect_err("no PD 'ghost'");
+        assert!(err.to_string().contains("no protection domain 'ghost'"));
+    }
 }

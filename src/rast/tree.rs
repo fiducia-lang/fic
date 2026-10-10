@@ -1,16 +1,31 @@
-//! The root of the resolved AST, and the types every family shares.
+//! The root of the resolved AST, the types every family shares, and
+//! [`build`], which builds the tree from a checked AST.
 //!
 //! [`Rast`] holds the system's arenas, one [`Program`] per `.fi`, and the
 //! imported files' paths. It owns its data: names, spans and file names
 //! are copied, so it outlives the AST it was built from.
+//!
+//! `build` runs after the front end's passes, so every name it looks up
+//! has been checked. It keeps its own name → id maps rather than reading
+//! the symbol table: each declaration's id is its position in the AST,
+//! duplicates having been rejected. A lookup that fails all the same is
+//! reported as an ordinary diagnostic.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::ast::PrimitiveType;
+use crate::ast::{ArraySize, Fiducia, PrimitiveType, Type};
+use crate::error::Diagnostics;
+#[cfg(test)]
+use crate::foreign::ForeignModules;
+use crate::pass::layout::VaddrLayout;
 
-use super::id::{ChanId, ConstId, IdVec, LocalStructId, ModuleId, MrId, PdId, ProgId, StructId};
+use super::id::{
+    ChanId, ConstId, IdVec, Idx, LocalStructId, ModuleId, MrId, PdId, ProgId, StructId,
+};
+use super::{program, system};
 use super::{Channel, Composition, Const, MemoryRegion, Pd, Program, Struct};
 
 /// A resolved project: every name a reference to the node it denotes.
@@ -33,9 +48,8 @@ pub struct Rast {
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
     /// Every imported file, by its normalised path: the key into
-    /// [`ForeignModules`](crate::foreign::ForeignModules), which stays the
-    /// store of the files' contents beside the tree (as rustc's crate store
-    /// beside HIR).
+    /// [`ForeignModules`](crate::foreign::ForeignModules), which stays the store of the files' contents
+    /// beside the tree (as rustc's crate store beside HIR).
     pub modules: IdVec<ModuleId, PathBuf>,
 }
 
@@ -72,4 +86,113 @@ pub enum ArrayLen {
     Lit(u64),
     /// A system const.
     Const(ConstId),
+}
+
+/// Build the resolved AST of a project the front end has checked.
+///
+/// # Errors
+///
+/// A `.fi` that names no protection domain, and any name that does not
+/// resolve.
+pub fn build<'s>(fiducia: &'s Fiducia, layout: &VaddrLayout<'s>) -> Result<Rast, Diagnostics> {
+    let mut errors = Vec::new();
+    let names = Names::new(fiducia);
+    let mut rast = system::build(&fiducia.system, &names, layout, &mut errors);
+    for pd_program in &fiducia.programs {
+        if let Some(program) = program::build(pd_program, &mut rast, &names, layout, &mut errors) {
+            let pd = program.pd;
+            let id = rast.programs.push(program);
+            rast.pds[pd].program = Some(id);
+        }
+    }
+    Diagnostics::finish(errors, rast)
+}
+
+/// The system's names, each to its id: a declaration's position in the
+/// AST, the first of a name winning.
+pub(super) struct Names<'s> {
+    pub mrs: HashMap<&'s str, MrId>,
+    pub pds: HashMap<&'s str, PdId>,
+    pub structs: HashMap<&'s str, StructId>,
+    pub consts: HashMap<&'s str, ConstId>,
+}
+
+impl<'s> Names<'s> {
+    fn new(fiducia: &'s Fiducia) -> Self {
+        let system = &fiducia.system;
+        Self {
+            mrs: index(system.memory_regions.iter().map(|m| m.name.as_str())),
+            pds: index(system.protection_domains.iter().map(|p| p.name.as_str())),
+            structs: index(system.structs.iter().map(|s| s.name.as_str())),
+            consts: index(system.consts.iter().map(|c| c.name.as_str())),
+        }
+    }
+}
+
+/// Each name to the position of its first occurrence.
+pub(super) fn index<'s, I: Idx>(names: impl Iterator<Item = &'s str>) -> HashMap<&'s str, I> {
+    let mut map = HashMap::new();
+    for (i, name) in names.enumerate() {
+        map.entry(name).or_insert_with(|| I::new(i));
+    }
+    map
+}
+
+/// Resolve the names in a type: structs program-local first (`local`),
+/// then the system's; array lengths against the system consts.
+pub(super) fn type_ref(
+    ty: &Type,
+    names: &Names<'_>,
+    local: Option<&HashMap<&str, LocalStructId>>,
+) -> Result<TypeRef, String> {
+    Ok(match ty {
+        Type::Primitive(p) => TypeRef::Prim(*p),
+        Type::Struct(name) => {
+            let local = local.and_then(|l| l.get(name.as_str())).copied();
+            TypeRef::Struct(match (local, names.structs.get(name.as_str())) {
+                (Some(id), _) => StructRef::Local(id),
+                (None, Some(&id)) => StructRef::System(id),
+                (None, None) => return Err(format!("struct '{name}' is not declared")),
+            })
+        }
+        Type::Array { elem, size } => TypeRef::Array {
+            elem: Box::new(type_ref(elem, names, local)?),
+            len: match size {
+                ArraySize::Lit(n) => ArrayLen::Lit(*n),
+                ArraySize::Named(c) => match names.consts.get(c.as_str()) {
+                    Some(&id) => ArrayLen::Const(id),
+                    None => return Err(format!("constant '{c}' is not declared")),
+                },
+            },
+        },
+    })
+}
+
+/// Test support: the resolved AST of inline sources, after the passes
+/// `front_end` runs before it.
+#[cfg(test)]
+pub(super) fn built(fis: &str, programs: &[(&str, &str)]) -> Result<Rast, Diagnostics> {
+    use crate::ast::PdProgram;
+    use crate::parser::{parse_program, parse_system};
+    use crate::pass::{layout::layout, resolve::resolve, symtab::build as build_symtab};
+
+    let mut system = parse_system(fis).expect("fis parses");
+    system.filename = "test.fis".to_owned();
+    let programs = programs
+        .iter()
+        .map(|(pd, src)| {
+            let mut program = parse_program(src).expect("fi parses");
+            program.filename = format!("{pd}.fi");
+            program.resolve_imports_as_written();
+            PdProgram {
+                pd_name: (*pd).to_owned(),
+                program,
+            }
+        })
+        .collect();
+    let fiducia = Fiducia { system, programs };
+    let table = build_symtab(&fiducia, ForeignModules::none()).expect("declares");
+    resolve(&table).expect("resolves");
+    let layout = layout(&table).expect("lays out");
+    build(&fiducia, &layout)
 }

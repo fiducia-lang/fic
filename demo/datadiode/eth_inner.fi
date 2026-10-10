@@ -26,11 +26,11 @@ proc Init() {
 @bind(microkit.notified)
 proc Notified() {
         irq?78 -> DrainNic()
-     [] d2i?m -> Deliver();
+     [] d2i?m -> Deliver(m);
     Notified();
 }
 
-proc Deliver() {
+proc Deliver(m: Slot) {
     send_frame.m -> next_msg -> Skip;
 }
 

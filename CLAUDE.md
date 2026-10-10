@@ -56,7 +56,7 @@ When asked to address PR review comments:
 - **Project root**: the git repo root (also the Cargo crate root)
 - **CI workflows**: `.github/workflows/`
 - **Working directory**: repo root for both `cargo` and `git` commands
-- **Tests**: a test that needs only the public API is an integration test, `tests/*.rs`, sharing `tests/common/`; a test of a private item stays inline (`#[cfg(test)] mod tests`)
+- **Tests**: a module's unit tests stay inline (`#[cfg(test)] mod tests`); a test that runs the whole pipeline or an external tool (verifyta) is an integration test, `tests/*.rs`, sharing `tests/common/`
 
 ## Compiler Architecture (`src/`)
 Pipeline: `discover → parse → pass → codegen → emit`; the pass order is `symtab → resolve → const_eval → tyctx → layout → infoflow → welltyped`, driven by `frontend.rs`'s `front_end()`, which builds one `SymbolTable` and threads it to every pass and backend

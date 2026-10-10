@@ -1,20 +1,6 @@
-//! Security type checking for information flow control.
-//!
-//! Validates that data flows respect the two-level security lattice (`Low`/`High`).
-//! A mapping to a memory region must not expose high-security data at a low-security
-//! level (downward flow). Runs after validation, before lowering.
-//!
-//! ## Information-Flow Rules
-//!
-//! Fiducia enforces a two-level security lattice: `Low ≤ High`.
-//! A mapping's label must be **≥** the label of its memory region.
-//!
-//! | Region label | Mapping label | Allowed? |
-//! |-------------|---------------|----------|
-//! | `Low`       | `Low`         | yes      |
-//! | `Low`       | `High`        | yes (upward flow is safe) |
-//! | `High`      | `High`        | yes      |
-//! | `High`      | `Low`         | **no** — information leak |
+//! Information flow over `rast`, on the two-level lattice `Low ≤ High`: a
+//! mapping's label must be at least its memory region's, so a `High` region
+//! is never read through a `Low` mapping.
 //!
 //! ```text
 //! // .fis
@@ -23,22 +9,21 @@
 //!
 //! // .fi
 //! High Mapping a(secret, "r");    // OK
-//! Low  Mapping b(public, "rw");   // OK
-//! Low  Mapping c(secret, "r");    // ERROR: High region through Low mapping
+//! High Mapping b(public, "rw");   // OK: upward
+//! Low  Mapping c(secret, "r");    // ERROR: High region through a Low mapping
 //! ```
 
 use crate::error::{Diagnostic, Diagnostics};
 use crate::rast::Rast;
 
-/// Check information flow constraints across a project.
+/// Check that no `High` memory region is mapped at `Low`.
 ///
-/// Detects illegal downward flows where a `High` memory region is accessed
-/// through a `Low` mapping, which would leak confidential data.
+/// # Errors
+///
+/// One diagnostic per such mapping, at the mapping.
 ///
 /// # Examples
 ///
-/// Matching labels pass:
-///
 /// ```
 /// use fic::ast::{Fiducia, PdProgram};
 /// use fic::foreign::ForeignModules;
@@ -46,29 +31,15 @@ use crate::rast::Rast;
 /// use fic::parser::{parse_program, parse_system};
 /// use fic::pass::infoflow::infoflow;
 ///
-/// let system = parse_system("High MemoryRegion secret(0x1000); ProtectionDomain pd1(1);").unwrap();
-/// let mut program = parse_program(r#"High Mapping m(secret, "rw");"#).unwrap();
-/// program.filename = "test.fi".into();
-/// let fiducia = Fiducia { system, programs: vec![PdProgram { pd_name: "pd1".into(), program }] };
-/// let front = front_end(&fiducia, ForeignModules::none()).unwrap();
-/// assert!(infoflow(&front.rast).is_ok());
-/// ```
-///
-/// Downward flow (High MR through Low mapping) is rejected:
-///
-/// ```
-/// use fic::ast::{Fiducia, PdProgram};
-/// use fic::foreign::ForeignModules;
-/// use fic::frontend::front_end;
-/// use fic::parser::{parse_program, parse_system};
-/// use fic::pass::infoflow::infoflow;
-///
-/// let system = parse_system("High MemoryRegion secret(0x1000); ProtectionDomain pd1(1);").unwrap();
-/// let mut program = parse_program(r#"Low Mapping m(secret, "rw");"#).unwrap();
-/// program.filename = "test.fi".into();
-/// let fiducia = Fiducia { system, programs: vec![PdProgram { pd_name: "pd1".into(), program }] };
-/// let front = front_end(&fiducia, ForeignModules::none()).unwrap();
-/// assert!(infoflow(&front.rast).is_err());
+/// let flows = |label: &str| {
+///     let system = parse_system("High MemoryRegion secret(0x1000); ProtectionDomain pd1(1);").unwrap();
+///     let mut program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
+///     program.filename = "test.fi".into();
+///     let fiducia = Fiducia { system, programs: vec![PdProgram { pd_name: "pd1".into(), program }] };
+///     infoflow(&front_end(&fiducia, ForeignModules::none()).unwrap().rast)
+/// };
+/// assert!(flows("High").is_ok());
+/// assert!(flows("Low").is_err());
 /// ```
 pub fn infoflow(rast: &Rast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
@@ -87,7 +58,6 @@ pub fn infoflow(rast: &Rast) -> Result<(), Diagnostics> {
             }
         }
     }
-
     Diagnostics::finish(errors, ())
 }
 
@@ -115,26 +85,20 @@ mod tests {
     }
 
     #[test]
-    fn low_mr_high_mapping_is_ok() {
-        assert!(run(
-            "Low MemoryRegion buf(0x1000);",
-            r#"High Mapping m(buf, "rw");"#
-        )
-        .is_ok());
-    }
-
-    #[test]
-    fn matching_labels_are_ok() {
-        assert!(run(
-            "High MemoryRegion secret(0x1000);\nLow MemoryRegion public(0x1000);",
-            "High Mapping m1(secret, \"rw\");\nLow Mapping m2(public, \"rw\");",
-        )
-        .is_ok());
-    }
-
-    #[test]
-    fn default_labels_are_ok() {
-        assert!(run("MemoryRegion buf(0x1000);", r#"Mapping m(buf, "rw");"#).is_ok());
+    fn upward_matching_and_default_labels_are_ok() {
+        for (fis, fi) in [
+            (
+                "Low MemoryRegion buf(0x1000);",
+                r#"High Mapping m(buf, "rw");"#,
+            ),
+            (
+                "High MemoryRegion secret(0x1000);\nLow MemoryRegion public(0x1000);",
+                "High Mapping m1(secret, \"rw\");\nLow Mapping m2(public, \"rw\");",
+            ),
+            ("MemoryRegion buf(0x1000);", r#"Mapping m(buf, "rw");"#),
+        ] {
+            assert!(run(fis, fi).is_ok(), "{fi}");
+        }
     }
 
     #[test]

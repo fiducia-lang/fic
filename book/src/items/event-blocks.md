@@ -68,18 +68,22 @@ may be **grouped** in a single `.|x: int, y: int|` clause or **chained**
 across multiple `.|x: int|.|y: int|` clauses; both forms parse to the
 same `Vec<(Type, String)>` and behave identically.
 
-Inside the body, carriers are used like any other variable — passed to
-external calls (`eth.handle_rx(idx)`), read in expressions
-(`local_buf = eth.alloc(size)`), or updated by assignment. Three kinds of
-variable names can appear in an event body:
+Inside the body, carriers are read like any other variable: passed to
+external calls (`eth.handle_rx(idx)`) or read in expressions
+(`local_buf = eth.alloc(size)`). They are **read-only**; assigning one is
+an error. Three kinds of variable names can appear in an event body:
 
 | Kind    | Declared in                           | Writable |
 |---------|---------------------------------------|----------|
 | Global  | Top-level of the `.fi` file           | yes      |
-| Carrier | The event's `.|name: type|` clause    | yes      |
-| Local   | Inside the body via `Type name;`      | yes      |
+| Carrier | The event's `.|name: type|` clause    | no       |
+| Local   | Inside the body via `name: Type;`     | yes      |
 
-Name resolution searches in order: local → carrier → global. To carry
+A name is looked up among the event's locals and carriers first, then
+the program's globals, then the system's constants. An event sees no
+process variable: a value reaches it only as a carrier. A local or
+carrier that shadows a global, a mapping or a constant is a warning; a
+second local of the same name in one event is an error. To carry
 mutable state across event invocations, use a [global](variable-declarations.md);
 to carry mutable scratch within one invocation, declare a local variable.
 
@@ -124,8 +128,10 @@ declarations](../system/channels.md) in the surrounding `.fis`.
 
 Channel events appear inline inside [process expressions](process-blocks.md)
 — they have no top-level declaration. The receive form `c?x` binds the
-incoming value to a local `x`; the send form `c!e` transmits the
-expression `e`.
+incoming value to `x` for the rest of that prefix only (`c?x -> P`): the
+binder is gone at the next `;`, and a referenced process does not see it
+unless it is passed as an argument (`c?x -> Drain(x)`). The send form
+`c!e` transmits the expression `e`.
 
 ### No selective receive
 

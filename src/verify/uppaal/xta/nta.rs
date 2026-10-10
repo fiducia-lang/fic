@@ -266,3 +266,55 @@ pub struct Transition {
     /// Optional update label, e.g. `c_buf++` or `think();`.
     pub update: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::verify::uppaal::xta::*;
+
+    #[test]
+    fn select_and_sync_labels() {
+        let sel = Select {
+            name: "i".to_string(),
+            ty: TypeExpr::plain(Type::BoundedInt {
+                lo: Expr::Int(0),
+                hi: Expr::Int(3),
+            }),
+        };
+        assert_eq!(sel.to_string(), "i : int[0, 3]");
+        let chan = Expr::Index {
+            base: Box::new(Expr::ident("ball")),
+            index: Box::new(Expr::ident("i")),
+        };
+        let send = Sync {
+            chan: chan.clone(),
+            dir: SyncDir::Send,
+        };
+        let recv = Sync {
+            chan,
+            dir: SyncDir::Recv,
+        };
+        assert_eq!(send.to_string(), "ball[i]!");
+        assert_eq!(recv.to_string(), "ball[i]?");
+    }
+
+    #[test]
+    fn system_line_with_priority_groups() {
+        let system = System {
+            decls: vec![GlobalDecl::Instantiation(Instantiation {
+                name: "ping".to_string(),
+                params: Vec::new(),
+                template: "Ping".to_string(),
+                args: vec![Expr::Int(1)],
+            })],
+            processes: vec![
+                vec!["ping".to_string(), "pong".to_string()],
+                vec!["monitor".to_string()],
+            ],
+        };
+        assert_eq!(
+            system.to_string(),
+            "ping = Ping(1);\nsystem ping, pong < monitor;\n"
+        );
+        assert_eq!(System::default().to_string(), "");
+    }
+}

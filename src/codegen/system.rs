@@ -1,5 +1,6 @@
-//! The system description: lowers the AST to a `microkit_tool::SystemDescription`
-//! for Microkit image generation (fic's default emit mode).
+//! The system description: lowers the resolved AST to a
+//! `microkit_tool::SystemDescription` for Microkit image generation (fic's
+//! default emit mode).
 //!
 //! Also owns channel/IRQ id allocation (#233): only the image needs ids, so
 //! they are allocated here rather than in the universal layout.
@@ -15,9 +16,7 @@
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
 //! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
-//! let symtab = fic::pass::symtab::build(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
-//! fic::pass::resolve::resolve(&symtab).unwrap();
-//! let layout = fic::pass::layout::layout(&symtab).unwrap();
+//! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
 //!
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),
@@ -33,7 +32,7 @@
 //! };
 //!let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
 //!let config = microkit_tool::sel4::Config::build_kernel_config(&args, &sdk).unwrap();
-//! let sdf = fic::codegen::system::lower(&config, &fiducia, &layout).unwrap();
+//! let sdf = fic::codegen::system::lower(&config, &front.rast).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);
@@ -44,12 +43,9 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::ast::{
-    ChannelDecl, ChannelKind, Fiducia, MappingDecl, MemoryRegionDecl, PdProgram, Permission,
-    ProtectionDomainDecl,
-};
+use crate::ast::{ChannelKind, Permission};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::pass::layout::VaddrLayout;
+use crate::rast::{Channel, Mapping, MemoryRegion, Pd, Rast};
 use microkit_tool::sdf::{parse, SdfAttribute, SdfLocation, SdfNode, SystemDescription};
 use microkit_tool::sel4::Config;
 
@@ -128,23 +124,23 @@ impl Default for ChannelIdAllocator {
     }
 }
 
-/// `(channel_ids, irq_ids)`: `channel_ids` is parallel to
-/// `fiducia.system.channels` (`(sender id, receiver id)` per channel);
+/// `(channel_ids, irq_ids)`: `channel_ids` is parallel to `rast.chans`
+/// (`(sender id, receiver id)` per channel);
 /// `irq_ids` maps PD name -> its IRQ slot, for PDs with `irq: Some`.
 type ChannelAndIrqIds<'s> = (Vec<(u32, u32)>, HashMap<&'s str, u32>);
 
-/// Allocate per-PD channel/IRQ notification slot ids for `fiducia`.
+/// Allocate per-PD channel/IRQ notification slot ids for `rast`.
 ///
 /// IRQ notification slots and channel endpoint ids share one id space per
 /// PD (both are just "slot N in this PD's notification table"), so they
 /// must be allocated from the same counter, in declaration order, to
 /// guarantee they never collide.
-fn allocate_channel_and_irq_ids(fiducia: &Fiducia) -> Result<ChannelAndIrqIds<'_>, Diagnostics> {
+fn allocate_channel_and_irq_ids(rast: &Rast) -> Result<ChannelAndIrqIds<'_>, Diagnostics> {
     let mut errors = Vec::new();
     let mut id_alloc = ChannelIdAllocator::new();
     let mut irq_ids = HashMap::new();
 
-    for pd in &fiducia.system.protection_domains {
+    for pd in rast.pds.iter() {
         if pd.irq.is_some() {
             match id_alloc.allocate_for_pd(&pd.name) {
                 Some(id) => {
@@ -157,16 +153,16 @@ fn allocate_channel_and_irq_ids(fiducia: &Fiducia) -> Result<ChannelAndIrqIds<'_
                         ChannelIdAllocator::MAX_CHANNEL_ID + 1
                     ),
                     pd.span.clone(),
-                    fiducia.system.filename.clone(),
+                    rast.file.clone(),
                 )),
             }
         }
     }
 
-    let mut channel_ids = Vec::with_capacity(fiducia.system.channels.len());
-    for ch in &fiducia.system.channels {
-        let id_a = id_alloc.allocate_for_pd(&ch.sender);
-        let id_b = id_alloc.allocate_for_pd(&ch.receiver);
+    let mut channel_ids = Vec::with_capacity(rast.chans.len());
+    for ch in rast.chans.iter() {
+        let id_a = id_alloc.allocate_for_pd(&rast.pds[ch.sender.pd].name);
+        let id_b = id_alloc.allocate_for_pd(&rast.pds[ch.receiver.pd].name);
         match (id_a, id_b) {
             (Some(a), Some(b)) => channel_ids.push((a, b)),
             _ => errors.push(Diagnostic::at(
@@ -176,7 +172,7 @@ fn allocate_channel_and_irq_ids(fiducia: &Fiducia) -> Result<ChannelAndIrqIds<'_
                     ChannelIdAllocator::MAX_CHANNEL_ID + 1
                 ),
                 ch.span.clone(),
-                fiducia.system.filename.clone(),
+                rast.file.clone(),
             )),
         }
     }
@@ -184,8 +180,7 @@ fn allocate_channel_and_irq_ids(fiducia: &Fiducia) -> Result<ChannelAndIrqIds<'_
     Diagnostics::finish(errors, (channel_ids, irq_ids))
 }
 
-/// Lower a parsed [`System`] AST to the [`SDF`] IR, using vaddrs already
-/// resolved by [`layout`](crate::pass::layout::layout) and
+/// Lower the resolved AST to the [`SDF`] IR, with the vaddrs it carries and
 /// channel/IRQ ids allocated here.
 ///
 /// Converts each declaration type:
@@ -193,12 +188,8 @@ fn allocate_channel_and_irq_ids(fiducia: &Fiducia) -> Result<ChannelAndIrqIds<'_
 /// - `ProtectionDomain` -> generates `program_image` as `{name}.elf`
 /// - `Channel` -> looks up per-PD channel IDs, sets `pp` for sync channels
 /// - `System` -> ignored (informational; PDs are already added individually)
-pub fn lower(
-    config: &Config,
-    fiducia: &Fiducia,
-    layout: &VaddrLayout,
-) -> Result<SystemDescription, Diagnostics> {
-    let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(fiducia)?;
+pub fn lower(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnostics> {
+    let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(rast)?;
 
     let mut root = FiduciaNode {
         tag_name: Arc::from("root"),
@@ -210,31 +201,33 @@ pub fn lower(
         },
     };
 
-    for mr in &fiducia.system.memory_regions {
+    for mr in rast.mrs.iter() {
         lower_memory_region(&mut root, mr);
     }
-    for pd in &fiducia.system.protection_domains {
+    for pd in rast.pds.iter() {
         let irq_id = irq_ids.get(pd.name.as_str()).copied();
         lower_protection_domain(&mut root, irq_id, pd);
     }
-    for (ch, &(id_a, id_b)) in fiducia.system.channels.iter().zip(&channel_ids) {
-        lower_channel(&mut root, ch, id_a, id_b);
+    for (ch, &(id_a, id_b)) in rast.chans.iter().zip(&channel_ids) {
+        lower_channel(&mut root, rast, ch, id_a, id_b);
     }
 
-    for program in &fiducia.programs {
-        for mem_mapping in &program.program.mappings {
-            lower_memory_map(&mut root, program, mem_mapping, layout);
+    for program in rast.programs.iter() {
+        let pd_name = &rast.pds[program.pd].name;
+        for mapping in program.mappings.iter() {
+            let region = &rast.mrs[mapping.region].name;
+            lower_memory_map(&mut root, pd_name, region, mapping);
         }
     }
 
-    for ch in &fiducia.system.channels {
-        lower_buffer_maps(&mut root, ch, layout);
+    for ch in rast.chans.iter() {
+        lower_buffer_maps(&mut root, rast, ch);
     }
 
     Ok(parse(Path::new(""), &root, config, &vec![]).unwrap())
 }
 
-fn lower_memory_region(root: &mut FiduciaNode, decl: &MemoryRegionDecl) {
+fn lower_memory_region(root: &mut FiduciaNode, decl: &MemoryRegion) {
     let location = SdfLocation { row: 0, col: 0 };
     let mut node = FiduciaNode {
         tag_name: Arc::from("memory_region"),
@@ -271,11 +264,7 @@ fn lower_memory_region(root: &mut FiduciaNode, decl: &MemoryRegionDecl) {
     root.children.push(node);
 }
 
-fn lower_protection_domain(
-    root: &mut FiduciaNode,
-    irq_id: Option<u32>,
-    decl: &ProtectionDomainDecl,
-) {
+fn lower_protection_domain(root: &mut FiduciaNode, irq_id: Option<u32>, decl: &Pd) {
     let program_name = format!("{}.elf", decl.name);
     let program_image = Path::new(&program_name).to_path_buf();
 
@@ -354,8 +343,10 @@ fn lower_protection_domain(
     root.children.push(node);
 }
 
-fn lower_channel(root: &mut FiduciaNode, decl: &ChannelDecl, id_a: u32, id_b: u32) {
+fn lower_channel(root: &mut FiduciaNode, rast: &Rast, decl: &Channel, id_a: u32, id_b: u32) {
     let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
+    let sender = rast.pds[decl.sender.pd].name.as_str();
+    let receiver = rast.pds[decl.receiver.pd].name.as_str();
 
     let location = SdfLocation { row: 0, col: 0 };
 
@@ -368,7 +359,7 @@ fn lower_channel(root: &mut FiduciaNode, decl: &ChannelDecl, id_a: u32, id_b: u3
                 attributes: vec![
                     SdfAttribute {
                         name: Arc::from("pd"),
-                        value: Arc::from(decl.sender.as_str()),
+                        value: Arc::from(sender),
                         location,
                     },
                     SdfAttribute {
@@ -398,7 +389,7 @@ fn lower_channel(root: &mut FiduciaNode, decl: &ChannelDecl, id_a: u32, id_b: u3
                 attributes: vec![
                     SdfAttribute {
                         name: Arc::from("pd"),
-                        value: Arc::from(decl.receiver.as_str()),
+                        value: Arc::from(receiver),
                         location,
                     },
                     SdfAttribute {
@@ -433,18 +424,8 @@ fn lower_channel(root: &mut FiduciaNode, decl: &ChannelDecl, id_a: u32, id_b: u3
     root.children.push(node);
 }
 
-fn lower_memory_map(
-    root: &mut FiduciaNode,
-    program: &PdProgram,
-    decl: &MappingDecl,
-    layout: &VaddrLayout,
-) {
-    let Some(&addr) = layout
-        .mapping_vaddrs
-        .get(&(program.pd_name.as_str(), decl.name.as_str()))
-    else {
-        return;
-    };
+fn lower_memory_map(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &Mapping) {
+    let addr = decl.vaddr;
 
     let location = SdfLocation { row: 0, col: 0 };
     let node = FiduciaNode {
@@ -453,7 +434,7 @@ fn lower_memory_map(
         attributes: vec![
             SdfAttribute {
                 name: Arc::from("mr"),
-                value: Arc::from(decl.mem_region.as_str()),
+                value: Arc::from(region),
                 location,
             },
             SdfAttribute {
@@ -513,7 +494,7 @@ fn lower_memory_map(
         .children
         .iter_mut()
         .filter(|a| a.tag_name() == "protection_domain")
-        .find(|a| a.attribute("name").unwrap() == program.pd_name)
+        .find(|a| a.attribute("name").unwrap() == pd_name)
         .unwrap();
 
     pd_node.children.push(node);
@@ -568,16 +549,17 @@ fn lower_mapping_setvars(
 }*/
 
 /// Map a channel's buffer region into both endpoint PDs (#239), at the
-/// vaddrs `layout` allocated, with the region-name setvar candidates
+/// vaddrs each end carries, with the region-name setvar candidates
 /// (`<region>_vaddr`/`_paddr`/`_size` — pruned like mapping setvars when
 /// the ELF doesn't reference them). Both ends get `rw`: the receive path
 /// also writes (slot flags are cleared on `read_next`).
-fn lower_buffer_maps(root: &mut FiduciaNode, ch: &ChannelDecl, layout: &VaddrLayout) {
+fn lower_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
     let Some(buffer) = &ch.buffer else { return };
-    let region = buffer.region.as_str();
-    for pd_name in [ch.sender.as_str(), ch.receiver.as_str()] {
-        let Some(&addr) = layout.buffer_vaddrs.get(&(pd_name, region)) else {
-            continue; // self-loop second endpoint, or unresolved region
+    let region = rast.mrs[buffer.region].name.as_str();
+    for end in [ch.sender, ch.receiver] {
+        let pd_name = rast.pds[end.pd].name.as_str();
+        let Some(addr) = end.vaddr else {
+            continue;
         };
 
         let Some(pd) = root
@@ -606,7 +588,7 @@ fn lower_buffer_maps(root: &mut FiduciaNode, ch: &ChannelDecl, layout: &VaddrLay
             attributes: vec![
                 SdfAttribute {
                     name: Arc::from("mr"),
-                    value: Arc::from(buffer.region.as_str()),
+                    value: Arc::from(region),
                     location,
                 },
                 SdfAttribute {
@@ -707,6 +689,7 @@ mod tests {
     use crate::pass::layout::layout;
     use crate::pass::resolve::resolve;
     use crate::pass::symtab::build as build_symtab;
+    use crate::rast::{build, ChanId, Idx};
 
     fn config() -> Config {
         let sdk = Sdk::discover().unwrap();
@@ -725,6 +708,14 @@ mod tests {
         Config::build_kernel_config(&args, &sdk).unwrap()
     }
 
+    /// The resolved AST of `fiducia`, after the passes it relies on.
+    fn rast_of(fiducia: &Fiducia) -> Rast {
+        let symtab = build_symtab(fiducia, ForeignModules::none()).unwrap();
+        resolve(&symtab).unwrap();
+        let layout = layout(&symtab).unwrap();
+        build(fiducia, ForeignModules::none(), &layout).unwrap().0
+    }
+
     #[test]
     fn test_lower_memory_region() {
         let config = config();
@@ -736,10 +727,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let sdf = lower(&config, &fiducia, &layout).unwrap();
+        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.memory_regions.len(), 1);
         assert_eq!(sdf.memory_regions[0].name, "mr1");
@@ -754,10 +742,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let sdf = lower(&config, &fiducia, &layout).unwrap();
+        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 1);
         assert_eq!(sdf.protection_domains[0].name, "pd1");
@@ -777,10 +762,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let sdf = lower(&config, &fiducia, &layout).unwrap();
+        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 2);
         assert_eq!(sdf.channels.len(), 1);
@@ -799,10 +781,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let sdf = lower(&config, &fiducia, &layout).unwrap();
+        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.channels.len(), 1);
         assert!(
@@ -828,10 +807,7 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let sdf = lower(&config, &fiducia, &layout).unwrap();
+        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.protection_domains[0].maps.len(), 1);
         assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
@@ -850,10 +826,7 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let sdf = lower(&config, &fiducia, &layout).unwrap();
+        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
 
         let setvars = &sdf.protection_domains[0].setvars;
         assert_eq!(setvars.len(), 2);
@@ -881,10 +854,16 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let symtab = build_symtab(&fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let sdf = lower(&config, &fiducia, &layout).unwrap();
+        let rast = rast_of(&fiducia);
+        let sdf = lower(&config, &rast).unwrap();
+        let ch = &rast.chans[ChanId::new(0)];
+        let end_vaddr = |name: &str| {
+            [ch.sender, ch.receiver]
+                .into_iter()
+                .find(|end| rast.pds[end.pd].name == name)
+                .and_then(|end| end.vaddr)
+                .unwrap()
+        };
 
         for pd in &sdf.protection_domains {
             let map = pd
@@ -892,13 +871,7 @@ mod tests {
                 .iter()
                 .find(|m| m.mr == "ring")
                 .unwrap_or_else(|| panic!("{}: buffer region not mapped", pd.name));
-            assert_eq!(
-                map.vaddr,
-                *layout
-                    .buffer_vaddrs
-                    .get(&(pd.name.as_str(), "ring"))
-                    .unwrap()
-            );
+            assert_eq!(map.vaddr, end_vaddr(&pd.name));
             let symbols: Vec<&str> = pd.setvars.iter().map(|s| s.symbol.as_str()).collect();
             assert!(symbols.contains(&"ring_vaddr"), "{}: {symbols:?}", pd.name);
             // assert!(symbols.contains(&"ring_paddr")); TODO: move C compilation before SDF parsing
@@ -946,7 +919,8 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let (channel_ids, _) = allocate_channel_and_irq_ids(&fiducia).unwrap();
+        let rast = rast_of(&fiducia);
+        let (channel_ids, _) = allocate_channel_and_irq_ids(&rast).unwrap();
 
         assert_eq!(channel_ids, vec![(0, 0), (1, 0)]);
     }
@@ -962,7 +936,8 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(&fiducia).unwrap();
+        let rast = rast_of(&fiducia);
+        let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(&rast).unwrap();
 
         assert_eq!(irq_ids.get("a"), Some(&0));
         assert_eq!(channel_ids, vec![(1, 0)]);
@@ -982,6 +957,6 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        assert!(allocate_channel_and_irq_ids(&fiducia).is_err());
+        assert!(allocate_channel_and_irq_ids(&rast_of(&fiducia)).is_err());
     }
 }

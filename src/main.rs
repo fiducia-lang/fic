@@ -213,11 +213,7 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, &foreign)?;
             run_infoflow(&front.rast)?;
             let out = output_path(input, "dot", cli.output.as_ref());
-            write_dot(
-                &fiducia,
-                &front.layout,
-                out.to_str().context("invalid output path")?,
-            )?;
+            write_dot(&front.rast, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
@@ -253,7 +249,7 @@ fn main() -> Result<()> {
             run_infoflow(&front.rast)?;
             maybe_check_wf2(&front.rast, cli.allow_wf2_cycles)?;
 
-            let mut system = lower(&image.config, &fiducia, &front.layout)?;
+            let mut system = lower(&image.config, &front.rast)?;
             image.build(
                 input,
                 &front.table,

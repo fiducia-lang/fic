@@ -29,7 +29,7 @@ Matches standard FFI ("foreign function interface") usage. Use
 call.
 
 **Ccfg** — Communicating Control-Flow Graph: the compiler IR between
-the AST and all backends (`src/ccfg/`, PR #313, issue #333). One Ccfg
+the AST and all backends (`src/ccfg/`). One Ccfg
 per bound entry point; locations are bare control points; transitions
 carry a guard (`ast::Expr`) plus comm/comp (`ast::Event`, reused
 as-is). All semantic lowering happens once, into the Ccfg; backends

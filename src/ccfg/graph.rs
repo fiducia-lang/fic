@@ -10,8 +10,7 @@
 //! [`Event`] already unifies computation and channel events — and an
 //! event-less edge is a guarded edge to an exit, reduced silently into the
 //! next event. A graph is one invocation of its entry point: reaching an
-//! exit ends it, and re-invocation is the scheduler's, not an edge. The
-//! `Process → Ccfg` lowering is `flatten.rs`.
+//! exit ends it, and re-invocation is the scheduler's, not an edge.
 
 use std::collections::{BTreeMap, BTreeSet};
 

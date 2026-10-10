@@ -6,19 +6,23 @@
 //! processes each own the table of their body's variables (`body.rs`).
 
 use std::collections::HashMap;
+use std::mem::take;
 use std::ops::Range;
+use std::path::PathBuf;
 
 use serde::Serialize;
 
 use crate::ast::{self, PdProgram, Permission, SecurityLabel, Type};
 use crate::error::Diagnostic;
-use crate::foreign::ForeignLang;
+use crate::foreign::{ForeignLang, ForeignModules};
 use crate::pass::layout::VaddrLayout;
 
+use super::body;
 use super::id::{
     EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId, MappingId, ModuleId, MrId,
     PdId, ProcId,
 };
+use super::scope::Outer;
 use super::system::structure;
 use super::tree::{index, type_ref, Names};
 use super::{Local, LocalKind, Proc, Rast, Stmt, Struct, TypeRef};
@@ -134,13 +138,15 @@ pub struct Entry {
     pub process: ProcId,
 }
 
-/// Build one program's declarations, interning its imports' files in
-/// `rast.modules`. Bodies are A3's: a process's is `Skip`, an event's
-/// empty. `None` when the `.fi` names no protection domain.
+/// Build one program, interning its imports' files in `rast.modules`:
+/// the declarations, then the bodies (`body.rs`), processes before events
+/// so an event naming a process variable gets a hint. `None` when the
+/// `.fi` names no protection domain.
 pub(super) fn build<'s>(
     pd_program: &'s PdProgram,
     rast: &mut Rast,
     names: &Names<'s>,
+    foreign: &ForeignModules,
     layout: &VaddrLayout<'s>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Program> {
@@ -227,7 +233,50 @@ pub(super) fn build<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
+    bodies(p, &mut program, &rast.modules, foreign, &mut cx);
     Some(program)
+}
+
+/// Lower every process and event body of `program`.
+fn bodies(
+    p: &ast::Program,
+    program: &mut Program,
+    modules: &IdVec<ModuleId, PathBuf>,
+    foreign: &ForeignModules,
+    cx: &mut Cx<'_, '_>,
+) {
+    let mut processes = take(&mut program.processes);
+    let mut events = take(&mut program.events);
+    let mut outer = Outer {
+        names: cx.names,
+        local_structs: &cx.local,
+        file: cx.file,
+        globals: index(p.vars.iter().map(|v| v.var_name.as_str())),
+        mappings: index(p.mappings.iter().map(|m| m.name.as_str())),
+        events: index(p.events.iter().map(|e| e.name.as_str())),
+        processes: index(p.processes.iter().map(|q| q.name.as_str())),
+        imports: &program.imports,
+        modules,
+        foreign,
+        process_vars: HashMap::new(),
+    };
+    for ((id, decl), ast) in processes.iter_enumerated_mut().zip(&p.processes) {
+        let entry = program.entries.iter().any(|e| e.process == id);
+        body::process(ast, decl, entry, &outer, cx.errors);
+    }
+    for decl in processes.iter() {
+        for local in decl.locals.iter() {
+            outer
+                .process_vars
+                .entry(local.name.clone())
+                .or_insert_with(|| decl.name.clone());
+        }
+    }
+    for (decl, ast) in events.iter_mut().zip(&p.events) {
+        body::event(ast, decl, &outer, cx.errors);
+    }
+    program.processes = processes;
+    program.events = events;
 }
 
 /// What building one program's declarations reads and reports to.
@@ -353,7 +402,7 @@ mod tests {
 
     #[test]
     fn declarations_are_built_in_source_order() {
-        let rast = built(FIS, &[("a", A)]).expect("builds");
+        let rast = built(FIS, &[("a", A)]).expect("builds").0;
         let p = &rast.programs[ProgId::new(0)];
         assert_eq!(p.pd, PdId::new(0));
         assert_eq!(rast.pds[PdId::new(0)].program, Some(ProgId::new(0)));
@@ -373,7 +422,7 @@ mod tests {
 
     #[test]
     fn struct_types_name_the_local_or_the_system_struct() {
-        let rast = built(FIS, &[("a", A)]).expect("builds");
+        let rast = built(FIS, &[("a", A)]).expect("builds").0;
         let p = &rast.programs[ProgId::new(0)];
         assert_eq!(
             p.globals[GlobalId::new(0)].ty,
@@ -387,7 +436,7 @@ mod tests {
 
     #[test]
     fn mapping_has_its_region_and_allocated_vaddr() {
-        let rast = built(FIS, &[("a", A)]).expect("builds");
+        let rast = built(FIS, &[("a", A)]).expect("builds").0;
         let m = &rast.programs[ProgId::new(0)].mappings[MappingId::new(0)];
         assert_eq!(m.region, MrId::new(0));
         assert!(m.vaddr > 0);
@@ -395,7 +444,7 @@ mod tests {
 
     #[test]
     fn parameters_and_carriers_open_their_bodys_locals() {
-        let rast = built(FIS, &[("a", A)]).expect("builds");
+        let rast = built(FIS, &[("a", A)]).expect("builds").0;
         let p = &rast.programs[ProgId::new(0)];
         let helper = &p.processes[ProcId::new(2)];
         assert_eq!(helper.params, [LocalId::new(0)]);
@@ -412,7 +461,7 @@ mod tests {
             proc Init() { Skip; }
             @bind(microkit.notified)
             proc Notified() { Skip; }"#;
-        let rast = built(FIS, &[("a", A), ("b", b)]).expect("builds");
+        let rast = built(FIS, &[("a", A), ("b", b)]).expect("builds").0;
         assert_eq!(rast.modules.len(), 1);
         let module = |p: usize| rast.programs[ProgId::new(p)].imports[ImportId::new(0)].module;
         assert_eq!(module(0), module(1));

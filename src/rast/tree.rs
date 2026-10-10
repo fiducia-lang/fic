@@ -18,7 +18,6 @@ use serde::Serialize;
 
 use crate::ast::{ArraySize, Fiducia, PrimitiveType, Type};
 use crate::error::Diagnostics;
-#[cfg(test)]
 use crate::foreign::ForeignModules;
 use crate::pass::layout::VaddrLayout;
 
@@ -90,22 +89,33 @@ pub enum ArrayLen {
 
 /// Build the resolved AST of a project the front end has checked.
 ///
+/// Returns the tree and its warnings (a body variable shadowing a global,
+/// a mapping or a const).
+///
 /// # Errors
 ///
-/// A `.fi` that names no protection domain, and any name that does not
-/// resolve.
-pub fn build<'s>(fiducia: &'s Fiducia, layout: &VaddrLayout<'s>) -> Result<Rast, Diagnostics> {
+/// A `.fi` that names no protection domain, any name that does not
+/// resolve, a body variable redeclared in scope, an assignment to a
+/// carrier or a const, an entry point with parameters.
+pub fn build<'s>(
+    fiducia: &'s Fiducia,
+    foreign: &ForeignModules,
+    layout: &VaddrLayout<'s>,
+) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia);
     let mut rast = system::build(&fiducia.system, &names, layout, &mut errors);
     for pd_program in &fiducia.programs {
-        if let Some(program) = program::build(pd_program, &mut rast, &names, layout, &mut errors) {
+        if let Some(program) =
+            program::build(pd_program, &mut rast, &names, foreign, layout, &mut errors)
+        {
             let pd = program.pd;
             let id = rast.programs.push(program);
             rast.pds[pd].program = Some(id);
         }
     }
-    Diagnostics::finish(errors, rast)
+    let warnings = Diagnostics::warnings(&mut errors);
+    Diagnostics::finish(errors, (rast, warnings))
 }
 
 /// The system's names, each to its id: a declaration's position in the
@@ -113,6 +123,7 @@ pub fn build<'s>(fiducia: &'s Fiducia, layout: &VaddrLayout<'s>) -> Result<Rast,
 pub(super) struct Names<'s> {
     pub mrs: HashMap<&'s str, MrId>,
     pub pds: HashMap<&'s str, PdId>,
+    pub chans: HashMap<&'s str, ChanId>,
     pub structs: HashMap<&'s str, StructId>,
     pub consts: HashMap<&'s str, ConstId>,
 }
@@ -123,6 +134,7 @@ impl<'s> Names<'s> {
         Self {
             mrs: index(system.memory_regions.iter().map(|m| m.name.as_str())),
             pds: index(system.protection_domains.iter().map(|p| p.name.as_str())),
+            chans: index(system.channels.iter().map(|c| c.name.as_str())),
             structs: index(system.structs.iter().map(|s| s.name.as_str())),
             consts: index(system.consts.iter().map(|c| c.name.as_str())),
         }
@@ -171,7 +183,10 @@ pub(super) fn type_ref(
 /// Test support: the resolved AST of inline sources, after the passes
 /// `front_end` runs before it.
 #[cfg(test)]
-pub(super) fn built(fis: &str, programs: &[(&str, &str)]) -> Result<Rast, Diagnostics> {
+pub(super) fn built(
+    fis: &str,
+    programs: &[(&str, &str)],
+) -> Result<(Rast, Diagnostics), Diagnostics> {
     use crate::ast::PdProgram;
     use crate::parser::{parse_program, parse_system};
     use crate::pass::{layout::layout, resolve::resolve, symtab::build as build_symtab};
@@ -194,5 +209,5 @@ pub(super) fn built(fis: &str, programs: &[(&str, &str)]) -> Result<Rast, Diagno
     let table = build_symtab(&fiducia, ForeignModules::none()).expect("declares");
     resolve(&table).expect("resolves");
     let layout = layout(&table).expect("lays out");
-    build(&fiducia, &layout)
+    build(&fiducia, ForeignModules::none(), &layout)
 }

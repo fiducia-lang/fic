@@ -105,9 +105,22 @@ impl<I: Idx, T> IdVec<I, T> {
         self.items.iter()
     }
 
+    /// Every node, mutably, in id order.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.items.iter_mut()
+    }
+
     /// Every node with its id, in id order.
     pub fn iter_enumerated(&self) -> impl Iterator<Item = (I, &T)> {
         self.items.iter().enumerate().map(|(i, t)| (I::new(i), t))
+    }
+
+    /// Every node with its id, mutably, in id order.
+    pub fn iter_enumerated_mut(&mut self) -> impl Iterator<Item = (I, &mut T)> {
+        self.items
+            .iter_mut()
+            .enumerate()
+            .map(|(i, t)| (I::new(i), t))
     }
 
     /// Number of nodes.

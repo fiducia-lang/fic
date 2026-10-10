@@ -12,6 +12,7 @@ pub mod body;
 pub mod expr;
 pub mod id;
 pub mod program;
+pub mod scope;
 pub mod system;
 pub mod tree;
 

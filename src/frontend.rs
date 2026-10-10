@@ -161,7 +161,10 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
     let layout = layout(&table)?;
     eprintln!("  \u{2713} Resolved mapping vaddrs");
 
-    let rast = build_rast(fiducia, &layout)?;
+    let (rast, warnings) = build_rast(fiducia, foreign, &layout)?;
+    if !warnings.is_empty() {
+        eprintln!("{warnings}");
+    }
     eprintln!("  \u{2713} Built the resolved AST");
 
     Ok(Front {

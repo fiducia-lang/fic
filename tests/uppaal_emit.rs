@@ -19,18 +19,14 @@
 //!    the expected verdict. Otherwise the tests are skipped (printing a
 //!    notice).
 
+mod common;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn manifest_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn fic_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_fic")
-}
+use common::{fic_bin, manifest_dir, verifyta};
 
 /// The demo the XTA tests run against.
 const DEMO: &str = "pingpong";
@@ -145,19 +141,10 @@ fn test_pingpongpan_layout_places_every_location() {
 
 // ----- verifyta integration tests (env-gated) ----------------------------
 
-/// The verifyta binary: `$VERIFYTA`, else `verifyta` on `PATH`. `None`
-/// skips the verifyta tests.
-fn verifyta_path() -> Option<PathBuf> {
-    env::var_os("VERIFYTA")
-        .map(PathBuf::from)
-        .filter(|p| p.exists())
-        .or_else(|| which::which("verifyta").ok())
-}
-
 /// Run verifyta on `model`/`query`, restricting to query index `i`
 /// (`--query-index` is 0-indexed).
 fn run_verifyta(model: &Path, query: &Path, query_index: u32) -> String {
-    let bin = verifyta_path().expect("verifyta is available for this test");
+    let bin = verifyta().expect("verifyta is available for this test");
     let output = Command::new(bin)
         .arg("--query-index")
         .arg(query_index.to_string())
@@ -187,7 +174,7 @@ fn emit_to_temp() -> (PathBuf, PathBuf) {
 /// property on it as on the text.
 #[test]
 fn test_pingpong_layout_is_the_same_model() {
-    if verifyta_path().is_none() {
+    if verifyta().is_none() {
         eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping verifyta layout test");
         return;
     }
@@ -204,7 +191,7 @@ fn test_pingpong_layout_is_the_same_model() {
 
 #[test]
 fn test_pingpong_deadlock_free_modulo_completion() {
-    if verifyta_path().is_none() {
+    if verifyta().is_none() {
         eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping verifyta deadlock test");
         return;
     }
@@ -220,7 +207,7 @@ fn test_pingpong_deadlock_free_modulo_completion() {
 
 #[test]
 fn test_pingpong_rally_completes() {
-    if verifyta_path().is_none() {
+    if verifyta().is_none() {
         eprintln!("verifyta not found ($VERIFYTA or PATH) — skipping verifyta liveness test");
         return;
     }

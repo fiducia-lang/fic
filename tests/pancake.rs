@@ -5,6 +5,8 @@
 //! table is built from the symbol table. Contract *proving*
 //! (`pancake2viper`) is not fic's job, so it is not exercised here.
 
+mod common;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,12 +19,10 @@ use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::symtab::build as build_symtab;
 
+use common::manifest_dir;
+
 /// The demo these tests run against.
 const DEMO: &str = "pingpongpan";
-
-fn manifest_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
 
 fn demo_dir() -> PathBuf {
     manifest_dir().join("demo").join(DEMO)

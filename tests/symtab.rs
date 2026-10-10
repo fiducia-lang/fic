@@ -3,12 +3,12 @@
 //! Each test runs the `fic` CLI with `--check` on a fixture and inspects
 //! the exit status and stderr, like `tests/welltyped.rs`.
 
+mod common;
+
 use std::path::Path;
 use std::process::Command;
 
-fn fic_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_fic")
-}
+use common::fic_bin;
 
 fn check(fixture: &str) -> std::process::Output {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture);

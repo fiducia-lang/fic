@@ -3,12 +3,12 @@
 //! Each test compiles a fixture under `tests/welltyped/` via the `fic` CLI and
 //! asserts whether the compilation succeeds or fails with a WF2 diagnostic.
 
+mod common;
+
 use std::path::Path;
 use std::process::Command;
 
-fn fic_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_fic")
-}
+use common::fic_bin;
 
 fn run_with_args(fixture: &str, extra: &[&str]) -> std::process::Output {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))

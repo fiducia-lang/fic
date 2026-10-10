@@ -110,11 +110,11 @@
 #![warn(missing_docs)]
 
 pub mod ast;
+pub mod ccfg;
 pub mod codegen;
 pub mod emit;
 pub mod error;
 pub mod eval;
-pub mod fir;
 pub mod foreign;
 pub mod frontend;
 pub mod parser;

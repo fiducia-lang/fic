@@ -1,4 +1,4 @@
-//! The state machine: each PD's `fir::Orchestration` as `fic_run`, its
+//! The state machine: each PD's `ccfg::Orchestration` as `fic_run`, its
 //! `init()` and `notified()` entries, and the expressions on its edges.
 //!
 //! ## Translation scheme
@@ -30,7 +30,7 @@
 use std::fmt::Write as _;
 
 use crate::ast::{CExpr, CommKind, Event, Expr, ExprKind, IrqKind, Lit};
-use crate::fir::{Ccfg, Edge, LocationId, Orchestration, HANG};
+use crate::ccfg::{Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::foreign::c::header::c_type;
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;

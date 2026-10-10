@@ -1,7 +1,7 @@
 //! UPPAAL timed-automata emit mode.
 //!
-//! Prints each PD's `fir::Orchestration` (the Ccfg of each entry point,
-//! from `fir::flatten_pd`) as one template of a UPPAAL Network of Timed
+//! Prints each PD's `ccfg::Orchestration` (the Ccfg of each entry point,
+//! from `ccfg::flatten_pd`) as one template of a UPPAAL Network of Timed
 //! Automata (NTA) — `init` once, then the `notified` loop.
 //!
 //! Queries are user-authored: which properties matter is

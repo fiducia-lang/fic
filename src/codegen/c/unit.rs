@@ -33,7 +33,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::ast::{EvtDecl, Program, ProtectionDomainDecl, Statement, System, Type};
+use crate::ast::{Program, Type};
 use crate::ccfg::{flatten_pd, Orchestration};
 use crate::foreign::c::header::{c_decl, c_decl_ty, c_ty, header_guard};
 use crate::foreign::c::C;
@@ -41,14 +41,13 @@ use crate::foreign::calls::call_sites;
 use crate::foreign::export::skeleton;
 use crate::foreign::{ForeignLang, ForeignModules, Header};
 use crate::pass::const_eval::ConstEnv;
-use crate::rast::{self, Callee, ProgramView, Rast};
-
-use crate::symtab::{ProgramScope, SymbolTable};
+use crate::rast::{self, Callee, EventDecl, LocalKind, ProgramView, Rast, Stmt};
+use crate::symtab::SymbolTable;
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
 
 use super::machine::{
-    binders, blocks, c_call, c_expr, graphs, indent, init_entry, member, notified_entry, run_fn,
+    binders, blocks, c_expr, graphs, indent, init_entry, member, notified_entry, run_fn,
 };
 
 /// One generated output file.
@@ -107,21 +106,14 @@ pub fn generate(
                 });
             }
         }
-        let content = match program {
-            Some(p) => {
-                let resolved = rast
-                    .program(id)
-                    .ok_or_else(|| anyhow!("{}: no resolved program", pd.name))?;
-                pd_unit(
-                    p,
+        let content = match rast.program(id) {
+            Some(program) => {
+                let names = ProgramView {
                     rast,
-                    resolved,
+                    program,
                     foreign,
-                    system,
-                    data_header.as_deref(),
-                    env,
-                    types,
-                )?
+                };
+                pd_unit(names, data_header.as_deref(), env, types)?
             }
             None => stub_unit(&pd.name, data_header.as_deref()),
         };
@@ -174,25 +166,15 @@ fn stub_unit(pd_name: &str, data_header: Option<&str>) -> String {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn pd_unit<'s>(
-    program: &ProgramScope<'s>,
-    rast: &Rast,
-    resolved: &rast::Program,
-    foreign: &ForeignModules,
-    system: &'s System,
+fn pd_unit(
+    names: ProgramView<'_>,
     data_header: Option<&str>,
     env: &ConstEnv,
     types: &TypingContext<'_>,
 ) -> Result<String> {
+    let (rast, resolved) = (names.rast, names.program);
     let pd = &rast.pds[resolved.pd];
     let imports = &resolved.imports;
-    let p = program.ast();
-    let names = ProgramView {
-        rast,
-        program: resolved,
-        foreign,
-    };
     let orchestration = flatten_pd(rast, resolved)?;
     if orchestration.init.edges.iter().any(blocks) {
         bail!(
@@ -212,15 +194,15 @@ fn pd_unit<'s>(
     if let Some(h) = data_header {
         let _ = writeln!(out, "#include \"{h}\"");
     }
-    if !p.structs.is_empty() {
+    if !resolved.structs.is_empty() {
         let _ = writeln!(out, "#include \"{}_types.h\"", pd.name);
     }
     out.push('\n');
 
-    out.push_str(&loader_symbols(pd, p, system));
-    out.push_str(&machine_state(names, p, &orchestration, env, types)?);
+    out.push_str(&loader_symbols(names));
+    out.push_str(&machine_state(names, &orchestration, env, types)?);
     out.push_str(&runtime(&pd.name));
-    out.push_str(&prototypes(&pd.name, &p.events, types)?);
+    out.push_str(&prototypes(names, types)?);
 
     let mut includes = String::new();
     for import in imports.iter() {
@@ -246,13 +228,13 @@ fn pd_unit<'s>(
 
     let pancake = imports.iter().any(|i| i.lang == ForeignLang::Pancake);
     if pancake {
-        out.push_str(&pancake_section(rast, resolved, foreign, types)?);
+        out.push_str(&pancake_section(names, types)?);
     }
 
-    if !p.events.is_empty() {
+    if !resolved.events.is_empty() {
         out.push_str("/* ── Computation events ── */\n");
-        for ev in &p.events {
-            out.push_str(&evt_fn(&pd.name, ev, types)?);
+        for ev in resolved.events.iter() {
+            out.push_str(&evt_fn(names, ev, types)?);
             out.push('\n');
         }
     }
@@ -271,10 +253,11 @@ fn pd_unit<'s>(
 /// address/size symbols. Non-`static` so the Microkit loader can patch
 /// them; `<m>_paddr` is left to driver code to declare on demand
 /// (`prune_missing_setvars` keeps only symbols present in the ELF).
-fn loader_symbols(pd: &ProtectionDomainDecl, program: &Program, system: &System) -> String {
+fn loader_symbols(names: ProgramView<'_>) -> String {
+    let (rast, id) = (names.rast, names.program.pd);
     let mut out = String::from("/* ── Loader-patched symbols ── */\n");
-    for ch in &system.channels {
-        if ch.sender == pd.name || ch.receiver == pd.name {
+    for ch in rast.chans.iter() {
+        if ch.sender.pd == id || ch.receiver.pd == id {
             let _ = writeln!(out, "uint64_t {}; /* channel id */", ch.name);
             // The buffer region is implicitly mapped into both endpoints;
             // its symbols are named after the region.
@@ -282,15 +265,15 @@ fn loader_symbols(pd: &ProtectionDomainDecl, program: &Program, system: &System)
                 let _ = writeln!(
                     out,
                     "uintptr_t {0}_vaddr; /* buffer of `{1}` */\nuint64_t {0}_size;",
-                    buffer.region, ch.name
+                    rast.mrs[buffer.region].name, ch.name
                 );
             }
         }
     }
-    if pd.irq.is_some() {
+    if rast.pds[id].irq.is_some() {
         out.push_str("uint64_t irq_ch; /* IRQ channel id */\n");
     }
-    for m in &program.mappings {
+    for m in names.program.mappings.iter() {
         let _ = writeln!(
             out,
             "uintptr_t {0}_vaddr; /* mapping `{0}` */\nuint64_t {0}_size;",
@@ -305,7 +288,6 @@ fn loader_symbols(pd: &ProtectionDomainDecl, program: &Program, system: &System)
 /// hoisted process-body declarations, and receive binders (Σ(c)).
 fn machine_state(
     names: ProgramView<'_>,
-    p: &Program,
     orchestration: &Orchestration,
     env: &ConstEnv,
     types: &TypingContext<'_>,
@@ -323,20 +305,21 @@ fn machine_state(
     // declarations (hoisted — they survive across activations), then
     // receive binders.
     let mut seen: HashSet<&str> = HashSet::new();
-    for v in &p.vars {
-        if seen.insert(&v.var_name) {
+    for v in names.program.globals.iter() {
+        if seen.insert(&v.name) {
             let ty = types
-                .var_ty(pd, &v.var_name)
-                .ok_or_else(|| anyhow!("{pd}: variable `{}` has no type", v.var_name))?;
-            let _ = writeln!(out, "static {};", c_decl_ty(ty, &v.var_name));
+                .var_ty(pd, &v.name)
+                .ok_or_else(|| anyhow!("{pd}: variable `{}` has no type", v.name))?;
+            let _ = writeln!(out, "static {};", c_decl_ty(ty, &v.name));
         }
     }
-    for decl in &p.processes {
-        for v in decl.body.decls() {
-            if seen.insert(&v.var_name) {
-                let ty = Ty::from_surface(&v.type_name, &env.const_values)
-                    .map_err(|e| anyhow!("{pd}: variable `{}`: {e}", v.var_name))?;
-                let _ = writeln!(out, "static {};", c_decl_ty(&ty, &v.var_name));
+    for decl in names.program.processes.iter() {
+        for v in decl.locals.iter().filter(|v| v.kind == LocalKind::Decl) {
+            if seen.insert(&v.name) {
+                let written = names.written(v.ty.as_ref().expect("a declaration has a type"));
+                let ty = Ty::from_surface(&written, &env.const_values)
+                    .map_err(|e| anyhow!("{pd}: variable `{}`: {e}", v.name))?;
+                let _ = writeln!(out, "static {};", c_decl_ty(&ty, &v.name));
             }
         }
     }
@@ -418,14 +401,14 @@ static void fic_hang(void) {{
 
 /// Forward declarations for the generated functions, so definition order
 /// never matters.
-fn prototypes(pd: &str, events: &[EvtDecl], types: &TypingContext<'_>) -> Result<String> {
+fn prototypes(names: ProgramView<'_>, types: &TypingContext<'_>) -> Result<String> {
     let mut out = String::from("/* ── Forward declarations ── */\n");
-    for ev in events {
+    for ev in names.program.events.iter() {
         let _ = writeln!(
             out,
             "static void fic_evt_{}({});",
             ev.name,
-            params(pd, ev, types)?
+            params(names, ev, types)?
         );
     }
     out.push_str("static void fic_run(enum fic_loc_t at);\n\n");
@@ -434,21 +417,27 @@ fn prototypes(pd: &str, events: &[EvtDecl], types: &TypingContext<'_>) -> Result
 
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
-fn evt_fn(pd: &str, ev: &EvtDecl, types: &TypingContext<'_>) -> Result<String> {
+fn evt_fn(names: ProgramView<'_>, ev: &EventDecl, types: &TypingContext<'_>) -> Result<String> {
     let mut body = String::new();
     for stmt in &ev.body {
         let line = match stmt {
-            Statement::Decl(d) => {
+            Stmt::Decl(id) => {
+                let local = &ev.locals[*id];
+                let ty = names.written(local.ty.as_ref().expect("a declaration has a type"));
                 // Aggregates (structs, arrays) zero-init with `{0}`; scalars `0`.
-                let init = if matches!(d.type_name, Type::Primitive(_)) {
+                let init = if matches!(ty, Type::Primitive(_)) {
                     "0"
                 } else {
                     "{0}"
                 };
-                format!("{} = {init};", c_decl(&d.type_name, &d.var_name))
+                format!("{} = {init};", c_decl(&ty, &local.name))
             }
-            Statement::Assign(a) => format!("{} = {};", a.var_name, c_expr(&a.rhs)),
-            Statement::Call(c) => format!("{};", c_call(c)),
+            Stmt::Assign { target, rhs, .. } => format!(
+                "{} = {};",
+                names.var_in(&ev.locals, *target),
+                c_expr(names, &ev.locals, rhs)
+            ),
+            Stmt::Call(call) => format!("{};", c_expr(names, &ev.locals, call)),
         };
         body.push_str(&line);
         body.push('\n');
@@ -459,24 +448,25 @@ fn evt_fn(pd: &str, ev: &EvtDecl, types: &TypingContext<'_>) -> Result<String> {
     Ok(format!(
         "static void fic_evt_{}({}) {{\n{}}}\n",
         ev.name,
-        params(pd, ev, types)?,
+        params(names, ev, types)?,
         indent(&body, 1)
     ))
 }
 
 /// Render an event's carrier list as a C parameter list: names from the
 /// declaration, types from the event's signature.
-fn params(pd: &str, ev: &EvtDecl, types: &TypingContext<'_>) -> Result<String> {
+fn params(names: ProgramView<'_>, ev: &EventDecl, types: &TypingContext<'_>) -> Result<String> {
     if ev.carriers.is_empty() {
         return Ok("void".to_string());
     }
+    let pd = &names.rast.pds[names.program.pd].name;
     let sig = types
         .event_sig(pd, &ev.name)
         .ok_or_else(|| anyhow!("{pd}: event `{}` has no signature", ev.name))?;
     Ok(sig
         .iter()
         .zip(&ev.carriers)
-        .map(|(ty, (_, name))| c_decl_ty(ty, name))
+        .map(|(ty, carrier)| c_decl_ty(ty, &ev.locals[*carrier].name))
         .collect::<Vec<_>>()
         .join(", "))
 }
@@ -496,12 +486,12 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// The C side of a PD's Pancake imports: prototypes for the exports the
 /// program calls (a `.pnk` has no header to include), and the runtime
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
-fn pancake_section(
-    rast: &Rast,
-    program: &rast::Program,
-    foreign: &ForeignModules,
-    types: &TypingContext<'_>,
-) -> Result<String> {
+fn pancake_section(names: ProgramView<'_>, types: &TypingContext<'_>) -> Result<String> {
+    let ProgramView {
+        rast,
+        program,
+        foreign,
+    } = names;
     let pd = rast.pds[program.pd].name.as_str();
     let pancake = |i: &&rast::Import| i.lang == ForeignLang::Pancake;
     // Over every export, called or not: cake compiles the whole file.

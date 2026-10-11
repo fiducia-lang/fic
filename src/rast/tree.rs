@@ -21,10 +21,11 @@ use crate::foreign::ForeignModules;
 use crate::pass::layout::VaddrLayout;
 
 use super::id::{
-    ChanId, ConstId, IdVec, Idx, LocalStructId, ModuleId, MrId, PdId, ProgId, StructId,
+    ChanId, ConstId, IdVec, Idx, ImportId, LocalStructId, ModuleId, MrId, PdId, ProcId, ProgId,
+    StructId,
 };
 use super::{program, system};
-use super::{Channel, Composition, Const, Program, Struct};
+use super::{Callee, Channel, Composition, Const, Program, Struct, VarRef};
 
 /// A resolved project: every name a reference to the node it denotes.
 #[derive(Debug, Clone, Serialize)]
@@ -56,6 +57,57 @@ impl Rast {
     #[must_use]
     pub fn program(&self, pd: PdId) -> Option<&Program> {
         self.programs.iter().find(|p| p.pd == pd)
+    }
+}
+
+/// One program's view of the project: what the ids in its bodies name,
+/// with the modules its calls reach.
+#[derive(Debug, Clone, Copy)]
+pub struct ProgramView<'a> {
+    /// The project.
+    pub rast: &'a Rast,
+    /// The program.
+    pub program: &'a Program,
+    /// The modules `rast` was built against.
+    pub foreign: &'a ForeignModules,
+}
+
+impl<'a> ProgramView<'a> {
+    /// The name `var` denotes in the body of `process`.
+    #[must_use]
+    pub fn var(&self, process: ProcId, var: VarRef) -> &'a str {
+        match var {
+            VarRef::Local(id) => &self.program.processes[process].locals[id].name,
+            VarRef::Global(id) => &self.program.globals[id].name,
+            VarRef::Const(id) => &self.rast.consts[id].name,
+        }
+    }
+
+    /// A channel's name.
+    #[must_use]
+    pub fn chan(&self, chan: ChanId) -> &'a str {
+        &self.rast.chans[chan].name
+    }
+
+    /// A call's import alias and function name, a read function's name
+    /// from its module.
+    ///
+    /// # Panics
+    ///
+    /// If `foreign` is not the store `rast` was built against.
+    #[must_use]
+    pub fn callee(&self, callee: &'a Callee) -> (&'a str, &'a str) {
+        let alias = |import: ImportId| self.program.imports[import].alias.as_str();
+        match callee {
+            Callee::Foreign { import, function } => {
+                let module = self
+                    .foreign
+                    .get(&self.rast.modules[function.module])
+                    .expect("a read function's module is loaded");
+                (alias(*import), &module.ffi[function.index as usize].name)
+            }
+            Callee::Unread { import, name } => (alias(*import), name),
+        }
     }
 }
 

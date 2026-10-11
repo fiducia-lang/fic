@@ -14,8 +14,7 @@
 //! Where Lean has `μX. P` and `X`, fic has named processes: the first
 //! reference to a helper flattens its body there (`μ`), a reference while it
 //! is being flattened is a back-edge (`X`), and a later reference flattens its
-//! own copy. Each edge records the process it was written in, so a copied
-//! body's names still index that process's locals.
+//! own copy, its edges still recording the process they were written in.
 //!
 //! Assumes the well-formedness `pass::welltyped` checks: a process being
 //! flattened is referenced only in tail position (`tailRec`), and no receive

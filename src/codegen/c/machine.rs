@@ -36,8 +36,7 @@ use crate::rast::{self, ArrayLen, Comm, ProcId, ProgramView, StructRef, TypeRef}
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
 
-/// An expression written in `process` as C, every binary node
-/// parenthesised as [`c_expr`] does.
+/// An edge's expression, written in `process`, as C.
 fn edge_expr(names: ProgramView<'_>, process: ProcId, e: &rast::Expr) -> String {
     let sub = |e| edge_expr(names, process, e);
     match &e.kind {
@@ -104,8 +103,7 @@ pub(super) fn graphs(orchestration: &Orchestration) -> [(Graph, &Ccfg); 2] {
     ]
 }
 
-/// Does this step block the run-to-completion step? A receive or IRQ
-/// await parks the machine; everything else renders inline.
+/// A receive or IRQ await parks the machine; every other step runs inline.
 fn step_blocks(step: &Step) -> bool {
     matches!(
         step,
@@ -229,7 +227,7 @@ fn run_case(
     out
 }
 
-/// The inline C for a non-blocking event written in `process`.
+/// A non-blocking event written in `process`, as inline C.
 fn action(
     names: ProgramView<'_>,
     process: ProcId,

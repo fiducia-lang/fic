@@ -140,14 +140,12 @@ impl Contracts<'_> {
         }
     }
 
-    /// A transition guard written in `process`: boolean context. Guards
-    /// are transition *labels*, so they leave this module as text.
+    /// A guard written in `process`, as label text.
     pub(super) fn guard(&self, names: ProgramView<'_>, process: ProcId, e: &rast::Expr) -> String {
         self.edge_expr(names, process, e, Cx::Bool).to_string()
     }
 
-    /// An expression on an edge, written in `process`, as [`Self::expr`]
-    /// renders an event body's.
+    /// An edge's expression, written in `process`.
     fn edge_expr(&self, names: ProgramView<'_>, process: ProcId, e: &rast::Expr, cx: Cx) -> Expr {
         let sub = |e: &rast::Expr, cx| self.edge_expr(names, process, e, cx);
         match &e.kind {
@@ -227,8 +225,7 @@ impl Contracts<'_> {
         self.call_to(&c.alias, &c.fn_name, args, cx)
     }
 
-    /// A call to `alias.name` in expression position, as [`Self::call`]
-    /// renders it.
+    /// [`Self::call`], by alias and function name.
     fn call_to(&self, alias: &str, name: &str, args: impl FnOnce() -> Vec<Expr>, cx: Cx) -> Expr {
         let Some(contract) = self.contracts.contract(self.pd, alias, name) else {
             return Expr::Verbatim(format!("/* {alias}.{name}() */ 0"));

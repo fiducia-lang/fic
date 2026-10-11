@@ -6,12 +6,10 @@
 //! Ccfg  (ℓ₀, X, E)       init, exits, edges
 //! ```
 //!
-//! Locations are anonymous numbers. An edge carries at most one [`Step`]
-//! and records the process its guard and step were written in, whose
-//! locals their ids index. An event-less edge is a guarded edge to an
-//! exit, reduced silently into the next event. A graph is one invocation of
-//! its entry point: reaching an exit ends it, and re-invocation is the
-//! scheduler's, not an edge.
+//! Locations are anonymous numbers. An edge carries at most one [`Step`],
+//! and the process whose locals its ids index. An event-less edge is a
+//! guarded edge to an exit. A graph is one invocation of its entry point;
+//! re-invocation is the scheduler's.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,10 +45,9 @@ pub struct Edge {
     pub target: LocationId,
 }
 
-/// The label an edge fires with (Λ^p): its step, plain or under a guard —
-/// `ev ℓ | gev g ℓ`. Lean's `PrimEvent` carries the evaluated value of a
-/// send or receive; statically the label carries the [`Step`] itself, and
-/// the value is the interpreter's.
+/// The label an edge fires with (Λ^p), `ev ℓ | gev g ℓ`: its step, plain or
+/// guarded. Lean's `PrimEvent` also carries a send's or receive's value,
+/// which is the interpreter's.
 #[derive(Debug, Clone, Serialize)]
 pub enum LocalLabel<'a> {
     /// An unguarded edge's label.

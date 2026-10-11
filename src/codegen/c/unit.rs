@@ -33,7 +33,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::ast::{Program, Type};
+use crate::ast::Type;
 use crate::ccfg::{flatten_pd, Orchestration};
 use crate::foreign::c::header::{c_decl, c_decl_ty, c_ty, header_guard};
 use crate::foreign::c::C;
@@ -42,7 +42,6 @@ use crate::foreign::export::skeleton;
 use crate::foreign::{ForeignLang, ForeignModules, Header};
 use crate::pass::const_eval::ConstEnv;
 use crate::rast::{self, Callee, EventDecl, LocalKind, ProgramView, Rast, Stmt};
-use crate::symtab::SymbolTable;
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
 
@@ -86,26 +85,14 @@ impl CFile {
 pub fn generate(
     rast: &Rast,
     foreign: &ForeignModules,
-    table: &SymbolTable<'_>,
     env: &ConstEnv,
     types: &TypingContext<'_>,
 ) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
-    let system = table.system().ast();
-
-    let has_data = !system.structs.is_empty() || !system.consts.is_empty();
+    let has_data = !rast.structs.is_empty() || !rast.consts.is_empty();
     let data_header = has_data.then(|| DATA_HEADER.to_string());
 
     for (id, pd) in rast.pds.iter_enumerated() {
-        let program = table.program(&pd.name);
-        if let Some(p) = program {
-            if !p.structs.is_empty() {
-                files.push(CFile {
-                    name: format!("{}_types.h", pd.name),
-                    content: pd_types_header(&pd.name, p.ast(), env, data_header.as_deref()),
-                });
-            }
-        }
         let content = match rast.program(id) {
             Some(program) => {
                 let names = ProgramView {
@@ -113,6 +100,12 @@ pub fn generate(
                     program,
                     foreign,
                 };
+                if !program.structs.is_empty() {
+                    files.push(CFile {
+                        name: format!("{}_types.h", pd.name),
+                        content: pd_types_header(names, env, data_header.as_deref()),
+                    });
+                }
                 pd_unit(names, data_header.as_deref(), env, types)?
             }
             None => stub_unit(&pd.name, data_header.as_deref()),
@@ -134,20 +127,17 @@ pub const DATA_HEADER: &str = "gen/types.h";
 /// importable by that PD's hand-written driver code. Includes the system
 /// types header (`data_header`) when the system declares a data layer, since
 /// local struct fields may reference system structs.
-fn pd_types_header(
-    pd_name: &str,
-    program: &Program,
-    env: &ConstEnv,
-    data_header: Option<&str>,
-) -> String {
+fn pd_types_header(names: ProgramView<'_>, env: &ConstEnv, data_header: Option<&str>) -> String {
+    let pd_name = names.rast.pds[names.program.pd].name.as_str();
     let origin = format!("— types local to `{pd_name}`");
     skeleton(&C, &header_guard(pd_name), &origin, |out| {
         if let Some(h) = data_header {
             let _ = writeln!(out, "#include \"{h}\"\n");
         }
         let sizes = env.local_struct_sizes.get(pd_name);
-        for s in &program.structs {
-            C.structure(out, s, sizes.and_then(|m| m.get(&s.name)));
+        for s in names.program.structs.iter() {
+            let decl = names.written_struct(s);
+            C.structure(out, &decl, sizes.and_then(|m| m.get(&s.name)));
         }
     })
 }
@@ -619,7 +609,7 @@ mod tests {
         let (rast, _) = build_rast(fiducia, foreign, &layout).expect("resolved AST");
         let env = eval(&table).expect("constant evaluation");
         let types = build_tyctx(&table, &env).expect("typing context");
-        generate(&rast, foreign, &table, &env, &types)
+        generate(&rast, foreign, &env, &types)
     }
 
     /// The C files, every import resolved to its written path.

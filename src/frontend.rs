@@ -13,13 +13,12 @@ use crate::foreign::contract::ContractTable;
 use crate::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::pass::const_eval::{eval as eval_consts, ConstEnv};
-use crate::pass::layout::{layout, VaddrLayout};
+use crate::pass::layout::layout;
 use crate::pass::resolve::resolve;
 use crate::pass::symtab::build as build_symtab;
 use crate::pass::tyctx::build as build_tyctx;
 use crate::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::rast::{build as build_rast, Rast};
-use crate::symtab::SymbolTable;
 use crate::ty::context::TypingContext;
 
 /// Discover the single `.fis` and all `.fi` files in a Fiducia directory.
@@ -118,15 +117,11 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 /// let front = fic::frontend::front_end(&fiducia, &foreign)?;
 /// ```
 pub struct Front<'s> {
-    /// What every name denotes — built once, read by every later pass.
-    pub table: SymbolTable<'s>,
     /// Folded constants and struct sizes.
     pub consts: ConstEnv,
     /// Every declared type, lowered: Σ, Γ, event signatures, Φ.
     pub types: TypingContext<'s>,
-    /// Resolved mapping vaddrs plus the declaration-order PD/channel listing.
-    pub layout: VaddrLayout<'s>,
-    /// The resolved AST: every name an id, built from the results above.
+    /// The resolved AST: every name an id.
     pub rast: Rast,
 }
 
@@ -167,10 +162,8 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     Ok(Front {
-        table,
         consts,
         types,
-        layout,
         rast,
     })
 }

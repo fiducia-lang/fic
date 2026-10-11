@@ -23,7 +23,6 @@ use crate::codegen::c::generate;
 use crate::foreign::{ForeignLang, ForeignModules, INCLUDE_DIR};
 use crate::pass::const_eval::ConstEnv;
 use crate::rast::{Program, Rast};
-use crate::symtab::SymbolTable;
 use crate::ty::context::TypingContext;
 
 /// A Microkit image to build: the board, the build profile, and the kernel
@@ -68,13 +67,11 @@ impl Image {
     /// Generate each PD's C into `<project>/build/gen/`, compile it with its
     /// drivers, its Pancake object and `filib`, and assemble the image from
     /// `system`.
-    #[allow(clippy::too_many_arguments)]
     pub fn build(
         &self,
         project: &Path,
         rast: &Rast,
         foreign: &ForeignModules,
-        table: &SymbolTable<'_>,
         env: &ConstEnv,
         types: &TypingContext<'_>,
         system: &mut SystemDescription,
@@ -83,7 +80,7 @@ impl Image {
         let gen_dir = build.join("gen");
         fs::create_dir_all(&gen_dir)
             .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-        let files = generate(rast, foreign, table, env, types)?;
+        let files = generate(rast, foreign, env, types)?;
         for f in &files {
             f.write(&gen_dir)?;
         }

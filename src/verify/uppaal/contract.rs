@@ -277,11 +277,9 @@ mod tests {
     use crate::foreign::contract::ContractTable;
     use crate::foreign::extract;
     use crate::foreign::{ForeignLang, ForeignModules};
+    use crate::frontend::front_end;
     use crate::parser::parse_foreign;
     use crate::parser::{parse_program, parse_system};
-    use crate::pass::const_eval::eval;
-    use crate::pass::{layout::layout, resolve::resolve, symtab::build as build_symtab};
-    use crate::rast::build;
     use crate::verify::uppaal::lower::lower;
     use crate::verify::uppaal::xta::ProcLocalDecl;
     use crate::verify::uppaal::xta::Template;
@@ -356,17 +354,13 @@ export fun 1 keep_playing(1 r) {
     fn ping_template(fi: &str, with_contracts: bool) -> Template {
         let fiducia = project(PING_FIS, "ping", fi);
         let foreign = pancake_module();
-        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
-        let env = eval(&table).expect("constants fold");
-        resolve(&table).expect("resolves");
-        let layout = layout(&table).expect("lays out");
-        let (rast, _) = build(&fiducia, &foreign, &layout).expect("builds");
+        let front = front_end(&fiducia, &foreign).expect("front end");
         let contracts = if with_contracts {
-            extract(&rast, &foreign).unwrap()
+            extract(&front.rast, &foreign).unwrap()
         } else {
             ContractTable::default()
         };
-        let nta = lower(&rast, &foreign, &env, &contracts).unwrap();
+        let nta = lower(&front.rast, &foreign, &front.consts, &contracts).unwrap();
         nta.templates
             .into_iter()
             .find(|t| t.name == "Ping")

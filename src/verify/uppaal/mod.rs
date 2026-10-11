@@ -26,6 +26,8 @@ mod contract;
 mod lower;
 pub mod xta;
 
+use lower::lower;
+
 pub use xta::Nta;
 
 /// The UPPAAL model of a Fiducia project, declaring one function per
@@ -40,5 +42,5 @@ pub fn model(
     env: &ConstEnv,
     contracts: &ContractTable,
 ) -> Result<Nta> {
-    lower::lower(rast, foreign, env, contracts)
+    lower(rast, foreign, env, contracts)
 }

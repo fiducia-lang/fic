@@ -23,10 +23,10 @@ use crate::pass::const_eval::ConstEnv;
 use crate::rast::Rast;
 
 mod contract;
-mod transpile;
+mod model;
 pub mod xta;
 
-use transpile::transpile;
+use model::transpile;
 
 pub use xta::Nta;
 

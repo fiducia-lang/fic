@@ -15,7 +15,10 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, Type};
+use crate::ast::{
+    ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, StructDecl,
+    StructField, Type,
+};
 use crate::error::Diagnostics;
 use crate::foreign::ForeignModules;
 use crate::pass::layout::VaddrLayout;
@@ -85,6 +88,24 @@ impl<'a> ProgramView<'a> {
             VarRef::Local(id) => &locals[id].name,
             VarRef::Global(id) => &self.program.globals[id].name,
             VarRef::Const(id) => &self.rast.consts[id].name,
+        }
+    }
+
+    /// A struct as it was written.
+    #[must_use]
+    pub fn written_struct(&self, s: &Struct) -> StructDecl {
+        StructDecl {
+            name: s.name.clone(),
+            fields: s
+                .fields
+                .iter()
+                .map(|f| StructField {
+                    name: f.name.clone(),
+                    ty: self.written(&f.ty),
+                    span: f.span.clone(),
+                })
+                .collect(),
+            span: s.span.clone(),
         }
     }
 

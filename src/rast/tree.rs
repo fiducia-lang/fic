@@ -60,8 +60,7 @@ impl Rast {
     }
 }
 
-/// One program's view of the project: what the ids in its bodies name,
-/// with the modules its calls reach.
+/// What the ids in one program's bodies name.
 #[derive(Debug, Clone, Copy)]
 pub struct ProgramView<'a> {
     /// The project.
@@ -89,8 +88,7 @@ impl<'a> ProgramView<'a> {
         &self.rast.chans[chan].name
     }
 
-    /// A call's import alias and function name, a read function's name
-    /// from its module.
+    /// A call's import alias and function name.
     ///
     /// # Panics
     ///

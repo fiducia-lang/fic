@@ -60,11 +60,8 @@ pub mod microkit {
     }
 
     impl EntryPoints {
-        /// Resolve a PD's Microkit entry points by looking them up in the
-        /// program's [`Program::entries`] (checked for duplicates at parse
-        /// time). Different targets may resolve
-        /// differently, but every conforming result carries both mandatory
-        /// entry points — that is what this constructor guarantees.
+        /// A PD's Microkit entry points, from its [`Program::entries`]. A
+        /// result always carries both mandatory ones.
         ///
         /// # Errors
         ///

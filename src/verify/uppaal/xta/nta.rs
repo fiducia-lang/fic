@@ -1,12 +1,12 @@
 //! The network (UTAP's `Document`): a typed mirror of the flat-system-1.5
-//! schema that `lower` fills and that prints itself as text — [`Nta`] → [`Template`] →
+//! schema that `transpile` fills and that prints itself as text — [`Nta`] → [`Template`] →
 //! [`Location`], [`Transition`] — with the label forms the XML reader parses
 //! with their own start symbols ([`Select`] for `SelectList`, [`Sync`] for
 //! `SyncExpr`) and the `<system>` section ([`System`], the `XTA` start
 //! symbol). The text inside every element is written in the language the
 //! sibling files define.
 
-#![allow(dead_code)] // the transition labels are still strings in `lower`
+#![allow(dead_code)] // the transition labels are still strings in `transpile`
 
 use std::fmt;
 

@@ -1,4 +1,4 @@
-//! Fiducia → UPPAAL NTA lowering.
+//! Fiducia → UPPAAL NTA transpilation.
 //!
 //! Three passes over `rast`:
 //! 1. data-layer constants → global declarations;
@@ -53,7 +53,7 @@ use super::xta::{
     LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeExpr, VarDecl, KEYWORDS,
 };
 
-/// Lower a validated Fiducia project to a UPPAAL NTA.
+/// Transpile a validated Fiducia project to a UPPAAL NTA.
 ///
 /// # Errors
 ///
@@ -63,14 +63,14 @@ use super::xta::{
 ///
 /// `contracts` supplies the contracts declared as functions for calls into
 /// Pancake imports; pass an empty table for a project without them.
-pub fn lower(
+pub fn transpile(
     rast: &Rast,
     foreign: &ForeignModules,
     env: &ConstEnv,
     contracts: &ContractTable,
 ) -> Result<Nta> {
     let mut nta = Nta::default();
-    let mut ch_template = lower_channel_template();
+    let mut ch_template = transpile_channel_template();
     let ch_instance = "ChannelAutogen".to_owned();
 
     // Pass 0: data-layer constants → global declarations, folded to
@@ -83,7 +83,7 @@ pub fn lower(
 
     // Pass 1: channels → global declarations.
     for ch in rast.chans.iter() {
-        lower_channel(&mut nta, ch, &mut ch_template);
+        transpile_channel(&mut nta, ch, &mut ch_template);
     }
 
     // Pass 2: PDs → templates.
@@ -93,7 +93,7 @@ pub fn lower(
             program,
             foreign,
         });
-        let template = lower_pd(pd, names, contracts)?;
+        let template = transpile_pd(pd, names, contracts)?;
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances.push(Instantiation {
@@ -113,7 +113,7 @@ pub fn lower(
 }
 
 /// Add the global declaration line(s) for one Fiducia channel.
-fn lower_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
+fn transpile_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
     if ch.buffer.is_some() {
         // Needs a counter encoding, and `rast` carries no capacity; the
         // comment keeps the gap visible in the model.
@@ -184,9 +184,9 @@ fn chan_decl(name: &str) -> GlobalDecl {
     GlobalDecl::Var(VarDecl::single(TypeExpr::plain(Type::Chan), name, None))
 }
 
-/// Lower one Fiducia `ProtectionDomain` into a UPPAAL template: its
+/// Transpile one Fiducia `ProtectionDomain` into a UPPAAL template: its
 /// declarations, then its `Orchestration` printed by [`handler`].
-fn lower_pd(
+fn transpile_pd(
     pd: &ProtectionDomainDecl,
     names: Option<ProgramView<'_>>,
     contracts: &ContractTable,
@@ -226,7 +226,7 @@ fn lower_pd(
     }
 
     // Computation events as template-local functions, called from the
-    // update labels `lower_event` writes.
+    // update labels `transpile_event` writes.
     if let Some(names) = names {
         for evt in names.program.events.iter() {
             declarations.push(ProcLocalDecl::Fn(render.event_function(names, evt)));
@@ -255,7 +255,7 @@ fn lower_pd(
     })
 }
 
-fn lower_channel_template() -> Template {
+fn transpile_channel_template() -> Template {
     one_location(
         "ChannelAutogen".to_owned(),
         "InitChannel".to_owned(),
@@ -324,7 +324,7 @@ fn handler(
     };
     let notified_head = location_id(pd, Graph::Notified, orchestration.notified.init);
 
-    lower_graph(
+    transpile_graph(
         pd,
         Graph::Init,
         &orchestration.init,
@@ -340,7 +340,7 @@ fn handler(
         ));
     }
 
-    lower_graph(
+    transpile_graph(
         pd,
         Graph::Notified,
         &orchestration.notified,
@@ -360,7 +360,7 @@ fn handler(
 }
 
 /// One graph's locations (in id order) and edges into `out`.
-fn lower_graph(
+fn transpile_graph(
     pd: &str,
     graph: Graph,
     ccfg: &Ccfg,
@@ -394,7 +394,7 @@ fn lower_graph(
     }
     for e in &ccfg.edges {
         out.transitions
-            .push(lower_edge(pd, graph, e, names, contracts));
+            .push(transpile_edge(pd, graph, e, names, contracts));
     }
 }
 
@@ -429,7 +429,7 @@ fn location_name(
 
 /// One Ccfg edge as a transition: guard via [`Contracts::guard`]; `hang`
 /// and silent edges unlabelled.
-fn lower_edge(
+fn transpile_edge(
     pd: &str,
     graph: Graph,
     edge: &Edge,
@@ -438,7 +438,7 @@ fn lower_edge(
 ) -> Transition {
     let (sync, update) = match &edge.evt {
         None | Some(Step::Hang) => (None, None),
-        Some(Step::Event(event)) => lower_event(names, event),
+        Some(Step::Event(event)) => transpile_event(names, event),
     };
     Transition {
         source: location_id(pd, graph, edge.src),
@@ -460,9 +460,9 @@ fn silent(source: String, target: String) -> Transition {
     }
 }
 
-/// Lower one event use-site to its UPPAAL transition labels:
+/// Transpile one event use-site to its UPPAAL transition labels:
 /// `(synchronisation, update)`.
-fn lower_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Option<String>) {
+fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Option<String>) {
     match event {
         Event::Comm(comm @ (Comm::Send { chan, .. } | Comm::Recv { chan, .. })) => {
             let ch: &rast::Channel = &names.rast.chans[*chan];
@@ -589,7 +589,7 @@ fn upper_camel(snake: &str) -> String {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{handler, lower_pd, upper_camel, Automaton, Contracts};
+    use super::{handler, transpile_pd, upper_camel, Automaton, Contracts};
 
     use crate::ast::{Fiducia, PdProgram};
     use crate::ccfg::flatten_pd;
@@ -822,7 +822,7 @@ mod tests {
     fn pd_without_program_keeps_the_stub() {
         let fiducia = project(FIS, "pd", LOOP);
         let peer = &fiducia.system.protection_domains[1];
-        let template = lower_pd(peer, None, &ContractTable::default()).expect("stub");
+        let template = transpile_pd(peer, None, &ContractTable::default()).expect("stub");
         assert_eq!(template.locations.len(), 1);
         assert_eq!(template.locations[0].id, "peer_init");
         assert_eq!(template.locations[0].name, "Init");

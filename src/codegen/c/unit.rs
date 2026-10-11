@@ -33,14 +33,15 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::ast::{EvtDecl, Import, Program, ProtectionDomainDecl, Statement, System, Type};
+use crate::ast::{EvtDecl, Program, ProtectionDomainDecl, Statement, System, Type};
 use crate::ccfg::{flatten_pd, Orchestration};
 use crate::foreign::c::header::{c_decl, c_decl_ty, c_ty, header_guard};
 use crate::foreign::c::C;
 use crate::foreign::calls::collect_calls;
 use crate::foreign::export::skeleton;
-use crate::foreign::Header;
+use crate::foreign::{ForeignLang, Header};
 use crate::pass::const_eval::ConstEnv;
+use crate::rast::{IdVec, Import, ImportId, Rast};
 
 use crate::symtab::{ProgramScope, Scope, SymbolTable};
 use crate::ty::context::TypingContext;
@@ -84,6 +85,7 @@ impl CFile {
 /// receives, a receive binder bound at two types, a Rust or Pancake import,
 /// or a variable whose type does not lower.
 pub fn generate(
+    rast: &Rast,
     table: &SymbolTable<'_>,
     env: &ConstEnv,
     types: &TypingContext<'_>,
@@ -94,7 +96,7 @@ pub fn generate(
     let has_data = !system.structs.is_empty() || !system.consts.is_empty();
     let data_header = has_data.then(|| DATA_HEADER.to_string());
 
-    for pd in &system.protection_domains {
+    for (id, pd) in rast.pds.iter_enumerated() {
         let program = table.program(&pd.name);
         if let Some(p) = program {
             if !p.structs.is_empty() {
@@ -109,7 +111,20 @@ pub fn generate(
                 let scope = table
                     .scope(&pd.name)
                     .ok_or_else(|| anyhow!("{}: no scope for its program", pd.name))?;
-                pd_unit(pd, p, scope, system, data_header.as_deref(), env, types)?
+                let imports = &rast
+                    .program(id)
+                    .ok_or_else(|| anyhow!("{}: no resolved program", pd.name))?
+                    .imports;
+                pd_unit(
+                    pd,
+                    p,
+                    imports,
+                    scope,
+                    system,
+                    data_header.as_deref(),
+                    env,
+                    types,
+                )?
             }
             None => stub_unit(&pd.name, data_header.as_deref()),
         };
@@ -162,9 +177,11 @@ fn stub_unit(pd_name: &str, data_header: Option<&str>) -> String {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pd_unit<'s>(
     pd: &ProtectionDomainDecl,
     program: &ProgramScope<'s>,
+    imports: &IdVec<ImportId, Import>,
     scope: Scope<'_, 's>,
     system: &'s System,
     data_header: Option<&str>,
@@ -201,44 +218,43 @@ fn pd_unit<'s>(
     out.push_str(&runtime(&pd.name));
     out.push_str(&prototypes(&pd.name, &p.events, types)?);
 
-    if !p.imports.is_empty() {
+    if !imports.is_empty() {
         out.push_str("/* ── Imported driver ── */\n");
-        for import in &p.imports {
-            match import {
-                Import::CHeader { path, .. } => {
-                    // Separate-driver form: include the header (declarations
-                    // only); the sibling .c is compiled and linked alongside.
-                    // Quote form: resolved against -I (the project directory).
-                    let _ = writeln!(out, "#include \"{}\"", path.display());
+        for import in imports.iter() {
+            let path = import.path.display();
+            match import.lang {
+                // Separate-driver form: include the header (declarations
+                // only); the sibling .c is compiled and linked alongside.
+                // Quote form: resolved against -I (the project directory).
+                ForeignLang::C if import.header => {
+                    let _ = writeln!(out, "#include \"{path}\"");
                 }
-                Import::CFile { path, .. } => {
-                    // Inlined form: textually include the driver source into
-                    // this translation unit. Angle form: resolved against -I
-                    // (the project directory), never against the
-                    // generated-sources directory — an import may share the
-                    // PD's name.
-                    let _ = writeln!(out, "#include <{}>", path.display());
+                // Inlined form: textually include the driver source into
+                // this translation unit. Angle form: resolved against -I
+                // (the project directory), never against the
+                // generated-sources directory — an import may share the
+                // PD's name.
+                ForeignLang::C => {
+                    let _ = writeln!(out, "#include <{path}>");
                 }
-                Import::RustFile { path, .. } => {
+                ForeignLang::Rust => {
                     bail!(
-                        "{}: Rust import \"{}\" is not supported by the C backend",
-                        pd.name,
-                        path.display()
+                        "{}: Rust import \"{path}\" is not supported by the C backend",
+                        pd.name
                     );
                 }
                 // Compiled separately by CakeML and linked into the PD's ELF
                 // (`codegen/build.rs`); declared by `pancake_section` below.
-                Import::PancakeFile { .. } => {}
+                ForeignLang::Pancake => {}
             }
         }
         out.push('\n');
     }
 
-    let pancake: Vec<&str> = p
-        .imports
+    let pancake: Vec<&str> = imports
         .iter()
-        .filter(|i| matches!(i, Import::PancakeFile { .. }))
-        .map(Import::alias)
+        .filter(|i| i.lang == ForeignLang::Pancake)
+        .map(|i| i.alias.as_str())
         .collect();
     if !pancake.is_empty() {
         out.push_str(&pancake_section(&pd.name, program, &pancake, scope, types)?);
@@ -592,6 +608,8 @@ mod tests {
     use crate::pass::const_eval::eval;
     use crate::pass::symtab::build;
     use crate::pass::tyctx::build as build_tyctx;
+    use crate::pass::{layout::layout, resolve::resolve};
+    use crate::rast::build as build_rast;
 
     /// A Fiducia project from inline sources.
     fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
@@ -606,12 +624,24 @@ mod tests {
         Fiducia { system, programs }
     }
 
-    /// Symbol table, constants, typing context, then the C files.
-    fn emit(fiducia: &Fiducia) -> Result<Vec<CFile>> {
-        let table = build(fiducia, ForeignModules::none()).expect("symbol table");
+    /// The front end over `foreign`, then the C files.
+    fn generated(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Vec<CFile>> {
+        let table = build(fiducia, foreign).expect("symbol table");
+        resolve(&table).expect("resolves");
+        let layout = layout(&table).expect("lays out");
+        let (rast, _) = build_rast(fiducia, foreign, &layout).expect("resolved AST");
         let env = eval(&table).expect("constant evaluation");
         let types = build_tyctx(&table, &env).expect("typing context");
-        generate(&table, &env, &types)
+        generate(&rast, &table, &env, &types)
+    }
+
+    /// The C files, every import resolved to its written path.
+    fn emit(fiducia: &Fiducia) -> Result<Vec<CFile>> {
+        let mut fiducia = fiducia.clone();
+        for pd in &mut fiducia.programs {
+            pd.program.resolve_imports_as_written();
+        }
+        generated(&fiducia, ForeignModules::none())
     }
 
     /// As [`emit`], with `io.pnk` read as a Pancake module and every
@@ -628,10 +658,7 @@ mod tests {
                 import.set_resolved(import.path().to_path_buf());
             }
         }
-        let table = build(fiducia, &store).expect("symbol table");
-        let env = eval(&table).expect("constant evaluation");
-        let types = build_tyctx(&table, &env).expect("typing context");
-        generate(&table, &env, &types)
+        generated(fiducia, &store)
     }
 
     /// A PD calling a Pancake module in all three positions: a statement, an
@@ -644,10 +671,10 @@ mod tests {
          proc Init() { Skip; }\n\
          @bind(microkit.notified)\n\
          proc Notified() {\n\
-             o2d?pkt -> Handle();\n\
+             o2d?pkt -> Handle(pkt);\n\
              Notified();\n\
          }\n\
-         proc Handle() {\n\
+         proc Handle(pkt: uint8) {\n\
              hello -> bump -> Skip;\n\
              [io.more(x)] d2i!pkt -> Skip\n\
           default Skip;\n\
@@ -757,6 +784,8 @@ mod tests {
                    ProtectionDomain a(10);\n\
                    ProtectionDomain b(20);\n\
                    ProtectionDomain dd(30);\n\
+                   MemoryRegion ring_a(0x1000);\n\
+                   MemoryRegion ring_b(0x1000);\n\
                    Chan o2d = a <-> dd via ring_a<Slot>;\n\
                    Chan d2i = dd <-> b via ring_b<Slot>;";
         let files = emit(&project(
@@ -786,6 +815,7 @@ mod tests {
                    ProtectionDomain a(10);\n\
                    ProtectionDomain b(20);\n\
                    ProtectionDomain dd(30);\n\
+                   MemoryRegion ring_a(0x1000);\n\
                    Chan o2d = a <-> dd via ring_a<Slot>;\n\
                    Chan d2i = dd <-> b;";
         let err = emit(&project(
@@ -814,6 +844,7 @@ mod tests {
                    ProtectionDomain a(10);\n\
                    ProtectionDomain dd(30);\n\
                    ProtectionDomain other(40);\n\
+                   MemoryRegion ring(0x1000);\n\
                    Chan o2d = a <-> dd via ring<Slot>;\n\
                    Chan x = dd <-> other;";
         let on_o2d = "@bind(microkit.init)\n\
@@ -864,10 +895,10 @@ mod tests {
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
                  proc Notified() {\n\
-                     o2d?pkt -> Handle();\n\
+                     o2d?pkt -> Handle(pkt);\n\
                      Notified();\n\
                  }\n\
-                 proc Handle() {\n\
+                 proc Handle(pkt: uint8) {\n\
                      probe -> Skip;\n\
                      [rx] d2i!pkt -> Skip\n\
                   [] [!rx] Div\n\
@@ -922,10 +953,10 @@ mod tests {
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?pkt -> Drain(); Notified(); }\n\
-                 proc Drain() {\n\
+                 proc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
+                 proc Drain(pkt: uint8) {\n\
                      [done] Skip\n\
-                  default (d2i!pkt -> Drain());\n\
+                  default (d2i!pkt -> Drain(pkt));\n\
                  }",
             )],
         ))
@@ -949,8 +980,8 @@ mod tests {
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> Step(); Notified(); }\n\
-                 proc Step() { a -> Skip [] [b] d2i!x -> Skip default Skip; }",
+                 proc Notified() { o2d?x -> Step(x); Notified(); }\n\
+                 proc Step(x: uint8) { a -> Skip [] [b] d2i!x -> Skip default Skip; }",
             )],
         ))
         .unwrap();

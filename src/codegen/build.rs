@@ -19,10 +19,10 @@ use microkit_tool::argparse::{Args, RequestedImageType};
 use microkit_tool::sdk::Sdk;
 use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 
-use crate::ast::Import;
 use crate::codegen::c::generate;
-use crate::foreign::INCLUDE_DIR;
+use crate::foreign::{ForeignLang, INCLUDE_DIR};
 use crate::pass::const_eval::ConstEnv;
+use crate::rast::{Program, Rast};
 use crate::symtab::SymbolTable;
 use crate::ty::context::TypingContext;
 
@@ -71,6 +71,7 @@ impl Image {
     pub fn build(
         &self,
         project: &Path,
+        rast: &Rast,
         table: &SymbolTable<'_>,
         env: &ConstEnv,
         types: &TypingContext<'_>,
@@ -80,7 +81,7 @@ impl Image {
         let gen_dir = build.join("gen");
         fs::create_dir_all(&gen_dir)
             .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-        let files = generate(table, env, types)?;
+        let files = generate(rast, table, env, types)?;
         for f in &files {
             f.write(&gen_dir)?;
         }
@@ -100,9 +101,10 @@ impl Image {
         // Built after the first Pancake object, so a missing `CAKE_ML` is
         // reported before a missing Rust target.
         let mut filib = None;
-        for pd in &system.protection_domains {
-            let driver_sources = paired_driver_sources(table, &pd.name, project);
-            let pancake = pancake_sources(table, &pd.name, project);
+        for (id, pd) in rast.pds.iter_enumerated() {
+            let program = rast.program(id);
+            let driver_sources = paired_driver_sources(program, project);
+            let pancake = pancake_sources(program, project);
             let pancake_objects = if pancake.is_empty() {
                 Vec::new()
             } else {
@@ -207,17 +209,18 @@ fn source_for_header(input: &Path, header_path: &Path) -> PathBuf {
 /// in the project directory is returned — see [`source_for_header`] for the
 /// supported layouts. `.c` imports are inlined into the generated unit,
 /// so they are not paired.
-fn paired_driver_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Path) -> Vec<PathBuf> {
-    let Some(program) = table.program(pd_name) else {
+fn paired_driver_sources(program: Option<&Program>, input: &Path) -> Vec<PathBuf> {
+    let Some(program) = program else {
         return Vec::new();
     };
     let mut sources = Vec::new();
-    for import in &program.ast().imports {
-        let c = match import {
-            Import::CHeader { path, .. } => input.join(source_for_header(input, path)),
+    for import in program.imports.iter() {
+        let path = &import.path;
+        let c = match import.lang {
+            ForeignLang::C if import.header => input.join(source_for_header(input, path)),
             // A Pancake import's FFI shims — one `ffi<name>` per `@<name>` it
             // calls — live in a sibling `.c`, when it has any.
-            Import::PancakeFile { path, .. } => {
+            ForeignLang::Pancake => {
                 let c = input.join(path.with_extension("c"));
                 if !c.exists() {
                     continue;
@@ -234,14 +237,14 @@ fn paired_driver_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Path) -
 }
 
 /// The `.pnk` files a PD imports, on disk, in import order.
-fn pancake_sources(table: &SymbolTable<'_>, pd_name: &str, input: &Path) -> Vec<PathBuf> {
-    let Some(program) = table.program(pd_name) else {
+fn pancake_sources(program: Option<&Program>, input: &Path) -> Vec<PathBuf> {
+    let Some(program) = program else {
         return Vec::new();
     };
     let mut sources = Vec::new();
-    for import in &program.ast().imports {
-        if let Import::PancakeFile { path, .. } = import {
-            let pnk = input.join(path);
+    for import in program.imports.iter() {
+        if import.lang == ForeignLang::Pancake {
+            let pnk = input.join(&import.path);
             if !sources.contains(&pnk) {
                 sources.push(pnk);
             }

@@ -21,11 +21,11 @@ use crate::foreign::ForeignModules;
 use crate::pass::layout::VaddrLayout;
 
 use super::id::{
-    ChanId, ConstId, IdVec, Idx, ImportId, LocalStructId, ModuleId, MrId, PdId, ProcId, ProgId,
-    StructId,
+    ChanId, ConstId, IdVec, Idx, ImportId, LocalId, LocalStructId, ModuleId, MrId, PdId, ProcId,
+    ProgId, StructId,
 };
 use super::{program, system};
-use super::{Callee, Channel, Composition, Const, Program, Struct, VarRef};
+use super::{Callee, Channel, Composition, Const, Local, Program, Struct, VarRef};
 
 /// A resolved project: every name a reference to the node it denotes.
 #[derive(Debug, Clone, Serialize)]
@@ -75,10 +75,37 @@ impl<'a> ProgramView<'a> {
     /// The name `var` denotes in the body of `process`.
     #[must_use]
     pub fn var(&self, process: ProcId, var: VarRef) -> &'a str {
+        self.var_in(&self.program.processes[process].locals, var)
+    }
+
+    /// The name `var` denotes in a body whose locals are `locals`.
+    #[must_use]
+    pub fn var_in(&self, locals: &'a IdVec<LocalId, Local>, var: VarRef) -> &'a str {
         match var {
-            VarRef::Local(id) => &self.program.processes[process].locals[id].name,
+            VarRef::Local(id) => &locals[id].name,
             VarRef::Global(id) => &self.program.globals[id].name,
             VarRef::Const(id) => &self.rast.consts[id].name,
+        }
+    }
+
+    /// A type as it was written.
+    #[must_use]
+    pub fn written(&self, t: &TypeRef) -> Type {
+        match t {
+            TypeRef::Prim(p) => Type::Primitive(*p),
+            TypeRef::Struct(StructRef::System(id)) => {
+                Type::Struct(self.rast.structs[*id].name.clone())
+            }
+            TypeRef::Struct(StructRef::Local(id)) => {
+                Type::Struct(self.program.structs[*id].name.clone())
+            }
+            TypeRef::Array { elem, len } => Type::Array {
+                elem: Box::new(self.written(elem)),
+                size: match len {
+                    ArrayLen::Lit(n) => ArraySize::Lit(*n),
+                    ArrayLen::Const(id) => ArraySize::Named(self.rast.consts[*id].name.clone()),
+                },
+            },
         }
     }
 

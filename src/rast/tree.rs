@@ -51,6 +51,14 @@ pub struct Rast {
     pub modules: IdVec<ModuleId, PathBuf>,
 }
 
+impl Rast {
+    /// The program implementing `pd`, if it has one.
+    #[must_use]
+    pub fn program(&self, pd: PdId) -> Option<&Program> {
+        self.programs.iter().find(|p| p.pd == pd)
+    }
+}
+
 /// A type as written, its names resolved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum TypeRef {

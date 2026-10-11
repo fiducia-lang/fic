@@ -59,7 +59,7 @@ When asked to address PR review comments:
 - **Tests**: a module's unit tests stay inline (`#[cfg(test)] mod tests`); a test that runs the whole pipeline or an external tool (verifyta) is an integration test, `tests/*.rs`, sharing `tests/common/`
 
 ## Compiler Architecture (`src/`)
-Pipeline: `discover → parse → pass → codegen → emit`; the pass order is `symtab → resolve → const_eval → tyctx → layout → rast::build → infoflow → welltyped`, driven by `frontend.rs`'s `front_end()`, which builds one `SymbolTable` and threads it to every pass and backend
+Pipeline: `discover → parse → pass → codegen → emit`; the pass order is `symtab → resolve → const_eval → tyctx → layout → rast::build → infoflow → welltyped`, driven by `frontend.rs`'s `front_end()`, which builds one `SymbolTable` and threads it to every pass; the backends read `rast`, with `ConstEnv` and `TypingContext` until `tast`
 
 | File/Dir | Role |
 |----------|------|

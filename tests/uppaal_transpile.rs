@@ -1,4 +1,4 @@
-//! The lowered model loaded in verifyta, where it is installed.
+//! The transpiled model loaded in verifyta, where it is installed.
 
 mod common;
 
@@ -30,10 +30,10 @@ const HEX_AND_COMPLEMENT: &str = "
         proc Notified() { mask -> Notified(); }
     ";
 
-/// UPPAAL has neither hexadecimal literals nor `~`: a hex literal lowers
+/// UPPAAL has neither hexadecimal literals nor `~`: a hex literal transpiles
 /// to its decimal value and `~x` to `-x - 1`.
 #[test]
-fn hex_and_complement_lower_to_what_uppaal_reads() {
+fn hex_and_complement_transpile_to_what_uppaal_reads() {
     let fiducia = project(FIS, "pd", HEX_AND_COMPLEMENT);
     let foreign = ForeignModules::new();
     let table = build_symtab(&fiducia, &foreign).expect("symtab builds");

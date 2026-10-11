@@ -119,7 +119,7 @@ pub enum Expr {
     /// Pre-rendered UPPAAL text, spliced in as written.
     ///
     /// The escape hatch for what the enum cannot hold: one of the
-    /// placeholder comments the lowering emits where a foreign call has no
+    /// placeholder comments the transpiler emits where a foreign call has no
     /// usable contract (`/* io.f() */ 0`). Everything that *can* be
     /// structured should be.
     Verbatim(String),

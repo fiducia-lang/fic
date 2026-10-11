@@ -1,5 +1,5 @@
 //! The UPPAAL model in XTA, the language UPPAAL reads and UTAP parses: what
-//! `lower` builds from each PD's Ccfg, printing itself as text. The network
+//! `transpile` builds from each PD's Ccfg, printing itself as text. The network
 //! ([`Nta`] and what it holds, `nta.rs`) and the language its declarations
 //! and labels are written in (`types.rs`, `expr.rs`, `stmt.rs`, `decl.rs`).
 //! A mirror of UTAP's syntax; names and types are verifyta's to resolve.
@@ -55,7 +55,7 @@
 //!
 //! - A `ProcDecl` type of its own: a [`Template`] prints as one
 //!   (`process P() { … }`). The LSC forms.
-//! - `switch` and `do`/`while` statements: nothing in the lowering emits
+//! - `switch` and `do`/`while` statements: nothing in the transpiler emits
 //!   them, and an unused variant is a variant nobody checks.
 //! - Queries (`.q` files are user-written), clock rates, the probabilistic
 //!   forms (branchpoints, probabilities, exponential rates), `progress` and
@@ -64,11 +64,11 @@
 //!   an expression; `pow(a, b)` is the call form.
 //!
 //! Everything else the global list admits is here, including the forms the
-//! lowering does not yet build ([`ExternDecl`], [`ChanPriority`],
+//! transpiler does not yet build ([`ExternDecl`], [`ChanPriority`],
 //! [`DynamicDecl`], before/after update), so that the module is a faithful
 //! description of the surface rather than of today's backend.
 
-#![allow(dead_code)] // `lower` does not build the declaration language yet
+#![allow(dead_code)] // `transpile` does not build the declaration language yet
 
 use std::fmt;
 
@@ -111,7 +111,7 @@ mod types;
 pub use decl::*;
 pub use expr::*;
 pub use nta::*;
-#[allow(unused_imports)] // `lower` does not build function bodies yet
+#[allow(unused_imports)] // `transpile` does not build function bodies yet
 pub use stmt::*;
 pub use types::*;
 

@@ -9,7 +9,7 @@
 //! file against the emitted automata (e.g. `A[] not deadlock`) and run
 //! it with `fire verify` or `verifyta` directly.
 //!
-//! `lower` builds the `xta` model (the network, and its declarations and
+//! `transpile` builds the `xta` model (the network, and its declarations and
 //! labels in XTA, the language UPPAAL reads) from each PD's Ccfg, and
 //! `contract` renders the PD's code and the contracts it calls into. The
 //! model prints itself as text; `emit::xta` writes it, or lays it out as
@@ -23,10 +23,10 @@ use crate::pass::const_eval::ConstEnv;
 use crate::rast::Rast;
 
 mod contract;
-mod lower;
+mod transpile;
 pub mod xta;
 
-use lower::lower;
+use transpile::transpile;
 
 pub use xta::Nta;
 
@@ -42,5 +42,5 @@ pub fn model(
     env: &ConstEnv,
     contracts: &ContractTable,
 ) -> Result<Nta> {
-    lower(rast, foreign, env, contracts)
+    transpile(rast, foreign, env, contracts)
 }

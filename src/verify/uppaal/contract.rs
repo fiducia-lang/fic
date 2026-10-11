@@ -1,4 +1,4 @@
-//! The contract side of the lowering: a PD's own code — event bodies,
+//! The contract side of the transpilation: a PD's own code — event bodies,
 //! guards, updates — and the contracts of the Pancake functions it calls,
 //! as XTA declarations. The one place a foreign call becomes XTA.
 
@@ -8,7 +8,7 @@ use crate::foreign::contract::{
 };
 use crate::rast::{self, EventDecl, IdVec, Local, LocalId, ProcId, ProgramView};
 
-use super::lower::var_decl;
+use super::transpile::var_decl;
 use super::xta::{
     AssignOp, BinOp, BlockLocalDecl, Expr, FnDecl, Param, Stmt, Type, TypeExpr, UnOp,
 };
@@ -280,7 +280,7 @@ mod tests {
     use crate::frontend::front_end;
     use crate::parser::parse_foreign;
     use crate::parser::{parse_program, parse_system};
-    use crate::verify::uppaal::lower::lower;
+    use crate::verify::uppaal::transpile::transpile;
     use crate::verify::uppaal::xta::ProcLocalDecl;
     use crate::verify::uppaal::xta::Template;
 
@@ -349,7 +349,7 @@ export fun 1 keep_playing(1 r) {
         System = ping ||| pong;
     ";
 
-    /// The `Ping` template of a program importing `pingpong.pnk`, lowered
+    /// The `Ping` template of a program importing `pingpong.pnk`, transpiled
     /// with its contracts or with none.
     fn ping_template(fi: &str, with_contracts: bool) -> Template {
         let fiducia = project(PING_FIS, "ping", fi);
@@ -360,7 +360,7 @@ export fun 1 keep_playing(1 r) {
         } else {
             ContractTable::default()
         };
-        let nta = lower(&front.rast, &foreign, &front.consts, &contracts).unwrap();
+        let nta = transpile(&front.rast, &foreign, &front.consts, &contracts).unwrap();
         nta.templates
             .into_iter()
             .find(|t| t.name == "Ping")

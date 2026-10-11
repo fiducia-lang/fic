@@ -1,6 +1,6 @@
 //! Fiducia → UPPAAL NTA lowering.
 //!
-//! Three passes over the symbol table:
+//! Three passes over `rast`:
 //! 1. data-layer constants → global declarations;
 //! 2. channels → global declarations (async ones relayed by the
 //!    `ChannelAutogen` template);
@@ -39,17 +39,13 @@ use std::collections::{BTreeSet, HashSet};
 
 use anyhow::Result;
 
-use crate::ast::{
-    ArraySize, ChannelKind, EvtDecl, PrimitiveType, ProcessDecl, Program, ProtectionDomainDecl,
-    Type as AstType, VarDecl as AstVarDecl,
-};
+use crate::ast::{ArraySize, ChannelKind, PrimitiveType, ProtectionDomainDecl, Type as AstType};
 use crate::ccfg::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, Step};
 use crate::eval::fold::ConstValue;
 use crate::foreign::contract::ContractTable;
 use crate::foreign::ForeignModules;
 use crate::pass::const_eval::ConstEnv;
-use crate::rast::{self, Channel, Comm, Event, ProgramView, Rast};
-use crate::symtab::{ProgramScope, SymbolTable};
+use crate::rast::{self, Channel, Comm, Event, LocalKind, ProgramView, Rast};
 
 use super::contract::{pancake_function, Contracts};
 use super::xta::{
@@ -70,7 +66,6 @@ use super::xta::{
 pub fn lower(
     rast: &Rast,
     foreign: &ForeignModules,
-    table: &SymbolTable<'_>,
     env: &ConstEnv,
     contracts: &ContractTable,
 ) -> Result<Nta> {
@@ -93,13 +88,12 @@ pub fn lower(
 
     // Pass 2: PDs → templates.
     for (id, pd) in rast.pds.iter_enumerated() {
-        let program = table.program(&pd.name).map(ProgramScope::ast);
         let names = rast.program(id).map(|program| ProgramView {
             rast,
             program,
             foreign,
         });
-        let template = lower_pd(pd, program, names, contracts)?;
+        let template = lower_pd(pd, names, contracts)?;
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances.push(Instantiation {
@@ -121,9 +115,9 @@ pub fn lower(
 /// Add the global declaration line(s) for one Fiducia channel.
 fn lower_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
     if ch.buffer.is_some() {
-        // Buffered channels (Async ... via N) need a counter encoding; the
-        // capacity is not yet surfaced through the AST in a form usable
-        // here. The comment keeps the omission visible in the model.
+        // Buffered channels (Async ... via N) need a counter encoding, and
+        // `rast` does not carry their capacity. The comment keeps the
+        // omission visible in the model.
         nta.global_declarations.push(GlobalDecl::Comment(format!(
             "TODO: buffered chan `{}` not yet translated",
             ch.name
@@ -195,7 +189,6 @@ fn chan_decl(name: &str) -> GlobalDecl {
 /// declarations, then its `Orchestration` printed by [`handler`].
 fn lower_pd(
     pd: &ProtectionDomainDecl,
-    program: Option<&Program>,
     names: Option<ProgramView<'_>>,
     contracts: &ContractTable,
 ) -> Result<Template> {
@@ -206,25 +199,24 @@ fn lower_pd(
         contracts,
     };
 
-    let (processes, vars, events): (&[ProcessDecl], &[AstVarDecl], &[EvtDecl]) = match program {
-        Some(p) => (&p.processes, &p.vars, &p.events),
-        None => (&[], &[], &[]),
-    };
-
-    // Top-level vars become template-local declarations.
-    // Process-body Decl nodes (e.g. `rx1: bool;` inside a proc) are also
-    // hoisted here — they have no control-flow impact but are referenced
-    // by guard expressions on transitions.
-    let mut seen_vars: HashSet<&str> = HashSet::new();
-    for v in vars {
-        if seen_vars.insert(v.var_name.as_str()) {
-            declarations.push(ProcLocalDecl::Var(var_decl(v, true)));
-        }
-    }
-    for proc in processes {
-        for v in proc.body.decls() {
-            if seen_vars.insert(v.var_name.as_str()) {
-                declarations.push(ProcLocalDecl::Var(var_decl(v, true)));
+    // Globals become template-local declarations. Process-body
+    // declarations (e.g. `rx1: bool;` inside a proc) are also hoisted here —
+    // they have no control-flow impact but are referenced by guard
+    // expressions on transitions.
+    if let Some(names) = names {
+        let program = names.program;
+        let mut seen_vars: HashSet<&str> = HashSet::new();
+        let hoisted = program.processes.iter().flat_map(|p| {
+            p.locals
+                .iter()
+                .filter(|v| v.kind == LocalKind::Decl)
+                .map(|v| (&v.name, v.ty.as_ref().expect("a declaration has a type")))
+        });
+        let globals = program.globals.iter().map(|v| (&v.name, &v.ty));
+        for (var, ty) in globals.chain(hoisted) {
+            if seen_vars.insert(var) {
+                let decl = var_decl(&names.written(ty), var, true);
+                declarations.push(ProcLocalDecl::Var(decl));
             }
         }
     }
@@ -240,22 +232,22 @@ fn lower_pd(
     // that fire the event carry update label `name();` (see
     // `lower_event`). Body statements translate per `Contracts::stmt`,
     // which calls the declared Pancake functions above.
-    for ev in events {
-        declarations.push(ProcLocalDecl::Fn(render.event_function(ev)));
+    if let Some(names) = names {
+        for ev in names.program.events.iter() {
+            declarations.push(ProcLocalDecl::Fn(render.event_function(names, ev)));
+        }
     }
 
     // A PD with no processes (declared in the `.fis` without a `.fi`, or a
     // pure-mapping PD) has no entry points — emit a stub `Init` location so
     // the template still loads, and stop.
-    if processes.is_empty() {
+    let Some(names) = names.filter(|n| !n.program.processes.is_empty()) else {
         return Ok(one_location(
             name,
             format!("{}_init", pd.name),
             declarations,
         ));
-    }
-
-    let names = names.expect("non-empty processes imply a program");
+    };
     let orchestration = flatten_pd(names.rast, names.program)?;
     let automaton = handler(&pd.name, &orchestration, names, &render);
 
@@ -494,8 +486,8 @@ fn lower_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Option
         }
         Event::Comp { event, .. } => {
             // Computation events translate to a call into the
-            // template-local function declared from the matching
-            // CompEventDecl. The function body carries the assignments
+            // template-local function declared from the matching `evt`
+            // declaration. The function body carries the assignments
             // from the Fiducia event body. UPPAAL assignment labels
             // are expressions (not statements), so no trailing `;`.
             (
@@ -514,18 +506,18 @@ fn lower_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Option
 /// One Fiducia variable as a UPPAAL declaration. A template-local scalar
 /// is `initialised` to its default (`int x = 0;`); an array (`int buf[16];`)
 /// and a block-local declaration are not.
-pub(super) fn var_decl(v: &AstVarDecl, initialised: bool) -> VarDecl {
-    let array = array_dims(&v.type_name);
+pub(super) fn var_decl(ty: &AstType, name: &str, initialised: bool) -> VarDecl {
+    let array = array_dims(ty);
     let init = if initialised && array.is_empty() {
-        Some(Initializer::Expr(uppaal_default(&v.type_name)))
+        Some(Initializer::Expr(uppaal_default(ty)))
     } else {
         None
     };
     VarDecl {
-        ty: TypeExpr::plain((&v.type_name).into()),
+        ty: TypeExpr::plain(ty.into()),
         ids: vec![DeclId {
             decl: Declarator {
-                name: v.var_name.clone(),
+                name: name.to_owned(),
                 array,
             },
             init,
@@ -839,7 +831,7 @@ mod tests {
     fn pd_without_program_keeps_the_stub() {
         let fiducia = project(FIS, "pd", LOOP);
         let peer = &fiducia.system.protection_domains[1];
-        let template = lower_pd(peer, None, None, &ContractTable::default()).expect("stub");
+        let template = lower_pd(peer, None, &ContractTable::default()).expect("stub");
         assert_eq!(template.locations.len(), 1);
         assert_eq!(template.locations[0].id, "peer_init");
         assert_eq!(template.locations[0].name, "Init");

@@ -21,7 +21,6 @@ use crate::foreign::contract::ContractTable;
 use crate::foreign::ForeignModules;
 use crate::pass::const_eval::ConstEnv;
 use crate::rast::Rast;
-use crate::symtab::SymbolTable;
 
 mod contract;
 mod lower;
@@ -38,9 +37,8 @@ pub use xta::Nta;
 pub fn model(
     rast: &Rast,
     foreign: &ForeignModules,
-    table: &SymbolTable<'_>,
     env: &ConstEnv,
     contracts: &ContractTable,
 ) -> Result<Nta> {
-    lower::lower(rast, foreign, table, env, contracts)
+    lower::lower(rast, foreign, env, contracts)
 }

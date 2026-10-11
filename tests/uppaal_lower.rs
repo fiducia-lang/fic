@@ -41,7 +41,7 @@ fn hex_and_complement_lower_to_what_uppaal_reads() {
     let layout = layout(&table).expect("lays out");
     let (rast, _) = build_rast(&fiducia, &foreign, &layout).expect("rast builds");
     let env = eval(&table).expect("constants fold");
-    let nta = model(&rast, &foreign, &table, &env, &ContractTable::default()).unwrap();
+    let nta = model(&rast, &foreign, &env, &ContractTable::default()).unwrap();
     let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();
     let decls = decl_text(&pd.declarations);
     assert!(

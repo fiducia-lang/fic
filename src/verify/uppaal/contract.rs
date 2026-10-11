@@ -330,15 +330,15 @@ export fun 1 keep_playing(1 r) {
         let foreign = pancake_module();
         let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let env = eval(&table).expect("constants fold");
+        resolve(&table).expect("resolves");
+        let layout = layout(&table).expect("lays out");
+        let (rast, _) = build(&fiducia, &foreign, &layout).expect("builds");
         let contracts = if with_contracts {
-            resolve(&table).expect("resolves");
-            let layout = layout(&table).expect("lays out");
-            let (rast, _) = build(&fiducia, &foreign, &layout).expect("builds");
             extract(&rast, &foreign).unwrap()
         } else {
             ContractTable::default()
         };
-        let nta = lower(&table, &env, &contracts).unwrap();
+        let nta = lower(&rast, &table, &env, &contracts).unwrap();
         nta.templates
             .into_iter()
             .find(|t| t.name == "Ping")

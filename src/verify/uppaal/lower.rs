@@ -47,6 +47,7 @@ use crate::ccfg::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
 use crate::eval::fold::ConstValue;
 use crate::foreign::contract::ContractTable;
 use crate::pass::const_eval::ConstEnv;
+use crate::rast::{Channel, Rast};
 use crate::symtab::{Namespace, ProgramScope, SymbolTable};
 
 use super::contract::{pancake_function, Contracts};
@@ -65,7 +66,12 @@ use super::xta::{
 ///
 /// `contracts` supplies the contracts declared as functions for calls into
 /// Pancake imports; pass an empty table for a project without them.
-pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable) -> Result<Nta> {
+pub fn lower(
+    rast: &Rast,
+    table: &SymbolTable<'_>,
+    env: &ConstEnv,
+    contracts: &ContractTable,
+) -> Result<Nta> {
     let system = table.system();
     let mut nta = Nta::default();
     let mut ch_template = lower_channel_template();
@@ -73,19 +79,19 @@ pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable)
 
     // Pass 0: data-layer constants → global declarations, folded to
     // their values (guard expressions reference them by name).
-    for c in system.consts.iter() {
+    for c in rast.consts.iter() {
         if let Some(value) = env.const_values.get(&c.name) {
             nta.global_declarations.push(const_decl(&c.name, value));
         }
     }
 
     // Pass 1: channels → global declarations.
-    for ch in system.chans.iter() {
+    for ch in rast.chans.iter() {
         lower_channel(&mut nta, ch, &mut ch_template);
     }
 
     // Pass 2: PDs → templates.
-    for pd in system.pds.iter() {
+    for pd in rast.pds.iter() {
         let program = table.program(&pd.name).map(ProgramScope::ast);
         let template = lower_pd(pd, program, &system.chans, contracts)?;
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
@@ -107,7 +113,7 @@ pub fn lower(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable)
 }
 
 /// Add the global declaration line(s) for one Fiducia channel.
-fn lower_channel(nta: &mut Nta, ch: &ChannelDecl, ch_b: &mut Template) {
+fn lower_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
     if ch.buffer.is_some() {
         // Buffered channels (Async ... via N) need a counter encoding; the
         // capacity is not yet surfaced through the AST in a form usable

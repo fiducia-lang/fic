@@ -37,13 +37,13 @@ use crate::ast::{EvtDecl, Program, ProtectionDomainDecl, Statement, System, Type
 use crate::ccfg::{flatten_pd, Orchestration};
 use crate::foreign::c::header::{c_decl, c_decl_ty, c_ty, header_guard};
 use crate::foreign::c::C;
-use crate::foreign::calls::collect_calls;
+use crate::foreign::calls::call_sites;
 use crate::foreign::export::skeleton;
-use crate::foreign::{ForeignLang, Header};
+use crate::foreign::{ForeignLang, ForeignModules, Header};
 use crate::pass::const_eval::ConstEnv;
-use crate::rast::{IdVec, Import, ImportId, Rast};
+use crate::rast::{self, Callee, Rast};
 
-use crate::symtab::{ProgramScope, Scope, SymbolTable};
+use crate::symtab::{ProgramScope, SymbolTable};
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
 
@@ -86,6 +86,7 @@ impl CFile {
 /// or a variable whose type does not lower.
 pub fn generate(
     rast: &Rast,
+    foreign: &ForeignModules,
     table: &SymbolTable<'_>,
     env: &ConstEnv,
     types: &TypingContext<'_>,
@@ -108,18 +109,14 @@ pub fn generate(
         }
         let content = match program {
             Some(p) => {
-                let scope = table
-                    .scope(&pd.name)
-                    .ok_or_else(|| anyhow!("{}: no scope for its program", pd.name))?;
-                let imports = &rast
+                let resolved = rast
                     .program(id)
-                    .ok_or_else(|| anyhow!("{}: no resolved program", pd.name))?
-                    .imports;
+                    .ok_or_else(|| anyhow!("{}: no resolved program", pd.name))?;
                 pd_unit(
-                    pd,
                     p,
-                    imports,
-                    scope,
+                    rast,
+                    resolved,
+                    foreign,
                     system,
                     data_header.as_deref(),
                     env,
@@ -179,15 +176,17 @@ fn stub_unit(pd_name: &str, data_header: Option<&str>) -> String {
 
 #[allow(clippy::too_many_arguments)]
 fn pd_unit<'s>(
-    pd: &ProtectionDomainDecl,
     program: &ProgramScope<'s>,
-    imports: &IdVec<ImportId, Import>,
-    scope: Scope<'_, 's>,
+    rast: &Rast,
+    resolved: &rast::Program,
+    foreign: &ForeignModules,
     system: &'s System,
     data_header: Option<&str>,
     env: &ConstEnv,
     types: &TypingContext<'_>,
 ) -> Result<String> {
+    let pd = &rast.pds[resolved.pd];
+    let imports = &resolved.imports;
     let p = program.ast();
     let orchestration = flatten_pd(&pd.name, p)?;
     if orchestration.init.edges.iter().any(blocks) {
@@ -240,13 +239,9 @@ fn pd_unit<'s>(
         let _ = write!(out, "/* ── Imported driver ── */\n{includes}\n");
     }
 
-    let pancake: Vec<&str> = imports
-        .iter()
-        .filter(|i| i.lang == ForeignLang::Pancake)
-        .map(|i| i.alias.as_str())
-        .collect();
-    if !pancake.is_empty() {
-        out.push_str(&pancake_section(&pd.name, program, &pancake, scope, types)?);
+    let pancake = imports.iter().any(|i| i.lang == ForeignLang::Pancake);
+    if pancake {
+        out.push_str(&pancake_section(rast, resolved, foreign, types)?);
     }
 
     if !p.events.is_empty() {
@@ -260,7 +255,7 @@ fn pd_unit<'s>(
     out.push_str(&run_fn(&orchestration, types));
 
     out.push_str("/* ── Microkit entry points ── */\n");
-    out.push_str(&init_entry(&pd.name, &orchestration, !pancake.is_empty()));
+    out.push_str(&init_entry(&pd.name, &orchestration, pancake));
     out.push('\n');
     out.push_str(&notified_entry(&orchestration.notified, types));
 
@@ -496,18 +491,20 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// program calls (a `.pnk` has no header to include), and the runtime
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(
-    pd: &str,
-    program: &ProgramScope<'_>,
-    aliases: &[&str],
-    scope: Scope<'_, '_>,
+    rast: &Rast,
+    program: &rast::Program,
+    foreign: &ForeignModules,
     types: &TypingContext<'_>,
 ) -> Result<String> {
+    let pd = rast.pds[program.pd].name.as_str();
+    let pancake = |i: &&rast::Import| i.lang == ForeignLang::Pancake;
     // Over every export, called or not: cake compiles the whole file.
-    for alias in aliases {
-        let Some(module) = scope.foreign_scope(alias) else {
+    for import in program.imports.iter().filter(pancake) {
+        let alias = &import.alias;
+        let Some(module) = foreign.get(&rast.modules[import.module]) else {
             continue;
         };
-        for f in module.ffi.iter() {
+        for f in &module.ffi {
             if f.params.len() > PANCAKE_MAX_EXPORT_ARGS {
                 bail!(
                     "{pd}: Pancake export `{}` (imported as `{alias}`) takes {} arguments; \
@@ -531,27 +528,32 @@ fn pancake_section(
     let mut out =
         String::from("/* ── Pancake imports: compiled by CakeML, linked alongside ── */\n");
     let mut declared = HashSet::new();
-    for site in collect_calls(program.ast()) {
-        let call = site.call;
-        if !aliases.contains(&call.alias.as_str()) || !declared.insert(call.fn_name.as_str()) {
+    for site in call_sites(program) {
+        let Callee::Foreign { import, function } = site.callee else {
+            continue;
+        };
+        let import = &program.imports[*import];
+        if !pancake(&import) {
+            continue;
+        }
+        let alias = &import.alias;
+        let module = foreign
+            .get(&rast.modules[function.module])
+            .ok_or_else(|| anyhow!("{pd}: the Pancake module of `{alias}` was not loaded"))?;
+        let name = &module.ffi[function.index as usize].name;
+        if !declared.insert(name.as_str()) {
             continue;
         }
         let f = types
-            .foreign_ty(pd, &call.alias, &call.fn_name)
-            .ok_or_else(|| {
-                anyhow!(
-                    "{pd}: no C signature for Pancake function `{}.{}`",
-                    call.alias,
-                    call.fn_name
-                )
-            })?;
+            .foreign_ty(pd, alias, name)
+            .ok_or_else(|| anyhow!("{pd}: no C signature for Pancake function `{alias}.{name}`"))?;
         let ret = f.ret.as_ref().map_or_else(|| "void".to_string(), c_ty);
         let params = if f.params.is_empty() {
             "void".to_string()
         } else {
             f.params.iter().map(c_ty).collect::<Vec<_>>().join(", ")
         };
-        let _ = writeln!(out, "{ret} {}({params});", call.fn_name);
+        let _ = writeln!(out, "{ret} {name}({params});");
     }
 
     let heap_words = PANCAKE_HEAP_BYTES / 8;
@@ -621,7 +623,7 @@ mod tests {
         let (rast, _) = build_rast(fiducia, foreign, &layout).expect("resolved AST");
         let env = eval(&table).expect("constant evaluation");
         let types = build_tyctx(&table, &env).expect("typing context");
-        generate(&rast, &table, &env, &types)
+        generate(&rast, foreign, &table, &env, &types)
     }
 
     /// The C files, every import resolved to its written path.

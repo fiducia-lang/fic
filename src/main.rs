@@ -202,6 +202,7 @@ fn main() -> Result<()> {
             write_c(
                 input,
                 &front.rast,
+                &foreign,
                 &front.table,
                 &front.consts,
                 &front.types,
@@ -254,6 +255,7 @@ fn main() -> Result<()> {
             image.build(
                 input,
                 &front.rast,
+                &foreign,
                 &front.table,
                 &front.consts,
                 &front.types,

@@ -29,28 +29,34 @@
 
 use std::fmt::Write as _;
 
-use crate::ast::{CExpr, Expr, ExprKind, IrqKind, Lit, Type};
+use crate::ast::{IrqKind, Lit};
 use crate::ccfg::{Ccfg, Edge, LocationId, Orchestration, Step};
 use crate::foreign::c::header::c_type;
-use crate::rast::{self, ArrayLen, Comm, Event, ProcId, ProgramView, StructRef, TypeRef};
+use crate::rast::{self, Comm, Event, IdVec, Local, LocalId, ProcId, ProgramView};
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
 
-/// An edge's expression, written in `process`, as C.
-fn edge_expr(names: ProgramView<'_>, process: ProcId, e: &rast::Expr) -> String {
-    let sub = |e| edge_expr(names, process, e);
+/// An expression in a body whose locals are `locals`, as C. Every binary
+/// node is parenthesised, so C precedence cannot disagree with the parse; a
+/// call is the bare function name.
+pub(super) fn c_expr<'a>(
+    names: ProgramView<'a>,
+    locals: &'a IdVec<LocalId, Local>,
+    e: &'a rast::Expr,
+) -> String {
+    let sub = |e| c_expr(names, locals, e);
     match &e.kind {
         rast::ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
         rast::ExprKind::Lit(Lit::Int(n)) => n.to_string(),
         rast::ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
-        rast::ExprKind::Var(v) => names.var(process, *v).to_owned(),
+        rast::ExprKind::Var(v) => names.var_in(locals, *v).to_owned(),
         rast::ExprKind::Vaddr(m) => format!("({}).vaddr", names.program.mappings[*m].name),
         rast::ExprKind::Call { callee, args } => {
             let (_, name) = names.callee(callee);
             let args: Vec<String> = args.iter().map(sub).collect();
             format!("{name}({})", args.join(", "))
         }
-        rast::ExprKind::Sizeof(t) => format!("sizeof({})", type_ref(names, t)),
+        rast::ExprKind::Sizeof(t) => format!("sizeof({})", c_type(&names.written(t))),
         rast::ExprKind::Unary { op, operand } => format!("{}({})", op.symbol(), sub(operand)),
         rast::ExprKind::Field { base, name } => format!("({}).{name}", sub(base)),
         rast::ExprKind::Binary { op, lhs, rhs } => {
@@ -59,24 +65,9 @@ fn edge_expr(names: ProgramView<'_>, process: ProcId, e: &rast::Expr) -> String 
     }
 }
 
-/// A type as C, as [`c_type`] spells it.
-fn type_ref(names: ProgramView<'_>, t: &TypeRef) -> String {
-    match t {
-        TypeRef::Prim(p) => c_type(&Type::Primitive(*p)),
-        TypeRef::Struct(StructRef::System(id)) => {
-            format!("struct {}", names.rast.structs[*id].name)
-        }
-        TypeRef::Struct(StructRef::Local(id)) => {
-            format!("struct {}", names.program.structs[*id].name)
-        }
-        TypeRef::Array { elem, len } => {
-            let len = match len {
-                ArrayLen::Lit(n) => n.to_string(),
-                ArrayLen::Const(id) => names.rast.consts[*id].name.clone(),
-            };
-            format!("{}[{len}]", type_ref(names, elem))
-        }
-    }
+/// An expression on an edge written in `process`, as C.
+fn edge_expr<'a>(names: ProgramView<'a>, process: ProcId, e: &'a rast::Expr) -> String {
+    c_expr(names, &names.program.processes[process].locals, e)
 }
 
 /// Which entry-point graph a location belongs to; the tag keeps the two
@@ -357,36 +348,6 @@ pub(super) fn notified_entry(
     }
     out.push_str("    default:\n        break;\n    }\n    fic_drop(ch);\n}\n");
     out
-}
-
-// ============================================================================
-// Expression printers
-// ============================================================================
-
-/// Render a call expression: the import alias is a Fiducia namespace,
-/// the C symbol is the bare function name.
-pub(super) fn c_call(c: &CExpr) -> String {
-    let args = c.args.iter().map(c_expr).collect::<Vec<_>>().join(", ");
-    format!("{}({args})", c.fn_name)
-}
-
-/// Render a Fiducia expression as C, whose operators fic spells alike; every
-/// binary node is parenthesised (structure-faithful, like the XTA
-/// printer) so C precedence can never disagree with the parse.
-pub(super) fn c_expr(e: &Expr) -> String {
-    match &e.kind {
-        ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
-        ExprKind::Lit(Lit::Int(n)) => n.to_string(),
-        ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
-        ExprKind::Var(name) => name.clone(),
-        ExprKind::Call(c) => c_call(c),
-        ExprKind::Sizeof(t) => format!("sizeof({})", c_type(t)),
-        ExprKind::Unary { op, operand } => format!("{}({})", op.symbol(), c_expr(operand)),
-        ExprKind::Field { expr, field } => format!("({}).{field}", c_expr(expr)),
-        ExprKind::Binary { op, lhs, rhs } => {
-            format!("({}) {} ({})", c_expr(lhs), op.symbol(), c_expr(rhs))
-        }
-    }
 }
 
 /// Indent every line of `code` by `level` four-space steps.

@@ -201,6 +201,7 @@ fn main() -> Result<()> {
             run_infoflow(&front.rast)?;
             write_c(
                 input,
+                &front.rast,
                 &front.table,
                 &front.consts,
                 &front.types,
@@ -252,6 +253,7 @@ fn main() -> Result<()> {
             let mut system = lower(&image.config, &front.rast)?;
             image.build(
                 input,
+                &front.rast,
                 &front.table,
                 &front.consts,
                 &front.types,

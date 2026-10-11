@@ -8,7 +8,7 @@ use crate::foreign::contract::{
 };
 use crate::rast::{self, EventDecl, IdVec, Local, LocalId, ProcId, ProgramView};
 
-use super::transpile::var_decl;
+use super::model::var_decl;
 use super::xta::{
     AssignOp, BinOp, BlockLocalDecl, Expr, FnDecl, Param, Stmt, Type, TypeExpr, UnOp,
 };
@@ -280,7 +280,7 @@ mod tests {
     use crate::frontend::front_end;
     use crate::parser::parse_foreign;
     use crate::parser::{parse_program, parse_system};
-    use crate::verify::uppaal::transpile::transpile;
+    use crate::verify::uppaal::model::transpile;
     use crate::verify::uppaal::xta::ProcLocalDecl;
     use crate::verify::uppaal::xta::Template;
 

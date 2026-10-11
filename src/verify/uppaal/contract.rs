@@ -2,11 +2,11 @@
 //! guards, updates — and the contracts of the Pancake functions it calls,
 //! as XTA declarations. The one place a foreign call becomes XTA.
 
-use crate::ast::{BinaryOp, CExpr, EvtDecl, Expr as AstExpr, ExprKind, Lit, Statement, UnaryOp};
+use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::foreign::contract::{
     BinOp as TermBinOp, ContractTable, FnContract, Term, UnaryOp as TermUnOp,
 };
-use crate::rast::{self, ProcId, ProgramView};
+use crate::rast::{self, EventDecl, IdVec, Local, LocalId, ProcId, ProgramView};
 
 use super::lower::var_decl;
 use super::xta::{
@@ -113,55 +113,83 @@ pub(super) struct Contracts<'a> {
 
 impl Contracts<'_> {
     /// One `evt` declaration as a template-local UPPAAL function.
-    pub(super) fn event_function(&self, ev: &EvtDecl) -> FnDecl {
+    pub(super) fn event_function(&self, names: ProgramView<'_>, ev: &EventDecl) -> FnDecl {
         FnDecl {
             ret: TypeExpr::plain(Type::Void),
             name: ev.name.clone(),
             params: Vec::new(),
             locals: Vec::new(),
-            body: ev.body.iter().flat_map(|s| self.stmt(s)).collect(),
+            body: ev.body.iter().map(|s| self.stmt(names, ev, s)).collect(),
         }
     }
 
-    /// One Fiducia statement as UPPAAL statements: a contracted call stays
+    /// One Fiducia statement as a UPPAAL statement: a contracted call stays
     /// a call, for its `assert`s; an opaque one is a comment.
-    fn stmt(&self, s: &Statement) -> Vec<Stmt> {
+    fn stmt(&self, names: ProgramView<'_>, ev: &EventDecl, s: &rast::Stmt) -> Stmt {
+        let locals = &ev.locals;
         match s {
-            Statement::Decl(d) => vec![Stmt::Decl(BlockLocalDecl::Var(var_decl(d, false)))],
-            Statement::Assign(a) => vec![Stmt::Expr(Expr::assign(
-                Expr::ident(&a.var_name),
+            rast::Stmt::Decl(id) => {
+                let local = &locals[*id];
+                let ty = names.written(local.ty.as_ref().expect("a declaration has a type"));
+                Stmt::Decl(BlockLocalDecl::Var(var_decl(&ty, &local.name, false)))
+            }
+            rast::Stmt::Assign { target, rhs, .. } => Stmt::Expr(Expr::assign(
+                Expr::ident(names.var_in(locals, *target)),
                 AssignOp::Assign,
-                self.expr(&a.rhs, Cx::Int),
-            ))],
-            Statement::Call(c) => match self.contracts.contract(self.pd, &c.alias, &c.fn_name) {
-                Some(_) => vec![Stmt::Expr(self.declared_call(c))],
-                None => vec![Stmt::Comment(format!("{}.{}();", c.alias, c.fn_name))],
-            },
+                self.expr(names, locals, rhs, Cx::Int),
+            )),
+            rast::Stmt::Call(call) => {
+                let rast::ExprKind::Call { callee, args } = &call.kind else {
+                    unreachable!("a call statement is a call");
+                };
+                let (alias, name) = names.callee(callee);
+                match self.contracts.contract(self.pd, alias, name) {
+                    Some(_) => Stmt::Expr(Expr::Call {
+                        name: format!("{alias}_{name}"),
+                        args: args
+                            .iter()
+                            .map(|a| self.expr(names, locals, a, Cx::Int))
+                            .collect(),
+                    }),
+                    None => Stmt::Comment(format!("{alias}.{name}();")),
+                }
+            }
         }
     }
 
     /// A guard written in `process`, as label text.
     pub(super) fn guard(&self, names: ProgramView<'_>, process: ProcId, e: &rast::Expr) -> String {
-        self.edge_expr(names, process, e, Cx::Bool).to_string()
+        let locals = &names.program.processes[process].locals;
+        self.expr(names, locals, e, Cx::Bool).to_string()
     }
 
-    /// An edge's expression, written in `process`.
-    fn edge_expr(&self, names: ProgramView<'_>, process: ProcId, e: &rast::Expr, cx: Cx) -> Expr {
-        let sub = |e: &rast::Expr, cx| self.edge_expr(names, process, e, cx);
+    /// An expression in a body whose locals are `locals`.
+    fn expr(
+        &self,
+        names: ProgramView<'_>,
+        locals: &IdVec<LocalId, Local>,
+        e: &rast::Expr,
+        cx: Cx,
+    ) -> Expr {
+        let sub = |e: &rast::Expr, cx| self.expr(names, locals, e, cx);
         match &e.kind {
             rast::ExprKind::Lit(Lit::Bool(b)) => Expr::Bool(*b),
             rast::ExprKind::Lit(Lit::Int(n)) => Expr::Int(i128::from(*n)),
             // UPPAAL reads decimal only.
             rast::ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
-            rast::ExprKind::Var(v) => Expr::ident(names.var(process, *v)),
+            rast::ExprKind::Var(v) => Expr::ident(names.var_in(locals, *v)),
             rast::ExprKind::Vaddr(m) => Expr::Field {
                 base: Box::new(Expr::ident(&names.program.mappings[*m].name)),
                 name: "vaddr".to_owned(),
             },
             rast::ExprKind::Call { callee, args } => {
                 let (alias, name) = names.callee(callee);
-                let args = || args.iter().map(|a| sub(a, Cx::Int)).collect();
-                self.call_to(alias, name, args, cx)
+                self.call(
+                    alias,
+                    name,
+                    || args.iter().map(|a| sub(a, Cx::Int)).collect(),
+                    cx,
+                )
             }
             rast::ExprKind::Sizeof(_) => Expr::Verbatim("/* sizeof */ 0".to_string()),
             rast::ExprKind::Unary { op, operand } => match op {
@@ -185,48 +213,9 @@ impl Contracts<'_> {
         }
     }
 
-    fn expr(&self, e: &AstExpr, cx: Cx) -> Expr {
-        match &e.kind {
-            ExprKind::Lit(Lit::Bool(b)) => Expr::Bool(*b),
-            ExprKind::Lit(Lit::Int(n)) => Expr::Int(i128::from(*n)),
-            // UPPAAL reads decimal only.
-            ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
-            ExprKind::Var(name) => Expr::ident(name),
-            ExprKind::Call(c) => self.call(c, cx),
-            ExprKind::Sizeof(_) => Expr::Verbatim("/* sizeof */ 0".to_string()),
-            ExprKind::Unary { op, operand } => match op {
-                UnaryOp::Neg => Expr::unary(UnOp::Neg, self.expr(operand, Cx::Int)),
-                UnaryOp::Not => Expr::unary(UnOp::Not, self.expr(operand, Cx::Bool)),
-                // UPPAAL has no `~`: the complement as `-x - 1`.
-                UnaryOp::BitNot => Expr::binary(
-                    BinOp::Sub,
-                    Expr::unary(UnOp::Neg, self.expr(operand, Cx::Int)),
-                    Expr::Int(1),
-                ),
-            },
-            ExprKind::Field { expr, field } => Expr::Field {
-                base: Box::new(self.expr(expr, Cx::Int)),
-                name: field.clone(),
-            },
-            ExprKind::Binary { op, lhs, rhs } => {
-                let cx = operand_cx(*op);
-                Expr::binary((*op).into(), self.expr(lhs, cx), self.expr(rhs, cx))
-            }
-        }
-    }
-
-    /// A call in expression position: a call into a contracted import
-    /// (Pancake or C) becomes a call to its declared function with the
-    /// rendered arguments; an uncontracted one stays opaque (`0`). For
-    /// Pancake, `crate::foreign::pnk` guarantees a retval for every
-    /// value-position call, so the second fallback is unreachable there.
-    fn call(&self, c: &CExpr, cx: Cx) -> Expr {
-        let args = || c.args.iter().map(|a| self.expr(a, Cx::Int)).collect();
-        self.call_to(&c.alias, &c.fn_name, args, cx)
-    }
-
-    /// [`Self::call`], by alias and function name.
-    fn call_to(&self, alias: &str, name: &str, args: impl FnOnce() -> Vec<Expr>, cx: Cx) -> Expr {
+    /// A call to `alias.name` in expression position: a contracted import's
+    /// declared function (see [`pancake_function`]), else opaque (`0`).
+    fn call(&self, alias: &str, name: &str, args: impl FnOnce() -> Vec<Expr>, cx: Cx) -> Expr {
         let Some(contract) = self.contracts.contract(self.pd, alias, name) else {
             return Expr::Verbatim(format!("/* {alias}.{name}() */ 0"));
         };
@@ -242,15 +231,6 @@ impl Contracts<'_> {
         match cx {
             Cx::Bool => Expr::binary(BinOp::Ne, call, Expr::Int(0)),
             Cx::Int => call,
-        }
-    }
-
-    /// The call to a contracted export's declared function (see
-    /// [`pancake_function`]), its arguments rendered.
-    fn declared_call(&self, c: &CExpr) -> Expr {
-        Expr::Call {
-            name: format!("{}_{}", c.alias, c.fn_name),
-            args: c.args.iter().map(|a| self.expr(a, Cx::Int)).collect(),
         }
     }
 }
@@ -386,7 +366,7 @@ export fun 1 keep_playing(1 r) {
         } else {
             ContractTable::default()
         };
-        let nta = lower(&rast, &foreign, &table, &env, &contracts).unwrap();
+        let nta = lower(&rast, &foreign, &env, &contracts).unwrap();
         nta.templates
             .into_iter()
             .find(|t| t.name == "Ping")

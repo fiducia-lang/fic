@@ -203,12 +203,9 @@ fn source_for_header(input: &Path, header_path: &Path) -> PathBuf {
     sibling
 }
 
-/// Driver `.c` sources to compile and link alongside a PD's generated unit.
-///
-/// For each `.h` (separate-driver) import the PD declares, the paired `.c`
-/// in the project directory is returned — see [`source_for_header`] for the
-/// supported layouts. `.c` imports are inlined into the generated unit,
-/// so they are not paired.
+/// The `.c` sources linked beside a PD's unit: each `.h` import's pair (see
+/// [`source_for_header`]) and each `.pnk` import's FFI shims. A `.c` import
+/// is inlined into the unit instead.
 fn paired_driver_sources(program: Option<&Program>, input: &Path) -> Vec<PathBuf> {
     let Some(program) = program else {
         return Vec::new();
@@ -218,8 +215,7 @@ fn paired_driver_sources(program: Option<&Program>, input: &Path) -> Vec<PathBuf
         let path = &import.path;
         let c = match import.lang {
             ForeignLang::C if import.header => input.join(source_for_header(input, path)),
-            // A Pancake import's FFI shims — one `ffi<name>` per `@<name>` it
-            // calls — live in a sibling `.c`, when it has any.
+            // Its shims, one `ffi<name>` per `@<name>`, in a sibling `.c`.
             ForeignLang::Pancake => {
                 let c = input.join(path.with_extension("c"));
                 if !c.exists() {

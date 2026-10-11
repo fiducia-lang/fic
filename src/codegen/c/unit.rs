@@ -82,7 +82,7 @@ impl CFile {
 /// # Errors
 ///
 /// A PD that does not bind both entry points, an `init` process that
-/// receives, a receive binder bound at two types, a Rust or Pancake import,
+/// receives, a receive binder bound at two types, a Rust import,
 /// or a variable whose type does not lower.
 pub fn generate(
     rast: &Rast,
@@ -218,37 +218,26 @@ fn pd_unit<'s>(
     out.push_str(&runtime(&pd.name));
     out.push_str(&prototypes(&pd.name, &p.events, types)?);
 
-    if !imports.is_empty() {
-        out.push_str("/* ── Imported driver ── */\n");
-        for import in imports.iter() {
-            let path = import.path.display();
-            match import.lang {
-                // Separate-driver form: include the header (declarations
-                // only); the sibling .c is compiled and linked alongside.
-                // Quote form: resolved against -I (the project directory).
-                ForeignLang::C if import.header => {
-                    let _ = writeln!(out, "#include \"{path}\"");
-                }
-                // Inlined form: textually include the driver source into
-                // this translation unit. Angle form: resolved against -I
-                // (the project directory), never against the
-                // generated-sources directory — an import may share the
-                // PD's name.
-                ForeignLang::C => {
-                    let _ = writeln!(out, "#include <{path}>");
-                }
-                ForeignLang::Rust => {
-                    bail!(
-                        "{}: Rust import \"{path}\" is not supported by the C backend",
-                        pd.name
-                    );
-                }
-                // Compiled separately by CakeML and linked into the PD's ELF
-                // (`codegen/build.rs`); declared by `pancake_section` below.
-                ForeignLang::Pancake => {}
-            }
-        }
-        out.push('\n');
+    let mut includes = String::new();
+    for import in imports.iter() {
+        let path = import.path.display();
+        let _ = match import.lang {
+            // Separate driver: its `.c` is compiled and linked alongside.
+            ForeignLang::C if import.header => writeln!(includes, "#include \"{path}\""),
+            // Inlined driver. Angle form, so an import named like the PD
+            // resolves to the project directory, not `build/gen/`.
+            ForeignLang::C => writeln!(includes, "#include <{path}>"),
+            ForeignLang::Rust => bail!(
+                "{}: Rust import \"{path}\" is not supported by the C backend",
+                pd.name
+            ),
+            // No `#include`: CakeML compiles it to its own object, declared
+            // in `pancake_section`.
+            ForeignLang::Pancake => continue,
+        };
+    }
+    if !includes.is_empty() {
+        let _ = write!(out, "/* ── Imported driver ── */\n{includes}\n");
     }
 
     let pancake: Vec<&str> = imports

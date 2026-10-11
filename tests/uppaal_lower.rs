@@ -5,7 +5,10 @@ mod common;
 use fic::foreign::contract::ContractTable;
 use fic::foreign::ForeignModules;
 use fic::pass::const_eval::eval;
+use fic::pass::layout::layout;
+use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
+use fic::rast::build as build_rast;
 use fic::verify::uppaal::model;
 
 use common::{accepted, decl_text, load_in_verifyta, single as project, verifyta};
@@ -34,8 +37,11 @@ fn hex_and_complement_lower_to_what_uppaal_reads() {
     let fiducia = project(FIS, "pd", HEX_AND_COMPLEMENT);
     let foreign = ForeignModules::new();
     let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
+    resolve(&table).expect("resolves");
+    let layout = layout(&table).expect("lays out");
+    let (rast, _) = build_rast(&fiducia, &foreign, &layout).expect("rast builds");
     let env = eval(&table).expect("constants fold");
-    let nta = model(&table, &env, &ContractTable::default()).unwrap();
+    let nta = model(&rast, &table, &env, &ContractTable::default()).unwrap();
     let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();
     let decls = decl_text(&pd.declarations);
     assert!(

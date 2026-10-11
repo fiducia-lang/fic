@@ -19,6 +19,7 @@ use anyhow::Result;
 
 use crate::foreign::contract::ContractTable;
 use crate::pass::const_eval::ConstEnv;
+use crate::rast::Rast;
 use crate::symtab::SymbolTable;
 
 mod contract;
@@ -33,6 +34,11 @@ pub use xta::Nta;
 /// `emit::xta` prints it.
 ///
 /// Pure: no I/O, so the benchmark can time it without file-system noise.
-pub fn model(table: &SymbolTable<'_>, env: &ConstEnv, contracts: &ContractTable) -> Result<Nta> {
-    lower::lower(table, env, contracts)
+pub fn model(
+    rast: &Rast,
+    table: &SymbolTable<'_>,
+    env: &ConstEnv,
+    contracts: &ContractTable,
+) -> Result<Nta> {
+    lower::lower(rast, table, env, contracts)
 }

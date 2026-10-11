@@ -18,6 +18,7 @@
 use anyhow::Result;
 
 use crate::foreign::contract::ContractTable;
+use crate::foreign::ForeignModules;
 use crate::pass::const_eval::ConstEnv;
 use crate::rast::Rast;
 use crate::symtab::SymbolTable;
@@ -36,9 +37,10 @@ pub use xta::Nta;
 /// Pure: no I/O, so the benchmark can time it without file-system noise.
 pub fn model(
     rast: &Rast,
+    foreign: &ForeignModules,
     table: &SymbolTable<'_>,
     env: &ConstEnv,
     contracts: &ContractTable,
 ) -> Result<Nta> {
-    lower::lower(rast, table, env, contracts)
+    lower::lower(rast, foreign, table, env, contracts)
 }

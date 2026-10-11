@@ -223,7 +223,13 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, &foreign)?;
             let contracts = contracts(&front.rast, &foreign)?;
             run_infoflow(&front.rast)?;
-            let nta = uppaal_model(&front.rast, &front.table, &front.consts, &contracts)?;
+            let nta = uppaal_model(
+                &front.rast,
+                &foreign,
+                &front.table,
+                &front.consts,
+                &contracts,
+            )?;
             let ext = if cli.layout { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
             emit_xta::write(&nta, &out, cli.layout)?;

@@ -40,15 +40,16 @@ use std::collections::{BTreeSet, HashSet};
 use anyhow::Result;
 
 use crate::ast::{
-    ArraySize, ChannelDecl, ChannelKind, CommKind, Event, EvtDecl, PrimitiveType, ProcessDecl,
-    Program, ProtectionDomainDecl, Type as AstType, VarDecl as AstVarDecl,
+    ArraySize, ChannelKind, EvtDecl, PrimitiveType, ProcessDecl, Program, ProtectionDomainDecl,
+    Type as AstType, VarDecl as AstVarDecl,
 };
-use crate::ccfg::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, HANG};
+use crate::ccfg::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, Step};
 use crate::eval::fold::ConstValue;
 use crate::foreign::contract::ContractTable;
+use crate::foreign::ForeignModules;
 use crate::pass::const_eval::ConstEnv;
-use crate::rast::{Channel, Rast};
-use crate::symtab::{Namespace, ProgramScope, SymbolTable};
+use crate::rast::{self, Channel, Comm, ProgramView, Rast};
+use crate::symtab::{ProgramScope, SymbolTable};
 
 use super::contract::{pancake_function, Contracts};
 use super::xta::{
@@ -68,11 +69,11 @@ use super::xta::{
 /// Pancake imports; pass an empty table for a project without them.
 pub fn lower(
     rast: &Rast,
+    foreign: &ForeignModules,
     table: &SymbolTable<'_>,
     env: &ConstEnv,
     contracts: &ContractTable,
 ) -> Result<Nta> {
-    let system = table.system();
     let mut nta = Nta::default();
     let mut ch_template = lower_channel_template();
     let ch_instance = "ChannelAutogen".to_owned();
@@ -91,9 +92,14 @@ pub fn lower(
     }
 
     // Pass 2: PDs → templates.
-    for pd in rast.pds.iter() {
+    for (id, pd) in rast.pds.iter_enumerated() {
         let program = table.program(&pd.name).map(ProgramScope::ast);
-        let template = lower_pd(pd, program, &system.chans, contracts)?;
+        let names = rast.program(id).map(|program| ProgramView {
+            rast,
+            program,
+            foreign,
+        });
+        let template = lower_pd(pd, program, names, contracts)?;
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances.push(Instantiation {
@@ -190,7 +196,7 @@ fn chan_decl(name: &str) -> GlobalDecl {
 fn lower_pd(
     pd: &ProtectionDomainDecl,
     program: Option<&Program>,
-    channels: &Namespace<'_, ChannelDecl>,
+    names: Option<ProgramView<'_>>,
     contracts: &ContractTable,
 ) -> Result<Template> {
     let name = upper_camel(&pd.name);
@@ -249,9 +255,9 @@ fn lower_pd(
         ));
     }
 
-    let prog = program.expect("non-empty processes imply a program");
-    let orchestration = flatten_pd(&pd.name, prog)?;
-    let automaton = handler(&pd.name, &orchestration, channels, &render);
+    let names = names.expect("non-empty processes imply a program");
+    let orchestration = flatten_pd(names.rast, names.program)?;
+    let automaton = handler(&pd.name, &orchestration, names, &render);
 
     Ok(Template {
         name,
@@ -321,7 +327,7 @@ impl Graph {
 fn handler(
     pd: &str,
     orchestration: &Orchestration,
-    channels: &Namespace<'_, ChannelDecl>,
+    names: ProgramView<'_>,
     contracts: &Contracts<'_>,
 ) -> Automaton {
     let mut seen = HashSet::new();
@@ -336,7 +342,7 @@ fn handler(
         pd,
         Graph::Init,
         &orchestration.init,
-        channels,
+        names,
         contracts,
         &mut seen,
         &mut automaton,
@@ -352,7 +358,7 @@ fn handler(
         pd,
         Graph::Notified,
         &orchestration.notified,
-        channels,
+        names,
         contracts,
         &mut seen,
         &mut automaton,
@@ -372,7 +378,7 @@ fn lower_graph(
     pd: &str,
     graph: Graph,
     ccfg: &Ccfg,
-    channels: &Namespace<'_, ChannelDecl>,
+    names: ProgramView<'_>,
     contracts: &Contracts<'_>,
     seen: &mut HashSet<String>,
     out: &mut Automaton,
@@ -402,7 +408,7 @@ fn lower_graph(
     }
     for e in &ccfg.edges {
         out.transitions
-            .push(lower_edge(pd, graph, e, channels, contracts));
+            .push(lower_edge(pd, graph, e, names, contracts));
     }
 }
 
@@ -441,18 +447,20 @@ fn lower_edge(
     pd: &str,
     graph: Graph,
     edge: &Edge,
-    channels: &Namespace<'_, ChannelDecl>,
+    names: ProgramView<'_>,
     contracts: &Contracts<'_>,
 ) -> Transition {
     let (sync, update) = match &edge.evt {
-        None => (None, None),
-        Some(Event::CPEvent { name, .. }) if name == HANG => (None, None),
-        Some(evt) => lower_event(evt, channels),
+        None | Some(Step::Hang) => (None, None),
+        Some(Step::Comm(comm)) => lower_event(names, comm),
     };
     Transition {
         source: location_id(pd, graph, edge.src),
         target: location_id(pd, graph, edge.target),
-        guard: edge.guard.as_ref().map(|g| contracts.guard(g)),
+        guard: edge
+            .guard
+            .as_ref()
+            .map(|g| contracts.guard(names, edge.process, g)),
         sync,
         update,
     }
@@ -468,32 +476,34 @@ fn silent(source: String, target: String) -> Transition {
 
 /// Lower one event use-site to its UPPAAL transition labels:
 /// `(synchronisation, update)`.
-fn lower_event(
-    event: &Event,
-    channels: &Namespace<'_, ChannelDecl>,
-) -> (Option<String>, Option<String>) {
-    match event {
-        Event::CMEvent { channel, kind, .. } => {
-            let ch: &ChannelDecl = channels.get(channel).expect("Unknown channel type");
+fn lower_event(names: ProgramView<'_>, comm: &Comm) -> (Option<String>, Option<String>) {
+    match comm {
+        Comm::Send { chan, .. } | Comm::Recv { chan, .. } => {
+            let ch: &rast::Channel = &names.rast.chans[*chan];
+            let channel = names.chan(*chan);
+            let send = matches!(comm, Comm::Send { .. });
             // An async channel is relayed by the `ChannelAutogen` template:
             // the sender offers on `<c>_c`, the receiver takes from `c_<c>`.
-            let sync = match (ch.kind, kind) {
-                (ChannelKind::SyncUni, CommKind::Send { .. }) => format!("{channel}!"),
-                (ChannelKind::SyncUni, CommKind::Recv { .. }) => format!("{channel}?"),
-                (_, CommKind::Send { .. }) => format!("{channel}_c!"),
-                (_, CommKind::Recv { .. }) => format!("c_{channel}?"),
+            let sync = match (ch.kind, send) {
+                (ChannelKind::SyncUni, true) => format!("{channel}!"),
+                (ChannelKind::SyncUni, false) => format!("{channel}?"),
+                (_, true) => format!("{channel}_c!"),
+                (_, false) => format!("c_{channel}?"),
             };
             (Some(sync), None)
         }
-        Event::CPEvent { name, .. } => {
+        Comm::Event { event, .. } => {
             // Computation events translate to a call into the
             // template-local function declared from the matching
             // CompEventDecl. The function body carries the assignments
             // from the Fiducia event body. UPPAAL assignment labels
             // are expressions (not statements), so no trailing `;`.
-            (None, Some(format!("{name}()")))
+            (
+                None,
+                Some(format!("{}()", names.program.events[*event].name)),
+            )
         }
-        Event::IEVENT { .. } => {
+        Comm::Irq { .. } => {
             // Not exercised by either philosophers variant; the
             // counter encoding lands alongside buffered channels.
             (None, None)
@@ -603,7 +613,8 @@ mod tests {
     use crate::foreign::contract::ContractTable;
     use crate::foreign::ForeignModules;
     use crate::parser::{parse_program, parse_system};
-    use crate::pass::symtab::build as build_symtab;
+    use crate::rast::tree::built;
+    use crate::rast::{Idx, ProgId, ProgramView};
     use crate::verify::uppaal::xta::{LocationKind, Transition};
 
     /// A system with one program, that of `pd`.
@@ -632,16 +643,19 @@ mod tests {
 
     /// The `pd` template's automaton for one program.
     fn automaton(fi: &str) -> Automaton {
-        let fiducia = project(FIS, "pd", fi);
-        let foreign = ForeignModules::new();
-        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
-        let orchestration = flatten_pd("pd", &fiducia.programs[0].program).expect("flattens");
+        let (rast, _) = built(FIS, &[("pd", fi)]).expect("builds");
+        let names = ProgramView {
+            rast: &rast,
+            program: &rast.programs[ProgId::new(0)],
+            foreign: ForeignModules::none(),
+        };
+        let orchestration = flatten_pd(&rast, names.program).expect("flattens");
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             pd: "pd",
             contracts: &no_contracts,
         };
-        handler("pd", &orchestration, &table.system().chans, &contracts)
+        handler("pd", &orchestration, names, &contracts)
     }
 
     fn is_silent(t: &Transition) -> bool {
@@ -824,11 +838,8 @@ mod tests {
     #[test]
     fn pd_without_program_keeps_the_stub() {
         let fiducia = project(FIS, "pd", LOOP);
-        let foreign = ForeignModules::new();
-        let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
         let peer = &fiducia.system.protection_domains[1];
-        let template =
-            lower_pd(peer, None, &table.system().chans, &ContractTable::default()).expect("stub");
+        let template = lower_pd(peer, None, None, &ContractTable::default()).expect("stub");
         assert_eq!(template.locations.len(), 1);
         assert_eq!(template.locations[0].id, "peer_init");
         assert_eq!(template.locations[0].name, "Init");

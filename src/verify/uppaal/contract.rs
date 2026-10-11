@@ -6,6 +6,7 @@ use crate::ast::{BinaryOp, CExpr, EvtDecl, Expr as AstExpr, ExprKind, Lit, State
 use crate::foreign::contract::{
     BinOp as TermBinOp, ContractTable, FnContract, Term, UnaryOp as TermUnOp,
 };
+use crate::rast::{self, ProcId, ProgramView};
 
 use super::lower::var_decl;
 use super::xta::{
@@ -139,10 +140,51 @@ impl Contracts<'_> {
         }
     }
 
-    /// A transition guard: boolean context. Guards are transition *labels*,
-    /// so they leave this module as text.
-    pub(super) fn guard(&self, e: &AstExpr) -> String {
-        self.expr(e, Cx::Bool).to_string()
+    /// A transition guard written in `process`: boolean context. Guards
+    /// are transition *labels*, so they leave this module as text.
+    pub(super) fn guard(&self, names: ProgramView<'_>, process: ProcId, e: &rast::Expr) -> String {
+        self.edge_expr(names, process, e, Cx::Bool).to_string()
+    }
+
+    /// An expression on an edge, written in `process`, as [`Self::expr`]
+    /// renders an event body's.
+    fn edge_expr(&self, names: ProgramView<'_>, process: ProcId, e: &rast::Expr, cx: Cx) -> Expr {
+        let sub = |e: &rast::Expr, cx| self.edge_expr(names, process, e, cx);
+        match &e.kind {
+            rast::ExprKind::Lit(Lit::Bool(b)) => Expr::Bool(*b),
+            rast::ExprKind::Lit(Lit::Int(n)) => Expr::Int(i128::from(*n)),
+            // UPPAAL reads decimal only.
+            rast::ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
+            rast::ExprKind::Var(v) => Expr::ident(names.var(process, *v)),
+            rast::ExprKind::Vaddr(m) => Expr::Field {
+                base: Box::new(Expr::ident(&names.program.mappings[*m].name)),
+                name: "vaddr".to_owned(),
+            },
+            rast::ExprKind::Call { callee, args } => {
+                let (alias, name) = names.callee(callee);
+                let args = || args.iter().map(|a| sub(a, Cx::Int)).collect();
+                self.call_to(alias, name, args, cx)
+            }
+            rast::ExprKind::Sizeof(_) => Expr::Verbatim("/* sizeof */ 0".to_string()),
+            rast::ExprKind::Unary { op, operand } => match op {
+                UnaryOp::Neg => Expr::unary(UnOp::Neg, sub(operand, Cx::Int)),
+                UnaryOp::Not => Expr::unary(UnOp::Not, sub(operand, Cx::Bool)),
+                // UPPAAL has no `~`: the complement as `-x - 1`.
+                UnaryOp::BitNot => Expr::binary(
+                    BinOp::Sub,
+                    Expr::unary(UnOp::Neg, sub(operand, Cx::Int)),
+                    Expr::Int(1),
+                ),
+            },
+            rast::ExprKind::Field { base, name } => Expr::Field {
+                base: Box::new(sub(base, Cx::Int)),
+                name: name.clone(),
+            },
+            rast::ExprKind::Binary { op, lhs, rhs } => {
+                let cx = operand_cx(*op);
+                Expr::binary((*op).into(), sub(lhs, cx), sub(rhs, cx))
+            }
+        }
     }
 
     fn expr(&self, e: &AstExpr, cx: Cx) -> Expr {
@@ -181,16 +223,25 @@ impl Contracts<'_> {
     /// Pancake, `crate::foreign::pnk` guarantees a retval for every
     /// value-position call, so the second fallback is unreachable there.
     fn call(&self, c: &CExpr, cx: Cx) -> Expr {
-        let Some(contract) = self.contracts.contract(self.pd, &c.alias, &c.fn_name) else {
-            return Expr::Verbatim(format!("/* {}.{}() */ 0", c.alias, c.fn_name));
+        let args = || c.args.iter().map(|a| self.expr(a, Cx::Int)).collect();
+        self.call_to(&c.alias, &c.fn_name, args, cx)
+    }
+
+    /// A call to `alias.name` in expression position, as [`Self::call`]
+    /// renders it.
+    fn call_to(&self, alias: &str, name: &str, args: impl FnOnce() -> Vec<Expr>, cx: Cx) -> Expr {
+        let Some(contract) = self.contracts.contract(self.pd, alias, name) else {
+            return Expr::Verbatim(format!("/* {alias}.{name}() */ 0"));
         };
         if contract.retval.is_none() {
             return Expr::Verbatim(format!(
-                "/* {}.{}(): no deterministic contract */ 0",
-                c.alias, c.fn_name
+                "/* {alias}.{name}(): no deterministic contract */ 0"
             ));
         }
-        let call = self.declared_call(c);
+        let call = Expr::Call {
+            name: format!("{alias}_{name}"),
+            args: args(),
+        };
         match cx {
             Cx::Bool => Expr::binary(BinOp::Ne, call, Expr::Int(0)),
             Cx::Int => call,
@@ -338,7 +389,7 @@ export fun 1 keep_playing(1 r) {
         } else {
             ContractTable::default()
         };
-        let nta = lower(&rast, &table, &env, &contracts).unwrap();
+        let nta = lower(&rast, &foreign, &table, &env, &contracts).unwrap();
         nta.templates
             .into_iter()
             .find(|t| t.name == "Ping")

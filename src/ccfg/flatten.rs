@@ -1,5 +1,5 @@
 //! `Process → Ccfg`: `Lean4CoreFi`'s `Proc.lower` and `Proc.toCcfg`
-//! (`CoreFi/Flattening.lean`) on fic's AST, one arm per equation.
+//! (`CoreFi/Flattening.lean`) on fic's resolved AST, one arm per equation.
 //!
 //! `flatten ρ ℓᵢ ℓₒ g` (Lean's `lower`) flattens `ρ` from location `ℓᵢ` under pending guard `g`
 //! so that termination of `ρ` reaches `ℓₒ`. One edge per event; a guard
@@ -14,23 +14,23 @@
 //! Where Lean has `μX. P` and `X`, fic has named processes: the first
 //! reference to a helper flattens its body there (`μ`), a reference while it
 //! is being flattened is a back-edge (`X`), and a later reference flattens its
-//! own copy.
+//! own copy. Each edge records the process it was written in, so a copied
+//! body's names still index that process's locals.
 //!
 //! Assumes the well-formedness `pass::welltyped` checks: a process being
 //! flattened is referenced only in tail position (`tailRec`), and no receive
 //! heads a branch directly under a `default` (`defaultRecvFree`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 
-use crate::ast::{
-    BinaryOp, Event, Expr, ExprKind, Fiducia, Lit, Process, ProcessDecl, Program, UnaryOp,
-};
+use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::platform::microkit::EntryPoints;
+use crate::rast::{Expr, ExprKind, Proc, ProcId, Program, Rast};
 
-use super::graph::{Ccfg, Edge, LocationId, Orchestration};
+use super::graph::{Ccfg, Edge, LocationId, Orchestration, Step};
 
 /// Every entry-point graph: head `0`, exit `1`.
 const HEAD: LocationId = LocationId(0);
@@ -40,13 +40,12 @@ const EXIT: LocationId = LocationId(1);
 ///
 /// # Errors
 ///
-/// A program that does not bind both entry points, or references a process
-/// it does not declare.
-pub fn flatten(fiducia: &Fiducia) -> Result<Vec<Orchestration>> {
+/// A program that does not bind both entry points.
+pub fn flatten(rast: &Rast) -> Result<Vec<Orchestration>> {
     let mut out = Vec::new();
-    for pd in &fiducia.system.protection_domains {
-        if let Some(p) = fiducia.programs.iter().find(|p| p.pd_name == pd.name) {
-            out.push(flatten_pd(&pd.name, &p.program)?);
+    for (id, _) in rast.pds.iter_enumerated() {
+        if let Some(program) = rast.program(id) {
+            out.push(flatten_pd(rast, program)?);
         }
     }
     Ok(out)
@@ -57,47 +56,43 @@ pub fn flatten(fiducia: &Fiducia) -> Result<Vec<Orchestration>> {
 /// # Errors
 ///
 /// As [`flatten`].
-pub fn flatten_pd(pd_name: &str, program: &Program) -> Result<Orchestration> {
+pub fn flatten_pd(rast: &Rast, program: &Program) -> Result<Orchestration> {
+    let pd_name = &rast.pds[program.pd].name;
     let entries = EntryPoints::resolve(pd_name, program)?;
-    let by_name: HashMap<&str, &ProcessDecl> = program
-        .processes
-        .iter()
-        .map(|p| (p.name.as_str(), p))
-        .collect();
     Ok(Orchestration {
-        pd_name: pd_name.to_string(),
-        init: to_ccfg(pd_name, entries.init, &by_name)?,
-        notified: to_ccfg(pd_name, entries.notified, &by_name)?,
+        pd_name: pd_name.clone(),
+        init: to_ccfg(program, entries.init),
+        notified: to_ccfg(program, entries.notified),
     })
 }
 
 /// The graph of one invocation of `entry` (`Proc.toCcfg`).
-fn to_ccfg(pd: &str, entry: &ProcessDecl, by_name: &HashMap<&str, &ProcessDecl>) -> Result<Ccfg> {
+fn to_ccfg(program: &Program, entry: ProcId) -> Ccfg {
     let mut flattening = Flattening {
-        pd,
-        by_name,
-        env: vec![(entry.name.as_str(), EXIT)],
+        program,
+        env: vec![(entry, EXIT)],
         edges: Vec::new(),
         names: BTreeMap::new(),
         next: 2,
     };
-    flattening.names.insert(HEAD, entry.name.clone());
+    flattening
+        .names
+        .insert(HEAD, program.processes[entry].name.clone());
     flattening.names.insert(EXIT, "exit".to_string());
-    flattening.flatten(&entry.body, HEAD, EXIT, None)?;
-    Ok(Ccfg {
+    flattening.flatten(&program.processes[entry].body, HEAD, EXIT, None);
+    Ccfg {
         init: HEAD,
         exits: [EXIT].into_iter().collect(),
         edges: flattening.edges,
         names: flattening.names,
-    })
+    }
 }
 
-/// The state of one `toCcfg`: Lean's `env` (process name → loop head, the
-/// entry process bound to the exit) and its fresh-location counter.
+/// The state of one `toCcfg`: Lean's `env` (process → loop head, the entry
+/// process bound to the exit) and its fresh-location counter.
 struct Flattening<'p> {
-    pd: &'p str,
-    by_name: &'p HashMap<&'p str, &'p ProcessDecl>,
-    env: Vec<(&'p str, LocationId)>,
+    program: &'p Program,
+    env: Vec<(ProcId, LocationId)>,
     edges: Vec<Edge>,
     names: BTreeMap<LocationId, String>,
     next: usize,
@@ -111,15 +106,18 @@ impl<'p> Flattening<'p> {
         id
     }
 
+    /// An edge written in the process being flattened.
     fn edge(
         &mut self,
         src: LocationId,
         guard: Option<Expr>,
-        evt: Option<Event>,
+        evt: Option<Step>,
         target: LocationId,
     ) {
+        let (process, _) = *self.env.last().expect("the entry is always bound");
         self.edges.push(Edge {
             src,
+            process,
             guard,
             evt,
             target,
@@ -127,80 +125,65 @@ impl<'p> Flattening<'p> {
     }
 
     /// The head of a process being flattened (Lean `env y`).
-    fn head(&self, name: &str) -> Option<LocationId> {
+    fn head(&self, process: ProcId) -> Option<LocationId> {
         self.env
             .iter()
             .rev()
-            .find(|(n, _)| *n == name)
+            .find(|(p, _)| *p == process)
             .map(|(_, l)| *l)
     }
 
-    /// The process whose body is being flattened, for diagnostics.
-    fn current(&self) -> &str {
-        self.env.last().map_or("", |(n, _)| n)
-    }
-
     /// `Proc.lower`, one arm per equation.
-    fn flatten(
-        &mut self,
-        term: &'p Process,
-        from: LocationId,
-        to: LocationId,
-        pending: Option<Expr>,
-    ) -> Result<()> {
+    fn flatten(&mut self, term: &'p Proc, from: LocationId, to: LocationId, pending: Option<Expr>) {
         match term {
-            Process::Skip | Process::Decl(_) => self.edge(from, pending, None, to),
-            Process::Div => {
+            Proc::Skip | Proc::Decl(_) => self.edge(from, pending, None, to),
+            Proc::Div => {
                 let hang_at = self.fresh("hang".to_string());
-                self.edge(from, pending, Some(hang()), hang_at);
-                self.edge(hang_at, None, Some(hang()), hang_at);
+                self.edge(from, pending, Some(Step::Hang), hang_at);
+                self.edge(hang_at, None, Some(Step::Hang), hang_at);
             }
-            Process::ProcessRef { name, .. } => match self.head(name) {
+            Proc::Ref { process, .. } => match self.head(*process) {
                 Some(head) => self.edge(from, pending, None, head),
-                None => self.flatten_ref(name, from, to, pending)?,
+                None => self.flatten_ref(*process, from, to, pending),
             },
-            Process::Prefix(evt, rest) => match &**rest {
-                Process::Skip | Process::Decl(_) => self.edge(from, pending, Some(evt.clone()), to),
-                Process::ProcessRef { name, .. } if self.head(name).is_some() => {
-                    let head = self.head(name).expect("checked");
-                    self.edge(from, pending, Some(evt.clone()), head);
+            Proc::Prefix(comm, rest) => {
+                let step = Some(Step::Comm(comm.clone()));
+                match &**rest {
+                    Proc::Skip | Proc::Decl(_) => self.edge(from, pending, step, to),
+                    Proc::Ref { process, .. } if self.head(*process).is_some() => {
+                        let head = self.head(*process).expect("checked");
+                        self.edge(from, pending, step, head);
+                    }
+                    rest => {
+                        let next = self.fresh(format!("L{}", self.next));
+                        self.edge(from, pending, step, next);
+                        self.flatten(rest, next, to, None);
+                    }
                 }
-                rest => {
-                    let next = self.fresh(format!("L{}", self.next));
-                    self.edge(from, pending, Some(evt.clone()), next);
-                    self.flatten(rest, next, to, None)?;
-                }
-            },
-            Process::Guard(guard, inner) => {
-                self.flatten(inner, from, to, Some(pend_guard(pending, guard)))?;
             }
-            Process::Choice { branches, default } => {
+            Proc::Guard(guard, inner) => {
+                self.flatten(inner, from, to, Some(pend_guard(pending, guard)));
+            }
+            Proc::Choice { branches, default } => {
                 for branch in branches {
-                    self.flatten(branch, from, to, pending.clone())?;
+                    self.flatten(branch, from, to, pending.clone());
                 }
                 if let Some(arm) = default {
                     let negated = default_guard(&branches_of(branches));
-                    self.flatten(arm, from, to, Some(pend_guard(pending, &negated)))?;
+                    self.flatten(arm, from, to, Some(pend_guard(pending, &negated)));
                 }
             }
-            Process::Seq(parts) => self.flatten_seq(parts, from, to, pending)?,
+            Proc::Seq(parts) => self.flatten_seq(parts, from, to, pending),
         }
-        Ok(())
     }
 
     /// `P ; Q` right-nested over fic's n-ary `Seq`, Lean's five cases:
     /// a skip-like operand joins, a bound reference as `Q` sends `P` to its
     /// head, otherwise `P` runs to a fresh location and `Q` from it.
-    fn flatten_seq(
-        &mut self,
-        parts: &'p [Process],
-        li: LocationId,
-        lo: LocationId,
-        g: Option<Expr>,
-    ) -> Result<()> {
+    fn flatten_seq(&mut self, parts: &'p [Proc], li: LocationId, lo: LocationId, g: Option<Expr>) {
         let [first, rest @ ..] = parts else {
             self.edge(li, g, None, lo);
-            return Ok(());
+            return;
         };
         if rest.is_empty() {
             return self.flatten(first, li, lo, g);
@@ -211,72 +194,45 @@ impl<'p> Flattening<'p> {
         if rest.iter().all(is_skip) {
             return self.flatten(first, li, lo, g);
         }
-        if let [Process::ProcessRef { name, .. }] = rest {
-            if let Some(h) = self.head(name) {
+        if let [Proc::Ref { process, .. }] = rest {
+            if let Some(h) = self.head(*process) {
                 return self.flatten(first, li, h, g);
             }
         }
         let m = self.fresh(format!("L{}", self.next));
-        self.flatten(first, li, m, g)?;
-        self.flatten_seq(rest, m, lo, None)
+        self.flatten(first, li, m, g);
+        self.flatten_seq(rest, m, lo, None);
     }
 
     /// The first reference to a helper: Lean's `μX. P` at this point.
     /// Unguarded, its body starts at `li`; under a guard, a silent guarded
     /// edge to a fresh head first, so the guard is checked once.
-    fn flatten_ref(
-        &mut self,
-        name: &'p str,
-        li: LocationId,
-        lo: LocationId,
-        g: Option<Expr>,
-    ) -> Result<()> {
-        let Some(decl) = self.by_name.get(name) else {
-            bail!(
-                "{}: process `{name}` is not declared (referenced from `{}`)",
-                self.pd,
-                self.current()
-            );
-        };
+    fn flatten_ref(&mut self, process: ProcId, li: LocationId, lo: LocationId, g: Option<Expr>) {
+        let decl = &self.program.processes[process];
         let head = match g {
             None => {
                 if li != HEAD {
-                    self.names.insert(li, name.to_string());
+                    self.names.insert(li, decl.name.clone());
                 }
                 li
             }
             Some(g) => {
-                let h = self.fresh(name.to_string());
+                let h = self.fresh(decl.name.clone());
                 self.edge(li, Some(g), None, h);
                 h
             }
         };
-        self.env.push((name, head));
-        let r = self.flatten(&decl.body, head, lo, None);
+        self.env.push((process, head));
+        self.flatten(&decl.body, head, lo, None);
         self.env.pop();
-        r
-    }
-}
-
-/// The reserved name of the computation event `Div` hangs on. A backend
-/// prints it as its own idea of divergence; a user event of this name is
-/// indistinguishable from `Div`.
-pub const HANG: &str = "hang";
-
-/// The `hang` event of `Div`.
-fn hang() -> Event {
-    Event::CPEvent {
-        name: HANG.to_string(),
-        carriers: Vec::new(),
-        span: 0..0,
     }
 }
 
 /// Skip-like: `Skip`, a declaration, or a `;` of skip-likes (`Proc.isSkip`).
-fn is_skip(p: &Process) -> bool {
+fn is_skip(p: &Proc) -> bool {
     match p {
-        Process::Skip | Process::Decl(_) => true,
-        Process::Seq(parts) => parts.iter().all(is_skip),
+        Proc::Skip | Proc::Decl(_) => true,
+        Proc::Seq(parts) => parts.iter().all(is_skip),
         _ => false,
     }
 }
@@ -293,10 +249,10 @@ fn pend_guard(pending: Option<Expr>, guard: &Expr) -> Expr {
 /// The branches of a choice tree with their firing conditions under the
 /// ⊤-guard convention (`branchesOf`): an unguarded leaf is `[⊤]`-guarded,
 /// nested guards conjoin, a nested plain choice flattens.
-fn branches_of(branches: &[Process]) -> Vec<(Expr, &Process)> {
-    fn go<'a>(term: &'a Process, out: &mut Vec<(Expr, &'a Process)>) {
+fn branches_of(branches: &[Proc]) -> Vec<(Expr, &Proc)> {
+    fn go<'a>(term: &'a Proc, out: &mut Vec<(Expr, &'a Proc)>) {
         match term {
-            Process::Guard(guard, inner) => {
+            Proc::Guard(guard, inner) => {
                 let mut sub = Vec::new();
                 go(inner, &mut sub);
                 out.extend(
@@ -304,7 +260,7 @@ fn branches_of(branches: &[Process]) -> Vec<(Expr, &Process)> {
                         .map(|(cond, leaf)| (binary(BinaryOp::And, guard.clone(), cond), leaf)),
                 );
             }
-            Process::Choice {
+            Proc::Choice {
                 branches,
                 default: None,
             } => {
@@ -324,7 +280,7 @@ fn branches_of(branches: &[Process]) -> Vec<(Expr, &Process)> {
 
 /// `¬(b₁ ∨ … ∨ bₙ)` over the ⊤-convention branch guards (`defaultGuard`):
 /// `Not(foldr Or ⊥)`.
-fn default_guard(heads: &[(Expr, &Process)]) -> Expr {
+fn default_guard(heads: &[(Expr, &Proc)]) -> Expr {
     let disjunction = heads
         .iter()
         .rev()
@@ -371,42 +327,81 @@ fn span_union(a: &Range<usize>, b: &Range<usize>) -> Range<usize> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
-    use crate::ast::{CommKind, IrqKind, PdProgram};
-    use crate::parser::{parse_program, parse_system};
+    use crate::ast::IrqKind;
+    use crate::foreign::ForeignModules;
+    use crate::frontend::{front_end, parse};
+    use crate::rast::tree::built;
+    use crate::rast::{Comm, Idx, ProgId, ProgramView};
 
-    /// Flatten the process `name` of an inline `.fi` as an entry point.
-    fn graph(src: &str, name: &str) -> Result<Ccfg> {
-        let program = parse_program(src).expect("fi parses");
-        let by_name: HashMap<&str, &ProcessDecl> = program
+    const FIS: &str = "ProtectionDomain pd(100);\n\
+                       ProtectionDomain peer(101);\n\
+                       Chan c = peer <-> pd;\n\
+                       Chan ball = peer <-> pd;\n\
+                       Chan o2d = peer <-> pd;\n\
+                       Chan d2i = pd <-> peer;";
+
+    /// The events and guard variables the fixtures use.
+    const DECLS: &str = "hm: bool; full: bool; b: bool;\n\
+                         evt a:\nevt b:\nevt s:\nevt d:\nevt fwd:\nevt next:\nevt drop:\n";
+
+    /// An edge as `(src, guard, step, target)`, names printed, spans ignored.
+    type Shape = (usize, String, String, usize);
+
+    /// The resolved project of `pd`'s program `fi`, the fixture
+    /// declarations appended.
+    fn project(fi: &str) -> Rast {
+        built(FIS, &[("pd", &format!("{fi}\n{DECLS}"))])
+            .expect("builds")
+            .0
+    }
+
+    /// Flatten the process `name` of `pd`'s program `fi` as an entry point.
+    fn graph(fi: &str, name: &str) -> (Ccfg, Vec<Shape>) {
+        let rast = project(fi);
+        let program = &rast.programs[ProgId::new(0)];
+        let (entry, _) = program
             .processes
+            .iter_enumerated()
+            .find(|(_, p)| p.name == name)
+            .expect("declared");
+        let g = to_ccfg(program, entry);
+        let shapes = shapes(&rast, program, &g);
+        (g, shapes)
+    }
+
+    fn shapes(rast: &Rast, program: &Program, g: &Ccfg) -> Vec<Shape> {
+        let names = ProgramView {
+            rast,
+            program,
+            foreign: ForeignModules::none(),
+        };
+        g.edges
             .iter()
-            .map(|p| (p.name.as_str(), p))
-            .collect();
-        to_ccfg("pd", by_name[name], &by_name)
+            .map(|e| {
+                (
+                    e.src.0,
+                    e.guard
+                        .as_ref()
+                        .map_or(String::new(), |g| expr(names, e.process, g)),
+                    e.evt
+                        .as_ref()
+                        .map_or(String::new(), |s| step(names, e.process, s)),
+                    e.target.0,
+                )
+            })
+            .collect()
     }
 
-    /// An edge as `(src, guard, event, target)` with guards and events
-    /// printed structurally, spans ignored.
-    fn shape(e: &Edge) -> (usize, String, String, usize) {
-        (
-            e.src.0,
-            e.guard.as_ref().map_or(String::new(), expr_str),
-            e.evt.as_ref().map_or(String::new(), evt_str),
-            e.target.0,
-        )
-    }
-
-    fn shapes(g: &Ccfg) -> Vec<(usize, String, String, usize)> {
-        g.edges.iter().map(shape).collect()
-    }
-
-    fn expr_str(e: &Expr) -> String {
+    fn expr(names: ProgramView<'_>, process: ProcId, e: &Expr) -> String {
+        let sub = |e| expr(names, process, e);
         match &e.kind {
             ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
             ExprKind::Lit(Lit::Int(i)) => i.to_string(),
             ExprKind::Lit(Lit::Hex(h)) => format!("{h:#x}"),
-            ExprKind::Var(v) => v.clone(),
+            ExprKind::Var(v) => names.var(process, *v).to_owned(),
             ExprKind::Unary { op, operand } => format!(
                 "{}{}",
                 match op {
@@ -414,11 +409,11 @@ mod tests {
                     UnaryOp::Neg => "-",
                     UnaryOp::BitNot => "~",
                 },
-                expr_str(operand)
+                sub(operand)
             ),
             ExprKind::Binary { op, lhs, rhs } => format!(
                 "({} {} {})",
-                expr_str(lhs),
+                sub(lhs),
                 match op {
                     BinaryOp::And => "&&",
                     BinaryOp::Or => "||",
@@ -426,33 +421,46 @@ mod tests {
                     BinaryOp::Eq => "==",
                     other => panic!("no printer for {other:?} in these tests"),
                 },
-                expr_str(rhs)
+                sub(rhs)
             ),
             other => panic!("no printer for {other:?} in these tests"),
         }
     }
 
-    fn evt_str(e: &Event) -> String {
-        match e {
-            Event::CPEvent { name, carriers, .. } => {
-                if carriers.is_empty() {
+    fn step(names: ProgramView<'_>, process: ProcId, s: &Step) -> String {
+        let comm = match s {
+            Step::Hang => return "hang".to_owned(),
+            Step::Comm(comm) => comm,
+        };
+        match comm {
+            Comm::Event { event, args, .. } => {
+                let name = &names.program.events[*event].name;
+                if args.is_empty() {
                     name.clone()
                 } else {
-                    format!("{name}.{}", carriers.join("."))
+                    let args: Vec<&str> = args.iter().map(|a| names.var(process, *a)).collect();
+                    format!("{name}.{}", args.join("."))
                 }
             }
-            Event::CMEvent { channel, kind, .. } => match kind {
-                CommKind::Recv { var } => format!("{channel}?{var}"),
-                CommKind::Send { expr } => format!("{channel}!{}", expr_str(expr)),
-            },
-            Event::IEVENT { irq, kind } => match kind {
+            Comm::Recv { chan, binder, .. } => {
+                let binder = &names.program.processes[process].locals[*binder].name;
+                format!("{}?{binder}", names.chan(*chan))
+            }
+            Comm::Send {
+                chan,
+                expr: payload,
+                ..
+            } => {
+                format!("{}!{}", names.chan(*chan), expr(names, process, payload))
+            }
+            Comm::Irq { irq, kind } => match kind {
                 IrqKind::Await => format!("irq?{irq}"),
                 IrqKind::Ack => format!("irq!{irq}"),
             },
         }
     }
 
-    fn e(src: usize, guard: &str, evt: &str, target: usize) -> (usize, String, String, usize) {
+    fn e(src: usize, guard: &str, evt: &str, target: usize) -> Shape {
         (src, guard.to_string(), evt.to_string(), target)
     }
 
@@ -461,12 +469,11 @@ mod tests {
     #[test]
     fn two_event_loop() {
         // μX. c?x → a → X
-        let g = graph(
+        let (g, shapes) = graph(
             "proc Notified() { Loop(); }\nproc Loop() { c?x -> a -> Loop(); }",
             "Notified",
-        )
-        .unwrap();
-        assert_eq!(shapes(&g), [e(0, "", "c?x", 2), e(2, "", "a", 0)]);
+        );
+        assert_eq!(shapes, [e(0, "", "c?x", 2), e(2, "", "a", 0)]);
         assert_eq!(g.init, LocationId(0));
         assert!(g.exits.contains(&LocationId(1)));
     }
@@ -474,25 +481,24 @@ mod tests {
     #[test]
     fn tail_reference_after_a_sequence_joins_the_head() {
         // μX. a → (b → Skip ; X) flattens as μX. a → b → X
-        let g = graph(
+        let (_, shapes) = graph(
             "proc Notified() { Loop(); }\nproc Loop() { a -> b -> Skip; Loop(); }",
             "Notified",
-        )
-        .unwrap();
-        assert_eq!(shapes(&g), [e(0, "", "a", 2), e(2, "", "b", 0)]);
+        );
+        assert_eq!(shapes, [e(0, "", "a", 2), e(2, "", "b", 0)]);
     }
 
     #[test]
     fn diode_body() {
-        let src = "proc Notified() { o2d?pkt -> Drain(); Notified(); }\n\
-                   proc Drain() {\n\
-                       [hm && !full] fwd -> d2i!pkt -> next -> Drain()\n\
+        let src = "proc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
+                   proc Drain(pkt: uint8) {\n\
+                       [hm && !full] fwd -> d2i!pkt -> next -> Drain(pkt)\n\
                     [] [hm && full] drop -> Skip\n\
                     default Skip;\n\
                    }";
-        let g = graph(src, "Notified").unwrap();
+        let (g, shapes) = graph(src, "Notified");
         assert_eq!(
-            shapes(&g),
+            shapes,
             [
                 e(0, "", "o2d?pkt", 2),
                 e(2, "(hm && !full)", "fwd", 3),
@@ -510,48 +516,61 @@ mod tests {
         assert_eq!(g.names[&LocationId(2)], "Drain");
     }
 
+    #[test]
+    fn edges_record_the_process_they_were_written_in() {
+        let rast = project(
+            "proc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
+             proc Drain(pkt: uint8) { d2i!pkt -> Skip; }",
+        );
+        let program = &rast.programs[ProgId::new(0)];
+        let g = to_ccfg(program, ProcId::new(0));
+        let written_in: Vec<&str> = g
+            .edges
+            .iter()
+            .map(|e| program.processes[e.process].name.as_str())
+            .collect();
+        assert_eq!(written_in, ["Notified", "Drain"]);
+    }
+
     // ── The other equations ────────────────────────────────────────────
 
     #[test]
     fn guarded_skip_is_a_guarded_silent_edge_to_the_exit() {
-        let g = graph("proc Notified() { a -> Skip; [b] Skip; }", "Notified").unwrap();
+        let (_, shapes) = graph("proc Notified() { a -> Skip; [b] Skip; }", "Notified");
         // `a → Skip ; [b] Skip`: `a` to a fresh location, then the guarded exit.
-        assert_eq!(shapes(&g), [e(0, "", "a", 2), e(2, "b", "", 1)]);
+        assert_eq!(shapes, [e(0, "", "a", 2), e(2, "b", "", 1)]);
     }
 
     #[test]
     fn entry_self_reference_ends_the_invocation() {
-        let g = graph("proc Notified() { c?x -> Notified(); }", "Notified").unwrap();
-        assert_eq!(shapes(&g), [e(0, "", "c?x", 1)]);
-        let g = graph(
+        let (_, shapes) = graph("proc Notified() { c?x -> Notified(); }", "Notified");
+        assert_eq!(shapes, [e(0, "", "c?x", 1)]);
+        let (_, shapes) = graph(
             "proc Notified() { c?x -> a -> Skip; Notified(); }",
             "Notified",
-        )
-        .unwrap();
-        assert_eq!(shapes(&g), [e(0, "", "c?x", 2), e(2, "", "a", 1)]);
+        );
+        assert_eq!(shapes, [e(0, "", "c?x", 2), e(2, "", "a", 1)]);
     }
 
     #[test]
     fn guarded_first_reference_checks_the_guard_once() {
         // `[b] μX. P`: a guarded silent edge to a fresh head, the loop unguarded.
-        let g = graph(
+        let (g, shapes) = graph(
             "proc Notified() { [b] Loop(); }\nproc Loop() { a -> Loop(); }",
             "Notified",
-        )
-        .unwrap();
-        assert_eq!(shapes(&g), [e(0, "b", "", 2), e(2, "", "a", 2)]);
+        );
+        assert_eq!(shapes, [e(0, "b", "", 2), e(2, "", "a", 2)]);
         assert_eq!(g.names[&LocationId(2)], "Loop");
     }
 
     #[test]
     fn a_helper_referenced_twice_is_flattened_twice() {
-        let g = graph(
+        let (_, shapes) = graph(
             "proc Notified() { a -> Step(); b -> Step(); }\nproc Step() { s -> Skip; }",
             "Notified",
-        )
-        .unwrap();
+        );
         assert_eq!(
-            shapes(&g),
+            shapes,
             [
                 e(0, "", "a", 3),
                 e(3, "", "s", 2),
@@ -563,9 +582,9 @@ mod tests {
 
     #[test]
     fn div_hangs() {
-        let g = graph("proc Notified() { a -> Div; }", "Notified").unwrap();
+        let (g, shapes) = graph("proc Notified() { a -> Div; }", "Notified");
         assert_eq!(
-            shapes(&g),
+            shapes,
             [e(0, "", "a", 2), e(2, "", "hang", 3), e(3, "", "hang", 3)]
         );
         assert_eq!(g.names[&LocationId(3)], "hang");
@@ -573,22 +592,21 @@ mod tests {
 
     #[test]
     fn declarations_are_skip_like() {
-        let g = graph("proc Notified() { n: int; a -> Skip; m: int; }", "Notified").unwrap();
-        assert_eq!(shapes(&g), [e(0, "", "a", 1)]);
+        let (_, shapes) = graph("proc Notified() { n: int; a -> Skip; m: int; }", "Notified");
+        assert_eq!(shapes, [e(0, "", "a", 1)]);
     }
 
     #[test]
     fn default_after_an_unguarded_branch_is_never_taken() {
-        let g = graph(
-            "proc Notified() { a -> Skip [] [b] c -> Skip default d -> Skip; }",
+        let (_, shapes) = graph(
+            "proc Notified() { a -> Skip [] [b] s -> Skip default d -> Skip; }",
             "Notified",
-        )
-        .unwrap();
+        );
         assert_eq!(
-            shapes(&g),
+            shapes,
             [
                 e(0, "", "a", 1),
-                e(0, "b", "c", 1),
+                e(0, "b", "s", 1),
                 e(0, "!(true || ((b && true) || false))", "d", 1)
             ]
         );
@@ -596,38 +614,26 @@ mod tests {
 
     // ── Entry points and real fixtures ─────────────────────────────────
 
-    fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
-        let system = parse_system(fis).expect("fis parses");
-        let programs = programs
-            .iter()
-            .map(|(pd, src)| PdProgram {
-                pd_name: (*pd).to_string(),
-                program: parse_program(src).expect("fi parses"),
-            })
-            .collect();
-        Fiducia { system, programs }
-    }
-
     #[test]
     fn flatten_pd_gives_one_graph_per_entry_point() {
-        let f = project(
-            "ProtectionDomain ping(100);",
-            &[(
-                "ping",
-                "@bind(microkit.init)\nproc Init() { ball!0 -> Skip; }\n\
-                 @bind(microkit.notified)\nproc Notified() { ball?x -> Notified(); }",
-            )],
+        let rast = project(
+            "@bind(microkit.init)\nproc Init() { ball!0 -> Skip; }\n\
+             @bind(microkit.notified)\nproc Notified() { ball?x -> Notified(); }",
         );
-        let orch = flatten_pd("ping", &f.programs[0].program).unwrap();
-        assert_eq!(shapes(&orch.init), [e(0, "", "ball!0", 1)]);
-        assert_eq!(shapes(&orch.notified), [e(0, "", "ball?x", 1)]);
+        let program = &rast.programs[ProgId::new(0)];
+        let orch = flatten_pd(&rast, program).unwrap();
+        assert_eq!(shapes(&rast, program, &orch.init), [e(0, "", "ball!0", 1)]);
+        assert_eq!(
+            shapes(&rast, program, &orch.notified),
+            [e(0, "", "ball?x", 1)]
+        );
         assert_eq!(orch.init.names[&LocationId(0)], "Init");
     }
 
     #[test]
     fn flatten_skips_pds_without_a_program() {
-        let f = project("ProtectionDomain mapping_only(50);", &[]);
-        assert!(flatten(&f).unwrap().is_empty());
+        let (rast, _) = built("ProtectionDomain mapping_only(50);", &[]).expect("builds");
+        assert!(flatten(&rast).unwrap().is_empty());
     }
 
     /// Every location an edge targets is a source, the exit, or a `hang`.
@@ -646,23 +652,23 @@ mod tests {
 
     #[test]
     fn real_demos_flatten() {
-        for (pd, path) in [
-            ("ping", "demo/pingpong/ping.fi"),
-            ("pong", "demo/pingpong/pong.fi"),
-            ("dd", "demo/datadiode/dd.fi"),
-            ("eth_inner", "demo/datadiode/eth_inner.fi"),
-            ("eth_outer", "demo/datadiode/eth_outer.fi"),
-        ] {
-            let src = std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR")))
-                .expect("demo file");
-            let program = parse_program(&src).expect("demo parses");
-            let orch = flatten_pd(pd, &program).unwrap_or_else(|e| panic!("{pd}: {e}"));
-            assert_closed(&orch.init);
-            assert_closed(&orch.notified);
-            assert!(
-                orch.notified.edges.iter().any(|e| e.target == EXIT),
-                "{pd}: notified never reaches the exit"
-            );
+        for demo in ["pingpong", "datadiode"] {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("demo")
+                .join(demo);
+            let (fiducia, foreign) = parse(&dir).expect("demo parses");
+            let front = front_end(&fiducia, &foreign).expect("demo checks");
+            let orchestrations = flatten(&front.rast).expect("demo flattens");
+            assert!(!orchestrations.is_empty(), "{demo}");
+            for orch in orchestrations {
+                let pd = &orch.pd_name;
+                assert_closed(&orch.init);
+                assert_closed(&orch.notified);
+                assert!(
+                    orch.notified.edges.iter().any(|e| e.target == EXIT),
+                    "{pd}: notified never reaches the exit"
+                );
+            }
         }
     }
 }

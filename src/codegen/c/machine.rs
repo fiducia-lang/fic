@@ -29,11 +29,56 @@
 
 use std::fmt::Write as _;
 
-use crate::ast::{CExpr, CommKind, Event, Expr, ExprKind, IrqKind, Lit};
-use crate::ccfg::{Ccfg, Edge, LocationId, Orchestration, HANG};
+use crate::ast::{CExpr, Expr, ExprKind, IrqKind, Lit, Type};
+use crate::ccfg::{Ccfg, Edge, LocationId, Orchestration, Step};
 use crate::foreign::c::header::c_type;
+use crate::rast::{self, ArrayLen, Comm, ProcId, ProgramView, StructRef, TypeRef};
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
+
+/// An expression written in `process` as C, every binary node
+/// parenthesised as [`c_expr`] does.
+fn edge_expr(names: ProgramView<'_>, process: ProcId, e: &rast::Expr) -> String {
+    let sub = |e| edge_expr(names, process, e);
+    match &e.kind {
+        rast::ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
+        rast::ExprKind::Lit(Lit::Int(n)) => n.to_string(),
+        rast::ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
+        rast::ExprKind::Var(v) => names.var(process, *v).to_owned(),
+        rast::ExprKind::Vaddr(m) => format!("({}).vaddr", names.program.mappings[*m].name),
+        rast::ExprKind::Call { callee, args } => {
+            let (_, name) = names.callee(callee);
+            let args: Vec<String> = args.iter().map(sub).collect();
+            format!("{name}({})", args.join(", "))
+        }
+        rast::ExprKind::Sizeof(t) => format!("sizeof({})", type_ref(names, t)),
+        rast::ExprKind::Unary { op, operand } => format!("{}({})", op.symbol(), sub(operand)),
+        rast::ExprKind::Field { base, name } => format!("({}).{name}", sub(base)),
+        rast::ExprKind::Binary { op, lhs, rhs } => {
+            format!("({}) {} ({})", sub(lhs), op.symbol(), sub(rhs))
+        }
+    }
+}
+
+/// A type as C, as [`c_type`] spells it.
+fn type_ref(names: ProgramView<'_>, t: &TypeRef) -> String {
+    match t {
+        TypeRef::Prim(p) => c_type(&Type::Primitive(*p)),
+        TypeRef::Struct(StructRef::System(id)) => {
+            format!("struct {}", names.rast.structs[*id].name)
+        }
+        TypeRef::Struct(StructRef::Local(id)) => {
+            format!("struct {}", names.program.structs[*id].name)
+        }
+        TypeRef::Array { elem, len } => {
+            let len = match len {
+                ArrayLen::Lit(n) => n.to_string(),
+                ArrayLen::Const(id) => names.rast.consts[*id].name.clone(),
+            };
+            format!("{}[{len}]", type_ref(names, elem))
+        }
+    }
+}
 
 /// Which entry-point graph a location belongs to; the tag keeps the two
 /// graphs' numbering (both head `0`, exit `1`) apart in one enum.
@@ -59,23 +104,23 @@ pub(super) fn graphs(orchestration: &Orchestration) -> [(Graph, &Ccfg); 2] {
     ]
 }
 
-/// Does this event block the run-to-completion step? A receive or IRQ
+/// Does this step block the run-to-completion step? A receive or IRQ
 /// await parks the machine; everything else renders inline.
-fn event_blocks(event: &Event) -> bool {
+fn step_blocks(step: &Step) -> bool {
     matches!(
-        event,
-        Event::CMEvent {
-            kind: CommKind::Recv { .. },
-            ..
-        } | Event::IEVENT {
-            kind: IrqKind::Await,
-            ..
-        }
+        step,
+        Step::Comm(
+            Comm::Recv { .. }
+                | Comm::Irq {
+                    kind: IrqKind::Await,
+                    ..
+                }
+        )
     )
 }
 
 pub(super) fn blocks(edge: &Edge) -> bool {
-    edge.evt.as_ref().is_some_and(event_blocks)
+    edge.evt.as_ref().is_some_and(step_blocks)
 }
 
 fn out_edges(ccfg: &Ccfg, l: LocationId) -> impl Iterator<Item = &Edge> {
@@ -83,15 +128,16 @@ fn out_edges(ccfg: &Ccfg, l: LocationId) -> impl Iterator<Item = &Edge> {
 }
 
 /// The receive binders of a graph as `(channel, var)`, in edge order.
-pub(super) fn binders(ccfg: &Ccfg) -> Vec<(&str, &str)> {
+pub(super) fn binders<'a>(names: ProgramView<'a>, ccfg: &Ccfg) -> Vec<(&'a str, &'a str)> {
     ccfg.edges
         .iter()
         .filter_map(|e| match &e.evt {
-            Some(Event::CMEvent {
-                channel,
-                kind: CommKind::Recv { var },
-                ..
-            }) => Some((channel.as_str(), var.as_str())),
+            Some(Step::Comm(Comm::Recv { chan, binder, .. })) => Some((
+                names.chan(*chan),
+                names.program.processes[e.process].locals[*binder]
+                    .name
+                    .as_str(),
+            )),
             _ => None,
         })
         .collect()
@@ -99,7 +145,11 @@ pub(super) fn binders(ccfg: &Ccfg) -> Vec<(&str, &str)> {
 
 /// `fic_run`: one `case` per location of both graphs; runs from `at` until
 /// the machine parks at a resume point, hangs, or — never — falls out.
-pub(super) fn run_fn(orchestration: &Orchestration, types: &TypingContext<'_>) -> String {
+pub(super) fn run_fn(
+    names: ProgramView<'_>,
+    orchestration: &Orchestration,
+    types: &TypingContext<'_>,
+) -> String {
     let head = member(Graph::Notified, orchestration.notified.init);
     let mut out = String::from(
         "/* ── The machine: run from `at` until it parks at a resume point ── */\n\
@@ -107,7 +157,7 @@ pub(super) fn run_fn(orchestration: &Orchestration, types: &TypingContext<'_>) -
     );
     for (graph, ccfg) in graphs(orchestration) {
         for l in ccfg.names.keys() {
-            out.push_str(&run_case(graph, ccfg, *l, &head, types));
+            out.push_str(&run_case(names, graph, ccfg, *l, &head, types));
         }
     }
     out.push_str("        }\n    }\n}\n\n");
@@ -118,6 +168,7 @@ pub(super) fn run_fn(orchestration: &Orchestration, types: &TypingContext<'_>) -
 /// then park (a blocking out-edge exists), hang (no edge enabled), or —
 /// for an exit — back to the head (MK-Restart).
 fn run_case(
+    names: ProgramView<'_>,
     graph: Graph,
     ccfg: &Ccfg,
     l: LocationId,
@@ -148,17 +199,17 @@ fn run_case(
         }
         ran = true;
         let step = match &edge.evt {
-            Some(Event::CPEvent { name, .. }) if name == HANG => {
-                "fic_hang();\nreturn;\n".to_string()
-            }
-            evt => format!(
+            Some(Step::Hang) => "fic_hang();\nreturn;\n".to_string(),
+            Some(Step::Comm(comm)) => format!(
                 "{}at = {}; continue;\n",
-                evt.as_ref().map(|e| action(e, types)).unwrap_or_default(),
+                action(names, edge.process, comm, types),
                 member(graph, edge.target)
             ),
+            None => format!("at = {}; continue;\n", member(graph, edge.target)),
         };
         if let Some(g) = &edge.guard {
-            let _ = write!(body, "if ({}) {{\n{}}}\n", c_expr(g), indent(&step, 1));
+            let g = edge_expr(names, edge.process, g);
+            let _ = write!(body, "if ({g}) {{\n{}}}\n", indent(&step, 1));
         } else {
             body.push_str(&step);
             reachable = false;
@@ -178,18 +229,20 @@ fn run_case(
     out
 }
 
-/// The inline C for a non-blocking event.
-fn action(event: &Event, types: &TypingContext<'_>) -> String {
-    match event {
-        Event::CMEvent {
-            channel,
-            kind: CommKind::Send { expr },
-            ..
-        } => {
+/// The inline C for a non-blocking event written in `process`.
+fn action(
+    names: ProgramView<'_>,
+    process: ProcId,
+    comm: &Comm,
+    types: &TypingContext<'_>,
+) -> String {
+    match comm {
+        Comm::Send { chan, expr, .. } => {
+            let channel = names.chan(*chan);
             // A scalar channel traces the sent value; a struct payload
             // is not copied into the ring and cannot be traced as a scalar.
             let val = if is_scalar(types.chan_ty(channel)) {
-                format!("(uint64_t)({})", c_expr(expr))
+                format!("(uint64_t)({})", edge_expr(names, process, expr))
             } else {
                 "0".to_string()
             };
@@ -198,21 +251,23 @@ fn action(event: &Event, types: &TypingContext<'_>) -> String {
                  microkit_notify((microkit_channel){channel});\n"
             )
         }
-        Event::IEVENT {
+        Comm::Irq {
             irq,
             kind: IrqKind::Ack,
         } => format!(
             "fic_trace(FIC_EV_IRQ_ACK, irq_ch, {irq});\n\
              microkit_irq_ack((microkit_channel)irq_ch);\n"
         ),
-        Event::CPEvent { name, carriers, .. } => {
-            format!("fic_evt_{name}({});\n", carriers.join(", "))
+        Comm::Event { event, args, .. } => {
+            let args: Vec<&str> = args.iter().map(|a| names.var(process, *a)).collect();
+            format!(
+                "fic_evt_{}({});\n",
+                names.program.events[*event].name,
+                args.join(", ")
+            )
         }
-        Event::CMEvent {
-            kind: CommKind::Recv { .. },
-            ..
-        }
-        | Event::IEVENT {
+        Comm::Recv { .. }
+        | Comm::Irq {
             kind: IrqKind::Await,
             ..
         } => unreachable!("a blocking event is dispatched, not run"),
@@ -244,7 +299,11 @@ pub(super) fn init_entry(pd: &str, orchestration: &Orchestration, pancake: bool)
 
 /// Render `void notified(microkit_channel ch)`: dispatch on the resume
 /// point, try each blocking edge in order, fall through to the drop policy.
-pub(super) fn notified_entry(ccfg: &Ccfg, types: &TypingContext<'_>) -> String {
+pub(super) fn notified_entry(
+    names: ProgramView<'_>,
+    ccfg: &Ccfg,
+    types: &TypingContext<'_>,
+) -> String {
     let mut out = String::from("void notified(microkit_channel ch) {\n    switch (fic_loc) {\n");
     for (l, name) in &ccfg.names {
         let arms: Vec<&Edge> = out_edges(ccfg, *l).filter(|e| blocks(e)).collect();
@@ -258,11 +317,9 @@ pub(super) fn notified_entry(ccfg: &Ccfg, types: &TypingContext<'_>) -> String {
         );
         for edge in arms {
             let (test, bind) = match edge.evt.as_ref().expect("a blocking edge has an event") {
-                Event::CMEvent {
-                    channel,
-                    kind: CommKind::Recv { var },
-                    ..
-                } => {
+                Step::Comm(Comm::Recv { chan, binder, .. }) => {
+                    let channel = names.chan(*chan);
+                    let var = &names.program.processes[edge.process].locals[*binder].name;
                     let bind = if is_scalar(types.chan_ty(channel)) {
                         format!(
                             "{var} = 0; /* unbuffered channel: no payload */\n\
@@ -278,14 +335,14 @@ pub(super) fn notified_entry(ccfg: &Ccfg, types: &TypingContext<'_>) -> String {
                     };
                     (format!("ch == (microkit_channel){channel}"), bind)
                 }
-                Event::IEVENT { irq, .. } => (
+                Step::Comm(Comm::Irq { irq, .. }) => (
                     "ch == (microkit_channel)irq_ch".to_string(),
                     format!("fic_trace(FIC_EV_IRQ_AWAIT, irq_ch, {irq});\n"),
                 ),
                 _ => unreachable!("blocks() selected a receive or an await"),
             };
             let test = match &edge.guard {
-                Some(g) => format!("{test} && ({})", c_expr(g)),
+                Some(g) => format!("{test} && ({})", edge_expr(names, edge.process, g)),
                 None => test,
             };
             let _ = writeln!(out, "        if ({test}) {{");

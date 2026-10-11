@@ -37,7 +37,7 @@ pub fn require_supported(name: &str) -> Result<()> {
 pub mod microkit {
     use anyhow::{bail, Result};
 
-    use crate::ast::{ProcessDecl, Program};
+    use crate::rast::{ProcId, Program};
 
     /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
     const PLATFORM: &str = "microkit";
@@ -52,17 +52,17 @@ pub mod microkit {
     /// fields. Until fic models the Microkit scheduler, this structural
     /// completeness is what certifies a protection domain is runnable.
     #[derive(Debug, Clone, Copy)]
-    pub struct EntryPoints<'a> {
+    pub struct EntryPoints {
         /// `@bind(microkit.init)` — the boot handler.
-        pub init: &'a ProcessDecl,
+        pub init: ProcId,
         /// `@bind(microkit.notified)` — the event loop.
-        pub notified: &'a ProcessDecl,
+        pub notified: ProcId,
     }
 
-    impl<'a> EntryPoints<'a> {
+    impl EntryPoints {
         /// Resolve a PD's Microkit entry points by looking them up in the
-        /// program's [`Program::entry_bindings`] (populated, and checked for
-        /// duplicates, at parse time). Different targets may resolve
+        /// program's [`Program::entries`] (checked for duplicates at parse
+        /// time). Different targets may resolve
         /// differently, but every conforming result carries both mandatory
         /// entry points — that is what this constructor guarantees.
         ///
@@ -70,13 +70,13 @@ pub mod microkit {
         ///
         /// If either mandatory entry point (`microkit.init`,
         /// `microkit.notified`) is unbound.
-        pub fn resolve(pd_name: &str, program: &'a Program) -> Result<Self> {
-            let lookup = |entry: &str| -> Option<&'a ProcessDecl> {
+        pub fn resolve(pd_name: &str, program: &Program) -> Result<Self> {
+            let lookup = |entry: &str| {
                 program
-                    .entry_bindings
+                    .entries
                     .iter()
                     .find(|e| e.platform == PLATFORM && e.entry == entry)
-                    .map(|e| &program.processes[e.process])
+                    .map(|e| e.process)
             };
 
             match (lookup("init"), lookup("notified")) {
@@ -102,20 +102,16 @@ pub mod microkit {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::ast::{Fiducia, PdProgram};
-        use crate::parser::{parse_program, parse_system};
+        use crate::rast::tree::built;
+        use crate::rast::{Idx, ProgId, Rast};
 
-        /// Build a `Fiducia` from an inline `.fis` and `(pd, .fi)` sources.
-        fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
-            let system = parse_system(fis).expect("fis parses");
-            let programs = programs
-                .iter()
-                .map(|(pd, src)| PdProgram {
-                    pd_name: (*pd).to_string(),
-                    program: parse_program(src).expect("fi parses"),
-                })
-                .collect();
-            Fiducia { system, programs }
+        /// The resolved project of `dd`'s program `fi`.
+        fn project(fi: &str) -> Rast {
+            built(FIS, &[("dd", fi)]).expect("builds").0
+        }
+
+        fn resolve(rast: &Rast) -> Result<EntryPoints> {
+            EntryPoints::resolve("dd", &rast.programs[ProgId::new(0)])
         }
 
         const FIS: &str = "ProtectionDomain a(10);\n\
@@ -133,26 +129,21 @@ pub mod microkit {
 
         #[test]
         fn resolves_both_entry_points_by_bind_not_name_or_order() {
-            let f = project(FIS, &[("dd", BOTH)]);
-            let entries = EntryPoints::resolve("dd", &f.programs[0].program).unwrap();
-            assert_eq!(entries.init.name, "Boot");
-            assert_eq!(entries.notified.name, "Handler");
+            let rast = project(BOTH);
+            let entries = resolve(&rast).unwrap();
+            let processes = &rast.programs[ProgId::new(0)].processes;
+            assert_eq!(processes[entries.init].name, "Boot");
+            assert_eq!(processes[entries.notified].name, "Handler");
         }
 
         #[test]
         fn resolve_names_the_missing_entry_point() {
             // Only `notified` bound → error names the missing `microkit.init`.
-            let f = project(
-                FIS,
-                &[(
-                    "dd",
-                    "@bind(microkit.notified)\n\
-                     proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
-                )],
+            let rast = project(
+                "@bind(microkit.notified)\n\
+                 proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
             );
-            let err = EntryPoints::resolve("dd", &f.programs[0].program)
-                .unwrap_err()
-                .to_string();
+            let err = resolve(&rast).unwrap_err().to_string();
             assert!(err.contains("microkit.init"), "got: {err}");
             assert!(!err.contains("microkit.notified"), "got: {err}");
             assert!(err.contains("dd"), "got: {err}");
@@ -160,10 +151,8 @@ pub mod microkit {
 
         #[test]
         fn resolve_lists_both_when_neither_is_bound() {
-            let f = project(FIS, &[("dd", "proc P() { o2d?x -> P(); }")]);
-            let err = EntryPoints::resolve("dd", &f.programs[0].program)
-                .unwrap_err()
-                .to_string();
+            let rast = project("proc P() { o2d?x -> P(); }");
+            let err = resolve(&rast).unwrap_err().to_string();
             assert!(err.contains("microkit.init"), "got: {err}");
             assert!(err.contains("microkit.notified"), "got: {err}");
         }

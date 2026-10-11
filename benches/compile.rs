@@ -297,11 +297,10 @@ fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
     let layout = layout(&symtab).unwrap();
     let (rast, _) = build_rast(&fiducia, foreign, &layout).unwrap();
     infoflow(&rast).unwrap();
-    fiducia
-        .programs
+    rast.programs
         .iter()
-        .filter(|pd| !pd.program.processes.is_empty())
-        .map(|pd| flatten_pd(&pd.pd_name, &pd.program).unwrap())
+        .filter(|program| !program.processes.is_empty())
+        .map(|program| flatten_pd(&rast, program).unwrap())
         .collect()
 }
 

@@ -41,7 +41,7 @@ use crate::foreign::calls::call_sites;
 use crate::foreign::export::skeleton;
 use crate::foreign::{ForeignLang, ForeignModules, Header};
 use crate::pass::const_eval::ConstEnv;
-use crate::rast::{self, Callee, Rast};
+use crate::rast::{self, Callee, ProgramView, Rast};
 
 use crate::symtab::{ProgramScope, SymbolTable};
 use crate::ty::context::TypingContext;
@@ -188,7 +188,12 @@ fn pd_unit<'s>(
     let pd = &rast.pds[resolved.pd];
     let imports = &resolved.imports;
     let p = program.ast();
-    let orchestration = flatten_pd(&pd.name, p)?;
+    let names = ProgramView {
+        rast,
+        program: resolved,
+        foreign,
+    };
+    let orchestration = flatten_pd(rast, resolved)?;
     if orchestration.init.edges.iter().any(blocks) {
         bail!(
             "{}: the `microkit.init` process must not contain channel receives \
@@ -213,7 +218,7 @@ fn pd_unit<'s>(
     out.push('\n');
 
     out.push_str(&loader_symbols(pd, p, system));
-    out.push_str(&machine_state(&pd.name, p, &orchestration, env, types)?);
+    out.push_str(&machine_state(names, p, &orchestration, env, types)?);
     out.push_str(&runtime(&pd.name));
     out.push_str(&prototypes(&pd.name, &p.events, types)?);
 
@@ -252,12 +257,12 @@ fn pd_unit<'s>(
         }
     }
 
-    out.push_str(&run_fn(&orchestration, types));
+    out.push_str(&run_fn(names, &orchestration, types));
 
     out.push_str("/* ── Microkit entry points ── */\n");
     out.push_str(&init_entry(&pd.name, &orchestration, pancake));
     out.push('\n');
-    out.push_str(&notified_entry(&orchestration.notified, types));
+    out.push_str(&notified_entry(names, &orchestration.notified, types));
 
     Ok(out)
 }
@@ -299,12 +304,13 @@ fn loader_symbols(pd: &ProtectionDomainDecl, program: &Program, system: &System)
 /// The location enum, the resume point, and all static state: globals (Γ),
 /// hoisted process-body declarations, and receive binders (Σ(c)).
 fn machine_state(
-    pd: &str,
+    names: ProgramView<'_>,
     p: &Program,
     orchestration: &Orchestration,
     env: &ConstEnv,
     types: &TypingContext<'_>,
 ) -> Result<String> {
+    let pd = names.rast.pds[names.program.pd].name.as_str();
     let mut out = String::from("/* ── Machine state ── */\nenum fic_loc_t {\n");
     for (graph, ccfg) in graphs(orchestration) {
         for (l, name) in &ccfg.names {
@@ -335,7 +341,7 @@ fn machine_state(
         }
     }
     let mut bound: HashMap<&str, (&str, &Ty)> = HashMap::new();
-    for (chan, var) in binders(&orchestration.notified) {
+    for (chan, var) in binders(names, &orchestration.notified) {
         let ty = types
             .chan_ty(chan)
             .ok_or_else(|| anyhow!("{pd}: channel `{chan}` has no type"))?;

@@ -8,5 +8,5 @@
 pub mod flatten;
 pub mod graph;
 
-pub use flatten::{flatten, flatten_pd, HANG};
-pub use graph::{Ccfg, Edge, LocalLabel, LocationId, Orchestration};
+pub use flatten::{flatten, flatten_pd};
+pub use graph::{Ccfg, Edge, LocalLabel, LocationId, Orchestration, Step};

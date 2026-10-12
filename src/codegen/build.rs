@@ -32,7 +32,7 @@ pub struct Image {
     profile: String,
     args: Args,
     sdk: Sdk,
-    /// The kernel configuration, which [`crate::codegen::system::lower`] reads.
+    /// The kernel configuration, which [`crate::codegen::system::to_sdf`] reads.
     pub config: Config,
 }
 

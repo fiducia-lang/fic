@@ -181,10 +181,9 @@ fn main() -> Result<()> {
         }
         Some("ast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
-            // Resolve/layout still run (so out-of-space/overlap/misaligned
-            // vaddrs are caught here too), but layout never writes its
-            // results back onto the AST, so the dumped JSON always shows
-            // exactly the vaddrs the user wrote, nothing derived.
+            // The front end still runs (so out-of-space/overlap/misaligned
+            // vaddrs are caught here too), but writes nothing back onto the
+            // AST: the dumped JSON shows exactly the vaddrs the user wrote.
             let (fiducia, foreign) = parse(input)?;
             let _front = front_end(&fiducia, &foreign)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;

@@ -19,7 +19,7 @@
 //! Translation scheme summary:
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`
 //! - Computation events → template-local functions; an edge firing the
-//!   event carries update label `ev()`
+//!   event carries update label `name()`
 //! - Calls to contracted imports → a call to a declared UPPAAL function,
 //!   one per contracted export (Pancake's Viper, C's ACSL): `requires` become
 //!   `assert`s inside it, `ensures retval == E` becomes its `return`. `x =
@@ -115,9 +115,8 @@ pub fn lower(
 /// Add the global declaration line(s) for one Fiducia channel.
 fn lower_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
     if ch.buffer.is_some() {
-        // Buffered channels (Async ... via N) need a counter encoding, and
-        // `rast` does not carry their capacity. The comment keeps the
-        // omission visible in the model.
+        // Needs a counter encoding, and `rast` carries no capacity; the
+        // comment keeps the gap visible in the model.
         nta.global_declarations.push(GlobalDecl::Comment(format!(
             "TODO: buffered chan `{}` not yet translated",
             ch.name
@@ -199,10 +198,8 @@ fn lower_pd(
         contracts,
     };
 
-    // Globals become template-local declarations. Process-body
-    // declarations (e.g. `rx1: bool;` inside a proc) are also hoisted here —
-    // they have no control-flow impact but are referenced by guard
-    // expressions on transitions.
+    // Globals, then process `x: T;` locals hoisted for the guards to read;
+    // the first declaration of a name wins.
     if let Some(names) = names {
         let program = names.program;
         let mut seen_vars: HashSet<&str> = HashSet::new();
@@ -228,19 +225,16 @@ fn lower_pd(
         declarations.push(ProcLocalDecl::Fn(pancake_function(alias, contract)));
     }
 
-    // Computation events become template-local functions; transitions
-    // that fire the event carry update label `name();` (see
-    // `lower_event`). Body statements translate per `Contracts::stmt`,
-    // which calls the declared Pancake functions above.
+    // Computation events as template-local functions, called from the
+    // update labels `lower_event` writes.
     if let Some(names) = names {
-        for ev in names.program.events.iter() {
-            declarations.push(ProcLocalDecl::Fn(render.event_function(names, ev)));
+        for evt in names.program.events.iter() {
+            declarations.push(ProcLocalDecl::Fn(render.event_function(names, evt)));
         }
     }
 
-    // A PD with no processes (declared in the `.fis` without a `.fi`, or a
-    // pure-mapping PD) has no entry points — emit a stub `Init` location so
-    // the template still loads, and stop.
+    // No processes, no entry points: a stub `Init` location keeps the
+    // template loadable.
     let Some(names) = names.filter(|n| !n.program.processes.is_empty()) else {
         return Ok(one_location(
             name,
@@ -485,11 +479,8 @@ fn lower_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Option
             (Some(sync), None)
         }
         Event::Comp { event, .. } => {
-            // Computation events translate to a call into the
-            // template-local function declared from the matching `evt`
-            // declaration. The function body carries the assignments
-            // from the Fiducia event body. UPPAAL assignment labels
-            // are expressions (not statements), so no trailing `;`.
+            // The event's template-local function; an update label is an
+            // expression, so no `;`.
             (
                 None,
                 Some(format!("{}()", names.program.events[*event].name)),

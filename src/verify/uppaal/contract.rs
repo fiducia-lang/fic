@@ -113,20 +113,20 @@ pub(super) struct Contracts<'a> {
 
 impl Contracts<'_> {
     /// One `evt` declaration as a template-local UPPAAL function.
-    pub(super) fn event_function(&self, names: ProgramView<'_>, ev: &EventDecl) -> FnDecl {
+    pub(super) fn event_function(&self, names: ProgramView<'_>, evt: &EventDecl) -> FnDecl {
         FnDecl {
             ret: TypeExpr::plain(Type::Void),
-            name: ev.name.clone(),
+            name: evt.name.clone(),
             params: Vec::new(),
             locals: Vec::new(),
-            body: ev.body.iter().map(|s| self.stmt(names, ev, s)).collect(),
+            body: evt.body.iter().map(|s| self.stmt(names, evt, s)).collect(),
         }
     }
 
     /// One Fiducia statement as a UPPAAL statement: a contracted call stays
     /// a call, for its `assert`s; an opaque one is a comment.
-    fn stmt(&self, names: ProgramView<'_>, ev: &EventDecl, s: &rast::Stmt) -> Stmt {
-        let locals = &ev.locals;
+    fn stmt(&self, names: ProgramView<'_>, evt: &EventDecl, s: &rast::Stmt) -> Stmt {
+        let locals = &evt.locals;
         match s {
             rast::Stmt::Decl(id) => {
                 let local = &locals[*id];

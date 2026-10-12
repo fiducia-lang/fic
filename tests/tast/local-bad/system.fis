@@ -1,0 +1,2 @@
+const NOPE: bool = true;
+ProtectionDomain a(1);

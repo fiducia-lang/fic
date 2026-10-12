@@ -1,0 +1,7 @@
+// A process parameter whose array length names a bool const: only the
+// typed AST lowers a process's variables, so only it reports this.
+proc P(k: byte[NOPE]) { Skip; }
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { Skip; }

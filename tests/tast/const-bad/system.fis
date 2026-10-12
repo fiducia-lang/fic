@@ -1,0 +1,7 @@
+// A const out of its declared type's range, a forward reference, and a
+// struct field with no fixed size: each reported where it is declared.
+const BIG: uint8 = 300;
+const A: int = B + 1;
+const B: int = 2;
+struct Row { n: int; }
+ProtectionDomain a(1);

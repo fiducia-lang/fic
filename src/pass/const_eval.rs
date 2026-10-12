@@ -4,14 +4,10 @@
 //! A **mandatory, closed pass** — not an optimisation. Array lengths like
 //! `byte[CAP]`, `sizeof(S)`, mapping layout, and the generated C headers all
 //! need these values before any later pass runs; the compiler cannot proceed
-//! without them (rustc's analogue is `rustc_const_eval` for array lengths and
-//! const items, not LLVM's optional folding). The pass drives the
-//! `eval::fold` machinery — `eval/` holds the evaluator, `pass/` holds the
-//! pass that walks declarations with it — and looks every name up in
-//! [`Rast`], reading each declaration's AST node at its id (an id is the
-//! AST position) until `tast` folds constants itself. Later the same
-//! machinery can fold constant subexpressions in event bodies as an
-//! optimisation behind a flag.
+//! without them. The pass drives the `eval::fold` machinery — `eval/`
+//! holds the evaluator, `pass/` the pass that walks declarations with it —
+//! and looks every name up in [`Rast`], reading each declaration's AST node
+//! at its id (an id is the AST position).
 //!
 //! Runs after `rast::build`, which guarantees that every named struct
 //! exists and that no struct is recursive: an unresolved or cyclic struct

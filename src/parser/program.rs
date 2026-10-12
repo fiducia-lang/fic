@@ -461,7 +461,7 @@ import "gpio.c" as gpio;
         let input = r#"
 High Mapping secret(high_region, "rw");
 Low Mapping public(low_region, "r");
-Mapping default(other_region, "rw");
+Mapping unlabelled(other_region, "rw");
 "#;
         let result = parse(input).unwrap();
         assert_eq!(result.mappings.len(), 3);
@@ -470,7 +470,7 @@ Mapping default(other_region, "rw");
         assert_eq!(result.mappings[1].security_label, SecurityLabel::Low);
         assert_eq!(result.mappings[1].name, "public");
         assert_eq!(result.mappings[2].security_label, SecurityLabel::Low); // default
-        assert_eq!(result.mappings[2].name, "default");
+        assert_eq!(result.mappings[2].name, "unlabelled");
     }
 
     #[test]

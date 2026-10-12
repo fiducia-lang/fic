@@ -177,7 +177,7 @@ mod tests {
     fn labels_follow_the_guard_and_the_step() {
         let tally = Step::Event(Event::Comp {
             event: EventId::new(0),
-            args: vec![],
+            carriers: vec![],
             span: 0..0,
         });
         let plain = edge(None, Some(tally));

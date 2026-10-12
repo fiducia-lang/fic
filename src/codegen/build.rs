@@ -555,10 +555,6 @@ fn generate_image(
     args: &Args,
     sdk: &Sdk,
 ) -> Result<()> {
-    // Auto-emitted mapping setvars are candidates; keep only those whose
-    // symbol exists in the compiled ELF (the loader errors on missing symbols).
-    //prune_missing_setvars(system, &search_paths).map_err(anyhow::Error::msg)?;
-
     build_system(args, sdk, kernel_config, system).map_err(anyhow::Error::msg)
 }
 

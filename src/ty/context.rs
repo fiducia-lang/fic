@@ -1,24 +1,26 @@
 //! The typing context: the declaration-level type environments, built once
-//! from the symbol table by `pass::tyctx` and read by every typing
-//! judgement. Data only; immutable after the build; passed by `&`.
+//! from `rast` by `pass::tyctx` and read by every typing judgement. Data
+//! only; immutable after the build; passed by `&`.
 //!
-//! A projection of the symbol table — same two scopes, same names, each
-//! declaration replaced by its type; nothing is re-resolved. Body-level
+//! A projection of `rast`'s declarations — the system's and each
+//! program's, by name, each declaration replaced by its type; nothing is
+//! re-resolved. Keyed by owned names, so it lives beside the `Rast` it
+//! was built from, until `tast` keys types by id. Body-level
 //! binders (receive variables, carriers in scope, locals) are added
 //! transiently while a body is checked and never live here.
 //!
 //! - **Σ** ([`SystemTypes`]): each channel's element type (`Σ(c) = Chan
 //!   τ`), each mapping's (`Σ(μ) = Map τ`, PD → mapping), the IRQ per PD.
-//!   Regions and PDs need no entry: the table's namespaces are the proof.
+//!   Regions and PDs need no entry: `rast`'s arenas are the proof.
 //! - **Γ** ([`ProgramTypes::gamma`]): a program's global variables.
 //! - **Event signatures** ([`ProgramTypes::events`]): carrier types per
 //!   event, stored like function signatures.
 //! - **Φ** ([`ProgramTypes::phi`]): foreign function types per import
-//!   alias, the table's `ForeignFn`s lowered by the language's
+//!   alias, the imported module's `ForeignFn`s lowered by the language's
 //!   [`ForeignTypes`](crate::ty::foreign::ForeignTypes); a signature fic
 //!   cannot represent is absent.
 //!
-//! No environment of process names: the table's `processes` namespace
+//! No environment of process names: each program's `processes` arena
 //! answers that.
 
 use std::collections::HashMap;
@@ -27,64 +29,64 @@ use crate::ty::{FnTy, Ty};
 
 /// Σ — the system-level type environment.
 #[derive(Debug, Default)]
-pub struct SystemTypes<'s> {
+pub struct SystemTypes {
     /// `Σ(c) = Chan τ`: each channel's element type. `Byte` for a bare
     /// notification or an unannotated buffer.
-    pub chans: HashMap<&'s str, Ty>,
+    pub chans: HashMap<String, Ty>,
     /// `Σ(μ) = Map τ`: each mapping's element type, PD → mapping → τ.
     /// Mappings carry no element annotation in the surface grammar yet, so
     /// every entry is `Byte` for now.
-    pub mappings: HashMap<&'s str, HashMap<&'s str, Ty>>,
+    pub mappings: HashMap<String, HashMap<String, Ty>>,
     /// `Σ(self.IRQ) = IRQ`: the interrupt registered for a PD (T-IRQDecl).
-    pub irqs: HashMap<&'s str, u16>,
+    pub irqs: HashMap<String, u16>,
 }
 
 /// One program's type environments.
 #[derive(Debug, Default)]
-pub struct ProgramTypes<'s> {
+pub struct ProgramTypes {
     /// Γ: global variables. Body-level binders are added transiently by
     /// the judgement pass and never appear here.
-    pub gamma: HashMap<&'s str, Ty>,
+    pub gamma: HashMap<String, Ty>,
     /// Named events → carrier signature τ̄ (the block itself is typed by
     /// the judgement pass, T-Evt).
-    pub events: HashMap<&'s str, Vec<Ty>>,
+    pub events: HashMap<String, Vec<Ty>>,
     /// Φ: import alias → exported function → its type. An alias whose
     /// file fic has not read (no reader for the language yet) maps to an
     /// empty table; a function whose signature does not lower is absent.
-    pub phi: HashMap<&'s str, HashMap<&'s str, FnTy>>,
+    pub phi: HashMap<String, HashMap<String, FnTy>>,
 }
 
 /// The whole project's typing context: Σ plus one [`ProgramTypes`] per PD
-/// program, keyed like the symbol table.
+/// program, keyed by PD name.
 #[derive(Debug, Default)]
-pub struct TypingContext<'s> {
-    system: SystemTypes<'s>,
-    programs: HashMap<&'s str, ProgramTypes<'s>>,
+pub struct TypingContext {
+    system: SystemTypes,
+    programs: HashMap<String, ProgramTypes>,
 }
 
-impl<'s> TypingContext<'s> {
+impl TypingContext {
     /// An empty context; `pass::tyctx::build` fills it.
     pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Σ, for the build pass to fill.
-    pub(crate) fn system_mut(&mut self) -> &mut SystemTypes<'s> {
+    pub(crate) fn system_mut(&mut self) -> &mut SystemTypes {
         &mut self.system
     }
 
     /// The program environments for `pd`, created on first use.
-    pub(crate) fn program_mut(&mut self, pd: &'s str) -> &mut ProgramTypes<'s> {
-        self.programs.entry(pd).or_default()
+    pub(crate) fn program_mut(&mut self, pd: &str) -> &mut ProgramTypes {
+        self.programs.entry(pd.to_owned()).or_default()
     }
 
     /// Σ.
-    pub fn system(&self) -> &SystemTypes<'s> {
+    pub fn system(&self) -> &SystemTypes {
         &self.system
     }
 
     /// The environments of the program implementing `pd`.
-    pub fn program(&self, pd: &str) -> Option<&ProgramTypes<'s>> {
+    pub fn program(&self, pd: &str) -> Option<&ProgramTypes> {
         self.programs.get(pd)
     }
 

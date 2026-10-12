@@ -21,7 +21,7 @@ pub fn write(
     rast: &Rast,
     foreign: &ForeignModules,
     env: &ConstEnv,
-    types: &TypingContext<'_>,
+    types: &TypingContext,
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));

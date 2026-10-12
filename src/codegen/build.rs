@@ -73,7 +73,7 @@ impl Image {
         rast: &Rast,
         foreign: &ForeignModules,
         env: &ConstEnv,
-        types: &TypingContext<'_>,
+        types: &TypingContext,
         system: &mut SystemDescription,
     ) -> Result<()> {
         let build = project.join("build");

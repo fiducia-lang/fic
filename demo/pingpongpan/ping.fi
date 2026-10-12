@@ -1,7 +1,7 @@
 // The serving side; its computation is pingpong.pnk, under Viper contracts.
 import "pingpong.pnk" as io;
 
-rounds: int;
+rounds: uint;
 
 evt say_ping: io.say_ping();
 evt tally:    rounds = io.tally(rounds);

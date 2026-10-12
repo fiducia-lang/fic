@@ -66,7 +66,7 @@ The user-facing language reference is maintained as an mdBook under [../book/](.
 | `[Validation]` | Name resolution, vaddr layout (alignment/overlap), WF2 acyclicity | `src/pass/resolve.rs`, `src/pass/materialize.rs`, `src/pass/welltyped.rs` |
 | `[TypeChecking]` | Information-flow typing — no High→Low leaks | `src/pass/infoflow.rs` |
 | `[Verification]` | Model checking backend — UPPAAL TA emit + `fire verify` | `src/xta_backend/`, `src/emit/xta.rs` |
-| `[Runtime]` | Execution backend — seL4 Microkit codegen, C/DOT emit | `src/codegen/`, `src/emit/{c,dot}.rs` |
+| `[Runtime]` | Execution backend — seL4 Microkit codegen, C/DOT emit | `src/c_backend/`, `src/image.rs`, `src/microkit.rs`, `src/emit/{c,dot}.rs` |
 
 Planned intermediate stages — guidance for future development, not built yet (today both branches go straight from `[TypeChecking]` to their current direct emit):
 

@@ -9,7 +9,7 @@ use fic::pass::layout::layout;
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
 use fic::rast::build as build_rast;
-use fic::verify::uppaal::model;
+use fic::xta_backend::model::transpile;
 
 use common::{accepted, decl_text, load_in_verifyta, single as project, verifyta};
 
@@ -41,7 +41,7 @@ fn hex_and_complement_transpile_to_what_uppaal_reads() {
     let layout = layout(&table).expect("lays out");
     let (rast, _) = build_rast(&fiducia, &foreign, &layout).expect("rast builds");
     let env = eval(&table).expect("constants fold");
-    let nta = model(&rast, &foreign, &env, &ContractTable::default()).unwrap();
+    let nta = transpile(&rast, &foreign, &env, &ContractTable::default()).unwrap();
     let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();
     let decls = decl_text(&pd.declarations);
     assert!(

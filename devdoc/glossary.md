@@ -40,7 +40,7 @@ are emitters over it.
 split, matching `src/emit/` and the `--emit=` flags. The invariant
 with teeth: emitters make syntax decisions only — if a backend needs
 semantic information the Ccfg does not carry, fix the IR, not the
-backend. (Today's `src/verify/uppaal/lower.rs` and `src/codegen/c/` predate
+backend. (Today's `src/xta_backend/model.rs` and `src/codegen/c/` predate
 the Ccfg and are *not* yet emitters by this definition — issue #334
 tracks the migration.)
 

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fic::ast::{Fiducia, PdProgram};
 use fic::parser::{parse_program, parse_system};
-use fic::verify::uppaal::xta::ProcLocalDecl;
+use fic::xta_backend::xta::ProcLocalDecl;
 
 /// The crate root.
 pub fn manifest_dir() -> PathBuf {

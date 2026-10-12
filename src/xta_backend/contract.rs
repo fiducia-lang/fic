@@ -280,9 +280,9 @@ mod tests {
     use crate::frontend::front_end;
     use crate::parser::parse_foreign;
     use crate::parser::{parse_program, parse_system};
-    use crate::verify::uppaal::model::transpile;
-    use crate::verify::uppaal::xta::ProcLocalDecl;
-    use crate::verify::uppaal::xta::Template;
+    use crate::xta_backend::model::transpile;
+    use crate::xta_backend::xta::ProcLocalDecl;
+    use crate::xta_backend::xta::Template;
 
     /// A system with one program, that of `pd`.
     fn project(fis: &str, pd: &str, fi: &str) -> Fiducia {

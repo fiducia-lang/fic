@@ -145,7 +145,7 @@ pub(super) fn write_body(
 
 #[cfg(test)]
 mod tests {
-    use crate::verify::uppaal::xta::*;
+    use crate::xta_backend::xta::*;
 
     #[test]
     fn nested_statements_indent() {

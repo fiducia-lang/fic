@@ -14,11 +14,11 @@ void eth_setup(int nth);
 void eth_clear_irq(void);
 
 /* Read and classify the next received frame; 0 if none. */
-int eth_poll(void);
+int64_t eth_poll(void);
 
 /* Class of the current frame: 0 none, 1 forward across the diode,
  * 2 ARP request for us, 3 ICMP echo request for us. */
-int eth_pkt_kind(void);
+int64_t eth_pkt_kind(void);
 
 /* Push the current frame onto o2d. */
 void eth_stage_forward(void);

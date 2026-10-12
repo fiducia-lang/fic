@@ -14,6 +14,8 @@ Low Mapping dma(outer_dma, 0x2_400_000, "rw", false);
 rx: int;
 kind: int;
 reply_len: uint16;
+// What `o2d` sends: the frame itself travels in the shared ring.
+slot: Slot;
 
 // nth=1: the outer NIC (first -device) is in the higher mmio slot.
 evt setup: eth.eth_setup(1);
@@ -51,7 +53,7 @@ proc HandleRx() {
 
 proc Drain() {
     poll -> Skip;
-        [rx == 1 && kind == 1] stage_forward -> o2d!0 -> Drain()
+        [rx == 1 && kind == 1] stage_forward -> o2d!slot -> Drain()
      [] [rx == 1 && (kind == 2 || kind == 3)] handle_ping -> send_frame.reply_len -> Drain()
      [] [rx == 1 && kind == 0] Drain()
      default Skip;

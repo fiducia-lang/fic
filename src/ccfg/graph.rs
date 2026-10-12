@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use crate::rast::{Comm, Expr, ProcId};
+use crate::rast::{Event, Expr, ProcId};
 
 /// A control location: a number, with no store valuation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -24,8 +24,8 @@ pub struct LocationId(pub usize);
 /// What an edge fires.
 #[derive(Debug, Clone, Serialize)]
 pub enum Step {
-    /// A computation, channel or IRQ event.
-    Comm(Comm),
+    /// A computation or communication event.
+    Event(Event),
     /// `Div`'s divergence.
     Hang,
 }
@@ -119,7 +119,7 @@ pub struct Orchestration {
 mod tests {
     use super::*;
     use crate::ast::{IrqKind, Lit};
-    use crate::rast::{ChanId, EventId, ExprKind, Idx, LocalId};
+    use crate::rast::{ChanId, Comm, EventId, ExprKind, Idx, LocalId};
 
     fn lit_true() -> Expr {
         Expr {
@@ -129,11 +129,11 @@ mod tests {
     }
 
     fn recv() -> Step {
-        Step::Comm(Comm::Recv {
+        Step::Event(Event::Comm(Comm::Recv {
             chan: ChanId::new(0),
             binder: LocalId::new(0),
             span: 0..0,
-        })
+        }))
     }
 
     fn edge(guard: Option<Expr>, evt: Option<Step>) -> Edge {
@@ -161,21 +161,21 @@ mod tests {
     fn edges_carry_steps() {
         assert!(matches!(
             edge(None, Some(recv())).evt,
-            Some(Step::Comm(Comm::Recv { .. }))
+            Some(Step::Event(Event::Comm(Comm::Recv { .. })))
         ));
-        let irq = Step::Comm(Comm::Irq {
+        let irq = Step::Event(Event::Irq {
             irq: 159,
             kind: IrqKind::Await,
         });
         let e = edge(Some(lit_true()), Some(irq));
         assert!(e.guard.is_some());
-        assert!(matches!(e.evt, Some(Step::Comm(Comm::Irq { .. }))));
+        assert!(matches!(e.evt, Some(Step::Event(Event::Irq { .. }))));
         assert!(matches!(edge(None, Some(Step::Hang)).evt, Some(Step::Hang)));
     }
 
     #[test]
     fn labels_follow_the_guard_and_the_step() {
-        let tally = Step::Comm(Comm::Event {
+        let tally = Step::Event(Event::Comp {
             event: EventId::new(0),
             args: vec![],
             span: 0..0,
@@ -189,7 +189,7 @@ mod tests {
         };
         let label = guarded.label().expect("guarded edge has a label");
         assert!(matches!(label, LocalLabel::Gev(..)));
-        assert!(matches!(label.base(), Step::Comm(Comm::Event { .. })));
+        assert!(matches!(label.base(), Step::Event(Event::Comp { .. })));
 
         let silent = Edge { evt: None, ..plain };
         assert!(silent.label().is_none());

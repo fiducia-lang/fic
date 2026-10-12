@@ -7,7 +7,7 @@ use winnow::combinator::{alt, delimited, seq, terminated};
 use winnow::Parser;
 
 use crate::ast::{Assign, CExpr, Statement, VarDecl};
-use crate::parser::lexer::{identifier, ws, Input};
+use crate::parser::lexer::{binder, identifier, ws, Input};
 use crate::parser::{parse_expr, PResult};
 
 use super::expr::call_expr;
@@ -31,7 +31,7 @@ pub fn parse(input: &mut Input<'_>) -> PResult<Statement> {
 pub fn var_decl(input: &mut Input<'_>) -> PResult<VarDecl> {
     let (mut decl, span) = seq! {
         VarDecl {
-            var_name: terminated(identifier.map(str::to_string), (ws, ':', ws)),
+            var_name: terminated(binder.map(str::to_string), (ws, ':', ws)),
             type_name: parse_type,
             _: (ws, ';'),
             span: "".value(0..0usize),

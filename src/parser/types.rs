@@ -14,7 +14,7 @@ use winnow::combinator::{alt, delimited, opt};
 use winnow::error::StrContext;
 use winnow::Parser;
 
-use super::lexer::{identifier, keyword, reserved, ws, Input, PResult};
+use super::lexer::{binder, identifier, keyword, reserved, ws, Input, PResult};
 use crate::ast::{ArraySize, PrimitiveType, SecurityLabel, Type};
 
 /// Parse a security label keyword (`High` or `Low`).
@@ -37,7 +37,7 @@ pub fn security_label(input: &mut Input<'_>) -> PResult<SecurityLabel> {
 /// pkt: uint32   →  (Type::Primitive(UInt32), "pkt")
 /// ```
 pub fn typed_param(input: &mut Input<'_>) -> PResult<(Type, String)> {
-    let (name, _, ty) = (identifier, (ws, ':', ws), parse).parse_next(input)?;
+    let (name, _, ty) = (binder, (ws, ':', ws), parse).parse_next(input)?;
     Ok((ty, name.to_string()))
 }
 

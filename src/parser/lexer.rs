@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use winnow::ascii::{multispace1, till_line_ending};
-use winnow::combinator::{alt, delimited, not, preceded, repeat, terminated};
+use winnow::combinator::{alt, cut_err, delimited, not, peek, preceded, repeat, terminated};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::stream::{LocatingSlice, Location};
@@ -211,16 +211,32 @@ fn block_comment(input: &mut Input<'_>) -> PResult<()> {
 /// Call sites that store the name in the AST take ownership there with
 /// `.map(str::to_string)`.
 pub fn identifier<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
+    word.verify(|name: &&str| !keyword::ALL.contains(name))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "an identifier, not a keyword",
+        )))
+        .parse_next(input)
+}
+
+/// A word, `[a-zA-Z_][a-zA-Z0-9_]*`: an identifier or a keyword.
+fn word<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
     (
         take_while(1, |c: char| c.is_ascii_alphabetic() || c == '_'),
         take_while(0.., |c: char| c.is_ascii_alphanumeric() || c == '_'),
     )
         .take()
-        .verify(|name: &&str| !keyword::ALL.contains(name))
-        .context(StrContext::Expected(StrContextValue::Description(
-            "an identifier, not a keyword",
-        )))
         .parse_next(input)
+}
+
+/// The name a binder declares, `name :` — a variable, a parameter or a
+/// carrier. The `:` commits the declaration, so a keyword in the name's
+/// place is an error at the name rather than a backtrack.
+pub fn binder<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
+    preceded(
+        peek((word, ws, ':')),
+        cut_err(identifier).context(StrContext::Label("variable name")),
+    )
+    .parse_next(input)
 }
 
 /// Parse an identifier whose first character is ASCII uppercase:

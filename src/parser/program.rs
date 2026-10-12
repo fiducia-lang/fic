@@ -486,6 +486,23 @@ Mapping ring_buffer(mr1, 0x1000, "rw");
     }
 
     #[test]
+    fn a_keyword_cannot_name_a_variable_or_a_carrier() {
+        for (src, at) in [
+            ("irq: int;", 0),
+            ("proc P() { default: int; Skip; }", 11),
+            ("evt e.|Skip: int|: ;", 7),
+        ] {
+            let errs = parse(src).expect_err(src);
+            assert!(
+                errs[0].message().contains("invalid variable name")
+                    && errs[0].message().contains("not a keyword"),
+                "{src}: {errs:?}"
+            );
+            assert_eq!(errs[0].span().start, at, "{src}");
+        }
+    }
+
+    #[test]
     fn test_parse_evt_single_event() {
         let input = r#"
 import "eth.c" as eth;

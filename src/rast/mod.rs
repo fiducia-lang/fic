@@ -20,7 +20,7 @@ pub mod scope;
 pub mod system;
 pub mod tree;
 
-pub use body::{Comm, Local, LocalKind, Proc, Stmt};
+pub use body::{Comm, Event, Local, LocalKind, Proc, Stmt};
 pub use expr::{Callee, Expr, ExprKind, ForeignFnRef, VarRef};
 pub use id::{
     ChanId, ConstId, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId, MappingId,

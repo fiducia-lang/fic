@@ -72,8 +72,8 @@ fn sites_in_expr<'a>(e: &'a rast::Expr, usage: Usage, out: &mut Vec<Site<'a>>) {
 
 fn sites_in_proc<'a>(p: &'a rast::Proc, out: &mut Vec<Site<'a>>) {
     match p {
-        rast::Proc::Prefix(comm, rest) => {
-            if let rast::Comm::Send { expr, .. } = comm {
+        rast::Proc::Prefix(event, rest) => {
+            if let rast::Event::Comm(rast::Comm::Send { expr, .. }) = event {
                 sites_in_expr(expr, Usage::Value, out);
             }
             sites_in_proc(rest, out);

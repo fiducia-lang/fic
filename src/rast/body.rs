@@ -78,7 +78,7 @@ pub enum Proc {
     /// Divergence.
     Div,
     /// `c -> ρ`.
-    Prefix(Comm, Box<Proc>),
+    Prefix(Event, Box<Proc>),
     /// `ρ₁ ; ... ; ρₙ`.
     Seq(Vec<Proc>),
     /// `ρ₁ [] ... [] ρₙ`, with an optional `default` arm.
@@ -105,9 +105,9 @@ pub enum Proc {
 
 /// The event a prefix fires.
 #[derive(Debug, Clone, Serialize)]
-pub enum Comm {
+pub enum Event {
     /// A computation event `e(args)`.
-    Event {
+    Comp {
         /// The event.
         event: EventId,
         /// The arguments, one per carrier.
@@ -115,6 +115,20 @@ pub enum Comm {
         /// Byte span of the use.
         span: Range<usize>,
     },
+    /// A channel event.
+    Comm(Comm),
+    /// `irq?N` / `irq!N`.
+    Irq {
+        /// The IRQ number.
+        irq: u32,
+        /// Await or acknowledge.
+        kind: IrqKind,
+    },
+}
+
+/// A channel event.
+#[derive(Debug, Clone, Serialize)]
+pub enum Comm {
     /// `c!e`.
     Send {
         /// The channel.
@@ -132,13 +146,6 @@ pub enum Comm {
         binder: LocalId,
         /// Byte span of the use.
         span: Range<usize>,
-    },
-    /// `irq?N` / `irq!N`.
-    Irq {
-        /// The IRQ number.
-        irq: u32,
-        /// Await or acknowledge.
-        kind: IrqKind,
     },
 }
 
@@ -306,10 +313,10 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
             ast::Process::Div => Proc::Div,
             ast::Process::Prefix(evt, rest) => {
                 let mark = self.scope.frames.len();
-                let comm = self.comm(evt);
+                let event = self.event(evt);
                 let rest = self.proc(rest);
                 self.scope.frames.truncate(mark);
-                Proc::Prefix(comm?, Box::new(rest?))
+                Proc::Prefix(event?, Box::new(rest?))
             }
             ast::Process::Seq(items) => {
                 let mark = self.scope.frames.len();
@@ -360,7 +367,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
 
     /// The event a prefix fires. A receive declares its binder, left in
     /// scope for the caller to drop after the continuation.
-    fn comm(&mut self, evt: &ast::Event) -> Option<Comm> {
+    fn event(&mut self, evt: &ast::Event) -> Option<Event> {
         Some(match evt {
             ast::Event::CPEvent {
                 name,
@@ -373,7 +380,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     self.error(&format!("event '{name}' is not declared"), span);
                     return None;
                 };
-                Comm::Event {
+                Event::Comp {
                     event,
                     args: args.into_iter().collect::<Option<_>>()?,
                     span: span.clone(),
@@ -388,7 +395,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     self.error(&format!("channel '{channel}' is not declared"), span);
                     return None;
                 };
-                match kind {
+                Event::Comm(match kind {
                     CommKind::Send { expr } => Comm::Send {
                         chan,
                         expr: self.expr(expr)?,
@@ -399,9 +406,9 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                         binder: self.declare(var, None, LocalKind::Binder { chan }, span),
                         span: span.clone(),
                     },
-                }
+                })
             }
-            ast::Event::IEVENT { irq, kind } => Comm::Irq {
+            ast::Event::IEVENT { irq, kind } => Event::Irq {
                 irq: *irq,
                 kind: *kind,
             },
@@ -518,13 +525,13 @@ mod tests {
                 chan: ChanId::new(0)
             }
         );
-        let Proc::Prefix(Comm::Recv { binder, .. }, rest) = &p.body else {
+        let Proc::Prefix(Event::Comm(Comm::Recv { binder, .. }), rest) = &p.body else {
             panic!("c?v -> ...: {:?}", p.body);
         };
         assert_eq!(*binder, v);
         assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Local(v)]));
         let helper = proc(&rast, "Helper");
-        let Proc::Prefix(Comm::Event { args, .. }, _) = &helper.body else {
+        let Proc::Prefix(Event::Comp { args, .. }, _) = &helper.body else {
             panic!("e.w -> Skip");
         };
         assert_eq!(args, &[VarRef::Local(helper.params[0])]);

@@ -48,7 +48,7 @@ use crate::eval::fold::ConstValue;
 use crate::foreign::contract::ContractTable;
 use crate::foreign::ForeignModules;
 use crate::pass::const_eval::ConstEnv;
-use crate::rast::{self, Channel, Comm, ProgramView, Rast};
+use crate::rast::{self, Channel, Comm, Event, ProgramView, Rast};
 use crate::symtab::{ProgramScope, SymbolTable};
 
 use super::contract::{pancake_function, Contracts};
@@ -452,7 +452,7 @@ fn lower_edge(
 ) -> Transition {
     let (sync, update) = match &edge.evt {
         None | Some(Step::Hang) => (None, None),
-        Some(Step::Comm(comm)) => lower_event(names, comm),
+        Some(Step::Event(event)) => lower_event(names, event),
     };
     Transition {
         source: location_id(pd, graph, edge.src),
@@ -476,9 +476,9 @@ fn silent(source: String, target: String) -> Transition {
 
 /// Lower one event use-site to its UPPAAL transition labels:
 /// `(synchronisation, update)`.
-fn lower_event(names: ProgramView<'_>, comm: &Comm) -> (Option<String>, Option<String>) {
-    match comm {
-        Comm::Send { chan, .. } | Comm::Recv { chan, .. } => {
+fn lower_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Option<String>) {
+    match event {
+        Event::Comm(comm @ (Comm::Send { chan, .. } | Comm::Recv { chan, .. })) => {
             let ch: &rast::Channel = &names.rast.chans[*chan];
             let channel = names.chan(*chan);
             let send = matches!(comm, Comm::Send { .. });
@@ -492,7 +492,7 @@ fn lower_event(names: ProgramView<'_>, comm: &Comm) -> (Option<String>, Option<S
             };
             (Some(sync), None)
         }
-        Comm::Event { event, .. } => {
+        Event::Comp { event, .. } => {
             // Computation events translate to a call into the
             // template-local function declared from the matching
             // CompEventDecl. The function body carries the assignments
@@ -503,7 +503,7 @@ fn lower_event(names: ProgramView<'_>, comm: &Comm) -> (Option<String>, Option<S
                 Some(format!("{}()", names.program.events[*event].name)),
             )
         }
-        Comm::Irq { .. } => {
+        Event::Irq { .. } => {
             // Not exercised by either philosophers variant; the
             // counter encoding lands alongside buffered channels.
             (None, None)

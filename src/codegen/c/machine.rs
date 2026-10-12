@@ -32,7 +32,7 @@ use std::fmt::Write as _;
 use crate::ast::{CExpr, Expr, ExprKind, IrqKind, Lit, Type};
 use crate::ccfg::{Ccfg, Edge, LocationId, Orchestration, Step};
 use crate::foreign::c::header::c_type;
-use crate::rast::{self, ArrayLen, Comm, ProcId, ProgramView, StructRef, TypeRef};
+use crate::rast::{self, ArrayLen, Comm, Event, ProcId, ProgramView, StructRef, TypeRef};
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
 
@@ -107,9 +107,9 @@ pub(super) fn graphs(orchestration: &Orchestration) -> [(Graph, &Ccfg); 2] {
 fn step_blocks(step: &Step) -> bool {
     matches!(
         step,
-        Step::Comm(
-            Comm::Recv { .. }
-                | Comm::Irq {
+        Step::Event(
+            Event::Comm(Comm::Recv { .. })
+                | Event::Irq {
                     kind: IrqKind::Await,
                     ..
                 }
@@ -130,7 +130,7 @@ pub(super) fn binders<'a>(names: ProgramView<'a>, ccfg: &Ccfg) -> Vec<(&'a str, 
     ccfg.edges
         .iter()
         .filter_map(|e| match &e.evt {
-            Some(Step::Comm(Comm::Recv { chan, binder, .. })) => Some((
+            Some(Step::Event(Event::Comm(Comm::Recv { chan, binder, .. }))) => Some((
                 names.chan(*chan),
                 names.program.processes[e.process].locals[*binder]
                     .name
@@ -198,9 +198,9 @@ fn run_case(
         ran = true;
         let step = match &edge.evt {
             Some(Step::Hang) => "fic_hang();\nreturn;\n".to_string(),
-            Some(Step::Comm(comm)) => format!(
+            Some(Step::Event(event)) => format!(
                 "{}at = {}; continue;\n",
-                action(names, edge.process, comm, types),
+                action(names, edge.process, event, types),
                 member(graph, edge.target)
             ),
             None => format!("at = {}; continue;\n", member(graph, edge.target)),
@@ -231,11 +231,19 @@ fn run_case(
 fn action(
     names: ProgramView<'_>,
     process: ProcId,
-    comm: &Comm,
+    event: &Event,
     types: &TypingContext<'_>,
 ) -> String {
-    match comm {
-        Comm::Send { chan, expr, .. } => {
+    match event {
+        Event::Comp { event, args, .. } => {
+            let args: Vec<&str> = args.iter().map(|a| names.var(process, *a)).collect();
+            format!(
+                "fic_evt_{}({});\n",
+                names.program.events[*event].name,
+                args.join(", ")
+            )
+        }
+        Event::Comm(Comm::Send { chan, expr, .. }) => {
             let channel = names.chan(*chan);
             // A scalar channel traces the sent value; a struct payload
             // is not copied into the ring and cannot be traced as a scalar.
@@ -249,23 +257,15 @@ fn action(
                  microkit_notify((microkit_channel){channel});\n"
             )
         }
-        Comm::Irq {
+        Event::Irq {
             irq,
             kind: IrqKind::Ack,
         } => format!(
             "fic_trace(FIC_EV_IRQ_ACK, irq_ch, {irq});\n\
              microkit_irq_ack((microkit_channel)irq_ch);\n"
         ),
-        Comm::Event { event, args, .. } => {
-            let args: Vec<&str> = args.iter().map(|a| names.var(process, *a)).collect();
-            format!(
-                "fic_evt_{}({});\n",
-                names.program.events[*event].name,
-                args.join(", ")
-            )
-        }
-        Comm::Recv { .. }
-        | Comm::Irq {
+        Event::Comm(Comm::Recv { .. })
+        | Event::Irq {
             kind: IrqKind::Await,
             ..
         } => unreachable!("a blocking event is dispatched, not run"),
@@ -315,7 +315,7 @@ pub(super) fn notified_entry(
         );
         for edge in arms {
             let (test, bind) = match edge.evt.as_ref().expect("a blocking edge has an event") {
-                Step::Comm(Comm::Recv { chan, binder, .. }) => {
+                Step::Event(Event::Comm(Comm::Recv { chan, binder, .. })) => {
                     let channel = names.chan(*chan);
                     let var = &names.program.processes[edge.process].locals[*binder].name;
                     let bind = if is_scalar(types.chan_ty(channel)) {
@@ -333,7 +333,7 @@ pub(super) fn notified_entry(
                     };
                     (format!("ch == (microkit_channel){channel}"), bind)
                 }
-                Step::Comm(Comm::Irq { irq, .. }) => (
+                Step::Event(Event::Irq { irq, .. }) => (
                     "ch == (microkit_channel)irq_ch".to_string(),
                     format!("fic_trace(FIC_EV_IRQ_AWAIT, irq_ch, {irq});\n"),
                 ),

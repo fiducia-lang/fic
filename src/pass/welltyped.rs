@@ -22,7 +22,7 @@ use std::ops::Range;
 
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::{ChanId, Comm, Idx, Proc, ProcId, Program, Rast};
+use crate::rast::{ChanId, Comm, Event, Idx, Proc, ProcId, Program, Rast};
 
 /// A dependency cycle: its PDs from the least, and the channel of each edge.
 type Cycle = (Vec<usize>, Vec<ChanId>);
@@ -234,11 +234,11 @@ fn default_recv_free(term: &Proc, inside: &Inside<'_>, errors: &mut Vec<Diagnost
             if default.is_some() {
                 for leaf in branches.iter().flat_map(branch_leaves) {
                     let (chan, span) = match leaf {
-                        Proc::Prefix(Comm::Recv { chan, span, .. }, _) => {
+                        Proc::Prefix(Event::Comm(Comm::Recv { chan, span, .. }), _) => {
                             (inside.rast.chans[*chan].name.clone(), span.clone())
                         }
                         Proc::Prefix(
-                            Comm::Irq {
+                            Event::Irq {
                                 irq,
                                 kind: IrqKind::Await,
                             },
@@ -321,8 +321,8 @@ pub fn check_recv_headed(rast: &Rast) -> Result<(), Diagnostics> {
 fn recv_headed(term: &Proc, program: &Program, visiting: &mut Vec<ProcId>) -> bool {
     match term {
         Proc::Prefix(
-            Comm::Recv { .. }
-            | Comm::Irq {
+            Event::Comm(Comm::Recv { .. })
+            | Event::Irq {
                 kind: IrqKind::Await,
                 ..
             },

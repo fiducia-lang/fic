@@ -145,8 +145,8 @@ impl<'p> Flattening<'p> {
                 Some(head) => self.edge(from, pending, None, head),
                 None => self.flatten_ref(*process, from, to, pending),
             },
-            Proc::Prefix(comm, rest) => {
-                let step = Some(Step::Comm(comm.clone()));
+            Proc::Prefix(event, rest) => {
+                let step = Some(Step::Event(event.clone()));
                 match &**rest {
                     Proc::Skip | Proc::Decl(_) => self.edge(from, pending, step, to),
                     Proc::Ref { process, .. } if self.head(*process).is_some() => {
@@ -333,7 +333,7 @@ mod tests {
     use crate::foreign::ForeignModules;
     use crate::frontend::{front_end, parse};
     use crate::rast::tree::built;
-    use crate::rast::{Comm, Idx, ProgId, ProgramView};
+    use crate::rast::{Comm, Event, Idx, ProgId, ProgramView};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\
                        ProtectionDomain peer(101);\n\
@@ -427,12 +427,11 @@ mod tests {
     }
 
     fn step(names: ProgramView<'_>, process: ProcId, s: &Step) -> String {
-        let comm = match s {
-            Step::Hang => return "hang".to_owned(),
-            Step::Comm(comm) => comm,
+        let Step::Event(event) = s else {
+            return "hang".to_owned();
         };
-        match comm {
-            Comm::Event { event, args, .. } => {
+        match event {
+            Event::Comp { event, args, .. } => {
                 let name = &names.program.events[*event].name;
                 if args.is_empty() {
                     name.clone()
@@ -441,18 +440,16 @@ mod tests {
                     format!("{name}.{}", args.join("."))
                 }
             }
-            Comm::Recv { chan, binder, .. } => {
+            Event::Comm(Comm::Recv { chan, binder, .. }) => {
                 let binder = &names.program.processes[process].locals[*binder].name;
                 format!("{}?{binder}", names.chan(*chan))
             }
-            Comm::Send {
+            Event::Comm(Comm::Send {
                 chan,
                 expr: payload,
                 ..
-            } => {
-                format!("{}!{}", names.chan(*chan), expr(names, process, payload))
-            }
-            Comm::Irq { irq, kind } => match kind {
+            }) => format!("{}!{}", names.chan(*chan), expr(names, process, payload)),
+            Event::Irq { irq, kind } => match kind {
                 IrqKind::Await => format!("irq?{irq}"),
                 IrqKind::Ack => format!("irq!{irq}"),
             },

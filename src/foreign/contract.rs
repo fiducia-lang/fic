@@ -6,7 +6,7 @@
 //! same thing either way — a [`Term`] over parameters, constants and
 //! `retval`, a [`FnContract`] per function, and a [`ContractTable`] keyed by
 //! `(pd, alias, function)`. The per-language readers produce these; rendering
-//! them as UPPAAL syntax is `verify::uppaal::contract`'s business, and this module
+//! them as UPPAAL syntax is `xta_backend::contract`'s business, and this module
 //! has no printer.
 //!
 //! This is contract *extraction*, not summarisation: fic trusts and

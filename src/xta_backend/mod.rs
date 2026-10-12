@@ -1,4 +1,4 @@
-//! UPPAAL timed-automata emit mode.
+//! The XTA backend: the UPPAAL timed-automata model (`--emit=xta`).
 //!
 //! Prints each PD's `ccfg::Orchestration` (the Ccfg of each entry point,
 //! from `ccfg::flatten_pd`) as one template of a UPPAAL Network of Timed
@@ -15,32 +15,8 @@
 //! model prints itself as text; `emit::xta` writes it, or lays it out as
 //! the GUI's XML.
 
-use anyhow::Result;
-
-use crate::foreign::contract::ContractTable;
-use crate::foreign::ForeignModules;
-use crate::pass::const_eval::ConstEnv;
-use crate::rast::Rast;
-
 mod contract;
-mod model;
+pub mod model;
 pub mod xta;
 
-use model::transpile;
-
 pub use xta::Nta;
-
-/// The UPPAAL model of a Fiducia project, declaring one function per
-/// `contracts` entry for calls into Pancake imports to use (see
-/// `crate::foreign::pnk`); an empty table leaves every foreign call opaque.
-/// `emit::xta` prints it.
-///
-/// Pure: no I/O, so the benchmark can time it without file-system noise.
-pub fn model(
-    rast: &Rast,
-    foreign: &ForeignModules,
-    env: &ConstEnv,
-    contracts: &ContractTable,
-) -> Result<Nta> {
-    transpile(rast, foreign, env, contracts)
-}

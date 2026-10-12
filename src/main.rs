@@ -18,7 +18,7 @@ use fic::pass::infoflow::infoflow;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
 use fic::rast::Rast;
-use fic::verify::uppaal::model as uppaal_model;
+use fic::xta_backend::model::transpile;
 
 #[derive(ClapParser)]
 #[command(name = "fic")]
@@ -222,7 +222,7 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, &foreign)?;
             let contracts = contracts(&front.rast, &foreign)?;
             run_infoflow(&front.rast)?;
-            let nta = uppaal_model(&front.rast, &foreign, &front.consts, &contracts)?;
+            let nta = transpile(&front.rast, &foreign, &front.consts, &contracts)?;
             let ext = if cli.layout { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
             emit_xta::write(&nta, &out, cli.layout)?;

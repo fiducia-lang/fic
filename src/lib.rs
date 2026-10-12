@@ -121,4 +121,4 @@ pub mod platform;
 pub mod rast;
 pub mod symtab;
 pub mod ty;
-pub mod verify;
+pub mod xta_backend;

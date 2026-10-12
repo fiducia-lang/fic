@@ -197,7 +197,7 @@ impl fmt::Display for Field {
 
 #[cfg(test)]
 mod tests {
-    use crate::verify::uppaal::xta::*;
+    use crate::xta_backend::xta::*;
 
     fn int() -> TypeExpr {
         TypeExpr::plain(Type::Int)

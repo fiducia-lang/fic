@@ -15,7 +15,7 @@ use quick_xml::events::{BytesDecl, BytesText, Event};
 use quick_xml::writer::ElementWriter;
 use quick_xml::Writer;
 
-use crate::verify::uppaal::xta::{Location, LocationKind, Nta, Template, Transition};
+use crate::xta_backend::xta::{Location, LocationKind, Nta, Template, Transition};
 
 /// Write the model to `path`: textual XTA, or the laid-out XML.
 pub fn write(nta: &Nta, path: &Path, layout: bool) -> Result<()> {
@@ -249,7 +249,7 @@ fn lines<T: fmt::Display>(items: &[T]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::verify::uppaal::xta::{BinOp, Declarator, Expr, Param, Type, TypeExpr};
+    use crate::xta_backend::xta::{BinOp, Declarator, Expr, Param, Type, TypeExpr};
 
     fn location(id: &str, name: &str, kind: LocationKind) -> Location {
         Location {

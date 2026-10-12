@@ -62,7 +62,9 @@ use super::xta::{
 /// conformance the C backend enforces.
 ///
 /// `contracts` supplies the contracts declared as functions for calls into
-/// Pancake imports; pass an empty table for a project without them.
+/// Pancake imports (see `crate::foreign::pnk`); an empty table leaves every
+/// foreign call opaque. Pure: no I/O, so the benchmark can time it without
+/// file-system noise.
 pub fn transpile(
     rast: &Rast,
     foreign: &ForeignModules,
@@ -598,7 +600,7 @@ mod tests {
     use crate::parser::{parse_program, parse_system};
     use crate::rast::tree::built;
     use crate::rast::{Idx, ProgId, ProgramView};
-    use crate::verify::uppaal::xta::{LocationKind, Transition};
+    use crate::xta_backend::xta::{LocationKind, Transition};
 
     /// A system with one program, that of `pd`.
     fn project(fis: &str, pd: &str, fi: &str) -> Fiducia {

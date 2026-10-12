@@ -3,7 +3,7 @@
 
 mod common;
 
-use fic::verify::uppaal::xta::*;
+use fic::xta_backend::xta::*;
 
 use common::{accepted, load_in_verifyta, verifyta};
 

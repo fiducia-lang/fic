@@ -86,7 +86,7 @@ pub fn generate(
     rast: &Rast,
     foreign: &ForeignModules,
     env: &ConstEnv,
-    types: &TypingContext<'_>,
+    types: &TypingContext,
 ) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
     let has_data = !rast.structs.is_empty() || !rast.consts.is_empty();
@@ -160,7 +160,7 @@ fn pd_unit(
     names: ProgramView<'_>,
     data_header: Option<&str>,
     env: &ConstEnv,
-    types: &TypingContext<'_>,
+    types: &TypingContext,
 ) -> Result<String> {
     let (rast, resolved) = (names.rast, names.program);
     let pd = &rast.pds[resolved.pd];
@@ -300,7 +300,7 @@ fn machine_state(
     names: ProgramView<'_>,
     orchestration: &Orchestration,
     env: &ConstEnv,
-    types: &TypingContext<'_>,
+    types: &TypingContext,
 ) -> Result<String> {
     let pd = names.rast.pds[names.program.pd].name.as_str();
     let mut out = String::from("/* ── Machine state ── */\nenum fic_loc_t {\n");
@@ -411,7 +411,7 @@ static void fic_hang(void) {{
 
 /// Forward declarations for the generated functions, so definition order
 /// never matters.
-fn prototypes(names: ProgramView<'_>, types: &TypingContext<'_>) -> Result<String> {
+fn prototypes(names: ProgramView<'_>, types: &TypingContext) -> Result<String> {
     let mut out = String::from("/* ── Forward declarations ── */\n");
     for evt in names.program.events.iter() {
         let _ = writeln!(
@@ -427,7 +427,7 @@ fn prototypes(names: ProgramView<'_>, types: &TypingContext<'_>) -> Result<Strin
 
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
-fn evt_fn(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext<'_>) -> Result<String> {
+fn evt_fn(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext) -> Result<String> {
     let mut body = String::new();
     for stmt in &evt.body {
         let line = match stmt {
@@ -465,7 +465,7 @@ fn evt_fn(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext<'_>) ->
 
 /// Render an event's carrier list as a C parameter list: names from the
 /// declaration, types from the event's signature.
-fn params(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext<'_>) -> Result<String> {
+fn params(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext) -> Result<String> {
     if evt.carriers.is_empty() {
         return Ok("void".to_string());
     }
@@ -496,7 +496,7 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// The C side of a PD's Pancake imports: prototypes for the exports the
 /// program calls (a `.pnk` has no header to include), and the runtime
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
-fn pancake_section(names: ProgramView<'_>, types: &TypingContext<'_>) -> Result<String> {
+fn pancake_section(names: ProgramView<'_>, types: &TypingContext) -> Result<String> {
     let ProgramView {
         rast,
         program,
@@ -603,7 +603,6 @@ mod tests {
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval;
-    use crate::pass::symtab::build;
     use crate::pass::tyctx::build as build_tyctx;
     use crate::rast::build as build_rast;
 
@@ -622,10 +621,9 @@ mod tests {
 
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Vec<CFile>> {
-        let table = build(fiducia, foreign).expect("symbol table");
         let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
-        let env = eval(&table).expect("constant evaluation");
-        let types = build_tyctx(&table, &env).expect("typing context");
+        let env = eval(&rast, fiducia).expect("constant evaluation");
+        let types = build_tyctx(&rast, foreign, &env).expect("typing context");
         generate(&rast, foreign, &env, &types)
     }
 

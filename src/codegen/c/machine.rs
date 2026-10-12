@@ -140,7 +140,7 @@ pub(super) fn binders<'a>(names: ProgramView<'a>, ccfg: &Ccfg) -> Vec<(&'a str, 
 pub(super) fn run_fn(
     names: ProgramView<'_>,
     orchestration: &Orchestration,
-    types: &TypingContext<'_>,
+    types: &TypingContext,
 ) -> String {
     let head = member(Graph::Notified, orchestration.notified.init);
     let mut out = String::from(
@@ -165,7 +165,7 @@ fn run_case(
     ccfg: &Ccfg,
     l: LocationId,
     head: &str,
-    types: &TypingContext<'_>,
+    types: &TypingContext,
 ) -> String {
     let mut out = format!(
         "        case {}: /* {} */\n",
@@ -222,12 +222,7 @@ fn run_case(
 }
 
 /// A non-blocking event written in `process`, as inline C.
-fn action(
-    names: ProgramView<'_>,
-    process: ProcId,
-    event: &Event,
-    types: &TypingContext<'_>,
-) -> String {
+fn action(names: ProgramView<'_>, process: ProcId, event: &Event, types: &TypingContext) -> String {
     match event {
         Event::Comp {
             event, carriers, ..
@@ -293,11 +288,7 @@ pub(super) fn init_entry(pd: &str, orchestration: &Orchestration, pancake: bool)
 
 /// Render `void notified(microkit_channel ch)`: dispatch on the resume
 /// point, try each blocking edge in order, fall through to the drop policy.
-pub(super) fn notified_entry(
-    names: ProgramView<'_>,
-    ccfg: &Ccfg,
-    types: &TypingContext<'_>,
-) -> String {
+pub(super) fn notified_entry(names: ProgramView<'_>, ccfg: &Ccfg, types: &TypingContext) -> String {
     let mut out = String::from("void notified(microkit_channel ch) {\n    switch (fic_loc) {\n");
     for (l, name) in &ccfg.names {
         let arms: Vec<&Edge> = out_edges(ccfg, *l).filter(|e| blocks(e)).collect();

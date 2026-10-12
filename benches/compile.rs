@@ -230,16 +230,16 @@ fn bench_checkpoint_symtab(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse + symtab + `const_eval` + rast (resolution, layout, checks) + information flow
+/// Pipeline checkpoint: parse + symtab + rast (resolution, layout, checks) + `const_eval` + information flow
 /// (the full front-end, equivalent to `fic --check`).
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let foreign = load_foreign();
     let ((), peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, &foreign).unwrap();
-        eval_consts(&symtab).unwrap();
+        build_symtab(&fiducia, &foreign).unwrap();
         let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
+        eval_consts(&rast, &fiducia).unwrap();
         infoflow(&rast).unwrap();
     });
     print_peak("typecheck", peak);
@@ -248,9 +248,9 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         b.iter(|| {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, &foreign).unwrap();
-            eval_consts(&symtab).unwrap();
+            build_symtab(&fiducia, &foreign).unwrap();
             let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
+            eval_consts(&rast, &fiducia).unwrap();
             infoflow(&rast).unwrap();
         });
     });
@@ -262,9 +262,9 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
 fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
     let (system, programs) = parse_project();
     let fiducia = Fiducia { system, programs };
-    let symtab = build_symtab(&fiducia, foreign).unwrap();
-    eval_consts(&symtab).unwrap();
+    build_symtab(&fiducia, foreign).unwrap();
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
+    eval_consts(&rast, &fiducia).unwrap();
     infoflow(&rast).unwrap();
     rast.programs
         .iter()

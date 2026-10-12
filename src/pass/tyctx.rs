@@ -1,18 +1,18 @@
 //! Typing-context construction: [`build`] lowers every declared type in
-//! the symbol table and produces the [`TypingContext`]. It fails only when
-//! a declared type cannot be lowered (an array length naming an
-//! undeclared, non-integer or negative constant); foreign signatures lower
-//! through `ty::foreign`. It checks nothing else — declaration checks that
-//! need no types are `rast`'s. Runs after `pass::const_eval`
-//! (array lengths need folded constants), before any judgement over
-//! bodies.
+//! `rast` and produces the [`TypingContext`]. It fails only when a
+//! declared type cannot be lowered (an array length naming a non-integer
+//! or negative constant); foreign signatures lower through `ty::foreign`.
+//! It checks nothing else — declaration checks that need no types are
+//! `rast`'s. Runs after `pass::const_eval` (array lengths need folded
+//! constants), before any judgement over bodies.
 
 use std::collections::HashMap;
 
 use crate::ast::PrimitiveType;
 use crate::error::{Diagnostic, Diagnostics};
+use crate::foreign::ForeignModules;
 use crate::pass::const_eval::ConstEnv;
-use crate::symtab::SymbolTable;
+use crate::rast::Rast;
 use crate::ty::context::TypingContext;
 use crate::ty::foreign::lowering;
 use crate::ty::Ty;
@@ -22,64 +22,66 @@ use crate::ty::Ty;
 /// # Errors
 ///
 /// One diagnostic per declared type that does not lower: a channel payload,
-/// variable or event carrier whose array length names an undeclared,
-/// non-integer or negative constant.
-pub fn build<'s>(
-    table: &SymbolTable<'s>,
+/// variable or event carrier whose array length names a non-integer or
+/// negative constant.
+pub fn build(
+    rast: &Rast,
+    foreign: &ForeignModules,
     consts: &ConstEnv,
-) -> Result<TypingContext<'s>, Diagnostics> {
+) -> Result<TypingContext, Diagnostics> {
     let mut errors: Vec<Diagnostic> = Vec::new();
     let mut cx = TypingContext::new();
     let byte = || Ty::Prim(PrimitiveType::Byte);
 
     // Σ — channels and IRQs.
-    let system = table.system();
-    let fis = &system.ast().filename;
-    for ch in system.chans.iter() {
+    for ch in rast.chans.iter() {
         let ty = match ch.buffer.as_ref().and_then(|b| b.payload.as_ref()) {
             None => byte(), // bare notification / unannotated buffer
-            Some(surface) => match Ty::from_surface(surface, &consts.const_values) {
-                Ok(ty) => ty,
-                Err(msg) => {
-                    errors.push(Diagnostic::at(
-                        format!("channel '{}': {msg}", ch.name),
-                        ch.span.clone(),
-                        fis.clone(),
-                    ));
-                    byte()
+            Some(payload) => {
+                match Ty::from_surface(&rast.written(payload, None), &consts.const_values) {
+                    Ok(ty) => ty,
+                    Err(msg) => {
+                        errors.push(Diagnostic::at(
+                            format!("channel '{}': {msg}", ch.name),
+                            ch.span.clone(),
+                            rast.file.clone(),
+                        ));
+                        byte()
+                    }
                 }
-            },
+            }
         };
-        cx.system_mut().chans.insert(&ch.name, ty);
+        cx.system_mut().chans.insert(ch.name.clone(), ty);
     }
-    for pd in system.pds.iter() {
+    for pd in rast.pds.iter() {
         if let Some(irq) = pd.irq {
-            cx.system_mut().irqs.insert(&pd.name, irq);
+            cx.system_mut().irqs.insert(pd.name.clone(), irq);
         }
     }
 
     // Per-program: Σ mappings, Γ, event signatures, Φ.
-    for (pd_name, scope) in table.programs() {
-        let program = scope.program();
-        let file = &program.ast().filename;
+    for program in rast.programs.iter() {
+        let pd_name = rast.pds[program.pd].name.as_str();
+        let file = &program.file;
+        let lower = |ty| Ty::from_surface(&rast.written(ty, Some(program)), &consts.const_values);
 
         for m in program.mappings.iter() {
             // No surface element annotation yet → the paper's default.
             cx.system_mut()
                 .mappings
-                .entry(pd_name)
+                .entry(pd_name.to_owned())
                 .or_default()
-                .insert(&m.name, byte());
+                .insert(m.name.clone(), byte());
         }
 
         let types = cx.program_mut(pd_name);
-        for v in program.vars.iter() {
-            match Ty::from_surface(&v.type_name, &consts.const_values) {
+        for v in program.globals.iter() {
+            match lower(&v.ty) {
                 Ok(ty) => {
-                    types.gamma.insert(&v.var_name, ty);
+                    types.gamma.insert(v.name.clone(), ty);
                 }
                 Err(msg) => errors.push(Diagnostic::at(
-                    format!("variable '{}': {msg}", v.var_name),
+                    format!("variable '{}': {msg}", v.name),
                     v.span.clone(),
                     file.clone(),
                 )),
@@ -87,34 +89,38 @@ pub fn build<'s>(
         }
         for evt in program.events.iter() {
             let mut sig = Vec::with_capacity(evt.carriers.len());
-            for (surface, carrier) in &evt.carriers {
-                match Ty::from_surface(surface, &consts.const_values) {
+            for &carrier in &evt.carriers {
+                let local = &evt.locals[carrier];
+                let ty = local
+                    .ty
+                    .as_ref()
+                    .expect("a carrier is declared with its type");
+                match lower(ty) {
                     Ok(ty) => sig.push(ty),
                     Err(msg) => errors.push(Diagnostic::at(
-                        format!("event '{}', carrier '{carrier}': {msg}", evt.name),
+                        format!("event '{}', carrier '{}': {msg}", evt.name, local.name),
                         evt.span.clone(),
                         file.clone(),
                     )),
                 }
             }
-            types.events.insert(&evt.name, sig);
+            types.events.insert(evt.name.clone(), sig);
         }
         for import in program.imports.iter() {
-            let alias = import.alias();
-            let Some(foreign) = scope.foreign_scope(alias) else {
-                continue; // file not read — main::parse reported that
+            let Some(module) = foreign.get(&rast.modules[import.module]) else {
+                continue; // file not read — `load` reported that
             };
-            let ffi = if foreign.complete() {
-                let lower = lowering(foreign.module().lang);
-                foreign
+            let ffi = if module.complete {
+                let lower = lowering(module.lang);
+                module
                     .ffi
                     .iter()
-                    .filter_map(|f| lower.fn_ty(f).map(|ty| (f.name.as_str(), ty)))
+                    .filter_map(|f| lower.fn_ty(f).map(|ty| (f.name.clone(), ty)))
                     .collect()
             } else {
                 HashMap::default()
             };
-            types.phi.insert(alias, ffi);
+            types.phi.insert(import.alias.clone(), ffi);
         }
     }
 
@@ -128,7 +134,7 @@ mod tests {
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval as eval_consts;
-    use crate::pass::symtab::build as build_symtab;
+    use crate::rast::{build as build_rast, Rast};
     use std::path::{Path, PathBuf};
 
     /// A project from inline sources plus its loaded C modules, imports
@@ -168,14 +174,19 @@ mod tests {
         (Fiducia { system, programs }, modules)
     }
 
-    /// `symtab` → `const_eval` → `build`, as `front_end` runs them.
-    fn context<'s>(
-        f: &'s Fiducia,
-        foreign: &'s ForeignModules,
-    ) -> Result<TypingContext<'s>, String> {
-        let table = build_symtab(f, foreign).map_err(|d| d.to_string())?;
-        let consts = eval_consts(&table).map_err(|d| d.to_string())?;
-        build(&table, &consts).map_err(|d| d.to_string())
+    /// The resolved AST of a project these tests expect to resolve.
+    fn resolved(f: &Fiducia, foreign: &ForeignModules) -> Rast {
+        build_rast(f, foreign).expect("resolves").0
+    }
+
+    /// `const_eval` → `build` over `rast`, as `front_end` runs them.
+    fn context(
+        rast: &Rast,
+        f: &Fiducia,
+        foreign: &ForeignModules,
+    ) -> Result<TypingContext, String> {
+        let consts = eval_consts(rast, f).map_err(|d| d.to_string())?;
+        build(rast, foreign, &consts).map_err(|d| d.to_string())
     }
 
     #[test]
@@ -185,7 +196,8 @@ mod tests {
             &[],
             &[],
         );
-        let cx = context(&f, &f_foreign).expect("context");
+        let rast = resolved(&f, &f_foreign);
+        let cx = context(&rast, &f, &f_foreign).expect("context");
         assert_eq!(cx.chan_ty("bare"), Some(&Ty::Prim(PrimitiveType::Byte)));
         assert_eq!(cx.chan_ty("typed"), Some(&Ty::Struct("Slot".to_owned())));
     }
@@ -199,7 +211,8 @@ mod tests {
                   evt tally.|v: int|: rounds = v;\n\
                   proc Init() { Skip; }";
         let (f, f_foreign) = project(fis, &[("a", fi)], &[("c/x.h", "void poke(int v);")]);
-        let cx = context(&f, &f_foreign).expect("context");
+        let rast = resolved(&f, &f_foreign);
+        let cx = context(&rast, &f, &f_foreign).expect("context");
 
         assert_eq!(cx.irq("a"), Some(5));
         assert_eq!(
@@ -230,7 +243,8 @@ mod tests {
             &[("a", "import \"c/dbg.h\" as dbg;\nproc Init() { Skip; }")],
             &[("c/dbg.h", header)],
         );
-        let cx = context(&f, &f_foreign).expect("context");
+        let rast = resolved(&f, &f_foreign);
+        let cx = context(&rast, &f, &f_foreign).expect("context");
         let put8 = cx.foreign_ty("a", "dbg", "put8").expect("lowered");
         assert_eq!(put8.params, vec![Ty::Prim(PrimitiveType::UInt8)]);
         assert_eq!(put8.ret, None);
@@ -268,7 +282,8 @@ mod tests {
                 "export fun 1 tally(1 r) { return r + 1; }\nexport fun 1 poll() { return 0; }\n",
             )],
         );
-        let cx = context(&f, &f_foreign).expect("context");
+        let rast = resolved(&f, &f_foreign);
+        let cx = context(&rast, &f, &f_foreign).expect("context");
         let tally = cx.foreign_ty("a", "io", "tally").expect("lowered");
         assert_eq!(tally.params, vec![Ty::Prim(PrimitiveType::UInt64)]);
         assert_eq!(tally.ret, Some(Ty::Prim(PrimitiveType::UInt64)));
@@ -294,7 +309,8 @@ mod tests {
             )
             .expect("the Rust reader never fails"),
         );
-        let cx = context(&f, &f_foreign).expect("context");
+        let rast = resolved(&f, &f_foreign);
+        let cx = context(&rast, &f, &f_foreign).expect("context");
         let phi = &cx.program("a").unwrap().phi;
         assert!(phi.contains_key("drv"));
         assert!(phi["drv"].is_empty());
@@ -303,11 +319,12 @@ mod tests {
     #[test]
     fn unlowerable_declared_type_is_reported_at_the_declaration() {
         let (f, f_foreign) = project(
-            "ProtectionDomain a(10);",
+            "const NOPE: bool = true;\nProtectionDomain a(10);",
             &[("a", "buf: byte[NOPE];\nproc Init() { Skip; }")],
             &[],
         );
-        let err = context(&f, &f_foreign).unwrap_err();
+        let rast = resolved(&f, &f_foreign);
+        let err = context(&rast, &f, &f_foreign).unwrap_err();
         assert!(err.contains("variable 'buf'"), "got: {err}");
         assert!(err.contains("NOPE"), "got: {err}");
     }

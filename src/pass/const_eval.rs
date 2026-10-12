@@ -7,9 +7,11 @@
 //! without them (rustc's analogue is `rustc_const_eval` for array lengths and
 //! const items, not LLVM's optional folding). The pass drives the
 //! `eval::fold` machinery — `eval/` holds the evaluator, `pass/` holds the
-//! pass that walks declarations with it — and takes the [`SymbolTable`] for
-//! every name lookup. Later the same machinery can fold constant
-//! subexpressions in event bodies as an optimisation behind a flag.
+//! pass that walks declarations with it — and looks every name up in
+//! [`Rast`], reading each declaration's AST node at its id (an id is the
+//! AST position) until `tast` folds constants itself. Later the same
+//! machinery can fold constant subexpressions in event bodies as an
+//! optimisation behind a flag.
 //!
 //! Runs after `rast::build`, which guarantees that every named struct
 //! exists and that no struct is recursive: an unresolved or cyclic struct
@@ -24,7 +26,7 @@
 //! 2. The authoritative struct-size sweep runs with the complete constant
 //!    environment; every sizing diagnostic originates here.
 //! 3. Each program's local structs size against local ∪ system (a local
-//!    struct may contain a system struct, never the reverse — `resolve`
+//!    struct may contain a system struct, never the reverse — `rast`
 //!    enforces the direction), with system consts in scope for array lengths.
 //!
 //! Sizes are recomputed rather than memoised: struct counts are tiny, and it
@@ -32,10 +34,10 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{ConstDecl, PrimitiveType, StructDecl, System, Type};
+use crate::ast::{ConstDecl, Fiducia, PrimitiveType, StructDecl, System, Type};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::eval::fold::{array_len, fold_const, ConstValue};
-use crate::symtab::SymbolTable;
+use crate::rast::{Idx, Rast};
 
 /// Every compile-time constant of a project: folded `const` values and
 /// packed struct sizes.
@@ -51,8 +53,7 @@ pub struct ConstEnv {
     pub local_struct_sizes: HashMap<String, HashMap<String, u64>>,
 }
 
-/// Fold the `.fis` data layer from its AST alone, before the symbol table
-/// exists: the values the C types header carries when a C import's ACSL is
+/// Fold the `.fis` data layer from its AST alone, before `rast` exists: the values the C types header carries when a C import's ACSL is
 /// read against it, at load time. Diagnostics are dropped — [`eval`]
 /// reports them; a constant that does not fold is absent.
 #[must_use]
@@ -79,7 +80,8 @@ pub fn data_layer(system: &System) -> ConstEnv {
     }
 }
 
-/// Fold the constants and size the structs of the project indexed by `table`.
+/// Fold the constants and size the structs of the project `rast` resolves,
+/// `fiducia` being the AST it was built from.
 ///
 /// # Errors
 ///
@@ -87,37 +89,54 @@ pub fn data_layer(system: &System) -> ConstEnv {
 /// out of range for or of the wrong kind for its declared type; a struct
 /// field with no fixed size (`int` rather than `int32`) or with an array
 /// length that does not resolve or overflows.
-pub fn eval(table: &SymbolTable<'_>) -> Result<ConstEnv, Diagnostics> {
+pub fn eval(rast: &Rast, fiducia: &Fiducia) -> Result<ConstEnv, Diagnostics> {
     let mut errors = Vec::new();
-    let system = table.system();
-    let fis = &system.ast().filename;
-    let in_system = |name: &str| system.structs.get(name);
-
-    let const_values = fold_consts(system.consts.iter(), &in_system, fis, &mut errors);
-    let struct_sizes = size_all(
-        system.structs.iter(),
-        &in_system,
-        &const_values,
-        fis,
-        &mut errors,
-    );
+    let system = &fiducia.system;
+    let in_system = |name: &str| {
+        let (id, _) = rast
+            .structs
+            .iter_enumerated()
+            .find(|(_, s)| s.name == name)?;
+        Some(&system.structs[id.index()])
+    };
+    let consts = rast
+        .consts
+        .iter_enumerated()
+        .map(|(id, _)| &system.consts[id.index()]);
+    let const_values = fold_consts(consts, &in_system, &rast.file, &mut errors);
+    let structs = rast
+        .structs
+        .iter_enumerated()
+        .map(|(id, _)| &system.structs[id.index()]);
+    let struct_sizes = size_all(structs, &in_system, &const_values, &rast.file, &mut errors);
 
     let mut local_struct_sizes = HashMap::new();
-    for (pd_name, scope) in table.programs() {
-        let program = scope.program();
+    for (prog, program) in rast.programs.iter_enumerated() {
         if program.structs.is_empty() {
             continue;
         }
-        let in_scope = |name: &str| scope.struct_decl(name);
+        let ast = &fiducia.programs[prog.index()].program;
+        let in_scope = |name: &str| match program
+            .structs
+            .iter_enumerated()
+            .find(|(_, s)| s.name == name)
+        {
+            Some((id, _)) => Some(&ast.structs[id.index()]),
+            None => in_system(name),
+        };
+        let structs = program
+            .structs
+            .iter_enumerated()
+            .map(|(id, _)| &ast.structs[id.index()]);
         let sizes = size_all(
-            program.structs.iter(),
+            structs,
             &in_scope,
             &const_values,
-            &program.ast().filename,
+            &program.file,
             &mut errors,
         );
         if !sizes.is_empty() {
-            local_struct_sizes.insert(pd_name.to_owned(), sizes);
+            local_struct_sizes.insert(rast.pds[program.pd].name.clone(), sizes);
         }
     }
 
@@ -143,7 +162,7 @@ fn fold_consts<'s>(
     let mut values: HashMap<String, ConstValue> = HashMap::new();
     for c in consts {
         if values.contains_key(&c.name) {
-            continue; // duplicate name: pass::symtab's diagnostic; first wins
+            continue; // a duplicate: `rast`'s diagnostic, never reached
         }
         let sizeof = |name: &str| size_struct(name, lookup, &values).ok();
         match fold_const(&c.value, &values, &sizeof) {
@@ -318,7 +337,7 @@ mod tests {
     use crate::ast::{Fiducia, PdProgram};
     use crate::foreign::ForeignModules;
     use crate::parser::{parse_program, parse_system};
-    use crate::pass::symtab::build;
+    use crate::rast::build;
 
     fn sys(src: &str) -> Fiducia {
         let mut s = parse_system(src).unwrap();
@@ -341,11 +360,10 @@ mod tests {
         fiducia
     }
 
-    /// Symbol table → `const_eval` (resolve is not run: these tests target the
-    /// pass alone, on inputs that resolve cleanly).
+    /// `rast` → `const_eval`, as `front_end` runs them.
     fn consts(f: &Fiducia) -> Result<ConstEnv, Diagnostics> {
-        let table = build(f, ForeignModules::none()).expect("no duplicates in const_eval tests");
-        eval(&table)
+        let (rast, _) = build(f, ForeignModules::none()).expect("resolves");
+        eval(&rast, f)
     }
 
     #[test]
@@ -455,7 +473,7 @@ const RING_BYTES: int = 4 * sizeof(Packet);
     #[test]
     fn local_struct_sized_and_may_reference_system_struct() {
         let env = consts(&with_prog(
-            "struct Packet { id: uint32; }",
+            "struct Packet { id: uint32; }\nProtectionDomain pd1(1);",
             "struct Rbd { flags: uint16; pkt: Packet; }",
         ))
         .unwrap();
@@ -466,7 +484,7 @@ const RING_BYTES: int = 4 * sizeof(Packet);
     #[test]
     fn local_array_length_may_reference_system_const() {
         let env = consts(&with_prog(
-            "const RBD_COUNT: int = 4;",
+            "const RBD_COUNT: int = 4;\nProtectionDomain pd1(1);",
             "struct Ring { slots: uint32[RBD_COUNT]; }",
         ))
         .unwrap();
@@ -474,21 +492,11 @@ const RING_BYTES: int = 4 * sizeof(Packet);
     }
 
     #[test]
-    fn array_unknown_size_const_rejected() {
-        let err = consts(&sys("struct Buf { data: byte[NOPE]; }")).unwrap_err();
-        assert!(err.0[0].to_string().contains("not a declared constant"));
-    }
-
-    #[test]
-    fn unresolved_and_recursive_structs_are_skipped_not_reported() {
-        // Both are rast's diagnostics; the pass must not double-report
-        // and must still size everything else.
-        let env = consts(&sys(
-            "struct A { next: A; }\nstruct B { p: Mystery; }\nstruct C { v: uint8; }",
+    fn array_bool_size_const_rejected() {
+        let err = consts(&sys(
+            "const NOPE: bool = true;\nstruct Buf { data: byte[NOPE]; }",
         ))
-        .unwrap();
-        assert_eq!(env.struct_sizes.get("C"), Some(&1));
-        assert!(!env.struct_sizes.contains_key("A"));
-        assert!(!env.struct_sizes.contains_key("B"));
+        .unwrap_err();
+        assert!(err.0[0].to_string().contains("is a bool, not an integer"));
     }
 }

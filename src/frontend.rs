@@ -107,18 +107,17 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 }
 
 /// Everything the front end knows about a project once it has passed the
-/// declaration-level passes. Borrows the [`Fiducia`] it was built from, so
-/// it is computed in the same scope right after [`parse`]:
+/// declaration-level passes, computed right after [`parse`]:
 ///
 /// ```ignore
 /// let (fiducia, foreign) = fic::frontend::parse(input)?;
 /// let front = fic::frontend::front_end(&fiducia, &foreign)?;
 /// ```
-pub struct Front<'s> {
+pub struct Front {
     /// Folded constants and struct sizes.
     pub consts: ConstEnv,
     /// Every declared type, lowered: Σ, Γ, event signatures, Φ.
-    pub types: TypingContext<'s>,
+    pub types: TypingContext,
     /// The resolved AST: every name an id.
     pub rast: Rast,
 }
@@ -126,8 +125,8 @@ pub struct Front<'s> {
 /// Run the passes in order: declare (symbol table), define (resolve),
 /// evaluate constants, build the typing context, lay out vaddrs, build the
 /// resolved AST, check process bodies.
-pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Result<Front<'s>> {
-    let table = build_symtab(fiducia, foreign)?;
+pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
+    build_symtab(fiducia, foreign)?;
     eprintln!("  \u{2713} Built symbol table");
 
     let (rast, warnings) = build_rast(fiducia, foreign)?;
@@ -138,7 +137,7 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
     eprintln!("  \u{2713} Resolved mapping vaddrs");
     eprintln!("  \u{2713} Built the resolved AST");
 
-    let consts = eval_consts(&table)?;
+    let consts = eval_consts(&rast, fiducia)?;
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
         eprintln!(
             "  \u{2713} Evaluated constants ({} structs, {} consts)",
@@ -147,7 +146,7 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
         );
     }
 
-    let types = build_tyctx(&table, &consts)?;
+    let types = build_tyctx(&rast, foreign, &consts)?;
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
 
     check_tail_rec(&rast)?;

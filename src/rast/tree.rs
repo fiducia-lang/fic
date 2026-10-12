@@ -56,6 +56,30 @@ pub struct Rast {
 }
 
 impl Rast {
+    /// A type as it was written, its local structs `program`'s.
+    ///
+    /// # Panics
+    ///
+    /// If `t` names a local struct and `program` is `None`.
+    #[must_use]
+    pub fn written(&self, t: &TypeRef, program: Option<&Program>) -> Type {
+        match t {
+            TypeRef::Prim(p) => Type::Primitive(*p),
+            TypeRef::Struct(StructRef::System(id)) => Type::Struct(self.structs[*id].name.clone()),
+            TypeRef::Struct(StructRef::Local(id)) => {
+                let program = program.expect("a local struct is written in a program");
+                Type::Struct(program.structs[*id].name.clone())
+            }
+            TypeRef::Array { elem, len } => Type::Array {
+                elem: Box::new(self.written(elem, program)),
+                size: match len {
+                    ArrayLen::Lit(n) => ArraySize::Lit(*n),
+                    ArrayLen::Const(id) => ArraySize::Named(self.consts[*id].name.clone()),
+                },
+            },
+        }
+    }
+
     /// The program implementing `pd`, if it has one.
     #[must_use]
     pub fn program(&self, pd: PdId) -> Option<&Program> {
@@ -112,22 +136,7 @@ impl<'a> ProgramView<'a> {
     /// A type as it was written.
     #[must_use]
     pub fn written(&self, t: &TypeRef) -> Type {
-        match t {
-            TypeRef::Prim(p) => Type::Primitive(*p),
-            TypeRef::Struct(StructRef::System(id)) => {
-                Type::Struct(self.rast.structs[*id].name.clone())
-            }
-            TypeRef::Struct(StructRef::Local(id)) => {
-                Type::Struct(self.program.structs[*id].name.clone())
-            }
-            TypeRef::Array { elem, len } => Type::Array {
-                elem: Box::new(self.written(elem)),
-                size: match len {
-                    ArrayLen::Lit(n) => ArraySize::Lit(*n),
-                    ArrayLen::Const(id) => ArraySize::Named(self.rast.consts[*id].name.clone()),
-                },
-            },
-        }
+        self.rast.written(t, Some(self.program))
     }
 
     /// A channel's name.

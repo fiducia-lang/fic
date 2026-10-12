@@ -5,7 +5,7 @@
 //! index the program's arenas and need no PD beside them. Events and
 //! processes each own the table of their body's variables (`body.rs`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::mem::take;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -25,7 +25,7 @@ use super::id::{
 use super::scope::Outer;
 use super::system::structure;
 use super::tree::{index, type_ref, Names};
-use super::{Local, LocalKind, Proc, Rast, Stmt, Struct, TypeRef};
+use super::{Comm, Event, Expr, ExprKind, Local, LocalKind, Proc, Rast, Stmt, Struct, TypeRef};
 
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
@@ -48,6 +48,69 @@ pub struct Program {
     pub processes: IdVec<ProcId, ProcessDecl>,
     /// Platform entry points, each bound to its process.
     pub entries: Vec<Entry>,
+}
+
+impl Program {
+    /// The mappings whose `m.paddr` the program reads, each needing its
+    /// region's physical address patched in at load time.
+    #[must_use]
+    pub fn paddrs(&self) -> BTreeSet<MappingId> {
+        let mut out = BTreeSet::new();
+        for evt in self.events.iter() {
+            for stmt in &evt.body {
+                match stmt {
+                    Stmt::Assign { rhs, .. } => paddrs_in(rhs, &mut out),
+                    Stmt::Call(call) => paddrs_in(call, &mut out),
+                    Stmt::Decl(_) => {}
+                }
+            }
+        }
+        for process in self.processes.iter() {
+            paddrs_in_proc(&process.body, &mut out);
+        }
+        out
+    }
+}
+
+fn paddrs_in(e: &Expr, out: &mut BTreeSet<MappingId>) {
+    match &e.kind {
+        ExprKind::Paddr(m) => {
+            out.insert(*m);
+        }
+        ExprKind::Call { args, .. } => args.iter().for_each(|a| paddrs_in(a, out)),
+        ExprKind::Unary { operand, .. } => paddrs_in(operand, out),
+        ExprKind::Field { base, .. } => paddrs_in(base, out),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            paddrs_in(lhs, out);
+            paddrs_in(rhs, out);
+        }
+        ExprKind::Lit(_) | ExprKind::Var(_) | ExprKind::Vaddr(_) | ExprKind::Sizeof(_) => {}
+    }
+}
+
+fn paddrs_in_proc(p: &Proc, out: &mut BTreeSet<MappingId>) {
+    match p {
+        Proc::Prefix(event, rest) => {
+            if let Event::Comm(Comm::Send { expr, .. }) = event {
+                paddrs_in(expr, out);
+            }
+            paddrs_in_proc(rest, out);
+        }
+        Proc::Guard(guard, inner) => {
+            paddrs_in(guard, out);
+            paddrs_in_proc(inner, out);
+        }
+        Proc::Seq(parts) => parts.iter().for_each(|q| paddrs_in_proc(q, out)),
+        Proc::Choice { branches, default } => {
+            for b in branches {
+                paddrs_in_proc(b, out);
+            }
+            if let Some(d) = default {
+                paddrs_in_proc(d, out);
+            }
+        }
+        Proc::Skip | Proc::Div | Proc::Ref { .. } | Proc::Decl(_) => {}
+    }
 }
 
 /// `import "file" as alias;`.

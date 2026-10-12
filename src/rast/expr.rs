@@ -1,5 +1,5 @@
 //! Expressions, resolved: a variable is the declaration it denotes, a call
-//! the foreign function it reaches, `m.vaddr` the mapping.
+//! the foreign function it reaches, `m.vaddr` and `m.paddr` the mapping.
 //!
 //! A struct field stays a name: choosing it needs the base's type.
 //!
@@ -32,9 +32,11 @@ pub enum ExprKind {
     Lit(Lit),
     /// A variable or const.
     Var(VarRef),
-    /// `m.vaddr`: a mapping's virtual address, the only way a mapping is a
-    /// value.
+    /// `m.vaddr`: a mapping's virtual address, which fic's layout chose.
     Vaddr(MappingId),
+    /// `m.paddr`: the physical address of a mapping's region, which may be
+    /// known only at boot and is patched in at load time.
+    Paddr(MappingId),
     /// `alias.f(args)`.
     Call {
         /// What is called.
@@ -144,15 +146,19 @@ pub(super) fn lower(
         ast::ExprKind::Var(name) => match scope.var(name) {
             Some(var) => ExprKind::Var(var),
             None if scope.mapping(name).is_some() => {
-                let message = format!("mapping '{name}' is not a value; use '{name}.vaddr'");
+                let message = format!(
+                    "mapping '{name}' is not a value; use '{name}.vaddr' or '{name}.paddr'"
+                );
                 return fail(scope, errors, &message, &e.span);
             }
             None => return fail(scope, errors, &scope.undeclared(name), &e.span),
         },
         ast::ExprKind::Field { expr, field } => match mapping_base(expr, scope) {
             Some(m) if field == "vaddr" => ExprKind::Vaddr(m),
+            Some(m) if field == "paddr" => ExprKind::Paddr(m),
             Some(_) => {
-                let message = format!("'{field}' is not a field of a mapping; only 'vaddr' is");
+                let message =
+                    format!("'{field}' is not a field of a mapping; only 'vaddr' and 'paddr' are");
                 return fail(scope, errors, &message, &e.span);
             }
             None => ExprKind::Field {

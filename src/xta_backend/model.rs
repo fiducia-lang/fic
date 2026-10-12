@@ -874,4 +874,28 @@ mod tests {
         assert!(body.contains(&format!("x = {vaddr};")), "{body}");
         assert!(!body.contains(".vaddr"), "{body}");
     }
+
+    #[test]
+    fn a_mapping_paddr_is_opaque_to_the_model() {
+        let fis = "MemoryRegion mr(0x1000);\nProtectionDomain pd(100);";
+        let fi = "Mapping m(mr, \"rw\");\n\
+                  x: int;\n\
+                  evt a: x = m.paddr;";
+        let (rast, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let program = &rast.programs[ProgId::new(0)];
+        let names = ProgramView {
+            rast: &rast,
+            program,
+            foreign: ForeignModules::none(),
+        };
+        let no_contracts = ContractTable::default();
+        let contracts = Contracts {
+            pd: "pd",
+            contracts: &no_contracts,
+        };
+        let body = contracts
+            .event_function(names, program.events.iter().next().expect("one event"))
+            .to_string();
+        assert!(body.contains("x = /* m.paddr */ 0;"), "{body}");
+    }
 }

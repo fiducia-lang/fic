@@ -103,6 +103,19 @@ The validator runs after parsing and rejects any mapping that violates
 `flows_to(region.label, mapping.label)`. The data-diode demo uses this to
 enforce one-way information flow at the type-checker.
 
+## A mapping's addresses
+
+A mapping is a value only through its addresses:
+
+- `m.vaddr` is its virtual address, which fic chose (or you pinned). It
+  compiles to that constant.
+- `m.paddr` is the physical address of its region. It may be known only
+  when the system boots, so it compiles to the symbol `m_paddr`, which the
+  loader patches. fic declares and patches `m_paddr` only in a PD that reads
+  it. On Microkit, a region whose `paddr` is read must be physically
+  contiguous; Microkit picks its address when the region declares none, and
+  on x86-64 the region must declare one.
+
 ## Validation
 
 - Each `Mapping`'s `region` must reference a declared `MemoryRegion`.

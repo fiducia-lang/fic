@@ -180,6 +180,11 @@ impl Contracts<'_> {
             rast::ExprKind::Var(v) => Expr::ident(names.var_in(locals, *v)),
             // The address the layout chose; UPPAAL has no mapping to name.
             rast::ExprKind::Vaddr(m) => Expr::Int(i128::from(names.program.mappings[*m].vaddr)),
+            // Patched in at load time; opaque to the model, like an
+            // uncontracted call.
+            rast::ExprKind::Paddr(m) => {
+                Expr::Verbatim(format!("/* {}.paddr */ 0", names.program.mappings[*m].name))
+            }
             rast::ExprKind::Call { callee, args } => {
                 let (alias, name) = names.callee(callee);
                 self.call(

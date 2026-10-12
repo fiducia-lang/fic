@@ -2,7 +2,7 @@
 //!
 //! No toolchain is involved: the Pancake reader scans the `.pnk` source for
 //! the exported signatures and their `/@ … @/` contracts, and the contract
-//! table is built from the symbol table. Contract *proving*
+//! table is built over `rast`. Contract *proving*
 //! (`pancake2viper`) is not fic's job, so it is not exercised here.
 
 mod common;

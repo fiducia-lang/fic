@@ -277,7 +277,7 @@ fn at_process_boundary(input: &mut Input<'_>) -> PResult<()> {
 /// structurally — see [`is_valid_choice_branch`] — recursing into
 /// compounds (`Seq`'s first element, nested `Choice`'s already-
 /// validated branches). The only deferred case is `ProcessRef`,
-/// which the validator must resolve against the symbol table.
+/// which name resolution (`rast`) must resolve.
 fn choices(input: &mut Input<'_>) -> PResult<Process> {
     type Parts = (Vec<Process>, Option<Box<Process>>);
     cut_err(
@@ -331,7 +331,7 @@ fn choice_branches_valid(branches: &[Process], has_default: bool) -> bool {
 ///   already validated when the nested choice was parsed, so the
 ///   compound inherits validity.
 /// - `ProcessRef` — admitted at parse, *deferred* to name resolution.
-///   The parser doesn't yet have the symbol table; the validator
+///   The parser doesn't yet know the program's names; the validator
 ///   must reject references that resolve to bare `Skip` / `Div`.
 ///
 /// Compounds reach the choice via parens (`(P; Q) [] R`), because

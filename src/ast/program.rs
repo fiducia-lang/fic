@@ -41,7 +41,7 @@ use super::types::{Address, Permission};
 ///
 /// The alias is the name a program uses at call sites (`eth.send(..)`),
 /// so an import is a declaration like any other: it has a name (the
-/// alias), a span, and a namespace of its own in the symbol table.
+/// alias), a span, and an arena of its own in `rast`.
 #[derive(Debug, Clone, Serialize)]
 pub enum Import {
     /// Import a C file (inlined): `import "eth.c" as eth`
@@ -55,7 +55,7 @@ pub enum Import {
         /// The file this import resolved to — its normalised path, the key
         /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
         /// the driver when it loads the file. `None` until then (the parser
-        /// does no I/O), which the symbol table reads as "not loaded".
+        /// does no I/O), which `rast` reads as "not loaded".
         resolved: Option<PathBuf>,
     },
     /// Import a C header (separate driver): `import "eth.h" as eth`.
@@ -71,7 +71,7 @@ pub enum Import {
         /// The file this import resolved to — its normalised path, the key
         /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
         /// the driver when it loads the file. `None` until then (the parser
-        /// does no I/O), which the symbol table reads as "not loaded".
+        /// does no I/O), which `rast` reads as "not loaded".
         resolved: Option<PathBuf>,
     },
     /// Import a Rust file: `import "foo.rs" as foo`
@@ -85,7 +85,7 @@ pub enum Import {
         /// The file this import resolved to — its normalised path, the key
         /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
         /// the driver when it loads the file. `None` until then (the parser
-        /// does no I/O), which the symbol table reads as "not loaded".
+        /// does no I/O), which `rast` reads as "not loaded".
         resolved: Option<PathBuf>,
     },
     /// Import a Pancake file: `import "uart.pnk" as uart`
@@ -99,7 +99,7 @@ pub enum Import {
         /// The file this import resolved to — its normalised path, the key
         /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
         /// the driver when it loads the file. `None` until then (the parser
-        /// does no I/O), which the symbol table reads as "not loaded".
+        /// does no I/O), which `rast` reads as "not loaded".
         resolved: Option<PathBuf>,
     },
 }

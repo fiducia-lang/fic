@@ -13,7 +13,6 @@ use crate::foreign::contract::ContractTable;
 use crate::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::pass::const_eval::{eval as eval_consts, ConstEnv};
-use crate::pass::symtab::build as build_symtab;
 use crate::pass::tyctx::build as build_tyctx;
 use crate::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::rast::{build as build_rast, Rast};
@@ -122,13 +121,10 @@ pub struct Front {
     pub rast: Rast,
 }
 
-/// Run the passes in order: declare (symbol table), define (resolve),
-/// evaluate constants, build the typing context, lay out vaddrs, build the
-/// resolved AST, check process bodies.
+/// Run the passes in order: build the resolved AST (declare, resolve, lay
+/// out vaddrs, check the system rules), evaluate constants, build the
+/// typing context, check process bodies.
 pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
-    build_symtab(fiducia, foreign)?;
-    eprintln!("  \u{2713} Built symbol table");
-
     let (rast, warnings) = build_rast(fiducia, foreign)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");

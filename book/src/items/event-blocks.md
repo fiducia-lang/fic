@@ -1,7 +1,8 @@
 # Event Declarations
 
 ```text
-EventDecl   ::= 'evt' ident Carriers? ':' Statement*
+EventDecl   ::= 'evt' ident Carriers? ':' Body
+Body        ::= Statement | '{' Statement* '}'
 Carriers    ::= ('.' '|' Param (',' Param)* '|')+
 Param       ::= ident ':' Type
 ```
@@ -32,25 +33,24 @@ Names follow `snake_case` and start with a lowercase letter. This both
 signals intent and lets the parser disambiguate between a computation
 event reference and a sub-process reference (which uses `UpperCamelCase`).
 
-### Body and termination
+### Body
 
-After the `:`, the body is a sequence of [statements](variable-declarations.md):
-local variable declarations, assignments, and external function calls.
-There is no explicit terminator — the body ends implicitly when the next
-top-level keyword (`evt`, `proc`, `import`, `Mapping`, etc.) is reached
-or when the file ends. Single-statement bodies terminate at `;`.
+After the `:`, the body is either one [statement](variable-declarations.md)
+(a local variable declaration, an assignment or an external function call),
+ending at its `;`, or any number of statements in braces. Either way the
+body ends where it says, so what follows it is never read as part of it: a
+global declared below an event stays a global.
 
 ```text
-// Single-statement body — ends at ;
+// One statement: no braces, ends at its ;
 evt setup_eth: eth.eth_setup();
 
-// Multi-statement body — ends at the next top-level item; size carrier used in alloc.
-evt handle_packet.|size: int|:
+// Several statements: braces.
+evt handle_packet.|size: int|: {
     local_buf: int;
     local_buf = eth.alloc(size);
     counter = counter + 1;
-
-evt next_event: ...   // body above ends here
+}
 ```
 
 ### Carriers
@@ -94,11 +94,12 @@ evt setup_eth: eth.eth_setup();
 // Single carrier, single-statement body — idx is the carrier.
 evt read_frame.|idx: int|: eth.handle_rx(idx);
 
-// Multi-statement body — size carrier passed to alloc.
-evt handle_packet.|size: int|:
+// Several statements, in braces — size carrier passed to alloc.
+evt handle_packet.|size: int|: {
     local_buf: int;
     local_buf = eth.alloc(size);
     counter = counter + 1;
+}
 
 // Multiple carriers, grouped form.
 evt ack.|chan: int, slot: int|: eth.ack_slot(chan, slot);
@@ -109,9 +110,8 @@ evt ack.|chan: int|.|slot: int|: eth.ack_slot(chan, slot);
 
 ### Empty-body events
 
-`evt noop: ` (no statements before the next item) is accepted; the body
-is zero statements. Useful as a placeholder while a process expression is
-being prototyped.
+`evt noop: {}` is an event with no statements. Useful as a placeholder
+while a process expression is being prototyped.
 
 ## Channel events
 

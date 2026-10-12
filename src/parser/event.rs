@@ -11,7 +11,7 @@ use winnow::combinator::{alt, cut_err, delimited, preceded, repeat, separated, s
 use winnow::error::{StrContext, StrContextValue};
 use winnow::Parser;
 
-use crate::ast::{CommKind, Event, EvtDecl, IrqKind, Type};
+use crate::ast::{CommKind, Event, EvtDecl, IrqKind, Statement, Type};
 use crate::parser::expr::parse as parse_expr;
 use crate::parser::lexer::{identifier, keyword, reserved, ws, Input};
 use crate::parser::{parse_statement, typed_param, PResult};
@@ -33,10 +33,9 @@ fn carriers(input: &mut Input<'_>) -> PResult<Vec<(Type, String)>> {
         .parse_next(input)
 }
 
-/// Parse a flat computation-event declaration: `'evt' ident carriers? ':' stmt*`.
-///
-/// The body ends implicitly when [`parse_statement`] can no longer match —
-/// at the next top-level keyword or end of file.
+/// Parse a computation-event declaration: `'evt' ident carriers? ':' body`,
+/// the body one statement or `'{' stmt* '}'`. Either way it ends where it
+/// says, so a declaration after it is never read as part of it.
 pub fn parse_evt_decl(input: &mut Input<'_>) -> PResult<EvtDecl> {
     let (mut decl, span) = seq! {
         EvtDecl {
@@ -45,7 +44,9 @@ pub fn parse_evt_decl(input: &mut Input<'_>) -> PResult<EvtDecl> {
             carriers: carriers,
             _: cut_err((ws, ':', ws))
                 .context(StrContext::Expected(StrContextValue::CharLiteral(':'))),
-            body: repeat(0.., parse_statement),
+            body: cut_err(body).context(StrContext::Expected(StrContextValue::Description(
+                "a statement, or `{ … }` for several",
+            ))),
             span: "".value(0..0usize),
         }
     }
@@ -53,6 +54,19 @@ pub fn parse_evt_decl(input: &mut Input<'_>) -> PResult<EvtDecl> {
     .parse_next(input)?;
     decl.span = span;
     Ok(decl)
+}
+
+/// An event's body: one statement, or any number in braces.
+fn body(input: &mut Input<'_>) -> PResult<Vec<Statement>> {
+    alt((
+        delimited(
+            (ws, '{'),
+            repeat(0.., parse_statement),
+            cut_err((ws, '}')).context(StrContext::Expected(StrContextValue::CharLiteral('}'))),
+        ),
+        parse_statement.map(|s| vec![s]),
+    ))
+    .parse_next(input)
 }
 
 /// Parse an [`Event`] — the LHS of a process prefix.
@@ -163,10 +177,10 @@ mod tests {
 
     #[test]
     fn test_event_multi_statement_body() {
-        let input = "evt handle.|size: int|:
+        let input = "evt handle.|size: int|: {
             local_buf: int;
             local_buf = eth.alloc();
-        ";
+        }";
         let mut remaining = LocatingSlice::new(input);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.body.len(), 2);
@@ -174,12 +188,27 @@ mod tests {
 
     #[test]
     fn test_event_empty_body() {
-        // evt with no statements: body is empty, nothing to consume
-        let input = "evt noop: ";
+        let input = "evt noop: {}";
         let mut remaining = LocatingSlice::new(input);
         let evt = parse_evt_decl(&mut remaining).unwrap();
         assert_eq!(evt.name, "noop");
         assert!(evt.body.is_empty());
+        // Without braces, a body is exactly one statement.
+        assert!(parse_evt_decl(&mut LocatingSlice::new("evt noop: ")).is_err());
+    }
+
+    #[test]
+    fn an_unbraced_body_ends_at_its_statement() {
+        let input = "evt a: x = 1;\ng: int;";
+        let mut remaining = LocatingSlice::new(input);
+        let evt = parse_evt_decl(&mut remaining).unwrap();
+        assert_eq!(evt.body.len(), 1);
+        assert_eq!(remaining.trim(), "g: int;");
+    }
+
+    #[test]
+    fn a_braced_body_needs_its_closing_brace() {
+        assert!(parse_evt_decl(&mut LocatingSlice::new("evt a: { x = 1;")).is_err());
     }
 
     #[test]

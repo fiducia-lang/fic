@@ -344,7 +344,7 @@ mod tests {
 
     /// The events and guard variables the fixtures use.
     const DECLS: &str = "hm: bool; full: bool; b: bool;\n\
-                         evt a:\nevt b:\nevt s:\nevt d:\nevt fwd:\nevt next:\nevt drop:\n";
+                         evt a: {}\nevt b: {}\nevt s: {}\nevt d: {}\nevt fwd: {}\nevt next: {}\nevt drop: {}\n";
 
     /// An edge as `(src, guard, step, target)`, names printed, spans ignored.
     type Shape = (usize, String, String, usize);

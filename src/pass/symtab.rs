@@ -1,5 +1,5 @@
 //! Symbol-table construction: every top-level declaration indexed by name
-//! into a [`SymbolTable`], for the passes that still look names up there
+//! into a [`SymbolTable`], for the passes that look names up there
 //! (`resolve`, `const_eval`, `tyctx`). The first declaration of a name wins;
 //! duplicates and a local struct shadowing a system struct are `rast`'s to
 //! reject. Imports declare their alias in the program scope; each imported
@@ -16,7 +16,7 @@ use crate::symtab::{ProgramScope, SymbolTable, SystemScope};
 ///
 /// # Errors
 ///
-/// None today: duplicates are `rast`'s to report.
+/// None: duplicates are `rast`'s to report.
 pub fn build<'s>(
     fiducia: &'s Fiducia,
     foreign: &'s ForeignModules,

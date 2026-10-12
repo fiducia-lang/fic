@@ -1,4 +1,5 @@
-//! Integration tests for the symbol-table pass.
+//! Integration tests for top-level declarations: duplicates, shadowing and
+//! imports.
 //!
 //! Each test runs the `fic` CLI with `--check` on a fixture and inspects
 //! the exit status and stderr, like `tests/welltyped.rs`.
@@ -89,9 +90,8 @@ fn duplicate_declarations_are_all_reported() {
     }
 }
 
-/// The kinds whose duplicate checks used to live in other passes — structs,
-/// constants, mappings — and the local-struct shadowing rule are the symbol
-/// table's diagnostics too.
+/// Duplicate structs, constants and mappings, and a local struct shadowing a
+/// system struct, are each reported, and the resolved AST is not built.
 #[test]
 fn struct_const_mapping_duplicates_and_shadowing_are_reported() {
     let out = check("tests/symtab/duplicates-data");
@@ -119,7 +119,7 @@ fn struct_const_mapping_duplicates_and_shadowing_are_reported() {
     );
 }
 
-// ── Imports and foreign functions (#349) ─────────────────────────────────
+// ── Imports and foreign functions ────────────────────────────────────────
 
 /// A call through an undeclared alias, and a call to a function the imported
 /// header does not declare, are both reported at the call; the header's

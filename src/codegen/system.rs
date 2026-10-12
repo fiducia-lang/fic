@@ -464,27 +464,6 @@ fn sdf_memory_map(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &Ma
         },
     };
 
-    /*let setvar = FiduciaNode {
-        tag_name: Arc::from("setvar"),
-        children: vec![],
-        attributes: vec![
-            SdfAttribute {
-                name: Arc::from("symbol"),
-                value: Arc::from(format!("{}_paddr", decl.name)),
-                location,
-            },
-            SdfAttribute {
-                name: Arc::from("region_paddr"),
-                value: Arc::from(decl.name.as_str()),
-                location,
-            },
-        ],
-        range: Range {
-            start: location,
-            end: location,
-        },
-    };*/
-
     let pd_node = root
         .children
         .iter_mut()
@@ -493,61 +472,12 @@ fn sdf_memory_map(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &Ma
         .unwrap();
 
     pd_node.children.push(node);
-    //pd_node.children.push(setvar);
 }
 
-/*/// Auto-emit `setvar` candidates for one mapping, by naming convention.
-///
-/// For a mapping named `m`, the Microkit loader can patch the ELF symbols
-/// `m_vaddr`, `m_paddr`, and `m_size` with the mapping's virtual address and
-/// its region's physical address and size. These are *candidates*: before
-/// image generation, `prune_missing_setvars` drops any whose symbol is not
-/// present in the PD's compiled ELF (the loader hard-errors on a missing
-/// symbol, and most C files only declare the symbols they use).
-fn sdf_mapping_setvars(
-    system_description: &mut SystemDescription,
-    program: &PdProgram,
-    decl: &MappingDecl,
-    layout: &VaddrLayout,
-) {
-    let Some(&addr) = layout
-        .mapping_vaddrs
-        .get(&(program.pd_name.as_str(), decl.name.as_str()))
-    else {
-        return;
-    };
-    let Some(pd) = system_description
-        .protection_domains
-        .iter_mut()
-        .find(|pd| pd.name == program.pd_name)
-    else {
-        return;
-    };
-    pd.setvars.extend([
-        SysSetVar {
-            symbol: format!("{}_vaddr", decl.name),
-            kind: SysSetVarKind::Vaddr { address: addr },
-        },
-        SysSetVar {
-            symbol: format!("{}_paddr", decl.name),
-            kind: SysSetVarKind::Paddr {
-                region: decl.mem_region.clone(),
-            },
-        },
-        SysSetVar {
-            symbol: format!("{}_size", decl.name),
-            kind: SysSetVarKind::Size {
-                mr: decl.mem_region.clone(),
-            },
-        },
-    ]);
-}*/
-
-/// Map a channel's buffer region into both endpoint PDs (#239), at the
-/// vaddrs each end carries, with the region-name setvar candidates
-/// (`<region>_vaddr`/`_paddr`/`_size` — pruned like mapping setvars when
-/// the ELF doesn't reference them). Both ends get `rw`: the receive path
-/// also writes (slot flags are cleared on `read_next`).
+/// Map a channel's buffer region into both endpoint PDs at the vaddrs each
+/// end carries, with its `<region>_vaddr`/`_size` setvars. Both ends get
+/// `rw`: the receive path also writes (slot flags are cleared on
+/// `read_next`).
 fn sdf_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
     let Some(buffer) = &ch.buffer else { return };
     let region = rast.mrs[buffer.region].name.as_str();
@@ -613,62 +543,9 @@ fn sdf_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
             },
         };
 
-        /*let setvar = FiduciaNode {
-            tag_name: Arc::from("setvar"),
-            children: vec![],
-            attributes: vec![
-                SdfAttribute {
-                    name: Arc::from("symbol"),
-                    value: Arc::from(format!("{}_paddr", region)),
-                    location,
-                },
-                SdfAttribute {
-                    name: Arc::from("region_paddr"),
-                    value: Arc::from(buffer.region.as_str()),
-                    location,
-                },
-            ],
-            range: Range {
-                start: location,
-                end: location,
-            },
-        };*/
-
         pd.children.push(node);
-        //pd.children.push(setvar);
     }
 }
-
-// Drop mapping-derived setvar candidates whose symbol does not exist in the
-// PD's compiled ELF, located via `search_paths`.
-//
-// Channel-ID setvars (`SysSetVarKind::Id`) are kept unconditionally — they
-// are required by the generated event-dispatch code, so a missing symbol
-// there should still fail loudly in `microkit_tool::build`.
-/*pub fn prune_missing_setvars(
-    system_description: &mut SystemDescription,
-    search_paths: &[PathBuf],
-) -> Result<(), String> {
-    for pd in &mut system_description.protection_domains {
-        let elf_path = search_paths
-            .iter()
-            .map(|p| p.join(&pd.program_image))
-            .find(|p| p.exists())
-            .ok_or_else(|| {
-                format!(
-                    "program image '{}' for PD '{}' not found in search paths",
-                    pd.program_image.display(),
-                    pd.name
-                )
-            })?;
-        let elf = ElfFile::from_path(&elf_path)?;
-        pd.setvars.retain(|sv| {
-            matches!(sv.kind, microkit_tool::sdf::SysSetVarKind::Id { .. })
-                || elf.find_symbol(&sv.symbol).is_ok()
-        });
-    }
-    Ok(())
-}*/
 
 #[cfg(test)]
 mod tests {
@@ -826,13 +703,7 @@ mod tests {
         let setvars = &sdf.protection_domains[0].setvars;
         assert_eq!(setvars.len(), 2);
         assert_eq!(setvars[0].symbol, "buffer_vaddr");
-        /*assert!(
-            matches!(setvars[0].kind, SysSetVarKind::Vaddr { address } if address == 0x2_000_000)
-        );*/
-        //assert_eq!(setvars[1].symbol, "buffer_paddr");
-        //assert!(matches!(setvars[1].kind, SysSetVarKind::Paddr { ref region } if region == "mr1"));
         assert_eq!(setvars[1].symbol, "buffer_size");
-        //assert!(matches!(setvars[2].kind, SysSetVarKind::Size { ref mr } if mr == "mr1"));*/
     }
 
     #[test]
@@ -869,8 +740,6 @@ mod tests {
             assert_eq!(map.vaddr, end_vaddr(&pd.name));
             let symbols: Vec<&str> = pd.setvars.iter().map(|s| s.symbol.as_str()).collect();
             assert!(symbols.contains(&"ring_vaddr"), "{}: {symbols:?}", pd.name);
-            // assert!(symbols.contains(&"ring_paddr")); TODO: move C compilation before SDF parsing
-            // and detect which setvars are used to add before SDF parsing
             assert!(symbols.contains(&"ring_size"));
         }
     }

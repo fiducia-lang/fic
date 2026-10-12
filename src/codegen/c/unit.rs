@@ -239,10 +239,9 @@ fn pd_unit(
     Ok(out)
 }
 
-/// Loader-patched globals: channel ids, the IRQ channel id, and mapping
-/// address/size symbols. Non-`static` so the Microkit loader can patch
-/// them; `<m>_paddr` is left to driver code to declare on demand
-/// (`prune_missing_setvars` keeps only symbols present in the ELF).
+/// Loader-patched globals: channel ids, the IRQ channel id, and each
+/// mapping's and buffer's `_vaddr`/`_size`. Non-`static`, so the Microkit
+/// loader can patch them. No `_paddr` yet (#483).
 fn loader_symbols(names: ProgramView<'_>) -> String {
     let (rast, id) = (names.rast, names.program.pd);
     let mut out = String::from("/* ── Loader-patched symbols ── */\n");

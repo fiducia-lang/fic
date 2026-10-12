@@ -878,7 +878,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mapping_vaddr_is_its_laid_out_address() {
+    fn a_mapping_vaddr_is_its_symbol_defined_with_the_laid_out_address() {
         let fis = format!("MemoryRegion mr(0x1000);\n{FORWARDER_FIS}");
         let files = emit(&project(
             &fis,
@@ -895,7 +895,7 @@ mod tests {
         ))
         .unwrap();
         let c = unit(&files, "dd.c");
-        assert!(c.contains("x = ((uintptr_t)0x"), "{c}");
+        assert!(c.contains("x = m_vaddr;"), "{c}");
         assert!(c.contains("uintptr_t m_vaddr = 0x"), "{c}");
         assert!(c.contains("uint64_t m_size = 0x1000;"), "{c}");
         assert!(!c.contains("(m).vaddr"), "{c}");

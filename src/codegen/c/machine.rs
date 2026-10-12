@@ -50,10 +50,8 @@ pub(super) fn c_expr<'a>(
         rast::ExprKind::Lit(Lit::Int(n)) => n.to_string(),
         rast::ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
         rast::ExprKind::Var(v) => names.var_in(locals, *v).to_owned(),
-        // The address the layout chose, not the loader-patched `m_vaddr`.
-        rast::ExprKind::Vaddr(m) => {
-            format!("((uintptr_t){:#x})", names.program.mappings[*m].vaddr)
-        }
+        // The unit defines `m_vaddr` with the address the layout chose.
+        rast::ExprKind::Vaddr(m) => format!("{}_vaddr", names.program.mappings[*m].name),
         // Known only at load time: the patched `m_paddr`.
         rast::ExprKind::Paddr(m) => format!("{}_paddr", names.program.mappings[*m].name),
         rast::ExprKind::Call { callee, args } => {

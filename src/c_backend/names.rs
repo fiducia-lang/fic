@@ -6,11 +6,12 @@
 //! symbols, and the program's variables. A fic name is spelled as written
 //! unless one of those has it; then it gains a prefix:
 //!
+//! - `evt_` for an event's function, always;
 //! - `var_` for a platform symbol or a variable whose name is taken;
 //! - `loc_` for a process-scope local named like a global, which would
 //!   otherwise be that global's `static`.
 //!
-//! Both prefixes are taken too, so a name written `var_x` is spelled
+//! The prefixes are taken too, so a name written `var_x` is spelled
 //! `var_var_x` and never meets the spelling of `x`.
 //!
 //! Process-scope locals (parameters, declarations, receive binders) are one
@@ -97,7 +98,7 @@ const C_RESERVED: &[&str] = &[
 ];
 
 /// Prefixes the unit's runtime, Microkit's API and the renaming use.
-const RESERVED_PREFIXES: &[&str] = &["fic_", "FIC_", "microkit_", "seL4_", "var_", "loc_"];
+const RESERVED_PREFIXES: &[&str] = &["fic_", "FIC_", "microkit_", "seL4_", "evt_", "var_", "loc_"];
 
 /// The names one PD's unit has taken, and the program's globals.
 pub(super) struct Spelling {
@@ -173,6 +174,17 @@ impl Spelling {
             Cow::Owned(format!("var_{name}"))
         } else {
             Cow::Borrowed(name)
+        }
+    }
+
+    /// An event's function: `evt_<name>`, or `var_evt_<name>` when an
+    /// imported function or a constant already has that name.
+    pub(super) fn event(&self, name: &str) -> String {
+        let function = format!("evt_{name}");
+        if self.reserved.contains(&function) {
+            format!("var_{function}")
+        } else {
+            function
         }
     }
 
@@ -291,6 +303,9 @@ mod tests {
         let s = spelling(&rast);
         assert_eq!(s.var("x"), "x");
         assert_eq!(s.symbol("ball"), "ball");
+        assert_eq!(s.event("tally"), "evt_tally");
+        // An event's prefix is taken for variables.
+        assert_eq!(s.var("evt_tally"), "var_evt_tally");
     }
 
     #[test]

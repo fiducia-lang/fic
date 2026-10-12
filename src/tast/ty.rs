@@ -1,6 +1,7 @@
 //! The value type every `tast` node carries, by id.
 //!
-//! `int` and `uint` are sized here (`int64`, `uint64`); `Address` is
+//! `int` and `uint` are sized here (`int64`, `uint64`), `byte` is `uint8`
+//! (as C spells it, `uint8_t`); `Address` is
 //! `Addr(None)`, and an address known to point into a region, `m.vaddr`,
 //! is `Addr(Some(m))`, a subtype of `Addr(None)`. An array length is
 //! folded and keeps the const it was written as, which the C backend
@@ -19,7 +20,7 @@ use crate::ty::foreign::lowering;
 /// A value type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Ty {
-    /// A sized scalar: never `int`, `uint` or `Address`.
+    /// A sized scalar: never `int`, `uint`, `byte` or `Address`.
     Prim(PrimitiveType),
     /// An address; `Some(m)` when known to point into region `m`.
     Addr(Option<MrId>),
@@ -116,11 +117,12 @@ impl Ty {
     }
 }
 
-/// The type of a primitive: the `int` aliases sized, `Address` an address.
+/// The type of a primitive: the aliases sized, `Address` an address.
 pub(super) fn prim(p: PrimitiveType) -> Ty {
     match p {
         PrimitiveType::Int => Ty::Prim(PrimitiveType::Int64),
         PrimitiveType::UInt => Ty::Prim(PrimitiveType::UInt64),
+        PrimitiveType::Byte => Ty::Prim(PrimitiveType::UInt8),
         PrimitiveType::Address => Ty::Addr(None),
         p => Ty::Prim(p),
     }
@@ -281,6 +283,7 @@ mod tests {
         for (written, ty) in [
             (PrimitiveType::Int, Ty::Prim(PrimitiveType::Int64)),
             (PrimitiveType::UInt, Ty::Prim(PrimitiveType::UInt64)),
+            (PrimitiveType::Byte, Ty::Prim(PrimitiveType::UInt8)),
             (PrimitiveType::Int32, Ty::Prim(PrimitiveType::Int32)),
             (PrimitiveType::Address, Ty::Addr(None)),
         ] {
@@ -306,7 +309,7 @@ mod tests {
                 names
             ),
             Ok(Ty::Array {
-                elem: Box::new(Ty::Prim(PrimitiveType::Byte)),
+                elem: Box::new(Ty::Prim(PrimitiveType::UInt8)),
                 len: ArrayLen {
                     len: 4,
                     written: Some(ConstId::new(0)),
@@ -346,13 +349,13 @@ mod tests {
             (Ty::Struct(StructRef::System(StructId::new(0))), "Slot"),
             (
                 Ty::Array {
-                    elem: Box::new(Ty::Prim(PrimitiveType::Byte)),
+                    elem: Box::new(Ty::Prim(PrimitiveType::UInt8)),
                     len: ArrayLen {
                         len: 16,
                         written: None,
                     },
                 },
-                "byte[16]",
+                "uint8[16]",
             ),
         ];
         for (ty, text) in cases {
@@ -368,8 +371,8 @@ mod tests {
         assert!(!refined.is_subtype(&Ty::Prim(PrimitiveType::Int64)));
         assert!(refined.is_subtype(&refined));
         assert_eq!(
-            Ty::Prim(PrimitiveType::Byte).integer(),
-            Some(PrimitiveType::Byte)
+            Ty::Prim(PrimitiveType::UInt8).integer(),
+            Some(PrimitiveType::UInt8)
         );
         assert_eq!(Ty::BOOL.integer(), None);
         assert_eq!(Ty::Addr(None).integer(), None);

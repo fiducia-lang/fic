@@ -4,11 +4,14 @@
 //! `<stdint.h>`, `<stdbool.h>`, the imported files), the data layer's
 //! `#define`d constants, its own runtime (`fic_*`, `FIC_*`), the platform
 //! symbols, and the program's variables. A fic name is spelled as written
-//! unless one of those has it; then it gains a prefix no kept name has:
+//! unless one of those has it; then it gains a prefix:
 //!
-//! - `fic_v_` for a platform symbol or a variable whose name is taken;
-//! - `fic_l_` for a process-scope local named like a global, which would
+//! - `var_` for a platform symbol or a variable whose name is taken;
+//! - `loc_` for a process-scope local named like a global, which would
 //!   otherwise be that global's `static`.
+//!
+//! Both prefixes are taken too, so a name written `var_x` is spelled
+//! `var_var_x` and never meets the spelling of `x`.
 //!
 //! Process-scope locals (parameters, declarations, receive binders) are one
 //! file-scope `static` per name, shared across processes: a parameter reads
@@ -93,8 +96,8 @@ const C_RESERVED: &[&str] = &[
     "fault",
 ];
 
-/// Prefixes the unit's runtime and Microkit's API use.
-const RESERVED_PREFIXES: &[&str] = &["fic_", "FIC_", "microkit_", "seL4_"];
+/// Prefixes the unit's runtime, Microkit's API and the renaming use.
+const RESERVED_PREFIXES: &[&str] = &["fic_", "FIC_", "microkit_", "seL4_", "var_", "loc_"];
 
 /// The names one PD's unit has taken, and the program's globals.
 pub(super) struct Spelling {
@@ -167,7 +170,7 @@ impl Spelling {
     /// `_vaddr`, `_size` or `_paddr`.
     pub(super) fn symbol<'n>(&self, name: &'n str) -> Cow<'n, str> {
         if self.is_reserved(name) {
-            Cow::Owned(format!("fic_v_{name}"))
+            Cow::Owned(format!("var_{name}"))
         } else {
             Cow::Borrowed(name)
         }
@@ -176,7 +179,7 @@ impl Spelling {
     /// A global, an event carrier or an event-body local.
     pub(super) fn var<'n>(&self, name: &'n str) -> Cow<'n, str> {
         if self.is_reserved(name) || self.platform.contains(name) {
-            Cow::Owned(format!("fic_v_{name}"))
+            Cow::Owned(format!("var_{name}"))
         } else {
             Cow::Borrowed(name)
         }
@@ -185,7 +188,7 @@ impl Spelling {
     /// A process parameter, declaration or receive binder.
     pub(super) fn local<'n>(&self, name: &'n str) -> Cow<'n, str> {
         if self.globals.contains(name) {
-            Cow::Owned(format!("fic_l_{name}"))
+            Cow::Owned(format!("loc_{name}"))
         } else {
             self.var(name)
         }
@@ -303,33 +306,35 @@ mod tests {
             "FIC_X",
             "microkit_y",
         ] {
-            assert_eq!(s.var(taken), format!("fic_v_{taken}"));
+            assert_eq!(s.var(taken), format!("var_{taken}"));
         }
         // The platform symbols keep their names; a variable gives way.
         for platform in ["ball", "irq", "m_vaddr", "m_size", "m_paddr"] {
-            assert_eq!(s.var(platform), format!("fic_v_{platform}"));
+            assert_eq!(s.var(platform), format!("var_{platform}"));
         }
         assert_eq!(s.symbol("ball"), "ball");
-        assert_eq!(s.symbol("return"), "fic_v_return");
+        assert_eq!(s.symbol("return"), "var_return");
     }
 
     #[test]
     fn a_process_local_named_like_a_global_is_its_own() {
         let rast = rast("count: int; n: int;");
         let s = spelling(&rast);
-        assert_eq!(s.local("count"), "fic_l_count");
+        assert_eq!(s.local("count"), "loc_count");
         assert_eq!(s.var("count"), "count");
         assert_eq!(s.local("k"), "k");
-        assert_eq!(s.local("return"), "fic_v_return");
+        assert_eq!(s.local("return"), "var_return");
     }
 
     #[test]
     fn spellings_never_meet() {
-        // A kept name never starts with `fic_`, so no renamed name is one.
+        // A kept name never starts with `var_` or `loc_`, so no renamed
+        // name is one.
         let rast = rast("count: int;");
         let s = spelling(&rast);
-        assert_eq!(s.var("fic_v_return"), "fic_v_fic_v_return");
-        assert_eq!(s.var("fic_l_count"), "fic_v_fic_l_count");
-        assert_ne!(s.var("return"), s.var("fic_v_return"));
+        assert_eq!(s.var("var_return"), "var_var_return");
+        assert_eq!(s.var("loc_count"), "var_loc_count");
+        assert_ne!(s.var("return"), s.var("var_return"));
+        assert_ne!(s.local("count"), s.var("loc_count"));
     }
 }

@@ -1,4 +1,5 @@
-//! Integration tests for the typed AST's declaration checks.
+//! Integration tests for the typed AST's checks: declarations and
+//! expressions.
 //!
 //! Each test runs the `fic` CLI with `--check` on a fixture and inspects
 //! the exit status and stderr, like `tests/declarations.rs`.
@@ -66,4 +67,40 @@ fn a_process_variable_that_does_not_type_is_reported() {
     );
     assert!(stderr.contains("Built typing context"), "{stderr}");
     assert!(!stderr.contains("Built the typed AST"), "{stderr}");
+}
+
+/// Every expression fault is reported, each at its own line, after the
+/// declarations typed.
+#[test]
+fn expression_faults_are_all_reported() {
+    let out = check("tests/tast/expr-bad");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    for (expected, line) in [
+        (
+            "event 'wide': assignment to 'n': integer literal 300 is out of range for uint8",
+            5,
+        ),
+        (
+            "event 'mixed': assignment to 'b': expected 'int64', found 'bool'",
+            6,
+        ),
+        (
+            "event 'neg': assignment to 'n': '-' is not defined on unsigned type 'uint8'",
+            7,
+        ),
+        (
+            "event 'field': assignment to 'n': struct 'Slot' has no field 'nope'",
+            8,
+        ),
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing {expected:?} in:\n{stderr}"
+        );
+        assert!(
+            stderr.contains(&format!("a.fi:{line}:")),
+            "{expected:?} not at line {line}:\n{stderr}"
+        );
+    }
 }

@@ -1,0 +1,2 @@
+struct Slot { len: uint16; }
+ProtectionDomain a(1);

@@ -1,0 +1,12 @@
+// Expression faults, one per event: each reported at its operand.
+n: uint8;
+b: bool;
+s: Slot;
+evt wide: n = 300;
+evt mixed: b = 2 + 2 == true;
+evt neg: n = -n;
+evt field: n = s.nope;
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { Skip; }

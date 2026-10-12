@@ -13,7 +13,7 @@ void bar_three(void);
 
 
 // Returns its argument tripled.
-int64_t bar_three_c(int64_t);
+uint8_t bar_three_c(uint8_t);
 
 
 #endif

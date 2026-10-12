@@ -5,9 +5,9 @@ import "c/util.h" as util;
 Low Mapping int_store(foobar_mem, 0x2_000_000, "rw", false);
 
 rounds: int;
-value: int;
+value: byte;
 
-evt foo_double.|val: int|: value = impl.foo_two_c(val);
+evt foo_double.|val: byte|: value = impl.foo_two_c(val);
 // Shared-memory variant:
 // evt foo_store.|val: int|: impl.foo_store_val(val);
 // evt foo_double: impl.foo_two();

@@ -355,6 +355,36 @@ mod tests {
     }
 
     #[test]
+    fn an_undeclared_name_is_reported_where_it_is_written() {
+        let fis = "struct S { a: Ghost; b: Phantom[2]; }
+            MemoryRegion ring(0x1000);
+            ProtectionDomain a(1);
+            Chan c = a --> nobody;
+            Chan d = ghost --> a via nowhere<S>;
+            System = a ||| missing;";
+        let err = built(fis, &[]).expect_err("rejected");
+        let at: Vec<(&str, &str)> = err
+            .0
+            .iter()
+            .map(|d| (d.message(), fis[d.span().start..].trim_start()))
+            .collect();
+        for (message, written) in [
+            ("struct 'Ghost' is not declared", "a: Ghost"),
+            ("struct 'Phantom' is not declared", "b: Phantom"),
+            ("protection domain 'nobody' is not declared", "nobody"),
+            ("protection domain 'ghost' is not declared", "ghost"),
+            ("memory region 'nowhere' is not declared", "Chan d"),
+            ("protection domain 'missing' is not declared", "missing"),
+        ] {
+            assert!(
+                at.iter()
+                    .any(|(m, s)| m.contains(message) && s.starts_with(written)),
+                "`{message}` not at `{written}` in {at:#?}"
+            );
+        }
+    }
+
+    #[test]
     fn unbuffered_channel_has_no_vaddrs() {
         let rast = built(
             "ProtectionDomain a(1); ProtectionDomain b(2); Chan c = a <-> b;",

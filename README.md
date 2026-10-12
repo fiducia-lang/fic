@@ -88,6 +88,9 @@ fic path/to/project/ --emit=ast -o ast.json
 # Emit the resolved AST (rast) as JSON: every name an id, vaddrs allocated
 fic path/to/project/ --emit=rast
 
+# Emit the typed AST (tast) as JSON: every declaration typed, consts folded, structs laid out
+fic path/to/project/ --emit=tast
+
 # Emit a Graphviz DOT topology graph and render it
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png

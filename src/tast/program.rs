@@ -426,7 +426,7 @@ mod tests {
         );
         assert_eq!(
             notified.locals[LocalId::new(1)].ty,
-            Ty::Prim(PrimitiveType::Byte)
+            Ty::Prim(PrimitiveType::UInt8)
         );
     }
 

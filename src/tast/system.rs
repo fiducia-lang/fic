@@ -20,7 +20,7 @@ use crate::rast::{
     self, ChanId, ConstId, IdVec, Idx, MrId, PdId, Rast, StructId, StructRef, TypeRef,
 };
 
-use super::ty::{lower, size_of, Ty, TyNames, Values};
+use super::ty::{lower, prim, size_of, Ty, TyNames, Values};
 
 /// A channel between two protection domains.
 #[derive(Debug, Clone, Serialize)]
@@ -33,8 +33,8 @@ pub struct Channel {
     pub sender: PdId,
     /// The receiving end's protection domain.
     pub receiver: PdId,
-    /// `Σ(c)`: what is sent and received; `byte` when no payload is
-    /// declared.
+    /// `Σ(c)`: what is sent and received; a `byte` (`uint8`) when no
+    /// payload is declared.
     pub payload: Ty,
     /// The region of the shared buffer, if the channel has one.
     pub buffer: Option<MrId>,
@@ -287,7 +287,7 @@ pub(super) fn channels(
         .map(|ch| {
             let payload = match ch.buffer.as_ref().and_then(|b| b.payload.as_ref()) {
                 Some(t) => lower(t, values, names),
-                None => Ok(Ty::Prim(PrimitiveType::Byte)),
+                None => Ok(prim(PrimitiveType::Byte)),
             };
             match payload {
                 Ok(payload) => Some(Channel {
@@ -493,7 +493,7 @@ mod tests {
         );
         assert_eq!(
             tast.chans[ChanId::new(0)].payload,
-            Ty::Prim(PrimitiveType::Byte)
+            Ty::Prim(PrimitiveType::UInt8)
         );
         assert_eq!(tast.chans[ChanId::new(0)].buffer, None);
         let typed = &tast.chans[ChanId::new(1)];

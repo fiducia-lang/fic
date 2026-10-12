@@ -29,8 +29,8 @@ pub struct Site<'a> {
 /// nested arguments), then send payloads and process guards.
 pub fn call_sites(program: &rast::Program) -> Vec<Site<'_>> {
     let mut out = Vec::new();
-    for ev in program.events.iter() {
-        for stmt in &ev.body {
+    for evt in program.events.iter() {
+        for stmt in &evt.body {
             match stmt {
                 rast::Stmt::Call(e) => sites_in_expr(e, Usage::Statement, &mut out),
                 rast::Stmt::Assign { rhs, .. } => sites_in_expr(rhs, Usage::Value, &mut out),

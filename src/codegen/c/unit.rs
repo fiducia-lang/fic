@@ -223,8 +223,8 @@ fn pd_unit(
 
     if !resolved.events.is_empty() {
         out.push_str("/* ── Computation events ── */\n");
-        for ev in resolved.events.iter() {
-            out.push_str(&evt_fn(names, ev, types)?);
+        for evt in resolved.events.iter() {
+            out.push_str(&evt_fn(names, evt, types)?);
             out.push('\n');
         }
     }
@@ -393,12 +393,12 @@ static void fic_hang(void) {{
 /// never matters.
 fn prototypes(names: ProgramView<'_>, types: &TypingContext<'_>) -> Result<String> {
     let mut out = String::from("/* ── Forward declarations ── */\n");
-    for ev in names.program.events.iter() {
+    for evt in names.program.events.iter() {
         let _ = writeln!(
             out,
             "static void fic_evt_{}({});",
-            ev.name,
-            params(names, ev, types)?
+            evt.name,
+            params(names, evt, types)?
         );
     }
     out.push_str("static void fic_run(enum fic_loc_t at);\n\n");
@@ -407,12 +407,12 @@ fn prototypes(names: ProgramView<'_>, types: &TypingContext<'_>) -> Result<Strin
 
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
-fn evt_fn(names: ProgramView<'_>, ev: &EventDecl, types: &TypingContext<'_>) -> Result<String> {
+fn evt_fn(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext<'_>) -> Result<String> {
     let mut body = String::new();
-    for stmt in &ev.body {
+    for stmt in &evt.body {
         let line = match stmt {
             Stmt::Decl(id) => {
-                let local = &ev.locals[*id];
+                let local = &evt.locals[*id];
                 let ty = names.written(local.ty.as_ref().expect("a declaration has a type"));
                 // Aggregates (structs, arrays) zero-init with `{0}`; scalars `0`.
                 let init = if matches!(ty, Type::Primitive(_)) {
@@ -424,10 +424,10 @@ fn evt_fn(names: ProgramView<'_>, ev: &EventDecl, types: &TypingContext<'_>) -> 
             }
             Stmt::Assign { target, rhs, .. } => format!(
                 "{} = {};",
-                names.var_in(&ev.locals, *target),
-                c_expr(names, &ev.locals, rhs)
+                names.var_in(&evt.locals, *target),
+                c_expr(names, &evt.locals, rhs)
             ),
-            Stmt::Call(call) => format!("{};", c_expr(names, &ev.locals, call)),
+            Stmt::Call(call) => format!("{};", c_expr(names, &evt.locals, call)),
         };
         body.push_str(&line);
         body.push('\n');
@@ -437,26 +437,26 @@ fn evt_fn(names: ProgramView<'_>, ev: &EventDecl, types: &TypingContext<'_>) -> 
     }
     Ok(format!(
         "static void fic_evt_{}({}) {{\n{}}}\n",
-        ev.name,
-        params(names, ev, types)?,
+        evt.name,
+        params(names, evt, types)?,
         indent(&body, 1)
     ))
 }
 
 /// Render an event's carrier list as a C parameter list: names from the
 /// declaration, types from the event's signature.
-fn params(names: ProgramView<'_>, ev: &EventDecl, types: &TypingContext<'_>) -> Result<String> {
-    if ev.carriers.is_empty() {
+fn params(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext<'_>) -> Result<String> {
+    if evt.carriers.is_empty() {
         return Ok("void".to_string());
     }
     let pd = &names.rast.pds[names.program.pd].name;
     let sig = types
-        .event_sig(pd, &ev.name)
-        .ok_or_else(|| anyhow!("{pd}: event `{}` has no signature", ev.name))?;
+        .event_sig(pd, &evt.name)
+        .ok_or_else(|| anyhow!("{pd}: event `{}` has no signature", evt.name))?;
     Ok(sig
         .iter()
-        .zip(&ev.carriers)
-        .map(|(ty, carrier)| c_decl_ty(ty, &ev.locals[*carrier].name))
+        .zip(&evt.carriers)
+        .map(|(ty, carrier)| c_decl_ty(ty, &evt.locals[*carrier].name))
         .collect::<Vec<_>>()
         .join(", "))
 }

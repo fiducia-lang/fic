@@ -239,24 +239,35 @@ fn pd_unit(
     Ok(out)
 }
 
-/// Loader-patched globals: channel ids, the IRQ channel id, and each
-/// mapping's and buffer's `_vaddr`/`_size`. Non-`static`, so the Microkit
-/// loader can patch them. No `_paddr` yet (#483).
+/// The platform's symbols, non-`static` and non-`const` so drivers can
+/// `extern` them: each mapping's and buffer's `_vaddr`/`_size`, defined with
+/// the values fic laid out, and the ones only the loader knows, patched in:
+/// the channel ids, the IRQ channel id, and `m_paddr` for each mapping the
+/// program reads `m.paddr` of.
 fn loader_symbols(names: ProgramView<'_>) -> String {
     let (rast, id) = (names.rast, names.program.pd);
-    let mut out = String::from("/* ── Loader-patched symbols ── */\n");
+    let mut out = String::from("/* ── Platform symbols ── */\n");
     for ch in rast.chans.iter() {
-        if ch.sender.pd == id || ch.receiver.pd == id {
-            let _ = writeln!(out, "uint64_t {}; /* channel id */", ch.name);
-            // The buffer region is implicitly mapped into both endpoints;
-            // its symbols are named after the region.
-            if let Some(buffer) = &ch.buffer {
-                let _ = writeln!(
-                    out,
-                    "uintptr_t {0}_vaddr; /* buffer of `{1}` */\nuint64_t {0}_size;",
-                    rast.mrs[buffer.region].name, ch.name
-                );
-            }
+        let end = if ch.sender.pd == id {
+            ch.sender
+        } else if ch.receiver.pd == id {
+            ch.receiver
+        } else {
+            continue;
+        };
+        let _ = writeln!(out, "uint64_t {}; /* channel id */", ch.name);
+        // The buffer region is mapped into both endpoints, at each end's own
+        // vaddr; its symbols are named after the region.
+        if let Some(buffer) = &ch.buffer {
+            let region = &rast.mrs[buffer.region];
+            let _ = writeln!(
+                out,
+                "uintptr_t {0}_vaddr = {1:#x}; /* buffer of `{2}` */\nuint64_t {0}_size = {3:#x};",
+                region.name,
+                end.vaddr.expect("a buffer is mapped at each end"),
+                ch.name,
+                region.size.value()
+            );
         }
     }
     if rast.pds[id].irq.is_some() {
@@ -266,8 +277,10 @@ fn loader_symbols(names: ProgramView<'_>) -> String {
     for (id, m) in names.program.mappings.iter_enumerated() {
         let _ = writeln!(
             out,
-            "uintptr_t {0}_vaddr; /* mapping `{0}` */\nuint64_t {0}_size;",
-            m.name
+            "uintptr_t {0}_vaddr = {1:#x}; /* mapping `{0}` */\nuint64_t {0}_size = {2:#x};",
+            m.name,
+            m.vaddr,
+            rast.mrs[m.region].size.value()
         );
         if paddrs.contains(&id) {
             let _ = writeln!(
@@ -847,11 +860,9 @@ mod tests {
 
         for endpoint in ["a.c", "dd.c"] {
             let c = unit(&files, endpoint);
-            assert!(
-                c.contains("uintptr_t ring_vaddr; /* buffer of `o2d` */"),
-                "{endpoint}"
-            );
-            assert!(c.contains("uint64_t ring_size;"), "{endpoint}");
+            assert!(c.contains("uintptr_t ring_vaddr = 0x"), "{endpoint}: {c}");
+            assert!(c.contains("/* buffer of `o2d` */"), "{endpoint}");
+            assert!(c.contains("uint64_t ring_size = 0x1000;"), "{endpoint}");
         }
         // `other` is not an o2d endpoint; its unbuffered channel adds none.
         let c = unit(&files, "other.c");
@@ -885,6 +896,8 @@ mod tests {
         .unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("x = ((uintptr_t)0x"), "{c}");
+        assert!(c.contains("uintptr_t m_vaddr = 0x"), "{c}");
+        assert!(c.contains("uint64_t m_size = 0x1000;"), "{c}");
         assert!(!c.contains("(m).vaddr"), "{c}");
     }
 

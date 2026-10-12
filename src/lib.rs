@@ -121,5 +121,6 @@ pub mod parser;
 pub mod pass;
 pub mod platform;
 pub mod rast;
+pub mod tast;
 pub mod ty;
 pub mod xta_backend;

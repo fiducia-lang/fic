@@ -11,7 +11,7 @@
 //! | a blocking edge (`c?x`, `irq?N`) | ℓ is a *resume point*: `fic_run` parks (`fic_loc = ℓ; return;`), `notified(ch)` dispatches on `ch` and resumes at ℓ' |
 //! | an exit | `at = head; continue;` — MK-Restart, a fresh invocation of `notified` |
 //! | `c!e` | `microkit_notify(c)` inline (an async send never blocks) |
-//! | `irq!N` | `microkit_irq_ack(irq_ch)` inline |
+//! | `irq!N` | `microkit_irq_ack(irq)` inline |
 //! | `evt` | call to the generated `fic_evt_<name>()` |
 //! | `hang` (`Div`) | `fic_hang()` — diagnostic print, then spin (Ω) |
 //! | no edge enabled | `fic_hang()` (Wf3 exhaustiveness rules it out) |
@@ -252,8 +252,8 @@ fn action(names: ProgramView<'_>, process: ProcId, event: &Event, types: &Typing
             irq,
             kind: IrqKind::Ack,
         } => format!(
-            "fic_trace(FIC_EV_IRQ_ACK, irq_ch, {irq});\n\
-             microkit_irq_ack((microkit_channel)irq_ch);\n"
+            "fic_trace(FIC_EV_IRQ_ACK, irq, {irq});\n\
+             microkit_irq_ack((microkit_channel)irq);\n"
         ),
         Event::Comm(Comm::Recv { .. })
         | Event::Irq {
@@ -321,8 +321,8 @@ pub(super) fn notified_entry(names: ProgramView<'_>, ccfg: &Ccfg, types: &Typing
                     (format!("ch == (microkit_channel){channel}"), bind)
                 }
                 Step::Event(Event::Irq { irq, .. }) => (
-                    "ch == (microkit_channel)irq_ch".to_string(),
-                    format!("fic_trace(FIC_EV_IRQ_AWAIT, irq_ch, {irq});\n"),
+                    "ch == (microkit_channel)irq".to_string(),
+                    format!("fic_trace(FIC_EV_IRQ_AWAIT, irq, {irq});\n"),
                 ),
                 _ => unreachable!("blocks() selected a receive or an await"),
             };

@@ -7,16 +7,22 @@
 //! operators. Calls, runtime variables, and field access are rejected in
 //! const position.
 //!
-//! Pure functions over `Expr` — the evaluation *library*. The pass that
-//! walks declarations with it is `pass::const_eval`; this module holds no
-//! pass logic and nothing runtime (no stores, buffers, or FFI calls).
+//! Pure functions over an expression — the evaluation *library*, over the
+//! AST's (`fold_const`, for the data layer written before `rast` exists)
+//! and over `rast`'s (`fold_resolved`, for `tast`). The passes that walk
+//! declarations with it are `pass::const_eval` and `tast`; this module
+//! holds no pass logic and nothing runtime (no stores, buffers, or FFI
+//! calls).
 
 use std::collections::HashMap;
 
+use serde::Serialize;
+
 use crate::ast::{ArraySize, BinaryOp, Expr, ExprKind, Lit, Type, UnaryOp};
+use crate::rast::{self, ConstId, TypeRef, VarRef};
 
 /// A folded constant value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum ConstValue {
     /// Integer-valued (covers all int/uint widths, `Address`, `Byte`).
     Int(i64),
@@ -55,13 +61,7 @@ pub fn fold_const(
         }),
 
         ExprKind::Unary { op, operand } => {
-            let v = fold_const(operand, consts, struct_size)?;
-            match (op, v) {
-                (UnaryOp::Neg, Int(n)) => Ok(Int(-n)),
-                (UnaryOp::BitNot, Int(n)) => Ok(Int(!n)),
-                (UnaryOp::Not, Bool(b)) => Ok(Bool(!b)),
-                _ => Err(format!("unary {op:?} is not defined for {v:?}")),
-            }
+            fold_unary(*op, fold_const(operand, consts, struct_size)?)
         }
 
         ExprKind::Binary { op, lhs, rhs } => {
@@ -74,6 +74,47 @@ pub fn fold_const(
         ExprKind::Field { .. } => {
             Err("field access is not allowed in const expressions".to_string())
         }
+    }
+}
+
+/// Fold a resolved const-position expression to a value. `var` gives an
+/// earlier constant's value, or why there is none; `sizeof` the size of a
+/// resolved type.
+///
+/// # Errors
+///
+/// A form outside the const subset, a reference that `var` rejects, an
+/// operator undefined on its operands, overflow, or a `sizeof` that does
+/// not resolve.
+pub fn fold_resolved(
+    expr: &rast::Expr,
+    var: &dyn Fn(ConstId) -> Result<ConstValue, String>,
+    sizeof: &dyn Fn(&TypeRef) -> Result<u64, String>,
+) -> Result<ConstValue, String> {
+    use rast::ExprKind as K;
+    use ConstValue::{Bool, Int};
+    match &expr.kind {
+        K::Lit(Lit::Int(v)) => Ok(Int(*v)),
+        #[allow(clippy::cast_possible_wrap)]
+        K::Lit(Lit::Hex(v)) => Ok(Int(*v as i64)),
+        K::Lit(Lit::Bool(b)) => Ok(Bool(*b)),
+        K::Var(VarRef::Const(id)) => var(*id),
+        K::Var(_) => Err("a variable is not allowed in const expressions".to_string()),
+        K::Vaddr(_) | K::Paddr(_) => {
+            Err("a mapping's address is not allowed in const expressions".to_string())
+        }
+        K::Sizeof(ty) => sizeof(ty).map(|n| {
+            #[allow(clippy::cast_possible_wrap)]
+            Int(n as i64)
+        }),
+        K::Unary { op, operand } => fold_unary(*op, fold_resolved(operand, var, sizeof)?),
+        K::Binary { op, lhs, rhs } => fold_binary(
+            *op,
+            fold_resolved(lhs, var, sizeof)?,
+            fold_resolved(rhs, var, sizeof)?,
+        ),
+        K::Call { .. } => Err("function calls are not allowed in const expressions".to_string()),
+        K::Field { .. } => Err("field access is not allowed in const expressions".to_string()),
     }
 }
 
@@ -122,7 +163,21 @@ pub fn array_len(size: &ArraySize, consts: &HashMap<String, ConstValue>) -> Resu
     }
 }
 
-fn fold_binary(op: BinaryOp, l: ConstValue, r: ConstValue) -> Result<ConstValue, String> {
+fn fold_unary(op: UnaryOp, v: ConstValue) -> Result<ConstValue, String> {
+    use ConstValue::{Bool, Int};
+    match (op, v) {
+        (UnaryOp::Neg, Int(n)) => Ok(Int(-n)),
+        (UnaryOp::BitNot, Int(n)) => Ok(Int(!n)),
+        (UnaryOp::Not, Bool(b)) => Ok(Bool(!b)),
+        _ => Err(format!("unary {op:?} is not defined for {v:?}")),
+    }
+}
+
+pub(crate) fn fold_binary(
+    op: BinaryOp,
+    l: ConstValue,
+    r: ConstValue,
+) -> Result<ConstValue, String> {
     use BinaryOp::{
         Add, And, BitAnd, BitOr, BitXor, Div, Eq, Ge, Gt, Le, Lt, Mod, Mul, Ne, Or, Shl, Shr, Sub,
     };

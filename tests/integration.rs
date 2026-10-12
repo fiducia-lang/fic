@@ -77,6 +77,71 @@ fn test_emit_rast_json() {
     }
 }
 
+/// `--emit=tast`: the typed AST, every declaration typed, consts folded,
+/// structs laid out.
+#[test]
+fn test_emit_tast_json() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
+    let output = Command::new(env!("CARGO_BIN_EXE_fic"))
+        .args([dir.to_str().unwrap(), "--emit", "tast"])
+        .output()
+        .expect("Failed to run fic");
+    assert!(
+        output.status.success(),
+        "fic exited with error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
+
+    // `struct Slot { flags: uint16; seq: uint16; msg: Message; }`, packed
+    // after `struct Message { length: uint16; kind: uint16; offset: uint32; }`.
+    let slot = &json["structs"][1];
+    assert_eq!(slot["name"], "Slot");
+    assert_eq!(slot["size"], 12);
+    let offsets: Vec<u64> = slot["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .map(|f| f["offset"].as_u64().expect("offset"))
+        .collect();
+    assert_eq!(offsets, vec![0, 2, 4]);
+    assert_eq!(
+        slot["fields"][2]["ty"],
+        serde_json::json!({ "Struct": { "System": 0 } })
+    );
+    // `const SLOT_SIZE: int = 2 * 1024;`, folded, typed `int64`.
+    assert_eq!(
+        json["consts"][0]["value"],
+        serde_json::json!({ "Int": 2048 })
+    );
+    assert_eq!(
+        json["consts"][0]["ty"],
+        serde_json::json!({ "Prim": "Int64" })
+    );
+    // `Chan o2d = eth_outer --> dd via eth_outer_output<Slot>`: Σ(o2d) = Slot,
+    // and each program holds its end of it (dd receives, eth_outer sends).
+    assert_eq!(
+        json["chans"][0]["payload"],
+        serde_json::json!({ "Struct": { "System": 1 } })
+    );
+    let program_of = |pd: &str| {
+        json["programs"]
+            .as_array()
+            .expect("programs")
+            .iter()
+            .find(|p| {
+                let id = usize::try_from(p["pd"].as_u64().expect("pd")).unwrap();
+                json["pds"][id]["name"] == pd
+            })
+            .unwrap_or_else(|| panic!("program of {pd}"))
+            .clone()
+    };
+    assert_eq!(program_of("dd")["chans"][0], "Receiver");
+    assert_eq!(program_of("eth_outer")["chans"][0], "Sender");
+    assert_eq!(program_of("eth_inner")["chans"][0], serde_json::Value::Null);
+}
+
 /// Integration test: --emit=ast on a project directory produces valid JSON
 #[test]
 fn test_emit_ast_json() {

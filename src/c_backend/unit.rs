@@ -615,9 +615,10 @@ mod tests {
     use crate::ast::{Fiducia, PdProgram};
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
-    use crate::pass::const_eval::eval;
-    use crate::pass::tyctx::build as build_tyctx;
+    use crate::pass::const_eval::project as project_consts;
+    use crate::pass::tyctx::project as project_types;
     use crate::rast::build as build_rast;
+    use crate::tast::build as build_tast;
 
     /// A Fiducia project from inline sources.
     fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
@@ -635,8 +636,9 @@ mod tests {
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Vec<CFile>> {
         let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
-        let env = eval(&rast, fiducia).expect("constant evaluation");
-        let types = build_tyctx(&rast, foreign, &env).expect("typing context");
+        let (tast, _) = build_tast(&rast, foreign).map_err(|e| anyhow!("{e}"))?;
+        let env = project_consts(&tast);
+        let types = project_types(&tast, foreign);
         generate(&rast, foreign, &env, &types)
     }
 
@@ -680,7 +682,7 @@ mod tests {
 
     /// A PD calling a Pancake module in all three positions: a statement, an
     /// assigned value, and a guard.
-    const PANCAKE_PD: &str = "x: int;\n\
+    const PANCAKE_PD: &str = "x: uint;\n\
          evt hello: io.say();\n\
          evt bump: x = io.inc(x);\n\
          import \"io.pnk\" as io;\n\
@@ -693,7 +695,7 @@ mod tests {
          }\n\
          proc Handle(pkt: uint8) {\n\
              hello -> bump -> Skip;\n\
-             [io.more(x)] d2i!pkt -> Skip\n\
+             [io.more(x) != 0] d2i!pkt -> Skip\n\
           default Skip;\n\
          }";
 
@@ -704,12 +706,13 @@ mod tests {
             &[(
                 "a",
                 "import \"io.pnk\" as io;\n\
-                 inc: int;\n\
-                 evt bump.|return: int|: inc = io.inc(return);\n\
+                 inc: uint;\n\
+                 n: uint;\n\
+                 evt bump.|return: uint|: inc = io.inc(return);\n\
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
-                 proc Notified() { c?v -> bump.v -> Notified(); }",
+                 proc Notified() { c?v -> bump.n -> Notified(); }",
             )],
         );
         let files = emit_with_pancake(
@@ -719,15 +722,15 @@ mod tests {
         .unwrap();
         let c = unit(&files, "a.c");
         // A global named like an imported function.
-        assert!(c.contains("static int64_t var_inc;"), "{c}");
+        assert!(c.contains("static uint64_t var_inc;"), "{c}");
         // A carrier named like a C keyword.
         assert!(
-            c.contains("static void var_evt_bump(int64_t var_return)"),
+            c.contains("static void var_evt_bump(uint64_t var_return)"),
             "{c}"
         );
         assert!(c.contains("var_inc = inc(var_return);"), "{c}");
         // An event whose function name an import already has.
-        assert!(c.contains("var_evt_bump(v);"), "{c}");
+        assert!(c.contains("var_evt_bump(n);"), "{c}");
     }
 
     fn unit<'a>(files: &'a [CFile], name: &str) -> &'a str {
@@ -880,10 +883,9 @@ mod tests {
         ))
         .unwrap_err()
         .to_string();
+        // The typed AST rejects it before the C backend's own check.
         assert!(
-            err.contains(
-                "receive binder `m` is bound on `o2d` as `struct Slot` but on `d2i` as `uint8_t`"
-            ),
+            err.contains("receive binder 'm' is bound on 'o2d' as 'Slot' but on 'd2i' as 'uint8'"),
             "got: {err}"
         );
     }
@@ -938,7 +940,7 @@ mod tests {
             &[(
                 "dd",
                 "Mapping m(mr, \"rw\");\n\
-                 x: uint64;\n\
+                 x: Address;\n\
                  evt a: x = m.vaddr;\n\
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
@@ -960,7 +962,7 @@ mod tests {
         let fi = |body: &str| {
             format!(
                 "Mapping m(mr, \"rw\");\n\
-                 x: uint64;\n\
+                 x: Address;\n\
                  evt a: {body};\n\
                  @bind(microkit.init)\n\
                  proc Init() {{ Skip; }}\n\

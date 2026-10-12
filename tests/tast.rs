@@ -32,10 +32,7 @@ fn const_and_struct_faults_are_all_reported() {
             3,
         ),
         ("constant 'A': 'B' is not a declared constant", 4),
-        (
-            "struct 'Row': field 'n' has type 'int' with no fixed size",
-            6,
-        ),
+        ("struct 'Row': field 'n': 'int' has no fixed size", 6),
     ] {
         assert!(
             stderr.contains(expected),
@@ -49,8 +46,8 @@ fn const_and_struct_faults_are_all_reported() {
     assert!(!stderr.contains("Built the typed AST"), "{stderr}");
 }
 
-/// A process variable whose type does not lower is the typed AST's own
-/// report: the declaration-level passes before it pass.
+/// A process variable whose type does not lower is the typed AST's
+/// report, right after the resolved AST.
 #[test]
 fn a_process_variable_that_does_not_type_is_reported() {
     let out = check("tests/tast/local-bad");
@@ -65,7 +62,7 @@ fn a_process_variable_that_does_not_type_is_reported() {
         stderr.contains("a.fi:3:"),
         "points at the parameter:\n{stderr}"
     );
-    assert!(stderr.contains("Built typing context"), "{stderr}");
+    assert!(stderr.contains("Built the resolved AST"), "{stderr}");
     assert!(!stderr.contains("Built the typed AST"), "{stderr}");
 }
 

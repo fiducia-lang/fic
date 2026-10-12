@@ -18,23 +18,29 @@ fn check(fixture: &str) -> std::process::Output {
         .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))
 }
 
-/// A clean project builds its typing context after the resolved AST, whose
-/// build resolves names and lays out the vaddrs.
+/// A clean project builds its typing context off the typed AST, which is
+/// built after the resolved AST (names resolved, vaddrs laid out).
 #[test]
-fn typing_context_is_built_after_resolution_and_layout() {
+fn typing_context_is_projected_from_the_typed_ast() {
     let out = check("tests/welltyped/acyclic");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         out.status.success(),
         "expected a clean check;\nstderr: {stderr}"
     );
-    let resolved = stderr.find("Resolved names").expect("resolve step");
-    let typed = stderr
-        .find("Built typing context")
-        .expect("typing-context step reported");
-    let layout = stderr.find("Resolved mapping vaddrs").expect("layout step");
+    let step = |s: &str| {
+        stderr
+            .find(s)
+            .unwrap_or_else(|| panic!("{s:?} not reported"))
+    };
+    let order = [
+        step("Resolved names"),
+        step("Resolved mapping vaddrs"),
+        step("Built the typed AST"),
+        step("Built typing context"),
+    ];
     assert!(
-        resolved < layout && layout < typed,
-        "order must be resolve → layout → typing context:\n{stderr}"
+        order.windows(2).all(|w| w[0] < w[1]),
+        "order must be resolve → layout → typed AST → typing context:\n{stderr}"
     );
 }

@@ -12,8 +12,8 @@ use crate::ast::{Fiducia, PdProgram};
 use crate::foreign::contract::ContractTable;
 use crate::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
 use crate::parser::{format_errors, parse_program, parse_system};
-use crate::pass::const_eval::{eval as eval_consts, ConstEnv};
-use crate::pass::tyctx::build as build_tyctx;
+use crate::pass::const_eval::{project as project_consts, ConstEnv};
+use crate::pass::tyctx::project as project_types;
 use crate::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::rast::{build as build_rast, Rast};
 use crate::tast::{build as build_tast, Tast};
@@ -125,8 +125,10 @@ pub struct Front {
 }
 
 /// Run the passes in order: build the resolved AST (declare, resolve, lay
-/// out vaddrs, check the system rules), evaluate constants, build the
-/// typing context, build the typed AST, check process bodies.
+/// out vaddrs, check the system rules), build the typed AST (fold the
+/// constants, lay out the structs, type every declaration and body), read
+/// the constants and the typing context off it for the backends, check
+/// the process bodies' shapes.
 pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
     let (rast, warnings) = build_rast(fiducia, foreign)?;
     if !warnings.is_empty() {
@@ -136,7 +138,13 @@ pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
     eprintln!("  \u{2713} Resolved mapping vaddrs");
     eprintln!("  \u{2713} Built the resolved AST");
 
-    let consts = eval_consts(&rast, fiducia)?;
+    let (tast, warnings) = build_tast(&rast, foreign)?;
+    if !warnings.is_empty() {
+        eprintln!("{warnings}");
+    }
+    eprintln!("  \u{2713} Built the typed AST");
+
+    let consts = project_consts(&tast);
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
         eprintln!(
             "  \u{2713} Evaluated constants ({} structs, {} consts)",
@@ -145,14 +153,8 @@ pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
         );
     }
 
-    let types = build_tyctx(&rast, foreign, &consts)?;
+    let types = project_types(&tast, foreign);
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
-
-    let (tast, warnings) = build_tast(&rast, foreign)?;
-    if !warnings.is_empty() {
-        eprintln!("{warnings}");
-    }
-    eprintln!("  \u{2713} Built the typed AST");
 
     check_tail_rec(&rast)?;
     check_default_recv_free(&rast)?;

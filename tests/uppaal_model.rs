@@ -4,8 +4,9 @@ mod common;
 
 use fic::foreign::contract::ContractTable;
 use fic::foreign::ForeignModules;
-use fic::pass::const_eval::eval;
+use fic::pass::const_eval::project as project_consts;
 use fic::rast::build as build_rast;
+use fic::tast::build as build_tast;
 use fic::xta_backend::model::transpile;
 
 use common::{accepted, decl_text, load_in_verifyta, single as project, verifyta};
@@ -34,7 +35,8 @@ fn hex_and_complement_transpile_to_what_uppaal_reads() {
     let fiducia = project(FIS, "pd", HEX_AND_COMPLEMENT);
     let foreign = ForeignModules::new();
     let (rast, _) = build_rast(&fiducia, &foreign).expect("rast builds");
-    let env = eval(&rast, &fiducia).expect("constants fold");
+    let (tast, _) = build_tast(&rast, &foreign).expect("tast builds");
+    let env = project_consts(&tast);
     let nta = transpile(&rast, &foreign, &env, &ContractTable::default()).unwrap();
     let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();
     let decls = decl_text(&pd.declarations);

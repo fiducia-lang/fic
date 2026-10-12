@@ -184,7 +184,7 @@ fn test_emit_ast_json() {
 /// without it.
 #[test]
 fn test_emit_img() {
-    build_image("datadiode", &[]);
+    build_image("demo/datadiode", &[]);
 }
 
 /// Pingpong's bidirectional channel is a WF2 cycle by design (its queries are
@@ -193,7 +193,7 @@ fn test_emit_img() {
 /// the `.h` import form, and a `default` guard chain.
 #[test]
 fn test_emit_img_pingpong() {
-    build_image("pingpong", &["--allow-wf2-cycles"]);
+    build_image("demo/pingpong", &["--allow-wf2-cycles"]);
 }
 
 /// The Pancake demo: each PD links a CakeML-compiled object beside its
@@ -204,7 +204,7 @@ fn test_emit_img_pingpongpan() {
         eprintln!("test_emit_img (pingpongpan): SKIPPED — CAKE_ML not set");
         return;
     }
-    build_image("pingpongpan", &["--allow-wf2-cycles"]);
+    build_image("demo/pingpongpan", &["--allow-wf2-cycles"]);
 }
 
 /// Without `CAKE_ML`, a Pancake project's image build fails naming what is
@@ -238,17 +238,27 @@ fn test_emit_img_pancake_without_cake_ml_says_so() {
     assert!(!img.exists());
 }
 
-/// Build `demo/<demo>` into an image with the cross toolchain, or skip loudly
-/// when `GCC`/`LD` are unset.
-fn build_image(demo: &str, extra_args: &[&str]) {
+/// fic names that C, Microkit or the generated unit already use — a C
+/// keyword, an entry point, a channel's symbol, a `microkit_` name, a
+/// constant, a local named like a global — compile once the C backend
+/// renames them.
+#[test]
+fn test_emit_img_c_names() {
+    build_image("tests/c_names", &["--allow-wf2-cycles"]);
+}
+
+/// Build the project at `project` (relative to the crate) into an image with
+/// the cross toolchain, or skip loudly when `GCC`/`LD` are unset.
+fn build_image(project: &str, extra_args: &[&str]) {
     if std::env::var("GCC").is_err() || std::env::var("LD").is_err() {
-        eprintln!("test_emit_img ({demo}): SKIPPED — GCC/LD cross-compiler env vars not set");
+        eprintln!("test_emit_img ({project}): SKIPPED — GCC/LD cross-compiler env vars not set");
         return;
     }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("demo/{demo}"));
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(project);
     let bin = env!("CARGO_BIN_EXE_fic");
 
-    let img = std::env::temp_dir().join(format!("fic_test_emit_img_{demo}.img"));
+    let tag = project.replace('/', "_");
+    let img = std::env::temp_dir().join(format!("fic_test_emit_img_{tag}.img"));
     let output = Command::new(bin)
         .args([
             dir.to_str().unwrap(),

@@ -1,0 +1,9 @@
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    ball?y -> ball!0 -> Notified();
+}

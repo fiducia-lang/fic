@@ -16,8 +16,8 @@
 //!   backend so differential testing over `Σ_c` stays aligned. Payload
 //!   transport arrives with buffered channels.
 //! - Imported C files are textually `#include`d into the generated unit, so
-//!   driver signatures are checked against the real definitions. `fic_` and
-//!   `fic_evt_` are reserved for generated code.
+//!   driver signatures are checked against the real definitions. A fic
+//!   name C or the unit already has is renamed (`names.rs`).
 //! - Emitted C stays in the `CompCert` subset (assignments, `switch`, loops,
 //!   calls, fixed-size types) to keep the verified-backend door open.
 //!
@@ -435,8 +435,8 @@ fn prototypes(names: CView<'_>, types: &TypingContext) -> Result<String> {
     for evt in names.program.events.iter() {
         let _ = writeln!(
             out,
-            "static void fic_evt_{}({});",
-            evt.name,
+            "static void {}({});",
+            names.spelling.event(&evt.name),
             params(names, evt, types)?
         );
     }
@@ -475,8 +475,8 @@ fn evt_fn(names: CView<'_>, evt: &EventDecl, types: &TypingContext) -> Result<St
         body.push_str("/* no statements */\n");
     }
     Ok(format!(
-        "static void fic_evt_{}({}) {{\n{}}}\n",
-        evt.name,
+        "static void {}({}) {{\n{}}}\n",
+        names.spelling.event(&evt.name),
         params(names, evt, types)?,
         indent(&body, 1)
     ))
@@ -706,17 +706,22 @@ mod tests {
                  proc Notified() { c?v -> bump.v -> Notified(); }",
             )],
         );
-        let files =
-            emit_with_pancake(&mut fiducia, "export fun 1 inc(1 r) { return r + 1; }\n").unwrap();
+        let files = emit_with_pancake(
+            &mut fiducia,
+            "export fun 1 inc(1 r) { return r + 1; }\nexport fun 1 evt_bump() { return 0; }\n",
+        )
+        .unwrap();
         let c = unit(&files, "a.c");
         // A global named like an imported function.
         assert!(c.contains("static int64_t var_inc;"), "{c}");
         // A carrier named like a C keyword.
         assert!(
-            c.contains("static void fic_evt_bump(int64_t var_return)"),
+            c.contains("static void var_evt_bump(int64_t var_return)"),
             "{c}"
         );
         assert!(c.contains("var_inc = inc(var_return);"), "{c}");
+        // An event whose function name an import already has.
+        assert!(c.contains("var_evt_bump(v);"), "{c}");
     }
 
     fn unit<'a>(files: &'a [CFile], name: &str) -> &'a str {
@@ -995,7 +1000,7 @@ mod tests {
 
         // The helper is inlined at the location its reference reaches.
         assert!(c.contains("FIC_LOC_2, /* Handle */"));
-        assert!(run_case_of(c, "FIC_LOC_2").contains("fic_evt_probe();"));
+        assert!(run_case_of(c, "FIC_LOC_2").contains("evt_probe();"));
         // The choice is a guard chain with Lean's default guard, then hang.
         let choice = run_case_of(c, "FIC_LOC_3");
         assert!(choice.contains("if (rx) {"), "{choice}");
@@ -1072,7 +1077,7 @@ mod tests {
         let c = unit(&files, "dd.c");
         let step = run_case_of(c, "FIC_LOC_2");
         assert!(
-            step.contains("fic_evt_a();\n            at = FIC_LOC_1; continue;"),
+            step.contains("evt_a();\n            at = FIC_LOC_1; continue;"),
             "{step}"
         );
         // Nothing after the unguarded edge: no guard test, no park, no hang.
@@ -1100,7 +1105,7 @@ mod tests {
         let head = run_case_of(c, "FIC_LOC_0");
         assert!(head.contains("if (!(g)) {"));
         assert!(
-            head.contains("fic_evt_a();\n                at = FIC_LOC_0; continue;"),
+            head.contains("evt_a();\n                at = FIC_LOC_0; continue;"),
             "{head}"
         );
         assert!(head.contains("/* mixed location: park after the computation */"));
@@ -1196,9 +1201,9 @@ mod tests {
         .unwrap();
         let c = unit(&files, "dd.c");
         assert!(c.contains("static uint16_t total;"));
-        assert!(c.contains("static void fic_evt_bump(uint16_t n);"));
-        assert!(c.contains("static void fic_evt_bump(uint16_t n) {"));
-        assert!(run_case_of(c, "FIC_LOC_2").contains("fic_evt_bump(total);"));
+        assert!(c.contains("static void evt_bump(uint16_t n);"));
+        assert!(c.contains("static void evt_bump(uint16_t n) {"));
+        assert!(run_case_of(c, "FIC_LOC_2").contains("evt_bump(total);"));
     }
 
     #[test]

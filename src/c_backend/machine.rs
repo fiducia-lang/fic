@@ -12,7 +12,7 @@
 //! | an exit | `at = head; continue;` — MK-Restart, a fresh invocation of `notified` |
 //! | `c!e` | `microkit_notify(c)` inline (an async send never blocks) |
 //! | `irq!N` | `microkit_irq_ack(irq)` inline |
-//! | `evt` | call to the generated `fic_evt_<name>()` |
+//! | `evt` | call to the generated `evt_<name>()` |
 //! | `hang` (`Div`) | `fic_hang()` — diagnostic print, then spin (Ω) |
 //! | no edge enabled | `fic_hang()` (Wf3 exhaustiveness rules it out) |
 //!
@@ -232,8 +232,10 @@ fn action(names: CView<'_>, process: ProcId, event: &Event, types: &TypingContex
                 .map(|c| names.c_proc_var(process, *c))
                 .collect();
             format!(
-                "fic_evt_{}({});\n",
-                names.program.events[*event].name,
+                "{}({});\n",
+                names
+                    .spelling
+                    .event(&names.view.program.events[*event].name),
                 args.join(", ")
             )
         }

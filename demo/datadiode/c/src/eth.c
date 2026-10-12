@@ -36,7 +36,7 @@ void eth_clear_irq(void)
     virtio_net_ack();
 }
 
-int eth_poll(void)
+int64_t eth_poll(void)
 {
     if (!virtio_net_rx(cur, &cur_len)) {
         cur_kind = 0;
@@ -63,7 +63,7 @@ int eth_poll(void)
     return 1;
 }
 
-int eth_pkt_kind(void)
+int64_t eth_pkt_kind(void)
 {
     return cur_kind;
 }

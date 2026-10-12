@@ -210,7 +210,26 @@ fn bench_checkpoint_parse(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse + rast (resolution, layout, checks) + `const_eval` + information flow
+/// Pipeline checkpoint: parse + rast (resolution, layout, ids, checks).
+fn bench_checkpoint_rast(c: &mut Criterion) {
+    let foreign = load_foreign();
+    let ((), peak) = measure_memory(|| {
+        let (system, programs) = parse_project();
+        let fiducia = Fiducia { system, programs };
+        build_rast(&fiducia, &foreign).unwrap();
+    });
+    print_peak("rast", peak);
+
+    c.bench_function("checkpoint: rast (datadiode)", |b| {
+        b.iter(|| {
+            let (system, programs) = parse_project();
+            let fiducia = Fiducia { system, programs };
+            black_box(build_rast(&fiducia, &foreign).unwrap());
+        });
+    });
+}
+
+/// Pipeline checkpoint: parse + rast + `const_eval` + information flow
 /// (the full front-end, equivalent to `fic --check`).
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let foreign = load_foreign();
@@ -265,6 +284,7 @@ criterion_group!(
     benches,
     bench_checkpoint_parse,
     bench_checkpoint_imports,
+    bench_checkpoint_rast,
     bench_checkpoint_typecheck,
     bench_checkpoint_flatten,
 );

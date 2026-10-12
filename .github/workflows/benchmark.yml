@@ -267,8 +267,8 @@ jobs:
       # shell) then counts code lines without comments or blanks.
       #
       # The checked-out tree is main's tip in record mode and the PR in PR
-      # review. The per-checkpoint buckets (parse, resolve, typecheck,
-      # gen_img) feed only METRICS.md.
+      # review. The per-checkpoint buckets (parse, rast, typecheck, gen_img)
+      # feed only METRICS.md.
       - name: Compute SLOC
         run: |
           bucket_sloc() {
@@ -297,8 +297,8 @@ jobs:
           echo "SLOC=$SLOC" >> "$GITHUB_ENV"
 
           echo "SLOC_PARSE=$(bucket_sloc src/ast src/parser src/platform.rs)" >> "$GITHUB_ENV"
-          echo "SLOC_RESOLVE=$(bucket_sloc src/symtab src/pass/symtab.rs src/pass/resolve.rs src/pass/const_eval.rs src/eval)" >> "$GITHUB_ENV"
-          echo "SLOC_TYPECHECK=$(bucket_sloc src/pass/infoflow.rs src/pass/welltyped.rs src/pass/layout.rs)" >> "$GITHUB_ENV"
+          echo "SLOC_RAST=$(bucket_sloc src/rast)" >> "$GITHUB_ENV"
+          echo "SLOC_TYPECHECK=$(bucket_sloc src/pass src/eval src/ty)" >> "$GITHUB_ENV"
           echo "SLOC_GEN_IMG=$(bucket_sloc src/c_backend src/image.rs src/microkit.rs)" >> "$GITHUB_ENV"
 
       - name: Post PR comment
@@ -383,8 +383,7 @@ jobs:
           rows = [
               ("parse",     "parse"),
               ("imports",   "imports"),   # the libclang C-import reader (#351)
-              ("symtab",    "symtab"),
-              ("resolve",   "resolve"),
+              ("rast",      "rast"),
               ("typecheck", "typecheck"),
               ("flatten",   "flatten"),     # the front end + the Ccfg (fir)
           ]
@@ -560,13 +559,13 @@ jobs:
           from datetime import date
 
           # The main-path stages, each producing a new IR (parse -> AST,
-          # resolve -> SymbolTable, typecheck -> checked AST, gen_img ->
-          # image). `resolve` has SLOC only. The `imports` checkpoint (the
-          # C-import reader) folds into `parse`, time and heap summed.
+          # rast -> resolved AST, typecheck -> checked AST, gen_img ->
+          # image). The `imports` checkpoint (the C-import reader) folds into
+          # `parse`, time and heap summed.
           # `gen_img`'s time is the median `fire build demo/datadiode` wall
           # time (bench_images.txt), with no heap figure.
-          CHECKPOINTS = ["parse", "resolve", "typecheck", "gen_img"]
-          TIMED_CHECKPOINTS = ["parse", "typecheck", "gen_img"]
+          CHECKPOINTS = ["parse", "rast", "typecheck", "gen_img"]
+          TIMED_CHECKPOINTS = ["parse", "rast", "typecheck", "gen_img"]
           FOLD_INTO = {"imports": "parse"}
 
           UNIT = {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0,
@@ -628,7 +627,7 @@ jobs:
               timing["gen_img"] = fmt_time(float(m.group(1)))
           sloc = {
               "parse": os.environ["SLOC_PARSE"],
-              "resolve": os.environ["SLOC_RESOLVE"],
+              "rast": os.environ["SLOC_RAST"],
               "typecheck": os.environ["SLOC_TYPECHECK"],
               "gen_img": os.environ["SLOC_GEN_IMG"],
           }
@@ -652,13 +651,11 @@ jobs:
                   "SLOC excludes comments, blank lines, and `#[cfg(test)]` "
                   "modules — see the bucket_sloc() step in this workflow. "
                   "Each checkpoint column is SLOC/time/heap for that "
-                  "main-path pipeline stage (parse -> resolve -> typecheck "
+                  "main-path pipeline stage (parse -> rast -> typecheck "
                   "-> gen_img, each producing a new IR); the alternate emit "
                   "targets (emit_dot/emit_xta) aren't broken out. "
                   "From v2.28, `gen_img`'s time is the median wall time of "
-                  "`fire build demo/datadiode`, with no heap figure. "
-                  "`resolve` has no time/heap data — it never had its own "
-                  "bench-comparison column.\n\n"
+                  "`fire build demo/datadiode`, with no heap figure.\n\n"
               )
               with open(out_path, "w") as f:
                   f.write(intro + header)

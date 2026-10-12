@@ -37,11 +37,12 @@ struct Cli {
     #[arg(
         long,
         value_name = "FORMAT",
-        help = "FORMAT: rawast | ast | rast | c | dot | xta (see --help for details)",
+        help = "FORMAT: rawast | ast | rast | tast | c | dot | xta (see --help for details)",
         long_help = "FORMAT:\n\n  \
             rawast  parsed AST as JSON (before name resolution)\n  \
             ast     parsed AST as JSON, after the front end's checks\n  \
             rast    resolved AST as JSON: every name an id, vaddrs allocated\n  \
+            tast    typed AST as JSON: every declaration typed, consts folded\n  \
             c       generated C state machines, one per protection domain\n            \
                     (default: <project>/build/gen/; -o overrides the directory)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
@@ -193,6 +194,11 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             emit_ast_json(&front.rast, cli.output.as_ref())?;
+        }
+        Some("tast") => {
+            let (fiducia, foreign) = parse(input)?;
+            let front = front_end(&fiducia, &foreign)?;
+            emit_ast_json(&front.tast, cli.output.as_ref())?;
         }
         Some("c") => {
             let (fiducia, foreign) = parse(input)?;

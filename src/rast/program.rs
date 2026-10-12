@@ -416,23 +416,33 @@ fn imports(p: &ast::Program, rast: &mut Rast, cx: &mut Cx<'_, '_>, program: &mut
 }
 
 /// Reject a program's duplicate declarations, each kind its own namespace,
-/// a struct named like a system struct among them.
+/// and a struct named like a system struct.
 fn declarations(p: &ast::Program, cx: &mut Cx<'_, '_>) {
     let file = cx.file;
     let errors = &mut *cx.errors;
     let imports = p.imports.iter().map(|i| (i.alias(), i.span()));
-    reject_duplicates("import alias", [], imports, file, errors);
+    reject_duplicates("import alias", imports, file, errors);
     let structs = p.structs.iter().map(|s| (s.name.as_str(), &s.span));
-    let system = cx.names.structs.keys().copied();
-    reject_duplicates("struct", system, structs, file, errors);
+    reject_duplicates("struct", structs, file, errors);
     let mappings = p.mappings.iter().map(|m| (m.name.as_str(), &m.span));
-    reject_duplicates("mapping", [], mappings, file, errors);
+    reject_duplicates("mapping", mappings, file, errors);
     let globals = p.vars.iter().map(|v| (v.var_name.as_str(), &v.span));
-    reject_duplicates("variable", [], globals, file, errors);
+    reject_duplicates("variable", globals, file, errors);
     let events = p.events.iter().map(|e| (e.name.as_str(), &e.span));
-    reject_duplicates("event", [], events, file, errors);
+    reject_duplicates("event", events, file, errors);
     let processes = p.processes.iter().map(|q| (q.name.as_str(), &q.span));
-    reject_duplicates("process", [], processes, file, errors);
+    reject_duplicates("process", processes, file, errors);
+    for s in &p.structs {
+        if cx.names.structs.contains_key(s.name.as_str()) {
+            cx.error(
+                format!(
+                    "struct '{}' shadows the system struct of the same name (declared in the .fis)",
+                    s.name
+                ),
+                &s.span,
+            );
+        }
+    }
 }
 
 /// A mapping, its region resolved and its vaddr read from the layout.

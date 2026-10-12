@@ -1,14 +1,23 @@
 //! Expressions, typed: every node carries its type, a field is its index
 //! and offset in the struct, `sizeof` its value.
+//!
+//! Typing is bidirectional. A form with a type of its own (a variable, an
+//! operator, a field, a call with a signature) is typed and then checked
+//! against what its context expects; a literal, `sizeof` or a call with no
+//! signature takes the expected type. Widths are strict: no conversion
+//! between integer types, `int` being `int64`.
 
 use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{BinaryOp, Lit, UnaryOp};
-use crate::rast::{Callee, MappingId, VarRef};
+use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
+use crate::error::Diagnostic;
+use crate::rast::{self, Callee, MappingId, VarRef};
 
-use super::ty::Ty;
+use super::ops::{binary, unary};
+use super::scope::Scope;
+use super::ty::{lower, size_of, Ty};
 
 /// An expression.
 #[derive(Debug, Clone, Serialize)]
@@ -80,4 +89,447 @@ pub struct Call {
     pub ret: Option<Ty>,
     /// Byte span of the call.
     pub span: Range<usize>,
+}
+
+/// Type `e`, which must have type `expect` when one is given: a literal or
+/// `sizeof` takes an integer expectation, a call with no signature takes
+/// any; every other form is typed on its own and then checked. An error is
+/// reported once, and the expression is then `None`.
+pub(super) fn expr(
+    e: &rast::Expr,
+    expect: Option<&Ty>,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Expr> {
+    use rast::ExprKind as K;
+    let (kind, ty) = match &e.kind {
+        K::Lit(Lit::Int(v)) => (
+            ExprKind::Lit(Lit::Int(*v)),
+            integer(*v, expect, &e.span, cx, errors)?,
+        ),
+        K::Lit(Lit::Hex(v)) => {
+            #[allow(clippy::cast_possible_wrap)]
+            let n = *v as i64;
+            (
+                ExprKind::Lit(Lit::Hex(*v)),
+                integer(n, expect, &e.span, cx, errors)?,
+            )
+        }
+        K::Lit(Lit::Bool(b)) => (ExprKind::Lit(Lit::Bool(*b)), Ty::BOOL),
+        K::Var(v) => (ExprKind::Var(*v), cx.var_ty(*v).clone()),
+        K::Vaddr(m) => {
+            let region = cx.rast.programs[cx.program].mappings[*m].region;
+            (ExprKind::Vaddr(*m), Ty::Addr(Some(region)))
+        }
+        K::Paddr(m) => (ExprKind::Paddr(*m), Ty::Addr(None)),
+        K::Sizeof(t) => {
+            let names = cx.names();
+            let size = size_of(t, cx.values, cx.rast, &|r| Ok(cx.struct_of(r).size));
+            let (size, ty) = match (size, lower(t, cx.values, names)) {
+                (Ok(size), Ok(ty)) => (size, ty),
+                (Err(m), _) | (_, Err(m)) => {
+                    cx.fail(errors, &m, &e.span);
+                    return None;
+                }
+            };
+            #[allow(clippy::cast_possible_wrap)]
+            let n = size as i64;
+            (
+                ExprKind::Sizeof { ty, size },
+                integer(n, expect, &e.span, cx, errors)?,
+            )
+        }
+        K::Unary { op, operand } => unary(*op, operand, expect, &e.span, cx, errors)?,
+        K::Binary { op, lhs, rhs } => binary(*op, lhs, rhs, expect, &e.span, cx, errors)?,
+        K::Field { base, name } => field(base, name, &e.span, cx, errors)?,
+        K::Call { callee, args } => {
+            let call = call(callee, args, expect, true, &e.span, cx, errors)?;
+            let ty = call
+                .ret
+                .clone()
+                .expect("a call in value position has a value");
+            (ExprKind::Call(call), ty)
+        }
+    };
+    typed(kind, ty, expect, &e.span, cx, errors)
+}
+
+/// The node, once its type meets the expectation.
+fn typed(
+    kind: ExprKind,
+    ty: Ty,
+    expect: Option<&Ty>,
+    span: &Range<usize>,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Expr> {
+    if let Some(x) = expect {
+        if !ty.is_subtype(x) {
+            cx.fail(
+                errors,
+                &format!("expected '{}', found '{}'", cx.show(x), cx.show(&ty)),
+                span,
+            );
+            return None;
+        }
+    }
+    Some(Expr {
+        kind,
+        ty,
+        span: span.clone(),
+    })
+}
+
+/// The type of an integer literal (or `sizeof`): the expected integer or
+/// address type, `int64` otherwise; the value must fit its range.
+pub(super) fn integer(
+    v: i64,
+    expect: Option<&Ty>,
+    span: &Range<usize>,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Ty> {
+    let ty = match expect {
+        Some(t) if t.integer().is_some() || *t == Ty::Addr(None) => t.clone(),
+        _ => Ty::Prim(PrimitiveType::Int64),
+    };
+    let prim = match ty {
+        Ty::Prim(p) => p,
+        _ => PrimitiveType::Address,
+    };
+    match prim.value_range() {
+        Some((lo, hi)) if !(lo..=hi).contains(&v) => {
+            cx.fail(
+                errors,
+                &format!(
+                    "integer literal {v} is out of range for {} ({lo}..={hi})",
+                    cx.show(&ty)
+                ),
+                span,
+            );
+            None
+        }
+        _ => Some(ty),
+    }
+}
+
+fn field(
+    base: &rast::Expr,
+    name: &str,
+    span: &Range<usize>,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<(ExprKind, Ty)> {
+    let base = expr(base, None, cx, errors)?;
+    let Ty::Struct(r) = base.ty else {
+        cx.fail(
+            errors,
+            &format!(
+                "'.{name}' on a value of type '{}', not a struct",
+                cx.show(&base.ty)
+            ),
+            span,
+        );
+        return None;
+    };
+    let s = cx.struct_of(r);
+    let Some(index) = s.fields.iter().position(|f| f.name == name) else {
+        cx.fail(
+            errors,
+            &format!("struct '{}' has no field '{name}'", s.name),
+            span,
+        );
+        return None;
+    };
+    let f = &s.fields[index];
+    Some((
+        ExprKind::Field {
+            base: Box::new(base),
+            field: u32::try_from(index).expect("fewer than 2^32 fields"),
+            offset: f.offset,
+        },
+        f.ty.clone(),
+    ))
+}
+
+/// Type a call. With a signature: the arity, each argument by its
+/// parameter's type, and a value when `value` (a procedure has none).
+/// Without one: the arguments on their own, the result the expected type.
+pub(super) fn call(
+    callee: &Callee,
+    args: &[rast::Expr],
+    expect: Option<&Ty>,
+    value: bool,
+    span: &Range<usize>,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Call> {
+    let name = cx.callee_name(callee);
+    let sig = cx.signature(callee);
+    if let Some(sig) = sig {
+        let arity = if sig.variadic {
+            args.len() >= sig.params.len()
+        } else {
+            args.len() == sig.params.len()
+        };
+        if !arity {
+            cx.fail(
+                errors,
+                &format!(
+                    "'{name}' takes {} argument(s), found {}",
+                    sig.params.len(),
+                    args.len()
+                ),
+                span,
+            );
+            return None;
+        }
+        if value && sig.ret.is_none() {
+            cx.fail(errors, &format!("'{name}' returns no value"), span);
+            return None;
+        }
+    }
+    let mut typed = Vec::with_capacity(args.len());
+    let mut ok = true;
+    for (i, a) in args.iter().enumerate() {
+        let param = sig.and_then(|s| s.params.get(i));
+        let at = Scope {
+            context: format!("{}argument {} of '{name}': ", cx.base, i + 1),
+            ..cx.clone()
+        };
+        match expr(a, param, &at, errors) {
+            Some(a) => typed.push(a),
+            None => ok = false,
+        }
+    }
+    if !ok {
+        return None;
+    }
+    let ret = match sig {
+        Some(sig) => sig.ret.clone(),
+        None if value => Some(expect.cloned().unwrap_or(Ty::Prim(PrimitiveType::Int64))),
+        None => None,
+    };
+    Some(Call {
+        callee: callee.clone(),
+        args: typed,
+        ret,
+        span: span.clone(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rast::{EventId, GlobalId, Idx, MrId, ProgId};
+    use crate::tast::tree::{built, built_with};
+    use crate::tast::Stmt;
+
+    const FIS: &str = "struct Slot { len: uint16; seq: uint32; }
+        const N: int = 4;
+        MemoryRegion ring(0x1000);
+        ProtectionDomain a(1);";
+
+    /// Program `a` with globals of every kind and `rest` after them.
+    fn src(rest: &str) -> String {
+        format!(
+            "Mapping m(ring, \"rw\");
+             i: int; u: uint8; w: uint32; b: bool; s: Slot; p: Address;
+             {rest}"
+        )
+    }
+
+    /// The rhs of the first assignment of event `e = <rhs>;` to `target`.
+    fn rhs(target: &str, value: &str) -> Expr {
+        let body = format!("import \"x.rs\" as x;\nevt e: {target} = {value};");
+        let (tast, _) = built(FIS, &[("a", &src(&body))]).expect("types");
+        let event = &tast.programs[ProgId::new(0)].events[EventId::new(0)];
+        let Stmt::Assign { rhs, .. } = &event.body[0] else {
+            panic!("an assignment");
+        };
+        rhs.clone()
+    }
+
+    /// The diagnostics of `rest`'s body.
+    fn errors(rest: &str) -> Vec<String> {
+        built(FIS, &[("a", &src(rest))])
+            .expect_err("rejected")
+            .0
+            .iter()
+            .map(|d| d.message().to_owned())
+            .collect()
+    }
+
+    fn rejects(rest: &str, needle: &str) {
+        let e = errors(rest);
+        assert!(
+            e.iter().any(|m| m.contains(needle)),
+            "missing {needle:?} in {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_literal_takes_the_expected_type_and_must_fit_it() {
+        assert_eq!(rhs("u", "200").ty, Ty::Prim(PrimitiveType::UInt8));
+        assert_eq!(rhs("p", "0x4000_0000").ty, Ty::Addr(None));
+        rejects(
+            "evt e: u = 300;",
+            "event 'e': assignment to 'u': integer literal 300 is out of range for uint8 (0..=255)",
+        );
+        rejects(
+            "evt e: b = 1;",
+            "event 'e': assignment to 'b': expected 'bool', found 'int64'",
+        );
+        rejects("evt e: s = 0;", "expected 'Slot', found 'int64'");
+    }
+
+    #[test]
+    fn widths_are_strict() {
+        rejects(
+            "evt e: i = w;",
+            "assignment to 'i': expected 'int64', found 'uint32'",
+        );
+        rejects("evt e: w = u;", "expected 'uint32', found 'uint8'");
+        assert_eq!(rhs("i", "N").ty, Ty::Prim(PrimitiveType::Int64));
+    }
+
+    #[test]
+    fn an_operand_takes_the_other_sides_type() {
+        // `w + 1`: the literal takes uint32; `1 + w` the same, from the right.
+        let e = rhs("w", "w + 1");
+        assert_eq!(e.ty, Ty::Prim(PrimitiveType::UInt32));
+        let ExprKind::Binary { rhs: one, .. } = &e.kind else {
+            panic!("binary");
+        };
+        assert_eq!(one.ty, Ty::Prim(PrimitiveType::UInt32));
+        assert_eq!(rhs("w", "1 + w").ty, Ty::Prim(PrimitiveType::UInt32));
+        // Comparisons are bool, typed by their operands.
+        assert_eq!(rhs("b", "w == 2").ty, Ty::BOOL);
+        assert_eq!(rhs("b", "i < N && !b").ty, Ty::BOOL);
+        rejects(
+            "evt e: b = 2 + 2 == true;",
+            "expected 'int64', found 'bool'",
+        );
+        // The expected type reaches the self-typed left operand first.
+        rejects(
+            "evt e: i = w + i;",
+            "assignment to 'i': expected 'int64', found 'uint32'",
+        );
+        rejects("evt e: b = b + b;", "'+' is not defined on 'bool'");
+        rejects("evt e: b = b < b;", "'<' is not defined on 'bool'");
+        rejects("evt e: b = s == s;", "cannot compare values of type 'Slot'");
+        rejects("evt e: b = i && b;", "expected 'bool', found 'int64'");
+    }
+
+    #[test]
+    fn unary_operators_need_their_kind_of_operand() {
+        assert_eq!(rhs("i", "-i").ty, Ty::Prim(PrimitiveType::Int64));
+        assert_eq!(rhs("u", "~u").ty, Ty::Prim(PrimitiveType::UInt8));
+        assert_eq!(rhs("b", "!b").ty, Ty::BOOL);
+        rejects(
+            "evt e: u = -u;",
+            "'-' is not defined on unsigned type 'uint8'",
+        );
+        rejects("evt e: b = ~b;", "'~' is not defined on 'bool'");
+        rejects("evt e: b = !i;", "'!' is not defined on 'int64'");
+    }
+
+    #[test]
+    fn a_field_is_its_index_and_offset() {
+        let e = rhs("w", "s.seq");
+        assert_eq!(e.ty, Ty::Prim(PrimitiveType::UInt32));
+        let ExprKind::Field { field, offset, .. } = e.kind else {
+            panic!("a field");
+        };
+        assert_eq!((field, offset), (1, 2));
+        rejects("evt e: w = s.nope;", "struct 'Slot' has no field 'nope'");
+        rejects(
+            "evt e: w = w.seq;",
+            "'.seq' on a value of type 'uint32', not a struct",
+        );
+    }
+
+    #[test]
+    fn addresses_and_sizes() {
+        assert_eq!(rhs("p", "m.vaddr").ty, Ty::Addr(Some(MrId::new(0))));
+        assert_eq!(rhs("p", "m.paddr").ty, Ty::Addr(None));
+        assert_eq!(rhs("p", "m.vaddr + 8").ty, Ty::Addr(Some(MrId::new(0))));
+        let e = rhs("w", "sizeof(Slot)");
+        assert_eq!(e.ty, Ty::Prim(PrimitiveType::UInt32));
+        assert!(matches!(e.kind, ExprKind::Sizeof { size: 6, .. }));
+        rejects("evt e: i = sizeof(int);", "'int' has no fixed size");
+        rejects(
+            "evt e: w = m.vaddr;",
+            "expected 'uint32', found 'Addr(ring)'",
+        );
+    }
+
+    #[test]
+    fn a_call_is_typed_by_its_signature() {
+        let pnk = "export fun 1 inc(1 r) { return r + 1; }\n";
+        let ok = |body: &str| {
+            built_with(
+                FIS,
+                &[("a", &format!("import \"io.pnk\" as io;\n{}", src(body)))],
+                "io.pnk",
+                pnk,
+            )
+        };
+        let (tast, _) = ok("g: uint; evt e: g = io.inc(g);").expect("types");
+        let event = &tast.programs[ProgId::new(0)].events[EventId::new(0)];
+        let Stmt::Assign { rhs, .. } = &event.body[0] else {
+            panic!("an assignment");
+        };
+        assert_eq!(rhs.ty, Ty::Prim(PrimitiveType::UInt64));
+        let messages = |body: &str| -> Vec<String> {
+            ok(body)
+                .expect_err("rejected")
+                .0
+                .iter()
+                .map(|d| d.message().to_owned())
+                .collect()
+        };
+        let e = messages("evt e: i = io.inc(i);");
+        assert!(
+            e.iter().any(|m| m == "event 'e': argument 1 of 'io.inc': expected 'uint64', found 'int64'"),
+            "{e:?}"
+        );
+        let e = messages("g: uint; evt e: g = io.inc(g, g);");
+        assert!(
+            e.iter()
+                .any(|m| m.contains("'io.inc' takes 1 argument(s), found 2")),
+            "{e:?}"
+        );
+        assert_eq!(
+            tast.programs[ProgId::new(0)].globals[GlobalId::new(6)].name,
+            "g"
+        );
+    }
+
+    #[test]
+    fn a_procedure_has_no_value_but_may_be_a_statement() {
+        let header = "void poke(int v);\n";
+        let ok = |body: &str| {
+            built_with(
+                FIS,
+                &[("a", &format!("import \"x.h\" as x;\n{}", src(body)))],
+                "x.h",
+                header,
+            )
+        };
+        let (tast, _) = ok("v: int32; evt e: x.poke(v);").expect("a statement call types");
+        let Stmt::Call(call) = &tast.programs[ProgId::new(0)].events[EventId::new(0)].body[0]
+        else {
+            panic!("a call");
+        };
+        assert_eq!(call.ret, None);
+        let e = ok("v: int32; evt e: v = x.poke(v);").expect_err("no value");
+        assert!(e.to_string().contains("'x.poke' returns no value"), "{e}");
+    }
+
+    #[test]
+    fn a_call_fic_cannot_read_takes_the_expected_type() {
+        // No module read: the callee is unread, its result untyped.
+        assert_eq!(rhs("u", "x.f(1)").ty, Ty::Prim(PrimitiveType::UInt8));
+    }
 }

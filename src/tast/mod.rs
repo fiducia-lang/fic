@@ -14,7 +14,9 @@
 
 pub mod body;
 pub mod expr;
+mod ops;
 pub mod program;
+mod scope;
 pub mod system;
 pub mod tree;
 pub mod ty;

@@ -374,7 +374,7 @@ export fun 1 keep_playing(1 r) {
     fn pancake_contracts_become_declared_functions() {
         const FI: &str = r#"
 import "pingpong.pnk" as io;
-rounds: int;
+rounds: uint;
 evt say_ping: io.say_ping();
 evt tally:    rounds = io.tally(rounds);
 @bind(microkit.init)

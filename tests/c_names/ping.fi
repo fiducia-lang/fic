@@ -1,0 +1,19 @@
+return: int;
+init: int;
+ball: int;
+count: int;
+microkit_rounds: int;
+ROUNDS: int;
+
+evt tally: return = return + 1;
+
+@bind(microkit.init)
+proc Init() {
+    ball!0 -> Skip;
+}
+
+@bind(microkit.notified)
+proc Notified() {
+    count: int;
+    ball?x -> tally -> ball!x -> Notified();
+}

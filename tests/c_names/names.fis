@@ -1,0 +1,9 @@
+// Names C, Microkit or the generated unit already use: the C backend
+// renames them, and the image still builds.
+
+const ROUNDS: int = 5;
+
+ProtectionDomain ping(100);
+ProtectionDomain pong(101);
+
+Chan ball = ping <-> pong;

@@ -2,18 +2,21 @@
 //! `rast`'s: a body's scope rules were settled there, and a backend
 //! reading `rast::Proc` reads `Proc` the same way.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::IrqKind;
+use crate::ast::{ChannelKind, IrqKind};
 use crate::error::Diagnostic;
 use crate::rast::{self, ChanId, EventId, LocalId, LocalKind, ProcId, VarRef};
 
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
+use super::program::{Endpoint, Program};
 use super::scope::Scope;
-use super::ty::Ty;
+use super::ty::{Ty, TyNames};
+use super::Tast;
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
@@ -165,4 +168,356 @@ pub(super) fn statements(
         }
     }
     ok.then_some(out)
+}
+
+/// Type a process term: a guard is `bool`; a send is at an end of the
+/// channel that may send, its payload of the channel's type; a receive at
+/// an end that may receive; a computation event's carriers and a process
+/// reference's arguments of the declared types. `None` when one does not
+/// type.
+pub(super) fn process(
+    p: &rast::Proc,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Proc> {
+    Some(match p {
+        rast::Proc::Skip => Proc::Skip,
+        rast::Proc::Div => Proc::Div,
+        rast::Proc::Decl(id) => Proc::Decl(*id),
+        rast::Proc::Prefix(evt, rest) => {
+            let evt = event(evt, cx, errors);
+            let rest = process(rest, cx, errors);
+            Proc::Prefix(evt?, Box::new(rest?))
+        }
+        rast::Proc::Seq(parts) => Proc::Seq(all(parts, cx, errors)?),
+        rast::Proc::Choice { branches, default } => {
+            let branches = all(branches, cx, errors);
+            let default = default.as_ref().map(|d| process(d, cx, errors));
+            Proc::Choice {
+                branches: branches?,
+                default: match default {
+                    Some(d) => Some(Box::new(d?)),
+                    None => None,
+                },
+            }
+        }
+        rast::Proc::Guard(g, inner) => {
+            let at = cx.at("guard: ");
+            let g = expr(g, Some(&Ty::BOOL), &at, errors).filter(|g| constants(g, &at, errors));
+            let inner = process(inner, cx, errors);
+            Proc::Guard(g?, Box::new(inner?))
+        }
+        rast::Proc::Ref {
+            process: id,
+            args,
+            span,
+        } => {
+            let target = &cx.program().processes[*id];
+            let mut ok = true;
+            for (arg, param) in args.iter().zip(&target.params) {
+                let param = &target.locals[*param];
+                let found = cx.var(*arg).expect("a body's variable is typed");
+                if !found.is_subtype(&param.ty) {
+                    cx.fail(
+                        errors,
+                        &format!(
+                            "process '{}': argument '{}' has type '{}', expected '{}'",
+                            target.name,
+                            cx.var_name(*arg),
+                            cx.show(found),
+                            cx.show(&param.ty)
+                        ),
+                        span,
+                    );
+                    ok = false;
+                }
+            }
+            ok.then(|| Proc::Ref {
+                process: *id,
+                args: args.clone(),
+                span: span.clone(),
+            })?
+        }
+    })
+}
+
+/// Type every term of `parts`, reporting each that does not type.
+fn all(parts: &[rast::Proc], cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Option<Vec<Proc>> {
+    let typed: Vec<Option<Proc>> = parts.iter().map(|p| process(p, cx, errors)).collect();
+    typed.into_iter().collect()
+}
+
+fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Option<Event> {
+    Some(match evt {
+        rast::Event::Irq { irq, kind } => Event::Irq {
+            irq: *irq,
+            kind: *kind,
+        },
+        rast::Event::Comp {
+            event,
+            carriers,
+            span,
+        } => {
+            let decl = &cx.program().events[*event];
+            let mut ok = true;
+            for (arg, carrier) in carriers.iter().zip(&decl.carriers) {
+                let carrier = &decl.locals[*carrier];
+                let found = cx.var(*arg).expect("a body's variable is typed");
+                if !found.is_subtype(&carrier.ty) {
+                    cx.fail(
+                        errors,
+                        &format!(
+                            "event '{}': carrier '{}' has type '{}', expected '{}'",
+                            decl.name,
+                            cx.var_name(*arg),
+                            cx.show(found),
+                            cx.show(&carrier.ty)
+                        ),
+                        span,
+                    );
+                    ok = false;
+                }
+            }
+            ok.then(|| Event::Comp {
+                event: *event,
+                carriers: carriers.clone(),
+                span: span.clone(),
+            })?
+        }
+        rast::Event::Comm(rast::Comm::Send {
+            chan,
+            expr: e,
+            span,
+        }) => {
+            let ch = endpoint(*chan, Endpoint::Sender, span, cx, errors)?;
+            let payload = &cx.tast().chans[*chan].payload;
+            let at = cx.at(&format!("send on '{ch}': "));
+            let e = expr(e, Some(payload), &at, errors).filter(|e| constants(e, &at, errors))?;
+            Event::Comm(Comm::Send {
+                chan: *chan,
+                expr: e,
+                span: span.clone(),
+            })
+        }
+        rast::Event::Comm(rast::Comm::Recv { chan, binder, span }) => {
+            endpoint(*chan, Endpoint::Receiver, span, cx, errors)?;
+            Event::Comm(Comm::Recv {
+                chan: *chan,
+                binder: *binder,
+                span: span.clone(),
+            })
+        }
+    })
+}
+
+/// Check this program may use `chan` as `want` (send at a sending end,
+/// receive at a receiving end); a bidirectional channel's ends do both.
+/// Returns the channel's name.
+fn endpoint<'a>(
+    chan: ChanId,
+    want: Endpoint,
+    span: &Range<usize>,
+    cx: &Scope<'a>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<&'a str> {
+    let ch = &cx.tast().chans[chan];
+    let pd = &cx.tast().pds[cx.program().pd].name;
+    let (role, other) = match want {
+        Endpoint::Sender => ("receiver", "send"),
+        Endpoint::Receiver => ("sender", "receive"),
+    };
+    match cx.program().chans[chan] {
+        None => {
+            cx.fail(
+                errors,
+                &format!(
+                    "channel '{}' does not connect protection domain '{pd}'",
+                    ch.name
+                ),
+                span,
+            );
+            None
+        }
+        Some(held) if held != want && ch.kind != ChannelKind::AsyncBi => {
+            cx.fail(
+                errors,
+                &format!(
+                    "channel '{}': '{pd}' is its {role} and may not {other}",
+                    ch.name
+                ),
+                span,
+            );
+            None
+        }
+        Some(_) => Some(&ch.name),
+    }
+}
+
+/// One `static` per receive binder name holds what the C backend keeps of
+/// a program's binders, so the binders of one name must share a type
+/// across the program's processes.
+pub(super) fn binders(
+    program: &Program,
+    tast: &Tast,
+    rast: &rast::Rast,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let names = TyNames {
+        rast,
+        program: rast.programs.iter().find(|p| p.pd == program.pd),
+    };
+    let mut first: HashMap<&str, (ChanId, &Ty)> = HashMap::new();
+    for decl in program.processes.iter() {
+        for l in decl.locals.iter() {
+            let LocalKind::Binder { chan } = l.kind else {
+                continue;
+            };
+            match first.get(l.name.as_str()) {
+                Some((on, ty)) if **ty != l.ty => errors.push(Diagnostic::at(
+                    format!(
+                        "process '{}': receive binder '{}' is bound on '{}' as '{}' but on '{}' as '{}'",
+                        decl.name,
+                        l.name,
+                        tast.chans[*on].name,
+                        ty.display(names),
+                        tast.chans[chan].name,
+                        l.ty.display(names)
+                    ),
+                    l.span.clone(),
+                    program.file.clone(),
+                )),
+                Some(_) => {}
+                None => {
+                    first.insert(&l.name, (chan, &l.ty));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tast::tree::built;
+
+    const FIS: &str = "struct Slot { len: uint16; }
+        MemoryRegion ring(0x1000);
+        ProtectionDomain a(1);
+        ProtectionDomain b(2);
+        ProtectionDomain c(3);
+        Chan uni = a --> b via ring<Slot>;
+        Chan bi = a <-> b;
+        Chan far = b --> c;";
+
+    /// The diagnostics of program `pd`'s `rest`, around the entry points.
+    fn errors(pd: &str, rest: &str) -> Vec<String> {
+        let src = format!(
+            "@bind(microkit.init) proc Init() {{ Skip; }}
+             @bind(microkit.notified) proc Notified() {{ Skip; }}
+             {rest}"
+        );
+        built(FIS, &[(pd, &src)])
+            .expect_err("rejected")
+            .0
+            .iter()
+            .map(|d| d.message().to_owned())
+            .collect()
+    }
+
+    fn rejects(pd: &str, rest: &str, needle: &str) {
+        let e = errors(pd, rest);
+        assert!(
+            e.iter().any(|m| m.contains(needle)),
+            "missing {needle:?} in {e:?}"
+        );
+    }
+
+    fn types(pd: &str, rest: &str) {
+        let src = format!(
+            "@bind(microkit.init) proc Init() {{ Skip; }}
+             @bind(microkit.notified) proc Notified() {{ Skip; }}
+             {rest}"
+        );
+        built(FIS, &[(pd, &src)]).expect("types");
+    }
+
+    #[test]
+    fn a_guard_is_a_bool() {
+        types(
+            "a",
+            "n: int; proc P() { [n < 3] bi!1 -> Skip default Skip; }",
+        );
+        rejects(
+            "a",
+            "n: int; proc P() { [n] bi!1 -> Skip default Skip; }",
+            "process 'P': guard: expected 'bool', found 'int64'",
+        );
+    }
+
+    #[test]
+    fn a_send_carries_the_channels_payload() {
+        types("a", "s: Slot; proc P() { uni!s -> Skip; }");
+        types("a", "proc P() { bi!7 -> Skip; }");
+        rejects(
+            "a",
+            "proc P() { uni!0 -> Skip; }",
+            "process 'P': send on 'uni': expected 'Slot', found 'int64'",
+        );
+        rejects(
+            "a",
+            "proc P() { bi!300 -> Skip; }",
+            "out of range for uint8",
+        );
+    }
+
+    #[test]
+    fn a_channel_is_used_only_at_its_ends_and_in_its_direction() {
+        // A one-way channel: its sender sends, its receiver receives.
+        types("b", "proc P() { uni?s -> far!1 -> Skip; }");
+        rejects(
+            "b",
+            "s: Slot; proc P() { uni!s -> Skip; }",
+            "process 'P': channel 'uni': 'b' is its receiver and may not send",
+        );
+        rejects(
+            "a",
+            "proc P() { uni?s -> Skip; }",
+            "process 'P': channel 'uni': 'a' is its sender and may not receive",
+        );
+        // A two-way channel: both ends do both.
+        types("b", "proc P() { bi?x -> bi!x -> Skip; }");
+        rejects(
+            "a",
+            "proc P() { far!1 -> Skip; }",
+            "process 'P': channel 'far' does not connect protection domain 'a'",
+        );
+    }
+
+    #[test]
+    fn carriers_and_arguments_have_the_declared_types() {
+        types(
+            "b",
+            "evt e.|s: Slot|: k: int; proc P() { uni?m -> e.m -> Skip; }",
+        );
+        rejects(
+            "b",
+            "evt e.|n: int|: y: int; proc P() { bi?x -> e.x -> Skip; }",
+            "process 'P': event 'e': carrier 'x' has type 'uint8', expected 'int64'",
+        );
+        types("b", "proc Q(s: Slot) { Skip; } proc P() { uni?m -> Q(m); }");
+        rejects(
+            "b",
+            "proc Q(n: int) { Skip; } proc P() { bi?x -> Q(x); }",
+            "process 'P': process 'Q': argument 'x' has type 'uint8', expected 'int64'",
+        );
+    }
+
+    #[test]
+    fn binders_of_one_name_share_a_type() {
+        rejects(
+            "b",
+            "proc P() { uni?m -> Skip; } proc Q() { bi?m -> Skip; }",
+            "receive binder 'm' is bound on 'uni' as 'Slot' but on 'bi' as 'uint8'",
+        );
+        types("b", "proc P() { bi?m -> Skip; } proc Q() { bi?m -> Skip; }");
+    }
 }

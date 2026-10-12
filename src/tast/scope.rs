@@ -77,6 +77,18 @@ impl<'a> Scope<'a> {
         }
     }
 
+    /// The project of a body site.
+    ///
+    /// # Panics
+    ///
+    /// At a system site: the project is not built yet.
+    pub(super) fn tast(&self) -> &'a Tast {
+        match self.site {
+            Site::Body { tast, .. } => tast,
+            Site::System { .. } => panic!("a constant is typed before the project is built"),
+        }
+    }
+
     pub(super) fn names(&self) -> TyNames<'a> {
         TyNames {
             rast: self.rast,

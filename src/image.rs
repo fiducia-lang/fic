@@ -359,10 +359,10 @@ fn compile_pancake(
 /// `filib`'s sources, embedded so an installed `fic` needs no checkout to build
 /// the runtime it links into a PD.
 pub const FILIB_SOURCES: [(&str, &str); 2] = [
-    ("lib.rs", include_str!("../../filib/src/lib.rs")),
+    ("lib.rs", include_str!("../filib/src/lib.rs")),
     (
         "microkit_ffi.rs",
-        include_str!("../../filib/src/microkit_ffi.rs"),
+        include_str!("../filib/src/microkit_ffi.rs"),
     ),
 ];
 

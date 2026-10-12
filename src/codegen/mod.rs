@@ -1,6 +1,3 @@
-//! What turns a checked program into something that runs: `system.rs`
-//! lowers the `.fis` to Microkit's `SystemDescription`; `build.rs` compiles
-//! the sources and assembles the image.
+//! `system.rs` lowers the `.fis` to Microkit's `SystemDescription`.
 
-pub mod build;
 pub mod system;

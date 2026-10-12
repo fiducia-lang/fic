@@ -9,7 +9,7 @@ use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
 use fic::codegen::build::Image;
-use fic::codegen::system::lower;
+use fic::codegen::system::to_sdf;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
@@ -250,7 +250,7 @@ fn main() -> Result<()> {
             run_infoflow(&front.rast)?;
             maybe_check_wf2(&front.rast, cli.allow_wf2_cycles)?;
 
-            let mut system = lower(&image.config, &front.rast)?;
+            let mut system = to_sdf(&image.config, &front.rast)?;
             image.build(
                 input,
                 &front.rast,

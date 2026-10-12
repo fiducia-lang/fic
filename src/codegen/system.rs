@@ -1,6 +1,7 @@
-//! The system description: lowers the resolved AST to a
-//! `microkit_tool::SystemDescription` for Microkit image generation (fic's
-//! default emit mode).
+//! The system as Microkit's SDF: an SDF node tree written from the resolved
+//! AST, which Microkit's own parser checks and builds into its
+//! `microkit_tool::SystemDescription` for the image (fic's default emit
+//! mode).
 //!
 //! Also owns channel/IRQ id allocation (#233): only the image needs ids, so
 //! they are allocated here rather than in the universal layout.
@@ -32,7 +33,7 @@
 //! };
 //!let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
 //!let config = microkit_tool::sel4::Config::build_kernel_config(&args, &sdk).unwrap();
-//! let sdf = fic::codegen::system::lower(&config, &front.rast).unwrap();
+//! let sdf = fic::codegen::system::to_sdf(&config, &front.rast).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);
@@ -180,7 +181,7 @@ fn allocate_channel_and_irq_ids(rast: &Rast) -> Result<ChannelAndIrqIds<'_>, Dia
     Diagnostics::finish(errors, (channel_ids, irq_ids))
 }
 
-/// Lower the resolved AST to the [`SDF`] IR, with the vaddrs it carries and
+/// The resolved AST as Microkit's SDF, with the vaddrs it carries and
 /// channel/IRQ ids allocated here.
 ///
 /// Converts each declaration type:
@@ -188,7 +189,7 @@ fn allocate_channel_and_irq_ids(rast: &Rast) -> Result<ChannelAndIrqIds<'_>, Dia
 /// - `ProtectionDomain` -> generates `program_image` as `{name}.elf`
 /// - `Channel` -> looks up per-PD channel IDs, sets `pp` for sync channels
 /// - `System` -> ignored (informational; PDs are already added individually)
-pub fn lower(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnostics> {
+pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnostics> {
     let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(rast)?;
 
     let mut root = FiduciaNode {
@@ -202,32 +203,32 @@ pub fn lower(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnost
     };
 
     for mr in rast.mrs.iter() {
-        lower_memory_region(&mut root, mr);
+        sdf_memory_region(&mut root, mr);
     }
     for pd in rast.pds.iter() {
         let irq_id = irq_ids.get(pd.name.as_str()).copied();
-        lower_protection_domain(&mut root, irq_id, pd);
+        sdf_protection_domain(&mut root, irq_id, pd);
     }
     for (ch, &(id_a, id_b)) in rast.chans.iter().zip(&channel_ids) {
-        lower_channel(&mut root, rast, ch, id_a, id_b);
+        sdf_channel(&mut root, rast, ch, id_a, id_b);
     }
 
     for program in rast.programs.iter() {
         let pd_name = &rast.pds[program.pd].name;
         for mapping in program.mappings.iter() {
             let region = &rast.mrs[mapping.region].name;
-            lower_memory_map(&mut root, pd_name, region, mapping);
+            sdf_memory_map(&mut root, pd_name, region, mapping);
         }
     }
 
     for ch in rast.chans.iter() {
-        lower_buffer_maps(&mut root, rast, ch);
+        sdf_buffer_maps(&mut root, rast, ch);
     }
 
     Ok(parse(Path::new(""), &root, config, &vec![]).unwrap())
 }
 
-fn lower_memory_region(root: &mut FiduciaNode, decl: &MemoryRegionDecl) {
+fn sdf_memory_region(root: &mut FiduciaNode, decl: &MemoryRegionDecl) {
     let location = SdfLocation { row: 0, col: 0 };
     let mut node = FiduciaNode {
         tag_name: Arc::from("memory_region"),
@@ -264,11 +265,7 @@ fn lower_memory_region(root: &mut FiduciaNode, decl: &MemoryRegionDecl) {
     root.children.push(node);
 }
 
-fn lower_protection_domain(
-    root: &mut FiduciaNode,
-    irq_id: Option<u32>,
-    decl: &ProtectionDomainDecl,
-) {
+fn sdf_protection_domain(root: &mut FiduciaNode, irq_id: Option<u32>, decl: &ProtectionDomainDecl) {
     let program_name = format!("{}.elf", decl.name);
     let program_image = Path::new(&program_name).to_path_buf();
 
@@ -347,7 +344,7 @@ fn lower_protection_domain(
     root.children.push(node);
 }
 
-fn lower_channel(root: &mut FiduciaNode, rast: &Rast, decl: &Channel, id_a: u32, id_b: u32) {
+fn sdf_channel(root: &mut FiduciaNode, rast: &Rast, decl: &Channel, id_a: u32, id_b: u32) {
     let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
     let sender = rast.pds[decl.sender.pd].name.as_str();
     let receiver = rast.pds[decl.receiver.pd].name.as_str();
@@ -428,7 +425,7 @@ fn lower_channel(root: &mut FiduciaNode, rast: &Rast, decl: &Channel, id_a: u32,
     root.children.push(node);
 }
 
-fn lower_memory_map(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &Mapping) {
+fn sdf_memory_map(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &Mapping) {
     let addr = decl.vaddr;
 
     let location = SdfLocation { row: 0, col: 0 };
@@ -513,7 +510,7 @@ fn lower_memory_map(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &
 /// image generation, `prune_missing_setvars` drops any whose symbol is not
 /// present in the PD's compiled ELF (the loader hard-errors on a missing
 /// symbol, and most C files only declare the symbols they use).
-fn lower_mapping_setvars(
+fn sdf_mapping_setvars(
     system_description: &mut SystemDescription,
     program: &PdProgram,
     decl: &MappingDecl,
@@ -557,7 +554,7 @@ fn lower_mapping_setvars(
 /// (`<region>_vaddr`/`_paddr`/`_size` — pruned like mapping setvars when
 /// the ELF doesn't reference them). Both ends get `rw`: the receive path
 /// also writes (slot flags are cleared on `read_next`).
-fn lower_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
+fn sdf_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
     let Some(buffer) = &ch.buffer else { return };
     let region = rast.mrs[buffer.region].name.as_str();
     for end in [ch.sender, ch.receiver] {
@@ -721,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn test_lower_memory_region() {
+    fn test_sdf_memory_region() {
         let config = config();
         let system = parse_system(
             "ProtectionDomain pd1(100, 32, 1000, 100000);Low MemoryRegion mr1(0x1000);",
@@ -731,7 +728,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.memory_regions.len(), 1);
         assert_eq!(sdf.memory_regions[0].name, "mr1");
@@ -739,14 +736,14 @@ mod tests {
     }
 
     #[test]
-    fn test_lower_protection_domain() {
+    fn test_sdf_protection_domain() {
         let config = config();
         let system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);").unwrap();
         let fiducia = Fiducia {
             system,
             programs: Vec::new(),
         };
-        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 1);
         assert_eq!(sdf.protection_domains[0].name, "pd1");
@@ -756,7 +753,7 @@ mod tests {
     }
 
     #[test]
-    fn test_lower_channel() {
+    fn test_sdf_channel() {
         let config = config();
         let system = parse_system(
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nChan ch1 = pd1 <-> pd2;",
@@ -766,7 +763,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 2);
         assert_eq!(sdf.channels.len(), 1);
@@ -775,7 +772,7 @@ mod tests {
     }
 
     #[test]
-    fn test_lower_sync_channel() {
+    fn test_sdf_sync_channel() {
         let config = config();
         let system = parse_system(
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nSync Chan ch1 = pd1 --> pd2;",
@@ -785,7 +782,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.channels.len(), 1);
         assert!(
@@ -799,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn test_lower_memory_mapping() {
+    fn test_sdf_memory_mapping() {
         let config = config();
         let system = parse_system(
             "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
@@ -811,7 +808,7 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.protection_domains[0].maps.len(), 1);
         assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
@@ -820,7 +817,7 @@ mod tests {
     }
 
     #[test]
-    fn test_lower_mapping_setvar_candidates() {
+    fn test_sdf_mapping_setvar_candidates() {
         let config = config();
         let system =
             parse_system("ProtectionDomain pd1(100);\nLow MemoryRegion mr1(0x1000);").unwrap();
@@ -830,7 +827,7 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let sdf = lower(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         let setvars = &sdf.protection_domains[0].setvars;
         assert_eq!(setvars.len(), 2);
@@ -859,7 +856,7 @@ mod tests {
             programs: Vec::new(),
         };
         let rast = rast_of(&fiducia);
-        let sdf = lower(&config, &rast).unwrap();
+        let sdf = to_sdf(&config, &rast).unwrap();
         let ch = &rast.chans[ChanId::new(0)];
         let end_vaddr = |name: &str| {
             [ch.sender, ch.receiver]

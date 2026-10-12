@@ -13,6 +13,7 @@
 //! the AST can be dropped once it is built.
 
 pub mod body;
+mod check;
 pub mod expr;
 pub mod id;
 mod layout;

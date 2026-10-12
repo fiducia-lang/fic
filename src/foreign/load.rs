@@ -58,15 +58,16 @@ pub fn parse(
     reader(lang).read(src, file, path, includes)
 }
 
-/// Load every import of `programs`; `include` joins the C readers' include
-/// path.
+/// Load every import of `programs`. A C file is read with the include
+/// path the image build compiles it with: the project directory `dir`,
+/// then `include`.
 ///
 /// # Errors
 ///
 /// A missing or unreadable file, or one its reader rejects, reported at the
 /// `import` that names it.
 pub fn load(dir: &Path, include: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules> {
-    let includes = [include.to_path_buf()];
+    let includes = [dir.to_path_buf(), include.to_path_buf()];
     let mut modules = ForeignModules::new();
     for pd in programs {
         let file = pd.program.filename.clone();

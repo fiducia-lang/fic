@@ -382,7 +382,7 @@ proc Init() { ball!0 -> Skip; }
 @bind(microkit.notified)
 proc Notified() {
     ball?x -> say_ping -> tally -> Skip;
-    [io.keep_playing(rounds)] ball!0 -> Notified()
+    [io.keep_playing(rounds) != 0] ball!0 -> Notified()
  default Skip;
 }
 "#;

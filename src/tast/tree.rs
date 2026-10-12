@@ -13,14 +13,15 @@ use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 use crate::rast::{
-    self, ChanId, ConstId, EventId, IdVec, Idx, ModuleId, MrId, PdId, ProgId, Rast, StructId,
+    self, ChanId, ConstId, EventId, IdVec, Idx, ModuleId, MrId, PdId, ProcId, ProgId, Rast,
+    StructId,
 };
 
 use super::scope::{Scope, Site};
 use super::system::Layouts;
 use super::ty::Values;
 use super::{body, program, system};
-use super::{Channel, Const, Program, Stmt, Struct};
+use super::{Channel, Const, Proc, Program, Stmt, Struct};
 
 /// A typed project.
 #[derive(Debug, Clone, Serialize)]
@@ -94,27 +95,58 @@ pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics
         modules: rast.modules.clone(),
     };
     let values: Values = tast.consts.iter().map(|c| Some(c.value)).collect();
-    let bodies = bodies(&tast, rast, foreign, &values, &mut errors);
+    let (events, processes) = bodies(&tast, rast, foreign, &values, &mut errors);
+    for program in tast.programs.iter() {
+        body::binders(program, &tast, rast, &mut errors);
+    }
     if !errors.is_empty() {
         return Err(failed(errors));
     }
-    for (program, event, body) in bodies {
+    for (program, event, body) in events {
         tast.programs[program].events[event].body = body;
+    }
+    for (program, process, body) in processes {
+        tast.programs[program].processes[process].body = body;
     }
     Ok((tast, warnings))
 }
 
-/// Type every event body, over the typed declarations.
+/// The typed bodies: each event's statements, each process's term.
+type Bodies = (
+    Vec<(ProgId, EventId, Vec<Stmt>)>,
+    Vec<(ProgId, ProcId, Proc)>,
+);
+
+/// Type every body, over the typed declarations.
 fn bodies(
     tast: &Tast,
     rast: &Rast,
     foreign: &ForeignModules,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
-) -> Vec<(ProgId, EventId, Vec<Stmt>)> {
+) -> Bodies {
     let mut out = Vec::new();
+    let mut terms = Vec::new();
     for (pid, program) in tast.programs.iter_enumerated() {
         let written = &rast.programs[pid];
+        for (id, decl) in program.processes.iter_enumerated() {
+            let context = format!("process '{}': ", decl.name);
+            let cx = Scope {
+                rast,
+                foreign,
+                values,
+                site: Site::Body {
+                    tast,
+                    program: pid,
+                    locals: &decl.locals,
+                },
+                context: context.clone(),
+                base: context,
+            };
+            if let Some(term) = body::process(&written.processes[id].body, &cx, errors) {
+                terms.push((pid, id, term));
+            }
+        }
         for (eid, event) in program.events.iter_enumerated() {
             let cx = Scope {
                 rast,
@@ -133,7 +165,7 @@ fn bodies(
             }
         }
     }
-    out
+    (out, terms)
 }
 
 /// The build's errors, with their sources loaded for rendering.

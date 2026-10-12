@@ -85,7 +85,7 @@ pub mod keyword {
     pub const DIVERT: &str = "Div";
     pub const DEFAULT: &str = "default";
 
-    /// Every keyword: no identifier may be one.
+    /// Every keyword above.
     pub const ALL: &[&str] = &[
         HIGH,
         LOW,
@@ -204,8 +204,7 @@ fn block_comment(input: &mut Input<'_>) -> PResult<()> {
 // Identifiers and Literals
 // ============================================================================
 
-/// Parse an identifier: `[a-zA-Z_][a-zA-Z0-9_]*`, never a keyword
-/// ([`keyword::ALL`]), as in every compiler's lexer.
+/// Parse an identifier: a word that is not a keyword.
 ///
 /// Returns the borrowed slice — no allocation on parse (or on backtrack).
 /// Call sites that store the name in the AST take ownership there with
@@ -228,9 +227,8 @@ fn word<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
         .parse_next(input)
 }
 
-/// The name a binder declares, `name :` — a variable, a parameter or a
-/// carrier. The `:` commits the declaration, so a keyword in the name's
-/// place is an error at the name rather than a backtrack.
+/// Parse the name of `name :` (a variable, parameter or carrier),
+/// committed at the `:`.
 pub fn binder<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
     preceded(
         peek((word, ws, ':')),
@@ -378,7 +376,7 @@ mod tests {
             let mut input = LocatingSlice::new(*kw);
             assert!(identifier(&mut input).is_err(), "{kw}");
         }
-        // A name that only starts with a keyword is one.
+        // Only a whole word is a keyword.
         let mut input = LocatingSlice::new("irq_count");
         assert_eq!(identifier(&mut input).unwrap(), "irq_count");
     }

@@ -148,7 +148,7 @@ mod tests {
     use crate::foreign::contract::Term;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
-    use crate::pass::{layout::layout, resolve::resolve, symtab::build as build_symtab};
+    use crate::pass::{resolve::resolve, symtab::build as build_symtab};
     use crate::rast::build;
 
     const SOURCE: &str = "\
@@ -205,8 +205,7 @@ fun 1 hidden(1 r) { return r; }
         );
         let table = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&table).expect("resolves");
-        let layout = layout(&table).expect("lays out");
-        let (rast, _) = build(&fiducia, &foreign, &layout).expect("builds");
+        let (rast, _) = build(&fiducia, &foreign).expect("builds");
         extract(&rast, &foreign)
     }
 

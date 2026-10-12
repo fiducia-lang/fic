@@ -3,8 +3,8 @@
 //! nothing, so `Rast` holds the AST's own nodes for them.
 //!
 //! A channel names its endpoint PDs and its buffer's region by id, and each
-//! endpoint carries the vaddr the buffer is mapped at in that PD, read from
-//! the layout pass.
+//! endpoint carries the vaddr the buffer is mapped at in that PD, which
+//! `layout.rs` allocated.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -13,12 +13,12 @@ use serde::Serialize;
 
 use crate::ast::{self, ChannelKind, Type};
 use crate::error::Diagnostic;
-use crate::pass::layout::VaddrLayout;
 
 use super::expr::{lower, Scope};
 #[cfg(test)]
 use super::id::{ChanId, ConstId, StructId};
 use super::id::{IdVec, LocalStructId, MappingId, MrId, PdId};
+use super::layout::Vaddrs;
 use super::tree::{type_ref, Names};
 use super::{Callee, Expr, Rast, TypeRef, VarRef};
 
@@ -105,7 +105,7 @@ pub struct Composition {
 pub(super) fn build<'s>(
     system: &'s ast::System,
     names: &Names<'s>,
-    layout: &VaddrLayout<'s>,
+    vaddrs: &Vaddrs<'s>,
     errors: &mut Vec<Diagnostic>,
 ) -> Rast {
     let file = system.filename.as_str();
@@ -153,7 +153,7 @@ pub(super) fn build<'s>(
         }
     }
     for ch in &system.channels {
-        match channel(ch, names, layout) {
+        match channel(ch, names, vaddrs) {
             Ok(ch) => {
                 rast.chans.push(ch);
             }
@@ -204,7 +204,7 @@ pub(super) fn structure(
 fn channel(
     ch: &ast::ChannelDecl,
     names: &Names<'_>,
-    layout: &VaddrLayout<'_>,
+    vaddrs: &Vaddrs<'_>,
 ) -> Result<Channel, String> {
     let sender = pd(&ch.sender, names)?;
     let receiver = pd(&ch.receiver, names)?;
@@ -224,7 +224,7 @@ fn channel(
     };
     let vaddr = |pd: &str| {
         let region = ch.buffer.as_ref()?.region.as_str();
-        layout.buffer_vaddrs.get(&(pd, region)).copied()
+        vaddrs.buffers.get(&(pd, region)).copied()
     };
     Ok(Channel {
         name: ch.name.clone(),

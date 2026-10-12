@@ -1,8 +1,8 @@
 //! The system as Microkit's SDF: a node tree from `rast`, which Microkit's
 //! parser checks and builds into its `SystemDescription` for the image.
 //!
-//! Channel/IRQ ids are allocated here, not in the layout pass: only the
-//! image needs them.
+//! Channel/IRQ ids are allocated here, not with the vaddrs in `rast`: only
+//! the image needs them.
 //!
 //! # Example
 //!
@@ -577,7 +577,6 @@ mod tests {
     use super::*;
     use crate::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
-    use crate::pass::layout::layout;
     use crate::pass::resolve::resolve;
     use crate::pass::symtab::build as build_symtab;
     use crate::rast::{build, ChanId, Idx};
@@ -603,8 +602,7 @@ mod tests {
     fn rast_of(fiducia: &Fiducia) -> Rast {
         let symtab = build_symtab(fiducia, ForeignModules::none()).unwrap();
         resolve(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        build(fiducia, ForeignModules::none(), &layout).unwrap().0
+        build(fiducia, ForeignModules::none()).unwrap().0
     }
 
     #[test]

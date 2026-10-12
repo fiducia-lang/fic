@@ -15,13 +15,13 @@ use serde::Serialize;
 use crate::ast::{self, PdProgram, Permission, SecurityLabel, Type};
 use crate::error::Diagnostic;
 use crate::foreign::{ForeignLang, ForeignModules};
-use crate::pass::layout::VaddrLayout;
 
 use super::body;
 use super::id::{
     EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId, MappingId, ModuleId, MrId,
     PdId, ProcId,
 };
+use super::layout::Vaddrs;
 use super::scope::Outer;
 use super::system::structure;
 use super::tree::{index, type_ref, Names};
@@ -212,7 +212,7 @@ pub(super) fn build<'s>(
     rast: &mut Rast,
     names: &Names<'s>,
     foreign: &ForeignModules,
-    layout: &VaddrLayout<'s>,
+    vaddrs: &Vaddrs<'s>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Program> {
     let p = &pd_program.program;
@@ -253,7 +253,7 @@ pub(super) fn build<'s>(
         }
     }
     for m in &p.mappings {
-        if let Some(m) = mapping(m, pd_name, layout, &mut cx) {
+        if let Some(m) = mapping(m, pd_name, vaddrs, &mut cx) {
             program.mappings.push(m);
         }
     }
@@ -418,7 +418,7 @@ fn imports(p: &ast::Program, rast: &mut Rast, cx: &mut Cx<'_, '_>, program: &mut
 fn mapping(
     m: &ast::MappingDecl,
     pd_name: &str,
-    layout: &VaddrLayout<'_>,
+    vaddrs: &Vaddrs<'_>,
     cx: &mut Cx<'_, '_>,
 ) -> Option<Mapping> {
     let Some(&region) = cx.names.mrs.get(m.mem_region.as_str()) else {
@@ -428,7 +428,7 @@ fn mapping(
         );
         return None;
     };
-    let Some(&vaddr) = layout.mapping_vaddrs.get(&(pd_name, m.name.as_str())) else {
+    let Some(&vaddr) = vaddrs.mappings.get(&(pd_name, m.name.as_str())) else {
         cx.error(format!("mapping '{}' has no vaddr", m.name), &m.span);
         return None;
     };

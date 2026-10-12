@@ -13,7 +13,6 @@ use crate::foreign::contract::ContractTable;
 use crate::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::pass::const_eval::{eval as eval_consts, ConstEnv};
-use crate::pass::layout::layout;
 use crate::pass::resolve::resolve;
 use crate::pass::symtab::build as build_symtab;
 use crate::pass::tyctx::build as build_tyctx;
@@ -147,13 +146,11 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
     let types = build_tyctx(&table, &consts)?;
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
 
-    let layout = layout(&table)?;
-    eprintln!("  \u{2713} Resolved mapping vaddrs");
-
-    let (rast, warnings) = build_rast(fiducia, foreign, &layout)?;
+    let (rast, warnings) = build_rast(fiducia, foreign)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
+    eprintln!("  \u{2713} Resolved mapping vaddrs");
     eprintln!("  \u{2713} Built the resolved AST");
 
     check_tail_rec(&rast)?;

@@ -21,13 +21,12 @@ use crate::ast::{
 };
 use crate::error::Diagnostics;
 use crate::foreign::ForeignModules;
-use crate::pass::layout::VaddrLayout;
 
 use super::id::{
     ChanId, ConstId, IdVec, Idx, ImportId, LocalId, LocalStructId, ModuleId, MrId, PdId, ProcId,
     ProgId, StructId,
 };
-use super::{program, system};
+use super::{layout, program, system};
 use super::{Callee, Channel, Composition, Const, Local, Program, Struct, VarRef};
 
 /// A resolved project: every name a reference to the node it denotes.
@@ -204,14 +203,14 @@ pub enum ArrayLen {
 pub fn build<'s>(
     fiducia: &'s Fiducia,
     foreign: &ForeignModules,
-    layout: &VaddrLayout<'s>,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia);
-    let mut rast = system::build(&fiducia.system, &names, layout, &mut errors);
+    let vaddrs = layout::layout(fiducia, &names, &mut errors);
+    let mut rast = system::build(&fiducia.system, &names, &vaddrs, &mut errors);
     for pd_program in &fiducia.programs {
         if let Some(program) =
-            program::build(pd_program, &mut rast, &names, foreign, layout, &mut errors)
+            program::build(pd_program, &mut rast, &names, foreign, &vaddrs, &mut errors)
         {
             rast.programs.push(program);
         }
@@ -291,7 +290,7 @@ pub(crate) fn built(
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     use crate::ast::PdProgram;
     use crate::parser::{parse_program, parse_system};
-    use crate::pass::{layout::layout, resolve::resolve, symtab::build as build_symtab};
+    use crate::pass::{resolve::resolve, symtab::build as build_symtab};
 
     let mut system = parse_system(fis).expect("fis parses");
     system.filename = "test.fis".to_owned();
@@ -310,6 +309,5 @@ pub(crate) fn built(
     let fiducia = Fiducia { system, programs };
     let table = build_symtab(&fiducia, ForeignModules::none()).expect("declares");
     resolve(&table).expect("resolves");
-    let layout = layout(&table).expect("lays out");
-    build(&fiducia, ForeignModules::none(), &layout)
+    build(&fiducia, ForeignModules::none())
 }

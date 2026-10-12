@@ -5,7 +5,6 @@ use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
 use fic::pass::infoflow::infoflow;
-use fic::pass::layout::layout;
 use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
 use fic::rast::build as build_rast;
@@ -265,8 +264,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
         resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
-        let layout = layout(&symtab).unwrap();
-        let (rast, _) = build_rast(&fiducia, &foreign, &layout).unwrap();
+        let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
         infoflow(&rast).unwrap();
     });
     print_peak("typecheck", peak);
@@ -278,8 +276,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
             let symtab = build_symtab(&fiducia, &foreign).unwrap();
             resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
-            let layout = layout(&symtab).unwrap();
-            let (rast, _) = build_rast(&fiducia, &foreign, &layout).unwrap();
+            let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
             infoflow(&rast).unwrap();
         });
     });
@@ -294,8 +291,7 @@ fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
     let symtab = build_symtab(&fiducia, foreign).unwrap();
     resolve(&symtab).unwrap();
     eval_consts(&symtab).unwrap();
-    let layout = layout(&symtab).unwrap();
-    let (rast, _) = build_rast(&fiducia, foreign, &layout).unwrap();
+    let (rast, _) = build_rast(&fiducia, foreign).unwrap();
     infoflow(&rast).unwrap();
     rast.programs
         .iter()

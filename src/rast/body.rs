@@ -647,13 +647,28 @@ mod tests {
     }
 
     #[test]
-    fn a_mapping_is_a_value_only_as_its_vaddr() {
+    fn a_mapping_is_a_value_only_as_its_vaddr_or_paddr() {
         let (rast, _) = program("evt e: g = m.vaddr;").expect("builds");
         let e = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &e.body[0] else {
             panic!("g = m.vaddr");
         };
         assert!(matches!(rhs.kind, ExprKind::Vaddr(m) if m == MappingId::new(0)));
+        let (rast, _) = program("evt e: g = m.paddr;").expect("builds");
+        let program = &rast.programs[ProgId::new(0)];
+        let Stmt::Assign { rhs, .. } = &program.events[EventId::new(0)].body[0] else {
+            panic!("g = m.paddr");
+        };
+        assert!(matches!(rhs.kind, ExprKind::Paddr(m) if m == MappingId::new(0)));
+        assert_eq!(
+            program.paddrs().into_iter().collect::<Vec<_>>(),
+            [MappingId::new(0)]
+        );
+        let e = errors("evt e: g = m.size;");
+        assert!(
+            e.contains("'size' is not a field of a mapping; only 'vaddr' and 'paddr' are"),
+            "{e}"
+        );
         let e = errors("evt e: g = m;");
         assert!(
             e.contains("event 'e': mapping 'm' is not a value; use 'm.vaddr'"),

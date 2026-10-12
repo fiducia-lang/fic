@@ -66,6 +66,7 @@ fn sites_in_expr<'a>(e: &'a rast::Expr, usage: Usage, out: &mut Vec<Site<'a>>) {
         rast::ExprKind::Lit(_)
         | rast::ExprKind::Var(_)
         | rast::ExprKind::Vaddr(_)
+        | rast::ExprKind::Paddr(_)
         | rast::ExprKind::Sizeof(_) => {}
     }
 }

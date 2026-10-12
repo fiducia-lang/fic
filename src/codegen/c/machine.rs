@@ -54,6 +54,8 @@ pub(super) fn c_expr<'a>(
         rast::ExprKind::Vaddr(m) => {
             format!("((uintptr_t){:#x})", names.program.mappings[*m].vaddr)
         }
+        // Known only at load time: the patched `m_paddr`.
+        rast::ExprKind::Paddr(m) => format!("{}_paddr", names.program.mappings[*m].name),
         rast::ExprKind::Call { callee, args } => {
             let (_, name) = names.callee(callee);
             let args: Vec<String> = args.iter().map(sub).collect();

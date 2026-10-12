@@ -209,9 +209,13 @@ pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnos
 
     for program in rast.programs.iter() {
         let pd_name = &rast.pds[program.pd].name;
-        for mapping in program.mappings.iter() {
+        let paddrs = program.paddrs();
+        for (id, mapping) in program.mappings.iter_enumerated() {
             let region = &rast.mrs[mapping.region].name;
             sdf_memory_map(&mut root, pd_name, region, mapping);
+            if paddrs.contains(&id) {
+                sdf_paddr_setvar(&mut root, pd_name, region, mapping);
+            }
         }
     }
 
@@ -474,6 +478,41 @@ fn sdf_memory_map(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &Ma
     pd_node.children.push(node);
 }
 
+/// `<setvar symbol="m_paddr" region_paddr="mr"/>`: the loader patches the
+/// physical address of mapping `m`'s region into the PD, for `m.paddr`.
+/// Microkit picks the address when the region declares none, so the region
+/// must be physically contiguous, and on x86-64 it must declare one.
+fn sdf_paddr_setvar(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &Mapping) {
+    let location = SdfLocation { row: 0, col: 0 };
+    let node = FiduciaNode {
+        tag_name: Arc::from("setvar"),
+        children: vec![],
+        attributes: vec![
+            SdfAttribute {
+                name: Arc::from("symbol"),
+                value: Arc::from(format!("{}_paddr", decl.name)),
+                location,
+            },
+            SdfAttribute {
+                name: Arc::from("region_paddr"),
+                value: Arc::from(region),
+                location,
+            },
+        ],
+        range: Range {
+            start: location,
+            end: location,
+        },
+    };
+    root.children
+        .iter_mut()
+        .filter(|a| a.tag_name() == "protection_domain")
+        .find(|a| a.attribute("name").unwrap() == pd_name)
+        .unwrap()
+        .children
+        .push(node);
+}
+
 /// Map a channel's buffer region into both endpoint PDs at the vaddrs each
 /// end carries, with its `<region>_vaddr`/`_size` setvars. Both ends get
 /// `rw`: the receive path also writes (slot flags are cleared on
@@ -685,6 +724,41 @@ mod tests {
         assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
         assert!(!sdf.protection_domains[0].maps[0].cached);
         assert_eq!(sdf.protection_domains[0].maps[0].perms, 0b11);
+    }
+
+    #[test]
+    fn test_sdf_paddr_setvar_only_when_read() {
+        let config = config();
+        let sdf_of = |fi: &str| {
+            let system = parse_system(
+                "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
+            )
+            .unwrap();
+            let programs = vec![crate::ast::PdProgram {
+                pd_name: "pd1".to_string(),
+                program: parse_program(fi).unwrap(),
+            }];
+            to_sdf(&config, &rast_of(&Fiducia { system, programs })).unwrap()
+        };
+        // Microkit keeps `SysSetVarKind` private: read the kind's Debug form.
+        let paddr = |sdf: &SystemDescription| -> Vec<(String, String)> {
+            sdf.protection_domains[0]
+                .setvars
+                .iter()
+                .map(|sv| (sv.symbol.clone(), format!("{:?}", sv.kind)))
+                .filter(|(_, kind)| kind.starts_with("Paddr"))
+                .collect()
+        };
+
+        let read =
+            sdf_of("Low Mapping buffer(mr1, \"rw\", false);\nx: uint64;\nevt a: x = buffer.paddr;");
+        let setvars = paddr(&read);
+        assert_eq!(setvars.len(), 1, "{setvars:?}");
+        assert_eq!(setvars[0].0, "buffer_paddr");
+        assert!(setvars[0].1.contains("\"mr1\""), "{setvars:?}");
+
+        let unread = sdf_of("Low Mapping buffer(mr1, \"rw\", false);");
+        assert!(paddr(&unread).is_empty());
     }
 
     #[test]

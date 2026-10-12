@@ -262,12 +262,20 @@ fn loader_symbols(names: ProgramView<'_>) -> String {
     if rast.pds[id].irq.is_some() {
         out.push_str("uint64_t irq_ch; /* IRQ channel id */\n");
     }
-    for m in names.program.mappings.iter() {
+    let paddrs = names.program.paddrs();
+    for (id, m) in names.program.mappings.iter_enumerated() {
         let _ = writeln!(
             out,
             "uintptr_t {0}_vaddr; /* mapping `{0}` */\nuint64_t {0}_size;",
             m.name
         );
+        if paddrs.contains(&id) {
+            let _ = writeln!(
+                out,
+                "uintptr_t {}_paddr; /* its region's physical address */",
+                m.name
+            );
+        }
     }
     out.push('\n');
     out
@@ -878,6 +886,29 @@ mod tests {
         let c = unit(&files, "dd.c");
         assert!(c.contains("x = ((uintptr_t)0x"), "{c}");
         assert!(!c.contains("(m).vaddr"), "{c}");
+    }
+
+    #[test]
+    fn a_mapping_paddr_is_the_load_patched_symbol_declared_only_when_read() {
+        let fis = format!("MemoryRegion mr(0x1000);\n{FORWARDER_FIS}");
+        let fi = |body: &str| {
+            format!(
+                "Mapping m(mr, \"rw\");\n\
+                 x: uint64;\n\
+                 evt a: {body};\n\
+                 @bind(microkit.init)\n\
+                 proc Init() {{ Skip; }}\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() {{ o2d?p -> a -> Notified(); }}"
+            )
+        };
+        let files = emit(&project(&fis, &[("dd", &fi("x = m.paddr"))])).unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(c.contains("uintptr_t m_paddr;"), "{c}");
+        assert!(c.contains("x = m_paddr;"), "{c}");
+
+        let files = emit(&project(&fis, &[("dd", &fi("x = m.vaddr"))])).unwrap();
+        assert!(!unit(&files, "dd.c").contains("m_paddr"));
     }
 
     #[test]

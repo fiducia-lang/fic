@@ -5,10 +5,10 @@
 //! imported files' paths. It owns its data: names, spans and file names
 //! are copied, so it outlives the AST it was built from.
 //!
-//! `build` runs after the front end's passes, so every name it looks up
-//! has been checked and each declaration's id is its position in the AST,
-//! duplicates having been rejected. A lookup that fails all the same is
-//! reported as an ordinary diagnostic.
+//! `build` resolves every name, rejecting duplicates and checking the
+//! system's rules (`check.rs`), and lays out the vaddrs (`layout.rs`). A
+//! declaration's id is its position in the AST: any error fails the build,
+//! so on success every declaration was built.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -27,7 +27,7 @@ use super::id::{
     ChanId, ConstId, IdVec, Idx, ImportId, LocalId, LocalStructId, ModuleId, MrId, PdId, ProcId,
     ProgId, StructId,
 };
-use super::{layout, program, system};
+use super::{check, layout, program, system};
 use super::{Callee, Channel, Composition, Const, Local, Program, Struct, VarRef};
 
 /// A resolved project: every name a reference to the node it denotes.
@@ -221,6 +221,7 @@ pub fn build<'s>(
         let file = module.path.display().to_string();
         reject_duplicates("foreign function", functions, &file, &mut errors);
     }
+    check::check(fiducia, &names, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (rast, warnings))
 }
@@ -324,8 +325,7 @@ pub(super) fn type_ref(
     })
 }
 
-/// Test support: the resolved AST of inline sources, after the passes
-/// `front_end` runs before it.
+/// Test support: the resolved AST of inline sources.
 #[cfg(test)]
 pub(crate) fn built(
     fis: &str,
@@ -333,7 +333,6 @@ pub(crate) fn built(
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     use crate::ast::PdProgram;
     use crate::parser::{parse_program, parse_system};
-    use crate::pass::{resolve::resolve, symtab::build as build_symtab};
 
     let mut system = parse_system(fis).expect("fis parses");
     system.filename = "test.fis".to_owned();
@@ -350,8 +349,6 @@ pub(crate) fn built(
         })
         .collect();
     let fiducia = Fiducia { system, programs };
-    let table = build_symtab(&fiducia, ForeignModules::none()).expect("declares");
-    resolve(&table).expect("resolves");
     build(&fiducia, ForeignModules::none())
 }
 

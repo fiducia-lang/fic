@@ -22,7 +22,7 @@ void bar_three() {
     microkit_dbg_puts("\n");
 }
 
-int64_t bar_three_c(int64_t a) {
+uint8_t bar_three_c(uint8_t a) {
     int bar_x = triple_val(a);
     microkit_dbg_puts("bar tripled: \n");
     put16(bar_x);

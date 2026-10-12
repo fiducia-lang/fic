@@ -4,9 +4,9 @@ import "c/util.h" as util;
 
 Low Mapping int_store(foobar_mem, 0x2_000_000, "rw", false);
 
-value: int;
+value: byte;
 
-evt bar_triple.|x:int|: value = impl.bar_three_c(x); 
+evt bar_triple.|x: byte|: value = impl.bar_three_c(x);
 // Shared-memory variant: evt bar_triple: impl.bar_three();
 
 @bind(microkit.init)

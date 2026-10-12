@@ -34,7 +34,7 @@ void foo_two() {
     microkit_dbg_puts("\n");
 }
 
-int64_t foo_two_c(int64_t a) {
+uint8_t foo_two_c(uint8_t a) {
     microkit_dbg_puts("foo got: \n");
     put16(a);
     microkit_dbg_puts("\n");

@@ -12,6 +12,6 @@ void foo_two(void);
 
 
 // Returns its argument doubled.
-int64_t foo_two_c(int64_t);
+uint8_t foo_two_c(uint8_t);
 
 #endif

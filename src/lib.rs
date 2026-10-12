@@ -116,6 +116,7 @@ pub mod error;
 pub mod eval;
 pub mod foreign;
 pub mod frontend;
+pub mod image;
 pub mod parser;
 pub mod pass;
 pub mod platform;

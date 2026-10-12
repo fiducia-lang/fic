@@ -8,7 +8,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
-use fic::codegen::build::Image;
+use fic::image::Image;
 use fic::codegen::system::to_sdf;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;

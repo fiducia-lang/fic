@@ -46,6 +46,7 @@ pub struct ChannelEnd {
     /// The protection domain at this end.
     pub pd: PdId,
     /// This end's channel id in that PD: what its `notified(ch)` receives.
+    /// Deprecated, with `ids.rs`: Microkit's, not the language's.
     pub id: u32,
     /// Where the buffer is mapped in that PD; `None` without a buffer.
     pub vaddr: Option<u64>,

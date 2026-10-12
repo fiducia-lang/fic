@@ -8,6 +8,10 @@
 //! generated C, as the vaddrs are; nothing is patched at load time. Names
 //! that resolve to nothing are skipped here and reported where they are
 //! resolved.
+//!
+//! **Deprecated.** These ids are Microkit's low-level notification slots,
+//! not the language's: they live in `rast` only because the C backend needs
+//! them now, and leave it with Microkit, when fic emits capDL itself.
 
 use std::collections::HashMap;
 

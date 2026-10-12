@@ -16,6 +16,7 @@ pub mod body;
 mod check;
 pub mod expr;
 pub mod id;
+mod ids;
 mod layout;
 pub mod program;
 pub mod scope;

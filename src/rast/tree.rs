@@ -27,7 +27,7 @@ use super::id::{
     ChanId, ConstId, IdVec, Idx, ImportId, LocalId, LocalStructId, ModuleId, MrId, PdId, ProcId,
     ProgId, StructId,
 };
-use super::{check, layout, program, system};
+use super::{check, ids, layout, program, system};
 use super::{Callee, Channel, Composition, Const, Local, Program, Struct, VarRef};
 
 /// A resolved project: every name a reference to the node it denotes.
@@ -47,6 +47,9 @@ pub struct Rast {
     pub consts: IdVec<ConstId, Const>,
     /// The `System =` composition, if written.
     pub composition: Option<Composition>,
+    /// Each PD's IRQ channel id, for a PD with an IRQ: what its
+    /// `notified(ch)` receives for the interrupt.
+    pub irq_ids: IdVec<PdId, Option<u32>>,
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
     /// Every imported file, by its normalised path: the key into
@@ -217,7 +220,8 @@ pub fn build<'s>(
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
     let vaddrs = layout::layout(fiducia, &names, &mut errors);
-    let mut rast = system::build(&fiducia.system, &names, &vaddrs, &mut errors);
+    let ids = ids::allocate(fiducia, &names, &mut errors);
+    let mut rast = system::build(&fiducia.system, &names, &vaddrs, &ids, &mut errors);
     for pd_program in &fiducia.programs {
         if let Some(program) =
             program::build(pd_program, &mut rast, &names, foreign, &vaddrs, &mut errors)

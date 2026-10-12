@@ -537,6 +537,32 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_region_or_alias_is_reported_where_it_is_written() {
+        let fi = r#"Mapping m(nowhere, "rw");
+            @bind(microkit.init)
+            proc Init() { Skip; }
+            @bind(microkit.notified)
+            proc Notified() { Skip; }
+            evt e: y.f();"#;
+        let err = built(FIS, &[("a", fi)]).expect_err("rejected");
+        let at: Vec<(&str, &str)> = err
+            .0
+            .iter()
+            .map(|d| (d.message(), fi[d.span().start..].trim_start()))
+            .collect();
+        for (message, written) in [
+            ("memory region 'nowhere' is not declared", "nowhere"),
+            ("event 'e': import alias 'y' is not declared", "y.f"),
+        ] {
+            assert!(
+                at.iter()
+                    .any(|(m, s)| m.contains(message) && s.starts_with(written)),
+                "`{message}` not at `{written}` in {at:#?}"
+            );
+        }
+    }
+
+    #[test]
     fn mapping_has_its_region_and_allocated_vaddr() {
         let rast = built(FIS, &[("a", A)]).expect("builds").0;
         let m = &rast.programs[ProgId::new(0)].mappings[MappingId::new(0)];

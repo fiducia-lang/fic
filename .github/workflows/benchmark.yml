@@ -384,6 +384,7 @@ jobs:
               ("parse",     "parse"),
               ("imports",   "imports"),   # the libclang C-import reader (#351)
               ("rast",      "rast"),
+              ("tast",      "tast"),
               ("typecheck", "typecheck"),
               ("flatten",   "flatten"),     # the front end + the Ccfg (fir)
           ]

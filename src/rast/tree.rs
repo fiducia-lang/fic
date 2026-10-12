@@ -48,7 +48,8 @@ pub struct Rast {
     /// The `System =` composition, if written.
     pub composition: Option<Composition>,
     /// Each PD's IRQ channel id, for a PD with an IRQ: what its
-    /// `notified(ch)` receives for the interrupt.
+    /// `notified(ch)` receives for the interrupt. Deprecated, with
+    /// `ids.rs`: Microkit's, not the language's.
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,

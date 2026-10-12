@@ -219,7 +219,7 @@ pub fn build<'s>(
     for module in foreign.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
         let file = module.path.display().to_string();
-        reject_duplicates("foreign function", [], functions, &file, &mut errors);
+        reject_duplicates("foreign function", functions, &file, &mut errors);
     }
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (rast, warnings))
@@ -243,18 +243,18 @@ impl<'s> Names<'s> {
             .memory_regions
             .iter()
             .map(|m| (m.name.as_str(), &m.span));
-        reject_duplicates("memory region", [], mrs, file, errors);
+        reject_duplicates("memory region", mrs, file, errors);
         let pds = system
             .protection_domains
             .iter()
             .map(|p| (p.name.as_str(), &p.span));
-        reject_duplicates("protection domain", [], pds, file, errors);
+        reject_duplicates("protection domain", pds, file, errors);
         let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
-        reject_duplicates("channel", [], chans, file, errors);
+        reject_duplicates("channel", chans, file, errors);
         let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
-        reject_duplicates("struct", [], structs, file, errors);
+        reject_duplicates("struct", structs, file, errors);
         let consts = system.consts.iter().map(|c| (c.name.as_str(), &c.span));
-        reject_duplicates("constant", [], consts, file, errors);
+        reject_duplicates("constant", consts, file, errors);
         Self {
             mrs: index(system.memory_regions.iter().map(|m| m.name.as_str())),
             pds: index(system.protection_domains.iter().map(|p| p.name.as_str())),
@@ -266,29 +266,22 @@ impl<'s> Names<'s> {
 }
 
 /// Report each declaration of a name already declared, of the same kind,
-/// at its own span: one of `system`, the system's names of that kind, or
-/// one earlier in `decls`. The first declaration is the one every use
-/// resolves to.
+/// at its own span; the first declaration is the one every use resolves to.
 pub(super) fn reject_duplicates<'s>(
     kind: &str,
-    system: impl IntoIterator<Item = &'s str>,
     decls: impl Iterator<Item = (&'s str, &'s Range<usize>)>,
     file: &str,
     errors: &mut Vec<Diagnostic>,
 ) {
-    let system: HashSet<_> = system.into_iter().collect();
     let mut seen = HashSet::new();
     for (name, span) in decls {
-        let message = if system.contains(name) {
-            format!(
-                "{kind} '{name}' shadows the system {kind} of the same name (declared in the .fis)"
-            )
-        } else if !seen.insert(name) {
-            format!("{kind} '{name}' declared more than once")
-        } else {
-            continue;
-        };
-        errors.push(Diagnostic::at(message, span.clone(), file.to_owned()));
+        if !seen.insert(name) {
+            errors.push(Diagnostic::at(
+                format!("{kind} '{name}' declared more than once"),
+                span.clone(),
+                file.to_owned(),
+            ));
+        }
     }
 }
 

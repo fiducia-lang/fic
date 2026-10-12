@@ -3,9 +3,9 @@ use fic::ast::{Fiducia, PdProgram};
 use fic::ccfg::{flatten_pd, Orchestration};
 use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
-use fic::pass::const_eval::eval as eval_consts;
 use fic::pass::infoflow::infoflow;
 use fic::rast::build as build_rast;
+use fic::tast::build as build_tast;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
 use std::fs;
@@ -229,15 +229,37 @@ fn bench_checkpoint_rast(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse + rast + `const_eval` + information flow
-/// (the full front-end, equivalent to `fic --check`).
+/// Pipeline checkpoint: parse + rast + tast (every declaration and body
+/// typed, constants folded, structs laid out).
+fn bench_checkpoint_tast(c: &mut Criterion) {
+    let foreign = load_foreign();
+    let ((), peak) = measure_memory(|| {
+        let (system, programs) = parse_project();
+        let fiducia = Fiducia { system, programs };
+        let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
+        build_tast(&rast, &foreign).unwrap();
+    });
+    print_peak("tast", peak);
+
+    c.bench_function("checkpoint: tast (datadiode)", |b| {
+        b.iter(|| {
+            let (system, programs) = parse_project();
+            let fiducia = Fiducia { system, programs };
+            let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
+            black_box(build_tast(&rast, &foreign).unwrap());
+        });
+    });
+}
+
+/// Pipeline checkpoint: parse + rast + tast + information flow (the full
+/// front-end, equivalent to `fic --check`).
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let foreign = load_foreign();
     let ((), peak) = measure_memory(|| {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
-        eval_consts(&rast, &fiducia).unwrap();
+        build_tast(&rast, &foreign).unwrap();
         infoflow(&rast).unwrap();
     });
     print_peak("typecheck", peak);
@@ -247,7 +269,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
             let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
-            eval_consts(&rast, &fiducia).unwrap();
+            build_tast(&rast, &foreign).unwrap();
             infoflow(&rast).unwrap();
         });
     });
@@ -260,7 +282,7 @@ fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
     let (system, programs) = parse_project();
     let fiducia = Fiducia { system, programs };
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
-    eval_consts(&rast, &fiducia).unwrap();
+    build_tast(&rast, foreign).unwrap();
     infoflow(&rast).unwrap();
     rast.programs
         .iter()
@@ -285,6 +307,7 @@ criterion_group!(
     bench_checkpoint_parse,
     bench_checkpoint_imports,
     bench_checkpoint_rast,
+    bench_checkpoint_tast,
     bench_checkpoint_typecheck,
     bench_checkpoint_flatten,
 );

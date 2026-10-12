@@ -235,8 +235,10 @@ fn action(
     types: &TypingContext<'_>,
 ) -> String {
     match event {
-        Event::Comp { event, args, .. } => {
-            let args: Vec<&str> = args.iter().map(|a| names.var(process, *a)).collect();
+        Event::Comp {
+            event, carriers, ..
+        } => {
+            let args: Vec<&str> = carriers.iter().map(|c| names.var(process, *c)).collect();
             format!(
                 "fic_evt_{}({});\n",
                 names.program.events[*event].name,

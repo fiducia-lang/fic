@@ -106,12 +106,12 @@ pub enum Proc {
 /// The event a prefix fires.
 #[derive(Debug, Clone, Serialize)]
 pub enum Event {
-    /// A computation event `e(args)`.
+    /// A computation event `e` or `e.x.y`.
     Comp {
         /// The event.
         event: EventId,
-        /// The arguments, one per carrier.
-        args: Vec<VarRef>,
+        /// The carriers passed at the use, one per declared carrier.
+        carriers: Vec<VarRef>,
         /// Byte span of the use.
         span: Range<usize>,
     },
@@ -375,14 +375,14 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 span,
             } => {
                 let event = self.scope.outer.events.get(name.as_str()).copied();
-                let args: Vec<_> = carriers.iter().map(|a| self.var(a, span)).collect();
+                let carriers: Vec<_> = carriers.iter().map(|a| self.var(a, span)).collect();
                 let Some(event) = event else {
                     self.error(&format!("event '{name}' is not declared"), span);
                     return None;
                 };
                 Event::Comp {
                     event,
-                    args: args.into_iter().collect::<Option<_>>()?,
+                    carriers: carriers.into_iter().collect::<Option<_>>()?,
                     span: span.clone(),
                 }
             }
@@ -531,10 +531,10 @@ mod tests {
         assert_eq!(*binder, v);
         assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Local(v)]));
         let helper = proc(&rast, "Helper");
-        let Proc::Prefix(Event::Comp { args, .. }, _) = &helper.body else {
+        let Proc::Prefix(Event::Comp { carriers, .. }, _) = &helper.body else {
             panic!("e.w -> Skip");
         };
-        assert_eq!(args, &[VarRef::Local(helper.params[0])]);
+        assert_eq!(carriers, &[VarRef::Local(helper.params[0])]);
     }
 
     #[test]

@@ -431,13 +431,16 @@ mod tests {
             return "hang".to_owned();
         };
         match event {
-            Event::Comp { event, args, .. } => {
+            Event::Comp {
+                event, carriers, ..
+            } => {
                 let name = &names.program.events[*event].name;
-                if args.is_empty() {
+                if carriers.is_empty() {
                     name.clone()
                 } else {
-                    let args: Vec<&str> = args.iter().map(|a| names.var(process, *a)).collect();
-                    format!("{name}.{}", args.join("."))
+                    let carriers: Vec<&str> =
+                        carriers.iter().map(|c| names.var(process, *c)).collect();
+                    format!("{name}.{}", carriers.join("."))
                 }
             }
             Event::Comm(Comm::Recv { chan, binder, .. }) => {

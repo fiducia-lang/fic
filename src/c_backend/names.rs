@@ -1,0 +1,335 @@
+//! How a fic name is spelled in C.
+//!
+//! A unit's file scope holds C's keywords, what it includes (`<microkit.h>`,
+//! `<stdint.h>`, `<stdbool.h>`, the imported files), the data layer's
+//! `#define`d constants, its own runtime (`fic_*`, `FIC_*`), the platform
+//! symbols, and the program's variables. A fic name is spelled as written
+//! unless one of those has it; then it gains a prefix no kept name has:
+//!
+//! - `fic_v_` for a platform symbol or a variable whose name is taken;
+//! - `fic_l_` for a process-scope local named like a global, which would
+//!   otherwise be that global's `static`.
+//!
+//! Process-scope locals (parameters, declarations, receive binders) are one
+//! file-scope `static` per name, shared across processes: a parameter reads
+//! the `static` of the binder it was passed. So a local is spelled by its
+//! name alone, never by its process.
+
+use std::borrow::Cow;
+use std::collections::HashSet;
+use std::ops::Deref;
+
+use crate::foreign::ForeignLang;
+use crate::rast::{
+    ChanId, IdVec, Local, LocalId, LocalKind, MappingId, MrId, ProcId, ProgramView, VarRef,
+};
+
+/// C11's keywords and what the unit's headers and Microkit's entry points
+/// define.
+const C_RESERVED: &[&str] = &[
+    "auto",
+    "break",
+    "case",
+    "char",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extern",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "inline",
+    "int",
+    "long",
+    "register",
+    "restrict",
+    "return",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "struct",
+    "switch",
+    "typedef",
+    "union",
+    "unsigned",
+    "void",
+    "volatile",
+    "while",
+    "_Alignas",
+    "_Alignof",
+    "_Atomic",
+    "_Bool",
+    "_Complex",
+    "_Generic",
+    "_Imaginary",
+    "_Noreturn",
+    "_Static_assert",
+    "_Thread_local",
+    "bool",
+    "true",
+    "false",
+    "NULL",
+    "int8_t",
+    "int16_t",
+    "int32_t",
+    "int64_t",
+    "uint8_t",
+    "uint16_t",
+    "uint32_t",
+    "uint64_t",
+    "intptr_t",
+    "uintptr_t",
+    "size_t",
+    "main",
+    "init",
+    "notified",
+    "protected",
+    "fault",
+];
+
+/// Prefixes the unit's runtime and Microkit's API use.
+const RESERVED_PREFIXES: &[&str] = &["fic_", "FIC_", "microkit_", "seL4_"];
+
+/// The names one PD's unit has taken, and the program's globals.
+pub(super) struct Spelling {
+    /// Names no fic name may be spelled as: [`C_RESERVED`], the constants,
+    /// the imported functions.
+    reserved: HashSet<String>,
+    /// The platform symbols, as spelled.
+    platform: HashSet<String>,
+    /// The program's globals, as written.
+    globals: HashSet<String>,
+}
+
+impl Spelling {
+    /// The spellings for `names`'s unit.
+    pub(super) fn new(names: ProgramView<'_>) -> Self {
+        let mut reserved: HashSet<String> = C_RESERVED.iter().map(|&s| s.to_owned()).collect();
+        reserved.extend(names.rast.consts.iter().map(|c| c.name.clone()));
+        for import in names.program.imports.iter() {
+            if !matches!(import.lang, ForeignLang::C | ForeignLang::Pancake) {
+                continue;
+            }
+            if let Some(module) = names.foreign.get(&names.rast.modules[import.module]) {
+                reserved.extend(module.ffi.iter().map(|f| f.name.clone()));
+            }
+        }
+        let mut spelling = Self {
+            reserved,
+            platform: HashSet::new(),
+            globals: names
+                .program
+                .globals
+                .iter()
+                .map(|g| g.name.clone())
+                .collect(),
+        };
+        let pd = names.program.pd;
+        let mut platform = HashSet::new();
+        for ch in names.rast.chans.iter() {
+            if ch.sender.pd != pd && ch.receiver.pd != pd {
+                continue;
+            }
+            platform.insert(spelling.symbol(&ch.name).into_owned());
+            if let Some(buffer) = &ch.buffer {
+                let region = &names.rast.mrs[buffer.region].name;
+                platform.insert(spelling.symbol(&format!("{region}_vaddr")).into_owned());
+                platform.insert(spelling.symbol(&format!("{region}_size")).into_owned());
+            }
+        }
+        if names.rast.irq_ids[pd].is_some() {
+            platform.insert("irq".to_owned());
+        }
+        for m in names.program.mappings.iter() {
+            for suffix in ["vaddr", "size", "paddr"] {
+                platform.insert(
+                    spelling
+                        .symbol(&format!("{}_{suffix}", m.name))
+                        .into_owned(),
+                );
+            }
+        }
+        spelling.platform = platform;
+        spelling
+    }
+
+    fn is_reserved(&self, name: &str) -> bool {
+        self.reserved.contains(name) || RESERVED_PREFIXES.iter().any(|p| name.starts_with(p))
+    }
+
+    /// A platform symbol: a channel's id, a mapping's or buffer region's
+    /// `_vaddr`, `_size` or `_paddr`.
+    pub(super) fn symbol<'n>(&self, name: &'n str) -> Cow<'n, str> {
+        if self.is_reserved(name) {
+            Cow::Owned(format!("fic_v_{name}"))
+        } else {
+            Cow::Borrowed(name)
+        }
+    }
+
+    /// A global, an event carrier or an event-body local.
+    pub(super) fn var<'n>(&self, name: &'n str) -> Cow<'n, str> {
+        if self.is_reserved(name) || self.platform.contains(name) {
+            Cow::Owned(format!("fic_v_{name}"))
+        } else {
+            Cow::Borrowed(name)
+        }
+    }
+
+    /// A process parameter, declaration or receive binder.
+    pub(super) fn local<'n>(&self, name: &'n str) -> Cow<'n, str> {
+        if self.globals.contains(name) {
+            Cow::Owned(format!("fic_l_{name}"))
+        } else {
+            self.var(name)
+        }
+    }
+}
+
+/// A program as the C backend reads it: [`ProgramView`], with each name
+/// spelled for C.
+#[derive(Clone, Copy)]
+pub(super) struct CView<'a> {
+    pub view: ProgramView<'a>,
+    pub spelling: &'a Spelling,
+}
+
+impl<'a> Deref for CView<'a> {
+    type Target = ProgramView<'a>;
+
+    fn deref(&self) -> &ProgramView<'a> {
+        &self.view
+    }
+}
+
+impl<'a> CView<'a> {
+    /// A variable of a body whose locals are `locals`, as C.
+    pub(super) fn c_var(&self, locals: &'a IdVec<LocalId, Local>, var: VarRef) -> Cow<'a, str> {
+        match var {
+            VarRef::Local(id) => self.c_local(&locals[id]),
+            VarRef::Global(id) => self.spelling.var(&self.view.program.globals[id].name),
+            VarRef::Const(id) => Cow::Borrowed(&self.view.rast.consts[id].name),
+        }
+    }
+
+    /// A variable of a body written in `process`, as C.
+    pub(super) fn c_proc_var(&self, process: ProcId, var: VarRef) -> Cow<'a, str> {
+        self.c_var(&self.view.program.processes[process].locals, var)
+    }
+
+    /// A local, as C.
+    pub(super) fn c_local(&self, local: &'a Local) -> Cow<'a, str> {
+        match local.kind {
+            LocalKind::Param | LocalKind::Decl | LocalKind::Binder { .. } => {
+                self.spelling.local(&local.name)
+            }
+            LocalKind::Carrier | LocalKind::EventDecl => self.spelling.var(&local.name),
+        }
+    }
+
+    /// A channel's id symbol.
+    pub(super) fn c_chan(&self, chan: ChanId) -> Cow<'a, str> {
+        self.spelling.symbol(&self.view.rast.chans[chan].name)
+    }
+
+    /// A mapping's `_vaddr`, `_size` or `_paddr` symbol.
+    pub(super) fn c_mapping(&self, m: MappingId, suffix: &str) -> String {
+        let name = format!("{}_{suffix}", self.view.program.mappings[m].name);
+        self.spelling.symbol(&name).into_owned()
+    }
+
+    /// A buffer region's `_vaddr` or `_size` symbol.
+    pub(super) fn c_region(&self, mr: MrId, suffix: &str) -> String {
+        let name = format!("{}_{suffix}", self.view.rast.mrs[mr].name);
+        self.spelling.symbol(&name).into_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::foreign::ForeignModules;
+    use crate::rast::tree::built;
+    use crate::rast::{Idx, ProgId, Rast};
+
+    const FIS: &str = "const LIMIT: int = 1;
+        MemoryRegion mr(0x1000);
+        ProtectionDomain a(10, 5);
+        ProtectionDomain b(20);
+        Chan ball = a <-> b;";
+
+    /// Program `a` with the entry points around `rest`.
+    fn rast(rest: &str) -> Rast {
+        let src = format!(
+            "@bind(microkit.init) proc Init() {{ Skip; }}
+             @bind(microkit.notified) proc Notified() {{ Skip; }}
+             {rest}"
+        );
+        built(FIS, &[("a", &src)]).expect("builds").0
+    }
+
+    fn spelling(rast: &Rast) -> Spelling {
+        Spelling::new(ProgramView {
+            rast,
+            program: &rast.programs[ProgId::new(0)],
+            foreign: ForeignModules::none(),
+        })
+    }
+
+    #[test]
+    fn a_free_name_is_spelled_as_written() {
+        let rast = rast("x: int;");
+        let s = spelling(&rast);
+        assert_eq!(s.var("x"), "x");
+        assert_eq!(s.symbol("ball"), "ball");
+    }
+
+    #[test]
+    fn a_name_c_or_the_unit_has_is_prefixed() {
+        let rast = rast("Mapping m(mr, \"rw\");");
+        let s = spelling(&rast);
+        for taken in [
+            "return",
+            "init",
+            "uint8_t",
+            "LIMIT",
+            "fic_x",
+            "FIC_X",
+            "microkit_y",
+        ] {
+            assert_eq!(s.var(taken), format!("fic_v_{taken}"));
+        }
+        // The platform symbols keep their names; a variable gives way.
+        for platform in ["ball", "irq", "m_vaddr", "m_size", "m_paddr"] {
+            assert_eq!(s.var(platform), format!("fic_v_{platform}"));
+        }
+        assert_eq!(s.symbol("ball"), "ball");
+        assert_eq!(s.symbol("return"), "fic_v_return");
+    }
+
+    #[test]
+    fn a_process_local_named_like_a_global_is_its_own() {
+        let rast = rast("count: int; n: int;");
+        let s = spelling(&rast);
+        assert_eq!(s.local("count"), "fic_l_count");
+        assert_eq!(s.var("count"), "count");
+        assert_eq!(s.local("k"), "k");
+        assert_eq!(s.local("return"), "fic_v_return");
+    }
+
+    #[test]
+    fn spellings_never_meet() {
+        // A kept name never starts with `fic_`, so no renamed name is one.
+        let rast = rast("count: int;");
+        let s = spelling(&rast);
+        assert_eq!(s.var("fic_v_return"), "fic_v_fic_v_return");
+        assert_eq!(s.var("fic_l_count"), "fic_v_fic_l_count");
+        assert_ne!(s.var("return"), s.var("fic_v_return"));
+    }
+}

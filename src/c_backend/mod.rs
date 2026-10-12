@@ -2,6 +2,7 @@
 //! as one C state machine.
 
 mod machine;
+mod names;
 mod unit;
 
 pub use unit::{generate, CFile};

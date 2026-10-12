@@ -42,6 +42,8 @@ use crate::foreign::export::skeleton;
 use crate::foreign::{ForeignLang, ForeignModules, Header};
 use crate::pass::const_eval::ConstEnv;
 use crate::rast::{self, Callee, EventDecl, LocalKind, ProgramView, Rast, Stmt};
+
+use super::names::{CView, Spelling};
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
 
@@ -157,11 +159,16 @@ fn stub_unit(pd_name: &str, data_header: Option<&str>) -> String {
 }
 
 fn pd_unit(
-    names: ProgramView<'_>,
+    view: ProgramView<'_>,
     data_header: Option<&str>,
     env: &ConstEnv,
     types: &TypingContext,
 ) -> Result<String> {
+    let spelling = Spelling::new(view);
+    let names = CView {
+        view,
+        spelling: &spelling,
+    };
     let (rast, resolved) = (names.rast, names.program);
     let pd = &rast.pds[resolved.pd];
     let imports = &resolved.imports;
@@ -218,7 +225,7 @@ fn pd_unit(
 
     let pancake = imports.iter().any(|i| i.lang == ForeignLang::Pancake);
     if pancake {
-        out.push_str(&pancake_section(names, types)?);
+        out.push_str(&pancake_section(names.view, types)?);
     }
 
     if !resolved.events.is_empty() {
@@ -244,10 +251,11 @@ fn pd_unit(
 /// IRQ's (`irq`), each mapping's and buffer's `_vaddr`/`_size`, all defined
 /// with the values fic allocated; and the one only the loader knows,
 /// patched in: `m_paddr` for each mapping the program reads `m.paddr` of.
-fn loader_symbols(names: ProgramView<'_>) -> String {
+/// A symbol whose name C or the unit already has is `fic_v_<name>`.
+fn loader_symbols(names: CView<'_>) -> String {
     let (rast, id) = (names.rast, names.program.pd);
     let mut out = String::from("/* ── Platform symbols ── */\n");
-    for ch in rast.chans.iter() {
+    for (chan, ch) in rast.chans.iter_enumerated() {
         let end = if ch.sender.pd == id {
             ch.sender
         } else if ch.receiver.pd == id {
@@ -255,18 +263,23 @@ fn loader_symbols(names: ProgramView<'_>) -> String {
         } else {
             continue;
         };
-        let _ = writeln!(out, "uint64_t {} = {}; /* channel id */", ch.name, end.id);
+        let _ = writeln!(
+            out,
+            "uint64_t {} = {}; /* channel id */",
+            names.c_chan(chan),
+            end.id
+        );
         // The buffer region is mapped into both endpoints, at each end's own
         // vaddr; its symbols are named after the region.
         if let Some(buffer) = &ch.buffer {
-            let region = &rast.mrs[buffer.region];
             let _ = writeln!(
                 out,
-                "uintptr_t {0}_vaddr = {1:#x}; /* buffer of `{2}` */\nuint64_t {0}_size = {3:#x};",
-                region.name,
+                "uintptr_t {} = {:#x}; /* buffer of `{}` */\nuint64_t {} = {:#x};",
+                names.c_region(buffer.region, "vaddr"),
                 end.vaddr.expect("a buffer is mapped at each end"),
                 ch.name,
-                region.size.value()
+                names.c_region(buffer.region, "size"),
+                rast.mrs[buffer.region].size.value()
             );
         }
     }
@@ -277,16 +290,18 @@ fn loader_symbols(names: ProgramView<'_>) -> String {
     for (id, m) in names.program.mappings.iter_enumerated() {
         let _ = writeln!(
             out,
-            "uintptr_t {0}_vaddr = {1:#x}; /* mapping `{0}` */\nuint64_t {0}_size = {2:#x};",
-            m.name,
+            "uintptr_t {} = {:#x}; /* mapping `{}` */\nuint64_t {} = {:#x};",
+            names.c_mapping(id, "vaddr"),
             m.vaddr,
+            m.name,
+            names.c_mapping(id, "size"),
             rast.mrs[m.region].size.value()
         );
         if paddrs.contains(&id) {
             let _ = writeln!(
                 out,
-                "uintptr_t {}_paddr; /* its region's physical address */",
-                m.name
+                "uintptr_t {}; /* its region's physical address */",
+                names.c_mapping(id, "paddr")
             );
         }
     }
@@ -297,7 +312,7 @@ fn loader_symbols(names: ProgramView<'_>) -> String {
 /// The location enum, the resume point, and all static state: globals (Γ),
 /// hoisted process-body declarations, and receive binders (Σ(c)).
 fn machine_state(
-    names: ProgramView<'_>,
+    names: CView<'_>,
     orchestration: &Orchestration,
     env: &ConstEnv,
     types: &TypingContext,
@@ -314,27 +329,30 @@ fn machine_state(
     // Variables: globals in declaration order, then process-body
     // declarations (hoisted — they survive across activations), then
     // receive binders.
-    let mut seen: HashSet<&str> = HashSet::new();
+    let mut seen: HashSet<String> = HashSet::new();
     for v in names.program.globals.iter() {
-        if seen.insert(&v.name) {
+        let c = names.spelling.var(&v.name);
+        if seen.insert(c.to_string()) {
             let ty = types
                 .var_ty(pd, &v.name)
                 .ok_or_else(|| anyhow!("{pd}: variable `{}` has no type", v.name))?;
-            let _ = writeln!(out, "static {};", c_decl_ty(ty, &v.name));
+            let _ = writeln!(out, "static {};", c_decl_ty(ty, &c));
         }
     }
     for decl in names.program.processes.iter() {
         for v in decl.locals.iter().filter(|v| v.kind == LocalKind::Decl) {
-            if seen.insert(&v.name) {
+            let c = names.c_local(v);
+            if seen.insert(c.to_string()) {
                 let written = names.written(v.ty.as_ref().expect("a declaration has a type"));
                 let ty = Ty::from_surface(&written, &env.const_values)
                     .map_err(|e| anyhow!("{pd}: variable `{}`: {e}", v.name))?;
-                let _ = writeln!(out, "static {};", c_decl_ty(&ty, &v.name));
+                let _ = writeln!(out, "static {};", c_decl_ty(&ty, &c));
             }
         }
     }
     let mut bound: HashMap<&str, (&str, &Ty)> = HashMap::new();
-    for (chan, var) in binders(names, &orchestration.notified) {
+    for (chan, binder) in binders(names, &orchestration.notified) {
+        let var = binder.name.as_str();
         let ty = types
             .chan_ty(chan)
             .ok_or_else(|| anyhow!("{pd}: channel `{chan}` has no type"))?;
@@ -347,11 +365,12 @@ fn machine_state(
             Some(_) => {}
             None => {
                 bound.insert(var, (chan, ty));
-                if seen.insert(var) {
+                let c = names.c_local(binder);
+                if seen.insert(c.to_string()) {
                     let _ = writeln!(
                         out,
                         "static {}; /* receive binder on {chan} */",
-                        c_decl_ty(ty, var)
+                        c_decl_ty(ty, &c)
                     );
                 }
             }
@@ -411,7 +430,7 @@ static void fic_hang(void) {{
 
 /// Forward declarations for the generated functions, so definition order
 /// never matters.
-fn prototypes(names: ProgramView<'_>, types: &TypingContext) -> Result<String> {
+fn prototypes(names: CView<'_>, types: &TypingContext) -> Result<String> {
     let mut out = String::from("/* ── Forward declarations ── */\n");
     for evt in names.program.events.iter() {
         let _ = writeln!(
@@ -427,7 +446,7 @@ fn prototypes(names: ProgramView<'_>, types: &TypingContext) -> Result<String> {
 
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
-fn evt_fn(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext) -> Result<String> {
+fn evt_fn(names: CView<'_>, evt: &EventDecl, types: &TypingContext) -> Result<String> {
     let mut body = String::new();
     for stmt in &evt.body {
         let line = match stmt {
@@ -440,11 +459,11 @@ fn evt_fn(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext) -> Res
                 } else {
                     "{0}"
                 };
-                format!("{} = {init};", c_decl(&ty, &local.name))
+                format!("{} = {init};", c_decl(&ty, &names.c_local(local)))
             }
             Stmt::Assign { target, rhs, .. } => format!(
                 "{} = {};",
-                names.var_in(&evt.locals, *target),
+                names.c_var(&evt.locals, *target),
                 c_expr(names, &evt.locals, rhs)
             ),
             Stmt::Call(call) => format!("{};", c_expr(names, &evt.locals, call)),
@@ -465,7 +484,7 @@ fn evt_fn(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext) -> Res
 
 /// Render an event's carrier list as a C parameter list: names from the
 /// declaration, types from the event's signature.
-fn params(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext) -> Result<String> {
+fn params(names: CView<'_>, evt: &EventDecl, types: &TypingContext) -> Result<String> {
     if evt.carriers.is_empty() {
         return Ok("void".to_string());
     }
@@ -476,7 +495,7 @@ fn params(names: ProgramView<'_>, evt: &EventDecl, types: &TypingContext) -> Res
     Ok(sig
         .iter()
         .zip(&evt.carriers)
-        .map(|(ty, carrier)| c_decl_ty(ty, &evt.locals[*carrier].name))
+        .map(|(ty, carrier)| c_decl_ty(ty, &names.c_local(&evt.locals[*carrier])))
         .collect::<Vec<_>>()
         .join(", "))
 }
@@ -671,6 +690,34 @@ mod tests {
              [io.more(x)] d2i!pkt -> Skip\n\
           default Skip;\n\
          }";
+
+    #[test]
+    fn a_name_c_already_has_is_renamed() {
+        let mut fiducia = project(
+            "ProtectionDomain a(10);\nProtectionDomain b(20);\nChan c = a <-> b;",
+            &[(
+                "a",
+                "import \"io.pnk\" as io;\n\
+                 inc: int;\n\
+                 evt bump.|return: int|: inc = io.inc(return);\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { c?v -> bump.v -> Notified(); }",
+            )],
+        );
+        let files =
+            emit_with_pancake(&mut fiducia, "export fun 1 inc(1 r) { return r + 1; }\n").unwrap();
+        let c = unit(&files, "a.c");
+        // A global named like an imported function.
+        assert!(c.contains("static int64_t fic_v_inc;"), "{c}");
+        // A carrier named like a C keyword.
+        assert!(
+            c.contains("static void fic_evt_bump(int64_t fic_v_return)"),
+            "{c}"
+        );
+        assert!(c.contains("fic_v_inc = inc(fic_v_return);"), "{c}");
+    }
 
     fn unit<'a>(files: &'a [CFile], name: &str) -> &'a str {
         &files

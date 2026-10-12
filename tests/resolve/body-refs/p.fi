@@ -1,5 +1,5 @@
 // One of each process-body fault the resolve pass reports. Nothing
-// here is a duplicate declaration, so the symbol table builds cleanly.
+// here is a duplicate declaration, so the declarations check cleanly.
 count: int;
 
 evt tally: count = count + 1;

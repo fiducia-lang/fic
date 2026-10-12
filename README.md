@@ -74,7 +74,7 @@ mode = "verifyta"
 #### `fic` — compiler
 
 ```bash
-# Check a project (parse, symbol table, resolve and layout, const eval, typing context, information flow, WF2 — no output file)
+# Check a project (parse, resolve and layout, const eval, typing context, information flow, WF2 — no output file)
 fic path/to/project/ --check
 
 # Emit the raw parsed AST as JSON (before name resolution)

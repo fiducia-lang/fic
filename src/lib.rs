@@ -119,6 +119,5 @@ pub mod parser;
 pub mod pass;
 pub mod platform;
 pub mod rast;
-pub mod symtab;
 pub mod ty;
 pub mod xta_backend;

@@ -19,7 +19,7 @@ use serde::Serialize;
 /// every compiler that reads foreign declarations makes (rustc's `CStore`
 /// beside `ast::Crate`, Swift's `ASTContext` loaded modules beside the
 /// `SourceFile`s, GHC's `HscEnv`). Built by the driver after all programs
-/// are parsed, borrowed by the symbol table.
+/// are parsed, read by `rast` and the backends.
 ///
 /// Keyed by the file's **normalised** project-relative path — canonicalised
 /// (so `c/util.h`, `./c/util.h`, `c/../c/util.h` and, on a
@@ -44,8 +44,8 @@ impl ForeignModules {
         Self::default()
     }
 
-    /// The empty store, borrowed for as long as needed: a symbol table built
-    /// over it borrows it for its whole life, so a temporary won't do.
+    /// The empty store, borrowed for as long as needed, so a temporary
+    /// won't do.
     pub fn none() -> &'static ForeignModules {
         &NONE
     }

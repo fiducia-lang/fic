@@ -451,16 +451,6 @@ fn sdf_memory_map(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &Ma
                 value: Arc::from(decl.cached.to_string()),
                 location,
             },
-            SdfAttribute {
-                name: Arc::from("setvar_vaddr"),
-                value: Arc::from(format!("{}_vaddr", decl.name)),
-                location,
-            },
-            SdfAttribute {
-                name: Arc::from("setvar_size"),
-                value: Arc::from(format!("{}_size", decl.name)),
-                location,
-            },
         ],
         range: Range {
             start: location,
@@ -514,7 +504,7 @@ fn sdf_paddr_setvar(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &
 }
 
 /// Map a channel's buffer region into both endpoint PDs at the vaddrs each
-/// end carries, with its `<region>_vaddr`/`_size` setvars. Both ends get
+/// end carries; the C unit defines its `<region>_vaddr`/`_size`. Both ends get
 /// `rw`: the receive path also writes (slot flags are cleared on
 /// `read_next`).
 fn sdf_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
@@ -563,16 +553,6 @@ fn sdf_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
                 SdfAttribute {
                     name: Arc::from("perms"),
                     value: Arc::from(Permission::RW.as_str()),
-                    location,
-                },
-                SdfAttribute {
-                    name: Arc::from("setvar_vaddr"),
-                    value: Arc::from(format!("{region}_vaddr")),
-                    location,
-                },
-                SdfAttribute {
-                    name: Arc::from("setvar_size"),
-                    value: Arc::from(format!("{region}_size")),
                     location,
                 },
             ],
@@ -762,7 +742,7 @@ mod tests {
     }
 
     #[test]
-    fn test_sdf_mapping_setvar_candidates() {
+    fn test_sdf_mapping_has_no_address_setvars() {
         let config = config();
         let system =
             parse_system("ProtectionDomain pd1(100);\nLow MemoryRegion mr1(0x1000);").unwrap();
@@ -774,14 +754,12 @@ mod tests {
         let fiducia = Fiducia { system, programs };
         let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
-        let setvars = &sdf.protection_domains[0].setvars;
-        assert_eq!(setvars.len(), 2);
-        assert_eq!(setvars[0].symbol, "buffer_vaddr");
-        assert_eq!(setvars[1].symbol, "buffer_size");
+        // The C unit defines `buffer_vaddr`/`buffer_size`: nothing to patch.
+        assert!(sdf.protection_domains[0].setvars.is_empty());
     }
 
     #[test]
-    fn buffer_region_mapped_into_both_endpoints_with_setvars() {
+    fn buffer_region_mapped_into_both_endpoints() {
         let config = config();
         let system = parse_system(
             "MemoryRegion ring(0x1000);\n\
@@ -813,8 +791,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{}: buffer region not mapped", pd.name));
             assert_eq!(map.vaddr, end_vaddr(&pd.name));
             let symbols: Vec<&str> = pd.setvars.iter().map(|s| s.symbol.as_str()).collect();
-            assert!(symbols.contains(&"ring_vaddr"), "{}: {symbols:?}", pd.name);
-            assert!(symbols.contains(&"ring_size"));
+            assert!(!symbols.contains(&"ring_vaddr"), "{}: {symbols:?}", pd.name);
         }
     }
 

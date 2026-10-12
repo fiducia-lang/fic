@@ -84,6 +84,46 @@ pub mod keyword {
     /// Divergence (self loop) keyword, replacing `Omega` (Ω) from `CoreFi` paper.
     pub const DIVERT: &str = "Div";
     pub const DEFAULT: &str = "default";
+
+    /// Every keyword: no identifier may be one.
+    pub const ALL: &[&str] = &[
+        HIGH,
+        LOW,
+        STRUCT,
+        CONST,
+        MEMORY_REGION,
+        PROTECTION_DOMAIN,
+        SYSTEM,
+        CHAN,
+        SYNC,
+        ASYNC,
+        VIA,
+        BOOL,
+        TRUE,
+        FALSE,
+        UINT,
+        UINT8,
+        UINT16,
+        UINT32,
+        UINT64,
+        INT,
+        INT8,
+        INT16,
+        INT32,
+        INT64,
+        VOID,
+        BYTE,
+        ADDRESS,
+        IMPORT,
+        AS,
+        MAPPING,
+        IRQ,
+        EVT,
+        PROC,
+        SKIP,
+        DIVERT,
+        DEFAULT,
+    ];
 }
 
 // ============================================================================
@@ -164,7 +204,8 @@ fn block_comment(input: &mut Input<'_>) -> PResult<()> {
 // Identifiers and Literals
 // ============================================================================
 
-/// Parse an identifier: `[a-zA-Z_][a-zA-Z0-9_]*`.
+/// Parse an identifier: `[a-zA-Z_][a-zA-Z0-9_]*`, never a keyword
+/// ([`keyword::ALL`]), as in every compiler's lexer.
 ///
 /// Returns the borrowed slice — no allocation on parse (or on backtrack).
 /// Call sites that store the name in the AST take ownership there with
@@ -175,6 +216,10 @@ pub fn identifier<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
         take_while(0.., |c: char| c.is_ascii_alphanumeric() || c == '_'),
     )
         .take()
+        .verify(|name: &&str| !keyword::ALL.contains(name))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "an identifier, not a keyword",
+        )))
         .parse_next(input)
 }
 
@@ -309,6 +354,17 @@ mod tests {
         let mut input = LocatingSlice::new("foo rest");
         assert_eq!(identifier(&mut input).unwrap(), "foo");
         assert_eq!(*input, " rest");
+    }
+
+    #[test]
+    fn a_keyword_is_not_an_identifier() {
+        for kw in keyword::ALL {
+            let mut input = LocatingSlice::new(*kw);
+            assert!(identifier(&mut input).is_err(), "{kw}");
+        }
+        // A name that only starts with a keyword is one.
+        let mut input = LocatingSlice::new("irq_count");
+        assert_eq!(identifier(&mut input).unwrap(), "irq_count");
     }
 
     #[test]

@@ -577,8 +577,6 @@ mod tests {
     use super::*;
     use crate::ast::Fiducia;
     use crate::parser::{parse_program, parse_system};
-    use crate::pass::resolve::resolve;
-    use crate::pass::symtab::build as build_symtab;
     use crate::rast::{build, ChanId, Idx};
 
     fn config() -> Config {
@@ -598,10 +596,8 @@ mod tests {
         Config::build_kernel_config(&args, &sdk).unwrap()
     }
 
-    /// The resolved AST of `fiducia`, after the passes it relies on.
+    /// The resolved AST of `fiducia`.
     fn rast_of(fiducia: &Fiducia) -> Rast {
-        let symtab = build_symtab(fiducia, ForeignModules::none()).unwrap();
-        resolve(&symtab).unwrap();
         build(fiducia, ForeignModules::none()).unwrap().0
     }
 

@@ -603,7 +603,6 @@ mod tests {
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval;
-    use crate::pass::resolve::resolve;
     use crate::pass::symtab::build;
     use crate::pass::tyctx::build as build_tyctx;
     use crate::rast::build as build_rast;
@@ -624,7 +623,6 @@ mod tests {
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Vec<CFile>> {
         let table = build(fiducia, foreign).expect("symbol table");
-        resolve(&table).expect("resolves");
         let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
         let env = eval(&table).expect("constant evaluation");
         let types = build_tyctx(&table, &env).expect("typing context");

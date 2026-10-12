@@ -5,7 +5,6 @@ mod common;
 use fic::foreign::contract::ContractTable;
 use fic::foreign::ForeignModules;
 use fic::pass::const_eval::eval;
-use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
 use fic::rast::build as build_rast;
 use fic::xta_backend::model::transpile;
@@ -36,7 +35,6 @@ fn hex_and_complement_transpile_to_what_uppaal_reads() {
     let fiducia = project(FIS, "pd", HEX_AND_COMPLEMENT);
     let foreign = ForeignModules::new();
     let table = build_symtab(&fiducia, &foreign).expect("symtab builds");
-    resolve(&table).expect("resolves");
     let (rast, _) = build_rast(&fiducia, &foreign).expect("rast builds");
     let env = eval(&table).expect("constants fold");
     let nta = transpile(&rast, &foreign, &env, &ContractTable::default()).unwrap();

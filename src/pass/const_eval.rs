@@ -11,7 +11,7 @@
 //! every name lookup. Later the same machinery can fold constant
 //! subexpressions in event bodies as an optimisation behind a flag.
 //!
-//! Runs after `pass::resolve`, which guarantees that every named struct
+//! Runs after `rast::build`, which guarantees that every named struct
 //! exists and that no struct is recursive: an unresolved or cyclic struct
 //! reached during sizing is skipped here, never re-reported.
 //!
@@ -221,7 +221,7 @@ fn size_all<'s>(
             Ok(n) => {
                 sizes.entry(s.name.clone()).or_insert(n);
             }
-            // Recursion and unknown field types are `pass::resolve`'s diagnostics.
+            // Recursion and unknown field types are `rast`'s diagnostics.
             Err(SizeError::Recursive | SizeError::Unknown) => {}
             Err(SizeError::Unsized(field, ty)) => errors.push(Diagnostic::at(
                 format!(
@@ -243,13 +243,13 @@ fn size_all<'s>(
 }
 
 enum SizeError {
-    /// A cycle through struct-typed fields; reported by `pass::resolve`.
+    /// A cycle through struct-typed fields; reported by `rast`.
     Recursive,
     /// A field whose primitive type has no fixed width (`int`, `uint`).
     Unsized(String, String),
     /// An array length that does not resolve, or a size that overflows.
     Array(String),
-    /// A struct name `lookup` does not know; reported by `pass::resolve`.
+    /// A struct name `lookup` does not know; reported by `rast`.
     Unknown,
 }
 
@@ -481,7 +481,7 @@ const RING_BYTES: int = 4 * sizeof(Packet);
 
     #[test]
     fn unresolved_and_recursive_structs_are_skipped_not_reported() {
-        // Both are pass::resolve's diagnostics; the pass must not double-report
+        // Both are rast's diagnostics; the pass must not double-report
         // and must still size everything else.
         let env = consts(&sys(
             "struct A { next: A; }\nstruct B { p: Mystery; }\nstruct C { v: uint8; }",

@@ -45,34 +45,34 @@ pub struct Edge {
     pub target: LocationId,
 }
 
-/// The label an edge fires with (Λ^p), `ev ℓ | gev g ℓ`: its step, plain or
+/// The label an edge fires with (Λ^p), `evt ℓ | gevt g ℓ`: its step, plain or
 /// guarded. Lean's `PrimEvent` also carries a send's or receive's value,
 /// which is the interpreter's.
 #[derive(Debug, Clone, Serialize)]
 pub enum LocalLabel<'a> {
     /// An unguarded edge's label.
-    Ev(&'a Step),
+    Evt(&'a Step),
     /// A guarded edge's label `[g]ℓ`.
-    Gev(&'a Expr, &'a Step),
+    Gevt(&'a Expr, &'a Step),
 }
 
 impl LocalLabel<'_> {
     /// The underlying step.
     pub fn base(&self) -> &Step {
         match self {
-            LocalLabel::Ev(e) | LocalLabel::Gev(_, e) => e,
+            LocalLabel::Evt(e) | LocalLabel::Gevt(_, e) => e,
         }
     }
 }
 
 impl Edge {
-    /// The edge's label: `ev` when unguarded, `gev` when guarded; `None`
+    /// The edge's label: `evt` when unguarded, `gevt` when guarded; `None`
     /// for an event-less edge, which has no label of its own.
     pub fn label(&self) -> Option<LocalLabel<'_>> {
         let evt = self.evt.as_ref()?;
         Some(match &self.guard {
-            None => LocalLabel::Ev(evt),
-            Some(g) => LocalLabel::Gev(g, evt),
+            None => LocalLabel::Evt(evt),
+            Some(g) => LocalLabel::Gevt(g, evt),
         })
     }
 }
@@ -181,14 +181,14 @@ mod tests {
             span: 0..0,
         });
         let plain = edge(None, Some(tally));
-        assert!(matches!(plain.label(), Some(LocalLabel::Ev(_))));
+        assert!(matches!(plain.label(), Some(LocalLabel::Evt(_))));
 
         let guarded = Edge {
             guard: Some(lit_true()),
             ..plain.clone()
         };
         let label = guarded.label().expect("guarded edge has a label");
-        assert!(matches!(label, LocalLabel::Gev(..)));
+        assert!(matches!(label, LocalLabel::Gevt(..)));
         assert!(matches!(label.base(), Step::Event(Event::Comp { .. })));
 
         let silent = Edge { evt: None, ..plain };

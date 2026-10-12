@@ -206,14 +206,14 @@ pub(super) fn build<'s>(
             Err(message) => cx.error(message, &v.span),
         }
     }
-    for ev in &p.events {
-        let (locals, carriers) = cx.locals(&ev.carriers, LocalKind::Carrier, &ev.span);
+    for evt in &p.events {
+        let (locals, carriers) = cx.locals(&evt.carriers, LocalKind::Carrier, &evt.span);
         program.events.push(EventDecl {
-            name: ev.name.clone(),
+            name: evt.name.clone(),
             carriers,
             locals,
             body: Vec::new(),
-            span: ev.span.clone(),
+            span: evt.span.clone(),
         });
     }
     for proc in &p.processes {

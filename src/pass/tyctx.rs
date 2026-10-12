@@ -85,19 +85,19 @@ pub fn build<'s>(
                 )),
             }
         }
-        for ev in program.events.iter() {
-            let mut sig = Vec::with_capacity(ev.carriers.len());
-            for (surface, carrier) in &ev.carriers {
+        for evt in program.events.iter() {
+            let mut sig = Vec::with_capacity(evt.carriers.len());
+            for (surface, carrier) in &evt.carriers {
                 match Ty::from_surface(surface, &consts.const_values) {
                     Ok(ty) => sig.push(ty),
                     Err(msg) => errors.push(Diagnostic::at(
-                        format!("event '{}', carrier '{carrier}': {msg}", ev.name),
-                        ev.span.clone(),
+                        format!("event '{}', carrier '{carrier}': {msg}", evt.name),
+                        evt.span.clone(),
                         file.clone(),
                     )),
                 }
             }
-            types.events.insert(&ev.name, sig);
+            types.events.insert(&evt.name, sig);
         }
         for import in program.imports.iter() {
             let alias = import.alias();

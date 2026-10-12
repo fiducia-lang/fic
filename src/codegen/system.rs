@@ -1,8 +1,7 @@
 //! The system as Microkit's SDF: a node tree from `rast`, which Microkit's
 //! parser checks and builds into its `SystemDescription` for the image.
 //!
-//! Channel/IRQ ids are allocated here, not with the vaddrs in `rast`: only
-//! the image needs them.
+//! The channel/IRQ ids are `rast`'s, as are the vaddrs.
 //!
 //! # Example
 //!
@@ -82,9 +81,10 @@ impl<'a> SdfNode<'a> for FiduciaNode {
     }
 }
 
-/// `rast` as Microkit's SDF, with its vaddrs and channel/IRQ ids. A region's `page_count` is `size / page_size`, a PD's
-/// image is `{name}.elf`, a sync channel sets `pp`, and the `System =`
-/// composition is ignored: every PD is added anyway.
+/// `rast` as Microkit's SDF, with its vaddrs and channel/IRQ ids. A
+/// region's `page_count` is `size / page_size`, a PD's image is
+/// `{name}.elf`, a sync channel sets `pp`, and the `System =` composition
+/// is ignored: every PD is added anyway.
 pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnostics> {
     let mut root = FiduciaNode {
         tag_name: Arc::from("root"),

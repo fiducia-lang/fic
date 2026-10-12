@@ -11,7 +11,7 @@
 //!
 //! **Deprecated.** These ids are Microkit's low-level notification slots,
 //! not the language's: they live in `rast` only because the C backend needs
-//! them now, and leave it with Microkit, when fic emits capDL itself.
+//! them.
 
 use std::collections::HashMap;
 

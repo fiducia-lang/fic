@@ -58,10 +58,7 @@ const PLATFORM: &str = "microkit";
 /// `init` (boot, once) and `notified` (the event loop) are **mandatory** —
 /// Microkit invokes both on every PD — so the type stores them
 /// non-optionally: a resolved `EntryPoints` cannot exist without both (see
-/// [`EntryPoints::resolve`]). Optional handlers a PD may or may not
-/// register (e.g. a future fault handler) would be added as `Option`
-/// fields. Until fic models the Microkit scheduler, this structural
-/// completeness is what certifies a protection domain is runnable.
+/// [`EntryPoints::resolve`]).
 #[derive(Debug, Clone, Copy)]
 pub struct EntryPoints {
     /// `@bind(microkit.init)` — the boot handler.

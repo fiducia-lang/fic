@@ -1,5 +1,5 @@
-//! Integration tests for the typed AST's checks: declarations and
-//! expressions.
+//! Integration tests for the typed AST's checks: declarations,
+//! expressions and process bodies.
 //!
 //! Each test runs the `fic` CLI with `--check` on a fixture and inspects
 //! the exit status and stderr, like `tests/declarations.rs`.
@@ -92,6 +92,40 @@ fn expression_faults_are_all_reported() {
         (
             "event 'field': assignment to 'n': struct 'Slot' has no field 'nope'",
             8,
+        ),
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing {expected:?} in:\n{stderr}"
+        );
+        assert!(
+            stderr.contains(&format!("a.fi:{line}:")),
+            "{expected:?} not at line {line}:\n{stderr}"
+        );
+    }
+}
+
+/// Every process fault is reported, each at its own line: a guard that is
+/// not a bool, a send of the wrong payload, a channel used against its
+/// direction, and a channel the program is not an endpoint of.
+#[test]
+fn process_faults_are_all_reported() {
+    let out = check("tests/tast/body-bad");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    for (expected, line) in [
+        ("process 'Guard': guard: expected 'bool', found 'int64'", 7),
+        (
+            "process 'Payload': send on 'uni': expected 'Slot', found 'int64'",
+            8,
+        ),
+        (
+            "process 'Backwards': channel 'uni': 'a' is its sender and may not receive",
+            9,
+        ),
+        (
+            "process 'Stranger': channel 'far' does not connect protection domain 'a'",
+            10,
         ),
     ] {
         assert!(

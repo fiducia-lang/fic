@@ -1,0 +1,10 @@
+// Process faults, one per process: each reported at its own line.
+n: int;
+@bind(microkit.init)
+proc Init() { Skip; }
+@bind(microkit.notified)
+proc Notified() { Skip; }
+proc Guard() { [n] uni!0 -> Skip default Skip; }
+proc Payload() { uni!0 -> Skip; }
+proc Backwards() { uni?s -> Skip; }
+proc Stranger() { far!1 -> Skip; }

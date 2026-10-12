@@ -7,13 +7,11 @@
 use std::path::PathBuf;
 
 use winnow::ascii::{multispace1, till_line_ending};
-use winnow::combinator::{
-    alt, cut_err, delimited, dispatch, fail, not, peek, preceded, repeat, terminated,
-};
+use winnow::combinator::{alt, cut_err, delimited, not, peek, preceded, repeat, terminated};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::stream::{LocatingSlice, Location};
-use winnow::token::{literal, one_of, take, take_till, take_until, take_while};
+use winnow::token::{literal, one_of, take_till, take_until, take_while};
 
 /// Result type alias for parser functions.
 ///
@@ -32,100 +30,78 @@ pub type Input<'i> = LocatingSlice<&'i str>;
 /// Reserved keyword constants shared across Fiducia parsers.
 #[allow(missing_docs)] // self-evident string literals; per-item docs would be pure noise
 pub mod keyword {
-    // Security labels
-    pub const HIGH: &str = "High";
-    pub const LOW: &str = "Low";
+    /// Each keyword as a const, [`ALL`] and [`is`], from one list.
+    macro_rules! keywords {
+        ($($(#[$doc:meta])* $name:ident = $word:literal,)*) => {
+            $($(#[$doc])* pub const $name: &str = $word;)*
 
-    // Data and Expression keywords
-    pub const STRUCT: &str = "struct";
-    pub const CONST: &str = "const";
+            /// Every keyword.
+            pub const ALL: &[&str] = &[$($name),*];
 
-    // .fis keywords
-    pub const MEMORY_REGION: &str = "MemoryRegion";
-    pub const PROTECTION_DOMAIN: &str = "ProtectionDomain";
-    pub const SYSTEM: &str = "System";
-    pub const CHAN: &str = "Chan";
+            /// Whether `word` is a keyword: a `match`, not a scan of [`ALL`].
+            #[must_use]
+            pub fn is(word: &str) -> bool {
+                matches!(word, $($word)|*)
+            }
+        };
+    }
 
-    // Channel labels
-    pub const SYNC: &str = "Sync";
-    pub const ASYNC: &str = "Async";
-    pub const VIA: &str = "via";
+    keywords! {
+        // Security labels
+        HIGH = "High",
+        LOW = "Low",
 
-    // Boolean literals
-    pub const BOOL: &str = "bool";
-    pub const TRUE: &str = "true";
-    pub const FALSE: &str = "false";
+        // Data and Expression keywords
+        STRUCT = "struct",
+        CONST = "const",
 
-    // Integer type keywords
-    pub const UINT: &str = "uint";
-    pub const UINT8: &str = "uint8";
-    pub const UINT16: &str = "uint16";
-    pub const UINT32: &str = "uint32";
-    pub const UINT64: &str = "uint64";
-    pub const INT: &str = "int";
-    pub const INT8: &str = "int8";
-    pub const INT16: &str = "int16";
-    pub const INT32: &str = "int32";
-    pub const INT64: &str = "int64";
+        // .fis keywords
+        MEMORY_REGION = "MemoryRegion",
+        PROTECTION_DOMAIN = "ProtectionDomain",
+        SYSTEM = "System",
+        CHAN = "Chan",
 
-    // Pointer types (removed — Fiducia has no pointer types)
-    pub const VOID: &str = "void";
+        // Channel labels
+        SYNC = "Sync",
+        ASYNC = "Async",
+        VIA = "via",
 
-    // Scalar types
-    pub const BYTE: &str = "byte";
-    pub const ADDRESS: &str = "Address";
+        // Boolean literals
+        BOOL = "bool",
+        TRUE = "true",
+        FALSE = "false",
 
-    // .fi keywords
-    pub const IMPORT: &str = "import";
-    pub const AS: &str = "as";
-    pub const MAPPING: &str = "Mapping";
-    pub const IRQ: &str = "irq";
-    pub const EVT: &str = "evt";
-    pub const PROC: &str = "proc";
-    pub const SKIP: &str = "Skip";
-    /// Divergence (self loop) keyword, replacing `Omega` (Ω) from `CoreFi` paper.
-    pub const DIVERT: &str = "Div";
-    pub const DEFAULT: &str = "default";
+        // Integer type keywords
+        UINT = "uint",
+        UINT8 = "uint8",
+        UINT16 = "uint16",
+        UINT32 = "uint32",
+        UINT64 = "uint64",
+        INT = "int",
+        INT8 = "int8",
+        INT16 = "int16",
+        INT32 = "int32",
+        INT64 = "int64",
 
-    /// Every keyword above.
-    pub const ALL: &[&str] = &[
-        HIGH,
-        LOW,
-        STRUCT,
-        CONST,
-        MEMORY_REGION,
-        PROTECTION_DOMAIN,
-        SYSTEM,
-        CHAN,
-        SYNC,
-        ASYNC,
-        VIA,
-        BOOL,
-        TRUE,
-        FALSE,
-        UINT,
-        UINT8,
-        UINT16,
-        UINT32,
-        UINT64,
-        INT,
-        INT8,
-        INT16,
-        INT32,
-        INT64,
-        VOID,
-        BYTE,
-        ADDRESS,
-        IMPORT,
-        AS,
-        MAPPING,
-        IRQ,
-        EVT,
-        PROC,
-        SKIP,
-        DIVERT,
-        DEFAULT,
-    ];
+        // Pointer types (removed — Fiducia has no pointer types)
+        VOID = "void",
+
+        // Scalar types
+        BYTE = "byte",
+        ADDRESS = "Address",
+
+        // .fi keywords
+        IMPORT = "import",
+        AS = "as",
+        MAPPING = "Mapping",
+        IRQ = "irq",
+        EVT = "evt",
+        PROC = "proc",
+        SKIP = "Skip",
+        /// Divergence (self loop) keyword, replacing `Omega` (Ω) from `CoreFi` paper.
+        DIVERT = "Div",
+        DEFAULT = "default",
+    }
 }
 
 // ============================================================================
@@ -212,49 +188,11 @@ fn block_comment(input: &mut Input<'_>) -> PResult<()> {
 /// Call sites that store the name in the AST take ownership there with
 /// `.map(str::to_string)`.
 pub fn identifier<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
-    dispatch! {peek(word);
-        keyword::HIGH
-        | keyword::LOW
-        | keyword::STRUCT
-        | keyword::CONST
-        | keyword::MEMORY_REGION
-        | keyword::PROTECTION_DOMAIN
-        | keyword::SYSTEM
-        | keyword::CHAN
-        | keyword::SYNC
-        | keyword::ASYNC
-        | keyword::VIA
-        | keyword::BOOL
-        | keyword::TRUE
-        | keyword::FALSE
-        | keyword::UINT
-        | keyword::UINT8
-        | keyword::UINT16
-        | keyword::UINT32
-        | keyword::UINT64
-        | keyword::INT
-        | keyword::INT8
-        | keyword::INT16
-        | keyword::INT32
-        | keyword::INT64
-        | keyword::VOID
-        | keyword::BYTE
-        | keyword::ADDRESS
-        | keyword::IMPORT
-        | keyword::AS
-        | keyword::MAPPING
-        | keyword::IRQ
-        | keyword::EVT
-        | keyword::PROC
-        | keyword::SKIP
-        | keyword::DIVERT
-        | keyword::DEFAULT => fail,
-        name => take(name.len()),
-    }
-    .context(StrContext::Expected(StrContextValue::Description(
-        "an identifier, not a keyword",
-    )))
-    .parse_next(input)
+    word.verify(|name: &&str| !keyword::is(name))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "an identifier, not a keyword",
+        )))
+        .parse_next(input)
 }
 
 /// A word, `[a-zA-Z_][a-zA-Z0-9_]*`: an identifier or a keyword.
@@ -419,15 +357,6 @@ mod tests {
         // Only a whole word is a keyword.
         let mut input = LocatingSlice::new("irq_count");
         assert_eq!(identifier(&mut input).unwrap(), "irq_count");
-    }
-
-    #[test]
-    fn all_lists_every_keyword() {
-        let src = include_str!("lexer.rs");
-        let module = &src[src.find("pub mod keyword {").unwrap()..];
-        let module = &module[..module.find("\n}\n").unwrap()];
-        let consts = module.matches(": &str = ").count();
-        assert_eq!(keyword::ALL.len(), consts);
     }
 
     #[test]

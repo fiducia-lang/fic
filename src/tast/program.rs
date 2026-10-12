@@ -361,12 +361,13 @@ mod tests {
         @bind(microkit.notified)
         proc Notified() { Skip; }
         proc Helper(k: uint8) { t: Address; Skip; }
-        evt e.|p: Slot|: { q: int; io.f(p); }"#;
+        evt e.|p: Slot|: { q: int; io.g(); }"#;
 
     fn program() -> Program {
         let (tast, _) = built_with(
             FIS,
             &[("a", A)],
+            "io.pnk",
             "export fun 1 f(1 x) { return x; }\nexport fun 1 g() { return 0; }\n",
         )
         .expect("builds");

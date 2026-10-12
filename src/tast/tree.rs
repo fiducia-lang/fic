@@ -10,16 +10,17 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
-use crate::error::Diagnostics;
+use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 use crate::rast::{
-    self, ChanId, ConstId, IdVec, Idx, ModuleId, MrId, PdId, ProgId, Rast, StructId,
+    self, ChanId, ConstId, EventId, IdVec, Idx, ModuleId, MrId, PdId, ProgId, Rast, StructId,
 };
 
-use super::program;
-use super::system::{self, Layouts};
+use super::scope::Scope;
+use super::system::Layouts;
 use super::ty::Values;
-use super::{Channel, Const, Program, Struct};
+use super::{body, program, system};
+use super::{Channel, Const, Program, Stmt, Struct};
 
 /// A typed project.
 #[derive(Debug, Clone, Serialize)]
@@ -57,10 +58,14 @@ impl Tast {
 ///
 /// Returns the tree and its warnings.
 ///
+/// The declarations are typed first, and the bodies only once every
+/// declaration has: a body's diagnostics follow the declarations' fixes.
+///
 /// # Errors
 ///
 /// A const that does not fold or fit its declared type, a struct with no
-/// fixed size, a declared type whose array length does not fold.
+/// fixed size, a declared type whose array length does not fold; then an
+/// expression or statement that does not type.
 pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let layouts = Layouts::system(rast);
@@ -75,11 +80,9 @@ pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics
         .collect();
     let warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
-        let mut errors = Diagnostics(errors);
-        errors.resolve_sources();
-        return Err(errors);
+        return Err(failed(errors));
     }
-    let tast = Tast {
+    let mut tast = Tast {
         file: rast.file.clone(),
         mrs: rast.mrs.clone(),
         pds: rast.pds.clone(),
@@ -90,7 +93,52 @@ pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics
         programs: programs.into_iter().map(|p| p.expect("built")).collect(),
         modules: rast.modules.clone(),
     };
+    let values: Values = tast.consts.iter().map(|c| Some(c.value)).collect();
+    let bodies = bodies(&tast, rast, foreign, &values, &mut errors);
+    if !errors.is_empty() {
+        return Err(failed(errors));
+    }
+    for (program, event, body) in bodies {
+        tast.programs[program].events[event].body = body;
+    }
     Ok((tast, warnings))
+}
+
+/// Type every event body, over the typed declarations.
+fn bodies(
+    tast: &Tast,
+    rast: &Rast,
+    foreign: &ForeignModules,
+    values: &Values,
+    errors: &mut Vec<Diagnostic>,
+) -> Vec<(ProgId, EventId, Vec<Stmt>)> {
+    let mut out = Vec::new();
+    for (pid, program) in tast.programs.iter_enumerated() {
+        let written = &rast.programs[pid];
+        for (eid, event) in program.events.iter_enumerated() {
+            let cx = Scope {
+                tast,
+                rast,
+                foreign,
+                values,
+                program: pid,
+                locals: &event.locals,
+                context: format!("event '{}': ", event.name),
+                base: format!("event '{}': ", event.name),
+            };
+            if let Some(body) = body::statements(&written.events[eid].body, &cx, errors) {
+                out.push((pid, eid, body));
+            }
+        }
+    }
+    out
+}
+
+/// The build's errors, with their sources loaded for rendering.
+fn failed(errors: Vec<Diagnostic>) -> Diagnostics {
+    let mut errors = Diagnostics(errors);
+    errors.resolve_sources();
+    errors
 }
 
 /// Every node of an arena that reported no error.
@@ -108,13 +156,14 @@ pub(crate) fn built(
     build(&rast, ForeignModules::none())
 }
 
-/// Test support: as [`built`], with `pnk` read as the Pancake module
-/// `io.pnk`.
+/// Test support: as [`built`], with `source` read as the imported file
+/// `path` (`io.pnk` for Pancake, a `.h` for C through libclang).
 #[cfg(test)]
 pub(crate) fn built_with(
     fis: &str,
     programs: &[(&str, &str)],
-    pnk: &str,
+    path: &str,
+    source: &str,
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
     use std::path::Path;
 
@@ -137,16 +186,16 @@ pub(crate) fn built_with(
         })
         .collect();
     let fiducia = Fiducia { system, programs };
+    let lang = if Path::new(path).extension().is_some_and(|x| x == "pnk") {
+        ForeignLang::Pancake
+    } else {
+        ForeignLang::C
+    };
     let mut foreign = ForeignModules::new();
     foreign.insert(
-        parse_foreign(
-            pnk,
-            Path::new("io.pnk"),
-            PathBuf::from("io.pnk"),
-            ForeignLang::Pancake,
-            &[],
-        )
-        .expect("the Pancake source reads"),
+        parse_foreign(source, Path::new(path), PathBuf::from(path), lang, &[]).unwrap_or_else(
+            |e| panic!("failed to read {path} (libclang must be installed for .h): {e}"),
+        ),
     );
     let (rast, _) = rast::build(&fiducia, &foreign)?;
     build(&rast, &foreign)

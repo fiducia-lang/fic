@@ -7,9 +7,11 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::IrqKind;
-use crate::rast::{ChanId, EventId, LocalId, LocalKind, ProcId, VarRef};
+use crate::error::Diagnostic;
+use crate::rast::{self, ChanId, EventId, LocalId, LocalKind, ProcId, VarRef};
 
-use super::expr::{Call, Expr};
+use super::expr::{call, expr, Call, Expr};
+use super::scope::Scope;
 use super::ty::Ty;
 
 /// A variable of one body.
@@ -123,4 +125,42 @@ pub enum Stmt {
     },
     /// `alias.f(args);`, its value unused.
     Call(Call),
+}
+
+/// Type an event's statements: an assignment's value takes the variable's
+/// type, a call statement needs no value. `None` when one does not type.
+pub(super) fn statements(
+    stmts: &[rast::Stmt],
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Vec<Stmt>> {
+    let mut out = Vec::with_capacity(stmts.len());
+    let mut ok = true;
+    for s in stmts {
+        match s {
+            rast::Stmt::Decl(id) => out.push(Stmt::Decl(*id)),
+            rast::Stmt::Assign { target, rhs, span } => {
+                let ty = cx.var_ty(*target).clone();
+                let at = cx.at(&format!("assignment to '{}': ", cx.var_name(*target)));
+                match expr(rhs, Some(&ty), &at, errors) {
+                    Some(rhs) => out.push(Stmt::Assign {
+                        target: *target,
+                        rhs,
+                        span: span.clone(),
+                    }),
+                    None => ok = false,
+                }
+            }
+            rast::Stmt::Call(e) => {
+                let rast::ExprKind::Call { callee, args } = &e.kind else {
+                    unreachable!("a call statement is a call")
+                };
+                match call(callee, args, None, false, &e.span, cx, errors) {
+                    Some(c) => out.push(Stmt::Call(c)),
+                    None => ok = false,
+                }
+            }
+        }
+    }
+    ok.then_some(out)
 }

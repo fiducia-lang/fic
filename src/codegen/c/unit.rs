@@ -603,9 +603,9 @@ mod tests {
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::pass::const_eval::eval;
+    use crate::pass::resolve::resolve;
     use crate::pass::symtab::build;
     use crate::pass::tyctx::build as build_tyctx;
-    use crate::pass::{layout::layout, resolve::resolve};
     use crate::rast::build as build_rast;
 
     /// A Fiducia project from inline sources.
@@ -625,8 +625,7 @@ mod tests {
     fn generated(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Vec<CFile>> {
         let table = build(fiducia, foreign).expect("symbol table");
         resolve(&table).expect("resolves");
-        let layout = layout(&table).expect("lays out");
-        let (rast, _) = build_rast(fiducia, foreign, &layout).expect("resolved AST");
+        let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
         let env = eval(&table).expect("constant evaluation");
         let types = build_tyctx(&table, &env).expect("typing context");
         generate(&rast, foreign, &env, &types)

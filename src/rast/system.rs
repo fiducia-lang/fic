@@ -3,8 +3,8 @@
 //! nothing, so `Rast` holds the AST's own nodes for them.
 //!
 //! A channel names its endpoint PDs and its buffer's region by id, and each
-//! endpoint carries the vaddr the buffer is mapped at in that PD, which
-//! `layout.rs` allocated.
+//! endpoint carries its channel id in that PD, which `ids.rs` allocated,
+//! and the vaddr the buffer is mapped at there, which `layout.rs` did.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -17,7 +17,8 @@ use crate::error::Diagnostic;
 use super::expr::{lower, Scope};
 #[cfg(test)]
 use super::id::{ChanId, ConstId, StructId};
-use super::id::{IdVec, LocalStructId, MappingId, MrId, PdId};
+use super::id::{IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
+use super::ids::Ids;
 use super::layout::Vaddrs;
 use super::tree::{type_ref, Names};
 use super::{Callee, Expr, Rast, TypeRef, VarRef};
@@ -44,6 +45,8 @@ pub struct Channel {
 pub struct ChannelEnd {
     /// The protection domain at this end.
     pub pd: PdId,
+    /// This end's channel id in that PD: what its `notified(ch)` receives.
+    pub id: u32,
     /// Where the buffer is mapped in that PD; `None` without a buffer.
     pub vaddr: Option<u64>,
 }
@@ -106,6 +109,7 @@ pub(super) fn build<'s>(
     system: &'s ast::System,
     names: &Names<'s>,
     vaddrs: &Vaddrs<'s>,
+    ids: &Ids,
     errors: &mut Vec<Diagnostic>,
 ) -> Rast {
     let file = system.filename.as_str();
@@ -117,6 +121,9 @@ pub(super) fn build<'s>(
         structs: IdVec::new(),
         consts: IdVec::new(),
         composition: None,
+        irq_ids: (0..system.protection_domains.len())
+            .map(|pd| ids.irqs.get(&PdId::new(pd)).copied())
+            .collect(),
         programs: IdVec::new(),
         modules: IdVec::new(),
     };
@@ -152,8 +159,10 @@ pub(super) fn build<'s>(
             (Ok(_), None) => {}
         }
     }
-    for ch in &system.channels {
-        match channel(ch, names, vaddrs) {
+    for (index, ch) in system.channels.iter().enumerate() {
+        // An end with no id overflowed its PD, which `ids.rs` reported.
+        let ends = ids.ends.get(&index).copied().unwrap_or_default();
+        match channel(ch, names, vaddrs, ends) {
             Ok(ch) => {
                 rast.chans.push(ch);
             }
@@ -226,6 +235,7 @@ fn channel(
     ch: &ast::ChannelDecl,
     names: &Names<'_>,
     vaddrs: &Vaddrs<'_>,
+    (sender_id, receiver_id): (u32, u32),
 ) -> Result<Channel, Vec<Fault>> {
     let end =
         |name: &str, offset: usize| pd(name, names).map_err(|m| (m, offset..offset + name.len()));
@@ -261,10 +271,12 @@ fn channel(
         kind: ch.kind,
         sender: ChannelEnd {
             pd: sender,
+            id: sender_id,
             vaddr: vaddr(&ch.sender),
         },
         receiver: ChannelEnd {
             pd: receiver,
+            id: receiver_id,
             vaddr: vaddr(&ch.receiver),
         },
         buffer,

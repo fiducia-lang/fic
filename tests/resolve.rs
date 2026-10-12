@@ -1,4 +1,4 @@
-//! Integration tests for the name-resolution pass (`pass::resolve`).
+//! Integration tests for name resolution in `rast`.
 //!
 //! Each test runs the `fic` CLI with `--check` on a fixture and inspects
 //! the exit status and stderr, like `tests/declarations.rs`.

@@ -24,7 +24,7 @@ use super::id::{
 use super::layout::Vaddrs;
 use super::scope::Outer;
 use super::system::structure;
-use super::tree::{index, type_ref, Names};
+use super::tree::{index, reject_duplicates, type_ref, Names};
 use super::{Comm, Event, Expr, ExprKind, Local, LocalKind, Proc, Rast, Stmt, Struct, TypeRef};
 
 /// A `.fi` program: the implementation of one protection domain.
@@ -223,6 +223,7 @@ pub(super) fn build<'s>(
         file: &p.filename,
         errors,
     };
+    declarations(p, &mut cx);
     let Some(&pd) = names.pds.get(pd_name) else {
         cx.error(
             format!(
@@ -411,6 +412,36 @@ fn imports(p: &ast::Program, rast: &mut Rast, cx: &mut Cx<'_, '_>, program: &mut
             module,
             span: import.span().clone(),
         });
+    }
+}
+
+/// Reject a program's duplicate declarations, each kind its own namespace,
+/// and a struct named like a system struct.
+fn declarations(p: &ast::Program, cx: &mut Cx<'_, '_>) {
+    let file = cx.file;
+    let errors = &mut *cx.errors;
+    let imports = p.imports.iter().map(|i| (i.alias(), i.span()));
+    reject_duplicates("import alias", imports, file, errors);
+    let structs = p.structs.iter().map(|s| (s.name.as_str(), &s.span));
+    reject_duplicates("struct", structs, file, errors);
+    let mappings = p.mappings.iter().map(|m| (m.name.as_str(), &m.span));
+    reject_duplicates("mapping", mappings, file, errors);
+    let globals = p.vars.iter().map(|v| (v.var_name.as_str(), &v.span));
+    reject_duplicates("variable", globals, file, errors);
+    let events = p.events.iter().map(|e| (e.name.as_str(), &e.span));
+    reject_duplicates("event", events, file, errors);
+    let processes = p.processes.iter().map(|q| (q.name.as_str(), &q.span));
+    reject_duplicates("process", processes, file, errors);
+    for s in &p.structs {
+        if cx.names.structs.contains_key(s.name.as_str()) {
+            cx.error(
+                format!(
+                    "struct '{}' shadows the system struct of the same name (declared in the .fis)",
+                    s.name
+                ),
+                &s.span,
+            );
+        }
     }
 }
 

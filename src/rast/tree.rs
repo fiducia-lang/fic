@@ -10,7 +10,8 @@
 //! duplicates having been rejected. A lookup that fails all the same is
 //! reported as an ordinary diagnostic.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -19,7 +20,7 @@ use crate::ast::{
     ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, StructDecl,
     StructField, Type,
 };
-use crate::error::Diagnostics;
+use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 
 use super::id::{
@@ -205,7 +206,7 @@ pub fn build<'s>(
     foreign: &ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    let names = Names::new(fiducia);
+    let names = Names::new(fiducia, &mut errors);
     let vaddrs = layout::layout(fiducia, &names, &mut errors);
     let mut rast = system::build(&fiducia.system, &names, &vaddrs, &mut errors);
     for pd_program in &fiducia.programs {
@@ -214,6 +215,11 @@ pub fn build<'s>(
         {
             rast.programs.push(program);
         }
+    }
+    for module in foreign.iter() {
+        let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
+        let file = module.path.display().to_string();
+        reject_duplicates("foreign function", functions, &file, &mut errors);
     }
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (rast, warnings))
@@ -230,14 +236,51 @@ pub(super) struct Names<'s> {
 }
 
 impl<'s> Names<'s> {
-    fn new(fiducia: &'s Fiducia) -> Self {
+    fn new(fiducia: &'s Fiducia, errors: &mut Vec<Diagnostic>) -> Self {
         let system = &fiducia.system;
+        let file = system.filename.as_str();
+        let mrs = system
+            .memory_regions
+            .iter()
+            .map(|m| (m.name.as_str(), &m.span));
+        reject_duplicates("memory region", mrs, file, errors);
+        let pds = system
+            .protection_domains
+            .iter()
+            .map(|p| (p.name.as_str(), &p.span));
+        reject_duplicates("protection domain", pds, file, errors);
+        let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
+        reject_duplicates("channel", chans, file, errors);
+        let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
+        reject_duplicates("struct", structs, file, errors);
+        let consts = system.consts.iter().map(|c| (c.name.as_str(), &c.span));
+        reject_duplicates("constant", consts, file, errors);
         Self {
             mrs: index(system.memory_regions.iter().map(|m| m.name.as_str())),
             pds: index(system.protection_domains.iter().map(|p| p.name.as_str())),
             chans: index(system.channels.iter().map(|c| c.name.as_str())),
             structs: index(system.structs.iter().map(|s| s.name.as_str())),
             consts: index(system.consts.iter().map(|c| c.name.as_str())),
+        }
+    }
+}
+
+/// Report each declaration of a name already declared, of the same kind,
+/// at its own span; the first declaration is the one every use resolves to.
+pub(super) fn reject_duplicates<'s>(
+    kind: &str,
+    decls: impl Iterator<Item = (&'s str, &'s Range<usize>)>,
+    file: &str,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let mut seen = HashSet::new();
+    for (name, span) in decls {
+        if !seen.insert(name) {
+            errors.push(Diagnostic::at(
+                format!("{kind} '{name}' declared more than once"),
+                span.clone(),
+                file.to_owned(),
+            ));
         }
     }
 }
@@ -310,4 +353,136 @@ pub(crate) fn built(
     let table = build_symtab(&fiducia, ForeignModules::none()).expect("declares");
     resolve(&table).expect("resolves");
     build(&fiducia, ForeignModules::none())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIS: &str = "
+        struct Slot { tag: byte; }
+        const N: uint32 = 4;
+        MemoryRegion buf(0x1000);
+        ProtectionDomain client(100);
+        ProtectionDomain server(200);
+        Chan link = client <-> server;
+    ";
+
+    #[test]
+    fn duplicate_system_declarations_are_each_reported_at_the_later_one() {
+        let fis = "MemoryRegion buf(0x1000);
+                   MemoryRegion buf(0x2000);
+                   ProtectionDomain a(100);
+                   ProtectionDomain a(101);
+                   ProtectionDomain b(102);
+                   Chan link = a --> b;
+                   Chan link = a --> b;";
+        let err = built(fis, &[]).expect_err("three duplicates");
+        let text = err.to_string();
+        for expected in [
+            "memory region 'buf' declared more than once",
+            "protection domain 'a' declared more than once",
+            "channel 'link' declared more than once",
+        ] {
+            assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
+        }
+        assert_eq!(text.matches("declared more than once").count(), 3, "{text}");
+        // Each points at the second declaration, in the .fis.
+        let seconds = [
+            fis.rfind("MemoryRegion buf").unwrap(),
+            fis.rfind("ProtectionDomain a").unwrap(),
+            fis.rfind("Chan link").unwrap(),
+        ];
+        for d in err
+            .0
+            .iter()
+            .filter(|d| d.message().contains("more than once"))
+        {
+            assert_eq!(d.filename(), Some("test.fis"));
+            let start = d.span().start;
+            assert!(
+                seconds.iter().any(|&s| start <= s && s < start + 40),
+                "span start {start} does not sit on a second declaration"
+            );
+        }
+    }
+
+    #[test]
+    fn duplicate_program_declarations_are_reported_in_that_file() {
+        let fi = r#"import "c/a.h" as dbg;
+                    import "c/b.h" as dbg;
+                    Mapping m(buf, "rw");
+                    Mapping m(buf, "r");
+                    struct L { a: byte; }
+                    struct L { b: byte; }
+                    counter: uint32;
+                    counter: uint32;
+                    evt tick: counter = 1;
+                    evt tick: counter = 2;
+                    proc Init() { Skip; }
+                    proc Init() { Skip; }"#;
+        let err = built(FIS, &[("client", fi)]).expect_err("duplicates");
+        let duplicates: Vec<_> = err
+            .0
+            .iter()
+            .filter(|d| d.message().contains("declared more than once"))
+            .collect();
+        let text: Vec<&str> = duplicates.iter().map(|d| d.message()).collect();
+        for expected in [
+            "import alias 'dbg' declared more than once",
+            "mapping 'm' declared more than once",
+            "struct 'L' declared more than once",
+            "variable 'counter' declared more than once",
+            "event 'tick' declared more than once",
+            "process 'Init' declared more than once",
+        ] {
+            assert!(text.contains(&expected), "missing `{expected}` in {text:?}");
+        }
+        assert_eq!(duplicates.len(), 6, "{text:?}");
+        assert!(duplicates.iter().all(|d| d.filename() == Some("client.fi")));
+    }
+
+    #[test]
+    fn duplicate_system_structs_and_consts_are_reported() {
+        let fis = "struct S { a: byte; }
+                   struct S { b: byte; }
+                   const N: uint32 = 1;
+                   const N: uint32 = 2;";
+        let text = built(fis, &[]).expect_err("duplicates").to_string();
+        assert!(
+            text.contains("struct 'S' declared more than once"),
+            "{text}"
+        );
+        assert!(
+            text.contains("constant 'N' declared more than once"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_local_struct_may_not_shadow_a_system_struct() {
+        let err = built(
+            "struct Packet { id: uint32; }\nProtectionDomain p(100);",
+            &[("p", "struct Packet { id: uint64; }")],
+        )
+        .expect_err("shadowing");
+        assert_eq!(err.0.len(), 1, "{err}");
+        let d = &err.0[0];
+        assert!(
+            d.message()
+                .contains("struct 'Packet' shadows the system struct of the same name"),
+            "{}",
+            d.message()
+        );
+        assert_eq!(d.filename(), Some("p.fi"));
+    }
+
+    #[test]
+    fn the_same_name_across_kinds_is_legal() {
+        let fis = "MemoryRegion a(0x1000);
+                   ProtectionDomain a(100);
+                   ProtectionDomain b(101);
+                   Chan a = a --> b;";
+        assert!(built(fis, &[]).is_ok());
+    }
 }

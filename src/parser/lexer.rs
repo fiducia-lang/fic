@@ -7,11 +7,13 @@
 use std::path::PathBuf;
 
 use winnow::ascii::{multispace1, till_line_ending};
-use winnow::combinator::{alt, cut_err, delimited, not, peek, preceded, repeat, terminated};
+use winnow::combinator::{
+    alt, cut_err, delimited, dispatch, fail, not, peek, preceded, repeat, terminated,
+};
 use winnow::error::{ContextError, ModalResult, StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::stream::{LocatingSlice, Location};
-use winnow::token::{literal, one_of, take_till, take_until, take_while};
+use winnow::token::{literal, one_of, take, take_till, take_until, take_while};
 
 /// Result type alias for parser functions.
 ///
@@ -210,11 +212,49 @@ fn block_comment(input: &mut Input<'_>) -> PResult<()> {
 /// Call sites that store the name in the AST take ownership there with
 /// `.map(str::to_string)`.
 pub fn identifier<'i>(input: &mut Input<'i>) -> PResult<&'i str> {
-    word.verify(|name: &&str| !keyword::ALL.contains(name))
-        .context(StrContext::Expected(StrContextValue::Description(
-            "an identifier, not a keyword",
-        )))
-        .parse_next(input)
+    dispatch! {peek(word);
+        keyword::HIGH
+        | keyword::LOW
+        | keyword::STRUCT
+        | keyword::CONST
+        | keyword::MEMORY_REGION
+        | keyword::PROTECTION_DOMAIN
+        | keyword::SYSTEM
+        | keyword::CHAN
+        | keyword::SYNC
+        | keyword::ASYNC
+        | keyword::VIA
+        | keyword::BOOL
+        | keyword::TRUE
+        | keyword::FALSE
+        | keyword::UINT
+        | keyword::UINT8
+        | keyword::UINT16
+        | keyword::UINT32
+        | keyword::UINT64
+        | keyword::INT
+        | keyword::INT8
+        | keyword::INT16
+        | keyword::INT32
+        | keyword::INT64
+        | keyword::VOID
+        | keyword::BYTE
+        | keyword::ADDRESS
+        | keyword::IMPORT
+        | keyword::AS
+        | keyword::MAPPING
+        | keyword::IRQ
+        | keyword::EVT
+        | keyword::PROC
+        | keyword::SKIP
+        | keyword::DIVERT
+        | keyword::DEFAULT => fail,
+        name => take(name.len()),
+    }
+    .context(StrContext::Expected(StrContextValue::Description(
+        "an identifier, not a keyword",
+    )))
+    .parse_next(input)
 }
 
 /// A word, `[a-zA-Z_][a-zA-Z0-9_]*`: an identifier or a keyword.
@@ -379,6 +419,15 @@ mod tests {
         // Only a whole word is a keyword.
         let mut input = LocatingSlice::new("irq_count");
         assert_eq!(identifier(&mut input).unwrap(), "irq_count");
+    }
+
+    #[test]
+    fn all_lists_every_keyword() {
+        let src = include_str!("lexer.rs");
+        let module = &src[src.find("pub mod keyword {").unwrap()..];
+        let module = &module[..module.find("\n}\n").unwrap()];
+        let consts = module.matches(": &str = ").count();
+        assert_eq!(keyword::ALL.len(), consts);
     }
 
     #[test]

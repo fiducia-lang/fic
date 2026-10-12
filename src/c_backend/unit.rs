@@ -251,7 +251,7 @@ fn pd_unit(
 /// IRQ's (`irq`), each mapping's and buffer's `_vaddr`/`_size`, all defined
 /// with the values fic allocated; and the one only the loader knows,
 /// patched in: `m_paddr` for each mapping the program reads `m.paddr` of.
-/// A symbol whose name C or the unit already has is `fic_v_<name>`.
+/// A symbol whose name C or the unit already has is `var_<name>`.
 fn loader_symbols(names: CView<'_>) -> String {
     let (rast, id) = (names.rast, names.program.pd);
     let mut out = String::from("/* ── Platform symbols ── */\n");
@@ -710,13 +710,13 @@ mod tests {
             emit_with_pancake(&mut fiducia, "export fun 1 inc(1 r) { return r + 1; }\n").unwrap();
         let c = unit(&files, "a.c");
         // A global named like an imported function.
-        assert!(c.contains("static int64_t fic_v_inc;"), "{c}");
+        assert!(c.contains("static int64_t var_inc;"), "{c}");
         // A carrier named like a C keyword.
         assert!(
-            c.contains("static void fic_evt_bump(int64_t fic_v_return)"),
+            c.contains("static void fic_evt_bump(int64_t var_return)"),
             "{c}"
         );
-        assert!(c.contains("fic_v_inc = inc(fic_v_return);"), "{c}");
+        assert!(c.contains("var_inc = inc(var_return);"), "{c}");
     }
 
     fn unit<'a>(files: &'a [CFile], name: &str) -> &'a str {

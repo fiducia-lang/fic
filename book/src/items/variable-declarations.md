@@ -83,10 +83,11 @@ ready: bool;
 last_irq_ts: uint64;
 
 // Local declarations inside an event body.
-evt handle_packet.|size: int|:
+evt handle_packet.|size: int|: {
     local_buf: uint8[64];     // local
     ok: bool;                 // local
     local_buf = eth.alloc();  // assignment uses globals/locals/carriers
+}
 ```
 
 ## Validation

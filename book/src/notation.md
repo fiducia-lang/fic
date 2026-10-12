@@ -13,7 +13,7 @@ sequence of terminals, non-terminals, and meta-operators. Productions are
 written in `text`-tagged code blocks:
 
 ```text
-EventDecl ::= 'evt' ident carriers? ':' stmt*
+EventDecl ::= 'evt' ident carriers? ':' (stmt | '{' stmt* '}')
 carriers  ::= carrier_group+
 carrier_group ::= '.' '|' param (',' param)* '|'
 param     ::= ident ':' type

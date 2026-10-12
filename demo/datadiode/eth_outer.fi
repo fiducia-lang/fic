@@ -20,9 +20,10 @@ evt setup: eth.eth_setup(1);
 
 evt handle_irq: eth.eth_clear_irq();
 
-evt poll:
+evt poll: {
     rx = eth.eth_poll();
     kind = eth.eth_pkt_kind();
+}
 
 evt stage_forward: eth.eth_stage_forward();
 

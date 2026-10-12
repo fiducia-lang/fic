@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn an_event_assigns_its_locals_and_the_globals() {
-        let (rast, _) = program("evt e: t: int; t = g; g = t;").expect("builds");
+        let (rast, _) = program("evt e: { t: int; t = g; g = t; }").expect("builds");
         let e = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
         let targets: Vec<_> = e
             .body

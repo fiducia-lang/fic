@@ -366,7 +366,8 @@ mod tests {
     }
 
     /// The events and guard variables the body fixtures use.
-    const DECLS: &str = "g: bool; h: bool; b: bool;\nevt a:\nevt b:\nevt poll:\nevt fwd:\n";
+    const DECLS: &str =
+        "g: bool; h: bool; b: bool;\nevt a: {}\nevt b: {}\nevt poll: {}\nevt fwd: {}\n";
 
     /// Both process-body checks over one program `p`.
     fn bodies(fis: &str, fi: &str) -> Result<(), Diagnostics> {

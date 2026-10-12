@@ -13,7 +13,6 @@ use crate::foreign::contract::ContractTable;
 use crate::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::pass::const_eval::{eval as eval_consts, ConstEnv};
-use crate::pass::resolve::resolve;
 use crate::pass::symtab::build as build_symtab;
 use crate::pass::tyctx::build as build_tyctx;
 use crate::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
@@ -131,8 +130,13 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
     let table = build_symtab(fiducia, foreign)?;
     eprintln!("  \u{2713} Built symbol table");
 
-    resolve(&table)?;
+    let (rast, warnings) = build_rast(fiducia, foreign)?;
+    if !warnings.is_empty() {
+        eprintln!("{warnings}");
+    }
     eprintln!("  \u{2713} Resolved names");
+    eprintln!("  \u{2713} Resolved mapping vaddrs");
+    eprintln!("  \u{2713} Built the resolved AST");
 
     let consts = eval_consts(&table)?;
     if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
@@ -145,13 +149,6 @@ pub fn front_end<'s>(fiducia: &'s Fiducia, foreign: &'s ForeignModules) -> Resul
 
     let types = build_tyctx(&table, &consts)?;
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
-
-    let (rast, warnings) = build_rast(fiducia, foreign)?;
-    if !warnings.is_empty() {
-        eprintln!("{warnings}");
-    }
-    eprintln!("  \u{2713} Resolved mapping vaddrs");
-    eprintln!("  \u{2713} Built the resolved AST");
 
     check_tail_rec(&rast)?;
     check_default_recv_free(&rast)?;

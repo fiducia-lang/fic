@@ -3,7 +3,7 @@
 //! a declared type cannot be lowered (an array length naming an
 //! undeclared, non-integer or negative constant); foreign signatures lower
 //! through `ty::foreign`. It checks nothing else — declaration checks that
-//! need no types are `pass::resolve`'s. Runs after `pass::const_eval`
+//! need no types are `rast`'s. Runs after `pass::const_eval`
 //! (array lengths need folded constants), before any judgement over
 //! bodies.
 

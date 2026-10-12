@@ -18,10 +18,10 @@ fn check(fixture: &str) -> std::process::Output {
         .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))
 }
 
-/// A clean project builds its typing context between constant evaluation
-/// and layout.
+/// A clean project builds its typing context after the resolved AST, whose
+/// build resolves names and lays out the vaddrs.
 #[test]
-fn typing_context_is_built_after_constants_and_before_layout() {
+fn typing_context_is_built_after_resolution_and_layout() {
     let out = check("tests/welltyped/acyclic");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -34,7 +34,7 @@ fn typing_context_is_built_after_constants_and_before_layout() {
         .expect("typing-context step reported");
     let layout = stderr.find("Resolved mapping vaddrs").expect("layout step");
     assert!(
-        resolved < typed && typed < layout,
-        "order must be resolve → typing context → layout:\n{stderr}"
+        resolved < layout && layout < typed,
+        "order must be resolve → layout → typing context:\n{stderr}"
     );
 }

@@ -5,7 +5,6 @@ use fic::foreign::{ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::const_eval::eval as eval_consts;
 use fic::pass::infoflow::infoflow;
-use fic::pass::resolve::resolve;
 use fic::pass::symtab::build as build_symtab;
 use fic::rast::build as build_rast;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -231,30 +230,7 @@ fn bench_checkpoint_symtab(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse + symtab + resolve + `const_eval`.
-fn bench_checkpoint_resolve(c: &mut Criterion) {
-    let foreign = load_foreign();
-    let ((), peak) = measure_memory(|| {
-        let (system, programs) = parse_project();
-        let fiducia = Fiducia { system, programs };
-        let symtab = build_symtab(&fiducia, &foreign).unwrap();
-        resolve(&symtab).unwrap();
-        eval_consts(&symtab).unwrap();
-    });
-    print_peak("resolve", peak);
-
-    c.bench_function("checkpoint: resolve (datadiode)", |b| {
-        b.iter(|| {
-            let (system, programs) = parse_project();
-            let fiducia = Fiducia { system, programs };
-            let symtab = build_symtab(&fiducia, &foreign).unwrap();
-            resolve(&symtab).unwrap();
-            eval_consts(&symtab).unwrap();
-        });
-    });
-}
-
-/// Pipeline checkpoint: parse + symtab + resolve + `const_eval` + layout + rast + information flow
+/// Pipeline checkpoint: parse + symtab + `const_eval` + rast (resolution, layout, checks) + information flow
 /// (the full front-end, equivalent to `fic --check`).
 fn bench_checkpoint_typecheck(c: &mut Criterion) {
     let foreign = load_foreign();
@@ -262,7 +238,6 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
         let (system, programs) = parse_project();
         let fiducia = Fiducia { system, programs };
         let symtab = build_symtab(&fiducia, &foreign).unwrap();
-        resolve(&symtab).unwrap();
         eval_consts(&symtab).unwrap();
         let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
         infoflow(&rast).unwrap();
@@ -274,7 +249,6 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
             let (system, programs) = parse_project();
             let fiducia = Fiducia { system, programs };
             let symtab = build_symtab(&fiducia, &foreign).unwrap();
-            resolve(&symtab).unwrap();
             eval_consts(&symtab).unwrap();
             let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
             infoflow(&rast).unwrap();
@@ -289,7 +263,6 @@ fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
     let (system, programs) = parse_project();
     let fiducia = Fiducia { system, programs };
     let symtab = build_symtab(&fiducia, foreign).unwrap();
-    resolve(&symtab).unwrap();
     eval_consts(&symtab).unwrap();
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
     infoflow(&rast).unwrap();
@@ -316,7 +289,6 @@ criterion_group!(
     bench_checkpoint_parse,
     bench_checkpoint_imports,
     bench_checkpoint_symtab,
-    bench_checkpoint_resolve,
     bench_checkpoint_typecheck,
     bench_checkpoint_flatten,
 );

@@ -130,13 +130,11 @@ fn unknown_alias_and_unknown_foreign_function_are_reported() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
-        stderr.contains("call 'log.print': import alias 'log' is not declared"),
+        stderr.contains("event 'bad_alias': import alias 'log' is not declared"),
         "{stderr}"
     );
     assert!(
-        stderr.contains(
-            "call 'dbg.println': foreign function 'println' is not declared in \"c/dbg.h\""
-        ),
+        stderr.contains("event 'bad_fn': foreign function 'dbg.println' is not declared"),
         "{stderr}"
     );
     assert!(
@@ -161,9 +159,7 @@ fn unknown_pancake_export_is_reported() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
-        stderr.contains(
-            "call 'io.nope': foreign function 'nope' is not declared in \"pancake/io.pnk\""
-        ),
+        stderr.contains("event 'bad_fn': foreign function 'io.nope' is not declared"),
         "{stderr}"
     );
     assert!(

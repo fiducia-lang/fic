@@ -44,8 +44,7 @@ impl ForeignModules {
         Self::default()
     }
 
-    /// The empty store, borrowed for as long as needed, so a temporary
-    /// won't do.
+    /// The empty store, as a `'static` borrow.
     pub fn none() -> &'static ForeignModules {
         &NONE
     }

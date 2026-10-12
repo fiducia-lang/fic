@@ -1,4 +1,4 @@
-// One of each process-body fault the resolve pass reports. Nothing
+// One of each process-body fault `rast` reports. Nothing
 // here is a duplicate declaration, so the declarations check cleanly.
 count: int;
 

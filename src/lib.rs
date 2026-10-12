@@ -21,7 +21,7 @@
 //! - The **foreign sources** the programs import (`import "c/eth.h" as eth;`):
 //!   `.h`/`.c` (C), `.rs` (Rust crate root), `.pnk` (Pancake). fic reads them
 //!   to learn their exported functions, so `eth.send(..)` is checked against
-//!   `c/eth.h` at `--check` time (C today; Rust and Pancake readers pending)
+//!   `c/eth.h` at `--check` time
 //!
 //! ```text
 //! my_project/

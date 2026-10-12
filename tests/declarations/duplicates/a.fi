@@ -1,4 +1,4 @@
-// Every top-level program kind the symbol-table pass checks, declared
+// Every top-level program kind `rast` checks for duplicates, declared
 // twice: a variable, an event, and a process.
 counter: uint32;
 counter: uint32;

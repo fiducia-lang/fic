@@ -1,5 +1,5 @@
 // Duplicate struct and constant names, plus a system struct that p.fi
-// shadows. All four are the symbol-table pass's diagnostics.
+// shadows. All four are `rast`'s declaration diagnostics.
 struct Slot { tag: byte; }
 struct Slot { tag: uint16; }
 

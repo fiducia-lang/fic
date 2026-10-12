@@ -1,10 +1,8 @@
-//! The system as Microkit's SDF: an SDF node tree written from the resolved
-//! AST, which Microkit's own parser checks and builds into its
-//! `microkit_tool::SystemDescription` for the image (fic's default emit
-//! mode).
+//! The system as Microkit's SDF: a node tree from `rast`, which Microkit's
+//! parser checks and builds into its `SystemDescription` for the image.
 //!
-//! Also owns channel/IRQ id allocation (#233): only the image needs ids, so
-//! they are allocated here rather than in the universal layout.
+//! Channel/IRQ ids are allocated here, not in the layout pass: only the
+//! image needs them.
 //!
 //! # Example
 //!
@@ -181,14 +179,10 @@ fn allocate_channel_and_irq_ids(rast: &Rast) -> Result<ChannelAndIrqIds<'_>, Dia
     Diagnostics::finish(errors, (channel_ids, irq_ids))
 }
 
-/// The resolved AST as Microkit's SDF, with the vaddrs it carries and
-/// channel/IRQ ids allocated here.
-///
-/// Converts each declaration type:
-/// - `MemoryRegion` -> computes `page_count` from `size / page_size`
-/// - `ProtectionDomain` -> generates `program_image` as `{name}.elf`
-/// - `Channel` -> looks up per-PD channel IDs, sets `pp` for sync channels
-/// - `System` -> ignored (informational; PDs are already added individually)
+/// `rast` as Microkit's SDF, with its vaddrs and the channel/IRQ ids
+/// allocated here. A region's `page_count` is `size / page_size`, a PD's
+/// image is `{name}.elf`, a sync channel sets `pp`, and the `System =`
+/// composition is ignored: every PD is added anyway.
 pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnostics> {
     let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(rast)?;
 
@@ -881,7 +875,7 @@ mod tests {
         }
     }
 
-    // --- Channel/IRQ id allocation (moved from pass::layout — #233) ---
+    // --- Channel/IRQ id allocation ---
 
     #[test]
     fn test_channel_id_allocator() {

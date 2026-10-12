@@ -15,8 +15,10 @@ use crate::ast::PrimitiveType;
 use crate::eval::fold::ConstValue;
 use crate::foreign::{ForeignFn, ForeignLang, ForeignType};
 use crate::rast::{self, ConstId, IdVec, MrId, Rast, StructRef, TypeRef};
-use crate::ty::foreign::lowering;
 use crate::ty::width::{width, Width};
+use crate::ty::{self, foreign::lowering};
+
+use super::{Program, Tast};
 
 /// A value type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -162,6 +164,28 @@ impl Ty {
             Ty::Addr(Some(m)) => format!("Addr({})", names.rast.mrs[*m].name),
             Ty::Struct(r) => names.struct_decl(*r).name.clone(),
             Ty::Array { elem, len } => format!("{}[{}]", elem.display(names), len.len),
+        }
+    }
+}
+
+impl Ty {
+    /// The name-keyed `ty::Ty` the backends read until they read `tast`:
+    /// `Addr(m)` keyed by its region's name, a struct by its name.
+    #[must_use]
+    pub fn named(&self, tast: &Tast, program: Option<&Program>) -> ty::Ty {
+        match self {
+            Ty::Prim(p) => ty::Ty::Prim(*p),
+            Ty::Addr(None) => ty::Ty::Prim(PrimitiveType::Address),
+            Ty::Addr(Some(m)) => ty::Ty::AddrIn(tast.mrs[*m].name.clone()),
+            Ty::Struct(StructRef::System(id)) => ty::Ty::Struct(tast.structs[*id].name.clone()),
+            Ty::Struct(StructRef::Local(id)) => {
+                let program = program.expect("a local struct is named in a program");
+                ty::Ty::Struct(program.structs[*id].name.clone())
+            }
+            Ty::Array { elem, len } => ty::Ty::Array {
+                elem: Box::new(elem.named(tast, program)),
+                len: len.len,
+            },
         }
     }
 }

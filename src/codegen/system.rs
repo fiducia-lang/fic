@@ -37,13 +37,12 @@
 //! assert_eq!(sdf.channels.len(), 1);
 //! ```
 
-use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, Permission, ProtectionDomainDecl};
-use crate::error::{Diagnostic, Diagnostics};
+use crate::error::Diagnostics;
 use crate::rast::{Channel, Mapping, Rast};
 use microkit_tool::sdf::{parse, SdfAttribute, SdfLocation, SdfNode, SystemDescription};
 use microkit_tool::sel4::Config;
@@ -83,109 +82,10 @@ impl<'a> SdfNode<'a> for FiduciaNode {
     }
 }
 
-/// Per-PD channel ID allocator (max 62 channels per PD).
-#[derive(Debug)]
-struct ChannelIdAllocator {
-    pd_channel_ids: HashMap<String, u32>,
-}
-
-impl ChannelIdAllocator {
-    /// Maximum channel ID (seL4 Microkit limitation).
-    const MAX_CHANNEL_ID: u32 = 62;
-
-    /// Create a new channel ID allocator.
-    fn new() -> Self {
-        Self {
-            pd_channel_ids: HashMap::new(),
-        }
-    }
-
-    /// Allocate the next channel ID for a protection domain.
-    ///
-    /// Returns `None` if the PD has exceeded [`MAX_CHANNEL_ID`](Self::MAX_CHANNEL_ID).
-    fn allocate_for_pd(&mut self, pd_name: &str) -> Option<u32> {
-        let next_id: &mut u32 = self.pd_channel_ids.entry(pd_name.to_string()).or_insert(0);
-
-        if *next_id > Self::MAX_CHANNEL_ID {
-            return None;
-        }
-
-        let channel_id = *next_id;
-        *next_id += 1;
-
-        Some(channel_id)
-    }
-}
-
-impl Default for ChannelIdAllocator {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// `(channel_ids, irq_ids)`: `channel_ids` is parallel to `rast.chans`
-/// (`(sender id, receiver id)` per channel);
-/// `irq_ids` maps PD name -> its IRQ slot, for PDs with `irq: Some`.
-type ChannelAndIrqIds<'s> = (Vec<(u32, u32)>, HashMap<&'s str, u32>);
-
-/// Allocate per-PD channel/IRQ notification slot ids for `rast`.
-///
-/// IRQ notification slots and channel endpoint ids share one id space per
-/// PD (both are just "slot N in this PD's notification table"), so they
-/// must be allocated from the same counter, in declaration order, to
-/// guarantee they never collide.
-fn allocate_channel_and_irq_ids(rast: &Rast) -> Result<ChannelAndIrqIds<'_>, Diagnostics> {
-    let mut errors = Vec::new();
-    let mut id_alloc = ChannelIdAllocator::new();
-    let mut irq_ids = HashMap::new();
-
-    for pd in rast.pds.iter() {
-        if pd.irq.is_some() {
-            match id_alloc.allocate_for_pd(&pd.name) {
-                Some(id) => {
-                    irq_ids.insert(pd.name.as_str(), id);
-                }
-                None => errors.push(Diagnostic::at(
-                    format!(
-                        "protection domain '{}': too many channels/IRQs (max {})",
-                        pd.name,
-                        ChannelIdAllocator::MAX_CHANNEL_ID + 1
-                    ),
-                    pd.span.clone(),
-                    rast.file.clone(),
-                )),
-            }
-        }
-    }
-
-    let mut channel_ids = Vec::with_capacity(rast.chans.len());
-    for ch in rast.chans.iter() {
-        let id_a = id_alloc.allocate_for_pd(&rast.pds[ch.sender.pd].name);
-        let id_b = id_alloc.allocate_for_pd(&rast.pds[ch.receiver.pd].name);
-        match (id_a, id_b) {
-            (Some(a), Some(b)) => channel_ids.push((a, b)),
-            _ => errors.push(Diagnostic::at(
-                format!(
-                    "channel '{}': too many channels/IRQs for a protection domain (max {})",
-                    ch.name,
-                    ChannelIdAllocator::MAX_CHANNEL_ID + 1
-                ),
-                ch.span.clone(),
-                rast.file.clone(),
-            )),
-        }
-    }
-
-    Diagnostics::finish(errors, (channel_ids, irq_ids))
-}
-
-/// `rast` as Microkit's SDF, with its vaddrs and the channel/IRQ ids
-/// allocated here. A region's `page_count` is `size / page_size`, a PD's
+/// `rast` as Microkit's SDF, with its vaddrs and channel/IRQ ids. A region's `page_count` is `size / page_size`, a PD's
 /// image is `{name}.elf`, a sync channel sets `pp`, and the `System =`
 /// composition is ignored: every PD is added anyway.
 pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnostics> {
-    let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(rast)?;
-
     let mut root = FiduciaNode {
         tag_name: Arc::from("root"),
         children: vec![],
@@ -199,12 +99,11 @@ pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnos
     for mr in rast.mrs.iter() {
         sdf_memory_region(&mut root, mr);
     }
-    for pd in rast.pds.iter() {
-        let irq_id = irq_ids.get(pd.name.as_str()).copied();
-        sdf_protection_domain(&mut root, irq_id, pd);
+    for (id, pd) in rast.pds.iter_enumerated() {
+        sdf_protection_domain(&mut root, rast.irq_ids[id], pd);
     }
-    for (ch, &(id_a, id_b)) in rast.chans.iter().zip(&channel_ids) {
-        sdf_channel(&mut root, rast, ch, id_a, id_b);
+    for ch in rast.chans.iter() {
+        sdf_channel(&mut root, rast, ch);
     }
 
     for program in rast.programs.iter() {
@@ -326,11 +225,6 @@ fn sdf_protection_domain(root: &mut FiduciaNode, irq_id: Option<u32>, decl: &Pro
                     value: Arc::from(id.to_string()),
                     location,
                 },
-                SdfAttribute {
-                    name: Arc::from("setvar_id"),
-                    value: Arc::from("irq_ch"),
-                    location,
-                },
             ],
             range: Range {
                 start: location,
@@ -342,7 +236,7 @@ fn sdf_protection_domain(root: &mut FiduciaNode, irq_id: Option<u32>, decl: &Pro
     root.children.push(node);
 }
 
-fn sdf_channel(root: &mut FiduciaNode, rast: &Rast, decl: &Channel, id_a: u32, id_b: u32) {
+fn sdf_channel(root: &mut FiduciaNode, rast: &Rast, decl: &Channel) {
     let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
     let sender = rast.pds[decl.sender.pd].name.as_str();
     let receiver = rast.pds[decl.receiver.pd].name.as_str();
@@ -363,17 +257,12 @@ fn sdf_channel(root: &mut FiduciaNode, rast: &Rast, decl: &Channel, id_a: u32, i
                     },
                     SdfAttribute {
                         name: Arc::from("id"),
-                        value: Arc::from(id_a.to_string()),
+                        value: Arc::from(decl.sender.id.to_string()),
                         location,
                     },
                     SdfAttribute {
                         name: Arc::from("pp"),
                         value: Arc::from(is_sync.to_string()),
-                        location,
-                    },
-                    SdfAttribute {
-                        name: Arc::from("setvar_id"),
-                        value: Arc::from(decl.name.as_str()),
                         location,
                     },
                 ],
@@ -393,17 +282,12 @@ fn sdf_channel(root: &mut FiduciaNode, rast: &Rast, decl: &Channel, id_a: u32, i
                     },
                     SdfAttribute {
                         name: Arc::from("id"),
-                        value: Arc::from(id_b.to_string()),
+                        value: Arc::from(decl.receiver.id.to_string()),
                         location,
                     },
                     SdfAttribute {
                         name: Arc::from("pp"),
                         value: Arc::from("false".to_string()),
-                        location,
-                    },
-                    SdfAttribute {
-                        name: Arc::from("setvar_id"),
-                        value: Arc::from(decl.name.as_str()),
                         location,
                     },
                 ],
@@ -787,85 +671,5 @@ mod tests {
             let symbols: Vec<&str> = pd.setvars.iter().map(|s| s.symbol.as_str()).collect();
             assert!(!symbols.contains(&"ring_vaddr"), "{}: {symbols:?}", pd.name);
         }
-    }
-
-    // --- Channel/IRQ id allocation ---
-
-    #[test]
-    fn test_channel_id_allocator() {
-        let mut allocator = ChannelIdAllocator::new();
-
-        // Allocate for PD "pd1"
-        assert_eq!(allocator.allocate_for_pd("pd1"), Some(0));
-        assert_eq!(allocator.allocate_for_pd("pd1"), Some(1));
-        assert_eq!(allocator.allocate_for_pd("pd1"), Some(2));
-
-        // Allocate for different PD
-        assert_eq!(allocator.allocate_for_pd("pd2"), Some(0));
-    }
-
-    #[test]
-    fn test_channel_id_allocator_max() {
-        let mut allocator = ChannelIdAllocator::new();
-
-        // Allocate maximum channels
-        for i in 0..=ChannelIdAllocator::MAX_CHANNEL_ID {
-            assert_eq!(allocator.allocate_for_pd("pd1"), Some(i));
-        }
-
-        // Next allocation should fail
-        assert_eq!(allocator.allocate_for_pd("pd1"), None);
-    }
-
-    #[test]
-    fn allocates_channel_ids_independently_per_pd() {
-        let system = parse_system(
-            "ProtectionDomain a(10); ProtectionDomain b(20); ProtectionDomain c(30);
-             Chan ab = a <-> b; Chan ac = a <-> c;",
-        )
-        .unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
-        let rast = rast_of(&fiducia);
-        let (channel_ids, _) = allocate_channel_and_irq_ids(&rast).unwrap();
-
-        assert_eq!(channel_ids, vec![(0, 0), (1, 0)]);
-    }
-
-    #[test]
-    fn irq_and_channel_ids_share_one_id_space_per_pd() {
-        let system = parse_system(
-            "ProtectionDomain a(10, 0); ProtectionDomain b(20);
-             Chan ab = a <-> b;",
-        )
-        .unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
-        let rast = rast_of(&fiducia);
-        let (channel_ids, irq_ids) = allocate_channel_and_irq_ids(&rast).unwrap();
-
-        assert_eq!(irq_ids.get("a"), Some(&0));
-        assert_eq!(channel_ids, vec![(1, 0)]);
-    }
-
-    #[test]
-    fn too_many_channels_on_one_pd_is_an_error() {
-        use std::fmt::Write as _;
-
-        let mut src = String::from("ProtectionDomain a(10);\n");
-        for i in 0..=63 {
-            let _ = writeln!(src, "ProtectionDomain b{i}(20);");
-            let _ = writeln!(src, "Chan ch{i} = a <-> b{i};");
-        }
-        let system = parse_system(&src).unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
-        assert!(allocate_channel_and_irq_ids(&rast_of(&fiducia)).is_err());
     }
 }

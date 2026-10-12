@@ -240,10 +240,10 @@ fn pd_unit(
 }
 
 /// The platform's symbols, non-`static` and non-`const` so drivers can
-/// `extern` them: each mapping's and buffer's `_vaddr`/`_size`, defined with
-/// the values fic laid out, and the ones only the loader knows, patched in:
-/// the channel ids, the IRQ channel id, and `m_paddr` for each mapping the
-/// program reads `m.paddr` of.
+/// `extern` them: each channel's id in this PD (the channel's name), the
+/// IRQ's (`irq`), each mapping's and buffer's `_vaddr`/`_size`, all defined
+/// with the values fic allocated; and the one only the loader knows,
+/// patched in: `m_paddr` for each mapping the program reads `m.paddr` of.
 fn loader_symbols(names: ProgramView<'_>) -> String {
     let (rast, id) = (names.rast, names.program.pd);
     let mut out = String::from("/* ── Platform symbols ── */\n");
@@ -255,7 +255,7 @@ fn loader_symbols(names: ProgramView<'_>) -> String {
         } else {
             continue;
         };
-        let _ = writeln!(out, "uint64_t {}; /* channel id */", ch.name);
+        let _ = writeln!(out, "uint64_t {} = {}; /* channel id */", ch.name, end.id);
         // The buffer region is mapped into both endpoints, at each end's own
         // vaddr; its symbols are named after the region.
         if let Some(buffer) = &ch.buffer {
@@ -270,8 +270,8 @@ fn loader_symbols(names: ProgramView<'_>) -> String {
             );
         }
     }
-    if rast.pds[id].irq.is_some() {
-        out.push_str("uint64_t irq_ch; /* IRQ channel id */\n");
+    if let Some(irq) = rast.irq_ids[id] {
+        let _ = writeln!(out, "uint64_t irq = {irq}; /* IRQ channel id */");
     }
     let paddrs = names.program.paddrs();
     for (id, m) in names.program.mappings.iter_enumerated() {
@@ -741,9 +741,9 @@ mod tests {
         // init runs its graph.
         assert!(c.contains("void init(void)"));
         assert!(c.contains("fic_run(FIC_LOC_INIT_0);"));
-        // Channel ids are loader-patched globals.
-        assert!(c.contains("uint64_t o2d; /* channel id */"));
-        assert!(c.contains("uint64_t d2i; /* channel id */"));
+        // Channel ids are globals defined with this PD's ids.
+        assert!(c.contains("uint64_t o2d = 0; /* channel id */"));
+        assert!(c.contains("uint64_t d2i = 1; /* channel id */"));
     }
 
     #[test]
@@ -1293,11 +1293,13 @@ mod tests {
         ))
         .unwrap();
         let c = unit(&files, "eth.c");
-        assert!(c.contains("uint64_t irq_ch; /* IRQ channel id */"));
+        // The IRQ takes the PD's first id; the channel the next.
+        assert!(c.contains("uint64_t irq = 0; /* IRQ channel id */"));
+        assert!(c.contains("uint64_t o2d = 1; /* channel id */"));
         let dispatch = notified_of(c);
-        assert!(dispatch.contains("if (ch == (microkit_channel)irq_ch)"));
-        assert!(dispatch.contains("fic_trace(FIC_EV_IRQ_AWAIT, irq_ch, 42);"));
-        assert!(c.contains("microkit_irq_ack((microkit_channel)irq_ch);"));
+        assert!(dispatch.contains("if (ch == (microkit_channel)irq)"));
+        assert!(dispatch.contains("fic_trace(FIC_EV_IRQ_AWAIT, irq, 42);"));
+        assert!(c.contains("microkit_irq_ack((microkit_channel)irq);"));
     }
 
     #[test]

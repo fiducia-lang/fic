@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use crate::codegen::c::generate;
+use crate::c_backend::generate;
 use crate::foreign::ForeignModules;
 use crate::pass::const_eval::ConstEnv;
 use crate::rast::Rast;

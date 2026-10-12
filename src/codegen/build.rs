@@ -19,7 +19,7 @@ use microkit_tool::argparse::{Args, RequestedImageType};
 use microkit_tool::sdk::Sdk;
 use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 
-use crate::codegen::c::generate;
+use crate::c_backend::generate;
 use crate::foreign::{ForeignLang, ForeignModules, INCLUDE_DIR};
 use crate::pass::const_eval::ConstEnv;
 use crate::rast::{Program, Rast};

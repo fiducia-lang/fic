@@ -178,10 +178,8 @@ impl Contracts<'_> {
             // UPPAAL reads decimal only.
             rast::ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
             rast::ExprKind::Var(v) => Expr::ident(names.var_in(locals, *v)),
-            rast::ExprKind::Vaddr(m) => Expr::Field {
-                base: Box::new(Expr::ident(&names.program.mappings[*m].name)),
-                name: "vaddr".to_owned(),
-            },
+            // The address the layout chose; UPPAAL has no mapping to name.
+            rast::ExprKind::Vaddr(m) => Expr::Int(i128::from(names.program.mappings[*m].vaddr)),
             rast::ExprKind::Call { callee, args } => {
                 let (alias, name) = names.callee(callee);
                 self.call(

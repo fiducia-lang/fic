@@ -50,7 +50,10 @@ pub(super) fn c_expr<'a>(
         rast::ExprKind::Lit(Lit::Int(n)) => n.to_string(),
         rast::ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
         rast::ExprKind::Var(v) => names.var_in(locals, *v).to_owned(),
-        rast::ExprKind::Vaddr(m) => format!("({}).vaddr", names.program.mappings[*m].name),
+        // The address the layout chose, not the loader-patched `m_vaddr`.
+        rast::ExprKind::Vaddr(m) => {
+            format!("((uintptr_t){:#x})", names.program.mappings[*m].vaddr)
+        }
         rast::ExprKind::Call { callee, args } => {
             let (_, name) = names.callee(callee);
             let args: Vec<String> = args.iter().map(sub).collect();

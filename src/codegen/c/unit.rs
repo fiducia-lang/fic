@@ -859,6 +859,28 @@ mod tests {
     }
 
     #[test]
+    fn a_mapping_vaddr_is_its_laid_out_address() {
+        let fis = format!("MemoryRegion mr(0x1000);\n{FORWARDER_FIS}");
+        let files = emit(&project(
+            &fis,
+            &[(
+                "dd",
+                "Mapping m(mr, \"rw\");\n\
+                 x: uint64;\n\
+                 evt a: x = m.vaddr;\n\
+                 @bind(microkit.init)\n\
+                 proc Init() { Skip; }\n\
+                 @bind(microkit.notified)\n\
+                 proc Notified() { o2d?p -> a -> Notified(); }",
+            )],
+        ))
+        .unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(c.contains("x = ((uintptr_t)0x"), "{c}");
+        assert!(!c.contains("(m).vaddr"), "{c}");
+    }
+
+    #[test]
     fn computational_choice_with_default() {
         let files = emit(&project(
             FORWARDER_FIS,

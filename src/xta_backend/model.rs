@@ -848,4 +848,30 @@ mod tests {
     fn upper_camel_empty() {
         assert_eq!(upper_camel(""), "");
     }
+
+    #[test]
+    fn a_mapping_vaddr_is_its_laid_out_address() {
+        let fis = "MemoryRegion mr(0x1000);\nProtectionDomain pd(100);";
+        let fi = "Mapping m(mr, \"rw\");\n\
+                  x: int;\n\
+                  evt a: x = m.vaddr;";
+        let (rast, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let program = &rast.programs[ProgId::new(0)];
+        let names = ProgramView {
+            rast: &rast,
+            program,
+            foreign: ForeignModules::none(),
+        };
+        let no_contracts = ContractTable::default();
+        let contracts = Contracts {
+            pd: "pd",
+            contracts: &no_contracts,
+        };
+        let body = contracts
+            .event_function(names, program.events.iter().next().expect("one event"))
+            .to_string();
+        let vaddr = program.mappings.iter().next().expect("one mapping").vaddr;
+        assert!(body.contains(&format!("x = {vaddr};")), "{body}");
+        assert!(!body.contains(".vaddr"), "{body}");
+    }
 }

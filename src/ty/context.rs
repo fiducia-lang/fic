@@ -4,8 +4,8 @@
 //!
 //! A projection of `rast`'s declarations — the system's and each
 //! program's, by name, each declaration replaced by its type; nothing is
-//! re-resolved. Keyed by owned names, so it lives beside the `Rast` it
-//! was built from, until `tast` keys types by id. Body-level
+//! re-resolved. Keyed by owned names, it lives beside the `Rast` it was
+//! built from. Body-level
 //! binders (receive variables, carriers in scope, locals) are added
 //! transiently while a body is checked and never live here.
 //!
@@ -34,8 +34,8 @@ pub struct SystemTypes {
     /// notification or an unannotated buffer.
     pub chans: HashMap<String, Ty>,
     /// `Σ(μ) = Map τ`: each mapping's element type, PD → mapping → τ.
-    /// Mappings carry no element annotation in the surface grammar yet, so
-    /// every entry is `Byte` for now.
+    /// Mappings carry no element annotation in the surface grammar, so
+    /// every entry is `Byte`.
     pub mappings: HashMap<String, HashMap<String, Ty>>,
     /// `Σ(self.IRQ) = IRQ`: the interrupt registered for a PD (T-IRQDecl).
     pub irqs: HashMap<String, u16>,

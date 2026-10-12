@@ -1,0 +1,7 @@
+struct Slot { len: uint16; }
+MemoryRegion ring(0x1000);
+ProtectionDomain a(1);
+ProtectionDomain b(2);
+ProtectionDomain c(3);
+Chan uni = a --> b via ring<Slot>;
+Chan far = b --> c;

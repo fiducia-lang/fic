@@ -23,7 +23,7 @@ use super::id::{
 };
 use super::layout::Vaddrs;
 use super::scope::Outer;
-use super::system::structure;
+use super::system::{report, structure};
 use super::tree::{index, reject_duplicates, type_ref, Names};
 use super::{Comm, Event, Expr, ExprKind, Local, LocalKind, Proc, Rast, Stmt, Struct, TypeRef};
 
@@ -250,7 +250,7 @@ pub(super) fn build<'s>(
             Ok(s) => {
                 program.structs.push(s);
             }
-            Err(message) => cx.error(message, &s.span),
+            Err(faults) => report(faults, cx.file, cx.errors),
         }
     }
     for m in &p.mappings {
@@ -321,6 +321,10 @@ fn bodies(
         mappings: index(p.mappings.iter().map(|m| m.name.as_str())),
         events: index(p.events.iter().map(|e| e.name.as_str())),
         processes: index(p.processes.iter().map(|q| q.name.as_str())),
+        arity: (
+            p.processes.iter().map(|q| q.params.len()).collect(),
+            p.events.iter().map(|e| e.carriers.len()).collect(),
+        ),
         imports: &program.imports,
         modules,
         foreign,
@@ -453,9 +457,10 @@ fn mapping(
     cx: &mut Cx<'_, '_>,
 ) -> Option<Mapping> {
     let Some(&region) = cx.names.mrs.get(m.mem_region.as_str()) else {
+        let at = m.mem_region_offset..m.mem_region_offset + m.mem_region.len();
         cx.error(
             format!("memory region '{}' is not declared", m.mem_region),
-            &m.span,
+            &at,
         );
         return None;
     };

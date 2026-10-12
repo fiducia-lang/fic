@@ -140,6 +140,15 @@ impl<I: Idx, T> Default for IdVec<I, T> {
     }
 }
 
+impl<I: Idx, T> FromIterator<T> for IdVec<I, T> {
+    fn from_iter<It: IntoIterator<Item = T>>(items: It) -> Self {
+        Self {
+            items: items.into_iter().collect(),
+            id: PhantomData,
+        }
+    }
+}
+
 impl<I: Idx, T> Index<I> for IdVec<I, T> {
     type Output = T;
     fn index(&self, id: I) -> &T {

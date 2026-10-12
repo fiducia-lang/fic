@@ -26,6 +26,8 @@ pub(super) struct Outer<'a, 's> {
     pub mappings: HashMap<&'s str, MappingId>,
     pub events: HashMap<&'s str, EventId>,
     pub processes: HashMap<&'s str, ProcId>,
+    /// Each process's parameter count, and each event's carrier count.
+    pub arity: (IdVec<ProcId, usize>, IdVec<EventId, usize>),
     pub imports: &'a IdVec<ImportId, Import>,
     pub modules: &'a IdVec<ModuleId, PathBuf>,
     pub foreign: &'a ForeignModules,

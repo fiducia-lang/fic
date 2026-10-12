@@ -8,12 +8,12 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
-use fic::image::Image;
-use fic::codegen::system::to_sdf;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
 use fic::frontend::{contracts, front_end, parse};
+use fic::image::Image;
+use fic::microkit::to_sdf;
 use fic::pass::infoflow::infoflow;
 use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
@@ -87,7 +87,7 @@ struct Cli {
     /// Omit to compile whatever the `@bind(...)` annotations bind (platform
     /// -agnostic). When given, the platform must be one `fic` supports, else
     /// compilation is rejected. Entry points are not passed on the CLI — each
-    /// platform's are defined in `platform.rs`.
+    /// platform's are defined in its own module (`microkit.rs`).
     #[arg(long)]
     platform: Option<String>,
 }

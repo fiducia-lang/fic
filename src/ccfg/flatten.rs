@@ -26,7 +26,7 @@ use std::ops::Range;
 use anyhow::Result;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
-use crate::platform::microkit::EntryPoints;
+use crate::microkit::EntryPoints;
 use crate::rast::{Expr, ExprKind, Proc, ProcId, Program, Rast};
 
 use super::graph::{Ccfg, Edge, LocationId, Orchestration, Step};

@@ -131,7 +131,7 @@ pub(super) fn build<'s>(
             Ok(s) => {
                 rast.structs.push(s);
             }
-            Err(message) => errors.push(Diagnostic::at(message, s.span.clone(), file.to_owned())),
+            Err(faults) => report(faults, file, errors),
         }
     }
     for c in &system.consts {
@@ -157,43 +157,64 @@ pub(super) fn build<'s>(
             Ok(ch) => {
                 rast.chans.push(ch);
             }
-            Err(message) => errors.push(Diagnostic::at(message, ch.span.clone(), file.to_owned())),
+            Err(faults) => report(faults, file, errors),
         }
     }
     if let Some(decl) = &system.system {
-        let pds: Result<Vec<_>, _> = decl.pds.iter().map(|(name, _)| pd(name, names)).collect();
-        match pds {
-            Ok(pds) => {
-                rast.composition = Some(Composition {
-                    pds,
-                    span: decl.span.clone(),
-                });
-            }
-            Err(message) => {
-                errors.push(Diagnostic::at(message, decl.span.clone(), file.to_owned()));
-            }
+        let pds: Vec<_> = decl
+            .pds
+            .iter()
+            .map(|(name, offset)| pd(name, names).map_err(|m| (m, *offset..offset + name.len())))
+            .collect();
+        if pds.iter().all(Result::is_ok) {
+            rast.composition = Some(Composition {
+                pds: pds.into_iter().flatten().collect(),
+                span: decl.span.clone(),
+            });
+        } else {
+            report(
+                pds.into_iter().filter_map(Result::err).collect(),
+                file,
+                errors,
+            );
         }
     }
     rast
 }
 
-/// A struct, system (`local` is `None`) or program-local.
+/// A message and the span it is reported at.
+pub(super) type Fault = (String, Range<usize>);
+
+/// Report each fault in `file`.
+pub(super) fn report(faults: Vec<Fault>, file: &str, errors: &mut Vec<Diagnostic>) {
+    for (message, span) in faults {
+        errors.push(Diagnostic::at(message, span, file.to_owned()));
+    }
+}
+
+/// A struct, system (`local` is `None`) or program-local; each field
+/// whose type does not resolve is reported at the field.
 pub(super) fn structure(
     s: &ast::StructDecl,
     names: &Names<'_>,
     local: Option<&HashMap<&str, LocalStructId>>,
-) -> Result<Struct, String> {
-    let fields = s
+) -> Result<Struct, Vec<Fault>> {
+    let fields: Vec<_> = s
         .fields
         .iter()
         .map(|f| {
+            let ty = type_ref(&f.ty, names, local).map_err(|m| (m, f.span.clone()))?;
             Ok(Field {
                 name: f.name.clone(),
-                ty: type_ref(&f.ty, names, local)?,
+                ty,
                 span: f.span.clone(),
             })
         })
-        .collect::<Result<_, String>>()?;
+        .collect();
+    if fields.iter().any(Result::is_err) {
+        return Err(fields.into_iter().filter_map(Result::err).collect());
+    }
+    let fields = fields.into_iter().flatten().collect();
     Ok(Struct {
         name: s.name.clone(),
         fields,
@@ -205,22 +226,31 @@ fn channel(
     ch: &ast::ChannelDecl,
     names: &Names<'_>,
     vaddrs: &Vaddrs<'_>,
-) -> Result<Channel, String> {
-    let sender = pd(&ch.sender, names)?;
-    let receiver = pd(&ch.receiver, names)?;
+) -> Result<Channel, Vec<Fault>> {
+    let end =
+        |name: &str, offset: usize| pd(name, names).map_err(|m| (m, offset..offset + name.len()));
+    let sender = end(&ch.sender, ch.sender_offset);
+    let receiver = end(&ch.receiver, ch.receiver_offset);
     let buffer = match &ch.buffer {
-        None => None,
-        Some(b) => Some(Buffer {
-            region: *names
-                .mrs
-                .get(b.region.as_str())
-                .ok_or_else(|| format!("memory region '{}' is not declared", b.region))?,
-            payload: b
-                .payload
-                .as_ref()
-                .map(|t| type_ref(t, names, None))
-                .transpose()?,
-        }),
+        None => Ok(None),
+        Some(b) => (|| {
+            Ok(Some(Buffer {
+                region: *names
+                    .mrs
+                    .get(b.region.as_str())
+                    .ok_or_else(|| format!("memory region '{}' is not declared", b.region))?,
+                payload: b
+                    .payload
+                    .as_ref()
+                    .map(|t| type_ref(t, names, None))
+                    .transpose()?,
+            }))
+        })()
+        .map_err(|m: String| (m, ch.span.clone())),
+    };
+    let (sender, receiver, buffer) = match (sender, receiver, buffer) {
+        (Ok(s), Ok(r), Ok(b)) => (s, r, b),
+        (s, r, b) => return Err([s.err(), r.err(), b.err()].into_iter().flatten().collect()),
     };
     let vaddr = |pd: &str| {
         let region = ch.buffer.as_ref()?.region.as_str();

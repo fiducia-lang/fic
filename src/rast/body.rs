@@ -353,6 +353,14 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     self.error(&format!("process '{name}' is not declared"), span);
                     return None;
                 };
+                let expected = self.scope.outer.arity.0[process];
+                if params.len() != expected {
+                    let found = params.len();
+                    let message =
+                        format!("process '{name}' takes {expected} argument(s), found {found}");
+                    self.error(&message, span);
+                    return None;
+                }
                 Proc::Ref {
                     process,
                     args: args.into_iter().collect::<Option<_>>()?,
@@ -380,6 +388,14 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     self.error(&format!("event '{name}' is not declared"), span);
                     return None;
                 };
+                let expected = self.scope.outer.arity.1[event];
+                if carriers.len() != expected {
+                    let found = carriers.len();
+                    let message =
+                        format!("event '{name}' expects {expected} carrier(s), found {found}");
+                    self.error(&message, span);
+                    return None;
+                }
                 Event::Comp {
                     event,
                     carriers: carriers.into_iter().collect::<Option<_>>()?,
@@ -603,6 +619,26 @@ mod tests {
             e.contains("process 'Init': an entry point takes no parameters"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn a_process_call_passes_one_argument_per_parameter() {
+        let e = errors("proc P() { Q(); } proc Q(k: int) { Skip; }");
+        assert!(
+            e.contains("process 'P': process 'Q' takes 1 argument(s), found 0"),
+            "{e}"
+        );
+        program("proc P() { t: int; Q(t); } proc Q(k: int) { Skip; }").expect("arity matches");
+    }
+
+    #[test]
+    fn an_event_prefix_names_one_variable_per_carrier() {
+        let e = errors("proc P() { t: int; e.t.t -> Skip; } evt e.|n: int|: g = n;");
+        assert!(
+            e.contains("process 'P': event 'e' expects 1 carrier(s), found 2"),
+            "{e}"
+        );
+        program("proc P() { t: int; e.t -> Skip; } evt e.|n: int|: g = n;").expect("arity matches");
     }
 
     #[test]

@@ -41,8 +41,8 @@ fn symbol_table_is_built_before_the_other_passes() {
 }
 
 /// Every duplicated top-level name — system and program kinds alike — is
-/// reported, once each, at the later declaration, and the check fails
-/// before name resolution runs.
+/// reported, once each, at the later declaration, and the resolved AST is
+/// not built.
 #[test]
 fn duplicate_declarations_are_all_reported() {
     let out = check("tests/symtab/duplicates");
@@ -71,8 +71,8 @@ fn duplicate_declarations_are_all_reported() {
         "one diagnostic per duplicate:\n{stderr}"
     );
     assert!(
-        !stderr.contains("Resolved names"),
-        "resolve must not run after the declare phase fails:\n{stderr}"
+        !stderr.contains("Built the resolved AST"),
+        "duplicates must stop the resolved AST:\n{stderr}"
     );
 
     // Each diagnostic points at the second declaration's line.
@@ -114,8 +114,8 @@ fn struct_const_mapping_duplicates_and_shadowing_are_reported() {
         "{stderr}"
     );
     assert!(
-        !stderr.contains("Resolved names"),
-        "resolve must not run after the declare phase fails:\n{stderr}"
+        !stderr.contains("Built the resolved AST"),
+        "duplicates must stop the resolved AST:\n{stderr}"
     );
 }
 
@@ -173,8 +173,8 @@ fn unknown_pancake_export_is_reported() {
     assert!(stderr.contains("p.fi:7:"), "points at the call:\n{stderr}");
 }
 
-/// The same alias imported twice is the symbol table's diagnostic, and the
-/// pipeline stops there.
+/// The same alias imported twice is reported, and the resolved AST is not
+/// built.
 #[test]
 fn duplicate_import_alias_is_reported() {
     let out = check("tests/symtab/imports-dup");
@@ -188,7 +188,7 @@ fn duplicate_import_alias_is_reported() {
         stderr.contains("p.fi:3:"),
         "points at the second import:\n{stderr}"
     );
-    assert!(!stderr.contains("Resolved names"), "{stderr}");
+    assert!(!stderr.contains("Built the resolved AST"), "{stderr}");
 }
 
 /// An import naming a file that does not exist is reported at the import,

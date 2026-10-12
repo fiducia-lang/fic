@@ -19,34 +19,12 @@ fn check(fixture: &str) -> std::process::Output {
         .unwrap_or_else(|e| panic!("failed to run fic on {fixture}: {e}"))
 }
 
-/// A clean project builds its symbol table and carries on to the later
-/// passes.
-#[test]
-fn symbol_table_is_built_before_the_other_passes() {
-    let out = check("tests/welltyped/acyclic");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        out.status.success(),
-        "expected a clean check;\nstderr: {stderr}"
-    );
-    let built = stderr
-        .find("Built symbol table")
-        .expect("symbol table step reported");
-    let resolved = stderr
-        .find("Resolved names")
-        .expect("resolve step reported");
-    assert!(
-        built < resolved,
-        "symbol table must precede resolve:\n{stderr}"
-    );
-}
-
 /// Every duplicated top-level name — system and program kinds alike — is
 /// reported, once each, at the later declaration, and the resolved AST is
 /// not built.
 #[test]
 fn duplicate_declarations_are_all_reported() {
-    let out = check("tests/symtab/duplicates");
+    let out = check("tests/declarations/duplicates");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         !out.status.success(),
@@ -94,7 +72,7 @@ fn duplicate_declarations_are_all_reported() {
 /// system struct, are each reported, and the resolved AST is not built.
 #[test]
 fn struct_const_mapping_duplicates_and_shadowing_are_reported() {
-    let out = check("tests/symtab/duplicates-data");
+    let out = check("tests/declarations/duplicates-data");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     for expected in [
@@ -126,7 +104,7 @@ fn struct_const_mapping_duplicates_and_shadowing_are_reported() {
 /// `static` helper is not exported and the good call passes.
 #[test]
 fn unknown_alias_and_unknown_foreign_function_are_reported() {
-    let out = check("tests/symtab/imports-bad");
+    let out = check("tests/declarations/imports-bad");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
@@ -155,7 +133,7 @@ fn unknown_alias_and_unknown_foreign_function_are_reported() {
 /// fun` passes and a call to an undeclared name is reported at the call.
 #[test]
 fn unknown_pancake_export_is_reported() {
-    let out = check("tests/symtab/imports-pnk");
+    let out = check("tests/declarations/imports-pnk");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
@@ -173,7 +151,7 @@ fn unknown_pancake_export_is_reported() {
 /// built.
 #[test]
 fn duplicate_import_alias_is_reported() {
-    let out = check("tests/symtab/imports-dup");
+    let out = check("tests/declarations/imports-dup");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
@@ -191,7 +169,7 @@ fn duplicate_import_alias_is_reported() {
 /// before any pass runs.
 #[test]
 fn missing_imported_file_is_reported_at_the_import() {
-    let out = check("tests/symtab/imports-missing");
+    let out = check("tests/declarations/imports-missing");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
@@ -202,5 +180,5 @@ fn missing_imported_file_is_reported_at_the_import() {
         stderr.contains("p.fi:2:"),
         "points at the import:\n{stderr}"
     );
-    assert!(!stderr.contains("Built symbol table"), "{stderr}");
+    assert!(!stderr.contains("Resolved names"), "{stderr}");
 }

@@ -1,4 +1,4 @@
-// The same alias declared twice: the symbol table's diagnostic.
+// The same alias declared twice: `rast`'s declaration diagnostic.
 import "c/a.h" as dbg;
 import "c/b.h" as dbg;
 

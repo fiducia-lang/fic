@@ -1,7 +1,7 @@
 //! Integration tests for the typing-context pass (`pass::tyctx`).
 //!
 //! Each test runs the `fic` CLI with `--check` on a fixture and inspects
-//! the exit status and stderr, like `tests/symtab.rs`.
+//! the exit status and stderr, like `tests/declarations.rs`.
 
 mod common;
 

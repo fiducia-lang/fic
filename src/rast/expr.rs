@@ -161,6 +161,20 @@ pub(super) fn lower(
             Ok(ty) => ExprKind::Sizeof(ty),
             Err(message) => return fail(scope, errors, &message, &e.span),
         },
+        // `-128` is one literal: the sign goes into the `i64` the parser
+        // gave the numeral, so `int8` takes it (as Rust does) and nothing
+        // after `rast` sees a negated literal.
+        ast::ExprKind::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } if matches!(operand.kind, ast::ExprKind::Lit(Lit::Int(_))) => {
+            let ast::ExprKind::Lit(Lit::Int(v)) = &operand.kind else {
+                unreachable!("a decimal literal")
+            };
+            ExprKind::Lit(Lit::Int(
+                v.checked_neg().expect("a parsed numeral is below i64::MAX"),
+            ))
+        }
         ast::ExprKind::Unary { op, operand } => ExprKind::Unary {
             op: *op,
             operand: Box::new(lower(operand, scope, errors)?),

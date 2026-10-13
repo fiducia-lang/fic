@@ -56,6 +56,9 @@ clang = { version = "2", features = ["runtime", "clang_6_0"] }
 # For `get_library()`: the loaded libclang's path, next to which Clang's
 # bundled headers live.
 clang-sys = { version = "1", features = ["runtime", "clang_6_0"] }
+# `ConstValue`'s conversions into and out of each Rust integer type
+# (eval/fold.rs): derived, one per width, instead of written out.
+derive_more = { version = "2.1.1", features = ["from", "try_into"] }
 
 [dev-dependencies]
 # No `plotters`: it only draws the HTML reports, which nothing generates.

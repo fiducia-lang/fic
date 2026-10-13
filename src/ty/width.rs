@@ -64,8 +64,8 @@ pub trait Width {
 /// The integer type `T`.
 struct In<T>(PhantomData<T>);
 
-/// A Rust integer type that is a fic width: how it wraps into and out of
-/// a [`ConstValue`].
+/// A Rust integer type that is a fic width: it converts into and out of
+/// a [`ConstValue`] (derived there), and has Rust's checked arithmetic.
 trait Scalar:
     PrimInt
     + CheckedAdd
@@ -78,119 +78,41 @@ trait Scalar:
     + CheckedNeg
     + TryFrom<i64>
     + TryFrom<u64>
+    + TryFrom<ConstValue>
+    + Into<ConstValue>
     + Display
 {
-    fn wrap(self) -> ConstValue;
-    fn unwrap(v: ConstValue) -> Option<Self>;
 }
 
-impl Scalar for i8 {
-    fn wrap(self) -> ConstValue {
-        ConstValue::Int8(self)
-    }
-    fn unwrap(v: ConstValue) -> Option<Self> {
-        match v {
-            ConstValue::Int8(x) => Some(x),
-            _ => None,
-        }
-    }
-}
-
-impl Scalar for i16 {
-    fn wrap(self) -> ConstValue {
-        ConstValue::Int16(self)
-    }
-    fn unwrap(v: ConstValue) -> Option<Self> {
-        match v {
-            ConstValue::Int16(x) => Some(x),
-            _ => None,
-        }
-    }
-}
-
-impl Scalar for i32 {
-    fn wrap(self) -> ConstValue {
-        ConstValue::Int32(self)
-    }
-    fn unwrap(v: ConstValue) -> Option<Self> {
-        match v {
-            ConstValue::Int32(x) => Some(x),
-            _ => None,
-        }
-    }
-}
-
-impl Scalar for i64 {
-    fn wrap(self) -> ConstValue {
-        ConstValue::Int64(self)
-    }
-    fn unwrap(v: ConstValue) -> Option<Self> {
-        match v {
-            ConstValue::Int64(x) => Some(x),
-            _ => None,
-        }
-    }
-}
-
-impl Scalar for u8 {
-    fn wrap(self) -> ConstValue {
-        ConstValue::UInt8(self)
-    }
-    fn unwrap(v: ConstValue) -> Option<Self> {
-        match v {
-            ConstValue::UInt8(x) => Some(x),
-            _ => None,
-        }
-    }
-}
-
-impl Scalar for u16 {
-    fn wrap(self) -> ConstValue {
-        ConstValue::UInt16(self)
-    }
-    fn unwrap(v: ConstValue) -> Option<Self> {
-        match v {
-            ConstValue::UInt16(x) => Some(x),
-            _ => None,
-        }
-    }
-}
-
-impl Scalar for u32 {
-    fn wrap(self) -> ConstValue {
-        ConstValue::UInt32(self)
-    }
-    fn unwrap(v: ConstValue) -> Option<Self> {
-        match v {
-            ConstValue::UInt32(x) => Some(x),
-            _ => None,
-        }
-    }
-}
-
-impl Scalar for u64 {
-    fn wrap(self) -> ConstValue {
-        ConstValue::UInt64(self)
-    }
-    fn unwrap(v: ConstValue) -> Option<Self> {
-        match v {
-            ConstValue::UInt64(x) => Some(x),
-            _ => None,
-        }
-    }
+impl<T> Scalar for T where
+    T: PrimInt
+        + CheckedAdd
+        + CheckedSub
+        + CheckedMul
+        + CheckedDiv
+        + CheckedRem
+        + CheckedShl
+        + CheckedShr
+        + CheckedNeg
+        + TryFrom<i64>
+        + TryFrom<u64>
+        + TryFrom<ConstValue>
+        + Into<ConstValue>
+        + Display
+{
 }
 
 impl<T: Scalar> Width for In<T> {
     fn signed(&self, v: i64) -> Option<ConstValue> {
-        T::try_from(v).ok().map(Scalar::wrap)
+        T::try_from(v).ok().map(Into::into)
     }
 
     fn unsigned(&self, v: u64) -> Option<ConstValue> {
-        T::try_from(v).ok().map(Scalar::wrap)
+        T::try_from(v).ok().map(Into::into)
     }
 
     fn holds(&self, v: ConstValue) -> bool {
-        T::unwrap(v).is_some()
+        T::try_from(v).is_ok()
     }
 
     fn bounds(&self) -> (String, String) {
@@ -199,8 +121,8 @@ impl<T: Scalar> Width for In<T> {
 
     fn binary(&self, op: BinaryOp, a: ConstValue, b: ConstValue) -> Option<ConstValue> {
         use BinaryOp as B;
-        let a = T::unwrap(a)?;
-        let b = T::unwrap(b)?;
+        let a = T::try_from(a).ok()?;
+        let b = T::try_from(b).ok()?;
         let v = match op {
             B::Add => a.checked_add(&b)?,
             B::Sub => a.checked_sub(&b)?,
@@ -214,13 +136,13 @@ impl<T: Scalar> Width for In<T> {
             B::Shr => a.checked_shr(b.to_u32()?)?,
             B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge | B::And | B::Or => return None,
         };
-        Some(v.wrap())
+        Some(v.into())
     }
 
     fn compare(&self, op: BinaryOp, a: ConstValue, b: ConstValue) -> Option<bool> {
         use BinaryOp as B;
-        let a = T::unwrap(a)?;
-        let b = T::unwrap(b)?;
+        let a = T::try_from(a).ok()?;
+        let b = T::try_from(b).ok()?;
         Some(match op {
             B::Eq => a == b,
             B::Ne => a != b,
@@ -233,11 +155,11 @@ impl<T: Scalar> Width for In<T> {
     }
 
     fn neg(&self, a: ConstValue) -> Option<ConstValue> {
-        T::unwrap(a)?.checked_neg().map(Scalar::wrap)
+        T::try_from(a).ok()?.checked_neg().map(Into::into)
     }
 
     fn not(&self, a: ConstValue) -> Option<ConstValue> {
-        Some((!T::unwrap(a)?).wrap())
+        Some((!T::try_from(a).ok()?).into())
     }
 }
 

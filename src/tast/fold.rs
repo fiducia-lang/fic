@@ -46,20 +46,6 @@ pub(super) fn fold(e: &Expr, cx: &Scope<'_>) -> Result<ConstValue, String> {
         ExprKind::Sizeof { size, .. } => width(&e.ty, cx)?
             .unsigned(*size)
             .ok_or_else(|| typed_literal(cx, &e.ty)),
-        // `-128` is one literal to the typing (`ops::unary`): its value
-        // enters the type negated.
-        ExprKind::Unary {
-            op: UnaryOp::Neg,
-            operand,
-        } if matches!(operand.kind, ExprKind::Lit(Lit::Int(_) | Lit::Hex(_))) => {
-            let v = match &operand.kind {
-                ExprKind::Lit(Lit::Int(v)) => v.checked_neg(),
-                ExprKind::Lit(Lit::Hex(v)) => i64::try_from(*v).ok().and_then(i64::checked_neg),
-                _ => unreachable!("a literal"),
-            };
-            v.and_then(|v| width(&e.ty, cx).ok()?.signed(v))
-                .ok_or_else(|| typed_literal(cx, &e.ty))
-        }
         ExprKind::Unary { op, operand } => {
             let v = fold(operand, cx)?;
             unary(*op, v, &operand.ty, cx)

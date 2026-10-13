@@ -172,16 +172,11 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// Φ's entry for a call: its signature, or why fic cannot express it;
-    /// `None` for a function of a module fic has not read.
-    pub(super) fn signature(&self, callee: &Callee) -> Option<&'a Result<FnSig, String>> {
-        match (self.site, callee) {
-            (Site::Body { .. }, Callee::Foreign { import, function }) => self.program().imports
-                [*import]
-                .phi
-                .get(function.index as usize),
-            _ => None,
-        }
+    /// Φ's entry for a call: its signature, or why fic cannot express it.
+    /// Every call resolves to a read function (`rast`), and a constant
+    /// cannot call, so this is a body's.
+    pub(super) fn signature(&self, callee: &Callee) -> &'a Result<FnSig, String> {
+        &self.program().imports[callee.import].phi[callee.function.index as usize]
     }
 
     /// `alias.f`, as a diagnostic names a call.

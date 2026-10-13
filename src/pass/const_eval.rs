@@ -173,7 +173,7 @@ fn fold_consts<'s>(
                         values.insert(c.name.clone(), v);
                     }
                     (Type::Primitive(p), ConstValue::Int(n)) => match p.value_range() {
-                        Some((lo, hi)) if (lo..=hi).contains(&n) => {
+                        Some((lo, hi)) if (lo..=hi).contains(&i128::from(n)) => {
                             values.insert(c.name.clone(), v);
                         }
                         Some((lo, hi)) => {

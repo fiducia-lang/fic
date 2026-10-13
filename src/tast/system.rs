@@ -140,7 +140,9 @@ fn fits(ty: &Ty, value: ConstValue, names: TyNames<'_>) -> Result<ConstValue, St
         (Ty::Prim(PrimitiveType::Bool), ConstValue::Int(n)) => Err(format!(
             "integer value {n} does not match declared type 'bool'"
         )),
-        (Ty::Prim(_) | Ty::Addr(_), ConstValue::Int(n)) => ty.fits(n, names).map(|()| value),
+        (Ty::Prim(_) | Ty::Addr(_), ConstValue::Int(n)) => {
+            ty.fits(i128::from(n), names).map(|()| value)
+        }
         _ => Err(format!(
             "value {value:?} does not match declared type '{}'",
             ty.display(names)

@@ -90,6 +90,8 @@ impl Ty {
     pub const BOOL: Ty = Ty::Prim(PrimitiveType::Bool);
     /// `int64`: what `int` is, and an integer with no expected type.
     pub const INT: Ty = Ty::Prim(PrimitiveType::Int64);
+    /// `uint64`: what `uint` is, and `sizeof` with no expected type.
+    pub const UINT: Ty = Ty::Prim(PrimitiveType::UInt64);
 
     /// `self <: other`: reflexive, plus `Addr(m) <: Addr` for every `m`.
     #[must_use]
@@ -230,28 +232,56 @@ pub(super) fn size_of(
     }
 }
 
-/// Φ's entry for `f`: its signature, or `None` when a parameter or a
-/// non-`void` return does not lower. `structs` resolves a struct name in
-/// the importing program's scope.
+/// Φ's entry for `f`: its signature, or why fic cannot express it (a
+/// parameter or a non-`void` return with no fic type). `structs` resolves
+/// a struct name in the importing program's scope.
+///
+/// # Errors
+///
+/// Which parameter, or the return, has no fic type.
 pub(super) fn fn_sig(
     f: &ForeignFn,
     lang: ForeignLang,
     structs: &dyn Fn(&str) -> Option<StructRef>,
-) -> Option<FnSig> {
-    let params = f
-        .params
-        .iter()
-        .map(|p| foreign(&p.ty, lang, structs))
-        .collect::<Option<Vec<Ty>>>()?;
+) -> Result<FnSig, String> {
+    let mut params = Vec::with_capacity(f.params.len());
+    for (i, p) in f.params.iter().enumerate() {
+        let ty = foreign(&p.ty, lang, structs).ok_or_else(|| {
+            let name = p
+                .name
+                .as_deref()
+                .map_or(String::new(), |n| format!(" ('{n}')"));
+            format!(
+                "parameter {}{name} has type '{}', which has no fic type",
+                i + 1,
+                spell(&p.ty)
+            )
+        })?;
+        params.push(ty);
+    }
     let ret = match &f.ret {
         ForeignType::Void => None,
-        t => Some(foreign(t, lang, structs)?),
+        t => Some(
+            foreign(t, lang, structs)
+                .ok_or_else(|| format!("it returns '{}', which has no fic type", spell(t)))?,
+        ),
     };
-    Some(FnSig {
+    Ok(FnSig {
         params,
         ret,
         variadic: f.variadic,
     })
+}
+
+/// A foreign type as its language spells it, for a diagnostic.
+fn spell(t: &ForeignType) -> String {
+    match t {
+        ForeignType::Void => "void".to_owned(),
+        ForeignType::Scalar(s) => s.clone(),
+        ForeignType::Pointer(t) => format!("{} *", spell(t)),
+        ForeignType::Struct(name) => format!("struct {name}"),
+        ForeignType::Word => "a word".to_owned(),
+    }
 }
 
 /// A foreign value type as a fic type; `None` when fic has none for it.
@@ -445,17 +475,23 @@ mod tests {
             ]
         );
         assert_eq!(sig.ret, None);
-        // A struct fic does not know, or a scalar it cannot represent.
-        assert!(fn_sig(
-            &f(
-                ForeignType::Void,
-                vec![ForeignType::Struct("Nope".to_owned())]
+        // A struct fic does not know, or a scalar it cannot represent,
+        // says which.
+        assert_eq!(
+            fn_sig(
+                &f(
+                    ForeignType::Void,
+                    vec![ForeignType::Struct("Nope".to_owned())]
+                ),
+                ForeignLang::C,
+                &structs
             ),
-            ForeignLang::C,
-            &structs
-        )
-        .is_none());
-        assert!(fn_sig(&f(scalar("float"), vec![]), ForeignLang::C, &structs).is_none());
+            Err("parameter 1 has type 'struct Nope', which has no fic type".to_owned())
+        );
+        assert_eq!(
+            fn_sig(&f(scalar("float"), vec![]), ForeignLang::C, &structs),
+            Err("it returns 'float', which has no fic type".to_owned())
+        );
         // A Pancake word.
         let word = fn_sig(
             &f(ForeignType::Word, vec![ForeignType::Word]),

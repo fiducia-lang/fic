@@ -172,14 +172,14 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// Φ's entry for a call, if the function has one.
-    pub(super) fn signature(&self, callee: &Callee) -> Option<&'a FnSig> {
+    /// Φ's entry for a call: its signature, or why fic cannot express it;
+    /// `None` for a function of a module fic has not read.
+    pub(super) fn signature(&self, callee: &Callee) -> Option<&'a Result<FnSig, String>> {
         match (self.site, callee) {
             (Site::Body { .. }, Callee::Foreign { import, function }) => self.program().imports
                 [*import]
                 .phi
-                .get(function.index as usize)?
-                .as_ref(),
+                .get(function.index as usize),
             _ => None,
         }
     }

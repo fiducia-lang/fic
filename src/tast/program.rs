@@ -73,9 +73,9 @@ pub struct Import {
     pub path: PathBuf,
     /// The file it loaded.
     pub module: ModuleId,
-    /// Φ: one entry per function of the file, in its order, `None` for a
-    /// signature fic cannot represent; empty for a file fic has not read.
-    pub phi: Vec<Option<FnSig>>,
+    /// Φ: one entry per function of the file, in its order, `Err` saying
+    /// why fic cannot express one; empty for a file fic has not read.
+    pub phi: Vec<Result<FnSig, String>>,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
 }
@@ -457,6 +457,7 @@ mod tests {
         let phi = &p.imports[ImportId::new(0)].phi;
         assert_eq!(phi.len(), 2);
         let f = phi[0].as_ref().expect("lowers");
+        assert!(phi[1].is_ok());
         assert_eq!(f.params, vec![Ty::Prim(PrimitiveType::UInt64)]);
         assert_eq!(f.ret, Some(Ty::Prim(PrimitiveType::UInt64)));
         assert!(phi[1].as_ref().expect("lowers").params.is_empty());

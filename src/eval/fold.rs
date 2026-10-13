@@ -18,8 +18,9 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, BinaryOp, Expr, ExprKind, Lit, Type, UnaryOp};
-use crate::rast::{self, ConstId, TypeRef, VarRef};
+use crate::ast::{ArraySize, BinaryOp as B, Expr, ExprKind, Lit, Type, UnaryOp};
+use crate::rast::{self, ConstId, ExprKind as Resolved, TypeRef, VarRef};
+use ConstValue::{Bool, Int};
 
 /// A folded constant value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -41,7 +42,6 @@ pub fn fold_const(
     consts: &HashMap<String, ConstValue>,
     struct_size: &dyn Fn(&str) -> Option<u64>,
 ) -> Result<ConstValue, String> {
-    use ConstValue::{Bool, Int};
     match &expr.kind {
         ExprKind::Lit(Lit::Int(v)) => Ok(Int(*v)),
         #[allow(clippy::cast_possible_wrap)]
@@ -91,30 +91,32 @@ pub fn fold_resolved(
     var: &dyn Fn(ConstId) -> Result<ConstValue, String>,
     sizeof: &dyn Fn(&TypeRef) -> Result<u64, String>,
 ) -> Result<ConstValue, String> {
-    use rast::ExprKind as K;
-    use ConstValue::{Bool, Int};
     match &expr.kind {
-        K::Lit(Lit::Int(v)) => Ok(Int(*v)),
+        Resolved::Lit(Lit::Int(v)) => Ok(Int(*v)),
         #[allow(clippy::cast_possible_wrap)]
-        K::Lit(Lit::Hex(v)) => Ok(Int(*v as i64)),
-        K::Lit(Lit::Bool(b)) => Ok(Bool(*b)),
-        K::Var(VarRef::Const(id)) => var(*id),
-        K::Var(_) => Err("a variable is not allowed in const expressions".to_string()),
-        K::Vaddr(_) | K::Paddr(_) => {
-            Err("a mapping's address is not allowed in const expressions".to_string())
+        Resolved::Lit(Lit::Hex(v)) => Ok(Int(*v as i64)),
+        Resolved::Lit(Lit::Bool(b)) => Ok(Bool(*b)),
+        Resolved::Var(VarRef::Const(id)) => var(*id),
+        Resolved::Var(_) => Err("a variable has no value at compile time".to_string()),
+        Resolved::Vaddr(_) | Resolved::Paddr(_) => {
+            Err("a mapping's address is not a constant".to_string())
         }
-        K::Sizeof(ty) => sizeof(ty).map(|n| {
+        Resolved::Sizeof(ty) => sizeof(ty).map(|n| {
             #[allow(clippy::cast_possible_wrap)]
             Int(n as i64)
         }),
-        K::Unary { op, operand } => fold_unary(*op, fold_resolved(operand, var, sizeof)?),
-        K::Binary { op, lhs, rhs } => fold_binary(
+        Resolved::Unary { op, operand } => fold_unary(*op, fold_resolved(operand, var, sizeof)?),
+        Resolved::Binary { op, lhs, rhs } => fold_binary(
             *op,
             fold_resolved(lhs, var, sizeof)?,
             fold_resolved(rhs, var, sizeof)?,
         ),
-        K::Call { .. } => Err("function calls are not allowed in const expressions".to_string()),
-        K::Field { .. } => Err("field access is not allowed in const expressions".to_string()),
+        Resolved::Call { .. } => {
+            Err("function calls are not allowed in const expressions".to_string())
+        }
+        Resolved::Field { .. } => {
+            Err("field access is not allowed in const expressions".to_string())
+        }
     }
 }
 
@@ -164,7 +166,6 @@ pub fn array_len(size: &ArraySize, consts: &HashMap<String, ConstValue>) -> Resu
 }
 
 fn fold_unary(op: UnaryOp, v: ConstValue) -> Result<ConstValue, String> {
-    use ConstValue::{Bool, Int};
     match (op, v) {
         (UnaryOp::Neg, Int(n)) => Ok(Int(-n)),
         (UnaryOp::BitNot, Int(n)) => Ok(Int(!n)),
@@ -173,42 +174,34 @@ fn fold_unary(op: UnaryOp, v: ConstValue) -> Result<ConstValue, String> {
     }
 }
 
-pub(crate) fn fold_binary(
-    op: BinaryOp,
-    l: ConstValue,
-    r: ConstValue,
-) -> Result<ConstValue, String> {
-    use BinaryOp::{
-        Add, And, BitAnd, BitOr, BitXor, Div, Eq, Ge, Gt, Le, Lt, Mod, Mul, Ne, Or, Shl, Shr, Sub,
-    };
-    use ConstValue::{Bool, Int};
+pub(crate) fn fold_binary(op: B, l: ConstValue, r: ConstValue) -> Result<ConstValue, String> {
     match (op, l, r) {
-        (Add, Int(a), Int(b)) => a.checked_add(b).map(Int).ok_or_else(overflow),
-        (Sub, Int(a), Int(b)) => a.checked_sub(b).map(Int).ok_or_else(overflow),
-        (Mul, Int(a), Int(b)) => a.checked_mul(b).map(Int).ok_or_else(overflow),
-        (Div, Int(a), Int(b)) => a.checked_div(b).map(Int).ok_or_else(|| div_zero(b)),
-        (Mod, Int(a), Int(b)) => a.checked_rem(b).map(Int).ok_or_else(|| div_zero(b)),
-        (BitAnd, Int(a), Int(b)) => Ok(Int(a & b)),
-        (BitOr, Int(a), Int(b)) => Ok(Int(a | b)),
-        (BitXor, Int(a), Int(b)) => Ok(Int(a ^ b)),
-        (Shl, Int(a), Int(b)) => u32::try_from(b)
+        (B::Add, Int(a), Int(b)) => a.checked_add(b).map(Int).ok_or_else(overflow),
+        (B::Sub, Int(a), Int(b)) => a.checked_sub(b).map(Int).ok_or_else(overflow),
+        (B::Mul, Int(a), Int(b)) => a.checked_mul(b).map(Int).ok_or_else(overflow),
+        (B::Div, Int(a), Int(b)) => a.checked_div(b).map(Int).ok_or_else(|| div_zero(b)),
+        (B::Mod, Int(a), Int(b)) => a.checked_rem(b).map(Int).ok_or_else(|| div_zero(b)),
+        (B::BitAnd, Int(a), Int(b)) => Ok(Int(a & b)),
+        (B::BitOr, Int(a), Int(b)) => Ok(Int(a | b)),
+        (B::BitXor, Int(a), Int(b)) => Ok(Int(a ^ b)),
+        (B::Shl, Int(a), Int(b)) => u32::try_from(b)
             .ok()
             .and_then(|s| a.checked_shl(s))
             .map(Int)
             .ok_or_else(|| format!("shift amount {b} out of range")),
-        (Shr, Int(a), Int(b)) => u32::try_from(b)
+        (B::Shr, Int(a), Int(b)) => u32::try_from(b)
             .ok()
             .and_then(|s| a.checked_shr(s))
             .map(Int)
             .ok_or_else(|| format!("shift amount {b} out of range")),
-        (Eq, a, b) => Ok(Bool(a == b)),
-        (Ne, a, b) => Ok(Bool(a != b)),
-        (Lt, Int(a), Int(b)) => Ok(Bool(a < b)),
-        (Le, Int(a), Int(b)) => Ok(Bool(a <= b)),
-        (Gt, Int(a), Int(b)) => Ok(Bool(a > b)),
-        (Ge, Int(a), Int(b)) => Ok(Bool(a >= b)),
-        (And, Bool(a), Bool(b)) => Ok(Bool(a && b)),
-        (Or, Bool(a), Bool(b)) => Ok(Bool(a || b)),
+        (B::Eq, a, b) => Ok(Bool(a == b)),
+        (B::Ne, a, b) => Ok(Bool(a != b)),
+        (B::Lt, Int(a), Int(b)) => Ok(Bool(a < b)),
+        (B::Le, Int(a), Int(b)) => Ok(Bool(a <= b)),
+        (B::Gt, Int(a), Int(b)) => Ok(Bool(a > b)),
+        (B::Ge, Int(a), Int(b)) => Ok(Bool(a >= b)),
+        (B::And, Bool(a), Bool(b)) => Ok(Bool(a && b)),
+        (B::Or, Bool(a), Bool(b)) => Ok(Bool(a || b)),
         _ => Err(format!("binary {op:?} is not defined for {l:?} and {r:?}")),
     }
 }

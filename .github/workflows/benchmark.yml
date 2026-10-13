@@ -155,7 +155,7 @@ jobs:
             set -e
           }
           baseline_usable() {
-            [ "$BASELINE_STATUS" -eq 0 ] || grep -q 'checkpoint: parse (datadiode)' bench_main.txt
+            [ "$BASELINE_STATUS" -eq 0 ] || grep -q 'checkpoint: ast (' bench_main.txt
           }
           bench_baseline
           if ! baseline_usable; then
@@ -267,8 +267,8 @@ jobs:
       # shell) then counts code lines without comments or blanks.
       #
       # The checked-out tree is main's tip in record mode and the PR in PR
-      # review. The per-checkpoint buckets (parse, rast, typecheck, gen_img)
-      # feed only METRICS.md.
+      # review. The per-IR buckets (ast, rast, tast, ccfg, gen_img) feed
+      # only METRICS.md.
       - name: Compute SLOC
         run: |
           bucket_sloc() {
@@ -296,9 +296,10 @@ jobs:
           rm -rf "$tmp_dir"
           echo "SLOC=$SLOC" >> "$GITHUB_ENV"
 
-          echo "SLOC_PARSE=$(bucket_sloc src/ast src/parser src/platform.rs)" >> "$GITHUB_ENV"
+          echo "SLOC_AST=$(bucket_sloc src/ast src/parser src/platform.rs)" >> "$GITHUB_ENV"
           echo "SLOC_RAST=$(bucket_sloc src/rast)" >> "$GITHUB_ENV"
-          echo "SLOC_TYPECHECK=$(bucket_sloc src/pass src/eval src/ty)" >> "$GITHUB_ENV"
+          echo "SLOC_TAST=$(bucket_sloc src/tast src/ty src/eval src/pass)" >> "$GITHUB_ENV"
+          echo "SLOC_CCFG=$(bucket_sloc src/ccfg)" >> "$GITHUB_ENV"
           echo "SLOC_GEN_IMG=$(bucket_sloc src/c_backend src/image.rs src/microkit.rs)" >> "$GITHUB_ENV"
 
       - name: Post PR comment
@@ -308,6 +309,15 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # Under workflow_dispatch there is no pull_request event: the PR is
+          # the open one whose head is this branch, if any.
+          if [ -z "$PR_NUMBER" ]; then
+            PR_NUMBER=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+            if [ -z "$PR_NUMBER" ]; then
+              echo "::notice::no open PR for $GITHUB_REF_NAME; the benchmark comment is not posted"
+              exit 0
+            fi
+          fi
           cat > /tmp/parse.py << 'PYEOF'
           import re, sys, os
 
@@ -334,7 +344,7 @@ jobs:
               timing = {}
               # Median time from criterion's [low median high] line.
               for m in re.finditer(
-                  r'checkpoint: (\w+) \(datadiode\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]?s)',
+                  r'checkpoint: (\w+) \(\w+\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]?s)',
                   text,
               ):
                   timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
@@ -345,8 +355,8 @@ jobs:
           # none, and must not take the next one's. A Δ criterion reports as
           # "No change in performance detected" (p > 0.05) is marked n.s.
           change = {}
-          for block in re.split(r'(?=^checkpoint: \w+ \(datadiode\)$)', pr_text, flags=re.M):
-              head = re.match(r'checkpoint: (\w+) \(datadiode\)\n', block)
+          for block in re.split(r'(?=^checkpoint: \w+ \(\w+\)$)', pr_text, flags=re.M):
+              head = re.match(r'checkpoint: (\w+) \(\w+\)\n', block)
               if not head:
                   continue
               body = block.split("\nBenchmarking ", 1)[0]
@@ -381,12 +391,12 @@ jobs:
               return f"{pct:+.2f}%"
 
           rows = [
-              ("parse",     "parse"),
-              ("imports",   "imports"),   # the libclang C-import reader (#351)
-              ("rast",      "rast"),
-              ("tast",      "tast"),
-              ("typecheck", "typecheck"),
-              ("flatten",   "flatten"),     # the front end + the Ccfg (fir)
+              ("ast",      "ast"),        # the parse: the AST
+              ("load",     "load"),       # the foreign readers (libclang, the Pancake scanner)
+              ("rast",     "rast"),       # resolution: the resolved AST
+              ("tast",     "tast"),       # typing: the typed AST
+              ("ccfg",     "ccfg"),       # the front end + flattening: the Ccfg
+              ("contract", "contract"),   # foreign::extract (Frama-C, pancake2viper); skipped without Frama-C
           ]
 
           run_url = os.environ.get("RUN_URL", "")
@@ -559,15 +569,15 @@ jobs:
           import re
           from datetime import date
 
-          # The main-path stages, each producing a new IR (parse -> AST,
-          # rast -> resolved AST, typecheck -> checked AST, gen_img ->
-          # image). The `imports` checkpoint (the C-import reader) folds into
-          # `parse`, time and heap summed.
+          # One column per IR (ast -> AST, rast -> resolved AST, tast ->
+          # typed AST, ccfg -> the Ccfg) and the image (gen_img). The `load`
+          # checkpoint (the foreign readers) folds into `ast`, time and heap
+          # summed; `contract` (the verifiers) is not recorded.
           # `gen_img`'s time is the median `fire build demo/datadiode` wall
           # time (bench_images.txt), with no heap figure.
-          CHECKPOINTS = ["parse", "rast", "typecheck", "gen_img"]
-          TIMED_CHECKPOINTS = ["parse", "rast", "typecheck", "gen_img"]
-          FOLD_INTO = {"imports": "parse"}
+          CHECKPOINTS = ["ast", "rast", "tast", "ccfg", "gen_img"]
+          TIMED_CHECKPOINTS = ["ast", "rast", "tast", "ccfg", "gen_img"]
+          FOLD_INTO = {"load": "ast"}
 
           UNIT = {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0,
                   "bytes": 1.0, "B": 1.0, "KB": 1024.0, "MB": 1024.0 ** 2}
@@ -608,7 +618,7 @@ jobs:
 
               timing = {}
               for m in re.finditer(
-                  r"checkpoint: (\w+) \(datadiode\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]?s)",
+                  r"checkpoint: (\w+) \(\w+\)\s+time:\s+\[\S+ \S+ ([\d.]+) ([µmn]?s)",
                   text,
               ):
                   timing[m.group(1)] = f"{m.group(2)} {m.group(3)}"
@@ -627,9 +637,10 @@ jobs:
           if m:
               timing["gen_img"] = fmt_time(float(m.group(1)))
           sloc = {
-              "parse": os.environ["SLOC_PARSE"],
+              "ast": os.environ["SLOC_AST"],
               "rast": os.environ["SLOC_RAST"],
-              "typecheck": os.environ["SLOC_TYPECHECK"],
+              "tast": os.environ["SLOC_TAST"],
+              "ccfg": os.environ["SLOC_CCFG"],
               "gen_img": os.environ["SLOC_GEN_IMG"],
           }
 
@@ -651,10 +662,10 @@ jobs:
                   "seconds run-to-run on shared runners with no code changes). "
                   "SLOC excludes comments, blank lines, and `#[cfg(test)]` "
                   "modules — see the bucket_sloc() step in this workflow. "
-                  "Each checkpoint column is SLOC/time/heap for that "
-                  "main-path pipeline stage (parse -> rast -> typecheck "
-                  "-> gen_img, each producing a new IR); the alternate emit "
-                  "targets (emit_dot/emit_xta) aren't broken out. "
+                  "Each checkpoint column is SLOC/time/heap for one IR "
+                  "(ast -> AST, rast -> resolved AST, tast -> typed AST, "
+                  "ccfg -> the Ccfg) and the image (gen_img); the alternate "
+                  "emit targets (emit_dot/emit_xta) aren't broken out. "
                   "From v2.28, `gen_img`'s time is the median wall time of "
                   "`fire build demo/datadiode`, with no heap figure.\n\n"
               )

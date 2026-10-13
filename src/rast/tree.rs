@@ -24,8 +24,8 @@ use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 
 use super::id::{
-    ChanId, ConstId, IdVec, Idx, ImportId, LocalId, LocalStructId, ModuleId, MrId, PdId, ProcId,
-    ProgId, StructId,
+    ChanId, ConstId, IdVec, Idx, LocalId, LocalStructId, ModuleId, MrId, PdId, ProcId, ProgId,
+    StructId,
 };
 use super::{check, ids, layout, program, system};
 use super::{Callee, Channel, Composition, Const, Local, Program, Struct, VarRef};
@@ -155,18 +155,13 @@ impl<'a> ProgramView<'a> {
     ///
     /// If `foreign` is not the store `rast` was built against.
     #[must_use]
-    pub fn callee(&self, callee: &'a Callee) -> (&'a str, &'a str) {
-        let alias = |import: ImportId| self.program.imports[import].alias.as_str();
-        match callee {
-            Callee::Foreign { import, function } => {
-                let module = self
-                    .foreign
-                    .get(&self.rast.modules[function.module])
-                    .expect("a read function's module is loaded");
-                (alias(*import), &module.ffi[function.index as usize].name)
-            }
-            Callee::Unread { import, name } => (alias(*import), name),
-        }
+    pub fn callee(&self, callee: &Callee) -> (&'a str, &'a str) {
+        let alias = self.program.imports[callee.import].alias.as_str();
+        let module = self
+            .foreign
+            .get(&self.rast.modules[callee.function.module])
+            .expect("a read function's module is loaded");
+        (alias, &module.ffi[callee.function.index as usize].name)
     }
 }
 
@@ -339,15 +334,41 @@ pub(super) fn type_ref(
     })
 }
 
-/// Test support: the resolved AST of inline sources.
+/// Test support: the resolved AST of inline sources, no import read.
 #[cfg(test)]
 pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
+    built_with(fis, programs, &[])
+}
+
+/// Test support: as [`built`], with each of `modules` read as the imported
+/// file `path` from `source`: a `.pnk` by the Pancake reader, which needs
+/// no toolchain; a `.h` or `.c` through libclang.
+#[cfg(test)]
+pub(crate) fn built_with(
+    fis: &str,
+    programs: &[(&str, &str)],
+    modules: &[(&str, &str)],
+) -> Result<(Rast, Diagnostics), Diagnostics> {
+    use std::path::Path;
+
     use crate::ast::PdProgram;
+    use crate::foreign::{parse as parse_foreign, ForeignLang};
     use crate::parser::{parse_program, parse_system};
 
+    let mut foreign = ForeignModules::new();
+    for (path, source) in modules {
+        let lang = if Path::new(path).extension().is_some_and(|x| x == "pnk") {
+            ForeignLang::Pancake
+        } else {
+            ForeignLang::C
+        };
+        let module = parse_foreign(source, Path::new(path), PathBuf::from(path), lang, &[])
+            .unwrap_or_else(|e| panic!("failed to read {path} (a .h needs libclang): {e}"));
+        foreign.insert(module);
+    }
     let mut system = parse_system(fis).expect("fis parses");
     system.filename = "test.fis".to_owned();
     let programs = programs
@@ -363,7 +384,7 @@ pub(crate) fn built(
         })
         .collect();
     let fiducia = Fiducia { system, programs };
-    build(&fiducia, ForeignModules::none())
+    build(&fiducia, &foreign)
 }
 
 #[cfg(test)]

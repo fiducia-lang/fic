@@ -489,7 +489,7 @@ impl HasLocals for EventDecl {
 mod tests {
     use super::*;
     use crate::error::Diagnostics;
-    use crate::rast::tree::built;
+    use crate::rast::tree::{built, built_with};
     use crate::rast::{ExprKind, GlobalId, Idx, MappingId, ProgId, Rast};
 
     const FIS: &str = "const K: int = 1;
@@ -498,10 +498,11 @@ mod tests {
         ProtectionDomain b(2);
         Chan c = a <-> b;";
 
-    /// Program `a` with the entry points around `rest`.
+    /// Program `a` with the entry points around `rest`, its import `x.pnk`
+    /// exporting `f`.
     fn program(rest: &str) -> Result<(Rast, Diagnostics), Diagnostics> {
         let src = format!(
-            r#"import "c/x.h" as x;
+            r#"import "x.pnk" as x;
             Mapping m(mr, "rw");
             g: int;
             @bind(microkit.init)
@@ -510,7 +511,11 @@ mod tests {
             proc Notified() {{ Skip; }}
             {rest}"#
         );
-        built(FIS, &[("a", &src)])
+        built_with(
+            FIS,
+            &[("a", &src)],
+            &[("x.pnk", "export fun 1 f(1 x) { return x; }")],
+        )
     }
 
     fn errors(rest: &str) -> String {

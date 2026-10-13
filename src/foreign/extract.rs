@@ -100,11 +100,8 @@ fn check_calls(
 ) -> Result<()> {
     let file = &program.file;
     for site in call_sites(program) {
-        // A function of an unread file has no contract.
-        let Callee::Foreign { import, function } = site.callee else {
-            continue;
-        };
-        let alias = &program.imports[*import].alias;
+        let Callee { import, function } = *site.callee;
+        let alias = &program.imports[import].alias;
         let Some(module) = foreign.get(&rast.modules[function.module]) else {
             continue;
         };

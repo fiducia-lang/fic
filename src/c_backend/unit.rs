@@ -554,10 +554,8 @@ fn pancake_section(names: ProgramView<'_>, types: &TypingContext) -> Result<Stri
         String::from("/* ── Pancake imports: compiled by CakeML, linked alongside ── */\n");
     let mut declared = HashSet::new();
     for site in call_sites(program) {
-        let Callee::Foreign { import, function } = site.callee else {
-            continue;
-        };
-        let import = &program.imports[*import];
+        let Callee { import, function } = *site.callee;
+        let import = &program.imports[import];
         if !pancake(&import) {
             continue;
         }
@@ -658,11 +656,23 @@ mod tests {
     /// As [`emit`], with `io.pnk` read as a Pancake module and every
     /// import resolved to its written path, as the driver would.
     fn emit_with_pancake(fiducia: &mut Fiducia, pnk: &str) -> Result<Vec<CFile>> {
-        let written = PathBuf::from("io.pnk");
+        emit_with(fiducia, "io.pnk", pnk)
+    }
+
+    /// As [`emit`], with `source` read as the imported file `path` (a
+    /// `.pnk` by the Pancake reader, a `.c` or `.h` through libclang) and
+    /// every import resolved to its written path, as the driver would.
+    fn emit_with(fiducia: &mut Fiducia, path: &str, source: &str) -> Result<Vec<CFile>> {
+        let written = PathBuf::from(path);
+        let lang = if written.extension().is_some_and(|x| x == "pnk") {
+            ForeignLang::Pancake
+        } else {
+            ForeignLang::C
+        };
         let mut store = ForeignModules::new();
         store.insert(
-            parse_foreign(pnk, &written, written.clone(), ForeignLang::Pancake, &[])
-                .expect("the Pancake source reads"),
+            parse_foreign(source, &written, written.clone(), lang, &[])
+                .unwrap_or_else(|e| panic!("failed to read {path} (a .c needs libclang): {e}")),
         );
         for pd in &mut fiducia.programs {
             for import in &mut pd.program.imports {
@@ -973,7 +983,7 @@ mod tests {
 
     #[test]
     fn computational_choice_with_default() {
-        let files = emit(&project(
+        let mut fiducia = project(
             FORWARDER_FIS,
             &[(
                 "dd",
@@ -994,7 +1004,12 @@ mod tests {
                   default Skip;\n\
                  }",
             )],
-        ))
+        );
+        let files = emit_with(
+            &mut fiducia,
+            "ext.c",
+            "#include <stdbool.h>\nbool poll(void);\n",
+        )
         .unwrap();
         let c = unit(&files, "dd.c");
 

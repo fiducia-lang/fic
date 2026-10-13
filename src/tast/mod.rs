@@ -14,6 +14,7 @@
 
 pub mod body;
 pub mod expr;
+mod fold;
 mod ops;
 pub mod program;
 mod scope;

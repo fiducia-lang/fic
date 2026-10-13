@@ -411,6 +411,7 @@ dependencies = [
  "criterion",
  "microkit-tool",
  "num-bigint",
+ "num-traits",
  "pancake2viper",
  "quick-xml",
  "serde",

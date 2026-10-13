@@ -16,7 +16,7 @@ use crate::rast::{
     self, ChanId, ConstId, EventId, IdVec, Idx, ModuleId, MrId, PdId, ProgId, Rast, StructId,
 };
 
-use super::scope::Scope;
+use super::scope::{Scope, Site};
 use super::system::Layouts;
 use super::ty::Values;
 use super::{body, program, system};
@@ -69,7 +69,7 @@ impl Tast {
 pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let layouts = Layouts::system(rast);
-    let consts = system::consts(rast, &layouts, &mut errors);
+    let consts = system::consts(rast, foreign, &layouts, &mut errors);
     let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
     let structs = layouts.finish(&rast.structs, &values, &rast.file, &mut errors);
     let chans = system::channels(rast, &values, &mut errors);
@@ -117,12 +117,14 @@ fn bodies(
         let written = &rast.programs[pid];
         for (eid, event) in program.events.iter_enumerated() {
             let cx = Scope {
-                tast,
                 rast,
                 foreign,
                 values,
-                program: pid,
-                locals: &event.locals,
+                site: Site::Body {
+                    tast,
+                    program: pid,
+                    locals: &event.locals,
+                },
                 context: format!("event '{}': ", event.name),
                 base: format!("event '{}': ", event.name),
             };

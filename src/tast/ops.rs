@@ -4,11 +4,11 @@
 
 use std::ops::Range;
 
-use crate::ast::{BinaryOp, UnaryOp};
+use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::error::Diagnostic;
 use crate::rast;
 
-use super::expr::{expr, self_typed, Expr, ExprKind};
+use super::expr::{expr, integer, self_typed, Expr, ExprKind};
 use super::scope::Scope;
 use super::ty::Ty;
 
@@ -29,6 +29,33 @@ pub(super) fn unary(
         UnaryOp::Not => None,
         UnaryOp::Neg | UnaryOp::BitNot => integer_hint(expect),
     };
+    // `-128` is one literal: its range is checked negated, so `int8`
+    // takes it (as Rust does) and `uint` does not.
+    if op == UnaryOp::Neg {
+        let v = match &operand.kind {
+            rast::ExprKind::Lit(Lit::Int(v)) => Some(i128::from(*v)),
+            rast::ExprKind::Lit(Lit::Hex(v)) => Some(i128::from(*v)),
+            _ => None,
+        };
+        if let Some(v) = v {
+            let ty = integer(-v, hint, span, cx, errors)?;
+            let rast::ExprKind::Lit(lit) = &operand.kind else {
+                unreachable!("a literal")
+            };
+            let o = Expr {
+                kind: ExprKind::Lit(lit.clone()),
+                ty: ty.clone(),
+                span: operand.span.clone(),
+            };
+            return Some((
+                ExprKind::Unary {
+                    op,
+                    operand: Box::new(o),
+                },
+                ty,
+            ));
+        }
+    }
     let o = expr(operand, hint, cx, errors)?;
     let defined = match (op, o.ty.integer()) {
         (UnaryOp::Not, _) => o.ty == Ty::BOOL,

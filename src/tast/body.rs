@@ -11,6 +11,7 @@ use crate::error::Diagnostic;
 use crate::rast::{self, ChanId, EventId, LocalId, LocalKind, ProcId, VarRef};
 
 use super::expr::{call, expr, Call, Expr};
+use super::fold::{all_constants, constants};
 use super::scope::Scope;
 use super::ty::Ty;
 
@@ -128,7 +129,8 @@ pub enum Stmt {
 }
 
 /// Type an event's statements: an assignment's value takes the variable's
-/// type, a call statement needs no value. `None` when one does not type.
+/// type, a call statement needs no value; the constant parts of each are
+/// folded in their types. `None` when one does not type.
 pub(super) fn statements(
     stmts: &[rast::Stmt],
     cx: &Scope<'_>,
@@ -140,15 +142,15 @@ pub(super) fn statements(
         match s {
             rast::Stmt::Decl(id) => out.push(Stmt::Decl(*id)),
             rast::Stmt::Assign { target, rhs, span } => {
-                let ty = cx.var_ty(*target).clone();
+                let ty = cx.var(*target).expect("a body's variable is typed").clone();
                 let at = cx.at(&format!("assignment to '{}': ", cx.var_name(*target)));
                 match expr(rhs, Some(&ty), &at, errors) {
-                    Some(rhs) => out.push(Stmt::Assign {
+                    Some(rhs) if constants(&rhs, &at, errors) => out.push(Stmt::Assign {
                         target: *target,
                         rhs,
                         span: span.clone(),
                     }),
-                    None => ok = false,
+                    _ => ok = false,
                 }
             }
             rast::Stmt::Call(e) => {
@@ -156,8 +158,8 @@ pub(super) fn statements(
                     unreachable!("a call statement is a call")
                 };
                 match call(callee, args, None, false, &e.span, cx, errors) {
-                    Some(c) => out.push(Stmt::Call(c)),
-                    None => ok = false,
+                    Some(c) if all_constants(&c.args, cx, errors) => out.push(Stmt::Call(c)),
+                    _ => ok = false,
                 }
             }
         }

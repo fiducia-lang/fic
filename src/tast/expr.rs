@@ -120,15 +120,26 @@ pub(super) fn expr(
             integer(i128::from(*v), expect, &e.span, cx, errors)?,
         ),
         K::Lit(Lit::Bool(b)) => (ExprKind::Lit(Lit::Bool(*b)), Ty::BOOL),
-        K::Var(v) => (ExprKind::Var(*v), cx.var_ty(*v).clone()),
+        K::Var(v) => match cx.var(*v) {
+            Ok(ty) => (ExprKind::Var(*v), ty.clone()),
+            Err(m) => {
+                cx.fail(errors, &m, &e.span);
+                return None;
+            }
+        },
         K::Vaddr(m) => {
-            let region = cx.rast.programs[cx.program].mappings[*m].region;
+            let region = cx
+                .names()
+                .program
+                .expect("a mapping is in a program")
+                .mappings[*m]
+                .region;
             (ExprKind::Vaddr(*m), Ty::Addr(Some(region)))
         }
         K::Paddr(m) => (ExprKind::Paddr(*m), Ty::Addr(None)),
         K::Sizeof(t) => {
             let names = cx.names();
-            let size = size_of(t, cx.values, cx.rast, &|r| Ok(cx.struct_of(r).size));
+            let size = size_of(t, cx.values, cx.rast, &|r| cx.struct_size(r));
             let (size, ty) = match (size, lower(t, cx.values, names)) {
                 (Ok(size), Ok(ty)) => (size, ty),
                 (Err(m), _) | (_, Err(m)) => {
@@ -235,7 +246,13 @@ fn field(
         );
         return None;
     };
-    let s = cx.struct_of(r);
+    let s = match cx.struct_of(r) {
+        Ok(s) => s,
+        Err(m) => {
+            cx.fail(errors, &m, span);
+            return None;
+        }
+    };
     let Some(index) = s.fields.iter().position(|f| f.name == name) else {
         cx.fail(
             errors,
@@ -420,6 +437,15 @@ mod tests {
             "assignment to 'i': expected 'int64', found 'uint32'",
         );
         rejects("evt e: b = b + b;", "'+' is not defined on 'bool'");
+        // A constant part of a body expression folds in its type.
+        rejects(
+            "evt e: u = u + (200 + 100);",
+            "event 'e': assignment to 'u': '+' overflows uint8: 200 + 100",
+        );
+        assert_eq!(
+            rhs("u", "u + (200 + 55)").ty,
+            Ty::Prim(PrimitiveType::UInt8)
+        );
         rejects("evt e: b = b < b;", "'<' is not defined on 'bool'");
         rejects("evt e: b = s == s;", "cannot compare values of type 'Slot'");
         rejects("evt e: b = i && b;", "expected 'bool', found 'int64'");

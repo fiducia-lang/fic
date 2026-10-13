@@ -7,8 +7,8 @@ use std::fmt::Display;
 use std::marker::PhantomData;
 
 use num_traits::{
-    CheckedAdd, CheckedDiv, CheckedMul, CheckedNeg, CheckedRem, CheckedShl, CheckedShr, CheckedSub,
-    PrimInt,
+    AsPrimitive, CheckedAdd, CheckedDiv, CheckedMul, CheckedNeg, CheckedRem, CheckedShl,
+    CheckedShr, CheckedSub, PrimInt,
 };
 
 use crate::ast::{BinaryOp, PrimitiveType};
@@ -55,6 +55,9 @@ pub trait Width {
     fn neg(&self, a: ConstValue) -> Option<ConstValue>;
     /// `~a`.
     fn not(&self, a: ConstValue) -> Option<ConstValue>;
+    /// `v as T`, Rust's conversion: widening is lossless, narrowing is
+    /// modulo 2ⁿ; `None` for a bool.
+    fn cast(&self, v: ConstValue) -> Option<ConstValue>;
 }
 
 /// The integer type `T`.
@@ -78,9 +81,12 @@ trait Scalar:
     + Into<ConstValue>
     + Display
 {
+    /// `v as Self`, for an integer `v` of any width.
+    fn cast_from(v: ConstValue) -> Option<Self>;
 }
 
-impl<T> Scalar for T where
+impl<T> Scalar for T
+where
     T: PrimInt
         + CheckedAdd
         + CheckedSub
@@ -95,7 +101,29 @@ impl<T> Scalar for T where
         + TryFrom<ConstValue>
         + Into<ConstValue>
         + Display
+        + 'static,
+    i8: AsPrimitive<T>,
+    i16: AsPrimitive<T>,
+    i32: AsPrimitive<T>,
+    i64: AsPrimitive<T>,
+    u8: AsPrimitive<T>,
+    u16: AsPrimitive<T>,
+    u32: AsPrimitive<T>,
+    u64: AsPrimitive<T>,
 {
+    fn cast_from(v: ConstValue) -> Option<Self> {
+        Some(match v {
+            ConstValue::Int8(x) => x.as_(),
+            ConstValue::Int16(x) => x.as_(),
+            ConstValue::Int32(x) => x.as_(),
+            ConstValue::Int64(x) => x.as_(),
+            ConstValue::UInt8(x) => x.as_(),
+            ConstValue::UInt16(x) => x.as_(),
+            ConstValue::UInt32(x) => x.as_(),
+            ConstValue::UInt64(x) => x.as_(),
+            ConstValue::Bool(_) => return None,
+        })
+    }
 }
 
 impl<T: Scalar> Width for In<T> {
@@ -157,6 +185,10 @@ impl<T: Scalar> Width for In<T> {
     fn not(&self, a: ConstValue) -> Option<ConstValue> {
         Some((!T::try_from(a).ok()?).into())
     }
+
+    fn cast(&self, v: ConstValue) -> Option<ConstValue> {
+        T::cast_from(v).map(Into::into)
+    }
 }
 
 #[cfg(test)]
@@ -196,5 +228,28 @@ mod tests {
         let w = width(PrimitiveType::Int8).unwrap();
         assert_eq!(w.neg(ConstValue::Int8(-128)), None);
         assert_eq!(w.not(ConstValue::Int8(0)), Some(ConstValue::Int8(-1)));
+    }
+
+    /// A cast is Rust's `as`: widening lossless, narrowing modulo 2ⁿ.
+    #[test]
+    fn a_cast_is_rusts_as() {
+        let u8w = width(PrimitiveType::UInt8).unwrap();
+        assert_eq!(
+            u8w.cast(ConstValue::UInt16(300)),
+            Some(ConstValue::UInt8(44))
+        );
+        assert_eq!(u8w.cast(ConstValue::Int8(-1)), Some(ConstValue::UInt8(255)));
+        let i8w = width(PrimitiveType::Int8).unwrap();
+        assert_eq!(
+            i8w.cast(ConstValue::UInt8(200)),
+            Some(ConstValue::Int8(-56))
+        );
+        let uw = width(PrimitiveType::UInt).unwrap();
+        assert_eq!(
+            uw.cast(ConstValue::Int64(-1)),
+            Some(ConstValue::UInt64(u64::MAX))
+        );
+        assert_eq!(uw.cast(ConstValue::UInt32(7)), Some(ConstValue::UInt64(7)));
+        assert_eq!(uw.cast(ConstValue::Bool(true)), None);
     }
 }

@@ -10,7 +10,7 @@ Expressions appear as:
   carriers.
 
 One grammar (`Expr`) covers literals, variables, calls, `sizeof`, unary
-and binary operators, and field access. There's no separate arithmetic
+and binary operators, field access, and casts. There's no separate arithmetic
 vs. logical vs. boolean sub-grammar — a boolean-*shaped* subset of
 `Expr` is what's required in guard position (see below), not a
 different grammar.
@@ -19,6 +19,7 @@ different grammar.
 Expr    ::= Lit | ident | CExpr | 'sizeof' '(' Type ')'
           | UnOp Expr | Expr BinOp Expr
           | FieldBase '.' ident           -- field access
+          | Expr 'as' Type                -- cast
 FieldBase ::= ident | CExpr | FieldBase '.' ident  -- var, call, or field chain
 
 Lit     ::= int_lit | hex_lit | bool_lit
@@ -45,8 +46,20 @@ Loosest to tightest:
 | 8     | `<<`, `>>`             |
 | 9     | `+`, `-`               |
 | 10    | `*`, `/`, `%`          |
-| 11    | unary `-`, `!`, `~`    |
-| 12    | primary atoms          |
+| 11    | `as`                   |
+| 12    | unary `-`, `!`, `~`    |
+| 13    | primary atoms          |
+
+## Casts
+
+`e as T` converts an integer or an address to another integer type or to
+`Address`, explicitly: fic never widens or narrows on its own, so
+`m.vaddr + w` with `w: uint32` is an error and `m.vaddr + w as uint` is the
+way to write it. The semantics are Rust's: widening is lossless, narrowing
+is modulo 2ⁿ (`300 as uint8` is `44`, `200 as uint8 as int8` is `-56`), and
+a constant cast folds at compile time. `as` binds tighter than every binary
+operator and looser than unary: `-x as uint` is `(-x) as uint`. A cast to
+`bool`, to a struct or to an array is rejected, as is a cast of one.
 
 ## Call expressions ([`CExpr`])
 

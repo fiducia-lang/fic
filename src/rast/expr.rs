@@ -46,6 +46,13 @@ pub enum ExprKind {
     },
     /// `sizeof(T)`.
     Sizeof(TypeRef),
+    /// `expr as T`.
+    Cast {
+        /// The value converted.
+        expr: Box<Expr>,
+        /// The type it becomes.
+        ty: TypeRef,
+    },
     /// `-e`, `!e`, `~e`.
     Unary {
         /// The operator.
@@ -159,6 +166,13 @@ pub(super) fn lower(
         ast::ExprKind::Call(c) => return call(c, scope, errors),
         ast::ExprKind::Sizeof(ty) => match scope.type_ref(ty) {
             Ok(ty) => ExprKind::Sizeof(ty),
+            Err(message) => return fail(scope, errors, &message, &e.span),
+        },
+        ast::ExprKind::Cast { expr, ty } => match scope.type_ref(ty) {
+            Ok(ty) => ExprKind::Cast {
+                expr: Box::new(lower(expr, scope, errors)?),
+                ty,
+            },
             Err(message) => return fail(scope, errors, &message, &e.span),
         },
         // A negated literal is one literal: `-128` is `Lit::Int(-128)`.

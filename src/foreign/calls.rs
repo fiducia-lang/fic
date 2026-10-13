@@ -57,7 +57,9 @@ fn sites_in_expr<'a>(e: &'a rast::Expr, usage: Usage, out: &mut Vec<Site<'a>>) {
                 sites_in_expr(arg, inner, out);
             }
         }
-        rast::ExprKind::Unary { operand, .. } => sites_in_expr(operand, usage, out),
+        rast::ExprKind::Unary { operand, .. } | rast::ExprKind::Cast { expr: operand, .. } => {
+            sites_in_expr(operand, usage, out);
+        }
         rast::ExprKind::Field { base, .. } => sites_in_expr(base, usage, out),
         rast::ExprKind::Binary { lhs, rhs, .. } => {
             sites_in_expr(lhs, usage, out);

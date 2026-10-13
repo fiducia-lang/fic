@@ -195,6 +195,8 @@ impl Contracts<'_> {
                 )
             }
             rast::ExprKind::Sizeof(_) => Expr::Verbatim("/* sizeof */ 0".to_string()),
+            // The model's integers are one unbounded int: a cast is its operand.
+            rast::ExprKind::Cast { expr, .. } => sub(expr, Cx::Int),
             rast::ExprKind::Unary { op, operand } => match op {
                 UnaryOp::Neg => Expr::unary(UnOp::Neg, sub(operand, Cx::Int)),
                 UnaryOp::Not => Expr::unary(UnOp::Not, sub(operand, Cx::Bool)),

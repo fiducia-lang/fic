@@ -201,6 +201,9 @@ fn field_base_error_msg(e: &ExprKind) -> &'static str {
         ExprKind::Binary { .. } => {
             "field access requires a variable or call on the left, found a binary expression"
         }
+        ExprKind::Cast { .. } => {
+            "field access requires a variable or call on the left, found a cast"
+        }
         ExprKind::Var(_) | ExprKind::Call(_) | ExprKind::Field { .. } => {
             unreachable!("is_fieldable bases never reach field_base_error_msg")
         }
@@ -238,6 +241,22 @@ fn pratt<'i>(min_prec: u8) -> impl FnMut(&mut Input<'i>) -> PResult<Expr> + 'i {
                         field: field.to_string(),
                     },
                     span: start..field_span.end,
+                };
+                continue;
+            }
+
+            // A cast: `expr as T` — tighter than any binary op, so it binds
+            // to the operand parsed so far; repeatable.
+            if let Some((ty, ty_span)) =
+                opt(preceded((reserved("as"), ws), parse_type).with_span()).parse_next(input)?
+            {
+                let start = lhs.span.start;
+                lhs = Expr {
+                    kind: ExprKind::Cast {
+                        expr: Box::new(lhs),
+                        ty,
+                    },
+                    span: start..ty_span.end,
                 };
                 continue;
             }
@@ -482,6 +501,44 @@ mod tests {
     }
 
     // --- Precedence ---
+
+    /// `as` binds tighter than every binary operator and looser than
+    /// unary: `a + x as uint` is `a + (x as uint)`, `-x as uint` is
+    /// `(-x) as uint`; it repeats, and takes a field access first.
+    #[test]
+    fn test_cast_precedence() {
+        let e = parse_expr("a + x as uint");
+        let ExprKind::Binary {
+            op: BinaryOp::Add,
+            rhs,
+            ..
+        } = e.kind
+        else {
+            panic!("expected Add at root, got {:?}", e.kind);
+        };
+        assert!(matches!(
+            rhs.kind,
+            ExprKind::Cast {
+                ty: Type::Primitive(PrimitiveType::UInt),
+                ..
+            }
+        ));
+        let e = parse_expr("-x as uint");
+        let ExprKind::Cast { expr, .. } = e.kind else {
+            panic!("expected Cast at root, got {:?}", e.kind);
+        };
+        assert!(matches!(expr.kind, ExprKind::Unary { .. }));
+        let e = parse_expr("s.len as int8 as uint");
+        let ExprKind::Cast { expr, ty } = e.kind else {
+            panic!("expected Cast at root, got {:?}", e.kind);
+        };
+        assert_eq!(ty, Type::Primitive(PrimitiveType::UInt));
+        let ExprKind::Cast { expr, .. } = expr.kind else {
+            panic!("expected an inner Cast");
+        };
+        assert!(matches!(expr.kind, ExprKind::Field { .. }));
+        assert_eq!(e.span, 0..21);
+    }
 
     #[test]
     fn test_precedence_add_mul() {

@@ -78,7 +78,9 @@ fn paddrs_in(e: &Expr, out: &mut BTreeSet<MappingId>) {
             out.insert(*m);
         }
         ExprKind::Call { args, .. } => args.iter().for_each(|a| paddrs_in(a, out)),
-        ExprKind::Unary { operand, .. } => paddrs_in(operand, out),
+        ExprKind::Unary { operand, .. } | ExprKind::Cast { expr: operand, .. } => {
+            paddrs_in(operand, out);
+        }
         ExprKind::Field { base, .. } => paddrs_in(base, out),
         ExprKind::Binary { lhs, rhs, .. } => {
             paddrs_in(lhs, out);

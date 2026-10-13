@@ -360,7 +360,7 @@ fn is_boolean_shaped(e: &Expr) -> bool {
         | ExprKind::Var(_)
         | ExprKind::Call(_)
         | ExprKind::Field { .. } => true,
-        ExprKind::Lit(_) | ExprKind::Sizeof(_) => false,
+        ExprKind::Lit(_) | ExprKind::Sizeof(_) | ExprKind::Cast { .. } => false,
         ExprKind::Unary { op, .. } => matches!(op, UnaryOp::Not),
         ExprKind::Binary { op, .. } => matches!(
             op,

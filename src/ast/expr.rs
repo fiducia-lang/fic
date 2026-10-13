@@ -247,6 +247,15 @@ pub enum ExprKind {
         /// The field name.
         field: String,
     },
+    /// An explicit conversion: `expr as T`. Tighter than every binary
+    /// operator, looser than unary: `-x as uint` is `(-x) as uint`,
+    /// `a + x as uint` is `a + (x as uint)`.
+    Cast {
+        /// The value converted.
+        expr: Box<Expr>,
+        /// The type it becomes.
+        ty: Type,
+    },
 }
 
 // ============================================================================

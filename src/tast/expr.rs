@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
+use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::error::Diagnostic;
 use crate::rast::{self, Callee, MappingId, VarRef};
 
@@ -180,6 +180,17 @@ fn typed(
     })
 }
 
+/// Whether `e` has a type of its own, or takes the expected one: a
+/// literal, `sizeof` and a call with no signature take it.
+pub(super) fn self_typed(e: &rast::Expr, cx: &Scope<'_>) -> bool {
+    use rast::ExprKind as K;
+    match &e.kind {
+        K::Lit(Lit::Int(_) | Lit::Hex(_)) | K::Sizeof(_) => false,
+        K::Call { callee, .. } => cx.signature(callee).is_some(),
+        _ => true,
+    }
+}
+
 /// The type of an integer literal (or `sizeof`): the expected integer or
 /// address type, `int64` otherwise; the value must fit its range.
 pub(super) fn integer(
@@ -190,26 +201,15 @@ pub(super) fn integer(
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Ty> {
     let ty = match expect {
-        Some(t) if t.integer().is_some() || *t == Ty::Addr(None) => t.clone(),
-        _ => Ty::Prim(PrimitiveType::Int64),
+        Some(t) if t.integer().is_some() || matches!(t, Ty::Addr(_)) => t.clone(),
+        _ => Ty::INT,
     };
-    let prim = match ty {
-        Ty::Prim(p) => p,
-        _ => PrimitiveType::Address,
-    };
-    match prim.value_range() {
-        Some((lo, hi)) if !(lo..=hi).contains(&v) => {
-            cx.fail(
-                errors,
-                &format!(
-                    "integer literal {v} is out of range for {} ({lo}..={hi})",
-                    cx.show(&ty)
-                ),
-                span,
-            );
+    match ty.fits(v, cx.names()) {
+        Ok(()) => Some(ty),
+        Err(m) => {
+            cx.fail(errors, &m, span);
             None
         }
-        _ => Some(ty),
     }
 }
 
@@ -307,7 +307,7 @@ pub(super) fn call(
     }
     let ret = match sig {
         Some(sig) => sig.ret.clone(),
-        None if value => Some(expect.cloned().unwrap_or(Ty::Prim(PrimitiveType::Int64))),
+        None if value => Some(expect.cloned().unwrap_or(Ty::INT)),
         None => None,
     };
     Some(Call {
@@ -321,6 +321,7 @@ pub(super) fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::PrimitiveType;
     use crate::rast::{EventId, GlobalId, Idx, MrId, ProgId};
     use crate::tast::tree::{built, built_with};
     use crate::tast::Stmt;
@@ -374,7 +375,7 @@ mod tests {
         assert_eq!(rhs("p", "0x4000_0000").ty, Ty::Addr(None));
         rejects(
             "evt e: u = 300;",
-            "event 'e': assignment to 'u': integer literal 300 is out of range for uint8 (0..=255)",
+            "event 'e': assignment to 'u': value 300 is out of range for uint8 (0..=255)",
         );
         rejects(
             "evt e: b = 1;",
@@ -454,6 +455,14 @@ mod tests {
         assert_eq!(rhs("p", "m.vaddr").ty, Ty::Addr(Some(MrId::new(0))));
         assert_eq!(rhs("p", "m.paddr").ty, Ty::Addr(None));
         assert_eq!(rhs("p", "m.vaddr + 8").ty, Ty::Addr(Some(MrId::new(0))));
+        // An address compares with any address, a literal included; the
+        // address is the left operand of its arithmetic.
+        assert_eq!(rhs("b", "m.vaddr == 0x1000").ty, Ty::BOOL);
+        assert_eq!(rhs("b", "0x1000 < m.vaddr").ty, Ty::BOOL);
+        rejects(
+            "evt e: p = 8 + m.vaddr;",
+            "'+' is not defined on 'int64' and 'Addr(ring)'",
+        );
         let e = rhs("w", "sizeof(Slot)");
         assert_eq!(e.ty, Ty::Prim(PrimitiveType::UInt32));
         assert!(matches!(e.kind, ExprKind::Sizeof { size: 6, .. }));

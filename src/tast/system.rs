@@ -135,18 +135,12 @@ pub(super) fn consts(
 /// A folded value against its declared type: the kind, and for an integer
 /// the declared width's range.
 fn fits(ty: &Ty, value: ConstValue, names: TyNames<'_>) -> Result<ConstValue, String> {
-    let range = |p: PrimitiveType, n: i64| match p.value_range() {
-        Some((lo, hi)) if (lo..=hi).contains(&n) => Ok(value),
-        Some((lo, hi)) => Err(format!("value {n} is out of range for {p} ({lo}..={hi})")),
-        None => Err(format!(
-            "integer value {n} does not match declared type '{}'",
-            ty.display(names)
-        )),
-    };
     match (ty, value) {
         (Ty::Prim(PrimitiveType::Bool), ConstValue::Bool(_)) => Ok(value),
-        (Ty::Prim(p), ConstValue::Int(n)) => range(*p, n),
-        (Ty::Addr(None), ConstValue::Int(n)) => range(PrimitiveType::Address, n),
+        (Ty::Prim(PrimitiveType::Bool), ConstValue::Int(n)) => Err(format!(
+            "integer value {n} does not match declared type 'bool'"
+        )),
+        (Ty::Prim(_) | Ty::Addr(_), ConstValue::Int(n)) => ty.fits(n, names).map(|()| value),
         _ => Err(format!(
             "value {value:?} does not match declared type '{}'",
             ty.display(names)

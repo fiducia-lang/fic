@@ -1,17 +1,17 @@
 //! The typing context by name, [`TypingContext`]: Σ, Γ, event signatures
 //! and Φ, read off `tast` for the backends that read it until they read
-//! `tast`. [`project`] checks nothing: `tast` typed every declaration.
+//! `tast`. [`project`] checks nothing: `tast` typed every declaration and
+//! every import's signatures; the modules give only the functions' names.
 
 use crate::ast::PrimitiveType;
 use crate::foreign::ForeignModules;
 use crate::tast::Tast;
 use crate::ty::context::TypingContext;
-use crate::ty::foreign::lowering;
 use crate::ty::Ty;
 
 /// The typing context of the project `tast` typed. A mapping's element
-/// type is a byte (no surface annotation yet); Φ is each read import's
-/// signatures, lowered by name.
+/// type is a byte (no surface annotation yet); Φ is each import's
+/// signatures `tast` could express, by the functions' names.
 #[must_use]
 pub fn project(tast: &Tast, foreign: &ForeignModules) -> TypingContext {
     let mut cx = TypingContext::new();
@@ -57,11 +57,14 @@ pub fn project(tast: &Tast, foreign: &ForeignModules) -> TypingContext {
             let Some(module) = foreign.get(&tast.modules[import.module]) else {
                 continue; // file not read — `load` reported that
             };
-            let lower = lowering(module.lang);
             let ffi = module
                 .ffi
                 .iter()
-                .filter_map(|f| lower.fn_ty(f).map(|ty| (f.name.clone(), ty)))
+                .zip(&import.phi)
+                .filter_map(|(f, sig)| {
+                    let sig = sig.as_ref().ok()?;
+                    Some((f.name.clone(), sig.named(tast, Some(program))))
+                })
                 .collect();
             types.phi.insert(import.alias.clone(), ffi);
         }
@@ -171,8 +174,11 @@ mod tests {
                       int f(struct Slot s, const uint8_t *p, ...);\n\
                       void g(enum Kind k);          /* enum: lowers to its underlying int */\n\
                       static void h(void);          /* not exported: absent */";
+        // `Slot` is a struct the program can see: `tast` resolves a foreign
+        // struct parameter by name, and a signature naming an unknown one
+        // is absent from Φ.
         let (f, f_foreign) = sources(
-            "ProtectionDomain a(10);",
+            "struct Slot { len: uint16; }\nProtectionDomain a(10);",
             &[("a", "import \"c/dbg.h\" as dbg;\nproc Init() { Skip; }")],
             &[("c/dbg.h", header)],
         );

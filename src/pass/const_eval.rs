@@ -18,9 +18,6 @@
 //! 3. Each program's local structs size against local ∪ system (a local
 //!    struct may contain a system struct, never the reverse — `rast`
 //!    enforces the direction), with system consts in scope for array lengths.
-//!
-//! Sizes are recomputed rather than memoised: struct counts are tiny, and it
-//! keeps sizing a pure read over immutable inputs, callable from folding.
 
 use std::collections::HashMap;
 

@@ -190,6 +190,18 @@ impl Ty {
     }
 }
 
+impl FnSig {
+    /// The name-keyed `ty::FnTy` the backends read until they read `tast`.
+    #[must_use]
+    pub fn named(&self, tast: &Tast, program: Option<&Program>) -> ty::FnTy {
+        ty::FnTy {
+            params: self.params.iter().map(|p| p.named(tast, program)).collect(),
+            ret: self.ret.as_ref().map(|r| r.named(tast, program)),
+            variadic: self.variadic,
+        }
+    }
+}
+
 /// The type of a primitive: the aliases sized, `Address` an address.
 pub(super) fn prim(p: PrimitiveType) -> Ty {
     match p {

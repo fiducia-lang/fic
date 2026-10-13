@@ -78,12 +78,12 @@ impl Ty {
                 let len = match size {
                     ArraySize::Lit(n) => *n,
                     ArraySize::Named(c) => match consts.get(c) {
-                        Some(ConstValue::Int(v)) if *v >= 0 => {
-                            u64::try_from(*v).expect("non-negative i64 fits u64")
-                        }
-                        Some(ConstValue::Int(_)) => {
-                            return Err(format!("array length const `{c}` is negative"));
-                        }
+                        Some(ConstValue::Int(v)) => match u64::try_from(*v) {
+                            Ok(n) => n,
+                            Err(_) => {
+                                return Err(format!("array length const `{c}` is not a count"));
+                            }
+                        },
                         Some(ConstValue::Bool(_)) => {
                             return Err(format!("array length const `{c}` is not an integer"));
                         }
@@ -223,7 +223,7 @@ mod tests {
         consts.insert("NEG".to_owned(), ConstValue::Int(-1));
         for (name, needle) in [
             ("FLAG", "not an integer"),
-            ("NEG", "negative"),
+            ("NEG", "not a count"),
             ("MISSING", "not declared"),
         ] {
             let surface = Type::Array {

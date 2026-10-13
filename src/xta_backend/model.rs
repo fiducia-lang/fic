@@ -175,7 +175,7 @@ fn self_loop(id: &str, guard: Option<String>, sync: String, update: String) -> T
 /// `const int N = 5;` — a folded data-layer constant.
 fn const_decl(name: &str, value: &ConstValue) -> GlobalDecl {
     let (ty, init) = match *value {
-        ConstValue::Int(v) => (Type::Int, Expr::Int(i128::from(v))),
+        ConstValue::Int(v) => (Type::Int, Expr::Int(v)),
         ConstValue::Bool(b) => (Type::Bool, Expr::Bool(b)),
     };
     GlobalDecl::Var(VarDecl::single(TypeExpr::constant(ty), name, Some(init)))

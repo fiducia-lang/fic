@@ -25,8 +25,10 @@ use ConstValue::{Bool, Int};
 /// A folded constant value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum ConstValue {
-    /// Integer-valued (covers all int/uint widths, `Address`, `Byte`).
-    Int(i64),
+    /// Integer-valued (covers all int/uint widths, `Address`, `Byte`): an
+    /// `i128`, which holds every 64-bit value of either sign, so no
+    /// literal or size is cast to fold.
+    Int(i128),
     /// Boolean-valued.
     Bool(bool),
 }
@@ -43,9 +45,8 @@ pub fn fold_const(
     struct_size: &dyn Fn(&str) -> Option<u64>,
 ) -> Result<ConstValue, String> {
     match &expr.kind {
-        ExprKind::Lit(Lit::Int(v)) => Ok(Int(*v)),
-        #[allow(clippy::cast_possible_wrap)]
-        ExprKind::Lit(Lit::Hex(v)) => Ok(Int(*v as i64)),
+        ExprKind::Lit(Lit::Int(v)) => Ok(Int(i128::from(*v))),
+        ExprKind::Lit(Lit::Hex(v)) => Ok(Int(i128::from(*v))),
         ExprKind::Lit(Lit::Bool(b)) => Ok(Bool(*b)),
 
         ExprKind::Var(name) => consts.get(name).copied().ok_or_else(|| {
@@ -55,10 +56,7 @@ pub fn fold_const(
             )
         }),
 
-        ExprKind::Sizeof(ty) => sizeof(ty, consts, struct_size).map(|n| {
-            #[allow(clippy::cast_possible_wrap)]
-            Int(n as i64)
-        }),
+        ExprKind::Sizeof(ty) => sizeof(ty, consts, struct_size).map(|n| Int(i128::from(n))),
 
         ExprKind::Unary { op, operand } => {
             fold_unary(*op, fold_const(operand, consts, struct_size)?)
@@ -92,19 +90,15 @@ pub fn fold_resolved(
     sizeof: &dyn Fn(&TypeRef) -> Result<u64, String>,
 ) -> Result<ConstValue, String> {
     match &expr.kind {
-        Resolved::Lit(Lit::Int(v)) => Ok(Int(*v)),
-        #[allow(clippy::cast_possible_wrap)]
-        Resolved::Lit(Lit::Hex(v)) => Ok(Int(*v as i64)),
+        Resolved::Lit(Lit::Int(v)) => Ok(Int(i128::from(*v))),
+        Resolved::Lit(Lit::Hex(v)) => Ok(Int(i128::from(*v))),
         Resolved::Lit(Lit::Bool(b)) => Ok(Bool(*b)),
         Resolved::Var(VarRef::Const(id)) => var(*id),
         Resolved::Var(_) => Err("a variable has no value at compile time".to_string()),
         Resolved::Vaddr(_) | Resolved::Paddr(_) => {
             Err("a mapping's address is not a constant".to_string())
         }
-        Resolved::Sizeof(ty) => sizeof(ty).map(|n| {
-            #[allow(clippy::cast_possible_wrap)]
-            Int(n as i64)
-        }),
+        Resolved::Sizeof(ty) => sizeof(ty).map(|n| Int(i128::from(n))),
         Resolved::Unary { op, operand } => fold_unary(*op, fold_resolved(operand, var, sizeof)?),
         Resolved::Binary { op, lhs, rhs } => fold_binary(
             *op,
@@ -152,9 +146,9 @@ pub fn array_len(size: &ArraySize, consts: &HashMap<String, ConstValue>) -> Resu
     match size {
         ArraySize::Lit(n) => Ok(*n),
         ArraySize::Named(name) => match consts.get(name) {
-            #[allow(clippy::cast_sign_loss)]
-            Some(ConstValue::Int(v)) if *v >= 0 => Ok(*v as u64),
-            Some(ConstValue::Int(v)) => Err(format!("array length '{name}' is negative ({v})")),
+            Some(ConstValue::Int(v)) => {
+                u64::try_from(*v).map_err(|_| format!("array length '{name}' is not a count ({v})"))
+            }
             Some(ConstValue::Bool(_)) => {
                 Err(format!("array length '{name}' is a bool, not an integer"))
             }
@@ -210,7 +204,7 @@ fn overflow() -> String {
     "arithmetic overflow in const expression".to_string()
 }
 
-fn div_zero(b: i64) -> String {
+fn div_zero(b: i128) -> String {
     if b == 0 {
         "division by zero in const expression".to_string()
     } else {

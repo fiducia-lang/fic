@@ -140,9 +140,7 @@ fn fits(ty: &Ty, value: ConstValue, names: TyNames<'_>) -> Result<ConstValue, St
         (Ty::Prim(PrimitiveType::Bool), ConstValue::Int(n)) => Err(format!(
             "integer value {n} does not match declared type 'bool'"
         )),
-        (Ty::Prim(_) | Ty::Addr(_), ConstValue::Int(n)) => {
-            ty.fits(i128::from(n), names).map(|()| value)
-        }
+        (Ty::Prim(_) | Ty::Addr(_), ConstValue::Int(n)) => ty.fits(n, names).map(|()| value),
         _ => Err(format!(
             "value {value:?} does not match declared type '{}'",
             ty.display(names)
@@ -431,6 +429,19 @@ mod tests {
         let tast = system("const ON: bool = true; const AT: Address = 0x4000_0000;");
         assert_eq!(value(&tast, "ON"), ConstValue::Bool(true));
         assert_eq!(tast.consts[ConstId::new(1)].ty, Ty::Addr(None));
+        // The folded value is an i128: a uint64 holds its full range.
+        let tast =
+            system("const MASK: uint64 = 0xFFFF_FFFF_FFFF_FFFF; const HALF: uint64 = MASK / 2;");
+        assert_eq!(value(&tast, "MASK"), ConstValue::Int(i128::from(u64::MAX)));
+        assert_eq!(
+            value(&tast, "HALF"),
+            ConstValue::Int(i128::from(u64::MAX / 2))
+        );
+        let e = rejected("const BIG: int64 = 0xFFFF_FFFF_FFFF_FFFF;");
+        assert!(
+            e.contains("value 18446744073709551615 is out of range for int64"),
+            "{e}"
+        );
     }
 
     #[test]

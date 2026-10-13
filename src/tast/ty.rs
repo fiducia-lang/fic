@@ -171,8 +171,8 @@ pub(super) fn lower(t: &TypeRef, consts: &Values, names: TyNames<'_>) -> Result<
 ///
 /// # Errors
 ///
-/// A const that is negative, a bool, or not yet folded (declared after
-/// the array).
+/// A const that is not a count (negative, or above `u64::MAX`), a bool,
+/// or not yet folded (declared after the array).
 pub(super) fn array_len(
     len: &rast::ArrayLen,
     consts: &Values,
@@ -186,11 +186,12 @@ pub(super) fn array_len(
         rast::ArrayLen::Const(id) => {
             let name = &rast.consts[*id].name;
             match consts.get(*id).copied().flatten() {
-                Some(ConstValue::Int(v)) if v >= 0 => Ok(ArrayLen {
-                    len: u64::try_from(v).expect("non-negative i64 fits u64"),
-                    written: Some(*id),
-                }),
-                Some(ConstValue::Int(v)) => Err(format!("array length '{name}' is negative ({v})")),
+                Some(ConstValue::Int(v)) => u64::try_from(v)
+                    .map(|len| ArrayLen {
+                        len,
+                        written: Some(*id),
+                    })
+                    .map_err(|_| format!("array length '{name}' is not a count ({v})")),
                 Some(ConstValue::Bool(_)) => {
                     Err(format!("array length '{name}' is a bool, not an integer"))
                 }
@@ -339,7 +340,7 @@ mod tests {
                 },
             })
         );
-        for (id, needle) in [(1, "is negative (-1)"), (2, "is a bool, not an integer")] {
+        for (id, needle) in [(1, "is not a count (-1)"), (2, "is a bool, not an integer")] {
             let err = lower(
                 &array(rast::ArrayLen::Const(ConstId::new(id))),
                 &values(),

@@ -8,7 +8,7 @@ use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::error::Diagnostic;
 use crate::rast;
 
-use super::expr::{expr, integer, self_typed, Expr, ExprKind};
+use super::expr::{expr, integer, rank, Expr, ExprKind};
 use super::scope::Scope;
 use super::ty::Ty;
 
@@ -164,9 +164,10 @@ pub(super) fn binary(
     ))
 }
 
-/// The two operands of `op`: the self-typed side first, the other takes
-/// the type `op` pairs with it: the same type; beside an address, any
-/// address, or under `+`/`-` an integer of its own type.
+/// The two operands of `op`: the side with more type of its own first
+/// (`expr::rank`; the left one when equal), the other takes the type
+/// `op` pairs with it: the same type; beside an address, any address, or
+/// under `+`/`-` an integer of its own type.
 fn operands(
     op: BinaryOp,
     lhs: &rast::Expr,
@@ -180,7 +181,7 @@ fn operands(
         (Ty::Addr(_), _) => Some(Ty::Addr(None)),
         _ => Some(ty.clone()),
     };
-    if self_typed(lhs, cx) {
+    if rank(lhs, cx) >= rank(rhs, cx) {
         let l = expr(lhs, hint, cx, errors)?;
         let r = expr(rhs, partner(&l.ty).as_ref(), cx, errors)?;
         Some((l, r))

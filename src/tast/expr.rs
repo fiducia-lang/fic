@@ -4,8 +4,10 @@
 //! Typing is bidirectional. A form with a type of its own (a variable, an
 //! operator, a field, a call with a signature) is typed and then checked
 //! against what its context expects; a literal, `sizeof` or a call with no
-//! signature takes the expected type. Widths are strict: no conversion
-//! between integer types, `int` being `int64`.
+//! signature takes the expected type. `sizeof(T)` is an unsigned numeral,
+//! the value `size(T)`: it takes an expected unsigned type it fits, and is
+//! `uint` otherwise. Widths are strict: no conversion between integer
+//! types, `int` being `int64`.
 //!
 //! The two modes are one algorithm, not two files: typing a form means
 //! checking its parts against what the form expects of them (`w + 1`
@@ -149,7 +151,7 @@ pub(super) fn expr(
             };
             (
                 ExprKind::Sizeof { ty, size },
-                integer(i128::from(size), expect, &e.span, cx, errors)?,
+                unsigned(size, expect, &e.span, cx, errors)?,
             )
         }
         K::Unary { op, operand } => unary(*op, operand, expect, &e.span, cx, errors)?,
@@ -193,14 +195,38 @@ fn check(
     })
 }
 
-/// Whether `e` has a type of its own, or takes the expected one: a
-/// literal, `sizeof` and a call with no signature take it.
-pub(super) fn self_typed(e: &rast::Expr, cx: &Scope<'_>) -> bool {
+/// The type of `sizeof`, an unsigned numeral: the expected unsigned
+/// integer type, which the value must fit, `uint64` otherwise.
+fn unsigned(
+    v: u64,
+    expect: Option<&Ty>,
+    span: &Range<usize>,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Ty> {
+    let ty = match expect {
+        Some(t) if t.integer().is_some_and(|p| !p.is_signed()) => t.clone(),
+        _ => Ty::UINT,
+    };
+    match ty.fits(i128::from(v), cx.names()) {
+        Ok(()) => Some(ty),
+        Err(m) => {
+            cx.fail(errors, &m, span);
+            None
+        }
+    }
+}
+
+/// How much type `e` has of its own, for which side of an operator is
+/// typed first: a form with its type (2), `sizeof` (1: `uint` unless an
+/// unsigned type is expected), a literal or a call with no signature (0).
+pub(super) fn rank(e: &rast::Expr, cx: &Scope<'_>) -> u8 {
     use rast::ExprKind as K;
     match &e.kind {
-        K::Lit(Lit::Int(_) | Lit::Hex(_)) | K::Sizeof(_) => false,
-        K::Call { callee, .. } => cx.signature(callee).is_some(),
-        _ => true,
+        K::Lit(Lit::Int(_) | Lit::Hex(_)) => 0,
+        K::Sizeof(_) => 1,
+        K::Call { callee, .. } => u8::from(matches!(cx.signature(callee), Some(Ok(_)))) * 2,
+        _ => 2,
     }
 }
 
@@ -273,8 +299,9 @@ fn field(
 }
 
 /// Type a call. With a signature: the arity, each argument by its
-/// parameter's type, and a value when `value` (a procedure has none).
-/// Without one: the arguments on their own, the result the expected type.
+/// parameter's type, and a value when `value` (a procedure has none). A
+/// signature fic cannot express is an error. Without one (an unread
+/// module): the arguments on their own, the result the expected type.
 pub(super) fn call(
     callee: &Callee,
     args: &[rast::Expr],
@@ -285,7 +312,18 @@ pub(super) fn call(
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Call> {
     let name = cx.callee_name(callee);
-    let sig = cx.signature(callee);
+    let sig = match cx.signature(callee) {
+        Some(Ok(sig)) => Some(sig),
+        Some(Err(why)) => {
+            cx.fail(
+                errors,
+                &format!("'{name}' has a type fic cannot express: {why}"),
+                span,
+            );
+            return None;
+        }
+        None => None,
+    };
     if let Some(sig) = sig {
         let arity = if sig.variadic {
             args.len() >= sig.params.len()
@@ -501,9 +539,21 @@ mod tests {
             "evt e: i = 0xFFFF_FFFF_FFFF_FFFF;",
             "value 18446744073709551615 is out of range for int64",
         );
+        // `sizeof` is an unsigned numeral: an expected unsigned type it
+        // fits, `uint64` otherwise, never signed.
         let e = rhs("w", "sizeof(Slot)");
         assert_eq!(e.ty, Ty::Prim(PrimitiveType::UInt32));
         assert!(matches!(e.kind, ExprKind::Sizeof { size: 6, .. }));
+        assert_eq!(rhs("q", "sizeof(Slot)").ty, Ty::UINT);
+        assert_eq!(rhs("b", "sizeof(Slot) < 8").ty, Ty::BOOL);
+        rejects(
+            "evt e: i = sizeof(Slot);",
+            "expected 'int64', found 'uint64'",
+        );
+        rejects(
+            "evt e: q = -sizeof(Slot);",
+            "'-' is not defined on unsigned type 'uint64'",
+        );
         rejects("evt e: i = sizeof(int);", "'int' has no fixed size");
         rejects(
             "evt e: w = m.vaddr;",
@@ -572,6 +622,34 @@ mod tests {
         assert_eq!(call.ret, None);
         let e = ok("v: int32; evt e: v = x.poke(v);").expect_err("no value");
         assert!(e.to_string().contains("'x.poke' returns no value"), "{e}");
+    }
+
+    /// A signature fic cannot express stops the build at the call; nothing
+    /// is typed by guess.
+    #[test]
+    fn an_inexpressible_signature_is_an_error_at_the_call() {
+        let header = "float scale(int v, float by);\nfloat ratio(void);\n";
+        let ok = |body: &str| {
+            built_with(
+                FIS,
+                &[("a", &format!("import \"x.h\" as x;\n{}", src(body)))],
+                "x.h",
+                header,
+            )
+        };
+        let e = ok("v: int32; evt e: x.scale(v, v);").expect_err("inexpressible");
+        assert!(
+            e.to_string().contains(
+                "'x.scale' has a type fic cannot express: parameter 2 ('by') has type 'float', which has no fic type"
+            ),
+            "{e}"
+        );
+        let e = ok("v: int32; evt e: v = x.ratio();").expect_err("inexpressible");
+        assert!(
+            e.to_string()
+                .contains("'x.ratio' has a type fic cannot express: it returns 'float', which has no fic type"),
+            "{e}"
+        );
     }
 
     #[test]

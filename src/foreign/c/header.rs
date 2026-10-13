@@ -143,8 +143,8 @@ mod tests {
     fn types_h_declares_structs_and_constants() {
         let system = parse_system(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
-             const RBD_COUNT: int = 64;\n\
-             const RING_BYTES: int = RBD_COUNT * sizeof(Rbd);\n\
+             const RBD_COUNT: uint = 64;\n\
+             const RING_BYTES: uint = RBD_COUNT * sizeof(Rbd);\n\
              ProtectionDomain a(10);",
         )
         .unwrap();
@@ -158,8 +158,8 @@ mod tests {
         assert!(h.contains("#define RING_BYTES 512"));
         assert!(h.contains(
             "#ifdef __FRAMAC__\n\
-             static const int64_t RBD_COUNT = 64;\n\
-             static const int64_t RING_BYTES = 512;\n\
+             static const uint64_t RBD_COUNT = 64;\n\
+             static const uint64_t RING_BYTES = 512;\n\
              #else\n"
         ));
     }

@@ -110,14 +110,14 @@ fn test_emit_tast_json() {
         slot["fields"][2]["ty"],
         serde_json::json!({ "Struct": { "System": 0 } })
     );
-    // `const SLOT_SIZE: int = 2 * 1024;`, folded, typed `int64`.
+    // `const SLOT_SIZE: uint = 2 * 1024;`, folded, typed `uint64`.
     assert_eq!(
         json["consts"][0]["value"],
         serde_json::json!({ "Int": 2048 })
     );
     assert_eq!(
         json["consts"][0]["ty"],
-        serde_json::json!({ "Prim": "Int64" })
+        serde_json::json!({ "Prim": "UInt64" })
     );
     // `Chan o2d = eth_outer --> dd via eth_outer_output<Slot>`: Σ(o2d) = Slot,
     // and each program holds its end of it (dd receives, eth_outer sends).

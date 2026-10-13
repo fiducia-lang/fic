@@ -330,15 +330,15 @@ mod tests {
         let tast = system(
             "struct Packet { id: uint32; length: uint16; flag: uint8; }
              struct Header { packet: Packet; kind: uint8; }
-             const RBD_COUNT: int = 64;
-             const RING_BYTES: int = RBD_COUNT * sizeof(Header);",
+             const RBD_COUNT: uint = 64;
+             const RING_BYTES: uint = RBD_COUNT * sizeof(Header);",
         );
         assert_eq!(size(&tast, "Packet"), 7);
         assert_eq!(size(&tast, "Header"), 8);
         assert_eq!(value(&tast, "RING_BYTES"), ConstValue::Int(512));
         assert_eq!(
             tast.consts[ConstId::new(1)].ty,
-            Ty::Prim(PrimitiveType::Int64)
+            Ty::Prim(PrimitiveType::UInt64)
         );
     }
 
@@ -465,9 +465,9 @@ mod tests {
         // A length names an earlier const; a later const takes sizeof of
         // the array-bearing struct.
         let tast = system(
-            "const PACKET_BUFFER_SIZE: int = 2 * 1024;
+            "const PACKET_BUFFER_SIZE: uint = 2 * 1024;
              struct Packet { length: uint16; payload: byte[PACKET_BUFFER_SIZE]; }
-             const RING_BYTES: int = 4 * sizeof(Packet);",
+             const RING_BYTES: uint = 4 * sizeof(Packet);",
         );
         assert_eq!(size(&tast, "Packet"), 2 + 2048);
         assert_eq!(value(&tast, "RING_BYTES"), ConstValue::Int(4 * 2050));
@@ -487,7 +487,7 @@ mod tests {
     #[test]
     fn a_local_struct_is_laid_out_over_local_and_system_structs() {
         let (tast, _) = built(
-            "struct Packet { id: uint32; }\nconst RBD_COUNT: int = 4;\nProtectionDomain pd1(1);",
+            "struct Packet { id: uint32; }\nconst RBD_COUNT: uint = 4;\nProtectionDomain pd1(1);",
             &[(
                 "pd1",
                 "struct Rbd { flags: uint16; pkt: Packet; }\nstruct Ring { slots: uint32[RBD_COUNT]; }",

@@ -367,8 +367,8 @@ mod tests {
         let env = consts(&sys(r"
 struct Packet { id: uint32; length: uint16; flag: uint8; }
 struct Header { packet: Packet; kind: uint8; }
-const RBD_COUNT: int = 64;
-const RING_BYTES: int = RBD_COUNT * sizeof(Header);
+const RBD_COUNT: uint = 64;
+const RING_BYTES: uint = RBD_COUNT * sizeof(Header);
 "))
         .unwrap();
         assert_eq!(env.struct_sizes["Packet"], 7);
@@ -380,8 +380,8 @@ const RING_BYTES: int = RBD_COUNT * sizeof(Header);
     fn data_layer_folds_from_the_ast() {
         let f = sys(r"
 struct Header { id: uint32; kind: uint8; }
-const RBD_COUNT: int = 64;
-const RING_BYTES: int = RBD_COUNT * sizeof(Header);
+const RBD_COUNT: uint = 64;
+const RING_BYTES: uint = RBD_COUNT * sizeof(Header);
 const BAD: int8 = 300;
 ");
         let env = data_layer(&f.system);
@@ -448,9 +448,9 @@ const BAD: int8 = 300;
         // Array length references a const declared earlier; a later const can
         // take `sizeof` of the array-bearing struct.
         let env = consts(&sys(r"
-const PACKET_BUFFER_SIZE: int = 2 * 1024;
+const PACKET_BUFFER_SIZE: uint = 2 * 1024;
 struct Packet { length: uint16; payload: byte[PACKET_BUFFER_SIZE]; }
-const RING_BYTES: int = 4 * sizeof(Packet);
+const RING_BYTES: uint = 4 * sizeof(Packet);
 "))
         .unwrap();
         assert_eq!(env.struct_sizes["Packet"], 2 + 2048);
@@ -480,7 +480,7 @@ const RING_BYTES: int = 4 * sizeof(Packet);
     #[test]
     fn local_array_length_may_reference_system_const() {
         let env = consts(&with_prog(
-            "const RBD_COUNT: int = 4;\nProtectionDomain pd1(1);",
+            "const RBD_COUNT: uint = 4;\nProtectionDomain pd1(1);",
             "struct Ring { slots: uint32[RBD_COUNT]; }",
         ))
         .unwrap();

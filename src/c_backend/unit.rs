@@ -1221,7 +1221,7 @@ mod tests {
     fn units_include_the_data_layer() {
         let fiducia = project(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
-             const RBD_COUNT: int = 64;\n\
+             const RBD_COUNT: uint = 64;\n\
              ProtectionDomain a(10);",
             &[],
         );

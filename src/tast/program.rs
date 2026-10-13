@@ -43,15 +43,16 @@ pub struct Program {
     pub processes: IdVec<ProcId, ProcessDecl>,
     /// Platform entry points, each bound to its process.
     pub entries: Vec<rast::Entry>,
-    /// This protection domain's end of each channel; `None` for a channel
-    /// it is not an endpoint of.
-    pub chans: IdVec<ChanId, Option<End>>,
+    /// This protection domain's endpoint of each channel; `None` for a
+    /// channel it is not an endpoint of.
+    pub chans: IdVec<ChanId, Option<Endpoint>>,
 }
 
-/// Which end of a channel a protection domain holds. On a bidirectional
-/// channel both ends send and receive; the end records which was written.
+/// Which endpoint of a channel a protection domain holds (Microkit's
+/// word). On a bidirectional channel both endpoints send and receive; the
+/// endpoint records which was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum End {
+pub enum Endpoint {
     /// The channel's sending end.
     Sender,
     /// The channel's receiving end.
@@ -196,7 +197,7 @@ pub(super) fn build(
         }
     }
 
-    let chans = ends(rast, p.pd);
+    let chans = endpoints(rast, p.pd);
 
     let structs: Option<IdVec<LocalStructId, Struct>> = structs
         .iter()
@@ -256,15 +257,15 @@ fn imports(rast: &Rast, p: &rast::Program, foreign: &ForeignModules) -> IdVec<Im
         .collect()
 }
 
-/// This protection domain's end of each channel.
-fn ends(rast: &Rast, pd: PdId) -> IdVec<ChanId, Option<End>> {
+/// This protection domain's endpoint of each channel.
+fn endpoints(rast: &Rast, pd: PdId) -> IdVec<ChanId, Option<Endpoint>> {
     rast.chans
         .iter()
         .map(|c| {
             if c.sender.pd == pd {
-                Some(End::Sender)
+                Some(Endpoint::Sender)
             } else if c.receiver.pd == pd {
-                Some(End::Receiver)
+                Some(Endpoint::Receiver)
             } else {
                 None
             }
@@ -431,19 +432,22 @@ mod tests {
     #[test]
     fn each_program_sees_its_end_of_every_channel() {
         let (tast, _) = built(FIS, &[("b", "proc Init() { Skip; }")]).expect("builds");
-        let chans: Vec<Option<End>> = tast.programs[ProgId::new(0)]
+        let chans: Vec<Option<Endpoint>> = tast.programs[ProgId::new(0)]
             .chans
             .iter()
             .copied()
             .collect();
-        assert_eq!(chans, vec![Some(End::Receiver), Some(End::Sender)]);
+        assert_eq!(
+            chans,
+            vec![Some(Endpoint::Receiver), Some(Endpoint::Sender)]
+        );
         let (tast, _) = built(FIS, &[("c", "proc Init() { Skip; }")]).expect("builds");
-        let chans: Vec<Option<End>> = tast.programs[ProgId::new(0)]
+        let chans: Vec<Option<Endpoint>> = tast.programs[ProgId::new(0)]
             .chans
             .iter()
             .copied()
             .collect();
-        assert_eq!(chans, vec![None, Some(End::Receiver)]);
+        assert_eq!(chans, vec![None, Some(Endpoint::Receiver)]);
     }
 
     #[test]

@@ -104,10 +104,11 @@ pub(super) fn binary(
         }
         _ => {
             // Arithmetic, bitwise, shifts: one integer type on both sides,
-            // or an address plus or minus an integer.
+            // or an address plus or minus a 64-bit offset (`int` or `uint`,
+            // the address's own width).
             let (l, r) = operands(op, lhs, rhs, integer_hint(expect), cx, errors)?;
             let defined = match (&l.ty, op) {
-                (Ty::Addr(_), B::Add | B::Sub) => r.ty.integer().is_some(),
+                (Ty::Addr(_), B::Add | B::Sub) => r.ty == Ty::INT || r.ty == Ty::UINT,
                 _ => l.ty.integer().is_some() && l.ty == r.ty,
             };
             if !defined {
@@ -140,7 +141,7 @@ pub(super) fn binary(
 /// The two operands of `op`: the side with more type of its own first
 /// (`expr::rank`; the left one when equal), the other takes the type
 /// `op` pairs with it: the same type; beside an address, any address, or
-/// under `+`/`-` an integer of its own type.
+/// under `+`/`-` an offset of its own type (`int` or `uint`).
 fn operands(
     op: BinaryOp,
     lhs: &rast::Expr,

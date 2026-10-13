@@ -529,6 +529,13 @@ mod tests {
         assert_eq!(rhs("p", "m.vaddr").ty, Ty::Addr(Some(MrId::new(0))));
         assert_eq!(rhs("p", "m.paddr").ty, Ty::Addr(None));
         assert_eq!(rhs("p", "m.vaddr + 8").ty, Ty::Addr(Some(MrId::new(0))));
+        // An address's offset is 64-bit, `int` or `uint`: no widening.
+        assert_eq!(rhs("p", "m.vaddr + q").ty, Ty::Addr(Some(MrId::new(0))));
+        assert_eq!(rhs("p", "m.vaddr - i").ty, Ty::Addr(Some(MrId::new(0))));
+        rejects(
+            "evt e: p = m.vaddr + w;",
+            "'+' is not defined on 'Addr(ring)' and 'uint32'",
+        );
         // An address compares with any address, a literal included; the
         // address is the left operand of its arithmetic.
         assert_eq!(rhs("b", "m.vaddr == 0x1000").ty, Ty::BOOL);

@@ -375,9 +375,9 @@ impl PrimitiveType {
     /// the declared type: literals are unsigned (`dec_uint`), negation is
     /// the unary operator, and the *declared type* is what bounds the final
     /// value (e.g. `const X: int8 = -128;` is in range, `-129` is not).
-    /// The range is in `i128`, which holds every 64-bit value of either
-    /// sign, so a `u64` literal and an `i64` one compare without a cast.
-    /// (A *folded* value is still an `i64`, `ConstValue::Int`.)
+    /// The range is in `i128`, the folded value's type (`ConstValue::Int`),
+    /// which holds every 64-bit value of either sign: a `u64` literal and
+    /// an `i64` one compare without a cast.
     pub fn value_range(self) -> Option<(i128, i128)> {
         match self {
             Self::Int | Self::Int64 => Some((i128::from(i64::MIN), i128::from(i64::MAX))),

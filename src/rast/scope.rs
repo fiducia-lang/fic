@@ -71,22 +71,22 @@ impl Scope for BodyScope<'_, '_, '_> {
         else {
             return Err(format!("import alias '{alias}' is not declared"));
         };
-        let module = self.outer.foreign.get(&self.outer.modules[import.module]);
-        match module {
-            Some(m) if m.complete => match m.ffi.iter().position(|f| f.name == name) {
-                Some(index) => Ok(Callee::Foreign {
-                    import: id,
-                    function: ForeignFnRef {
-                        module: import.module,
-                        index: u32::try_from(index).expect("fewer than 2^32 functions"),
-                    },
-                }),
-                None => Err(format!("foreign function '{alias}.{name}' is not declared")),
-            },
-            _ => Ok(Callee::Unread {
+        let path = &self.outer.modules[import.module];
+        let Some(module) = self.outer.foreign.get(path) else {
+            return Err(format!(
+                "foreign function '{alias}.{name}': \"{}\" was not read",
+                path.display()
+            ));
+        };
+        match module.ffi.iter().position(|f| f.name == name) {
+            Some(index) => Ok(Callee {
                 import: id,
-                name: name.to_owned(),
+                function: ForeignFnRef {
+                    module: import.module,
+                    index: u32::try_from(index).expect("fewer than 2^32 functions"),
+                },
             }),
+            None => Err(format!("foreign function '{alias}.{name}' is not declared")),
         }
     }
 

@@ -82,25 +82,15 @@ pub enum VarRef {
     Const(ConstId),
 }
 
-/// What a call reaches.
-#[derive(Debug, Clone, Serialize)]
-pub enum Callee {
-    /// A function fic has read.
-    Foreign {
-        /// The import the call is written through: its alias names the
-        /// function in contracts and in the model.
-        import: ImportId,
-        /// The function.
-        function: ForeignFnRef,
-    },
-    /// A function of an import in a language fic has no reader for: the
-    /// alias is known, the function is not.
-    Unread {
-        /// The import.
-        import: ImportId,
-        /// The function's name as written.
-        name: String,
-    },
+/// What a call reaches: a function fic has read. Every call resolves to
+/// one, or the build fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Callee {
+    /// The import the call is written through: its alias names the
+    /// function in contracts and in the model.
+    pub import: ImportId,
+    /// The function.
+    pub function: ForeignFnRef,
 }
 
 /// A foreign function: its file, and its position in that file's

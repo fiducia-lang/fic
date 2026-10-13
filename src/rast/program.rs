@@ -482,7 +482,8 @@ fn mapping(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::tree::built;
+    use crate::error::Diagnostics;
+    use crate::rast::tree::{built, built_with};
     use crate::rast::{ProgId, StructId, StructRef};
 
     const FIS: &str = "struct Slot { seq: uint16; }
@@ -490,7 +491,15 @@ mod tests {
         ProtectionDomain a(1);
         ProtectionDomain b(2);";
 
-    const A: &str = r#"import "c/x.h" as x;
+    /// The one import, `x.pnk`, exporting `f`.
+    const X_PNK: &str = "export fun 1 f(1 x) { return x; }";
+
+    /// The programs resolved against `x.pnk`.
+    fn resolved(programs: &[(&str, &str)]) -> Result<(Rast, Diagnostics), Diagnostics> {
+        built_with(FIS, programs, &[("x.pnk", X_PNK)])
+    }
+
+    const A: &str = r#"import "x.pnk" as x;
         struct Desc { flags: uint8; }
         Mapping m(mr, "rw");
         d: Desc;
@@ -504,7 +513,7 @@ mod tests {
 
     #[test]
     fn declarations_are_built_in_source_order() {
-        let rast = built(FIS, &[("a", A)]).expect("builds").0;
+        let rast = resolved(&[("a", A)]).expect("builds").0;
         let p = &rast.programs[ProgId::new(0)];
         assert_eq!(p.pd, PdId::new(0));
         assert_eq!(rast.pds[p.pd].name, "a");
@@ -524,7 +533,7 @@ mod tests {
 
     #[test]
     fn struct_types_name_the_local_or_the_system_struct() {
-        let rast = built(FIS, &[("a", A)]).expect("builds").0;
+        let rast = resolved(&[("a", A)]).expect("builds").0;
         let p = &rast.programs[ProgId::new(0)];
         assert_eq!(
             p.globals[GlobalId::new(0)].ty,
@@ -564,7 +573,7 @@ mod tests {
 
     #[test]
     fn mapping_has_its_region_and_allocated_vaddr() {
-        let rast = built(FIS, &[("a", A)]).expect("builds").0;
+        let rast = resolved(&[("a", A)]).expect("builds").0;
         let m = &rast.programs[ProgId::new(0)].mappings[MappingId::new(0)];
         assert_eq!(m.region, MrId::new(0));
         assert!(m.vaddr > 0);
@@ -572,7 +581,7 @@ mod tests {
 
     #[test]
     fn parameters_and_carriers_open_their_bodys_locals() {
-        let rast = built(FIS, &[("a", A)]).expect("builds").0;
+        let rast = resolved(&[("a", A)]).expect("builds").0;
         let p = &rast.programs[ProgId::new(0)];
         let helper = &p.processes[ProcId::new(2)];
         assert_eq!(helper.params, [LocalId::new(0)]);
@@ -584,15 +593,45 @@ mod tests {
 
     #[test]
     fn imports_of_one_file_share_its_module() {
-        let b = r#"import "c/x.h" as y;
+        let b = r#"import "x.pnk" as y;
             @bind(microkit.init)
             proc Init() { Skip; }
             @bind(microkit.notified)
             proc Notified() { Skip; }"#;
-        let rast = built(FIS, &[("a", A), ("b", b)]).expect("builds").0;
+        let rast = resolved(&[("a", A), ("b", b)]).expect("builds").0;
         assert_eq!(rast.modules.len(), 1);
         let module = |p: usize| rast.programs[ProgId::new(p)].imports[ImportId::new(0)].module;
         assert_eq!(module(0), module(1));
+    }
+
+    #[test]
+    fn a_call_resolves_to_the_read_function_or_is_reported() {
+        let rast = resolved(&[("a", A)]).expect("builds").0;
+        let p = &rast.programs[ProgId::new(0)];
+        let Stmt::Call(call) = &p.events[EventId::new(0)].body[0] else {
+            panic!("x.f(p)");
+        };
+        let ExprKind::Call { callee, .. } = &call.kind else {
+            panic!("a call");
+        };
+        assert_eq!(callee.import, ImportId::new(0));
+        assert_eq!(callee.function.index, 0);
+        assert_eq!(rast.modules[callee.function.module], PathBuf::from("x.pnk"));
+        // The module is loaded but declares no `g`.
+        let e = resolved(&[("a", &A.replace("x.f(p)", "x.g(p)"))])
+            .expect_err("rejected")
+            .to_string();
+        assert!(
+            e.contains("event 'e': foreign function 'x.g' is not declared"),
+            "{e}"
+        );
+        // The module was never read: only a test reaches this, the driver
+        // fails in `load` first.
+        let e = built(FIS, &[("a", A)]).expect_err("rejected").to_string();
+        assert!(
+            e.contains("event 'e': foreign function 'x.f': \"x.pnk\" was not read"),
+            "{e}"
+        );
     }
 
     #[test]

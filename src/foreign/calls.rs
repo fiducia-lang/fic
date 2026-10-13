@@ -100,8 +100,19 @@ fn sites_in_proc<'a>(p: &'a rast::Proc, out: &mut Vec<Site<'a>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::tree::built;
+    use crate::rast::tree::built_with;
     use crate::rast::{Idx, ProgId};
+
+    /// `pingpong.pnk`: the exports in the order `EXPECTED` indexes them.
+    const PNK: &str = "\
+export fun 1 say_ping() { return 0; }
+export fun 1 tally(1 r) { return r + 1; }
+export fun 1 log(1 v) { return 0; }
+export fun 1 peek(1 n) { return n; }
+export fun 1 first() { return 0; }
+export fun 1 keep_playing(1 r) { return r < 5; }
+export fun 1 done() { return 0; }
+";
 
     const PROGRAM: &str = r#"
 import "pingpong.pnk" as io;
@@ -119,36 +130,32 @@ proc Notified() {
 }
 "#;
 
-    const EXPECTED: [(&str, Usage); 7] = [
-        ("io.say_ping", Usage::Statement),
-        ("io.tally", Usage::Value),
-        ("io.log", Usage::Statement),
-        ("io.peek", Usage::Value),
-        ("io.first", Usage::Value),
-        ("io.keep_playing", Usage::Guard),
-        ("io.done", Usage::Guard),
+    /// Each call's function, as its index among `PNK`'s exports, and how
+    /// its value is used.
+    const EXPECTED: [(u32, Usage); 7] = [
+        (0, Usage::Statement), // io.say_ping
+        (1, Usage::Value),     // io.tally
+        (2, Usage::Statement), // io.log
+        (3, Usage::Value),     // io.peek
+        (4, Usage::Value),     // io.first
+        (5, Usage::Guard),     // io.keep_playing
+        (6, Usage::Guard),     // io.done
     ];
 
     #[test]
     fn finds_calls_with_their_usage() {
         let fis = "ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
                    Chan ball = ping <-> pong;";
-        let (rast, _) = built(fis, &[("ping", PROGRAM)]).expect("builds");
+        let (rast, _) =
+            built_with(fis, &[("ping", PROGRAM)], &[("pingpong.pnk", PNK)]).expect("builds");
         let program = &rast.programs[ProgId::new(0)];
-        let summary: Vec<(String, Usage)> = call_sites(program)
+        let summary: Vec<(u32, Usage)> = call_sites(program)
             .iter()
-            .map(|s| match s.callee {
-                rast::Callee::Unread { import, name } => (
-                    format!("{}.{name}", program.imports[*import].alias),
-                    s.usage,
-                ),
-                rast::Callee::Foreign { .. } => panic!("no module is read here"),
+            .map(|s| {
+                assert_eq!(program.imports[s.callee.import].alias, "io");
+                (s.callee.function.index, s.usage)
             })
             .collect();
-        let expected: Vec<(String, Usage)> = EXPECTED
-            .iter()
-            .map(|(n, u)| ((*n).to_owned(), *u))
-            .collect();
-        assert_eq!(summary, expected);
+        assert_eq!(summary, EXPECTED);
     }
 }

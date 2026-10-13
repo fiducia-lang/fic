@@ -1,0 +1,22 @@
+// The serving side; its computation is rounds.c, under ACSL contracts.
+import "pingpong.h" as log;
+import "rounds.c" as io;
+
+rounds: int;
+
+evt say_ping: log.say_ping();
+evt tally:    rounds = io.tally(rounds);
+
+// Serve the first ball.
+@bind(microkit.init)
+proc Init() {
+    ball!0 -> Skip;
+}
+
+// Log and count each return; serve again while `keep_playing` holds.
+@bind(microkit.notified)
+proc Notified() {
+    ball?x -> say_ping -> tally -> Skip;
+    [io.keep_playing(rounds) != 0] ball!0 -> Notified()
+ default Skip;
+}

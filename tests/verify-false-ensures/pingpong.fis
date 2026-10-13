@@ -1,0 +1,11 @@
+// Ping-pong: two PDs bounce a notification ROUNDS times, then stop.
+
+const ROUNDS: int = 5;
+
+ProtectionDomain ping(100);
+ProtectionDomain pong(101);
+
+// Two-way, so async: a sync channel only goes from low to high priority.
+Chan ball = ping <-> pong;
+
+System = ping ||| pong;

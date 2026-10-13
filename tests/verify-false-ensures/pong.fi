@@ -1,0 +1,15 @@
+import "pingpong.h" as io;
+
+evt say_pong: io.say_pong();
+
+// Microkit requires an init entry point; pong has nothing to do at boot.
+@bind(microkit.init)
+proc Init() {
+    Skip;
+}
+
+// Return every ball.
+@bind(microkit.notified)
+proc Notified() {
+    ball?x -> say_pong -> ball!0 -> Notified();
+}

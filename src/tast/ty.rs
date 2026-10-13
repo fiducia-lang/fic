@@ -88,6 +88,8 @@ pub(super) type Values = IdVec<ConstId, Option<ConstValue>>;
 impl Ty {
     /// `bool`.
     pub const BOOL: Ty = Ty::Prim(PrimitiveType::Bool);
+    /// `int64`: what `int` is, and an integer with no expected type.
+    pub const INT: Ty = Ty::Prim(PrimitiveType::Int64);
 
     /// `self <: other`: reflexive, plus `Addr(m) <: Addr` for every `m`.
     #[must_use]
@@ -101,6 +103,27 @@ impl Ty {
         match self {
             Ty::Prim(p) if *p != PrimitiveType::Bool => Some(*p),
             _ => None,
+        }
+    }
+
+    /// `v` against this type's range: an integer type's width, an
+    /// address's (a `bool` holds no integer).
+    ///
+    /// # Errors
+    ///
+    /// `v` is out of the range.
+    pub(super) fn fits(&self, v: i64, names: TyNames<'_>) -> Result<(), String> {
+        let range = match self {
+            Ty::Prim(p) => p.value_range(),
+            Ty::Addr(_) => PrimitiveType::Address.value_range(),
+            _ => None,
+        };
+        match range {
+            Some((lo, hi)) if !(lo..=hi).contains(&v) => Err(format!(
+                "value {v} is out of range for {} ({lo}..={hi})",
+                self.display(names)
+            )),
+            _ => Ok(()),
         }
     }
 

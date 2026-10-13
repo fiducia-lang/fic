@@ -78,7 +78,7 @@ fn expression_faults_are_all_reported() {
     assert!(!out.status.success(), "expected the check to fail");
     for (expected, line) in [
         (
-            "event 'wide': assignment to 'n': integer literal 300 is out of range for uint8",
+            "event 'wide': assignment to 'n': value 300 is out of range for uint8",
             5,
         ),
         (

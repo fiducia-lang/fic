@@ -4,23 +4,13 @@
 
 use std::ops::Range;
 
-use crate::ast::{BinaryOp, Lit, UnaryOp};
+use crate::ast::{BinaryOp, UnaryOp};
 use crate::error::Diagnostic;
 use crate::rast;
 
-use super::expr::{expr, Expr, ExprKind};
+use super::expr::{expr, self_typed, Expr, ExprKind};
 use super::scope::Scope;
 use super::ty::Ty;
-
-/// Whether `e` has a type of its own, or takes the expected one.
-fn self_typed(e: &rast::Expr, cx: &Scope<'_>) -> bool {
-    use rast::ExprKind as K;
-    match &e.kind {
-        K::Lit(Lit::Int(_) | Lit::Hex(_)) | K::Sizeof(_) => false,
-        K::Call { callee, .. } => cx.signature(callee).is_some(),
-        _ => true,
-    }
-}
 
 /// An integer or address expectation, for an operand; none otherwise.
 fn integer_hint(expect: Option<&Ty>) -> Option<&Ty> {
@@ -89,7 +79,7 @@ pub(super) fn binary(
             (l, r, Ty::BOOL)
         }
         B::Eq | B::Ne => {
-            let (l, r) = operands(lhs, rhs, None, cx, errors)?;
+            let (l, r) = operands(op, lhs, rhs, None, cx, errors)?;
             if !matches!(l.ty, Ty::Prim(_) | Ty::Addr(_)) {
                 cx.fail(
                     errors,
@@ -101,7 +91,7 @@ pub(super) fn binary(
             (l, r, Ty::BOOL)
         }
         B::Lt | B::Le | B::Gt | B::Ge => {
-            let (l, r) = operands(lhs, rhs, None, cx, errors)?;
+            let (l, r) = operands(op, lhs, rhs, None, cx, errors)?;
             if l.ty.integer().is_none() && !matches!(l.ty, Ty::Addr(_)) {
                 cx.fail(
                     errors,
@@ -115,22 +105,10 @@ pub(super) fn binary(
         _ => {
             // Arithmetic, bitwise, shifts: one integer type on both sides,
             // or an address plus or minus an integer.
-            let hint = integer_hint(expect);
-            let (l, r) = if self_typed(lhs, cx) {
-                let l = expr(lhs, hint, cx, errors)?;
-                let r = match (&l.ty, op) {
-                    (Ty::Addr(_), B::Add | B::Sub) => expr(rhs, None, cx, errors)?,
-                    _ => expr(rhs, Some(&l.ty), cx, errors)?,
-                };
-                (l, r)
-            } else {
-                let r = expr(rhs, hint, cx, errors)?;
-                let l = expr(lhs, Some(&r.ty), cx, errors)?;
-                (l, r)
-            };
+            let (l, r) = operands(op, lhs, rhs, integer_hint(expect), cx, errors)?;
             let defined = match (&l.ty, op) {
                 (Ty::Addr(_), B::Add | B::Sub) => r.ty.integer().is_some(),
-                _ => l.ty.integer().is_some(),
+                _ => l.ty.integer().is_some() && l.ty == r.ty,
             };
             if !defined {
                 let found = if l.ty == r.ty {
@@ -159,22 +137,29 @@ pub(super) fn binary(
     ))
 }
 
-/// Two operands of one type: the self-typed side first, the other takes
-/// its type.
+/// The two operands of `op`: the self-typed side first, the other takes
+/// the type `op` pairs with it: the same type; beside an address, any
+/// address, or under `+`/`-` an integer of its own type.
 fn operands(
+    op: BinaryOp,
     lhs: &rast::Expr,
     rhs: &rast::Expr,
     hint: Option<&Ty>,
     cx: &Scope<'_>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<(Expr, Expr)> {
+    let partner = |ty: &Ty| match (ty, op) {
+        (Ty::Addr(_), BinaryOp::Add | BinaryOp::Sub) => None,
+        (Ty::Addr(_), _) => Some(Ty::Addr(None)),
+        _ => Some(ty.clone()),
+    };
     if self_typed(lhs, cx) {
         let l = expr(lhs, hint, cx, errors)?;
-        let r = expr(rhs, Some(&l.ty), cx, errors)?;
+        let r = expr(rhs, partner(&l.ty).as_ref(), cx, errors)?;
         Some((l, r))
     } else {
         let r = expr(rhs, hint, cx, errors)?;
-        let l = expr(lhs, Some(&r.ty), cx, errors)?;
+        let l = expr(lhs, partner(&r.ty).as_ref(), cx, errors)?;
         Some((l, r))
     }
 }

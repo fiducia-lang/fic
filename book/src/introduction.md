@@ -22,7 +22,7 @@ A Fiducia project is two parallel surfaces that the compiler reads together:
 - **System description (`.fis`)** — the static topology: memory regions,
   protection domains, channels, the system composition. One per project.
 - **Program implementations (`.fi`)** — per-PD logic: imports of external
-  C / Rust files, memory mappings, global variable
+  C / Pancake files, memory mappings, global variable
   declarations, flat `evt` declarations, and flat `proc` definitions
   covered by this reference. One per protection domain.
 

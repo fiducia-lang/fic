@@ -3,7 +3,7 @@
 Boot-time behaviour of a protection domain is expressed in two ways:
 
 1. **Address binding** is automatic: every [`Mapping`](imports-and-mappings.md)
-   exports its addresses to the imported C / Rust implementation through
+   exports its addresses to the imported C / Pancake implementation through
    a *naming convention* (the `setvar` mechanism below). No syntax is
    required.
 2. **Boot-time logic** is modelled by an ordinary

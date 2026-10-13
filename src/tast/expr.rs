@@ -115,11 +115,11 @@ pub(super) fn expr(
     let (kind, ty) = match &e.kind {
         K::Lit(Lit::Int(v)) => (
             ExprKind::Lit(Lit::Int(*v)),
-            integer(i128::from(*v), expect, &e.span, cx, errors)?,
+            integer(*v, expect, &e.span, cx, errors)?,
         ),
         K::Lit(Lit::Hex(v)) => (
             ExprKind::Lit(Lit::Hex(*v)),
-            integer(i128::from(*v), expect, &e.span, cx, errors)?,
+            hex(*v, expect, &e.span, cx, errors)?,
         ),
         K::Lit(Lit::Bool(b)) => (ExprKind::Lit(Lit::Bool(*b)), Ty::BOOL),
         K::Var(v) => match cx.var(*v) {
@@ -208,7 +208,7 @@ fn unsigned(
         Some(t) if t.integer().is_some_and(|p| !p.is_signed()) => t.clone(),
         _ => Ty::UINT,
     };
-    match ty.fits(i128::from(v), cx.names()) {
+    match ty.fits_u64(v, cx.names()) {
         Ok(()) => Some(ty),
         Err(m) => {
             cx.fail(errors, &m, span);
@@ -229,21 +229,43 @@ pub(super) fn rank(e: &rast::Expr) -> u8 {
     }
 }
 
-/// The type of an integer literal (or `sizeof`): the expected integer or
-/// address type, `int64` otherwise; the value must fit its range. The
-/// value is an `i128`, so a `u64` literal needs no cast to compare.
+/// The type a literal takes: the expected integer or address type, `int64`
+/// otherwise.
+fn literal_type(expect: Option<&Ty>) -> Ty {
+    match expect {
+        Some(t) if t.integer().is_some() || matches!(t, Ty::Addr(_)) => t.clone(),
+        _ => Ty::INT,
+    }
+}
+
+/// The type of a decimal literal, which must fit it.
 pub(super) fn integer(
-    v: i128,
+    v: i64,
     expect: Option<&Ty>,
     span: &Range<usize>,
     cx: &Scope<'_>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Ty> {
-    let ty = match expect {
-        Some(t) if t.integer().is_some() || matches!(t, Ty::Addr(_)) => t.clone(),
-        _ => Ty::INT,
-    };
-    match ty.fits(v, cx.names()) {
+    let ty = literal_type(expect);
+    match ty.fits_i64(v, cx.names()) {
+        Ok(()) => Some(ty),
+        Err(m) => {
+            cx.fail(errors, &m, span);
+            None
+        }
+    }
+}
+
+/// The type of a hex literal, which must fit it.
+fn hex(
+    v: u64,
+    expect: Option<&Ty>,
+    span: &Range<usize>,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Ty> {
+    let ty = literal_type(expect);
+    match ty.fits_u64(v, cx.names()) {
         Ok(()) => Some(ty),
         Err(m) => {
             cx.fail(errors, &m, span);
@@ -521,7 +543,7 @@ mod tests {
             "evt e: p = 8 + m.vaddr;",
             "'+' is not defined on 'int64' and 'Addr(ring)'",
         );
-        // A u64 literal compares in i128: no cast, the full uint64 range.
+        // A hex literal is a u64 and enters uint64 by u64::try_from: its full range.
         assert_eq!(
             rhs("q", "0xFFFF_FFFF_FFFF_FFFF").ty,
             Ty::Prim(PrimitiveType::UInt64)

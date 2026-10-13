@@ -19,7 +19,6 @@ use anyhow::{bail, Context, Result};
 
 use super::{c, pnk};
 use crate::ast::{ConstDecl, Fiducia, StructDecl, System};
-use crate::eval::fold::ConstValue;
 use crate::pass::const_eval::{data_layer, ConstEnv};
 
 /// The include directory, relative to the project.
@@ -90,10 +89,7 @@ pub(crate) fn render(header: &dyn Header, system: &System, env: &ConstEnv) -> St
             let consts: Vec<(&ConstDecl, String)> = system
                 .consts
                 .iter()
-                .filter_map(|c| match env.const_values.get(&c.name)? {
-                    ConstValue::Int(v) => Some((c, v.to_string())),
-                    ConstValue::Bool(b) => Some((c, b.to_string())),
-                })
+                .filter_map(|c| Some((c, env.const_values.get(&c.name)?.to_string())))
                 .collect();
             header.constants(out, &consts);
         },

@@ -30,11 +30,10 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{ConstDecl, Fiducia, PrimitiveType, StructDecl, System, Type};
+use crate::ast::{ConstDecl, Fiducia, StructDecl, System, Type};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::eval::fold::{array_len, fold_const, ConstValue};
 use crate::rast::{Idx, Rast};
-use crate::tast::width;
 
 /// Every compile-time constant of a project: folded `const` values and
 /// packed struct sizes.
@@ -162,55 +161,15 @@ fn fold_consts<'s>(
             continue; // a duplicate: `rast`'s diagnostic, never reached
         }
         let sizeof = |name: &str| size_struct(name, lookup, &values).ok();
-        match fold_const(&c.value, &values, &sizeof) {
+        // The value folds in the declared type: a literal enters its width
+        // or is out of range, every operation is checked in it.
+        let folded = match &c.ty {
+            Type::Primitive(p) => fold_const(&c.value, *p, &values, &sizeof),
+            ty => Err(format!("a constant's type is a primitive, not '{ty}'")),
+        };
+        match folded {
             Ok(v) => {
-                // The folded value — negation included — is checked against
-                // the declared type: kind (bool vs integer-family) and, for
-                // integers, the declared width's value range. Literals are
-                // unsigned at the lexical level; the declared type is what
-                // bounds the final value (`const X: int8 = -128;` ✓, -129 ✗).
-                match (&c.ty, v) {
-                    (Type::Primitive(PrimitiveType::Bool), ConstValue::Bool(_)) => {
-                        values.insert(c.name.clone(), v);
-                    }
-                    (Type::Primitive(p), ConstValue::Int(n)) => {
-                        match width(*p).map(|w| w.fits(n)) {
-                            Some(Ok(())) => {
-                                values.insert(c.name.clone(), v);
-                            }
-                            Some(Err((lo, hi))) => {
-                                errors.push(Diagnostic::at(
-                                format!(
-                                    "constant '{}': value {n} is out of range for {p} ({lo}..={hi})",
-                                    c.name
-                                ),
-                                c.span.clone(),
-                                file.to_owned(),
-                            ));
-                            }
-                            None => {
-                                errors.push(Diagnostic::at(
-                                format!(
-                                    "constant '{}': integer value {n} does not match declared type '{}'",
-                                    c.name, c.ty
-                                ),
-                                c.span.clone(),
-                                file.to_owned(),
-                            ));
-                            }
-                        }
-                    }
-                    _ => {
-                        errors.push(Diagnostic::at(
-                            format!(
-                                "constant '{}': value {v:?} does not match declared type '{}'",
-                                c.name, c.ty
-                            ),
-                            c.span.clone(),
-                            file.to_owned(),
-                        ));
-                    }
-                }
+                values.insert(c.name.clone(), v);
             }
             Err(msg) => {
                 errors.push(Diagnostic::at(
@@ -376,7 +335,7 @@ const RING_BYTES: uint = RBD_COUNT * sizeof(Header);
         .unwrap();
         assert_eq!(env.struct_sizes["Packet"], 7);
         assert_eq!(env.struct_sizes["Header"], 8);
-        assert_eq!(env.const_values["RING_BYTES"], ConstValue::Int(512));
+        assert_eq!(env.const_values["RING_BYTES"], ConstValue::UInt64(512));
     }
 
     #[test]
@@ -389,7 +348,7 @@ const BAD: int8 = 300;
 ");
         let env = data_layer(&f.system);
         assert_eq!(env.struct_sizes["Header"], 5);
-        assert_eq!(env.const_values["RING_BYTES"], ConstValue::Int(320));
+        assert_eq!(env.const_values["RING_BYTES"], ConstValue::UInt64(320));
         // Out of range: `eval` reports it; here it is only absent.
         assert!(!env.const_values.contains_key("BAD"));
     }
@@ -419,7 +378,7 @@ const BAD: int8 = 300;
         // -128 fits int8; -129 does not. Literals are unsigned; the
         // declared type bounds the folded (possibly negated) value.
         let ok = consts(&sys("const MIN: int8 = -128;")).unwrap();
-        assert_eq!(ok.const_values["MIN"], ConstValue::Int(-128));
+        assert_eq!(ok.const_values["MIN"], ConstValue::Int8(-128));
 
         let err = consts(&sys("const TOO_SMALL: int8 = -129;")).unwrap_err();
         assert!(err.0[0].to_string().contains("out of range for int8"));
@@ -457,7 +416,7 @@ const RING_BYTES: uint = 4 * sizeof(Packet);
 "))
         .unwrap();
         assert_eq!(env.struct_sizes["Packet"], 2 + 2048);
-        assert_eq!(env.const_values["RING_BYTES"], ConstValue::Int(4 * 2050));
+        assert_eq!(env.const_values["RING_BYTES"], ConstValue::UInt64(4 * 2050));
     }
 
     #[test]

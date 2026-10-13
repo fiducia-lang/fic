@@ -33,12 +33,18 @@ pub(super) fn unary(
     // takes it (as Rust does) and `uint` does not.
     if op == UnaryOp::Neg {
         let v = match &operand.kind {
-            rast::ExprKind::Lit(Lit::Int(v)) => Some(i128::from(*v)),
-            rast::ExprKind::Lit(Lit::Hex(v)) => Some(i128::from(*v)),
+            rast::ExprKind::Lit(Lit::Int(v)) => Some(v.checked_neg()),
+            rast::ExprKind::Lit(Lit::Hex(v)) => {
+                Some(i64::try_from(*v).ok().and_then(i64::checked_neg))
+            }
             _ => None,
         };
         if let Some(v) = v {
-            let ty = integer(-v, hint, span, cx, errors)?;
+            let Some(v) = v else {
+                cx.fail(errors, "a negated literal must fit int64", span);
+                return None;
+            };
+            let ty = integer(v, hint, span, cx, errors)?;
             let rast::ExprKind::Lit(lit) = &operand.kind else {
                 unreachable!("a literal")
             };

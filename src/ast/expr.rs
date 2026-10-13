@@ -137,6 +137,22 @@ pub enum BinaryOp {
 }
 
 impl BinaryOp {
+    /// `== != < <= > >=`: the operators that give a `bool` from two values
+    /// of one type.
+    #[must_use]
+    pub fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        )
+    }
+
+    /// `&& ||`: the operators over two `bool`s.
+    #[must_use]
+    pub fn is_logical(self) -> bool {
+        matches!(self, BinaryOp::And | BinaryOp::Or)
+    }
+
     /// The operator's spelling.
     pub fn symbol(self) -> &'static str {
         match self {

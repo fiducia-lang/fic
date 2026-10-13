@@ -20,6 +20,7 @@
 
 pub mod context;
 pub mod foreign;
+pub mod width;
 
 use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
@@ -78,15 +79,15 @@ impl Ty {
                 let len = match size {
                     ArraySize::Lit(n) => *n,
                     ArraySize::Named(c) => match consts.get(c) {
-                        Some(ConstValue::Int(v)) => match u64::try_from(*v) {
-                            Ok(n) => n,
-                            Err(_) => {
-                                return Err(format!("array length const `{c}` is not a count"));
-                            }
-                        },
                         Some(ConstValue::Bool(_)) => {
                             return Err(format!("array length const `{c}` is not an integer"));
                         }
+                        Some(v) => match v.count() {
+                            Some(n) => n,
+                            None => {
+                                return Err(format!("array length const `{c}` is not a count"));
+                            }
+                        },
                         None => {
                             return Err(format!("array length const `{c}` is not declared"));
                         }
@@ -202,7 +203,7 @@ mod tests {
     #[test]
     fn from_surface_folds_named_array_lengths() {
         let mut consts = no_consts();
-        consts.insert("CAP".to_owned(), ConstValue::Int(8));
+        consts.insert("CAP".to_owned(), ConstValue::Int64(8));
         let surface = Type::Array {
             elem: Box::new(Type::Primitive(PrimitiveType::Byte)),
             size: ArraySize::Named("CAP".to_owned()),
@@ -220,7 +221,7 @@ mod tests {
     fn from_surface_rejects_bad_array_lengths() {
         let mut consts = no_consts();
         consts.insert("FLAG".to_owned(), ConstValue::Bool(true));
-        consts.insert("NEG".to_owned(), ConstValue::Int(-1));
+        consts.insert("NEG".to_owned(), ConstValue::Int64(-1));
         for (name, needle) in [
             ("FLAG", "not an integer"),
             ("NEG", "not a count"),

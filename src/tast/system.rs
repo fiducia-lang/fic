@@ -335,7 +335,7 @@ mod tests {
         );
         assert_eq!(size(&tast, "Packet"), 7);
         assert_eq!(size(&tast, "Header"), 8);
-        assert_eq!(value(&tast, "RING_BYTES"), ConstValue::Int(512));
+        assert_eq!(value(&tast, "RING_BYTES"), ConstValue::UInt64(512));
         assert_eq!(
             tast.consts[ConstId::new(1)].ty,
             Ty::Prim(PrimitiveType::UInt64)
@@ -404,7 +404,7 @@ mod tests {
         // -128 fits int8; -129 does not. Literals are unsigned; the declared
         // type bounds the folded value.
         let tast = system("const MIN: int8 = -128;");
-        assert_eq!(value(&tast, "MIN"), ConstValue::Int(-128));
+        assert_eq!(value(&tast, "MIN"), ConstValue::Int8(-128));
         let e = rejected("const TOO_SMALL: int8 = -129;");
         assert!(
             e.contains("constant 'TOO_SMALL': value -129 is out of range for int8 (-128..=127)"),
@@ -417,14 +417,11 @@ mod tests {
         let tast = system("const ON: bool = true; const AT: Address = 0x4000_0000;");
         assert_eq!(value(&tast, "ON"), ConstValue::Bool(true));
         assert_eq!(tast.consts[ConstId::new(1)].ty, Ty::Addr(None));
-        // The folded value is an i128: a uint64 holds its full range.
+        // A uint64 constant is a u64: its full range, as Rust's.
         let tast =
             system("const MASK: uint64 = 0xFFFF_FFFF_FFFF_FFFF; const HALF: uint64 = MASK / 2;");
-        assert_eq!(value(&tast, "MASK"), ConstValue::Int(i128::from(u64::MAX)));
-        assert_eq!(
-            value(&tast, "HALF"),
-            ConstValue::Int(i128::from(u64::MAX / 2))
-        );
+        assert_eq!(value(&tast, "MASK"), ConstValue::UInt64(u64::MAX));
+        assert_eq!(value(&tast, "HALF"), ConstValue::UInt64(u64::MAX / 2));
         let e = rejected("const BIG: int64 = 0xFFFF_FFFF_FFFF_FFFF;");
         assert!(
             e.contains("value 18446744073709551615 is out of range for int64"),
@@ -436,8 +433,8 @@ mod tests {
     #[test]
     fn a_const_is_folded_in_its_type() {
         let tast = system("const A: uint8 = 200 + 55; const B: int8 = -128 + 127;");
-        assert_eq!(value(&tast, "A"), ConstValue::Int(255));
-        assert_eq!(value(&tast, "B"), ConstValue::Int(-1));
+        assert_eq!(value(&tast, "A"), ConstValue::UInt8(255));
+        assert_eq!(value(&tast, "B"), ConstValue::Int8(-1));
         let e = rejected("const X: uint8 = (200 + 100) - 100;");
         assert!(
             e.contains("constant 'X': '+' overflows uint8: 200 + 100"),
@@ -470,7 +467,7 @@ mod tests {
              const RING_BYTES: uint = 4 * sizeof(Packet);",
         );
         assert_eq!(size(&tast, "Packet"), 2 + 2048);
-        assert_eq!(value(&tast, "RING_BYTES"), ConstValue::Int(4 * 2050));
+        assert_eq!(value(&tast, "RING_BYTES"), ConstValue::UInt64(4 * 2050));
         let Ty::Array { len, .. } = &tast.structs[StructId::new(0)].fields[1].ty else {
             panic!("an array");
         };

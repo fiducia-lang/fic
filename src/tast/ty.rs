@@ -9,19 +9,14 @@
 //! struct names resolved in the importing program's scope; one fic cannot
 //! represent is absent.
 
-use std::marker::PhantomData;
-
-use num_traits::{
-    CheckedAdd, CheckedDiv, CheckedMul, CheckedNeg, CheckedRem, CheckedShl, CheckedShr, CheckedSub,
-    PrimInt,
-};
 use serde::Serialize;
 
-use crate::ast::{BinaryOp, PrimitiveType};
+use crate::ast::PrimitiveType;
 use crate::eval::fold::ConstValue;
 use crate::foreign::{ForeignFn, ForeignLang, ForeignType};
 use crate::rast::{self, ConstId, IdVec, MrId, Rast, StructRef, TypeRef};
 use crate::ty::foreign::lowering;
+use crate::ty::width::{width, Width};
 
 /// A value type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -125,21 +120,37 @@ impl Ty {
         }
     }
 
-    /// `v` against this type: it must fit the type's Rust integer type.
+    /// A decimal literal against this type: it must enter the type's Rust
+    /// integer type (`T::try_from`).
     ///
     /// # Errors
     ///
     /// `v` is out of the type's range.
-    pub(super) fn fits(&self, v: i128, names: TyNames<'_>) -> Result<(), String> {
+    pub(super) fn fits_i64(&self, v: i64, names: TyNames<'_>) -> Result<(), String> {
         match self.width() {
-            Some(w) => w.fits(v).map_err(|(lo, hi)| {
-                format!(
-                    "value {v} is out of range for {} ({lo}..={hi})",
-                    self.display(names)
-                )
-            }),
-            None => Ok(()),
+            Some(w) if w.signed(v).is_none() => Err(self.out_of_range(&v, w, names)),
+            _ => Ok(()),
         }
+    }
+
+    /// A hex literal or a size against this type, as [`Ty::fits_i64`].
+    ///
+    /// # Errors
+    ///
+    /// `v` is out of the type's range.
+    pub(super) fn fits_u64(&self, v: u64, names: TyNames<'_>) -> Result<(), String> {
+        match self.width() {
+            Some(w) if w.unsigned(v).is_none() => Err(self.out_of_range(&v, w, names)),
+            _ => Ok(()),
+        }
+    }
+
+    fn out_of_range(&self, v: &dyn std::fmt::Display, w: &dyn Width, names: TyNames<'_>) -> String {
+        let (lo, hi) = w.bounds();
+        format!(
+            "value {v} is out of range for {} ({lo}..={hi})",
+            self.display(names)
+        )
     }
 
     /// The type as a diagnostic names it.
@@ -201,15 +212,16 @@ pub(super) fn array_len(
         rast::ArrayLen::Const(id) => {
             let name = &rast.consts[*id].name;
             match consts.get(*id).copied().flatten() {
-                Some(ConstValue::Int(v)) => u64::try_from(v)
+                Some(ConstValue::Bool(_)) => {
+                    Err(format!("array length '{name}' is a bool, not an integer"))
+                }
+                Some(v) => v
+                    .count()
                     .map(|len| ArrayLen {
                         len,
                         written: Some(*id),
                     })
-                    .map_err(|_| format!("array length '{name}' is not a count ({v})")),
-                Some(ConstValue::Bool(_)) => {
-                    Err(format!("array length '{name}' is a bool, not an integer"))
-                }
+                    .ok_or_else(|| format!("array length '{name}' is not a count ({v})")),
                 None => Err(format!(
                     "array length '{name}' is not a declared constant (declare it before the array)"
                 )),
@@ -312,101 +324,6 @@ fn foreign(
     }
 }
 
-/// The Rust integer type of a fic primitive: `int` is `i64`, `uint` and
-/// `Address` are `u64`, `byte` is `u8`; `None` for `bool`.
-#[must_use]
-pub(crate) fn width(p: PrimitiveType) -> Option<&'static dyn Width> {
-    use PrimitiveType as P;
-    Some(match p {
-        P::Int8 => &In::<i8>(PhantomData),
-        P::Int16 => &In::<i16>(PhantomData),
-        P::Int32 => &In::<i32>(PhantomData),
-        P::Int | P::Int64 => &In::<i64>(PhantomData),
-        P::UInt8 | P::Byte => &In::<u8>(PhantomData),
-        P::UInt16 => &In::<u16>(PhantomData),
-        P::UInt32 => &In::<u32>(PhantomData),
-        P::UInt | P::UInt64 | P::Address => &In::<u64>(PhantomData),
-        P::Bool => return None,
-    })
-}
-
-/// The Rust integer type of a fic width: where a value is checked
-/// against its type and where a constant operation is computed, so both
-/// are Rust's own (`T::try_from`, `checked_add`), never a cast or a
-/// hand-written range.
-pub(crate) trait Width {
-    /// Whether `v` fits, or the width's bounds.
-    fn fits(&self, v: i128) -> Result<(), (i128, i128)>;
-    /// `a op b`, checked; `None` on overflow or an undefined operation.
-    fn binary(&self, op: BinaryOp, a: i128, b: i128) -> Option<i128>;
-    /// `-a`, checked.
-    fn neg(&self, a: i128) -> Option<i128>;
-    /// `~a`.
-    fn not(&self, a: i128) -> Option<i128>;
-}
-
-/// The integer type `T`.
-struct In<T>(PhantomData<T>);
-
-impl<T> Width for In<T>
-where
-    T: PrimInt
-        + CheckedAdd
-        + CheckedSub
-        + CheckedMul
-        + CheckedDiv
-        + CheckedRem
-        + CheckedShl
-        + CheckedShr
-        + CheckedNeg
-        + TryFrom<i128>
-        + Into<i128>,
-{
-    fn fits(&self, v: i128) -> Result<(), (i128, i128)> {
-        T::try_from(v)
-            .map(|_| ())
-            .map_err(|_| (T::min_value().into(), T::max_value().into()))
-    }
-
-    fn binary(&self, op: BinaryOp, a: i128, b: i128) -> Option<i128> {
-        use BinaryOp as B;
-        let a = T::try_from(a).ok()?;
-        let v = match op {
-            B::Shl | B::Shr => {
-                let s = u32::try_from(b).ok()?;
-                if op == B::Shl {
-                    a.checked_shl(s)?
-                } else {
-                    a.checked_shr(s)?
-                }
-            }
-            _ => {
-                let b = T::try_from(b).ok()?;
-                match op {
-                    B::Add => a.checked_add(&b)?,
-                    B::Sub => a.checked_sub(&b)?,
-                    B::Mul => a.checked_mul(&b)?,
-                    B::Div => a.checked_div(&b)?,
-                    B::Mod => a.checked_rem(&b)?,
-                    B::BitAnd => a & b,
-                    B::BitOr => a | b,
-                    B::BitXor => a ^ b,
-                    _ => return None,
-                }
-            }
-        };
-        Some(v.into())
-    }
-
-    fn neg(&self, a: i128) -> Option<i128> {
-        T::try_from(a).ok()?.checked_neg().map(Into::into)
-    }
-
-    fn not(&self, a: i128) -> Option<i128> {
-        Some((!T::try_from(a).ok()?).into())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,8 +344,8 @@ mod tests {
 
     fn values() -> Values {
         [
-            Some(ConstValue::Int(4)),
-            Some(ConstValue::Int(-1)),
+            Some(ConstValue::UInt32(4)),
+            Some(ConstValue::Int64(-1)),
             Some(ConstValue::Bool(true)),
         ]
         .into_iter()

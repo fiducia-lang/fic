@@ -174,8 +174,18 @@ fn self_loop(id: &str, guard: Option<String>, sync: String, update: String) -> T
 
 /// `const int N = 5;` — a folded data-layer constant.
 fn const_decl(name: &str, value: &ConstValue) -> GlobalDecl {
+    // The model's integers are UPPAAL's (`Expr::Int`); a fic value of any
+    // width is one of them.
+    let int = |n: i128| (Type::Int, Expr::Int(n));
     let (ty, init) = match *value {
-        ConstValue::Int(v) => (Type::Int, Expr::Int(v)),
+        ConstValue::Int8(v) => int(v.into()),
+        ConstValue::Int16(v) => int(v.into()),
+        ConstValue::Int32(v) => int(v.into()),
+        ConstValue::Int64(v) => int(v.into()),
+        ConstValue::UInt8(v) => int(v.into()),
+        ConstValue::UInt16(v) => int(v.into()),
+        ConstValue::UInt32(v) => int(v.into()),
+        ConstValue::UInt64(v) => int(v.into()),
         ConstValue::Bool(b) => (Type::Bool, Expr::Bool(b)),
     };
     GlobalDecl::Var(VarDecl::single(TypeExpr::constant(ty), name, Some(init)))

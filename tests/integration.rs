@@ -113,7 +113,7 @@ fn test_emit_tast_json() {
     // `const SLOT_SIZE: uint = 2 * 1024;`, folded, typed `uint64`.
     assert_eq!(
         json["consts"][0]["value"],
-        serde_json::json!({ "Int": 2048 })
+        serde_json::json!({ "UInt64": 2048 })
     );
     assert_eq!(
         json["consts"][0]["ty"],

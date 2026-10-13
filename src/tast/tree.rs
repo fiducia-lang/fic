@@ -231,7 +231,10 @@ mod tests {
         );
         // Serialises, as `--emit=tast` needs.
         let json = serde_json::to_value(&tast).expect("serialises");
-        assert_eq!(json["consts"][0]["value"], serde_json::json!({ "Int": 1 }));
+        assert_eq!(
+            json["consts"][0]["value"],
+            serde_json::json!({ "Int64": 1 })
+        );
         assert_eq!(json["structs"][0]["size"], 1);
     }
 

@@ -9,21 +9,14 @@
 //! so does every constant subexpression of a body ([`constants`]), so an
 //! overflow a program writes down is a compile error, never a backend's.
 
-use std::marker::PhantomData;
-
-use num_traits::{
-    CheckedAdd, CheckedDiv, CheckedMul, CheckedNeg, CheckedRem, CheckedShl, CheckedShr, CheckedSub,
-    PrimInt,
-};
-
-use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
+use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::error::Diagnostic;
 use crate::eval::fold::ConstValue;
 use crate::rast::VarRef;
 
 use super::expr::{Expr, ExprKind};
 use super::scope::Scope;
-use super::ty::Ty;
+use super::ty::{Ty, Width};
 
 /// Fold `e`, a constant expression, to its value.
 ///
@@ -174,80 +167,5 @@ fn binary(
 
 /// Run `f` in the Rust type of `ty`: the width every operation checks in.
 fn in_type(ty: &Ty, f: impl FnOnce(&dyn Width) -> Option<i128>) -> Option<i128> {
-    use PrimitiveType as P;
-    let width: &dyn Width = match ty {
-        Ty::Prim(P::Int8) => &In::<i8>(PhantomData),
-        Ty::Prim(P::Int16) => &In::<i16>(PhantomData),
-        Ty::Prim(P::Int32) => &In::<i32>(PhantomData),
-        Ty::Prim(P::Int | P::Int64) => &In::<i64>(PhantomData),
-        Ty::Prim(P::UInt8 | P::Byte) => &In::<u8>(PhantomData),
-        Ty::Prim(P::UInt16) => &In::<u16>(PhantomData),
-        Ty::Prim(P::UInt32) => &In::<u32>(PhantomData),
-        Ty::Prim(P::UInt | P::UInt64 | P::Address) | Ty::Addr(_) => &In::<u64>(PhantomData),
-        Ty::Prim(P::Bool) | Ty::Struct(_) | Ty::Array { .. } => return None,
-    };
-    f(width)
-}
-
-/// Checked arithmetic in one Rust integer type.
-trait Width {
-    fn binary(&self, op: BinaryOp, a: i128, b: i128) -> Option<i128>;
-    fn neg(&self, a: i128) -> Option<i128>;
-    fn not(&self, a: i128) -> Option<i128>;
-}
-
-/// The integer type `T`.
-struct In<T>(PhantomData<T>);
-
-impl<T> Width for In<T>
-where
-    T: PrimInt
-        + CheckedAdd
-        + CheckedSub
-        + CheckedMul
-        + CheckedDiv
-        + CheckedRem
-        + CheckedShl
-        + CheckedShr
-        + CheckedNeg
-        + TryFrom<i128>
-        + Into<i128>,
-{
-    fn binary(&self, op: BinaryOp, a: i128, b: i128) -> Option<i128> {
-        use BinaryOp as B;
-        let a = T::try_from(a).ok()?;
-        let v = match op {
-            B::Shl | B::Shr => {
-                let s = u32::try_from(b).ok()?;
-                if op == B::Shl {
-                    a.checked_shl(s)?
-                } else {
-                    a.checked_shr(s)?
-                }
-            }
-            _ => {
-                let b = T::try_from(b).ok()?;
-                match op {
-                    B::Add => a.checked_add(&b)?,
-                    B::Sub => a.checked_sub(&b)?,
-                    B::Mul => a.checked_mul(&b)?,
-                    B::Div => a.checked_div(&b)?,
-                    B::Mod => a.checked_rem(&b)?,
-                    B::BitAnd => a & b,
-                    B::BitOr => a | b,
-                    B::BitXor => a ^ b,
-                    _ => return None,
-                }
-            }
-        };
-        Some(v.into())
-    }
-
-    fn neg(&self, a: i128) -> Option<i128> {
-        T::try_from(a).ok()?.checked_neg().map(Into::into)
-    }
-
-    fn not(&self, a: i128) -> Option<i128> {
-        Some((!T::try_from(a).ok()?).into())
-    }
+    f(ty.width()?)
 }

@@ -27,4 +27,5 @@ pub use expr::{Call, Expr, ExprKind};
 pub use program::{Endpoint, EventDecl, Global, Import, ProcessDecl, Program};
 pub use system::{Channel, Const, Field, Struct};
 pub use tree::{build, Tast};
+pub(crate) use ty::width;
 pub use ty::{ArrayLen, FnSig, Ty, TyNames};

@@ -34,6 +34,7 @@ use crate::ast::{ConstDecl, Fiducia, PrimitiveType, StructDecl, System, Type};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::eval::fold::{array_len, fold_const, ConstValue};
 use crate::rast::{Idx, Rast};
+use crate::tast::width;
 
 /// Every compile-time constant of a project: folded `const` values and
 /// packed struct sizes.
@@ -172,12 +173,13 @@ fn fold_consts<'s>(
                     (Type::Primitive(PrimitiveType::Bool), ConstValue::Bool(_)) => {
                         values.insert(c.name.clone(), v);
                     }
-                    (Type::Primitive(p), ConstValue::Int(n)) => match p.value_range() {
-                        Some((lo, hi)) if (lo..=hi).contains(&n) => {
-                            values.insert(c.name.clone(), v);
-                        }
-                        Some((lo, hi)) => {
-                            errors.push(Diagnostic::at(
+                    (Type::Primitive(p), ConstValue::Int(n)) => {
+                        match width(*p).map(|w| w.fits(n)) {
+                            Some(Ok(())) => {
+                                values.insert(c.name.clone(), v);
+                            }
+                            Some(Err((lo, hi))) => {
+                                errors.push(Diagnostic::at(
                                 format!(
                                     "constant '{}': value {n} is out of range for {p} ({lo}..={hi})",
                                     c.name
@@ -185,9 +187,9 @@ fn fold_consts<'s>(
                                 c.span.clone(),
                                 file.to_owned(),
                             ));
-                        }
-                        None => {
-                            errors.push(Diagnostic::at(
+                            }
+                            None => {
+                                errors.push(Diagnostic::at(
                                 format!(
                                     "constant '{}': integer value {n} does not match declared type '{}'",
                                     c.name, c.ty
@@ -195,8 +197,9 @@ fn fold_consts<'s>(
                                 c.span.clone(),
                                 file.to_owned(),
                             ));
+                            }
                         }
-                    },
+                    }
                     _ => {
                         errors.push(Diagnostic::at(
                             format!(

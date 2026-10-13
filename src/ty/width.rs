@@ -1,10 +1,7 @@
-//! The Rust integer type of a fic width: where a constant's value lives,
-//! is checked and is computed. `int8` is `i8`, `uint32` is `u32`, `uint`
-//! and `Address` are `u64`, `byte` is `u8`. A literal enters a width by
-//! `T::try_from` (out of range when that fails, with `T::MIN..=T::MAX` for
-//! the message) and every operation is Rust's own checked one in that
-//! type, so nothing is widened, cast or re-implemented: `uint8 + uint8`
-//! is `u8::checked_add`.
+//! The Rust integer type of a fic width: `int8` is `i8`, `uint32` is
+//! `u32`, `uint` and `Address` are `u64`, `byte` is `u8`. A literal
+//! enters a width by `T::try_from` (`T::MIN..=T::MAX` for the message
+//! when it does not) and every operation is Rust's checked one in it.
 
 use std::fmt::Display;
 use std::marker::PhantomData;
@@ -36,8 +33,7 @@ pub fn width(p: PrimitiveType) -> Option<&'static dyn Width> {
 }
 
 /// One fic width's Rust integer type, as a value enters it and computes
-/// in it. A value of another width is never accepted: strict typing is
-/// the caller's, and these are `None` for a mismatch.
+/// in it; `None` for a value of another width.
 pub trait Width {
     /// A signed value (a decimal literal) in this width; `None` when it
     /// does not fit.
@@ -64,8 +60,8 @@ pub trait Width {
 /// The integer type `T`.
 struct In<T>(PhantomData<T>);
 
-/// A Rust integer type that is a fic width: it converts into and out of
-/// a [`ConstValue`] (derived there), and has Rust's checked arithmetic.
+/// A Rust integer type that is a fic width: a [`ConstValue`] variant
+/// with Rust's checked arithmetic.
 trait Scalar:
     PrimInt
     + CheckedAdd

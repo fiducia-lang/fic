@@ -1,12 +1,11 @@
 //! Folding a typed constant expression in its type.
 //!
 //! Every node has its type, so every value is a Rust integer of that
-//! type ([`ConstValue`]) and every operation is Rust's own checked one in
-//! it (`ty::width`): `uint8 + uint8` is `u8::checked_add`, so `(200 +
-//! 100) - 100` overflows at the `+`, in `uint8`, as it does in Rust. A
-//! `const`'s whole value folds this way, and so does every constant
-//! subexpression of a body ([`constants`]), so an overflow a program
-//! writes down is a compile error, never a backend's.
+//! type ([`ConstValue`]) and every operation is Rust's checked one in it
+//! (`ty::width`): `(200 + 100) - 100` overflows at the `+`, in `uint8`.
+//! A `const`'s value folds this way, and so does every constant
+//! subexpression of a body ([`constants`]): a constant overflow is a
+//! compile error.
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::error::Diagnostic;
@@ -88,7 +87,7 @@ pub(super) fn constants(e: &Expr, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) 
 
 /// [`constants`] over each of `es`, every one checked.
 pub(super) fn all_constants(es: &[Expr], cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> bool {
-    // Every argument is checked, so no short-circuiting `all`.
+    // Every argument is checked.
     let faults = es.iter().filter(|e| !constants(e, cx, errors)).count();
     faults == 0
 }

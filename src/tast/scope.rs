@@ -115,6 +115,15 @@ impl<'a> Scope<'a> {
         ));
     }
 
+    /// The type of a body's variable.
+    ///
+    /// # Panics
+    ///
+    /// At a system site: a constant names no variable.
+    pub(super) fn var_ty(&self, var: VarRef) -> &'a Ty {
+        self.var(var).expect("a body's variable is typed")
+    }
+
     /// The type of a variable.
     ///
     /// # Errors

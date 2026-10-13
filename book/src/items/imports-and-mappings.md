@@ -1,7 +1,7 @@
 # Imports and Mappings
 
 Two declarations sit at the top of every `.fi` file: `import` brings an
-external C or Rust source file into scope under a chosen alias, and
+external C or Pancake source file into scope under a chosen alias, and
 `Mapping` puts a [memory region](../system/memory-regions.md) declared in
 the `.fis` into the protection domain's address space.
 
@@ -9,19 +9,21 @@ the `.fis` into the protection domain's address space.
 
 ```text
 ImportDecl ::= 'import' '"' FilePath '"' 'as' ident ';'
-FilePath   ::= ident '.' ('c' | 'rs')
+FilePath   ::= ident '.' ('c' | 'h' | 'pnk')
 ```
 
 An *import declaration* names the external implementation that backs the
 PD's [computation events](event-blocks.md). The path is a single bare file
-name (no directories) ending in `.c` or `.rs`; the parser dispatches on
-the extension to record it as a C or Rust source. The alias becomes the
+name (no directories) ending in `.c`, `.h` or `.pnk`; the parser dispatches on
+the extension to record it as a C or Pancake source. These are the
+languages fic reads, so every `alias.f(..)` call resolves to a function
+the file exports, or the build fails. The alias becomes the
 prefix on every external call inside the PD.
 
 ```text
 import "eth.c" as eth;             // call: eth.send_frame(...)
 import "dd.c" as dd;               // call: dd.forward_packet(...)
-import "driver.rs" as driver;      // Rust source — same call shape
+import "uart.pnk" as uart;         // Pancake source — same call shape
 ```
 
 Multiple imports are allowed, and they may interleave with mappings —

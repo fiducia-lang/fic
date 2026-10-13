@@ -177,6 +177,33 @@ pub(super) fn array_len(
     }
 }
 
+/// The byte size of a written type; `structs` sizes a struct by id.
+///
+/// # Errors
+///
+/// A primitive with no fixed width (`int`, `uint`, `Address`), a struct
+/// with no fixed size, or an array whose length does not fold or whose
+/// size overflows.
+pub(super) fn size_of(
+    t: &TypeRef,
+    consts: &Values,
+    rast: &Rast,
+    structs: &dyn Fn(StructRef) -> Result<u64, String>,
+) -> Result<u64, String> {
+    match t {
+        TypeRef::Prim(p) => p.size_bytes().map(|n| n as u64).ok_or_else(|| {
+            format!("'{p}' has no fixed size \u{2014} use a sized type (e.g. int32, not int)")
+        }),
+        TypeRef::Struct(r) => structs(*r),
+        TypeRef::Array { elem, len } => {
+            let len = array_len(len, consts, rast)?.len;
+            let elem = size_of(elem, consts, rast, structs)?;
+            len.checked_mul(elem)
+                .ok_or_else(|| "array size overflows".to_owned())
+        }
+    }
+}
+
 /// Φ's entry for `f`: its signature, or `None` when a parameter or a
 /// non-`void` return does not lower. `structs` resolves a struct name in
 /// the importing program's scope.

@@ -3,10 +3,12 @@
 //! protection domains carry no type, so `Tast` holds the AST's own nodes.
 //!
 //! Consts fold in declaration order, a forward reference being an error,
-//! with `sizeof` sizing structs on demand against the consts folded so
-//! far. Then every struct is laid out with the complete const table,
-//! fields packed with no padding; a struct is acyclic by `rast`'s check.
+//! with `sizeof` laying a struct out on demand against the consts folded
+//! so far. The structs left are laid out after, with the complete const
+//! table, each once; fields are packed with no padding, and a struct is
+//! acyclic by `rast`'s check.
 
+use std::cell::RefCell;
 use std::ops::Range;
 
 use serde::Serialize;
@@ -14,9 +16,11 @@ use serde::Serialize;
 use crate::ast::{ChannelKind, PrimitiveType};
 use crate::error::Diagnostic;
 use crate::eval::fold::{fold_resolved, ConstValue};
-use crate::rast::{self, ChanId, ConstId, IdVec, Idx, MrId, PdId, Rast, StructId, TypeRef};
+use crate::rast::{
+    self, ChanId, ConstId, IdVec, Idx, MrId, PdId, Rast, StructId, StructRef, TypeRef,
+};
 
-use super::ty::{array_len, lower, Ty, TyNames, Values};
+use super::ty::{lower, size_of, Ty, TyNames, Values};
 
 /// A channel between two protection domains.
 #[derive(Debug, Clone, Serialize)]
@@ -78,11 +82,12 @@ pub struct Const {
 }
 
 /// Fold every const, in declaration order; `None` for one that fails.
-pub(super) fn consts(rast: &Rast, errors: &mut Vec<Diagnostic>) -> IdVec<ConstId, Option<Const>> {
-    let names = TyNames {
-        rast,
-        program: None,
-    };
+pub(super) fn consts(
+    rast: &Rast,
+    layouts: &Layouts<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> IdVec<ConstId, Option<Const>> {
+    let names = layouts.names;
     let mut values = Values::new();
     let mut out = IdVec::new();
     for c in rast.consts.iter() {
@@ -95,7 +100,7 @@ pub(super) fn consts(rast: &Rast, errors: &mut Vec<Diagnostic>) -> IdVec<ConstId
                 )
             })
         };
-        let size = |t: &TypeRef| sizeof(t, &values, names);
+        let size = |t: &TypeRef| layouts.sizeof(t, &values);
         let node = match (
             lower(&c.ty, &values, names),
             fold_resolved(&c.value, &var, &size),
@@ -149,50 +154,106 @@ fn fits(ty: &Ty, value: ConstValue, names: TyNames<'_>) -> Result<ConstValue, St
     }
 }
 
-/// Lay out the system structs with the complete const table.
-pub(super) fn structs(
-    rast: &Rast,
-    values: &Values,
-    errors: &mut Vec<Diagnostic>,
-) -> IdVec<StructId, Option<Struct>> {
-    let names = TyNames {
-        rast,
-        program: None,
-    };
-    layouts(&rast.structs, values, names, &rast.file, errors)
+/// One arena's structs, laid out on demand: a struct is laid out once,
+/// when first sized (by a `sizeof` in a const, by a field of that type,
+/// or on its own turn in [`Layouts::finish`]), and kept. A system struct
+/// named from a program's arena is read from the system's finished table.
+pub(super) struct Layouts<'a> {
+    names: TyNames<'a>,
+    /// The system structs, laid out, when this is a program's arena.
+    system: Option<&'a IdVec<StructId, Option<Struct>>>,
+    /// The arena's structs laid out so far, by index.
+    done: RefCell<Vec<Option<Struct>>>,
 }
 
-/// Lay out each of `decls`; `None` for one that has no fixed size.
-pub(super) fn layouts<I: Idx>(
-    decls: &IdVec<I, rast::Struct>,
-    values: &Values,
-    names: TyNames<'_>,
-    file: &str,
-    errors: &mut Vec<Diagnostic>,
-) -> IdVec<I, Option<Struct>> {
-    decls
-        .iter()
-        .map(|s| match layout(s, values, names) {
-            Ok(s) => Some(s),
-            Err(m) => {
-                errors.push(Diagnostic::at(
+impl<'a> Layouts<'a> {
+    /// The system's arena.
+    pub(super) fn system(rast: &'a Rast) -> Self {
+        Self {
+            names: TyNames {
+                rast,
+                program: None,
+            },
+            system: None,
+            done: RefCell::new(vec![None; rast.structs.len()]),
+        }
+    }
+
+    /// A program's arena, over the system's finished table.
+    pub(super) fn local(
+        rast: &'a Rast,
+        program: &'a rast::Program,
+        system: &'a IdVec<StructId, Option<Struct>>,
+    ) -> Self {
+        Self {
+            names: TyNames {
+                rast,
+                program: Some(program),
+            },
+            system: Some(system),
+            done: RefCell::new(vec![None; program.structs.len()]),
+        }
+    }
+
+    /// `sizeof(t)` against the consts folded so far.
+    pub(super) fn sizeof(&self, t: &TypeRef, values: &Values) -> Result<u64, String> {
+        size_of(t, values, self.names.rast, &|r| self.size(r, values))
+    }
+
+    /// The size of struct `r`, laid out now if it has not been.
+    fn size(&self, r: StructRef, values: &Values) -> Result<u64, String> {
+        let decl = self.names.struct_decl(r);
+        let no_size = || format!("'{}' has no fixed size", decl.name);
+        let index = match (r, self.system) {
+            (StructRef::System(id), Some(system)) => {
+                return system[id].as_ref().map(|s| s.size).ok_or_else(no_size);
+            }
+            (StructRef::System(id), None) => id.index(),
+            (StructRef::Local(id), _) => id.index(),
+        };
+        if let Some(s) = &self.done.borrow()[index] {
+            return Ok(s.size);
+        }
+        let s = layout(decl, values, self).map_err(|_| no_size())?;
+        let size = s.size;
+        self.done.borrow_mut()[index] = Some(s);
+        Ok(size)
+    }
+
+    /// Lay out the rest of the arena with the complete const table; a
+    /// struct with no fixed size is reported at its declaration and `None`.
+    pub(super) fn finish<I: Idx>(
+        self,
+        decls: &IdVec<I, rast::Struct>,
+        values: &Values,
+        file: &str,
+        errors: &mut Vec<Diagnostic>,
+    ) -> IdVec<I, Option<Struct>> {
+        for (index, s) in decls.iter().enumerate() {
+            if self.done.borrow()[index].is_some() {
+                continue;
+            }
+            match layout(s, values, &self) {
+                Ok(l) => self.done.borrow_mut()[index] = Some(l),
+                Err(m) => errors.push(Diagnostic::at(
                     format!("struct '{}': {m}", s.name),
                     s.span.clone(),
                     file.to_owned(),
-                ));
-                None
+                )),
             }
-        })
-        .collect()
+        }
+        self.done.into_inner().into_iter().collect()
+    }
 }
 
 /// The packed layout of `s`: each field at the sum of the sizes before it.
-fn layout(s: &rast::Struct, values: &Values, names: TyNames<'_>) -> Result<Struct, String> {
+fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<Struct, String> {
     let mut fields = Vec::with_capacity(s.fields.len());
     let mut size = 0u64;
     for f in &s.fields {
-        let bytes = field_size(&f.ty, &f.name, values, names)?;
-        let ty = lower(&f.ty, values, names).map_err(|m| format!("field '{}': {m}", f.name))?;
+        let field = |m: String| format!("field '{}': {m}", f.name);
+        let bytes = layouts.sizeof(&f.ty, values).map_err(field)?;
+        let ty = lower(&f.ty, values, layouts.names).map_err(field)?;
         fields.push(Field {
             name: f.name.clone(),
             ty,
@@ -209,54 +270,6 @@ fn layout(s: &rast::Struct, values: &Values, names: TyNames<'_>) -> Result<Struc
         size,
         span: s.span.clone(),
     })
-}
-
-/// The size of a field of type `t`: a primitive must have a fixed width.
-fn field_size(
-    t: &TypeRef,
-    field: &str,
-    values: &Values,
-    names: TyNames<'_>,
-) -> Result<u64, String> {
-    match t {
-        TypeRef::Prim(p) => p.size_bytes().map(|n| n as u64).ok_or_else(|| {
-            format!(
-                "field '{field}' has type '{p}' with no fixed size \
-                 — use a sized type (e.g. int32, not int)"
-            )
-        }),
-        TypeRef::Struct(r) => layout(names.struct_decl(*r), values, names).map(|s| s.size),
-        TypeRef::Array { elem, len } => {
-            let len = array_len(len, values, names.rast)
-                .map_err(|m| format!("field '{field}': {m}"))?
-                .len;
-            let elem = field_size(elem, field, values, names)?;
-            len.checked_mul(elem)
-                .ok_or_else(|| format!("field '{field}': array size overflows"))
-        }
-    }
-}
-
-/// `sizeof(T)` over a written type.
-///
-/// # Errors
-///
-/// A primitive with no fixed width, a struct with no fixed size, or an
-/// array that does not fold or overflows.
-pub(super) fn sizeof(t: &TypeRef, values: &Values, names: TyNames<'_>) -> Result<u64, String> {
-    match t {
-        TypeRef::Prim(p) => p
-            .size_bytes()
-            .map(|n| n as u64)
-            .ok_or_else(|| format!("sizeof({p}) is not defined (arbitrary-width type)")),
-        TypeRef::Struct(r) => layout(names.struct_decl(*r), values, names).map(|s| s.size),
-        TypeRef::Array { elem, len } => {
-            let len = array_len(len, values, names.rast)?.len;
-            let elem = sizeof(elem, values, names)?;
-            len.checked_mul(elem)
-                .ok_or_else(|| "array size overflow".to_owned())
-        }
-    }
 }
 
 /// Type every channel's payload; `None` for one whose type does not lower.
@@ -367,9 +380,25 @@ mod tests {
     fn an_unsized_field_is_rejected() {
         let e = rejected("struct A { n: int; }");
         assert!(
-            e.contains("struct 'A': field 'n' has type 'int' with no fixed size"),
+            e.contains("struct 'A': field 'n': 'int' has no fixed size"),
             "{e}"
         );
+    }
+
+    /// A struct with no fixed size is reported once, at its declaration;
+    /// a struct nesting it is reported as nesting an unsized struct.
+    #[test]
+    fn an_unsized_nested_struct_is_reported_at_each_declaration() {
+        let e = rejected("struct Inner { x: int; } struct Outer { h: Inner; }");
+        assert!(
+            e.contains("struct 'Inner': field 'x': 'int' has no fixed size"),
+            "{e}"
+        );
+        assert!(
+            e.contains("struct 'Outer': field 'h': 'Inner' has no fixed size"),
+            "{e}"
+        );
+        assert_eq!(e.matches("no fixed size").count(), 2, "{e}");
     }
 
     #[test]

@@ -96,8 +96,8 @@ pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics
     };
     let values: Values = tast.consts.iter().map(|c| Some(c.value)).collect();
     let (events, processes) = bodies(&tast, rast, foreign, &values, &mut errors);
-    for program in tast.programs.iter() {
-        body::binders(program, &tast, rast, &mut errors);
+    for (id, _) in tast.programs.iter_enumerated() {
+        body::binders(id, &tast, rast, &mut errors);
     }
     if !errors.is_empty() {
         return Err(failed(errors));

@@ -9,11 +9,11 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::Diagnostic;
-use crate::rast::{self, ChanId, EventId, LocalId, LocalKind, ProcId, VarRef};
+use crate::rast::{self, ChanId, EventId, LocalId, LocalKind, ProcId, ProgId, VarRef};
 
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
-use super::program::{Endpoint, Program};
+use super::program::Endpoint;
 use super::scope::Scope;
 use super::ty::{Ty, TyNames};
 use super::Tast;
@@ -145,7 +145,7 @@ pub(super) fn statements(
         match s {
             rast::Stmt::Decl(id) => out.push(Stmt::Decl(*id)),
             rast::Stmt::Assign { target, rhs, span } => {
-                let ty = cx.var(*target).expect("a body's variable is typed").clone();
+                let ty = cx.var_ty(*target).clone();
                 let at = cx.at(&format!("assignment to '{}': ", cx.var_name(*target)));
                 match expr(rhs, Some(&ty), &at, errors) {
                     Some(rhs) if constants(&rhs, &at, errors) => out.push(Stmt::Assign {
@@ -213,25 +213,8 @@ pub(super) fn process(
             span,
         } => {
             let target = &cx.program().processes[*id];
-            let mut ok = true;
-            for (arg, param) in args.iter().zip(&target.params) {
-                let param = &target.locals[*param];
-                let found = cx.var(*arg).expect("a body's variable is typed");
-                if !found.is_subtype(&param.ty) {
-                    cx.fail(
-                        errors,
-                        &format!(
-                            "process '{}': argument '{}' has type '{}', expected '{}'",
-                            target.name,
-                            cx.var_name(*arg),
-                            cx.show(found),
-                            cx.show(&param.ty)
-                        ),
-                        span,
-                    );
-                    ok = false;
-                }
-            }
+            let params = target.params.iter().map(|p| &target.locals[*p]);
+            let ok = arguments("argument", &target.name, args, params, span, cx, errors);
             ok.then(|| Proc::Ref {
                 process: *id,
                 args: args.clone(),
@@ -239,6 +222,38 @@ pub(super) fn process(
             })?
         }
     })
+}
+
+/// Each of `args`, the variables a process reference or a computation
+/// event passes, against the `declared` local it binds (`what` names the
+/// position: `argument`, `carrier`); whether every one is a subtype.
+fn arguments<'a>(
+    what: &str,
+    callee: &str,
+    args: &[VarRef],
+    declared: impl Iterator<Item = &'a Local>,
+    span: &Range<usize>,
+    cx: &Scope<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> bool {
+    let mut ok = true;
+    for (arg, local) in args.iter().zip(declared) {
+        let found = cx.var_ty(*arg);
+        if !found.is_subtype(&local.ty) {
+            let at = cx.at(&format!("{what} '{}' of '{callee}': ", cx.var_name(*arg)));
+            at.fail(
+                errors,
+                &format!(
+                    "expected '{}', found '{}'",
+                    cx.show(&local.ty),
+                    cx.show(found)
+                ),
+                span,
+            );
+            ok = false;
+        }
+    }
+    ok
 }
 
 /// Type every term of `parts`, reporting each that does not type.
@@ -259,25 +274,8 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             span,
         } => {
             let decl = &cx.program().events[*event];
-            let mut ok = true;
-            for (arg, carrier) in carriers.iter().zip(&decl.carriers) {
-                let carrier = &decl.locals[*carrier];
-                let found = cx.var(*arg).expect("a body's variable is typed");
-                if !found.is_subtype(&carrier.ty) {
-                    cx.fail(
-                        errors,
-                        &format!(
-                            "event '{}': carrier '{}' has type '{}', expected '{}'",
-                            decl.name,
-                            cx.var_name(*arg),
-                            cx.show(found),
-                            cx.show(&carrier.ty)
-                        ),
-                        span,
-                    );
-                    ok = false;
-                }
-            }
+            let declared = decl.carriers.iter().map(|c| &decl.locals[*c]);
+            let ok = arguments("carrier", &decl.name, carriers, declared, span, cx, errors);
             ok.then(|| Event::Comp {
                 event: *event,
                 carriers: carriers.clone(),
@@ -353,18 +351,13 @@ fn endpoint<'a>(
     }
 }
 
-/// One `static` per receive binder name holds what the C backend keeps of
-/// a program's binders, so the binders of one name must share a type
-/// across the program's processes.
-pub(super) fn binders(
-    program: &Program,
-    tast: &Tast,
-    rast: &rast::Rast,
-    errors: &mut Vec<Diagnostic>,
-) {
+/// The receive binders of one name, across a program's processes, share
+/// one type.
+pub(super) fn binders(id: ProgId, tast: &Tast, rast: &rast::Rast, errors: &mut Vec<Diagnostic>) {
+    let program = &tast.programs[id];
     let names = TyNames {
         rast,
-        program: rast.programs.iter().find(|p| p.pd == program.pd),
+        program: Some(&rast.programs[id]),
     };
     let mut first: HashMap<&str, (ChanId, &Ty)> = HashMap::new();
     for decl in program.processes.iter() {
@@ -501,13 +494,13 @@ mod tests {
         rejects(
             "b",
             "evt e.|n: int|: y: int; proc P() { bi?x -> e.x -> Skip; }",
-            "process 'P': event 'e': carrier 'x' has type 'uint8', expected 'int64'",
+            "process 'P': carrier 'x' of 'e': expected 'int64', found 'uint8'",
         );
         types("b", "proc Q(s: Slot) { Skip; } proc P() { uni?m -> Q(m); }");
         rejects(
             "b",
             "proc Q(n: int) { Skip; } proc P() { bi?x -> Q(x); }",
-            "process 'P': process 'Q': argument 'x' has type 'uint8', expected 'int64'",
+            "process 'P': argument 'x' of 'Q': expected 'int64', found 'uint8'",
         );
     }
 

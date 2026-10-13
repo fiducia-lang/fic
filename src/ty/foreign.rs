@@ -77,8 +77,6 @@ pub trait ForeignTypes {
 
 /// C, as libclang spells types (`unsigned int`, `uint8_t`, `_Bool`).
 pub struct C;
-/// Rust at an `extern "C"` boundary (`u32`, `usize`, `#[repr(C)]` structs).
-pub struct Rust;
 /// Pancake: every `export fun` argument and return is one machine word.
 pub struct Pancake;
 
@@ -86,7 +84,6 @@ pub struct Pancake;
 pub fn lowering(lang: ForeignLang) -> &'static dyn ForeignTypes {
     match lang {
         ForeignLang::C => &C,
-        ForeignLang::Rust => &Rust,
         ForeignLang::Pancake => &Pancake,
     }
 }
@@ -116,28 +113,6 @@ impl ForeignTypes for C {
             | "ssize_t" | "ptrdiff_t" => P::Int64,
             "bool" | "_Bool" => P::Bool,
             "uintptr_t" | "intptr_t" => P::Address,
-            _ => return None,
-        })
-    }
-}
-
-impl ForeignTypes for Rust {
-    fn lang(&self) -> ForeignLang {
-        ForeignLang::Rust
-    }
-
-    fn scalar(&self, spelling: &str) -> Option<PrimitiveType> {
-        use PrimitiveType as P;
-        Some(match spelling {
-            "u8" => P::UInt8,
-            "u16" => P::UInt16,
-            "u32" => P::UInt32,
-            "u64" | "usize" => P::UInt64,
-            "i8" => P::Int8,
-            "i16" => P::Int16,
-            "i32" => P::Int32,
-            "i64" | "isize" => P::Int64,
-            "bool" => P::Bool,
             _ => return None,
         })
     }
@@ -209,27 +184,6 @@ mod tests {
     }
 
     #[test]
-    fn rust_spellings_are_fixed_width() {
-        for (spelling, expected) in [
-            ("u8", PrimitiveType::UInt8),
-            ("u32", PrimitiveType::UInt32),
-            ("usize", PrimitiveType::UInt64),
-            ("i16", PrimitiveType::Int16),
-            ("isize", PrimitiveType::Int64),
-            ("bool", PrimitiveType::Bool),
-        ] {
-            assert_eq!(
-                Rust.lower(&scalar(spelling)),
-                Ok(Ty::Prim(expected)),
-                "{spelling}"
-            );
-        }
-        // C's spellings are not Rust's, and Rust's `char` is not a byte.
-        assert!(Rust.lower(&scalar("unsigned int")).is_err());
-        assert!(Rust.lower(&scalar("char")).is_err());
-    }
-
-    #[test]
     fn pancake_has_only_words() {
         assert_eq!(
             Pancake.lower(&ForeignType::Word),
@@ -241,7 +195,6 @@ mod tests {
     #[test]
     fn lowering_dispatches_on_the_language() {
         assert_eq!(lowering(ForeignLang::C).lang(), ForeignLang::C);
-        assert_eq!(lowering(ForeignLang::Rust).lang(), ForeignLang::Rust);
         assert_eq!(lowering(ForeignLang::Pancake).lang(), ForeignLang::Pancake);
     }
 

@@ -95,7 +95,7 @@ pub struct PdProgram {
 
 /// A parsed `.fi` program — a protection domain implementation.
 ///
-/// Contains imports (external C/Rust files), memory mappings, and variable declarations.
+/// Contains imports (external C/Pancake files), memory mappings, and variable declarations.
 ///
 /// ```
 /// let prog = fic::parser::parse_program(r#"import "eth.c" as eth;"#).unwrap();

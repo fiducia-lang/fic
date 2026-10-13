@@ -87,8 +87,6 @@ impl ForeignModules {
 pub enum ForeignLang {
     /// `.c` / `.h`
     C,
-    /// `.rs`
-    Rust,
     /// `.pnk`
     Pancake,
 }
@@ -97,7 +95,6 @@ impl fmt::Display for ForeignLang {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             ForeignLang::C => "C",
-            ForeignLang::Rust => "Rust",
             ForeignLang::Pancake => "Pancake",
         })
     }
@@ -123,10 +120,6 @@ pub struct ForeignModule {
     pub ffi: Vec<ForeignFn>,
     /// Each function's contract as written, by name.
     pub contracts: BTreeMap<String, ForeignContract>,
-    /// `false` while fic has no reader for this language: the alias is still
-    /// a declaration, but nothing can be said about the functions behind it,
-    /// so call sites are not checked against `ffi`.
-    pub complete: bool,
 }
 
 /// A foreign function as the imported file declares it.

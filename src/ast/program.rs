@@ -15,15 +15,17 @@ use super::types::{Address, Permission};
 ///
 /// ## `import` Declaration (`.fi`)
 ///
-/// Imports an external C or Rust source file and binds it to a local alias.
+/// Imports an external C or Pancake source file and binds it to a local
+/// alias.
 ///
 /// ```text
-/// import "path/to/file.c"  as alias;
-/// import "path/to/file.h"  as alias;
-/// import "path/to/file.rs" as alias;
+/// import "path/to/file.c"   as alias;
+/// import "path/to/file.h"   as alias;
+/// import "path/to/file.pnk" as alias;
 /// ```
 ///
-/// Only `.c`, `.h`, and `.rs` extensions are accepted.
+/// Only `.c`, `.h`, and `.pnk` extensions are accepted: the languages fic
+/// has a reader for, so every call resolves to a function it has read.
 /// The alias is used to call functions from the imported file at runtime.
 ///
 /// A `.h` import is the *separate-driver* form: the generated translation
@@ -35,7 +37,6 @@ use super::types::{Address, Permission};
 /// ```text
 /// import "eth.h"     as eth;   // separate driver: include eth.h, link eth.c
 /// import "eth.c"     as eth;   // inlined driver: #include <eth.c>
-/// import "driver.rs" as drv;   // Rust crate root
 /// import "uart.pnk"  as uart;  // Pancake translation unit
 /// ```
 ///
@@ -74,20 +75,6 @@ pub enum Import {
         /// does no I/O), which `rast` reads as "not loaded".
         resolved: Option<PathBuf>,
     },
-    /// Import a Rust file: `import "foo.rs" as foo`
-    RustFile {
-        /// Path to the Rust source file.
-        path: PathBuf,
-        /// Local alias for the import.
-        alias: String,
-        /// Byte span of the whole `import ... ;` declaration.
-        span: Range<usize>,
-        /// The file this import resolved to — its normalised path, the key
-        /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
-        /// the driver when it loads the file. `None` until then (the parser
-        /// does no I/O), which `rast` reads as "not loaded".
-        resolved: Option<PathBuf>,
-    },
     /// Import a Pancake file: `import "uart.pnk" as uart`
     PancakeFile {
         /// Path to the Pancake source file.
@@ -110,7 +97,6 @@ impl Import {
         match self {
             Import::CFile { path, .. }
             | Import::CHeader { path, .. }
-            | Import::RustFile { path, .. }
             | Import::PancakeFile { path, .. } => path,
         }
     }
@@ -120,7 +106,6 @@ impl Import {
         match self {
             Import::CFile { alias, .. }
             | Import::CHeader { alias, .. }
-            | Import::RustFile { alias, .. }
             | Import::PancakeFile { alias, .. } => alias,
         }
     }
@@ -129,7 +114,6 @@ impl Import {
     pub fn lang(&self) -> ForeignLang {
         match self {
             Import::CFile { .. } | Import::CHeader { .. } => ForeignLang::C,
-            Import::RustFile { .. } => ForeignLang::Rust,
             Import::PancakeFile { .. } => ForeignLang::Pancake,
         }
     }
@@ -139,7 +123,6 @@ impl Import {
         match self {
             Import::CFile { span, .. }
             | Import::CHeader { span, .. }
-            | Import::RustFile { span, .. }
             | Import::PancakeFile { span, .. } => span,
         }
     }
@@ -151,7 +134,6 @@ impl Import {
         match self {
             Import::CFile { resolved, .. }
             | Import::CHeader { resolved, .. }
-            | Import::RustFile { resolved, .. }
             | Import::PancakeFile { resolved, .. } => resolved.as_deref(),
         }
     }
@@ -161,7 +143,6 @@ impl Import {
         match self {
             Import::CFile { resolved, .. }
             | Import::CHeader { resolved, .. }
-            | Import::RustFile { resolved, .. }
             | Import::PancakeFile { resolved, .. } => *resolved = Some(path),
         }
     }

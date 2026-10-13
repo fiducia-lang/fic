@@ -262,7 +262,6 @@ fn read(
         lang: ForeignLang::C,
         ffi,
         contracts,
-        complete: true,
     })
 }
 
@@ -465,7 +464,6 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
 #endif
 "#,
         );
-        assert!(m.complete);
         assert_eq!(
             names(&m),
             [

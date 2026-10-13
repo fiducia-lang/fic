@@ -264,9 +264,9 @@ pub fn bool_literal(input: &mut Input<'_>) -> PResult<bool> {
     .parse_next(input)
 }
 
-/// Parse a file path: `name.ext` where ext is `c`, `h`, `rs`, or `pnk`.
+/// Parse a file path: `name.ext` where ext is `c`, `h`, or `pnk`.
 pub fn file_path(input: &mut Input<'_>) -> PResult<PathBuf> {
-    (take_till(1.., '.'), ".", alt(("c", "h", "rs", "pnk")))
+    (take_till(1.., '.'), ".", alt(("c", "h", "pnk")))
         .take()
         .map(PathBuf::from)
         .parse_next(input)
@@ -466,15 +466,11 @@ mod tests {
     }
 
     #[test]
-    fn test_file_path_rs() {
-        let mut input = LocatingSlice::new("driver.rs");
-        assert_eq!(file_path(&mut input).unwrap(), PathBuf::from("driver.rs"));
-    }
-
-    #[test]
     fn test_file_path_rejects_other_ext() {
-        let mut input = LocatingSlice::new("foo.py");
-        assert!(file_path(&mut input).is_err());
+        for path in ["foo.py", "driver.rs"] {
+            let mut input = LocatingSlice::new(path);
+            assert!(file_path(&mut input).is_err(), "{path}");
+        }
     }
 
     // --- Reserved ---

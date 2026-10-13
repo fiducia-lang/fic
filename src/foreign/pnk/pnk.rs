@@ -100,7 +100,6 @@ fn read(src: &str, path: PathBuf) -> ForeignModule {
         lang: ForeignLang::Pancake,
         ffi,
         contracts,
-        complete: true,
     }
 }
 
@@ -616,7 +615,6 @@ export fun 1 keep_playing(1 r) {
     #[test]
     fn the_demo_exports_four_word_functions() {
         let m = module(DEMO);
-        assert!(m.complete);
         assert_eq!(m.lang, ForeignLang::Pancake);
         assert_eq!(names(&m), ["say_ping", "say_pong", "tally", "keep_playing"]);
         let tally = &m.ffi[2];

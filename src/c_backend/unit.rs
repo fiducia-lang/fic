@@ -210,10 +210,6 @@ fn pd_unit(
             // Inlined driver. Angle form, so an import named like the PD
             // resolves to the project directory, not `build/gen/`.
             ForeignLang::C => writeln!(includes, "#include <{path}>"),
-            ForeignLang::Rust => bail!(
-                "{}: Rust import \"{path}\" is not supported by the C backend",
-                pd.name
-            ),
             // No `#include`: CakeML compiles it to its own object, declared
             // in `pancake_section`.
             ForeignLang::Pancake => continue,

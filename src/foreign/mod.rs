@@ -25,7 +25,9 @@
 //! |-----------|----------|--------------------------------------------------------|--------------------|
 //! | `.h`/`.c` | C        | [`c`]: libclang, the real C front end                   | non-`static`, non-`inline` prototypes/definitions |
 //! | `.pnk`    | Pancake  | [`pnk`]: a text scanner, no external tool run; its `/@ … @/` contracts parsed by the `pancake2viper` crate (linked in) and lifted in `pnk::annotation` | `export fun` (≤ 4 word arguments, one word return), with its `/@ … @/` annotations |
-//! | `.rs`     | Rust     | none yet: an incomplete module (`complete == false`)    | — |
+//!
+//! Every language has a reader, so every module is complete: a call
+//! resolves to one of its functions or is an error (`rast`).
 //!
 //! Calling convention, layout, symbol location and any runtime set-up
 //! (Pancake's heap initialisation) are the backend's concern, not this
@@ -40,7 +42,6 @@ mod extract;
 mod load;
 mod module;
 pub mod pnk;
-mod rs;
 
 pub use export::{export, Header, DIR as INCLUDE_DIR, MARKER};
 pub use extract::{extract, Lift};

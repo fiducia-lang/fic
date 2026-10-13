@@ -237,7 +237,6 @@ fn imports(rast: &Rast, p: &rast::Program, foreign: &ForeignModules) -> IdVec<Im
         .map(|i| {
             let phi = foreign
                 .get(&rast.modules[i.module])
-                .filter(|m| m.complete)
                 .map(|m| {
                     m.ffi
                         .iter()

@@ -1,21 +1,12 @@
 //! Expressions, typed: every node carries its type, a field is its index
 //! and offset in the struct, `sizeof` its value.
 //!
-//! Typing is bidirectional. A form with a type of its own (a variable, an
-//! operator, a field, a call with a signature) is typed and then checked
-//! against what its context expects; a literal takes the expected type.
-//! `sizeof(T)` is an unsigned numeral,
-//! the value `size(T)`: it takes an expected unsigned type it fits, and is
-//! `uint` otherwise. Widths are strict: no conversion between integer
-//! types, `int` being `int64`.
-//!
-//! The two modes are one algorithm, not two files: typing a form means
-//! checking its parts against what the form expects of them (`w + 1`
-//! types `w`, then checks `1` against `uint32`), so inference and
-//! checking recurse into each other at every node. [`expr`] is the
-//! algorithm, [`check`] the one place a type meets an expectation; the
-//! operators' rules are `ops.rs`, the statements' `body.rs`, the split
-//! being by node family, as in `rast`.
+//! Typing is bidirectional: a form with a type of its own (a variable, an
+//! operator, a field, a call) is typed and then checked against what its
+//! context expects ([`expr`], then [`check`]); a literal takes the
+//! expected type, `sizeof(T)` an expected unsigned type it fits, `uint`
+//! otherwise. Widths are strict, `int` being `int64`. The operators'
+//! rules are `ops.rs`, the statements' `body.rs`.
 
 use std::ops::Range;
 
@@ -546,7 +537,7 @@ mod tests {
             "evt e: p = 8 + m.vaddr;",
             "'+' is not defined on 'int64' and 'Addr(ring)'",
         );
-        // A hex literal is a u64 and enters uint64 by u64::try_from: its full range.
+        // A `uint64` literal takes the type's full range.
         assert_eq!(
             rhs("q", "0xFFFF_FFFF_FFFF_FFFF").ty,
             Ty::Prim(PrimitiveType::UInt64)

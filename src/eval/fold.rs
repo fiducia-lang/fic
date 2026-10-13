@@ -1,19 +1,13 @@
-//! Const folding for the data layer: the `.fis` constants folded before
-//! `rast` exists (for `include/gen/types.h`, which the C imports are read
-//! against), each in its declared type.
+//! The data layer's fold: the `.fis` constants, each folded in its
+//! declared type, for `include/gen/types.h`, written before `rast`.
 //!
-//! A constant's value is a Rust integer of its own width ([`ConstValue`]),
-//! and folding is strict: every literal enters the declared width by
-//! `T::try_from`, a referenced constant must be of that width, and every
-//! operation is Rust's checked one in it (`ty::width`), so `const X: uint8
-//! = (200 + 100) - 100` overflows at the `+`, in `uint8`. A `bool`
-//! constant's comparison folds its operands in the width of a constant
-//! they name, `int` otherwise. `tast` folds the same constants again,
-//! typed (`tast/fold.rs`); this copy exists only because the header is
-//! written first.
+//! A constant's value is a Rust integer of its width ([`ConstValue`]):
+//! a literal enters the declared width by `T::try_from`, a referenced
+//! constant must be of that width, and every operation is Rust's checked
+//! one in it (`ty::width`). A `bool` constant's comparison folds its
+//! operands in the width of a constant they name, `int` otherwise.
 //!
-//! Pure functions over the AST; the pass that walks declarations with
-//! them is `pass::const_eval`.
+//! Pure functions over the AST, driven by `pass::const_eval`.
 
 use std::collections::HashMap;
 use std::fmt;

@@ -417,7 +417,7 @@ mod tests {
         let tast = system("const ON: bool = true; const AT: Address = 0x4000_0000;");
         assert_eq!(value(&tast, "ON"), ConstValue::Bool(true));
         assert_eq!(tast.consts[ConstId::new(1)].ty, Ty::Addr(None));
-        // A uint64 constant is a u64: its full range, as Rust's.
+        // A `uint64` constant takes the type's full range.
         let tast =
             system("const MASK: uint64 = 0xFFFF_FFFF_FFFF_FFFF; const HALF: uint64 = MASK / 2;");
         assert_eq!(value(&tast, "MASK"), ConstValue::UInt64(u64::MAX));

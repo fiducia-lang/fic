@@ -161,9 +161,7 @@ pub(super) fn lower(
             Ok(ty) => ExprKind::Sizeof(ty),
             Err(message) => return fail(scope, errors, &message, &e.span),
         },
-        // `-128` is one literal: the sign goes into the `i64` the parser
-        // gave the numeral, so `int8` takes it (as Rust does) and nothing
-        // after `rast` sees a negated literal.
+        // A negated literal is one literal: `-128` is `Lit::Int(-128)`.
         ast::ExprKind::Unary {
             op: UnaryOp::Neg,
             operand,

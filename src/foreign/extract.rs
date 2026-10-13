@@ -36,12 +36,11 @@ pub trait Lift {
     fn lift(&self, module: &ForeignModule, consts: &[&str]) -> Result<HashMap<String, FnContract>>;
 }
 
-/// The lifting for `lang`; `None` for a language with no contracts.
-fn lifting(lang: ForeignLang) -> Option<&'static dyn Lift> {
+/// The lifting for `lang`.
+fn lifting(lang: ForeignLang) -> &'static dyn Lift {
     match lang {
-        ForeignLang::C => Some(&c::C),
-        ForeignLang::Pancake => Some(&pnk::Pancake),
-        ForeignLang::Rust => None,
+        ForeignLang::C => &c::C,
+        ForeignLang::Pancake => &pnk::Pancake,
     }
 }
 
@@ -58,9 +57,7 @@ pub fn extract(rast: &Rast, foreign: &ForeignModules) -> Result<ContractTable> {
         let mut pd_contracts = PdContracts::default();
         let mut any = false;
         for import in program.imports.iter() {
-            let Some(lift) = lifting(import.lang) else {
-                continue;
-            };
+            let lift = lifting(import.lang);
             // A file that could not be read was reported by `load`.
             let Some(module) = foreign.get(&rast.modules[import.module]) else {
                 continue;

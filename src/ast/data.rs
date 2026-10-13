@@ -1,7 +1,7 @@
 //! `.fis` data-layer AST nodes: struct types and constants (#69).
 //!
 //! The data layer is the system-wide vocabulary shared by every PD and by
-//! the C/Rust implementations: payload struct types (referenced by typed
+//! the C/Pancake implementations: payload struct types (referenced by typed
 //! channel buffers, #122) and layout constants. Items are flat, C-like,
 //! top-level declarations in the `.fis` file:
 //!

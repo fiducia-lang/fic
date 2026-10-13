@@ -5,15 +5,14 @@
 //!
 //! A reader turns a file into its exported functions with their surface
 //! signatures and each function's contract as written: the FFI spec. Each
-//! language's reader lives in its directory (`c/clang.rs`, `pnk/pnk.rs`,
-//! `rs/rs.rs`).
+//! language's reader lives in its directory (`c/clang.rs`, `pnk/pnk.rs`).
 
 use std::fs::{self, read_to_string};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 
-use super::{c, pnk, rs, ForeignLang, ForeignModule, ForeignModules};
+use super::{c, pnk, ForeignLang, ForeignModule, ForeignModules};
 use crate::ast::PdProgram;
 use crate::error::{format_errors, Diagnostic};
 
@@ -41,7 +40,6 @@ fn reader(lang: ForeignLang) -> &'static dyn Reader {
     match lang {
         ForeignLang::C => &c::C,
         ForeignLang::Pancake => &pnk::Pancake,
-        ForeignLang::Rust => &rs::Rust,
     }
 }
 
@@ -120,21 +118,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rust_is_an_incomplete_module() {
-        let m = parse(
-            "fn x() {}",
-            Path::new("d.rs"),
-            PathBuf::from("d.rs"),
-            ForeignLang::Rust,
-            &[],
-        )
-        .unwrap();
-        assert!(!m.complete);
-        assert!(m.ffi.is_empty());
-        assert_eq!(m.lang, ForeignLang::Rust);
-    }
-
-    #[test]
     fn pancake_is_read_without_a_toolchain() {
         let m = parse(
             "export fun 1 f(1 x) { return x; }",
@@ -144,7 +127,6 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert!(m.complete);
         assert_eq!(m.ffi.len(), 1);
         assert_eq!(m.lang, ForeignLang::Pancake);
     }

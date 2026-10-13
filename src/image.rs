@@ -222,7 +222,8 @@ fn paired_driver_sources(program: Option<&Program>, input: &Path) -> Vec<PathBuf
                 }
                 c
             }
-            _ => continue,
+            // An inlined `.c` is `#include`d by the unit, not compiled apart.
+            ForeignLang::C => continue,
         };
         if !sources.contains(&c) {
             sources.push(c);

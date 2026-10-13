@@ -239,7 +239,7 @@ pub enum ExprKind {
 
 /// Function call expression: `alias '.' fn_name '(' args ')'`.
 ///
-/// All callables are functions defined in imported C/Rust files, so the
+/// All callables are functions defined in imported C/Pancake files, so the
 /// alias is required — there are no local callables. Arguments are
 /// parsed as comma-separated expressions.
 #[derive(Debug, Clone, Serialize)]

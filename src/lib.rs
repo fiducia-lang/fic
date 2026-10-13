@@ -9,7 +9,7 @@
 //!
 //! Fiducia is a system-architecture language for [seL4 Microkit](https://trustworthy.systems/projects/microkit/)
 //! embedded systems. It separates *system structure* (memory, isolation domains, channels) from
-//! *per-domain behaviour* (imported C/Rust code, memory mappings, boot-time initialisation).
+//! *per-domain behaviour* (imported C/Pancake code, memory mappings, boot-time initialisation).
 //!
 //! ## Project Layout
 //!

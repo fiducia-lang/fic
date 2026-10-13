@@ -6,8 +6,6 @@
 //! `rast`'s. Runs after `pass::const_eval` (array lengths need folded
 //! constants), before any judgement over bodies.
 
-use std::collections::HashMap;
-
 use crate::ast::PrimitiveType;
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
@@ -110,16 +108,12 @@ pub fn build(
             let Some(module) = foreign.get(&rast.modules[import.module]) else {
                 continue; // file not read — `load` reported that
             };
-            let ffi = if module.complete {
-                let lower = lowering(module.lang);
-                module
-                    .ffi
-                    .iter()
-                    .filter_map(|f| lower.fn_ty(f).map(|ty| (f.name.clone(), ty)))
-                    .collect()
-            } else {
-                HashMap::default()
-            };
+            let lower = lowering(module.lang);
+            let ffi = module
+                .ffi
+                .iter()
+                .filter_map(|f| lower.fn_ty(f).map(|ty| (f.name.clone(), ty)))
+                .collect();
             types.phi.insert(import.alias.clone(), ffi);
         }
     }
@@ -290,30 +284,6 @@ mod tests {
         assert!(!tally.variadic);
         let poll = cx.foreign_ty("a", "io", "poll").expect("lowered");
         assert!(poll.params.is_empty());
-    }
-
-    #[test]
-    fn unread_language_gives_an_empty_phi_entry() {
-        let (f, mut f_foreign) = project(
-            "ProtectionDomain a(10);",
-            &[("a", "import \"drv.rs\" as drv;\nproc Init() { Skip; }")],
-            &[],
-        );
-        f_foreign.insert(
-            parse_foreign(
-                "",
-                Path::new("drv.rs"),
-                PathBuf::from("drv.rs"),
-                ForeignLang::Rust,
-                &[],
-            )
-            .expect("the Rust reader never fails"),
-        );
-        let rast = resolved(&f, &f_foreign);
-        let cx = context(&rast, &f, &f_foreign).expect("context");
-        let phi = &cx.program("a").unwrap().phi;
-        assert!(phi.contains_key("drv"));
-        assert!(phi["drv"].is_empty());
     }
 
     #[test]

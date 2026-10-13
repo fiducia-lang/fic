@@ -1,7 +1,7 @@
 //! Parser for Fiducia Program Implementation (`.fi`) files.
 //!
 //! Implements grammar rules for parsing `.fi` files, which define per-protection-domain
-//! implementations: imports of external C/Rust files, memory mappings, flat event
+//! implementations: imports of external C/Pancake files, memory mappings, flat event
 //! declarations (`evt`), and flat process definitions (`proc`).
 //!
 //! # Grammar summary
@@ -61,14 +61,14 @@ use crate::parser::{parse_evt_decl, parse_process};
 // Import Parsers
 // ============================================================================
 /// Parse external implementation and its alias declaration.
-/// The import kind follows the file extension: `.c`, `.h`, `.rs`, `.pnk`.
+/// The import kind follows the file extension: `.c`, `.h`, `.pnk`.
 fn import_decl(input: &mut Input<'_>) -> PResult<Import> {
     let ((path, alias), span): ((PathBuf, String), _) = seq!(
          _: (ws, reserved(keyword::IMPORT), ws),
          // After import keyword, commit
          cut_err(delimited("\"", file_path, "\""))
             .context(StrContext::Label("import path"))
-            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c, .h, .rs, or .pnk)"))),
+            .context(StrContext::Expected(StrContextValue::Description("quoted file path (.c, .h, or .pnk)"))),
          _: cut_err((ws, reserved(keyword::AS), ws))
             .context(StrContext::Expected(StrContextValue::StringLiteral("as"))),
          cut_err(identifier.map(str::to_string))
@@ -92,19 +92,13 @@ fn import_decl(input: &mut Input<'_>) -> PResult<Import> {
             span,
             resolved: None,
         },
-        Some("rs") => Import::RustFile {
-            path,
-            alias,
-            span,
-            resolved: None,
-        },
         Some("pnk") => Import::PancakeFile {
             path,
             alias,
             span,
             resolved: None,
         },
-        _ => unreachable!("file_path parser only accepts .c, .h, .rs, and .pnk"),
+        _ => unreachable!("file_path parser only accepts .c, .h and .pnk"),
     })
 }
 
@@ -300,17 +294,10 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_import_rust_file() {
+    fn an_import_of_a_language_fic_cannot_read_is_rejected() {
         let input = r#"import "driver.rs" as driver;"#;
         let mut input = winnow::stream::LocatingSlice::new(input);
-        let result = import_decl(&mut input).unwrap();
-        match result {
-            Import::RustFile { path, alias, .. } => {
-                assert_eq!(path.to_str(), Some("driver.rs"));
-                assert_eq!(alias, "driver");
-            }
-            _ => panic!("Expected RustFile import"),
-        }
+        assert!(import_decl(&mut input).is_err());
     }
 
     #[test]

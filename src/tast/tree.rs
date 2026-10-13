@@ -17,7 +17,7 @@ use crate::rast::{
 };
 
 use super::program;
-use super::system;
+use super::system::{self, Layouts};
 use super::ty::Values;
 use super::{Channel, Const, Program, Struct};
 
@@ -63,14 +63,15 @@ impl Tast {
 /// fixed size, a declared type whose array length does not fold.
 pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    let consts = system::consts(rast, &mut errors);
+    let layouts = Layouts::system(rast);
+    let consts = system::consts(rast, &layouts, &mut errors);
     let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
-    let structs = system::structs(rast, &values, &mut errors);
+    let structs = layouts.finish(&rast.structs, &values, &rast.file, &mut errors);
     let chans = system::channels(rast, &values, &mut errors);
     let programs: Vec<Option<Program>> = rast
         .programs
         .iter()
-        .map(|p| program::build(rast, p, foreign, &values, &chans, &mut errors))
+        .map(|p| program::build(rast, p, foreign, &values, &structs, &chans, &mut errors))
         .collect();
     let warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {

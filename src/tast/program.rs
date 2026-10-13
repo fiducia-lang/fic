@@ -15,11 +15,11 @@ use crate::error::Diagnostic;
 use crate::foreign::{ForeignLang, ForeignModules};
 use crate::rast::{
     self, ChanId, EventId, GlobalId, IdVec, ImportId, LocalId, LocalKind, LocalStructId, MappingId,
-    ModuleId, PdId, ProcId, Rast, StructRef,
+    ModuleId, PdId, ProcId, Rast, StructId, StructRef,
 };
 
 use super::body::{Local, Proc, Stmt};
-use super::system::{layouts, Channel, Struct};
+use super::system::{Channel, Layouts, Struct};
 use super::ty::{fn_sig, lower, FnSig, Ty, TyNames, Values};
 
 /// A `.fi` program: the implementation of one protection domain.
@@ -129,6 +129,7 @@ pub(super) fn build(
     p: &rast::Program,
     foreign: &ForeignModules,
     values: &Values,
+    system: &IdVec<StructId, Option<Struct>>,
     chans: &IdVec<ChanId, Option<Channel>>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Program> {
@@ -137,7 +138,7 @@ pub(super) fn build(
         program: Some(p),
     };
     let file = p.file.as_str();
-    let structs = layouts(&p.structs, values, names, file, errors);
+    let structs = Layouts::local(rast, p, system).finish(&p.structs, values, file, errors);
 
     let imports = imports(rast, p, foreign);
 

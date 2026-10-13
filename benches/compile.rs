@@ -1,17 +1,21 @@
 use criterion::{criterion_group, criterion_main, Criterion};
 use fic::ast::{Fiducia, PdProgram};
 use fic::ccfg::{flatten_pd, Orchestration};
-use fic::foreign::{ForeignLang, ForeignModules};
+use fic::foreign::{extract, ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::infoflow::infoflow;
 use fic::rast::build as build_rast;
+use fic::rast::Rast;
 use fic::tast::build as build_tast;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
+use std::env;
 use std::fs;
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// A global allocator wrapper that tracks current and peak heap usage.
 struct TrackingAllocator {
@@ -79,9 +83,19 @@ fn print_peak(name: &str, peak: usize) {
     println!("checkpoint {name:<10} peak heap: {peak} bytes ({kb:.1} KB)");
 }
 
-fn parse_project() -> (fic::ast::System, Vec<PdProgram>) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
-    let fis_path = dir.join("datadiode.fis");
+/// The fixture every IR checkpoint runs on.
+const DEMO: &str = "datadiode";
+
+/// The project directory of `demo`.
+fn demo_dir(demo: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("demo")
+        .join(demo)
+}
+
+fn parse_project(demo: &str) -> (fic::ast::System, Vec<PdProgram>) {
+    let dir = demo_dir(demo);
+    let fis_path = dir.join(format!("{demo}.fis"));
     let fis_input = fs::read_to_string(&fis_path).unwrap();
     let mut system = parse_system(&fis_input).unwrap();
     system.filename = fis_path.display().to_string();
@@ -118,9 +132,9 @@ fn parse_project() -> (fic::ast::System, Vec<PdProgram>) {
 /// The C files the demo imports, read once: (on-disk location, the path as
 /// written — what `parse_project` records on each `Import` — language,
 /// source).
-fn read_headers() -> Vec<(PathBuf, PathBuf, ForeignLang, String)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
-    let (_, programs) = parse_project();
+fn read_headers(demo: &str) -> Vec<(PathBuf, PathBuf, ForeignLang, String)> {
+    let dir = demo_dir(demo);
+    let (_, programs) = parse_project(demo);
     let mut seen = HashSet::new();
     let mut headers = Vec::new();
     for pd in &programs {
@@ -138,28 +152,32 @@ fn read_headers() -> Vec<(PathBuf, PathBuf, ForeignLang, String)> {
 }
 
 /// The loaded-modules store, built outside the timed loops: the checkpoints
-/// after `imports` exercise the foreign paths without libclang's time.
-fn load_foreign() -> ForeignModules {
+/// after `load` exercise the foreign paths without libclang's time.
+fn load_foreign(demo: &str) -> ForeignModules {
+    // The include path the image build compiles with (`foreign::load`).
+    let dir = demo_dir(demo);
+    let includes = [dir.clone(), dir.join("include")];
     let mut store = ForeignModules::new();
-    for (file, path, lang, src) in read_headers() {
-        store.insert(parse_foreign(&src, &file, path, lang, &[]).expect("libclang"));
+    for (file, path, lang, src) in read_headers(demo) {
+        store.insert(parse_foreign(&src, &file, path, lang, &includes).expect("libclang"));
     }
     store
 }
 
-/// Pipeline checkpoint: the libclang C-import reader alone, sources in
-/// memory, as `foreign::load` runs it after parsing. Peak heap is the
-/// Rust side only: libclang allocates through its own allocator.
-fn bench_checkpoint_imports(c: &mut Criterion) {
-    let headers = read_headers();
+/// Checkpoint `load`: the foreign readers alone (libclang for C, the
+/// Pancake scanner), sources in memory, as `foreign::load` runs them after
+/// parsing. Peak heap is the Rust side only: libclang allocates through
+/// its own allocator.
+fn bench_checkpoint_load(c: &mut Criterion) {
+    let headers = read_headers(DEMO);
     let ((), peak) = measure_memory(|| {
         for (file, path, lang, src) in &headers {
             parse_foreign(src, file, path.clone(), *lang, &[]).expect("libclang");
         }
     });
-    print_peak("imports", peak);
+    print_peak("load", peak);
 
-    c.bench_function("checkpoint: imports (datadiode)", |b| {
+    c.bench_function(&format!("checkpoint: load ({DEMO})"), |b| {
         b.iter(|| {
             for (file, path, lang, src) in &headers {
                 parse_foreign(black_box(src), file, path.clone(), *lang, &[]).expect("libclang");
@@ -168,10 +186,10 @@ fn bench_checkpoint_imports(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse .fis + all .fi files (equivalent to --emit=rawast).
-fn bench_checkpoint_parse(c: &mut Criterion) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
-    let fis_path = dir.join("datadiode.fis");
+/// Checkpoint `ast`: parse the `.fis` and every `.fi` (`--emit=ast`).
+fn bench_checkpoint_ast(c: &mut Criterion) {
+    let dir = demo_dir(DEMO);
+    let fis_path = dir.join(format!("{DEMO}.fis"));
     let fis_input = fs::read_to_string(&fis_path).unwrap();
     let fi_contents: Vec<_> = {
         let mut paths: Vec<_> = fs::read_dir(&dir)
@@ -198,9 +216,9 @@ fn bench_checkpoint_parse(c: &mut Criterion) {
             parse_program(content).unwrap();
         }
     });
-    print_peak("parse", peak);
+    print_peak("ast", peak);
 
-    c.bench_function("checkpoint: parse (datadiode)", |b| {
+    c.bench_function(&format!("checkpoint: ast ({DEMO})"), |b| {
         b.iter(|| {
             parse_system(black_box(&fis_input)).unwrap();
             for content in &fi_contents {
@@ -210,19 +228,19 @@ fn bench_checkpoint_parse(c: &mut Criterion) {
     });
 }
 
-/// Pipeline checkpoint: parse + rast (resolution, layout, ids, checks).
+/// Checkpoint `rast`: `ast` + resolution, layout, ids, the system rules.
 fn bench_checkpoint_rast(c: &mut Criterion) {
-    let foreign = load_foreign();
+    let foreign = load_foreign(DEMO);
     let ((), peak) = measure_memory(|| {
-        let (system, programs) = parse_project();
+        let (system, programs) = parse_project(DEMO);
         let fiducia = Fiducia { system, programs };
         build_rast(&fiducia, &foreign).unwrap();
     });
     print_peak("rast", peak);
 
-    c.bench_function("checkpoint: rast (datadiode)", |b| {
+    c.bench_function(&format!("checkpoint: rast ({DEMO})"), |b| {
         b.iter(|| {
-            let (system, programs) = parse_project();
+            let (system, programs) = parse_project(DEMO);
             let fiducia = Fiducia { system, programs };
             black_box(build_rast(&fiducia, &foreign).unwrap());
         });
@@ -232,45 +250,21 @@ fn bench_checkpoint_rast(c: &mut Criterion) {
 /// Pipeline checkpoint: parse + rast + tast (every declaration and body
 /// typed, constants folded, structs laid out).
 fn bench_checkpoint_tast(c: &mut Criterion) {
-    let foreign = load_foreign();
+    let foreign = load_foreign(DEMO);
     let ((), peak) = measure_memory(|| {
-        let (system, programs) = parse_project();
+        let (system, programs) = parse_project(DEMO);
         let fiducia = Fiducia { system, programs };
         let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
         build_tast(&rast, &foreign).unwrap();
     });
     print_peak("tast", peak);
 
-    c.bench_function("checkpoint: tast (datadiode)", |b| {
+    c.bench_function(&format!("checkpoint: tast ({DEMO})"), |b| {
         b.iter(|| {
-            let (system, programs) = parse_project();
+            let (system, programs) = parse_project(DEMO);
             let fiducia = Fiducia { system, programs };
             let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
             black_box(build_tast(&rast, &foreign).unwrap());
-        });
-    });
-}
-
-/// Pipeline checkpoint: parse + rast + tast + information flow (the full
-/// front-end, equivalent to `fic --check`).
-fn bench_checkpoint_typecheck(c: &mut Criterion) {
-    let foreign = load_foreign();
-    let ((), peak) = measure_memory(|| {
-        let (system, programs) = parse_project();
-        let fiducia = Fiducia { system, programs };
-        let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
-        build_tast(&rast, &foreign).unwrap();
-        infoflow(&rast).unwrap();
-    });
-    print_peak("typecheck", peak);
-
-    c.bench_function("checkpoint: typecheck (datadiode)", |b| {
-        b.iter(|| {
-            let (system, programs) = parse_project();
-            let fiducia = Fiducia { system, programs };
-            let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
-            build_tast(&rast, &foreign).unwrap();
-            infoflow(&rast).unwrap();
         });
     });
 }
@@ -279,7 +273,7 @@ fn bench_checkpoint_typecheck(c: &mut Criterion) {
 /// `ccfg::Orchestration` — the Ccfg every backend receives, as
 /// `xta_backend/model.rs` calls it, with no backend after it.
 fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
-    let (system, programs) = parse_project();
+    let (system, programs) = parse_project(DEMO);
     let fiducia = Fiducia { system, programs };
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
     build_tast(&rast, foreign).unwrap();
@@ -291,24 +285,73 @@ fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
         .collect()
 }
 
-/// Pipeline checkpoint: the front end + flattening into the Ccfg.
-fn bench_checkpoint_flatten(c: &mut Criterion) {
-    let foreign = load_foreign();
+/// Checkpoint `ccfg`: the front end + flattening into the Ccfg.
+fn bench_checkpoint_ccfg(c: &mut Criterion) {
+    let foreign = load_foreign(DEMO);
     let (_, peak) = measure_memory(|| front_end_and_flatten(&foreign));
-    print_peak("flatten", peak);
+    print_peak("ccfg", peak);
 
-    c.bench_function("checkpoint: flatten (datadiode)", |b| {
+    c.bench_function(&format!("checkpoint: ccfg ({DEMO})"), |b| {
         b.iter(|| black_box(front_end_and_flatten(&foreign)));
+    });
+}
+
+/// Whether Frama-C with the `fic-acsl` plugin runs here, as
+/// `foreign::extract` resolves it (`$FRAMAC`, `$FIC_ACSL_PLUGIN`).
+fn frama_c_available() -> bool {
+    let binary = env::var("FRAMAC").unwrap_or_else(|_| "frama-c".to_string());
+    let mut cmd = Command::new(binary);
+    if let Ok(plugin) = env::var("FIC_ACSL_PLUGIN") {
+        cmd.arg("-load-module").arg(plugin);
+    }
+    cmd.arg("-fic-acsl-json")
+        .arg("-version")
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+/// The resolved project, built once for the checkpoints that time a step
+/// after it.
+fn resolved(demo: &str, foreign: &ForeignModules) -> Rast {
+    let (system, programs) = parse_project(demo);
+    let fiducia = Fiducia { system, programs };
+    build_rast(&fiducia, foreign).unwrap().0
+}
+
+/// Checkpoint `contract`: every import's contracts lifted
+/// (`foreign::extract`: Frama-C's `fic-acsl` once per annotated C file,
+/// `pancake2viper` per Pancake block) over a `rast` built outside the
+/// timed loop, on pingpong, the demo with C contracts (`rounds.c`).
+/// Seconds per iteration, so the `contracts` group samples ten times;
+/// skipped where Frama-C is not available.
+fn bench_checkpoint_contract(c: &mut Criterion) {
+    if !frama_c_available() {
+        println!("checkpoint contract  skipped: frama-c not found");
+        return;
+    }
+    let foreign = load_foreign("pingpong");
+    let rast = resolved("pingpong", &foreign);
+    let (_, peak) = measure_memory(|| extract(&rast, &foreign).unwrap());
+    print_peak("contract", peak);
+
+    c.bench_function("checkpoint: contract (pingpong)", |b| {
+        b.iter(|| black_box(extract(&rast, &foreign).unwrap()));
     });
 }
 
 criterion_group!(
     benches,
-    bench_checkpoint_parse,
-    bench_checkpoint_imports,
+    bench_checkpoint_ast,
+    bench_checkpoint_load,
     bench_checkpoint_rast,
     bench_checkpoint_tast,
-    bench_checkpoint_typecheck,
-    bench_checkpoint_flatten,
+    bench_checkpoint_ccfg,
 );
-criterion_main!(benches);
+criterion_group! {
+    name = contracts;
+    config = Criterion::default()
+        .sample_size(10)
+        .measurement_time(Duration::from_secs(10));
+    targets = bench_checkpoint_contract
+}
+criterion_main!(benches, contracts);

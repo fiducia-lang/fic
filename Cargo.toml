@@ -37,6 +37,9 @@ serde = { version = "1.0", features = ["derive"] }
 toml = "1.1"
 serde_json = "1.0"
 num-bigint = "0.5.1"
+# The checked arithmetic a constant is folded with, in its own width
+# (tast/fold.rs): generic over the integer type, never a cast.
+num-traits = "0.2"
 annotate-snippets = "0.12"
 microkit-tool = { git = "https://github.com/sfulham/microkit-dev"}
 # The Pancake annotation parser (foreign/pnk/contract.rs), from the source

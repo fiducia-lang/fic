@@ -1,39 +1,59 @@
 //! Where an expression or a body is typed: its variables, its program,
-//! the project, and the prefix every diagnostic gets.
+//! the project, and the prefix every diagnostic gets. A `.fis` constant
+//! is typed at a [`Site::System`], over the constants typed before it; a
+//! body at a [`Site::Body`], over the typed declarations.
 
 use std::ops::Range;
 
 use crate::error::Diagnostic;
+use crate::eval::fold::ConstValue;
 use crate::foreign::ForeignModules;
-use crate::rast::{Callee, IdVec, LocalId, ProgId, ProgramView, Rast, StructRef, VarRef};
+use crate::rast::{Callee, ConstId, IdVec, LocalId, ProgId, ProgramView, Rast, StructRef, VarRef};
 
 use super::body::Local;
-use super::system::Struct;
+use super::system::{Const, Layouts, Struct};
 use super::ty::{FnSig, Ty, TyNames, Values};
 use super::{Program, Tast};
 
-/// Where an expression is typed: the body's variables, its program, the
-/// project, and what every diagnostic is prefixed with.
+/// Where an expression is typed: the site, the project, and what every
+/// diagnostic is prefixed with.
 #[derive(Clone)]
 pub(super) struct Scope<'a> {
-    /// The project, its declarations typed.
-    pub tast: &'a Tast,
     /// The project as resolved, for the names its ids denote.
     pub rast: &'a Rast,
     /// The modules `rast` was built against.
     pub foreign: &'a ForeignModules,
-    /// The consts' values, for `sizeof`.
+    /// The consts' values, for `sizeof` and array lengths.
     pub values: &'a Values,
-    /// The program the body is in.
-    pub program: ProgId,
-    /// The body's variables.
-    pub locals: &'a IdVec<LocalId, Local>,
+    /// What is being typed.
+    pub site: Site<'a>,
     /// What every diagnostic is prefixed with: `event 'e': `, then the
     /// site, `assignment to 'x': `.
     pub context: String,
     /// The body's own prefix, `event 'e': `, which a nested site restarts
     /// from.
     pub base: String,
+}
+
+/// What a scope types.
+#[derive(Clone, Copy)]
+pub(super) enum Site<'a> {
+    /// A `.fis` constant: the constants typed so far, and the structs.
+    System {
+        /// The constants, in declaration order; `None` past this one.
+        consts: &'a IdVec<ConstId, Option<Const>>,
+        /// The structs, laid out on demand.
+        layouts: &'a Layouts<'a>,
+    },
+    /// A body of a program, every declaration typed.
+    Body {
+        /// The project.
+        tast: &'a Tast,
+        /// The program the body is in.
+        program: ProgId,
+        /// The body's variables.
+        locals: &'a IdVec<LocalId, Local>,
+    },
 }
 
 impl<'a> Scope<'a> {
@@ -45,14 +65,25 @@ impl<'a> Scope<'a> {
         }
     }
 
+    /// The program of a body site.
+    ///
+    /// # Panics
+    ///
+    /// At a system site: a constant is in no program.
     pub(super) fn program(&self) -> &'a Program {
-        &self.tast.programs[self.program]
+        match self.site {
+            Site::Body { tast, program, .. } => &tast.programs[program],
+            Site::System { .. } => panic!("a constant is in no program"),
+        }
     }
 
     pub(super) fn names(&self) -> TyNames<'a> {
         TyNames {
             rast: self.rast,
-            program: Some(&self.rast.programs[self.program]),
+            program: match self.site {
+                Site::Body { program, .. } => Some(&self.rast.programs[program]),
+                Site::System { .. } => None,
+            },
         }
     }
 
@@ -61,57 +92,112 @@ impl<'a> Scope<'a> {
     }
 
     pub(super) fn fail(&self, errors: &mut Vec<Diagnostic>, message: &str, span: &Range<usize>) {
+        let file = match self.site {
+            Site::Body { .. } => &self.program().file,
+            Site::System { .. } => &self.rast.file,
+        };
         errors.push(Diagnostic::at(
             format!("{}{message}", self.context),
             span.clone(),
-            self.program().file.clone(),
+            file.clone(),
         ));
     }
 
     /// The type of a variable.
-    pub(super) fn var_ty(&self, var: VarRef) -> &'a Ty {
-        match var {
-            VarRef::Local(id) => &self.locals[id].ty,
-            VarRef::Global(id) => &self.program().globals[id].ty,
-            VarRef::Const(id) => &self.tast.consts[id].ty,
+    ///
+    /// # Errors
+    ///
+    /// At a system site, a constant not yet typed (declared after this
+    /// one, or failed), or a variable, which has no value at compile time.
+    pub(super) fn var(&self, var: VarRef) -> Result<&'a Ty, String> {
+        match (self.site, var) {
+            (Site::Body { locals, .. }, VarRef::Local(id)) => Ok(&locals[id].ty),
+            (Site::Body { .. }, VarRef::Global(id)) => Ok(&self.program().globals[id].ty),
+            (Site::Body { tast, .. }, VarRef::Const(id)) => Ok(&tast.consts[id].ty),
+            (Site::System { consts, .. }, VarRef::Const(id)) => consts
+                .get(id)
+                .and_then(Option::as_ref)
+                .map(|c| &c.ty)
+                .ok_or_else(|| {
+                    format!(
+                        "'{}' is not a declared constant (constants may only \
+                         reference constants declared before them)",
+                        self.rast.consts[id].name
+                    )
+                }),
+            (Site::System { .. }, _) => Err("a variable has no value at compile time".to_owned()),
         }
     }
 
     /// The name of a variable.
     pub(super) fn var_name(&self, var: VarRef) -> &'a str {
-        match var {
-            VarRef::Local(id) => &self.locals[id].name,
-            VarRef::Global(id) => &self.program().globals[id].name,
-            VarRef::Const(id) => &self.tast.consts[id].name,
+        match (self.site, var) {
+            (Site::Body { locals, .. }, VarRef::Local(id)) => &locals[id].name,
+            (Site::Body { .. }, VarRef::Global(id)) => &self.program().globals[id].name,
+            (_, VarRef::Const(id)) => &self.rast.consts[id].name,
+            (Site::System { .. }, _) => "a variable",
         }
     }
 
-    pub(super) fn struct_of(&self, r: StructRef) -> &'a Struct {
-        match r {
-            StructRef::System(id) => &self.tast.structs[id],
-            StructRef::Local(id) => &self.program().structs[id],
+    /// A constant's folded value, once it has one.
+    pub(super) fn const_value(&self, id: ConstId) -> Option<ConstValue> {
+        match self.site {
+            Site::Body { tast, .. } => Some(tast.consts[id].value),
+            Site::System { consts, .. } => consts.get(id)?.as_ref().map(|c| c.value),
+        }
+    }
+
+    /// The struct `r` names, laid out.
+    ///
+    /// # Errors
+    ///
+    /// At a system site: a constant has no struct value.
+    pub(super) fn struct_of(&self, r: StructRef) -> Result<&'a Struct, String> {
+        match (self.site, r) {
+            (Site::Body { tast, .. }, StructRef::System(id)) => Ok(&tast.structs[id]),
+            (Site::Body { .. }, StructRef::Local(id)) => Ok(&self.program().structs[id]),
+            (Site::System { .. }, _) => Err("a constant has no struct value".to_owned()),
+        }
+    }
+
+    /// The size of struct `r`, for `sizeof`.
+    ///
+    /// # Errors
+    ///
+    /// A struct with no fixed size.
+    pub(super) fn struct_size(&self, r: StructRef) -> Result<u64, String> {
+        match self.site {
+            Site::Body { .. } => self.struct_of(r).map(|s| s.size),
+            Site::System { layouts, .. } => layouts.size(r, self.values),
         }
     }
 
     /// Φ's entry for a call, if the function has one.
     pub(super) fn signature(&self, callee: &Callee) -> Option<&'a FnSig> {
-        match callee {
-            Callee::Foreign { import, function } => self.program().imports[*import]
+        match (self.site, callee) {
+            (Site::Body { .. }, Callee::Foreign { import, function }) => self.program().imports
+                [*import]
                 .phi
                 .get(function.index as usize)?
                 .as_ref(),
-            Callee::Unread { .. } => None,
+            _ => None,
         }
     }
 
     /// `alias.f`, as a diagnostic names a call.
     pub(super) fn callee_name(&self, callee: &Callee) -> String {
-        let view = ProgramView {
-            rast: self.rast,
-            program: &self.rast.programs[self.program],
-            foreign: self.foreign,
-        };
-        let (alias, name) = view.callee(callee);
-        format!("{alias}.{name}")
+        match self.site {
+            Site::Body { program, .. } => {
+                let view = ProgramView {
+                    rast: self.rast,
+                    program: &self.rast.programs[program],
+                    foreign: self.foreign,
+                };
+                let (alias, name) = view.callee(callee);
+                format!("{alias}.{name}")
+            }
+            // A constant cannot call: `rast` resolves no callee for one.
+            Site::System { .. } => "a call".to_owned(),
+        }
     }
 }

@@ -2,9 +2,9 @@
 //! struct's packed layout, each const's folded value. Memory regions and
 //! protection domains carry no type, so `Tast` holds the AST's own nodes.
 //!
-//! Consts fold in declaration order, a forward reference being an error,
-//! with `sizeof` laying a struct out on demand against the consts folded
-//! so far. The structs left are laid out after, with the complete const
+//! Consts are typed and folded in declaration order, each in its types
+//! (`fold.rs`), a forward reference being an error, with `sizeof` laying
+//! a struct out on demand against the consts folded so far. The structs left are laid out after, with the complete const
 //! table, each once; fields are packed with no padding, and a struct is
 //! acyclic by `rast`'s check.
 
@@ -15,11 +15,15 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, PrimitiveType};
 use crate::error::Diagnostic;
-use crate::eval::fold::{fold_resolved, ConstValue};
+use crate::eval::fold::ConstValue;
+use crate::foreign::ForeignModules;
 use crate::rast::{
     self, ChanId, ConstId, IdVec, Idx, MrId, PdId, Rast, StructId, StructRef, TypeRef,
 };
 
+use super::expr::expr;
+use super::fold::fold;
+use super::scope::{Scope, Site};
 use super::ty::{lower, prim, size_of, Ty, TyNames, Values};
 
 /// A channel between two protection domains.
@@ -81,71 +85,55 @@ pub struct Const {
     pub span: Range<usize>,
 }
 
-/// Fold every const, in declaration order; `None` for one that fails.
+/// Type and fold every const, in declaration order; `None` for one that
+/// fails. A const's value is typed against its declared type, then folded
+/// in its types.
 pub(super) fn consts(
     rast: &Rast,
+    foreign: &ForeignModules,
     layouts: &Layouts<'_>,
     errors: &mut Vec<Diagnostic>,
 ) -> IdVec<ConstId, Option<Const>> {
     let names = layouts.names;
     let mut values = Values::new();
-    let mut out = IdVec::new();
+    let mut out: IdVec<ConstId, Option<Const>> = IdVec::new();
     for c in rast.consts.iter() {
-        let var = |id: ConstId| {
-            values.get(id).copied().flatten().ok_or_else(|| {
-                format!(
-                    "'{}' is not a declared constant (constants may only \
-                     reference constants declared before them)",
-                    rast.consts[id].name
-                )
+        let node = {
+            let cx = Scope {
+                rast,
+                foreign,
+                values: &values,
+                site: Site::System {
+                    consts: &out,
+                    layouts,
+                },
+                context: format!("constant '{}': ", c.name),
+                base: format!("constant '{}': ", c.name),
+            };
+            let typed = match lower(&c.ty, &values, names) {
+                Ok(ty) => expr(&c.value, Some(&ty), &cx, errors).map(|e| (ty, e)),
+                Err(m) => {
+                    cx.fail(errors, &m, &c.span);
+                    None
+                }
+            };
+            typed.and_then(|(ty, e)| match fold(&e, &cx) {
+                Ok(value) => Some(Const {
+                    name: c.name.clone(),
+                    ty,
+                    value,
+                    span: c.span.clone(),
+                }),
+                Err(m) => {
+                    cx.fail(errors, &m, &e.span);
+                    None
+                }
             })
         };
-        let size = |t: &TypeRef| layouts.sizeof(t, &values);
-        let node = match (
-            lower(&c.ty, &values, names),
-            fold_resolved(&c.value, &var, &size),
-        ) {
-            (Ok(ty), Ok(value)) => fits(&ty, value, names).map(|value| Const {
-                name: c.name.clone(),
-                ty,
-                value,
-                span: c.span.clone(),
-            }),
-            (Err(m), _) | (Ok(_), Err(m)) => Err(m),
-        };
-        match node {
-            Ok(node) => {
-                values.push(Some(node.value));
-                out.push(Some(node));
-            }
-            Err(m) => {
-                errors.push(Diagnostic::at(
-                    format!("constant '{}': {m}", c.name),
-                    c.span.clone(),
-                    rast.file.clone(),
-                ));
-                values.push(None);
-                out.push(None);
-            }
-        }
+        values.push(node.as_ref().map(|n| n.value));
+        out.push(node);
     }
     out
-}
-
-/// A folded value against its declared type: the kind, and for an integer
-/// the declared width's range.
-fn fits(ty: &Ty, value: ConstValue, names: TyNames<'_>) -> Result<ConstValue, String> {
-    match (ty, value) {
-        (Ty::Prim(PrimitiveType::Bool), ConstValue::Bool(_)) => Ok(value),
-        (Ty::Prim(PrimitiveType::Bool), ConstValue::Int(n)) => Err(format!(
-            "integer value {n} does not match declared type 'bool'"
-        )),
-        (Ty::Prim(_) | Ty::Addr(_), ConstValue::Int(n)) => ty.fits(n, names).map(|()| value),
-        _ => Err(format!(
-            "value {value:?} does not match declared type '{}'",
-            ty.display(names)
-        )),
-    }
 }
 
 /// One arena's structs, laid out on demand: a struct is laid out once,
@@ -195,7 +183,7 @@ impl<'a> Layouts<'a> {
     }
 
     /// The size of struct `r`, laid out now if it has not been.
-    fn size(&self, r: StructRef, values: &Values) -> Result<u64, String> {
+    pub(super) fn size(&self, r: StructRef, values: &Values) -> Result<u64, String> {
         let decl = self.names.struct_decl(r);
         let no_size = || format!("'{}' has no fixed size", decl.name);
         let index = match (r, self.system) {
@@ -408,11 +396,11 @@ mod tests {
     fn a_const_is_checked_against_its_declared_type() {
         let e = rejected("const FLAG: bool = 42;");
         assert!(
-            e.contains("constant 'FLAG': integer value 42 does not match declared type 'bool'"),
+            e.contains("constant 'FLAG': expected 'bool', found 'int64'"),
             "{e}"
         );
         let e = rejected("const N: int = true;");
-        assert!(e.contains("does not match declared type 'int64'"), "{e}");
+        assert!(e.contains("expected 'int64', found 'bool'"), "{e}");
         // -128 fits int8; -129 does not. Literals are unsigned; the declared
         // type bounds the folded value.
         let tast = system("const MIN: int8 = -128;");
@@ -440,6 +428,32 @@ mod tests {
         let e = rejected("const BIG: int64 = 0xFFFF_FFFF_FFFF_FFFF;");
         assert!(
             e.contains("value 18446744073709551615 is out of range for int64"),
+            "{e}"
+        );
+    }
+
+    /// A const folds in its type: Rust's checked arithmetic in that width.
+    #[test]
+    fn a_const_is_folded_in_its_type() {
+        let tast = system("const A: uint8 = 200 + 55; const B: int8 = -128 + 127;");
+        assert_eq!(value(&tast, "A"), ConstValue::Int(255));
+        assert_eq!(value(&tast, "B"), ConstValue::Int(-1));
+        let e = rejected("const X: uint8 = (200 + 100) - 100;");
+        assert!(
+            e.contains("constant 'X': '+' overflows uint8: 200 + 100"),
+            "{e}"
+        );
+        let e = rejected("const Z: int = 1 / 0;");
+        assert!(e.contains("constant 'Z': division by zero"), "{e}");
+        let e = rejected("const S: uint8 = 1 << 9;");
+        assert!(
+            e.contains("constant 'S': '<<' overflows uint8: 1 << 9"),
+            "{e}"
+        );
+        // Widths are strict in a const as in a body.
+        let e = rejected("const N: uint32 = 4; const M: int = N * 2;");
+        assert!(
+            e.contains("constant 'M': expected 'int64', found 'uint32'"),
             "{e}"
         );
     }

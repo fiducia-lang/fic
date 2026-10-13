@@ -8,9 +8,9 @@
 //! const position.
 //!
 //! Pure functions over an expression — the evaluation *library*, over the
-//! AST's (`fold_const`, for the data layer written before `rast` exists)
-//! and over `rast`'s (`fold_resolved`, for `tast`). The passes that walk
-//! declarations with it are `pass::const_eval` and `tast`; this module
+//! AST's (`fold_const`, for the data layer written before `rast` exists;
+//! `tast` folds its typed expressions in their types, `tast/fold.rs`). The
+//! pass that walks declarations with it is `pass::const_eval`; this module
 //! holds no pass logic and nothing runtime (no stores, buffers, or FFI
 //! calls).
 
@@ -19,7 +19,6 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::ast::{ArraySize, BinaryOp as B, Expr, ExprKind, Lit, Type, UnaryOp};
-use crate::rast::{self, ConstId, ExprKind as Resolved, TypeRef, VarRef};
 use ConstValue::{Bool, Int};
 
 /// A folded constant value.
@@ -70,45 +69,6 @@ pub fn fold_const(
 
         ExprKind::Call(_) => Err("function calls are not allowed in const expressions".to_string()),
         ExprKind::Field { .. } => {
-            Err("field access is not allowed in const expressions".to_string())
-        }
-    }
-}
-
-/// Fold a resolved const-position expression to a value. `var` gives an
-/// earlier constant's value, or why there is none; `sizeof` the size of a
-/// resolved type.
-///
-/// # Errors
-///
-/// A form outside the const subset, a reference that `var` rejects, an
-/// operator undefined on its operands, overflow, or a `sizeof` that does
-/// not resolve.
-pub fn fold_resolved(
-    expr: &rast::Expr,
-    var: &dyn Fn(ConstId) -> Result<ConstValue, String>,
-    sizeof: &dyn Fn(&TypeRef) -> Result<u64, String>,
-) -> Result<ConstValue, String> {
-    match &expr.kind {
-        Resolved::Lit(Lit::Int(v)) => Ok(Int(i128::from(*v))),
-        Resolved::Lit(Lit::Hex(v)) => Ok(Int(i128::from(*v))),
-        Resolved::Lit(Lit::Bool(b)) => Ok(Bool(*b)),
-        Resolved::Var(VarRef::Const(id)) => var(*id),
-        Resolved::Var(_) => Err("a variable has no value at compile time".to_string()),
-        Resolved::Vaddr(_) | Resolved::Paddr(_) => {
-            Err("a mapping's address is not a constant".to_string())
-        }
-        Resolved::Sizeof(ty) => sizeof(ty).map(|n| Int(i128::from(n))),
-        Resolved::Unary { op, operand } => fold_unary(*op, fold_resolved(operand, var, sizeof)?),
-        Resolved::Binary { op, lhs, rhs } => fold_binary(
-            *op,
-            fold_resolved(lhs, var, sizeof)?,
-            fold_resolved(rhs, var, sizeof)?,
-        ),
-        Resolved::Call { .. } => {
-            Err("function calls are not allowed in const expressions".to_string())
-        }
-        Resolved::Field { .. } => {
             Err("field access is not allowed in const expressions".to_string())
         }
     }

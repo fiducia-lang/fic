@@ -14,7 +14,7 @@ struct Slot {
     msg: Message;
 }
 
-const SLOT_SIZE: int = 2 * 1024;
+const SLOT_SIZE: uint = 2 * 1024;
 
 // Slot rings, mapped into both endpoints of their channel.
 Low MemoryRegion eth_outer_output(0x200000, 0x200000);

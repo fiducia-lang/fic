@@ -12,8 +12,8 @@
 //!     payload: uint8;
 //! }
 //!
-//! const RBD_COUNT: int = 64;
-//! const RING_BYTES: int = RBD_COUNT * sizeof(Packet);
+//! const RBD_COUNT: uint = 64;
+//! const RING_BYTES: uint = RBD_COUNT * sizeof(Packet);
 //! ```
 //!
 //! Const right-hand sides parse as full [`Expr`]; evaluation is restricted

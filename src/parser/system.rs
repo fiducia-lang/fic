@@ -12,7 +12,7 @@
 //! ```
 //! let input = r#"
 //! struct Packet { id: uint32; length: uint16; }
-//! const RBD_COUNT: int = 64;
+//! const RBD_COUNT: uint = 64;
 //! MemoryRegion uart(0x1000, 0x1000, 0xFE00_0000);
 //! ProtectionDomain driver(200, 33);
 //! ProtectionDomain app(100);
@@ -675,18 +675,18 @@ mod tests {
 
     #[test]
     fn test_const_literal() {
-        let DataDecl::Const(c) = parse_one_data("const RBD_COUNT: int = 64;") else {
+        let DataDecl::Const(c) = parse_one_data("const RBD_COUNT: uint = 64;") else {
             panic!("expected const")
         };
         assert_eq!(c.name, "RBD_COUNT");
-        assert_eq!(c.ty, Type::Primitive(PrimitiveType::Int));
+        assert_eq!(c.ty, Type::Primitive(PrimitiveType::UInt));
     }
 
     #[test]
     fn test_const_expression_rhs() {
         // Full Expr grammar in const position: folding happens in the pass.
         let DataDecl::Const(c) =
-            parse_one_data("const RING_BYTES: int = RBD_COUNT * sizeof(Packet);")
+            parse_one_data("const RING_BYTES: uint = RBD_COUNT * sizeof(Packet);")
         else {
             panic!("expected const")
         };

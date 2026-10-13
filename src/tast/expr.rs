@@ -505,6 +505,9 @@ mod tests {
     #[test]
     fn unary_operators_need_their_kind_of_operand() {
         assert_eq!(rhs("i", "-i").ty, Ty::Prim(PrimitiveType::Int64));
+        // `-5` reaches the typing as one literal (`rast` folds the sign).
+        assert!(matches!(rhs("i", "-5").kind, ExprKind::Lit(Lit::Int(-5))));
+        assert_eq!(rhs("u", "-0").ty, Ty::Prim(PrimitiveType::UInt8));
         assert_eq!(rhs("u", "~u").ty, Ty::Prim(PrimitiveType::UInt8));
         assert_eq!(rhs("b", "!b").ty, Ty::BOOL);
         rejects(

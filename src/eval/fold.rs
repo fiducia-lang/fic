@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use derive_more::{From, TryInto};
 use serde::Serialize;
 
 use crate::ast::{ArraySize, BinaryOp, Expr, ExprKind, Lit, PrimitiveType, Type, UnaryOp};
@@ -27,7 +28,7 @@ use crate::ty::width::{width, Width};
 /// (`int8` is an `i8`, `uint`/`Address` a `u64`, `byte` a `u8`), or a
 /// bool. Nothing is widened: a value only ever meets a value of its own
 /// width.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, From, TryInto)]
 pub enum ConstValue {
     /// An `int8`.
     Int8(i8),

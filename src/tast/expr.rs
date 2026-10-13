@@ -44,6 +44,14 @@ pub enum ExprKind {
     Paddr(MappingId),
     /// `alias.f(args)` with a value: `ret` is the node's type.
     Call(Call),
+    /// `expr as T`: the value in another integer type, with Rust's
+    /// semantics (widening lossless, narrowing modulo 2ⁿ).
+    Cast {
+        /// The value converted.
+        expr: Box<Expr>,
+        /// The type it becomes.
+        ty: Ty,
+    },
     /// `sizeof(T)`, folded.
     Sizeof {
         /// The type measured.
@@ -143,6 +151,39 @@ pub(super) fn expr(
             (
                 ExprKind::Sizeof { ty, size },
                 unsigned(size, expect, &e.span, cx, errors)?,
+            )
+        }
+        K::Cast { expr: inner, ty } => {
+            let target = match lower(ty, cx.values, cx.names()) {
+                Ok(t) => t,
+                Err(m) => {
+                    cx.fail(errors, &m, &e.span);
+                    return None;
+                }
+            };
+            if target.integer().is_none() && target != Ty::Addr(None) {
+                cx.fail(
+                    errors,
+                    &format!("cannot cast to '{}'", cx.show(&target)),
+                    &e.span,
+                );
+                return None;
+            }
+            let inner = expr(inner, None, cx, errors)?;
+            if inner.ty.integer().is_none() && !matches!(inner.ty, Ty::Addr(_)) {
+                cx.fail(
+                    errors,
+                    &format!("cannot cast a value of type '{}'", cx.show(&inner.ty)),
+                    &e.span,
+                );
+                return None;
+            }
+            (
+                ExprKind::Cast {
+                    expr: Box::new(inner),
+                    ty: target.clone(),
+                },
+                target,
             )
         }
         K::Unary { op, operand } => unary(*op, operand, expect, &e.span, cx, errors)?,
@@ -491,6 +532,35 @@ mod tests {
         rejects("evt e: b = b < b;", "'<' is not defined on 'bool'");
         rejects("evt e: b = s == s;", "cannot compare values of type 'Slot'");
         rejects("evt e: b = i && b;", "expected 'bool', found 'int64'");
+    }
+
+    /// `e as T`: the operand on its own, the result the target type; the
+    /// target an integer or an address; a constant converts as Rust's `as`.
+    #[test]
+    fn a_cast_is_explicit_and_typed_by_its_target() {
+        assert_eq!(rhs("w", "q as uint32").ty, Ty::Prim(PrimitiveType::UInt32));
+        assert_eq!(rhs("i", "w as int").ty, Ty::INT);
+        assert_eq!(rhs("q", "p as uint").ty, Ty::UINT);
+        assert_eq!(rhs("p", "q as Address").ty, Ty::Addr(None));
+        // The offset of an address, written out.
+        assert_eq!(
+            rhs("p", "m.vaddr + w as uint").ty,
+            Ty::Addr(Some(MrId::new(0)))
+        );
+        // A constant cast folds as Rust's `as`: narrowing is modulo 2ⁿ.
+        let (tast, _) =
+            built(FIS, &[("a", &src("evt e: i = 255 as int8 as int;"))]).expect("types");
+        let e = &tast.programs[ProgId::new(0)].events[EventId::new(0)];
+        assert_eq!(e.body.len(), 1);
+        // `300` is an int64 on its own; narrowing to uint8 is modulo 2ⁿ (44).
+        assert_eq!(rhs("u", "300 as uint8").ty, Ty::Prim(PrimitiveType::UInt8));
+        rejects(
+            "evt e: q = s as uint;",
+            "cannot cast a value of type 'Slot'",
+        );
+        rejects("evt e: b = i as bool;", "cannot cast to 'bool'");
+        rejects("evt e: i = q as Slot;", "cannot cast to 'Slot'");
+        rejects("evt e: i = w as uint;", "expected 'int64', found 'uint64'");
     }
 
     #[test]

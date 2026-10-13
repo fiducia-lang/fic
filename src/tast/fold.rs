@@ -45,6 +45,12 @@ pub(super) fn fold(e: &Expr, cx: &Scope<'_>) -> Result<ConstValue, String> {
         ExprKind::Sizeof { size, .. } => width(&e.ty, cx)?
             .unsigned(*size)
             .ok_or_else(|| typed_literal(cx, &e.ty)),
+        ExprKind::Cast { expr, ty } => {
+            let v = fold(expr, cx)?;
+            width(ty, cx)?
+                .cast(v)
+                .ok_or_else(|| format!("'{v}' does not convert to '{}'", cx.show(ty)))
+        }
         ExprKind::Unary { op, operand } => {
             let v = fold(operand, cx)?;
             unary(*op, v, &operand.ty, cx)
@@ -74,7 +80,9 @@ pub(super) fn constants(e: &Expr, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) 
         };
     }
     match &e.kind {
-        ExprKind::Unary { operand, .. } => constants(operand, cx, errors),
+        ExprKind::Unary { operand, .. } | ExprKind::Cast { expr: operand, .. } => {
+            constants(operand, cx, errors)
+        }
         ExprKind::Binary { lhs, rhs, .. } => {
             let l = constants(lhs, cx, errors);
             constants(rhs, cx, errors) && l
@@ -96,7 +104,7 @@ pub(super) fn all_constants(es: &[Expr], cx: &Scope<'_>, errors: &mut Vec<Diagno
 fn constant(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Lit(_) | ExprKind::Var(VarRef::Const(_)) | ExprKind::Sizeof { .. } => true,
-        ExprKind::Unary { operand, .. } => constant(operand),
+        ExprKind::Unary { operand, .. } | ExprKind::Cast { expr: operand, .. } => constant(operand),
         ExprKind::Binary { lhs, rhs, .. } => constant(lhs) && constant(rhs),
         _ => false,
     }

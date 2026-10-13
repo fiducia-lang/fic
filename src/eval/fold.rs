@@ -220,6 +220,7 @@ impl Fold<'_> {
             ExprKind::Field { .. } => {
                 Err("field access is not allowed in const expressions".to_owned())
             }
+            ExprKind::Cast { .. } => Err("a cast is not allowed in a .fis constant".to_owned()),
         }
     }
 

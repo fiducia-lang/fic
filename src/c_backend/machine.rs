@@ -62,6 +62,9 @@ pub(super) fn c_expr<'a>(
             format!("{name}({})", args.join(", "))
         }
         rast::ExprKind::Sizeof(t) => format!("sizeof({})", c_type(&names.written(t))),
+        rast::ExprKind::Cast { expr, ty } => {
+            format!("(({})({}))", c_type(&names.written(ty)), sub(expr))
+        }
         rast::ExprKind::Unary { op, operand } => format!("{}({})", op.symbol(), sub(operand)),
         rast::ExprKind::Field { base, name } => format!("({}).{name}", sub(base)),
         rast::ExprKind::Binary { op, lhs, rhs } => {

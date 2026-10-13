@@ -6,6 +6,8 @@ evt wide: n = 300;
 evt mixed: b = 2 + 2 == true;
 evt neg: n = -n;
 evt field: n = s.nope;
+evt cast: n = s as uint8;
+evt target: b = n as bool;
 @bind(microkit.init)
 proc Init() { Skip; }
 @bind(microkit.notified)

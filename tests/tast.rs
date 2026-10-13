@@ -90,6 +90,14 @@ fn expression_faults_are_all_reported() {
             "event 'field': assignment to 'n': struct 'Slot' has no field 'nope'",
             8,
         ),
+        (
+            "event 'cast': assignment to 'n': cannot cast a value of type 'Slot'",
+            9,
+        ),
+        (
+            "event 'target': assignment to 'b': cannot cast to 'bool'",
+            10,
+        ),
     ] {
         assert!(
             stderr.contains(expected),

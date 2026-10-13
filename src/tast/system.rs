@@ -429,6 +429,16 @@ mod tests {
         );
     }
 
+    /// A cast in a constant folds as Rust's `as`.
+    #[test]
+    fn a_const_cast_folds_as_rusts_as() {
+        let tast = system("const A: uint8 = 300 as uint8; const B: int8 = 200 as uint8 as int8;");
+        assert_eq!(value(&tast, "A"), ConstValue::UInt8(44));
+        assert_eq!(value(&tast, "B"), ConstValue::Int8(-56));
+        let e = rejected("const C: bool = 1 as bool;");
+        assert!(e.contains("constant 'C': cannot cast to 'bool'"), "{e}");
+    }
+
     /// A const folds in its type: Rust's checked arithmetic in that width.
     #[test]
     fn a_const_is_folded_in_its_type() {

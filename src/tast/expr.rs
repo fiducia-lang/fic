@@ -3,8 +3,8 @@
 //!
 //! Typing is bidirectional. A form with a type of its own (a variable, an
 //! operator, a field, a call with a signature) is typed and then checked
-//! against what its context expects; a literal, `sizeof` or a call with no
-//! signature takes the expected type. `sizeof(T)` is an unsigned numeral,
+//! against what its context expects; a literal takes the expected type.
+//! `sizeof(T)` is an unsigned numeral,
 //! the value `size(T)`: it takes an expected unsigned type it fits, and is
 //! `uint` otherwise. Widths are strict: no conversion between integer
 //! types, `int` being `int64`.
@@ -101,10 +101,10 @@ pub struct Call {
     pub span: Range<usize>,
 }
 
-/// Type `e`, which must have type `expect` when one is given: a literal or
-/// `sizeof` takes an integer expectation, a call with no signature takes
-/// any; every other form is typed on its own and then checked. An error is
-/// reported once, and the expression is then `None`.
+/// Type `e`, which must have type `expect` when one is given: a literal
+/// takes an integer expectation, `sizeof` an unsigned one; every other
+/// form is typed on its own and then checked. An error is reported once,
+/// and the expression is then `None`.
 pub(super) fn expr(
     e: &rast::Expr,
     expect: Option<&Ty>,
@@ -158,7 +158,7 @@ pub(super) fn expr(
         K::Binary { op, lhs, rhs } => binary(*op, lhs, rhs, expect, &e.span, cx, errors)?,
         K::Field { base, name } => field(base, name, &e.span, cx, errors)?,
         K::Call { callee, args } => {
-            let call = call(callee, args, expect, true, &e.span, cx, errors)?;
+            let call = call(callee, args, true, &e.span, cx, errors)?;
             let ty = call
                 .ret
                 .clone()
@@ -219,13 +219,12 @@ fn unsigned(
 
 /// How much type `e` has of its own, for which side of an operator is
 /// typed first: a form with its type (2), `sizeof` (1: `uint` unless an
-/// unsigned type is expected), a literal or a call with no signature (0).
-pub(super) fn rank(e: &rast::Expr, cx: &Scope<'_>) -> u8 {
+/// unsigned type is expected), a literal (0).
+pub(super) fn rank(e: &rast::Expr) -> u8 {
     use rast::ExprKind as K;
     match &e.kind {
         K::Lit(Lit::Int(_) | Lit::Hex(_)) => 0,
         K::Sizeof(_) => 1,
-        K::Call { callee, .. } => u8::from(matches!(cx.signature(callee), Some(Ok(_)))) * 2,
         _ => 2,
     }
 }
@@ -298,14 +297,13 @@ fn field(
     ))
 }
 
-/// Type a call. With a signature: the arity, each argument by its
-/// parameter's type, and a value when `value` (a procedure has none). A
-/// signature fic cannot express is an error. Without one (an unread
-/// module): the arguments on their own, the result the expected type.
+/// Type a call against Φ: the arity, each argument by its parameter's
+/// type, and a value when `value` (a procedure has none). A signature fic
+/// cannot express is an error; no call is typed by what its context
+/// expects.
 pub(super) fn call(
     callee: &Callee,
     args: &[rast::Expr],
-    expect: Option<&Ty>,
     value: bool,
     span: &Range<usize>,
     cx: &Scope<'_>,
@@ -313,8 +311,8 @@ pub(super) fn call(
 ) -> Option<Call> {
     let name = cx.callee_name(callee);
     let sig = match cx.signature(callee) {
-        Some(Ok(sig)) => Some(sig),
-        Some(Err(why)) => {
+        Ok(sig) => sig,
+        Err(why) => {
             cx.fail(
                 errors,
                 &format!("'{name}' has a type fic cannot express: {why}"),
@@ -322,35 +320,33 @@ pub(super) fn call(
             );
             return None;
         }
-        None => None,
     };
-    if let Some(sig) = sig {
-        let arity = if sig.variadic {
-            args.len() >= sig.params.len()
-        } else {
-            args.len() == sig.params.len()
-        };
-        if !arity {
-            cx.fail(
-                errors,
-                &format!(
-                    "'{name}' takes {} argument(s), found {}",
-                    sig.params.len(),
-                    args.len()
-                ),
-                span,
-            );
-            return None;
-        }
-        if value && sig.ret.is_none() {
-            cx.fail(errors, &format!("'{name}' returns no value"), span);
-            return None;
-        }
+    let arity = if sig.variadic {
+        args.len() >= sig.params.len()
+    } else {
+        args.len() == sig.params.len()
+    };
+    if !arity {
+        cx.fail(
+            errors,
+            &format!(
+                "'{name}' takes {} argument(s), found {}",
+                sig.params.len(),
+                args.len()
+            ),
+            span,
+        );
+        return None;
+    }
+    if value && sig.ret.is_none() {
+        cx.fail(errors, &format!("'{name}' returns no value"), span);
+        return None;
     }
     let mut typed = Vec::with_capacity(args.len());
     let mut ok = true;
     for (i, a) in args.iter().enumerate() {
-        let param = sig.and_then(|s| s.params.get(i));
+        // A variadic call's extra arguments are typed on their own.
+        let param = sig.params.get(i);
         let at = Scope {
             context: format!("{}argument {} of '{name}': ", cx.base, i + 1),
             ..cx.clone()
@@ -363,15 +359,10 @@ pub(super) fn call(
     if !ok {
         return None;
     }
-    let ret = match sig {
-        Some(sig) => sig.ret.clone(),
-        None if value => Some(expect.cloned().unwrap_or(Ty::INT)),
-        None => None,
-    };
     Some(Call {
-        callee: callee.clone(),
+        callee: *callee,
         args: typed,
-        ret,
+        ret: sig.ret.clone(),
         span: span.clone(),
     })
 }
@@ -400,7 +391,7 @@ mod tests {
 
     /// The rhs of the first assignment of event `e = <rhs>;` to `target`.
     fn rhs(target: &str, value: &str) -> Expr {
-        let body = format!("import \"x.rs\" as x;\nevt e: {target} = {value};");
+        let body = format!("evt e: {target} = {value};");
         let (tast, _) = built(FIS, &[("a", &src(&body))]).expect("types");
         let event = &tast.programs[ProgId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &event.body[0] else {
@@ -650,11 +641,5 @@ mod tests {
                 .contains("'x.ratio' has a type fic cannot express: it returns 'float', which has no fic type"),
             "{e}"
         );
-    }
-
-    #[test]
-    fn a_call_fic_cannot_read_takes_the_expected_type() {
-        // No module read: the callee is unread, its result untyped.
-        assert_eq!(rhs("u", "x.f(1)").ty, Ty::Prim(PrimitiveType::UInt8));
     }
 }

@@ -181,7 +181,7 @@ fn operands(
         (Ty::Addr(_), _) => Some(Ty::Addr(None)),
         _ => Some(ty.clone()),
     };
-    if rank(lhs, cx) >= rank(rhs, cx) {
+    if rank(lhs) >= rank(rhs) {
         let l = expr(lhs, hint, cx, errors)?;
         let r = expr(rhs, partner(&l.ty).as_ref(), cx, errors)?;
         Some((l, r))

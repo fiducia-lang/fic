@@ -112,7 +112,7 @@ impl Ty {
     /// # Errors
     ///
     /// `v` is out of the range.
-    pub(super) fn fits(&self, v: i64, names: TyNames<'_>) -> Result<(), String> {
+    pub(super) fn fits(&self, v: i128, names: TyNames<'_>) -> Result<(), String> {
         let range = match self {
             Ty::Prim(p) => p.value_range(),
             Ty::Addr(_) => PrimitiveType::Address.value_range(),

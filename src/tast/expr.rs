@@ -6,6 +6,14 @@
 //! against what its context expects; a literal, `sizeof` or a call with no
 //! signature takes the expected type. Widths are strict: no conversion
 //! between integer types, `int` being `int64`.
+//!
+//! The two modes are one algorithm, not two files: typing a form means
+//! checking its parts against what the form expects of them (`w + 1`
+//! types `w`, then checks `1` against `uint32`), so inference and
+//! checking recurse into each other at every node. [`expr`] is the
+//! algorithm, [`check`] the one place a type meets an expectation; the
+//! operators' rules are `ops.rs`, the statements' `body.rs`, the split
+//! being by node family, as in `rast`.
 
 use std::ops::Range;
 
@@ -105,16 +113,12 @@ pub(super) fn expr(
     let (kind, ty) = match &e.kind {
         K::Lit(Lit::Int(v)) => (
             ExprKind::Lit(Lit::Int(*v)),
-            integer(*v, expect, &e.span, cx, errors)?,
+            integer(i128::from(*v), expect, &e.span, cx, errors)?,
         ),
-        K::Lit(Lit::Hex(v)) => {
-            #[allow(clippy::cast_possible_wrap)]
-            let n = *v as i64;
-            (
-                ExprKind::Lit(Lit::Hex(*v)),
-                integer(n, expect, &e.span, cx, errors)?,
-            )
-        }
+        K::Lit(Lit::Hex(v)) => (
+            ExprKind::Lit(Lit::Hex(*v)),
+            integer(i128::from(*v), expect, &e.span, cx, errors)?,
+        ),
         K::Lit(Lit::Bool(b)) => (ExprKind::Lit(Lit::Bool(*b)), Ty::BOOL),
         K::Var(v) => (ExprKind::Var(*v), cx.var_ty(*v).clone()),
         K::Vaddr(m) => {
@@ -132,11 +136,9 @@ pub(super) fn expr(
                     return None;
                 }
             };
-            #[allow(clippy::cast_possible_wrap)]
-            let n = size as i64;
             (
                 ExprKind::Sizeof { ty, size },
-                integer(n, expect, &e.span, cx, errors)?,
+                integer(i128::from(size), expect, &e.span, cx, errors)?,
             )
         }
         K::Unary { op, operand } => unary(*op, operand, expect, &e.span, cx, errors)?,
@@ -151,11 +153,11 @@ pub(super) fn expr(
             (ExprKind::Call(call), ty)
         }
     };
-    typed(kind, ty, expect, &e.span, cx, errors)
+    check(kind, ty, expect, &e.span, cx, errors)
 }
 
-/// The node, once its type meets the expectation.
-fn typed(
+/// The node, once its type meets the expectation: `ty <: expect`.
+fn check(
     kind: ExprKind,
     ty: Ty,
     expect: Option<&Ty>,
@@ -192,9 +194,10 @@ pub(super) fn self_typed(e: &rast::Expr, cx: &Scope<'_>) -> bool {
 }
 
 /// The type of an integer literal (or `sizeof`): the expected integer or
-/// address type, `int64` otherwise; the value must fit its range.
+/// address type, `int64` otherwise; the value must fit its range. The
+/// value is an `i128`, so a `u64` literal needs no cast to compare.
 pub(super) fn integer(
-    v: i64,
+    v: i128,
     expect: Option<&Ty>,
     span: &Range<usize>,
     cx: &Scope<'_>,
@@ -335,7 +338,7 @@ mod tests {
     fn src(rest: &str) -> String {
         format!(
             "Mapping m(ring, \"rw\");
-             i: int; u: uint8; w: uint32; b: bool; s: Slot; p: Address;
+             i: int; u: uint8; w: uint32; q: uint64; b: bool; s: Slot; p: Address;
              {rest}"
         )
     }
@@ -463,6 +466,15 @@ mod tests {
             "evt e: p = 8 + m.vaddr;",
             "'+' is not defined on 'int64' and 'Addr(ring)'",
         );
+        // A u64 literal compares in i128: no cast, the full uint64 range.
+        assert_eq!(
+            rhs("q", "0xFFFF_FFFF_FFFF_FFFF").ty,
+            Ty::Prim(PrimitiveType::UInt64)
+        );
+        rejects(
+            "evt e: i = 0xFFFF_FFFF_FFFF_FFFF;",
+            "value 18446744073709551615 is out of range for int64",
+        );
         let e = rhs("w", "sizeof(Slot)");
         assert_eq!(e.ty, Ty::Prim(PrimitiveType::UInt32));
         assert!(matches!(e.kind, ExprKind::Sizeof { size: 6, .. }));
@@ -510,7 +522,7 @@ mod tests {
             "{e:?}"
         );
         assert_eq!(
-            tast.programs[ProgId::new(0)].globals[GlobalId::new(6)].name,
+            tast.programs[ProgId::new(0)].globals[GlobalId::new(7)].name,
             "g"
         );
     }

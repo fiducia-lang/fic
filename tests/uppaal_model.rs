@@ -2,9 +2,9 @@
 
 mod common;
 
+use fic::ccfg::lower;
 use fic::foreign::contract::ContractTable;
 use fic::foreign::ForeignModules;
-use fic::pass::const_eval::project as project_consts;
 use fic::rast::build as build_rast;
 use fic::tast::build as build_tast;
 use fic::xta_backend::model::transpile;
@@ -36,8 +36,8 @@ fn hex_and_complement_transpile_to_what_uppaal_reads() {
     let foreign = ForeignModules::new();
     let (rast, _) = build_rast(&fiducia, &foreign).expect("rast builds");
     let (tast, _) = build_tast(&rast, &foreign).expect("tast builds");
-    let env = project_consts(&tast);
-    let nta = transpile(&rast, &foreign, &env, &ContractTable::default()).unwrap();
+    let ccfg = lower(&tast).expect("lowers");
+    let nta = transpile(&tast, &ccfg, &ContractTable::default());
     let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();
     let decls = decl_text(&pd.declarations);
     assert!(

@@ -1,8 +1,8 @@
 //! The XTA backend: the UPPAAL timed-automata model (`--emit=xta`).
 //!
-//! Prints each PD's `ccfg::Orchestration` (the Ccfg of each entry point,
-//! from `ccfg::flatten_pd`) as one template of a UPPAAL Network of Timed
-//! Automata (NTA) — `init` once, then the `notified` loop.
+//! Prints each PD's `ccfg::Orchestration` (one graph per entry point) as
+//! one template of a UPPAAL Network of Timed Automata (NTA) — `init` once,
+//! then the `notified` loop — its declarations read from `tast`.
 //!
 //! Queries are user-authored: which properties matter is
 //! application-dependent, so `fic` emits only the model. Write a `.q`
@@ -10,7 +10,7 @@
 //! it with `fire verify` or `verifyta` directly.
 //!
 //! `transpile` builds the `xta` model (the network, and its declarations and
-//! labels in XTA, the language UPPAAL reads) from each PD's Ccfg, and
+//! labels in XTA, the language UPPAAL reads) from `tast` and the Ccfg, and
 //! `contract` renders the PD's code and the contracts it calls into. The
 //! model prints itself as text; `emit::xta` writes it, or lays it out as
 //! the GUI's XML.

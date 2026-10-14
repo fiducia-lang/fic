@@ -236,7 +236,8 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, &foreign)?;
             let contracts = contracts(&front.rast, &foreign)?;
             run_infoflow(&front.rast)?;
-            let nta = transpile(&front.rast, &foreign, &front.consts, &contracts)?;
+            let ccfg = lower_ccfg(&front.tast)?;
+            let nta = transpile(&front.tast, &ccfg, &contracts);
             let ext = if cli.layout { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
             emit_xta::write(&nta, &out, cli.layout)?;

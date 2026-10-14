@@ -6,7 +6,8 @@ use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::foreign::contract::{
     BinOp as TermBinOp, ContractTable, FnContract, Term, UnaryOp as TermUnOp,
 };
-use crate::rast::{self, EventDecl, IdVec, Local, LocalId, ProcId, ProgramView};
+use crate::rast::{IdVec, LocalId, ProcId};
+use crate::tast::{self, EventDecl, Local, ProgramView};
 
 use super::model::var_decl;
 use super::xta::{
@@ -125,28 +126,30 @@ impl Contracts<'_> {
 
     /// One Fiducia statement as a UPPAAL statement: a contracted call stays
     /// a call, for its `assert`s; an opaque one is a comment.
-    fn stmt(&self, names: ProgramView<'_>, evt: &EventDecl, s: &rast::Stmt) -> Stmt {
+    fn stmt(&self, names: ProgramView<'_>, evt: &EventDecl, s: &tast::Stmt) -> Stmt {
         let locals = &evt.locals;
         match s {
-            rast::Stmt::Decl(id) => {
+            tast::Stmt::Decl(id) => {
                 let local = &locals[*id];
-                let ty = names.written(local.ty.as_ref().expect("a declaration has a type"));
-                Stmt::Decl(BlockLocalDecl::Var(var_decl(&ty, &local.name, false)))
+                Stmt::Decl(BlockLocalDecl::Var(var_decl(
+                    names,
+                    &local.ty,
+                    &local.name,
+                    false,
+                )))
             }
-            rast::Stmt::Assign { target, rhs, .. } => Stmt::Expr(Expr::assign(
+            tast::Stmt::Assign { target, rhs, .. } => Stmt::Expr(Expr::assign(
                 Expr::ident(names.var_in(locals, *target)),
                 AssignOp::Assign,
                 self.expr(names, locals, rhs, Cx::Int),
             )),
-            rast::Stmt::Call(call) => {
-                let rast::ExprKind::Call { callee, args } = &call.kind else {
-                    unreachable!("a call statement is a call");
-                };
-                let (alias, name) = names.callee(callee);
+            tast::Stmt::Call(call) => {
+                let (alias, name) = names.callee(&call.callee);
                 match self.contracts.contract(self.pd, alias, name) {
                     Some(_) => Stmt::Expr(Expr::Call {
                         name: format!("{alias}_{name}"),
-                        args: args
+                        args: call
+                            .args
                             .iter()
                             .map(|a| self.expr(names, locals, a, Cx::Int))
                             .collect(),
@@ -158,7 +161,7 @@ impl Contracts<'_> {
     }
 
     /// A guard written in `process`, as label text.
-    pub(super) fn guard(&self, names: ProgramView<'_>, process: ProcId, e: &rast::Expr) -> String {
+    pub(super) fn guard(&self, names: ProgramView<'_>, process: ProcId, e: &tast::Expr) -> String {
         let locals = &names.program.processes[process].locals;
         self.expr(names, locals, e, Cx::Bool).to_string()
     }
@@ -168,36 +171,36 @@ impl Contracts<'_> {
         &self,
         names: ProgramView<'_>,
         locals: &IdVec<LocalId, Local>,
-        e: &rast::Expr,
+        e: &tast::Expr,
         cx: Cx,
     ) -> Expr {
-        let sub = |e: &rast::Expr, cx| self.expr(names, locals, e, cx);
+        let sub = |e: &tast::Expr, cx| self.expr(names, locals, e, cx);
         match &e.kind {
-            rast::ExprKind::Lit(Lit::Bool(b)) => Expr::Bool(*b),
-            rast::ExprKind::Lit(Lit::Int(n)) => Expr::Int(i128::from(*n)),
+            tast::ExprKind::Lit(Lit::Bool(b)) => Expr::Bool(*b),
+            tast::ExprKind::Lit(Lit::Int(n)) => Expr::Int(i128::from(*n)),
             // UPPAAL reads decimal only.
-            rast::ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
-            rast::ExprKind::Var(v) => Expr::ident(names.var_in(locals, *v)),
+            tast::ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
+            tast::ExprKind::Var(v) => Expr::ident(names.var_in(locals, *v)),
             // The address the layout chose; UPPAAL has no mapping to name.
-            rast::ExprKind::Vaddr(m) => Expr::Int(i128::from(names.program.mappings[*m].vaddr)),
+            tast::ExprKind::Vaddr(m) => Expr::Int(i128::from(names.program.mappings[*m].vaddr)),
             // Patched in at load time; opaque to the model, like an
             // uncontracted call.
-            rast::ExprKind::Paddr(m) => {
+            tast::ExprKind::Paddr(m) => {
                 Expr::Verbatim(format!("/* {}.paddr */ 0", names.program.mappings[*m].name))
             }
-            rast::ExprKind::Call { callee, args } => {
-                let (alias, name) = names.callee(callee);
+            tast::ExprKind::Call(call) => {
+                let (alias, name) = names.callee(&call.callee);
                 self.call(
                     alias,
                     name,
-                    || args.iter().map(|a| sub(a, Cx::Int)).collect(),
+                    || call.args.iter().map(|a| sub(a, Cx::Int)).collect(),
                     cx,
                 )
             }
-            rast::ExprKind::Sizeof(_) => Expr::Verbatim("/* sizeof */ 0".to_string()),
+            tast::ExprKind::Sizeof { .. } => Expr::Verbatim("/* sizeof */ 0".to_string()),
             // The model's integers are one unbounded int: a cast is its operand.
-            rast::ExprKind::Cast { expr, .. } => sub(expr, Cx::Int),
-            rast::ExprKind::Unary { op, operand } => match op {
+            tast::ExprKind::Cast { expr, .. } => sub(expr, Cx::Int),
+            tast::ExprKind::Unary { op, operand } => match op {
                 UnaryOp::Neg => Expr::unary(UnOp::Neg, sub(operand, Cx::Int)),
                 UnaryOp::Not => Expr::unary(UnOp::Not, sub(operand, Cx::Bool)),
                 // UPPAAL has no `~`: the complement as `-x - 1`.
@@ -207,11 +210,11 @@ impl Contracts<'_> {
                     Expr::Int(1),
                 ),
             },
-            rast::ExprKind::Field { base, name } => Expr::Field {
+            tast::ExprKind::Field { base, field, .. } => Expr::Field {
                 base: Box::new(sub(base, Cx::Int)),
-                name: name.clone(),
+                name: names.field(&base.ty, *field).name.clone(),
             },
-            rast::ExprKind::Binary { op, lhs, rhs } => {
+            tast::ExprKind::Binary { op, lhs, rhs } => {
                 let cx = operand_cx(*op);
                 Expr::binary((*op).into(), sub(lhs, cx), sub(rhs, cx))
             }
@@ -279,6 +282,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use crate::ast::{Fiducia, PdProgram};
+    use crate::ccfg::lower;
     use crate::foreign::contract::ContractTable;
     use crate::foreign::extract;
     use crate::foreign::{ForeignLang, ForeignModules};
@@ -365,7 +369,8 @@ export fun 1 keep_playing(1 r) {
         } else {
             ContractTable::default()
         };
-        let nta = transpile(&front.rast, &foreign, &front.consts, &contracts).unwrap();
+        let ccfg = lower(&front.tast).expect("lowers");
+        let nta = transpile(&front.tast, &ccfg, &contracts);
         nta.templates
             .into_iter()
             .find(|t| t.name == "Ping")

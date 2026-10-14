@@ -1,11 +1,11 @@
 //! Fiducia → UPPAAL NTA transpilation.
 //!
-//! Three passes over `rast`:
+//! Three passes over `tast`, beside the Ccfg:
 //! 1. data-layer constants → global declarations;
 //! 2. channels → global declarations (async ones relayed by the
 //!    `ChannelAutogen` template);
-//! 3. each PD → one template: `ccfg::flatten_pd` gives the PD's
-//!    `Orchestration` (one `Ccfg` per entry point) and [`handler`] prints it
+//! 3. each PD → one template: its `Orchestration` (one graph per entry
+//!    point) is printed by [`handler`]
 //!    under the platform's two rules — `init` once, committed (MK-Init), then
 //!    `notified`, its exit wired back to its head (MK-Restart). Interleaving
 //!    between PDs is UPPAAL's parallel composition, as it is the glts's.
@@ -37,15 +37,13 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use anyhow::Result;
-
-use crate::ast::{ArraySize, ChannelKind, PrimitiveType, ProtectionDomainDecl, Type as AstType};
-use crate::ccfg::{flatten_pd, Ccfg, Edge, LocationId, Orchestration, Step};
+use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
+use crate::ccfg::label::{Edge, Graph as Ccfg, Label, Location as LocationId};
+use crate::ccfg::system::{Orchestration, System};
 use crate::eval::fold::ConstValue;
 use crate::foreign::contract::ContractTable;
-use crate::foreign::ForeignModules;
-use crate::pass::const_eval::ConstEnv;
-use crate::rast::{self, Channel, Comm, Event, LocalKind, ProgramView, Rast};
+use crate::rast::LocalKind;
+use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty};
 
 use super::contract::{pancake_function, Contracts};
 use super::xta::{
@@ -53,49 +51,37 @@ use super::xta::{
     LocationKind, Nta, ProcLocalDecl, Template, Transition, Type, TypeExpr, VarDecl, KEYWORDS,
 };
 
-/// Transpile a validated Fiducia project to a UPPAAL NTA.
-///
-/// # Errors
-///
-/// If a protection domain with a program does not bind both mandatory
-/// Microkit entry points (`microkit.init`, `microkit.notified`) — the same
-/// conformance the C backend enforces.
+/// Transpile a typed Fiducia project and its graphs to a UPPAAL NTA.
 ///
 /// `contracts` supplies the contracts declared as functions for calls into
 /// Pancake imports (see `crate::foreign::pnk`); an empty table leaves every
 /// foreign call opaque. Pure: no I/O, so the benchmark can time it without
 /// file-system noise.
-pub fn transpile(
-    rast: &Rast,
-    foreign: &ForeignModules,
-    env: &ConstEnv,
-    contracts: &ContractTable,
-) -> Result<Nta> {
+#[must_use]
+pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     let mut nta = Nta::default();
     let mut ch_template = transpile_channel_template();
     let ch_instance = "ChannelAutogen".to_owned();
 
     // Pass 0: data-layer constants → global declarations, folded to
     // their values (guard expressions reference them by name).
-    for c in rast.consts.iter() {
-        if let Some(value) = env.const_values.get(&c.name) {
-            nta.global_declarations.push(const_decl(&c.name, value));
-        }
+    for c in tast.consts.iter() {
+        nta.global_declarations.push(const_decl(&c.name, &c.value));
     }
 
     // Pass 1: channels → global declarations.
-    for ch in rast.chans.iter() {
+    for ch in tast.chans.iter() {
         transpile_channel(&mut nta, ch, &mut ch_template);
     }
 
     // Pass 2: PDs → templates.
-    for (id, pd) in rast.pds.iter_enumerated() {
-        let names = rast.program(id).map(|program| ProgramView {
-            rast,
-            program,
-            foreign,
+    for (id, pd) in tast.pds.iter_enumerated() {
+        let program = tast.programs.iter_enumerated().find(|(_, p)| p.pd == id);
+        let program = program.map(|(prog, program)| {
+            let names = ProgramView { tast, program };
+            (names, ccfg.programs[prog].as_ref())
         });
-        let template = transpile_pd(pd, names, contracts)?;
+        let template = transpile_pd(pd, program, contracts);
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances.push(Instantiation {
@@ -111,14 +97,14 @@ pub fn transpile(
     nta.system_processes.push(ch_instance);
     nta.templates.push(ch_template);
 
-    Ok(nta)
+    nta
 }
 
 /// Add the global declaration line(s) for one Fiducia channel.
 fn transpile_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
     if ch.buffer.is_some() {
-        // Needs a counter encoding, and `rast` carries no capacity; the
-        // comment keeps the gap visible in the model.
+        // Needs a counter encoding; the comment keeps the gap visible in
+        // the model.
         nta.global_declarations.push(GlobalDecl::Comment(format!(
             "TODO: buffered chan `{}` not yet translated",
             ch.name
@@ -197,12 +183,14 @@ fn chan_decl(name: &str) -> GlobalDecl {
 }
 
 /// Transpile one Fiducia `ProtectionDomain` into a UPPAAL template: its
-/// declarations, then its `Orchestration` printed by [`handler`].
+/// declarations, then its `Orchestration` printed by [`handler`]. `program`
+/// is its program and that program's graphs, if it has processes.
 fn transpile_pd(
     pd: &ProtectionDomainDecl,
-    names: Option<ProgramView<'_>>,
+    program: Option<(ProgramView<'_>, Option<&Orchestration>)>,
     contracts: &ContractTable,
-) -> Result<Template> {
+) -> Template {
+    let names = program.map(|(names, _)| names);
     let name = upper_camel(&pd.name);
     let mut declarations = Vec::new();
     let render = Contracts {
@@ -219,12 +207,12 @@ fn transpile_pd(
             p.locals
                 .iter()
                 .filter(|v| v.kind == LocalKind::Decl)
-                .map(|v| (&v.name, v.ty.as_ref().expect("a declaration has a type")))
+                .map(|v| (&v.name, &v.ty))
         });
         let globals = program.globals.iter().map(|v| (&v.name, &v.ty));
         for (var, ty) in globals.chain(hoisted) {
             if seen_vars.insert(var) {
-                let decl = var_decl(&names.written(ty), var, true);
+                let decl = var_decl(names, ty, var, true);
                 declarations.push(ProcLocalDecl::Var(decl));
             }
         }
@@ -247,24 +235,19 @@ fn transpile_pd(
 
     // No processes, no entry points: a stub `Init` location keeps the
     // template loadable.
-    let Some(names) = names.filter(|n| !n.program.processes.is_empty()) else {
-        return Ok(one_location(
-            name,
-            format!("{}_init", pd.name),
-            declarations,
-        ));
+    let Some((names, Some(orchestration))) = program else {
+        return one_location(name, format!("{}_init", pd.name), declarations);
     };
-    let orchestration = flatten_pd(names.rast, names.program)?;
-    let automaton = handler(&pd.name, &orchestration, names, &render);
+    let automaton = handler(&pd.name, orchestration, names, &render);
 
-    Ok(Template {
+    Template {
         name,
         params: Vec::new(),
         declarations,
         locations: automaton.locations,
         init: automaton.init,
         transitions: automaton.transitions,
-    })
+    }
 }
 
 fn transpile_channel_template() -> Template {
@@ -448,9 +431,9 @@ fn transpile_edge(
     names: ProgramView<'_>,
     contracts: &Contracts<'_>,
 ) -> Transition {
-    let (sync, update) = match &edge.evt {
-        None | Some(Step::Hang) => (None, None),
-        Some(Step::Event(event)) => transpile_event(names, event),
+    let (sync, update) = match &edge.label {
+        None | Some(Label::Hang) => (None, None),
+        Some(Label::Event(event)) => transpile_event(names, event),
     };
     Transition {
         source: location_id(pd, graph, edge.src),
@@ -477,8 +460,8 @@ fn silent(source: String, target: String) -> Transition {
 fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Option<String>) {
     match event {
         Event::Comm(comm @ (Comm::Send { chan, .. } | Comm::Recv { chan, .. })) => {
-            let ch: &rast::Channel = &names.rast.chans[*chan];
-            let channel = names.chan(*chan);
+            let ch = names.chan(*chan);
+            let channel = &ch.name;
             let send = matches!(comm, Comm::Send { .. });
             // An async channel is relayed by the `ChannelAutogen` template:
             // the sender offers on `<c>_c`, the receiver takes from `c_<c>`.
@@ -509,8 +492,8 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
 /// One Fiducia variable as a UPPAAL declaration. A template-local scalar
 /// is `initialised` to its default (`int x = 0;`); an array (`int buf[16];`)
 /// and a block-local declaration are not.
-pub(super) fn var_decl(ty: &AstType, name: &str, initialised: bool) -> VarDecl {
-    let array = array_dims(ty);
+pub(super) fn var_decl(names: ProgramView<'_>, ty: &Ty, name: &str, initialised: bool) -> VarDecl {
+    let array = array_dims(names, ty);
     let init = if initialised && array.is_empty() {
         Some(Initializer::Expr(uppaal_default(ty)))
     } else {
@@ -531,23 +514,24 @@ pub(super) fn var_decl(ty: &AstType, name: &str, initialised: bool) -> VarDecl {
 /// The UPPAAL scalar type of a Fiducia type: `bool`, else `int` — UPPAAL
 /// has no widths. An array's dimension belongs to the declarator
 /// (`array_dims`), so its element type is the scalar here.
-impl From<&AstType> for Type {
-    fn from(t: &AstType) -> Self {
+impl From<&Ty> for Type {
+    fn from(t: &Ty) -> Self {
         match t {
-            AstType::Primitive(PrimitiveType::Bool) => Type::Bool,
-            AstType::Primitive(_) | AstType::Struct(_) => Type::Int,
-            AstType::Array { elem, .. } => Type::from(&**elem),
+            Ty::Prim(PrimitiveType::Bool) => Type::Bool,
+            Ty::Prim(_) | Ty::Addr(_) | Ty::Struct(_) => Type::Int,
+            Ty::Array { elem, .. } => Type::from(&**elem),
         }
     }
 }
 
-/// The declarator's array dimensions, empty for a scalar. `byte buf[16]` in
-/// Fiducia becomes `int buf[16];` in UPPAAL.
-fn array_dims(t: &AstType) -> Vec<ArrayDim> {
+/// The declarator's array dimensions, empty for a scalar: the length as
+/// written, a const by its name. `byte buf[16]` in Fiducia becomes
+/// `int buf[16];` in UPPAAL.
+fn array_dims(names: ProgramView<'_>, t: &Ty) -> Vec<ArrayDim> {
     match t {
-        AstType::Array { size, .. } => vec![ArrayDim::Size(match size {
-            ArraySize::Lit(n) => Expr::Int(i128::from(*n)),
-            ArraySize::Named(name) => Expr::ident(name),
+        Ty::Array { len, .. } => vec![ArrayDim::Size(match len.written {
+            Some(c) => Expr::ident(&names.tast.consts[c].name),
+            None => Expr::Int(i128::from(len.len)),
         })],
         _ => Vec::new(),
     }
@@ -556,9 +540,9 @@ fn array_dims(t: &AstType) -> Vec<ArrayDim> {
 /// Default initialiser for a Fiducia type when emitting a UPPAAL
 /// global / template-local variable. `bool` → `false`; everything
 /// else → `0`.
-fn uppaal_default(t: &AstType) -> Expr {
+fn uppaal_default(t: &Ty) -> Expr {
     match t {
-        AstType::Primitive(PrimitiveType::Bool) => Expr::Bool(false),
+        Ty::Prim(PrimitiveType::Bool) => Expr::Bool(false),
         _ => Expr::Int(0),
     }
 }
@@ -604,12 +588,12 @@ mod tests {
     use super::{handler, transpile_pd, upper_camel, Automaton, Contracts};
 
     use crate::ast::{Fiducia, PdProgram};
-    use crate::ccfg::flatten_pd;
+    use crate::ccfg::lower;
     use crate::foreign::contract::ContractTable;
-    use crate::foreign::ForeignModules;
     use crate::parser::{parse_program, parse_system};
-    use crate::rast::tree::built;
-    use crate::rast::{Idx, ProgId, ProgramView};
+    use crate::rast::{Idx, ProgId};
+    use crate::tast::tree::built;
+    use crate::tast::ProgramView;
     use crate::xta_backend::xta::{LocationKind, Transition};
 
     /// A system with one program, that of `pd`.
@@ -638,19 +622,19 @@ mod tests {
 
     /// The `pd` template's automaton for one program.
     fn automaton(fi: &str) -> Automaton {
-        let (rast, _) = built(FIS, &[("pd", fi)]).expect("builds");
+        let (tast, _) = built(FIS, &[("pd", fi)]).expect("builds");
         let names = ProgramView {
-            rast: &rast,
-            program: &rast.programs[ProgId::new(0)],
-            foreign: ForeignModules::none(),
+            tast: &tast,
+            program: &tast.programs[ProgId::new(0)],
         };
-        let orchestration = flatten_pd(&rast, names.program).expect("flattens");
+        let ccfg = lower(&tast).expect("lowers");
+        let orchestration = ccfg.programs[ProgId::new(0)].as_ref().expect("processes");
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             pd: "pd",
             contracts: &no_contracts,
         };
-        handler("pd", &orchestration, names, &contracts)
+        handler("pd", orchestration, names, &contracts)
     }
 
     fn is_silent(t: &Transition) -> bool {
@@ -834,7 +818,7 @@ mod tests {
     fn pd_without_program_keeps_the_stub() {
         let fiducia = project(FIS, "pd", LOOP);
         let peer = &fiducia.system.protection_domains[1];
-        let template = transpile_pd(peer, None, &ContractTable::default()).expect("stub");
+        let template = transpile_pd(peer, None, &ContractTable::default());
         assert_eq!(template.locations.len(), 1);
         assert_eq!(template.locations[0].id, "peer_init");
         assert_eq!(template.locations[0].name, "Init");
@@ -863,14 +847,13 @@ mod tests {
     fn a_mapping_vaddr_is_its_laid_out_address() {
         let fis = "MemoryRegion mr(0x1000);\nProtectionDomain pd(100);";
         let fi = "Mapping m(mr, \"rw\");\n\
-                  x: int;\n\
+                  x: Address;\n\
                   evt a: x = m.vaddr;";
-        let (rast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let program = &rast.programs[ProgId::new(0)];
+        let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let program = &tast.programs[ProgId::new(0)];
         let names = ProgramView {
-            rast: &rast,
+            tast: &tast,
             program,
-            foreign: ForeignModules::none(),
         };
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
@@ -889,14 +872,13 @@ mod tests {
     fn a_mapping_paddr_is_opaque_to_the_model() {
         let fis = "MemoryRegion mr(0x1000);\nProtectionDomain pd(100);";
         let fi = "Mapping m(mr, \"rw\");\n\
-                  x: int;\n\
+                  x: Address;\n\
                   evt a: x = m.paddr;";
-        let (rast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let program = &rast.programs[ProgId::new(0)];
+        let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let program = &tast.programs[ProgId::new(0)];
         let names = ProgramView {
-            rast: &rast,
+            tast: &tast,
             program,
-            foreign: ForeignModules::none(),
         };
         let no_contracts = ContractTable::default();
         let contracts = Contracts {

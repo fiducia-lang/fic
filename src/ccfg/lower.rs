@@ -13,17 +13,21 @@ use super::system::{Orchestration, System};
 ///
 /// # Errors
 ///
-/// A program that does not bind both Microkit entry points.
+/// A program with processes that does not bind both Microkit entry
+/// points.
 pub fn lower(tast: &Tast) -> Result<System> {
     let programs = tast
         .programs
         .iter()
         .map(|program| {
+            if program.processes.is_empty() {
+                return Ok(None);
+            }
             let entries = EntryPoints::from_entries(&tast.pds[program.pd].name, &program.entries)?;
-            Ok(Orchestration {
+            Ok(Some(Orchestration {
                 init: to_graph(program, entries.init),
                 notified: to_graph(program, entries.notified),
-            })
+            }))
         })
         .collect::<Result<_>>()?;
     Ok(System { programs })

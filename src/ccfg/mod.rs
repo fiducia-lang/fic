@@ -1,11 +1,11 @@
 //! The communicating control-flow graph (Ccfg), the IR every backend
 //! reads.
 //!
-//! A [`System`] is the project's graphs: per program an
+//! A [`System`] is the project's graphs: per program with processes an
 //! [`system::Orchestration`], one [`label::Graph`] per bound Microkit
 //! entry point, its guards and labels `tast`'s nodes; `lower` builds it
-//! from `tast`. `graph` and `flatten` build the same graphs over `rast`,
-//! which the backends read.
+//! from `tast`, and the XTA backend reads it. `graph` and `flatten` build
+//! the same graphs over `rast`, which the C backend reads.
 
 pub mod flatten;
 pub mod graph;

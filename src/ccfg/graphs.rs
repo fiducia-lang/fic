@@ -329,8 +329,9 @@ mod tests {
             "@bind(microkit.notified)\n{fi}\n{DECLS}@bind(microkit.init)\nproc Init() {{ Skip; }}\n"
         ));
         let g = lower(&tast).expect("lowers").programs[ProgId::new(0)]
-            .notified
-            .clone();
+            .clone()
+            .expect("processes")
+            .notified;
         let shapes = shapes(&tast, &g);
         (g, shapes)
     }
@@ -498,7 +499,11 @@ mod tests {
              proc Drain(pkt: uint8) { d2i!pkt -> Skip; }\n\
              @bind(microkit.init)\nproc Init() { Skip; }\n",
         );
-        let g = &lower(&tast).unwrap().programs[ProgId::new(0)].notified;
+        let ccfg = lower(&tast).unwrap();
+        let g = &ccfg.programs[ProgId::new(0)]
+            .as_ref()
+            .expect("processes")
+            .notified;
         let program = &tast.programs[ProgId::new(0)];
         let written_in: Vec<&str> = g
             .edges
@@ -586,10 +591,17 @@ mod tests {
             "@bind(microkit.notified)\nproc Notified() {{ ball?x -> Notified(); }}\n\
              @bind(microkit.init)\nproc Start() {{ ball!0 -> Skip; }}\n{DECLS}"
         ));
-        let orch = &lower(&tast).unwrap().programs[ProgId::new(0)];
+        let ccfg = lower(&tast).unwrap();
+        let orch = ccfg.programs[ProgId::new(0)].as_ref().expect("processes");
         assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!0", 1)]);
         assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?x", 1)]);
         assert_eq!(orch.init.names[&Location(0)], "Start");
+    }
+
+    #[test]
+    fn a_program_without_processes_has_no_graphs() {
+        let tast = typed("x: int;\nevt a: x = 1;");
+        assert!(lower(&tast).unwrap().programs[ProgId::new(0)].is_none());
     }
 
     #[test]
@@ -624,6 +636,7 @@ mod tests {
             let ccfg = lower(&front.tast).expect("demo lowers");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {
+                let pd = pd.as_ref().expect("every demo program has processes");
                 assert_closed(&pd.init);
                 assert_closed(&pd.notified);
                 assert!(

@@ -11,8 +11,9 @@ use super::label::Graph;
 /// Every program's graphs.
 #[derive(Debug, Clone, Serialize)]
 pub struct System {
-    /// One per program, as `tast`'s `programs`.
-    pub programs: IdVec<ProgId, Orchestration>,
+    /// One per program, as `tast`'s `programs`; `None` for a program with
+    /// no processes, which binds no entry point.
+    pub programs: IdVec<ProgId, Option<Orchestration>>,
 }
 
 /// One protection domain's behaviour: one graph per bound Microkit entry

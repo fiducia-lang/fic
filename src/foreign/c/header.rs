@@ -1,12 +1,12 @@
-//! C's `gen/types.h`, and how C spells a fic type — shared with the C
-//! backend, which declares the same types in its units.
+//! C's `gen/types.h`, and the C spelling of a scalar and of a struct
+//! declaration, shared with the C backend, which declares the same types
+//! in its units.
 
 use std::fmt::Write as _;
 
 use super::C;
 use crate::ast::{ConstDecl, Fiducia, PrimitiveType, StructDecl, Type};
 use crate::foreign::Header;
-use crate::ty::Ty;
 
 impl Header for C {
     fn file(&self) -> &'static str {
@@ -64,23 +64,34 @@ pub(crate) fn header_guard(stem: &str) -> String {
 
 /// One struct declaration plus its layout `_Static_assert`.
 fn render_struct(out: &mut String, s: &StructDecl, size: Option<&u64>) {
-    let _ = writeln!(out, "struct {} {{", s.name);
-    for f in &s.fields {
-        let _ = writeln!(out, "    {};", c_decl(&f.ty, &f.name));
+    let fields = s.fields.iter().map(|f| c_decl(&f.ty, &f.name));
+    struct_decl(out, &s.name, fields, size.copied());
+}
+
+/// `struct <name> { <field declarators>; };`, then, with its size, the
+/// layout `_Static_assert`.
+pub(crate) fn struct_decl(
+    out: &mut String,
+    name: &str,
+    fields: impl IntoIterator<Item = String>,
+    size: Option<u64>,
+) {
+    let _ = writeln!(out, "struct {name} {{");
+    for f in fields {
+        let _ = writeln!(out, "    {f};");
     }
     out.push_str("};\n");
     // A C ABI that pads differently from fic's packed size fails the build.
     if let Some(size) = size {
         let _ = writeln!(
             out,
-            "_Static_assert(sizeof(struct {}) == {size}, \"fic: struct {} layout\");\n",
-            s.name, s.name
+            "_Static_assert(sizeof(struct {name}) == {size}, \"fic: struct {name} layout\");\n"
         );
     }
 }
 
 /// The C spelling of a fic scalar.
-fn c_prim(p: PrimitiveType) -> &'static str {
+pub(crate) fn c_prim(p: PrimitiveType) -> &'static str {
     match p {
         PrimitiveType::Int | PrimitiveType::Int64 => "int64_t",
         PrimitiveType::Int8 => "int8_t",
@@ -110,25 +121,6 @@ pub(crate) fn c_decl(ty: &Type, name: &str) -> String {
     match ty {
         Type::Array { elem, size } => format!("{}[{size}]", c_decl(elem, name)),
         _ => format!("{} {name}", c_type(ty)),
-    }
-}
-
-/// The C spelling of a semantic type.
-pub(crate) fn c_ty(t: &Ty) -> String {
-    match t {
-        Ty::Prim(p) => c_prim(*p).to_string(),
-        Ty::AddrIn(_) => "uintptr_t".to_string(),
-        Ty::Struct(name) => format!("struct {name}"),
-        Ty::Array { elem, len } => format!("{}[{len}]", c_ty(elem)),
-    }
-}
-
-/// A C declarator `<type> <name>` for a semantic type, the array length on
-/// the declarator.
-pub(crate) fn c_decl_ty(t: &Ty, name: &str) -> String {
-    match t {
-        Ty::Array { elem, len } => format!("{}[{len}]", c_decl_ty(elem, name)),
-        _ => format!("{} {name}", c_ty(t)),
     }
 }
 

@@ -7,10 +7,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::c_backend::generate;
-use crate::foreign::ForeignModules;
-use crate::pass::const_eval::ConstEnv;
+use crate::ccfg::System;
 use crate::rast::Rast;
-use crate::ty::context::TypingContext;
+use crate::tast::Tast;
 
 /// Write the generated C sources to `<dir>/build/gen/`, or `out_dir`, and
 /// return the directory written to. Every PD with a program must bind
@@ -18,16 +17,15 @@ use crate::ty::context::TypingContext;
 /// one.
 pub fn write(
     dir: &Path,
+    tast: &Tast,
+    ccfg: &System,
     rast: &Rast,
-    foreign: &ForeignModules,
-    env: &ConstEnv,
-    types: &TypingContext,
     out_dir: Option<&PathBuf>,
 ) -> Result<PathBuf> {
     let gen_dir = out_dir.cloned().unwrap_or_else(|| dir.join("build/gen"));
     fs::create_dir_all(&gen_dir)
         .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-    let files = generate(rast, foreign, env, types)?;
+    let files = generate(tast, ccfg, rast)?;
     for f in &files {
         f.write(&gen_dir)?;
     }

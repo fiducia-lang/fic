@@ -16,8 +16,8 @@ evt tally:    rounds = rounds + 1;
 
 @bind(microkit.init)
 proc Init() {
-    c!num -> Skip;
-    // Shared-memory variant: foo_store.num -> c!num -> Skip;
+    c!NUM -> Skip;
+    // Shared-memory variant: foo_store.num -> c!NUM -> Skip;
 }
 
 @bind(microkit.notified)

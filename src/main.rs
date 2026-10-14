@@ -213,14 +213,8 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             run_infoflow(&front.rast)?;
-            write_c(
-                input,
-                &front.rast,
-                &foreign,
-                &front.consts,
-                &front.types,
-                cli.output.as_ref(),
-            )?;
+            let ccfg = lower_ccfg(&front.tast)?;
+            write_c(input, &front.tast, &ccfg, &front.rast, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
@@ -266,14 +260,8 @@ fn main() -> Result<()> {
             maybe_check_wf2(&front.rast, cli.allow_wf2_cycles)?;
 
             let mut system = to_sdf(&image.config, &front.rast)?;
-            image.build(
-                input,
-                &front.rast,
-                &foreign,
-                &front.consts,
-                &front.types,
-                &mut system,
-            )?;
+            let ccfg = lower_ccfg(&front.tast)?;
+            image.build(input, &front.rast, &front.tast, &ccfg, &mut system)?;
         }
         Some(other) => {
             bail!("Unknown emit type '{other}' (expected: rawast, ast, rast, tast, ccfg, c, dot, xta)")

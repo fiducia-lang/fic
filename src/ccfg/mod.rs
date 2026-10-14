@@ -4,8 +4,8 @@
 //! A [`System`] is the project's graphs: per program with processes an
 //! [`system::Orchestration`], one [`label::Graph`] per bound Microkit
 //! entry point, its guards and labels `tast`'s nodes; `lower` builds it
-//! from `tast`, and the XTA backend reads it. `graph` and `flatten` build
-//! the same graphs over `rast`, which the C backend reads.
+//! from `tast`, and the backends read it. `graph` and `flatten` build the
+//! same graphs over `rast`; nothing reads them.
 
 pub mod flatten;
 pub mod graph;

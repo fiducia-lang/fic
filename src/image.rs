@@ -20,10 +20,10 @@ use microkit_tool::sdk::Sdk;
 use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 
 use crate::c_backend::generate;
-use crate::foreign::{ForeignLang, ForeignModules, INCLUDE_DIR};
-use crate::pass::const_eval::ConstEnv;
+use crate::ccfg::System;
+use crate::foreign::{ForeignLang, INCLUDE_DIR};
 use crate::rast::{Program, Rast};
-use crate::ty::context::TypingContext;
+use crate::tast::Tast;
 
 /// A Microkit image to build: the board, the build profile, and the kernel
 /// configuration they give.
@@ -71,16 +71,15 @@ impl Image {
         &self,
         project: &Path,
         rast: &Rast,
-        foreign: &ForeignModules,
-        env: &ConstEnv,
-        types: &TypingContext,
+        tast: &Tast,
+        ccfg: &System,
         system: &mut SystemDescription,
     ) -> Result<()> {
         let build = project.join("build");
         let gen_dir = build.join("gen");
         fs::create_dir_all(&gen_dir)
             .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-        let files = generate(rast, foreign, env, types)?;
+        let files = generate(tast, ccfg, rast)?;
         for f in &files {
             f.write(&gen_dir)?;
         }

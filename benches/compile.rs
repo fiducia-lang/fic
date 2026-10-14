@@ -1,14 +1,13 @@
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
 use fic::ast::{Fiducia, PdProgram};
 use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
-use fic::foreign::{extract, ForeignLang, ForeignModules};
-use fic::parser::{parse_foreign, parse_program, parse_system};
+use fic::foreign::{extract, load, ForeignModules, INCLUDE_DIR};
+use fic::parser::{parse_program, parse_system};
 use fic::rast::{build as build_rast, Decls};
 use fic::tast::build as build_tast;
 use fic::tast::check::infoflow::infoflow;
 use fic::tast::Tast;
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::hint::black_box;
@@ -129,60 +128,32 @@ fn parse_project(demo: &str) -> (fic::ast::System, Vec<PdProgram>) {
     (system, programs)
 }
 
-/// The C files the demo imports, read once: (on-disk location, the path as
-/// written — what `parse_project` records on each `Import` — language,
-/// source).
-fn read_headers(demo: &str) -> Vec<(PathBuf, PathBuf, ForeignLang, String)> {
-    let dir = demo_dir(demo);
-    let (_, programs) = parse_project(demo);
-    let mut seen = HashSet::new();
-    let mut headers = Vec::new();
-    for pd in &programs {
-        for import in &pd.program.imports {
-            let written = import.path().to_path_buf();
-            if !seen.insert(written.clone()) {
-                continue;
-            }
-            let file = dir.join(&written);
-            let src = fs::read_to_string(&file).unwrap();
-            headers.push((file, written, import.lang(), src));
-        }
-    }
-    headers
-}
-
 /// The loaded-modules store, built outside the timed loops: the checkpoints
 /// after `load` exercise the foreign paths without libclang's time.
 fn load_foreign(demo: &str) -> ForeignModules {
-    // The include path the image build compiles with (`foreign::load`).
     let dir = demo_dir(demo);
-    let includes = [dir.clone(), dir.join("include")];
-    let mut store = ForeignModules::new();
-    for (file, path, lang, src) in read_headers(demo) {
-        store.insert(parse_foreign(&src, &file, path, lang, &includes).expect("libclang"));
-    }
-    store
+    let (_, mut programs) = parse_project(demo);
+    load(&dir, &dir.join(INCLUDE_DIR), &mut programs).expect("libclang")
 }
 
-/// Checkpoint `load`: the foreign readers alone (libclang for C, the
-/// Pancake scanner), sources in memory, as `foreign::load` runs them after
-/// parsing. Peak heap is the Rust side only: libclang allocates through
-/// its own allocator.
+/// Checkpoint `load`: `foreign::load` over the parsed programs, as the
+/// front end runs it: each imported file read from disk and by its
+/// language's reader, one libclang for all the C files. Peak heap is the
+/// Rust side only: libclang allocates through its own allocator.
 fn bench_checkpoint_load(c: &mut Criterion) {
-    let headers = read_headers(DEMO);
-    let ((), peak) = measure_memory(|| {
-        for (file, path, lang, src) in &headers {
-            parse_foreign(src, file, path.clone(), *lang, &[]).expect("libclang");
-        }
-    });
+    let dir = demo_dir(DEMO);
+    let include = dir.join(INCLUDE_DIR);
+    let (_, programs) = parse_project(DEMO);
+    let (_, peak) =
+        measure_memory(|| load(&dir, &include, &mut programs.clone()).expect("libclang"));
     print_peak("load", peak);
 
     c.bench_function(&format!("checkpoint: load ({DEMO})"), |b| {
-        b.iter(|| {
-            for (file, path, lang, src) in &headers {
-                parse_foreign(black_box(src), file, path.clone(), *lang, &[]).expect("libclang");
-            }
-        });
+        b.iter_batched(
+            || programs.clone(),
+            |mut programs| load(&dir, &include, black_box(&mut programs)).expect("libclang"),
+            BatchSize::SmallInput,
+        );
     });
 }
 

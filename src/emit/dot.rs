@@ -14,7 +14,7 @@ use std::fmt::Write as FmtWrite;
 use anyhow::{Context, Result};
 
 use crate::ast::ChannelKind;
-use crate::rast::Rast;
+use crate::rast::Decls;
 
 /// One row per mapped region in a PD's address-space table: explicit
 /// `Mapping`s plus channel-buffer regions (implicitly mapped into both
@@ -26,8 +26,8 @@ struct Row<'a> {
 }
 
 /// Write a Graphviz DOT representation of `rast` to `path`.
-pub fn write_dot(rast: &Rast, path: &str) -> Result<()> {
-    let out = render(rast)?;
+pub fn write_dot(decls: &Decls, path: &str) -> Result<()> {
+    let out = render(decls)?;
     std::fs::write(path, out).with_context(|| format!("failed to write DOT file: {path}"))
 }
 
@@ -36,26 +36,26 @@ pub fn write_dot(rast: &Rast, path: &str) -> Result<()> {
 /// Pure: no I/O. `write_dot` is this plus one `fs::write`; the benchmark
 /// times this function so file-system noise stays out of its samples (#358).
 #[allow(clippy::too_many_lines)]
-pub fn render(rast: &Rast) -> Result<String> {
+pub fn render(decls: &Decls) -> Result<String> {
     let mut out = String::new();
-    let pd_name = |pd| rast.pds[pd].name.as_str();
+    let pd_name = |pd| decls.pds[pd].name.as_str();
 
     let mut pd_rows: HashMap<&str, Vec<Row>> = HashMap::new();
-    for prog in rast.programs.iter() {
+    for prog in decls.programs.iter() {
         let rows = pd_rows.entry(pd_name(prog.pd)).or_default();
         for m in prog.mappings.iter() {
             rows.push(Row {
-                region: rast.mrs[m.region].name.as_str(),
+                region: decls.mrs[m.region].name.as_str(),
                 vaddr: Some(m.vaddr),
                 perms: m.perms.as_str(),
             });
         }
     }
-    for ch in rast.chans.iter() {
+    for ch in decls.chans.iter() {
         let Some(buffer) = &ch.buffer else { continue };
         for (end, m) in [(ch.sender, &buffer.sender), (ch.receiver, &buffer.receiver)] {
             pd_rows.entry(pd_name(end.pd)).or_default().push(Row {
-                region: rast.mrs[m.region].name.as_str(),
+                region: decls.mrs[m.region].name.as_str(),
                 vaddr: Some(m.vaddr),
                 perms: m.perms.as_str(),
             });
@@ -63,7 +63,7 @@ pub fn render(rast: &Rast) -> Result<String> {
     }
 
     // Build a map of mr_name -> size (bytes) for vaddr range display
-    let mr_sizes: HashMap<&str, u64> = rast
+    let mr_sizes: HashMap<&str, u64> = decls
         .mrs
         .iter()
         .map(|mr| (mr.name.as_str(), mr.size.value()))
@@ -80,11 +80,11 @@ pub fn render(rast: &Rast) -> Result<String> {
     writeln!(out)?;
 
     // PD names for rank alignment, in declaration order.
-    let pd_names: Vec<&str> = rast.pds.iter().map(|pd| pd.name.as_str()).collect();
+    let pd_names: Vec<&str> = decls.pds.iter().map(|pd| pd.name.as_str()).collect();
 
     // Protection domain nodes — HTML table showing virtual address space layout
     writeln!(out, "    // Protection Domains (virtual address space)")?;
-    for pd in rast.pds.iter() {
+    for pd in decls.pds.iter() {
         // Sort rows descending by vaddr (highest at top, like a memory diagram)
         let mut sorted: Vec<&Row> = pd_rows
             .get(pd.name.as_str())
@@ -182,7 +182,7 @@ pub fn render(rast: &Rast) -> Result<String> {
          \n        color=\"#aaaaaa\"; fontname=\"Helvetica\"; fontsize=12;"
     )?;
 
-    for mr in rast.mrs.iter() {
+    for mr in decls.mrs.iter() {
         let size_str = fmt_bytes(mr.size.value());
         let phys = mr
             .phys_addr
@@ -205,7 +205,7 @@ pub fn render(rast: &Rast) -> Result<String> {
 
     // Channel edges — solid, between PD nodes, direction from ChannelKind
     writeln!(out, "    // Channels")?;
-    for ch in rast.chans.iter() {
+    for ch in decls.chans.iter() {
         let (dir, suffix) = match ch.kind {
             ChannelKind::AsyncBi => ("both", ""),
             ChannelKind::AsyncUni => ("forward", ""),
@@ -272,10 +272,10 @@ mod tests {
     use crate::rast::tree::built;
 
     fn dot(fis: &str) -> String {
-        let (rast, _) = built(fis, &[]).expect("builds");
+        let (decls, _, _) = built(fis, &[]).expect("builds");
         let path = std::env::temp_dir().join(format!("fic_dot_test_{}.dot", fis.len()));
         let path_str = path.to_str().unwrap();
-        write_dot(&rast, path_str).unwrap();
+        write_dot(&decls, path_str).unwrap();
         let out = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         out

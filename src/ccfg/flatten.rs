@@ -317,8 +317,8 @@ mod tests {
 
     /// The typed project of `pd`'s program `src`.
     fn typed(src: &str) -> Tast {
-        let (rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        tast::build(&rast).expect("types").0
+        let (decls, rast, _) = built(FIS, &[("pd", src)]).expect("builds");
+        tast::build(&decls, rast).expect("types").0
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
@@ -605,8 +605,8 @@ mod tests {
 
     #[test]
     fn pds_without_a_program_have_no_graphs() {
-        let (rast, _) = built("ProtectionDomain mapping_only(50);", &[]).expect("builds");
-        let (tast, _) = tast::build(&rast).expect("types");
+        let (decls, rast, _) = built("ProtectionDomain mapping_only(50);", &[]).expect("builds");
+        let (tast, _) = tast::build(&decls, rast).expect("types");
         assert!(build(&tast).unwrap().programs.is_empty());
     }
 

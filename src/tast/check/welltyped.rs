@@ -371,7 +371,7 @@ mod tests {
         "g: bool; h: bool; b: bool;\nevt a: {}\nevt b: {}\nevt poll: {}\nevt fwd: {}\n";
 
     /// Both process-body checks over one program `p`.
-    fn bodies(fis: &str, fi: &str) -> Result<(), Diagnostics> {
+    fn rast(fis: &str, fi: &str) -> Result<(), Diagnostics> {
         let (tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
         check_tail_rec(&tast)?;
         check_default_recv_free(&tast)
@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn non_tail_reference_to_an_open_process_is_rejected() {
-        let err = bodies(
+        let err = rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
              @bind(microkit.notified) proc Notified() { Loop(); }\n\
@@ -398,7 +398,7 @@ mod tests {
         );
         assert_eq!(err.0[0].filename(), Some("p.fi"));
 
-        let err = bodies(
+        let err = rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
              @bind(microkit.notified) proc Notified() { c?x -> Notified(); a -> Skip; }",
@@ -409,7 +409,7 @@ mod tests {
             .contains("`Notified` is referenced in non-tail position"));
 
         // A helper inlined in non-tail position may not reach back to the entry.
-        let err = bodies(
+        let err = rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
              @bind(microkit.notified) proc Notified() { Step(); b -> Skip; }\n\
@@ -425,7 +425,7 @@ mod tests {
     fn first_references_and_tail_references_are_fine() {
         // `Drain()` non-tail inside `HandleRx` is a first reference (a closed
         // loop of its own); `Drain()` inside `Drain` is a tail back-edge.
-        assert!(bodies(
+        assert!(rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
              @bind(microkit.notified) proc Notified() { c?x -> HandleRx(); Notified(); }\n\
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn receive_under_default_is_rejected() {
-        let err = bodies(
+        let err = rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
              @bind(microkit.notified) proc Notified() { [b] c?x -> Skip default a -> Skip; }",
@@ -451,7 +451,7 @@ mod tests {
             err.0[0].message()
         );
         // A plain choice may head with receives.
-        assert!(bodies(
+        assert!(rast(
             PD,
             "@bind(microkit.init) proc Init() { Skip; }\n\
              @bind(microkit.notified) proc Notified() { c?x -> Skip [] d?y -> Skip; }",

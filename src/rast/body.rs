@@ -1,4 +1,6 @@
-//! Process and event bodies, resolved, and their variables.
+//! Process and event bodies, resolved, and their variables: [`Rast`],
+//! which `rast::build` returns beside the declarations and typing
+//! consumes.
 //!
 //! Each body owns one table of its variables, [`Local`]s indexed by
 //! `LocalId`: a process's parameters, `x: T;` locals and receive binders;
@@ -34,16 +36,54 @@ use crate::ast::{self, CommKind, IrqKind, Statement, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{call, fail, lower, Scope};
-use super::id::{ChanId, EventId, IdVec, LocalId, ProcId};
+use super::id::{ChanId, EventId, IdVec, LocalId, ProcId, ProgId};
 use super::scope::{BodyScope, Outer};
-use super::{EventDecl, Expr, ProcessDecl, TypeRef, VarRef};
+use super::{Expr, TypeRef, VarRef};
+
+/// Every body of a project: one [`ProgramBodies`] per program, by the
+/// program's id.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Rast {
+    /// Each program's bodies.
+    pub programs: IdVec<ProgId, ProgramBodies>,
+}
+
+/// One program's bodies, by the ids of the events and processes they
+/// define.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ProgramBodies {
+    /// Each event's body.
+    pub events: IdVec<EventId, EventBody>,
+    /// Each process's body.
+    pub processes: IdVec<ProcId, ProcBody>,
+}
+
+/// An event's variables and statements.
+#[derive(Debug, Clone, Serialize)]
+pub struct EventBody {
+    /// Every variable: the carriers, in order, then locals in source order.
+    pub locals: IdVec<LocalId, Local>,
+    /// The statements.
+    pub body: Vec<Stmt>,
+}
+
+/// A process's variables and term.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProcBody {
+    /// Every variable: the parameters, in order, then `x: T;` locals and
+    /// receive binders in source order.
+    pub locals: IdVec<LocalId, Local>,
+    /// The process term.
+    pub body: Proc,
+}
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
 pub struct Local {
     /// Its name.
     pub name: String,
-    /// Its declared type; `None` for a receive binder, whose type is its
+    /// Its declared type; `None` for a parameter or carrier, whose type is
+    /// its signature's, and for a receive binder, whose type is its
     /// channel's payload.
     pub ty: Option<TypeRef>,
     /// What declared it.
@@ -167,47 +207,39 @@ pub enum Stmt {
     Call(Expr),
 }
 
-/// Lower `ast`'s body into `decl`, whose `locals` already hold the
-/// parameters.
+/// Lower `ast`'s body, its parameters its first locals.
 pub(super) fn process(
     ast: &ast::ProcessDecl,
-    decl: &mut ProcessDecl,
     entry: bool,
     outer: &Outer<'_, '_>,
     errors: &mut Vec<Diagnostic>,
-) {
-    let mut w = Walker::new(
-        outer,
-        format!("process '{}': ", ast.name),
-        false,
-        decl,
-        errors,
-    );
-    if entry && !decl.params.is_empty() {
+) -> ProcBody {
+    let context = format!("process '{}': ", ast.name);
+    let mut w = Walker::new(outer, context, false, errors);
+    if entry && !ast.params.is_empty() {
         w.error("an entry point takes no parameters", &ast.span);
     }
-    for &id in &decl.params {
-        w.open(id, "parameter");
+    w.signature(&ast.params, LocalKind::Param, &ast.span, "parameter");
+    let body = w.proc(&ast.body).unwrap_or(Proc::Skip);
+    ProcBody {
+        locals: take(&mut w.locals),
+        body,
     }
-    let body = w.proc(&ast.body);
-    decl.locals = take(&mut w.locals);
-    decl.body = body.unwrap_or(Proc::Skip);
 }
 
-/// Lower `ast`'s statements into `decl`, whose `locals` already hold the
-/// carriers.
+/// Lower `ast`'s statements, its carriers its first locals.
 pub(super) fn event(
     ast: &ast::EvtDecl,
-    decl: &mut EventDecl,
     outer: &Outer<'_, '_>,
     errors: &mut Vec<Diagnostic>,
-) {
-    let mut w = Walker::new(outer, format!("event '{}': ", ast.name), true, decl, errors);
-    for &id in &decl.carriers {
-        w.open(id, "carrier");
+) -> EventBody {
+    let mut w = Walker::new(outer, format!("event '{}': ", ast.name), true, errors);
+    w.signature(&ast.carriers, LocalKind::Carrier, &ast.span, "carrier");
+    let body = ast.body.iter().filter_map(|s| w.stmt(s)).collect();
+    EventBody {
+        locals: take(&mut w.locals),
+        body,
     }
-    decl.body = ast.body.iter().filter_map(|s| w.stmt(s)).collect();
-    decl.locals = take(&mut w.locals);
 }
 
 /// One body's walk: its variable table, and the frames in scope.
@@ -218,11 +250,10 @@ struct Walker<'w, 'a, 's> {
 }
 
 impl<'w, 'a, 's> Walker<'w, 'a, 's> {
-    fn new<D: HasLocals>(
+    fn new(
         outer: &'w Outer<'a, 's>,
         context: String,
         event: bool,
-        decl: &mut D,
         errors: &'w mut Vec<Diagnostic>,
     ) -> Self {
         Self {
@@ -232,7 +263,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 event,
                 frames: Vec::new(),
             },
-            locals: take(decl.locals()),
+            locals: IdVec::new(),
             errors,
         }
     }
@@ -253,6 +284,26 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
             self.error(&message, span);
         }
         var
+    }
+
+    /// A signature's variables, the body's first locals in order, each in
+    /// scope for the whole body, typed by the signature.
+    fn signature(
+        &mut self,
+        decls: &[(Type, String)],
+        kind: LocalKind,
+        span: &Range<usize>,
+        what: &str,
+    ) {
+        for (_, name) in decls {
+            let id = self.locals.push(Local {
+                name: name.clone(),
+                ty: None,
+                kind,
+                span: span.clone(),
+            });
+            self.open(id, what);
+        }
     }
 
     /// Bring `locals[id]` into scope; `what` names it in diagnostics.
@@ -469,28 +520,12 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
 }
 
 /// A declaration owning a body's variable table.
-trait HasLocals {
-    fn locals(&mut self) -> &mut IdVec<LocalId, Local>;
-}
-
-impl HasLocals for ProcessDecl {
-    fn locals(&mut self) -> &mut IdVec<LocalId, Local> {
-        &mut self.locals
-    }
-}
-
-impl HasLocals for EventDecl {
-    fn locals(&mut self) -> &mut IdVec<LocalId, Local> {
-        &mut self.locals
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{ExprKind, GlobalId, Idx, MappingId, ProgId, Rast};
+    use crate::rast::{Decls, ExprKind, GlobalId, Idx, MappingId, ProgId};
 
     const FIS: &str = "const K: int = 1;
         MemoryRegion mr(0x1000);
@@ -500,7 +535,7 @@ mod tests {
 
     /// Program `a` with the entry points around `rest`, its import `x.pnk`
     /// exporting `f`.
-    fn program(rest: &str) -> Result<(Rast, Diagnostics), Diagnostics> {
+    fn program(rest: &str) -> Result<(Decls, Rast, Diagnostics), Diagnostics> {
         let src = format!(
             r#"import "x.pnk" as x;
             Mapping m(mr, "rw");
@@ -522,23 +557,26 @@ mod tests {
         program(rest).expect_err("rejected").to_string()
     }
 
-    fn proc<'r>(rast: &'r Rast, name: &str) -> &'r ProcessDecl {
-        let p = &rast.programs[ProgId::new(0)];
-        p.processes
-            .iter()
-            .find(|q| q.name == name)
-            .expect("declared")
+    /// The body of process `name`, and its signature's parameter count.
+    fn proc<'r>(decls: &Decls, rast: &'r Rast, name: &str) -> &'r ProcBody {
+        let p = &decls.programs[ProgId::new(0)];
+        let (id, _) = p
+            .processes
+            .iter_enumerated()
+            .find(|(_, q)| q.name == name)
+            .expect("declared");
+        &rast.programs[ProgId::new(0)].processes[id]
     }
 
     #[test]
     fn a_binder_passed_to_a_helper_is_its_argument() {
-        let (rast, _) = program(
+        let (decls, rast, _) = program(
             "proc P() { c?v -> Helper(v); }
              proc Helper(w: byte) { e.w -> Skip; }
              evt e.|p: byte|: x.f(p);",
         )
         .expect("builds");
-        let p = proc(&rast, "P");
+        let p = proc(&decls, &rast, "P");
         let v = LocalId::new(0);
         assert_eq!(
             p.locals[v].kind,
@@ -551,11 +589,13 @@ mod tests {
         };
         assert_eq!(*binder, v);
         assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Local(v)]));
-        let helper = proc(&rast, "Helper");
+        let helper = proc(&decls, &rast, "Helper");
         let Proc::Prefix(Event::Comp { carriers, .. }, _) = &helper.body else {
             panic!("e.w -> Skip");
         };
-        assert_eq!(carriers, &[VarRef::Local(helper.params[0])]);
+        // The parameter is the body's first local.
+        assert_eq!(carriers, &[VarRef::Local(LocalId::new(0))]);
+        assert_eq!(helper.locals[LocalId::new(0)].kind, LocalKind::Param);
     }
 
     #[test]
@@ -579,19 +619,19 @@ mod tests {
 
     #[test]
     fn sibling_branches_bind_the_same_name_twice() {
-        let (rast, warnings) = program(
+        let (decls, rast, warnings) = program(
             "proc P() { [g > 0] c?v -> e.v -> Skip [] [g == 0] c?v -> e.v -> Skip; }
              evt e.|p: byte|: x.f(p);",
         )
         .expect("builds");
         assert!(warnings.is_empty());
-        assert_eq!(proc(&rast, "P").locals.len(), 2);
+        assert_eq!(proc(&decls, &rast, "P").locals.len(), 2);
     }
 
     #[test]
     fn a_local_is_in_scope_for_the_rest_of_its_sequence() {
-        let (rast, _) = program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
-        let p = proc(&rast, "P");
+        let (decls, rast, _) = program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
+        let p = proc(&decls, &rast, "P");
         let Proc::Seq(items) = &p.body else {
             panic!("a sequence");
         };
@@ -668,7 +708,7 @@ mod tests {
 
     #[test]
     fn an_event_assigns_its_locals_and_the_globals() {
-        let (rast, _) = program("evt e: { t: int; t = g; g = t; }").expect("builds");
+        let (_, rast, _) = program("evt e: { t: int; t = g; g = t; }").expect("builds");
         let e = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
         let targets: Vec<_> = e
             .body
@@ -689,15 +729,16 @@ mod tests {
 
     #[test]
     fn a_mapping_is_a_value_only_as_its_vaddr_or_paddr() {
-        let (rast, _) = program("evt e: g = m.vaddr;").expect("builds");
+        let (_, rast, _) = program("evt e: g = m.vaddr;").expect("builds");
         let e = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &e.body[0] else {
             panic!("g = m.vaddr");
         };
         assert!(matches!(rhs.kind, ExprKind::Vaddr(m) if m == MappingId::new(0)));
-        let (rast, _) = program("evt e: g = m.paddr;").expect("builds");
-        let program = &rast.programs[ProgId::new(0)];
-        let Stmt::Assign { rhs, .. } = &program.events[EventId::new(0)].body[0] else {
+        let (decls, rast, _) = program("evt e: g = m.paddr;").expect("builds");
+        let program = &decls.programs[ProgId::new(0)];
+        let body = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
+        let Stmt::Assign { rhs, .. } = &body.body[0] else {
             panic!("g = m.paddr");
         };
         assert!(matches!(rhs.kind, ExprKind::Paddr(m) if m == MappingId::new(0)));
@@ -716,7 +757,7 @@ mod tests {
 
     #[test]
     fn shadowing_a_global_a_mapping_or_a_const_warns() {
-        let (_, warnings) = program("proc P(g: int) { m: int; c?K -> Skip; }")
+        let (_, _, warnings) = program("proc P(g: int) { m: int; c?K -> Skip; }")
             .expect("builds: shadowing is not an error");
         let w = warnings.to_string();
         assert!(

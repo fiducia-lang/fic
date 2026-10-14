@@ -14,7 +14,7 @@ use anyhow::{anyhow, bail, Result};
 use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
-use crate::rast::{Callee, ForeignFnRef, Rast};
+use crate::rast::{Callee, Decls, ForeignFnRef};
 use crate::tast::{Program, Tast};
 
 /// One foreign language's contract lifting.
@@ -45,7 +45,7 @@ fn lifting(lang: ForeignLang) -> &'static dyn Lift {
 /// # Errors
 ///
 /// A contract outside fic's subset, or a call site that fails a check.
-pub fn extract(rast: &Rast, tast: &Tast) -> Result<ContractTable> {
+pub fn extract(decls: &Decls, tast: &Tast) -> Result<ContractTable> {
     let consts: Vec<&str> = tast.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
@@ -54,7 +54,7 @@ pub fn extract(rast: &Rast, tast: &Tast) -> Result<ContractTable> {
             if !lifted.insert(import.module) {
                 continue;
             }
-            let module = &rast.modules[import.module];
+            let module = &decls.modules[import.module];
             let lift = lifting(module.lang);
             let contracts = lift.lift(module, &consts).map_err(|e| {
                 anyhow!(
@@ -157,7 +157,7 @@ fun 1 hidden(1 r) { return r; }
 
     /// A project with one program and one Pancake module, `pingpong.pnk`:
     /// its contracts, and the resolved AST naming its functions.
-    fn table_for(fi: &str, pnk: &str) -> Result<(ContractTable, Rast)> {
+    fn table_for(fi: &str, pnk: &str) -> Result<(ContractTable, Decls)> {
         let system = parse_system(
             "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
              Chan ball = ping <-> pong;\nChan c = pong --> ping;",
@@ -184,19 +184,22 @@ fun 1 hidden(1 r) { return r; }
             )
             .unwrap(),
         );
-        let (rast, _) = build(&fiducia, foreign).expect("builds");
-        let (tast, _) = build_tast(&rast).expect("types");
-        Ok((extract(&rast, &tast)?, rast))
+        let (decls, rast, _) = build(&fiducia, foreign).expect("builds");
+        let (tast, _) = build_tast(&decls, rast).expect("types");
+        Ok((extract(&decls, &tast)?, decls))
     }
 
-    fn load(fi: &str) -> Result<(ContractTable, Rast)> {
+    fn load(fi: &str) -> Result<(ContractTable, Decls)> {
         table_for(fi, SOURCE)
     }
 
     /// `pingpong.pnk`'s function `name`.
-    fn named(rast: &Rast, name: &str) -> ForeignFnRef {
+    fn named(decls: &Decls, name: &str) -> ForeignFnRef {
         let module = ModuleId::new(0);
-        let index = rast.modules[module].ffi.iter().position(|f| f.name == name);
+        let index = decls.modules[module]
+            .ffi
+            .iter()
+            .position(|f| f.name == name);
         ForeignFnRef {
             module,
             index: u32::try_from(index.expect("exported")).unwrap(),
@@ -211,7 +214,7 @@ fun 1 hidden(1 r) { return r; }
 
     #[test]
     fn contracts_come_from_the_module_and_constants_stay_symbolic() {
-        let (table, rast) = load(
+        let (table, decls) = load(
             r#"
 import "pingpong.pnk" as io;
 rounds: uint;
@@ -229,15 +232,15 @@ proc Notified() {
         )
         .unwrap();
         assert_eq!(table.function_count(), 5, "exports only");
-        let module = &rast.modules[ModuleId::new(0)];
+        let module = &decls.modules[ModuleId::new(0)];
         assert!(!module.ffi.iter().any(|f| f.name == "hidden"));
 
-        let tally = table.contract(named(&rast, "tally")).unwrap();
+        let tally = table.contract(named(&decls, "tally")).unwrap();
         assert_eq!(
             tally.retval,
             Some(Term::binary("+", Term::Param("r".into()), Term::Int(1)))
         );
-        let keep = table.contract(named(&rast, "keep_playing")).unwrap();
+        let keep = table.contract(named(&decls, "keep_playing")).unwrap();
         assert_eq!(
             keep.retval,
             Some(Term::Ternary {
@@ -251,7 +254,7 @@ proc Notified() {
             })
         );
         assert!(table
-            .contract(named(&rast, "say_ping"))
+            .contract(named(&decls, "say_ping"))
             .unwrap()
             .retval
             .is_none());

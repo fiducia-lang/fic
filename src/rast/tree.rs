@@ -1,7 +1,7 @@
 //! The root of the resolved AST, the types every family shares, and
 //! [`build`], which builds the tree from a checked AST.
 //!
-//! [`Rast`] holds the system's arenas, one [`Program`] per `.fi`, and the
+//! [`Decls`] holds the system's arenas, one [`Program`] per `.fi`, and the
 //! imported files. It owns its data: names, spans and file names are
 //! copied, so it outlives the AST it was built from, and the loaded files
 //! are moved in.
@@ -24,11 +24,11 @@ use super::id::{
     ChanId, ConstId, IdVec, Idx, LocalStructId, ModuleId, MrId, PdId, ProgId, StructId,
 };
 use super::{check, ids, layout, program, system};
-use super::{Channel, Composition, Const, Program, Struct};
+use super::{Channel, Composition, Const, Program, Rast, Struct};
 
 /// A resolved project: every name a reference to the node it denotes.
 #[derive(Debug, Clone, Serialize)]
-pub struct Rast {
+pub struct Decls {
     /// The `.fis` file, for diagnostics.
     pub file: String,
     /// Memory regions, in source order.
@@ -53,7 +53,7 @@ pub struct Rast {
     pub modules: IdVec<ModuleId, ForeignModule>,
 }
 
-impl Rast {
+impl Decls {
     /// The program implementing `pd`, if it has one.
     #[must_use]
     pub fn program(&self, pd: PdId) -> Option<&Program> {
@@ -80,7 +80,7 @@ pub enum TypeRef {
 /// A struct a type names: the system's, or the enclosing program's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum StructRef {
-    /// In [`Rast::structs`].
+    /// In [`Decls::structs`].
     System(StructId),
     /// In the enclosing [`Program::structs`].
     Local(LocalStructId),
@@ -98,7 +98,7 @@ pub enum ArrayLen {
 /// Build the resolved AST of a project the front end has checked, taking
 /// in the files its imports loaded.
 ///
-/// Returns the tree and its warnings (a body variable shadowing a global,
+/// Returns the declarations, the bodies apart, and the warnings (a body variable shadowing a global,
 /// a mapping or a const).
 ///
 /// # Errors
@@ -110,32 +110,34 @@ pub enum ArrayLen {
 pub fn build<'s>(
     fiducia: &'s Fiducia,
     mut foreign: ForeignModules,
-) -> Result<(Rast, Diagnostics), Diagnostics> {
+) -> Result<(Decls, Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
     let vaddrs = layout::layout(fiducia, &names, &mut errors);
     let ids = ids::allocate(fiducia, &names, &mut errors);
-    let mut rast = system::build(&fiducia.system, &names, &vaddrs, &ids, &mut errors);
+    let mut decls = system::build(&fiducia.system, &names, &vaddrs, &ids, &mut errors);
+    let mut rast = Rast::default();
     for pd_program in &fiducia.programs {
-        if let Some(program) = program::build(
+        if let Some((program, body)) = program::build(
             pd_program,
-            &mut rast,
+            &mut decls,
             &names,
             &mut foreign,
             &vaddrs,
             &mut errors,
         ) {
-            rast.programs.push(program);
+            decls.programs.push(program);
+            rast.programs.push(body);
         }
     }
-    for module in rast.modules.iter() {
+    for module in decls.modules.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
         let file = module.path.display().to_string();
         reject_duplicates("foreign function", functions, &file, &mut errors);
     }
     check::check(fiducia, &names, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
-    Diagnostics::finish(errors, (rast, warnings))
+    Diagnostics::finish(errors, (decls, rast, warnings))
 }
 
 /// The system's names, each to its id: a declaration's position in the
@@ -255,7 +257,7 @@ pub(super) fn type_ref(
 pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
-) -> Result<(Rast, Diagnostics), Diagnostics> {
+) -> Result<(Decls, Rast, Diagnostics), Diagnostics> {
     built_with(fis, programs, &[])
 }
 
@@ -267,7 +269,7 @@ pub(crate) fn built_with(
     fis: &str,
     programs: &[(&str, &str)],
     modules: &[(&str, &str)],
-) -> Result<(Rast, Diagnostics), Diagnostics> {
+) -> Result<(Decls, Rast, Diagnostics), Diagnostics> {
     use std::path::Path;
 
     use crate::ast::PdProgram;
@@ -357,7 +359,7 @@ mod tests {
 
     #[test]
     fn a_constant_without_an_upper_case_name_is_warned_about() {
-        let (_, warnings) = built(
+        let (_, _, warnings) = built(
             "const rounds: int = 5;\nconst Limit: int = 1;\nconst SLOT_2: int = 2;\n\
              ProtectionDomain a(1);",
             &[],

@@ -140,7 +140,7 @@ pub(super) fn expr(
         K::Paddr(m) => (ExprKind::Paddr(*m), Ty::Addr(None)),
         K::Sizeof(t) => {
             let names = cx.names();
-            let size = size_of(t, cx.values, cx.rast, &|r| cx.struct_size(r));
+            let size = size_of(t, cx.values, cx.decls, &|r| cx.struct_size(r));
             let (size, ty) = match (size, lower(t, cx.values, names)) {
                 (Ok(size), Ok(ty)) => (size, ty),
                 (Err(m), _) | (_, Err(m)) => {

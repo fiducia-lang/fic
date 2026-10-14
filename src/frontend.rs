@@ -1,18 +1,19 @@
-//! The front end: a project directory parsed ([`parse`]) and taken through
-//! the declaration-level passes ([`front_end`]), printing the standard
-//! progress lines. Contracts ([`contracts`]), information-flow typing and
+//! The front end: a project directory parsed ([`parse`]), resolved
+//! ([`resolve`]) and taken through the declaration-level passes
+//! ([`front_end`]), printing the standard progress lines. Contracts ([`contracts`]), information-flow typing and
 //! WF2 are separate steps, run only by the targets that need them.
 
 use std::fs::{read_dir, read_to_string};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
+use serde::Serialize;
 
 use crate::ast::{Fiducia, PdProgram};
 use crate::foreign::contract::ContractTable;
 use crate::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
 use crate::parser::{format_errors, parse_program, parse_system};
-use crate::rast::{build as build_rast, Rast};
+use crate::rast::{build as build_rast, Decls, Rast};
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::tast::{build as build_tast, Tast};
 
@@ -111,10 +112,32 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 /// let front = fic::frontend::front_end(&fiducia, foreign)?;
 /// ```
 pub struct Front {
-    /// The resolved AST: every name an id.
-    pub rast: Rast,
+    /// The declarations: every name an id.
+    pub decls: Decls,
     /// The typed AST: every declaration typed, constants folded.
     pub tast: Tast,
+}
+
+/// The resolved AST (`--emit=rast`): the declarations, and the bodies.
+#[derive(Serialize)]
+pub struct Resolved {
+    /// The declarations.
+    pub decls: Decls,
+    /// The bodies.
+    pub rast: Rast,
+}
+
+/// Build the resolved AST: declare, resolve, lay out vaddrs, check the
+/// system rules.
+pub fn resolve(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Resolved> {
+    let (decls, rast, warnings) = build_rast(fiducia, foreign)?;
+    if !warnings.is_empty() {
+        eprintln!("{warnings}");
+    }
+    eprintln!("  \u{2713} Resolved names");
+    eprintln!("  \u{2713} Resolved mapping vaddrs");
+    eprintln!("  \u{2713} Built the resolved AST");
+    Ok(Resolved { decls, rast })
 }
 
 /// Run the passes in order: build the resolved AST (declare, resolve, lay
@@ -122,15 +145,8 @@ pub struct Front {
 /// constants, lay out the structs, type every declaration and body), check
 /// the process bodies' shapes.
 pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
-    let (rast, warnings) = build_rast(fiducia, foreign)?;
-    if !warnings.is_empty() {
-        eprintln!("{warnings}");
-    }
-    eprintln!("  \u{2713} Resolved names");
-    eprintln!("  \u{2713} Resolved mapping vaddrs");
-    eprintln!("  \u{2713} Built the resolved AST");
-
-    let (tast, warnings) = build_tast(&rast)?;
+    let Resolved { decls, rast } = resolve(fiducia, foreign)?;
+    let (tast, warnings) = build_tast(&decls, rast)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
@@ -141,13 +157,13 @@ pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
     check_recv_headed(&tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
-    Ok(Front { rast, tast })
+    Ok(Front { decls, tast })
 }
 
 /// Every imported function's contract, lifted from its notation, with the
 /// call sites checked against them.
 pub fn contracts(front: &Front) -> Result<ContractTable> {
-    let contracts = extract_contracts(&front.rast, &front.tast)?;
+    let contracts = extract_contracts(&front.decls, &front.tast)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

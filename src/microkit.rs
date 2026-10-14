@@ -32,7 +32,7 @@
 //! };
 //!let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
 //!let config = microkit_tool::sel4::Config::build_kernel_config(&args, &sdk).unwrap();
-//! let sdf = fic::microkit::to_sdf(&config, &front.rast).unwrap();
+//! let sdf = fic::microkit::to_sdf(&config, &front.decls).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);
@@ -48,7 +48,7 @@ use microkit_tool::sel4::Config;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::Diagnostics;
-use crate::rast::{Channel, Entry, Mapping, ProcId, Rast};
+use crate::rast::{Channel, Decls, Entry, Mapping, ProcId};
 
 /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
 const PLATFORM: &str = "microkit";
@@ -142,7 +142,7 @@ impl<'a> SdfNode<'a> for FiduciaNode {
 /// region's `page_count` is `size / page_size`, a PD's image is
 /// `{name}.elf`, a sync channel sets `pp`, and the `System =` composition
 /// is ignored: every PD is added anyway.
-pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnostics> {
+pub fn to_sdf(config: &Config, decls: &Decls) -> Result<SystemDescription, Diagnostics> {
     let mut root = FiduciaNode {
         tag_name: Arc::from("root"),
         children: vec![],
@@ -153,20 +153,20 @@ pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnos
         },
     };
 
-    for mr in rast.mrs.iter() {
+    for mr in decls.mrs.iter() {
         sdf_memory_region(&mut root, mr);
     }
-    for (id, pd) in rast.pds.iter_enumerated() {
-        sdf_protection_domain(&mut root, rast.irq_ids[id], pd);
+    for (id, pd) in decls.pds.iter_enumerated() {
+        sdf_protection_domain(&mut root, decls.irq_ids[id], pd);
     }
-    for ch in rast.chans.iter() {
-        sdf_channel(&mut root, rast, ch);
+    for ch in decls.chans.iter() {
+        sdf_channel(&mut root, decls, ch);
     }
 
-    for program in rast.programs.iter() {
-        let pd_name = &rast.pds[program.pd].name;
+    for program in decls.programs.iter() {
+        let pd_name = &decls.pds[program.pd].name;
         for mapping in program.mappings.iter() {
-            let region = &rast.mrs[mapping.region].name;
+            let region = &decls.mrs[mapping.region].name;
             sdf_memory_map(&mut root, pd_name, region, mapping);
             if mapping.paddr_read {
                 sdf_paddr_setvar(&mut root, pd_name, region, mapping);
@@ -174,11 +174,11 @@ pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnos
         }
     }
 
-    for ch in rast.chans.iter() {
+    for ch in decls.chans.iter() {
         let Some(buffer) = &ch.buffer else { continue };
-        let region = &rast.mrs[buffer.region].name;
+        let region = &decls.mrs[buffer.region].name;
         for (end, mapping) in [(ch.sender, &buffer.sender), (ch.receiver, &buffer.receiver)] {
-            sdf_memory_map(&mut root, &rast.pds[end.pd].name, region, mapping);
+            sdf_memory_map(&mut root, &decls.pds[end.pd].name, region, mapping);
         }
     }
 
@@ -296,10 +296,10 @@ fn sdf_protection_domain(root: &mut FiduciaNode, irq_id: Option<u32>, decl: &Pro
     root.children.push(node);
 }
 
-fn sdf_channel(root: &mut FiduciaNode, rast: &Rast, decl: &Channel) {
+fn sdf_channel(root: &mut FiduciaNode, decls: &Decls, decl: &Channel) {
     let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
-    let sender = rast.pds[decl.sender.pd].name.as_str();
-    let receiver = rast.pds[decl.receiver.pd].name.as_str();
+    let sender = decls.pds[decl.sender.pd].name.as_str();
+    let receiver = decls.pds[decl.receiver.pd].name.as_str();
 
     let location = SdfLocation { row: 0, col: 0 };
 
@@ -479,7 +479,7 @@ mod tests {
     }
 
     /// The resolved AST of `fiducia`.
-    fn rast_of(fiducia: &Fiducia) -> Rast {
+    fn rast_of(fiducia: &Fiducia) -> Decls {
         build(fiducia, ForeignModules::new()).unwrap().0
     }
 
@@ -648,14 +648,14 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let rast = rast_of(&fiducia);
-        let sdf = to_sdf(&config, &rast).unwrap();
-        let ch = &rast.chans[ChanId::new(0)];
+        let decls = rast_of(&fiducia);
+        let sdf = to_sdf(&config, &decls).unwrap();
+        let ch = &decls.chans[ChanId::new(0)];
         let buffer = ch.buffer.as_ref().expect("buffered");
         let end_vaddr = |name: &str| {
             [(ch.sender, &buffer.sender), (ch.receiver, &buffer.receiver)]
                 .into_iter()
-                .find(|(end, _)| rast.pds[end.pd].name == name)
+                .find(|(end, _)| decls.pds[end.pd].name == name)
                 .map(|(_, m)| m.vaddr)
                 .unwrap()
         };
@@ -673,12 +673,12 @@ mod tests {
     }
 
     /// The resolved project of `dd`'s program `fi`.
-    fn project(fi: &str) -> Rast {
+    fn project(fi: &str) -> Decls {
         built(FIS, &[("dd", fi)]).expect("builds").0
     }
 
-    fn resolve(rast: &Rast) -> Result<EntryPoints> {
-        EntryPoints::resolve("dd", &rast.programs[ProgId::new(0)].entries)
+    fn resolve(decls: &Decls) -> Result<EntryPoints> {
+        EntryPoints::resolve("dd", &decls.programs[ProgId::new(0)].entries)
     }
 
     const FIS: &str = "ProtectionDomain a(10);\n\
@@ -696,9 +696,9 @@ mod tests {
 
     #[test]
     fn resolves_both_entry_points_by_bind_not_name_or_order() {
-        let rast = project(BOTH);
-        let entries = resolve(&rast).unwrap();
-        let processes = &rast.programs[ProgId::new(0)].processes;
+        let decls = project(BOTH);
+        let entries = resolve(&decls).unwrap();
+        let processes = &decls.programs[ProgId::new(0)].processes;
         assert_eq!(processes[entries.init].name, "Boot");
         assert_eq!(processes[entries.notified].name, "Handler");
     }
@@ -706,11 +706,11 @@ mod tests {
     #[test]
     fn resolve_names_the_missing_entry_point() {
         // Only `notified` bound → error names the missing `microkit.init`.
-        let rast = project(
+        let decls = project(
             "@bind(microkit.notified)\n\
              proc Notified() { o2d?pkt -> d2i!pkt -> Notified(); }",
         );
-        let err = resolve(&rast).unwrap_err().to_string();
+        let err = resolve(&decls).unwrap_err().to_string();
         assert!(err.contains("microkit.init"), "got: {err}");
         assert!(!err.contains("microkit.notified"), "got: {err}");
         assert!(err.contains("dd"), "got: {err}");
@@ -718,8 +718,8 @@ mod tests {
 
     #[test]
     fn resolve_lists_both_when_neither_is_bound() {
-        let rast = project("proc P() { o2d?x -> P(); }");
-        let err = resolve(&rast).unwrap_err().to_string();
+        let decls = project("proc P() { o2d?x -> P(); }");
+        let err = resolve(&decls).unwrap_err().to_string();
         assert!(err.contains("microkit.init"), "got: {err}");
         assert!(err.contains("microkit.notified"), "got: {err}");
     }

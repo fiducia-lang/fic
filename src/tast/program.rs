@@ -6,6 +6,7 @@
 //! variable its declared type. Bodies are typed by `expr.rs` and
 //! `body.rs`.
 
+use std::mem::take;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -14,8 +15,8 @@ use serde::Serialize;
 use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
 use crate::rast::{
-    self, ChanId, Endpoint, EventId, GlobalId, IdVec, ImportId, LocalId, LocalKind, LocalStructId,
-    MappingId, ModuleId, PdId, ProcId, Rast, StructId, StructRef,
+    self, ChanId, Decls, Endpoint, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalKind,
+    LocalStructId, MappingId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
 };
 
 use super::body::{Local, Proc, Stmt};
@@ -131,55 +132,51 @@ pub struct ProcessDecl {
     pub span: Range<usize>,
 }
 
-/// Type one program's declarations. `None` when one does not type; the
-/// bodies are left empty for the body typing.
+/// Type one program's declarations, taking each body's variables out of
+/// `bodies`. `None` when one does not type; the bodies are left empty for
+/// the body typing.
 pub(super) fn build(
-    rast: &Rast,
+    decls: &Decls,
     p: &rast::Program,
+    rast: &mut rast::ProgramBodies,
     values: &Values,
     system: &IdVec<StructId, Option<Struct>>,
     chans: &IdVec<ChanId, Option<Channel>>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Program> {
     let names = TyNames {
-        rast,
+        decls,
         program: Some(p),
     };
     let file = p.file.as_str();
-    let structs = Layouts::local(rast, p, system).finish(&p.structs, values, file, errors);
+    let structs = Layouts::local(decls, p, system).finish(&p.structs, values, file, errors);
 
-    let imports = imports(rast, p);
+    let imports = imports(decls, p);
 
+    let globals = globals(p, values, names, errors);
     let mut ok = true;
-    let mut globals = IdVec::new();
-    for g in p.globals.iter() {
-        match lower(&g.ty, values, names) {
-            Ok(ty) => {
-                globals.push(Global {
-                    name: g.name.clone(),
-                    ty,
-                    span: g.span.clone(),
-                });
-            }
-            Err(m) => {
-                errors.push(Diagnostic::at(
-                    format!("variable '{}': {m}", g.name),
-                    g.span.clone(),
-                    file.to_owned(),
-                ));
-                ok = false;
-            }
-        }
-    }
 
     let mut events = IdVec::new();
-    for e in p.events.iter() {
+    for (e, body) in p.events.iter().zip(rast.events.iter_mut()) {
         let who = format!("event '{}'", e.name);
-        match locals(&e.locals, &who, &e.span, values, chans, names, file, errors) {
+        let sig = Sig {
+            types: &e.carriers,
+            span: &e.span,
+        };
+        match locals(
+            take(&mut body.locals),
+            &who,
+            sig,
+            values,
+            chans,
+            names,
+            file,
+            errors,
+        ) {
             Some(locals) => {
                 events.push(EventDecl {
                     name: e.name.clone(),
-                    carriers: e.carriers.clone(),
+                    carriers: (0..e.carriers.len()).map(LocalId::new).collect(),
                     locals,
                     body: Vec::new(),
                     span: e.span.clone(),
@@ -190,13 +187,26 @@ pub(super) fn build(
     }
 
     let mut processes = IdVec::new();
-    for q in p.processes.iter() {
+    for (q, body) in p.processes.iter().zip(rast.processes.iter_mut()) {
         let who = format!("process '{}'", q.name);
-        match locals(&q.locals, &who, &q.span, values, chans, names, file, errors) {
+        let sig = Sig {
+            types: &q.params,
+            span: &q.span,
+        };
+        match locals(
+            take(&mut body.locals),
+            &who,
+            sig,
+            values,
+            chans,
+            names,
+            file,
+            errors,
+        ) {
             Some(locals) => {
                 processes.push(ProcessDecl {
                     name: q.name.clone(),
-                    params: q.params.clone(),
+                    params: (0..q.params.len()).map(LocalId::new).collect(),
                     locals,
                     body: Proc::Skip,
                     span: q.span.clone(),
@@ -206,14 +216,14 @@ pub(super) fn build(
         }
     }
 
-    let chans = ends(rast, p);
+    let chans = ends(decls, p);
 
     let structs: Option<IdVec<LocalStructId, Struct>> = structs
         .iter()
         .map(Option::clone)
         .collect::<Option<Vec<_>>>()
         .map(IdVec::from_iter);
-    let structs = structs?;
+    let (structs, globals) = (structs?, globals?);
     ok.then_some(Program {
         pd: p.pd,
         file: p.file.clone(),
@@ -225,16 +235,19 @@ pub(super) fn build(
         processes,
         entries: p.entries.clone(),
         chans,
-        irq_id: rast.irq_ids[p.pd],
+        irq_id: decls.irq_ids[p.pd],
     })
 }
 
 /// The imports with Φ: each read file's signatures, lowered in this
 /// program's struct scope.
-fn imports(rast: &Rast, p: &rast::Program) -> IdVec<ImportId, Import> {
+fn imports(decls: &Decls, p: &rast::Program) -> IdVec<ImportId, Import> {
     let struct_ref = |name: &str| {
         let local = p.structs.iter_enumerated().find(|(_, s)| s.name == name);
-        let system = rast.structs.iter_enumerated().find(|(_, s)| s.name == name);
+        let system = decls
+            .structs
+            .iter_enumerated()
+            .find(|(_, s)| s.name == name);
         match (local, system) {
             (Some((id, _)), _) => Some(StructRef::Local(id)),
             (None, Some((id, _))) => Some(StructRef::System(id)),
@@ -244,7 +257,7 @@ fn imports(rast: &Rast, p: &rast::Program) -> IdVec<ImportId, Import> {
     p.imports
         .iter()
         .map(|i| {
-            let phi = rast.modules[i.module]
+            let phi = decls.modules[i.module]
                 .ffi
                 .iter()
                 .map(|f| Imported {
@@ -286,8 +299,9 @@ fn separately_compiled(i: &rast::Import, p: &rast::Program, sig: FnSig) -> Resul
 }
 
 /// The program's end of each channel.
-fn ends(rast: &Rast, p: &rast::Program) -> IdVec<ChanId, Option<ChanEnd>> {
-    rast.chans
+fn ends(decls: &Decls, p: &rast::Program) -> IdVec<ChanId, Option<ChanEnd>> {
+    decls
+        .chans
         .iter()
         .map(|c| {
             let (endpoint, end) = if c.sender.pd == p.pd {
@@ -305,14 +319,54 @@ fn ends(rast: &Rast, p: &rast::Program) -> IdVec<ChanId, Option<ChanEnd>> {
         .collect()
 }
 
-/// Type one body's variables: a receive binder as its channel's payload,
-/// every other as declared. `None` when one does not type; a variable
-/// with no span of its own (a parameter) is reported at `decl`, its body.
+/// Type the program's globals; `None` when one does not type.
+fn globals(
+    p: &rast::Program,
+    values: &Values,
+    names: TyNames<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<IdVec<GlobalId, Global>> {
+    let mut out = IdVec::new();
+    let mut ok = true;
+    for g in p.globals.iter() {
+        match lower(&g.ty, values, names) {
+            Ok(ty) => {
+                out.push(Global {
+                    name: g.name.clone(),
+                    ty,
+                    span: g.span.clone(),
+                });
+            }
+            Err(m) => {
+                errors.push(Diagnostic::at(
+                    format!("variable '{}': {m}", g.name),
+                    g.span.clone(),
+                    p.file.clone(),
+                ));
+                ok = false;
+            }
+        }
+    }
+    ok.then_some(out)
+}
+
+/// A body's signature: its parameters' or carriers' types, the body's
+/// first locals, and the span a variable with no span of its own is
+/// reported at.
+#[derive(Clone, Copy)]
+struct Sig<'a> {
+    types: &'a [TypeRef],
+    span: &'a Range<usize>,
+}
+
+/// Type one body's variables: a parameter or carrier as its signature
+/// says, a receive binder as its channel's payload, every other as
+/// declared. `None` when one does not type.
 #[allow(clippy::too_many_arguments)]
 fn locals(
-    table: &IdVec<LocalId, rast::Local>,
+    table: IdVec<LocalId, rast::Local>,
     who: &str,
-    decl: &Range<usize>,
+    sig: Sig<'_>,
     values: &Values,
     chans: &IdVec<ChanId, Option<Channel>>,
     names: TyNames<'_>,
@@ -321,27 +375,30 @@ fn locals(
 ) -> Option<IdVec<LocalId, Local>> {
     let mut out = IdVec::new();
     let mut ok = true;
-    for l in table.iter() {
+    for (id, l) in table.into_iter_enumerated() {
         let ty = match (&l.ty, l.kind) {
             (Some(t), _) => lower(t, values, names).map_err(Some),
+            (None, LocalKind::Param | LocalKind::Carrier) => {
+                lower(&sig.types[id.index()], values, names).map_err(Some)
+            }
             // A channel that did not type was reported with it.
             (None, LocalKind::Binder { chan }) => {
                 chans[chan].as_ref().map(|c| c.payload.clone()).ok_or(None)
             }
-            (None, _) => unreachable!("rast types every variable but a receive binder"),
+            (None, _) => unreachable!("rast types every declared variable"),
         };
         match ty {
             Ok(ty) => {
                 out.push(Local {
-                    name: l.name.clone(),
+                    name: l.name,
                     ty,
                     kind: l.kind,
-                    span: l.span.clone(),
+                    span: l.span,
                 });
             }
             Err(m) => {
                 if let Some(m) = m {
-                    let span = if l.span.is_empty() { decl } else { &l.span };
+                    let span = if l.span.is_empty() { sig.span } else { &l.span };
                     errors.push(Diagnostic::at(
                         format!("{who}, {} '{}': {m}", role(l.kind), l.name),
                         span.clone(),

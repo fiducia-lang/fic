@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, PrimitiveType};
 use crate::error::Diagnostic;
-use crate::rast::{self, ChanId, ConstId, IdVec, Idx, PdId, Rast, StructId, StructRef, TypeRef};
+use crate::rast::{self, ChanId, ConstId, Decls, IdVec, Idx, PdId, StructId, StructRef, TypeRef};
 use crate::ty::value::ConstValue;
 
 use super::expr::expr;
@@ -87,17 +87,17 @@ pub struct Const {
 /// fails. A const's value is typed against its declared type, then folded
 /// in its types.
 pub(super) fn consts(
-    rast: &Rast,
+    decls: &Decls,
     layouts: &Layouts<'_>,
     errors: &mut Vec<Diagnostic>,
 ) -> IdVec<ConstId, Option<Const>> {
     let names = layouts.names;
     let mut values = Values::new();
     let mut out: IdVec<ConstId, Option<Const>> = IdVec::new();
-    for c in rast.consts.iter() {
+    for c in decls.consts.iter() {
         let node = {
             let cx = Scope {
-                rast,
+                decls,
                 values: &values,
                 site: Site::System {
                     consts: &out,
@@ -146,26 +146,26 @@ pub(super) struct Layouts<'a> {
 
 impl<'a> Layouts<'a> {
     /// The system's arena.
-    pub(super) fn system(rast: &'a Rast) -> Self {
+    pub(super) fn system(decls: &'a Decls) -> Self {
         Self {
             names: TyNames {
-                rast,
+                decls,
                 program: None,
             },
             system: None,
-            done: RefCell::new(vec![None; rast.structs.len()]),
+            done: RefCell::new(vec![None; decls.structs.len()]),
         }
     }
 
     /// A program's arena, over the system's finished table.
     pub(super) fn local(
-        rast: &'a Rast,
+        decls: &'a Decls,
         program: &'a rast::Program,
         system: &'a IdVec<StructId, Option<Struct>>,
     ) -> Self {
         Self {
             names: TyNames {
-                rast,
+                decls,
                 program: Some(program),
             },
             system: Some(system),
@@ -175,7 +175,7 @@ impl<'a> Layouts<'a> {
 
     /// `sizeof(t)` against the consts folded so far.
     pub(super) fn sizeof(&self, t: &TypeRef, values: &Values) -> Result<u64, String> {
-        size_of(t, values, self.names.rast, &|r| self.size(r, values))
+        size_of(t, values, self.names.decls, &|r| self.size(r, values))
     }
 
     /// The size of struct `r`, laid out now if it has not been.
@@ -252,15 +252,16 @@ fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<St
 
 /// Type every channel's payload; `None` for one whose type does not lower.
 pub(super) fn channels(
-    rast: &Rast,
+    decls: &Decls,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
 ) -> IdVec<ChanId, Option<Channel>> {
     let names = TyNames {
-        rast,
+        decls,
         program: None,
     };
-    rast.chans
+    decls
+        .chans
         .iter()
         .map(|ch| {
             let payload = match ch.buffer.as_ref().and_then(|b| b.payload.as_ref()) {
@@ -281,7 +282,7 @@ pub(super) fn channels(
                     errors.push(Diagnostic::at(
                         format!("channel '{}': {m}", ch.name),
                         ch.span.clone(),
-                        rast.file.clone(),
+                        decls.file.clone(),
                     ));
                     None
                 }

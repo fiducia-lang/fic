@@ -2,14 +2,14 @@
 //! reads.
 //!
 //! A [`System`] is the project's graphs: per program with processes an
-//! [`system::Orchestration`], one [`label::Graph`] per bound Microkit
-//! entry point, its guards and labels `tast`'s nodes; `lower` builds it
+//! [`system::Orchestration`], one [`graph::Ccfg`] per bound Microkit
+//! entry point, its guards and labels `tast`'s nodes; [`build`] builds it
 //! from `tast`, and the backends read it.
 
-mod graphs;
-pub mod label;
-pub mod lower;
+pub mod build;
+mod flatten;
+pub mod graph;
 pub mod system;
 
-pub use lower::lower;
+pub use build::build;
 pub use system::System;

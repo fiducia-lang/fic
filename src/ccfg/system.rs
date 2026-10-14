@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::rast::{IdVec, ProgId};
 
-use super::label::Graph;
+use super::graph::Ccfg;
 
 /// Every program's graphs.
 #[derive(Debug, Clone, Serialize)]
@@ -21,7 +21,7 @@ pub struct System {
 #[derive(Debug, Clone, Serialize)]
 pub struct Orchestration {
     /// `microkit.init`'s graph.
-    pub init: Graph,
+    pub init: Ccfg,
     /// `microkit.notified`'s graph.
-    pub notified: Graph,
+    pub notified: Ccfg,
 }

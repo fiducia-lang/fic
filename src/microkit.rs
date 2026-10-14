@@ -48,7 +48,7 @@ use microkit_tool::sel4::Config;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, Permission, ProtectionDomainDecl};
 use crate::error::Diagnostics;
-use crate::rast::{Channel, Entry, Mapping, ProcId, Program, Rast};
+use crate::rast::{Channel, Entry, Mapping, ProcId, Rast};
 
 /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
 const PLATFORM: &str = "microkit";
@@ -68,23 +68,14 @@ pub struct EntryPoints {
 }
 
 impl EntryPoints {
-    /// A PD's Microkit entry points, from its [`Program::entries`]. A
-    /// result always carries both mandatory ones.
+    /// A PD's Microkit entry points, from its program's `@bind`s. A result
+    /// always carries both mandatory ones.
     ///
     /// # Errors
     ///
     /// If either mandatory entry point (`microkit.init`,
     /// `microkit.notified`) is unbound.
-    pub fn resolve(pd_name: &str, program: &Program) -> Result<Self> {
-        Self::from_entries(pd_name, &program.entries)
-    }
-
-    /// As [`EntryPoints::resolve`], from a program's `@bind`s.
-    ///
-    /// # Errors
-    ///
-    /// As [`EntryPoints::resolve`].
-    pub fn from_entries(pd_name: &str, entries: &[Entry]) -> Result<Self> {
+    pub fn resolve(pd_name: &str, entries: &[Entry]) -> Result<Self> {
         let lookup = |entry: &str| {
             entries
                 .iter()
@@ -746,7 +737,7 @@ mod tests {
     }
 
     fn resolve(rast: &Rast) -> Result<EntryPoints> {
-        EntryPoints::resolve("dd", &rast.programs[ProgId::new(0)])
+        EntryPoints::resolve("dd", &rast.programs[ProgId::new(0)].entries)
     }
 
     const FIS: &str = "ProtectionDomain a(10);\n\

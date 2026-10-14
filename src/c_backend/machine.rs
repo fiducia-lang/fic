@@ -29,7 +29,7 @@
 use std::fmt::Write as _;
 
 use crate::ast::{IrqKind, Lit};
-use crate::ccfg::label::{Edge, Graph as Ccfg, Label, Location as LocationId};
+use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::Orchestration;
 use crate::rast::{IdVec, LocalId, ProcId};
 use crate::tast::{self, Comm, Event, Local, Ty};

@@ -7,7 +7,7 @@
 //! folded and keeps the const it was written as, which the C backend
 //! spells. A foreign signature lowers through `ty::foreign::lowering`, its
 //! struct names resolved in the importing program's scope; one fic cannot
-//! represent is absent.
+//! represent is an `Err` in Φ saying why.
 
 use serde::Serialize;
 

@@ -1,6 +1,5 @@
 //! Process and event bodies, typed, and their variables. The shapes are
-//! `rast`'s: a body's scope rules were settled there, and a backend
-//! reading `rast::Proc` reads `Proc` the same way.
+//! `rast`'s: a body's scope rules were settled there.
 
 use std::collections::HashMap;
 use std::ops::Range;

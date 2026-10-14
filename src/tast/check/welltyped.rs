@@ -2,8 +2,8 @@
 //! and the process-body conditions the Ccfg lowering and its backends rely on —
 //! `tailRec` ([`check_tail_rec`]) and `defaultRecvFree`
 //! ([`check_default_recv_free`]) from `WellFormed.lean`, `recvHeaded`
-//! ([`check_recv_headed`]) from `Microkit.lean`. WF1 and the rest of WF3 are
-//! deferred.
+//! ([`check_recv_headed`]) from `Microkit.lean`. WF1 and the rest of WF3
+//! are not checked here.
 //!
 //! ## WF2 — acyclic channel dependency graph
 //!

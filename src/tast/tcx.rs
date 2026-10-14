@@ -1,11 +1,7 @@
 //! The global context: `rast`'s declarations, which it owns, and what
-//! typing settles about them, in tables keyed by their ids.
-//!
-//! Each table is built over its `rast` arena, so it has an entry for every
-//! id and nothing to look up by name. A reader that needs a declaration's
-//! name and its type together gets both through a borrowed view
-//! ([`StructView`], [`Field`]); nothing is copied. The tables are built
-//! once, before any body is typed, and never change after.
+//! typing settles about them, one entry per declaration, keyed by its id.
+//! A reader gets a declaration's name and type together through a borrowed
+//! view ([`StructView`], [`Field`]). Built once, before any body is typed.
 
 use std::ops::Range;
 
@@ -31,7 +27,7 @@ pub struct Tcx {
 }
 
 impl Tcx {
-    /// Type the `.fis` declarations of `rast`, taking it over.
+    /// Type the `.fis` declarations, taking them over.
     ///
     /// Returns the context and the warnings.
     ///

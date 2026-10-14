@@ -1,6 +1,6 @@
-//! Information flow over the declarations, on the two-level lattice `Low ≤ High`: a
-//! mapping's label must be at least its memory region's, so a `High` region
-//! is never read through a `Low` mapping.
+//! Information flow over the declarations, on the lattice `Low ≤ High`: a
+//! mapping's label is at least its memory region's, so a `High` region is
+//! never read through a `Low` mapping.
 //!
 //! ```text
 //! // .fis

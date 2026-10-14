@@ -113,7 +113,7 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 /// ```
 #[derive(Serialize)]
 pub struct Front {
-    /// The declarations and their types (`--emit=tast`, with `tast`).
+    /// The declarations and their types.
     #[serde(flatten)]
     pub tcx: Tcx,
     /// The typed programs.

@@ -1,5 +1,6 @@
-//! Well-typedness checks: **WF2** over the declarations (`CoreFi` paper, Definition 6.1),
-//! and the process-body conditions the Ccfg lowering and its backends rely on —
+//! Well-typedness checks: **WF2** over the declarations (`CoreFi` paper,
+//! Definition 6.1), and the process-body conditions the Ccfg lowering and
+//! its backends rely on —
 //! `tailRec` ([`check_tail_rec`]) and `defaultRecvFree`
 //! ([`check_default_recv_free`]) from `WellFormed.lean`, `recvHeaded`
 //! ([`check_recv_headed`]) from `Microkit.lean`. WF1 and the rest of WF3

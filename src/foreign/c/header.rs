@@ -7,8 +7,9 @@ use std::fmt::Write as _;
 use super::C;
 use crate::ast::{Fiducia, PrimitiveType};
 use crate::foreign::Header;
+use crate::rast;
 use crate::rast::StructRef;
-use crate::tast::{Const, Program, Struct, Tast, Ty};
+use crate::tast::{StructView, Tcx, Ty};
 
 impl Header for C {
     fn file(&self) -> &'static str {
@@ -27,25 +28,26 @@ impl Header for C {
         out.push_str("#include <stdbool.h>\n#include <stdint.h>\n\n");
     }
 
-    fn structure(&self, out: &mut String, tast: &Tast, s: &Struct) {
-        let fields = s.fields.iter().map(|f| c_decl(tast, None, &f.ty, &f.name));
-        struct_decl(out, &s.name, fields, Some(s.size));
+    fn structure(&self, out: &mut String, tcx: &Tcx, s: StructView<'_>) {
+        let fields = s.fields().map(|f| c_decl(tcx, None, f.ty, f.name));
+        struct_decl(out, s.name(), fields, Some(s.size()));
     }
 
     // Under Frama-C a constant is a named object, so a contract keeps its
     // name; Frama-C would expand a macro to its value.
-    fn constants(&self, out: &mut String, tast: &Tast, consts: &[&Const]) {
-        if consts.is_empty() {
+    fn constants(&self, out: &mut String, tcx: &Tcx) {
+        if tcx.consts.is_empty() {
             return;
         }
+        let consts = || tcx.decls.consts.iter().zip(tcx.consts.iter());
         out.push_str("#ifdef __FRAMAC__\n");
-        for c in consts {
-            let decl = c_decl(tast, None, &c.ty, &c.name);
-            let _ = writeln!(out, "static const {decl} = {};", c.value);
+        for (c, folded) in consts() {
+            let decl = c_decl(tcx, None, &folded.ty, &c.name);
+            let _ = writeln!(out, "static const {decl} = {};", folded.value);
         }
         out.push_str("#else\n");
-        for c in consts {
-            let _ = writeln!(out, "#define {} {}", c.name, c.value);
+        for (c, folded) in consts() {
+            let _ = writeln!(out, "#define {} {}", c.name, folded.value);
         }
         out.push_str("#endif\n");
     }
@@ -95,38 +97,38 @@ pub(crate) fn c_prim(p: PrimitiveType) -> &'static str {
 /// # Panics
 ///
 /// A local struct and no `program`.
-pub(crate) fn c_ty(tast: &Tast, program: Option<&Program>, t: &Ty) -> String {
+pub(crate) fn c_ty(tcx: &Tcx, program: Option<&rast::Program>, t: &Ty) -> String {
     match t {
         Ty::Prim(p) => c_prim(*p).to_owned(),
         Ty::Addr(_) => "uintptr_t".to_owned(),
-        Ty::Struct(StructRef::System(id)) => format!("struct {}", tast.structs[*id].name),
+        Ty::Struct(StructRef::System(id)) => format!("struct {}", tcx.decls.structs[*id].name),
         Ty::Struct(StructRef::Local(id)) => {
             let program = program.expect("a local struct is a program's");
             format!("struct {}", program.structs[*id].name)
         }
         // For `sizeof` and casts; a declaration uses `c_decl`.
-        Ty::Array { elem, .. } => format!("{}[{}]", c_ty(tast, program, elem), c_len(tast, t)),
+        Ty::Array { elem, .. } => format!("{}[{}]", c_ty(tcx, program, elem), c_len(tcx, t)),
     }
 }
 
 /// A declarator `<type> <name>`, an array's length after the name:
 /// `uint8_t buf[N]`.
-pub(crate) fn c_decl(tast: &Tast, program: Option<&Program>, t: &Ty, name: &str) -> String {
+pub(crate) fn c_decl(tcx: &Tcx, program: Option<&rast::Program>, t: &Ty, name: &str) -> String {
     match t {
         Ty::Array { elem, .. } => {
-            format!("{}[{}]", c_decl(tast, program, elem, name), c_len(tast, t))
+            format!("{}[{}]", c_decl(tcx, program, elem, name), c_len(tcx, t))
         }
-        _ => format!("{} {name}", c_ty(tast, program, t)),
+        _ => format!("{} {name}", c_ty(tcx, program, t)),
     }
 }
 
 /// An array type's length: the const it was written as, else the number.
-fn c_len(tast: &Tast, t: &Ty) -> String {
+fn c_len(tcx: &Tcx, t: &Ty) -> String {
     let Ty::Array { len, .. } = t else {
         unreachable!("only an array has a length");
     };
     match len.written {
-        Some(c) => tast.consts[c].name.clone(),
+        Some(c) => tcx.decls.consts[c].name.clone(),
         None => len.len.to_string(),
     }
 }
@@ -139,7 +141,7 @@ mod tests {
 
     #[test]
     fn types_h_declares_structs_and_constants() {
-        let (tast, _) = built(
+        let (tcx, _, _) = built(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
              const RBD_COUNT: uint = 64;\n\
              const RING_BYTES: uint = RBD_COUNT * sizeof(Rbd);\n\
@@ -147,7 +149,7 @@ mod tests {
             &[],
         )
         .expect("types");
-        let h = render(&C, &tast);
+        let h = render(&C, &tcx);
         assert!(h.starts_with(MARKER));
         assert!(h.contains("#ifndef FIC_GEN_TYPES_H"));
         assert!(h.contains("struct Rbd {"));

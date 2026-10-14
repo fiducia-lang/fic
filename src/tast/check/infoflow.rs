@@ -1,4 +1,4 @@
-//! Information flow over `tast`, on the two-level lattice `Low ≤ High`: a
+//! Information flow over the declarations, on the two-level lattice `Low ≤ High`: a
 //! mapping's label must be at least its memory region's, so a `High` region
 //! is never read through a `Low` mapping.
 //!
@@ -14,7 +14,7 @@
 //! ```
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::tast::Tast;
+use crate::rast::Decls;
 
 /// Check that no `High` memory region is mapped at `Low`.
 ///
@@ -36,16 +36,16 @@ use crate::tast::Tast;
 ///     let mut program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
 ///     program.filename = "test.fi".into();
 ///     let fiducia = Fiducia { system, programs: vec![PdProgram { pd_name: "pd1".into(), program }] };
-///     infoflow(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
+///     infoflow(&front_end(&fiducia, ForeignModules::new()).unwrap().tcx.decls)
 /// };
 /// assert!(flows("High").is_ok());
 /// assert!(flows("Low").is_err());
 /// ```
-pub fn infoflow(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn infoflow(decls: &Decls) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in tast.programs.iter() {
+    for program in decls.programs.iter() {
         for mapping in program.mappings.iter() {
-            let mr = &tast.mrs[mapping.region];
+            let mr = &decls.mrs[mapping.region];
             if !mr.security_label.flows_to(&mapping.label) {
                 errors.push(Diagnostic::at(
                     format!(
@@ -69,8 +69,8 @@ mod tests {
     /// The flows of one program `pd1` over the regions in `fis`.
     fn run(fis: &str, fi: &str) -> Result<(), Diagnostics> {
         let fis = format!("{fis}\nProtectionDomain pd1(1);");
-        let (tast, _) = built(&fis, &[("pd1", fi)]).expect("builds");
-        infoflow(&tast)
+        let (tcx, _, _) = built(&fis, &[("pd1", fi)]).expect("builds");
+        infoflow(&tcx.decls)
     }
 
     #[test]
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn no_programs_no_errors() {
-        let (tast, _) = built("High MemoryRegion secret(0x1000);", &[]).expect("builds");
-        assert!(infoflow(&tast).is_ok());
+        let (tcx, _, _) = built("High MemoryRegion secret(0x1000);", &[]).expect("builds");
+        assert!(infoflow(&tcx.decls).is_ok());
     }
 }

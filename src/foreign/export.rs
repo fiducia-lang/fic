@@ -22,7 +22,7 @@ use super::{c, pnk, ForeignModules};
 use crate::ast::Fiducia;
 use crate::error::Diagnostics;
 use crate::rast;
-use crate::tast::{self, Const, Struct, Tast};
+use crate::tast::{StructView, Tcx};
 
 /// The include directory, relative to the project.
 pub const DIR: &str = "include";
@@ -45,10 +45,10 @@ pub trait Header {
     fn preamble(&self, _out: &mut String) {}
 
     /// One struct, laid out.
-    fn structure(&self, _out: &mut String, _tast: &Tast, _s: &Struct) {}
+    fn structure(&self, _out: &mut String, _tcx: &Tcx, _s: StructView<'_>) {}
 
     /// The constants, folded, in declaration order.
-    fn constants(&self, out: &mut String, tast: &Tast, consts: &[&Const]);
+    fn constants(&self, out: &mut String, tcx: &Tcx);
 
     /// Text after the declarations, inside the guard.
     fn trailer(&self, _out: &mut String) {}
@@ -67,40 +67,39 @@ pub fn export(project: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
     let include = project.join(DIR);
     let needed: Vec<&dyn Header> = HEADERS.into_iter().filter(|h| h.needed(fiducia)).collect();
     if !needed.is_empty() {
-        let tast = data_layer(fiducia)?;
+        let tcx = data_layer(fiducia)?;
         let gen = include.join("gen");
         fs::create_dir_all(&gen).with_context(|| format!("failed to create {}", gen.display()))?;
         for header in needed {
-            write_generated(&gen.join(header.file()), &render(header, &tast))?;
+            write_generated(&gen.join(header.file()), &render(header, &tcx))?;
         }
     }
     Ok(include)
 }
 
-/// The `.fis` typed on its own: `rast` and `tast` over `fiducia` with its
+/// The `.fis` typed on its own: `rast` and the `tcx` over `fiducia` with its
 /// programs set aside.
-fn data_layer(fiducia: &Fiducia) -> Result<Tast, Diagnostics> {
+fn data_layer(fiducia: &Fiducia) -> Result<Tcx, Diagnostics> {
     let system = Fiducia {
         system: fiducia.system.clone(),
         programs: Vec::new(),
     };
-    let (decls, rast, _) = rast::build(&system, ForeignModules::new())?;
-    let (tast, _) = tast::build(&decls, rast)?;
-    Ok(tast)
+    let (decls, _, _) = rast::build(&system, ForeignModules::new())?;
+    let (tcx, _) = Tcx::build(decls)?;
+    Ok(tcx)
 }
 
 /// `header`'s file for the typed `.fis`.
-pub(crate) fn render(header: &dyn Header, tast: &Tast) -> String {
+pub(crate) fn render(header: &dyn Header, tcx: &Tcx) -> String {
     skeleton(
         header,
         header.guard(),
         "from the .fis on every build",
         |out| {
-            for s in tast.structs.iter() {
-                header.structure(out, tast, s);
+            for (id, _) in tcx.structs.iter_enumerated() {
+                header.structure(out, tcx, tcx.structure(id));
             }
-            let consts: Vec<&Const> = tast.consts.iter().collect();
-            header.constants(out, tast, &consts);
+            header.constants(out, tcx);
         },
     )
 }

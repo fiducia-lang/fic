@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use super::{has_pancake_imports, Pancake, MICROKIT_FFI};
 use crate::ast::Fiducia;
 use crate::foreign::Header;
-use crate::tast::{Const, Tast};
+use crate::tast::Tcx;
 
 impl Header for Pancake {
     fn file(&self) -> &'static str {
@@ -21,9 +21,9 @@ impl Header for Pancake {
         "FIC_GEN_TYPES_PNK"
     }
 
-    fn constants(&self, out: &mut String, _tast: &Tast, consts: &[&Const]) {
-        for c in consts {
-            let _ = writeln!(out, "#define {} {}", c.name, c.value);
+    fn constants(&self, out: &mut String, tcx: &Tcx) {
+        for (c, folded) in tcx.decls.consts.iter().zip(tcx.consts.iter()) {
+            let _ = writeln!(out, "#define {} {}", c.name, folded.value);
         }
     }
 
@@ -48,9 +48,9 @@ mod tests {
 
     #[test]
     fn types_pnk_declares_the_microkit_ffis() {
-        let (tast, _) =
+        let (tcx, _, _) =
             built("const ROUNDS: int = 5;\nProtectionDomain p(1);", &[]).expect("types");
-        let header = render(&Pancake, &tast);
+        let header = render(&Pancake, &tcx);
         assert!(header.contains("#define ROUNDS 5"), "{header}");
         for name in ["putc", "put8", "put32", "puts"] {
             assert!(

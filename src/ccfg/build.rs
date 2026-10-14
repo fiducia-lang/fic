@@ -4,7 +4,7 @@
 use anyhow::Result;
 
 use crate::microkit::EntryPoints;
-use crate::tast::Tast;
+use crate::tast::{Tast, Tcx};
 
 use super::flatten::to_ccfg;
 use super::system::{Orchestration, System};
@@ -15,7 +15,7 @@ use super::system::{Orchestration, System};
 ///
 /// A program with processes that does not bind both Microkit entry
 /// points.
-pub fn build(tast: &Tast) -> Result<System> {
+pub fn build(tcx: &Tcx, tast: &Tast) -> Result<System> {
     let programs = tast
         .programs
         .iter()
@@ -23,7 +23,7 @@ pub fn build(tast: &Tast) -> Result<System> {
             if program.processes.is_empty() {
                 return Ok(None);
             }
-            let entries = EntryPoints::resolve(&tast.pds[program.pd].name, &program.entries)?;
+            let entries = EntryPoints::resolve(&tcx.decls.pds[program.pd].name, &program.entries)?;
             Ok(Some(Orchestration {
                 init: to_ccfg(program, entries.init),
                 notified: to_ccfg(program, entries.notified),

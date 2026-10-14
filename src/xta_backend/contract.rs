@@ -207,7 +207,7 @@ impl Contracts<'_> {
             },
             tast::ExprKind::Field { base, field, .. } => Expr::Field {
                 base: Box::new(sub(base, Cx::Int)),
-                name: names.field(&base.ty, *field).name.clone(),
+                name: names.field(&base.ty, *field).name.to_owned(),
             },
             tast::ExprKind::Binary { op, lhs, rhs } => {
                 let cx = operand_cx(*op);
@@ -367,12 +367,12 @@ export fun 1 keep_playing(1 r) {
         let foreign = pancake_module();
         let front = front_end(&fiducia, foreign).expect("front end");
         let contracts = if with_contracts {
-            extract(&front.decls, &front.tast).unwrap()
+            extract(&front.tcx.decls, &front.tast).unwrap()
         } else {
             ContractTable::default()
         };
-        let ccfg = build_ccfg(&front.tast).expect("builds the ccfg");
-        let nta = transpile(&front.tast, &ccfg, &contracts);
+        let ccfg = build_ccfg(&front.tcx, &front.tast).expect("builds the ccfg");
+        let nta = transpile(&front.tcx, &front.tast, &ccfg, &contracts);
         nta.templates
             .into_iter()
             .find(|t| t.name == "Ping")

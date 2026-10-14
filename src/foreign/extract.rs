@@ -46,7 +46,7 @@ fn lifting(lang: ForeignLang) -> &'static dyn Lift {
 ///
 /// A contract outside fic's subset, or a call site that fails a check.
 pub fn extract(decls: &Decls, tast: &Tast) -> Result<ContractTable> {
-    let consts: Vec<&str> = tast.consts.iter().map(|c| c.name.as_str()).collect();
+    let consts: Vec<&str> = decls.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
     for program in tast.programs.iter() {
@@ -129,7 +129,7 @@ mod tests {
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::rast::build;
     use crate::rast::{Idx, ModuleId};
-    use crate::tast::build as build_tast;
+    use crate::tast::{build as build_tast, Tcx};
 
     const SOURCE: &str = "\
 export fun 1 say_ping() { @dbg(0, 0, 0, 1); return 0; }
@@ -185,8 +185,9 @@ fun 1 hidden(1 r) { return r; }
             .unwrap(),
         );
         let (decls, rast, _) = build(&fiducia, foreign).expect("builds");
-        let (tast, _) = build_tast(&decls, rast).expect("types");
-        Ok((extract(&decls, &tast)?, decls))
+        let (tcx, _) = Tcx::build(decls).expect("types");
+        let (tast, _) = build_tast(&tcx, rast).expect("types");
+        Ok((extract(&tcx.decls, &tast)?, tcx.decls))
     }
 
     fn load(fi: &str) -> Result<(ContractTable, Decls)> {

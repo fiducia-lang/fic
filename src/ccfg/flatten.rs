@@ -297,9 +297,9 @@ mod tests {
     use crate::ast::IrqKind;
     use crate::ccfg::build;
     use crate::frontend::{front_end, parse};
-    use crate::rast::tree::built;
     use crate::rast::{Idx, ProgId, VarRef};
-    use crate::tast::{self, Comm, Event, Tast};
+    use crate::tast::tree::built;
+    use crate::tast::{Comm, Event, Tast, Tcx};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\
                        ProtectionDomain peer(101);\n\
@@ -316,32 +316,32 @@ mod tests {
     type Shape = (usize, String, String, usize);
 
     /// The typed project of `pd`'s program `src`.
-    fn typed(src: &str) -> Tast {
-        let (decls, rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        tast::build(&decls, rast).expect("types").0
+    fn typed(src: &str) -> (Tcx, Tast) {
+        let (tcx, tast, _) = built(FIS, &[("pd", src)]).expect("types");
+        (tcx, tast)
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
     /// beside an empty `Init`, and its edges' shapes.
     fn graph(fi: &str) -> (Ccfg, Vec<Shape>) {
-        let tast = typed(&format!(
+        let (tcx, tast) = typed(&format!(
             "@bind(microkit.notified)\n{fi}\n{DECLS}@bind(microkit.init)\nproc Init() {{ Skip; }}\n"
         ));
-        let g = build(&tast).expect("builds the ccfg").programs[ProgId::new(0)]
+        let g = build(&tcx, &tast).expect("builds the ccfg").programs[ProgId::new(0)]
             .clone()
             .expect("processes")
             .notified;
-        let shapes = shapes(&tast, &g);
+        let shapes = shapes(&tcx, &tast, &g);
         (g, shapes)
     }
 
-    fn shapes(tast: &Tast, g: &Ccfg) -> Vec<Shape> {
+    fn shapes(tcx: &Tcx, tast: &Tast, g: &Ccfg) -> Vec<Shape> {
         let program = &tast.programs[ProgId::new(0)];
         g.edges
             .iter()
             .map(|e| {
                 let names = Names {
-                    tast,
+                    tcx,
                     program,
                     process: e.process,
                 };
@@ -357,7 +357,7 @@ mod tests {
 
     /// What an edge's ids name: the locals are its process's.
     struct Names<'a> {
-        tast: &'a Tast,
+        tcx: &'a Tcx,
         program: &'a Program,
         process: ProcId,
     }
@@ -367,7 +367,7 @@ mod tests {
             match v {
                 VarRef::Local(id) => &self.program.processes[self.process].locals[id].name,
                 VarRef::Global(id) => &self.program.globals[id].name,
-                VarRef::Const(id) => &self.tast.consts[id].name,
+                VarRef::Const(id) => &self.tcx.decls.consts[id].name,
             }
         }
 
@@ -420,11 +420,11 @@ mod tests {
                 }
                 Event::Comm(Comm::Recv { chan, binder, .. }) => format!(
                     "{}?{}",
-                    self.tast.chans[*chan].name,
+                    self.tcx.decls.chans[*chan].name,
                     self.var(VarRef::Local(*binder))
                 ),
                 Event::Comm(Comm::Send { chan, expr, .. }) => {
-                    format!("{}!{}", self.tast.chans[*chan].name, self.expr(expr))
+                    format!("{}!{}", self.tcx.decls.chans[*chan].name, self.expr(expr))
                 }
                 Event::Irq { irq, kind } => match kind {
                     IrqKind::Await => format!("irq?{irq}"),
@@ -493,12 +493,12 @@ mod tests {
         );
         // Each `pkt` is its own process's local: the binder, the parameter.
         assert_eq!(shapes, [e(0, "", "o2d?pkt", 2), e(2, "", "d2i!pkt", 1)]);
-        let tast = typed(
+        let (tcx, tast) = typed(
             "@bind(microkit.notified)\nproc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
              proc Drain(pkt: uint8) { d2i!pkt -> Skip; }\n\
              @bind(microkit.init)\nproc Init() { Skip; }\n",
         );
-        let ccfg = build(&tast).unwrap();
+        let ccfg = build(&tcx, &tast).unwrap();
         let g = &ccfg.programs[ProgId::new(0)]
             .as_ref()
             .expect("processes")
@@ -586,28 +586,27 @@ mod tests {
 
     #[test]
     fn one_graph_per_entry_point() {
-        let tast = typed(&format!(
+        let (tcx, tast) = typed(&format!(
             "@bind(microkit.notified)\nproc Notified() {{ ball?x -> Notified(); }}\n\
              @bind(microkit.init)\nproc Start() {{ ball!0 -> Skip; }}\n{DECLS}"
         ));
-        let ccfg = build(&tast).unwrap();
+        let ccfg = build(&tcx, &tast).unwrap();
         let orch = ccfg.programs[ProgId::new(0)].as_ref().expect("processes");
-        assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!0", 1)]);
-        assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?x", 1)]);
+        assert_eq!(shapes(&tcx, &tast, &orch.init), [e(0, "", "ball!0", 1)]);
+        assert_eq!(shapes(&tcx, &tast, &orch.notified), [e(0, "", "ball?x", 1)]);
         assert_eq!(orch.init.names[&Location(0)], "Start");
     }
 
     #[test]
     fn a_program_without_processes_has_no_graphs() {
-        let tast = typed("x: int;\nevt a: x = 1;");
-        assert!(build(&tast).unwrap().programs[ProgId::new(0)].is_none());
+        let (tcx, tast) = typed("x: int;\nevt a: x = 1;");
+        assert!(build(&tcx, &tast).unwrap().programs[ProgId::new(0)].is_none());
     }
 
     #[test]
     fn pds_without_a_program_have_no_graphs() {
-        let (decls, rast, _) = built("ProtectionDomain mapping_only(50);", &[]).expect("builds");
-        let (tast, _) = tast::build(&decls, rast).expect("types");
-        assert!(build(&tast).unwrap().programs.is_empty());
+        let (tcx, tast, _) = built("ProtectionDomain mapping_only(50);", &[]).expect("types");
+        assert!(build(&tcx, &tast).unwrap().programs.is_empty());
     }
 
     /// Every location an edge targets is a source, the exit, or a `hang`.
@@ -632,7 +631,7 @@ mod tests {
                 .join(demo);
             let (fiducia, foreign) = parse(&dir).expect("demo parses");
             let front = front_end(&fiducia, foreign).expect("demo checks");
-            let ccfg = build(&front.tast).expect("demo builds");
+            let ccfg = build(&front.tcx, &front.tast).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {
                 let pd = pd.as_ref().expect("every demo program has processes");

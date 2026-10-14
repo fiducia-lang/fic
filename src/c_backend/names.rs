@@ -114,7 +114,7 @@ impl Spelling {
     /// The spellings for `names`'s unit.
     pub(super) fn new(names: ProgramView<'_>) -> Self {
         let mut reserved: HashSet<String> = C_RESERVED.iter().map(|&s| s.to_owned()).collect();
-        reserved.extend(names.tast.consts.iter().map(|c| c.name.clone()));
+        reserved.extend(names.tcx.decls.consts.iter().map(|c| c.name.clone()));
         for import in names.program.imports.iter() {
             reserved.extend(import.phi.iter().map(|f| f.name.clone()));
         }
@@ -129,7 +129,7 @@ impl Spelling {
                 .collect(),
         };
         let mut platform = HashSet::new();
-        for (chan, ch) in names.tast.chans.iter_enumerated() {
+        for (chan, ch) in names.tcx.decls.chans.iter_enumerated() {
             if names.program.chans[chan].is_some() {
                 platform.insert(spelling.symbol(&ch.name).into_owned());
             }
@@ -216,7 +216,7 @@ impl<'a> CView<'a> {
         match var {
             VarRef::Local(id) => self.c_local(&locals[id]),
             VarRef::Global(id) => self.spelling.var(&self.view.program.globals[id].name),
-            VarRef::Const(id) => Cow::Borrowed(&self.view.tast.consts[id].name),
+            VarRef::Const(id) => Cow::Borrowed(&self.view.tcx.decls.consts[id].name),
         }
     }
 
@@ -237,7 +237,7 @@ impl<'a> CView<'a> {
 
     /// A channel's id symbol.
     pub(super) fn c_chan(&self, chan: ChanId) -> Cow<'a, str> {
-        self.spelling.symbol(&self.view.tast.chans[chan].name)
+        self.spelling.symbol(&self.view.chan(chan).name)
     }
 
     /// A mapping's `_vaddr`, `_size` or `_paddr` symbol.
@@ -249,12 +249,12 @@ impl<'a> CView<'a> {
 
 /// A type of this program in C.
 pub(super) fn c_ty(names: ProgramView<'_>, t: &Ty) -> String {
-    header::c_ty(names.tast, Some(names.program), t)
+    header::c_ty(names.tcx, Some(names.decls()), t)
 }
 
 /// A declarator `<type> <name>` of this program's type.
 pub(super) fn c_decl(names: ProgramView<'_>, t: &Ty, name: &str) -> String {
-    header::c_decl(names.tast, Some(names.program), t, name)
+    header::c_decl(names.tcx, Some(names.decls()), t, name)
 }
 
 #[cfg(test)]
@@ -262,7 +262,7 @@ mod tests {
     use super::*;
     use crate::rast::{Idx, ProgId};
     use crate::tast::tree::built;
-    use crate::tast::Tast;
+    use crate::tast::{Tast, Tcx};
 
     const FIS: &str = "const LIMIT: int = 1;
         MemoryRegion mr(0x1000);
@@ -271,18 +271,20 @@ mod tests {
         Chan ball = a <-> b;";
 
     /// Program `a` with the entry points around `rest`.
-    fn tast(rest: &str) -> Tast {
+    fn tast(rest: &str) -> (Tcx, Tast) {
         let src = format!(
             "@bind(microkit.init) proc Init() {{ Skip; }}
              @bind(microkit.notified) proc Notified() {{ Skip; }}
              {rest}"
         );
-        built(FIS, &[("a", &src)]).expect("builds").0
+        let (tcx, tast, _) = built(FIS, &[("a", &src)]).expect("builds");
+        (tcx, tast)
     }
 
-    fn spelling(tast: &Tast) -> Spelling {
+    fn spelling((tcx, tast): &(Tcx, Tast)) -> Spelling {
         Spelling::new(ProgramView {
-            tast,
+            tcx,
+            id: ProgId::new(0),
             program: &tast.programs[ProgId::new(0)],
         })
     }

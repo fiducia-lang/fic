@@ -286,7 +286,7 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             span,
         }) => {
             let ch = endpoint(*chan, Endpoint::Sender, span, cx, errors)?;
-            let payload = &cx.tast().chans[*chan].payload;
+            let payload = &cx.tcx().payloads[*chan];
             let at = cx.at(&format!("send on '{ch}': "));
             let e = expr(e, Some(payload), &at, errors).filter(|e| constants(e, &at, errors))?;
             Event::Comm(Comm::Send {
@@ -316,8 +316,8 @@ fn endpoint<'a>(
     cx: &Scope<'a>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<&'a str> {
-    let ch = &cx.tast().chans[chan];
-    let pd = &cx.tast().pds[cx.program().pd].name;
+    let ch = &cx.tcx().decls.chans[chan];
+    let pd = &cx.tcx().decls.pds[cx.program().pd].name;
     let (role, other) = match want {
         Endpoint::Sender => ("receiver", "send"),
         Endpoint::Receiver => ("sender", "receive"),
@@ -369,9 +369,9 @@ pub(super) fn binders(id: ProgId, tast: &Tast, decls: &rast::Decls, errors: &mut
                         "process '{}': receive binder '{}' is bound on '{}' as '{}' but on '{}' as '{}'",
                         decl.name,
                         l.name,
-                        tast.chans[*on].name,
+                        decls.chans[*on].name,
                         ty.display(names),
-                        tast.chans[chan].name,
+                        decls.chans[chan].name,
                         l.ty.display(names)
                     ),
                     l.span.clone(),

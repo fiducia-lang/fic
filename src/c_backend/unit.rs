@@ -39,8 +39,8 @@ use crate::foreign::c::header::struct_decl;
 use crate::foreign::calls::call_sites;
 use crate::foreign::ForeignLang;
 use crate::microkit::EntryPoints;
-use crate::rast::{Callee, LocalKind};
-use crate::tast::{EventDecl, ProgramView, Stmt, Tast, Ty};
+use crate::rast::{Callee, LocalKind, StructRef};
+use crate::tast::{EventDecl, ProgramView, Stmt, Tast, Tcx, Ty};
 
 use super::machine::{
     binders, c_call, c_expr, graphs, indent, init_entry, member, notified_entry, run_fn,
@@ -82,16 +82,20 @@ impl CFile {
 ///
 /// A PD that does not bind both entry points, an `init` process that
 /// receives, or a Pancake export C cannot call.
-pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
+pub fn generate(tcx: &Tcx, tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
-    let has_data = !tast.structs.is_empty() || !tast.consts.is_empty();
+    let has_data = !tcx.structs.is_empty() || !tcx.consts.is_empty();
     let data_header = has_data.then(|| DATA_HEADER.to_string());
 
-    for (id, pd) in tast.pds.iter_enumerated() {
+    for (id, pd) in tcx.decls.pds.iter_enumerated() {
         let program = tast.programs.iter_enumerated().find(|(_, p)| p.pd == id);
         let content = match program {
             Some((prog, program)) => {
-                let names = ProgramView { tast, program };
+                let names = ProgramView {
+                    tcx,
+                    id: prog,
+                    program,
+                };
                 pd_unit(names, ccfg.programs[prog].as_ref(), data_header.as_deref())?
             }
             None => stub_unit(&pd.name, data_header.as_deref()),
@@ -135,7 +139,7 @@ fn pd_unit(
         spelling: &spelling,
     };
     let program = view.program;
-    let pd = &view.tast.pds[program.pd];
+    let pd = &view.tcx.decls.pds[program.pd];
     let imports = &program.imports;
     let Some(orchestration) = orchestration else {
         EntryPoints::resolve(&pd.name, &program.entries)?;
@@ -162,9 +166,10 @@ fn pd_unit(
     out.push('\n');
     if !program.structs.is_empty() {
         out.push_str("/* ── Local types ── */\n");
-        for s in program.structs.iter() {
-            let fields = s.fields.iter().map(|f| c_decl(names.view, &f.ty, &f.name));
-            struct_decl(&mut out, &s.name, fields, Some(s.size));
+        for (id, _) in program.structs.iter_enumerated() {
+            let s = names.struct_of(StructRef::Local(id));
+            let fields = s.fields().map(|f| c_decl(names.view, f.ty, f.name));
+            struct_decl(&mut out, s.name(), fields, Some(s.size()));
         }
     }
 
@@ -245,7 +250,7 @@ fn loader_symbols(names: CView<'_>) -> String {
             m.vaddr,
             m.name,
             names.c_mapping(m, "size"),
-            names.tast.mrs[m.region].size.value()
+            names.tcx.decls.mrs[m.region].size.value()
         );
         if m.paddr_read {
             let _ = writeln!(
@@ -436,7 +441,7 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(names: ProgramView<'_>) -> Result<String> {
     let program = names.program;
-    let pd = names.tast.pds[program.pd].name.as_str();
+    let pd = names.tcx.decls.pds[program.pd].name.as_str();
     // Over every export, called or not: cake compiles the whole file.
     for import in program.imports.iter() {
         if import.lang != ForeignLang::Pancake {
@@ -561,9 +566,10 @@ mod tests {
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Vec<CFile>> {
         let (decls, rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
-        let (tast, _) = build_tast(&decls, rast).map_err(|e| anyhow!("{e}"))?;
-        let ccfg = build_ccfg(&tast)?;
-        generate(&tast, &ccfg)
+        let (tcx, _) = Tcx::build(decls).map_err(|e| anyhow!("{e}"))?;
+        let (tast, _) = build_tast(&tcx, rast).map_err(|e| anyhow!("{e}"))?;
+        let ccfg = build_ccfg(&tcx, &tast)?;
+        generate(&tcx, &tast, &ccfg)
     }
 
     /// The C files, every import resolved to its written path.

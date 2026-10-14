@@ -95,12 +95,12 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 fn test_pingpongpan_contracts() {
     let (fiducia, foreign) = project();
     let front = front_end(&fiducia, foreign).expect("front end");
-    let contracts = extract(&front.decls, &front.tast).expect("contracts build");
+    let contracts = extract(&front.tcx.decls, &front.tast).expect("contracts build");
 
     // Both PDs import `pingpong.pnk`: one file, four contracts.
-    assert_eq!(front.decls.modules.len(), 1);
+    assert_eq!(front.tcx.decls.modules.len(), 1);
     assert_eq!(contracts.function_count(), 4, "four exports");
-    let named = |name| named(&front.decls, name);
+    let named = |name| named(&front.tcx.decls, name);
 
     // `ensures retval == r + 1`, over the function's own parameter `r` — the
     // declared UPPAAL function takes real arguments, no substitution here.

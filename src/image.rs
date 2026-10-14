@@ -22,8 +22,8 @@ use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 use crate::c_backend::generate;
 use crate::ccfg::System;
 use crate::foreign::{ForeignLang, INCLUDE_DIR};
-use crate::rast::{Decls, Program};
-use crate::tast::Tast;
+use crate::rast::Program;
+use crate::tast::{Tast, Tcx};
 
 /// A Microkit image to build: the board, the build profile, and the kernel
 /// configuration they give.
@@ -70,7 +70,7 @@ impl Image {
     pub fn build(
         &self,
         project: &Path,
-        decls: &Decls,
+        tcx: &Tcx,
         tast: &Tast,
         ccfg: &System,
         system: &mut SystemDescription,
@@ -79,7 +79,8 @@ impl Image {
         let gen_dir = build.join("gen");
         fs::create_dir_all(&gen_dir)
             .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-        let files = generate(tast, ccfg)?;
+        let decls = &tcx.decls;
+        let files = generate(tcx, tast, ccfg)?;
         for f in &files {
             f.write(&gen_dir)?;
         }

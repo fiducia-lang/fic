@@ -130,8 +130,8 @@ fn test_emit_ccfg_json() {
     );
 }
 
-/// `--emit=tast`: the typed AST, every declaration typed, consts folded,
-/// structs laid out.
+/// `--emit=tast`: the `tcx` (the declarations, `rast`, and their types:
+/// consts folded, structs laid out, payloads) and the typed programs.
 #[test]
 fn test_emit_tast_json() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
@@ -149,8 +149,8 @@ fn test_emit_tast_json() {
 
     // `struct Slot { flags: uint16; seq: uint16; msg: Message; }`, packed
     // after `struct Message { length: uint16; kind: uint16; offset: uint32; }`.
+    assert_eq!(json["decls"]["structs"][1]["name"], "Slot");
     let slot = &json["structs"][1];
-    assert_eq!(slot["name"], "Slot");
     assert_eq!(slot["size"], 12);
     let offsets: Vec<u64> = slot["fields"]
         .as_array()
@@ -175,7 +175,7 @@ fn test_emit_tast_json() {
     // `Chan o2d = eth_outer --> dd via eth_outer_output<Slot>`: Σ(o2d) = Slot,
     // and each program holds its end of it (dd receives, eth_outer sends).
     assert_eq!(
-        json["chans"][0]["payload"],
+        json["payloads"][0],
         serde_json::json!({ "Struct": { "System": 1 } })
     );
     let program_of = |pd: &str| {
@@ -185,7 +185,7 @@ fn test_emit_tast_json() {
             .iter()
             .find(|p| {
                 let id = usize::try_from(p["pd"].as_u64().expect("pd")).unwrap();
-                json["pds"][id]["name"] == pd
+                json["decls"]["pds"][id]["name"] == pd
             })
             .unwrap_or_else(|| panic!("program of {pd}"))
             .clone()
@@ -199,7 +199,7 @@ fn test_emit_tast_json() {
         let program = program_of(pd);
         assert_eq!(program["chans"][0]["endpoint"], endpoint);
         assert!(program["chans"][0]["id"].is_u64());
-        let m = &json["chans"][0]["buffer"][end];
+        let m = &json["decls"]["chans"][0]["buffer"][end];
         assert_eq!(m["name"], "eth_outer_output");
         assert!(m["vaddr"].is_u64());
     }

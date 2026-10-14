@@ -1,41 +1,25 @@
-//! The root of the typed AST and [`build`], which types `rast`.
+//! The root of the typed AST and [`build`], which types each program's
+//! declarations and bodies over the [`Tcx`].
 //!
-//! [`Tast`] has `rast`'s shape, every node typed. Memory regions,
-//! protection domains, entries and the composition type nothing and are
-//! `rast`'s nodes, cloned. A declaration's id is its `rast` id:
+//! [`Tast`] holds the programs, every node typed; the `.fis` declarations
+//! and their types are the `tcx`'s. A declaration's id is its `rast` id:
 //! any error fails the build, so on success every declaration was typed.
 
 use serde::Serialize;
 
-use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::{
-    self, ChanId, ConstId, Decls, EventId, IdVec, Idx, MrId, PdId, ProcId, ProgId, StructId,
-};
+use crate::rast::{self, EventId, IdVec, PdId, ProcId, ProgId};
 
+use super::body;
+use super::program;
 use super::scope::{Scope, Site};
-use super::system::Layouts;
+use super::tcx::{failed, Tcx};
 use super::ty::Values;
-use super::{body, program, system};
-use super::{Channel, Const, Proc, Program, Stmt, Struct};
+use super::{Proc, Program, Stmt};
 
-/// A typed project.
+/// The typed programs.
 #[derive(Debug, Clone, Serialize)]
 pub struct Tast {
-    /// The `.fis` file, for diagnostics.
-    pub file: String,
-    /// Memory regions, in source order.
-    pub mrs: IdVec<MrId, MemoryRegionDecl>,
-    /// Protection domains, in source order.
-    pub pds: IdVec<PdId, ProtectionDomainDecl>,
-    /// Channels, in source order.
-    pub chans: IdVec<ChanId, Channel>,
-    /// System structs, in source order.
-    pub structs: IdVec<StructId, Struct>,
-    /// System consts, in source order.
-    pub consts: IdVec<ConstId, Const>,
-    /// The `System =` composition, if written.
-    pub composition: Option<rast::Composition>,
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
 }
@@ -48,7 +32,7 @@ impl Tast {
     }
 }
 
-/// Type the resolved AST of a project.
+/// Type each program of the project `tcx` holds, taking its bodies.
 ///
 /// Returns the tree and its warnings.
 ///
@@ -57,38 +41,26 @@ impl Tast {
 ///
 /// # Errors
 ///
-/// A const that does not fold or fit its declared type, a struct with no
-/// fixed size, a declared type whose array length does not fold; then an
-/// expression or statement that does not type.
-pub fn build(decls: &Decls, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
+/// A local struct with no fixed size, a declared type that does not
+/// lower; then an expression or statement that does not type.
+pub fn build(tcx: &Tcx, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
+    let decls = &tcx.decls;
     let mut errors = Vec::new();
-    let layouts = Layouts::system(decls);
-    let consts = system::consts(decls, &layouts, &mut errors);
-    let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
-    let structs = layouts.finish(&decls.structs, &values, &decls.file, &mut errors);
-    let chans = system::channels(decls, &values, &mut errors);
+    let values = tcx.values();
     let programs: Vec<Option<Program>> = decls
         .programs
         .iter()
         .zip(rast.programs.iter_mut())
-        .map(|(p, b)| program::build(decls, p, b, &values, &structs, &chans, &mut errors))
+        .map(|(p, b)| program::build(tcx, p, b, &values, &mut errors))
         .collect();
     let warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
         return Err(failed(errors));
     }
     let mut tast = Tast {
-        file: decls.file.clone(),
-        mrs: decls.mrs.clone(),
-        pds: decls.pds.clone(),
-        chans: complete(&chans),
-        structs: complete(&structs),
-        consts: complete(&consts),
-        composition: decls.composition.clone(),
         programs: programs.into_iter().map(|p| p.expect("built")).collect(),
     };
-    let values: Values = tast.consts.iter().map(|c| Some(c.value)).collect();
-    let (events, processes) = typed(&tast, decls, &rast, &values, &mut errors);
+    let (events, processes) = typed(tcx, &tast, &rast, &values, &mut errors);
     for (id, _) in tast.programs.iter_enumerated() {
         body::binders(id, &tast, decls, &mut errors);
     }
@@ -112,8 +84,8 @@ type Typed = (
 
 /// Type every body, over the typed declarations.
 fn typed(
+    tcx: &Tcx,
     tast: &Tast,
-    decls: &Decls,
     rast: &rast::Rast,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
@@ -125,9 +97,10 @@ fn typed(
         for (id, decl) in program.processes.iter_enumerated() {
             let context = format!("process '{}': ", decl.name);
             let cx = Scope {
-                decls,
+                decls: &tcx.decls,
                 values,
                 site: Site::Body {
+                    tcx,
                     tast,
                     program: pid,
                     locals: &decl.locals,
@@ -141,9 +114,10 @@ fn typed(
         }
         for (eid, event) in program.events.iter_enumerated() {
             let cx = Scope {
-                decls,
+                decls: &tcx.decls,
                 values,
                 site: Site::Body {
+                    tcx,
                     tast,
                     program: pid,
                     locals: &event.locals,
@@ -159,26 +133,26 @@ fn typed(
     (out, terms)
 }
 
-/// The build's errors, with their sources loaded for rendering.
-fn failed(errors: Vec<Diagnostic>) -> Diagnostics {
-    let mut errors = Diagnostics(errors);
-    errors.resolve_sources();
-    errors
-}
-
-/// Every node of an arena that reported no error.
-fn complete<I: Idx, T: Clone>(arena: &IdVec<I, Option<T>>) -> IdVec<I, T> {
-    arena.iter().map(|n| n.clone().expect("built")).collect()
-}
-
-/// Test support: the typed AST of inline sources with no imports read.
+/// Test support: the context and typed programs of inline sources with
+/// no imports read.
 #[cfg(test)]
 pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
-) -> Result<(Tast, Diagnostics), Diagnostics> {
+) -> Result<(Tcx, Tast, Diagnostics), Diagnostics> {
     let (decls, rast, _) = crate::rast::tree::built(fis, programs)?;
-    build(&decls, rast)
+    typed_with(decls, rast)
+}
+
+/// Test support: `rast` and its bodies typed.
+#[cfg(test)]
+fn typed_with(
+    decls: rast::Decls,
+    rast: rast::Rast,
+) -> Result<(Tcx, Tast, Diagnostics), Diagnostics> {
+    let (tcx, _) = Tcx::build(decls)?;
+    let (tast, warnings) = build(&tcx, rast)?;
+    Ok((tcx, tast, warnings))
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -189,39 +163,38 @@ pub(crate) fn built_with(
     programs: &[(&str, &str)],
     path: &str,
     source: &str,
-) -> Result<(Tast, Diagnostics), Diagnostics> {
+) -> Result<(Tcx, Tast, Diagnostics), Diagnostics> {
     let (decls, rast, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
-    build(&decls, rast)
+    typed_with(decls, rast)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::error::Diagnostic;
+    use crate::rast::Idx;
 
     #[test]
-    fn the_tree_keeps_rasts_shape_and_ids() {
-        let (tast, warnings) = built(
+    fn the_tcx_owns_the_declarations_and_their_types() {
+        let (tcx, tast, warnings) = built(
             "struct S { a: byte; }\nconst N: int = 1;\nMemoryRegion mr(0x1000);
              ProtectionDomain a(1);\nProtectionDomain b(2);\nChan c = a --> b;\nSystem = a ||| b;",
             &[("a", "proc Init() { Skip; }"), ("b", "")],
         )
         .expect("builds");
         assert!(warnings.is_empty());
-        assert_eq!(tast.file, "test.fis");
-        assert_eq!(tast.mrs.len(), 1);
-        assert_eq!(tast.pds.len(), 2);
-        assert_eq!(tast.chans.len(), 1);
-        assert_eq!(tast.structs.len(), 1);
-        assert_eq!(tast.consts.len(), 1);
-        assert_eq!(tast.composition.as_ref().map(|c| c.pds.len()), Some(2));
+        assert_eq!(tcx.decls.file, "test.fis");
+        // One entry per declaration, by its id.
+        assert_eq!(tcx.structs.len(), tcx.decls.structs.len());
+        assert_eq!(tcx.consts.len(), tcx.decls.consts.len());
+        assert_eq!(tcx.payloads.len(), tcx.decls.chans.len());
         assert_eq!(tast.programs.len(), 2);
         assert_eq!(
             tast.program(PdId::new(1)).map(|p| p.file.as_str()),
             Some("b.fi")
         );
         // Serialises, as `--emit=tast` needs.
-        let json = serde_json::to_value(&tast).expect("serialises");
+        let json = serde_json::to_value(&tcx).expect("serialises");
         assert_eq!(
             json["consts"][0]["value"],
             serde_json::json!({ "Int64": 1 })
@@ -230,16 +203,15 @@ mod tests {
     }
 
     #[test]
-    fn every_error_is_reported_before_the_build_fails() {
+    fn every_system_error_is_reported_before_the_build_fails() {
         let err = built(
             "const A: int = B;\nconst B: int = 2;\nstruct S { n: int; }\nProtectionDomain a(1);",
             &[("a", "x: byte[A];")],
         )
         .expect_err("rejected");
         let messages: Vec<&str> = err.0.iter().map(Diagnostic::message).collect();
-        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert_eq!(messages.len(), 2, "{messages:?}");
         assert!(messages[0].starts_with("constant 'A':"), "{messages:?}");
         assert!(messages[1].starts_with("struct 'S':"), "{messages:?}");
-        assert!(messages[2].starts_with("variable 'x':"), "{messages:?}");
     }
 }

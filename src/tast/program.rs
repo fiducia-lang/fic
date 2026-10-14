@@ -16,11 +16,12 @@ use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
 use crate::rast::{
     self, ChanId, Decls, Endpoint, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalKind,
-    LocalStructId, MappingId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
+    LocalStructId, MappingId, ModuleId, PdId, ProcId, StructRef, TypeRef,
 };
 
 use super::body::{Local, Proc, Stmt};
-use super::system::{Channel, Layouts, Struct};
+use super::system::{Layout, Layouts};
+use super::tcx::Tcx;
 use super::ty::{fn_sig, lower, FnSig, Ty, TyNames, Values};
 
 /// A `.fi` program: the implementation of one protection domain.
@@ -32,8 +33,8 @@ pub struct Program {
     pub file: String,
     /// Imports, in source order.
     pub imports: IdVec<ImportId, Import>,
-    /// Program-local structs, in source order.
-    pub structs: IdVec<LocalStructId, Struct>,
+    /// Each program-local struct's layout.
+    pub structs: IdVec<LocalStructId, Layout>,
     /// Memory mappings, in source order; a channel's buffer is mapped by
     /// the channel.
     pub mappings: IdVec<MappingId, rast::Mapping>,
@@ -136,20 +137,20 @@ pub struct ProcessDecl {
 /// `bodies`. `None` when one does not type; the bodies are left empty for
 /// the body typing.
 pub(super) fn build(
-    decls: &Decls,
+    tcx: &Tcx,
     p: &rast::Program,
     rast: &mut rast::ProgramBodies,
     values: &Values,
-    system: &IdVec<StructId, Option<Struct>>,
-    chans: &IdVec<ChanId, Option<Channel>>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Program> {
+    let decls = &tcx.decls;
+    let chans = &tcx.payloads;
     let names = TyNames {
         decls,
         program: Some(p),
     };
     let file = p.file.as_str();
-    let structs = Layouts::local(decls, p, system).finish(&p.structs, values, file, errors);
+    let structs = Layouts::local(decls, p, &tcx.structs).finish(&p.structs, values, file, errors);
 
     let imports = imports(decls, p);
 
@@ -218,9 +219,9 @@ pub(super) fn build(
 
     let chans = ends(decls, p);
 
-    let structs: Option<IdVec<LocalStructId, Struct>> = structs
-        .iter()
-        .map(Option::clone)
+    let structs: Option<IdVec<LocalStructId, Layout>> = structs
+        .into_iter_enumerated()
+        .map(|(_, s)| s)
         .collect::<Option<Vec<_>>>()
         .map(IdVec::from_iter);
     let (structs, globals) = (structs?, globals?);
@@ -368,7 +369,7 @@ fn locals(
     who: &str,
     sig: Sig<'_>,
     values: &Values,
-    chans: &IdVec<ChanId, Option<Channel>>,
+    chans: &IdVec<ChanId, Ty>,
     names: TyNames<'_>,
     file: &str,
     errors: &mut Vec<Diagnostic>,
@@ -377,14 +378,11 @@ fn locals(
     let mut ok = true;
     for (id, l) in table.into_iter_enumerated() {
         let ty = match (&l.ty, l.kind) {
-            (Some(t), _) => lower(t, values, names).map_err(Some),
+            (Some(t), _) => lower(t, values, names),
             (None, LocalKind::Param | LocalKind::Carrier) => {
-                lower(&sig.types[id.index()], values, names).map_err(Some)
+                lower(&sig.types[id.index()], values, names)
             }
-            // A channel that did not type was reported with it.
-            (None, LocalKind::Binder { chan }) => {
-                chans[chan].as_ref().map(|c| c.payload.clone()).ok_or(None)
-            }
+            (None, LocalKind::Binder { chan }) => Ok(chans[chan].clone()),
             (None, _) => unreachable!("rast types every declared variable"),
         };
         match ty {
@@ -397,14 +395,12 @@ fn locals(
                 });
             }
             Err(m) => {
-                if let Some(m) = m {
-                    let span = if l.span.is_empty() { sig.span } else { &l.span };
-                    errors.push(Diagnostic::at(
-                        format!("{who}, {} '{}': {m}", role(l.kind), l.name),
-                        span.clone(),
-                        file.to_owned(),
-                    ));
-                }
+                let span = if l.span.is_empty() { sig.span } else { &l.span };
+                errors.push(Diagnostic::at(
+                    format!("{who}, {} '{}': {m}", role(l.kind), l.name),
+                    span.clone(),
+                    file.to_owned(),
+                ));
                 ok = false;
             }
         }
@@ -454,7 +450,7 @@ mod tests {
         evt e.|p: Slot|: { q: int; io.g(); }"#;
 
     fn program() -> Program {
-        let (tast, _) = built_with(
+        let (_, tast, _) = built_with(
             FIS,
             &[("a", A)],
             "io.pnk",
@@ -500,7 +496,7 @@ mod tests {
 
     #[test]
     fn a_receive_binder_takes_its_channels_payload() {
-        let (tast, _) = built(
+        let (_, tast, _) = built(
             FIS,
             &[(
                 "b",
@@ -522,7 +518,7 @@ mod tests {
 
     #[test]
     fn a_program_maps_its_own_mappings_then_its_buffers() {
-        let (tast, _) = built(
+        let (tcx, tast, _) = built(
             FIS,
             &[(
                 "b",
@@ -530,17 +526,17 @@ mod tests {
             )],
         )
         .expect("builds");
-        let program = &tast.programs[ProgId::new(0)];
         let view = ProgramView {
-            tast: &tast,
-            program,
+            tcx: &tcx,
+            id: ProgId::new(0),
+            program: &tast.programs[ProgId::new(0)],
         };
         // `m`, its `.paddr` read; then `ab`'s buffer at b's end. `bc` has
         // none.
         let mappings: Vec<&rast::Mapping> = view.mappings().collect();
         assert_eq!(mappings.len(), 2);
         assert!(mappings[0].paddr_read);
-        let ab = tast.chans[ChanId::new(0)]
+        let ab = tcx.decls.chans[ChanId::new(0)]
             .buffer
             .as_ref()
             .expect("buffered");
@@ -551,7 +547,7 @@ mod tests {
 
     #[test]
     fn each_program_sees_its_end_of_every_channel() {
-        let (tast, _) = built(FIS, &[("b", "proc Init() { Skip; }")]).expect("builds");
+        let (_, tast, _) = built(FIS, &[("b", "proc Init() { Skip; }")]).expect("builds");
         let chans: Vec<Option<Endpoint>> = tast.programs[ProgId::new(0)]
             .chans
             .iter()
@@ -561,7 +557,7 @@ mod tests {
             chans,
             vec![Some(Endpoint::Receiver), Some(Endpoint::Sender)]
         );
-        let (tast, _) = built(FIS, &[("c", "proc Init() { Skip; }")]).expect("builds");
+        let (_, tast, _) = built(FIS, &[("c", "proc Init() { Skip; }")]).expect("builds");
         let chans: Vec<Option<Endpoint>> = tast.programs[ProgId::new(0)]
             .chans
             .iter()
@@ -572,7 +568,7 @@ mod tests {
 
     #[test]
     fn a_separate_driver_cannot_name_a_local_struct() {
-        let (tast, _) = built_with(
+        let (_, tast, _) = built_with(
             "struct Packet { id: uint32; }\nProtectionDomain a(1);",
             &[(
                 "a",

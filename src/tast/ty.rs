@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn a_foreign_signature_lowers_in_the_programs_struct_scope() {
-        let (tast, _) = built(FIS, &[("a", "struct Rbd { n: byte; }")]).expect("builds");
+        let (_, tast, _) = built(FIS, &[("a", "struct Rbd { n: byte; }")]).expect("builds");
         let structs = |name: &str| match name {
             "Rbd" => Some(StructRef::Local(LocalStructId::new(0))),
             "Slot" => Some(StructRef::System(StructId::new(0))),

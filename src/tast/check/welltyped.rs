@@ -1,4 +1,4 @@
-//! Well-typedness checks over `tast`: **WF2** (`CoreFi` paper, Definition 6.1),
+//! Well-typedness checks: **WF2** over the declarations (`CoreFi` paper, Definition 6.1),
 //! and the process-body conditions the Ccfg lowering and its backends rely on —
 //! `tailRec` ([`check_tail_rec`]) and `defaultRecvFree`
 //! ([`check_default_recv_free`]) from `WellFormed.lean`, `recvHeaded`
@@ -22,7 +22,7 @@ use std::ops::Range;
 
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::{ChanId, Idx, ProcId};
+use crate::rast::{self, ChanId, Decls, IdVec, Idx, ProcId};
 use crate::tast::{Comm, Event, Proc, Program, Tast};
 
 /// A dependency cycle: its PDs from the least, and the channel of each edge.
@@ -45,16 +45,16 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 ///
 /// let wf2 = |src: &str| {
 ///     let fiducia = Fiducia { system: parse_system(src).unwrap(), programs: Vec::new() };
-///     check_wf2(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
+///     check_wf2(&front_end(&fiducia, ForeignModules::new()).unwrap().tcx.decls)
 /// };
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A --> B;").is_ok());
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A <-> B;").is_err());
 /// ```
-pub fn check_wf2(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_wf2(decls: &Decls) -> Result<(), Diagnostics> {
     // `adj[r][s]`: the first channel on which `r` receives from `s`.
-    let mut adj: Vec<BTreeMap<usize, ChanId>> = vec![BTreeMap::new(); tast.pds.len()];
-    for (id, ch) in tast.chans.iter_enumerated() {
-        let (s, r) = (ch.sender.index(), ch.receiver.index());
+    let mut adj: Vec<BTreeMap<usize, ChanId>> = vec![BTreeMap::new(); decls.pds.len()];
+    for (id, ch) in decls.chans.iter_enumerated() {
+        let (s, r) = (ch.sender.pd.index(), ch.receiver.pd.index());
         adj[r].entry(s).or_insert(id);
         if ch.kind == ChannelKind::AsyncBi {
             adj[s].entry(r).or_insert(id);
@@ -66,12 +66,12 @@ pub fn check_wf2(tast: &Tast) -> Result<(), Diagnostics> {
         cycles_from(&adj, &mut vec![start], &mut Vec::new(), &mut cycles);
     }
 
-    let pd = |i: usize| tast.pds[Idx::new(i)].name.as_str();
+    let pd = |i: usize| decls.pds[Idx::new(i)].name.as_str();
     let errors = cycles
         .iter()
         .map(|(pds, chans)| {
             let path: Vec<&str> = pds.iter().map(|&i| pd(i)).collect();
-            let names: Vec<&str> = chans.iter().map(|&c| tast.chans[c].name.as_str()).collect();
+            let names: Vec<&str> = chans.iter().map(|&c| decls.chans[c].name.as_str()).collect();
             // TODO: highlight every channel once `Diagnostic` has secondary spans.
             Diagnostic::at(
                 format!(
@@ -81,8 +81,8 @@ pub fn check_wf2(tast: &Tast) -> Result<(), Diagnostics> {
                     if chans.len() == 1 { "" } else { "s" },
                     names.join(", "),
                 ),
-                tast.chans[chans[0]].span.clone(),
-                tast.file.clone(),
+                decls.chans[chans[0]].span.clone(),
+                decls.file.clone(),
             )
         })
         .collect();
@@ -196,12 +196,12 @@ fn tail_rec(
 /// # Errors
 ///
 /// One diagnostic per such branch, at its receive.
-pub fn check_default_recv_free(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_default_recv_free(decls: &Decls, tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     for program in tast.programs.iter() {
         for decl in program.processes.iter() {
             let inside = Inside {
-                tast,
+                chans: &decls.chans,
                 name: &decl.name,
                 span: &decl.span,
                 file: &program.file,
@@ -214,7 +214,7 @@ pub fn check_default_recv_free(tast: &Tast) -> Result<(), Diagnostics> {
 
 /// The process a `default_recv_free` walk is in, for its diagnostics.
 struct Inside<'a> {
-    tast: &'a Tast,
+    chans: &'a IdVec<ChanId, rast::Channel>,
     name: &'a str,
     span: &'a Range<usize>,
     file: &'a str,
@@ -236,7 +236,7 @@ fn default_recv_free(term: &Proc, inside: &Inside<'_>, errors: &mut Vec<Diagnost
                 for leaf in branches.iter().flat_map(branch_leaves) {
                     let (chan, span) = match leaf {
                         Proc::Prefix(Event::Comm(Comm::Recv { chan, span, .. }), _) => {
-                            (inside.tast.chans[*chan].name.clone(), span.clone())
+                            (inside.chans[*chan].name.clone(), span.clone())
                         }
                         Proc::Prefix(
                             Event::Irq {
@@ -362,8 +362,8 @@ mod tests {
     use crate::tast::tree::built;
 
     fn wf2(src: &str) -> Result<(), Diagnostics> {
-        let (tast, _) = built(src, &[]).expect("builds");
-        check_wf2(&tast)
+        let (tcx, _, _) = built(src, &[]).expect("builds");
+        check_wf2(&tcx.decls)
     }
 
     /// The events and guard variables the body fixtures use.
@@ -372,9 +372,9 @@ mod tests {
 
     /// Both process-body checks over one program `p`.
     fn rast(fis: &str, fi: &str) -> Result<(), Diagnostics> {
-        let (tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        let (tcx, tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
         check_tail_rec(&tast)?;
-        check_default_recv_free(&tast)
+        check_default_recv_free(&tcx.decls, &tast)
     }
 
     const PD: &str =
@@ -461,7 +461,7 @@ mod tests {
 
     /// The receive-headed check over one program `p`.
     fn heads(fi: &str) -> Result<(), Diagnostics> {
-        let (tast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        let (_, tast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
         check_recv_headed(&tast)
     }
 

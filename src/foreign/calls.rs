@@ -155,7 +155,8 @@ proc Notified() {
     fn finds_calls_with_their_usage() {
         let fis = "ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
                    Chan ball = ping <-> pong;";
-        let (tast, _) = built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
+        let (_, tast, _) =
+            built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
         let program = &tast.programs[ProgId::new(0)];
         let summary: Vec<(u32, Usage)> = call_sites(program)
             .iter()

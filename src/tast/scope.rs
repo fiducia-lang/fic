@@ -10,7 +10,8 @@ use crate::rast::{Callee, ConstId, Decls, IdVec, LocalId, ProgId, StructRef, Var
 use crate::ty::value::ConstValue;
 
 use super::body::Local;
-use super::system::{Const, Layouts, Struct};
+use super::system::{Folded, Layouts};
+use super::tcx::{StructView, Tcx};
 use super::ty::{FnSig, Ty, TyNames, Values};
 use super::{Program, Tast};
 
@@ -38,13 +39,15 @@ pub(super) enum Site<'a> {
     /// A `.fis` constant: the constants typed so far, and the structs.
     System {
         /// The constants, in declaration order; `None` past this one.
-        consts: &'a IdVec<ConstId, Option<Const>>,
+        consts: &'a IdVec<ConstId, Option<Folded>>,
         /// The structs, laid out on demand.
         layouts: &'a Layouts<'a>,
     },
     /// A body of a program, every declaration typed.
     Body {
-        /// The project.
+        /// The context.
+        tcx: &'a Tcx,
+        /// The programs' typed declarations.
         tast: &'a Tast,
         /// The program the body is in.
         program: ProgId,
@@ -74,15 +77,15 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// The project of a body site.
+    /// The context of a body site.
     ///
     /// # Panics
     ///
-    /// At a system site: the project is not built yet.
-    pub(super) fn tast(&self) -> &'a Tast {
+    /// At a system site: the context is not built yet.
+    pub(super) fn tcx(&self) -> &'a Tcx {
         match self.site {
-            Site::Body { tast, .. } => tast,
-            Site::System { .. } => panic!("a constant is typed before the project is built"),
+            Site::Body { tcx, .. } => tcx,
+            Site::System { .. } => panic!("a constant is typed before the context is built"),
         }
     }
 
@@ -131,7 +134,7 @@ impl<'a> Scope<'a> {
         match (self.site, var) {
             (Site::Body { locals, .. }, VarRef::Local(id)) => Ok(&locals[id].ty),
             (Site::Body { .. }, VarRef::Global(id)) => Ok(&self.program().globals[id].ty),
-            (Site::Body { tast, .. }, VarRef::Const(id)) => Ok(&tast.consts[id].ty),
+            (Site::Body { tcx, .. }, VarRef::Const(id)) => Ok(&tcx.consts[id].ty),
             (Site::System { consts, .. }, VarRef::Const(id)) => consts
                 .get(id)
                 .and_then(Option::as_ref)
@@ -160,7 +163,7 @@ impl<'a> Scope<'a> {
     /// A constant's folded value, once it has one.
     pub(super) fn const_value(&self, id: ConstId) -> Option<ConstValue> {
         match self.site {
-            Site::Body { tast, .. } => Some(tast.consts[id].value),
+            Site::Body { tcx, .. } => Some(tcx.consts[id].value),
             Site::System { consts, .. } => consts.get(id)?.as_ref().map(|c| c.value),
         }
     }
@@ -170,10 +173,13 @@ impl<'a> Scope<'a> {
     /// # Errors
     ///
     /// At a system site: a constant has no struct value.
-    pub(super) fn struct_of(&self, r: StructRef) -> Result<&'a Struct, String> {
+    pub(super) fn struct_of(&self, r: StructRef) -> Result<StructView<'a>, String> {
         match (self.site, r) {
-            (Site::Body { tast, .. }, StructRef::System(id)) => Ok(&tast.structs[id]),
-            (Site::Body { .. }, StructRef::Local(id)) => Ok(&self.program().structs[id]),
+            (Site::Body { tcx, .. }, StructRef::System(id)) => Ok(tcx.structure(id)),
+            (Site::Body { tcx, program, .. }, StructRef::Local(id)) => Ok(StructView {
+                decl: &tcx.decls.programs[program].structs[id],
+                layout: &self.program().structs[id],
+            }),
             (Site::System { .. }, _) => Err("a constant has no struct value".to_owned()),
         }
     }
@@ -185,7 +191,7 @@ impl<'a> Scope<'a> {
     /// A struct with no fixed size.
     pub(super) fn struct_size(&self, r: StructRef) -> Result<u64, String> {
         match self.site {
-            Site::Body { .. } => self.struct_of(r).map(|s| s.size),
+            Site::Body { .. } => self.struct_of(r).map(|s| s.size()),
             Site::System { layouts, .. } => layouts.size(r, self.values),
         }
     }

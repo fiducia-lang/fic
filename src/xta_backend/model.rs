@@ -36,8 +36,8 @@ use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::contract::ContractTable;
-use crate::rast::{ForeignFnRef, LocalKind};
-use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty};
+use crate::rast::{self, ForeignFnRef, LocalKind};
+use crate::tast::{Comm, Event, ProgramView, Tast, Tcx, Ty};
 use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
@@ -51,27 +51,32 @@ use super::xta::{
 /// `contracts` are declared as functions; an empty table leaves every
 /// foreign call opaque. No I/O.
 #[must_use]
-pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
+pub fn transpile(tcx: &Tcx, tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     let mut nta = Nta::default();
     let mut ch_template = transpile_channel_template();
     let ch_instance = "ChannelAutogen".to_owned();
 
     // Pass 0: data-layer constants → global declarations, folded to
     // their values (guard expressions reference them by name).
-    for c in tast.consts.iter() {
-        nta.global_declarations.push(const_decl(&c.name, &c.value));
+    for (c, folded) in tcx.decls.consts.iter().zip(tcx.consts.iter()) {
+        nta.global_declarations
+            .push(const_decl(&c.name, &folded.value));
     }
 
     // Pass 1: channels → global declarations.
-    for ch in tast.chans.iter() {
+    for ch in tcx.decls.chans.iter() {
         transpile_channel(&mut nta, ch, &mut ch_template);
     }
 
     // Pass 2: PDs → templates.
-    for (id, pd) in tast.pds.iter_enumerated() {
+    for (id, pd) in tcx.decls.pds.iter_enumerated() {
         let program = tast.programs.iter_enumerated().find(|(_, p)| p.pd == id);
         let program = program.map(|(prog, program)| {
-            let names = ProgramView { tast, program };
+            let names = ProgramView {
+                tcx,
+                id: prog,
+                program,
+            };
             (names, ccfg.programs[prog].as_ref())
         });
         let template = transpile_pd(pd, program, contracts);
@@ -94,7 +99,7 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
 }
 
 /// Add the global declaration line(s) for one Fiducia channel.
-fn transpile_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
+fn transpile_channel(nta: &mut Nta, ch: &rast::Channel, ch_b: &mut Template) {
     if ch.buffer.is_some() {
         // A buffered channel is not modelled; the comment marks it in the
         // model.
@@ -534,7 +539,7 @@ impl From<&Ty> for Type {
 fn array_dims(names: ProgramView<'_>, t: &Ty) -> Vec<ArrayDim> {
     match t {
         Ty::Array { len, .. } => vec![ArrayDim::Size(match len.written {
-            Some(c) => Expr::ident(&names.tast.consts[c].name),
+            Some(c) => Expr::ident(&names.tcx.decls.consts[c].name),
             None => Expr::Int(i128::from(len.len)),
         })],
         _ => Vec::new(),
@@ -626,12 +631,13 @@ mod tests {
 
     /// The `pd` template's automaton for one program.
     fn automaton(fi: &str) -> Automaton {
-        let (tast, _) = built(FIS, &[("pd", fi)]).expect("builds");
+        let (tcx, tast, _) = built(FIS, &[("pd", fi)]).expect("builds");
         let names = ProgramView {
-            tast: &tast,
+            tcx: &tcx,
+            id: ProgId::new(0),
             program: &tast.programs[ProgId::new(0)],
         };
-        let ccfg = build_ccfg(&tast).expect("builds the ccfg");
+        let ccfg = build_ccfg(&tcx, &tast).expect("builds the ccfg");
         let orchestration = ccfg.programs[ProgId::new(0)].as_ref().expect("processes");
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
@@ -852,10 +858,11 @@ mod tests {
         let fi = "Mapping m(mr, \"rw\");\n\
                   x: Address;\n\
                   evt a: x = m.vaddr;";
-        let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let (tcx, tast, _) = built(fis, &[("pd", fi)]).expect("builds");
         let program = &tast.programs[ProgId::new(0)];
         let names = ProgramView {
-            tast: &tast,
+            tcx: &tcx,
+            id: ProgId::new(0),
             program,
         };
         let no_contracts = ContractTable::default();
@@ -876,10 +883,11 @@ mod tests {
         let fi = "Mapping m(mr, \"rw\");\n\
                   x: Address;\n\
                   evt a: x = m.paddr;";
-        let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
+        let (tcx, tast, _) = built(fis, &[("pd", fi)]).expect("builds");
         let program = &tast.programs[ProgId::new(0)];
         let names = ProgramView {
-            tast: &tast,
+            tcx: &tcx,
+            id: ProgId::new(0),
             program,
         };
         let no_contracts = ContractTable::default();

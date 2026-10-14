@@ -1,6 +1,6 @@
-//! The `.fis` declarations, typed: each channel's payload type, each
-//! struct's packed layout, each const's folded value. Memory regions and
-//! protection domains carry no type, so `Tast` holds the AST's own nodes.
+//! What typing settles about the `.fis` declarations, the `tcx`'s system
+//! tables: each const's type and folded value, each struct's packed
+//! layout, each channel's payload type. The declarations stay `rast`'s.
 //!
 //! Consts are typed and folded in declaration order, each in its types
 //! (`fold.rs`), a forward reference being an error, with `sizeof` laying
@@ -9,13 +9,12 @@
 //! acyclic by `rast`'s check.
 
 use std::cell::RefCell;
-use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{ChannelKind, PrimitiveType};
+use crate::ast::PrimitiveType;
 use crate::error::Diagnostic;
-use crate::rast::{self, ChanId, ConstId, Decls, IdVec, Idx, PdId, StructId, StructRef, TypeRef};
+use crate::rast::{self, ChanId, ConstId, Decls, IdVec, Idx, StructId, StructRef, TypeRef};
 use crate::ty::value::ConstValue;
 
 use super::expr::expr;
@@ -23,64 +22,32 @@ use super::fold::fold;
 use super::scope::{Scope, Site};
 use super::ty::{lower, prim, size_of, Ty, TyNames, Values};
 
-/// A channel between two protection domains.
+/// A struct's packed layout: its size, and each field's type and offset,
+/// in the order `rast` declares them.
 #[derive(Debug, Clone, Serialize)]
-pub struct Channel {
-    /// Its name.
-    pub name: String,
-    /// Synchrony and direction.
-    pub kind: ChannelKind,
-    /// The sending end's protection domain.
-    pub sender: PdId,
-    /// The receiving end's protection domain.
-    pub receiver: PdId,
-    /// `Σ(c)`: what is sent and received; a `byte` (`uint8`) when no
-    /// payload is declared.
-    pub payload: Ty,
-    /// The shared buffer and its mappings, `rast`'s node, if the channel
-    /// has one.
-    pub buffer: Option<rast::Buffer>,
-    /// Byte span in the `.fis`.
-    pub span: Range<usize>,
-}
-
-/// A struct, system or program-local, laid out.
-#[derive(Debug, Clone, Serialize)]
-pub struct Struct {
-    /// Its name.
-    pub name: String,
-    /// Fields, in source order.
-    pub fields: Vec<Field>,
+pub struct Layout {
     /// Packed size in bytes.
     pub size: u64,
-    /// Byte span in its file.
-    pub span: Range<usize>,
+    /// Each field, in declaration order.
+    pub fields: Vec<FieldLayout>,
 }
 
-/// A struct field.
+/// A field's type and byte offset in its struct.
 #[derive(Debug, Clone, Serialize)]
-pub struct Field {
-    /// Its name.
-    pub name: String,
+pub struct FieldLayout {
     /// Its type.
     pub ty: Ty,
     /// Byte offset in the struct.
     pub offset: u64,
-    /// Byte span in its file.
-    pub span: Range<usize>,
 }
 
-/// A system const, folded.
+/// A constant, typed and folded.
 #[derive(Debug, Clone, Serialize)]
-pub struct Const {
-    /// Its name.
-    pub name: String,
+pub struct Folded {
     /// Its declared type.
     pub ty: Ty,
     /// Its value.
     pub value: ConstValue,
-    /// Byte span in the `.fis`.
-    pub span: Range<usize>,
 }
 
 /// Type and fold every const, in declaration order; `None` for one that
@@ -90,10 +57,10 @@ pub(super) fn consts(
     decls: &Decls,
     layouts: &Layouts<'_>,
     errors: &mut Vec<Diagnostic>,
-) -> IdVec<ConstId, Option<Const>> {
+) -> IdVec<ConstId, Option<Folded>> {
     let names = layouts.names;
     let mut values = Values::new();
-    let mut out: IdVec<ConstId, Option<Const>> = IdVec::new();
+    let mut out: IdVec<ConstId, Option<Folded>> = IdVec::new();
     for c in decls.consts.iter() {
         let node = {
             let cx = Scope {
@@ -114,12 +81,7 @@ pub(super) fn consts(
                 }
             };
             typed.and_then(|(ty, e)| match fold(&e, &cx) {
-                Ok(value) => Some(Const {
-                    name: c.name.clone(),
-                    ty,
-                    value,
-                    span: c.span.clone(),
-                }),
+                Ok(value) => Some(Folded { ty, value }),
                 Err(m) => {
                     cx.fail(errors, &m, &e.span);
                     None
@@ -139,9 +101,9 @@ pub(super) fn consts(
 pub(super) struct Layouts<'a> {
     names: TyNames<'a>,
     /// The system structs, laid out, when this is a program's arena.
-    system: Option<&'a IdVec<StructId, Option<Struct>>>,
+    system: Option<&'a IdVec<StructId, Layout>>,
     /// The arena's structs laid out so far, by index.
-    done: RefCell<Vec<Option<Struct>>>,
+    done: RefCell<Vec<Option<Layout>>>,
 }
 
 impl<'a> Layouts<'a> {
@@ -161,7 +123,7 @@ impl<'a> Layouts<'a> {
     pub(super) fn local(
         decls: &'a Decls,
         program: &'a rast::Program,
-        system: &'a IdVec<StructId, Option<Struct>>,
+        system: &'a IdVec<StructId, Layout>,
     ) -> Self {
         Self {
             names: TyNames {
@@ -184,7 +146,7 @@ impl<'a> Layouts<'a> {
         let no_size = || format!("'{}' has no fixed size", decl.name);
         let index = match (r, self.system) {
             (StructRef::System(id), Some(system)) => {
-                return system[id].as_ref().map(|s| s.size).ok_or_else(no_size);
+                return Ok(system[id].size);
             }
             (StructRef::System(id), None) => id.index(),
             (StructRef::Local(id), _) => id.index(),
@@ -206,7 +168,7 @@ impl<'a> Layouts<'a> {
         values: &Values,
         file: &str,
         errors: &mut Vec<Diagnostic>,
-    ) -> IdVec<I, Option<Struct>> {
+    ) -> IdVec<I, Option<Layout>> {
         for (index, s) in decls.iter().enumerate() {
             if self.done.borrow()[index].is_some() {
                 continue;
@@ -225,37 +187,28 @@ impl<'a> Layouts<'a> {
 }
 
 /// The packed layout of `s`: each field at the sum of the sizes before it.
-fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<Struct, String> {
+fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<Layout, String> {
     let mut fields = Vec::with_capacity(s.fields.len());
     let mut size = 0u64;
     for f in &s.fields {
         let field = |m: String| format!("field '{}': {m}", f.name);
         let bytes = layouts.sizeof(&f.ty, values).map_err(field)?;
         let ty = lower(&f.ty, values, layouts.names).map_err(field)?;
-        fields.push(Field {
-            name: f.name.clone(),
-            ty,
-            offset: size,
-            span: f.span.clone(),
-        });
+        fields.push(FieldLayout { ty, offset: size });
         size = size
             .checked_add(bytes)
             .ok_or_else(|| format!("size of '{}' overflows", s.name))?;
     }
-    Ok(Struct {
-        name: s.name.clone(),
-        fields,
-        size,
-        span: s.span.clone(),
-    })
+    Ok(Layout { size, fields })
 }
 
-/// Type every channel's payload; `None` for one whose type does not lower.
+/// Every channel's payload type, `Σ(c)`: a `byte` (`uint8`) when none is
+/// declared; `None` for one whose type does not lower.
 pub(super) fn channels(
     decls: &Decls,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
-) -> IdVec<ChanId, Option<Channel>> {
+) -> IdVec<ChanId, Option<Ty>> {
     let names = TyNames {
         decls,
         program: None,
@@ -269,15 +222,7 @@ pub(super) fn channels(
                 None => Ok(prim(PrimitiveType::Byte)),
             };
             match payload {
-                Ok(payload) => Some(Channel {
-                    name: ch.name.clone(),
-                    kind: ch.kind,
-                    sender: ch.sender.pd,
-                    receiver: ch.receiver.pd,
-                    payload,
-                    buffer: ch.buffer.clone(),
-                    span: ch.span.clone(),
-                }),
+                Ok(payload) => Some(payload),
                 Err(m) => {
                     errors.push(Diagnostic::at(
                         format!("channel '{}': {m}", ch.name),
@@ -294,11 +239,11 @@ pub(super) fn channels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{LocalStructId, MrId, ProgId, StructRef};
+    use crate::rast::{LocalStructId, ProgId, StructRef};
     use crate::tast::tree::built;
-    use crate::tast::Tast;
+    use crate::tast::Tcx;
 
-    fn system(fis: &str) -> Tast {
+    fn system(fis: &str) -> Tcx {
         built(fis, &[]).expect("builds").0
     }
 
@@ -306,53 +251,57 @@ mod tests {
         built(fis, &[]).expect_err("rejected").to_string()
     }
 
-    fn size(tast: &Tast, name: &str) -> u64 {
-        tast.structs
-            .iter()
-            .find(|s| s.name == name)
-            .expect(name)
-            .size
+    fn size(tcx: &Tcx, name: &str) -> u64 {
+        let (id, _) = tcx
+            .decls
+            .structs
+            .iter_enumerated()
+            .find(|(_, s)| s.name == name)
+            .expect(name);
+        tcx.structs[id].size
     }
 
-    fn value(tast: &Tast, name: &str) -> ConstValue {
-        tast.consts
-            .iter()
-            .find(|c| c.name == name)
-            .expect(name)
-            .value
+    fn value(tcx: &Tcx, name: &str) -> ConstValue {
+        let (id, _) = tcx
+            .decls
+            .consts
+            .iter_enumerated()
+            .find(|(_, c)| c.name == name)
+            .expect(name);
+        tcx.consts[id].value
     }
 
     #[test]
     fn sizes_and_consts_fold() {
-        let tast = system(
+        let tcx = system(
             "struct Packet { id: uint32; length: uint16; flag: uint8; }
              struct Header { packet: Packet; kind: uint8; }
              const RBD_COUNT: uint = 64;
              const RING_BYTES: uint = RBD_COUNT * sizeof(Header);",
         );
-        assert_eq!(size(&tast, "Packet"), 7);
-        assert_eq!(size(&tast, "Header"), 8);
-        assert_eq!(value(&tast, "RING_BYTES"), ConstValue::UInt64(512));
+        assert_eq!(size(&tcx, "Packet"), 7);
+        assert_eq!(size(&tcx, "Header"), 8);
+        assert_eq!(value(&tcx, "RING_BYTES"), ConstValue::UInt64(512));
         assert_eq!(
-            tast.consts[ConstId::new(1)].ty,
+            tcx.consts[ConstId::new(1)].ty,
             Ty::Prim(PrimitiveType::UInt64)
         );
     }
 
     #[test]
     fn fields_are_packed_at_their_offsets() {
-        let tast =
+        let tcx =
             system("struct Packet { id: uint32; length: uint16; flag: uint8; data: byte[4]; }");
-        let offsets: Vec<(&str, u64)> = tast.structs[StructId::new(0)]
-            .fields
-            .iter()
-            .map(|f| (f.name.as_str(), f.offset))
+        let offsets: Vec<(&str, u64)> = tcx
+            .structure(StructId::new(0))
+            .fields()
+            .map(|f| (f.name, f.offset))
             .collect();
         assert_eq!(
             offsets,
             vec![("id", 0), ("length", 4), ("flag", 6), ("data", 7)]
         );
-        assert_eq!(size(&tast, "Packet"), 11);
+        assert_eq!(size(&tcx, "Packet"), 11);
     }
 
     #[test]
@@ -400,8 +349,8 @@ mod tests {
         assert!(e.contains("expected 'int64', found 'bool'"), "{e}");
         // -128 fits int8; -129 does not. Literals are unsigned; the declared
         // type bounds the folded value.
-        let tast = system("const MIN: int8 = -128;");
-        assert_eq!(value(&tast, "MIN"), ConstValue::Int8(-128));
+        let tcx = system("const MIN: int8 = -128;");
+        assert_eq!(value(&tcx, "MIN"), ConstValue::Int8(-128));
         let e = rejected("const TOO_SMALL: int8 = -129;");
         assert!(
             e.contains("constant 'TOO_SMALL': value -129 is out of range for int8 (-128..=127)"),
@@ -411,14 +360,14 @@ mod tests {
         assert!(e.contains("out of range for uint8"), "{e}");
         let e = rejected("const NEG: uint = -1;");
         assert!(e.contains("out of range for uint"), "{e}");
-        let tast = system("const ON: bool = true; const AT: Address = 0x4000_0000;");
-        assert_eq!(value(&tast, "ON"), ConstValue::Bool(true));
-        assert_eq!(tast.consts[ConstId::new(1)].ty, Ty::Addr(None));
+        let tcx = system("const ON: bool = true; const AT: Address = 0x4000_0000;");
+        assert_eq!(value(&tcx, "ON"), ConstValue::Bool(true));
+        assert_eq!(tcx.consts[ConstId::new(1)].ty, Ty::Addr(None));
         // A `uint64` constant takes the type's full range.
-        let tast =
+        let tcx =
             system("const MASK: uint64 = 0xFFFF_FFFF_FFFF_FFFF; const HALF: uint64 = MASK / 2;");
-        assert_eq!(value(&tast, "MASK"), ConstValue::UInt64(u64::MAX));
-        assert_eq!(value(&tast, "HALF"), ConstValue::UInt64(u64::MAX / 2));
+        assert_eq!(value(&tcx, "MASK"), ConstValue::UInt64(u64::MAX));
+        assert_eq!(value(&tcx, "HALF"), ConstValue::UInt64(u64::MAX / 2));
         let e = rejected("const BIG: int64 = 0xFFFF_FFFF_FFFF_FFFF;");
         assert!(
             e.contains("value 18446744073709551615 is out of range for int64"),
@@ -429,9 +378,9 @@ mod tests {
     /// A cast in a constant folds as Rust's `as`.
     #[test]
     fn a_const_cast_folds_as_rusts_as() {
-        let tast = system("const A: uint8 = 300 as uint8; const B: int8 = 200 as uint8 as int8;");
-        assert_eq!(value(&tast, "A"), ConstValue::UInt8(44));
-        assert_eq!(value(&tast, "B"), ConstValue::Int8(-56));
+        let tcx = system("const A: uint8 = 300 as uint8; const B: int8 = 200 as uint8 as int8;");
+        assert_eq!(value(&tcx, "A"), ConstValue::UInt8(44));
+        assert_eq!(value(&tcx, "B"), ConstValue::Int8(-56));
         let e = rejected("const C: bool = 1 as bool;");
         assert!(e.contains("constant 'C': cannot cast to 'bool'"), "{e}");
     }
@@ -439,9 +388,9 @@ mod tests {
     /// A const folds in its type: Rust's checked arithmetic in that width.
     #[test]
     fn a_const_is_folded_in_its_type() {
-        let tast = system("const A: uint8 = 200 + 55; const B: int8 = -128 + 127;");
-        assert_eq!(value(&tast, "A"), ConstValue::UInt8(255));
-        assert_eq!(value(&tast, "B"), ConstValue::Int8(-1));
+        let tcx = system("const A: uint8 = 200 + 55; const B: int8 = -128 + 127;");
+        assert_eq!(value(&tcx, "A"), ConstValue::UInt8(255));
+        assert_eq!(value(&tcx, "B"), ConstValue::Int8(-1));
         let e = rejected("const X: uint8 = (200 + 100) - 100;");
         assert!(
             e.contains("constant 'X': '+' overflows uint8: 200 + 100"),
@@ -464,23 +413,23 @@ mod tests {
 
     #[test]
     fn array_fields_take_literal_and_const_lengths() {
-        let tast = system("struct Buf { tag: uint16; data: byte[4]; }");
-        assert_eq!(size(&tast, "Buf"), 2 + 4);
+        let tcx = system("struct Buf { tag: uint16; data: byte[4]; }");
+        assert_eq!(size(&tcx, "Buf"), 2 + 4);
         // A length names an earlier const; a later const takes sizeof of
         // the array-bearing struct.
-        let tast = system(
+        let tcx = system(
             "const PACKET_BUFFER_SIZE: uint = 2 * 1024;
              struct Packet { length: uint16; payload: byte[PACKET_BUFFER_SIZE]; }
              const RING_BYTES: uint = 4 * sizeof(Packet);",
         );
-        assert_eq!(size(&tast, "Packet"), 2 + 2048);
-        assert_eq!(value(&tast, "RING_BYTES"), ConstValue::UInt64(4 * 2050));
-        let Ty::Array { len, .. } = &tast.structs[StructId::new(0)].fields[1].ty else {
+        assert_eq!(size(&tcx, "Packet"), 2 + 2048);
+        assert_eq!(value(&tcx, "RING_BYTES"), ConstValue::UInt64(4 * 2050));
+        let Ty::Array { len, .. } = &tcx.structs[StructId::new(0)].fields[1].ty else {
             panic!("an array");
         };
         assert_eq!(len.written, Some(ConstId::new(0)));
-        let tast = system("struct Cell { v: uint32; }\nstruct Grid { cells: Cell[3]; }");
-        assert_eq!(size(&tast, "Grid"), 3 * 4);
+        let tcx = system("struct Cell { v: uint32; }\nstruct Grid { cells: Cell[3]; }");
+        assert_eq!(size(&tcx, "Grid"), 3 * 4);
         let e = rejected("const NOPE: bool = true;\nstruct Buf { data: byte[NOPE]; }");
         assert!(
             e.contains("struct 'Buf': field 'data': array length 'NOPE' is a bool"),
@@ -490,7 +439,7 @@ mod tests {
 
     #[test]
     fn a_local_struct_is_laid_out_over_local_and_system_structs() {
-        let (tast, _) = built(
+        let (tcx, tast, _) = built(
             "struct Packet { id: uint32; }\nconst RBD_COUNT: uint = 4;\nProtectionDomain pd1(1);",
             &[(
                 "pd1",
@@ -506,27 +455,20 @@ mod tests {
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
         assert_eq!(program.structs[LocalStructId::new(1)].size, 4 * 4);
-        assert_eq!(tast.structs.len(), 1);
+        assert_eq!(tcx.structs.len(), 1);
     }
 
     #[test]
     fn a_channel_payload_is_typed_or_a_byte() {
-        let tast = system(
+        let tcx = system(
             "struct Slot { len: uint32; }\nMemoryRegion ring(0x1000);
              ProtectionDomain a(10);\nProtectionDomain b(20);
              Chan bare = a --> b;\nChan typed = a --> b via ring<Slot>;",
         );
+        assert_eq!(tcx.payloads[ChanId::new(0)], Ty::Prim(PrimitiveType::UInt8));
         assert_eq!(
-            tast.chans[ChanId::new(0)].payload,
-            Ty::Prim(PrimitiveType::UInt8)
-        );
-        assert!(tast.chans[ChanId::new(0)].buffer.is_none());
-        let typed = &tast.chans[ChanId::new(1)];
-        assert_eq!(
-            typed.payload,
+            tcx.payloads[ChanId::new(1)],
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
-        assert_eq!(typed.buffer.as_ref().map(|b| b.region), Some(MrId::new(0)));
-        assert_eq!((typed.sender, typed.receiver), (PdId::new(0), PdId::new(1)));
     }
 }

@@ -218,7 +218,7 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
             let channel = names.c_chan(*chan);
             // A scalar channel traces the sent value; a struct payload
             // is not copied into the ring and cannot be traced as a scalar.
-            let val = if is_scalar(&names.view.chan(*chan).payload) {
+            let val = if is_scalar(names.view.payload(*chan)) {
                 format!("(uint64_t)({})", edge_expr(names, process, expr))
             } else {
                 "0".to_string()
@@ -286,7 +286,7 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
                     let channel = names.c_chan(*chan);
                     let var =
                         names.c_local(&names.view.program.processes[edge.process].locals[*binder]);
-                    let bind = if is_scalar(&names.view.chan(*chan).payload) {
+                    let bind = if is_scalar(names.view.payload(*chan)) {
                         format!(
                             "{var} = 0; /* unbuffered channel: no payload */\n\
                              fic_trace(FIC_EV_RECV, {channel}, {var});\n"

@@ -15,7 +15,7 @@ use crate::foreign::{export, extract as extract_contracts, load as load_foreign,
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{build as build_rast, Decls, Rast};
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
-use crate::tast::{build as build_tast, Tast};
+use crate::tast::{build as build_tast, Tast, Tcx};
 
 /// Discover the single `.fis` and all `.fi` files in a Fiducia directory.
 fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
@@ -111,10 +111,13 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 /// let (fiducia, foreign) = fic::frontend::parse(input)?;
 /// let front = fic::frontend::front_end(&fiducia, foreign)?;
 /// ```
+#[derive(Serialize)]
 pub struct Front {
-    /// The declarations: every name an id.
-    pub decls: Decls,
-    /// The typed AST: every declaration typed, constants folded.
+    /// The declarations and their types (`--emit=tast`, with `tast`).
+    #[serde(flatten)]
+    pub tcx: Tcx,
+    /// The typed programs.
+    #[serde(flatten)]
     pub tast: Tast,
 }
 
@@ -140,29 +143,33 @@ pub fn resolve(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Resolved> {
     Ok(Resolved { decls, rast })
 }
 
-/// Run the passes in order: [`resolve`], the typed AST (constants folded,
-/// structs laid out, every declaration and body typed), then the process
-/// bodies' shape checks.
+/// Run the passes in order: [`resolve`], the `tcx` (constants folded,
+/// structs laid out, payloads typed), each program's declarations and
+/// bodies typed, then the process bodies' shape checks.
 pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
     let Resolved { decls, rast } = resolve(fiducia, foreign)?;
-    let (tast, warnings) = build_tast(&decls, rast)?;
+    let (tcx, warnings) = Tcx::build(decls)?;
+    if !warnings.is_empty() {
+        eprintln!("{warnings}");
+    }
+    let (tast, warnings) = build_tast(&tcx, rast)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Built the typed AST");
 
     check_tail_rec(&tast)?;
-    check_default_recv_free(&tast)?;
+    check_default_recv_free(&tcx.decls, &tast)?;
     check_recv_headed(&tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
-    Ok(Front { decls, tast })
+    Ok(Front { tcx, tast })
 }
 
 /// Every imported function's contract, lifted from its notation, with the
 /// call sites checked against them.
 pub fn contracts(front: &Front) -> Result<ContractTable> {
-    let contracts = extract_contracts(&front.decls, &front.tast)?;
+    let contracts = extract_contracts(&front.tcx.decls, &front.tast)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

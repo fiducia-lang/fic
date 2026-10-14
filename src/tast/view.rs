@@ -1,20 +1,30 @@
-//! What one program's ids name: the accessors a backend reads `tast`
-//! through, beside the Ccfg's graphs.
+//! What one program's ids name: the accessors a backend reads the `tcx`
+//! and `tast` through, beside the Ccfg's graphs.
 
-use crate::rast::{Callee, ChanId, IdVec, LocalId, Mapping, ProcId, StructRef, VarRef};
+use crate::rast::{
+    self, Callee, ChanId, IdVec, LocalId, Mapping, ProcId, ProgId, StructRef, VarRef,
+};
 
-use super::{Channel, Field, Local, Program, Struct, Tast, Ty};
+use super::{Field, Local, Program, StructView, Tcx, Ty};
 
-/// One program, with the project its ids index.
+/// One program, with the context its ids index.
 #[derive(Debug, Clone, Copy)]
 pub struct ProgramView<'a> {
-    /// The project.
-    pub tast: &'a Tast,
-    /// The program.
+    /// The context.
+    pub tcx: &'a Tcx,
+    /// The program's id.
+    pub id: ProgId,
+    /// The program, typed.
     pub program: &'a Program,
 }
 
 impl<'a> ProgramView<'a> {
+    /// The program's declarations.
+    #[must_use]
+    pub fn decls(&self) -> &'a rast::Program {
+        &self.tcx.decls.programs[self.id]
+    }
+
     /// The name `var` denotes in the body of `process`.
     #[must_use]
     pub fn var(&self, process: ProcId, var: VarRef) -> &'a str {
@@ -27,14 +37,20 @@ impl<'a> ProgramView<'a> {
         match var {
             VarRef::Local(id) => &locals[id].name,
             VarRef::Global(id) => &self.program.globals[id].name,
-            VarRef::Const(id) => &self.tast.consts[id].name,
+            VarRef::Const(id) => &self.tcx.decls.consts[id].name,
         }
     }
 
     /// A channel.
     #[must_use]
-    pub fn chan(&self, chan: ChanId) -> &'a Channel {
-        &self.tast.chans[chan]
+    pub fn chan(&self, chan: ChanId) -> &'a rast::Channel {
+        &self.tcx.decls.chans[chan]
+    }
+
+    /// A channel's payload type, `Σ(c)`.
+    #[must_use]
+    pub fn payload(&self, chan: ChanId) -> &'a Ty {
+        &self.tcx.payloads[chan]
     }
 
     /// A call's import alias and function name.
@@ -48,13 +64,13 @@ impl<'a> ProgramView<'a> {
     /// Every mapping in this program's protection domain: its own, then
     /// the buffer at each of its channel ends, in channel order.
     pub fn mappings(&self) -> impl Iterator<Item = &'a Mapping> {
-        let tast = self.tast;
+        let chans = &self.tcx.decls.chans;
         let buffers = self
             .program
             .chans
             .iter_enumerated()
             .filter_map(move |(chan, end)| {
-                let buffer = tast.chans[chan].buffer.as_ref()?;
+                let buffer = chans[chan].buffer.as_ref()?;
                 Some(buffer.mapping(end.as_ref()?.endpoint))
             });
         self.program.mappings.iter().chain(buffers)
@@ -62,10 +78,13 @@ impl<'a> ProgramView<'a> {
 
     /// A struct, system or this program's.
     #[must_use]
-    pub fn struct_of(&self, s: StructRef) -> &'a Struct {
+    pub fn struct_of(&self, s: StructRef) -> StructView<'a> {
         match s {
-            StructRef::System(id) => &self.tast.structs[id],
-            StructRef::Local(id) => &self.program.structs[id],
+            StructRef::System(id) => self.tcx.structure(id),
+            StructRef::Local(id) => StructView {
+                decl: &self.decls().structs[id],
+                layout: &self.program.structs[id],
+            },
         }
     }
 
@@ -75,10 +94,10 @@ impl<'a> ProgramView<'a> {
     ///
     /// If `base` is not a struct type: `tast` types `e.f` only on one.
     #[must_use]
-    pub fn field(&self, base: &Ty, index: u32) -> &'a Field {
+    pub fn field(&self, base: &Ty, index: u32) -> Field<'a> {
         let Ty::Struct(s) = base else {
             panic!("a field of a non-struct {base:?}");
         };
-        &self.struct_of(*s).fields[index as usize]
+        self.struct_of(*s).field(index as usize)
     }
 }

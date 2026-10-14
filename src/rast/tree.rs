@@ -16,19 +16,15 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::ast::{
-    ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, StructDecl,
-    StructField, Type,
-};
+use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, Type};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModules;
 
 use super::id::{
-    ChanId, ConstId, IdVec, Idx, LocalId, LocalStructId, ModuleId, MrId, PdId, ProcId, ProgId,
-    StructId,
+    ChanId, ConstId, IdVec, Idx, LocalStructId, ModuleId, MrId, PdId, ProgId, StructId,
 };
 use super::{check, ids, layout, program, system};
-use super::{Callee, Channel, Composition, Const, Local, Program, Struct, VarRef};
+use super::{Channel, Composition, Const, Program, Struct};
 
 /// A resolved project: every name a reference to the node it denotes.
 #[derive(Debug, Clone, Serialize)]
@@ -60,108 +56,10 @@ pub struct Rast {
 }
 
 impl Rast {
-    /// A type as it was written, its local structs `program`'s.
-    ///
-    /// # Panics
-    ///
-    /// If `t` names a local struct and `program` is `None`.
-    #[must_use]
-    pub fn written(&self, t: &TypeRef, program: Option<&Program>) -> Type {
-        match t {
-            TypeRef::Prim(p) => Type::Primitive(*p),
-            TypeRef::Struct(StructRef::System(id)) => Type::Struct(self.structs[*id].name.clone()),
-            TypeRef::Struct(StructRef::Local(id)) => {
-                let program = program.expect("a local struct is written in a program");
-                Type::Struct(program.structs[*id].name.clone())
-            }
-            TypeRef::Array { elem, len } => Type::Array {
-                elem: Box::new(self.written(elem, program)),
-                size: match len {
-                    ArrayLen::Lit(n) => ArraySize::Lit(*n),
-                    ArrayLen::Const(id) => ArraySize::Named(self.consts[*id].name.clone()),
-                },
-            },
-        }
-    }
-
     /// The program implementing `pd`, if it has one.
     #[must_use]
     pub fn program(&self, pd: PdId) -> Option<&Program> {
         self.programs.iter().find(|p| p.pd == pd)
-    }
-}
-
-/// What the ids in one program's bodies name.
-#[derive(Debug, Clone, Copy)]
-pub struct ProgramView<'a> {
-    /// The project.
-    pub rast: &'a Rast,
-    /// The program.
-    pub program: &'a Program,
-    /// The modules `rast` was built against.
-    pub foreign: &'a ForeignModules,
-}
-
-impl<'a> ProgramView<'a> {
-    /// The name `var` denotes in the body of `process`.
-    #[must_use]
-    pub fn var(&self, process: ProcId, var: VarRef) -> &'a str {
-        self.var_in(&self.program.processes[process].locals, var)
-    }
-
-    /// The name `var` denotes in a body whose locals are `locals`.
-    #[must_use]
-    pub fn var_in(&self, locals: &'a IdVec<LocalId, Local>, var: VarRef) -> &'a str {
-        match var {
-            VarRef::Local(id) => &locals[id].name,
-            VarRef::Global(id) => &self.program.globals[id].name,
-            VarRef::Const(id) => &self.rast.consts[id].name,
-        }
-    }
-
-    /// A struct as it was written.
-    #[must_use]
-    pub fn written_struct(&self, s: &Struct) -> StructDecl {
-        StructDecl {
-            name: s.name.clone(),
-            fields: s
-                .fields
-                .iter()
-                .map(|f| StructField {
-                    name: f.name.clone(),
-                    ty: self.written(&f.ty),
-                    span: f.span.clone(),
-                })
-                .collect(),
-            span: s.span.clone(),
-        }
-    }
-
-    /// A type as it was written.
-    #[must_use]
-    pub fn written(&self, t: &TypeRef) -> Type {
-        self.rast.written(t, Some(self.program))
-    }
-
-    /// A channel's name.
-    #[must_use]
-    pub fn chan(&self, chan: ChanId) -> &'a str {
-        &self.rast.chans[chan].name
-    }
-
-    /// A call's import alias and function name.
-    ///
-    /// # Panics
-    ///
-    /// If `foreign` is not the store `rast` was built against.
-    #[must_use]
-    pub fn callee(&self, callee: &Callee) -> (&'a str, &'a str) {
-        let alias = self.program.imports[callee.import].alias.as_str();
-        let module = self
-            .foreign
-            .get(&self.rast.modules[callee.function.module])
-            .expect("a read function's module is loaded");
-        (alias, &module.ffi[callee.function.index as usize].name)
     }
 }
 

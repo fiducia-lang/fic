@@ -7,8 +7,7 @@ use std::ops::Range;
 
 use crate::error::Diagnostic;
 use crate::eval::fold::ConstValue;
-use crate::foreign::ForeignModules;
-use crate::rast::{Callee, ConstId, IdVec, LocalId, ProgId, ProgramView, Rast, StructRef, VarRef};
+use crate::rast::{Callee, ConstId, IdVec, LocalId, ProgId, Rast, StructRef, VarRef};
 
 use super::body::Local;
 use super::system::{Const, Layouts, Struct};
@@ -21,8 +20,6 @@ use super::{Program, Tast};
 pub(super) struct Scope<'a> {
     /// The project as resolved, for the names its ids denote.
     pub rast: &'a Rast,
-    /// The modules `rast` was built against.
-    pub foreign: &'a ForeignModules,
     /// The consts' values, for `sizeof` and array lengths.
     pub values: &'a Values,
     /// What is being typed.
@@ -203,14 +200,10 @@ impl<'a> Scope<'a> {
     /// `alias.f`, as a diagnostic names a call.
     pub(super) fn callee_name(&self, callee: &Callee) -> String {
         match self.site {
-            Site::Body { program, .. } => {
-                let view = ProgramView {
-                    rast: self.rast,
-                    program: &self.rast.programs[program],
-                    foreign: self.foreign,
-                };
-                let (alias, name) = view.callee(callee);
-                format!("{alias}.{name}")
+            Site::Body { .. } => {
+                let import = &self.program().imports[callee.import];
+                let function = &import.phi[callee.function.index as usize];
+                format!("{}.{}", import.alias, function.name)
             }
             // A constant cannot call: `rast` resolves no callee for one.
             Site::System { .. } => "a call".to_owned(),

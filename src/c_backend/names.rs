@@ -23,7 +23,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Deref;
 
-use crate::foreign::c::header::c_prim;
+use crate::foreign::c::header;
 use crate::rast::{ChanId, IdVec, LocalId, LocalKind, MappingId, ProcId, VarRef};
 use crate::tast::{Local, ProgramView, Ty};
 
@@ -247,36 +247,14 @@ impl<'a> CView<'a> {
     }
 }
 
-/// A type in C: an address is `uintptr_t`, an array's length its const when
-/// written as one.
+/// A type of this program in C.
 pub(super) fn c_ty(names: ProgramView<'_>, t: &Ty) -> String {
-    match t {
-        Ty::Prim(p) => c_prim(*p).to_owned(),
-        Ty::Addr(_) => "uintptr_t".to_owned(),
-        Ty::Struct(s) => format!("struct {}", names.struct_of(*s).name),
-        // For `sizeof` and casts; a declaration uses `c_decl`.
-        Ty::Array { elem, .. } => format!("{}[{}]", c_ty(names, elem), c_len(names, t)),
-    }
+    header::c_ty(names.tast, Some(names.program), t)
 }
 
-/// A declarator `<type> <name>`, an array's length after the name:
-/// `uint8_t buf[N]`.
+/// A declarator `<type> <name>` of this program's type.
 pub(super) fn c_decl(names: ProgramView<'_>, t: &Ty, name: &str) -> String {
-    match t {
-        Ty::Array { elem, .. } => format!("{}[{}]", c_decl(names, elem, name), c_len(names, t)),
-        _ => format!("{} {name}", c_ty(names, t)),
-    }
-}
-
-/// An array type's length: the const it was written as, else the number.
-fn c_len(names: ProgramView<'_>, t: &Ty) -> String {
-    let Ty::Array { len, .. } = t else {
-        unreachable!("only an array has a length");
-    };
-    match len.written {
-        Some(c) => names.tast.consts[c].name.clone(),
-        None => len.len.to_string(),
-    }
+    header::c_decl(names.tast, Some(names.program), t, name)
 }
 
 #[cfg(test)]

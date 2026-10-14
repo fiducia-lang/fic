@@ -1,5 +1,5 @@
-// Duplicate struct and constant names, plus a system struct that p.fi
-// shadows. All four are `rast`'s declaration diagnostics.
+// Duplicate struct and constant names: reported when the data layer is
+// typed, before the program is read.
 struct Slot { tag: byte; }
 struct Slot { tag: uint16; }
 

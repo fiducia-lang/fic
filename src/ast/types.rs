@@ -416,8 +416,8 @@ impl Display for PrimitiveType {
 }
 
 /// The length of a fixed-size array type: an integer literal or a reference to
-/// a declared integer `const`. Resolved to a concrete count during data-layer
-/// validation (`pass/data.rs`).
+/// a declared integer `const`. Folded to a count by `tast`
+/// (`tast::ArrayLen`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub enum ArraySize {
     /// An integer literal, e.g. `byte[1024]`.

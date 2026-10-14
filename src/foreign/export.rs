@@ -1,6 +1,8 @@
 //! Exporting the data layer: the `.fis` structs and folded constants,
 //! written for each foreign language as a header under
-//! `<project>/include/gen/`, before any import is read. Every tool gets
+//! `<project>/include/gen/`, before any import is read. The `.fis` is
+//! typed first, its programs set aside: they call into the imports the
+//! header is read with, and a `.fis` calls nothing. Every tool gets
 //! `<project>/include` on its include path; the rest of `include/` is the
 //! user's.
 //!
@@ -17,9 +19,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{bail, Context, Result};
 
-use super::{c, pnk};
-use crate::ast::{ConstDecl, Fiducia, StructDecl, System};
-use crate::pass::const_eval::{data_layer, ConstEnv};
+use super::{c, pnk, ForeignModules};
+use crate::ast::Fiducia;
+use crate::error::Diagnostics;
+use crate::rast;
+use crate::tast::{self, Const, Struct, Tast};
 
 /// The include directory, relative to the project.
 pub const DIR: &str = "include";
@@ -41,11 +45,11 @@ pub trait Header {
     /// Text after the guard, before the declarations.
     fn preamble(&self, _out: &mut String) {}
 
-    /// One struct; `size` is its folded size when known.
-    fn structure(&self, _out: &mut String, _s: &StructDecl, _size: Option<&u64>) {}
+    /// One struct, laid out.
+    fn structure(&self, _out: &mut String, _tast: &Tast, _s: &Struct) {}
 
-    /// The folded constants, as `(declaration, value)` in declaration order.
-    fn constants(&self, out: &mut String, consts: &[(&ConstDecl, String)]);
+    /// The constants, folded, in declaration order.
+    fn constants(&self, out: &mut String, tast: &Tast, consts: &[&Const]);
 
     /// Text after the declarations, inside the guard.
     fn trailer(&self, _out: &mut String) {}
@@ -58,40 +62,46 @@ const HEADERS: [&dyn Header; 2] = [&c::C, &pnk::Pancake];
 ///
 /// # Errors
 ///
-/// An I/O failure, or a file there that fic did not write ([`MARKER`]).
+/// A `.fis` that does not resolve or type, an I/O failure, or a file there
+/// that fic did not write ([`MARKER`]).
 pub fn export(project: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
     let include = project.join(DIR);
     let needed: Vec<&dyn Header> = HEADERS.into_iter().filter(|h| h.needed(fiducia)).collect();
     if !needed.is_empty() {
-        let env = data_layer(&fiducia.system);
+        let tast = data_layer(fiducia)?;
         let gen = include.join("gen");
         fs::create_dir_all(&gen).with_context(|| format!("failed to create {}", gen.display()))?;
         for header in needed {
-            write_generated(
-                &gen.join(header.file()),
-                &render(header, &fiducia.system, &env),
-            )?;
+            write_generated(&gen.join(header.file()), &render(header, &tast))?;
         }
     }
     Ok(include)
 }
 
-/// `header`'s file for `system`.
-pub(crate) fn render(header: &dyn Header, system: &System, env: &ConstEnv) -> String {
+/// The `.fis` typed on its own: `rast` and `tast` over `fiducia` with its
+/// programs set aside.
+fn data_layer(fiducia: &Fiducia) -> Result<Tast, Diagnostics> {
+    let system = Fiducia {
+        system: fiducia.system.clone(),
+        programs: Vec::new(),
+    };
+    let (rast, _) = rast::build(&system, ForeignModules::none())?;
+    let (tast, _) = tast::build(&rast, ForeignModules::none())?;
+    Ok(tast)
+}
+
+/// `header`'s file for the typed `.fis`.
+pub(crate) fn render(header: &dyn Header, tast: &Tast) -> String {
     skeleton(
         header,
         header.guard(),
         "from the .fis on every build",
         |out| {
-            for s in &system.structs {
-                header.structure(out, s, env.struct_sizes.get(&s.name));
+            for s in tast.structs.iter() {
+                header.structure(out, tast, s);
             }
-            let consts: Vec<(&ConstDecl, String)> = system
-                .consts
-                .iter()
-                .filter_map(|c| Some((c, env.const_values.get(&c.name)?.to_string())))
-                .collect();
-            header.constants(out, &consts);
+            let consts: Vec<&Const> = tast.consts.iter().collect();
+            header.constants(out, tast, &consts);
         },
     )
 }

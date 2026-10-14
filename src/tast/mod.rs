@@ -21,6 +21,7 @@ mod scope;
 pub mod system;
 pub mod tree;
 pub mod ty;
+pub mod view;
 
 pub use body::{Comm, Event, Local, Proc, Stmt};
 pub use expr::{Call, Expr, ExprKind};
@@ -28,3 +29,4 @@ pub use program::{Endpoint, EventDecl, Global, Import, Imported, ProcessDecl, Pr
 pub use system::{Channel, Const, Field, Struct};
 pub use tree::{build, Tast};
 pub use ty::{ArrayLen, FnSig, Ty, TyNames};
+pub use view::ProgramView;

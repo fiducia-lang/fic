@@ -1,6 +1,6 @@
 use criterion::{criterion_group, criterion_main, Criterion};
 use fic::ast::{Fiducia, PdProgram};
-use fic::ccfg::{flatten_pd, Orchestration};
+use fic::ccfg::{lower, System as Ccfg};
 use fic::foreign::{extract, ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::infoflow::infoflow;
@@ -269,30 +269,25 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
     });
 }
 
-/// The front end, then each PD's processes flattened into its
-/// `ccfg::Orchestration` — the Ccfg every backend receives, as
-/// `xta_backend/model.rs` calls it, with no backend after it.
-fn front_end_and_flatten(foreign: &ForeignModules) -> Vec<Orchestration> {
+/// The front end, then the typed AST lowered into the Ccfg, with no
+/// backend after it.
+fn front_end_and_lower(foreign: &ForeignModules) -> Ccfg {
     let (system, programs) = parse_project(DEMO);
     let fiducia = Fiducia { system, programs };
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
-    build_tast(&rast, foreign).unwrap();
+    let (tast, _) = build_tast(&rast, foreign).unwrap();
     infoflow(&rast).unwrap();
-    rast.programs
-        .iter()
-        .filter(|program| !program.processes.is_empty())
-        .map(|program| flatten_pd(&rast, program).unwrap())
-        .collect()
+    lower(&tast).unwrap()
 }
 
-/// Checkpoint `ccfg`: the front end + flattening into the Ccfg.
+/// Checkpoint `ccfg`: the front end + lowering into the Ccfg.
 fn bench_checkpoint_ccfg(c: &mut Criterion) {
     let foreign = load_foreign(DEMO);
-    let (_, peak) = measure_memory(|| front_end_and_flatten(&foreign));
+    let (_, peak) = measure_memory(|| front_end_and_lower(&foreign));
     print_peak("ccfg", peak);
 
     c.bench_function(&format!("checkpoint: ccfg ({DEMO})"), |b| {
-        b.iter(|| black_box(front_end_and_flatten(&foreign)));
+        b.iter(|| black_box(front_end_and_lower(&foreign)));
     });
 }
 

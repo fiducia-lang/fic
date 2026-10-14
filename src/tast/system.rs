@@ -16,7 +16,6 @@ use serde::Serialize;
 use crate::ast::{ChannelKind, PrimitiveType};
 use crate::error::Diagnostic;
 use crate::eval::fold::ConstValue;
-use crate::foreign::ForeignModules;
 use crate::rast::{
     self, ChanId, ConstId, IdVec, Idx, MrId, PdId, Rast, StructId, StructRef, TypeRef,
 };
@@ -90,7 +89,6 @@ pub struct Const {
 /// in its types.
 pub(super) fn consts(
     rast: &Rast,
-    foreign: &ForeignModules,
     layouts: &Layouts<'_>,
     errors: &mut Vec<Diagnostic>,
 ) -> IdVec<ConstId, Option<Const>> {
@@ -101,7 +99,6 @@ pub(super) fn consts(
         let node = {
             let cx = Scope {
                 rast,
-                foreign,
                 values: &values,
                 site: Site::System {
                     consts: &out,

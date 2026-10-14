@@ -70,7 +70,7 @@ impl Tast {
 pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let layouts = Layouts::system(rast);
-    let consts = system::consts(rast, foreign, &layouts, &mut errors);
+    let consts = system::consts(rast, &layouts, &mut errors);
     let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
     let structs = layouts.finish(&rast.structs, &values, &rast.file, &mut errors);
     let chans = system::channels(rast, &values, &mut errors);
@@ -95,7 +95,7 @@ pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics
         modules: rast.modules.clone(),
     };
     let values: Values = tast.consts.iter().map(|c| Some(c.value)).collect();
-    let (events, processes) = bodies(&tast, rast, foreign, &values, &mut errors);
+    let (events, processes) = bodies(&tast, rast, &values, &mut errors);
     for (id, _) in tast.programs.iter_enumerated() {
         body::binders(id, &tast, rast, &mut errors);
     }
@@ -118,13 +118,7 @@ type Bodies = (
 );
 
 /// Type every body, over the typed declarations.
-fn bodies(
-    tast: &Tast,
-    rast: &Rast,
-    foreign: &ForeignModules,
-    values: &Values,
-    errors: &mut Vec<Diagnostic>,
-) -> Bodies {
+fn bodies(tast: &Tast, rast: &Rast, values: &Values, errors: &mut Vec<Diagnostic>) -> Bodies {
     let mut out = Vec::new();
     let mut terms = Vec::new();
     for (pid, program) in tast.programs.iter_enumerated() {
@@ -133,7 +127,6 @@ fn bodies(
             let context = format!("process '{}': ", decl.name);
             let cx = Scope {
                 rast,
-                foreign,
                 values,
                 site: Site::Body {
                     tast,
@@ -150,7 +143,6 @@ fn bodies(
         for (eid, event) in program.events.iter_enumerated() {
             let cx = Scope {
                 rast,
-                foreign,
                 values,
                 site: Site::Body {
                     tast,

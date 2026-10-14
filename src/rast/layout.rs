@@ -432,9 +432,12 @@ mod tests {
             &[],
         )
         .unwrap();
-        let ch = &rast.chans[ChanId::new(0)];
-        assert_eq!(ch.sender.vaddr, Some(VAddrAllocator::DEFAULT_BASE));
-        assert_eq!(ch.receiver.vaddr, Some(VAddrAllocator::DEFAULT_BASE));
+        let buffer = rast.chans[ChanId::new(0)]
+            .buffer
+            .as_ref()
+            .expect("buffered");
+        assert_eq!(buffer.sender.vaddr, VAddrAllocator::DEFAULT_BASE);
+        assert_eq!(buffer.receiver.vaddr, VAddrAllocator::DEFAULT_BASE);
     }
 
     #[test]
@@ -452,21 +455,13 @@ mod tests {
             &[("a", &fi)],
         )
         .unwrap();
-        let ch = &rast.chans[ChanId::new(0)];
+        let buffer = rast.chans[ChanId::new(0)]
+            .buffer
+            .as_ref()
+            .expect("buffered");
         // a's buffer skips past the pinned mapping; b's starts at the base.
-        assert_eq!(ch.sender.vaddr, Some(VAddrAllocator::DEFAULT_BASE + 0x1000));
-        assert_eq!(ch.receiver.vaddr, Some(VAddrAllocator::DEFAULT_BASE));
-    }
-
-    #[test]
-    fn an_unbuffered_channel_has_no_vaddrs() {
-        let (rast, _) = built(
-            "ProtectionDomain a(10);\nProtectionDomain b(20);\nChan c = a --> b;",
-            &[],
-        )
-        .unwrap();
-        let ch = &rast.chans[ChanId::new(0)];
-        assert_eq!((ch.sender.vaddr, ch.receiver.vaddr), (None, None));
+        assert_eq!(buffer.sender.vaddr, VAddrAllocator::DEFAULT_BASE + 0x1000);
+        assert_eq!(buffer.receiver.vaddr, VAddrAllocator::DEFAULT_BASE);
     }
 
     #[test]

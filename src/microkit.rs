@@ -48,7 +48,7 @@ use microkit_tool::sel4::Config;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::Diagnostics;
-use crate::rast::{Buffer, Channel, Entry, Mapping, ProcId, Rast};
+use crate::rast::{Channel, Entry, Mapping, ProcId, Rast};
 
 /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
 const PLATFORM: &str = "microkit";
@@ -175,7 +175,11 @@ pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnos
     }
 
     for ch in rast.chans.iter() {
-        sdf_buffer_maps(&mut root, rast, ch);
+        let Some(buffer) = &ch.buffer else { continue };
+        let region = &rast.mrs[buffer.region].name;
+        for (end, mapping) in [(ch.sender, &buffer.sender), (ch.receiver, &buffer.receiver)] {
+            sdf_memory_map(&mut root, &rast.pds[end.pd].name, region, mapping);
+        }
     }
 
     Ok(parse(Path::new(""), &root, config, &vec![]).unwrap())
@@ -443,68 +447,6 @@ fn sdf_paddr_setvar(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &
         .push(node);
 }
 
-/// Map a channel's buffer region into both endpoint PDs at the vaddrs each
-/// end carries, with [`Buffer::PERMS`]; the C unit defines its
-/// `<region>_vaddr`/`_size`.
-fn sdf_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
-    let Some(buffer) = &ch.buffer else { return };
-    let region = rast.mrs[buffer.region].name.as_str();
-    for end in [ch.sender, ch.receiver] {
-        let pd_name = rast.pds[end.pd].name.as_str();
-        let Some(addr) = end.vaddr else {
-            continue;
-        };
-
-        let Some(pd) = root
-            .children
-            .iter_mut()
-            .filter(|a| a.tag_name() == "protection_domain")
-            .find(|a| a.attribute("name").unwrap() == pd_name)
-        else {
-            continue;
-        };
-
-        // A self-loop channel visits the PD twice; map once.
-        if pd
-            .children
-            .iter()
-            .filter(|a| a.tag_name() == "map")
-            .any(|m| m.attribute("mr") == Some(region))
-        {
-            continue;
-        }
-
-        let location = SdfLocation { row: 0, col: 0 };
-        let node = FiduciaNode {
-            tag_name: Arc::from("map"),
-            children: vec![],
-            attributes: vec![
-                SdfAttribute {
-                    name: Arc::from("mr"),
-                    value: Arc::from(region),
-                    location,
-                },
-                SdfAttribute {
-                    name: Arc::from("vaddr"),
-                    value: Arc::from(addr.to_string()),
-                    location,
-                },
-                SdfAttribute {
-                    name: Arc::from("perms"),
-                    value: Arc::from(Buffer::PERMS.as_str()),
-                    location,
-                },
-            ],
-            range: Range {
-                start: location,
-                end: location,
-            },
-        };
-
-        pd.children.push(node);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::foreign::ForeignModules;
@@ -709,11 +651,12 @@ mod tests {
         let rast = rast_of(&fiducia);
         let sdf = to_sdf(&config, &rast).unwrap();
         let ch = &rast.chans[ChanId::new(0)];
+        let buffer = ch.buffer.as_ref().expect("buffered");
         let end_vaddr = |name: &str| {
-            [ch.sender, ch.receiver]
+            [(ch.sender, &buffer.sender), (ch.receiver, &buffer.receiver)]
                 .into_iter()
-                .find(|end| rast.pds[end.pd].name == name)
-                .and_then(|end| end.vaddr)
+                .find(|(end, _)| rast.pds[end.pd].name == name)
+                .map(|(_, m)| m.vaddr)
                 .unwrap()
         };
 

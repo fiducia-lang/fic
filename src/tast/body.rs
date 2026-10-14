@@ -8,11 +8,10 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::Diagnostic;
-use crate::rast::{self, ChanId, EventId, LocalId, LocalKind, ProcId, ProgId, VarRef};
+use crate::rast::{self, ChanId, Endpoint, EventId, LocalId, LocalKind, ProcId, ProgId, VarRef};
 
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
-use super::program::Endpoint;
 use super::scope::Scope;
 use super::ty::{Ty, TyNames};
 use super::Tast;

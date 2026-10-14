@@ -9,8 +9,8 @@
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::error::Diagnostic;
-use crate::eval::fold::ConstValue;
 use crate::rast::VarRef;
+use crate::ty::value::ConstValue;
 use crate::ty::width::Width;
 
 use super::expr::{Expr, ExprKind};

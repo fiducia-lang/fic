@@ -15,10 +15,10 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, PrimitiveType};
 use crate::error::Diagnostic;
-use crate::eval::fold::ConstValue;
 use crate::rast::{
     self, ChanId, ConstId, IdVec, Idx, MrId, PdId, Rast, StructId, StructRef, TypeRef,
 };
+use crate::ty::value::ConstValue;
 
 use super::expr::expr;
 use super::fold::fold;

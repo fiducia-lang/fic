@@ -1,11 +1,9 @@
 //! The project's compile-time constants by name, [`ConstEnv`]: folded
 //! `const` values and packed struct sizes.
 //!
-//! [`project`] reads them off `tast`, which folds and lays them out, for the
-//! backends that read `ConstEnv` until they read `tast`. [`data_layer`]
-//! folds the `.fis` data layer from the AST alone, at parse time, before
-//! `rast` exists: `foreign::export` writes the C types header from it,
-//! which a C import's ACSL is read against.
+//! [`data_layer`] folds the `.fis` data layer from the AST alone, at parse
+//! time, before `rast` exists: `foreign::export` writes the C types header
+//! from it, which a C import's ACSL is read against.
 //!
 //! # Order (`data_layer`)
 //!
@@ -23,8 +21,8 @@ use std::collections::HashMap;
 
 use crate::ast::{ConstDecl, StructDecl, System, Type};
 use crate::error::Diagnostic;
-use crate::eval::fold::{array_len, fold_const, ConstValue};
-use crate::tast::Tast;
+use crate::eval::fold::{array_len, fold_const};
+use crate::ty::value::ConstValue;
 
 /// Every compile-time constant of a project: folded `const` values and
 /// packed struct sizes.
@@ -35,9 +33,6 @@ pub struct ConstEnv {
     pub struct_sizes: HashMap<String, u64>,
     /// Folded value of each declared constant.
     pub const_values: HashMap<String, ConstValue>,
-    /// Byte sizes of program-local structs, keyed by PD name then
-    /// struct name. PDs whose programs declare no structs have no entry.
-    pub local_struct_sizes: HashMap<String, HashMap<String, u64>>,
 }
 
 /// Fold the `.fis` data layer from its AST alone, before `rast` exists:
@@ -64,35 +59,6 @@ pub fn data_layer(system: &System) -> ConstEnv {
     ConstEnv {
         struct_sizes,
         const_values,
-        local_struct_sizes: HashMap::new(),
-    }
-}
-
-/// The constants and struct sizes `tast` folded and laid out, by name, for
-/// the backends that read them until they read `tast`.
-#[must_use]
-pub fn project(tast: &Tast) -> ConstEnv {
-    let local_struct_sizes = tast
-        .programs
-        .iter()
-        .filter(|p| !p.structs.is_empty())
-        .map(|p| {
-            let sizes = p.structs.iter().map(|s| (s.name.clone(), s.size)).collect();
-            (tast.pds[p.pd].name.clone(), sizes)
-        })
-        .collect();
-    ConstEnv {
-        struct_sizes: tast
-            .structs
-            .iter()
-            .map(|s| (s.name.clone(), s.size))
-            .collect(),
-        const_values: tast
-            .consts
-            .iter()
-            .map(|c| (c.name.clone(), c.value))
-            .collect(),
-        local_struct_sizes,
     }
 }
 
@@ -243,7 +209,6 @@ fn field_size<'s>(
 mod tests {
     use super::*;
     use crate::parser::parse_system;
-    use crate::tast::tree::built;
 
     #[test]
     fn data_layer_folds_from_the_ast() {
@@ -261,20 +226,5 @@ const BAD: int8 = 300;
         assert_eq!(env.const_values["RING_BYTES"], ConstValue::UInt64(320));
         // Out of range: `tast` reports it; here it is only absent.
         assert!(!env.const_values.contains_key("BAD"));
-    }
-
-    #[test]
-    fn the_projection_names_what_tast_folded() {
-        let (tast, _) = built(
-            "struct Packet { id: uint32; }\nconst N: int = 4;\nProtectionDomain pd1(1);\nProtectionDomain pd2(2);",
-            &[("pd1", "struct Rbd { flags: uint16; pkt: Packet; }"), ("pd2", "")],
-        )
-        .expect("builds");
-        let env = project(&tast);
-        assert_eq!(env.struct_sizes["Packet"], 4);
-        assert_eq!(env.const_values["N"], ConstValue::Int64(4));
-        assert_eq!(env.local_struct_sizes["pd1"]["Rbd"], 2 + 4);
-        // A program with no structs has no entry.
-        assert!(!env.local_struct_sizes.contains_key("pd2"));
     }
 }

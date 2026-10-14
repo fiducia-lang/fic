@@ -1,18 +1,17 @@
 //! Foreign surface types → fic types: one [`ForeignTypes`] implementation
 //! per [`ForeignLang`], chosen through [`lowering`]. The mirror of the
 //! backend's per-target ABI (#338): that maps a fic type to a machine
-//! type, this maps a language's spelling to a fic type. What every
-//! language shares at a C-ABI boundary (a pointer is an address, a struct
-//! is nominal, a signature lowers only if each part does) is the trait's
-//! provided methods; each language supplies its scalar table.
+//! type, this maps a language's spelling to a fic type: each language
+//! supplies its scalar table and its machine word; what every language
+//! shares at a C-ABI boundary (a pointer is an address, a struct is
+//! nominal) is `tast`'s.
 //!
 //! Widths are `AArch64` LP64 (AAPCS64): C `int` is 32 bits, `long` and
 //! pointers 64, plain `char` **unsigned**. A shared per-target data model
 //! is #360.
 
 use crate::ast::PrimitiveType;
-use crate::foreign::{ForeignFn, ForeignLang, ForeignType};
-use crate::ty::{FnTy, Ty};
+use crate::foreign::ForeignLang;
 
 /// How one foreign language's types lower to fic types.
 pub trait ForeignTypes {
@@ -27,51 +26,6 @@ pub trait ForeignTypes {
     /// unless the language has one.
     fn word(&self) -> Option<PrimitiveType> {
         None
-    }
-
-    /// Lower a surface type to a fic value type.
-    ///
-    /// # Errors
-    ///
-    /// A message naming what fic cannot represent: `void` in value position,
-    /// a word in a language without one, or a spelling
-    /// [`scalar`](Self::scalar) rejects.
-    fn lower(&self, t: &ForeignType) -> Result<Ty, String> {
-        match t {
-            ForeignType::Void => Err("void is not a value type".to_owned()),
-            ForeignType::Pointer(_) => Ok(Ty::Prim(PrimitiveType::Address)),
-            ForeignType::Struct(name) => Ok(Ty::Struct(name.clone())),
-            ForeignType::Word => self
-                .word()
-                .map(Ty::Prim)
-                .ok_or_else(|| format!("{} has no machine-word type", self.lang())),
-            ForeignType::Scalar(spelling) => self.scalar(spelling).map(Ty::Prim).ok_or_else(|| {
-                format!(
-                    "{} type '{spelling}' has no fic representation",
-                    self.lang()
-                )
-            }),
-        }
-    }
-
-    /// Φ's entry for `f`: its function type, or `None` when a parameter or a
-    /// non-`void` return does not lower — the function is then not callable
-    /// from fic and absent from Φ.
-    fn fn_ty(&self, f: &ForeignFn) -> Option<FnTy> {
-        let params = f
-            .params
-            .iter()
-            .map(|p| self.lower(&p.ty).ok())
-            .collect::<Option<Vec<Ty>>>()?;
-        let ret = match &f.ret {
-            ForeignType::Void => None,
-            other => Some(self.lower(other).ok()?),
-        };
-        Some(FnTy {
-            params,
-            ret,
-            variadic: f.variadic,
-        })
     }
 }
 
@@ -135,11 +89,6 @@ impl ForeignTypes for Pancake {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::foreign::ForeignParam;
-
-    fn scalar(s: &str) -> ForeignType {
-        ForeignType::Scalar(s.to_owned())
-    }
 
     #[test]
     fn c_spellings_follow_aapcs64() {
@@ -159,67 +108,23 @@ mod tests {
             ("_Bool", PrimitiveType::Bool),
             ("uintptr_t", PrimitiveType::Address),
         ] {
-            assert_eq!(
-                C.lower(&scalar(spelling)),
-                Ok(Ty::Prim(expected)),
-                "{spelling}"
-            );
+            assert_eq!(C.scalar(spelling), Some(expected), "{spelling}");
         }
-        assert_eq!(
-            C.lower(&ForeignType::Pointer(Box::new(scalar("uint8_t")))),
-            Ok(Ty::Prim(PrimitiveType::Address))
-        );
-        assert_eq!(
-            C.lower(&ForeignType::Struct("Slot".to_owned())),
-            Ok(Ty::Struct("Slot".to_owned()))
-        );
-        for bad in [
-            scalar("float"),
-            scalar("cb_t"),
-            ForeignType::Void,
-            ForeignType::Word,
-        ] {
-            assert!(C.lower(&bad).is_err(), "{bad:?}");
+        for bad in ["float", "cb_t"] {
+            assert_eq!(C.scalar(bad), None, "{bad}");
         }
+        assert_eq!(C.word(), None);
     }
 
     #[test]
     fn pancake_has_only_words() {
-        assert_eq!(
-            Pancake.lower(&ForeignType::Word),
-            Ok(Ty::Prim(PrimitiveType::UInt64))
-        );
-        assert!(Pancake.lower(&scalar("int")).is_err());
+        assert_eq!(Pancake.word(), Some(PrimitiveType::UInt64));
+        assert_eq!(Pancake.scalar("int"), None);
     }
 
     #[test]
     fn lowering_dispatches_on_the_language() {
         assert_eq!(lowering(ForeignLang::C).lang(), ForeignLang::C);
         assert_eq!(lowering(ForeignLang::Pancake).lang(), ForeignLang::Pancake);
-    }
-
-    #[test]
-    fn fn_ty_needs_every_part_to_lower() {
-        let f = |ret: ForeignType, params: Vec<ForeignType>| ForeignFn {
-            name: "f".to_owned(),
-            params: params
-                .into_iter()
-                .map(|ty| ForeignParam { name: None, ty })
-                .collect(),
-            ret,
-            variadic: true,
-            span: 0..0,
-        };
-        let ok = C
-            .fn_ty(&f(ForeignType::Void, vec![scalar("int")]))
-            .expect("lowers");
-        assert_eq!(ok.params, vec![Ty::Prim(PrimitiveType::Int32)]);
-        assert_eq!(ok.ret, None);
-        assert!(ok.variadic);
-
-        assert!(C.fn_ty(&f(scalar("float"), vec![])).is_none());
-        assert!(C
-            .fn_ty(&f(ForeignType::Void, vec![scalar("float")]))
-            .is_none());
     }
 }

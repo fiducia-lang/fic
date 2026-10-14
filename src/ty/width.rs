@@ -12,7 +12,7 @@ use num_traits::{
 };
 
 use crate::ast::{BinaryOp, PrimitiveType};
-use crate::eval::fold::ConstValue;
+use crate::ty::value::ConstValue;
 
 /// The Rust integer type of a fic primitive; `None` for `bool`, which
 /// holds no integer.

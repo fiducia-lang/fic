@@ -12,12 +12,9 @@ use crate::ast::{Fiducia, PdProgram};
 use crate::foreign::contract::ContractTable;
 use crate::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
 use crate::parser::{format_errors, parse_program, parse_system};
-use crate::pass::const_eval::{project as project_consts, ConstEnv};
-use crate::pass::tyctx::project as project_types;
 use crate::rast::{build as build_rast, Rast};
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::tast::{build as build_tast, Tast};
-use crate::ty::context::TypingContext;
 
 /// Discover the single `.fis` and all `.fi` files in a Fiducia directory.
 fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
@@ -114,10 +111,6 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 /// let front = fic::frontend::front_end(&fiducia, &foreign)?;
 /// ```
 pub struct Front {
-    /// Folded constants and struct sizes.
-    pub consts: ConstEnv,
-    /// Every declared type, lowered: Σ, Γ, event signatures, Φ.
-    pub types: TypingContext,
     /// The resolved AST: every name an id.
     pub rast: Rast,
     /// The typed AST: every declaration typed, constants folded.
@@ -126,8 +119,7 @@ pub struct Front {
 
 /// Run the passes in order: build the resolved AST (declare, resolve, lay
 /// out vaddrs, check the system rules), build the typed AST (fold the
-/// constants, lay out the structs, type every declaration and body), read
-/// the constants and the typing context off it for the backends, check
+/// constants, lay out the structs, type every declaration and body), check
 /// the process bodies' shapes.
 pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
     let (rast, warnings) = build_rast(fiducia, foreign)?;
@@ -144,29 +136,12 @@ pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
     }
     eprintln!("  \u{2713} Built the typed AST");
 
-    let consts = project_consts(&tast);
-    if !fiducia.system.structs.is_empty() || !fiducia.system.consts.is_empty() {
-        eprintln!(
-            "  \u{2713} Evaluated constants ({} structs, {} consts)",
-            consts.struct_sizes.len(),
-            consts.const_values.len()
-        );
-    }
-
-    let types = project_types(&tast);
-    eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
-
     check_tail_rec(&tast)?;
     check_default_recv_free(&tast)?;
     check_recv_headed(&tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
-    Ok(Front {
-        consts,
-        types,
-        rast,
-        tast,
-    })
+    Ok(Front { rast, tast })
 }
 
 /// Every imported function's contract, lifted from its notation, with the

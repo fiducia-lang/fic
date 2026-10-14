@@ -296,7 +296,6 @@ mod tests {
     use super::*;
     use crate::ast::IrqKind;
     use crate::ccfg::build;
-    use crate::foreign::ForeignModules;
     use crate::frontend::{front_end, parse};
     use crate::rast::tree::built;
     use crate::rast::{Idx, ProgId, VarRef};
@@ -319,7 +318,7 @@ mod tests {
     /// The typed project of `pd`'s program `src`.
     fn typed(src: &str) -> Tast {
         let (rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        tast::build(&rast, ForeignModules::none()).expect("types").0
+        tast::build(&rast).expect("types").0
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
@@ -607,7 +606,7 @@ mod tests {
     #[test]
     fn pds_without_a_program_have_no_graphs() {
         let (rast, _) = built("ProtectionDomain mapping_only(50);", &[]).expect("builds");
-        let (tast, _) = tast::build(&rast, ForeignModules::none()).expect("types");
+        let (tast, _) = tast::build(&rast).expect("types");
         assert!(build(&tast).unwrap().programs.is_empty());
     }
 
@@ -632,7 +631,7 @@ mod tests {
                 .join("demo")
                 .join(demo);
             let (fiducia, foreign) = parse(&dir).expect("demo parses");
-            let front = front_end(&fiducia, &foreign).expect("demo checks");
+            let front = front_end(&fiducia, foreign).expect("demo checks");
             let ccfg = build(&front.tast).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {

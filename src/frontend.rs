@@ -108,7 +108,7 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 ///
 /// ```ignore
 /// let (fiducia, foreign) = fic::frontend::parse(input)?;
-/// let front = fic::frontend::front_end(&fiducia, &foreign)?;
+/// let front = fic::frontend::front_end(&fiducia, foreign)?;
 /// ```
 pub struct Front {
     /// The resolved AST: every name an id.
@@ -121,7 +121,7 @@ pub struct Front {
 /// out vaddrs, check the system rules), build the typed AST (fold the
 /// constants, lay out the structs, type every declaration and body), check
 /// the process bodies' shapes.
-pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
+pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
     let (rast, warnings) = build_rast(fiducia, foreign)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
@@ -130,7 +130,7 @@ pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
     eprintln!("  \u{2713} Resolved mapping vaddrs");
     eprintln!("  \u{2713} Built the resolved AST");
 
-    let (tast, warnings) = build_tast(&rast, foreign)?;
+    let (tast, warnings) = build_tast(&rast)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
@@ -146,8 +146,8 @@ pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
 
 /// Every imported function's contract, lifted from its notation, with the
 /// call sites checked against them.
-pub fn contracts(tast: &Tast, foreign: &ForeignModules) -> Result<ContractTable> {
-    let contracts = extract_contracts(tast, foreign)?;
+pub fn contracts(front: &Front) -> Result<ContractTable> {
+    let contracts = extract_contracts(&front.rast, &front.tast)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

@@ -4,10 +4,9 @@
 //! (`Outer`). The scope rules themselves are `body.rs`'s walk.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use crate::ast::Type;
-use crate::foreign::ForeignModules;
+use crate::foreign::ForeignModule;
 
 use super::expr::Scope;
 use super::id::{
@@ -29,8 +28,7 @@ pub(super) struct Outer<'a, 's> {
     /// Each process's parameter count, and each event's carrier count.
     pub arity: (IdVec<ProcId, usize>, IdVec<EventId, usize>),
     pub imports: &'a IdVec<ImportId, Import>,
-    pub modules: &'a IdVec<ModuleId, PathBuf>,
-    pub foreign: &'a ForeignModules,
+    pub modules: &'a IdVec<ModuleId, ForeignModule>,
     /// Each process variable's name, to the process declaring it: the hint
     /// when an event names one.
     pub process_vars: HashMap<String, String>,
@@ -71,14 +69,11 @@ impl Scope for BodyScope<'_, '_, '_> {
         else {
             return Err(format!("import alias '{alias}' is not declared"));
         };
-        let path = &self.outer.modules[import.module];
-        let Some(module) = self.outer.foreign.get(path) else {
-            return Err(format!(
-                "foreign function '{alias}.{name}': \"{}\" was not read",
-                path.display()
-            ));
-        };
-        match module.ffi.iter().position(|f| f.name == name) {
+        match self.outer.modules[import.module]
+            .ffi
+            .iter()
+            .position(|f| f.name == name)
+        {
             Some(index) => Ok(Callee {
                 import: id,
                 function: ForeignFnRef {

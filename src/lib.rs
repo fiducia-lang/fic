@@ -71,7 +71,7 @@
 //! ```
 //! let system = fic::parser::parse_system("ProtectionDomain test(100); MemoryRegion buf(0x1000);").unwrap();
 //! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
-//! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
+//! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::new()).unwrap();
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),
 //!   board: "qemu_virt_aarch64".to_string(),

@@ -36,7 +36,7 @@ use crate::tast::Tast;
 ///     let mut program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
 ///     program.filename = "test.fi".into();
 ///     let fiducia = Fiducia { system, programs: vec![PdProgram { pd_name: "pd1".into(), program }] };
-///     infoflow(&front_end(&fiducia, ForeignModules::none()).unwrap().tast)
+///     infoflow(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
 /// };
 /// assert!(flows("High").is_ok());
 /// assert!(flows("Low").is_err());

@@ -5,16 +5,12 @@
 //! `rast`'s nodes, cloned. A declaration's id is its `rast` id:
 //! any error fails the build, so on success every declaration was typed.
 
-use std::path::PathBuf;
-
 use serde::Serialize;
 
 use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::foreign::ForeignModules;
 use crate::rast::{
-    self, ChanId, ConstId, EventId, IdVec, Idx, ModuleId, MrId, PdId, ProcId, ProgId, Rast,
-    StructId,
+    self, ChanId, ConstId, EventId, IdVec, Idx, MrId, PdId, ProcId, ProgId, Rast, StructId,
 };
 
 use super::scope::{Scope, Site};
@@ -42,9 +38,6 @@ pub struct Tast {
     pub composition: Option<rast::Composition>,
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
-    /// Every imported file, by its normalised path: the key into
-    /// [`ForeignModules`].
-    pub modules: IdVec<ModuleId, PathBuf>,
 }
 
 impl Tast {
@@ -67,7 +60,7 @@ impl Tast {
 /// A const that does not fold or fit its declared type, a struct with no
 /// fixed size, a declared type whose array length does not fold; then an
 /// expression or statement that does not type.
-pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics), Diagnostics> {
+pub fn build(rast: &Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let layouts = Layouts::system(rast);
     let consts = system::consts(rast, &layouts, &mut errors);
@@ -77,7 +70,7 @@ pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics
     let programs: Vec<Option<Program>> = rast
         .programs
         .iter()
-        .map(|p| program::build(rast, p, foreign, &values, &structs, &chans, &mut errors))
+        .map(|p| program::build(rast, p, &values, &structs, &chans, &mut errors))
         .collect();
     let warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
@@ -92,7 +85,6 @@ pub fn build(rast: &Rast, foreign: &ForeignModules) -> Result<(Tast, Diagnostics
         consts: complete(&consts),
         composition: rast.composition.clone(),
         programs: programs.into_iter().map(|p| p.expect("built")).collect(),
-        modules: rast.modules.clone(),
     };
     let values: Values = tast.consts.iter().map(|c| Some(c.value)).collect();
     let (events, processes) = bodies(&tast, rast, &values, &mut errors);
@@ -179,7 +171,7 @@ pub(crate) fn built(
     programs: &[(&str, &str)],
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
     let (rast, _) = crate::rast::tree::built(fis, programs)?;
-    build(&rast, ForeignModules::none())
+    build(&rast)
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -191,40 +183,8 @@ pub(crate) fn built_with(
     path: &str,
     source: &str,
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    use std::path::Path;
-
-    use crate::ast::{Fiducia, PdProgram};
-    use crate::foreign::ForeignLang;
-    use crate::parser::{parse_foreign, parse_program, parse_system};
-
-    let mut system = parse_system(fis).expect("fis parses");
-    system.filename = "test.fis".to_owned();
-    let programs = programs
-        .iter()
-        .map(|(pd, src)| {
-            let mut program = parse_program(src).expect("fi parses");
-            program.filename = format!("{pd}.fi");
-            program.resolve_imports_as_written();
-            PdProgram {
-                pd_name: (*pd).to_owned(),
-                program,
-            }
-        })
-        .collect();
-    let fiducia = Fiducia { system, programs };
-    let lang = if Path::new(path).extension().is_some_and(|x| x == "pnk") {
-        ForeignLang::Pancake
-    } else {
-        ForeignLang::C
-    };
-    let mut foreign = ForeignModules::new();
-    foreign.insert(
-        parse_foreign(source, Path::new(path), PathBuf::from(path), lang, &[]).unwrap_or_else(
-            |e| panic!("failed to read {path} (libclang must be installed for .h): {e}"),
-        ),
-    );
-    let (rast, _) = rast::build(&fiducia, &foreign)?;
-    build(&rast, &foreign)
+    let (rast, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
+    build(&rast)
 }
 
 #[cfg(test)]

@@ -559,9 +559,9 @@ mod tests {
     }
 
     /// The front end over `foreign`, then the C files.
-    fn generated(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Vec<CFile>> {
+    fn generated(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Vec<CFile>> {
         let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
-        let (tast, _) = build_tast(&rast, foreign).map_err(|e| anyhow!("{e}"))?;
+        let (tast, _) = build_tast(&rast).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
         generate(&tast, &ccfg)
     }
@@ -572,7 +572,7 @@ mod tests {
         for pd in &mut fiducia.programs {
             pd.program.resolve_imports_as_written();
         }
-        generated(&fiducia, ForeignModules::none())
+        generated(&fiducia, ForeignModules::new())
     }
 
     /// As [`emit`], with `io.pnk` read as a Pancake module and every
@@ -601,7 +601,7 @@ mod tests {
                 import.set_resolved(import.path().to_path_buf());
             }
         }
-        generated(fiducia, &store)
+        generated(fiducia, store)
     }
 
     /// A PD calling a Pancake module in all three positions: a statement, an

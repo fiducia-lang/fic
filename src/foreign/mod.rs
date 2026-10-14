@@ -7,8 +7,9 @@
 //! fic reads the imported source itself and records each exported function
 //! as an AST node (rustc's `ast::ForeignMod`/`ForeignItemKind::Fn`, but
 //! derived rather than hand-written). One [`ForeignModule`] per imported
-//! file lives in [`ForeignModules`], beside the rest of the AST; the symbol
-//! table indexes its functions like any other declaration, and the type
+//! file is loaded into [`ForeignModules`], beside the AST, and moved into
+//! `rast` by the first import of it; `rast` indexes its functions like any
+//! other declaration, and the type
 //! system projects a [`ForeignFn`] to a function type (`ty::foreign`, one
 //! lowering per language).
 //!

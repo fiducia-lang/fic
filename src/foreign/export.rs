@@ -84,8 +84,8 @@ fn data_layer(fiducia: &Fiducia) -> Result<Tast, Diagnostics> {
         system: fiducia.system.clone(),
         programs: Vec::new(),
     };
-    let (rast, _) = rast::build(&system, ForeignModules::none())?;
-    let (tast, _) = tast::build(&rast, ForeignModules::none())?;
+    let (rast, _) = rast::build(&system, ForeignModules::new())?;
+    let (tast, _) = tast::build(&rast)?;
     Ok(tast)
 }
 

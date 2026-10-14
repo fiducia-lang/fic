@@ -2,8 +2,9 @@
 //! [`build`], which builds the tree from a checked AST.
 //!
 //! [`Rast`] holds the system's arenas, one [`Program`] per `.fi`, and the
-//! imported files' paths. It owns its data: names, spans and file names
-//! are copied, so it outlives the AST it was built from.
+//! imported files. It owns its data: names, spans and file names are
+//! copied, so it outlives the AST it was built from, and the loaded files
+//! are moved in.
 //!
 //! `build` resolves every name, rejecting duplicates and checking the
 //! system's rules (`check.rs`), and lays out the vaddrs (`layout.rs`). A
@@ -12,13 +13,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::path::PathBuf;
 
 use serde::Serialize;
 
 use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, Type};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::foreign::ForeignModules;
+use crate::foreign::{ForeignModule, ForeignModules};
 
 use super::id::{
     ChanId, ConstId, IdVec, Idx, LocalStructId, ModuleId, MrId, PdId, ProgId, StructId,
@@ -49,10 +49,8 @@ pub struct Rast {
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
-    /// Every imported file, by its normalised path: the key into
-    /// [`ForeignModules`], which holds the
-    /// files' contents.
-    pub modules: IdVec<ModuleId, PathBuf>,
+    /// Every imported file, read, in the order the programs import them.
+    pub modules: IdVec<ModuleId, ForeignModule>,
 }
 
 impl Rast {
@@ -97,19 +95,21 @@ pub enum ArrayLen {
     Const(ConstId),
 }
 
-/// Build the resolved AST of a project the front end has checked.
+/// Build the resolved AST of a project the front end has checked, taking
+/// in the files its imports loaded.
 ///
 /// Returns the tree and its warnings (a body variable shadowing a global,
 /// a mapping or a const).
 ///
 /// # Errors
 ///
-/// A `.fi` that names no protection domain, any name that does not
-/// resolve, a body variable redeclared in scope, an assignment to a
-/// carrier or a const, an entry point with parameters.
+/// A `.fi` that names no protection domain, an import whose file was not
+/// read, any name that does not resolve, a body variable redeclared in
+/// scope, an assignment to a carrier or a const, an entry point with
+/// parameters.
 pub fn build<'s>(
     fiducia: &'s Fiducia,
-    foreign: &ForeignModules,
+    mut foreign: ForeignModules,
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
@@ -117,13 +117,18 @@ pub fn build<'s>(
     let ids = ids::allocate(fiducia, &names, &mut errors);
     let mut rast = system::build(&fiducia.system, &names, &vaddrs, &ids, &mut errors);
     for pd_program in &fiducia.programs {
-        if let Some(program) =
-            program::build(pd_program, &mut rast, &names, foreign, &vaddrs, &mut errors)
-        {
+        if let Some(program) = program::build(
+            pd_program,
+            &mut rast,
+            &names,
+            &mut foreign,
+            &vaddrs,
+            &mut errors,
+        ) {
             rast.programs.push(program);
         }
     }
-    for module in foreign.iter() {
+    for module in rast.modules.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
         let file = module.path.display().to_string();
         reject_duplicates("foreign function", functions, &file, &mut errors);
@@ -276,7 +281,7 @@ pub(crate) fn built_with(
         } else {
             ForeignLang::C
         };
-        let module = parse_foreign(source, Path::new(path), PathBuf::from(path), lang, &[])
+        let module = parse_foreign(source, Path::new(path), Path::new(path).into(), lang, &[])
             .unwrap_or_else(|e| panic!("failed to read {path} (a .h needs libclang): {e}"));
         foreign.insert(module);
     }
@@ -295,7 +300,7 @@ pub(crate) fn built_with(
         })
         .collect();
     let fiducia = Fiducia { system, programs };
-    build(&fiducia, &foreign)
+    build(&fiducia, foreign)
 }
 
 #[cfg(test)]

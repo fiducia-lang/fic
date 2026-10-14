@@ -1,9 +1,8 @@
 //! Integration tests for Pancake imports, exercised against `demo/pingpongpan`.
 //!
 //! No toolchain is involved: the Pancake reader scans the `.pnk` source for
-//! the exported signatures and their `/@ … @/` contracts, and the contract
-//! table is built over `rast`. Contract *proving*
-//! (`pancake2viper`) is not fic's job, so it is not exercised here.
+//! the exported signatures and their `/@ … @/` contracts. Proving them
+//! (`pancake2viper`) is not exercised here.
 
 mod common;
 

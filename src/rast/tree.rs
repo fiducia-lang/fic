@@ -163,6 +163,19 @@ impl<'s> Names<'s> {
         reject_duplicates("struct", structs, file, errors);
         let consts = system.consts.iter().map(|c| (c.name.as_str(), &c.span));
         reject_duplicates("constant", consts, file, errors);
+        for c in &system.consts {
+            if c.name.chars().any(|ch| ch.is_ascii_lowercase()) {
+                errors.push(Diagnostic::warn_at(
+                    format!(
+                        "constant '{}' should have an upper-case name: '{}'",
+                        c.name,
+                        c.name.to_ascii_uppercase()
+                    ),
+                    c.span.clone(),
+                    file.to_owned(),
+                ));
+            }
+        }
         Self {
             mrs: index(system.memory_regions.iter().map(|m| m.name.as_str())),
             pds: index(system.protection_domains.iter().map(|p| p.name.as_str())),
@@ -335,6 +348,25 @@ mod tests {
                 "span start {start} does not sit on a second declaration"
             );
         }
+    }
+
+    #[test]
+    fn a_constant_without_an_upper_case_name_is_warned_about() {
+        let (_, warnings) = built(
+            "const rounds: int = 5;\nconst Limit: int = 1;\nconst SLOT_2: int = 2;\n\
+             ProtectionDomain a(1);",
+            &[],
+        )
+        .expect("a warning, not an error");
+        let messages: Vec<&str> = warnings.0.iter().map(Diagnostic::message).collect();
+        assert_eq!(
+            messages,
+            [
+                "constant 'rounds' should have an upper-case name: 'ROUNDS'",
+                "constant 'Limit' should have an upper-case name: 'LIMIT'",
+            ]
+        );
+        assert_eq!(warnings.0[0].filename(), Some("test.fis"));
     }
 
     #[test]

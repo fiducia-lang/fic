@@ -51,21 +51,6 @@ impl Header for C {
     }
 }
 
-/// The include guard for `stem`; characters invalid in a macro become `_`.
-pub(crate) fn header_guard(stem: &str) -> String {
-    let stem: String = stem
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_uppercase()
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    format!("FIC_{stem}_TYPES_H")
-}
-
 /// `struct <name> { <field declarators>; };`, then, with its size, the
 /// layout `_Static_assert`.
 pub(crate) fn struct_decl(

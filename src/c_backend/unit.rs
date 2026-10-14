@@ -35,10 +35,8 @@ use anyhow::{anyhow, bail, Context, Result};
 
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
-use crate::foreign::c::header::{header_guard, struct_decl};
-use crate::foreign::c::C;
+use crate::foreign::c::header::struct_decl;
 use crate::foreign::calls::call_sites;
-use crate::foreign::export::skeleton;
 use crate::foreign::ForeignLang;
 use crate::microkit::EntryPoints;
 use crate::rast::{Callee, LocalKind};
@@ -53,7 +51,7 @@ use super::names::{c_decl, c_ty, CView, Spelling};
 #[derive(Debug)]
 pub struct CFile {
     /// File name relative to the generated-sources directory
-    /// (e.g. `eth_outer.c`, `dd_types.h`).
+    /// (e.g. `eth_outer.c`).
     pub name: String,
     /// Full file content.
     pub content: String,
@@ -69,8 +67,8 @@ impl CFile {
 }
 
 /// Generate the C sources for a validated Fiducia project: one `.c`
-/// translation unit per protection domain, and `<pd>_types.h` for each PD
-/// whose program declares local structs. The units include [`DATA_HEADER`].
+/// translation unit per protection domain, its program's local structs
+/// declared at its top. The units include [`DATA_HEADER`].
 ///
 /// Kernel entry points are selected by `@bind` (see
 /// [`crate::microkit`]): the process bound to `microkit.init`
@@ -94,12 +92,6 @@ pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
         let content = match program {
             Some((prog, program)) => {
                 let names = ProgramView { tast, program };
-                if !program.structs.is_empty() {
-                    files.push(CFile {
-                        name: format!("{}_types.h", pd.name),
-                        content: pd_types_header(names, data_header.as_deref()),
-                    });
-                }
                 pd_unit(names, ccfg.programs[prog].as_ref(), data_header.as_deref())?
             }
             None => stub_unit(&pd.name, data_header.as_deref()),
@@ -115,25 +107,6 @@ pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
 
 /// How C includes the data layer ([`crate::foreign::export`] writes it).
 pub const DATA_HEADER: &str = "gen/types.h";
-
-/// Render one PD's program-local types header: structs declared at the top
-/// level of the PD's `.fi`, included by the PD's generated unit and
-/// importable by that PD's hand-written driver code. Includes the system
-/// types header (`data_header`) when the system declares a data layer, since
-/// local struct fields may reference system structs.
-fn pd_types_header(names: ProgramView<'_>, data_header: Option<&str>) -> String {
-    let pd_name = names.tast.pds[names.program.pd].name.as_str();
-    let origin = format!("— types local to `{pd_name}`");
-    skeleton(&C, &header_guard(pd_name), &origin, |out| {
-        if let Some(h) = data_header {
-            let _ = writeln!(out, "#include \"{h}\"\n");
-        }
-        for s in names.program.structs.iter() {
-            let fields = s.fields.iter().map(|f| c_decl(names, &f.ty, &f.name));
-            struct_decl(out, &s.name, fields, Some(s.size));
-        }
-    })
-}
 
 /// Minimal unit for a PD declared in the `.fis` without a `.fi` program.
 fn stub_unit(pd_name: &str, data_header: Option<&str>) -> String {
@@ -186,10 +159,14 @@ fn pd_unit(
     if let Some(h) = data_header {
         let _ = writeln!(out, "#include \"{h}\"");
     }
-    if !program.structs.is_empty() {
-        let _ = writeln!(out, "#include \"{}_types.h\"", pd.name);
-    }
     out.push('\n');
+    if !program.structs.is_empty() {
+        out.push_str("/* ── Local types ── */\n");
+        for s in program.structs.iter() {
+            let fields = s.fields.iter().map(|f| c_decl(names.view, &f.ty, &f.name));
+            struct_decl(&mut out, &s.name, fields, Some(s.size));
+        }
+    }
 
     out.push_str(&loader_symbols(names));
     out.push_str(&machine_state(names, orchestration));
@@ -1178,43 +1155,47 @@ mod tests {
         let files = emit(&fiducia).unwrap();
         // Units include the data layer; it is not one of their files.
         assert!(unit(&files, "a.c").contains("#include \"gen/types.h\""));
-        assert!(!files
+        assert!(files
             .iter()
-            .any(|f| f.name.contains("types.h") && f.name != "a_types.h"));
+            .all(|f| Path::new(&f.name).extension().is_some_and(|x| x == "c")));
     }
 
     #[test]
-    fn pd_local_structs_emit_per_pd_header() {
-        let files = emit(&project(
+    fn pd_local_structs_open_their_unit() {
+        let mut fiducia = project(
             "struct Packet { id: uint32; }\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain dd(30);\n\
              Chan o2d = a <-> dd;",
             &[(
                 "dd",
-                "struct Rbd { flags: uint16; pkt: Packet; }\n\
+                "import \"ext.c\" as ext;\n\
+                 struct Rbd { flags: uint16; pkt: Packet; }\n\
                  @bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
                  proc Notified() { o2d?x -> Notified(); }",
             )],
-        ))
-        .unwrap();
-        let h = unit(&files, "dd_types.h");
-        assert!(h.contains("#ifndef FIC_DD_TYPES_H"));
-        // Local fields may reference system structs, so the shared header
-        // is pulled in.
-        assert!(h.contains("#include \"gen/types.h\""));
-        assert!(h.contains("struct Rbd {"));
-        assert!(h.contains("    struct Packet pkt;"));
-        assert!(h.contains("_Static_assert(sizeof(struct Rbd) == 6"));
-        assert!(unit(&files, "dd.c").contains("#include \"dd_types.h\""));
-        // A PD without local structs gets no header of its own.
-        assert!(!files.iter().any(|f| f.name == "a_types.h"));
+        );
+        let files = emit_with(&mut fiducia, "ext.c", "int ready(void);\n").unwrap();
+        let c = unit(&files, "dd.c");
+        assert!(c.contains("struct Rbd {"), "{c}");
+        assert!(c.contains("    struct Packet pkt;"));
+        assert!(c.contains("_Static_assert(sizeof(struct Rbd) == 6"));
+        // After the data layer they may name, before the state and the
+        // inlined import that may name them.
+        let at = |needle: &str| c.find(needle).unwrap_or_else(|| panic!("{needle}: {c}"));
+        assert!(at("#include \"gen/types.h\"") < at("struct Rbd {"));
+        assert!(at("struct Rbd {") < at("/* ── Platform symbols"));
+        assert!(at("struct Rbd {") < at("#include <ext.c>"));
+        // No header of a PD's own.
+        assert!(files
+            .iter()
+            .all(|f| Path::new(&f.name).extension().is_some_and(|x| x == "c")));
     }
 
     #[test]
-    fn pd_local_header_without_system_data_layer() {
+    fn pd_local_structs_without_a_data_layer() {
         let files = emit(&project(
             "ProtectionDomain a(10);\n\
              ProtectionDomain dd(30);\n\
@@ -1229,12 +1210,8 @@ mod tests {
             )],
         ))
         .unwrap();
-        let h = unit(&files, "dd_types.h");
-        // No system data layer — nothing to include.
-        assert!(!h.contains("gen/types.h"));
-        assert!(h.contains("_Static_assert(sizeof(struct Rbd) == 2"));
         let c = unit(&files, "dd.c");
-        assert!(c.contains("#include \"dd_types.h\""));
+        assert!(c.contains("_Static_assert(sizeof(struct Rbd) == 2"));
         assert!(!c.contains("gen/types.h"));
     }
 
@@ -1256,11 +1233,9 @@ mod tests {
         );
         fiducia.system.filename = "proj/dd.fis".into();
         let files = emit(&fiducia).unwrap();
-        // Stub and program units, plus the PD-local header, all pull in
-        // the one system header.
+        // Stub and program units both pull in the one system header.
         assert!(unit(&files, "a.c").contains("#include \"gen/types.h\""));
         assert!(unit(&files, "dd.c").contains("#include \"gen/types.h\""));
-        assert!(unit(&files, "dd_types.h").contains("#include \"gen/types.h\""));
     }
 
     #[test]

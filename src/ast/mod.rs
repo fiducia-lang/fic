@@ -111,8 +111,8 @@ pub struct Program {
     pub vars: Vec<VarDecl>,
     /// Program-local struct declarations (#239) — PD-internal types (e.g.
     /// device-ring descriptors) that never cross a channel. Fields may
-    /// reference system (`.fis`) structs; the C backend emits these into a
-    /// per-PD `<pd>_types.h` header.
+    /// reference system (`.fis`) structs; the C backend declares these at
+    /// the top of the PD's unit.
     pub structs: Vec<StructDecl>,
     /// Computation event declarations from one or more `Events:` sections.
     pub events: Vec<EvtDecl>,

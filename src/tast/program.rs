@@ -267,7 +267,8 @@ fn imports(rast: &Rast, p: &rast::Program, foreign: &ForeignModules) -> IdVec<Im
                         .iter()
                         .map(|f| Imported {
                             name: f.name.clone(),
-                            sig: fn_sig(f, i.lang, &struct_ref),
+                            sig: fn_sig(f, i.lang, &struct_ref)
+                                .and_then(|sig| separately_compiled(i, p, sig)),
                         })
                         .collect()
                 })
@@ -283,6 +284,26 @@ fn imports(rast: &Rast, p: &rast::Program, foreign: &ForeignModules) -> IdVec<Im
             }
         })
         .collect()
+}
+
+/// A separately compiled driver (a `.h` import) is built apart from the
+/// unit that defines the program's local structs: its signature may name
+/// data-layer structs only.
+fn separately_compiled(i: &rast::Import, p: &rast::Program, sig: FnSig) -> Result<FnSig, String> {
+    if !i.header {
+        return Ok(sig);
+    }
+    let local = sig.params.iter().chain(&sig.ret).find_map(|t| match t {
+        Ty::Struct(StructRef::Local(id)) => Some(&p.structs[*id].name),
+        _ => None,
+    });
+    match local {
+        Some(name) => Err(format!(
+            "it names the program's local struct '{name}', which a separately compiled \
+             driver cannot see; declare the struct in the .fis"
+        )),
+        None => Ok(sig),
+    }
 }
 
 /// The program's mappings, the written ones then one per buffered channel
@@ -532,6 +553,29 @@ mod tests {
             .map(|end| end.map(|end| end.endpoint))
             .collect();
         assert_eq!(chans, vec![None, Some(Endpoint::Receiver)]);
+    }
+
+    #[test]
+    fn a_separate_driver_cannot_name_a_local_struct() {
+        let (tast, _) = built_with(
+            "struct Packet { id: uint32; }\nProtectionDomain a(1);",
+            &[(
+                "a",
+                "import \"drv.h\" as drv;\nstruct Rbd { flags: uint16; }",
+            )],
+            "drv.h",
+            "#include <stdint.h>\n\
+             struct Rbd { uint16_t flags; };\n\
+             struct Packet { uint32_t id; };\n\
+             void take(struct Rbd r);\n\
+             void send(struct Packet p);\n",
+        )
+        .expect("builds");
+        let phi = &tast.programs[ProgId::new(0)].imports[ImportId::new(0)].phi;
+        let err = phi[0].sig.as_ref().expect_err("a local struct");
+        assert!(err.contains("local struct 'Rbd'"), "{err}");
+        // A data-layer struct is the driver's to name.
+        assert!(phi[1].sig.is_ok());
     }
 
     #[test]

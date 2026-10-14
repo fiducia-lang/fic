@@ -24,7 +24,7 @@ pub mod ty;
 
 pub use body::{Comm, Event, Local, Proc, Stmt};
 pub use expr::{Call, Expr, ExprKind};
-pub use program::{Endpoint, EventDecl, Global, Import, ProcessDecl, Program};
+pub use program::{Endpoint, EventDecl, Global, Import, Imported, ProcessDecl, Program};
 pub use system::{Channel, Const, Field, Struct};
 pub use tree::{build, Tast};
 pub use ty::{ArrayLen, FnSig, Ty, TyNames};

@@ -638,7 +638,7 @@ mod tests {
         let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
         let (tast, _) = build_tast(&rast, foreign).map_err(|e| anyhow!("{e}"))?;
         let env = project_consts(&tast);
-        let types = project_types(&tast, foreign);
+        let types = project_types(&tast);
         generate(&rast, foreign, &env, &types)
     }
 

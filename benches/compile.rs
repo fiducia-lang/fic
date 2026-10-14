@@ -1,7 +1,7 @@
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
 use fic::ast::{Fiducia, PdProgram};
 use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
-use fic::foreign::{extract, load, ForeignModules, INCLUDE_DIR};
+use fic::foreign::{export, extract, load, ForeignModules};
 use fic::parser::{parse_program, parse_system};
 use fic::rast::{build as build_rast, Decls};
 use fic::tast::build as build_tast;
@@ -128,12 +128,19 @@ fn parse_project(demo: &str) -> (fic::ast::System, Vec<PdProgram>) {
     (system, programs)
 }
 
+/// The demo's include directory, its data-layer headers (`include/gen/`)
+/// written first, as the front end writes them before reading the imports.
+fn include_dir(demo: &str) -> PathBuf {
+    let (system, programs) = parse_project(demo);
+    export(&demo_dir(demo), &Fiducia { system, programs }).expect("exports")
+}
+
 /// The loaded-modules store, built outside the timed loops: the checkpoints
 /// after `load` exercise the foreign paths without libclang's time.
 fn load_foreign(demo: &str) -> ForeignModules {
-    let dir = demo_dir(demo);
+    let include = include_dir(demo);
     let (_, mut programs) = parse_project(demo);
-    load(&dir, &dir.join(INCLUDE_DIR), &mut programs).expect("libclang")
+    load(&demo_dir(demo), &include, &mut programs).expect("libclang")
 }
 
 /// Checkpoint `load`: `foreign::load` over the parsed programs, as the
@@ -142,7 +149,7 @@ fn load_foreign(demo: &str) -> ForeignModules {
 /// Rust side only: libclang allocates through its own allocator.
 fn bench_checkpoint_load(c: &mut Criterion) {
     let dir = demo_dir(DEMO);
-    let include = dir.join(INCLUDE_DIR);
+    let include = include_dir(DEMO);
     let (_, programs) = parse_project(DEMO);
     let (_, peak) =
         measure_memory(|| load(&dir, &include, &mut programs.clone()).expect("libclang"));

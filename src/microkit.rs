@@ -48,7 +48,7 @@ use microkit_tool::sel4::Config;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, Permission, ProtectionDomainDecl};
 use crate::error::Diagnostics;
-use crate::rast::{Channel, Mapping, ProcId, Program, Rast};
+use crate::rast::{Channel, Entry, Mapping, ProcId, Program, Rast};
 
 /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
 const PLATFORM: &str = "microkit";
@@ -76,9 +76,17 @@ impl EntryPoints {
     /// If either mandatory entry point (`microkit.init`,
     /// `microkit.notified`) is unbound.
     pub fn resolve(pd_name: &str, program: &Program) -> Result<Self> {
+        Self::from_entries(pd_name, &program.entries)
+    }
+
+    /// As [`EntryPoints::resolve`], from a program's `@bind`s.
+    ///
+    /// # Errors
+    ///
+    /// As [`EntryPoints::resolve`].
+    pub fn from_entries(pd_name: &str, entries: &[Entry]) -> Result<Self> {
         let lookup = |entry: &str| {
-            program
-                .entries
+            entries
                 .iter()
                 .find(|e| e.platform == PLATFORM && e.entry == entry)
                 .map(|e| e.process)

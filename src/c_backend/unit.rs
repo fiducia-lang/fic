@@ -9,7 +9,7 @@
 //! ## Design restrictions (interim)
 //!
 //! - The `init` graph must not receive (Lean's `initRecvFree`). The
-//!   `notified` graph is receive-headed (`pass::welltyped::check_recv_headed`),
+//!   `notified` graph is receive-headed (`tast::check::welltyped::check_recv_headed`),
 //!   which keeps `fic_run` from spinning at the head.
 //! - Unbuffered `Chan` carries no payload at runtime (Microkit notify is a
 //!   bare signal); receive binders are bound to `0`, matching the XTA

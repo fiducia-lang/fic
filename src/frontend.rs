@@ -14,8 +14,8 @@ use crate::foreign::{export, extract as extract_contracts, load as load_foreign,
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::pass::const_eval::{project as project_consts, ConstEnv};
 use crate::pass::tyctx::project as project_types;
-use crate::pass::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::rast::{build as build_rast, Rast};
+use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::tast::{build as build_tast, Tast};
 use crate::ty::context::TypingContext;
 
@@ -156,9 +156,9 @@ pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
     let types = project_types(&tast);
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
 
-    check_tail_rec(&rast)?;
-    check_default_recv_free(&rast)?;
-    check_recv_headed(&rast)?;
+    check_tail_rec(&tast)?;
+    check_default_recv_free(&tast)?;
+    check_recv_headed(&tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     Ok(Front {

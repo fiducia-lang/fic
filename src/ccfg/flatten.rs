@@ -17,7 +17,7 @@
 //! flattens its own copy, its edges still recording the process they were
 //! written in. A reference's arguments are not passed.
 //!
-//! Assumes the well-formedness `pass::welltyped` checks: a process being
+//! Assumes the well-formedness `tast::check::welltyped` checks: a process being
 //! flattened is referenced only in tail position (`tailRec`), and no
 //! receive heads a branch directly under a `default` (`defaultRecvFree`).
 

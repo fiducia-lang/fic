@@ -3,10 +3,10 @@ use fic::ast::{Fiducia, PdProgram};
 use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
 use fic::foreign::{extract, ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
-use fic::pass::infoflow::infoflow;
 use fic::rast::build as build_rast;
 use fic::rast::Rast;
 use fic::tast::build as build_tast;
+use fic::tast::check::infoflow::infoflow;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
 use std::env;
@@ -276,7 +276,7 @@ fn front_end_and_ccfg(foreign: &ForeignModules) -> CcfgSystem {
     let fiducia = Fiducia { system, programs };
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
     let (tast, _) = build_tast(&rast, foreign).unwrap();
-    infoflow(&rast).unwrap();
+    infoflow(&tast).unwrap();
     build_ccfg(&tast).unwrap()
 }
 

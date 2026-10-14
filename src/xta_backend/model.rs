@@ -38,7 +38,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
-use crate::ccfg::label::{Edge, Graph as Ccfg, Label, Location as LocationId};
+use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::eval::fold::ConstValue;
 use crate::foreign::contract::ContractTable;
@@ -588,7 +588,7 @@ mod tests {
     use super::{handler, transpile_pd, upper_camel, Automaton, Contracts};
 
     use crate::ast::{Fiducia, PdProgram};
-    use crate::ccfg::lower;
+    use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
     use crate::parser::{parse_program, parse_system};
     use crate::rast::{Idx, ProgId};
@@ -627,7 +627,7 @@ mod tests {
             tast: &tast,
             program: &tast.programs[ProgId::new(0)],
         };
-        let ccfg = lower(&tast).expect("lowers");
+        let ccfg = build_ccfg(&tast).expect("builds the ccfg");
         let orchestration = ccfg.programs[ProgId::new(0)].as_ref().expect("processes");
         let no_contracts = ContractTable::default();
         let contracts = Contracts {

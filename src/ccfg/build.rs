@@ -1,12 +1,12 @@
 //! `tast → ccfg`: each program's entry points flattened into its graphs
-//! (`graphs.rs`).
+//! (`flatten.rs`).
 
 use anyhow::Result;
 
 use crate::microkit::EntryPoints;
 use crate::tast::Tast;
 
-use super::graphs::to_graph;
+use super::flatten::to_ccfg;
 use super::system::{Orchestration, System};
 
 /// Every program's graphs.
@@ -15,7 +15,7 @@ use super::system::{Orchestration, System};
 ///
 /// A program with processes that does not bind both Microkit entry
 /// points.
-pub fn lower(tast: &Tast) -> Result<System> {
+pub fn build(tast: &Tast) -> Result<System> {
     let programs = tast
         .programs
         .iter()
@@ -23,10 +23,10 @@ pub fn lower(tast: &Tast) -> Result<System> {
             if program.processes.is_empty() {
                 return Ok(None);
             }
-            let entries = EntryPoints::from_entries(&tast.pds[program.pd].name, &program.entries)?;
+            let entries = EntryPoints::resolve(&tast.pds[program.pd].name, &program.entries)?;
             Ok(Some(Orchestration {
-                init: to_graph(program, entries.init),
-                notified: to_graph(program, entries.notified),
+                init: to_ccfg(program, entries.init),
+                notified: to_ccfg(program, entries.notified),
             }))
         })
         .collect::<Result<_>>()?;

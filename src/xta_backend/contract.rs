@@ -282,7 +282,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use crate::ast::{Fiducia, PdProgram};
-    use crate::ccfg::lower;
+    use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
     use crate::foreign::extract;
     use crate::foreign::{ForeignLang, ForeignModules};
@@ -369,7 +369,7 @@ export fun 1 keep_playing(1 r) {
         } else {
             ContractTable::default()
         };
-        let ccfg = lower(&front.tast).expect("lowers");
+        let ccfg = build_ccfg(&front.tast).expect("builds the ccfg");
         let nta = transpile(&front.tast, &ccfg, &contracts);
         nta.templates
             .into_iter()

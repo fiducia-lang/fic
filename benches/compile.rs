@@ -1,6 +1,6 @@
 use criterion::{criterion_group, criterion_main, Criterion};
 use fic::ast::{Fiducia, PdProgram};
-use fic::ccfg::{lower, System as Ccfg};
+use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
 use fic::foreign::{extract, ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::pass::infoflow::infoflow;
@@ -269,25 +269,25 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
     });
 }
 
-/// The front end, then the typed AST lowered into the Ccfg, with no
+/// The front end, then the Ccfg built from the typed AST, with no
 /// backend after it.
-fn front_end_and_lower(foreign: &ForeignModules) -> Ccfg {
+fn front_end_and_ccfg(foreign: &ForeignModules) -> CcfgSystem {
     let (system, programs) = parse_project(DEMO);
     let fiducia = Fiducia { system, programs };
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
     let (tast, _) = build_tast(&rast, foreign).unwrap();
     infoflow(&rast).unwrap();
-    lower(&tast).unwrap()
+    build_ccfg(&tast).unwrap()
 }
 
-/// Checkpoint `ccfg`: the front end + lowering into the Ccfg.
+/// Checkpoint `ccfg`: the front end + building the Ccfg.
 fn bench_checkpoint_ccfg(c: &mut Criterion) {
     let foreign = load_foreign(DEMO);
-    let (_, peak) = measure_memory(|| front_end_and_lower(&foreign));
+    let (_, peak) = measure_memory(|| front_end_and_ccfg(&foreign));
     print_peak("ccfg", peak);
 
     c.bench_function(&format!("checkpoint: ccfg ({DEMO})"), |b| {
-        b.iter(|| black_box(front_end_and_lower(&foreign)));
+        b.iter(|| black_box(front_end_and_ccfg(&foreign)));
     });
 }
 

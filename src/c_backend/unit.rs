@@ -33,7 +33,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::ccfg::label::Edge;
+use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::c::header::{header_guard, struct_decl};
 use crate::foreign::c::C;
@@ -177,7 +177,7 @@ fn pd_unit(view: ProgramView<'_>, unit: &Unit<'_>, data_header: Option<&str>) ->
     let pd = &view.tast.pds[program.pd];
     let imports = &program.imports;
     let Some(orchestration) = unit.orchestration else {
-        EntryPoints::from_entries(&pd.name, &program.entries)?;
+        EntryPoints::resolve(&pd.name, &program.entries)?;
         unreachable!("a program binding both entry points has processes");
     };
     if orchestration.init.edges.iter().any(Edge::blocks) {
@@ -592,7 +592,7 @@ mod tests {
     use std::path::PathBuf;
 
     use crate::ast::{Fiducia, PdProgram};
-    use crate::ccfg::lower;
+    use crate::ccfg::build as build_ccfg;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::rast::build as build_rast;
@@ -615,7 +615,7 @@ mod tests {
     fn generated(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Vec<CFile>> {
         let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
         let (tast, _) = build_tast(&rast, foreign).map_err(|e| anyhow!("{e}"))?;
-        let ccfg = lower(&tast)?;
+        let ccfg = build_ccfg(&tast)?;
         generate(&tast, &ccfg, &rast)
     }
 

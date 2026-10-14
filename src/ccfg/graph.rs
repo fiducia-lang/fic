@@ -79,7 +79,7 @@ impl Edge {
 
 /// One entry point's graph `(ℓ₀, X, E)`: one invocation.
 #[derive(Debug, Clone, Serialize)]
-pub struct Graph {
+pub struct Ccfg {
     /// Where the invocation starts.
     pub init: Location,
     /// Where the invocation ends.
@@ -91,7 +91,7 @@ pub struct Graph {
     pub names: BTreeMap<Location, String>,
 }
 
-impl Graph {
+impl Ccfg {
     /// The edges out of `l`, in flattening order.
     pub fn out_edges(&self, l: Location) -> impl Iterator<Item = &Edge> {
         self.edges.iter().filter(move |e| e.src == l)

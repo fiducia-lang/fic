@@ -8,7 +8,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
-use fic::ccfg::lower as lower_ccfg;
+use fic::ccfg::build as build_ccfg;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
@@ -206,14 +206,14 @@ fn main() -> Result<()> {
         Some("ccfg") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            let ccfg = lower_ccfg(&front.tast)?;
+            let ccfg = build_ccfg(&front.tast)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             run_infoflow(&front.rast)?;
-            let ccfg = lower_ccfg(&front.tast)?;
+            let ccfg = build_ccfg(&front.tast)?;
             write_c(input, &front.tast, &ccfg, &front.rast, cli.output.as_ref())?;
         }
         Some("dot") => {
@@ -230,7 +230,7 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, &foreign)?;
             let contracts = contracts(&front.rast, &foreign)?;
             run_infoflow(&front.rast)?;
-            let ccfg = lower_ccfg(&front.tast)?;
+            let ccfg = build_ccfg(&front.tast)?;
             let nta = transpile(&front.tast, &ccfg, &contracts);
             let ext = if cli.layout { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
@@ -260,7 +260,7 @@ fn main() -> Result<()> {
             maybe_check_wf2(&front.rast, cli.allow_wf2_cycles)?;
 
             let mut system = to_sdf(&image.config, &front.rast)?;
-            let ccfg = lower_ccfg(&front.tast)?;
+            let ccfg = build_ccfg(&front.tast)?;
             image.build(input, &front.rast, &front.tast, &ccfg, &mut system)?;
         }
         Some(other) => {

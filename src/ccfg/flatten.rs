@@ -1,4 +1,4 @@
-//! `Process → Graph`: `Lean4CoreFi`'s `Proc.lower` and `Proc.toCcfg`
+//! `Process → Ccfg`: `Lean4CoreFi`'s `Proc.lower` and `Proc.toCcfg`
 //! (`CoreFi/Flattening.lean`) on fic's typed AST, one arm per equation.
 //!
 //! `flatten ρ ℓᵢ ℓₒ g` (Lean's `lower`) flattens `ρ` from location `ℓᵢ`
@@ -28,14 +28,14 @@ use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
 use crate::rast::ProcId;
 use crate::tast::{Expr, ExprKind, Proc, Program, Ty};
 
-use super::label::{Edge, Graph, Label, Location};
+use super::graph::{Ccfg, Edge, Label, Location};
 
 /// Every entry-point graph: head `0`, exit `1`.
 const HEAD: Location = Location(0);
 const EXIT: Location = Location(1);
 
 /// The graph of one invocation of `entry` (`Proc.toCcfg`).
-pub(super) fn to_graph(program: &Program, entry: ProcId) -> Graph {
+pub(super) fn to_ccfg(program: &Program, entry: ProcId) -> Ccfg {
     let mut flattening = Flattening {
         program,
         env: vec![(entry, EXIT)],
@@ -48,7 +48,7 @@ pub(super) fn to_graph(program: &Program, entry: ProcId) -> Graph {
         .insert(HEAD, program.processes[entry].name.clone());
     flattening.names.insert(EXIT, "exit".to_string());
     flattening.flatten(&program.processes[entry].body, HEAD, EXIT, None);
-    Graph {
+    Ccfg {
         init: HEAD,
         exits: [EXIT].into_iter().collect(),
         edges: flattening.edges,
@@ -295,7 +295,7 @@ mod tests {
 
     use super::*;
     use crate::ast::IrqKind;
-    use crate::ccfg::lower;
+    use crate::ccfg::build;
     use crate::foreign::ForeignModules;
     use crate::frontend::{front_end, parse};
     use crate::rast::tree::built;
@@ -324,11 +324,11 @@ mod tests {
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
     /// beside an empty `Init`, and its edges' shapes.
-    fn graph(fi: &str) -> (Graph, Vec<Shape>) {
+    fn graph(fi: &str) -> (Ccfg, Vec<Shape>) {
         let tast = typed(&format!(
             "@bind(microkit.notified)\n{fi}\n{DECLS}@bind(microkit.init)\nproc Init() {{ Skip; }}\n"
         ));
-        let g = lower(&tast).expect("lowers").programs[ProgId::new(0)]
+        let g = build(&tast).expect("builds the ccfg").programs[ProgId::new(0)]
             .clone()
             .expect("processes")
             .notified;
@@ -336,7 +336,7 @@ mod tests {
         (g, shapes)
     }
 
-    fn shapes(tast: &Tast, g: &Graph) -> Vec<Shape> {
+    fn shapes(tast: &Tast, g: &Ccfg) -> Vec<Shape> {
         let program = &tast.programs[ProgId::new(0)];
         g.edges
             .iter()
@@ -499,7 +499,7 @@ mod tests {
              proc Drain(pkt: uint8) { d2i!pkt -> Skip; }\n\
              @bind(microkit.init)\nproc Init() { Skip; }\n",
         );
-        let ccfg = lower(&tast).unwrap();
+        let ccfg = build(&tast).unwrap();
         let g = &ccfg.programs[ProgId::new(0)]
             .as_ref()
             .expect("processes")
@@ -591,7 +591,7 @@ mod tests {
             "@bind(microkit.notified)\nproc Notified() {{ ball?x -> Notified(); }}\n\
              @bind(microkit.init)\nproc Start() {{ ball!0 -> Skip; }}\n{DECLS}"
         ));
-        let ccfg = lower(&tast).unwrap();
+        let ccfg = build(&tast).unwrap();
         let orch = ccfg.programs[ProgId::new(0)].as_ref().expect("processes");
         assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!0", 1)]);
         assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?x", 1)]);
@@ -601,18 +601,18 @@ mod tests {
     #[test]
     fn a_program_without_processes_has_no_graphs() {
         let tast = typed("x: int;\nevt a: x = 1;");
-        assert!(lower(&tast).unwrap().programs[ProgId::new(0)].is_none());
+        assert!(build(&tast).unwrap().programs[ProgId::new(0)].is_none());
     }
 
     #[test]
     fn pds_without_a_program_have_no_graphs() {
         let (rast, _) = built("ProtectionDomain mapping_only(50);", &[]).expect("builds");
         let (tast, _) = tast::build(&rast, ForeignModules::none()).expect("types");
-        assert!(lower(&tast).unwrap().programs.is_empty());
+        assert!(build(&tast).unwrap().programs.is_empty());
     }
 
     /// Every location an edge targets is a source, the exit, or a `hang`.
-    fn assert_closed(g: &Graph) {
+    fn assert_closed(g: &Ccfg) {
         for edge in &g.edges {
             let t = edge.target;
             assert!(
@@ -626,14 +626,14 @@ mod tests {
     }
 
     #[test]
-    fn real_demos_lower() {
+    fn real_demos_build() {
         for demo in ["pingpong", "datadiode"] {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("demo")
                 .join(demo);
             let (fiducia, foreign) = parse(&dir).expect("demo parses");
             let front = front_end(&fiducia, &foreign).expect("demo checks");
-            let ccfg = lower(&front.tast).expect("demo lowers");
+            let ccfg = build(&front.tast).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {
                 let pd = pd.as_ref().expect("every demo program has processes");

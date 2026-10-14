@@ -53,16 +53,11 @@ pub fn render(rast: &Rast) -> Result<String> {
     }
     for ch in rast.chans.iter() {
         let Some(buffer) = &ch.buffer else { continue };
-        let region = rast.mrs[buffer.region].name.as_str();
-        for end in [ch.sender, ch.receiver] {
-            let rows = pd_rows.entry(pd_name(end.pd)).or_default();
-            if rows.iter().any(|r| r.region == region) {
-                continue; // self-loop channel: one row is enough
-            }
-            rows.push(Row {
-                region,
-                vaddr: end.vaddr,
-                perms: "rw",
+        for (end, m) in [(ch.sender, &buffer.sender), (ch.receiver, &buffer.receiver)] {
+            pd_rows.entry(pd_name(end.pd)).or_default().push(Row {
+                region: rast.mrs[m.region].name.as_str(),
+                vaddr: Some(m.vaddr),
+                perms: m.perms.as_str(),
             });
         }
     }

@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use std::ops::Deref;
 
 use crate::foreign::c::header;
-use crate::rast::{ChanId, IdVec, LocalId, LocalKind, MappingId, ProcId, VarRef};
+use crate::rast::{ChanId, IdVec, LocalId, LocalKind, Mapping, ProcId, VarRef};
 use crate::tast::{Local, ProgramView, Ty};
 
 /// C11's keywords and what the unit's headers and Microkit's entry points
@@ -137,7 +137,7 @@ impl Spelling {
         if names.program.irq_id.is_some() {
             platform.insert("irq".to_owned());
         }
-        for m in names.program.mappings.iter() {
+        for m in names.mappings() {
             for suffix in ["vaddr", "size", "paddr"] {
                 platform.insert(
                     spelling
@@ -154,8 +154,8 @@ impl Spelling {
         self.reserved.contains(name) || RESERVED_PREFIXES.iter().any(|p| name.starts_with(p))
     }
 
-    /// A platform symbol: a channel's id, a mapping's or buffer region's
-    /// `_vaddr`, `_size` or `_paddr`.
+    /// A platform symbol: a channel's id, a mapping's `_vaddr`, `_size` or
+    /// `_paddr`.
     pub(super) fn symbol<'n>(&self, name: &'n str) -> Cow<'n, str> {
         if self.is_reserved(name) {
             Cow::Owned(format!("var_{name}"))
@@ -241,8 +241,8 @@ impl<'a> CView<'a> {
     }
 
     /// A mapping's `_vaddr`, `_size` or `_paddr` symbol.
-    pub(super) fn c_mapping(&self, m: MappingId, suffix: &str) -> String {
-        let name = format!("{}_{suffix}", self.view.program.mappings[m].name);
+    pub(super) fn c_mapping(&self, m: &Mapping, suffix: &str) -> String {
+        let name = format!("{}_{suffix}", m.name);
         self.spelling.symbol(&name).into_owned()
     }
 }

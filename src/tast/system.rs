@@ -15,9 +15,7 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, PrimitiveType};
 use crate::error::Diagnostic;
-use crate::rast::{
-    self, ChanId, ConstId, IdVec, Idx, MrId, PdId, Rast, StructId, StructRef, TypeRef,
-};
+use crate::rast::{self, ChanId, ConstId, IdVec, Idx, PdId, Rast, StructId, StructRef, TypeRef};
 use crate::ty::value::ConstValue;
 
 use super::expr::expr;
@@ -39,8 +37,9 @@ pub struct Channel {
     /// `Σ(c)`: what is sent and received; a `byte` (`uint8`) when no
     /// payload is declared.
     pub payload: Ty,
-    /// The region of the shared buffer, if the channel has one.
-    pub buffer: Option<MrId>,
+    /// The shared buffer and its mappings, `rast`'s node, if the channel
+    /// has one.
+    pub buffer: Option<rast::Buffer>,
     /// Byte span in the `.fis`.
     pub span: Range<usize>,
 }
@@ -275,7 +274,7 @@ pub(super) fn channels(
                     sender: ch.sender.pd,
                     receiver: ch.receiver.pd,
                     payload,
-                    buffer: ch.buffer.as_ref().map(|b| b.region),
+                    buffer: ch.buffer.clone(),
                     span: ch.span.clone(),
                 }),
                 Err(m) => {
@@ -294,7 +293,7 @@ pub(super) fn channels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{LocalStructId, ProgId, StructRef};
+    use crate::rast::{LocalStructId, MrId, ProgId, StructRef};
     use crate::tast::tree::built;
     use crate::tast::Tast;
 
@@ -520,13 +519,13 @@ mod tests {
             tast.chans[ChanId::new(0)].payload,
             Ty::Prim(PrimitiveType::UInt8)
         );
-        assert_eq!(tast.chans[ChanId::new(0)].buffer, None);
+        assert!(tast.chans[ChanId::new(0)].buffer.is_none());
         let typed = &tast.chans[ChanId::new(1)];
         assert_eq!(
             typed.payload,
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
-        assert_eq!(typed.buffer, Some(MrId::new(0)));
+        assert_eq!(typed.buffer.as_ref().map(|b| b.region), Some(MrId::new(0)));
         assert_eq!((typed.sender, typed.receiver), (PdId::new(0), PdId::new(1)));
     }
 }

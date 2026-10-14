@@ -59,7 +59,7 @@ fn test_emit_rast_json() {
         serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
 
     // `Chan o2d = eth_outer --> dd via eth_outer_output<Slot>`: PDs 0 → 1,
-    // region 0, each end with its buffer mapped.
+    // region 0, the buffer mapped at each end.
     let o2d = &json["chans"][0];
     assert_eq!(o2d["name"], "o2d");
     assert_eq!(
@@ -67,7 +67,14 @@ fn test_emit_rast_json() {
         (&0.into(), &1.into())
     );
     assert_eq!(o2d["buffer"]["region"], 0);
-    assert!(o2d["sender"]["vaddr"].is_u64() && o2d["receiver"]["vaddr"].is_u64());
+    for end in ["sender", "receiver"] {
+        let m = &o2d["buffer"][end];
+        assert_eq!(
+            (&m["name"], &m["region"]),
+            (&"eth_outer_output".into(), &0.into())
+        );
+        assert!(m["vaddr"].is_u64());
+    }
     // Each program, in file order, names its PD by id.
     let programs = json["programs"].as_array().expect("programs");
     assert_eq!(programs.len(), 3);
@@ -182,17 +189,18 @@ fn test_emit_tast_json() {
             .unwrap_or_else(|| panic!("program of {pd}"))
             .clone()
     };
-    // `o2d`'s ends: each its Microkit id, and its buffer's mapping in that
-    // PD, the region mapped at the end's own vaddr.
-    for (pd, endpoint) in [("dd", "Receiver"), ("eth_outer", "Sender")] {
+    // `o2d`'s ends, each with its Microkit id; the buffer maps itself at
+    // each end.
+    for (pd, endpoint, end) in [
+        ("dd", "Receiver", "receiver"),
+        ("eth_outer", "Sender", "sender"),
+    ] {
         let program = program_of(pd);
-        let end = &program["chans"][0];
-        assert_eq!(end["endpoint"], endpoint);
-        assert!(end["id"].is_u64());
-        let m = usize::try_from(end["buffer"].as_u64().expect("a buffer")).unwrap();
-        let buffer = &program["mappings"][m];
-        assert_eq!(buffer["name"], "eth_outer_output");
-        assert!(buffer["vaddr"].is_u64());
+        assert_eq!(program["chans"][0]["endpoint"], endpoint);
+        assert!(program["chans"][0]["id"].is_u64());
+        let m = &json["chans"][0]["buffer"][end];
+        assert_eq!(m["name"], "eth_outer_output");
+        assert!(m["vaddr"].is_u64());
     }
     assert_eq!(program_of("eth_inner")["chans"][0], serde_json::Value::Null);
 }

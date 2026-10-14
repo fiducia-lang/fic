@@ -3,15 +3,16 @@
 //! nothing, so `Rast` holds the AST's own nodes for them.
 //!
 //! A channel names its endpoint PDs and its buffer's region by id, and each
-//! endpoint carries its channel id in that PD, which `ids.rs` allocated,
-//! and the vaddr the buffer is mapped at there, which `layout.rs` did.
+//! endpoint carries its channel id in that PD, which `ids.rs` allocated. A
+//! buffer is declared with its channel, and so are its mappings, one at
+//! each end, at the vaddrs `layout.rs` allocated.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{self, ChannelKind, Permission, Type};
+use crate::ast::{self, ChannelKind, MemoryRegionDecl, Permission, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{lower, Scope};
@@ -21,7 +22,7 @@ use super::id::{IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
 use super::ids::Ids;
 use super::layout::Vaddrs;
 use super::tree::{type_ref, Names};
-use super::{Callee, Expr, Rast, TypeRef, VarRef};
+use super::{Callee, Expr, Mapping, Rast, TypeRef, VarRef};
 
 /// A channel between two protection domains.
 #[derive(Debug, Clone, Serialize)]
@@ -48,17 +49,30 @@ pub struct ChannelEnd {
     /// This end's channel id in that PD: what its `notified(ch)` receives.
     /// Deprecated, with `ids.rs`: Microkit's, not the language's.
     pub id: u32,
-    /// Where the buffer is mapped in that PD; `None` without a buffer.
-    pub vaddr: Option<u64>,
 }
 
-/// A channel's shared buffer.
+/// Which endpoint of a channel a protection domain holds (Microkit's
+/// word). On a bidirectional channel both endpoints send and receive; the
+/// endpoint records which was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Endpoint {
+    /// The channel's sending end.
+    Sender,
+    /// The channel's receiving end.
+    Receiver,
+}
+
+/// A channel's shared buffer, and its mapping at each end.
 #[derive(Debug, Clone, Serialize)]
 pub struct Buffer {
     /// The memory region backing it.
     pub region: MrId,
     /// The payload type, if declared.
     pub payload: Option<TypeRef>,
+    /// Its mapping in the sender's protection domain.
+    pub sender: Mapping,
+    /// Its mapping in the receiver's protection domain.
+    pub receiver: Mapping,
 }
 
 impl Buffer {
@@ -67,6 +81,15 @@ impl Buffer {
     /// as it reads it. An `r` receiver needs a ring the receive side never
     /// writes.
     pub const PERMS: Permission = Permission::RW;
+
+    /// Its mapping at `end`.
+    #[must_use]
+    pub fn mapping(&self, end: Endpoint) -> &Mapping {
+        match end {
+            Endpoint::Sender => &self.sender,
+            Endpoint::Receiver => &self.receiver,
+        }
+    }
 }
 
 /// A struct, system or program-local.
@@ -171,7 +194,7 @@ pub(super) fn build<'s>(
     for (index, ch) in system.channels.iter().enumerate() {
         // An end with no id overflowed its PD, which `ids.rs` reported.
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
-        match channel(ch, names, vaddrs, ends) {
+        match channel(ch, names, vaddrs, ends, &rast.mrs) {
             Ok(ch) => {
                 rast.chans.push(ch);
             }
@@ -245,6 +268,7 @@ fn channel(
     names: &Names<'_>,
     vaddrs: &Vaddrs<'_>,
     (sender_id, receiver_id): (u32, u32),
+    mrs: &IdVec<MrId, MemoryRegionDecl>,
 ) -> Result<Channel, Vec<Fault>> {
     let end =
         |name: &str, offset: usize| pd(name, names).map_err(|m| (m, offset..offset + name.len()));
@@ -253,17 +277,16 @@ fn channel(
     let buffer = match &ch.buffer {
         None => Ok(None),
         Some(b) => (|| {
-            Ok(Some(Buffer {
-                region: *names
-                    .mrs
-                    .get(b.region.as_str())
-                    .ok_or_else(|| format!("memory region '{}' is not declared", b.region))?,
-                payload: b
-                    .payload
-                    .as_ref()
-                    .map(|t| type_ref(t, names, None))
-                    .transpose()?,
-            }))
+            let region = *names
+                .mrs
+                .get(b.region.as_str())
+                .ok_or_else(|| format!("memory region '{}' is not declared", b.region))?;
+            let payload = b
+                .payload
+                .as_ref()
+                .map(|t| type_ref(t, names, None))
+                .transpose()?;
+            Ok(Some((region, payload)))
         })()
         .map_err(|m: String| (m, ch.span.clone())),
     };
@@ -271,22 +294,41 @@ fn channel(
         (Ok(s), Ok(r), Ok(b)) => (s, r, b),
         (s, r, b) => return Err([s.err(), r.err(), b.err()].into_iter().flatten().collect()),
     };
-    let vaddr = |pd: &str| {
-        let region = ch.buffer.as_ref()?.region.as_str();
-        vaddrs.buffers.get(&(pd, region)).copied()
-    };
+    let buffer = buffer.map(|(region, payload)| {
+        let decl = &mrs[region];
+        let mapping = |pd: &str| Mapping {
+            name: decl.name.clone(),
+            region,
+            // A buffer with no vaddr failed its layout, which `layout.rs`
+            // reported.
+            vaddr: vaddrs
+                .buffers
+                .get(&(pd, decl.name.as_str()))
+                .copied()
+                .unwrap_or_default(),
+            perms: Buffer::PERMS,
+            cached: true,
+            label: decl.security_label,
+            paddr_read: false,
+            span: ch.span.clone(),
+        };
+        Buffer {
+            region,
+            payload,
+            sender: mapping(&ch.sender),
+            receiver: mapping(&ch.receiver),
+        }
+    });
     Ok(Channel {
         name: ch.name.clone(),
         kind: ch.kind,
         sender: ChannelEnd {
             pd: sender,
             id: sender_id,
-            vaddr: vaddr(&ch.sender),
         },
         receiver: ChannelEnd {
             pd: receiver,
             id: receiver_id,
-            vaddr: vaddr(&ch.receiver),
         },
         buffer,
         span: ch.span.clone(),
@@ -341,13 +383,21 @@ mod tests {
         System = a ||| b;";
 
     #[test]
-    fn channel_ends_name_their_pds_and_buffer_vaddrs() {
+    fn a_buffer_is_mapped_at_each_end() {
         let rast = built(FIS, &[]).expect("builds").0;
         let ch = &rast.chans[ChanId::new(0)];
         assert_eq!((ch.sender.pd, ch.receiver.pd), (PdId::new(0), PdId::new(1)));
-        assert!(ch.sender.vaddr.is_some() && ch.receiver.vaddr.is_some());
         let buffer = ch.buffer.as_ref().expect("buffered");
         assert_eq!(buffer.region, MrId::new(0));
+        for end in [Endpoint::Sender, Endpoint::Receiver] {
+            let m = buffer.mapping(end);
+            assert_eq!((m.name.as_str(), m.region), ("ring", MrId::new(0)));
+            assert_eq!(
+                (m.perms, m.cached, m.paddr_read),
+                (Buffer::PERMS, true, false)
+            );
+            assert_ne!(m.vaddr, 0);
+        }
         assert_eq!(
             buffer.payload,
             Some(TypeRef::Struct(StructRef::System(StructId::new(0))))
@@ -406,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn unbuffered_channel_has_no_vaddrs() {
+    fn an_unbuffered_channel_maps_nothing() {
         let rast = built(
             "ProtectionDomain a(1); ProtectionDomain b(2); Chan c = a <-> b;",
             &[],
@@ -414,6 +464,6 @@ mod tests {
         .expect("builds")
         .0;
         let ch = &rast.chans[ChanId::new(0)];
-        assert!(ch.buffer.is_none() && ch.sender.vaddr.is_none());
+        assert!(ch.buffer.is_none());
     }
 }

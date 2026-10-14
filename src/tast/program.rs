@@ -13,10 +13,9 @@ use serde::Serialize;
 
 use crate::error::Diagnostic;
 use crate::foreign::{ForeignLang, ForeignModules};
-use crate::rast::Buffer;
 use crate::rast::{
-    self, ChanId, EventId, GlobalId, IdVec, ImportId, LocalId, LocalKind, LocalStructId, MappingId,
-    ModuleId, PdId, ProcId, Rast, StructId, StructRef,
+    self, ChanId, Endpoint, EventId, GlobalId, IdVec, ImportId, LocalId, LocalKind, LocalStructId,
+    MappingId, ModuleId, PdId, ProcId, Rast, StructId, StructRef,
 };
 
 use super::body::{Local, Proc, Stmt};
@@ -34,9 +33,8 @@ pub struct Program {
     pub imports: IdVec<ImportId, Import>,
     /// Program-local structs, in source order.
     pub structs: IdVec<LocalStructId, Struct>,
-    /// Memory mappings, in source order.
-    /// Its mappings: the written ones, then each buffered channel's region
-    /// at its end.
+    /// Memory mappings, in source order; a channel's buffer is mapped by
+    /// the channel.
     pub mappings: IdVec<MappingId, rast::Mapping>,
     /// Global variables, in source order.
     pub globals: IdVec<GlobalId, Global>,
@@ -60,19 +58,6 @@ pub struct ChanEnd {
     pub endpoint: Endpoint,
     /// Its Microkit channel id in this protection domain.
     pub id: u32,
-    /// The mapping of the channel's buffer here; `None` without a buffer.
-    pub buffer: Option<MappingId>,
-}
-
-/// Which endpoint of a channel a protection domain holds (Microkit's
-/// word). On a bidirectional channel both endpoints send and receive; the
-/// endpoint records which was written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum Endpoint {
-    /// The channel's sending end.
-    Sender,
-    /// The channel's receiving end.
-    Receiver,
 }
 
 /// `import "file" as alias;`, with the signatures of the file's functions.
@@ -222,7 +207,7 @@ pub(super) fn build(
         }
     }
 
-    let (mappings, chans) = mappings_and_ends(rast, p);
+    let chans = ends(rast, p);
 
     let structs: Option<IdVec<LocalStructId, Struct>> = structs
         .iter()
@@ -235,7 +220,7 @@ pub(super) fn build(
         file: p.file.clone(),
         imports,
         structs,
-        mappings,
+        mappings: p.mappings.clone(),
         globals,
         events,
         processes,
@@ -305,18 +290,9 @@ fn separately_compiled(i: &rast::Import, p: &rast::Program, sig: FnSig) -> Resul
     }
 }
 
-/// The program's mappings, the written ones then one per buffered channel
-/// end, and its end of each channel.
-fn mappings_and_ends(
-    rast: &Rast,
-    p: &rast::Program,
-) -> (
-    IdVec<MappingId, rast::Mapping>,
-    IdVec<ChanId, Option<ChanEnd>>,
-) {
-    let mut mappings = p.mappings.clone();
-    let ends = rast
-        .chans
+/// The program's end of each channel.
+fn ends(rast: &Rast, p: &rast::Program) -> IdVec<ChanId, Option<ChanEnd>> {
+    rast.chans
         .iter()
         .map(|c| {
             let (endpoint, end) = if c.sender.pd == p.pd {
@@ -326,27 +302,12 @@ fn mappings_and_ends(
             } else {
                 return None;
             };
-            let buffer = c.buffer.as_ref().map(|b| {
-                let region = &rast.mrs[b.region];
-                mappings.push(rast::Mapping {
-                    name: region.name.clone(),
-                    region: b.region,
-                    vaddr: end.vaddr.expect("a buffer is mapped at each end"),
-                    perms: Buffer::PERMS,
-                    cached: true,
-                    label: region.security_label,
-                    paddr_read: false,
-                    span: c.span.clone(),
-                })
-            });
             Some(ChanEnd {
                 endpoint,
                 id: end.id,
-                buffer,
             })
         })
-        .collect();
-    (mappings, ends)
+        .collect()
 }
 
 /// Type one body's variables: a receive binder as its channel's payload,
@@ -415,6 +376,7 @@ mod tests {
     use crate::ast::PrimitiveType;
     use crate::rast::{ChanId, Idx, ProgId, StructId};
     use crate::tast::tree::{built, built_with};
+    use crate::tast::ProgramView;
 
     const FIS: &str = "struct Slot { seq: uint16; }
         const N: int = 4;
@@ -480,10 +442,7 @@ mod tests {
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
         assert_eq!(e.locals[LocalId::new(1)].ty, Ty::Prim(PrimitiveType::Int64));
-        // The written mapping, then `ab`'s buffer at this end.
-        assert_eq!(p.mappings.len(), 2);
-        let ab = p.chans[ChanId::new(0)].expect("a sends on ab");
-        assert_eq!(ab.buffer, Some(MappingId::new(1)));
+        assert_eq!(p.mappings.len(), 1);
         assert_eq!(p.entries.len(), 2);
     }
 
@@ -510,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn a_buffered_end_maps_its_region() {
+    fn a_program_maps_its_own_mappings_then_its_buffers() {
         let (tast, _) = built(
             FIS,
             &[(
@@ -519,18 +478,23 @@ mod tests {
             )],
         )
         .expect("builds");
-        let p = &tast.programs[ProgId::new(0)];
-        // The written mapping first, its `.paddr` read; then `ab`'s buffer.
-        assert!(p.mappings[MappingId::new(0)].paddr_read);
-        let ab = p.chans[ChanId::new(0)].expect("b receives on ab");
-        let buffer = &p.mappings[ab.buffer.expect("ab has a buffer")];
-        assert_eq!(buffer.name, "ring");
-        assert_eq!(buffer.perms, Buffer::PERMS);
-        assert_ne!(buffer.vaddr, 0);
-        assert!(!buffer.paddr_read);
-        // `bc` has none.
-        let bc = p.chans[ChanId::new(1)].expect("b sends on bc");
-        assert_eq!(bc.buffer, None);
+        let program = &tast.programs[ProgId::new(0)];
+        let view = ProgramView {
+            tast: &tast,
+            program,
+        };
+        // `m`, its `.paddr` read; then `ab`'s buffer at b's end. `bc` has
+        // none.
+        let mappings: Vec<&rast::Mapping> = view.mappings().collect();
+        assert_eq!(mappings.len(), 2);
+        assert!(mappings[0].paddr_read);
+        let ab = tast.chans[ChanId::new(0)]
+            .buffer
+            .as_ref()
+            .expect("buffered");
+        assert_eq!(mappings[1].vaddr, ab.mapping(Endpoint::Receiver).vaddr);
+        assert_eq!(mappings[1].name, "ring");
+        assert!(!mappings[1].paddr_read);
     }
 
     #[test]

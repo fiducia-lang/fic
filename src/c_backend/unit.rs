@@ -237,21 +237,21 @@ fn loader_symbols(names: CView<'_>) -> String {
     if let Some(irq) = program.irq_id {
         let _ = writeln!(out, "uint64_t irq = {irq}; /* IRQ channel id */");
     }
-    for (id, m) in program.mappings.iter_enumerated() {
+    for m in names.mappings() {
         let _ = writeln!(
             out,
             "uintptr_t {} = {:#x}; /* mapping `{}` */\nuint64_t {} = {:#x};",
-            names.c_mapping(id, "vaddr"),
+            names.c_mapping(m, "vaddr"),
             m.vaddr,
             m.name,
-            names.c_mapping(id, "size"),
+            names.c_mapping(m, "size"),
             names.tast.mrs[m.region].size.value()
         );
         if m.paddr_read {
             let _ = writeln!(
                 out,
                 "uintptr_t {}; /* its region's physical address */",
-                names.c_mapping(id, "paddr")
+                names.c_mapping(m, "paddr")
             );
         }
     }

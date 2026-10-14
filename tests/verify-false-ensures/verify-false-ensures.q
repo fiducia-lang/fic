@@ -1,4 +1,4 @@
-/* Queries for `fire verify demo/pingpong/`. ping<->pong is a 2-cycle, so
+/* demo/pingpong's queries, never reached. ping<->pong is a 2-cycle, so
    WF2 is bypassed (fire.toml) and these queries decide deadlock freedom. */
 
 /* The only deadlock is the finished rally: after ROUNDS both PDs wait. */

@@ -6,7 +6,7 @@ use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::foreign::contract::{
     BinOp as TermBinOp, ContractTable, FnContract, Term, UnaryOp as TermUnOp,
 };
-use crate::rast::{IdVec, LocalId, ProcId};
+use crate::rast::{Callee, IdVec, LocalId, ProcId};
 use crate::tast::{self, EventDecl, Local, ProgramView};
 
 use super::model::var_decl;
@@ -105,10 +105,9 @@ enum Cx {
     Int,
 }
 
-/// Renders expressions and event bodies for one PD, calling the declared
-/// function (see [`pancake_function`]) for every call into a Pancake import.
+/// Renders expressions and event bodies, calling the declared function
+/// (see [`pancake_function`]) for every call into a contracted import.
 pub(super) struct Contracts<'a> {
-    pub(super) pd: &'a str,
     pub(super) contracts: &'a ContractTable,
 }
 
@@ -145,7 +144,7 @@ impl Contracts<'_> {
             )),
             tast::Stmt::Call(call) => {
                 let (alias, name) = names.callee(&call.callee);
-                match self.contracts.contract(self.pd, alias, name) {
+                match self.contracts.contract(call.callee.function) {
                     Some(_) => Stmt::Expr(Expr::Call {
                         name: format!("{alias}_{name}"),
                         args: call
@@ -188,15 +187,12 @@ impl Contracts<'_> {
             tast::ExprKind::Paddr(m) => {
                 Expr::Verbatim(format!("/* {}.paddr */ 0", names.program.mappings[*m].name))
             }
-            tast::ExprKind::Call(call) => {
-                let (alias, name) = names.callee(&call.callee);
-                self.call(
-                    alias,
-                    name,
-                    || call.args.iter().map(|a| sub(a, Cx::Int)).collect(),
-                    cx,
-                )
-            }
+            tast::ExprKind::Call(call) => self.call(
+                names,
+                &call.callee,
+                || call.args.iter().map(|a| sub(a, Cx::Int)).collect(),
+                cx,
+            ),
             tast::ExprKind::Sizeof { .. } => Expr::Verbatim("/* sizeof */ 0".to_string()),
             // The model's integers are one unbounded int: a cast is its operand.
             tast::ExprKind::Cast { expr, .. } => sub(expr, Cx::Int),
@@ -221,10 +217,17 @@ impl Contracts<'_> {
         }
     }
 
-    /// A call to `alias.name` in expression position: a contracted import's
+    /// A call in expression position: a contracted function's
     /// declared function (see [`pancake_function`]), else opaque (`0`).
-    fn call(&self, alias: &str, name: &str, args: impl FnOnce() -> Vec<Expr>, cx: Cx) -> Expr {
-        let Some(contract) = self.contracts.contract(self.pd, alias, name) else {
+    fn call(
+        &self,
+        names: ProgramView<'_>,
+        callee: &Callee,
+        args: impl FnOnce() -> Vec<Expr>,
+        cx: Cx,
+    ) -> Expr {
+        let (alias, name) = names.callee(callee);
+        let Some(contract) = self.contracts.contract(callee.function) else {
             return Expr::Verbatim(format!("/* {alias}.{name}() */ 0"));
         };
         if contract.retval.is_none() {

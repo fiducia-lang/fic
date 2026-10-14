@@ -1,8 +1,7 @@
 //! Contract extraction: every imported function's contract, lifted from its
 //! own notation into the neutral IR ([`FnContract`]) by its language's
-//! [`Lift`], collected per protection domain and import alias into one
-//! [`ContractTable`]. Each file is lifted once, however many programs import
-//! it. Contract *extraction*, never summarisation: fic trusts
+//! [`Lift`], collected by function into one [`ContractTable`]. Each file is
+//! lifted once, however many programs import it. Contract *extraction*, never summarisation: fic trusts
 //! the contract as written and translates it mechanically; the verifiers
 //! (`frama-c -wp`, `pancake2viper`) prove it against the code.
 //!
@@ -11,15 +10,14 @@
 //! unique `ensures retval == E`), and a call in a guard must be pure. Only
 //! Pancake contracts are checked today.
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{anyhow, bail, Result};
 
 use super::calls::{call_sites, Usage};
-use super::contract::{ContractTable, FnContract, PdContracts};
+use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
-use crate::rast::{Callee, Rast};
+use crate::rast::{Callee, ForeignFnRef, Rast};
 use crate::tast::{Program, Tast};
 
 /// One foreign language's contract lifting.
@@ -53,53 +51,52 @@ fn lifting(lang: ForeignLang) -> &'static dyn Lift {
 pub fn extract(rast: &Rast, tast: &Tast) -> Result<ContractTable> {
     let consts: Vec<&str> = tast.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
-    let mut lifted: HashMap<&Path, HashMap<String, FnContract>> = HashMap::new();
+    let mut lifted = HashSet::new();
     for program in tast.programs.iter() {
-        let mut pd_contracts = PdContracts::default();
-        let mut any = false;
         for import in program.imports.iter() {
-            let lift = lifting(import.lang);
+            if !lifted.insert(import.module) {
+                continue;
+            }
             let module = &rast.modules[import.module];
-            if !lifted.contains_key(module.path.as_path()) {
-                let contracts = lift.lift(module, &consts).map_err(|e| {
-                    anyhow!(
-                        "{}: {} contract error in \"{}\": {e}",
-                        program.file,
-                        lift.notation(),
-                        module.path.display()
-                    )
-                })?;
-                lifted.insert(module.path.as_path(), contracts);
-            }
-            let functions = lifted[module.path.as_path()].clone();
-            if !functions.is_empty() {
-                any = true;
-                pd_contracts.insert_alias(import.alias.clone(), functions);
+            let lift = lifting(module.lang);
+            let contracts = lift.lift(module, &consts).map_err(|e| {
+                anyhow!(
+                    "{}: {} contract error in \"{}\": {e}",
+                    program.file,
+                    lift.notation(),
+                    module.path.display()
+                )
+            })?;
+            for (index, f) in (0u32..).zip(&module.ffi) {
+                if let Some(contract) = contracts.get(&f.name) {
+                    let f = ForeignFnRef {
+                        module: import.module,
+                        index,
+                    };
+                    out.insert(f, contract.clone());
+                }
             }
         }
-        check_calls(program, &pd_contracts)?;
-        if any {
-            out.insert_pd(tast.pds[program.pd].name.clone(), pd_contracts);
-        }
+        check_calls(program, &out)?;
     }
     Ok(out)
 }
 
 /// A deterministic retval where a call's value is used, purity where the
 /// call guards; Pancake contracts only.
-fn check_calls(program: &Program, contracts: &PdContracts) -> Result<()> {
+fn check_calls(program: &Program, contracts: &ContractTable) -> Result<()> {
     let file = &program.file;
     for site in call_sites(program) {
         let Callee { import, function } = *site.callee;
-        let import = &program.imports[import];
-        let alias = &import.alias;
-        let name = &import.phi[function.index as usize].name;
-        let Some(contract) = contracts.contract(alias, name) else {
+        let Some(contract) = contracts.contract(function) else {
             continue;
         };
         if contract.lang != ForeignLang::Pancake {
             continue;
         }
+        let import = &program.imports[import];
+        let alias = &import.alias;
+        let name = &import.phi[function.index as usize].name;
         match site.usage {
             Usage::Statement => {}
             Usage::Value | Usage::Guard => {
@@ -134,6 +131,7 @@ mod tests {
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::rast::build;
+    use crate::rast::{Idx, ModuleId};
     use crate::tast::build as build_tast;
 
     const SOURCE: &str = "\
@@ -160,8 +158,9 @@ export fun 1 logged(1 r) {
 fun 1 hidden(1 r) { return r; }
 ";
 
-    /// A project with one program and one Pancake module, `pingpong.pnk`.
-    fn table_for(fi: &str, pnk: &str) -> Result<ContractTable> {
+    /// A project with one program and one Pancake module, `pingpong.pnk`:
+    /// its contracts, and the resolved AST naming its functions.
+    fn table_for(fi: &str, pnk: &str) -> Result<(ContractTable, Rast)> {
         let system = parse_system(
             "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
              Chan ball = ping <-> pong;\nChan c = pong --> ping;",
@@ -190,22 +189,32 @@ fun 1 hidden(1 r) { return r; }
         );
         let (rast, _) = build(&fiducia, foreign).expect("builds");
         let (tast, _) = build_tast(&rast).expect("types");
-        extract(&rast, &tast)
+        Ok((extract(&rast, &tast)?, rast))
     }
 
-    fn load(fi: &str) -> Result<ContractTable> {
+    fn load(fi: &str) -> Result<(ContractTable, Rast)> {
         table_for(fi, SOURCE)
+    }
+
+    /// `pingpong.pnk`'s function `name`.
+    fn named(rast: &Rast, name: &str) -> ForeignFnRef {
+        let module = ModuleId::new(0);
+        let index = rast.modules[module].ffi.iter().position(|f| f.name == name);
+        ForeignFnRef {
+            module,
+            index: u32::try_from(index.expect("exported")).unwrap(),
+        }
     }
 
     #[test]
     fn no_pancake_imports_means_an_empty_table() {
-        let table = load("rounds: uint;").unwrap();
+        let (table, _) = load("rounds: uint;").unwrap();
         assert!(table.is_empty());
     }
 
     #[test]
     fn contracts_come_from_the_module_and_constants_stay_symbolic() {
-        let table = load(
+        let (table, rast) = load(
             r#"
 import "pingpong.pnk" as io;
 rounds: uint;
@@ -222,19 +231,16 @@ proc Notified() {
 "#,
         )
         .unwrap();
-        assert!(table.is_contracted_alias("ping", "io"));
-        assert!(!table.is_contracted_alias("ping", "eth"));
-        assert!(!table.is_contracted_alias("pong", "io"));
         assert_eq!(table.function_count(), 5, "exports only");
-        assert!(table.contract("ping", "io", "hidden").is_none());
-        assert!(table.contract("ping", "eth", "tally").is_none());
+        let module = &rast.modules[ModuleId::new(0)];
+        assert!(!module.ffi.iter().any(|f| f.name == "hidden"));
 
-        let tally = table.contract("ping", "io", "tally").unwrap();
+        let tally = table.contract(named(&rast, "tally")).unwrap();
         assert_eq!(
             tally.retval,
             Some(Term::binary("+", Term::Param("r".into()), Term::Int(1)))
         );
-        let keep = table.contract("ping", "io", "keep_playing").unwrap();
+        let keep = table.contract(named(&rast, "keep_playing")).unwrap();
         assert_eq!(
             keep.retval,
             Some(Term::Ternary {
@@ -248,7 +254,7 @@ proc Notified() {
             })
         );
         assert!(table
-            .contract("ping", "io", "say_ping")
+            .contract(named(&rast, "say_ping"))
             .unwrap()
             .retval
             .is_none());

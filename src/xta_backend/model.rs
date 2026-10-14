@@ -41,7 +41,7 @@ use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::contract::ContractTable;
-use crate::rast::LocalKind;
+use crate::rast::{ForeignFnRef, LocalKind};
 use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty};
 use crate::ty::value::ConstValue;
 
@@ -193,10 +193,7 @@ fn transpile_pd(
     let names = program.map(|(names, _)| names);
     let name = upper_camel(&pd.name);
     let mut declarations = Vec::new();
-    let render = Contracts {
-        pd: &pd.name,
-        contracts,
-    };
+    let render = Contracts { contracts };
 
     // Globals, then process `x: T;` locals hoisted for the guards to read;
     // the first declaration of a name wins.
@@ -218,11 +215,26 @@ fn transpile_pd(
         }
     }
 
-    // One declared function per Pancake export this PD calls, before the
-    // event functions that call them: `requires` become `assert`s, the
-    // deterministic `ensures` becomes the `return`.
-    for (alias, contract) in contracts.functions(&pd.name) {
-        declarations.push(ProcLocalDecl::Fn(pancake_function(alias, contract)));
+    // One declared function per contracted function this PD imports,
+    // before the event functions that call them: `requires` become
+    // `assert`s, the deterministic `ensures` becomes the `return`.
+    if let Some(names) = names {
+        let mut declared = Vec::new();
+        for import in names.program.imports.iter() {
+            for index in (0u32..).take(import.phi.len()) {
+                let f = ForeignFnRef {
+                    module: import.module,
+                    index,
+                };
+                if let Some(contract) = contracts.contract(f) {
+                    declared.push((import.alias.as_str(), contract));
+                }
+            }
+        }
+        declared.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
+        for (alias, contract) in declared {
+            declarations.push(ProcLocalDecl::Fn(pancake_function(alias, contract)));
+        }
     }
 
     // Computation events as template-local functions, called from the
@@ -631,7 +643,6 @@ mod tests {
         let orchestration = ccfg.programs[ProgId::new(0)].as_ref().expect("processes");
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
-            pd: "pd",
             contracts: &no_contracts,
         };
         handler("pd", orchestration, names, &contracts)
@@ -857,7 +868,6 @@ mod tests {
         };
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
-            pd: "pd",
             contracts: &no_contracts,
         };
         let body = contracts
@@ -882,7 +892,6 @@ mod tests {
         };
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
-            pd: "pd",
             contracts: &no_contracts,
         };
         let body = contracts

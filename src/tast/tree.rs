@@ -1,8 +1,8 @@
 //! The root of the typed AST and [`build`], which types `rast`.
 //!
 //! [`Tast`] has `rast`'s shape, every node typed. Memory regions,
-//! protection domains, mappings, entries and the composition type nothing
-//! and are `rast`'s nodes, cloned. A declaration's id is its `rast` id:
+//! protection domains, entries and the composition type nothing and are
+//! `rast`'s nodes, cloned. A declaration's id is its `rast` id:
 //! any error fails the build, so on success every declaration was typed.
 
 use std::path::PathBuf;

@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{self, ChannelKind, Type};
+use crate::ast::{self, ChannelKind, Permission, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{lower, Scope};
@@ -59,6 +59,14 @@ pub struct Buffer {
     pub region: MrId,
     /// The payload type, if declared.
     pub payload: Option<TypeRef>,
+}
+
+impl Buffer {
+    /// The permissions of the buffer's mapping at either end: `rw` at both,
+    /// the sender writing slots and the receiver clearing each slot's flag
+    /// as it reads it. An `r` receiver needs a ring the receive side never
+    /// writes.
+    pub const PERMS: Permission = Permission::RW;
 }
 
 /// A struct, system or program-local.

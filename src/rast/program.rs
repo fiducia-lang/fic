@@ -51,10 +51,8 @@ pub struct Program {
 }
 
 impl Program {
-    /// The mappings whose `m.paddr` the program reads, each needing its
-    /// region's physical address patched in at load time.
-    #[must_use]
-    pub fn paddrs(&self) -> BTreeSet<MappingId> {
+    /// The mappings whose `m.paddr` the program reads.
+    fn paddrs(&self) -> BTreeSet<MappingId> {
         let mut out = BTreeSet::new();
         for evt in self.events.iter() {
             for stmt in &evt.body {
@@ -148,7 +146,10 @@ pub struct Mapping {
     pub cached: bool,
     /// Security label.
     pub label: SecurityLabel,
-    /// Byte span in the `.fi`.
+    /// Whether a body reads its `.paddr`, which the loader then patches in.
+    pub paddr_read: bool,
+    /// Byte span: the mapping's in the `.fi`, a channel buffer's channel's
+    /// in the `.fis`.
     pub span: Range<usize>,
 }
 
@@ -302,6 +303,9 @@ pub(super) fn build<'s>(
         })
         .collect();
     bodies(p, &mut program, &rast.modules, foreign, &mut cx);
+    for m in program.paddrs() {
+        program.mappings[m].paddr_read = true;
+    }
     Some(program)
 }
 
@@ -477,6 +481,7 @@ fn mapping(
         perms: m.perms,
         cached: m.cached,
         label: m.security_label,
+        paddr_read: false,
         span: m.span.clone(),
     })
 }

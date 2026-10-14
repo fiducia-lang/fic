@@ -9,8 +9,9 @@
 //! are ids, scopes are resolved, and `tast` repeats none of those checks.
 //!
 //! `tast` defines a node only where typing changes its content; a
-//! declaration with no type (a memory region, a protection domain, a
-//! mapping, an entry point) is `rast`'s node, cloned.
+//! declaration with no type (a memory region, a protection domain, an
+//! entry point) is `rast`'s node, cloned. A program's mappings are its own:
+//! the written ones, and each buffered channel's region at its end.
 
 pub mod body;
 pub mod check;
@@ -26,7 +27,7 @@ pub mod view;
 
 pub use body::{Comm, Event, Local, Proc, Stmt};
 pub use expr::{Call, Expr, ExprKind};
-pub use program::{Endpoint, EventDecl, Global, Import, Imported, ProcessDecl, Program};
+pub use program::{ChanEnd, Endpoint, EventDecl, Global, Import, Imported, ProcessDecl, Program};
 pub use system::{Channel, Const, Field, Struct};
 pub use tree::{build, Tast};
 pub use ty::{ArrayLen, FnSig, Ty, TyNames};

@@ -41,7 +41,7 @@ use crate::foreign::calls::call_sites;
 use crate::foreign::export::skeleton;
 use crate::foreign::ForeignLang;
 use crate::microkit::EntryPoints;
-use crate::rast::{self, Callee, LocalKind, Rast};
+use crate::rast::{Callee, LocalKind};
 use crate::tast::{EventDecl, ProgramView, Stmt, Tast, Ty};
 
 use super::machine::{
@@ -78,14 +78,13 @@ impl CFile {
 /// `notified()` event loop. The process *name* is not special.
 ///
 /// The declarations, types and bodies are `tast`'s and the graphs the
-/// Ccfg's; `rast` supplies what only it has: Microkit's channel and IRQ ids
-/// and buffer vaddrs, and which mappings a body reads `.paddr` of.
+/// Ccfg's.
 ///
 /// # Errors
 ///
 /// A PD that does not bind both entry points, an `init` process that
 /// receives, or a Pancake export C cannot call.
-pub fn generate(tast: &Tast, ccfg: &System, rast: &Rast) -> Result<Vec<CFile>> {
+pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
     let has_data = !tast.structs.is_empty() || !tast.consts.is_empty();
     let data_header = has_data.then(|| DATA_HEADER.to_string());
@@ -101,12 +100,7 @@ pub fn generate(tast: &Tast, ccfg: &System, rast: &Rast) -> Result<Vec<CFile>> {
                         content: pd_types_header(names, data_header.as_deref()),
                     });
                 }
-                let unit = Unit {
-                    orchestration: ccfg.programs[prog].as_ref(),
-                    rast,
-                    resolved: &rast.programs[prog],
-                };
-                pd_unit(names, &unit, data_header.as_deref())?
+                pd_unit(names, ccfg.programs[prog].as_ref(), data_header.as_deref())?
             }
             None => stub_unit(&pd.name, data_header.as_deref()),
         };
@@ -155,18 +149,13 @@ fn stub_unit(pd_name: &str, data_header: Option<&str>) -> String {
     )
 }
 
-/// What one PD's unit reads beside its program: its graphs, and `rast`
-/// for what only it has.
-struct Unit<'a> {
-    /// The graphs; `None` for a program without processes.
-    orchestration: Option<&'a Orchestration>,
-    /// Microkit's ids and buffer vaddrs.
-    rast: &'a Rast,
-    /// The program, resolved: its `.paddr` reads.
-    resolved: &'a rast::Program,
-}
-
-fn pd_unit(view: ProgramView<'_>, unit: &Unit<'_>, data_header: Option<&str>) -> Result<String> {
+/// One program's unit; `orchestration` is `None` for a program without
+/// processes.
+fn pd_unit(
+    view: ProgramView<'_>,
+    orchestration: Option<&Orchestration>,
+    data_header: Option<&str>,
+) -> Result<String> {
     let spelling = Spelling::new(view);
     let names = CView {
         view,
@@ -175,7 +164,7 @@ fn pd_unit(view: ProgramView<'_>, unit: &Unit<'_>, data_header: Option<&str>) ->
     let program = view.program;
     let pd = &view.tast.pds[program.pd];
     let imports = &program.imports;
-    let Some(orchestration) = unit.orchestration else {
+    let Some(orchestration) = orchestration else {
         EntryPoints::resolve(&pd.name, &program.entries)?;
         unreachable!("a program binding both entry points has processes");
     };
@@ -202,7 +191,7 @@ fn pd_unit(view: ProgramView<'_>, unit: &Unit<'_>, data_header: Option<&str>) ->
     }
     out.push('\n');
 
-    out.push_str(&loader_symbols(names, unit));
+    out.push_str(&loader_symbols(names));
     out.push_str(&machine_state(names, orchestration));
     out.push_str(&runtime(&pd.name));
     out.push_str(&prototypes(names));
@@ -250,46 +239,28 @@ fn pd_unit(view: ProgramView<'_>, unit: &Unit<'_>, data_header: Option<&str>) ->
 
 /// The platform's symbols, non-`static` and non-`const` so drivers can
 /// `extern` them: each channel's id in this PD (the channel's name), the
-/// IRQ's (`irq`), each mapping's and buffer's `_vaddr`/`_size`, all defined
+/// IRQ's (`irq`), each mapping's `_vaddr`/`_size` (a channel's buffer is a
+/// mapping, named after its region), all defined
 /// with the values fic allocated; and the one only the loader knows,
 /// patched in: `m_paddr` for each mapping the program reads `m.paddr` of.
 /// A symbol whose name C or the unit already has is `var_<name>`.
-fn loader_symbols(names: CView<'_>, unit: &Unit<'_>) -> String {
-    let (rast, id) = (unit.rast, names.program.pd);
+fn loader_symbols(names: CView<'_>) -> String {
+    let program = names.program;
     let mut out = String::from("/* ── Platform symbols ── */\n");
-    for (chan, ch) in rast.chans.iter_enumerated() {
-        let end = if ch.sender.pd == id {
-            ch.sender
-        } else if ch.receiver.pd == id {
-            ch.receiver
-        } else {
-            continue;
-        };
-        let _ = writeln!(
-            out,
-            "uint64_t {} = {}; /* channel id */",
-            names.c_chan(chan),
-            end.id
-        );
-        // The buffer region is mapped into both endpoints, at each end's own
-        // vaddr; its symbols are named after the region.
-        if let Some(buffer) = &ch.buffer {
+    for (chan, end) in program.chans.iter_enumerated() {
+        if let Some(end) = end {
             let _ = writeln!(
                 out,
-                "uintptr_t {} = {:#x}; /* buffer of `{}` */\nuint64_t {} = {:#x};",
-                names.c_region(buffer.region, "vaddr"),
-                end.vaddr.expect("a buffer is mapped at each end"),
-                ch.name,
-                names.c_region(buffer.region, "size"),
-                names.tast.mrs[buffer.region].size.value()
+                "uint64_t {} = {}; /* channel id */",
+                names.c_chan(chan),
+                end.id
             );
         }
     }
-    if let Some(irq) = rast.irq_ids[id] {
+    if let Some(irq) = program.irq_id {
         let _ = writeln!(out, "uint64_t irq = {irq}; /* IRQ channel id */");
     }
-    let paddrs = unit.resolved.paddrs();
-    for (id, m) in names.program.mappings.iter_enumerated() {
+    for (id, m) in program.mappings.iter_enumerated() {
         let _ = writeln!(
             out,
             "uintptr_t {} = {:#x}; /* mapping `{}` */\nuint64_t {} = {:#x};",
@@ -299,7 +270,7 @@ fn loader_symbols(names: CView<'_>, unit: &Unit<'_>) -> String {
             names.c_mapping(id, "size"),
             names.tast.mrs[m.region].size.value()
         );
-        if paddrs.contains(&id) {
+        if m.paddr_read {
             let _ = writeln!(
                 out,
                 "uintptr_t {}; /* its region's physical address */",
@@ -615,7 +586,7 @@ mod tests {
         let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
         let (tast, _) = build_tast(&rast, foreign).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
-        generate(&tast, &ccfg, &rast)
+        generate(&tast, &ccfg)
     }
 
     /// The C files, every import resolved to its written path.
@@ -892,7 +863,8 @@ mod tests {
         for endpoint in ["a.c", "dd.c"] {
             let c = unit(&files, endpoint);
             assert!(c.contains("uintptr_t ring_vaddr = 0x"), "{endpoint}: {c}");
-            assert!(c.contains("/* buffer of `o2d` */"), "{endpoint}");
+            // The buffer is a mapping of its region, named after it.
+            assert!(c.contains("/* mapping `ring` */"), "{endpoint}");
             assert!(c.contains("uint64_t ring_size = 0x1000;"), "{endpoint}");
         }
         // `other` is not an o2d endpoint; its unbuffered channel adds none.

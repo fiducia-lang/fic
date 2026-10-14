@@ -182,8 +182,18 @@ fn test_emit_tast_json() {
             .unwrap_or_else(|| panic!("program of {pd}"))
             .clone()
     };
-    assert_eq!(program_of("dd")["chans"][0], "Receiver");
-    assert_eq!(program_of("eth_outer")["chans"][0], "Sender");
+    // `o2d`'s ends: each its Microkit id, and its buffer's mapping in that
+    // PD, the region mapped at the end's own vaddr.
+    for (pd, endpoint) in [("dd", "Receiver"), ("eth_outer", "Sender")] {
+        let program = program_of(pd);
+        let end = &program["chans"][0];
+        assert_eq!(end["endpoint"], endpoint);
+        assert!(end["id"].is_u64());
+        let m = usize::try_from(end["buffer"].as_u64().expect("a buffer")).unwrap();
+        let buffer = &program["mappings"][m];
+        assert_eq!(buffer["name"], "eth_outer_output");
+        assert!(buffer["vaddr"].is_u64());
+    }
     assert_eq!(program_of("eth_inner")["chans"][0], serde_json::Value::Null);
 }
 

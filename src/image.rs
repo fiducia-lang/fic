@@ -79,7 +79,7 @@ impl Image {
         let gen_dir = build.join("gen");
         fs::create_dir_all(&gen_dir)
             .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-        let files = generate(tast, ccfg, rast)?;
+        let files = generate(tast, ccfg)?;
         for f in &files {
             f.write(&gen_dir)?;
         }

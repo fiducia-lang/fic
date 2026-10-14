@@ -1,8 +1,7 @@
 //! Exporting the data layer: the `.fis` structs and folded constants,
 //! written for each foreign language as a header under
-//! `<project>/include/gen/`, before any import is read. The `.fis` is
-//! typed first, its programs set aside: they call into the imports the
-//! header is read with, and a `.fis` calls nothing. Every tool gets
+//! `<project>/include/gen/`, before any import is read, from the `.fis`
+//! typed on its own (its programs set aside). Every tool gets
 //! `<project>/include` on its include path; the rest of `include/` is the
 //! user's.
 //!

@@ -39,8 +39,8 @@ use crate::foreign::c::header::struct_decl;
 use crate::foreign::calls::call_sites;
 use crate::foreign::ForeignLang;
 use crate::microkit::EntryPoints;
-use crate::rast::{LocalKind, StructRef};
-use crate::tast::{EventDecl, ProgramView, Stmt, Tast, Tcx, Ty};
+use crate::rast::{EventId, LocalKind, StructRef};
+use crate::tast::{ProgramView, Stmt, Tast, Tcx, Ty};
 
 use super::machine::{
     binders, c_call, c_expr, graphs, indent, init_entry, member, notified_entry, run_fn,
@@ -207,8 +207,8 @@ fn pd_unit(
 
     if !program.events.is_empty() {
         out.push_str("/* ── Computation events ── */\n");
-        for evt in program.events.iter() {
-            out.push_str(&evt_fn(names, evt));
+        for (id, _) in program.events.iter_enumerated() {
+            out.push_str(&evt_fn(names, id));
             out.push('\n');
         }
     }
@@ -361,12 +361,12 @@ static void fic_hang(void) {{
 /// never matters.
 fn prototypes(names: CView<'_>) -> String {
     let mut out = String::from("/* ── Forward declarations ── */\n");
-    for evt in names.program.events.iter() {
+    for (id, evt) in names.decls().events.iter_enumerated() {
         let _ = writeln!(
             out,
             "static void {}({});",
             names.spelling.event(&evt.name),
-            params(names, evt)
+            params(names, id)
         );
     }
     out.push_str("static void fic_run(enum fic_loc_t at);\n\n");
@@ -375,7 +375,8 @@ fn prototypes(names: CView<'_>) -> String {
 
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
-fn evt_fn(names: CView<'_>, evt: &EventDecl) -> String {
+fn evt_fn(names: CView<'_>, id: EventId) -> String {
+    let evt = &names.program.events[id];
     let mut body = String::new();
     for stmt in &evt.body {
         let line = match stmt {
@@ -405,23 +406,23 @@ fn evt_fn(names: CView<'_>, evt: &EventDecl) -> String {
     }
     format!(
         "static void {}({}) {{\n{}}}\n",
-        names.spelling.event(&evt.name),
-        params(names, evt),
+        names.spelling.event(&names.decls().events[id].name),
+        params(names, id),
         indent(&body, 1)
     )
 }
 
 /// Render an event's carrier list as a C parameter list.
-fn params(names: CView<'_>, evt: &EventDecl) -> String {
-    if evt.carriers.is_empty() {
+fn params(names: CView<'_>, id: EventId) -> String {
+    let carriers = names.decls().events[id].carriers.len();
+    if carriers == 0 {
         return "void".to_string();
     }
-    evt.carriers
+    names.program.events[id]
+        .locals
         .iter()
-        .map(|c| {
-            let carrier = &evt.locals[*c];
-            c_decl(names.view, &carrier.ty, &names.c_local(carrier))
-        })
+        .take(carriers)
+        .map(|carrier| c_decl(names.view, &carrier.ty, &names.c_local(carrier)))
         .collect::<Vec<_>>()
         .join(", ")
 }

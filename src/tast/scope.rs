@@ -10,11 +10,10 @@ use crate::rast::{self, Callee, ConstId, Decls, IdVec, LocalId, ProgId, StructRe
 use crate::ty::value::ConstValue;
 
 use super::body::Local;
-use super::program::ProgramTypes;
+use super::program::{ProgramTypes, Variables};
 use super::system::{Folded, Layouts};
 use super::tcx::{StructView, Tcx};
 use super::ty::{FnSig, Ty, TyNames, Values};
-use super::{Program, Tast};
 
 /// Where an expression is typed: the site, the project, and what every
 /// diagnostic is prefixed with.
@@ -48,8 +47,8 @@ pub(super) enum Site<'a> {
     Body {
         /// The context.
         tcx: &'a Tcx,
-        /// The programs' typed declarations.
-        tast: &'a Tast,
+        /// The program's variables, typed.
+        vars: &'a Variables,
         /// The program the body is in.
         program: ProgId,
         /// The body's variables.
@@ -66,14 +65,14 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// The program of a body site.
+    /// The variables of a body site's program.
     ///
     /// # Panics
     ///
     /// At a system site: a constant is in no program.
-    pub(super) fn program(&self) -> &'a Program {
+    pub(super) fn vars(&self) -> &'a Variables {
         match self.site {
-            Site::Body { tast, program, .. } => &tast.programs[program],
+            Site::Body { vars, .. } => vars,
             Site::System { .. } => panic!("a constant is in no program"),
         }
     }

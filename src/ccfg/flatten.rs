@@ -25,8 +25,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
-use crate::rast::ProcId;
-use crate::tast::{Expr, ExprKind, Proc, Program, Ty};
+use crate::rast::{self, ProcId};
+use crate::tast::{Expr, ExprKind, Proc, ProgramBodies, Ty};
 
 use super::graph::{Ccfg, Edge, Label, Location};
 
@@ -34,9 +34,11 @@ use super::graph::{Ccfg, Edge, Label, Location};
 const HEAD: Location = Location(0);
 const EXIT: Location = Location(1);
 
-/// The graph of one invocation of `entry` (`Proc.toCcfg`).
-pub(super) fn to_ccfg(program: &Program, entry: ProcId) -> Ccfg {
+/// The graph of one invocation of `entry` (`Proc.toCcfg`); `decls` names
+/// the program's processes, `program` holds their bodies.
+pub(super) fn to_ccfg(decls: &rast::Program, program: &ProgramBodies, entry: ProcId) -> Ccfg {
     let mut flattening = Flattening {
+        decls,
         program,
         env: vec![(entry, EXIT)],
         edges: Vec::new(),
@@ -45,7 +47,7 @@ pub(super) fn to_ccfg(program: &Program, entry: ProcId) -> Ccfg {
     };
     flattening
         .names
-        .insert(HEAD, program.processes[entry].name.clone());
+        .insert(HEAD, decls.processes[entry].name.clone());
     flattening.names.insert(EXIT, "exit".to_string());
     flattening.flatten(&program.processes[entry].body, HEAD, EXIT, None);
     Ccfg {
@@ -59,7 +61,8 @@ pub(super) fn to_ccfg(program: &Program, entry: ProcId) -> Ccfg {
 /// The state of one `toCcfg`: Lean's `env` (process → loop head, the entry
 /// process bound to the exit) and its fresh-location counter.
 struct Flattening<'p> {
-    program: &'p Program,
+    decls: &'p rast::Program,
+    program: &'p ProgramBodies,
     env: Vec<(ProcId, Location)>,
     edges: Vec<Edge>,
     names: BTreeMap<Location, String>,
@@ -170,22 +173,22 @@ impl<'p> Flattening<'p> {
     /// Unguarded, its body starts at `li`; under a guard, a silent guarded
     /// edge to a fresh head first, so the guard is checked once.
     fn flatten_ref(&mut self, process: ProcId, li: Location, lo: Location, g: Option<Expr>) {
-        let decl = &self.program.processes[process];
+        let name = &self.decls.processes[process].name;
         let head = match g {
             None => {
                 if li != HEAD {
-                    self.names.insert(li, decl.name.clone());
+                    self.names.insert(li, name.clone());
                 }
                 li
             }
             Some(g) => {
-                let h = self.fresh(decl.name.clone());
+                let h = self.fresh(name.clone());
                 self.edge(li, Some(g), None, h);
                 h
             }
         };
         self.env.push((process, head));
-        self.flatten(&decl.body, head, lo, None);
+        self.flatten(&self.program.processes[process].body, head, lo, None);
         self.env.pop();
     }
 }
@@ -358,7 +361,7 @@ mod tests {
     /// What an edge's ids name: the locals are its process's.
     struct Names<'a> {
         tcx: &'a Tcx,
-        program: &'a Program,
+        program: &'a ProgramBodies,
         process: ProcId,
     }
 
@@ -410,7 +413,7 @@ mod tests {
                 Event::Comp {
                     event, carriers, ..
                 } => {
-                    let name = &self.program.events[*event].name;
+                    let name = &self.tcx.decls.programs[ProgId::new(0)].events[*event].name;
                     if carriers.is_empty() {
                         name.clone()
                     } else {
@@ -503,11 +506,11 @@ mod tests {
             .as_ref()
             .expect("processes")
             .notified;
-        let program = &tast.programs[ProgId::new(0)];
+        let decls = &tcx.decls.programs[ProgId::new(0)];
         let written_in: Vec<&str> = g
             .edges
             .iter()
-            .map(|e| program.processes[e.process].name.as_str())
+            .map(|e| decls.processes[e.process].name.as_str())
             .collect();
         assert_eq!(written_in, ["Notified", "Drain"]);
     }

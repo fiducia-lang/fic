@@ -1,7 +1,7 @@
 //! One `.fi` program, typed. What typing settles about its declarations
 //! is the `tcx`'s ([`ProgramTypes`]): its local structs laid out, its
-//! globals' types, Φ per import. [`Program`] holds its events and
-//! processes with every variable typed.
+//! globals' types, Φ per import. [`ProgramBodies`] holds its events' and
+//! processes' bodies, every variable typed.
 //!
 //! A parameter or carrier takes its signature's type, a receive binder
 //! its channel's payload type, every other variable its declared type.
@@ -35,44 +35,40 @@ pub struct ProgramTypes {
     pub phi: IdVec<ImportId, Vec<Result<FnSig, String>>>,
 }
 
-/// A `.fi` program's events and processes, typed.
+/// One program's bodies, typed, by the ids of the events and processes
+/// that define them.
 #[derive(Debug, Clone, Serialize)]
-pub struct Program {
-    /// Events, in source order.
-    pub events: IdVec<EventId, EventDecl>,
-    /// Processes, in source order.
-    pub processes: IdVec<ProcId, ProcessDecl>,
+pub struct ProgramBodies {
+    /// Each event's body.
+    pub events: IdVec<EventId, EventBody>,
+    /// Each process's body.
+    pub processes: IdVec<ProcId, ProcBody>,
 }
 
-/// An event: `evt name(carriers) { statements }`.
+/// An event's variables and statements.
 #[derive(Debug, Clone, Serialize)]
-pub struct EventDecl {
-    /// Its name.
-    pub name: String,
-    /// The carriers, in order: entries of `locals`.
-    pub carriers: Vec<LocalId>,
-    /// Every variable of the body: carriers, then locals in source order.
+pub struct EventBody {
+    /// Every variable: the carriers, in order, then locals in source order.
     pub locals: IdVec<LocalId, Local>,
     /// The statements.
     pub body: Vec<Stmt>,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
 }
 
-/// A process: `proc Name(params) { body }`.
+/// A process's variables and term.
 #[derive(Debug, Clone, Serialize)]
-pub struct ProcessDecl {
-    /// Its name.
-    pub name: String,
-    /// The parameters, in order: entries of `locals`.
-    pub params: Vec<LocalId>,
-    /// Every variable of the body: parameters, `x: T;` locals and receive
-    /// binders, in source order.
+pub struct ProcBody {
+    /// Every variable: the parameters, in order, then `x: T;` locals and
+    /// receive binders in source order.
     pub locals: IdVec<LocalId, Local>,
     /// The process term.
     pub body: Proc,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
+}
+
+/// One program's variables, typed before any term: each event's and each
+/// process's.
+pub(super) struct Variables {
+    pub events: IdVec<EventId, IdVec<LocalId, Local>>,
+    pub processes: IdVec<ProcId, IdVec<LocalId, Local>>,
 }
 
 /// Type one program's declarations; `None` when one does not type.
@@ -101,85 +97,51 @@ pub(super) fn types(
     })
 }
 
-/// Type one program's events and processes, taking each body's variables
-/// out of `bodies`. `None` when one does not type; the bodies are left
-/// empty for the body typing.
-pub(super) fn build(
+/// Type one program's variables, taking them out of its bodies. `None`
+/// when one does not type.
+pub(super) fn variables(
     tcx: &Tcx,
     p: &rast::Program,
     rast: &mut rast::ProgramBodies,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
-) -> Option<Program> {
-    let decls = &tcx.decls;
-    let chans = &tcx.payloads;
+) -> Option<Variables> {
     let names = TyNames {
-        decls,
+        decls: &tcx.decls,
         program: Some(p),
     };
-    let file = p.file.as_str();
-    let mut ok = true;
-
-    let mut events = IdVec::new();
-    for (e, body) in p.events.iter().zip(rast.events.iter_mut()) {
-        let who = format!("event '{}'", e.name);
-        let sig = Sig {
-            types: &e.carriers,
-            span: &e.span,
-        };
-        match locals(
-            take(&mut body.locals),
-            &who,
-            sig,
-            values,
-            chans,
-            names,
-            file,
-            errors,
-        ) {
-            Some(locals) => {
-                events.push(EventDecl {
-                    name: e.name.clone(),
-                    carriers: (0..e.carriers.len()).map(LocalId::new).collect(),
-                    locals,
-                    body: Vec::new(),
-                    span: e.span.clone(),
-                });
-            }
-            None => ok = false,
-        }
-    }
-
-    let mut processes = IdVec::new();
-    for (q, body) in p.processes.iter().zip(rast.processes.iter_mut()) {
-        let who = format!("process '{}'", q.name);
-        let sig = Sig {
-            types: &q.params,
-            span: &q.span,
-        };
-        match locals(
-            take(&mut body.locals),
-            &who,
-            sig,
-            values,
-            chans,
-            names,
-            file,
-            errors,
-        ) {
-            Some(locals) => {
-                processes.push(ProcessDecl {
-                    name: q.name.clone(),
-                    params: (0..q.params.len()).map(LocalId::new).collect(),
-                    locals,
-                    body: Proc::Skip,
-                    span: q.span.clone(),
-                });
-            }
-            None => ok = false,
-        }
-    }
-    ok.then_some(Program { events, processes })
+    let mut typed = |who: String, sig: Sig<'_>, table| {
+        let file = p.file.as_str();
+        locals(table, &who, sig, values, &tcx.payloads, names, file, errors)
+    };
+    let events: Vec<Option<IdVec<LocalId, Local>>> = p
+        .events
+        .iter()
+        .zip(rast.events.iter_mut())
+        .map(|(e, body)| {
+            let sig = Sig {
+                types: &e.carriers,
+                span: &e.span,
+            };
+            typed(format!("event '{}'", e.name), sig, take(&mut body.locals))
+        })
+        .collect();
+    let processes: Vec<Option<IdVec<LocalId, Local>>> = p
+        .processes
+        .iter()
+        .zip(rast.processes.iter_mut())
+        .map(|(q, body)| {
+            let sig = Sig {
+                types: &q.params,
+                span: &q.span,
+            };
+            typed(format!("process '{}'", q.name), sig, take(&mut body.locals))
+        })
+        .collect();
+    Some(Variables {
+        events: events.into_iter().collect::<Option<_>>()?,
+        processes: processes.into_iter().collect::<Option<_>>()?,
+    })
 }
 
 /// Φ: each import's file's signatures, lowered in this program's struct

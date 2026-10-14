@@ -1,128 +1,132 @@
-//! The root of the typed AST and [`build`], which types each program's
-//! declarations and bodies over the [`Tcx`].
+//! The root of the typed AST and [`build`], which types `rast`'s bodies
+//! over the [`Tcx`].
 //!
-//! [`Tast`] holds the programs, every node typed; the `.fis` declarations
-//! and their types are the `tcx`'s. A declaration's id is its `rast` id:
-//! any error fails the build, so on success every declaration was typed.
+//! [`Tast`] holds the bodies, every node typed, by the ids of the
+//! declarations that define them; the declarations and their types are the
+//! `tcx`'s. Any error fails the build, so on success every body was typed.
 
 use serde::Serialize;
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::{self, EventId, IdVec, ProcId, ProgId};
+use crate::rast::{self, IdVec, Idx, ProgId};
 
 use super::body;
-use super::program;
+use super::program::{self, EventBody, ProcBody, ProgramBodies, Variables};
 use super::scope::{Scope, Site};
 use super::tcx::{failed, Tcx};
 use super::ty::Values;
-use super::{Proc, Program, Stmt};
+use super::{Proc, Stmt};
 
-/// The typed programs.
+/// The typed bodies: one [`ProgramBodies`] per program, by the program's
+/// id.
 #[derive(Debug, Clone, Serialize)]
 pub struct Tast {
-    /// One program per `.fi`, in file-discovery order.
-    pub programs: IdVec<ProgId, Program>,
+    /// Each program's bodies.
+    pub programs: IdVec<ProgId, ProgramBodies>,
 }
 
-/// Type each program of the project `tcx` holds, taking its bodies.
+/// Type the bodies of the project `tcx` holds, taking them.
 ///
-/// Returns the tree and its warnings.
+/// Returns the typed bodies and the warnings.
 ///
-/// The declarations are typed first, and the bodies only once every
-/// declaration has: a body's diagnostics follow the declarations' fixes.
+/// Every program's variables are typed first, then its bodies over them:
+/// a reference checks its arguments against another body's parameters.
 ///
 /// # Errors
 ///
-/// A local struct with no fixed size, a declared type that does not
-/// lower; then an expression or statement that does not type.
+/// A variable whose type does not lower; then an expression or statement
+/// that does not type.
 pub fn build(tcx: &Tcx, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     let decls = &tcx.decls;
     let mut errors = Vec::new();
     let values = tcx.values();
-    let programs: Vec<Option<Program>> = decls
+    let vars: Vec<Option<Variables>> = decls
         .programs
         .iter()
         .zip(rast.programs.iter_mut())
-        .map(|(p, b)| program::build(tcx, p, b, &values, &mut errors))
+        .map(|(p, b)| program::variables(tcx, p, b, &values, &mut errors))
         .collect();
     let warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
         return Err(failed(errors));
     }
-    let mut tast = Tast {
-        programs: programs.into_iter().map(|p| p.expect("built")).collect(),
-    };
-    let (events, processes) = typed(tcx, &tast, &rast, &values, &mut errors);
-    for (id, _) in tast.programs.iter_enumerated() {
-        body::binders(id, &tast, decls, &mut errors);
+    let mut programs = IdVec::new();
+    for ((i, vars), written) in vars.into_iter().enumerate().zip(rast.programs.iter()) {
+        let id = ProgId::new(i);
+        let vars = vars.expect("typed");
+        body::binders(id, &vars, decls, &mut errors);
+        if let Some(p) = typed(tcx, id, vars, written, &values, &mut errors) {
+            programs.push(p);
+        }
     }
     if !errors.is_empty() {
         return Err(failed(errors));
     }
-    for (program, event, body) in events {
-        tast.programs[program].events[event].body = body;
-    }
-    for (program, process, body) in processes {
-        tast.programs[program].processes[process].body = body;
-    }
-    Ok((tast, warnings))
+    Ok((Tast { programs }, warnings))
 }
 
-/// The typed bodies: each event's statements, each process's term.
-type Typed = (
-    Vec<(ProgId, EventId, Vec<Stmt>)>,
-    Vec<(ProgId, ProcId, Proc)>,
-);
-
-/// Type every body, over the typed declarations.
+/// Type one program's bodies over its variables, moving them in; `None`
+/// when one does not type.
 fn typed(
     tcx: &Tcx,
-    tast: &Tast,
-    rast: &rast::Rast,
+    id: ProgId,
+    vars: Variables,
+    written: &rast::ProgramBodies,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
-) -> Typed {
-    let mut out = Vec::new();
-    let mut terms = Vec::new();
-    for (pid, program) in tast.programs.iter_enumerated() {
-        let written = &rast.programs[pid];
-        for (id, decl) in program.processes.iter_enumerated() {
-            let context = format!("process '{}': ", decl.name);
-            let cx = Scope {
-                decls: &tcx.decls,
-                values,
-                site: Site::Body {
-                    tcx,
-                    tast,
-                    program: pid,
-                    locals: &decl.locals,
-                },
-                context: context.clone(),
-                base: context,
-            };
-            if let Some(term) = body::process(&written.processes[id].body, &cx, errors) {
-                terms.push((pid, id, term));
-            }
-        }
-        for (eid, event) in program.events.iter_enumerated() {
-            let cx = Scope {
-                decls: &tcx.decls,
-                values,
-                site: Site::Body {
-                    tcx,
-                    tast,
-                    program: pid,
-                    locals: &event.locals,
-                },
-                context: format!("event '{}': ", event.name),
-                base: format!("event '{}': ", event.name),
-            };
-            if let Some(body) = body::statements(&written.events[eid].body, &cx, errors) {
-                out.push((pid, eid, body));
-            }
-        }
-    }
-    (out, terms)
+) -> Option<ProgramBodies> {
+    let p = &tcx.decls.programs[id];
+    let scope = |context: String, locals| Scope {
+        decls: &tcx.decls,
+        values,
+        site: Site::Body {
+            tcx,
+            vars: &vars,
+            program: id,
+            locals,
+        },
+        context: context.clone(),
+        base: context,
+    };
+    let terms: Vec<Option<Proc>> = vars
+        .processes
+        .iter_enumerated()
+        .map(|(q, locals)| {
+            let cx = scope(format!("process '{}': ", p.processes[q].name), locals);
+            body::process(&written.processes[q].body, &cx, errors)
+        })
+        .collect();
+    let statements: Vec<Option<Vec<Stmt>>> = vars
+        .events
+        .iter_enumerated()
+        .map(|(e, locals)| {
+            let cx = scope(format!("event '{}': ", p.events[e].name), locals);
+            body::statements(&written.events[e].body, &cx, errors)
+        })
+        .collect();
+    let processes = vars
+        .processes
+        .into_iter_enumerated()
+        .zip(terms)
+        .map(|((_, locals), body)| {
+            Some(ProcBody {
+                locals,
+                body: body?,
+            })
+        })
+        .collect::<Option<_>>()?;
+    let events = vars
+        .events
+        .into_iter_enumerated()
+        .zip(statements)
+        .map(|((_, locals), body)| {
+            Some(EventBody {
+                locals,
+                body: body?,
+            })
+        })
+        .collect::<Option<_>>()?;
+    Some(ProgramBodies { events, processes })
 }
 
 /// Test support: the context and typed programs of inline sources with

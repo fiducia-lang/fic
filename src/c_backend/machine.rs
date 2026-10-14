@@ -210,7 +210,7 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
                 "{}({});\n",
                 names
                     .spelling
-                    .event(&names.view.program.events[*event].name),
+                    .event(&names.view.decls().events[*event].name),
                 args.join(", ")
             )
         }

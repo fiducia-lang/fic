@@ -242,8 +242,8 @@ fn transpile_pd(
     // Computation events as template-local functions, called from the
     // update labels `transpile_event` writes.
     if let Some(names) = names {
-        for evt in names.program.events.iter() {
-            declarations.push(ProcLocalDecl::Fn(render.event_function(names, evt)));
+        for (id, _) in names.program.events.iter_enumerated() {
+            declarations.push(ProcLocalDecl::Fn(render.event_function(names, id)));
         }
     }
 
@@ -492,7 +492,7 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
             // expression, so no `;`.
             (
                 None,
-                Some(format!("{}()", names.program.events[*event].name)),
+                Some(format!("{}()", names.decls().events[*event].name)),
             )
         }
         Event::Irq { .. } => {
@@ -604,7 +604,7 @@ mod tests {
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
     use crate::parser::{parse_program, parse_system};
-    use crate::rast::{Idx, MappingId, ProgId};
+    use crate::rast::{EventId, Idx, MappingId, ProgId};
     use crate::tast::tree::built;
     use crate::tast::ProgramView;
     use crate::xta_backend::xta::{LocationKind, Transition};
@@ -873,9 +873,7 @@ mod tests {
         let contracts = Contracts {
             contracts: &no_contracts,
         };
-        let body = contracts
-            .event_function(names, program.events.iter().next().expect("one event"))
-            .to_string();
+        let body = contracts.event_function(names, EventId::new(0)).to_string();
         let vaddr = tcx.decls.programs[ProgId::new(0)].mappings[MappingId::new(0)].vaddr;
         assert!(body.contains(&format!("x = {vaddr};")), "{body}");
         assert!(!body.contains(".vaddr"), "{body}");
@@ -898,9 +896,7 @@ mod tests {
         let contracts = Contracts {
             contracts: &no_contracts,
         };
-        let body = contracts
-            .event_function(names, program.events.iter().next().expect("one event"))
-            .to_string();
+        let body = contracts.event_function(names, EventId::new(0)).to_string();
         assert!(body.contains("x = /* m.paddr */ 0;"), "{body}");
     }
 }

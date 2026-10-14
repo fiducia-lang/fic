@@ -12,9 +12,9 @@ use crate::rast::{self, ChanId, Endpoint, EventId, LocalId, LocalKind, ProcId, P
 
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
+use super::program::Variables;
 use super::scope::Scope;
 use super::ty::{Ty, TyNames};
-use super::Tast;
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
@@ -210,8 +210,8 @@ pub(super) fn process(
             args,
             span,
         } => {
-            let target = &cx.program().processes[*id];
-            let params = target.params.iter().map(|p| &target.locals[*p]);
+            let target = &cx.decls().processes[*id];
+            let params = cx.vars().processes[*id].iter().take(target.params.len());
             let ok = arguments("argument", &target.name, args, params, span, cx, errors);
             ok.then(|| Proc::Ref {
                 process: *id,
@@ -271,8 +271,8 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             carriers,
             span,
         } => {
-            let decl = &cx.program().events[*event];
-            let declared = decl.carriers.iter().map(|c| &decl.locals[*c]);
+            let decl = &cx.decls().events[*event];
+            let declared = cx.vars().events[*event].iter().take(decl.carriers.len());
             let ok = arguments("carrier", &decl.name, carriers, declared, span, cx, errors);
             ok.then(|| Event::Comp {
                 event: *event,
@@ -352,15 +352,20 @@ fn endpoint<'a>(
 
 /// The receive binders of one name, across a program's processes, share
 /// one type.
-pub(super) fn binders(id: ProgId, tast: &Tast, decls: &rast::Decls, errors: &mut Vec<Diagnostic>) {
-    let program = &tast.programs[id];
+pub(super) fn binders(
+    id: ProgId,
+    vars: &Variables,
+    decls: &rast::Decls,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let p = &decls.programs[id];
     let names = TyNames {
         decls,
-        program: Some(&decls.programs[id]),
+        program: Some(p),
     };
     let mut first: HashMap<&str, (ChanId, &Ty)> = HashMap::new();
-    for decl in program.processes.iter() {
-        for l in decl.locals.iter() {
+    for (q, locals) in vars.processes.iter_enumerated() {
+        for l in locals.iter() {
             let LocalKind::Binder { chan } = l.kind else {
                 continue;
             };
@@ -368,7 +373,7 @@ pub(super) fn binders(id: ProgId, tast: &Tast, decls: &rast::Decls, errors: &mut
                 Some((on, ty)) if **ty != l.ty => errors.push(Diagnostic::at(
                     format!(
                         "process '{}': receive binder '{}' is bound on '{}' as '{}' but on '{}' as '{}'",
-                        decl.name,
+                        p.processes[q].name,
                         l.name,
                         decls.chans[*on].name,
                         ty.display(names),
@@ -376,7 +381,7 @@ pub(super) fn binders(id: ProgId, tast: &Tast, decls: &rast::Decls, errors: &mut
                         l.ty.display(names)
                     ),
                     l.span.clone(),
-                    decls.programs[id].file.clone(),
+                    p.file.clone(),
                 )),
                 Some(_) => {}
                 None => {

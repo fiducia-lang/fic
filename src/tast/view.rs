@@ -7,7 +7,7 @@ use crate::rast::{
 };
 
 use super::program::ProgramTypes;
-use super::{Field, FnSig, Local, Program, StructView, Tcx, Ty};
+use super::{Field, FnSig, Local, ProgramBodies, StructView, Tcx, Ty};
 
 /// One program, with the context its ids index.
 #[derive(Debug, Clone, Copy)]
@@ -17,7 +17,7 @@ pub struct ProgramView<'a> {
     /// The program's id.
     pub id: ProgId,
     /// The program, typed.
-    pub program: &'a Program,
+    pub program: &'a ProgramBodies,
 }
 
 impl<'a> ProgramView<'a> {

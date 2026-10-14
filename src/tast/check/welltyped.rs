@@ -24,7 +24,7 @@ use std::ops::Range;
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::rast::{self, ChanId, Decls, IdVec, Idx, ProcId};
-use crate::tast::{Comm, Event, Proc, Program, Tast};
+use crate::tast::{Comm, Event, Proc, ProgramBodies, Tast};
 
 /// A dependency cycle: its PDs from the least, and the channel of each edge.
 type Cycle = (Vec<usize>, Vec<ChanId>);
@@ -130,7 +130,7 @@ pub fn check_tail_rec(decls: &Decls, tast: &Tast) -> Result<(), Diagnostics> {
         for (id, entry) in program.processes.iter_enumerated() {
             if prog.entries.iter().any(|e| e.process == id) {
                 let mut open = vec![(id, false)];
-                tail_rec(&entry.body, &mut open, program, &prog.file, &mut errors);
+                tail_rec(&entry.body, &mut open, program, prog, &mut errors);
             }
         }
     }
@@ -142,8 +142,8 @@ pub fn check_tail_rec(decls: &Decls, tast: &Tast) -> Result<(), Diagnostics> {
 fn tail_rec(
     term: &Proc,
     open: &mut Vec<(ProcId, bool)>,
-    program: &Program,
-    file: &str,
+    program: &ProgramBodies,
+    prog: &rast::Program,
     errors: &mut Vec<Diagnostic>,
 ) {
     match term {
@@ -151,16 +151,16 @@ fn tail_rec(
         Proc::Ref { process, span, .. } => {
             if let Some((_, non_tail)) = open.iter().find(|(p, _)| p == process) {
                 if *non_tail {
-                    let name = &program.processes[*process].name;
+                    let name = &prog.processes[*process].name;
                     let inside = open
                         .last()
-                        .map_or("", |(p, _)| program.processes[*p].name.as_str());
+                        .map_or("", |(p, _)| prog.processes[*p].name.as_str());
                     errors.push(Diagnostic::at(
                         format!(
                             "process `{name}` is referenced in non-tail position inside `{inside}` — its continuation would need a return stack"
                         ),
                         span.clone(),
-                        file.to_owned(),
+                        prog.file.clone(),
                     ));
                 }
             } else {
@@ -169,29 +169,29 @@ fn tail_rec(
                     &program.processes[*process].body,
                     open,
                     program,
-                    file,
+                    prog,
                     errors,
                 );
                 open.pop();
             }
         }
         Proc::Prefix(_, rest) | Proc::Guard(_, rest) => {
-            tail_rec(rest, open, program, file, errors);
+            tail_rec(rest, open, program, prog, errors);
         }
         Proc::Seq(parts) => {
             let last = parts.len().saturating_sub(1);
             for (i, part) in parts.iter().enumerate() {
                 if i == last {
-                    tail_rec(part, open, program, file, errors);
+                    tail_rec(part, open, program, prog, errors);
                 } else {
                     let mut closed: Vec<_> = open.iter().map(|(p, _)| (*p, true)).collect();
-                    tail_rec(part, &mut closed, program, file, errors);
+                    tail_rec(part, &mut closed, program, prog, errors);
                 }
             }
         }
         Proc::Choice { branches, default } => {
             for branch in branches.iter().chain(default.as_deref()) {
-                tail_rec(branch, open, program, file, errors);
+                tail_rec(branch, open, program, prog, errors);
             }
         }
     }
@@ -207,14 +207,14 @@ fn tail_rec(
 pub fn check_default_recv_free(decls: &Decls, tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     for (program, prog) in tast.programs.iter().zip(decls.programs.iter()) {
-        for decl in program.processes.iter() {
+        for (body, decl) in program.processes.iter().zip(prog.processes.iter()) {
             let inside = Inside {
                 chans: &decls.chans,
                 name: &decl.name,
                 span: &decl.span,
                 file: &prog.file,
             };
-            default_recv_free(&decl.body, &inside, &mut errors);
+            default_recv_free(&body.body, &inside, &mut errors);
         }
     }
     Diagnostics::finish(errors, ())
@@ -308,9 +308,9 @@ pub fn check_recv_headed(decls: &Decls, tast: &Tast) -> Result<(), Diagnostics> 
         let (Some(_), Some(notified)) = (bound("init"), bound("notified")) else {
             continue;
         };
-        let decl = &program.processes[notified];
+        let decl = &prog.processes[notified];
         let mut visiting = vec![notified];
-        if !recv_headed(&decl.body, program, &mut visiting) {
+        if !recv_headed(&program.processes[notified].body, program, &mut visiting) {
             errors.push(Diagnostic::at(
                 format!(
                     "process `{}` bound to `microkit.notified` is not receive-headed: each path at its head must begin with a receive (`c?x`) or an IRQ await (`irq?N`) — the kernel invokes it for a message",
@@ -326,7 +326,7 @@ pub fn check_recv_headed(decls: &Decls, tast: &Tast) -> Result<(), Diagnostics> 
 
 /// `visiting`: the processes whose bodies are being unfolded, so a
 /// reference back to one of them is not unfolded again.
-fn recv_headed(term: &Proc, program: &Program, visiting: &mut Vec<ProcId>) -> bool {
+fn recv_headed(term: &Proc, program: &ProgramBodies, visiting: &mut Vec<ProcId>) -> bool {
     match term {
         Proc::Prefix(
             Event::Comm(Comm::Recv { .. })

@@ -26,8 +26,8 @@ pub fn build(tcx: &Tcx, tast: &Tast) -> Result<System> {
             }
             let entries = EntryPoints::resolve(&tcx.decls.pds[decls.pd].name, &decls.entries)?;
             Ok(Some(Orchestration {
-                init: to_ccfg(program, entries.init),
-                notified: to_ccfg(program, entries.notified),
+                init: to_ccfg(decls, program, entries.init),
+                notified: to_ccfg(decls, program, entries.notified),
             }))
         })
         .collect::<Result<_>>()?;

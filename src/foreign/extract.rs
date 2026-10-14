@@ -15,7 +15,7 @@ use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
 use crate::rast::{self, Callee, Decls, ForeignFnRef};
-use crate::tast::{Program, Tast};
+use crate::tast::{ProgramBodies, Tast};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
@@ -84,7 +84,7 @@ pub fn extract(decls: &Decls, tast: &Tast) -> Result<ContractTable> {
 fn check_calls(
     decls: &Decls,
     prog: &rast::Program,
-    program: &Program,
+    program: &ProgramBodies,
     contracts: &ContractTable,
 ) -> Result<()> {
     let file = &prog.file;

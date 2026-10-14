@@ -19,11 +19,12 @@ pub fn build(tcx: &Tcx, tast: &Tast) -> Result<System> {
     let programs = tast
         .programs
         .iter()
-        .map(|program| {
+        .zip(tcx.decls.programs.iter())
+        .map(|(program, decls)| {
             if program.processes.is_empty() {
                 return Ok(None);
             }
-            let entries = EntryPoints::resolve(&tcx.decls.pds[program.pd].name, &program.entries)?;
+            let entries = EntryPoints::resolve(&tcx.decls.pds[decls.pd].name, &decls.entries)?;
             Ok(Some(Orchestration {
                 init: to_ccfg(program, entries.init),
                 notified: to_ccfg(program, entries.notified),

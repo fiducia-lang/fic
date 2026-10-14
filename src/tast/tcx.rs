@@ -8,8 +8,9 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::{self, ChanId, ConstId, Decls, IdVec, Idx, StructId};
+use crate::rast::{self, ChanId, ConstId, Decls, IdVec, Idx, ProgId, StructId};
 
+use super::program::{self, ProgramTypes};
 use super::system::{self, Folded, Layout, Layouts};
 use super::ty::{Ty, Values};
 
@@ -24,17 +25,20 @@ pub struct Tcx {
     pub structs: IdVec<StructId, Layout>,
     /// Each channel's payload type, `Σ(c)`.
     pub payloads: IdVec<ChanId, Ty>,
+    /// Each program's declarations' types.
+    pub programs: IdVec<ProgId, ProgramTypes>,
 }
 
 impl Tcx {
-    /// Type the `.fis` declarations, taking them over.
+    /// Type the declarations, taking them over: the `.fis`'s, then each
+    /// program's.
     ///
     /// Returns the context and the warnings.
     ///
     /// # Errors
     ///
     /// A const that does not fold or fit its declared type, a struct with
-    /// no fixed size, a payload type whose array length does not fold.
+    /// no fixed size, a declared type that does not lower.
     pub fn build(decls: Decls) -> Result<(Tcx, Diagnostics), Diagnostics> {
         let mut errors = Vec::new();
         let layouts = Layouts::system(&decls);
@@ -42,14 +46,25 @@ impl Tcx {
         let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
         let structs = layouts.finish(&decls.structs, &values, &decls.file, &mut errors);
         let payloads = system::channels(&decls, &values, &mut errors);
-        let warnings = Diagnostics::warnings(&mut errors);
+        let mut warnings = Diagnostics::warnings(&mut errors);
+        if !errors.is_empty() {
+            return Err(failed(errors));
+        }
+        let structs = complete(structs);
+        let programs: IdVec<ProgId, Option<ProgramTypes>> = decls
+            .programs
+            .iter()
+            .map(|p| program::types(&decls, p, &structs, &values, &mut errors))
+            .collect();
+        warnings.0.extend(Diagnostics::warnings(&mut errors).0);
         if !errors.is_empty() {
             return Err(failed(errors));
         }
         let tcx = Tcx {
             consts: complete(consts),
-            structs: complete(structs),
+            structs,
             payloads: complete(payloads),
+            programs: complete(programs),
             decls,
         };
         Ok((tcx, warnings))

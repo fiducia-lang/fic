@@ -70,7 +70,10 @@ pub fn transpile(tcx: &Tcx, tast: &Tast, ccfg: &System, contracts: &ContractTabl
 
     // Pass 2: PDs → templates.
     for (id, pd) in tcx.decls.pds.iter_enumerated() {
-        let program = tast.programs.iter_enumerated().find(|(_, p)| p.pd == id);
+        let program = tast
+            .programs
+            .iter_enumerated()
+            .find(|(prog, _)| tcx.decls.programs[*prog].pd == id);
         let program = program.map(|(prog, program)| {
             let names = ProgramView {
                 tcx,
@@ -202,9 +205,9 @@ fn transpile_pd(
             p.locals
                 .iter()
                 .filter(|v| v.kind == LocalKind::Decl)
-                .map(|v| (&v.name, &v.ty))
+                .map(|v| (v.name.as_str(), &v.ty))
         });
-        let globals = program.globals.iter().map(|v| (&v.name, &v.ty));
+        let globals = (names.decls().globals.iter_enumerated()).map(|(id, _)| names.global(id));
         for (var, ty) in globals.chain(hoisted) {
             if seen_vars.insert(var) {
                 let decl = var_decl(names, ty, var, true);
@@ -218,8 +221,9 @@ fn transpile_pd(
     // `assert`s, the deterministic `ensures` becomes the `return`.
     if let Some(names) = names {
         let mut declared = Vec::new();
-        for import in names.program.imports.iter() {
-            for index in (0u32..).take(import.phi.len()) {
+        for import in names.decls().imports.iter() {
+            let functions = names.tcx.decls.modules[import.module].ffi.len();
+            for index in (0u32..).take(functions) {
                 let f = ForeignFnRef {
                     module: import.module,
                     index,
@@ -600,7 +604,7 @@ mod tests {
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
     use crate::parser::{parse_program, parse_system};
-    use crate::rast::{Idx, ProgId};
+    use crate::rast::{Idx, MappingId, ProgId};
     use crate::tast::tree::built;
     use crate::tast::ProgramView;
     use crate::xta_backend::xta::{LocationKind, Transition};
@@ -872,7 +876,7 @@ mod tests {
         let body = contracts
             .event_function(names, program.events.iter().next().expect("one event"))
             .to_string();
-        let vaddr = program.mappings.iter().next().expect("one mapping").vaddr;
+        let vaddr = tcx.decls.programs[ProgId::new(0)].mappings[MappingId::new(0)].vaddr;
         assert!(body.contains(&format!("x = {vaddr};")), "{body}");
         assert!(!body.contains(".vaddr"), "{body}");
     }

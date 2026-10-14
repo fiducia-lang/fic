@@ -656,7 +656,7 @@ mod tests {
                 pnk,
             )
         };
-        let (_, tast, _) = ok("g: uint; evt e: g = io.inc(g);").expect("types");
+        let (tcx, tast, _) = ok("g: uint; evt e: g = io.inc(g);").expect("types");
         let event = &tast.programs[ProgId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &event.body[0] else {
             panic!("an assignment");
@@ -682,7 +682,7 @@ mod tests {
             "{e:?}"
         );
         assert_eq!(
-            tast.programs[ProgId::new(0)].globals[GlobalId::new(7)].name,
+            tcx.decls.programs[ProgId::new(0)].globals[GlobalId::new(7)].name,
             "g"
         );
     }

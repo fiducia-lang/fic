@@ -8,7 +8,7 @@
 use serde::Serialize;
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::{self, EventId, IdVec, PdId, ProcId, ProgId};
+use crate::rast::{self, EventId, IdVec, ProcId, ProgId};
 
 use super::body;
 use super::program;
@@ -22,14 +22,6 @@ use super::{Proc, Program, Stmt};
 pub struct Tast {
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
-}
-
-impl Tast {
-    /// The program implementing `pd`, if it has one.
-    #[must_use]
-    pub fn program(&self, pd: PdId) -> Option<&Program> {
-        self.programs.iter().find(|p| p.pd == pd)
-    }
 }
 
 /// Type each program of the project `tcx` holds, taking its bodies.
@@ -172,7 +164,7 @@ pub(crate) fn built_with(
 mod tests {
     use super::*;
     use crate::error::Diagnostic;
-    use crate::rast::Idx;
+    use crate::rast::{Idx, PdId};
 
     #[test]
     fn the_tcx_owns_the_declarations_and_their_types() {
@@ -189,8 +181,9 @@ mod tests {
         assert_eq!(tcx.consts.len(), tcx.decls.consts.len());
         assert_eq!(tcx.payloads.len(), tcx.decls.chans.len());
         assert_eq!(tast.programs.len(), 2);
+        assert_eq!(tcx.programs.len(), 2);
         assert_eq!(
-            tast.program(PdId::new(1)).map(|p| p.file.as_str()),
+            tcx.decls.program(PdId::new(1)).map(|p| p.file.as_str()),
             Some("b.fi")
         );
         // Serialises, as `--emit=tast` needs.

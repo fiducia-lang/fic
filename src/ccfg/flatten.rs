@@ -366,7 +366,7 @@ mod tests {
         fn var(&self, v: VarRef) -> &str {
             match v {
                 VarRef::Local(id) => &self.program.processes[self.process].locals[id].name,
-                VarRef::Global(id) => &self.program.globals[id].name,
+                VarRef::Global(id) => &self.tcx.decls.programs[ProgId::new(0)].globals[id].name,
                 VarRef::Const(id) => &self.tcx.decls.consts[id].name,
             }
         }

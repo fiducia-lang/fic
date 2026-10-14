@@ -180,11 +180,11 @@ impl Contracts<'_> {
             tast::ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
             tast::ExprKind::Var(v) => Expr::ident(names.var_in(locals, *v)),
             // The address the layout chose; UPPAAL has no mapping to name.
-            tast::ExprKind::Vaddr(m) => Expr::Int(i128::from(names.program.mappings[*m].vaddr)),
+            tast::ExprKind::Vaddr(m) => Expr::Int(i128::from(names.decls().mappings[*m].vaddr)),
             // Patched in at load time; opaque to the model, like an
             // uncontracted call.
             tast::ExprKind::Paddr(m) => {
-                Expr::Verbatim(format!("/* {}.paddr */ 0", names.program.mappings[*m].name))
+                Expr::Verbatim(format!("/* {}.paddr */ 0", names.decls().mappings[*m].name))
             }
             tast::ExprKind::Call(call) => self.call(
                 names,

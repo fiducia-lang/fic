@@ -41,6 +41,20 @@ pub struct Channel {
     pub span: Range<usize>,
 }
 
+impl Channel {
+    /// The end protection domain `pd` holds, if it holds one.
+    #[must_use]
+    pub fn end(&self, pd: PdId) -> Option<(Endpoint, ChannelEnd)> {
+        if self.sender.pd == pd {
+            Some((Endpoint::Sender, self.sender))
+        } else if self.receiver.pd == pd {
+            Some((Endpoint::Receiver, self.receiver))
+        } else {
+            None
+        }
+    }
+}
+
 /// One end of a channel.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ChannelEnd {

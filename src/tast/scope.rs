@@ -6,10 +6,11 @@
 use std::ops::Range;
 
 use crate::error::Diagnostic;
-use crate::rast::{Callee, ConstId, Decls, IdVec, LocalId, ProgId, StructRef, VarRef};
+use crate::rast::{self, Callee, ConstId, Decls, IdVec, LocalId, ProgId, StructRef, VarRef};
 use crate::ty::value::ConstValue;
 
 use super::body::Local;
+use super::program::ProgramTypes;
 use super::system::{Folded, Layouts};
 use super::tcx::{StructView, Tcx};
 use super::ty::{FnSig, Ty, TyNames, Values};
@@ -77,6 +78,30 @@ impl<'a> Scope<'a> {
         }
     }
 
+    /// The declarations of a body site's program.
+    ///
+    /// # Panics
+    ///
+    /// At a system site: a constant is in no program.
+    pub(super) fn decls(&self) -> &'a rast::Program {
+        match self.site {
+            Site::Body { program, .. } => &self.decls.programs[program],
+            Site::System { .. } => panic!("a constant is in no program"),
+        }
+    }
+
+    /// The types of a body site's program's declarations.
+    ///
+    /// # Panics
+    ///
+    /// At a system site: a constant is in no program.
+    pub(super) fn types(&self) -> &'a ProgramTypes {
+        match self.site {
+            Site::Body { tcx, program, .. } => &tcx.programs[program],
+            Site::System { .. } => panic!("a constant is in no program"),
+        }
+    }
+
     /// The context of a body site.
     ///
     /// # Panics
@@ -105,7 +130,7 @@ impl<'a> Scope<'a> {
 
     pub(super) fn fail(&self, errors: &mut Vec<Diagnostic>, message: &str, span: &Range<usize>) {
         let file = match self.site {
-            Site::Body { .. } => &self.program().file,
+            Site::Body { .. } => &self.decls().file,
             Site::System { .. } => &self.decls.file,
         };
         errors.push(Diagnostic::at(
@@ -133,7 +158,7 @@ impl<'a> Scope<'a> {
     pub(super) fn var(&self, var: VarRef) -> Result<&'a Ty, String> {
         match (self.site, var) {
             (Site::Body { locals, .. }, VarRef::Local(id)) => Ok(&locals[id].ty),
-            (Site::Body { .. }, VarRef::Global(id)) => Ok(&self.program().globals[id].ty),
+            (Site::Body { .. }, VarRef::Global(id)) => Ok(&self.types().globals[id]),
             (Site::Body { tcx, .. }, VarRef::Const(id)) => Ok(&tcx.consts[id].ty),
             (Site::System { consts, .. }, VarRef::Const(id)) => consts
                 .get(id)
@@ -154,7 +179,7 @@ impl<'a> Scope<'a> {
     pub(super) fn var_name(&self, var: VarRef) -> &'a str {
         match (self.site, var) {
             (Site::Body { locals, .. }, VarRef::Local(id)) => &locals[id].name,
-            (Site::Body { .. }, VarRef::Global(id)) => &self.program().globals[id].name,
+            (Site::Body { .. }, VarRef::Global(id)) => &self.decls().globals[id].name,
             (_, VarRef::Const(id)) => &self.decls.consts[id].name,
             (Site::System { .. }, _) => "a variable",
         }
@@ -178,7 +203,7 @@ impl<'a> Scope<'a> {
             (Site::Body { tcx, .. }, StructRef::System(id)) => Ok(tcx.structure(id)),
             (Site::Body { tcx, program, .. }, StructRef::Local(id)) => Ok(StructView {
                 decl: &tcx.decls.programs[program].structs[id],
-                layout: &self.program().structs[id],
+                layout: &self.types().structs[id],
             }),
             (Site::System { .. }, _) => Err("a constant has no struct value".to_owned()),
         }
@@ -200,16 +225,17 @@ impl<'a> Scope<'a> {
     /// Every call resolves to a read function (`rast`), and a constant
     /// cannot call, so this is a body's.
     pub(super) fn signature(&self, callee: &Callee) -> &'a Result<FnSig, String> {
-        &self.program().imports[callee.import].phi[callee.function.index as usize].sig
+        &self.types().phi[callee.import][callee.function.index as usize]
     }
 
     /// `alias.f`, as a diagnostic names a call.
     pub(super) fn callee_name(&self, callee: &Callee) -> String {
         match self.site {
             Site::Body { .. } => {
-                let import = &self.program().imports[callee.import];
-                let function = &import.phi[callee.function.index as usize];
-                format!("{}.{}", import.alias, function.name)
+                let alias = &self.decls().imports[callee.import].alias;
+                let function =
+                    &self.decls.modules[callee.function.module].ffi[callee.function.index as usize];
+                format!("{alias}.{}", function.name)
             }
             // A constant cannot call: `rast` resolves no callee for one.
             Site::System { .. } => "a call".to_owned(),

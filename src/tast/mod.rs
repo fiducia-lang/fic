@@ -28,7 +28,7 @@ pub mod view;
 
 pub use body::{Comm, Event, Local, Proc, Stmt};
 pub use expr::{Call, Expr, ExprKind};
-pub use program::{ChanEnd, EventDecl, Global, Import, Imported, ProcessDecl, Program};
+pub use program::{EventDecl, ProcessDecl, Program, ProgramTypes};
 pub use system::{FieldLayout, Folded, Layout};
 pub use tcx::{Field, StructView, Tcx};
 pub use tree::{build, Tast};

@@ -124,13 +124,13 @@ fn cycles_from(
 /// # Errors
 ///
 /// One diagnostic per such reference, at the reference.
-pub fn check_tail_rec(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_tail_rec(decls: &Decls, tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in tast.programs.iter() {
+    for (program, prog) in tast.programs.iter().zip(decls.programs.iter()) {
         for (id, entry) in program.processes.iter_enumerated() {
-            if program.entries.iter().any(|e| e.process == id) {
+            if prog.entries.iter().any(|e| e.process == id) {
                 let mut open = vec![(id, false)];
-                tail_rec(&entry.body, &mut open, program, &mut errors);
+                tail_rec(&entry.body, &mut open, program, &prog.file, &mut errors);
             }
         }
     }
@@ -143,6 +143,7 @@ fn tail_rec(
     term: &Proc,
     open: &mut Vec<(ProcId, bool)>,
     program: &Program,
+    file: &str,
     errors: &mut Vec<Diagnostic>,
 ) {
     match term {
@@ -159,32 +160,38 @@ fn tail_rec(
                             "process `{name}` is referenced in non-tail position inside `{inside}` — its continuation would need a return stack"
                         ),
                         span.clone(),
-                        program.file.clone(),
+                        file.to_owned(),
                     ));
                 }
             } else {
                 open.push((*process, false));
-                tail_rec(&program.processes[*process].body, open, program, errors);
+                tail_rec(
+                    &program.processes[*process].body,
+                    open,
+                    program,
+                    file,
+                    errors,
+                );
                 open.pop();
             }
         }
         Proc::Prefix(_, rest) | Proc::Guard(_, rest) => {
-            tail_rec(rest, open, program, errors);
+            tail_rec(rest, open, program, file, errors);
         }
         Proc::Seq(parts) => {
             let last = parts.len().saturating_sub(1);
             for (i, part) in parts.iter().enumerate() {
                 if i == last {
-                    tail_rec(part, open, program, errors);
+                    tail_rec(part, open, program, file, errors);
                 } else {
                     let mut closed: Vec<_> = open.iter().map(|(p, _)| (*p, true)).collect();
-                    tail_rec(part, &mut closed, program, errors);
+                    tail_rec(part, &mut closed, program, file, errors);
                 }
             }
         }
         Proc::Choice { branches, default } => {
             for branch in branches.iter().chain(default.as_deref()) {
-                tail_rec(branch, open, program, errors);
+                tail_rec(branch, open, program, file, errors);
             }
         }
     }
@@ -199,13 +206,13 @@ fn tail_rec(
 /// One diagnostic per such branch, at its receive.
 pub fn check_default_recv_free(decls: &Decls, tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in tast.programs.iter() {
+    for (program, prog) in tast.programs.iter().zip(decls.programs.iter()) {
         for decl in program.processes.iter() {
             let inside = Inside {
                 chans: &decls.chans,
                 name: &decl.name,
                 span: &decl.span,
-                file: &program.file,
+                file: &prog.file,
             };
             default_recv_free(&decl.body, &inside, &mut errors);
         }
@@ -288,12 +295,11 @@ fn branch_leaves(branch: &Proc) -> Vec<&Proc> {
 /// # Errors
 ///
 /// One diagnostic per such entry point, at its declaration.
-pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_recv_headed(decls: &Decls, tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in tast.programs.iter() {
+    for (program, prog) in tast.programs.iter().zip(decls.programs.iter()) {
         let bound = |entry: &str| {
-            program
-                .entries
+            prog.entries
                 .iter()
                 .find(|e| e.platform == "microkit" && e.entry == entry)
                 .map(|e| e.process)
@@ -311,7 +317,7 @@ pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
                     decl.name
                 ),
                 decl.span.clone(),
-                program.file.clone(),
+                prog.file.clone(),
             ));
         }
     }
@@ -374,7 +380,7 @@ mod tests {
     /// Both process-body checks over one program `p`.
     fn rast(fis: &str, fi: &str) -> Result<(), Diagnostics> {
         let (tcx, tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
-        check_tail_rec(&tast)?;
+        check_tail_rec(&tcx.decls, &tast)?;
         check_default_recv_free(&tcx.decls, &tast)
     }
 
@@ -462,8 +468,8 @@ mod tests {
 
     /// The receive-headed check over one program `p`.
     fn heads(fi: &str) -> Result<(), Diagnostics> {
-        let (_, tast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
-        check_recv_headed(&tast)
+        let (tcx, tast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        check_recv_headed(&tcx.decls, &tast)
     }
 
     #[test]

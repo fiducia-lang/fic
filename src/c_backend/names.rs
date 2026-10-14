@@ -115,26 +115,25 @@ impl Spelling {
     pub(super) fn new(names: ProgramView<'_>) -> Self {
         let mut reserved: HashSet<String> = C_RESERVED.iter().map(|&s| s.to_owned()).collect();
         reserved.extend(names.tcx.decls.consts.iter().map(|c| c.name.clone()));
-        for import in names.program.imports.iter() {
-            reserved.extend(import.phi.iter().map(|f| f.name.clone()));
+        for import in names.decls().imports.iter() {
+            let ffi = &names.tcx.decls.modules[import.module].ffi;
+            reserved.extend(ffi.iter().map(|f| f.name.clone()));
         }
         let mut spelling = Self {
             reserved,
             platform: HashSet::new(),
             globals: names
-                .program
+                .decls()
                 .globals
                 .iter()
                 .map(|g| g.name.clone())
                 .collect(),
         };
         let mut platform = HashSet::new();
-        for (chan, ch) in names.tcx.decls.chans.iter_enumerated() {
-            if names.program.chans[chan].is_some() {
-                platform.insert(spelling.symbol(&ch.name).into_owned());
-            }
+        for (chan, _, _) in names.ends() {
+            platform.insert(spelling.symbol(&names.chan(chan).name).into_owned());
         }
-        if names.program.irq_id.is_some() {
+        if names.irq_id().is_some() {
             platform.insert("irq".to_owned());
         }
         for m in names.mappings() {
@@ -215,7 +214,7 @@ impl<'a> CView<'a> {
     pub(super) fn c_var(&self, locals: &'a IdVec<LocalId, Local>, var: VarRef) -> Cow<'a, str> {
         match var {
             VarRef::Local(id) => self.c_local(&locals[id]),
-            VarRef::Global(id) => self.spelling.var(&self.view.program.globals[id].name),
+            VarRef::Global(id) => self.spelling.var(self.view.global(id).0),
             VarRef::Const(id) => Cow::Borrowed(&self.view.tcx.decls.consts[id].name),
         }
     }

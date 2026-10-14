@@ -317,12 +317,13 @@ fn endpoint<'a>(
     errors: &mut Vec<Diagnostic>,
 ) -> Option<&'a str> {
     let ch = &cx.tcx().decls.chans[chan];
-    let pd = &cx.tcx().decls.pds[cx.program().pd].name;
+    let at = cx.decls().pd;
+    let pd = &cx.tcx().decls.pds[at].name;
     let (role, other) = match want {
         Endpoint::Sender => ("receiver", "send"),
         Endpoint::Receiver => ("sender", "receive"),
     };
-    match cx.program().chans[chan] {
+    match ch.end(at) {
         None => {
             cx.fail(
                 errors,
@@ -334,7 +335,7 @@ fn endpoint<'a>(
             );
             None
         }
-        Some(held) if held.endpoint != want && ch.kind != ChannelKind::AsyncBi => {
+        Some((held, _)) if held != want && ch.kind != ChannelKind::AsyncBi => {
             cx.fail(
                 errors,
                 &format!(
@@ -375,7 +376,7 @@ pub(super) fn binders(id: ProgId, tast: &Tast, decls: &rast::Decls, errors: &mut
                         l.ty.display(names)
                     ),
                     l.span.clone(),
-                    program.file.clone(),
+                    decls.programs[id].file.clone(),
                 )),
                 Some(_) => {}
                 None => {

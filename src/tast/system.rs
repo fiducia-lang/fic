@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn a_local_struct_is_laid_out_over_local_and_system_structs() {
-        let (tcx, tast, _) = built(
+        let (tcx, _, _) = built(
             "struct Packet { id: uint32; }\nconst RBD_COUNT: uint = 4;\nProtectionDomain pd1(1);",
             &[(
                 "pd1",
@@ -447,7 +447,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let program = &tast.programs[ProgId::new(0)];
+        let program = &tcx.programs[ProgId::new(0)];
         let rbd = &program.structs[LocalStructId::new(0)];
         assert_eq!(rbd.size, 2 + 4);
         assert_eq!(

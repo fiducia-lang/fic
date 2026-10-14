@@ -114,10 +114,8 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 #[derive(Serialize)]
 pub struct Front {
     /// The declarations and their types.
-    #[serde(flatten)]
     pub tcx: Tcx,
     /// The typed programs.
-    #[serde(flatten)]
     pub tast: Tast,
 }
 
@@ -158,9 +156,9 @@ pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
     }
     eprintln!("  \u{2713} Built the typed AST");
 
-    check_tail_rec(&tast)?;
+    check_tail_rec(&tcx.decls, &tast)?;
     check_default_recv_free(&tcx.decls, &tast)?;
-    check_recv_headed(&tast)?;
+    check_recv_headed(&tcx.decls, &tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     Ok(Front { tcx, tast })

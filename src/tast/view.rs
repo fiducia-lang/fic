@@ -2,10 +2,12 @@
 //! and `tast` through, beside the Ccfg's graphs.
 
 use crate::rast::{
-    self, Callee, ChanId, IdVec, LocalId, Mapping, ProcId, ProgId, StructRef, VarRef,
+    self, Callee, ChanId, ChannelEnd, Endpoint, GlobalId, IdVec, LocalId, Mapping, ProcId, ProgId,
+    StructRef, VarRef,
 };
 
-use super::{Field, Local, Program, StructView, Tcx, Ty};
+use super::program::ProgramTypes;
+use super::{Field, FnSig, Local, Program, StructView, Tcx, Ty};
 
 /// One program, with the context its ids index.
 #[derive(Debug, Clone, Copy)]
@@ -25,6 +27,40 @@ impl<'a> ProgramView<'a> {
         &self.tcx.decls.programs[self.id]
     }
 
+    /// The types of the program's declarations.
+    #[must_use]
+    pub fn types(&self) -> &'a ProgramTypes {
+        &self.tcx.programs[self.id]
+    }
+
+    /// The program's end of each channel it is an endpoint of, in channel
+    /// order.
+    pub fn ends(&self) -> impl Iterator<Item = (ChanId, Endpoint, ChannelEnd)> + 'a {
+        let pd = self.decls().pd;
+        self.tcx
+            .decls
+            .chans
+            .iter_enumerated()
+            .filter_map(move |(id, ch)| ch.end(pd).map(|(endpoint, end)| (id, endpoint, end)))
+    }
+
+    /// Its IRQ's Microkit channel id, if it has an IRQ.
+    #[must_use]
+    pub fn irq_id(&self) -> Option<u32> {
+        self.tcx.decls.irq_ids[self.decls().pd]
+    }
+
+    /// Global `id`'s name and type.
+    #[must_use]
+    pub fn global(&self, id: GlobalId) -> (&'a str, &'a Ty) {
+        (&self.decls().globals[id].name, &self.types().globals[id])
+    }
+
+    /// Φ's entry for a call: its signature, or why fic cannot express it.
+    pub fn signature(&self, callee: &Callee) -> &'a Result<FnSig, String> {
+        &self.types().phi[callee.import][callee.function.index as usize]
+    }
+
     /// The name `var` denotes in the body of `process`.
     #[must_use]
     pub fn var(&self, process: ProcId, var: VarRef) -> &'a str {
@@ -36,7 +72,7 @@ impl<'a> ProgramView<'a> {
     pub fn var_in(&self, locals: &'a IdVec<LocalId, Local>, var: VarRef) -> &'a str {
         match var {
             VarRef::Local(id) => &locals[id].name,
-            VarRef::Global(id) => &self.program.globals[id].name,
+            VarRef::Global(id) => &self.decls().globals[id].name,
             VarRef::Const(id) => &self.tcx.decls.consts[id].name,
         }
     }
@@ -56,24 +92,20 @@ impl<'a> ProgramView<'a> {
     /// A call's import alias and function name.
     #[must_use]
     pub fn callee(&self, callee: &Callee) -> (&'a str, &'a str) {
-        let import = &self.program.imports[callee.import];
-        let function = &import.phi[callee.function.index as usize];
-        (&import.alias, &function.name)
+        let alias = &self.decls().imports[callee.import].alias;
+        let function =
+            &self.tcx.decls.modules[callee.function.module].ffi[callee.function.index as usize];
+        (alias, &function.name)
     }
 
     /// Every mapping in this program's protection domain: its own, then
     /// the buffer at each of its channel ends, in channel order.
     pub fn mappings(&self) -> impl Iterator<Item = &'a Mapping> {
         let chans = &self.tcx.decls.chans;
-        let buffers = self
-            .program
-            .chans
-            .iter_enumerated()
-            .filter_map(move |(chan, end)| {
-                let buffer = chans[chan].buffer.as_ref()?;
-                Some(buffer.mapping(end.as_ref()?.endpoint))
-            });
-        self.program.mappings.iter().chain(buffers)
+        let buffers = self.ends().filter_map(move |(chan, endpoint, _)| {
+            Some(chans[chan].buffer.as_ref()?.mapping(endpoint))
+        });
+        self.decls().mappings.iter().chain(buffers)
     }
 
     /// A struct, system or this program's.
@@ -83,7 +115,7 @@ impl<'a> ProgramView<'a> {
             StructRef::System(id) => self.tcx.structure(id),
             StructRef::Local(id) => StructView {
                 decl: &self.decls().structs[id],
-                layout: &self.program.structs[id],
+                layout: &self.types().structs[id],
             },
         }
     }

@@ -14,7 +14,7 @@ use anyhow::{anyhow, bail, Result};
 use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
-use crate::rast::{Callee, Decls, ForeignFnRef};
+use crate::rast::{self, Callee, Decls, ForeignFnRef};
 use crate::tast::{Program, Tast};
 
 /// One foreign language's contract lifting.
@@ -49,8 +49,8 @@ pub fn extract(decls: &Decls, tast: &Tast) -> Result<ContractTable> {
     let consts: Vec<&str> = decls.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
-    for program in tast.programs.iter() {
-        for import in program.imports.iter() {
+    for (program, prog) in tast.programs.iter().zip(decls.programs.iter()) {
+        for import in prog.imports.iter() {
             if !lifted.insert(import.module) {
                 continue;
             }
@@ -59,7 +59,7 @@ pub fn extract(decls: &Decls, tast: &Tast) -> Result<ContractTable> {
             let contracts = lift.lift(module, &consts).map_err(|e| {
                 anyhow!(
                     "{}: {} contract error in \"{}\": {e}",
-                    program.file,
+                    prog.file,
                     lift.notation(),
                     module.path.display()
                 )
@@ -74,15 +74,20 @@ pub fn extract(decls: &Decls, tast: &Tast) -> Result<ContractTable> {
                 }
             }
         }
-        check_calls(program, &out)?;
+        check_calls(decls, prog, program, &out)?;
     }
     Ok(out)
 }
 
 /// A deterministic retval where a call's value is used, purity where the
 /// call guards; Pancake contracts only.
-fn check_calls(program: &Program, contracts: &ContractTable) -> Result<()> {
-    let file = &program.file;
+fn check_calls(
+    decls: &Decls,
+    prog: &rast::Program,
+    program: &Program,
+    contracts: &ContractTable,
+) -> Result<()> {
+    let file = &prog.file;
     for site in call_sites(program) {
         let Callee { import, function } = *site.callee;
         let Some(contract) = contracts.contract(function) else {
@@ -91,9 +96,8 @@ fn check_calls(program: &Program, contracts: &ContractTable) -> Result<()> {
         if contract.lang != ForeignLang::Pancake {
             continue;
         }
-        let import = &program.imports[import];
-        let alias = &import.alias;
-        let name = &import.phi[function.index as usize].name;
+        let alias = &prog.imports[import].alias;
+        let name = &decls.modules[function.module].ffi[function.index as usize].name;
         match site.usage {
             Usage::Statement => {}
             Usage::Value | Usage::Guard => {

@@ -39,7 +39,7 @@ use crate::foreign::c::header::struct_decl;
 use crate::foreign::calls::call_sites;
 use crate::foreign::ForeignLang;
 use crate::microkit::EntryPoints;
-use crate::rast::{Callee, LocalKind, StructRef};
+use crate::rast::{LocalKind, StructRef};
 use crate::tast::{EventDecl, ProgramView, Stmt, Tast, Tcx, Ty};
 
 use super::machine::{
@@ -88,7 +88,10 @@ pub fn generate(tcx: &Tcx, tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
     let data_header = has_data.then(|| DATA_HEADER.to_string());
 
     for (id, pd) in tcx.decls.pds.iter_enumerated() {
-        let program = tast.programs.iter_enumerated().find(|(_, p)| p.pd == id);
+        let program = tast
+            .programs
+            .iter_enumerated()
+            .find(|(prog, _)| tcx.decls.programs[*prog].pd == id);
         let content = match program {
             Some((prog, program)) => {
                 let names = ProgramView {
@@ -139,10 +142,11 @@ fn pd_unit(
         spelling: &spelling,
     };
     let program = view.program;
-    let pd = &view.tcx.decls.pds[program.pd];
-    let imports = &program.imports;
+    let decls = view.decls();
+    let pd = &view.tcx.decls.pds[decls.pd];
+    let imports = &decls.imports;
     let Some(orchestration) = orchestration else {
-        EntryPoints::resolve(&pd.name, &program.entries)?;
+        EntryPoints::resolve(&pd.name, &decls.entries)?;
         unreachable!("a program binding both entry points has processes");
     };
     if orchestration.init.edges.iter().any(Edge::blocks) {
@@ -164,9 +168,9 @@ fn pd_unit(
         let _ = writeln!(out, "#include \"{h}\"");
     }
     out.push('\n');
-    if !program.structs.is_empty() {
+    if !decls.structs.is_empty() {
         out.push_str("/* ── Local types ── */\n");
-        for (id, _) in program.structs.iter_enumerated() {
+        for (id, _) in decls.structs.iter_enumerated() {
             let s = names.struct_of(StructRef::Local(id));
             let fields = s.fields().map(|f| c_decl(names.view, f.ty, f.name));
             struct_decl(&mut out, s.name(), fields, Some(s.size()));
@@ -227,19 +231,16 @@ fn pd_unit(
 /// patched in: `m_paddr` for each mapping the program reads `m.paddr` of.
 /// A symbol whose name C or the unit already has is `var_<name>`.
 fn loader_symbols(names: CView<'_>) -> String {
-    let program = names.program;
     let mut out = String::from("/* ── Platform symbols ── */\n");
-    for (chan, end) in program.chans.iter_enumerated() {
-        if let Some(end) = end {
-            let _ = writeln!(
-                out,
-                "uint64_t {} = {}; /* channel id */",
-                names.c_chan(chan),
-                end.id
-            );
-        }
+    for (chan, _, end) in names.ends() {
+        let _ = writeln!(
+            out,
+            "uint64_t {} = {}; /* channel id */",
+            names.c_chan(chan),
+            end.id
+        );
     }
-    if let Some(irq) = program.irq_id {
+    if let Some(irq) = names.irq_id() {
         let _ = writeln!(out, "uint64_t irq = {irq}; /* IRQ channel id */");
     }
     for m in names.mappings() {
@@ -279,10 +280,11 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
     // declarations (hoisted — they survive across activations), then
     // receive binders, each typed as its channel's payload.
     let mut seen: HashSet<String> = HashSet::new();
-    for v in names.program.globals.iter() {
-        let c = names.spelling.var(&v.name);
+    for (id, _) in names.decls().globals.iter_enumerated() {
+        let (name, ty) = names.global(id);
+        let c = names.spelling.var(name);
         if seen.insert(c.to_string()) {
-            let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
+            let _ = writeln!(out, "static {};", c_decl(names.view, ty, &c));
         }
     }
     for decl in names.program.processes.iter() {
@@ -441,16 +443,18 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(names: ProgramView<'_>) -> Result<String> {
     let program = names.program;
-    let pd = names.tcx.decls.pds[program.pd].name.as_str();
+    let decls = names.decls();
+    let pd = names.tcx.decls.pds[decls.pd].name.as_str();
     // Over every export, called or not: cake compiles the whole file.
-    for import in program.imports.iter() {
+    for (id, import) in decls.imports.iter_enumerated() {
         if import.lang != ForeignLang::Pancake {
             continue;
         }
         let alias = &import.alias;
-        for f in &import.phi {
+        let ffi = &names.tcx.decls.modules[import.module].ffi;
+        for (f, sig) in ffi.iter().zip(&names.types().phi[id]) {
             // Every Pancake argument is a word: each export's signature lowers.
-            let arity = f.sig.as_ref().map_or(0, |sig| sig.params.len());
+            let arity = sig.as_ref().map_or(0, |sig| sig.params.len());
             if arity > PANCAKE_MAX_EXPORT_ARGS {
                 bail!(
                     "{pd}: Pancake export `{}` (imported as `{alias}`) takes {arity} arguments; \
@@ -474,22 +478,18 @@ fn pancake_section(names: ProgramView<'_>) -> Result<String> {
         String::from("/* ── Pancake imports: compiled by CakeML, linked alongside ── */\n");
     let mut declared = HashSet::new();
     for site in call_sites(program) {
-        let Callee { import, function } = *site.callee;
-        let import = &program.imports[import];
-        if import.lang != ForeignLang::Pancake {
+        let callee = *site.callee;
+        if decls.imports[callee.import].lang != ForeignLang::Pancake {
             continue;
         }
-        let alias = &import.alias;
-        let f = &import.phi[function.index as usize];
-        if !declared.insert(f.name.as_str()) {
+        let (alias, name) = names.callee(&callee);
+        if !declared.insert(name) {
             continue;
         }
-        let sig = f.sig.as_ref().map_err(|_| {
-            anyhow!(
-                "{pd}: no C signature for Pancake function `{alias}.{}`",
-                f.name
-            )
-        })?;
+        let sig = names
+            .signature(&callee)
+            .as_ref()
+            .map_err(|_| anyhow!("{pd}: no C signature for Pancake function `{alias}.{name}`"))?;
         let ret = sig
             .ret
             .as_ref()
@@ -503,7 +503,7 @@ fn pancake_section(names: ProgramView<'_>) -> Result<String> {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let _ = writeln!(out, "{ret} {}({params});", f.name);
+        let _ = writeln!(out, "{ret} {name}({params});");
     }
 
     let heap_words = PANCAKE_HEAP_BYTES / 8;

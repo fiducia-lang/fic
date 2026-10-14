@@ -1,7 +1,7 @@
-//! The front end: a project directory parsed ([`parse`]), resolved
-//! ([`resolve`]) and taken through the declaration-level passes
-//! ([`front_end`]), printing the standard progress lines. Contracts ([`contracts`]), information-flow typing and
-//! WF2 are separate steps, run only by the targets that need them.
+//! The front end: a project parsed ([`parse`]), resolved ([`resolve`]) and
+//! typed ([`front_end`]), printing the progress lines. Contracts
+//! ([`contracts`]), information flow and WF2 run only for the targets that
+//! need them.
 
 use std::fs::{read_dir, read_to_string};
 use std::path::{Path, PathBuf};
@@ -140,10 +140,9 @@ pub fn resolve(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Resolved> {
     Ok(Resolved { decls, rast })
 }
 
-/// Run the passes in order: build the resolved AST (declare, resolve, lay
-/// out vaddrs, check the system rules), build the typed AST (fold the
-/// constants, lay out the structs, type every declaration and body), check
-/// the process bodies' shapes.
+/// Run the passes in order: [`resolve`], the typed AST (constants folded,
+/// structs laid out, every declaration and body typed), then the process
+/// bodies' shape checks.
 pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
     let Resolved { decls, rast } = resolve(fiducia, foreign)?;
     let (tast, warnings) = build_tast(&decls, rast)?;

@@ -221,6 +221,10 @@ fic path/to/project/ --emit=rast
 # Emit the typed AST (tast) as JSON: every declaration typed, consts folded, structs laid out
 fic path/to/project/ --emit=tast
 
+# Emit the Ccfg as JSON: per program one graph per entry point, its guards and
+# labels the typed AST's nodes
+fic path/to/project/ --emit=ccfg
+
 # Emit a Graphviz DOT topology graph and render it
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png

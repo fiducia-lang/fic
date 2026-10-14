@@ -1,14 +1,11 @@
-//! Contract extraction: every imported function's contract, lifted from its
-//! own notation into the neutral IR ([`FnContract`]) by its language's
-//! [`Lift`], collected by function into one [`ContractTable`]. Each file is
-//! lifted once, however many programs import it. Contract *extraction*, never summarisation: fic trusts
-//! the contract as written and translates it mechanically; the verifiers
-//! (`frama-c -wp`, `pancake2viper`) prove it against the code.
+//! Contract extraction: every imported function's contract, lifted into
+//! [`FnContract`] by its language's [`Lift`] and collected by function into
+//! one [`ContractTable`], each file lifted once. The verifiers (`frama-c
+//! -wp`, `pancake2viper`) prove the contracts against the code.
 //!
-//! Then each program's call sites are checked against what the model needs:
-//! a call whose value is used must have a deterministic return value (a
-//! unique `ensures retval == E`), and a call in a guard must be pure. Only
-//! Pancake contracts are checked today.
+//! Then the call sites are checked against what the model needs: a call
+//! whose value is used has a deterministic return value (a unique `ensures
+//! retval == E`), and a call in a guard is pure. Pancake contracts only.
 
 use std::collections::{HashMap, HashSet};
 

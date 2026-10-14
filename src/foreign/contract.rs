@@ -1,17 +1,11 @@
-//! The contract IR — what an imported function's annotations say, in a form
-//! independent of the language they were written in.
+//! The contract IR: an imported function's annotations, whichever language
+//! they were written in (Viper for `.pnk`, ACSL for `.c`). A [`Term`] over
+//! parameters, constants and `retval`, a [`FnContract`] per function, and a
+//! [`ContractTable`] keyed by the foreign function. The readers produce it;
+//! `xta_backend::contract` renders it.
 //!
-//! A verifier annotation is written in its verifier's assertion language:
-//! Viper for a `.pnk` file, ACSL for a `.c` one. Once parsed, fic keeps the
-//! same thing either way — a [`Term`] over parameters, constants and
-//! `retval`, a [`FnContract`] per function, and a [`ContractTable`] keyed by
-//! the foreign function, however many programs import its file. The per-language readers produce these; rendering
-//! them as UPPAAL syntax is `xta_backend::contract`'s business, and this module
-//! has no printer.
-//!
-//! This is contract *extraction*, not summarisation: fic trusts and
-//! mechanically translates what an annotation states, deriving nothing by
-//! its own analysis (#149).
+//! Extraction, not summarisation: fic translates what an annotation states
+//! and derives nothing itself.
 
 use std::collections::HashMap;
 

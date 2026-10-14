@@ -13,24 +13,19 @@
 //! The model is a slight over-approximation of the application, not a
 //! bisimulation of it: constructors run in any order rather than by
 //! priority, and PDs interleave freely, without the scheduler's priorities
-//! or run to completion (#217). An invariant verified on it holds of the
+//! or run to completion. An invariant verified on it holds of the
 //! application; a counterexample may be one the platform cannot produce.
 //!
 //! Translation scheme summary:
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`
 //! - Computation events → template-local functions; an edge firing the
 //!   event carries update label `name()`
-//! - Calls to contracted imports → a call to a declared UPPAAL function,
-//!   one per contracted export (Pancake's Viper, C's ACSL): `requires` become
-//!   `assert`s inside it, `ensures retval == E` becomes its `return`. `x =
-//!   io.f(a)` becomes `x = io_f(a);`, a guard `[io.p(a)]` becomes
-//!   `(io_p(a)) != (0)`, and a discarded-value call becomes a real call too
-//!   (for its `assert`s). `requires` is not a guard: that would change
-//!   which edges are enabled, desynchronising the XTA from the Ccfg it
-//!   mirrors; an `assert` inside the call leaves enabledness untouched and
-//!   only aborts `verifyta` if a reachable call violates it. A call into a
-//!   C import is the same once Frama-C has read its ACSL; a foreign call
-//!   with no contract at all stays opaque (a comment, or `0` in a guard).
+//! - Calls to contracted imports (Viper or ACSL) → a declared UPPAAL
+//!   function per export: `requires` as `assert`s, never a guard, so the
+//!   enabled edges are the Ccfg's; `ensures retval == E` as its `return`.
+//!   `x = io.f(a)` becomes `x = io_f(a);`, a guard `[io.p(a)]` becomes
+//!   `(io_p(a)) != (0)`, a discarded value is still a call. An uncontracted
+//!   call stays opaque (a comment, or `0` in a guard).
 //! - Ccfg edge → transition: the guard printed as is, the event as
 //!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
 //!   is an unlabelled self-loop
@@ -53,10 +48,8 @@ use super::xta::{
 
 /// Transpile a typed Fiducia project and its graphs to a UPPAAL NTA.
 ///
-/// `contracts` supplies the contracts declared as functions for calls into
-/// Pancake imports (see `crate::foreign::pnk`); an empty table leaves every
-/// foreign call opaque. Pure: no I/O, so the benchmark can time it without
-/// file-system noise.
+/// `contracts` are declared as functions; an empty table leaves every
+/// foreign call opaque. No I/O.
 #[must_use]
 pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     let mut nta = Nta::default();
@@ -494,8 +487,7 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
             )
         }
         Event::Irq { .. } => {
-            // Not exercised by either philosophers variant; the
-            // counter encoding lands alongside buffered channels.
+            // IRQ events are not modelled: the edge is unlabelled.
             (None, None)
         }
     }

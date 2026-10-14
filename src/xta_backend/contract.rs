@@ -1,6 +1,5 @@
-//! The contract side of the transpilation: a PD's own code — event bodies,
-//! guards, updates — and the contracts of the Pancake functions it calls,
-//! as XTA declarations. The one place a foreign call becomes XTA.
+//! A PD's own code (event bodies, guards, updates) and the contracts of the
+//! functions it calls, as XTA. The one place a foreign call becomes XTA.
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::foreign::contract::{
@@ -14,7 +13,7 @@ use super::xta::{
     AssignOp, BinOp, BlockLocalDecl, Expr, FnDecl, Param, Stmt, Type, TypeExpr, UnOp,
 };
 
-/// One template-local UPPAAL function for a Pancake export: each `requires`
+/// One template-local UPPAAL function for a contracted export: each `requires`
 /// clause an `assert` (one each, so a violation's `file:line` names the
 /// clause), then the deterministic `ensures` as the `return`; `void` when
 /// there is none and the function is called only for its `assert`s. A
@@ -96,9 +95,9 @@ impl From<TermBinOp> for BinOp {
 }
 
 /// Expression context. UPPAAL wants booleans in guards and as operands of
-/// `&&`/`||`/`!`, and integers elsewhere; a Pancake call in boolean
-/// position becomes `(call) != 0` (see [`Contracts::call`]) since the
-/// declared function always returns the Pancake word ABI's `int`.
+/// `&&`/`||`/`!`, and integers elsewhere; a call in boolean position
+/// becomes `(call) != 0` (see [`Contracts::call`]), the declared function
+/// returning `int`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cx {
     Bool,

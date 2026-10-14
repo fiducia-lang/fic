@@ -46,9 +46,9 @@ use anyhow::{bail, Result};
 use microkit_tool::sdf::{parse, SdfAttribute, SdfLocation, SdfNode, SystemDescription};
 use microkit_tool::sel4::Config;
 
-use crate::ast::{ChannelKind, MemoryRegionDecl, Permission, ProtectionDomainDecl};
+use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::Diagnostics;
-use crate::rast::{Channel, Entry, Mapping, ProcId, Rast};
+use crate::rast::{Buffer, Channel, Entry, Mapping, ProcId, Rast};
 
 /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
 const PLATFORM: &str = "microkit";
@@ -165,11 +165,10 @@ pub fn to_sdf(config: &Config, rast: &Rast) -> Result<SystemDescription, Diagnos
 
     for program in rast.programs.iter() {
         let pd_name = &rast.pds[program.pd].name;
-        let paddrs = program.paddrs();
-        for (id, mapping) in program.mappings.iter_enumerated() {
+        for mapping in program.mappings.iter() {
             let region = &rast.mrs[mapping.region].name;
             sdf_memory_map(&mut root, pd_name, region, mapping);
-            if paddrs.contains(&id) {
+            if mapping.paddr_read {
                 sdf_paddr_setvar(&mut root, pd_name, region, mapping);
             }
         }
@@ -445,9 +444,8 @@ fn sdf_paddr_setvar(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &
 }
 
 /// Map a channel's buffer region into both endpoint PDs at the vaddrs each
-/// end carries; the C unit defines its `<region>_vaddr`/`_size`. Both ends get
-/// `rw`: the receive path also writes (slot flags are cleared on
-/// `read_next`).
+/// end carries, with [`Buffer::PERMS`]; the C unit defines its
+/// `<region>_vaddr`/`_size`.
 fn sdf_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
     let Some(buffer) = &ch.buffer else { return };
     let region = rast.mrs[buffer.region].name.as_str();
@@ -493,7 +491,7 @@ fn sdf_buffer_maps(root: &mut FiduciaNode, rast: &Rast, ch: &Channel) {
                 },
                 SdfAttribute {
                     name: Arc::from("perms"),
-                    value: Arc::from(Permission::RW.as_str()),
+                    value: Arc::from(Buffer::PERMS.as_str()),
                     location,
                 },
             ],

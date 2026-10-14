@@ -214,7 +214,7 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, &foreign)?;
             run_infoflow(&front.tast)?;
             let ccfg = build_ccfg(&front.tast)?;
-            write_c(input, &front.tast, &ccfg, &front.rast, cli.output.as_ref())?;
+            write_c(input, &front.tast, &ccfg, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).

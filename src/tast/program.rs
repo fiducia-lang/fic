@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::error::Diagnostic;
 use crate::foreign::{ForeignLang, ForeignModules};
+use crate::rast::Buffer;
 use crate::rast::{
     self, ChanId, EventId, GlobalId, IdVec, ImportId, LocalId, LocalKind, LocalStructId, MappingId,
     ModuleId, PdId, ProcId, Rast, StructId, StructRef,
@@ -34,6 +35,8 @@ pub struct Program {
     /// Program-local structs, in source order.
     pub structs: IdVec<LocalStructId, Struct>,
     /// Memory mappings, in source order.
+    /// Its mappings: the written ones, then each buffered channel's region
+    /// at its end.
     pub mappings: IdVec<MappingId, rast::Mapping>,
     /// Global variables, in source order.
     pub globals: IdVec<GlobalId, Global>,
@@ -43,9 +46,22 @@ pub struct Program {
     pub processes: IdVec<ProcId, ProcessDecl>,
     /// Platform entry points, each bound to its process.
     pub entries: Vec<rast::Entry>,
-    /// This protection domain's endpoint of each channel; `None` for a
-    /// channel it is not an endpoint of.
-    pub chans: IdVec<ChanId, Option<Endpoint>>,
+    /// This protection domain's end of each channel; `None` for a channel
+    /// it is not an endpoint of.
+    pub chans: IdVec<ChanId, Option<ChanEnd>>,
+    /// Its IRQ's Microkit channel id, if it has an IRQ.
+    pub irq_id: Option<u32>,
+}
+
+/// A protection domain's end of a channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ChanEnd {
+    /// Which end it holds.
+    pub endpoint: Endpoint,
+    /// Its Microkit channel id in this protection domain.
+    pub id: u32,
+    /// The mapping of the channel's buffer here; `None` without a buffer.
+    pub buffer: Option<MappingId>,
 }
 
 /// Which endpoint of a channel a protection domain holds (Microkit's
@@ -206,7 +222,7 @@ pub(super) fn build(
         }
     }
 
-    let chans = endpoints(rast, p.pd);
+    let (mappings, chans) = mappings_and_ends(rast, p);
 
     let structs: Option<IdVec<LocalStructId, Struct>> = structs
         .iter()
@@ -219,12 +235,13 @@ pub(super) fn build(
         file: p.file.clone(),
         imports,
         structs,
-        mappings: p.mappings.clone(),
+        mappings,
         globals,
         events,
         processes,
         entries: p.entries.clone(),
         chans,
+        irq_id: rast.irq_ids[p.pd],
     })
 }
 
@@ -268,20 +285,48 @@ fn imports(rast: &Rast, p: &rast::Program, foreign: &ForeignModules) -> IdVec<Im
         .collect()
 }
 
-/// This protection domain's endpoint of each channel.
-fn endpoints(rast: &Rast, pd: PdId) -> IdVec<ChanId, Option<Endpoint>> {
-    rast.chans
+/// The program's mappings, the written ones then one per buffered channel
+/// end, and its end of each channel.
+fn mappings_and_ends(
+    rast: &Rast,
+    p: &rast::Program,
+) -> (
+    IdVec<MappingId, rast::Mapping>,
+    IdVec<ChanId, Option<ChanEnd>>,
+) {
+    let mut mappings = p.mappings.clone();
+    let ends = rast
+        .chans
         .iter()
         .map(|c| {
-            if c.sender.pd == pd {
-                Some(Endpoint::Sender)
-            } else if c.receiver.pd == pd {
-                Some(Endpoint::Receiver)
+            let (endpoint, end) = if c.sender.pd == p.pd {
+                (Endpoint::Sender, c.sender)
+            } else if c.receiver.pd == p.pd {
+                (Endpoint::Receiver, c.receiver)
             } else {
-                None
-            }
+                return None;
+            };
+            let buffer = c.buffer.as_ref().map(|b| {
+                let region = &rast.mrs[b.region];
+                mappings.push(rast::Mapping {
+                    name: region.name.clone(),
+                    region: b.region,
+                    vaddr: end.vaddr.expect("a buffer is mapped at each end"),
+                    perms: Buffer::PERMS,
+                    cached: true,
+                    label: region.security_label,
+                    paddr_read: false,
+                    span: c.span.clone(),
+                })
+            });
+            Some(ChanEnd {
+                endpoint,
+                id: end.id,
+                buffer,
+            })
         })
-        .collect()
+        .collect();
+    (mappings, ends)
 }
 
 /// Type one body's variables: a receive binder as its channel's payload,
@@ -348,7 +393,7 @@ fn role(kind: LocalKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::rast::{Idx, ProgId, StructId};
+    use crate::rast::{ChanId, Idx, ProgId, StructId};
     use crate::tast::tree::{built, built_with};
 
     const FIS: &str = "struct Slot { seq: uint16; }
@@ -415,7 +460,10 @@ mod tests {
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
         assert_eq!(e.locals[LocalId::new(1)].ty, Ty::Prim(PrimitiveType::Int64));
-        assert_eq!(p.mappings.len(), 1);
+        // The written mapping, then `ab`'s buffer at this end.
+        assert_eq!(p.mappings.len(), 2);
+        let ab = p.chans[ChanId::new(0)].expect("a sends on ab");
+        assert_eq!(ab.buffer, Some(MappingId::new(1)));
         assert_eq!(p.entries.len(), 2);
     }
 
@@ -442,12 +490,36 @@ mod tests {
     }
 
     #[test]
+    fn a_buffered_end_maps_its_region() {
+        let (tast, _) = built(
+            FIS,
+            &[(
+                "b",
+                "Mapping m(mr, \"rw\");\nx: Address;\nevt e: x = m.paddr;",
+            )],
+        )
+        .expect("builds");
+        let p = &tast.programs[ProgId::new(0)];
+        // The written mapping first, its `.paddr` read; then `ab`'s buffer.
+        assert!(p.mappings[MappingId::new(0)].paddr_read);
+        let ab = p.chans[ChanId::new(0)].expect("b receives on ab");
+        let buffer = &p.mappings[ab.buffer.expect("ab has a buffer")];
+        assert_eq!(buffer.name, "ring");
+        assert_eq!(buffer.perms, Buffer::PERMS);
+        assert_ne!(buffer.vaddr, 0);
+        assert!(!buffer.paddr_read);
+        // `bc` has none.
+        let bc = p.chans[ChanId::new(1)].expect("b sends on bc");
+        assert_eq!(bc.buffer, None);
+    }
+
+    #[test]
     fn each_program_sees_its_end_of_every_channel() {
         let (tast, _) = built(FIS, &[("b", "proc Init() { Skip; }")]).expect("builds");
         let chans: Vec<Option<Endpoint>> = tast.programs[ProgId::new(0)]
             .chans
             .iter()
-            .copied()
+            .map(|end| end.map(|end| end.endpoint))
             .collect();
         assert_eq!(
             chans,
@@ -457,7 +529,7 @@ mod tests {
         let chans: Vec<Option<Endpoint>> = tast.programs[ProgId::new(0)]
             .chans
             .iter()
-            .copied()
+            .map(|end| end.map(|end| end.endpoint))
             .collect();
         assert_eq!(chans, vec![None, Some(Endpoint::Receiver)]);
     }

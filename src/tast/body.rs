@@ -336,7 +336,7 @@ fn endpoint<'a>(
             );
             None
         }
-        Some(held) if held != want && ch.kind != ChannelKind::AsyncBi => {
+        Some(held) if held.endpoint != want && ch.kind != ChannelKind::AsyncBi => {
             cx.fail(
                 errors,
                 &format!(

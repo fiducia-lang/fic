@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use std::ops::Deref;
 
 use crate::foreign::c::header::c_prim;
-use crate::rast::{ChanId, IdVec, LocalId, LocalKind, MappingId, MrId, ProcId, VarRef};
+use crate::rast::{ChanId, IdVec, LocalId, LocalKind, MappingId, ProcId, VarRef};
 use crate::tast::{Local, ProgramView, Ty};
 
 /// C11's keywords and what the unit's headers and Microkit's entry points
@@ -130,17 +130,11 @@ impl Spelling {
         };
         let mut platform = HashSet::new();
         for (chan, ch) in names.tast.chans.iter_enumerated() {
-            if names.program.chans[chan].is_none() {
-                continue;
-            }
-            platform.insert(spelling.symbol(&ch.name).into_owned());
-            if let Some(region) = ch.buffer {
-                let region = &names.tast.mrs[region].name;
-                platform.insert(spelling.symbol(&format!("{region}_vaddr")).into_owned());
-                platform.insert(spelling.symbol(&format!("{region}_size")).into_owned());
+            if names.program.chans[chan].is_some() {
+                platform.insert(spelling.symbol(&ch.name).into_owned());
             }
         }
-        if names.tast.pds[names.program.pd].irq.is_some() {
+        if names.program.irq_id.is_some() {
             platform.insert("irq".to_owned());
         }
         for m in names.program.mappings.iter() {
@@ -249,12 +243,6 @@ impl<'a> CView<'a> {
     /// A mapping's `_vaddr`, `_size` or `_paddr` symbol.
     pub(super) fn c_mapping(&self, m: MappingId, suffix: &str) -> String {
         let name = format!("{}_{suffix}", self.view.program.mappings[m].name);
-        self.spelling.symbol(&name).into_owned()
-    }
-
-    /// A buffer region's `_vaddr` or `_size` symbol.
-    pub(super) fn c_region(&self, mr: MrId, suffix: &str) -> String {
-        let name = format!("{}_{suffix}", self.view.tast.mrs[mr].name);
         self.spelling.symbol(&name).into_owned()
     }
 }

@@ -166,7 +166,7 @@ fn main() -> Result<()> {
     if cli.check {
         let (fiducia, foreign) = parse(input)?;
         let front = front_end(&fiducia, &foreign)?;
-        contracts(&front.rast, &foreign)?;
+        contracts(&front.tast, &foreign)?;
         run_infoflow(&front.tast)?;
         maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
         return Ok(());
@@ -228,7 +228,7 @@ fn main() -> Result<()> {
         Some("xta") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            let contracts = contracts(&front.rast, &foreign)?;
+            let contracts = contracts(&front.tast, &foreign)?;
             run_infoflow(&front.tast)?;
             let ccfg = build_ccfg(&front.tast)?;
             let nta = transpile(&front.tast, &ccfg, &contracts);

@@ -79,8 +79,7 @@ impl CFile {
 ///
 /// The declarations, types and bodies are `tast`'s and the graphs the
 /// Ccfg's; `rast` supplies what only it has: Microkit's channel and IRQ ids
-/// and buffer vaddrs, which mappings a body reads `.paddr` of, and the order
-/// of the call sites (for the Pancake prototypes).
+/// and buffer vaddrs, and which mappings a body reads `.paddr` of.
 ///
 /// # Errors
 ///
@@ -163,7 +162,7 @@ struct Unit<'a> {
     orchestration: Option<&'a Orchestration>,
     /// Microkit's ids and buffer vaddrs.
     rast: &'a Rast,
-    /// The program, resolved: its `.paddr` reads and call sites.
+    /// The program, resolved: its `.paddr` reads.
     resolved: &'a rast::Program,
 }
 
@@ -228,7 +227,7 @@ fn pd_unit(view: ProgramView<'_>, unit: &Unit<'_>, data_header: Option<&str>) ->
 
     let pancake = imports.iter().any(|i| i.lang == ForeignLang::Pancake);
     if pancake {
-        out.push_str(&pancake_section(names.view, unit.resolved)?);
+        out.push_str(&pancake_section(names.view)?);
     }
 
     if !program.events.is_empty() {
@@ -487,7 +486,7 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// The C side of a PD's Pancake imports: prototypes for the exports the
 /// program calls (a `.pnk` has no header to include), and the runtime
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
-fn pancake_section(names: ProgramView<'_>, resolved: &rast::Program) -> Result<String> {
+fn pancake_section(names: ProgramView<'_>) -> Result<String> {
     let program = names.program;
     let pd = names.tast.pds[program.pd].name.as_str();
     // Over every export, called or not: cake compiles the whole file.
@@ -521,7 +520,7 @@ fn pancake_section(names: ProgramView<'_>, resolved: &rast::Program) -> Result<S
     let mut out =
         String::from("/* ── Pancake imports: compiled by CakeML, linked alongside ── */\n");
     let mut declared = HashSet::new();
-    for site in call_sites(resolved) {
+    for site in call_sites(program) {
         let Callee { import, function } = *site.callee;
         let import = &program.imports[import];
         if import.lang != ForeignLang::Pancake {

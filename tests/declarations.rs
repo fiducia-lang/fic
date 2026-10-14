@@ -68,18 +68,16 @@ fn duplicate_declarations_are_all_reported() {
     }
 }
 
-/// Duplicate structs, constants and mappings, and a local struct shadowing a
-/// system struct, are each reported, and the resolved AST is not built.
+/// Duplicate structs and constants fail the data layer, typed before any
+/// import is read: each is reported, and nothing is resolved after it.
 #[test]
-fn struct_const_mapping_duplicates_and_shadowing_are_reported() {
+fn struct_and_const_duplicates_fail_the_data_layer() {
     let out = check("tests/declarations/duplicates-data");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     for expected in [
         "struct 'Slot' declared more than once",
         "constant 'N' declared more than once",
-        "mapping 'm' declared more than once",
-        "struct 'Packet' shadows the system struct of the same name",
     ] {
         assert!(
             stderr.contains(expected),
@@ -88,9 +86,31 @@ fn struct_const_mapping_duplicates_and_shadowing_are_reported() {
     }
     assert_eq!(
         stderr.matches("declared more than once").count(),
-        3,
+        2,
         "{stderr}"
     );
+    assert!(
+        !stderr.contains("Parsed 1 system"),
+        "the data layer fails before the imports load:\n{stderr}"
+    );
+}
+
+/// A duplicate mapping, and a local struct shadowing a system struct, are
+/// each reported, and the resolved AST is not built.
+#[test]
+fn mapping_duplicates_and_shadowing_are_reported() {
+    let out = check("tests/declarations/duplicates-local");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "expected the check to fail");
+    for expected in [
+        "mapping 'm' declared more than once",
+        "struct 'Packet' shadows the system struct of the same name",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing `{expected}` in:\n{stderr}"
+        );
+    }
     assert!(
         !stderr.contains("Built the resolved AST"),
         "duplicates must stop the resolved AST:\n{stderr}"

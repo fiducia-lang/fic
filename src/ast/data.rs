@@ -16,8 +16,8 @@
 //! const RING_BYTES: uint = RBD_COUNT * sizeof(Packet);
 //! ```
 //!
-//! Const right-hand sides parse as full [`Expr`]; evaluation is restricted
-//! to the const-folding subset during validation (`pass/data.rs`):
+//! Const right-hand sides parse as full [`Expr`]; `tast` folds them
+//! (`tast/fold.rs`) and admits only the constant subset:
 //! literals, references to other consts, `sizeof(T)`, and unary/binary
 //! arithmetic — calls and runtime variables are rejected in const position.
 

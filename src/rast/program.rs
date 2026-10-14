@@ -178,8 +178,7 @@ pub struct EventDecl {
     pub span: Range<usize>,
 }
 
-/// A process's signature, `proc Name(params)`; its body is a
-/// [`ProcBody`](super::ProcBody).
+/// A process's signature, `proc Name(params)`; its body is a [`ProcBody`].
 #[derive(Debug, Clone, Serialize)]
 pub struct ProcessDecl {
     /// Its name.
@@ -203,7 +202,7 @@ pub struct Entry {
 }
 
 /// Build one program and its bodies, moving its imports' files into
-/// `rast.modules`: the declarations, then the bodies (`body.rs`),
+/// `decls.modules`: the declarations, then the bodies (`body.rs`),
 /// processes before events so an event naming a process variable gets a
 /// hint. `None` when the `.fi` names no protection domain.
 pub(super) fn build<'s>(
@@ -380,7 +379,7 @@ impl Cx<'_, '_> {
     }
 }
 
-/// Each import, its file moved into `rast.modules` by the first import
+/// Each import, its file moved into `decls.modules` by the first import
 /// of it.
 fn imports(
     p: &ast::Program,

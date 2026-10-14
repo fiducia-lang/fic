@@ -98,8 +98,8 @@ pub enum ArrayLen {
 /// Build the resolved AST of a project the front end has checked, taking
 /// in the files its imports loaded.
 ///
-/// Returns the declarations, the bodies apart, and the warnings (a body variable shadowing a global,
-/// a mapping or a const).
+/// Returns the declarations, the bodies, and the warnings (a body variable
+/// shadowing a global, a mapping or a const).
 ///
 /// # Errors
 ///

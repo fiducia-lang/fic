@@ -102,7 +102,7 @@ pub struct Callee {
 
 /// A foreign function: its file, and its position in that file's
 /// [`ForeignModule::ffi`](crate::foreign::ForeignModule::ffi).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub struct ForeignFnRef {
     /// The imported file.
     pub module: ModuleId,

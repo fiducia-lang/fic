@@ -18,6 +18,7 @@ use fic::foreign::extract;
 use fic::foreign::{ForeignLang, ForeignModules};
 use fic::frontend::front_end;
 use fic::parser::{parse_foreign, parse_program, parse_system};
+use fic::rast::{ForeignFnRef, Idx, ModuleId, Rast};
 
 use common::manifest_dir;
 
@@ -97,16 +98,16 @@ fn test_pingpongpan_contracts() {
     let front = front_end(&fiducia, foreign).expect("front end");
     let contracts = extract(&front.rast, &front.tast).expect("contracts build");
 
-    assert!(contracts.is_contracted_alias("ping", "io"));
-    assert!(contracts.is_contracted_alias("pong", "io"));
-    assert!(!contracts.is_contracted_alias("ping", "eth"));
-    assert_eq!(contracts.function_count(), 8, "four exports, two PDs");
+    // Both PDs import `pingpong.pnk`: one file, four contracts.
+    assert_eq!(front.rast.modules.len(), 1);
+    assert_eq!(contracts.function_count(), 4, "four exports");
+    let named = |name| named(&front.rast, name);
 
     // `ensures retval == r + 1`, over the function's own parameter `r` — the
     // declared UPPAAL function takes real arguments, no substitution here.
     let tally = contracts
-        .contract("ping", "io", "tally")
-        .expect("tally is exported");
+        .contract(named("tally"))
+        .expect("tally is contracted");
     let retval = tally.retval.as_ref().expect("tally is deterministic");
     assert_eq!(
         *retval,
@@ -116,8 +117,8 @@ fn test_pingpongpan_contracts() {
     // `ensures retval == (r < ROUNDS ? 1 : 0)`: ROUNDS stays the constant the
     // model declares.
     let keep_playing = contracts
-        .contract("ping", "io", "keep_playing")
-        .expect("keep_playing is exported");
+        .contract(named("keep_playing"))
+        .expect("keep_playing is contracted");
     let retval = keep_playing.retval.as_ref().expect("deterministic");
     assert_eq!(
         *retval,
@@ -135,11 +136,21 @@ fn test_pingpongpan_contracts() {
     // FFI calls carry no `retval` contract: nothing to extract as a value,
     // and they are impure.
     let say_ping = contracts
-        .contract("ping", "io", "say_ping")
-        .expect("say_ping is exported");
+        .contract(named("say_ping"))
+        .expect("say_ping is contracted");
     assert!(say_ping.retval.is_none());
     assert!(say_ping.impurity.is_some());
-    assert!(contracts.contract("pong", "io", "say_pong").is_some());
+    assert!(contracts.contract(named("say_pong")).is_some());
+}
+
+/// `pingpong.pnk`'s function `name`.
+fn named(rast: &Rast, name: &str) -> ForeignFnRef {
+    let module = ModuleId::new(0);
+    let index = rast.modules[module].ffi.iter().position(|f| f.name == name);
+    ForeignFnRef {
+        module,
+        index: u32::try_from(index.expect("exported")).unwrap(),
+    }
 }
 
 /// `--emit=xta` builds the contract table, reports it, and prints the model
@@ -156,7 +167,7 @@ fn test_pingpongpan_xta_reads_contracts() {
         .expect("run fic");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "fic --emit=xta failed: {stderr}");
-    assert!(stderr.contains("Read 8 Pancake contract(s)"), "{stderr}");
+    assert!(stderr.contains("Read 4 Pancake contract(s)"), "{stderr}");
     assert!(out.is_file(), "expected {}", out.display());
     let _ = fs::remove_file(&out);
 }

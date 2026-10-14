@@ -5,7 +5,7 @@
 //! Viper for a `.pnk` file, ACSL for a `.c` one. Once parsed, fic keeps the
 //! same thing either way — a [`Term`] over parameters, constants and
 //! `retval`, a [`FnContract`] per function, and a [`ContractTable`] keyed by
-//! `(pd, alias, function)`. The per-language readers produce these; rendering
+//! the foreign function, however many programs import its file. The per-language readers produce these; rendering
 //! them as UPPAAL syntax is `xta_backend::contract`'s business, and this module
 //! has no printer.
 //!
@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use anyhow::{bail, Result};
 
 use crate::foreign::ForeignLang;
+use crate::rast::ForeignFnRef;
 
 /// Unary operators of the contract subset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,82 +268,38 @@ fn deterministic_rhs(clause: &Term) -> Option<&Term> {
     }
 }
 
-/// Contracts of every foreign function callable from a project, keyed by
-/// protection domain and import alias. Empty when no PD imports an
-/// annotated file.
+/// The contract of each foreign function a project imports that has one.
+/// Empty when no imported file is annotated.
 #[derive(Debug, Default)]
 pub struct ContractTable {
-    pds: HashMap<String, PdContracts>,
-}
-
-/// One PD's annotated imports: alias → function name → contract.
-#[derive(Debug, Default)]
-pub struct PdContracts {
-    aliases: HashMap<String, HashMap<String, FnContract>>,
-}
-
-impl PdContracts {
-    /// The contracts read for one import alias.
-    pub fn insert_alias(&mut self, alias: String, functions: HashMap<String, FnContract>) {
-        self.aliases.insert(alias, functions);
-    }
-
-    /// `true` when the alias is one of this PD's annotated imports.
-    pub fn has_alias(&self, alias: &str) -> bool {
-        self.aliases.contains_key(alias)
-    }
-
-    /// The contract of `alias.fn_name`, if there is one.
-    pub fn contract(&self, alias: &str, fn_name: &str) -> Option<&FnContract> {
-        self.aliases.get(alias)?.get(fn_name)
-    }
+    fns: HashMap<ForeignFnRef, FnContract>,
 }
 
 impl ContractTable {
-    /// Record one reader's contracts for `pd`. A PD can import a `.pnk` and
-    /// a `.c`, so a second call for the same PD adds its aliases to the
-    /// first; an alias belongs to one import, so nothing conflicts.
-    pub fn insert_pd(&mut self, pd: String, contracts: PdContracts) {
-        self.pds
-            .entry(pd)
-            .or_default()
-            .aliases
-            .extend(contracts.aliases);
+    /// Record `f`'s contract.
+    pub fn insert(&mut self, f: ForeignFnRef, contract: FnContract) {
+        self.fns.insert(f, contract);
     }
 
-    /// `true` when `alias` names an annotated import of `pd`.
-    pub fn is_contracted_alias(&self, pd: &str, alias: &str) -> bool {
-        self.pds.get(pd).is_some_and(|p| p.has_alias(alias))
+    /// The contract of `f`, if it has one.
+    pub fn contract(&self, f: ForeignFnRef) -> Option<&FnContract> {
+        self.fns.get(&f)
     }
 
-    /// The contract of `alias.fn_name` in `pd`, if there is one.
-    pub fn contract(&self, pd: &str, alias: &str, fn_name: &str) -> Option<&FnContract> {
-        self.pds.get(pd)?.contract(alias, fn_name)
-    }
-
-    /// `true` when no PD has contracts.
+    /// `true` when no function has a contract.
     pub fn is_empty(&self) -> bool {
-        self.pds.is_empty()
+        self.fns.is_empty()
     }
 
-    /// Number of contracted functions across all PDs and aliases.
+    /// Number of contracted functions.
     pub fn function_count(&self) -> usize {
-        self.pds
-            .values()
-            .flat_map(|p| p.aliases.values())
-            .map(HashMap::len)
-            .sum()
+        self.fns.len()
     }
 
     /// The same count per language, in a fixed order.
     pub fn function_counts(&self) -> Vec<(ForeignLang, usize)> {
         let mut counts: Vec<(ForeignLang, usize)> = Vec::new();
-        for c in self
-            .pds
-            .values()
-            .flat_map(|p| p.aliases.values())
-            .flat_map(HashMap::values)
-        {
+        for c in self.fns.values() {
             match counts.iter_mut().find(|(l, _)| *l == c.lang) {
                 Some((_, n)) => *n += 1,
                 None => counts.push((c.lang, 1)),
@@ -350,21 +307,6 @@ impl ContractTable {
         }
         counts.sort_by_key(|(l, _)| l.to_string());
         counts
-    }
-
-    /// Every `(alias, contract)` pair `pd` imports, sorted by `(alias,
-    /// name)` so the declared functions come out in one order.
-    pub fn functions(&self, pd: &str) -> Vec<(&str, &FnContract)> {
-        let Some(p) = self.pds.get(pd) else {
-            return Vec::new();
-        };
-        let mut out: Vec<(&str, &FnContract)> = p
-            .aliases
-            .iter()
-            .flat_map(|(alias, fns)| fns.values().map(move |c| (alias.as_str(), c)))
-            .collect();
-        out.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
-        out
     }
 }
 
@@ -443,11 +385,11 @@ mod tests {
     }
 
     #[test]
-    fn functions_come_out_in_a_deterministic_order() {
-        let mut table = ContractTable::default();
-        let mut pd = PdContracts::default();
-        let contract = |name: &str| FnContract {
-            lang: ForeignLang::Pancake,
+    fn a_contract_is_found_by_its_function() {
+        use crate::rast::{Idx, ModuleId};
+
+        let contract = |lang, name: &str| FnContract {
+            lang,
             name: name.into(),
             params: Vec::new(),
             requires: Vec::new(),
@@ -455,20 +397,19 @@ mod tests {
             retval: None,
             impurity: None,
         };
-        pd.insert_alias("z".into(), HashMap::from([("a".into(), contract("a"))]));
-        pd.insert_alias(
-            "io".into(),
-            HashMap::from([("b".into(), contract("b")), ("a".into(), contract("a"))]),
+        let f = |module, index| ForeignFnRef {
+            module: ModuleId::new(module),
+            index,
+        };
+        let mut table = ContractTable::default();
+        table.insert(f(0, 1), contract(ForeignLang::Pancake, "b"));
+        table.insert(f(1, 0), contract(ForeignLang::C, "a"));
+        assert_eq!(table.contract(f(0, 1)).map(|c| c.name.as_str()), Some("b"));
+        assert!(table.contract(f(0, 0)).is_none());
+        assert_eq!(table.function_count(), 2);
+        assert_eq!(
+            table.function_counts(),
+            vec![(ForeignLang::C, 1), (ForeignLang::Pancake, 1)]
         );
-        table.insert_pd("ping".into(), pd);
-
-        let names: Vec<(&str, &str)> = table
-            .functions("ping")
-            .iter()
-            .map(|(alias, c)| (*alias, c.name.as_str()))
-            .collect();
-        assert_eq!(names, vec![("io", "a"), ("io", "b"), ("z", "a")]);
-        assert!(table.is_contracted_alias("ping", "io"));
-        assert_eq!(table.function_count(), 3);
     }
 }

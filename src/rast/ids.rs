@@ -98,8 +98,9 @@ mod tests {
 
     /// Each channel's `(sender, receiver)` ids.
     fn ends(fis: &str) -> Vec<(u32, u32)> {
-        let rast = built(fis, &[]).expect("builds").0;
-        rast.chans
+        let decls = built(fis, &[]).expect("builds").0;
+        decls
+            .chans
             .iter()
             .map(|c| (c.sender.id, c.receiver.id))
             .collect()
@@ -116,10 +117,10 @@ mod tests {
     fn an_irq_and_the_channels_share_one_id_space_irq_first() {
         let fis = "ProtectionDomain a(10, 0); ProtectionDomain b(20);
              Chan ab = a <-> b;";
-        let rast = built(fis, &[]).expect("builds").0;
-        assert_eq!(rast.irq_ids[PdId::new(0)], Some(0));
-        assert_eq!(rast.irq_ids[PdId::new(1)], None);
-        let ab = &rast.chans[ChanId::new(0)];
+        let decls = built(fis, &[]).expect("builds").0;
+        assert_eq!(decls.irq_ids[PdId::new(0)], Some(0));
+        assert_eq!(decls.irq_ids[PdId::new(1)], None);
+        let ab = &decls.chans[ChanId::new(0)];
         assert_eq!((ab.sender.id, ab.receiver.id), (1, 0));
     }
 

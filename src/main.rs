@@ -12,7 +12,7 @@ use fic::ccfg::build as build_ccfg;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
-use fic::frontend::{contracts, front_end, parse};
+use fic::frontend::{contracts, front_end, parse, resolve};
 use fic::image::Image;
 use fic::microkit::to_sdf;
 use fic::platform::require_supported;
@@ -195,8 +195,8 @@ fn main() -> Result<()> {
         Some("rast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, foreign)?;
-            emit_ast_json(&front.rast, cli.output.as_ref())?;
+            let resolved = resolve(&fiducia, foreign)?;
+            emit_ast_json(&resolved, cli.output.as_ref())?;
         }
         Some("tast") => {
             let (fiducia, foreign) = parse(input)?;
@@ -222,7 +222,7 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, foreign)?;
             run_infoflow(&front.tast)?;
             let out = output_path(input, "dot", cli.output.as_ref());
-            write_dot(&front.rast, out.to_str().context("invalid output path")?)?;
+            write_dot(&front.decls, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
@@ -259,9 +259,9 @@ fn main() -> Result<()> {
             run_infoflow(&front.tast)?;
             maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
 
-            let mut system = to_sdf(&image.config, &front.rast)?;
+            let mut system = to_sdf(&image.config, &front.decls)?;
             let ccfg = build_ccfg(&front.tast)?;
-            image.build(input, &front.rast, &front.tast, &ccfg, &mut system)?;
+            image.build(input, &front.decls, &front.tast, &ccfg, &mut system)?;
         }
         Some(other) => {
             bail!("Unknown emit type '{other}' (expected: rawast, ast, rast, tast, ccfg, c, dot, xta)")

@@ -22,7 +22,7 @@ use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 use crate::c_backend::generate;
 use crate::ccfg::System;
 use crate::foreign::{ForeignLang, INCLUDE_DIR};
-use crate::rast::{Program, Rast};
+use crate::rast::{Decls, Program};
 use crate::tast::Tast;
 
 /// A Microkit image to build: the board, the build profile, and the kernel
@@ -70,7 +70,7 @@ impl Image {
     pub fn build(
         &self,
         project: &Path,
-        rast: &Rast,
+        decls: &Decls,
         tast: &Tast,
         ccfg: &System,
         system: &mut SystemDescription,
@@ -99,8 +99,8 @@ impl Image {
         // Built after the first Pancake object, so a missing `CAKE_ML` is
         // reported before a missing Rust target.
         let mut filib = None;
-        for (id, pd) in rast.pds.iter_enumerated() {
-            let program = rast.program(id);
+        for (id, pd) in decls.pds.iter_enumerated() {
+            let program = decls.program(id);
             let driver_sources = paired_driver_sources(program, project);
             let pancake = pancake_sources(program, project);
             let pancake_objects = if pancake.is_empty() {

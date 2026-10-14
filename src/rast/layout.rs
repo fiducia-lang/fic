@@ -375,21 +375,21 @@ mod allocate_tests {
 mod tests {
     use super::*;
     use crate::rast::tree::built;
-    use crate::rast::{ChanId, Idx, MappingId, ProgId, Rast};
+    use crate::rast::{ChanId, Decls, Idx, MappingId, ProgId};
 
-    fn vaddr(rast: &Rast, mapping: usize) -> u64 {
-        rast.programs[ProgId::new(0)].mappings[MappingId::new(mapping)].vaddr
+    fn vaddr(decls: &Decls, mapping: usize) -> u64 {
+        decls.programs[ProgId::new(0)].mappings[MappingId::new(mapping)].vaddr
     }
 
     #[test]
     fn allocates_missing_vaddrs_in_source_order() {
-        let (rast, _) = built(
+        let (decls, _, _) = built(
             "MemoryRegion mr1(0x1000);\nMemoryRegion mr2(0x2000);\nProtectionDomain pd1(100);",
             &[("pd1", "Mapping m1(mr1, \"rw\");\nMapping m2(mr2, \"rw\");")],
         )
         .unwrap();
-        assert_eq!(vaddr(&rast, 0), VAddrAllocator::DEFAULT_BASE);
-        assert_eq!(vaddr(&rast, 1), VAddrAllocator::DEFAULT_BASE + 0x1000);
+        assert_eq!(vaddr(&decls, 0), VAddrAllocator::DEFAULT_BASE);
+        assert_eq!(vaddr(&decls, 1), VAddrAllocator::DEFAULT_BASE + 0x1000);
     }
 
     #[test]
@@ -398,12 +398,12 @@ mod tests {
             "Mapping m1(mr1, {:#x}, \"rw\");\nMapping m2(mr2, \"rw\");",
             VAddrAllocator::DEFAULT_BASE
         );
-        let (rast, _) = built(
+        let (decls, _, _) = built(
             "MemoryRegion mr1(0x1000);\nMemoryRegion mr2(0x1000);\nProtectionDomain pd1(100);",
             &[("pd1", &fi)],
         )
         .unwrap();
-        assert_eq!(vaddr(&rast, 1), VAddrAllocator::DEFAULT_BASE + 0x1000);
+        assert_eq!(vaddr(&decls, 1), VAddrAllocator::DEFAULT_BASE + 0x1000);
     }
 
     #[test]
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn a_buffer_is_allocated_in_both_endpoints() {
-        let (rast, _) = built(
+        let (decls, _, _) = built(
             "MemoryRegion ring(0x1000);\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
@@ -432,7 +432,7 @@ mod tests {
             &[],
         )
         .unwrap();
-        let buffer = rast.chans[ChanId::new(0)]
+        let buffer = decls.chans[ChanId::new(0)]
             .buffer
             .as_ref()
             .expect("buffered");
@@ -446,7 +446,7 @@ mod tests {
             "Mapping s(scratch, {:#x}, \"rw\");",
             VAddrAllocator::DEFAULT_BASE
         );
-        let (rast, _) = built(
+        let (decls, _, _) = built(
             "MemoryRegion ring(0x1000);\n\
              MemoryRegion scratch(0x1000);\n\
              ProtectionDomain a(10);\n\
@@ -455,7 +455,7 @@ mod tests {
             &[("a", &fi)],
         )
         .unwrap();
-        let buffer = rast.chans[ChanId::new(0)]
+        let buffer = decls.chans[ChanId::new(0)]
             .buffer
             .as_ref()
             .expect("buffered");

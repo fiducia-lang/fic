@@ -3,7 +3,7 @@
 //! id indexes only its own arena, so a `ChanId` can never look up a
 //! process.
 //!
-//! System items are indexed in [`Rast`](super::Rast)'s arenas, a
+//! System items are indexed in [`Decls`](super::Decls)'s arenas, a
 //! program's items in its [`Program`](super::Program)'s, and a body's
 //! variables in its own `locals`: an id is meaningful only beside the
 //! arena it came from, which is always the enclosing node.
@@ -43,19 +43,19 @@ macro_rules! id {
 }
 
 id! {
-    /// A memory region, in [`Rast::mrs`](super::Rast::mrs).
+    /// A memory region, in [`Decls::mrs`](super::Decls::mrs).
     MrId,
-    /// A protection domain, in [`Rast::pds`](super::Rast::pds).
+    /// A protection domain, in [`Decls::pds`](super::Decls::pds).
     PdId,
-    /// A channel, in [`Rast::chans`](super::Rast::chans).
+    /// A channel, in [`Decls::chans`](super::Decls::chans).
     ChanId,
-    /// A system struct, in [`Rast::structs`](super::Rast::structs).
+    /// A system struct, in [`Decls::structs`](super::Decls::structs).
     StructId,
-    /// A system const, in [`Rast::consts`](super::Rast::consts).
+    /// A system const, in [`Decls::consts`](super::Decls::consts).
     ConstId,
-    /// A program, in [`Rast::programs`](super::Rast::programs).
+    /// A program, in [`Decls::programs`](super::Decls::programs).
     ProgId,
-    /// An imported file, in [`Rast::modules`](super::Rast::modules).
+    /// An imported file, in [`Decls::modules`](super::Decls::modules).
     ModuleId,
     /// An import, in its program's `imports`.
     ImportId,
@@ -119,6 +119,14 @@ impl<I: Idx, T> IdVec<I, T> {
     pub fn iter_enumerated_mut(&mut self) -> impl Iterator<Item = (I, &mut T)> {
         self.items
             .iter_mut()
+            .enumerate()
+            .map(|(i, t)| (I::new(i), t))
+    }
+
+    /// Every node with its id, taken out of the arena, in id order.
+    pub fn into_iter_enumerated(self) -> impl Iterator<Item = (I, T)> {
+        self.items
+            .into_iter()
             .enumerate()
             .map(|(i, t)| (I::new(i), t))
     }

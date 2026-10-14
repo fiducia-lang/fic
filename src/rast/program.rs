@@ -6,7 +6,7 @@
 //! processes each own the table of their body's variables (`body.rs`).
 
 use std::collections::{BTreeSet, HashMap};
-use std::mem::take;
+
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -18,14 +18,15 @@ use crate::foreign::{ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
 use super::id::{
-    EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId, MappingId, ModuleId, MrId,
-    PdId, ProcId,
+    EventId, GlobalId, IdVec, Idx, ImportId, LocalStructId, MappingId, ModuleId, MrId, PdId, ProcId,
 };
 use super::layout::Vaddrs;
 use super::scope::Outer;
 use super::system::{report, structure};
 use super::tree::{index, reject_duplicates, type_ref, Names};
-use super::{Comm, Event, Expr, ExprKind, Local, LocalKind, Proc, Rast, Stmt, Struct, TypeRef};
+use super::{
+    Comm, Decls, Event, Expr, ExprKind, Proc, ProcBody, ProgramBodies, Stmt, Struct, TypeRef,
+};
 
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
@@ -50,8 +51,8 @@ pub struct Program {
     pub entries: Vec<Entry>,
 }
 
-impl Program {
-    /// The mappings whose `m.paddr` the program reads.
+impl ProgramBodies {
+    /// The mappings whose `m.paddr` the bodies read.
     fn paddrs(&self) -> BTreeSet<MappingId> {
         let mut out = BTreeSet::new();
         for evt in self.events.iter() {
@@ -164,33 +165,28 @@ pub struct Global {
     pub span: Range<usize>,
 }
 
-/// An event: `evt name(carriers) { statements }`.
+/// An event's signature, `evt name(carriers)`; its body is an
+/// [`EventBody`](super::EventBody).
 #[derive(Debug, Clone, Serialize)]
 pub struct EventDecl {
     /// Its name.
     pub name: String,
-    /// The carriers, in order: entries of `locals`.
-    pub carriers: Vec<LocalId>,
-    /// Every variable of the body: carriers, then locals in source order.
-    pub locals: IdVec<LocalId, Local>,
-    /// The statements.
-    pub body: Vec<Stmt>,
+    /// The carriers' types, in order; the carriers are the body's first
+    /// locals.
+    pub carriers: Vec<TypeRef>,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
 }
 
-/// A process: `proc Name(params) { body }`.
+/// A process's signature, `proc Name(params)`; its body is a
+/// [`ProcBody`](super::ProcBody).
 #[derive(Debug, Clone, Serialize)]
 pub struct ProcessDecl {
     /// Its name.
     pub name: String,
-    /// The parameters, in order: entries of `locals`.
-    pub params: Vec<LocalId>,
-    /// Every variable of the body: parameters, `x: T;` locals and receive
-    /// binders, in source order.
-    pub locals: IdVec<LocalId, Local>,
-    /// The process term.
-    pub body: Proc,
+    /// The parameters' types, in order; the parameters are the body's
+    /// first locals.
+    pub params: Vec<TypeRef>,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
 }
@@ -206,18 +202,18 @@ pub struct Entry {
     pub process: ProcId,
 }
 
-/// Build one program, moving its imports' files into `rast.modules`:
-/// the declarations, then the bodies (`body.rs`), processes before events
-/// so an event naming a process variable gets a hint. `None` when the
-/// `.fi` names no protection domain.
+/// Build one program and its bodies, moving its imports' files into
+/// `rast.modules`: the declarations, then the bodies (`body.rs`),
+/// processes before events so an event naming a process variable gets a
+/// hint. `None` when the `.fi` names no protection domain.
 pub(super) fn build<'s>(
     pd_program: &'s PdProgram,
-    rast: &mut Rast,
+    decls: &mut Decls,
     names: &Names<'s>,
     foreign: &mut ForeignModules,
     vaddrs: &Vaddrs<'s>,
     errors: &mut Vec<Diagnostic>,
-) -> Option<Program> {
+) -> Option<(Program, ProgramBodies)> {
     let p = &pd_program.program;
     let pd_name = pd_program.pd_name.as_str();
     let mut cx = Cx {
@@ -247,7 +243,7 @@ pub(super) fn build<'s>(
         processes: IdVec::new(),
         entries: Vec::new(),
     };
-    imports(p, rast, foreign, &mut cx, &mut program);
+    imports(p, decls, foreign, &mut cx, &mut program);
     for s in &p.structs {
         match structure(s, names, Some(&cx.local)) {
             Ok(s) => {
@@ -274,22 +270,16 @@ pub(super) fn build<'s>(
         }
     }
     for evt in &p.events {
-        let (locals, carriers) = cx.locals(&evt.carriers, LocalKind::Carrier, &evt.span);
         program.events.push(EventDecl {
             name: evt.name.clone(),
-            carriers,
-            locals,
-            body: Vec::new(),
+            carriers: cx.types(&evt.carriers, &evt.span),
             span: evt.span.clone(),
         });
     }
     for proc in &p.processes {
-        let (locals, params) = cx.locals(&proc.params, LocalKind::Param, &proc.span);
         program.processes.push(ProcessDecl {
             name: proc.name.clone(),
-            params,
-            locals,
-            body: Proc::Skip,
+            params: cx.types(&proc.params, &proc.span),
             span: proc.span.clone(),
         });
     }
@@ -302,22 +292,20 @@ pub(super) fn build<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
-    bodies(p, &mut program, &rast.modules, &mut cx);
-    for m in program.paddrs() {
+    let rast = rast(p, &program, &decls.modules, &mut cx);
+    for m in rast.paddrs() {
         program.mappings[m].paddr_read = true;
     }
-    Some(program)
+    Some((program, rast))
 }
 
 /// Lower every process and event body of `program`.
-fn bodies(
+fn rast(
     p: &ast::Program,
-    program: &mut Program,
+    program: &Program,
     modules: &IdVec<ModuleId, ForeignModule>,
     cx: &mut Cx<'_, '_>,
-) {
-    let mut processes = take(&mut program.processes);
-    let mut events = take(&mut program.events);
+) -> ProgramBodies {
     let mut outer = Outer {
         names: cx.names,
         local_structs: &cx.local,
@@ -334,23 +322,29 @@ fn bodies(
         modules,
         process_vars: HashMap::new(),
     };
-    for ((id, decl), ast) in processes.iter_enumerated_mut().zip(&p.processes) {
-        let entry = program.entries.iter().any(|e| e.process == id);
-        body::process(ast, decl, entry, &outer, cx.errors);
-    }
-    for decl in processes.iter() {
-        for local in decl.locals.iter() {
+    let processes: IdVec<ProcId, ProcBody> = p
+        .processes
+        .iter()
+        .enumerate()
+        .map(|(i, ast)| {
+            let entry = program.entries.iter().any(|e| e.process.index() == i);
+            body::process(ast, entry, &outer, cx.errors)
+        })
+        .collect();
+    for (body, ast) in processes.iter().zip(&p.processes) {
+        for local in body.locals.iter() {
             outer
                 .process_vars
                 .entry(local.name.clone())
-                .or_insert_with(|| decl.name.clone());
+                .or_insert_with(|| ast.name.clone());
         }
     }
-    for (decl, ast) in events.iter_mut().zip(&p.events) {
-        body::event(ast, decl, &outer, cx.errors);
-    }
-    program.processes = processes;
-    program.events = events;
+    let events = p
+        .events
+        .iter()
+        .map(|ast| body::event(ast, &outer, cx.errors))
+        .collect();
+    ProgramBodies { events, processes }
 }
 
 /// What building one program's declarations reads and reports to.
@@ -372,28 +366,17 @@ impl Cx<'_, '_> {
         type_ref(ty, self.names, Some(&self.local))
     }
 
-    /// A body's first locals, the declared `(type, name)` pairs of a
-    /// signature; returns the table and their ids in order.
-    fn locals(
-        &mut self,
-        decls: &[(Type, String)],
-        kind: LocalKind,
-        span: &Range<usize>,
-    ) -> (IdVec<LocalId, Local>, Vec<LocalId>) {
-        let mut locals = IdVec::new();
-        let mut ids = Vec::new();
-        for (ty, name) in decls {
+    /// The types of a signature's declared `(type, name)` pairs, in order;
+    /// one that does not resolve is reported at `span`.
+    fn types(&mut self, decls: &[(Type, String)], span: &Range<usize>) -> Vec<TypeRef> {
+        let mut out = Vec::new();
+        for (ty, _) in decls {
             match self.ty(ty) {
-                Ok(ty) => ids.push(locals.push(Local {
-                    name: name.clone(),
-                    ty: Some(ty),
-                    kind,
-                    span: span.clone(),
-                })),
+                Ok(ty) => out.push(ty),
                 Err(message) => self.error(message, span),
             }
         }
-        (locals, ids)
+        out
     }
 }
 
@@ -401,7 +384,7 @@ impl Cx<'_, '_> {
 /// of it.
 fn imports(
     p: &ast::Program,
-    rast: &mut Rast,
+    decls: &mut Decls,
     foreign: &mut ForeignModules,
     cx: &mut Cx<'_, '_>,
     program: &mut Program,
@@ -414,14 +397,14 @@ fn imports(
             );
             continue;
         };
-        let found = rast
+        let found = decls
             .modules
             .iter_enumerated()
             .find_map(|(id, m)| (m.path == path).then_some(id));
         let module = if let Some(id) = found {
             id
         } else if let Some(module) = foreign.take(path) {
-            rast.modules.push(module)
+            decls.modules.push(module)
         } else {
             cx.error(
                 format!(
@@ -510,7 +493,7 @@ mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{ProgId, StructId, StructRef};
+    use crate::rast::{LocalId, LocalKind, ProgId, Rast, StructId, StructRef};
 
     const FIS: &str = "struct Slot { seq: uint16; }
         MemoryRegion mr(0x1000);
@@ -521,7 +504,7 @@ mod tests {
     const X_PNK: &str = "export fun 1 f(1 x) { return x; }";
 
     /// The programs resolved against `x.pnk`.
-    fn resolved(programs: &[(&str, &str)]) -> Result<(Rast, Diagnostics), Diagnostics> {
+    fn resolved(programs: &[(&str, &str)]) -> Result<(Decls, Rast, Diagnostics), Diagnostics> {
         built_with(FIS, programs, &[("x.pnk", X_PNK)])
     }
 
@@ -539,11 +522,11 @@ mod tests {
 
     #[test]
     fn declarations_are_built_in_source_order() {
-        let rast = resolved(&[("a", A)]).expect("builds").0;
-        let p = &rast.programs[ProgId::new(0)];
+        let decls = resolved(&[("a", A)]).expect("builds").0;
+        let p = &decls.programs[ProgId::new(0)];
         assert_eq!(p.pd, PdId::new(0));
-        assert_eq!(rast.pds[p.pd].name, "a");
-        assert_eq!(rast.programs.len(), 1, "b has no program");
+        assert_eq!(decls.pds[p.pd].name, "a");
+        assert_eq!(decls.programs.len(), 1, "b has no program");
         let names: Vec<_> = p.processes.iter().map(|q| q.name.as_str()).collect();
         assert_eq!(names, ["Init", "Notified", "Helper"]);
         let entries: Vec<_> = p
@@ -559,8 +542,8 @@ mod tests {
 
     #[test]
     fn struct_types_name_the_local_or_the_system_struct() {
-        let rast = resolved(&[("a", A)]).expect("builds").0;
-        let p = &rast.programs[ProgId::new(0)];
+        let decls = resolved(&[("a", A)]).expect("builds").0;
+        let p = &decls.programs[ProgId::new(0)];
         assert_eq!(
             p.globals[GlobalId::new(0)].ty,
             TypeRef::Struct(StructRef::Local(LocalStructId::new(0)))
@@ -599,22 +582,26 @@ mod tests {
 
     #[test]
     fn mapping_has_its_region_and_allocated_vaddr() {
-        let rast = resolved(&[("a", A)]).expect("builds").0;
-        let m = &rast.programs[ProgId::new(0)].mappings[MappingId::new(0)];
+        let decls = resolved(&[("a", A)]).expect("builds").0;
+        let m = &decls.programs[ProgId::new(0)].mappings[MappingId::new(0)];
         assert_eq!(m.region, MrId::new(0));
         assert!(m.vaddr > 0);
     }
 
     #[test]
     fn parameters_and_carriers_open_their_bodys_locals() {
-        let rast = resolved(&[("a", A)]).expect("builds").0;
-        let p = &rast.programs[ProgId::new(0)];
-        let helper = &p.processes[ProcId::new(2)];
-        assert_eq!(helper.params, [LocalId::new(0)]);
+        let (decls, rast, _) = resolved(&[("a", A)]).expect("builds");
+        let p = &decls.programs[ProgId::new(0)];
+        let b = &rast.programs[ProgId::new(0)];
+        // The signature has the types; the body's first locals the names.
+        assert_eq!(p.processes[ProcId::new(2)].params.len(), 1);
+        let helper = &b.processes[ProcId::new(2)];
         assert_eq!(helper.locals[LocalId::new(0)].kind, LocalKind::Param);
-        let e = &p.events[EventId::new(0)];
-        assert_eq!(e.locals[e.carriers[0]].name, "p");
-        assert_eq!(e.locals[e.carriers[0]].kind, LocalKind::Carrier);
+        assert!(helper.locals[LocalId::new(0)].ty.is_none());
+        assert_eq!(p.events[EventId::new(0)].carriers.len(), 1);
+        let e = &b.events[EventId::new(0)];
+        assert_eq!(e.locals[LocalId::new(0)].name, "p");
+        assert_eq!(e.locals[LocalId::new(0)].kind, LocalKind::Carrier);
     }
 
     #[test]
@@ -624,17 +611,17 @@ mod tests {
             proc Init() { Skip; }
             @bind(microkit.notified)
             proc Notified() { Skip; }"#;
-        let rast = resolved(&[("a", A), ("b", b)]).expect("builds").0;
-        assert_eq!(rast.modules.len(), 1);
-        let module = |p: usize| rast.programs[ProgId::new(p)].imports[ImportId::new(0)].module;
+        let decls = resolved(&[("a", A), ("b", b)]).expect("builds").0;
+        assert_eq!(decls.modules.len(), 1);
+        let module = |p: usize| decls.programs[ProgId::new(p)].imports[ImportId::new(0)].module;
         assert_eq!(module(0), module(1));
     }
 
     #[test]
     fn a_call_resolves_to_the_read_function_or_is_reported() {
-        let rast = resolved(&[("a", A)]).expect("builds").0;
-        let p = &rast.programs[ProgId::new(0)];
-        let Stmt::Call(call) = &p.events[EventId::new(0)].body[0] else {
+        let (decls, rast, _) = resolved(&[("a", A)]).expect("builds");
+        let b = &rast.programs[ProgId::new(0)];
+        let Stmt::Call(call) = &b.events[EventId::new(0)].body[0] else {
             panic!("x.f(p)");
         };
         let ExprKind::Call { callee, .. } = &call.kind else {
@@ -643,7 +630,7 @@ mod tests {
         assert_eq!(callee.import, ImportId::new(0));
         assert_eq!(callee.function.index, 0);
         assert_eq!(
-            rast.modules[callee.function.module].path,
+            decls.modules[callee.function.module].path,
             PathBuf::from("x.pnk")
         );
         // The module is loaded but declares no `g`.

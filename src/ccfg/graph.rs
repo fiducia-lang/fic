@@ -2,8 +2,8 @@
 //! formalises,
 //!
 //! ```text
-//! Edge  (ℓ, g, λ, ℓ')   src, guard, at most one label, target
-//! Graph (ℓ₀, X, E)      init, exits, edges
+//! Edge (ℓ, g, λ, ℓ')   src, guard, at most one label, target
+//! Ccfg (ℓ₀, X, E)      init, exits, edges
 //! ```
 //!
 //! Locations are anonymous numbers. A guard is an edge's field beside its

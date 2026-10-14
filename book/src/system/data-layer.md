@@ -92,9 +92,12 @@ Scoping:
 
 `fic` writes system structs and constants to `include/gen/types.h`
 (and, for Pancake, `include/gen/types.pnk`), included as `"gen/types.h"`
-with `<project>/include` on the include path. Each PD's local structs go
-into a per-PD header, `<pd>_types.h` (e.g. `eth_outer_types.h`), included
-by the PD's generated unit and importable by its driver code.
+with `<project>/include` on the include path. Each PD's local structs are
+declared at the top of its generated unit, before the C files it imports
+(`import "drv.c"`), which may name them. A separately compiled driver
+(`import "drv.h"`) is built apart from that unit, so its functions may name
+data-layer structs only: a function whose signature names a local struct
+cannot be called.
 
 ## Global state
 

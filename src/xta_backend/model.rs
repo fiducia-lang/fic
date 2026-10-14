@@ -40,10 +40,10 @@ use std::collections::{BTreeSet, HashSet};
 use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
-use crate::eval::fold::ConstValue;
 use crate::foreign::contract::ContractTable;
 use crate::rast::LocalKind;
 use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty};
+use crate::ty::value::ConstValue;
 
 use super::contract::{pancake_function, Contracts};
 use super::xta::{

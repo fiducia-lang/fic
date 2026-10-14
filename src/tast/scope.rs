@@ -6,8 +6,8 @@
 use std::ops::Range;
 
 use crate::error::Diagnostic;
-use crate::eval::fold::ConstValue;
 use crate::rast::{Callee, ConstId, IdVec, LocalId, ProgId, Rast, StructRef, VarRef};
+use crate::ty::value::ConstValue;
 
 use super::body::Local;
 use super::system::{Const, Layouts, Struct};

@@ -1,4 +1,4 @@
-//! Well-typedness checks over `rast`: **WF2** (`CoreFi` paper, Definition 6.1),
+//! Well-typedness checks over `tast`: **WF2** (`CoreFi` paper, Definition 6.1),
 //! and the process-body conditions the Ccfg lowering and its backends rely on —
 //! `tailRec` ([`check_tail_rec`]) and `defaultRecvFree`
 //! ([`check_default_recv_free`]) from `WellFormed.lean`, `recvHeaded`
@@ -22,7 +22,8 @@ use std::ops::Range;
 
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::{ChanId, Comm, Event, Idx, Proc, ProcId, Program, Rast};
+use crate::rast::{ChanId, Idx, ProcId};
+use crate::tast::{Comm, Event, Proc, Program, Tast};
 
 /// A dependency cycle: its PDs from the least, and the channel of each edge.
 type Cycle = (Vec<usize>, Vec<ChanId>);
@@ -40,20 +41,20 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 /// use fic::foreign::ForeignModules;
 /// use fic::frontend::front_end;
 /// use fic::parser::parse_system;
-/// use fic::pass::welltyped::check_wf2;
+/// use fic::tast::check::welltyped::check_wf2;
 ///
 /// let wf2 = |src: &str| {
 ///     let fiducia = Fiducia { system: parse_system(src).unwrap(), programs: Vec::new() };
-///     check_wf2(&front_end(&fiducia, ForeignModules::none()).unwrap().rast)
+///     check_wf2(&front_end(&fiducia, ForeignModules::none()).unwrap().tast)
 /// };
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A --> B;").is_ok());
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A <-> B;").is_err());
 /// ```
-pub fn check_wf2(rast: &Rast) -> Result<(), Diagnostics> {
+pub fn check_wf2(tast: &Tast) -> Result<(), Diagnostics> {
     // `adj[r][s]`: the first channel on which `r` receives from `s`.
-    let mut adj: Vec<BTreeMap<usize, ChanId>> = vec![BTreeMap::new(); rast.pds.len()];
-    for (id, ch) in rast.chans.iter_enumerated() {
-        let (s, r) = (ch.sender.pd.index(), ch.receiver.pd.index());
+    let mut adj: Vec<BTreeMap<usize, ChanId>> = vec![BTreeMap::new(); tast.pds.len()];
+    for (id, ch) in tast.chans.iter_enumerated() {
+        let (s, r) = (ch.sender.index(), ch.receiver.index());
         adj[r].entry(s).or_insert(id);
         if ch.kind == ChannelKind::AsyncBi {
             adj[s].entry(r).or_insert(id);
@@ -65,12 +66,12 @@ pub fn check_wf2(rast: &Rast) -> Result<(), Diagnostics> {
         cycles_from(&adj, &mut vec![start], &mut Vec::new(), &mut cycles);
     }
 
-    let pd = |i: usize| rast.pds[Idx::new(i)].name.as_str();
+    let pd = |i: usize| tast.pds[Idx::new(i)].name.as_str();
     let errors = cycles
         .iter()
         .map(|(pds, chans)| {
             let path: Vec<&str> = pds.iter().map(|&i| pd(i)).collect();
-            let names: Vec<&str> = chans.iter().map(|&c| rast.chans[c].name.as_str()).collect();
+            let names: Vec<&str> = chans.iter().map(|&c| tast.chans[c].name.as_str()).collect();
             // TODO: highlight every channel once `Diagnostic` has secondary spans.
             Diagnostic::at(
                 format!(
@@ -80,8 +81,8 @@ pub fn check_wf2(rast: &Rast) -> Result<(), Diagnostics> {
                     if chans.len() == 1 { "" } else { "s" },
                     names.join(", "),
                 ),
-                rast.chans[chans[0]].span.clone(),
-                rast.file.clone(),
+                tast.chans[chans[0]].span.clone(),
+                tast.file.clone(),
             )
         })
         .collect();
@@ -122,9 +123,9 @@ fn cycles_from(
 /// # Errors
 ///
 /// One diagnostic per such reference, at the reference.
-pub fn check_tail_rec(rast: &Rast) -> Result<(), Diagnostics> {
+pub fn check_tail_rec(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in rast.programs.iter() {
+    for program in tast.programs.iter() {
         for (id, entry) in program.processes.iter_enumerated() {
             if program.entries.iter().any(|e| e.process == id) {
                 let mut open = vec![(id, false)];
@@ -195,12 +196,12 @@ fn tail_rec(
 /// # Errors
 ///
 /// One diagnostic per such branch, at its receive.
-pub fn check_default_recv_free(rast: &Rast) -> Result<(), Diagnostics> {
+pub fn check_default_recv_free(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in rast.programs.iter() {
+    for program in tast.programs.iter() {
         for decl in program.processes.iter() {
             let inside = Inside {
-                rast,
+                tast,
                 name: &decl.name,
                 span: &decl.span,
                 file: &program.file,
@@ -213,7 +214,7 @@ pub fn check_default_recv_free(rast: &Rast) -> Result<(), Diagnostics> {
 
 /// The process a `default_recv_free` walk is in, for its diagnostics.
 struct Inside<'a> {
-    rast: &'a Rast,
+    tast: &'a Tast,
     name: &'a str,
     span: &'a Range<usize>,
     file: &'a str,
@@ -235,7 +236,7 @@ fn default_recv_free(term: &Proc, inside: &Inside<'_>, errors: &mut Vec<Diagnost
                 for leaf in branches.iter().flat_map(branch_leaves) {
                     let (chan, span) = match leaf {
                         Proc::Prefix(Event::Comm(Comm::Recv { chan, span, .. }), _) => {
-                            (inside.rast.chans[*chan].name.clone(), span.clone())
+                            (inside.tast.chans[*chan].name.clone(), span.clone())
                         }
                         Proc::Prefix(
                             Event::Irq {
@@ -286,9 +287,9 @@ fn branch_leaves(branch: &Proc) -> Vec<&Proc> {
 /// # Errors
 ///
 /// One diagnostic per such entry point, at its declaration.
-pub fn check_recv_headed(rast: &Rast) -> Result<(), Diagnostics> {
+pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in rast.programs.iter() {
+    for program in tast.programs.iter() {
         let bound = |entry: &str| {
             program
                 .entries
@@ -358,11 +359,11 @@ fn recv_headed(term: &Proc, program: &Program, visiting: &mut Vec<ProcId>) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::tree::built;
+    use crate::tast::tree::built;
 
     fn wf2(src: &str) -> Result<(), Diagnostics> {
-        let (rast, _) = built(src, &[]).expect("builds");
-        check_wf2(&rast)
+        let (tast, _) = built(src, &[]).expect("builds");
+        check_wf2(&tast)
     }
 
     /// The events and guard variables the body fixtures use.
@@ -371,9 +372,9 @@ mod tests {
 
     /// Both process-body checks over one program `p`.
     fn bodies(fis: &str, fi: &str) -> Result<(), Diagnostics> {
-        let (rast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
-        check_tail_rec(&rast)?;
-        check_default_recv_free(&rast)
+        let (tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        check_tail_rec(&tast)?;
+        check_default_recv_free(&tast)
     }
 
     const PD: &str =
@@ -460,8 +461,8 @@ mod tests {
 
     /// The receive-headed check over one program `p`.
     fn heads(fi: &str) -> Result<(), Diagnostics> {
-        let (rast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
-        check_recv_headed(&rast)
+        let (tast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        check_recv_headed(&tast)
     }
 
     #[test]

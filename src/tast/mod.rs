@@ -13,6 +13,7 @@
 //! mapping, an entry point) is `rast`'s node, cloned.
 
 pub mod body;
+pub mod check;
 pub mod expr;
 mod fold;
 mod ops;

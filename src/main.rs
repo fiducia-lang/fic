@@ -15,10 +15,10 @@ use fic::emit::xta as emit_xta;
 use fic::frontend::{contracts, front_end, parse};
 use fic::image::Image;
 use fic::microkit::to_sdf;
-use fic::pass::infoflow::infoflow;
-use fic::pass::welltyped::check_wf2;
 use fic::platform::require_supported;
-use fic::rast::Rast;
+use fic::tast::check::infoflow::infoflow;
+use fic::tast::check::welltyped::check_wf2;
+use fic::tast::Tast;
 use fic::xta_backend::model::transpile;
 
 #[derive(ClapParser)]
@@ -125,17 +125,17 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
 }
 
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
-fn maybe_check_wf2(rast: &Rast, skip: bool) -> Result<()> {
+fn maybe_check_wf2(tast: &Tast, skip: bool) -> Result<()> {
     if !skip {
-        check_wf2(rast)?;
+        check_wf2(tast)?;
         eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
     }
     Ok(())
 }
 
 /// Type-check information flow, printing the standard message.
-fn run_infoflow(rast: &Rast) -> Result<()> {
-    infoflow(rast)?;
+fn run_infoflow(tast: &Tast) -> Result<()> {
+    infoflow(tast)?;
     eprintln!("  \u{2713} Type-checked information flow");
     Ok(())
 }
@@ -167,8 +167,8 @@ fn main() -> Result<()> {
         let (fiducia, foreign) = parse(input)?;
         let front = front_end(&fiducia, &foreign)?;
         contracts(&front.rast, &foreign)?;
-        run_infoflow(&front.rast)?;
-        maybe_check_wf2(&front.rast, cli.allow_wf2_cycles)?;
+        run_infoflow(&front.tast)?;
+        maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
         return Ok(());
     }
 
@@ -212,7 +212,7 @@ fn main() -> Result<()> {
         Some("c") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            run_infoflow(&front.rast)?;
+            run_infoflow(&front.tast)?;
             let ccfg = build_ccfg(&front.tast)?;
             write_c(input, &front.tast, &ccfg, &front.rast, cli.output.as_ref())?;
         }
@@ -220,7 +220,7 @@ fn main() -> Result<()> {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            run_infoflow(&front.rast)?;
+            run_infoflow(&front.tast)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&front.rast, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
@@ -229,7 +229,7 @@ fn main() -> Result<()> {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
             let contracts = contracts(&front.rast, &foreign)?;
-            run_infoflow(&front.rast)?;
+            run_infoflow(&front.tast)?;
             let ccfg = build_ccfg(&front.tast)?;
             let nta = transpile(&front.tast, &ccfg, &contracts);
             let ext = if cli.layout { "xml" } else { "xta" };
@@ -256,8 +256,8 @@ fn main() -> Result<()> {
             let image = Image::configure(input, board, build_profile, out)?;
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            run_infoflow(&front.rast)?;
-            maybe_check_wf2(&front.rast, cli.allow_wf2_cycles)?;
+            run_infoflow(&front.tast)?;
+            maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
 
             let mut system = to_sdf(&image.config, &front.rast)?;
             let ccfg = build_ccfg(&front.tast)?;

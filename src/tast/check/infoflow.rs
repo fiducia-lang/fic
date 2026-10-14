@@ -1,4 +1,4 @@
-//! Information flow over `rast`, on the two-level lattice `Low ≤ High`: a
+//! Information flow over `tast`, on the two-level lattice `Low ≤ High`: a
 //! mapping's label must be at least its memory region's, so a `High` region
 //! is never read through a `Low` mapping.
 //!
@@ -14,7 +14,7 @@
 //! ```
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::Rast;
+use crate::tast::Tast;
 
 /// Check that no `High` memory region is mapped at `Low`.
 ///
@@ -29,23 +29,23 @@ use crate::rast::Rast;
 /// use fic::foreign::ForeignModules;
 /// use fic::frontend::front_end;
 /// use fic::parser::{parse_program, parse_system};
-/// use fic::pass::infoflow::infoflow;
+/// use fic::tast::check::infoflow::infoflow;
 ///
 /// let flows = |label: &str| {
 ///     let system = parse_system("High MemoryRegion secret(0x1000); ProtectionDomain pd1(1);").unwrap();
 ///     let mut program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
 ///     program.filename = "test.fi".into();
 ///     let fiducia = Fiducia { system, programs: vec![PdProgram { pd_name: "pd1".into(), program }] };
-///     infoflow(&front_end(&fiducia, ForeignModules::none()).unwrap().rast)
+///     infoflow(&front_end(&fiducia, ForeignModules::none()).unwrap().tast)
 /// };
 /// assert!(flows("High").is_ok());
 /// assert!(flows("Low").is_err());
 /// ```
-pub fn infoflow(rast: &Rast) -> Result<(), Diagnostics> {
+pub fn infoflow(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in rast.programs.iter() {
+    for program in tast.programs.iter() {
         for mapping in program.mappings.iter() {
-            let mr = &rast.mrs[mapping.region];
+            let mr = &tast.mrs[mapping.region];
             if !mr.security_label.flows_to(&mapping.label) {
                 errors.push(Diagnostic::at(
                     format!(
@@ -64,13 +64,13 @@ pub fn infoflow(rast: &Rast) -> Result<(), Diagnostics> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::tree::built;
+    use crate::tast::tree::built;
 
     /// The flows of one program `pd1` over the regions in `fis`.
     fn run(fis: &str, fi: &str) -> Result<(), Diagnostics> {
         let fis = format!("{fis}\nProtectionDomain pd1(1);");
-        let (rast, _) = built(&fis, &[("pd1", fi)]).expect("builds");
-        infoflow(&rast)
+        let (tast, _) = built(&fis, &[("pd1", fi)]).expect("builds");
+        infoflow(&tast)
     }
 
     #[test]
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn no_programs_no_errors() {
-        let (rast, _) = built("High MemoryRegion secret(0x1000);", &[]).expect("builds");
-        assert!(infoflow(&rast).is_ok());
+        let (tast, _) = built("High MemoryRegion secret(0x1000);", &[]).expect("builds");
+        assert!(infoflow(&tast).is_ok());
     }
 }

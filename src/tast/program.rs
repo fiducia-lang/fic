@@ -73,8 +73,7 @@ pub struct Import {
     pub path: PathBuf,
     /// The file it loaded.
     pub module: ModuleId,
-    /// Φ: one entry per function of the file, in its order; empty for a
-    /// file fic has not read.
+    /// Φ: one entry per function of the file, in its order.
     pub phi: Vec<Imported>,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,

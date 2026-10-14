@@ -50,9 +50,8 @@ pub struct ProgramTypes {
     /// Named events → carrier signature τ̄ (the block itself is typed by
     /// the judgement pass, T-Evt).
     pub events: HashMap<String, Vec<Ty>>,
-    /// Φ: import alias → exported function → its type. An alias whose
-    /// file fic has not read (no reader for the language yet) maps to an
-    /// empty table; a function whose signature does not lower is absent.
+    /// Φ: import alias → exported function → its type; a function whose
+    /// signature does not lower is absent.
     pub phi: HashMap<String, HashMap<String, FnTy>>,
 }
 

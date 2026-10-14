@@ -103,8 +103,8 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
 /// Add the global declaration line(s) for one Fiducia channel.
 fn transpile_channel(nta: &mut Nta, ch: &Channel, ch_b: &mut Template) {
     if ch.buffer.is_some() {
-        // Needs a counter encoding; the comment keeps the gap visible in
-        // the model.
+        // A buffered channel is not modelled; the comment marks it in the
+        // model.
         nta.global_declarations.push(GlobalDecl::Comment(format!(
             "TODO: buffered chan `{}` not yet translated",
             ch.name

@@ -19,7 +19,8 @@ use anyhow::{anyhow, bail, Result};
 use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract, PdContracts};
 use super::{c, pnk, ForeignLang, ForeignModule, ForeignModules};
-use crate::rast::{Callee, Program, Rast};
+use crate::rast::Callee;
+use crate::tast::{Program, Tast};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
@@ -49,17 +50,17 @@ fn lifting(lang: ForeignLang) -> &'static dyn Lift {
 /// # Errors
 ///
 /// A contract outside fic's subset, or a call site that fails a check.
-pub fn extract(rast: &Rast, foreign: &ForeignModules) -> Result<ContractTable> {
-    let consts: Vec<&str> = rast.consts.iter().map(|c| c.name.as_str()).collect();
+pub fn extract(tast: &Tast, foreign: &ForeignModules) -> Result<ContractTable> {
+    let consts: Vec<&str> = tast.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted: HashMap<&Path, HashMap<String, FnContract>> = HashMap::new();
-    for program in rast.programs.iter() {
+    for program in tast.programs.iter() {
         let mut pd_contracts = PdContracts::default();
         let mut any = false;
         for import in program.imports.iter() {
             let lift = lifting(import.lang);
             // A file that could not be read was reported by `load`.
-            let Some(module) = foreign.get(&rast.modules[import.module]) else {
+            let Some(module) = foreign.get(&tast.modules[import.module]) else {
                 continue;
             };
             if !lifted.contains_key(module.path.as_path()) {
@@ -79,9 +80,9 @@ pub fn extract(rast: &Rast, foreign: &ForeignModules) -> Result<ContractTable> {
                 pd_contracts.insert_alias(import.alias.clone(), functions);
             }
         }
-        check_calls(rast, program, foreign, &pd_contracts)?;
+        check_calls(program, &pd_contracts)?;
         if any {
-            out.insert_pd(rast.pds[program.pd].name.clone(), pd_contracts);
+            out.insert_pd(tast.pds[program.pd].name.clone(), pd_contracts);
         }
     }
     Ok(out)
@@ -89,20 +90,13 @@ pub fn extract(rast: &Rast, foreign: &ForeignModules) -> Result<ContractTable> {
 
 /// A deterministic retval where a call's value is used, purity where the
 /// call guards; Pancake contracts only.
-fn check_calls(
-    rast: &Rast,
-    program: &Program,
-    foreign: &ForeignModules,
-    contracts: &PdContracts,
-) -> Result<()> {
+fn check_calls(program: &Program, contracts: &PdContracts) -> Result<()> {
     let file = &program.file;
     for site in call_sites(program) {
         let Callee { import, function } = *site.callee;
-        let alias = &program.imports[import].alias;
-        let Some(module) = foreign.get(&rast.modules[function.module]) else {
-            continue;
-        };
-        let name = &module.ffi[function.index as usize].name;
+        let import = &program.imports[import];
+        let alias = &import.alias;
+        let name = &import.phi[function.index as usize].name;
         let Some(contract) = contracts.contract(alias, name) else {
             continue;
         };
@@ -143,6 +137,7 @@ mod tests {
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::parser::{parse_foreign, parse_program, parse_system};
     use crate::rast::build;
+    use crate::tast::build as build_tast;
 
     const SOURCE: &str = "\
 export fun 1 say_ping() { @dbg(0, 0, 0, 1); return 0; }
@@ -197,7 +192,8 @@ fun 1 hidden(1 r) { return r; }
             .unwrap(),
         );
         let (rast, _) = build(&fiducia, &foreign).expect("builds");
-        extract(&rast, &foreign)
+        let (tast, _) = build_tast(&rast, &foreign).expect("types");
+        extract(&tast, &foreign)
     }
 
     fn load(fi: &str) -> Result<ContractTable> {
@@ -215,7 +211,7 @@ fun 1 hidden(1 r) { return r; }
         let table = load(
             r#"
 import "pingpong.pnk" as io;
-rounds: int;
+rounds: uint;
 evt say_ping: io.say_ping();
 evt tally:    rounds = io.tally(rounds);
 @bind(microkit.init)
@@ -223,7 +219,7 @@ proc Init() { ball!0 -> Skip; }
 @bind(microkit.notified)
 proc Notified() {
     ball?x -> say_ping -> tally -> Skip;
-    [io.keep_playing(rounds)] ball!0 -> Notified()
+    [io.keep_playing(rounds) != 0] ball!0 -> Notified()
  default Skip;
 }
 "#,
@@ -264,7 +260,7 @@ proc Notified() {
     #[test]
     fn value_uses_need_a_retval_and_guards_need_purity() {
         // poll's range contract has no deterministic retval.
-        let err = load(r#"import "pingpong.pnk" as io; x: int; evt e: x = io.poll();"#)
+        let err = load(r#"import "pingpong.pnk" as io; x: uint; evt e: x = io.poll();"#)
             .unwrap_err()
             .to_string();
         assert!(
@@ -278,7 +274,7 @@ proc Notified() {
         let err = load(
             r#"import "pingpong.pnk" as io;
 @bind(microkit.init) proc Init() { Skip; }
-@bind(microkit.notified) proc N() { [io.say_ping()] c!0 -> Skip default Skip; }"#,
+@bind(microkit.notified) proc N() { [io.say_ping() != 0] ball!0 -> Skip default Skip; }"#,
         )
         .unwrap_err()
         .to_string();
@@ -286,9 +282,9 @@ proc Notified() {
 
         // logged has a retval but calls the FFI: rejected in a guard, fine as a value.
         let err = load(
-            r#"import "pingpong.pnk" as io; r: int;
+            r#"import "pingpong.pnk" as io; r: uint;
 @bind(microkit.init) proc Init() { Skip; }
-@bind(microkit.notified) proc N() { [io.logged(r)] c!0 -> Skip default Skip; }"#,
+@bind(microkit.notified) proc N() { [io.logged(r) != 0] ball!0 -> Skip default Skip; }"#,
         )
         .unwrap_err()
         .to_string();
@@ -296,13 +292,13 @@ proc Notified() {
             err.contains("used in a guard but calls the foreign function `@dbg`"),
             "{err}"
         );
-        load(r#"import "pingpong.pnk" as io; r: int; evt e: r = io.logged(r);"#).unwrap();
+        load(r#"import "pingpong.pnk" as io; r: uint; evt e: r = io.logged(r);"#).unwrap();
 
         // A pure predicate in a guard is accepted.
         load(
-            r#"import "pingpong.pnk" as io; r: int;
+            r#"import "pingpong.pnk" as io; r: uint;
 @bind(microkit.init) proc Init() { Skip; }
-@bind(microkit.notified) proc N() { [io.keep_playing(r)] c!0 -> Skip default Skip; }"#,
+@bind(microkit.notified) proc N() { [io.keep_playing(r) != 0] ball!0 -> Skip default Skip; }"#,
         )
         .unwrap();
     }

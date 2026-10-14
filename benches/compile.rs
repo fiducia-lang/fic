@@ -4,9 +4,9 @@ use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
 use fic::foreign::{extract, ForeignLang, ForeignModules};
 use fic::parser::{parse_foreign, parse_program, parse_system};
 use fic::rast::build as build_rast;
-use fic::rast::Rast;
 use fic::tast::build as build_tast;
 use fic::tast::check::infoflow::infoflow;
+use fic::tast::Tast;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
 use std::env;
@@ -305,17 +305,18 @@ fn frama_c_available() -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
-/// The resolved project, built once for the checkpoints that time a step
+/// The typed project, built once for the checkpoints that time a step
 /// after it.
-fn resolved(demo: &str, foreign: &ForeignModules) -> Rast {
+fn typed(demo: &str, foreign: &ForeignModules) -> Tast {
     let (system, programs) = parse_project(demo);
     let fiducia = Fiducia { system, programs };
-    build_rast(&fiducia, foreign).unwrap().0
+    let (rast, _) = build_rast(&fiducia, foreign).unwrap();
+    build_tast(&rast, foreign).unwrap().0
 }
 
 /// Checkpoint `contract`: every import's contracts lifted
 /// (`foreign::extract`: Frama-C's `fic-acsl` once per annotated C file,
-/// `pancake2viper` per Pancake block) over a `rast` built outside the
+/// `pancake2viper` per Pancake block) over a `tast` built outside the
 /// timed loop, on pingpong, the demo with C contracts (`rounds.c`).
 /// Seconds per iteration, so the `contracts` group samples ten times;
 /// skipped where Frama-C is not available.
@@ -325,12 +326,12 @@ fn bench_checkpoint_contract(c: &mut Criterion) {
         return;
     }
     let foreign = load_foreign("pingpong");
-    let rast = resolved("pingpong", &foreign);
-    let (_, peak) = measure_memory(|| extract(&rast, &foreign).unwrap());
+    let tast = typed("pingpong", &foreign);
+    let (_, peak) = measure_memory(|| extract(&tast, &foreign).unwrap());
     print_peak("contract", peak);
 
     c.bench_function("checkpoint: contract (pingpong)", |b| {
-        b.iter(|| black_box(extract(&rast, &foreign).unwrap()));
+        b.iter(|| black_box(extract(&tast, &foreign).unwrap()));
     });
 }
 

@@ -547,12 +547,12 @@ mod tests {
             rhs("p", "m.vaddr + w as uint").ty,
             Ty::Addr(Some(MrId::new(0)))
         );
-        // A constant cast folds as Rust's `as`: narrowing is modulo 2ⁿ.
+        // A narrowing constant cast is no overflow: the event builds.
         let (tast, _) =
             built(FIS, &[("a", &src("evt e: i = 255 as int8 as int;"))]).expect("types");
         let e = &tast.programs[ProgId::new(0)].events[EventId::new(0)];
         assert_eq!(e.body.len(), 1);
-        // `300` is an int64 on its own; narrowing to uint8 is modulo 2ⁿ (44).
+        // `300` is an int64 on its own; the cast types it as uint8.
         assert_eq!(rhs("u", "300 as uint8").ty, Ty::Prim(PrimitiveType::UInt8));
         rejects(
             "evt e: q = s as uint;",

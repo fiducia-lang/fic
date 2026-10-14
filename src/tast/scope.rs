@@ -197,7 +197,7 @@ impl<'a> Scope<'a> {
     /// Every call resolves to a read function (`rast`), and a constant
     /// cannot call, so this is a body's.
     pub(super) fn signature(&self, callee: &Callee) -> &'a Result<FnSig, String> {
-        &self.program().imports[callee.import].phi[callee.function.index as usize]
+        &self.program().imports[callee.import].phi[callee.function.index as usize].sig
     }
 
     /// `alias.f`, as a diagnostic names a call.

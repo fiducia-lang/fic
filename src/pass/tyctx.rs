@@ -1,10 +1,9 @@
 //! The typing context by name, [`TypingContext`]: Σ, Γ, event signatures
 //! and Φ, read off `tast` for the backends that read it until they read
 //! `tast`. [`project`] checks nothing: `tast` typed every declaration and
-//! every import's signatures; the modules give only the functions' names.
+//! every import's signatures.
 
 use crate::ast::PrimitiveType;
-use crate::foreign::ForeignModules;
 use crate::tast::Tast;
 use crate::ty::context::TypingContext;
 use crate::ty::Ty;
@@ -13,7 +12,7 @@ use crate::ty::Ty;
 /// type is a byte (no surface annotation yet); Φ is each import's
 /// signatures `tast` could express, by the functions' names.
 #[must_use]
-pub fn project(tast: &Tast, foreign: &ForeignModules) -> TypingContext {
+pub fn project(tast: &Tast) -> TypingContext {
     let mut cx = TypingContext::new();
     let byte = || Ty::Prim(PrimitiveType::Byte);
 
@@ -54,15 +53,11 @@ pub fn project(tast: &Tast, foreign: &ForeignModules) -> TypingContext {
             types.events.insert(evt.name.clone(), sig);
         }
         for import in program.imports.iter() {
-            let Some(module) = foreign.get(&tast.modules[import.module]) else {
-                continue; // file not read — `load` reported that
-            };
-            let ffi = module
-                .ffi
+            let ffi = import
+                .phi
                 .iter()
-                .zip(&import.phi)
-                .filter_map(|(f, sig)| {
-                    let sig = sig.as_ref().ok()?;
+                .filter_map(|f| {
+                    let sig = f.sig.as_ref().ok()?;
                     Some((f.name.clone(), sig.named(tast, Some(program))))
                 })
                 .collect();
@@ -133,7 +128,7 @@ mod tests {
             &[],
         );
         let tast = resolved(&f, &f_foreign);
-        let cx = project(&tast, &f_foreign);
+        let cx = project(&tast);
         assert_eq!(cx.chan_ty("bare"), Some(&Ty::Prim(PrimitiveType::UInt8)));
         assert_eq!(cx.chan_ty("typed"), Some(&Ty::Struct("Slot".to_owned())));
     }
@@ -148,7 +143,7 @@ mod tests {
                   proc Init() { Skip; }";
         let (f, f_foreign) = sources(fis, &[("a", fi)], &[("c/x.h", "void poke(int v);")]);
         let tast = resolved(&f, &f_foreign);
-        let cx = project(&tast, &f_foreign);
+        let cx = project(&tast);
 
         assert_eq!(cx.irq("a"), Some(5));
         assert_eq!(
@@ -183,7 +178,7 @@ mod tests {
             &[("c/dbg.h", header)],
         );
         let tast = resolved(&f, &f_foreign);
-        let cx = project(&tast, &f_foreign);
+        let cx = project(&tast);
         let put8 = cx.foreign_ty("a", "dbg", "put8").expect("lowered");
         assert_eq!(put8.params, vec![Ty::Prim(PrimitiveType::UInt8)]);
         assert_eq!(put8.ret, None);
@@ -222,7 +217,7 @@ mod tests {
             )],
         );
         let tast = resolved(&f, &f_foreign);
-        let cx = project(&tast, &f_foreign);
+        let cx = project(&tast);
         let tally = cx.foreign_ty("a", "io", "tally").expect("lowered");
         assert_eq!(tally.params, vec![Ty::Prim(PrimitiveType::UInt64)]);
         assert_eq!(tally.ret, Some(Ty::Prim(PrimitiveType::UInt64)));

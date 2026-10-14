@@ -73,11 +73,20 @@ pub struct Import {
     pub path: PathBuf,
     /// The file it loaded.
     pub module: ModuleId,
-    /// Φ: one entry per function of the file, in its order, `Err` saying
-    /// why fic cannot express one; empty for a file fic has not read.
-    pub phi: Vec<Result<FnSig, String>>,
+    /// Φ: one entry per function of the file, in its order; empty for a
+    /// file fic has not read.
+    pub phi: Vec<Imported>,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
+}
+
+/// One function of an imported file.
+#[derive(Debug, Clone, Serialize)]
+pub struct Imported {
+    /// Its name in the file.
+    pub name: String,
+    /// Its signature, or why fic cannot express it.
+    pub sig: Result<FnSig, String>,
 }
 
 /// A global variable.
@@ -240,7 +249,10 @@ fn imports(rast: &Rast, p: &rast::Program, foreign: &ForeignModules) -> IdVec<Im
                 .map(|m| {
                     m.ffi
                         .iter()
-                        .map(|f| fn_sig(f, i.lang, &struct_ref))
+                        .map(|f| Imported {
+                            name: f.name.clone(),
+                            sig: fn_sig(f, i.lang, &struct_ref),
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -456,11 +468,11 @@ mod tests {
         let p = program();
         let phi = &p.imports[ImportId::new(0)].phi;
         assert_eq!(phi.len(), 2);
-        let f = phi[0].as_ref().expect("lowers");
-        assert!(phi[1].is_ok());
+        let f = phi[0].sig.as_ref().expect("lowers");
         assert_eq!(f.params, vec![Ty::Prim(PrimitiveType::UInt64)]);
         assert_eq!(f.ret, Some(Ty::Prim(PrimitiveType::UInt64)));
-        assert!(phi[1].as_ref().expect("lowers").params.is_empty());
+        assert!(phi[1].sig.as_ref().expect("lowers").params.is_empty());
+        assert_ne!(phi[0].name, phi[1].name);
     }
 
     #[test]

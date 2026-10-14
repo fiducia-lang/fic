@@ -153,7 +153,7 @@ pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Front> {
         );
     }
 
-    let types = project_types(&tast, foreign);
+    let types = project_types(&tast);
     eprintln!("  \u{2713} Built typing context (\u{393}, \u{3a3}, \u{3a6})");
 
     check_tail_rec(&rast)?;

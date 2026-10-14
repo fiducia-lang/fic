@@ -77,6 +77,51 @@ fn test_emit_rast_json() {
     }
 }
 
+/// `--emit=ccfg`: per program its graphs, their guards and labels
+/// `tast`'s nodes, each edge naming the process it was written in.
+#[test]
+fn test_emit_ccfg_json() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/datadiode");
+    let output = Command::new(env!("CARGO_BIN_EXE_fic"))
+        .args([dir.to_str().unwrap(), "--emit", "ccfg"])
+        .output()
+        .expect("Failed to run fic");
+    assert!(
+        output.status.success(),
+        "fic exited with error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
+    // `dd`, the first program: `Init`, `Notified`, `Drain`.
+    let edges = json["programs"][0]["notified"]["edges"]
+        .as_array()
+        .expect("edges");
+
+    // `o2d?pkt`, written in `Notified`: its binder is `Notified`'s local.
+    let recv = edges
+        .iter()
+        .find(|e| e["label"]["Event"]["Comm"]["Recv"].is_object())
+        .expect("a receive");
+    assert_eq!(recv["process"], 1);
+    assert!(recv["label"]["Event"]["Comm"]["Recv"]["binder"].is_u64());
+
+    // `forward.pkt`, written in `Drain`: its carrier is `Drain`'s parameter.
+    let comp = edges
+        .iter()
+        .find(|e| {
+            e["label"]["Event"]["Comp"]["carriers"]
+                .as_array()
+                .is_some_and(|c| !c.is_empty())
+        })
+        .expect("a computation with a carrier");
+    assert_eq!(comp["process"], 2);
+    assert_eq!(
+        comp["label"]["Event"]["Comp"]["carriers"][0],
+        serde_json::json!({ "Local": 0 })
+    );
+}
+
 /// `--emit=tast`: the typed AST, every declaration typed, consts folded,
 /// structs laid out.
 #[test]

@@ -8,6 +8,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser as ClapParser};
 use serde::Serialize;
 
+use fic::ccfg::lower as lower_ccfg;
 use fic::emit::c::write as write_c;
 use fic::emit::dot::write_dot;
 use fic::emit::xta as emit_xta;
@@ -37,12 +38,14 @@ struct Cli {
     #[arg(
         long,
         value_name = "FORMAT",
-        help = "FORMAT: rawast | ast | rast | tast | c | dot | xta (see --help for details)",
+        help = "FORMAT: rawast | ast | rast | tast | ccfg | c | dot | xta (see --help for details)",
         long_help = "FORMAT:\n\n  \
             rawast  parsed AST as JSON (before name resolution)\n  \
             ast     parsed AST as JSON, after the front end's checks\n  \
             rast    resolved AST as JSON: every name an id, vaddrs allocated\n  \
             tast    typed AST as JSON: every declaration typed, consts folded\n  \
+            ccfg    the graphs as JSON: per program one graph per entry point,\n            \
+                    its guards and labels the typed AST's nodes\n  \
             c       generated C state machines, one per protection domain\n            \
                     (default: <project>/build/gen/; -o overrides the directory)\n  \
             dot     Graphviz DOT topology graph (default: <project>.dot)\n            \
@@ -200,6 +203,12 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, &foreign)?;
             emit_ast_json(&front.tast, cli.output.as_ref())?;
         }
+        Some("ccfg") => {
+            let (fiducia, foreign) = parse(input)?;
+            let front = front_end(&fiducia, &foreign)?;
+            let ccfg = lower_ccfg(&front.tast)?;
+            emit_ast_json(&ccfg, cli.output.as_ref())?;
+        }
         Some("c") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
@@ -266,7 +275,7 @@ fn main() -> Result<()> {
             )?;
         }
         Some(other) => {
-            bail!("Unknown emit type '{other}' (expected: rawast, ast, rast, c, dot, xta)")
+            bail!("Unknown emit type '{other}' (expected: rawast, ast, rast, tast, ccfg, c, dot, xta)")
         }
     }
 

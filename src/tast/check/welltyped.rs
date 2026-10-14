@@ -45,7 +45,7 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 ///
 /// let wf2 = |src: &str| {
 ///     let fiducia = Fiducia { system: parse_system(src).unwrap(), programs: Vec::new() };
-///     check_wf2(&front_end(&fiducia, ForeignModules::none()).unwrap().tast)
+///     check_wf2(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
 /// };
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A --> B;").is_ok());
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A <-> B;").is_err());

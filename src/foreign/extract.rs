@@ -18,8 +18,8 @@ use anyhow::{anyhow, bail, Result};
 
 use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract, PdContracts};
-use super::{c, pnk, ForeignLang, ForeignModule, ForeignModules};
-use crate::rast::Callee;
+use super::{c, pnk, ForeignLang, ForeignModule};
+use crate::rast::{Callee, Rast};
 use crate::tast::{Program, Tast};
 
 /// One foreign language's contract lifting.
@@ -50,7 +50,7 @@ fn lifting(lang: ForeignLang) -> &'static dyn Lift {
 /// # Errors
 ///
 /// A contract outside fic's subset, or a call site that fails a check.
-pub fn extract(tast: &Tast, foreign: &ForeignModules) -> Result<ContractTable> {
+pub fn extract(rast: &Rast, tast: &Tast) -> Result<ContractTable> {
     let consts: Vec<&str> = tast.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted: HashMap<&Path, HashMap<String, FnContract>> = HashMap::new();
@@ -59,10 +59,7 @@ pub fn extract(tast: &Tast, foreign: &ForeignModules) -> Result<ContractTable> {
         let mut any = false;
         for import in program.imports.iter() {
             let lift = lifting(import.lang);
-            // A file that could not be read was reported by `load`.
-            let Some(module) = foreign.get(&tast.modules[import.module]) else {
-                continue;
-            };
+            let module = &rast.modules[import.module];
             if !lifted.contains_key(module.path.as_path()) {
                 let contracts = lift.lift(module, &consts).map_err(|e| {
                     anyhow!(
@@ -191,9 +188,9 @@ fun 1 hidden(1 r) { return r; }
             )
             .unwrap(),
         );
-        let (rast, _) = build(&fiducia, &foreign).expect("builds");
-        let (tast, _) = build_tast(&rast, &foreign).expect("types");
-        extract(&tast, &foreign)
+        let (rast, _) = build(&fiducia, foreign).expect("builds");
+        let (tast, _) = build_tast(&rast).expect("types");
+        extract(&rast, &tast)
     }
 
     fn load(fi: &str) -> Result<ContractTable> {
@@ -202,7 +199,7 @@ fun 1 hidden(1 r) { return r; }
 
     #[test]
     fn no_pancake_imports_means_an_empty_table() {
-        let table = load(r#"import "pingpong.h" as io;"#).unwrap();
+        let table = load("rounds: uint;").unwrap();
         assert!(table.is_empty());
     }
 

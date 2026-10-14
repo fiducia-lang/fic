@@ -165,8 +165,8 @@ fn main() -> Result<()> {
     // --check: front-end only, no artifact.
     if cli.check {
         let (fiducia, foreign) = parse(input)?;
-        let front = front_end(&fiducia, &foreign)?;
-        contracts(&front.tast, &foreign)?;
+        let front = front_end(&fiducia, foreign)?;
+        contracts(&front)?;
         run_infoflow(&front.tast)?;
         maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
         return Ok(());
@@ -189,29 +189,29 @@ fn main() -> Result<()> {
             // vaddrs are caught here too), but writes nothing back onto the
             // AST: the dumped JSON shows exactly the vaddrs the user wrote.
             let (fiducia, foreign) = parse(input)?;
-            let _front = front_end(&fiducia, &foreign)?;
+            let _front = front_end(&fiducia, foreign)?;
             emit_ast_json(&fiducia, cli.output.as_ref())?;
         }
         Some("rast") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let front = front_end(&fiducia, foreign)?;
             emit_ast_json(&front.rast, cli.output.as_ref())?;
         }
         Some("tast") => {
             let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let front = front_end(&fiducia, foreign)?;
             emit_ast_json(&front.tast, cli.output.as_ref())?;
         }
         Some("ccfg") => {
             let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let front = front_end(&fiducia, foreign)?;
             let ccfg = build_ccfg(&front.tast)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
             let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let front = front_end(&fiducia, foreign)?;
             run_infoflow(&front.tast)?;
             let ccfg = build_ccfg(&front.tast)?;
             write_c(input, &front.tast, &ccfg, cli.output.as_ref())?;
@@ -219,7 +219,7 @@ fn main() -> Result<()> {
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let front = front_end(&fiducia, foreign)?;
             run_infoflow(&front.tast)?;
             let out = output_path(input, "dot", cli.output.as_ref());
             write_dot(&front.rast, out.to_str().context("invalid output path")?)?;
@@ -227,8 +227,8 @@ fn main() -> Result<()> {
         }
         Some("xta") => {
             let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
-            let contracts = contracts(&front.tast, &foreign)?;
+            let front = front_end(&fiducia, foreign)?;
+            let contracts = contracts(&front)?;
             run_infoflow(&front.tast)?;
             let ccfg = build_ccfg(&front.tast)?;
             let nta = transpile(&front.tast, &ccfg, &contracts);
@@ -255,7 +255,7 @@ fn main() -> Result<()> {
             let out = output_path(input, "img", cli.output.as_ref());
             let image = Image::configure(input, board, build_profile, out)?;
             let (fiducia, foreign) = parse(input)?;
-            let front = front_end(&fiducia, &foreign)?;
+            let front = front_end(&fiducia, foreign)?;
             run_infoflow(&front.tast)?;
             maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
 

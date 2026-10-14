@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::error::Diagnostic;
-use crate::foreign::{ForeignLang, ForeignModules};
+use crate::foreign::ForeignLang;
 use crate::rast::{
     self, ChanId, Endpoint, EventId, GlobalId, IdVec, ImportId, LocalId, LocalKind, LocalStructId,
     MappingId, ModuleId, PdId, ProcId, Rast, StructId, StructRef,
@@ -136,7 +136,6 @@ pub struct ProcessDecl {
 pub(super) fn build(
     rast: &Rast,
     p: &rast::Program,
-    foreign: &ForeignModules,
     values: &Values,
     system: &IdVec<StructId, Option<Struct>>,
     chans: &IdVec<ChanId, Option<Channel>>,
@@ -149,7 +148,7 @@ pub(super) fn build(
     let file = p.file.as_str();
     let structs = Layouts::local(rast, p, system).finish(&p.structs, values, file, errors);
 
-    let imports = imports(rast, p, foreign);
+    let imports = imports(rast, p);
 
     let mut ok = true;
     let mut globals = IdVec::new();
@@ -232,7 +231,7 @@ pub(super) fn build(
 
 /// The imports with Φ: each read file's signatures, lowered in this
 /// program's struct scope.
-fn imports(rast: &Rast, p: &rast::Program, foreign: &ForeignModules) -> IdVec<ImportId, Import> {
+fn imports(rast: &Rast, p: &rast::Program) -> IdVec<ImportId, Import> {
     let struct_ref = |name: &str| {
         let local = p.structs.iter_enumerated().find(|(_, s)| s.name == name);
         let system = rast.structs.iter_enumerated().find(|(_, s)| s.name == name);
@@ -245,19 +244,15 @@ fn imports(rast: &Rast, p: &rast::Program, foreign: &ForeignModules) -> IdVec<Im
     p.imports
         .iter()
         .map(|i| {
-            let phi = foreign
-                .get(&rast.modules[i.module])
-                .map(|m| {
-                    m.ffi
-                        .iter()
-                        .map(|f| Imported {
-                            name: f.name.clone(),
-                            sig: fn_sig(f, i.lang, &struct_ref)
-                                .and_then(|sig| separately_compiled(i, p, sig)),
-                        })
-                        .collect()
+            let phi = rast.modules[i.module]
+                .ffi
+                .iter()
+                .map(|f| Imported {
+                    name: f.name.clone(),
+                    sig: fn_sig(f, i.lang, &struct_ref)
+                        .and_then(|sig| separately_compiled(i, p, sig)),
                 })
-                .unwrap_or_default();
+                .collect();
             Import {
                 alias: i.alias.clone(),
                 lang: i.lang,

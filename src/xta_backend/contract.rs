@@ -363,9 +363,9 @@ export fun 1 keep_playing(1 r) {
     fn ping_template(fi: &str, with_contracts: bool) -> Template {
         let fiducia = project(PING_FIS, "ping", fi);
         let foreign = pancake_module();
-        let front = front_end(&fiducia, &foreign).expect("front end");
+        let front = front_end(&fiducia, foreign).expect("front end");
         let contracts = if with_contracts {
-            extract(&front.tast, &foreign).unwrap()
+            extract(&front.rast, &front.tast).unwrap()
         } else {
             ContractTable::default()
         };

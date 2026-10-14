@@ -16,7 +16,7 @@
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
 //! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
-//! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::none()).unwrap();
+//! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::new()).unwrap();
 //!
 //! let args = microkit_tool::argparse::Args {
 //!   sdf_path: std::path::Path::new("").to_path_buf(),
@@ -480,7 +480,7 @@ mod tests {
 
     /// The resolved AST of `fiducia`.
     fn rast_of(fiducia: &Fiducia) -> Rast {
-        build(fiducia, ForeignModules::none()).unwrap().0
+        build(fiducia, ForeignModules::new()).unwrap().0
     }
 
     #[test]

@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::ast::{self, PdProgram, Permission, SecurityLabel, Type};
 use crate::error::Diagnostic;
-use crate::foreign::{ForeignLang, ForeignModules};
+use crate::foreign::{ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
 use super::id::{
@@ -206,7 +206,7 @@ pub struct Entry {
     pub process: ProcId,
 }
 
-/// Build one program, interning its imports' files in `rast.modules`:
+/// Build one program, moving its imports' files into `rast.modules`:
 /// the declarations, then the bodies (`body.rs`), processes before events
 /// so an event naming a process variable gets a hint. `None` when the
 /// `.fi` names no protection domain.
@@ -214,7 +214,7 @@ pub(super) fn build<'s>(
     pd_program: &'s PdProgram,
     rast: &mut Rast,
     names: &Names<'s>,
-    foreign: &ForeignModules,
+    foreign: &mut ForeignModules,
     vaddrs: &Vaddrs<'s>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Program> {
@@ -247,7 +247,7 @@ pub(super) fn build<'s>(
         processes: IdVec::new(),
         entries: Vec::new(),
     };
-    imports(p, rast, &mut cx, &mut program);
+    imports(p, rast, foreign, &mut cx, &mut program);
     for s in &p.structs {
         match structure(s, names, Some(&cx.local)) {
             Ok(s) => {
@@ -302,7 +302,7 @@ pub(super) fn build<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
-    bodies(p, &mut program, &rast.modules, foreign, &mut cx);
+    bodies(p, &mut program, &rast.modules, &mut cx);
     for m in program.paddrs() {
         program.mappings[m].paddr_read = true;
     }
@@ -313,8 +313,7 @@ pub(super) fn build<'s>(
 fn bodies(
     p: &ast::Program,
     program: &mut Program,
-    modules: &IdVec<ModuleId, PathBuf>,
-    foreign: &ForeignModules,
+    modules: &IdVec<ModuleId, ForeignModule>,
     cx: &mut Cx<'_, '_>,
 ) {
     let mut processes = take(&mut program.processes);
@@ -333,7 +332,6 @@ fn bodies(
         ),
         imports: &program.imports,
         modules,
-        foreign,
         process_vars: HashMap::new(),
     };
     for ((id, decl), ast) in processes.iter_enumerated_mut().zip(&p.processes) {
@@ -399,8 +397,15 @@ impl Cx<'_, '_> {
     }
 }
 
-/// Each import, its file interned in `rast.modules`.
-fn imports(p: &ast::Program, rast: &mut Rast, cx: &mut Cx<'_, '_>, program: &mut Program) {
+/// Each import, its file moved into `rast.modules` by the first import
+/// of it.
+fn imports(
+    p: &ast::Program,
+    rast: &mut Rast,
+    foreign: &mut ForeignModules,
+    cx: &mut Cx<'_, '_>,
+    program: &mut Program,
+) {
     for import in &p.imports {
         let Some(path) = import.resolved() else {
             cx.error(
@@ -412,8 +417,22 @@ fn imports(p: &ast::Program, rast: &mut Rast, cx: &mut Cx<'_, '_>, program: &mut
         let found = rast
             .modules
             .iter_enumerated()
-            .find_map(|(id, m)| (m.as_path() == path).then_some(id));
-        let module = found.unwrap_or_else(|| rast.modules.push(path.to_path_buf()));
+            .find_map(|(id, m)| (m.path == path).then_some(id));
+        let module = if let Some(id) = found {
+            id
+        } else if let Some(module) = foreign.take(path) {
+            rast.modules.push(module)
+        } else {
+            cx.error(
+                format!(
+                    "import '{}': \"{}\" was not read",
+                    import.alias(),
+                    path.display()
+                ),
+                import.span(),
+            );
+            continue;
+        };
         program.imports.push(Import {
             alias: import.alias().to_owned(),
             lang: import.lang(),
@@ -623,7 +642,10 @@ mod tests {
         };
         assert_eq!(callee.import, ImportId::new(0));
         assert_eq!(callee.function.index, 0);
-        assert_eq!(rast.modules[callee.function.module], PathBuf::from("x.pnk"));
+        assert_eq!(
+            rast.modules[callee.function.module].path,
+            PathBuf::from("x.pnk")
+        );
         // The module is loaded but declares no `g`.
         let e = resolved(&[("a", &A.replace("x.f(p)", "x.g(p)"))])
             .expect_err("rejected")
@@ -635,10 +657,7 @@ mod tests {
         // The module was never read: only a test reaches this, the driver
         // fails in `load` first.
         let e = built(FIS, &[("a", A)]).expect_err("rejected").to_string();
-        assert!(
-            e.contains("event 'e': foreign function 'x.f': \"x.pnk\" was not read"),
-            "{e}"
-        );
+        assert!(e.contains("import 'x': \"x.pnk\" was not read"), "{e}");
     }
 
     #[test]

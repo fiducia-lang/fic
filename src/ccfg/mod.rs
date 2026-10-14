@@ -4,8 +4,8 @@
 //! A [`System`] is the project's graphs: per program an
 //! [`system::Orchestration`], one [`label::Graph`] per bound Microkit
 //! entry point, its guards and labels `tast`'s nodes; `lower` builds it
-//! from `tast`. `graph` and `flatten`, the same graphs over `rast`, are
-//! what the backends still read.
+//! from `tast`. `graph` and `flatten` build the same graphs over `rast`,
+//! which the backends read.
 
 pub mod flatten;
 pub mod graph;

@@ -35,10 +35,10 @@ pub trait Reader {
     ) -> Result<ForeignModule, String>;
 }
 
-/// The reader for `lang`.
-fn reader(lang: ForeignLang) -> &'static dyn Reader {
+/// The reader for `lang`; `c` reads C.
+fn reader(lang: ForeignLang, c: &c::Libclang) -> &dyn Reader {
     match lang {
-        ForeignLang::C => &c::C,
+        ForeignLang::C => c,
         ForeignLang::Pancake => &pnk::Pancake,
     }
 }
@@ -55,12 +55,12 @@ pub fn parse(
     lang: ForeignLang,
     includes: &[PathBuf],
 ) -> Result<ForeignModule, String> {
-    reader(lang).read(src, file, path, includes)
+    reader(lang, &c::Libclang::default()).read(src, file, path, includes)
 }
 
-/// Load every import of `programs`. A C file is read with the include
-/// path the image build compiles it with: the project directory `dir`,
-/// then `include`.
+/// Load every import of `programs`, one libclang for all its C files. A C
+/// file is read with the include path the image build compiles it with: the
+/// project directory `dir`, then `include`.
 ///
 /// # Errors
 ///
@@ -68,6 +68,7 @@ pub fn parse(
 /// `import` that names it.
 pub fn load(dir: &Path, include: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules> {
     let includes = [dir.to_path_buf(), include.to_path_buf()];
+    let c = c::Libclang::default();
     let mut modules = ForeignModules::new();
     for pd in programs {
         let file = pd.program.filename.clone();
@@ -92,7 +93,8 @@ pub fn load(dir: &Path, include: &Path, programs: &mut [PdProgram]) -> Result<Fo
                 ))
             })?;
             if !modules.contains(&path) {
-                let module = parse(&source, &on_disk, path.clone(), import.lang(), &includes)
+                let module = reader(import.lang(), &c)
+                    .read(&source, &on_disk, path.clone(), &includes)
                     .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
                 modules.insert(module);
             }

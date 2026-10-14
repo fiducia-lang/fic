@@ -5,8 +5,8 @@
 //! walks its real AST, the same architecture Zig's `@cImport`, D's
 //! `ImportC`, and Swift's `ClangImporter` use — translate with a real C
 //! front end, then apply fic's own rules over the result. libclang is
-//! loaded lazily, the first time a project actually imports a `.h`/`.c`
-//! file: a project with none never needs it installed, and a missing
+//! loaded at a [`Libclang`] reader's first read and kept for the rest: a
+//! project importing no `.h`/`.c` never needs it installed, and a missing
 //! libclang at that point is a clean [`Diagnostic`], not a panic.
 //!
 //! Every top-level, non-`static`, non-`inline` function declared **in the
@@ -34,10 +34,11 @@
 //!
 //! [`Diagnostic`]: crate::error::Diagnostic
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use clang::{Clang, Entity, EntityKind, Index, StorageClass, Type, TypeKind, Unsaved};
 
@@ -48,15 +49,13 @@ use crate::foreign::{
     Reader,
 };
 
-/// libclang permits only one live `Clang` instance per **process**, not per
-/// thread (`Clang` is deliberately `!Send`/`!Sync`, so it can't itself be
-/// shared across threads — this lock instead serialises the *time windows*
-/// in which each call's instance is alive, which is all the guarantee needs).
-/// Real usage (`foreign::load`) is single-threaded and never contends;
-/// this only matters under `cargo test`'s parallel harness.
+/// libclang permits one live `Clang` per **process**, and `Clang` is
+/// `!Send`: this lock serialises the time each [`Libclang`] holds one.
+/// Only `cargo test`'s parallel harness contends. Not re-entrant: while a
+/// reader holds libclang, its thread reads through no other.
 static CLANG_SLOT: Mutex<()> = Mutex::new(());
 
-/// The first libclang load failure, if any — see `parse`.
+/// The first libclang load failure, if any — see [`Loaded::new`].
 static LOAD_FAILURE: OnceLock<String> = OnceLock::new();
 
 /// libclang, driven directly (not through the `clang` executable), does not
@@ -127,7 +126,35 @@ fn resource_dir_beside_libclang() -> Option<String> {
 
 pub(crate) struct C;
 
-impl Reader for C {
+/// The C reader: libclang, loaded at the first read and released when the
+/// reader is dropped.
+#[derive(Default)]
+pub(crate) struct Libclang {
+    loaded: OnceCell<Result<Loaded, String>>,
+}
+
+/// A live `Clang` and the process's slot for it, released after it.
+struct Loaded {
+    clang: Clang,
+    _slot: MutexGuard<'static, ()>,
+}
+
+impl Loaded {
+    /// Claim the slot and load libclang.
+    ///
+    /// `Clang::new()` claims its own process-wide slot *before* loading
+    /// libclang and never releases it when the load fails, so every later
+    /// call would report "an instance of `Clang` already exists" instead of
+    /// the real reason: the first failure is kept and reported instead, for
+    /// a long-lived process like fic-lsp.
+    fn new() -> Result<Self, String> {
+        let slot = CLANG_SLOT.lock().unwrap_or_else(PoisonError::into_inner);
+        let clang = Clang::new().map_err(|err| LOAD_FAILURE.get_or_init(|| err).clone())?;
+        Ok(Self { clang, _slot: slot })
+    }
+}
+
+impl Reader for Libclang {
     fn read(
         &self,
         src: &str,
@@ -135,7 +162,9 @@ impl Reader for C {
         path: PathBuf,
         includes: &[PathBuf],
     ) -> Result<ForeignModule, String> {
-        read(src, file, path, includes)
+        let loaded = self.loaded.get_or_init(Loaded::new);
+        let clang = &loaded.as_ref().map_err(Clone::clone)?.clang;
+        read(clang, src, file, path, includes)
     }
 }
 
@@ -151,28 +180,16 @@ impl Reader for C {
 ///
 /// # Errors
 ///
-/// If libclang cannot be loaded (not installed, or not found on
-/// `LIBCLANG_PATH`), a message suitable for a
+/// If libclang cannot parse the file, a message suitable for a
 /// [`Diagnostic`](crate::error::Diagnostic) at the `import` site.
 fn read(
+    clang: &Clang,
     src: &str,
     file: &Path,
     path: PathBuf,
     includes: &[PathBuf],
 ) -> Result<ForeignModule, String> {
-    let _guard = CLANG_SLOT
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // `Clang::new()` claims its process-wide slot *before* loading libclang
-    // and never releases it when the load fails, so every later call would
-    // report "an instance of `Clang` already exists" instead of the real
-    // reason. Remember the first failure and keep reporting that one — it
-    // matters for a long-lived process like fic-lsp.
-    let clang = match Clang::new() {
-        Ok(clang) => clang,
-        Err(err) => return Err(LOAD_FAILURE.get_or_init(|| err).clone()),
-    };
-    let index = Index::new(&clang, false, false);
+    let index = Index::new(clang, false, false);
     let unsaved = [Unsaved::new(file, src)];
     // Attach every comment to its declaration: a function's ACSL is kept.
     let mut args = vec![
@@ -412,7 +429,8 @@ mod tests {
 
     fn read(src: &str) -> ForeignModule {
         let path = PathBuf::from("c/test.h");
-        super::read(src, &path, path.clone(), &[])
+        Libclang::default()
+            .read(src, &path, path.clone(), &[])
             .expect("libclang must be installed to run these tests — see LIBCLANG_PATH")
     }
 
@@ -534,7 +552,9 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
         std::fs::write(c.join("b.h"), "typedef unsigned short my_t;\n").unwrap();
         let src = "#include \"b.h\"\nmy_t f(my_t x);\n";
         std::fs::write(c.join("a.h"), src).unwrap();
-        let m = super::read(src, &c.join("a.h"), PathBuf::from("c/a.h"), &[]).unwrap();
+        let m = Libclang::default()
+            .read(src, &c.join("a.h"), PathBuf::from("c/a.h"), &[])
+            .unwrap();
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(
             m.path,

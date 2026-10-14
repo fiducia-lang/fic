@@ -4,4 +4,4 @@ pub mod acsl;
 mod clang;
 pub(crate) mod header;
 
-pub(crate) use clang::C;
+pub(crate) use clang::{Libclang, C};

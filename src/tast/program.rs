@@ -286,9 +286,8 @@ fn imports(rast: &Rast, p: &rast::Program, foreign: &ForeignModules) -> IdVec<Im
         .collect()
 }
 
-/// A separately compiled driver (a `.h` import) is built apart from the
-/// unit that defines the program's local structs: its signature may name
-/// data-layer structs only.
+/// A separately compiled driver's (a `.h` import's) signature, which may
+/// name data-layer structs only.
 fn separately_compiled(i: &rast::Import, p: &rast::Program, sig: FnSig) -> Result<FnSig, String> {
     if !i.header {
         return Ok(sig);

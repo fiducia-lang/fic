@@ -257,7 +257,7 @@ pub(super) fn channels(
     env.chans
         .iter()
         .map(|ch| {
-            let payload = match ch.buffer.as_ref().and_then(|b| b.payload.as_ref()) {
+            let payload = match ch.payload.as_ref() {
                 Some(t) => lower(t, values, names),
                 None => Ok(prim(PrimitiveType::Byte)),
             };

@@ -37,6 +37,8 @@ pub struct Channel {
     pub sender: ChannelEnd,
     /// The receiving end.
     pub receiver: ChannelEnd,
+    /// What is sent, as written (`via region<T>`), if declared.
+    pub payload: Option<TypeRef>,
     /// The shared buffer, if the channel has one.
     pub buffer: Option<Buffer>,
     /// Byte span in the `.fis`.
@@ -70,8 +72,6 @@ pub enum Endpoint {
 pub struct Buffer {
     /// The memory region backing it.
     pub region: MrId,
-    /// The payload type, if declared.
-    pub payload: Option<TypeRef>,
     /// Its mapping in the sender's protection domain.
     pub sender: MappingId,
     /// Its mapping in the receiver's protection domain.
@@ -334,7 +334,8 @@ fn channel(
         pd: receiver,
         id: receiver_id,
     };
-    let buffer = buffer.map(|(region, payload)| {
+    let (region, payload) = buffer.unzip();
+    let buffer = region.map(|region| {
         let decl = &env.mrs[region];
         let mapping = |end: ChannelEnd| Mapping {
             pd: end.pd,
@@ -352,7 +353,6 @@ fn channel(
         let (at_sender, at_receiver) = (mapping(sender), mapping(receiver));
         Buffer {
             region,
-            payload,
             sender: env.mappings.push(at_sender),
             receiver: env.mappings.push(at_receiver),
         }
@@ -362,6 +362,7 @@ fn channel(
         kind: ch.kind,
         sender,
         receiver,
+        payload: payload.flatten(),
         buffer,
         span: ch.span.clone(),
     })
@@ -431,7 +432,7 @@ mod tests {
             assert_ne!(m.vaddr, 0);
         }
         assert_eq!(
-            buffer.payload,
+            ch.payload,
             Some(TypeRef::Struct(StructRef::System(StructId::new(0))))
         );
     }

@@ -32,12 +32,13 @@
 //! };
 //!let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
 //!let config = microkit_tool::sel4::Config::build_kernel_config(&args, &sdk).unwrap();
-//! let sdf = fic::microkit::to_sdf(&config, &front.env).unwrap();
+//! let sdf = fic::microkit::to_sdf(&config, &front.env, &front.tast.paddr_reads()).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.protection_domains.len(), 2);
 //! assert_eq!(sdf.channels.len(), 1);
 //! ```
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
@@ -48,7 +49,7 @@ use microkit_tool::sel4::Config;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::Diagnostics;
-use crate::rast::{Channel, Entry, Env, Mapping, ProcId};
+use crate::rast::{Channel, Entry, Env, Mapping, MappingId, ProcId};
 
 /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
 const PLATFORM: &str = "microkit";
@@ -138,11 +139,16 @@ impl<'a> SdfNode<'a> for FiduciaNode {
     }
 }
 
-/// `rast` as Microkit's SDF, with its vaddrs and channel/IRQ ids. A
-/// region's `page_count` is `size / page_size`, a PD's image is
-/// `{name}.elf`, a sync channel sets `pp`, and the `System =` composition
-/// is ignored: every PD is added anyway.
-pub fn to_sdf(config: &Config, env: &Env) -> Result<SystemDescription, Diagnostics> {
+/// `rast` as Microkit's SDF, with its vaddrs and channel/IRQ ids, and a
+/// physical-address patch for each mapping in `paddrs` (those whose
+/// `.paddr` a body reads). A region's `page_count` is `size / page_size`,
+/// a PD's image is `{name}.elf`, a sync channel sets `pp`, and the
+/// `System =` composition is ignored: every PD is added anyway.
+pub fn to_sdf(
+    config: &Config,
+    env: &Env,
+    paddrs: &BTreeSet<MappingId>,
+) -> Result<SystemDescription, Diagnostics> {
     let mut root = FiduciaNode {
         tag_name: Arc::from("root"),
         children: vec![],
@@ -163,22 +169,12 @@ pub fn to_sdf(config: &Config, env: &Env) -> Result<SystemDescription, Diagnosti
         sdf_channel(&mut root, env, ch);
     }
 
-    for program in env.programs.iter() {
-        let pd_name = &env.pds[program.pd].name;
-        for mapping in program.mappings.iter() {
-            let region = &env.mrs[mapping.region].name;
-            sdf_memory_map(&mut root, pd_name, region, mapping);
-            if mapping.paddr_read {
-                sdf_paddr_setvar(&mut root, pd_name, region, mapping);
-            }
-        }
-    }
-
-    for ch in env.chans.iter() {
-        let Some(buffer) = &ch.buffer else { continue };
-        let region = &env.mrs[buffer.region].name;
-        for (end, mapping) in [(ch.sender, &buffer.sender), (ch.receiver, &buffer.receiver)] {
-            sdf_memory_map(&mut root, &env.pds[end.pd].name, region, mapping);
+    for (id, mapping) in env.mappings.iter_enumerated() {
+        let pd_name = &env.pds[mapping.pd].name;
+        let region = &env.mrs[mapping.region].name;
+        sdf_memory_map(&mut root, pd_name, region, mapping);
+        if paddrs.contains(&id) {
+            sdf_paddr_setvar(&mut root, pd_name, region, mapping);
         }
     }
 
@@ -494,7 +490,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia), &BTreeSet::new()).unwrap();
 
         assert_eq!(sdf.memory_regions.len(), 1);
         assert_eq!(sdf.memory_regions[0].name, "mr1");
@@ -509,7 +505,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia), &BTreeSet::new()).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 1);
         assert_eq!(sdf.protection_domains[0].name, "pd1");
@@ -529,7 +525,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia), &BTreeSet::new()).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 2);
         assert_eq!(sdf.channels.len(), 1);
@@ -548,7 +544,7 @@ mod tests {
             system,
             programs: Vec::new(),
         };
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia), &BTreeSet::new()).unwrap();
 
         assert_eq!(sdf.channels.len(), 1);
         assert!(
@@ -574,7 +570,7 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia), &BTreeSet::new()).unwrap();
 
         assert_eq!(sdf.protection_domains[0].maps.len(), 1);
         assert_eq!(sdf.protection_domains[0].maps[0].mr, "mr1");
@@ -594,7 +590,10 @@ mod tests {
                 pd_name: "pd1".to_string(),
                 program: parse_program(fi).unwrap(),
             }];
-            to_sdf(&config, &rast_of(&Fiducia { system, programs })).unwrap()
+            let front =
+                crate::frontend::front_end(&Fiducia { system, programs }, ForeignModules::new())
+                    .unwrap();
+            to_sdf(&config, &front.env, &front.tast.paddr_reads()).unwrap()
         };
         // Microkit keeps `SysSetVarKind` private: read the kind's Debug form.
         let paddr = |sdf: &SystemDescription| -> Vec<(String, String)> {
@@ -606,8 +605,9 @@ mod tests {
                 .collect()
         };
 
-        let read =
-            sdf_of("Low Mapping buffer(mr1, \"rw\", false);\nx: uint64;\nevt a: x = buffer.paddr;");
+        let read = sdf_of(
+            "Low Mapping buffer(mr1, \"rw\", false);\nx: Address;\nevt a: x = buffer.paddr;",
+        );
         let setvars = paddr(&read);
         assert_eq!(setvars.len(), 1, "{setvars:?}");
         assert_eq!(setvars[0].0, "buffer_paddr");
@@ -628,7 +628,7 @@ mod tests {
             program: pd_program,
         }];
         let fiducia = Fiducia { system, programs };
-        let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
+        let sdf = to_sdf(&config, &rast_of(&fiducia), &BTreeSet::new()).unwrap();
 
         // The C unit defines `buffer_vaddr`/`buffer_size`: nothing to patch.
         assert!(sdf.protection_domains[0].setvars.is_empty());
@@ -649,14 +649,14 @@ mod tests {
             programs: Vec::new(),
         };
         let env = rast_of(&fiducia);
-        let sdf = to_sdf(&config, &env).unwrap();
+        let sdf = to_sdf(&config, &env, &BTreeSet::new()).unwrap();
         let ch = &env.chans[ChanId::new(0)];
         let buffer = ch.buffer.as_ref().expect("buffered");
         let end_vaddr = |name: &str| {
             [(ch.sender, &buffer.sender), (ch.receiver, &buffer.receiver)]
                 .into_iter()
                 .find(|(end, _)| env.pds[end.pd].name == name)
-                .map(|(_, m)| m.vaddr)
+                .map(|(_, m)| env.mappings[*m].vaddr)
                 .unwrap()
         };
 

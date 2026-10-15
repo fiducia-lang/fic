@@ -137,7 +137,7 @@ impl Spelling {
         if names.program.irq_id.is_some() {
             platform.insert("irq".to_owned());
         }
-        for m in names.mappings() {
+        for (_, m) in names.mappings() {
             for suffix in ["vaddr", "size", "paddr"] {
                 platform.insert(
                     spelling

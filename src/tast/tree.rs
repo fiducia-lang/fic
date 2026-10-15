@@ -5,19 +5,22 @@
 //! `rast`'s nodes, cloned. A declaration's id is its `rast` id:
 //! any error fails the build, so on success every declaration was typed.
 
+use std::collections::BTreeSet;
+
 use serde::Serialize;
 
 use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::rast::{
-    self, ChanId, ConstId, Env, EventId, IdVec, Idx, MrId, PdId, ProcId, ProgId, StructId,
+    self, ChanId, ConstId, Env, EventId, IdVec, Idx, MappingId, MrId, PdId, ProcId, ProgId,
+    StructId,
 };
 
 use super::scope::{Scope, Site};
 use super::system::Layouts;
 use super::ty::Values;
 use super::{body, program, system};
-use super::{Channel, Const, Proc, Program, Stmt, Struct};
+use super::{Channel, Comm, Const, Event, Expr, ExprKind, Proc, Program, Stmt, Struct};
 
 /// A typed project.
 #[derive(Debug, Clone, Serialize)]
@@ -38,9 +41,34 @@ pub struct Tast {
     pub composition: Option<rast::Composition>,
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
+    /// Every mapping, `rast`'s: each program's own, then each channel
+    /// buffer at its two ends.
+    pub mappings: IdVec<MappingId, rast::Mapping>,
 }
 
 impl Tast {
+    /// The mappings whose `m.paddr` a body reads: the loader patches each
+    /// one's physical address into its protection domain.
+    #[must_use]
+    pub fn paddr_reads(&self) -> BTreeSet<MappingId> {
+        let mut out = BTreeSet::new();
+        for program in self.programs.iter() {
+            for evt in program.events.iter() {
+                for stmt in &evt.body {
+                    match stmt {
+                        Stmt::Assign { rhs, .. } => paddrs_in(rhs, &mut out),
+                        Stmt::Call(call) => call.args.iter().for_each(|a| paddrs_in(a, &mut out)),
+                        Stmt::Decl(_) => {}
+                    }
+                }
+            }
+            for process in program.processes.iter() {
+                paddrs_in_proc(&process.body, &mut out);
+            }
+        }
+        out
+    }
+
     /// The program implementing `pd`, if it has one.
     #[must_use]
     pub fn program(&self, pd: PdId) -> Option<&Program> {
@@ -86,6 +114,7 @@ pub fn build(env: &Env, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Dia
         consts: complete(&consts),
         composition: env.composition.clone(),
         programs: programs.into_iter().map(|p| p.expect("built")).collect(),
+        mappings: env.mappings.clone(),
     };
     let values: Values = tast.consts.iter().map(|c| Some(c.value)).collect();
     let (events, processes) = typed(&tast, env, &rast, &values, &mut errors);
@@ -102,6 +131,49 @@ pub fn build(env: &Env, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Dia
         tast.programs[program].processes[process].body = body;
     }
     Ok((tast, warnings))
+}
+
+fn paddrs_in(e: &Expr, out: &mut BTreeSet<MappingId>) {
+    match &e.kind {
+        ExprKind::Paddr(m) => {
+            out.insert(*m);
+        }
+        ExprKind::Call(call) => call.args.iter().for_each(|a| paddrs_in(a, out)),
+        ExprKind::Unary { operand, .. } | ExprKind::Cast { expr: operand, .. } => {
+            paddrs_in(operand, out);
+        }
+        ExprKind::Field { base, .. } => paddrs_in(base, out),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            paddrs_in(lhs, out);
+            paddrs_in(rhs, out);
+        }
+        ExprKind::Lit(_) | ExprKind::Var(_) | ExprKind::Vaddr(_) | ExprKind::Sizeof { .. } => {}
+    }
+}
+
+fn paddrs_in_proc(p: &Proc, out: &mut BTreeSet<MappingId>) {
+    match p {
+        Proc::Prefix(evt, rest) => {
+            if let Event::Comm(Comm::Send { expr, .. }) = evt {
+                paddrs_in(expr, out);
+            }
+            paddrs_in_proc(rest, out);
+        }
+        Proc::Guard(guard, inner) => {
+            paddrs_in(guard, out);
+            paddrs_in_proc(inner, out);
+        }
+        Proc::Seq(parts) => parts.iter().for_each(|q| paddrs_in_proc(q, out)),
+        Proc::Choice { branches, default } => {
+            for b in branches {
+                paddrs_in_proc(b, out);
+            }
+            if let Some(d) = default {
+                paddrs_in_proc(d, out);
+            }
+        }
+        Proc::Skip | Proc::Div | Proc::Ref { .. } | Proc::Decl(_) => {}
+    }
 }
 
 /// The typed bodies: each event's statements, each process's term.

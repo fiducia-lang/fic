@@ -375,10 +375,10 @@ mod allocate_tests {
 mod tests {
     use super::*;
     use crate::rast::tree::built;
-    use crate::rast::{ChanId, Env, Idx, MappingId, ProgId};
+    use crate::rast::{ChanId, Env, Idx, MappingId};
 
     fn vaddr(env: &Env, mapping: usize) -> u64 {
-        env.programs[ProgId::new(0)].mappings[MappingId::new(mapping)].vaddr
+        env.mappings[MappingId::new(mapping)].vaddr
     }
 
     #[test]
@@ -433,8 +433,14 @@ mod tests {
         )
         .unwrap();
         let buffer = env.chans[ChanId::new(0)].buffer.as_ref().expect("buffered");
-        assert_eq!(buffer.sender.vaddr, VAddrAllocator::DEFAULT_BASE);
-        assert_eq!(buffer.receiver.vaddr, VAddrAllocator::DEFAULT_BASE);
+        assert_eq!(
+            env.mappings[buffer.sender].vaddr,
+            VAddrAllocator::DEFAULT_BASE
+        );
+        assert_eq!(
+            env.mappings[buffer.receiver].vaddr,
+            VAddrAllocator::DEFAULT_BASE
+        );
     }
 
     #[test]
@@ -454,8 +460,14 @@ mod tests {
         .unwrap();
         let buffer = env.chans[ChanId::new(0)].buffer.as_ref().expect("buffered");
         // a's buffer skips past the pinned mapping; b's starts at the base.
-        assert_eq!(buffer.sender.vaddr, VAddrAllocator::DEFAULT_BASE + 0x1000);
-        assert_eq!(buffer.receiver.vaddr, VAddrAllocator::DEFAULT_BASE);
+        assert_eq!(
+            env.mappings[buffer.sender].vaddr,
+            VAddrAllocator::DEFAULT_BASE + 0x1000
+        );
+        assert_eq!(
+            env.mappings[buffer.receiver].vaddr,
+            VAddrAllocator::DEFAULT_BASE
+        );
     }
 
     #[test]

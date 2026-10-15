@@ -865,7 +865,7 @@ mod tests {
         let body = contracts
             .event_function(names, program.events.iter().next().expect("one event"))
             .to_string();
-        let vaddr = program.mappings.iter().next().expect("one mapping").vaddr;
+        let vaddr = tast.mappings.iter().next().expect("one mapping").vaddr;
         assert!(body.contains(&format!("x = {vaddr};")), "{body}");
         assert!(!body.contains(".vaddr"), "{body}");
     }

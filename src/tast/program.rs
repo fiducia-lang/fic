@@ -16,7 +16,7 @@ use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
 use crate::rast::{
     self, ChanId, Endpoint, Env, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalKind,
-    LocalStructId, MappingId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
+    LocalStructId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
 };
 
 use super::body::{Local, Proc, Stmt};
@@ -34,9 +34,6 @@ pub struct Program {
     pub imports: IdVec<ImportId, Import>,
     /// Program-local structs, in source order.
     pub structs: IdVec<LocalStructId, Struct>,
-    /// Memory mappings, in source order; a channel's buffer is mapped by
-    /// the channel.
-    pub mappings: IdVec<MappingId, rast::Mapping>,
     /// Global variables, in source order.
     pub globals: IdVec<GlobalId, Global>,
     /// Events, in source order.
@@ -229,7 +226,6 @@ pub(super) fn build(
         file: p.file.clone(),
         imports,
         structs,
-        mappings: p.mappings.clone(),
         globals,
         events,
         processes,
@@ -422,7 +418,7 @@ fn role(kind: LocalKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::rast::{ChanId, Idx, ProgId, StructId};
+    use crate::rast::{ChanId, Idx, MappingId, ProgId, StructId};
     use crate::tast::tree::{built, built_with};
     use crate::tast::ProgramView;
 
@@ -490,7 +486,6 @@ mod tests {
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
         assert_eq!(e.locals[LocalId::new(1)].ty, Ty::Prim(PrimitiveType::Int64));
-        assert_eq!(p.mappings.len(), 1);
         assert_eq!(p.entries.len(), 2);
     }
 
@@ -533,16 +528,17 @@ mod tests {
         };
         // `m`, its `.paddr` read; then `ab`'s buffer at b's end. `bc` has
         // none.
-        let mappings: Vec<&rast::Mapping> = view.mappings().collect();
+        let mappings: Vec<(MappingId, &rast::Mapping)> = view.mappings().collect();
         assert_eq!(mappings.len(), 2);
-        assert!(mappings[0].paddr_read);
         let ab = tast.chans[ChanId::new(0)]
             .buffer
             .as_ref()
             .expect("buffered");
-        assert_eq!(mappings[1].vaddr, ab.mapping(Endpoint::Receiver).vaddr);
-        assert_eq!(mappings[1].name, "ring");
-        assert!(!mappings[1].paddr_read);
+        assert_eq!(mappings[1].0, ab.mapping(Endpoint::Receiver));
+        assert_eq!(mappings[1].1.name, "ring");
+        let paddrs = tast.paddr_reads();
+        assert!(paddrs.contains(&mappings[0].0));
+        assert!(!paddrs.contains(&mappings[1].0));
     }
 
     #[test]

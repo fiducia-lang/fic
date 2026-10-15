@@ -68,11 +68,13 @@ fn test_emit_rast_json() {
         (&0.into(), &1.into())
     );
     assert_eq!(o2d["buffer"]["region"], 0);
-    for end in ["sender", "receiver"] {
-        let m = &o2d["buffer"][end];
+    // Each end's mapping is in the environment's mappings, in its PD.
+    for (end, pd) in [("sender", 0), ("receiver", 1)] {
+        let id = usize::try_from(o2d["buffer"][end].as_u64().expect("an id")).unwrap();
+        let m = &env["mappings"][id];
         assert_eq!(
-            (&m["name"], &m["region"]),
-            (&"eth_outer_output".into(), &0.into())
+            (&m["name"], &m["region"], &m["pd"]),
+            (&"eth_outer_output".into(), &0.into(), &pd.into())
         );
         assert!(m["vaddr"].is_u64());
     }
@@ -199,7 +201,8 @@ fn test_emit_tast_json() {
         let program = program_of(pd);
         assert_eq!(program["chans"][0]["endpoint"], endpoint);
         assert!(program["chans"][0]["id"].is_u64());
-        let m = &json["chans"][0]["buffer"][end];
+        let id = json["chans"][0]["buffer"][end].as_u64().expect("an id");
+        let m = &json["mappings"][usize::try_from(id).unwrap()];
         assert_eq!(m["name"], "eth_outer_output");
         assert!(m["vaddr"].is_u64());
     }

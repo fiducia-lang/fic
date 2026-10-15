@@ -12,13 +12,13 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{self, ChannelKind, MemoryRegionDecl, Permission, Type};
+use crate::ast::{self, ChannelKind, Permission, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{lower, Scope};
+use super::id::{ChanId, IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
 #[cfg(test)]
-use super::id::{ChanId, ConstId, StructId};
-use super::id::{IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
+use super::id::{ConstId, StructId};
 use super::ids::Ids;
 use super::layout::Vaddrs;
 use super::tree::{type_ref, Names};
@@ -62,7 +62,8 @@ pub enum Endpoint {
     Receiver,
 }
 
-/// A channel's shared buffer, and its mapping at each end.
+/// A channel's shared buffer, and its mapping at each end, in
+/// [`Env::mappings`](super::Env::mappings).
 #[derive(Debug, Clone, Serialize)]
 pub struct Buffer {
     /// The memory region backing it.
@@ -70,9 +71,9 @@ pub struct Buffer {
     /// The payload type, if declared.
     pub payload: Option<TypeRef>,
     /// Its mapping in the sender's protection domain.
-    pub sender: Mapping,
+    pub sender: MappingId,
     /// Its mapping in the receiver's protection domain.
-    pub receiver: Mapping,
+    pub receiver: MappingId,
 }
 
 impl Buffer {
@@ -84,10 +85,10 @@ impl Buffer {
 
     /// Its mapping at `end`.
     #[must_use]
-    pub fn mapping(&self, end: Endpoint) -> &Mapping {
+    pub fn mapping(&self, end: Endpoint) -> MappingId {
         match end {
-            Endpoint::Sender => &self.sender,
-            Endpoint::Receiver => &self.receiver,
+            Endpoint::Sender => self.sender,
+            Endpoint::Receiver => self.receiver,
         }
     }
 }
@@ -140,10 +141,9 @@ pub struct Composition {
 pub(super) fn build<'s>(
     system: &'s ast::System,
     names: &Names<'s>,
-    vaddrs: &Vaddrs<'s>,
     ids: &Ids,
     errors: &mut Vec<Diagnostic>,
-) -> Env {
+) -> (Env, Pending<'s>) {
     let file = system.filename.as_str();
     let mut env = Env {
         file: file.to_owned(),
@@ -157,6 +157,7 @@ pub(super) fn build<'s>(
             .map(|pd| ids.irqs.get(&PdId::new(pd)).copied())
             .collect(),
         programs: IdVec::new(),
+        mappings: IdVec::new(),
         modules: IdVec::new(),
     };
     for mr in &system.memory_regions {
@@ -191,12 +192,16 @@ pub(super) fn build<'s>(
             (Ok(_), None) => {}
         }
     }
+    let mut buffers = Vec::new();
     for (index, ch) in system.channels.iter().enumerate() {
         // An end with no id overflowed its PD, which `ids.rs` reported.
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
-        match channel(ch, names, vaddrs, ends, &env.mrs) {
-            Ok(ch) => {
-                env.chans.push(ch);
+        match channel(ch, names, ends) {
+            Ok((chan, buffer)) => {
+                let id = env.chans.push(chan);
+                if let Some(buffer) = buffer {
+                    buffers.push((id, ch, buffer));
+                }
             }
             Err(faults) => report(faults, file, errors),
         }
@@ -220,7 +225,7 @@ pub(super) fn build<'s>(
             );
         }
     }
-    env
+    (env, buffers)
 }
 
 /// A message and the span it is reported at.
@@ -263,13 +268,19 @@ pub(super) fn structure(
     })
 }
 
+/// A channel's buffer, resolved: its region and payload type.
+type Unmapped = (MrId, Option<TypeRef>);
+
+/// The channels' buffers, resolved; their mappings join [`Env::mappings`]
+/// once every program's own mappings have (see [`buffers`]).
+pub(super) type Pending<'s> = Vec<(ChanId, &'s ast::ChannelDecl, Unmapped)>;
+
+/// A channel, its buffer resolved but not yet mapped.
 fn channel(
     ch: &ast::ChannelDecl,
     names: &Names<'_>,
-    vaddrs: &Vaddrs<'_>,
     (sender_id, receiver_id): (u32, u32),
-    mrs: &IdVec<MrId, MemoryRegionDecl>,
-) -> Result<Channel, Vec<Fault>> {
+) -> Result<(Channel, Option<Unmapped>), Vec<Fault>> {
     let end =
         |name: &str, offset: usize| pd(name, names).map_err(|m| (m, offset..offset + name.len()));
     let sender = end(&ch.sender, ch.sender_offset);
@@ -294,9 +305,30 @@ fn channel(
         (Ok(s), Ok(r), Ok(b)) => (s, r, b),
         (s, r, b) => return Err([s.err(), r.err(), b.err()].into_iter().flatten().collect()),
     };
-    let buffer = buffer.map(|(region, payload)| {
-        let decl = &mrs[region];
-        let mapping = |pd: &str| Mapping {
+    let channel = Channel {
+        name: ch.name.clone(),
+        kind: ch.kind,
+        sender: ChannelEnd {
+            pd: sender,
+            id: sender_id,
+        },
+        receiver: ChannelEnd {
+            pd: receiver,
+            id: receiver_id,
+        },
+        buffer: None,
+        span: ch.span.clone(),
+    };
+    Ok((channel, buffer))
+}
+
+/// Map each channel's buffer at its two ends, after every program's own
+/// mappings, so a protection domain's mappings list its own first.
+pub(super) fn buffers(env: &mut Env, pending: Pending<'_>, vaddrs: &Vaddrs<'_>) {
+    for (id, ch, (region, payload)) in pending {
+        let decl = &env.mrs[region];
+        let mapping = |end: ChannelEnd, pd: &str| Mapping {
+            pd: end.pd,
             name: decl.name.clone(),
             region,
             // A buffer with no vaddr failed its layout, which `layout.rs`
@@ -309,30 +341,21 @@ fn channel(
             perms: Buffer::PERMS,
             cached: true,
             label: decl.security_label,
-            paddr_read: false,
             span: ch.span.clone(),
         };
-        Buffer {
+        let chan = &env.chans[id];
+        let (sender, receiver) = (
+            mapping(chan.sender, &ch.sender),
+            mapping(chan.receiver, &ch.receiver),
+        );
+        let buffer = Buffer {
             region,
             payload,
-            sender: mapping(&ch.sender),
-            receiver: mapping(&ch.receiver),
-        }
-    });
-    Ok(Channel {
-        name: ch.name.clone(),
-        kind: ch.kind,
-        sender: ChannelEnd {
-            pd: sender,
-            id: sender_id,
-        },
-        receiver: ChannelEnd {
-            pd: receiver,
-            id: receiver_id,
-        },
-        buffer,
-        span: ch.span.clone(),
-    })
+            sender: env.mappings.push(sender),
+            receiver: env.mappings.push(receiver),
+        };
+        env.chans[id].buffer = Some(buffer);
+    }
 }
 
 fn pd(name: &str, names: &Names<'_>) -> Result<PdId, String> {
@@ -389,12 +412,12 @@ mod tests {
         assert_eq!((ch.sender.pd, ch.receiver.pd), (PdId::new(0), PdId::new(1)));
         let buffer = ch.buffer.as_ref().expect("buffered");
         assert_eq!(buffer.region, MrId::new(0));
-        for end in [Endpoint::Sender, Endpoint::Receiver] {
-            let m = buffer.mapping(end);
+        for (end, pd) in [(Endpoint::Sender, 0), (Endpoint::Receiver, 1)] {
+            let m = &env.mappings[buffer.mapping(end)];
             assert_eq!((m.name.as_str(), m.region), ("ring", MrId::new(0)));
             assert_eq!(
-                (m.perms, m.cached, m.paddr_read),
-                (Buffer::PERMS, true, false)
+                (m.pd, m.perms, m.cached),
+                (PdId::new(pd), Buffer::PERMS, true)
             );
             assert_ne!(m.vaddr, 0);
         }

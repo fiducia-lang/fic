@@ -43,19 +43,20 @@ use crate::tast::Tast;
 /// ```
 pub fn infoflow(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in tast.programs.iter() {
-        for mapping in program.mappings.iter() {
-            let mr = &tast.mrs[mapping.region];
-            if !mr.security_label.flows_to(&mapping.label) {
-                errors.push(Diagnostic::at(
-                    format!(
-                        "information flow violation: {} memory region '{}' is accessed through {} mapping '{}'",
-                        mr.security_label, mr.name, mapping.label, mapping.name
-                    ),
-                    mapping.span.clone(),
-                    program.file.clone(),
-                ));
-            }
+    // A channel buffer's mapping takes its region's label, so only a
+    // program's own mapping can fail, reported in its `.fi`.
+    for mapping in tast.mappings.iter() {
+        let mr = &tast.mrs[mapping.region];
+        if !mr.security_label.flows_to(&mapping.label) {
+            let file = tast.program(mapping.pd).map_or(&tast.file, |p| &p.file);
+            errors.push(Diagnostic::at(
+                format!(
+                    "information flow violation: {} memory region '{}' is accessed through {} mapping '{}'",
+                    mr.security_label, mr.name, mapping.label, mapping.name
+                ),
+                mapping.span.clone(),
+                file.clone(),
+            ));
         }
     }
     Diagnostics::finish(errors, ())

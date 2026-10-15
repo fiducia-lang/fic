@@ -18,7 +18,7 @@ use fic::microkit::to_sdf;
 use fic::platform::require_supported;
 use fic::tast::check::infoflow::infoflow;
 use fic::tast::check::welltyped::check_wf2;
-use fic::tast::Tast;
+use fic::tast::TyEnv;
 use fic::xta_backend::model::transpile;
 
 #[derive(ClapParser)]
@@ -125,17 +125,17 @@ fn emit_ast_json<T: Serialize>(ast: &T, output: Option<&PathBuf>) -> Result<()> 
 }
 
 /// Run WF2 unless the caller passed `--allow-wf2-cycles`.
-fn maybe_check_wf2(tast: &Tast, skip: bool) -> Result<()> {
+fn maybe_check_wf2(tenv: &TyEnv, skip: bool) -> Result<()> {
     if !skip {
-        check_wf2(tast)?;
+        check_wf2(tenv)?;
         eprintln!("  \u{2713} Checked channel dependency acyclicity (WF2)");
     }
     Ok(())
 }
 
 /// Type-check information flow, printing the standard message.
-fn run_infoflow(tast: &Tast) -> Result<()> {
-    infoflow(tast)?;
+fn run_infoflow(tenv: &TyEnv) -> Result<()> {
+    infoflow(tenv)?;
     eprintln!("  \u{2713} Type-checked information flow");
     Ok(())
 }
@@ -167,8 +167,8 @@ fn main() -> Result<()> {
         let (fiducia, foreign) = parse(input)?;
         let front = front_end(&fiducia, foreign)?;
         contracts(&front)?;
-        run_infoflow(&front.tast)?;
-        maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
+        run_infoflow(&front.tenv)?;
+        maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
         return Ok(());
     }
 
@@ -201,37 +201,37 @@ fn main() -> Result<()> {
         Some("tast") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, foreign)?;
-            emit_ast_json(&front.tast, cli.output.as_ref())?;
+            emit_ast_json(&front, cli.output.as_ref())?;
         }
         Some("ccfg") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, foreign)?;
-            let ccfg = build_ccfg(&front.tast)?;
+            let ccfg = build_ccfg(&front.tenv, &front.tast)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, foreign)?;
-            run_infoflow(&front.tast)?;
-            let ccfg = build_ccfg(&front.tast)?;
-            write_c(input, &front.tast, &ccfg, cli.output.as_ref())?;
+            run_infoflow(&front.tenv)?;
+            let ccfg = build_ccfg(&front.tenv, &front.tast)?;
+            write_c(input, &front.tenv, &front.tast, &ccfg, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, foreign)?;
-            run_infoflow(&front.tast)?;
+            run_infoflow(&front.tenv)?;
             let out = output_path(input, "dot", cli.output.as_ref());
-            write_dot(&front.env, out.to_str().context("invalid output path")?)?;
+            write_dot(&front.tenv, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, foreign)?;
             let contracts = contracts(&front)?;
-            run_infoflow(&front.tast)?;
-            let ccfg = build_ccfg(&front.tast)?;
-            let nta = transpile(&front.tast, &ccfg, &contracts);
+            run_infoflow(&front.tenv)?;
+            let ccfg = build_ccfg(&front.tenv, &front.tast)?;
+            let nta = transpile(&front.tenv, &front.tast, &ccfg, &contracts);
             let ext = if cli.layout { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
             emit_xta::write(&nta, &out, cli.layout)?;
@@ -256,12 +256,12 @@ fn main() -> Result<()> {
             let image = Image::configure(input, board, build_profile, out)?;
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, foreign)?;
-            run_infoflow(&front.tast)?;
-            maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
+            run_infoflow(&front.tenv)?;
+            maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
 
-            let mut system = to_sdf(&image.config, &front.env)?;
-            let ccfg = build_ccfg(&front.tast)?;
-            image.build(input, &front.env, &front.tast, &ccfg, &mut system)?;
+            let mut system = to_sdf(&image.config, &front.tenv)?;
+            let ccfg = build_ccfg(&front.tenv, &front.tast)?;
+            image.build(input, &front.tenv, &front.tast, &ccfg, &mut system)?;
         }
         Some(other) => {
             bail!("Unknown emit type '{other}' (expected: rawast, ast, rast, tast, ccfg, c, dot, xta)")

@@ -11,9 +11,11 @@ use crate::rast::{Callee, ConstId, Env, IdVec, LocalId, PdId, StructRef, VarRef}
 use crate::ty::value::ConstValue;
 
 use super::body::Local;
+use super::program::Variables;
 use super::system::{Const, Layouts, Struct};
+use super::tree::Typed;
 use super::ty::{FnSig, Ty, TyNames, Values};
-use super::{Program, Tast};
+use super::Program;
 
 /// Where an expression is typed: the site, the project, and what every
 /// diagnostic is prefixed with.
@@ -45,8 +47,10 @@ pub(super) enum Site<'a> {
     },
     /// A body of a program, every declaration typed.
     Body {
-        /// The project.
-        tast: &'a Tast,
+        /// The declarations' types.
+        typed: &'a Typed,
+        /// The program's variables, typed.
+        vars: &'a Variables,
         /// The program the body is in.
         program: PdId,
         /// The body's variables.
@@ -70,7 +74,7 @@ impl<'a> Scope<'a> {
     /// At a system site: a constant is in no program.
     pub(super) fn program(&self) -> &'a Program {
         match self.site {
-            Site::Body { tast, program, .. } => &tast.programs[program],
+            Site::Body { typed, program, .. } => &typed.programs[program],
             Site::System { .. } => panic!("a constant is in no program"),
         }
     }
@@ -84,14 +88,27 @@ impl<'a> Scope<'a> {
     }
 
     /// The project of a body site.
+    /// The variables of a body site's program.
     ///
     /// # Panics
     ///
-    /// At a system site: the project is not built yet.
-    pub(super) fn tast(&self) -> &'a Tast {
+    /// At a system site: a constant is in no program.
+    pub(super) fn vars(&self) -> &'a Variables {
         match self.site {
-            Site::Body { tast, .. } => tast,
-            Site::System { .. } => panic!("a constant is typed before the project is built"),
+            Site::Body { vars, .. } => vars,
+            Site::System { .. } => panic!("a constant is in no program"),
+        }
+    }
+
+    /// The declarations' types, at a body site.
+    ///
+    /// # Panics
+    ///
+    /// At a system site: the declarations are not typed yet.
+    pub(super) fn typed(&self) -> &'a Typed {
+        match self.site {
+            Site::Body { typed, .. } => typed,
+            Site::System { .. } => panic!("a constant is typed before the declarations"),
         }
     }
 
@@ -111,7 +128,7 @@ impl<'a> Scope<'a> {
 
     pub(super) fn fail(&self, errors: &mut Vec<Diagnostic>, message: &str, span: &Range<usize>) {
         let file: &Path = match self.site {
-            Site::Body { .. } => &self.tast().pds[self.pd()].fi,
+            Site::Body { .. } => &self.env.pds[self.pd()].fi,
             Site::System { .. } => Path::new(&self.env.file),
         };
         errors.push(Diagnostic::at(
@@ -140,7 +157,7 @@ impl<'a> Scope<'a> {
         match (self.site, var) {
             (Site::Body { locals, .. }, VarRef::Local(id)) => Ok(&locals[id].ty),
             (Site::Body { .. }, VarRef::Global(id)) => Ok(&self.program().globals[id].ty),
-            (Site::Body { tast, .. }, VarRef::Const(id)) => Ok(&tast.consts[id].ty),
+            (Site::Body { typed, .. }, VarRef::Const(id)) => Ok(&typed.consts[id].ty),
             (Site::System { consts, .. }, VarRef::Const(id)) => consts
                 .get(id)
                 .and_then(Option::as_ref)
@@ -169,7 +186,7 @@ impl<'a> Scope<'a> {
     /// A constant's folded value, once it has one.
     pub(super) fn const_value(&self, id: ConstId) -> Option<ConstValue> {
         match self.site {
-            Site::Body { tast, .. } => Some(tast.consts[id].value),
+            Site::Body { typed, .. } => Some(typed.consts[id].value),
             Site::System { consts, .. } => consts.get(id)?.as_ref().map(|c| c.value),
         }
     }
@@ -181,7 +198,7 @@ impl<'a> Scope<'a> {
     /// At a system site: a constant has no struct value.
     pub(super) fn struct_of(&self, r: StructRef) -> Result<&'a Struct, String> {
         match (self.site, r) {
-            (Site::Body { tast, .. }, StructRef::System(id)) => Ok(&tast.structs[id]),
+            (Site::Body { typed, .. }, StructRef::System(id)) => Ok(&typed.structs[id]),
             (Site::Body { .. }, StructRef::Local(id)) => Ok(&self.program().structs[id]),
             (Site::System { .. }, _) => Err("a constant has no struct value".to_owned()),
         }
@@ -203,16 +220,17 @@ impl<'a> Scope<'a> {
     /// Every call resolves to a read function (`rast`), and a constant
     /// cannot call, so this is a body's.
     pub(super) fn signature(&self, callee: &Callee) -> &'a Result<FnSig, String> {
-        &self.program().imports[callee.import].phi[callee.function.index as usize].sig
+        &self.program().imports[callee.import].phi[callee.function.index as usize]
     }
 
     /// `alias.f`, as a diagnostic names a call.
     pub(super) fn callee_name(&self, callee: &Callee) -> String {
         match self.site {
             Site::Body { .. } => {
-                let import = &self.program().imports[callee.import];
-                let function = &import.phi[callee.function.index as usize];
-                format!("{}.{}", import.alias, function.name)
+                let alias = &self.program().imports[callee.import].alias;
+                let function =
+                    &self.env.modules[callee.function.module].ffi[callee.function.index as usize];
+                format!("{alias}.{}", function.name)
             }
             // A constant cannot call: `rast` resolves no callee for one.
             Site::System { .. } => "a call".to_owned(),

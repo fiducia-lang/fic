@@ -3,7 +3,7 @@
 //! and the contract checks need.
 
 use crate::rast::Callee;
-use crate::tast::{Call, Comm, Event, Expr, ExprKind, Proc, Program, Stmt};
+use crate::tast::{Call, Comm, Event, Expr, ExprKind, Proc, ProgramBodies, Stmt};
 
 /// How a call's return value is consumed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub struct Site<'a> {
 
 /// Every call site in a program: event bodies (statements, assignments,
 /// nested arguments), then send payloads and process guards.
-pub fn call_sites(program: &Program) -> Vec<Site<'_>> {
+pub fn call_sites(program: &ProgramBodies) -> Vec<Site<'_>> {
     let mut out = Vec::new();
     for evt in program.events.iter() {
         for stmt in &evt.body {
@@ -155,12 +155,13 @@ proc Notified() {
     fn finds_calls_with_their_usage() {
         let fis = "ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
                    Chan ball = ping <-> pong;";
-        let (tast, _) = built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
-        let program = &tast.programs[PdId::new(0)];
-        let summary: Vec<(u32, Usage)> = call_sites(program)
+        let (tenv, tast, _) =
+            built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
+        let decls = &tenv.programs[PdId::new(0)];
+        let summary: Vec<(u32, Usage)> = call_sites(&tast.programs[PdId::new(0)])
             .iter()
             .map(|s| {
-                assert_eq!(program.imports[s.callee.import].alias, "io");
+                assert_eq!(decls.imports[s.callee.import].alias, "io");
                 (s.callee.function.index, s.usage)
             })
             .collect();

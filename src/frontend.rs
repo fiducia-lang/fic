@@ -27,7 +27,7 @@ use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{build as build_rast, Env, Rast};
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
-use crate::tast::{build as build_tast, Tast};
+use crate::tast::{build as build_tast, Tast, TyEnv};
 
 /// The one `.fis` of `dir`, and the stems of the `.fi` files beside it
 /// (seen in the same listing, kept for the stray warning).
@@ -205,10 +205,11 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 /// let (fiducia, foreign) = fic::frontend::parse(input)?;
 /// let front = fic::frontend::front_end(&fiducia, foreign)?;
 /// ```
+#[derive(Serialize)]
 pub struct Front {
-    /// The declarations: every name an id.
-    pub env: Env,
-    /// The typed AST: every declaration typed, constants folded.
+    /// The typed environment: every declaration, typed.
+    pub tenv: TyEnv,
+    /// The typed bodies.
     pub tast: Tast,
 }
 
@@ -234,36 +235,36 @@ pub fn resolve(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Resolved> {
     Ok(Resolved { env, rast })
 }
 
-/// Run the passes in order: [`resolve`], the typed AST (constants folded,
-/// structs laid out, every declaration and body typed), then the process
-/// bodies' shape checks.
+/// Run the passes in order: [`resolve`], typing (the environment taken
+/// over: constants folded, structs laid out, every declaration and body
+/// typed), then the process bodies' shape checks.
 pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
     let Resolved { env, rast } = resolve(fiducia, foreign)?;
-    let (tast, warnings) = build_tast(&env, rast)?;
+    let (tenv, tast, warnings) = build_tast(env, rast)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Built the typed AST");
 
-    check_tail_rec(&tast)?;
-    check_default_recv_free(&tast)?;
-    check_recv_headed(&tast)?;
+    check_tail_rec(&tenv, &tast)?;
+    check_default_recv_free(&tenv, &tast)?;
+    check_recv_headed(&tenv, &tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     // Every PD is a Microkit PD: its program binds both kernel entry
     // points, whatever else it does.
-    for (pd, program) in tast.programs.iter_enumerated() {
-        EntryPoints::resolve(&tast.pds[pd].name, &program.entries)?;
+    for (pd, program) in tenv.programs.iter_enumerated() {
+        EntryPoints::resolve(&tenv.pds[pd].name, &program.entries)?;
     }
     eprintln!("  \u{2713} Bound the kernel entry points of every protection domain");
 
-    Ok(Front { env, tast })
+    Ok(Front { tenv, tast })
 }
 
 /// Every imported function's contract, lifted from its notation, with the
 /// call sites checked against them.
 pub fn contracts(front: &Front) -> Result<ContractTable> {
-    let contracts = extract_contracts(&front.env, &front.tast)?;
+    let contracts = extract_contracts(&front.tenv, &front.tast)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

@@ -22,8 +22,8 @@ use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 use crate::c_backend::generate;
 use crate::ccfg::System;
 use crate::foreign::{ForeignLang, INCLUDE_DIR};
-use crate::rast::{Env, Program};
-use crate::tast::Tast;
+use crate::tast::Program;
+use crate::tast::{Tast, TyEnv};
 
 /// A Microkit image to build: the board, the build profile, and the kernel
 /// configuration they give.
@@ -70,7 +70,7 @@ impl Image {
     pub fn build(
         &self,
         project: &Path,
-        env: &Env,
+        tenv: &TyEnv,
         tast: &Tast,
         ccfg: &System,
         system: &mut SystemDescription,
@@ -79,7 +79,7 @@ impl Image {
         let gen_dir = build.join("gen");
         fs::create_dir_all(&gen_dir)
             .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-        let files = generate(tast, ccfg)?;
+        let files = generate(tenv, tast, ccfg)?;
         for f in &files {
             f.write(&gen_dir)?;
         }
@@ -99,8 +99,8 @@ impl Image {
         // Built after the first Pancake object, so a missing `CAKE_ML` is
         // reported before a missing Rust target.
         let mut filib = None;
-        for (id, pd) in env.pds.iter_enumerated() {
-            let program = &env.programs[id];
+        for (id, pd) in tenv.pds.iter_enumerated() {
+            let program = &tenv.programs[id];
             let driver_sources = paired_driver_sources(program, project);
             let pancake = pancake_sources(program, project);
             let pancake_objects = if pancake.is_empty() {

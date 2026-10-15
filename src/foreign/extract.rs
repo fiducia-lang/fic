@@ -14,8 +14,8 @@ use anyhow::{anyhow, bail, Result};
 use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
-use crate::rast::{Callee, Env, ForeignFnRef};
-use crate::tast::{Program, Tast};
+use crate::rast::{Callee, ForeignFnRef};
+use crate::tast::{Program, ProgramBodies, Tast, TyEnv};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
@@ -45,17 +45,18 @@ fn lifting(lang: ForeignLang) -> &'static dyn Lift {
 /// # Errors
 ///
 /// A contract outside fic's subset, or a call site that fails a check.
-pub fn extract(env: &Env, tast: &Tast) -> Result<ContractTable> {
-    let consts: Vec<&str> = tast.consts.iter().map(|c| c.name.as_str()).collect();
+pub fn extract(tenv: &TyEnv, tast: &Tast) -> Result<ContractTable> {
+    let consts: Vec<&str> = tenv.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
     for (pd, program) in tast.programs.iter_enumerated() {
-        let file = tast.pds[pd].fi.display().to_string();
-        for import in program.imports.iter() {
+        let decls = &tenv.programs[pd];
+        let file = tenv.pds[pd].fi.display().to_string();
+        for import in decls.imports.iter() {
             if !lifted.insert(import.module) {
                 continue;
             }
-            let module = &env.modules[import.module];
+            let module = &tenv.modules[import.module];
             let lift = lifting(module.lang);
             let contracts = lift.lift(module, &consts).map_err(|e| {
                 anyhow!(
@@ -75,14 +76,20 @@ pub fn extract(env: &Env, tast: &Tast) -> Result<ContractTable> {
                 }
             }
         }
-        check_calls(program, &file, &out)?;
+        check_calls(tenv, decls, program, &file, &out)?;
     }
     Ok(out)
 }
 
 /// A deterministic retval where a call's value is used, purity where the
 /// call guards; Pancake contracts only.
-fn check_calls(program: &Program, file: &str, contracts: &ContractTable) -> Result<()> {
+fn check_calls(
+    tenv: &TyEnv,
+    decls: &Program,
+    program: &ProgramBodies,
+    file: &str,
+    contracts: &ContractTable,
+) -> Result<()> {
     for site in call_sites(program) {
         let Callee { import, function } = *site.callee;
         let Some(contract) = contracts.contract(function) else {
@@ -91,9 +98,8 @@ fn check_calls(program: &Program, file: &str, contracts: &ContractTable) -> Resu
         if contract.lang != ForeignLang::Pancake {
             continue;
         }
-        let import = &program.imports[import];
-        let alias = &import.alias;
-        let name = &import.phi[function.index as usize].name;
+        let alias = &decls.imports[import].alias;
+        let name = &tenv.modules[function.module].ffi[function.index as usize].name;
         match site.usage {
             Usage::Statement => {}
             Usage::Value | Usage::Guard => {
@@ -157,7 +163,7 @@ fun 1 hidden(1 r) { return r; }
 
     /// A project with one program and one Pancake module, `pingpong.pnk`:
     /// its contracts, and the resolved AST naming its functions.
-    fn table_for(fi: &str, pnk: &str) -> Result<(ContractTable, Env)> {
+    fn table_for(fi: &str, pnk: &str) -> Result<(ContractTable, TyEnv)> {
         let fiducia = ast_of(
             "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
              Chan ball = ping <-> pong;\nChan c = pong --> ping;",
@@ -175,18 +181,18 @@ fun 1 hidden(1 r) { return r; }
             .unwrap(),
         );
         let (env, rast, _) = build(&fiducia, foreign).expect("builds");
-        let (tast, _) = build_tast(&env, rast).expect("types");
-        Ok((extract(&env, &tast)?, env))
+        let (tenv, tast, _) = build_tast(env, rast).expect("types");
+        Ok((extract(&tenv, &tast)?, tenv))
     }
 
-    fn load(fi: &str) -> Result<(ContractTable, Env)> {
+    fn load(fi: &str) -> Result<(ContractTable, TyEnv)> {
         table_for(fi, SOURCE)
     }
 
     /// `pingpong.pnk`'s function `name`.
-    fn named(env: &Env, name: &str) -> ForeignFnRef {
+    fn named(tenv: &TyEnv, name: &str) -> ForeignFnRef {
         let module = ModuleId::new(0);
-        let index = env.modules[module].ffi.iter().position(|f| f.name == name);
+        let index = tenv.modules[module].ffi.iter().position(|f| f.name == name);
         ForeignFnRef {
             module,
             index: u32::try_from(index.expect("exported")).unwrap(),
@@ -201,7 +207,7 @@ fun 1 hidden(1 r) { return r; }
 
     #[test]
     fn contracts_come_from_the_module_and_constants_stay_symbolic() {
-        let (table, env) = load(
+        let (table, tenv) = load(
             r#"
 import "pingpong.pnk" as io;
 rounds: uint;
@@ -219,15 +225,15 @@ proc Notified() {
         )
         .unwrap();
         assert_eq!(table.function_count(), 5, "exports only");
-        let module = &env.modules[ModuleId::new(0)];
+        let module = &tenv.modules[ModuleId::new(0)];
         assert!(!module.ffi.iter().any(|f| f.name == "hidden"));
 
-        let tally = table.contract(named(&env, "tally")).unwrap();
+        let tally = table.contract(named(&tenv, "tally")).unwrap();
         assert_eq!(
             tally.retval,
             Some(Term::binary("+", Term::Param("r".into()), Term::Int(1)))
         );
-        let keep = table.contract(named(&env, "keep_playing")).unwrap();
+        let keep = table.contract(named(&tenv, "keep_playing")).unwrap();
         assert_eq!(
             keep.retval,
             Some(Term::Ternary {
@@ -241,7 +247,7 @@ proc Notified() {
             })
         );
         assert!(table
-            .contract(named(&env, "say_ping"))
+            .contract(named(&tenv, "say_ping"))
             .unwrap()
             .retval
             .is_none());

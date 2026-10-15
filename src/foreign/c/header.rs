@@ -8,7 +8,7 @@ use super::C;
 use crate::ast::{Fiducia, PrimitiveType};
 use crate::foreign::Header;
 use crate::rast::StructRef;
-use crate::tast::{Const, Program, Struct, Tast, Ty};
+use crate::tast::{Const, Program, Struct, Ty, TyEnv};
 
 impl Header for C {
     fn file(&self) -> &'static str {
@@ -27,20 +27,20 @@ impl Header for C {
         out.push_str("#include <stdbool.h>\n#include <stdint.h>\n\n");
     }
 
-    fn structure(&self, out: &mut String, tast: &Tast, s: &Struct) {
-        let fields = s.fields.iter().map(|f| c_decl(tast, None, &f.ty, &f.name));
+    fn structure(&self, out: &mut String, tenv: &TyEnv, s: &Struct) {
+        let fields = s.fields.iter().map(|f| c_decl(tenv, None, &f.ty, &f.name));
         struct_decl(out, &s.name, fields, Some(s.size));
     }
 
     // Under Frama-C a constant is a named object, so a contract keeps its
     // name; Frama-C would expand a macro to its value.
-    fn constants(&self, out: &mut String, tast: &Tast, consts: &[&Const]) {
+    fn constants(&self, out: &mut String, tenv: &TyEnv, consts: &[&Const]) {
         if consts.is_empty() {
             return;
         }
         out.push_str("#ifdef __FRAMAC__\n");
         for c in consts {
-            let decl = c_decl(tast, None, &c.ty, &c.name);
+            let decl = c_decl(tenv, None, &c.ty, &c.name);
             let _ = writeln!(out, "static const {decl} = {};", c.value);
         }
         out.push_str("#else\n");
@@ -95,38 +95,38 @@ pub(crate) fn c_prim(p: PrimitiveType) -> &'static str {
 /// # Panics
 ///
 /// A local struct and no `program`.
-pub(crate) fn c_ty(tast: &Tast, program: Option<&Program>, t: &Ty) -> String {
+pub(crate) fn c_ty(tenv: &TyEnv, program: Option<&Program>, t: &Ty) -> String {
     match t {
         Ty::Prim(p) => c_prim(*p).to_owned(),
         Ty::Addr(_) => "uintptr_t".to_owned(),
-        Ty::Struct(StructRef::System(id)) => format!("struct {}", tast.structs[*id].name),
+        Ty::Struct(StructRef::System(id)) => format!("struct {}", tenv.structs[*id].name),
         Ty::Struct(StructRef::Local(id)) => {
             let program = program.expect("a local struct is a program's");
             format!("struct {}", program.structs[*id].name)
         }
         // For `sizeof` and casts; a declaration uses `c_decl`.
-        Ty::Array { elem, .. } => format!("{}[{}]", c_ty(tast, program, elem), c_len(tast, t)),
+        Ty::Array { elem, .. } => format!("{}[{}]", c_ty(tenv, program, elem), c_len(tenv, t)),
     }
 }
 
 /// A declarator `<type> <name>`, an array's length after the name:
 /// `uint8_t buf[N]`.
-pub(crate) fn c_decl(tast: &Tast, program: Option<&Program>, t: &Ty, name: &str) -> String {
+pub(crate) fn c_decl(tenv: &TyEnv, program: Option<&Program>, t: &Ty, name: &str) -> String {
     match t {
         Ty::Array { elem, .. } => {
-            format!("{}[{}]", c_decl(tast, program, elem, name), c_len(tast, t))
+            format!("{}[{}]", c_decl(tenv, program, elem, name), c_len(tenv, t))
         }
-        _ => format!("{} {name}", c_ty(tast, program, t)),
+        _ => format!("{} {name}", c_ty(tenv, program, t)),
     }
 }
 
 /// An array type's length: the const it was written as, else the number.
-fn c_len(tast: &Tast, t: &Ty) -> String {
+fn c_len(tenv: &TyEnv, t: &Ty) -> String {
     let Ty::Array { len, .. } = t else {
         unreachable!("only an array has a length");
     };
     match len.written {
-        Some(c) => tast.consts[c].name.clone(),
+        Some(c) => tenv.consts[c].name.clone(),
         None => len.len.to_string(),
     }
 }
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn types_h_declares_structs_and_constants() {
-        let (tast, _) = built(
+        let (tenv, _, _) = built(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
              const RBD_COUNT: uint = 64;\n\
              const RING_BYTES: uint = RBD_COUNT * sizeof(Rbd);\n\
@@ -147,7 +147,7 @@ mod tests {
             &[],
         )
         .expect("types");
-        let h = render(&C, &tast);
+        let h = render(&C, &tenv);
         assert!(h.starts_with(MARKER));
         assert!(h.contains("#ifndef FIC_GEN_TYPES_H"));
         assert!(h.contains("struct Rbd {"));

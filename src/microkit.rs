@@ -16,7 +16,8 @@ use microkit_tool::sel4::Config;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::Diagnostics;
-use crate::rast::{Channel, Entry, Env, Mapping, ProcId};
+use crate::rast::{Entry, Mapping, ProcId};
+use crate::tast::{Channel, TyEnv};
 
 /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
 const PLATFORM: &str = "microkit";
@@ -110,7 +111,7 @@ impl<'a> SdfNode<'a> for FiduciaNode {
 /// physical-address patch for each mapping whose `.paddr` a body reads. A region's `page_count` is `size / page_size`,
 /// a PD's image is `{name}.elf`, a sync channel sets `pp`, and the
 /// `System =` composition is ignored: every PD is added anyway.
-pub fn to_sdf(config: &Config, env: &Env) -> Result<SystemDescription, Diagnostics> {
+pub fn to_sdf(config: &Config, tenv: &TyEnv) -> Result<SystemDescription, Diagnostics> {
     let mut root = FiduciaNode {
         tag_name: Arc::from("root"),
         children: vec![],
@@ -121,19 +122,19 @@ pub fn to_sdf(config: &Config, env: &Env) -> Result<SystemDescription, Diagnosti
         },
     };
 
-    for mr in env.mrs.iter() {
+    for mr in tenv.mrs.iter() {
         sdf_memory_region(&mut root, mr);
     }
-    for (id, pd) in env.pds.iter_enumerated() {
-        sdf_protection_domain(&mut root, env.irq_ids[id], pd);
+    for (id, pd) in tenv.pds.iter_enumerated() {
+        sdf_protection_domain(&mut root, tenv.irq_ids[id], pd);
     }
-    for ch in env.chans.iter() {
-        sdf_channel(&mut root, env, ch);
+    for ch in tenv.chans.iter() {
+        sdf_channel(&mut root, tenv, ch);
     }
 
-    for mapping in env.mappings.iter() {
-        let pd_name = &env.pds[mapping.pd].name;
-        let region = &env.mrs[mapping.region].name;
+    for mapping in tenv.mappings.iter() {
+        let pd_name = &tenv.pds[mapping.pd].name;
+        let region = &tenv.mrs[mapping.region].name;
         sdf_memory_map(&mut root, pd_name, region, mapping);
         if mapping.paddr_read {
             sdf_paddr_setvar(&mut root, pd_name, region, mapping);
@@ -254,10 +255,10 @@ fn sdf_protection_domain(root: &mut FiduciaNode, irq_id: Option<u32>, decl: &Pro
     root.children.push(node);
 }
 
-fn sdf_channel(root: &mut FiduciaNode, env: &Env, decl: &Channel) {
+fn sdf_channel(root: &mut FiduciaNode, tenv: &TyEnv, decl: &Channel) {
     let is_sync = matches!(decl.kind, ChannelKind::SyncUni);
-    let sender = env.pds[decl.sender.pd].name.as_str();
-    let receiver = env.pds[decl.receiver.pd].name.as_str();
+    let sender = tenv.pds[decl.sender.pd].name.as_str();
+    let receiver = tenv.pds[decl.receiver.pd].name.as_str();
 
     let location = SdfLocation { row: 0, col: 0 };
 
@@ -415,8 +416,9 @@ mod tests {
 
     use super::*;
     use crate::ast::Fiducia;
-    use crate::rast::tree::{ast_of, built};
+    use crate::rast::tree::ast_of;
     use crate::rast::{build, ChanId, Idx, PdId};
+    use crate::tast::tree::built;
 
     fn config() -> Config {
         let sdk = Sdk::discover().unwrap();
@@ -435,9 +437,10 @@ mod tests {
         Config::build_kernel_config(&args, &sdk).unwrap()
     }
 
-    /// The resolved AST of `fiducia`.
-    fn rast_of(fiducia: &Fiducia) -> Env {
-        build(fiducia, ForeignModules::new()).unwrap().0
+    /// The typed environment of `fiducia`.
+    fn rast_of(fiducia: &Fiducia) -> TyEnv {
+        let (env, rast, _) = build(fiducia, ForeignModules::new()).unwrap();
+        crate::tast::build(env, rast).unwrap().0
     }
 
     #[test]
@@ -532,7 +535,7 @@ mod tests {
                 &[("pd1", &program)],
             );
             let front = crate::frontend::front_end(&fiducia, ForeignModules::new()).unwrap();
-            to_sdf(&config, &front.env).unwrap()
+            to_sdf(&config, &front.tenv).unwrap()
         };
         // Microkit keeps `SysSetVarKind` private: read the kind's Debug form.
         let paddr = |sdf: &SystemDescription| -> Vec<(String, String)> {
@@ -604,12 +607,12 @@ mod tests {
     }
 
     /// The resolved project of `dd`'s program `fi`.
-    fn project(fi: &str) -> Env {
+    fn project(fi: &str) -> TyEnv {
         built(FIS, &[("dd", fi)]).expect("builds").0
     }
 
-    fn resolve(env: &Env) -> Result<EntryPoints> {
-        EntryPoints::resolve("dd", &env.programs[PdId::new(1)].entries)
+    fn resolve(tenv: &TyEnv) -> Result<EntryPoints> {
+        EntryPoints::resolve("dd", &tenv.programs[PdId::new(1)].entries)
     }
 
     const FIS: &str = "ProtectionDomain a(10);\n\

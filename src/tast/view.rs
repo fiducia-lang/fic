@@ -1,32 +1,29 @@
-//! What one program's ids name: the accessors a backend reads `tast`
-//! through, beside the Ccfg's graphs.
+//! What one program's ids name: the accessors a backend reads the typed
+//! environment and the typed bodies through, beside the Ccfg's graphs.
 
 use crate::rast::{
-    Callee, ChanId, IdVec, LocalId, Mapping, MappingId, PdId, ProcId, StructRef, VarRef,
+    Callee, ChanId, ChannelEnd, Endpoint, IdVec, LocalId, Mapping, MappingId, PdId, ProcId,
+    StructRef, VarRef,
 };
 
-use super::{Channel, Field, Local, Program, Struct, Tast, Ty};
+use super::{Channel, Field, Local, Program, ProgramBodies, Struct, Ty, TyEnv};
 
-/// One program, with the project its ids index.
+/// One program: its declarations in the typed environment, and its bodies.
 #[derive(Debug, Clone, Copy)]
 pub struct ProgramView<'a> {
-    /// The project.
-    pub tast: &'a Tast,
+    /// The typed environment.
+    pub tenv: &'a TyEnv,
     /// The program's protection domain, its id in the project.
     pub pd: PdId,
-    /// The program.
-    pub program: &'a Program,
+    /// The program's bodies.
+    pub program: &'a ProgramBodies,
 }
 
 impl<'a> ProgramView<'a> {
-    /// `pd`'s program in `tast`.
+    /// The program's declarations, typed.
     #[must_use]
-    pub fn new(tast: &'a Tast, pd: PdId) -> Self {
-        Self {
-            tast,
-            pd,
-            program: &tast.programs[pd],
-        }
+    pub fn decls(&self) -> &'a Program {
+        &self.tenv.programs[self.pd]
     }
 
     /// The name `var` denotes in the body of `process`.
@@ -40,23 +37,40 @@ impl<'a> ProgramView<'a> {
     pub fn var_in(&self, locals: &'a IdVec<LocalId, Local>, var: VarRef) -> &'a str {
         match var {
             VarRef::Local(id) => &locals[id].name,
-            VarRef::Global(id) => &self.program.globals[id].name,
-            VarRef::Const(id) => &self.tast.consts[id].name,
+            VarRef::Global(id) => &self.decls().globals[id].name,
+            VarRef::Const(id) => &self.tenv.consts[id].name,
         }
     }
 
     /// A channel.
     #[must_use]
     pub fn chan(&self, chan: ChanId) -> &'a Channel {
-        &self.tast.chans[chan]
+        &self.tenv.chans[chan]
+    }
+
+    /// The program's end of each channel it is an endpoint of, in channel
+    /// order.
+    pub fn ends(&self) -> impl Iterator<Item = (ChanId, Endpoint, ChannelEnd)> + 'a {
+        let pd = self.pd;
+        self.tenv
+            .chans
+            .iter_enumerated()
+            .filter_map(move |(id, ch)| ch.end(pd).map(|(endpoint, end)| (id, endpoint, end)))
+    }
+
+    /// Its IRQ's Microkit channel id, if it has an IRQ.
+    #[must_use]
+    pub fn irq_id(&self) -> Option<u32> {
+        self.tenv.irq_ids[self.pd]
     }
 
     /// A call's import alias and function name.
     #[must_use]
     pub fn callee(&self, callee: &Callee) -> (&'a str, &'a str) {
-        let import = &self.program.imports[callee.import];
-        let function = &import.phi[callee.function.index as usize];
-        (&import.alias, &function.name)
+        let alias = &self.decls().imports[callee.import].alias;
+        let function =
+            &self.tenv.modules[callee.function.module].ffi[callee.function.index as usize];
+        (alias, &function.name)
     }
 
     /// Every mapping in this program's protection domain, with its id, in
@@ -64,7 +78,7 @@ impl<'a> ProgramView<'a> {
     /// channel order, then its own.
     pub fn mappings(&self) -> impl Iterator<Item = (MappingId, &'a Mapping)> {
         let pd = self.pd;
-        self.tast
+        self.tenv
             .mappings
             .iter_enumerated()
             .filter(move |(_, m)| m.pd == pd)
@@ -74,8 +88,8 @@ impl<'a> ProgramView<'a> {
     #[must_use]
     pub fn struct_of(&self, s: StructRef) -> &'a Struct {
         match s {
-            StructRef::System(id) => &self.tast.structs[id],
-            StructRef::Local(id) => &self.program.structs[id],
+            StructRef::System(id) => &self.tenv.structs[id],
+            StructRef::Local(id) => &self.decls().structs[id],
         }
     }
 

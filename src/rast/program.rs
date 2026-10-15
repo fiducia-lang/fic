@@ -25,7 +25,7 @@ use super::scope::Outer;
 use super::system::{report, structure};
 use super::tree::{index, reject_duplicates, type_ref, Names};
 use super::{
-    Comm, Decls, Event, Expr, ExprKind, Proc, ProcBody, ProgramBodies, Stmt, Struct, TypeRef,
+    Comm, Env, Event, Expr, ExprKind, Proc, ProcBody, ProgramBodies, Stmt, Struct, TypeRef,
 };
 
 /// A `.fi` program: the implementation of one protection domain.
@@ -207,7 +207,7 @@ pub struct Entry {
 /// hint. `None` when the `.fi` names no protection domain.
 pub(super) fn build<'s>(
     pd_program: &'s PdProgram,
-    decls: &mut Decls,
+    env: &mut Env,
     names: &Names<'s>,
     foreign: &mut ForeignModules,
     vaddrs: &Vaddrs<'s>,
@@ -242,7 +242,7 @@ pub(super) fn build<'s>(
         processes: IdVec::new(),
         entries: Vec::new(),
     };
-    imports(p, decls, foreign, &mut cx, &mut program);
+    imports(p, env, foreign, &mut cx, &mut program);
     for s in &p.structs {
         match structure(s, names, Some(&cx.local)) {
             Ok(s) => {
@@ -291,7 +291,7 @@ pub(super) fn build<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
-    let rast = rast(p, &program, &decls.modules, &mut cx);
+    let rast = rast(p, &program, &env.modules, &mut cx);
     for m in rast.paddrs() {
         program.mappings[m].paddr_read = true;
     }
@@ -383,7 +383,7 @@ impl Cx<'_, '_> {
 /// of it.
 fn imports(
     p: &ast::Program,
-    decls: &mut Decls,
+    env: &mut Env,
     foreign: &mut ForeignModules,
     cx: &mut Cx<'_, '_>,
     program: &mut Program,
@@ -396,14 +396,14 @@ fn imports(
             );
             continue;
         };
-        let found = decls
+        let found = env
             .modules
             .iter_enumerated()
             .find_map(|(id, m)| (m.path == path).then_some(id));
         let module = if let Some(id) = found {
             id
         } else if let Some(module) = foreign.take(path) {
-            decls.modules.push(module)
+            env.modules.push(module)
         } else {
             cx.error(
                 format!(
@@ -503,7 +503,7 @@ mod tests {
     const X_PNK: &str = "export fun 1 f(1 x) { return x; }";
 
     /// The programs resolved against `x.pnk`.
-    fn resolved(programs: &[(&str, &str)]) -> Result<(Decls, Rast, Diagnostics), Diagnostics> {
+    fn resolved(programs: &[(&str, &str)]) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
         built_with(FIS, programs, &[("x.pnk", X_PNK)])
     }
 
@@ -521,11 +521,11 @@ mod tests {
 
     #[test]
     fn declarations_are_built_in_source_order() {
-        let decls = resolved(&[("a", A)]).expect("builds").0;
-        let p = &decls.programs[ProgId::new(0)];
+        let env = resolved(&[("a", A)]).expect("builds").0;
+        let p = &env.programs[ProgId::new(0)];
         assert_eq!(p.pd, PdId::new(0));
-        assert_eq!(decls.pds[p.pd].name, "a");
-        assert_eq!(decls.programs.len(), 1, "b has no program");
+        assert_eq!(env.pds[p.pd].name, "a");
+        assert_eq!(env.programs.len(), 1, "b has no program");
         let names: Vec<_> = p.processes.iter().map(|q| q.name.as_str()).collect();
         assert_eq!(names, ["Init", "Notified", "Helper"]);
         let entries: Vec<_> = p
@@ -541,8 +541,8 @@ mod tests {
 
     #[test]
     fn struct_types_name_the_local_or_the_system_struct() {
-        let decls = resolved(&[("a", A)]).expect("builds").0;
-        let p = &decls.programs[ProgId::new(0)];
+        let env = resolved(&[("a", A)]).expect("builds").0;
+        let p = &env.programs[ProgId::new(0)];
         assert_eq!(
             p.globals[GlobalId::new(0)].ty,
             TypeRef::Struct(StructRef::Local(LocalStructId::new(0)))
@@ -581,16 +581,16 @@ mod tests {
 
     #[test]
     fn mapping_has_its_region_and_allocated_vaddr() {
-        let decls = resolved(&[("a", A)]).expect("builds").0;
-        let m = &decls.programs[ProgId::new(0)].mappings[MappingId::new(0)];
+        let env = resolved(&[("a", A)]).expect("builds").0;
+        let m = &env.programs[ProgId::new(0)].mappings[MappingId::new(0)];
         assert_eq!(m.region, MrId::new(0));
         assert!(m.vaddr > 0);
     }
 
     #[test]
     fn parameters_and_carriers_open_their_bodys_locals() {
-        let (decls, rast, _) = resolved(&[("a", A)]).expect("builds");
-        let p = &decls.programs[ProgId::new(0)];
+        let (env, rast, _) = resolved(&[("a", A)]).expect("builds");
+        let p = &env.programs[ProgId::new(0)];
         let b = &rast.programs[ProgId::new(0)];
         // The signature has the types; the body's first locals the names.
         assert_eq!(p.processes[ProcId::new(2)].params.len(), 1);
@@ -610,15 +610,15 @@ mod tests {
             proc Init() { Skip; }
             @bind(microkit.notified)
             proc Notified() { Skip; }"#;
-        let decls = resolved(&[("a", A), ("b", b)]).expect("builds").0;
-        assert_eq!(decls.modules.len(), 1);
-        let module = |p: usize| decls.programs[ProgId::new(p)].imports[ImportId::new(0)].module;
+        let env = resolved(&[("a", A), ("b", b)]).expect("builds").0;
+        assert_eq!(env.modules.len(), 1);
+        let module = |p: usize| env.programs[ProgId::new(p)].imports[ImportId::new(0)].module;
         assert_eq!(module(0), module(1));
     }
 
     #[test]
     fn a_call_resolves_to_the_read_function_or_is_reported() {
-        let (decls, rast, _) = resolved(&[("a", A)]).expect("builds");
+        let (env, rast, _) = resolved(&[("a", A)]).expect("builds");
         let b = &rast.programs[ProgId::new(0)];
         let Stmt::Call(call) = &b.events[EventId::new(0)].body[0] else {
             panic!("x.f(p)");
@@ -629,7 +629,7 @@ mod tests {
         assert_eq!(callee.import, ImportId::new(0));
         assert_eq!(callee.function.index, 0);
         assert_eq!(
-            decls.modules[callee.function.module].path,
+            env.modules[callee.function.module].path,
             PathBuf::from("x.pnk")
         );
         // The module is loaded but declares no `g`.

@@ -60,8 +60,8 @@ fn test_emit_rast_json() {
 
     // `Chan o2d = eth_outer --> dd via eth_outer_output<Slot>`: PDs 0 → 1,
     // region 0, the buffer mapped at each end.
-    let decls = &json["decls"];
-    let o2d = &decls["chans"][0];
+    let env = &json["env"];
+    let o2d = &env["chans"][0];
     assert_eq!(o2d["name"], "o2d");
     assert_eq!(
         (&o2d["sender"]["pd"], &o2d["receiver"]["pd"]),
@@ -77,11 +77,11 @@ fn test_emit_rast_json() {
         assert!(m["vaddr"].is_u64());
     }
     // Each program, in file order, names its PD by id.
-    let programs = decls["programs"].as_array().expect("programs");
+    let programs = env["programs"].as_array().expect("programs");
     assert_eq!(programs.len(), 3);
     for (p, pd) in programs.iter().zip(["dd", "eth_inner", "eth_outer"]) {
         let id = usize::try_from(p["pd"].as_u64().expect("pd id")).unwrap();
-        assert_eq!(decls["pds"][id]["name"], pd);
+        assert_eq!(env["pds"][id]["name"], pd);
     }
 }
 

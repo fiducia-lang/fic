@@ -3,7 +3,7 @@ use fic::ast::{Fiducia, PdProgram};
 use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
 use fic::foreign::{export, extract, load, ForeignModules};
 use fic::parser::{parse_program, parse_system};
-use fic::rast::{build as build_rast, Decls};
+use fic::rast::{build as build_rast, Env};
 use fic::tast::build as build_tast;
 use fic::tast::check::infoflow::infoflow;
 use fic::tast::Tast;
@@ -238,8 +238,8 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
     let ((), peak) = measure_memory(|| {
         let (system, programs) = parse_project(DEMO);
         let fiducia = Fiducia { system, programs };
-        let (decls, rast, _) = build_rast(&fiducia, store).unwrap();
-        build_tast(&decls, rast).unwrap();
+        let (env, rast, _) = build_rast(&fiducia, store).unwrap();
+        build_tast(&env, rast).unwrap();
     });
     print_peak("tast", peak);
 
@@ -249,8 +249,8 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
             |foreign| {
                 let (system, programs) = parse_project(DEMO);
                 let fiducia = Fiducia { system, programs };
-                let (decls, rast, _) = build_rast(&fiducia, foreign).unwrap();
-                black_box(build_tast(&decls, rast).unwrap());
+                let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
+                black_box(build_tast(&env, rast).unwrap());
             },
             BatchSize::SmallInput,
         );
@@ -262,8 +262,8 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
 fn front_end_and_ccfg(foreign: ForeignModules) -> CcfgSystem {
     let (system, programs) = parse_project(DEMO);
     let fiducia = Fiducia { system, programs };
-    let (decls, rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (tast, _) = build_tast(&decls, rast).unwrap();
+    let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
+    let (tast, _) = build_tast(&env, rast).unwrap();
     infoflow(&tast).unwrap();
     build_ccfg(&tast).unwrap()
 }
@@ -300,12 +300,12 @@ fn frama_c_available() -> bool {
 
 /// The resolved and typed project, built once for the checkpoints that
 /// time a step after it.
-fn typed(demo: &str, foreign: ForeignModules) -> (Decls, Tast) {
+fn typed(demo: &str, foreign: ForeignModules) -> (Env, Tast) {
     let (system, programs) = parse_project(demo);
     let fiducia = Fiducia { system, programs };
-    let (decls, rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (tast, _) = build_tast(&decls, rast).unwrap();
-    (decls, tast)
+    let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
+    let (tast, _) = build_tast(&env, rast).unwrap();
+    (env, tast)
 }
 
 /// Checkpoint `contract`: every import's contracts lifted
@@ -319,12 +319,12 @@ fn bench_checkpoint_contract(c: &mut Criterion) {
         println!("checkpoint contract  skipped: frama-c not found");
         return;
     }
-    let (decls, tast) = typed("pingpong", load_foreign("pingpong"));
-    let (_, peak) = measure_memory(|| extract(&decls, &tast).unwrap());
+    let (env, tast) = typed("pingpong", load_foreign("pingpong"));
+    let (_, peak) = measure_memory(|| extract(&env, &tast).unwrap());
     print_peak("contract", peak);
 
     c.bench_function("checkpoint: contract (pingpong)", |b| {
-        b.iter(|| black_box(extract(&decls, &tast).unwrap()));
+        b.iter(|| black_box(extract(&env, &tast).unwrap()));
     });
 }
 

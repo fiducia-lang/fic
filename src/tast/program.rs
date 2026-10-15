@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
 use crate::rast::{
-    self, ChanId, Decls, Endpoint, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalKind,
+    self, ChanId, Endpoint, Env, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalKind,
     LocalStructId, MappingId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
 };
 
@@ -136,7 +136,7 @@ pub struct ProcessDecl {
 /// `bodies`. `None` when one does not type; the bodies are left empty for
 /// the body typing.
 pub(super) fn build(
-    decls: &Decls,
+    env: &Env,
     p: &rast::Program,
     rast: &mut rast::ProgramBodies,
     values: &Values,
@@ -145,13 +145,13 @@ pub(super) fn build(
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Program> {
     let names = TyNames {
-        decls,
+        env,
         program: Some(p),
     };
     let file = p.file.as_str();
-    let structs = Layouts::local(decls, p, system).finish(&p.structs, values, file, errors);
+    let structs = Layouts::local(env, p, system).finish(&p.structs, values, file, errors);
 
-    let imports = imports(decls, p);
+    let imports = imports(env, p);
 
     let globals = globals(p, values, names, errors);
     let mut ok = true;
@@ -216,7 +216,7 @@ pub(super) fn build(
         }
     }
 
-    let chans = ends(decls, p);
+    let chans = ends(env, p);
 
     let structs: Option<IdVec<LocalStructId, Struct>> = structs
         .iter()
@@ -235,19 +235,16 @@ pub(super) fn build(
         processes,
         entries: p.entries.clone(),
         chans,
-        irq_id: decls.irq_ids[p.pd],
+        irq_id: env.irq_ids[p.pd],
     })
 }
 
 /// The imports with Φ: each read file's signatures, lowered in this
 /// program's struct scope.
-fn imports(decls: &Decls, p: &rast::Program) -> IdVec<ImportId, Import> {
+fn imports(env: &Env, p: &rast::Program) -> IdVec<ImportId, Import> {
     let struct_ref = |name: &str| {
         let local = p.structs.iter_enumerated().find(|(_, s)| s.name == name);
-        let system = decls
-            .structs
-            .iter_enumerated()
-            .find(|(_, s)| s.name == name);
+        let system = env.structs.iter_enumerated().find(|(_, s)| s.name == name);
         match (local, system) {
             (Some((id, _)), _) => Some(StructRef::Local(id)),
             (None, Some((id, _))) => Some(StructRef::System(id)),
@@ -257,7 +254,7 @@ fn imports(decls: &Decls, p: &rast::Program) -> IdVec<ImportId, Import> {
     p.imports
         .iter()
         .map(|i| {
-            let phi = decls.modules[i.module]
+            let phi = env.modules[i.module]
                 .ffi
                 .iter()
                 .map(|f| Imported {
@@ -299,9 +296,8 @@ fn separately_compiled(i: &rast::Import, p: &rast::Program, sig: FnSig) -> Resul
 }
 
 /// The program's end of each channel.
-fn ends(decls: &Decls, p: &rast::Program) -> IdVec<ChanId, Option<ChanEnd>> {
-    decls
-        .chans
+fn ends(env: &Env, p: &rast::Program) -> IdVec<ChanId, Option<ChanEnd>> {
+    env.chans
         .iter()
         .map(|c| {
             let (endpoint, end) = if c.sender.pd == p.pd {

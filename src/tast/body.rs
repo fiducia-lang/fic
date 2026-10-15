@@ -351,11 +351,11 @@ fn endpoint<'a>(
 
 /// The receive binders of one name, across a program's processes, share
 /// one type.
-pub(super) fn binders(id: ProgId, tast: &Tast, decls: &rast::Decls, errors: &mut Vec<Diagnostic>) {
+pub(super) fn binders(id: ProgId, tast: &Tast, env: &rast::Env, errors: &mut Vec<Diagnostic>) {
     let program = &tast.programs[id];
     let names = TyNames {
-        decls,
-        program: Some(&decls.programs[id]),
+        env,
+        program: Some(&env.programs[id]),
     };
     let mut first: HashMap<&str, (ChanId, &Ty)> = HashMap::new();
     for decl in program.processes.iter() {

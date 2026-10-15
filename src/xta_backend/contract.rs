@@ -367,7 +367,7 @@ export fun 1 keep_playing(1 r) {
         let foreign = pancake_module();
         let front = front_end(&fiducia, foreign).expect("front end");
         let contracts = if with_contracts {
-            extract(&front.decls, &front.tast).unwrap()
+            extract(&front.env, &front.tast).unwrap()
         } else {
             ContractTable::default()
         };

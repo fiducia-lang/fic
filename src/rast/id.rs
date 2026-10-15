@@ -3,7 +3,7 @@
 //! id indexes only its own arena, so a `ChanId` can never look up a
 //! process.
 //!
-//! System items are indexed in [`Decls`](super::Decls)'s arenas, a
+//! System items are indexed in [`Env`](super::Env)'s arenas, a
 //! program's items in its [`Program`](super::Program)'s, and a body's
 //! variables in its own `locals`: an id is meaningful only beside the
 //! arena it came from, which is always the enclosing node.
@@ -43,19 +43,19 @@ macro_rules! id {
 }
 
 id! {
-    /// A memory region, in [`Decls::mrs`](super::Decls::mrs).
+    /// A memory region, in [`Env::mrs`](super::Env::mrs).
     MrId,
-    /// A protection domain, in [`Decls::pds`](super::Decls::pds).
+    /// A protection domain, in [`Env::pds`](super::Env::pds).
     PdId,
-    /// A channel, in [`Decls::chans`](super::Decls::chans).
+    /// A channel, in [`Env::chans`](super::Env::chans).
     ChanId,
-    /// A system struct, in [`Decls::structs`](super::Decls::structs).
+    /// A system struct, in [`Env::structs`](super::Env::structs).
     StructId,
-    /// A system const, in [`Decls::consts`](super::Decls::consts).
+    /// A system const, in [`Env::consts`](super::Env::consts).
     ConstId,
-    /// A program, in [`Decls::programs`](super::Decls::programs).
+    /// A program, in [`Env::programs`](super::Env::programs).
     ProgId,
-    /// An imported file, in [`Decls::modules`](super::Decls::modules).
+    /// An imported file, in [`Env::modules`](super::Env::modules).
     ModuleId,
     /// An import, in its program's `imports`.
     ImportId,

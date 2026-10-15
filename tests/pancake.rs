@@ -17,7 +17,7 @@ use fic::foreign::extract;
 use fic::foreign::{ForeignLang, ForeignModules};
 use fic::frontend::front_end;
 use fic::parser::{parse_foreign, parse_program, parse_system};
-use fic::rast::{Decls, ForeignFnRef, Idx, ModuleId};
+use fic::rast::{Env, ForeignFnRef, Idx, ModuleId};
 
 use common::manifest_dir;
 
@@ -95,12 +95,12 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 fn test_pingpongpan_contracts() {
     let (fiducia, foreign) = project();
     let front = front_end(&fiducia, foreign).expect("front end");
-    let contracts = extract(&front.decls, &front.tast).expect("contracts build");
+    let contracts = extract(&front.env, &front.tast).expect("contracts build");
 
     // Both PDs import `pingpong.pnk`: one file, four contracts.
-    assert_eq!(front.decls.modules.len(), 1);
+    assert_eq!(front.env.modules.len(), 1);
     assert_eq!(contracts.function_count(), 4, "four exports");
-    let named = |name| named(&front.decls, name);
+    let named = |name| named(&front.env, name);
 
     // `ensures retval == r + 1`, over the function's own parameter `r` — the
     // declared UPPAAL function takes real arguments, no substitution here.
@@ -143,12 +143,9 @@ fn test_pingpongpan_contracts() {
 }
 
 /// `pingpong.pnk`'s function `name`.
-fn named(decls: &Decls, name: &str) -> ForeignFnRef {
+fn named(env: &Env, name: &str) -> ForeignFnRef {
     let module = ModuleId::new(0);
-    let index = decls.modules[module]
-        .ffi
-        .iter()
-        .position(|f| f.name == name);
+    let index = env.modules[module].ffi.iter().position(|f| f.name == name);
     ForeignFnRef {
         module,
         index: u32::try_from(index.expect("exported")).unwrap(),

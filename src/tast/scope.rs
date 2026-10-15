@@ -6,7 +6,7 @@
 use std::ops::Range;
 
 use crate::error::Diagnostic;
-use crate::rast::{Callee, ConstId, Decls, IdVec, LocalId, ProgId, StructRef, VarRef};
+use crate::rast::{Callee, ConstId, Env, IdVec, LocalId, ProgId, StructRef, VarRef};
 use crate::ty::value::ConstValue;
 
 use super::body::Local;
@@ -19,7 +19,7 @@ use super::{Program, Tast};
 #[derive(Clone)]
 pub(super) struct Scope<'a> {
     /// The project as resolved, for the names its ids denote.
-    pub decls: &'a Decls,
+    pub env: &'a Env,
     /// The consts' values, for `sizeof` and array lengths.
     pub values: &'a Values,
     /// What is being typed.
@@ -88,9 +88,9 @@ impl<'a> Scope<'a> {
 
     pub(super) fn names(&self) -> TyNames<'a> {
         TyNames {
-            decls: self.decls,
+            env: self.env,
             program: match self.site {
-                Site::Body { program, .. } => Some(&self.decls.programs[program]),
+                Site::Body { program, .. } => Some(&self.env.programs[program]),
                 Site::System { .. } => None,
             },
         }
@@ -103,7 +103,7 @@ impl<'a> Scope<'a> {
     pub(super) fn fail(&self, errors: &mut Vec<Diagnostic>, message: &str, span: &Range<usize>) {
         let file = match self.site {
             Site::Body { .. } => &self.program().file,
-            Site::System { .. } => &self.decls.file,
+            Site::System { .. } => &self.env.file,
         };
         errors.push(Diagnostic::at(
             format!("{}{message}", self.context),
@@ -140,7 +140,7 @@ impl<'a> Scope<'a> {
                     format!(
                         "'{}' is not a declared constant (constants may only \
                          reference constants declared before them)",
-                        self.decls.consts[id].name
+                        self.env.consts[id].name
                     )
                 }),
             (Site::System { .. }, _) => Err("a variable has no value at compile time".to_owned()),
@@ -152,7 +152,7 @@ impl<'a> Scope<'a> {
         match (self.site, var) {
             (Site::Body { locals, .. }, VarRef::Local(id)) => &locals[id].name,
             (Site::Body { .. }, VarRef::Global(id)) => &self.program().globals[id].name,
-            (_, VarRef::Const(id)) => &self.decls.consts[id].name,
+            (_, VarRef::Const(id)) => &self.env.consts[id].name,
             (Site::System { .. }, _) => "a variable",
         }
     }

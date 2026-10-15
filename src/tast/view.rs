@@ -1,7 +1,7 @@
 //! What one program's ids name: the accessors a backend reads `tast`
 //! through, beside the Ccfg's graphs.
 
-use crate::rast::{Callee, ChanId, IdVec, LocalId, Mapping, ProcId, StructRef, VarRef};
+use crate::rast::{Callee, ChanId, IdVec, LocalId, Mapping, MappingId, ProcId, StructRef, VarRef};
 
 use super::{Channel, Field, Local, Program, Struct, Tast, Ty};
 
@@ -45,19 +45,15 @@ impl<'a> ProgramView<'a> {
         (&import.alias, &function.name)
     }
 
-    /// Every mapping in this program's protection domain: its own, then
-    /// the buffer at each of its channel ends, in channel order.
-    pub fn mappings(&self) -> impl Iterator<Item = &'a Mapping> {
-        let tast = self.tast;
-        let buffers = self
-            .program
-            .chans
+    /// Every mapping in this program's protection domain, with its id:
+    /// its own, then the buffer at each of its channel ends, in channel
+    /// order.
+    pub fn mappings(&self) -> impl Iterator<Item = (MappingId, &'a Mapping)> {
+        let pd = self.program.pd;
+        self.tast
+            .mappings
             .iter_enumerated()
-            .filter_map(move |(chan, end)| {
-                let buffer = tast.chans[chan].buffer.as_ref()?;
-                Some(buffer.mapping(end.as_ref()?.endpoint))
-            });
-        self.program.mappings.iter().chain(buffers)
+            .filter(move |(_, m)| m.pd == pd)
     }
 
     /// A struct, system or this program's.

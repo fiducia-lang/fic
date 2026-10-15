@@ -1,11 +1,13 @@
-//! One `.fi` program, resolved: its imports, local structs, mappings,
+//! One `.fi` program, resolved: its imports, local structs, mappings (into
+//! [`Env::mappings`](super::Env::mappings)),
 //! globals, events, processes and entry points, each in its own arena.
 //!
 //! A program's items are reachable only from that program, so their ids
-//! index the program's arenas and need no PD beside them. Events and
+//! index the program's arenas and need no PD beside them; a mapping, which
+//! a channel's buffer has too, is the environment's and names its PD. Events and
 //! processes each own the table of their body's variables (`body.rs`).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -24,9 +26,7 @@ use super::layout::Vaddrs;
 use super::scope::Outer;
 use super::system::{report, structure};
 use super::tree::{index, reject_duplicates, type_ref, Names};
-use super::{
-    Comm, Env, Event, Expr, ExprKind, Proc, ProcBody, ProgramBodies, Stmt, Struct, TypeRef,
-};
+use super::{Env, ProcBody, ProgramBodies, Struct, TypeRef};
 
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
@@ -39,8 +39,6 @@ pub struct Program {
     pub imports: IdVec<ImportId, Import>,
     /// Program-local structs, in source order.
     pub structs: IdVec<LocalStructId, Struct>,
-    /// Memory mappings, in source order.
-    pub mappings: IdVec<MappingId, Mapping>,
     /// Global variables, in source order.
     pub globals: IdVec<GlobalId, Global>,
     /// Events, in source order.
@@ -49,69 +47,6 @@ pub struct Program {
     pub processes: IdVec<ProcId, ProcessDecl>,
     /// Platform entry points, each bound to its process.
     pub entries: Vec<Entry>,
-}
-
-impl ProgramBodies {
-    /// The mappings whose `m.paddr` the bodies read.
-    fn paddrs(&self) -> BTreeSet<MappingId> {
-        let mut out = BTreeSet::new();
-        for evt in self.events.iter() {
-            for stmt in &evt.body {
-                match stmt {
-                    Stmt::Assign { rhs, .. } => paddrs_in(rhs, &mut out),
-                    Stmt::Call(call) => paddrs_in(call, &mut out),
-                    Stmt::Decl(_) => {}
-                }
-            }
-        }
-        for process in self.processes.iter() {
-            paddrs_in_proc(&process.body, &mut out);
-        }
-        out
-    }
-}
-
-fn paddrs_in(e: &Expr, out: &mut BTreeSet<MappingId>) {
-    match &e.kind {
-        ExprKind::Paddr(m) => {
-            out.insert(*m);
-        }
-        ExprKind::Call { args, .. } => args.iter().for_each(|a| paddrs_in(a, out)),
-        ExprKind::Unary { operand, .. } | ExprKind::Cast { expr: operand, .. } => {
-            paddrs_in(operand, out);
-        }
-        ExprKind::Field { base, .. } => paddrs_in(base, out),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            paddrs_in(lhs, out);
-            paddrs_in(rhs, out);
-        }
-        ExprKind::Lit(_) | ExprKind::Var(_) | ExprKind::Vaddr(_) | ExprKind::Sizeof(_) => {}
-    }
-}
-
-fn paddrs_in_proc(p: &Proc, out: &mut BTreeSet<MappingId>) {
-    match p {
-        Proc::Prefix(event, rest) => {
-            if let Event::Comm(Comm::Send { expr, .. }) = event {
-                paddrs_in(expr, out);
-            }
-            paddrs_in_proc(rest, out);
-        }
-        Proc::Guard(guard, inner) => {
-            paddrs_in(guard, out);
-            paddrs_in_proc(inner, out);
-        }
-        Proc::Seq(parts) => parts.iter().for_each(|q| paddrs_in_proc(q, out)),
-        Proc::Choice { branches, default } => {
-            for b in branches {
-                paddrs_in_proc(b, out);
-            }
-            if let Some(d) = default {
-                paddrs_in_proc(d, out);
-            }
-        }
-        Proc::Skip | Proc::Div | Proc::Ref { .. } | Proc::Decl(_) => {}
-    }
 }
 
 /// `import "file" as alias;`.
@@ -132,9 +67,11 @@ pub struct Import {
     pub span: Range<usize>,
 }
 
-/// A memory mapping.
+/// A memory mapping: a region in one protection domain's address space.
 #[derive(Debug, Clone, Serialize)]
 pub struct Mapping {
+    /// The protection domain whose address space it is in.
+    pub pd: PdId,
     /// Its name.
     pub name: String,
     /// The region it maps.
@@ -147,8 +84,6 @@ pub struct Mapping {
     pub cached: bool,
     /// Security label.
     pub label: SecurityLabel,
-    /// Whether a body reads its `.paddr`, which the loader then patches in.
-    pub paddr_read: bool,
     /// Byte span: the mapping's in the `.fi`, a channel buffer's channel's
     /// in the `.fis`.
     pub span: Range<usize>,
@@ -236,7 +171,6 @@ pub(super) fn build<'s>(
         file: p.filename.clone(),
         imports: IdVec::new(),
         structs: IdVec::new(),
-        mappings: IdVec::new(),
         globals: IdVec::new(),
         events: IdVec::new(),
         processes: IdVec::new(),
@@ -251,9 +185,12 @@ pub(super) fn build<'s>(
             Err(faults) => report(faults, cx.file, cx.errors),
         }
     }
+    // The program's mappings take the next ids of `env.mappings`, in
+    // source order.
+    let base = env.mappings.len();
     for m in &p.mappings {
-        if let Some(m) = mapping(m, pd_name, vaddrs, &mut cx) {
-            program.mappings.push(m);
+        if let Some(m) = mapping(m, pd, pd_name, vaddrs, &mut cx) {
+            env.mappings.push(m);
         }
     }
     for v in &p.vars {
@@ -291,10 +228,7 @@ pub(super) fn build<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
-    let rast = rast(p, &program, &env.modules, &mut cx);
-    for m in rast.paddrs() {
-        program.mappings[m].paddr_read = true;
-    }
+    let rast = rast(p, &program, base, &env.modules, &mut cx);
     Some((program, rast))
 }
 
@@ -302,6 +236,7 @@ pub(super) fn build<'s>(
 fn rast(
     p: &ast::Program,
     program: &Program,
+    mappings: usize,
     modules: &IdVec<ModuleId, ForeignModule>,
     cx: &mut Cx<'_, '_>,
 ) -> ProgramBodies {
@@ -310,7 +245,10 @@ fn rast(
         local_structs: &cx.local,
         file: cx.file,
         globals: index(p.vars.iter().map(|v| v.var_name.as_str())),
-        mappings: index(p.mappings.iter().map(|m| m.name.as_str())),
+        mappings: index::<MappingId>(p.mappings.iter().map(|m| m.name.as_str()))
+            .into_iter()
+            .map(|(name, m)| (name, MappingId::new(mappings + m.index())))
+            .collect(),
         events: index(p.events.iter().map(|e| e.name.as_str())),
         processes: index(p.processes.iter().map(|q| q.name.as_str())),
         arity: (
@@ -459,6 +397,7 @@ fn declarations(p: &ast::Program, cx: &mut Cx<'_, '_>) {
 /// A mapping, its region resolved and its vaddr read from the layout.
 fn mapping(
     m: &ast::MappingDecl,
+    pd: PdId,
     pd_name: &str,
     vaddrs: &Vaddrs<'_>,
     cx: &mut Cx<'_, '_>,
@@ -476,13 +415,13 @@ fn mapping(
         return None;
     };
     Some(Mapping {
+        pd,
         name: m.name.clone(),
         region,
         vaddr,
         perms: m.perms,
         cached: m.cached,
         label: m.security_label,
-        paddr_read: false,
         span: m.span.clone(),
     })
 }
@@ -492,7 +431,7 @@ mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{LocalId, LocalKind, ProgId, Rast, StructId, StructRef};
+    use crate::rast::{ExprKind, LocalId, LocalKind, ProgId, Rast, Stmt, StructId, StructRef};
 
     const FIS: &str = "struct Slot { seq: uint16; }
         MemoryRegion mr(0x1000);
@@ -582,8 +521,11 @@ mod tests {
     #[test]
     fn mapping_has_its_region_and_allocated_vaddr() {
         let env = resolved(&[("a", A)]).expect("builds").0;
-        let m = &env.programs[ProgId::new(0)].mappings[MappingId::new(0)];
-        assert_eq!(m.region, MrId::new(0));
+        let m = &env.mappings[MappingId::new(0)];
+        assert_eq!(
+            (m.pd, m.region),
+            (env.programs[ProgId::new(0)].pd, MrId::new(0))
+        );
         assert!(m.vaddr > 0);
     }
 

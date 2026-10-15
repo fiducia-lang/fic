@@ -129,12 +129,7 @@ pub(super) fn expr(
             }
         },
         K::Vaddr(m) => {
-            let region = cx
-                .names()
-                .program
-                .expect("a mapping is in a program")
-                .mappings[*m]
-                .region;
+            let region = cx.env.mappings[*m].region;
             (ExprKind::Vaddr(*m), Ty::Addr(Some(region)))
         }
         K::Paddr(m) => (ExprKind::Paddr(*m), Ty::Addr(None)),

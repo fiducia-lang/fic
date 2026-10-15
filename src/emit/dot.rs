@@ -41,25 +41,12 @@ pub fn render(env: &Env) -> Result<String> {
     let pd_name = |pd| env.pds[pd].name.as_str();
 
     let mut pd_rows: HashMap<&str, Vec<Row>> = HashMap::new();
-    for prog in env.programs.iter() {
-        let rows = pd_rows.entry(pd_name(prog.pd)).or_default();
-        for m in prog.mappings.iter() {
-            rows.push(Row {
-                region: env.mrs[m.region].name.as_str(),
-                vaddr: Some(m.vaddr),
-                perms: m.perms.as_str(),
-            });
-        }
-    }
-    for ch in env.chans.iter() {
-        let Some(buffer) = &ch.buffer else { continue };
-        for (end, m) in [(ch.sender, &buffer.sender), (ch.receiver, &buffer.receiver)] {
-            pd_rows.entry(pd_name(end.pd)).or_default().push(Row {
-                region: env.mrs[m.region].name.as_str(),
-                vaddr: Some(m.vaddr),
-                perms: m.perms.as_str(),
-            });
-        }
+    for m in env.mappings.iter() {
+        pd_rows.entry(pd_name(m.pd)).or_default().push(Row {
+            region: env.mrs[m.region].name.as_str(),
+            vaddr: Some(m.vaddr),
+            perms: m.perms.as_str(),
+        });
     }
 
     // Build a map of mr_name -> size (bytes) for vaddr range display

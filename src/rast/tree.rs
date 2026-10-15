@@ -21,10 +21,10 @@ use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignModule, ForeignModules};
 
 use super::id::{
-    ChanId, ConstId, IdVec, Idx, LocalStructId, ModuleId, MrId, PdId, ProgId, StructId,
+    ChanId, ConstId, IdVec, Idx, LocalStructId, MappingId, ModuleId, MrId, PdId, ProgId, StructId,
 };
 use super::{check, ids, layout, program, system};
-use super::{Channel, Composition, Const, Program, Rast, Struct};
+use super::{Channel, Composition, Const, Mapping, Program, Rast, Struct};
 
 /// The environment: every declaration of a resolved project, each name a
 /// reference to the node it denotes.
@@ -50,6 +50,10 @@ pub struct Env {
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
+    /// Every mapping, each in its protection domain: the programs' own, in
+    /// program order, then each channel buffer at its two ends, in channel
+    /// order.
+    pub mappings: IdVec<MappingId, Mapping>,
     /// Every imported file, read, in the order the programs import them.
     pub modules: IdVec<ModuleId, ForeignModule>,
 }
@@ -116,7 +120,7 @@ pub fn build<'s>(
     let names = Names::new(fiducia, &mut errors);
     let vaddrs = layout::layout(fiducia, &names, &mut errors);
     let ids = ids::allocate(fiducia, &names, &mut errors);
-    let mut env = system::build(&fiducia.system, &names, &vaddrs, &ids, &mut errors);
+    let (mut env, buffers) = system::build(&fiducia.system, &names, &ids, &mut errors);
     let mut rast = Rast::default();
     for pd_program in &fiducia.programs {
         if let Some((program, body)) = program::build(
@@ -131,6 +135,7 @@ pub fn build<'s>(
             rast.programs.push(body);
         }
     }
+    system::buffers(&mut env, buffers, &vaddrs);
     for module in env.modules.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
         let file = module.path.display().to_string();

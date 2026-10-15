@@ -5,8 +5,8 @@ use crate::ast::{BinaryOp, Lit, UnaryOp};
 use crate::foreign::contract::{
     BinOp as TermBinOp, ContractTable, FnContract, Term, UnaryOp as TermUnOp,
 };
-use crate::rast::{Callee, IdVec, LocalId, ProcId};
-use crate::tast::{self, EventDecl, Local, ProgramView};
+use crate::rast::{Callee, EventId, IdVec, LocalId, ProcId};
+use crate::tast::{self, EventBody, Local, ProgramView};
 
 use super::model::var_decl;
 use super::xta::{
@@ -112,10 +112,11 @@ pub(super) struct Contracts<'a> {
 
 impl Contracts<'_> {
     /// One `evt` declaration as a template-local UPPAAL function.
-    pub(super) fn event_function(&self, names: ProgramView<'_>, evt: &EventDecl) -> FnDecl {
+    pub(super) fn event_function(&self, names: ProgramView<'_>, id: EventId) -> FnDecl {
+        let evt = &names.program.events[id];
         FnDecl {
             ret: TypeExpr::plain(Type::Void),
-            name: evt.name.clone(),
+            name: names.decls().events[id].name.clone(),
             params: Vec::new(),
             locals: Vec::new(),
             body: evt.body.iter().map(|s| self.stmt(names, evt, s)).collect(),
@@ -124,7 +125,7 @@ impl Contracts<'_> {
 
     /// One Fiducia statement as a UPPAAL statement: a contracted call stays
     /// a call, for its `assert`s; an opaque one is a comment.
-    fn stmt(&self, names: ProgramView<'_>, evt: &EventDecl, s: &tast::Stmt) -> Stmt {
+    fn stmt(&self, names: ProgramView<'_>, evt: &EventBody, s: &tast::Stmt) -> Stmt {
         let locals = &evt.locals;
         match s {
             tast::Stmt::Decl(id) => {
@@ -180,11 +181,11 @@ impl Contracts<'_> {
             tast::ExprKind::Lit(Lit::Hex(n)) => Expr::Int(i128::from(*n)),
             tast::ExprKind::Var(v) => Expr::ident(names.var_in(locals, *v)),
             // The address the layout chose; UPPAAL has no mapping to name.
-            tast::ExprKind::Vaddr(m) => Expr::Int(i128::from(names.tast.mappings[*m].vaddr)),
+            tast::ExprKind::Vaddr(m) => Expr::Int(i128::from(names.tenv.mappings[*m].vaddr)),
             // Patched in at load time; opaque to the model, like an
             // uncontracted call.
             tast::ExprKind::Paddr(m) => {
-                Expr::Verbatim(format!("/* {}.paddr */ 0", names.tast.mappings[*m].name))
+                Expr::Verbatim(format!("/* {}.paddr */ 0", names.tenv.mappings[*m].name))
             }
             tast::ExprKind::Call(call) => self.call(
                 names,
@@ -357,12 +358,12 @@ export fun 1 keep_playing(1 r) {
         let foreign = pancake_module();
         let front = front_end(&fiducia, foreign).expect("front end");
         let contracts = if with_contracts {
-            extract(&front.env, &front.tast).unwrap()
+            extract(&front.tenv, &front.tast).unwrap()
         } else {
             ContractTable::default()
         };
-        let ccfg = build_ccfg(&front.tast).expect("builds the ccfg");
-        let nta = transpile(&front.tast, &ccfg, &contracts);
+        let ccfg = build_ccfg(&front.tenv, &front.tast).expect("builds the ccfg");
+        let nta = transpile(&front.tenv, &front.tast, &ccfg, &contracts);
         nta.templates
             .into_iter()
             .find(|t| t.name == "Ping")

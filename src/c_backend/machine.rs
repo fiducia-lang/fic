@@ -51,9 +51,9 @@ pub(super) fn c_expr<'a>(
         tast::ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
         tast::ExprKind::Var(v) => names.c_var(locals, *v).into_owned(),
         // The unit defines `m_vaddr` with the address the layout chose.
-        tast::ExprKind::Vaddr(m) => names.c_mapping(&names.tast.mappings[*m], "vaddr"),
+        tast::ExprKind::Vaddr(m) => names.c_mapping(&names.tenv.mappings[*m], "vaddr"),
         // Known only at load time: the patched `m_paddr`.
-        tast::ExprKind::Paddr(m) => names.c_mapping(&names.tast.mappings[*m], "paddr"),
+        tast::ExprKind::Paddr(m) => names.c_mapping(&names.tenv.mappings[*m], "paddr"),
         tast::ExprKind::Call(call) => c_call(names, locals, call),
         tast::ExprKind::Sizeof { ty, .. } => format!("sizeof({})", c_ty(names.view, ty)),
         tast::ExprKind::Cast { expr, ty } => format!("(({})({}))", c_ty(names.view, ty), sub(expr)),
@@ -210,7 +210,7 @@ fn action(names: CView<'_>, process: ProcId, event: &Event) -> String {
                 "{}({});\n",
                 names
                     .spelling
-                    .event(&names.view.program.events[*event].name),
+                    .event(&names.view.decls().events[*event].name),
                 args.join(", ")
             )
         }

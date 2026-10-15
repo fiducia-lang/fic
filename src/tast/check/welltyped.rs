@@ -19,11 +19,12 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::path::Path;
 
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::rast::{ChanId, Idx, ProcId};
-use crate::tast::{Comm, Event, Proc, Program, Tast};
+use crate::tast::{Comm, Event, Proc, Program, ProgramBodies, Tast, TyEnv};
 
 /// A dependency cycle: its PDs from the least, and the channel of each edge.
 type Cycle = (Vec<usize>, Vec<ChanId>);
@@ -52,17 +53,17 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 ///         .collect();
 ///     let fiducia = Fiducia { system, programs };
 ///     let (env, rast, _) = fic::rast::build(&fiducia, ForeignModules::new()).unwrap();
-///     let (tast, _) = fic::tast::build(&env, rast).unwrap();
-///     check_wf2(&tast)
+///     let (tenv, _, _) = fic::tast::build(env, rast).unwrap();
+///     check_wf2(&tenv)
 /// };
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A --> B;").is_ok());
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A <-> B;").is_err());
 /// ```
-pub fn check_wf2(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_wf2(tenv: &TyEnv) -> Result<(), Diagnostics> {
     // `adj[r][s]`: the first channel on which `r` receives from `s`.
-    let mut adj: Vec<BTreeMap<usize, ChanId>> = vec![BTreeMap::new(); tast.pds.len()];
-    for (id, ch) in tast.chans.iter_enumerated() {
-        let (s, r) = (ch.sender.index(), ch.receiver.index());
+    let mut adj: Vec<BTreeMap<usize, ChanId>> = vec![BTreeMap::new(); tenv.pds.len()];
+    for (id, ch) in tenv.chans.iter_enumerated() {
+        let (s, r) = (ch.sender.pd.index(), ch.receiver.pd.index());
         adj[r].entry(s).or_insert(id);
         if ch.kind == ChannelKind::AsyncBi {
             adj[s].entry(r).or_insert(id);
@@ -74,12 +75,12 @@ pub fn check_wf2(tast: &Tast) -> Result<(), Diagnostics> {
         cycles_from(&adj, &mut vec![start], &mut Vec::new(), &mut cycles);
     }
 
-    let pd = |i: usize| tast.pds[Idx::new(i)].name.as_str();
+    let pd = |i: usize| tenv.pds[Idx::new(i)].name.as_str();
     let errors = cycles
         .iter()
         .map(|(pds, chans)| {
             let path: Vec<&str> = pds.iter().map(|&i| pd(i)).collect();
-            let names: Vec<&str> = chans.iter().map(|&c| tast.chans[c].name.as_str()).collect();
+            let names: Vec<&str> = chans.iter().map(|&c| tenv.chans[c].name.as_str()).collect();
             // TODO: highlight every channel once `Diagnostic` has secondary spans.
             Diagnostic::at(
                 format!(
@@ -89,8 +90,8 @@ pub fn check_wf2(tast: &Tast) -> Result<(), Diagnostics> {
                     if chans.len() == 1 { "" } else { "s" },
                     names.join(", "),
                 ),
-                tast.chans[chans[0]].span.clone(),
-                tast.file.clone(),
+                tenv.chans[chans[0]].span.clone(),
+                tenv.file.clone(),
             )
         })
         .collect();
@@ -131,14 +132,15 @@ fn cycles_from(
 /// # Errors
 ///
 /// One diagnostic per such reference, at the reference.
-pub fn check_tail_rec(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_tail_rec(tenv: &TyEnv, tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     for (pd, program) in tast.programs.iter_enumerated() {
+        let decls = &tenv.programs[pd];
         for (id, entry) in program.processes.iter_enumerated() {
-            if program.entries.iter().any(|e| e.process == id) {
+            if decls.entries.iter().any(|e| e.process == id) {
                 let mut open = vec![(id, false)];
-                let file = tast.pds[pd].fi.display().to_string();
-                tail_rec(&entry.body, &mut open, program, &file, &mut errors);
+                let file = &tenv.pds[pd].fi;
+                tail_rec(&entry.body, &mut open, program, decls, file, &mut errors);
             }
         }
     }
@@ -150,8 +152,9 @@ pub fn check_tail_rec(tast: &Tast) -> Result<(), Diagnostics> {
 fn tail_rec(
     term: &Proc,
     open: &mut Vec<(ProcId, bool)>,
-    program: &Program,
-    file: &str,
+    program: &ProgramBodies,
+    decls: &Program,
+    file: &Path,
     errors: &mut Vec<Diagnostic>,
 ) {
     match term {
@@ -159,10 +162,10 @@ fn tail_rec(
         Proc::Ref { process, span, .. } => {
             if let Some((_, non_tail)) = open.iter().find(|(p, _)| p == process) {
                 if *non_tail {
-                    let name = &program.processes[*process].name;
+                    let name = &decls.processes[*process].name;
                     let inside = open
                         .last()
-                        .map_or("", |(p, _)| program.processes[*p].name.as_str());
+                        .map_or("", |(p, _)| decls.processes[*p].name.as_str());
                     errors.push(Diagnostic::at(
                         format!(
                             "process `{name}` is referenced in non-tail position inside `{inside}` — its continuation would need a return stack"
@@ -177,6 +180,7 @@ fn tail_rec(
                     &program.processes[*process].body,
                     open,
                     program,
+                    decls,
                     file,
                     errors,
                 );
@@ -184,22 +188,22 @@ fn tail_rec(
             }
         }
         Proc::Prefix(_, rest) | Proc::Guard(_, rest) => {
-            tail_rec(rest, open, program, file, errors);
+            tail_rec(rest, open, program, decls, file, errors);
         }
         Proc::Seq(parts) => {
             let last = parts.len().saturating_sub(1);
             for (i, part) in parts.iter().enumerate() {
                 if i == last {
-                    tail_rec(part, open, program, file, errors);
+                    tail_rec(part, open, program, decls, file, errors);
                 } else {
                     let mut closed: Vec<_> = open.iter().map(|(p, _)| (*p, true)).collect();
-                    tail_rec(part, &mut closed, program, file, errors);
+                    tail_rec(part, &mut closed, program, decls, file, errors);
                 }
             }
         }
         Proc::Choice { branches, default } => {
             for branch in branches.iter().chain(default.as_deref()) {
-                tail_rec(branch, open, program, file, errors);
+                tail_rec(branch, open, program, decls, file, errors);
             }
         }
     }
@@ -212,18 +216,19 @@ fn tail_rec(
 /// # Errors
 ///
 /// One diagnostic per such branch, at its receive.
-pub fn check_default_recv_free(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_default_recv_free(tenv: &TyEnv, tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     for (pd, program) in tast.programs.iter_enumerated() {
-        let file = tast.pds[pd].fi.display().to_string();
-        for decl in program.processes.iter() {
+        let decls = &tenv.programs[pd];
+        let file = tenv.pds[pd].fi.display().to_string();
+        for (body, decl) in program.processes.iter().zip(decls.processes.iter()) {
             let inside = Inside {
-                tast,
+                tenv,
                 name: &decl.name,
                 span: &decl.span,
                 file: &file,
             };
-            default_recv_free(&decl.body, &inside, &mut errors);
+            default_recv_free(&body.body, &inside, &mut errors);
         }
     }
     Diagnostics::finish(errors, ())
@@ -231,7 +236,7 @@ pub fn check_default_recv_free(tast: &Tast) -> Result<(), Diagnostics> {
 
 /// The process a `default_recv_free` walk is in, for its diagnostics.
 struct Inside<'a> {
-    tast: &'a Tast,
+    tenv: &'a TyEnv,
     name: &'a str,
     span: &'a Range<usize>,
     file: &'a str,
@@ -253,7 +258,7 @@ fn default_recv_free(term: &Proc, inside: &Inside<'_>, errors: &mut Vec<Diagnost
                 for leaf in branches.iter().flat_map(branch_leaves) {
                     let (chan, span) = match leaf {
                         Proc::Prefix(Event::Comm(Comm::Recv { chan, span, .. }), _) => {
-                            (inside.tast.chans[*chan].name.clone(), span.clone())
+                            (inside.tenv.chans[*chan].name.clone(), span.clone())
                         }
                         Proc::Prefix(
                             Event::Irq {
@@ -304,11 +309,12 @@ fn branch_leaves(branch: &Proc) -> Vec<&Proc> {
 /// # Errors
 ///
 /// One diagnostic per such entry point, at its declaration.
-pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn check_recv_headed(tenv: &TyEnv, tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     for (pd, program) in tast.programs.iter_enumerated() {
+        let decls = &tenv.programs[pd];
         let bound = |entry: &str| {
-            program
+            decls
                 .entries
                 .iter()
                 .find(|e| e.platform == "microkit" && e.entry == entry)
@@ -318,16 +324,16 @@ pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
         let (Some(_), Some(notified)) = (bound("init"), bound("notified")) else {
             continue;
         };
-        let decl = &program.processes[notified];
+        let decl = &decls.processes[notified];
         let mut visiting = vec![notified];
-        if !recv_headed(&decl.body, program, &mut visiting) {
+        if !recv_headed(&program.processes[notified].body, program, &mut visiting) {
             errors.push(Diagnostic::at(
                 format!(
                     "process `{}` bound to `microkit.notified` is not receive-headed: each path at its head must begin with a receive (`c?x`) or an IRQ await (`irq?N`) — the kernel invokes it for a message",
                     decl.name
                 ),
                 decl.span.clone(),
-                &tast.pds[pd].fi,
+                &tenv.pds[pd].fi,
             ));
         }
     }
@@ -336,7 +342,7 @@ pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
 
 /// `visiting`: the processes whose bodies are being unfolded, so a
 /// reference back to one of them is not unfolded again.
-fn recv_headed(term: &Proc, program: &Program, visiting: &mut Vec<ProcId>) -> bool {
+fn recv_headed(term: &Proc, program: &ProgramBodies, visiting: &mut Vec<ProcId>) -> bool {
     match term {
         Proc::Prefix(
             Event::Comm(Comm::Recv { .. })
@@ -379,8 +385,8 @@ mod tests {
     use crate::tast::tree::built;
 
     fn wf2(src: &str) -> Result<(), Diagnostics> {
-        let (tast, _) = built(src, &[]).expect("builds");
-        check_wf2(&tast)
+        let (tenv, _, _) = built(src, &[]).expect("builds");
+        check_wf2(&tenv)
     }
 
     /// The events and guard variables the body fixtures use.
@@ -389,9 +395,9 @@ mod tests {
 
     /// Both process-body checks over one program `p`.
     fn rast(fis: &str, fi: &str) -> Result<(), Diagnostics> {
-        let (tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
-        check_tail_rec(&tast)?;
-        check_default_recv_free(&tast)
+        let (tenv, tast, _) = built(fis, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        check_tail_rec(&tenv, &tast)?;
+        check_default_recv_free(&tenv, &tast)
     }
 
     const PD: &str =
@@ -480,8 +486,9 @@ mod tests {
     fn heads(fi: &str) -> Result<(), Diagnostics> {
         // `q` only sends, so no handler of its own could be receive-headed:
         // it binds nothing, and the check has only `p` to look at.
-        let (tast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}")), ("q", "")]).expect("builds");
-        check_recv_headed(&tast)
+        let (tenv, tast, _) =
+            built(PD, &[("p", &format!("{fi}\n{DECLS}")), ("q", "")]).expect("builds");
+        check_recv_headed(&tenv, &tast)
     }
 
     #[test]

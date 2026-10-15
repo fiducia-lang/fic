@@ -1,155 +1,216 @@
-//! The root of the typed AST and [`build`], which types `rast`.
+//! The typed project and [`build`], which types it: [`TyEnv`], the typed
+//! environment (every declaration with its type), and [`Tast`], the typed
+//! bodies.
 //!
-//! [`Tast`] has `rast`'s shape, every node typed. Memory regions,
-//! protection domains, entries and the composition type nothing and are
-//! `rast`'s nodes, cloned. A declaration's id is its `rast` id:
-//! any error fails the build, so on success every declaration was typed.
+//! `build` takes the environment over: it types the declarations against
+//! it, then each program's variables, then the bodies, and assembles the
+//! `TyEnv` from the environment and the declarations' types, moving what
+//! typing leaves as it is. A declaration's id is its `rast` id; any error
+//! fails the build, so on success every declaration and body was typed.
 
 use serde::Serialize;
 
 use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
+use crate::foreign::ForeignModule;
 use crate::rast::{
-    self, ChanId, ConstId, Env, EventId, IdVec, Idx, MappingId, MrId, PdId, ProcId, StructId,
+    self, ChanId, ConstId, Env, IdVec, Idx, Mapping, MappingId, ModuleId, MrId, PdId, StructId,
 };
 
+use super::program::{EventBody, ProcBody, ProgramBodies, Variables};
 use super::scope::{Scope, Site};
 use super::system::Layouts;
 use super::ty::Values;
 use super::{body, program, system};
 use super::{Channel, Const, Proc, Program, Stmt, Struct};
 
-/// A typed project.
+/// The typed environment: every declaration of the project, typed where
+/// typing has something to say, the rest as `rast` resolved it.
 #[derive(Debug, Clone, Serialize)]
-pub struct Tast {
+pub struct TyEnv {
     /// The `.fis` file, for diagnostics.
     pub file: String,
     /// Memory regions, in source order.
     pub mrs: IdVec<MrId, MemoryRegionDecl>,
     /// Protection domains, in source order.
     pub pds: IdVec<PdId, ProtectionDomainDecl>,
-    /// Channels, in source order.
+    /// Channels, each with its payload type.
     pub chans: IdVec<ChanId, Channel>,
-    /// System structs, in source order.
+    /// System structs, laid out.
     pub structs: IdVec<StructId, Struct>,
-    /// System consts, in source order.
+    /// System consts, typed and folded.
     pub consts: IdVec<ConstId, Const>,
     /// The `System =` composition, if written.
     pub composition: Option<rast::Composition>,
-    /// One program per protection domain, by its id.
+    /// Each PD's IRQ channel id, for a PD with an IRQ. Deprecated, with
+    /// `rast/ids.rs`: Microkit's, not the language's.
+    pub irq_ids: IdVec<PdId, Option<u32>>,
+    /// One program per protection domain, by its id, its declarations
+    /// typed.
     pub programs: IdVec<PdId, Program>,
-    /// Every mapping, `rast`'s: each channel buffer at its two ends, then
-    /// each program's own.
-    pub mappings: IdVec<MappingId, rast::Mapping>,
+    /// Every mapping: each channel buffer at its two ends, then each
+    /// program's own.
+    pub mappings: IdVec<MappingId, Mapping>,
+    /// Every imported file, read.
+    pub modules: IdVec<ModuleId, ForeignModule>,
 }
 
-/// Type the resolved AST of a project.
+/// The typed bodies: one [`ProgramBodies`] per program, by the program's
+/// id.
+#[derive(Debug, Clone, Serialize)]
+pub struct Tast {
+    /// Each program's bodies.
+    pub programs: IdVec<PdId, ProgramBodies>,
+}
+
+/// The declarations' types, while the bodies are typed against them.
+pub(super) struct Typed {
+    pub consts: IdVec<ConstId, Const>,
+    pub structs: IdVec<StructId, Struct>,
+    pub chans: IdVec<ChanId, Channel>,
+    pub programs: IdVec<PdId, Program>,
+}
+
+/// Type the project `env` declares and the bodies `rast` holds, taking
+/// both over.
 ///
-/// Returns the tree and its warnings.
+/// Returns the typed environment, the typed bodies and the warnings.
 ///
-/// The declarations are typed first, and the bodies only once every
-/// declaration has: a body's diagnostics follow the declarations' fixes.
+/// The declarations are typed first, then every program's variables, then
+/// the bodies: a body's diagnostics follow the declarations' fixes, and a
+/// reference checks its arguments against another body's parameters.
 ///
 /// # Errors
 ///
 /// A const that does not fold or fit its declared type, a struct with no
-/// fixed size, a declared type whose array length does not fold; then an
-/// expression or statement that does not type.
-pub fn build(env: &Env, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
+/// fixed size, a declared type whose array length does not fold; then a
+/// variable whose type does not lower; then an expression or statement
+/// that does not type.
+pub fn build(env: Env, mut rast: rast::Rast) -> Result<(TyEnv, Tast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    let layouts = Layouts::system(env);
-    let consts = system::consts(env, &layouts, &mut errors);
+    let layouts = Layouts::system(&env);
+    let consts = system::consts(&env, &layouts, &mut errors);
     let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
     let structs = layouts.finish(&env.structs, &values, &env.file, &mut errors);
-    let chans = system::channels(env, &values, &mut errors);
+    let chans = system::channels(&env, &values, &mut errors);
     let programs: Vec<Option<Program>> = env
         .programs
         .iter_enumerated()
-        .zip(rast.programs.iter_mut())
-        .map(|((pd, _), b)| program::build(env, pd, b, &values, &structs, &chans, &mut errors))
+        .map(|(pd, p)| program::build(&env, pd, p, &values, &structs, &mut errors))
         .collect();
-    let warnings = Diagnostics::warnings(&mut errors);
+    let mut warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
         return Err(failed(errors));
     }
-    let mut tast = Tast {
-        file: env.file.clone(),
-        mrs: env.mrs.clone(),
-        pds: env.pds.clone(),
-        chans: complete(&chans),
-        structs: complete(&structs),
+    let typed = Typed {
         consts: complete(&consts),
-        composition: env.composition.clone(),
+        structs: complete(&structs),
+        chans: complete(&chans),
         programs: programs.into_iter().map(|p| p.expect("built")).collect(),
-        mappings: env.mappings.clone(),
     };
-    let values: Values = tast.consts.iter().map(|c| Some(c.value)).collect();
-    let (events, processes) = typed(&tast, env, &rast, &values, &mut errors);
-    for (id, _) in tast.programs.iter_enumerated() {
-        body::binders(id, &tast, env, &mut errors);
+    let values: Values = typed.consts.iter().map(|c| Some(c.value)).collect();
+
+    let vars: Vec<Option<Variables>> = env
+        .programs
+        .iter_enumerated()
+        .zip(rast.programs.iter_mut())
+        .map(|((pd, p), b)| program::variables(&env, pd, p, b, &values, &typed.chans, &mut errors))
+        .collect();
+    warnings.0.extend(Diagnostics::warnings(&mut errors).0);
+    if !errors.is_empty() {
+        return Err(failed(errors));
+    }
+    let mut bodies = IdVec::new();
+    for ((i, vars), written) in vars.into_iter().enumerate().zip(rast.programs.iter()) {
+        let id = PdId::new(i);
+        let vars = vars.expect("typed");
+        body::binders(id, &vars, &env, &mut errors);
+        if let Some(p) = typed_bodies(&env, &typed, id, vars, written, &values, &mut errors) {
+            bodies.push(p);
+        }
     }
     if !errors.is_empty() {
         return Err(failed(errors));
     }
-    for (program, event, body) in events {
-        tast.programs[program].events[event].body = body;
-    }
-    for (program, process, body) in processes {
-        tast.programs[program].processes[process].body = body;
-    }
-    Ok((tast, warnings))
+    let tenv = TyEnv {
+        file: env.file,
+        mrs: env.mrs,
+        pds: env.pds,
+        chans: typed.chans,
+        structs: typed.structs,
+        consts: typed.consts,
+        composition: env.composition,
+        irq_ids: env.irq_ids,
+        programs: typed.programs,
+        mappings: env.mappings,
+        modules: env.modules,
+    };
+    Ok((tenv, Tast { programs: bodies }, warnings))
 }
 
-/// The typed bodies: each event's statements, each process's term.
-type Typed = (Vec<(PdId, EventId, Vec<Stmt>)>, Vec<(PdId, ProcId, Proc)>);
-
-/// Type every body, over the typed declarations.
-fn typed(
-    tast: &Tast,
+/// Type one program's bodies over its variables, moving them in; `None`
+/// when one does not type.
+fn typed_bodies(
     env: &Env,
-    rast: &rast::Rast,
+    typed: &Typed,
+    id: PdId,
+    vars: Variables,
+    written: &rast::ProgramBodies,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
-) -> Typed {
-    let mut out = Vec::new();
-    let mut terms = Vec::new();
-    for (pid, program) in tast.programs.iter_enumerated() {
-        let written = &rast.programs[pid];
-        for (id, decl) in program.processes.iter_enumerated() {
-            let context = format!("process '{}': ", decl.name);
-            let cx = Scope {
-                env,
-                values,
-                site: Site::Body {
-                    tast,
-                    program: pid,
-                    locals: &decl.locals,
-                },
-                context: context.clone(),
-                base: context,
-            };
-            if let Some(term) = body::process(&written.processes[id].body, &cx, errors) {
-                terms.push((pid, id, term));
-            }
-        }
-        for (eid, event) in program.events.iter_enumerated() {
-            let cx = Scope {
-                env,
-                values,
-                site: Site::Body {
-                    tast,
-                    program: pid,
-                    locals: &event.locals,
-                },
-                context: format!("event '{}': ", event.name),
-                base: format!("event '{}': ", event.name),
-            };
-            if let Some(body) = body::statements(&written.events[eid].body, &cx, errors) {
-                out.push((pid, eid, body));
-            }
-        }
-    }
-    (out, terms)
+) -> Option<ProgramBodies> {
+    let p = &env.programs[id];
+    let scope = |context: String, locals| Scope {
+        env,
+        values,
+        site: Site::Body {
+            typed,
+            vars: &vars,
+            program: id,
+            locals,
+        },
+        context: context.clone(),
+        base: context,
+    };
+    let terms: Vec<Option<Proc>> = vars
+        .processes
+        .iter_enumerated()
+        .map(|(q, locals)| {
+            let cx = scope(format!("process '{}': ", p.processes[q].name), locals);
+            body::process(&written.processes[q].body, &cx, errors)
+        })
+        .collect();
+    let statements: Vec<Option<Vec<Stmt>>> = vars
+        .events
+        .iter_enumerated()
+        .map(|(e, locals)| {
+            let cx = scope(format!("event '{}': ", p.events[e].name), locals);
+            body::statements(&written.events[e].body, &cx, errors)
+        })
+        .collect();
+    let processes = vars
+        .processes
+        .into_iter_enumerated()
+        .zip(terms)
+        .map(|((_, locals), body)| {
+            Some(ProcBody {
+                locals,
+                body: body?,
+            })
+        })
+        .collect::<Option<_>>()?;
+    let events = vars
+        .events
+        .into_iter_enumerated()
+        .zip(statements)
+        .map(|((_, locals), body)| {
+            Some(EventBody {
+                locals,
+                body: body?,
+            })
+        })
+        .collect::<Option<_>>()?;
+    Some(ProgramBodies { events, processes })
 }
 
 /// The build's errors, with their sources loaded for rendering.
@@ -164,14 +225,15 @@ fn complete<I: Idx, T: Clone>(arena: &IdVec<I, Option<T>>) -> IdVec<I, T> {
     arena.iter().map(|n| n.clone().expect("built")).collect()
 }
 
-/// Test support: the typed AST of inline sources with no imports read.
+/// Test support: the typed environment and bodies of inline sources with
+/// no imports read.
 #[cfg(test)]
 pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
-) -> Result<(Tast, Diagnostics), Diagnostics> {
+) -> Result<(TyEnv, Tast, Diagnostics), Diagnostics> {
     let (env, rast, _) = crate::rast::tree::built(fis, programs)?;
-    build(&env, rast)
+    build(env, rast)
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -182,9 +244,9 @@ pub(crate) fn built_with(
     programs: &[(&str, &str)],
     path: &str,
     source: &str,
-) -> Result<(Tast, Diagnostics), Diagnostics> {
+) -> Result<(TyEnv, Tast, Diagnostics), Diagnostics> {
     let (env, rast, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
-    build(&env, rast)
+    build(env, rast)
 }
 
 #[cfg(test)]
@@ -195,25 +257,26 @@ mod tests {
     use crate::error::Diagnostic;
 
     #[test]
-    fn the_tree_keeps_rasts_shape_and_ids() {
-        let (tast, warnings) = built(
+    fn the_typed_environment_takes_the_declarations_over() {
+        let (tenv, tast, warnings) = built(
             "struct S { a: byte; }\nconst N: int = 1;\nMemoryRegion mr(0x1000);
              ProtectionDomain a(1);\nProtectionDomain b(2);\nChan c = a --> b;\nSystem = a ||| b;",
             &[("a", "proc Init() { Skip; }"), ("b", "")],
         )
         .expect("builds");
         assert!(warnings.is_empty());
-        assert_eq!(tast.file, "test.fis");
-        assert_eq!(tast.mrs.len(), 1);
-        assert_eq!(tast.pds.len(), 2);
-        assert_eq!(tast.chans.len(), 1);
-        assert_eq!(tast.structs.len(), 1);
-        assert_eq!(tast.consts.len(), 1);
-        assert_eq!(tast.composition.as_ref().map(|c| c.pds.len()), Some(2));
+        assert_eq!(tenv.file, "test.fis");
+        assert_eq!(tenv.mrs.len(), 1);
+        assert_eq!(tenv.pds.len(), 2);
+        assert_eq!(tenv.chans.len(), 1);
+        assert_eq!(tenv.structs.len(), 1);
+        assert_eq!(tenv.consts.len(), 1);
+        assert_eq!(tenv.composition.as_ref().map(|c| c.pds.len()), Some(2));
+        assert_eq!(tenv.programs.len(), 2);
         assert_eq!(tast.programs.len(), 2);
-        assert_eq!(tast.pds[PdId::new(1)].fi, Path::new("b.fi"));
+        assert_eq!(tenv.pds[PdId::new(1)].fi, Path::new("b.fi"));
         // Serialises, as `--emit=tast` needs.
-        let json = serde_json::to_value(&tast).expect("serialises");
+        let json = serde_json::to_value(&tenv).expect("serialises");
         assert_eq!(
             json["consts"][0]["value"],
             serde_json::json!({ "Int64": 1 })
@@ -222,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn every_error_is_reported_before_the_build_fails() {
+    fn every_declaration_error_is_reported_before_the_build_fails() {
         let err = built(
             "const A: int = B;\nconst B: int = 2;\nstruct S { n: int; }\nProtectionDomain a(1);",
             &[("a", "x: byte[A];")],

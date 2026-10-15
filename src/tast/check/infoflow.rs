@@ -14,7 +14,7 @@
 //! ```
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::tast::Tast;
+use crate::tast::TyEnv;
 
 /// Check that no `High` memory region is mapped at `Low`.
 ///
@@ -37,18 +37,18 @@ use crate::tast::Tast;
 ///     // One program per protection domain, by position.
 ///     let fiducia = Fiducia { system, programs: vec![program] };
 ///     let (env, rast, _) = fic::rast::build(&fiducia, ForeignModules::new()).unwrap();
-///     let (tast, _) = fic::tast::build(&env, rast).unwrap();
-///     infoflow(&tast)
+///     let (tenv, _, _) = fic::tast::build(env, rast).unwrap();
+///     infoflow(&tenv)
 /// };
 /// assert!(flows("High").is_ok());
 /// assert!(flows("Low").is_err());
 /// ```
-pub fn infoflow(tast: &Tast) -> Result<(), Diagnostics> {
+pub fn infoflow(tenv: &TyEnv) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     // A channel buffer's mapping takes its region's label, so only a
     // program's own mapping can fail, reported in its `.fi`.
-    for mapping in tast.mappings.iter() {
-        let mr = &tast.mrs[mapping.region];
+    for mapping in tenv.mappings.iter() {
+        let mr = &tenv.mrs[mapping.region];
         if !mr.security_label.flows_to(&mapping.label) {
             errors.push(Diagnostic::at(
                 format!(
@@ -56,7 +56,7 @@ pub fn infoflow(tast: &Tast) -> Result<(), Diagnostics> {
                     mr.security_label, mr.name, mapping.label, mapping.name
                 ),
                 mapping.span.clone(),
-                &tast.pds[mapping.pd].fi,
+                &tenv.pds[mapping.pd].fi,
             ));
         }
     }
@@ -71,8 +71,8 @@ mod tests {
     /// The flows of one program `pd1` over the regions in `fis`.
     fn run(fis: &str, fi: &str) -> Result<(), Diagnostics> {
         let fis = format!("{fis}\nProtectionDomain pd1(1);");
-        let (tast, _) = built(&fis, &[("pd1", fi)]).expect("builds");
-        infoflow(&tast)
+        let (tenv, _, _) = built(&fis, &[("pd1", fi)]).expect("builds");
+        infoflow(&tenv)
     }
 
     #[test]
@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn no_programs_no_errors() {
-        let (tast, _) = built("High MemoryRegion secret(0x1000);", &[]).expect("builds");
-        assert!(infoflow(&tast).is_ok());
+        let (tenv, _, _) = built("High MemoryRegion secret(0x1000);", &[]).expect("builds");
+        assert!(infoflow(&tenv).is_ok());
     }
 }

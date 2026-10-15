@@ -26,7 +26,7 @@ use std::ops::Range;
 
 use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
 use crate::rast::ProcId;
-use crate::tast::{Expr, ExprKind, Proc, Program, Ty};
+use crate::tast::{Expr, ExprKind, Proc, Program, ProgramBodies, Ty};
 
 use super::graph::{Ccfg, Edge, Label, Location};
 
@@ -35,8 +35,9 @@ const HEAD: Location = Location(0);
 const EXIT: Location = Location(1);
 
 /// The graph of one invocation of `entry` (`Proc.toCcfg`).
-pub(super) fn to_ccfg(program: &Program, entry: ProcId) -> Ccfg {
+pub(super) fn to_ccfg(decls: &Program, program: &ProgramBodies, entry: ProcId) -> Ccfg {
     let mut flattening = Flattening {
+        decls,
         program,
         env: vec![(entry, EXIT)],
         edges: Vec::new(),
@@ -45,7 +46,7 @@ pub(super) fn to_ccfg(program: &Program, entry: ProcId) -> Ccfg {
     };
     flattening
         .names
-        .insert(HEAD, program.processes[entry].name.clone());
+        .insert(HEAD, decls.processes[entry].name.clone());
     flattening.names.insert(EXIT, "exit".to_string());
     flattening.flatten(&program.processes[entry].body, HEAD, EXIT, None);
     Ccfg {
@@ -59,7 +60,8 @@ pub(super) fn to_ccfg(program: &Program, entry: ProcId) -> Ccfg {
 /// The state of one `toCcfg`: Lean's `env` (process → loop head, the entry
 /// process bound to the exit) and its fresh-location counter.
 struct Flattening<'p> {
-    program: &'p Program,
+    decls: &'p Program,
+    program: &'p ProgramBodies,
     env: Vec<(ProcId, Location)>,
     edges: Vec<Edge>,
     names: BTreeMap<Location, String>,
@@ -170,22 +172,22 @@ impl<'p> Flattening<'p> {
     /// Unguarded, its body starts at `li`; under a guard, a silent guarded
     /// edge to a fresh head first, so the guard is checked once.
     fn flatten_ref(&mut self, process: ProcId, li: Location, lo: Location, g: Option<Expr>) {
-        let decl = &self.program.processes[process];
+        let name = &self.decls.processes[process].name;
         let head = match g {
             None => {
                 if li != HEAD {
-                    self.names.insert(li, decl.name.clone());
+                    self.names.insert(li, name.clone());
                 }
                 li
             }
             Some(g) => {
-                let h = self.fresh(decl.name.clone());
+                let h = self.fresh(name.clone());
                 self.edge(li, Some(g), None, h);
                 h
             }
         };
         self.env.push((process, head));
-        self.flatten(&decl.body, head, lo, None);
+        self.flatten(&self.program.processes[process].body, head, lo, None);
         self.env.pop();
     }
 }
@@ -299,7 +301,7 @@ mod tests {
     use crate::frontend::{front_end, parse};
     use crate::rast::tree::built;
     use crate::rast::{Idx, PdId, VarRef};
-    use crate::tast::{self, Comm, Event, Tast};
+    use crate::tast::{self, Comm, Event, ProgramView, Tast, TyEnv};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\
                        ProtectionDomain peer(101);\n\
@@ -316,32 +318,36 @@ mod tests {
     type Shape = (usize, String, String, usize);
 
     /// The typed project of `pd`'s program `src`.
-    fn typed(src: &str) -> Tast {
+    fn typed(src: &str) -> (TyEnv, Tast) {
         let (env, rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        tast::build(&env, rast).expect("types").0
+        let (tenv, tast, _) = tast::build(env, rast).expect("types");
+        (tenv, tast)
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
     /// beside an empty `Init`, and its edges' shapes.
     fn graph(fi: &str) -> (Ccfg, Vec<Shape>) {
-        let tast = typed(&format!(
+        let (tenv, tast) = typed(&format!(
             "@bind(microkit.notified)\n{fi}\n{DECLS}@bind(microkit.init)\nproc Init() {{ Skip; }}\n"
         ));
-        let g = build(&tast).expect("builds the ccfg").programs[PdId::new(0)]
+        let g = build(&tenv, &tast).expect("builds the ccfg").programs[PdId::new(0)]
             .clone()
             .notified;
-        let shapes = shapes(&tast, &g);
+        let shapes = shapes(&tenv, &tast, &g);
         (g, shapes)
     }
 
-    fn shapes(tast: &Tast, g: &Ccfg) -> Vec<Shape> {
-        let program = &tast.programs[PdId::new(0)];
+    fn shapes(tenv: &TyEnv, tast: &Tast, g: &Ccfg) -> Vec<Shape> {
+        let view = ProgramView {
+            tenv,
+            pd: PdId::new(0),
+            program: &tast.programs[PdId::new(0)],
+        };
         g.edges
             .iter()
             .map(|e| {
                 let names = Names {
-                    tast,
-                    program,
+                    view,
                     process: e.process,
                 };
                 (
@@ -356,18 +362,13 @@ mod tests {
 
     /// What an edge's ids name: the locals are its process's.
     struct Names<'a> {
-        tast: &'a Tast,
-        program: &'a Program,
+        view: ProgramView<'a>,
         process: ProcId,
     }
 
     impl Names<'_> {
         fn var(&self, v: VarRef) -> &str {
-            match v {
-                VarRef::Local(id) => &self.program.processes[self.process].locals[id].name,
-                VarRef::Global(id) => &self.program.globals[id].name,
-                VarRef::Const(id) => &self.tast.consts[id].name,
-            }
+            self.view.var(self.process, v)
         }
 
         fn expr(&self, e: &Expr) -> String {
@@ -409,7 +410,7 @@ mod tests {
                 Event::Comp {
                     event, carriers, ..
                 } => {
-                    let name = &self.program.events[*event].name;
+                    let name = &self.view.decls().events[*event].name;
                     if carriers.is_empty() {
                         name.clone()
                     } else {
@@ -419,11 +420,11 @@ mod tests {
                 }
                 Event::Comm(Comm::Recv { chan, binder, .. }) => format!(
                     "{}?{}",
-                    self.tast.chans[*chan].name,
+                    self.view.chan(*chan).name,
                     self.var(VarRef::Local(*binder))
                 ),
                 Event::Comm(Comm::Send { chan, expr, .. }) => {
-                    format!("{}!{}", self.tast.chans[*chan].name, self.expr(expr))
+                    format!("{}!{}", self.view.chan(*chan).name, self.expr(expr))
                 }
                 Event::Irq { irq, kind } => match kind {
                     IrqKind::Await => format!("irq?{irq}"),
@@ -492,14 +493,14 @@ mod tests {
         );
         // Each `pkt` is its own process's local: the binder, the parameter.
         assert_eq!(shapes, [e(0, "", "o2d?pkt", 2), e(2, "", "d2i!pkt", 1)]);
-        let tast = typed(
+        let (tenv, tast) = typed(
             "@bind(microkit.notified)\nproc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
              proc Drain(pkt: uint8) { d2i!pkt -> Skip; }\n\
              @bind(microkit.init)\nproc Init() { Skip; }\n",
         );
-        let ccfg = build(&tast).unwrap();
+        let ccfg = build(&tenv, &tast).unwrap();
         let g = &ccfg.programs[PdId::new(0)].notified;
-        let program = &tast.programs[PdId::new(0)];
+        let program = &tenv.programs[PdId::new(0)];
         let written_in: Vec<&str> = g
             .edges
             .iter()
@@ -582,21 +583,26 @@ mod tests {
 
     #[test]
     fn one_graph_per_entry_point() {
-        let tast = typed(&format!(
+        let (tenv, tast) = typed(&format!(
             "@bind(microkit.notified)\nproc Notified() {{ ball?x -> Notified(); }}\n\
              @bind(microkit.init)\nproc Start() {{ ball!0 -> Skip; }}\n{DECLS}"
         ));
-        let ccfg = build(&tast).unwrap();
+        let ccfg = build(&tenv, &tast).unwrap();
         let orch = &ccfg.programs[PdId::new(0)];
-        assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!0", 1)]);
-        assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?x", 1)]);
+        assert_eq!(shapes(&tenv, &tast, &orch.init), [e(0, "", "ball!0", 1)]);
+        assert_eq!(
+            shapes(&tenv, &tast, &orch.notified),
+            [e(0, "", "ball?x", 1)]
+        );
         assert_eq!(orch.init.names[&Location(0)], "Start");
     }
 
     #[test]
     fn a_program_without_both_entry_points_is_rejected() {
-        let tast = typed("x: int;\nevt a: x = 1;");
-        let err = build(&tast).expect_err("no entry point bound").to_string();
+        let (tenv, tast) = typed("x: int;\nevt a: x = 1;");
+        let err = build(&tenv, &tast)
+            .expect_err("no entry point bound")
+            .to_string();
         assert!(
             err.contains("missing mandatory kernel entry point(s)"),
             "{err}"
@@ -611,8 +617,8 @@ mod tests {
             &[("mapping_only", "")],
         )
         .expect("builds");
-        let (tast, _) = tast::build(&env, rast).expect("types");
-        let err = build(&tast).expect_err("binds nothing").to_string();
+        let (tenv, tast, _) = tast::build(env, rast).expect("types");
+        let err = build(&tenv, &tast).expect_err("binds nothing").to_string();
         assert!(
             err.contains("`mapping_only` is missing mandatory kernel entry point(s)"),
             "{err}"
@@ -641,7 +647,7 @@ mod tests {
                 .join(demo);
             let (fiducia, foreign) = parse(&dir).expect("demo parses");
             let front = front_end(&fiducia, foreign).expect("demo checks");
-            let ccfg = build(&front.tast).expect("demo builds");
+            let ccfg = build(&front.tenv, &front.tast).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {
                 assert_closed(&pd.init);

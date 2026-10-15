@@ -1,10 +1,12 @@
-//! One `.fi` program, typed: its imports with their signatures (Φ), its
-//! local structs laid out, its globals, events and processes with every
-//! variable typed, and its protection domain's end of each channel.
+//! One `.fi` program, typed. Its declarations ([`Program`], in the
+//! [`TyEnv`](super::TyEnv)): its imports with their signatures (Φ), its
+//! local structs laid out, its globals typed. Its bodies
+//! ([`ProgramBodies`], in [`Tast`](super::Tast)): each event's and
+//! process's variables and term, typed.
 //!
-//! A receive binder takes its channel's payload type; every other
-//! variable its declared type. Bodies are typed by `expr.rs` and
-//! `body.rs`.
+//! A parameter or carrier takes its signature's type, a receive binder
+//! its channel's payload type, every other variable its declared type.
+//! Terms are typed by `expr.rs` and `body.rs`.
 
 use std::mem::take;
 use std::ops::Range;
@@ -15,43 +17,30 @@ use serde::Serialize;
 use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
 use crate::rast::{
-    self, ChanId, Endpoint, Env, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalKind,
-    LocalStructId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
+    self, ChanId, Env, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalKind, LocalStructId,
+    ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
 };
 
 use super::body::{Local, Proc, Stmt};
 use super::system::{Channel, Layouts, Struct};
 use super::ty::{fn_sig, lower, FnSig, Ty, TyNames, Values};
 
-/// A `.fi` program: the implementation of one protection domain.
+/// A `.fi` program's declarations, typed: the implementation of one
+/// protection domain.
 #[derive(Debug, Clone, Serialize)]
 pub struct Program {
-    /// Imports, in source order.
+    /// Imports, in source order, each with Φ.
     pub imports: IdVec<ImportId, Import>,
-    /// Program-local structs, in source order.
+    /// Program-local structs, laid out.
     pub structs: IdVec<LocalStructId, Struct>,
-    /// Global variables, in source order.
+    /// Global variables, typed.
     pub globals: IdVec<GlobalId, Global>,
-    /// Events, in source order.
-    pub events: IdVec<EventId, EventDecl>,
-    /// Processes, in source order.
-    pub processes: IdVec<ProcId, ProcessDecl>,
+    /// Events' signatures, as written; their bodies are [`EventBody`]s.
+    pub events: IdVec<EventId, rast::EventDecl>,
+    /// Processes' signatures, as written; their bodies are [`ProcBody`]s.
+    pub processes: IdVec<ProcId, rast::ProcessDecl>,
     /// Platform entry points, each bound to its process.
     pub entries: Vec<rast::Entry>,
-    /// This protection domain's end of each channel; `None` for a channel
-    /// it is not an endpoint of.
-    pub chans: IdVec<ChanId, Option<ChanEnd>>,
-    /// Its IRQ's Microkit channel id, if it has an IRQ.
-    pub irq_id: Option<u32>,
-}
-
-/// A protection domain's end of a channel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct ChanEnd {
-    /// Which end it holds.
-    pub endpoint: Endpoint,
-    /// Its Microkit channel id in this protection domain.
-    pub id: u32,
 }
 
 /// `import "file" as alias;`, with the signatures of the file's functions.
@@ -68,19 +57,11 @@ pub struct Import {
     pub path: PathBuf,
     /// The file it loaded.
     pub module: ModuleId,
-    /// Φ: one entry per function of the file, in its order.
-    pub phi: Vec<Imported>,
+    /// Φ: one entry per function of the file, in its order: its
+    /// signature, or why fic cannot express it.
+    pub phi: Vec<Result<FnSig, String>>,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
-}
-
-/// One function of an imported file.
-#[derive(Debug, Clone, Serialize)]
-pub struct Imported {
-    /// Its name in the file.
-    pub name: String,
-    /// Its signature, or why fic cannot express it.
-    pub sig: Result<FnSig, String>,
 }
 
 /// A global variable.
@@ -94,140 +75,120 @@ pub struct Global {
     pub span: Range<usize>,
 }
 
-/// An event: `evt name(carriers) { statements }`.
+/// One program's bodies, typed, by the ids of the events and processes
+/// that define them.
 #[derive(Debug, Clone, Serialize)]
-pub struct EventDecl {
-    /// Its name.
-    pub name: String,
-    /// The carriers, in order: entries of `locals`.
-    pub carriers: Vec<LocalId>,
-    /// Every variable of the body: carriers, then locals in source order.
+pub struct ProgramBodies {
+    /// Each event's body.
+    pub events: IdVec<EventId, EventBody>,
+    /// Each process's body.
+    pub processes: IdVec<ProcId, ProcBody>,
+}
+
+/// An event's variables and statements.
+#[derive(Debug, Clone, Serialize)]
+pub struct EventBody {
+    /// Every variable: the carriers, in order, then locals in source order.
     pub locals: IdVec<LocalId, Local>,
     /// The statements.
     pub body: Vec<Stmt>,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
 }
 
-/// A process: `proc Name(params) { body }`.
+/// A process's variables and term.
 #[derive(Debug, Clone, Serialize)]
-pub struct ProcessDecl {
-    /// Its name.
-    pub name: String,
-    /// The parameters, in order: entries of `locals`.
-    pub params: Vec<LocalId>,
-    /// Every variable of the body: parameters, `x: T;` locals and receive
-    /// binders, in source order.
+pub struct ProcBody {
+    /// Every variable: the parameters, in order, then `x: T;` locals and
+    /// receive binders in source order.
     pub locals: IdVec<LocalId, Local>,
     /// The process term.
     pub body: Proc,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
 }
 
-/// Type one program's declarations, taking each body's variables out of
-/// `bodies`. `None` when one does not type; the bodies are left empty for
-/// the body typing.
+/// One program's variables, typed before any term: each event's and each
+/// process's.
+pub(super) struct Variables {
+    pub events: IdVec<EventId, IdVec<LocalId, Local>>,
+    pub processes: IdVec<ProcId, IdVec<LocalId, Local>>,
+}
+
+/// Type one program's declarations. `None` when one does not type.
 pub(super) fn build(
     env: &Env,
     pd: PdId,
-    rast: &mut rast::ProgramBodies,
+    p: &rast::Program,
     values: &Values,
     system: &IdVec<StructId, Option<Struct>>,
-    chans: &IdVec<ChanId, Option<Channel>>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Program> {
-    let p = &env.programs[pd];
     let names = TyNames {
         env,
         program: Some(p),
     };
-    let file_name = env.pds[pd].fi.display().to_string();
-    let file = file_name.as_str();
+    let file = env.pds[pd].fi.display().to_string();
+    let file = file.as_str();
     let structs = Layouts::local(env, p, system).finish(&p.structs, values, file, errors);
-
-    let imports = imports(env, p);
-
     let globals = globals(p, file, values, names, errors);
-    let mut ok = true;
-
-    let mut events = IdVec::new();
-    for (e, body) in p.events.iter().zip(rast.events.iter_mut()) {
-        let who = format!("event '{}'", e.name);
-        let sig = Sig {
-            types: &e.carriers,
-            span: &e.span,
-        };
-        match locals(
-            take(&mut body.locals),
-            &who,
-            sig,
-            values,
-            chans,
-            names,
-            file,
-            errors,
-        ) {
-            Some(locals) => {
-                events.push(EventDecl {
-                    name: e.name.clone(),
-                    carriers: (0..e.carriers.len()).map(LocalId::new).collect(),
-                    locals,
-                    body: Vec::new(),
-                    span: e.span.clone(),
-                });
-            }
-            None => ok = false,
-        }
-    }
-
-    let mut processes = IdVec::new();
-    for (q, body) in p.processes.iter().zip(rast.processes.iter_mut()) {
-        let who = format!("process '{}'", q.name);
-        let sig = Sig {
-            types: &q.params,
-            span: &q.span,
-        };
-        match locals(
-            take(&mut body.locals),
-            &who,
-            sig,
-            values,
-            chans,
-            names,
-            file,
-            errors,
-        ) {
-            Some(locals) => {
-                processes.push(ProcessDecl {
-                    name: q.name.clone(),
-                    params: (0..q.params.len()).map(LocalId::new).collect(),
-                    locals,
-                    body: Proc::Skip,
-                    span: q.span.clone(),
-                });
-            }
-            None => ok = false,
-        }
-    }
-
-    let chans = ends(env, pd);
-
     let structs: Option<IdVec<LocalStructId, Struct>> = structs
         .iter()
         .map(Option::clone)
         .collect::<Option<Vec<_>>>()
         .map(IdVec::from_iter);
-    let (structs, globals) = (structs?, globals?);
-    ok.then_some(Program {
-        imports,
-        structs,
-        globals,
-        events,
-        processes,
+    Some(Program {
+        imports: imports(env, p),
+        structs: structs?,
+        globals: globals?,
+        events: p.events.clone(),
+        processes: p.processes.clone(),
         entries: p.entries.clone(),
-        chans,
-        irq_id: env.irq_ids[pd],
+    })
+}
+
+/// Type one program's variables, taking them out of its bodies. `None`
+/// when one does not type.
+pub(super) fn variables(
+    env: &Env,
+    pd: PdId,
+    p: &rast::Program,
+    rast: &mut rast::ProgramBodies,
+    values: &Values,
+    chans: &IdVec<ChanId, Channel>,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Variables> {
+    let names = TyNames {
+        env,
+        program: Some(p),
+    };
+    let file = env.pds[pd].fi.display().to_string();
+    let mut typed = |who: String, sig: Sig<'_>, table| {
+        locals(table, &who, sig, values, chans, names, &file, errors)
+    };
+    let events: Vec<Option<IdVec<LocalId, Local>>> = p
+        .events
+        .iter()
+        .zip(rast.events.iter_mut())
+        .map(|(e, body)| {
+            let sig = Sig {
+                types: &e.carriers,
+                span: &e.span,
+            };
+            typed(format!("event '{}'", e.name), sig, take(&mut body.locals))
+        })
+        .collect();
+    let processes: Vec<Option<IdVec<LocalId, Local>>> = p
+        .processes
+        .iter()
+        .zip(rast.processes.iter_mut())
+        .map(|(q, body)| {
+            let sig = Sig {
+                types: &q.params,
+                span: &q.span,
+            };
+            typed(format!("process '{}'", q.name), sig, take(&mut body.locals))
+        })
+        .collect();
+    Some(Variables {
+        events: events.into_iter().collect::<Option<_>>()?,
+        processes: processes.into_iter().collect::<Option<_>>()?,
     })
 }
 
@@ -245,25 +206,20 @@ fn imports(env: &Env, p: &rast::Program) -> IdVec<ImportId, Import> {
     };
     p.imports
         .iter()
-        .map(|i| {
-            let phi = env.modules[i.module]
+        .map(|i| Import {
+            alias: i.alias.clone(),
+            lang: i.lang,
+            header: i.header,
+            path: i.path.clone(),
+            module: i.module,
+            phi: env.modules[i.module]
                 .ffi
                 .iter()
-                .map(|f| Imported {
-                    name: f.name.clone(),
-                    sig: fn_sig(f, i.lang, &struct_ref)
-                        .and_then(|sig| separately_compiled(i, p, sig)),
+                .map(|f| {
+                    fn_sig(f, i.lang, &struct_ref).and_then(|sig| separately_compiled(i, p, sig))
                 })
-                .collect();
-            Import {
-                alias: i.alias.clone(),
-                lang: i.lang,
-                header: i.header,
-                path: i.path.clone(),
-                module: i.module,
-                phi,
-                span: i.span.clone(),
-            }
+                .collect(),
+            span: i.span.clone(),
         })
         .collect()
 }
@@ -285,26 +241,6 @@ fn separately_compiled(i: &rast::Import, p: &rast::Program, sig: FnSig) -> Resul
         )),
         None => Ok(sig),
     }
-}
-
-/// The program's end of each channel.
-fn ends(env: &Env, pd: PdId) -> IdVec<ChanId, Option<ChanEnd>> {
-    env.chans
-        .iter()
-        .map(|c| {
-            let (endpoint, end) = if c.sender.pd == pd {
-                (Endpoint::Sender, c.sender)
-            } else if c.receiver.pd == pd {
-                (Endpoint::Receiver, c.receiver)
-            } else {
-                return None;
-            };
-            Some(ChanEnd {
-                endpoint,
-                id: end.id,
-            })
-        })
-        .collect()
 }
 
 /// Type the program's globals; `None` when one does not type.
@@ -357,7 +293,7 @@ fn locals(
     who: &str,
     sig: Sig<'_>,
     values: &Values,
-    chans: &IdVec<ChanId, Option<Channel>>,
+    chans: &IdVec<ChanId, Channel>,
     names: TyNames<'_>,
     file: &str,
     errors: &mut Vec<Diagnostic>,
@@ -366,14 +302,11 @@ fn locals(
     let mut ok = true;
     for (id, l) in table.into_iter_enumerated() {
         let ty = match (&l.ty, l.kind) {
-            (Some(t), _) => lower(t, values, names).map_err(Some),
+            (Some(t), _) => lower(t, values, names),
             (None, LocalKind::Param | LocalKind::Carrier) => {
-                lower(&sig.types[id.index()], values, names).map_err(Some)
+                lower(&sig.types[id.index()], values, names)
             }
-            // A channel that did not type was reported with it.
-            (None, LocalKind::Binder { chan }) => {
-                chans[chan].as_ref().map(|c| c.payload.clone()).ok_or(None)
-            }
+            (None, LocalKind::Binder { chan }) => Ok(chans[chan].payload.clone()),
             (None, _) => unreachable!("rast types every declared variable"),
         };
         match ty {
@@ -386,14 +319,12 @@ fn locals(
                 });
             }
             Err(m) => {
-                if let Some(m) = m {
-                    let span = if l.span.is_empty() { sig.span } else { &l.span };
-                    errors.push(Diagnostic::at(
-                        format!("{who}, {} '{}': {m}", role(l.kind), l.name),
-                        span.clone(),
-                        file,
-                    ));
-                }
+                let span = if l.span.is_empty() { sig.span } else { &l.span };
+                errors.push(Diagnostic::at(
+                    format!("{who}, {} '{}': {m}", role(l.kind), l.name),
+                    span.clone(),
+                    file,
+                ));
                 ok = false;
             }
         }
@@ -415,9 +346,9 @@ fn role(kind: LocalKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::rast::{ChanId, Idx, MappingId, PdId, StructId};
+    use crate::rast::{ChanId, Endpoint, Idx, MappingId, PdId, StructId};
     use crate::tast::tree::{built, built_with};
-    use crate::tast::ProgramView;
+    use crate::tast::{ProgramView, Tast, TyEnv};
 
     const FIS: &str = "struct Slot { seq: uint16; }
         const N: int = 4;
@@ -442,20 +373,22 @@ mod tests {
         proc Helper(k: uint8) { t: Address; Skip; }
         evt e.|p: Slot|: { q: int; io.g(); }"#;
 
-    fn program() -> Program {
-        let (tast, _) = built_with(
+    fn program() -> (TyEnv, Tast) {
+        let (tenv, tast, _) = built_with(
             FIS,
             &[("a", A)],
             "io.pnk",
             "export fun 1 f(1 x) { return x; }\nexport fun 1 g() { return 0; }\n",
         )
         .expect("builds");
-        tast.programs[PdId::new(0)].clone()
+        (tenv, tast)
     }
 
     #[test]
     fn declarations_are_typed_by_id() {
-        let p = program();
+        let (tenv, tast) = program();
+        let p = &tenv.programs[PdId::new(0)];
+        let bodies = &tast.programs[PdId::new(0)];
         assert_eq!(
             p.globals[GlobalId::new(0)].ty,
             Ty::Struct(StructRef::Local(LocalStructId::new(0)))
@@ -471,13 +404,13 @@ mod tests {
             (len.len, len.written),
             (4, Some(crate::rast::ConstId::new(0)))
         );
-        let helper = &p.processes[ProcId::new(2)];
+        let helper = &bodies.processes[ProcId::new(2)];
         assert_eq!(
             helper.locals[LocalId::new(0)].ty,
             Ty::Prim(PrimitiveType::UInt8)
         );
         assert_eq!(helper.locals[LocalId::new(1)].ty, Ty::Addr(None));
-        let e = &p.events[EventId::new(0)];
+        let e = &bodies.events[EventId::new(0)];
         assert_eq!(
             e.locals[LocalId::new(0)].ty,
             Ty::Struct(StructRef::System(StructId::new(0)))
@@ -488,7 +421,7 @@ mod tests {
 
     #[test]
     fn a_receive_binder_takes_its_channels_payload() {
-        let (tast, _) = built(
+        let (_, tast, _) = built(
             FIS,
             &[(
                 "b",
@@ -510,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_program_maps_its_buffers_then_its_own_mappings() {
-        let (tast, _) = built(
+        let (tenv, tast, _) = built(
             FIS,
             &[(
                 "b",
@@ -518,12 +451,16 @@ mod tests {
             )],
         )
         .expect("builds");
-        let view = ProgramView::new(&tast, PdId::new(1));
+        let view = ProgramView {
+            tenv: &tenv,
+            pd: PdId::new(1),
+            program: &tast.programs[PdId::new(1)],
+        };
         // `ab`'s buffer at b's end (`bc` has none); then `m`, its `.paddr`
         // read.
         let mappings: Vec<(MappingId, &rast::Mapping)> = view.mappings().collect();
         assert_eq!(mappings.len(), 2);
-        let ab = tast.chans[ChanId::new(0)]
+        let ab = tenv.chans[ChanId::new(0)]
             .buffer
             .as_ref()
             .expect("buffered");
@@ -536,28 +473,28 @@ mod tests {
 
     #[test]
     fn each_program_sees_its_end_of_every_channel() {
-        let (tast, _) = built(FIS, &[("b", "proc Init() { Skip; }")]).expect("builds");
-        let chans: Vec<Option<Endpoint>> = tast.programs[PdId::new(1)]
-            .chans
-            .iter()
-            .map(|end| end.map(|end| end.endpoint))
-            .collect();
+        let ends = |pd: &str| -> Vec<Option<Endpoint>> {
+            let (tenv, _, _) = built(FIS, &[(pd, "proc Init() { Skip; }")]).expect("builds");
+            let (at, _) = tenv
+                .pds
+                .iter_enumerated()
+                .find(|(_, d)| d.name == pd)
+                .expect("a PD");
+            tenv.chans
+                .iter()
+                .map(|ch| ch.end(at).map(|(endpoint, _)| endpoint))
+                .collect()
+        };
         assert_eq!(
-            chans,
+            ends("b"),
             vec![Some(Endpoint::Receiver), Some(Endpoint::Sender)]
         );
-        let (tast, _) = built(FIS, &[("c", "proc Init() { Skip; }")]).expect("builds");
-        let chans: Vec<Option<Endpoint>> = tast.programs[PdId::new(2)]
-            .chans
-            .iter()
-            .map(|end| end.map(|end| end.endpoint))
-            .collect();
-        assert_eq!(chans, vec![None, Some(Endpoint::Receiver)]);
+        assert_eq!(ends("c"), vec![None, Some(Endpoint::Receiver)]);
     }
 
     #[test]
     fn a_separate_driver_cannot_name_a_local_struct() {
-        let (tast, _) = built_with(
+        let (tenv, _, _) = built_with(
             "struct Packet { id: uint32; }\nProtectionDomain a(1);",
             &[(
                 "a",
@@ -571,45 +508,44 @@ mod tests {
              void send(struct Packet p);\n",
         )
         .expect("builds");
-        let phi = &tast.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
-        let err = phi[0].sig.as_ref().expect_err("a local struct");
+        let phi = &tenv.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
+        let err = phi[0].as_ref().expect_err("a local struct");
         assert!(err.contains("local struct 'Rbd'"), "{err}");
         // A data-layer struct is the driver's to name.
-        assert!(phi[1].sig.is_ok());
+        assert!(phi[1].is_ok());
     }
 
     #[test]
     fn phi_holds_each_imported_functions_signature() {
-        let p = program();
-        let phi = &p.imports[ImportId::new(0)].phi;
+        let (tenv, _) = program();
+        let phi = &tenv.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
         assert_eq!(phi.len(), 2);
-        let f = phi[0].sig.as_ref().expect("lowers");
+        let f = phi[0].as_ref().expect("lowers");
         assert_eq!(f.params, vec![Ty::Prim(PrimitiveType::UInt64)]);
         assert_eq!(f.ret, Some(Ty::Prim(PrimitiveType::UInt64)));
-        assert!(phi[1].sig.as_ref().expect("lowers").params.is_empty());
-        assert_ne!(phi[0].name, phi[1].name);
+        assert!(phi[1].as_ref().expect("lowers").params.is_empty());
     }
 
     #[test]
     fn an_unlowerable_declared_type_is_reported_at_the_declaration() {
-        let e = built(
-            "const NOPE: bool = true;\nProtectionDomain a(10);",
-            &[(
-                "a",
-                "buf: byte[NOPE];\nproc Init() { Skip; }\nevt e.|p: byte[NOPE]|: x: int;",
-            )],
-        )
-        .expect_err("rejected");
-        let messages: Vec<&str> = e.0.iter().map(Diagnostic::message).collect();
-        assert!(
-            messages.contains(&"variable 'buf': array length 'NOPE' is a bool, not an integer"),
-            "{messages:?}"
+        let rejected = |fi: &str| {
+            built(
+                "const NOPE: bool = true;\nProtectionDomain a(10);",
+                &[("a", fi)],
+            )
+            .expect_err("rejected")
+        };
+        let e = rejected("buf: byte[NOPE];\nproc Init() { Skip; }");
+        assert_eq!(
+            e.0[0].message(),
+            "variable 'buf': array length 'NOPE' is a bool, not an integer"
         );
-        assert!(
-            messages
-                .contains(&"event 'e', carrier 'p': array length 'NOPE' is a bool, not an integer"),
-            "{messages:?}"
+        assert_eq!(e.0[0].filename(), Some("a.fi"));
+        let e = rejected("proc Init() { Skip; }\nevt e.|p: byte[NOPE]|: x: int;");
+        assert_eq!(
+            e.0[0].message(),
+            "event 'e', carrier 'p': array length 'NOPE' is a bool, not an integer"
         );
-        assert!(e.0.iter().all(|d| d.filename() == Some("a.fi")));
+        assert_eq!(e.0[0].filename(), Some("a.fi"));
     }
 }

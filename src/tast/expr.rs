@@ -441,7 +441,7 @@ mod tests {
     /// The rhs of the first assignment of event `e = <rhs>;` to `target`.
     fn rhs(target: &str, value: &str) -> Expr {
         let body = format!("evt e: {target} = {value};");
-        let (tast, _) = built(FIS, &[("a", &src(&body))]).expect("types");
+        let (_, tast, _) = built(FIS, &[("a", &src(&body))]).expect("types");
         let event = &tast.programs[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &event.body[0] else {
             panic!("an assignment");
@@ -543,7 +543,7 @@ mod tests {
             Ty::Addr(Some(MrId::new(0)))
         );
         // A narrowing constant cast is no overflow: the event builds.
-        let (tast, _) =
+        let (_, tast, _) =
             built(FIS, &[("a", &src("evt e: i = 255 as int8 as int;"))]).expect("types");
         let e = &tast.programs[PdId::new(0)].events[EventId::new(0)];
         assert_eq!(e.body.len(), 1);
@@ -651,7 +651,7 @@ mod tests {
                 pnk,
             )
         };
-        let (tast, _) = ok("g: uint; evt e: g = io.inc(g);").expect("types");
+        let (tenv, tast, _) = ok("g: uint; evt e: g = io.inc(g);").expect("types");
         let event = &tast.programs[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &event.body[0] else {
             panic!("an assignment");
@@ -677,7 +677,7 @@ mod tests {
             "{e:?}"
         );
         assert_eq!(
-            tast.programs[PdId::new(0)].globals[GlobalId::new(7)].name,
+            tenv.programs[PdId::new(0)].globals[GlobalId::new(7)].name,
             "g"
         );
     }
@@ -693,7 +693,7 @@ mod tests {
                 header,
             )
         };
-        let (tast, _) = ok("v: int32; evt e: x.poke(v);").expect("a statement call types");
+        let (_, tast, _) = ok("v: int32; evt e: x.poke(v);").expect("a statement call types");
         let Stmt::Call(call) = &tast.programs[PdId::new(0)].events[EventId::new(0)].body[0] else {
             panic!("a call");
         };

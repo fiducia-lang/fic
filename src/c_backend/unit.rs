@@ -38,8 +38,8 @@ use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::c::header::struct_decl;
 use crate::foreign::calls::call_sites;
 use crate::foreign::ForeignLang;
-use crate::rast::{Callee, LocalKind};
-use crate::tast::{EventDecl, ProgramView, Stmt, Tast, Ty};
+use crate::rast::{EventId, LocalKind};
+use crate::tast::{ProgramView, Stmt, Tast, Ty, TyEnv};
 
 use super::machine::{
     binders, c_call, c_expr, graphs, indent, init_entry, member, notified_entry, run_fn,
@@ -81,13 +81,17 @@ impl CFile {
 ///
 /// A PD that does not bind both entry points, an `init` process that
 /// receives, or a Pancake export C cannot call.
-pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
+pub fn generate(tenv: &TyEnv, tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
-    let has_data = !tast.structs.is_empty() || !tast.consts.is_empty();
+    let has_data = !tenv.structs.is_empty() || !tenv.consts.is_empty();
     let data_header = has_data.then(|| DATA_HEADER.to_string());
 
-    for (id, pd) in tast.pds.iter_enumerated() {
-        let names = ProgramView::new(tast, id);
+    for (id, pd) in tenv.pds.iter_enumerated() {
+        let names = ProgramView {
+            tenv,
+            pd: id,
+            program: &tast.programs[id],
+        };
         let content = pd_unit(names, &ccfg.programs[id], data_header.as_deref())?;
         files.push(CFile {
             name: format!("{}.c", pd.name),
@@ -113,8 +117,9 @@ fn pd_unit(
         spelling: &spelling,
     };
     let program = view.program;
-    let pd = &view.tast.pds[view.pd];
-    let imports = &program.imports;
+    let decls = view.decls();
+    let pd = &view.tenv.pds[view.pd];
+    let imports = &decls.imports;
     if orchestration.init.edges.iter().any(Edge::blocks) {
         bail!(
             "{}: the `microkit.init` process must not contain channel receives \
@@ -134,9 +139,9 @@ fn pd_unit(
         let _ = writeln!(out, "#include \"{h}\"");
     }
     out.push('\n');
-    if !program.structs.is_empty() {
+    if !decls.structs.is_empty() {
         out.push_str("/* ── Local types ── */\n");
-        for s in program.structs.iter() {
+        for s in decls.structs.iter() {
             let fields = s.fields.iter().map(|f| c_decl(names.view, &f.ty, &f.name));
             struct_decl(&mut out, &s.name, fields, Some(s.size));
         }
@@ -172,8 +177,8 @@ fn pd_unit(
 
     if !program.events.is_empty() {
         out.push_str("/* ── Computation events ── */\n");
-        for evt in program.events.iter() {
-            out.push_str(&evt_fn(names, evt));
+        for (id, _) in program.events.iter_enumerated() {
+            out.push_str(&evt_fn(names, id));
             out.push('\n');
         }
     }
@@ -196,19 +201,16 @@ fn pd_unit(
 /// patched in: `m_paddr` for each mapping the program reads `m.paddr` of.
 /// A symbol whose name C or the unit already has is `var_<name>`.
 fn loader_symbols(names: CView<'_>) -> String {
-    let program = names.program;
     let mut out = String::from("/* ── Platform symbols ── */\n");
-    for (chan, end) in program.chans.iter_enumerated() {
-        if let Some(end) = end {
-            let _ = writeln!(
-                out,
-                "uint64_t {} = {}; /* channel id */",
-                names.c_chan(chan),
-                end.id
-            );
-        }
+    for (chan, _, end) in names.ends() {
+        let _ = writeln!(
+            out,
+            "uint64_t {} = {}; /* channel id */",
+            names.c_chan(chan),
+            end.id
+        );
     }
-    if let Some(irq) = program.irq_id {
+    if let Some(irq) = names.irq_id() {
         let _ = writeln!(out, "uint64_t irq = {irq}; /* IRQ channel id */");
     }
     for (_, m) in names.mappings() {
@@ -219,7 +221,7 @@ fn loader_symbols(names: CView<'_>) -> String {
             m.vaddr,
             m.name,
             names.c_mapping(m, "size"),
-            names.tast.mrs[m.region].size.value()
+            names.tenv.mrs[m.region].size.value()
         );
         if m.paddr_read {
             let _ = writeln!(
@@ -248,7 +250,7 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
     // declarations (hoisted — they survive across activations), then
     // receive binders, each typed as its channel's payload.
     let mut seen: HashSet<String> = HashSet::new();
-    for v in names.program.globals.iter() {
+    for v in names.decls().globals.iter() {
         let c = names.spelling.var(&v.name);
         if seen.insert(c.to_string()) {
             let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
@@ -328,12 +330,12 @@ static void fic_hang(void) {{
 /// never matters.
 fn prototypes(names: CView<'_>) -> String {
     let mut out = String::from("/* ── Forward declarations ── */\n");
-    for evt in names.program.events.iter() {
+    for (id, evt) in names.decls().events.iter_enumerated() {
         let _ = writeln!(
             out,
             "static void {}({});",
             names.spelling.event(&evt.name),
-            params(names, evt)
+            params(names, id)
         );
     }
     out.push_str("static void fic_run(enum fic_loc_t at);\n\n");
@@ -342,7 +344,8 @@ fn prototypes(names: CView<'_>) -> String {
 
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
-fn evt_fn(names: CView<'_>, evt: &EventDecl) -> String {
+fn evt_fn(names: CView<'_>, id: EventId) -> String {
+    let evt = &names.program.events[id];
     let mut body = String::new();
     for stmt in &evt.body {
         let line = match stmt {
@@ -372,23 +375,23 @@ fn evt_fn(names: CView<'_>, evt: &EventDecl) -> String {
     }
     format!(
         "static void {}({}) {{\n{}}}\n",
-        names.spelling.event(&evt.name),
-        params(names, evt),
+        names.spelling.event(&names.decls().events[id].name),
+        params(names, id),
         indent(&body, 1)
     )
 }
 
 /// Render an event's carrier list as a C parameter list.
-fn params(names: CView<'_>, evt: &EventDecl) -> String {
-    if evt.carriers.is_empty() {
+fn params(names: CView<'_>, id: EventId) -> String {
+    let carriers = names.decls().events[id].carriers.len();
+    if carriers == 0 {
         return "void".to_string();
     }
-    evt.carriers
+    names.program.events[id]
+        .locals
         .iter()
-        .map(|c| {
-            let carrier = &evt.locals[*c];
-            c_decl(names.view, &carrier.ty, &names.c_local(carrier))
-        })
+        .take(carriers)
+        .map(|carrier| c_decl(names.view, &carrier.ty, &names.c_local(carrier)))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -410,16 +413,18 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(names: ProgramView<'_>) -> Result<String> {
     let program = names.program;
-    let pd = names.tast.pds[names.pd].name.as_str();
+    let decls = names.decls();
+    let pd = names.tenv.pds[names.pd].name.as_str();
     // Over every export, called or not: cake compiles the whole file.
-    for import in program.imports.iter() {
+    for import in decls.imports.iter() {
         if import.lang != ForeignLang::Pancake {
             continue;
         }
         let alias = &import.alias;
-        for f in &import.phi {
+        let ffi = &names.tenv.modules[import.module].ffi;
+        for (f, sig) in ffi.iter().zip(&import.phi) {
             // Every Pancake argument is a word: each export's signature lowers.
-            let arity = f.sig.as_ref().map_or(0, |sig| sig.params.len());
+            let arity = sig.as_ref().map_or(0, |sig| sig.params.len());
             if arity > PANCAKE_MAX_EXPORT_ARGS {
                 bail!(
                     "{pd}: Pancake export `{}` (imported as `{alias}`) takes {arity} arguments; \
@@ -443,22 +448,17 @@ fn pancake_section(names: ProgramView<'_>) -> Result<String> {
         String::from("/* ── Pancake imports: compiled by CakeML, linked alongside ── */\n");
     let mut declared = HashSet::new();
     for site in call_sites(program) {
-        let Callee { import, function } = *site.callee;
-        let import = &program.imports[import];
-        if import.lang != ForeignLang::Pancake {
+        let callee = *site.callee;
+        if decls.imports[callee.import].lang != ForeignLang::Pancake {
             continue;
         }
-        let alias = &import.alias;
-        let f = &import.phi[function.index as usize];
-        if !declared.insert(f.name.as_str()) {
+        let (alias, name) = names.callee(&callee);
+        if !declared.insert(name) {
             continue;
         }
-        let sig = f.sig.as_ref().map_err(|_| {
-            anyhow!(
-                "{pd}: no C signature for Pancake function `{alias}.{}`",
-                f.name
-            )
-        })?;
+        let sig = decls.imports[callee.import].phi[callee.function.index as usize]
+            .as_ref()
+            .map_err(|_| anyhow!("{pd}: no C signature for Pancake function `{alias}.{name}`"))?;
         let ret = sig
             .ret
             .as_ref()
@@ -472,7 +472,7 @@ fn pancake_section(names: ProgramView<'_>) -> Result<String> {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let _ = writeln!(out, "{ret} {}({params});", f.name);
+        let _ = writeln!(out, "{ret} {name}({params});");
     }
 
     let heap_words = PANCAKE_HEAP_BYTES / 8;
@@ -529,9 +529,9 @@ mod tests {
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Vec<CFile>> {
         let (env, rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
-        let (tast, _) = build_tast(&env, rast).map_err(|e| anyhow!("{e}"))?;
-        let ccfg = build_ccfg(&tast)?;
-        generate(&tast, &ccfg)
+        let (tenv, tast, _) = build_tast(env, rast).map_err(|e| anyhow!("{e}"))?;
+        let ccfg = build_ccfg(&tenv, &tast)?;
+        generate(&tenv, &tast, &ccfg)
     }
 
     /// The C files of a project that imports nothing.

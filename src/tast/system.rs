@@ -1,6 +1,6 @@
 //! The `.fis` declarations, typed: each channel's payload type, each
 //! struct's packed layout, each const's folded value. Memory regions and
-//! protection domains carry no type, so `Tast` holds the AST's own nodes.
+//! protection domains carry no type, so `TyEnv` holds `rast`'s own nodes.
 //!
 //! Consts are typed and folded in declaration order, each in its types
 //! (`fold.rs`), a forward reference being an error, with `sizeof` laying
@@ -15,7 +15,10 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, PrimitiveType};
 use crate::error::Diagnostic;
-use crate::rast::{self, ChanId, ConstId, Env, IdVec, Idx, PdId, StructId, StructRef, TypeRef};
+use crate::rast::{
+    self, ChanId, ChannelEnd, ConstId, Endpoint, Env, IdVec, Idx, PdId, StructId, StructRef,
+    TypeRef,
+};
 use crate::ty::value::ConstValue;
 
 use super::expr::expr;
@@ -30,18 +33,31 @@ pub struct Channel {
     pub name: String,
     /// Synchrony and direction.
     pub kind: ChannelKind,
-    /// The sending end's protection domain.
-    pub sender: PdId,
-    /// The receiving end's protection domain.
-    pub receiver: PdId,
+    /// The sending end.
+    pub sender: ChannelEnd,
+    /// The receiving end.
+    pub receiver: ChannelEnd,
     /// `Σ(c)`: what is sent and received; a `byte` (`uint8`) when no
     /// payload is declared.
     pub payload: Ty,
-    /// The shared buffer and its mappings, `rast`'s node, if the channel
-    /// has one.
+    /// The shared buffer: its region and its two mappings.
     pub buffer: Option<rast::Buffer>,
     /// Byte span in the `.fis`.
     pub span: Range<usize>,
+}
+
+impl Channel {
+    /// The end protection domain `pd` holds, if it holds one.
+    #[must_use]
+    pub fn end(&self, pd: PdId) -> Option<(Endpoint, ChannelEnd)> {
+        if self.sender.pd == pd {
+            Some((Endpoint::Sender, self.sender))
+        } else if self.receiver.pd == pd {
+            Some((Endpoint::Receiver, self.receiver))
+        } else {
+            None
+        }
+    }
 }
 
 /// A struct, system or program-local, laid out.
@@ -265,8 +281,8 @@ pub(super) fn channels(
                 Ok(payload) => Some(Channel {
                     name: ch.name.clone(),
                     kind: ch.kind,
-                    sender: ch.sender.pd,
-                    receiver: ch.receiver.pd,
+                    sender: ch.sender,
+                    receiver: ch.receiver,
                     payload,
                     buffer: ch.buffer.clone(),
                     span: ch.span.clone(),
@@ -289,9 +305,9 @@ mod tests {
     use super::*;
     use crate::rast::{LocalStructId, MrId, PdId, StructRef};
     use crate::tast::tree::built;
-    use crate::tast::Tast;
+    use crate::tast::TyEnv;
 
-    fn system(fis: &str) -> Tast {
+    fn system(fis: &str) -> TyEnv {
         built(fis, &[]).expect("builds").0
     }
 
@@ -299,16 +315,16 @@ mod tests {
         built(fis, &[]).expect_err("rejected").to_string()
     }
 
-    fn size(tast: &Tast, name: &str) -> u64 {
-        tast.structs
+    fn size(tenv: &TyEnv, name: &str) -> u64 {
+        tenv.structs
             .iter()
             .find(|s| s.name == name)
             .expect(name)
             .size
     }
 
-    fn value(tast: &Tast, name: &str) -> ConstValue {
-        tast.consts
+    fn value(tenv: &TyEnv, name: &str) -> ConstValue {
+        tenv.consts
             .iter()
             .find(|c| c.name == name)
             .expect(name)
@@ -317,26 +333,26 @@ mod tests {
 
     #[test]
     fn sizes_and_consts_fold() {
-        let tast = system(
+        let tenv = system(
             "struct Packet { id: uint32; length: uint16; flag: uint8; }
              struct Header { packet: Packet; kind: uint8; }
              const RBD_COUNT: uint = 64;
              const RING_BYTES: uint = RBD_COUNT * sizeof(Header);",
         );
-        assert_eq!(size(&tast, "Packet"), 7);
-        assert_eq!(size(&tast, "Header"), 8);
-        assert_eq!(value(&tast, "RING_BYTES"), ConstValue::UInt64(512));
+        assert_eq!(size(&tenv, "Packet"), 7);
+        assert_eq!(size(&tenv, "Header"), 8);
+        assert_eq!(value(&tenv, "RING_BYTES"), ConstValue::UInt64(512));
         assert_eq!(
-            tast.consts[ConstId::new(1)].ty,
+            tenv.consts[ConstId::new(1)].ty,
             Ty::Prim(PrimitiveType::UInt64)
         );
     }
 
     #[test]
     fn fields_are_packed_at_their_offsets() {
-        let tast =
+        let tenv =
             system("struct Packet { id: uint32; length: uint16; flag: uint8; data: byte[4]; }");
-        let offsets: Vec<(&str, u64)> = tast.structs[StructId::new(0)]
+        let offsets: Vec<(&str, u64)> = tenv.structs[StructId::new(0)]
             .fields
             .iter()
             .map(|f| (f.name.as_str(), f.offset))
@@ -345,7 +361,7 @@ mod tests {
             offsets,
             vec![("id", 0), ("length", 4), ("flag", 6), ("data", 7)]
         );
-        assert_eq!(size(&tast, "Packet"), 11);
+        assert_eq!(size(&tenv, "Packet"), 11);
     }
 
     #[test]
@@ -393,8 +409,8 @@ mod tests {
         assert!(e.contains("expected 'int64', found 'bool'"), "{e}");
         // -128 fits int8; -129 does not. Literals are unsigned; the declared
         // type bounds the folded value.
-        let tast = system("const MIN: int8 = -128;");
-        assert_eq!(value(&tast, "MIN"), ConstValue::Int8(-128));
+        let tenv = system("const MIN: int8 = -128;");
+        assert_eq!(value(&tenv, "MIN"), ConstValue::Int8(-128));
         let e = rejected("const TOO_SMALL: int8 = -129;");
         assert!(
             e.contains("constant 'TOO_SMALL': value -129 is out of range for int8 (-128..=127)"),
@@ -404,14 +420,14 @@ mod tests {
         assert!(e.contains("out of range for uint8"), "{e}");
         let e = rejected("const NEG: uint = -1;");
         assert!(e.contains("out of range for uint"), "{e}");
-        let tast = system("const ON: bool = true; const AT: Address = 0x4000_0000;");
-        assert_eq!(value(&tast, "ON"), ConstValue::Bool(true));
-        assert_eq!(tast.consts[ConstId::new(1)].ty, Ty::Addr(None));
+        let tenv = system("const ON: bool = true; const AT: Address = 0x4000_0000;");
+        assert_eq!(value(&tenv, "ON"), ConstValue::Bool(true));
+        assert_eq!(tenv.consts[ConstId::new(1)].ty, Ty::Addr(None));
         // A `uint64` constant takes the type's full range.
-        let tast =
+        let tenv =
             system("const MASK: uint64 = 0xFFFF_FFFF_FFFF_FFFF; const HALF: uint64 = MASK / 2;");
-        assert_eq!(value(&tast, "MASK"), ConstValue::UInt64(u64::MAX));
-        assert_eq!(value(&tast, "HALF"), ConstValue::UInt64(u64::MAX / 2));
+        assert_eq!(value(&tenv, "MASK"), ConstValue::UInt64(u64::MAX));
+        assert_eq!(value(&tenv, "HALF"), ConstValue::UInt64(u64::MAX / 2));
         let e = rejected("const BIG: int64 = 0xFFFF_FFFF_FFFF_FFFF;");
         assert!(
             e.contains("value 18446744073709551615 is out of range for int64"),
@@ -422,9 +438,9 @@ mod tests {
     /// A cast in a constant folds as Rust's `as`.
     #[test]
     fn a_const_cast_folds_as_rusts_as() {
-        let tast = system("const A: uint8 = 300 as uint8; const B: int8 = 200 as uint8 as int8;");
-        assert_eq!(value(&tast, "A"), ConstValue::UInt8(44));
-        assert_eq!(value(&tast, "B"), ConstValue::Int8(-56));
+        let tenv = system("const A: uint8 = 300 as uint8; const B: int8 = 200 as uint8 as int8;");
+        assert_eq!(value(&tenv, "A"), ConstValue::UInt8(44));
+        assert_eq!(value(&tenv, "B"), ConstValue::Int8(-56));
         let e = rejected("const C: bool = 1 as bool;");
         assert!(e.contains("constant 'C': cannot cast to 'bool'"), "{e}");
     }
@@ -432,9 +448,9 @@ mod tests {
     /// A const folds in its type: Rust's checked arithmetic in that width.
     #[test]
     fn a_const_is_folded_in_its_type() {
-        let tast = system("const A: uint8 = 200 + 55; const B: int8 = -128 + 127;");
-        assert_eq!(value(&tast, "A"), ConstValue::UInt8(255));
-        assert_eq!(value(&tast, "B"), ConstValue::Int8(-1));
+        let tenv = system("const A: uint8 = 200 + 55; const B: int8 = -128 + 127;");
+        assert_eq!(value(&tenv, "A"), ConstValue::UInt8(255));
+        assert_eq!(value(&tenv, "B"), ConstValue::Int8(-1));
         let e = rejected("const X: uint8 = (200 + 100) - 100;");
         assert!(
             e.contains("constant 'X': '+' overflows uint8: 200 + 100"),
@@ -457,23 +473,23 @@ mod tests {
 
     #[test]
     fn array_fields_take_literal_and_const_lengths() {
-        let tast = system("struct Buf { tag: uint16; data: byte[4]; }");
-        assert_eq!(size(&tast, "Buf"), 2 + 4);
+        let tenv = system("struct Buf { tag: uint16; data: byte[4]; }");
+        assert_eq!(size(&tenv, "Buf"), 2 + 4);
         // A length names an earlier const; a later const takes sizeof of
         // the array-bearing struct.
-        let tast = system(
+        let tenv = system(
             "const PACKET_BUFFER_SIZE: uint = 2 * 1024;
              struct Packet { length: uint16; payload: byte[PACKET_BUFFER_SIZE]; }
              const RING_BYTES: uint = 4 * sizeof(Packet);",
         );
-        assert_eq!(size(&tast, "Packet"), 2 + 2048);
-        assert_eq!(value(&tast, "RING_BYTES"), ConstValue::UInt64(4 * 2050));
-        let Ty::Array { len, .. } = &tast.structs[StructId::new(0)].fields[1].ty else {
+        assert_eq!(size(&tenv, "Packet"), 2 + 2048);
+        assert_eq!(value(&tenv, "RING_BYTES"), ConstValue::UInt64(4 * 2050));
+        let Ty::Array { len, .. } = &tenv.structs[StructId::new(0)].fields[1].ty else {
             panic!("an array");
         };
         assert_eq!(len.written, Some(ConstId::new(0)));
-        let tast = system("struct Cell { v: uint32; }\nstruct Grid { cells: Cell[3]; }");
-        assert_eq!(size(&tast, "Grid"), 3 * 4);
+        let tenv = system("struct Cell { v: uint32; }\nstruct Grid { cells: Cell[3]; }");
+        assert_eq!(size(&tenv, "Grid"), 3 * 4);
         let e = rejected("const NOPE: bool = true;\nstruct Buf { data: byte[NOPE]; }");
         assert!(
             e.contains("struct 'Buf': field 'data': array length 'NOPE' is a bool"),
@@ -483,7 +499,7 @@ mod tests {
 
     #[test]
     fn a_local_struct_is_laid_out_over_local_and_system_structs() {
-        let (tast, _) = built(
+        let (tenv, _, _) = built(
             "struct Packet { id: uint32; }\nconst RBD_COUNT: uint = 4;\nProtectionDomain pd1(1);",
             &[(
                 "pd1",
@@ -491,7 +507,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let program = &tast.programs[PdId::new(0)];
+        let program = &tenv.programs[PdId::new(0)];
         let rbd = &program.structs[LocalStructId::new(0)];
         assert_eq!(rbd.size, 2 + 4);
         assert_eq!(
@@ -499,27 +515,30 @@ mod tests {
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
         assert_eq!(program.structs[LocalStructId::new(1)].size, 4 * 4);
-        assert_eq!(tast.structs.len(), 1);
+        assert_eq!(tenv.structs.len(), 1);
     }
 
     #[test]
     fn a_channel_payload_is_typed_or_a_byte() {
-        let tast = system(
+        let tenv = system(
             "struct Slot { len: uint32; }\nMemoryRegion ring(0x1000);
              ProtectionDomain a(10);\nProtectionDomain b(20);
              Chan bare = a --> b;\nChan typed = a --> b via ring<Slot>;",
         );
         assert_eq!(
-            tast.chans[ChanId::new(0)].payload,
+            tenv.chans[ChanId::new(0)].payload,
             Ty::Prim(PrimitiveType::UInt8)
         );
-        assert!(tast.chans[ChanId::new(0)].buffer.is_none());
-        let typed = &tast.chans[ChanId::new(1)];
+        assert!(tenv.chans[ChanId::new(0)].buffer.is_none());
+        let typed = &tenv.chans[ChanId::new(1)];
         assert_eq!(
             typed.payload,
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
         assert_eq!(typed.buffer.as_ref().map(|b| b.region), Some(MrId::new(0)));
-        assert_eq!((typed.sender, typed.receiver), (PdId::new(0), PdId::new(1)));
+        assert_eq!(
+            (typed.sender.pd, typed.receiver.pd),
+            (PdId::new(0), PdId::new(1))
+        );
     }
 }

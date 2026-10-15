@@ -12,9 +12,9 @@ use crate::rast::{self, ChanId, Endpoint, EventId, LocalId, LocalKind, PdId, Pro
 
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
+use super::program::Variables;
 use super::scope::Scope;
 use super::ty::{Ty, TyNames};
-use super::Tast;
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
@@ -211,7 +211,7 @@ pub(super) fn process(
             span,
         } => {
             let target = &cx.program().processes[*id];
-            let params = target.params.iter().map(|p| &target.locals[*p]);
+            let params = cx.vars().processes[*id].iter().take(target.params.len());
             let ok = arguments("argument", &target.name, args, params, span, cx, errors);
             ok.then(|| Proc::Ref {
                 process: *id,
@@ -272,7 +272,7 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             span,
         } => {
             let decl = &cx.program().events[*event];
-            let declared = decl.carriers.iter().map(|c| &decl.locals[*c]);
+            let declared = cx.vars().events[*event].iter().take(decl.carriers.len());
             let ok = arguments("carrier", &decl.name, carriers, declared, span, cx, errors);
             ok.then(|| Event::Comp {
                 event: *event,
@@ -286,7 +286,7 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             span,
         }) => {
             let ch = endpoint(*chan, Endpoint::Sender, span, cx, errors)?;
-            let payload = &cx.tast().chans[*chan].payload;
+            let payload = &cx.typed().chans[*chan].payload;
             let at = cx.at(&format!("send on '{ch}': "));
             let e = expr(e, Some(payload), &at, errors).filter(|e| constants(e, &at, errors))?;
             Event::Comm(Comm::Send {
@@ -316,13 +316,14 @@ fn endpoint<'a>(
     cx: &Scope<'a>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<&'a str> {
-    let ch = &cx.tast().chans[chan];
-    let pd = &cx.tast().pds[cx.pd()].name;
+    let ch = &cx.typed().chans[chan];
+    let at = cx.pd();
+    let pd = &cx.env.pds[at].name;
     let (role, other) = match want {
         Endpoint::Sender => ("receiver", "send"),
         Endpoint::Receiver => ("sender", "receive"),
     };
-    match cx.program().chans[chan] {
+    match ch.end(at) {
         None => {
             cx.fail(
                 errors,
@@ -334,7 +335,7 @@ fn endpoint<'a>(
             );
             None
         }
-        Some(held) if held.endpoint != want && ch.kind != ChannelKind::AsyncBi => {
+        Some((held, _)) if held != want && ch.kind != ChannelKind::AsyncBi => {
             cx.fail(
                 errors,
                 &format!(
@@ -351,15 +352,15 @@ fn endpoint<'a>(
 
 /// The receive binders of one name, across a program's processes, share
 /// one type.
-pub(super) fn binders(id: PdId, tast: &Tast, env: &rast::Env, errors: &mut Vec<Diagnostic>) {
-    let program = &tast.programs[id];
+pub(super) fn binders(id: PdId, vars: &Variables, env: &rast::Env, errors: &mut Vec<Diagnostic>) {
+    let p = &env.programs[id];
     let names = TyNames {
         env,
-        program: Some(&env.programs[id]),
+        program: Some(p),
     };
     let mut first: HashMap<&str, (ChanId, &Ty)> = HashMap::new();
-    for decl in program.processes.iter() {
-        for l in decl.locals.iter() {
+    for (q, locals) in vars.processes.iter_enumerated() {
+        for l in locals.iter() {
             let LocalKind::Binder { chan } = l.kind else {
                 continue;
             };
@@ -367,15 +368,15 @@ pub(super) fn binders(id: PdId, tast: &Tast, env: &rast::Env, errors: &mut Vec<D
                 Some((on, ty)) if **ty != l.ty => errors.push(Diagnostic::at(
                     format!(
                         "process '{}': receive binder '{}' is bound on '{}' as '{}' but on '{}' as '{}'",
-                        decl.name,
+                        p.processes[q].name,
                         l.name,
-                        tast.chans[*on].name,
+                        env.chans[*on].name,
                         ty.display(names),
-                        tast.chans[chan].name,
+                        env.chans[chan].name,
                         l.ty.display(names)
                     ),
                     l.span.clone(),
-                    &tast.pds[id].fi,
+                    &env.pds[id].fi,
                 )),
                 Some(_) => {}
                 None => {

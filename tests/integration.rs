@@ -153,10 +153,11 @@ fn test_emit_tast_json() {
     );
     let json: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
+    let tenv = &json["tenv"];
 
     // `struct Slot { flags: uint16; seq: uint16; msg: Message; }`, packed
     // after `struct Message { length: uint16; kind: uint16; offset: uint32; }`.
-    let slot = &json["structs"][1];
+    let slot = &tenv["structs"][1];
     assert_eq!(slot["name"], "Slot");
     assert_eq!(slot["size"], 12);
     let offsets: Vec<u64> = slot["fields"]
@@ -172,44 +173,38 @@ fn test_emit_tast_json() {
     );
     // `const SLOT_SIZE: uint = 2 * 1024;`, folded, typed `uint64`.
     assert_eq!(
-        json["consts"][0]["value"],
+        tenv["consts"][0]["value"],
         serde_json::json!({ "UInt64": 2048 })
     );
     assert_eq!(
-        json["consts"][0]["ty"],
+        tenv["consts"][0]["ty"],
         serde_json::json!({ "Prim": "UInt64" })
     );
     // `Chan o2d = eth_outer --> dd via eth_outer_output<Slot>`: Σ(o2d) = Slot,
-    // and each program holds its end of it (dd receives, eth_outer sends).
+    // eth_outer sending and dd receiving.
+    let o2d = &tenv["chans"][0];
     assert_eq!(
-        json["chans"][0]["payload"],
+        o2d["payload"],
         serde_json::json!({ "Struct": { "System": 1 } })
     );
-    // A program is at its PD's id.
-    let program_of = |pd: &str| {
-        let id = json["pds"]
-            .as_array()
-            .expect("pds")
-            .iter()
-            .position(|p| p["name"] == pd)
-            .unwrap_or_else(|| panic!("PD {pd}"));
-        json["programs"][id].clone()
-    };
     // `o2d`'s ends, each with its Microkit id; the buffer maps itself at
     // each end.
-    for (pd, endpoint, end) in [
-        ("dd", "Receiver", "receiver"),
-        ("eth_outer", "Sender", "sender"),
-    ] {
-        let program = program_of(pd);
-        assert_eq!(program["chans"][0]["endpoint"], endpoint);
-        assert!(program["chans"][0]["id"].is_u64());
-        let id = json["chans"][0]["buffer"][end].as_u64().expect("an id");
-        let m = &json["mappings"][usize::try_from(id).unwrap()];
+    for (pd, end) in [("dd", "receiver"), ("eth_outer", "sender")] {
+        let at = usize::try_from(o2d[end]["pd"].as_u64().expect("a pd")).unwrap();
+        assert_eq!(tenv["pds"][at]["name"], pd);
+        assert!(o2d[end]["id"].is_u64());
+        let id = o2d["buffer"][end].as_u64().expect("an id");
+        let m = &tenv["mappings"][usize::try_from(id).unwrap()];
         assert_eq!(m["name"], "eth_outer_output");
         assert!(m["vaddr"].is_u64());
     }
-    assert_eq!(program_of("eth_inner")["chans"][0], serde_json::Value::Null);
+    // A program is at its PD's id, in both halves.
+    let pds = tenv["pds"].as_array().expect("pds").len();
+    assert_eq!(tenv["programs"].as_array().expect("programs").len(), pds);
+    assert_eq!(
+        json["tast"]["programs"].as_array().expect("bodies").len(),
+        pds
+    );
 }
 
 /// Integration test: --emit=ast on a project directory produces valid JSON

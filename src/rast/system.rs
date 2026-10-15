@@ -1,6 +1,6 @@
 //! The `.fis` declarations, resolved: channels, structs, consts and the
 //! `System =` composition. Memory regions and protection domains name
-//! nothing, so `Decls` holds the AST's own nodes for them.
+//! nothing, so `Env` holds the AST's own nodes for them.
 //!
 //! A channel names its endpoint PDs and its buffer's region by id, and each
 //! endpoint carries its channel id in that PD, which `ids.rs` allocated. A
@@ -22,7 +22,7 @@ use super::id::{IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
 use super::ids::Ids;
 use super::layout::Vaddrs;
 use super::tree::{type_ref, Names};
-use super::{Callee, Decls, Expr, Mapping, TypeRef, VarRef};
+use super::{Callee, Env, Expr, Mapping, TypeRef, VarRef};
 
 /// A channel between two protection domains.
 #[derive(Debug, Clone, Serialize)]
@@ -143,9 +143,9 @@ pub(super) fn build<'s>(
     vaddrs: &Vaddrs<'s>,
     ids: &Ids,
     errors: &mut Vec<Diagnostic>,
-) -> Decls {
+) -> Env {
     let file = system.filename.as_str();
-    let mut decls = Decls {
+    let mut env = Env {
         file: file.to_owned(),
         mrs: IdVec::new(),
         pds: IdVec::new(),
@@ -160,15 +160,15 @@ pub(super) fn build<'s>(
         modules: IdVec::new(),
     };
     for mr in &system.memory_regions {
-        decls.mrs.push(mr.clone());
+        env.mrs.push(mr.clone());
     }
     for pd in &system.protection_domains {
-        decls.pds.push(pd.clone());
+        env.pds.push(pd.clone());
     }
     for s in &system.structs {
         match structure(s, names, None) {
             Ok(s) => {
-                decls.structs.push(s);
+                env.structs.push(s);
             }
             Err(faults) => report(faults, file, errors),
         }
@@ -178,7 +178,7 @@ pub(super) fn build<'s>(
         let value = lower(&c.value, &ConstScope(names, file), errors);
         match (ty, value) {
             (Ok(ty), Some(value)) => {
-                decls.consts.push(Const {
+                env.consts.push(Const {
                     name: c.name.clone(),
                     ty,
                     value,
@@ -194,9 +194,9 @@ pub(super) fn build<'s>(
     for (index, ch) in system.channels.iter().enumerate() {
         // An end with no id overflowed its PD, which `ids.rs` reported.
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
-        match channel(ch, names, vaddrs, ends, &decls.mrs) {
+        match channel(ch, names, vaddrs, ends, &env.mrs) {
             Ok(ch) => {
-                decls.chans.push(ch);
+                env.chans.push(ch);
             }
             Err(faults) => report(faults, file, errors),
         }
@@ -208,7 +208,7 @@ pub(super) fn build<'s>(
             .map(|(name, offset)| pd(name, names).map_err(|m| (m, *offset..offset + name.len())))
             .collect();
         if pds.iter().all(Result::is_ok) {
-            decls.composition = Some(Composition {
+            env.composition = Some(Composition {
                 pds: pds.into_iter().flatten().collect(),
                 span: decl.span.clone(),
             });
@@ -220,7 +220,7 @@ pub(super) fn build<'s>(
             );
         }
     }
-    decls
+    env
 }
 
 /// A message and the span it is reported at.
@@ -384,8 +384,8 @@ mod tests {
 
     #[test]
     fn a_buffer_is_mapped_at_each_end() {
-        let decls = built(FIS, &[]).expect("builds").0;
-        let ch = &decls.chans[ChanId::new(0)];
+        let env = built(FIS, &[]).expect("builds").0;
+        let ch = &env.chans[ChanId::new(0)];
         assert_eq!((ch.sender.pd, ch.receiver.pd), (PdId::new(0), PdId::new(1)));
         let buffer = ch.buffer.as_ref().expect("buffered");
         assert_eq!(buffer.region, MrId::new(0));
@@ -406,13 +406,13 @@ mod tests {
 
     #[test]
     fn types_and_consts_name_their_declarations() {
-        let decls = built(FIS, &[]).expect("builds").0;
-        let data = &decls.structs[StructId::new(0)].fields[1];
+        let env = built(FIS, &[]).expect("builds").0;
+        let data = &env.structs[StructId::new(0)].fields[1];
         assert!(matches!(
             data.ty,
             TypeRef::Array { len: ArrayLen::Const(c), .. } if c == ConstId::new(0)
         ));
-        let ExprKind::Binary { lhs, .. } = &decls.consts[ConstId::new(1)].value.kind else {
+        let ExprKind::Binary { lhs, .. } = &env.consts[ConstId::new(1)].value.kind else {
             panic!("M is N * 2");
         };
         assert!(matches!(lhs.kind, ExprKind::Var(VarRef::Const(c)) if c == ConstId::new(0)));
@@ -420,8 +420,8 @@ mod tests {
 
     #[test]
     fn composition_lists_its_pds() {
-        let decls = built(FIS, &[]).expect("builds").0;
-        let composition = decls.composition.expect("written");
+        let env = built(FIS, &[]).expect("builds").0;
+        let composition = env.composition.expect("written");
         assert_eq!(composition.pds, vec![PdId::new(0), PdId::new(1)]);
     }
 
@@ -457,13 +457,13 @@ mod tests {
 
     #[test]
     fn an_unbuffered_channel_maps_nothing() {
-        let decls = built(
+        let env = built(
             "ProtectionDomain a(1); ProtectionDomain b(2); Chan c = a <-> b;",
             &[],
         )
         .expect("builds")
         .0;
-        let ch = &decls.chans[ChanId::new(0)];
+        let ch = &env.chans[ChanId::new(0)];
         assert!(ch.buffer.is_none());
     }
 }

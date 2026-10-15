@@ -560,8 +560,8 @@ mod tests {
 
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Vec<CFile>> {
-        let (decls, rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
-        let (tast, _) = build_tast(&decls, rast).map_err(|e| anyhow!("{e}"))?;
+        let (env, rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
+        let (tast, _) = build_tast(&env, rast).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
         generate(&tast, &ccfg)
     }

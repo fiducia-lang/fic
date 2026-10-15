@@ -222,7 +222,7 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, foreign)?;
             run_infoflow(&front.tast)?;
             let out = output_path(input, "dot", cli.output.as_ref());
-            write_dot(&front.decls, out.to_str().context("invalid output path")?)?;
+            write_dot(&front.env, out.to_str().context("invalid output path")?)?;
             eprintln!("  \u{2713} DOT graph written to {}", out.display());
         }
         Some("xta") => {
@@ -259,9 +259,9 @@ fn main() -> Result<()> {
             run_infoflow(&front.tast)?;
             maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
 
-            let mut system = to_sdf(&image.config, &front.decls)?;
+            let mut system = to_sdf(&image.config, &front.env)?;
             let ccfg = build_ccfg(&front.tast)?;
-            image.build(input, &front.decls, &front.tast, &ccfg, &mut system)?;
+            image.build(input, &front.env, &front.tast, &ccfg, &mut system)?;
         }
         Some(other) => {
             bail!("Unknown emit type '{other}' (expected: rawast, ast, rast, tast, ccfg, c, dot, xta)")

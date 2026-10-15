@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::ast::PrimitiveType;
 use crate::foreign::{ForeignFn, ForeignLang, ForeignType};
-use crate::rast::{self, ConstId, Decls, IdVec, MrId, StructRef, TypeRef};
+use crate::rast::{self, ConstId, Env, IdVec, MrId, StructRef, TypeRef};
 use crate::ty::foreign::lowering;
 use crate::ty::value::ConstValue;
 use crate::ty::width::{width, Width};
@@ -60,7 +60,7 @@ pub struct FnSig {
 #[derive(Clone, Copy)]
 pub struct TyNames<'a> {
     /// The project.
-    pub decls: &'a Decls,
+    pub env: &'a Env,
     /// The program a local struct is named in.
     pub program: Option<&'a rast::Program>,
 }
@@ -74,7 +74,7 @@ impl<'a> TyNames<'a> {
     #[must_use]
     pub fn struct_decl(&self, r: StructRef) -> &'a rast::Struct {
         match r {
-            StructRef::System(id) => &self.decls.structs[id],
+            StructRef::System(id) => &self.env.structs[id],
             StructRef::Local(id) => {
                 let program = self.program.expect("a local struct is named in a program");
                 &program.structs[id]
@@ -159,7 +159,7 @@ impl Ty {
         match self {
             Ty::Prim(p) => p.to_string(),
             Ty::Addr(None) => "Address".to_owned(),
-            Ty::Addr(Some(m)) => format!("Addr({})", names.decls.mrs[*m].name),
+            Ty::Addr(Some(m)) => format!("Addr({})", names.env.mrs[*m].name),
             Ty::Struct(r) => names.struct_decl(*r).name.clone(),
             Ty::Array { elem, len } => format!("{}[{}]", elem.display(names), len.len),
         }
@@ -188,7 +188,7 @@ pub(super) fn lower(t: &TypeRef, consts: &Values, names: TyNames<'_>) -> Result<
         TypeRef::Struct(r) => Ty::Struct(*r),
         TypeRef::Array { elem, len } => Ty::Array {
             elem: Box::new(lower(elem, consts, names)?),
-            len: array_len(len, consts, names.decls)?,
+            len: array_len(len, consts, names.env)?,
         },
     })
 }
@@ -202,7 +202,7 @@ pub(super) fn lower(t: &TypeRef, consts: &Values, names: TyNames<'_>) -> Result<
 pub(super) fn array_len(
     len: &rast::ArrayLen,
     consts: &Values,
-    decls: &Decls,
+    env: &Env,
 ) -> Result<ArrayLen, String> {
     match len {
         rast::ArrayLen::Lit(n) => Ok(ArrayLen {
@@ -210,7 +210,7 @@ pub(super) fn array_len(
             written: None,
         }),
         rast::ArrayLen::Const(id) => {
-            let name = &decls.consts[*id].name;
+            let name = &env.consts[*id].name;
             match consts.get(*id).copied().flatten() {
                 Some(ConstValue::Bool(_)) => {
                     Err(format!("array length '{name}' is a bool, not an integer"))
@@ -240,7 +240,7 @@ pub(super) fn array_len(
 pub(super) fn size_of(
     t: &TypeRef,
     consts: &Values,
-    decls: &Decls,
+    env: &Env,
     structs: &dyn Fn(StructRef) -> Result<u64, String>,
 ) -> Result<u64, String> {
     match t {
@@ -249,8 +249,8 @@ pub(super) fn size_of(
         }),
         TypeRef::Struct(r) => structs(*r),
         TypeRef::Array { elem, len } => {
-            let len = array_len(len, consts, decls)?.len;
-            let elem = size_of(elem, consts, decls, structs)?;
+            let len = array_len(len, consts, env)?.len;
+            let elem = size_of(elem, consts, env, structs)?;
             len.checked_mul(elem)
                 .ok_or_else(|| "array size overflows".to_owned())
         }
@@ -338,7 +338,7 @@ mod tests {
         MemoryRegion ring(0x1000);
         ProtectionDomain a(10);";
 
-    fn decls() -> Decls {
+    fn env() -> Env {
         crate::rast::tree::built(FIS, &[]).expect("resolves").0
     }
 
@@ -354,9 +354,9 @@ mod tests {
 
     #[test]
     fn the_int_aliases_are_sized_and_address_is_addr() {
-        let decls = decls();
+        let env = env();
         let names = TyNames {
-            decls: &decls,
+            env: &env,
             program: None,
         };
         for (written, ty) in [
@@ -372,9 +372,9 @@ mod tests {
 
     #[test]
     fn an_array_length_is_folded_and_keeps_its_const() {
-        let decls = decls();
+        let env = env();
         let names = TyNames {
-            decls: &decls,
+            env: &env,
             program: None,
         };
         let array = |len| TypeRef::Array {
@@ -416,9 +416,9 @@ mod tests {
 
     #[test]
     fn display_names_every_form() {
-        let decls = decls();
+        let env = env();
         let names = TyNames {
-            decls: &decls,
+            env: &env,
             program: None,
         };
         let cases = [

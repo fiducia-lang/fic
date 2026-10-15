@@ -13,7 +13,7 @@ use crate::ast::{Fiducia, PdProgram};
 use crate::foreign::contract::ContractTable;
 use crate::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
 use crate::parser::{format_errors, parse_program, parse_system};
-use crate::rast::{build as build_rast, Decls, Rast};
+use crate::rast::{build as build_rast, Env, Rast};
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::tast::{build as build_tast, Tast};
 
@@ -113,7 +113,7 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 /// ```
 pub struct Front {
     /// The declarations: every name an id.
-    pub decls: Decls,
+    pub env: Env,
     /// The typed AST: every declaration typed, constants folded.
     pub tast: Tast,
 }
@@ -122,7 +122,7 @@ pub struct Front {
 #[derive(Serialize)]
 pub struct Resolved {
     /// The declarations.
-    pub decls: Decls,
+    pub env: Env,
     /// The bodies.
     pub rast: Rast,
 }
@@ -130,22 +130,22 @@ pub struct Resolved {
 /// Build the resolved AST: declare, resolve, lay out vaddrs, check the
 /// system rules.
 pub fn resolve(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Resolved> {
-    let (decls, rast, warnings) = build_rast(fiducia, foreign)?;
+    let (env, rast, warnings) = build_rast(fiducia, foreign)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Resolved names");
     eprintln!("  \u{2713} Resolved mapping vaddrs");
     eprintln!("  \u{2713} Built the resolved AST");
-    Ok(Resolved { decls, rast })
+    Ok(Resolved { env, rast })
 }
 
 /// Run the passes in order: [`resolve`], the typed AST (constants folded,
 /// structs laid out, every declaration and body typed), then the process
 /// bodies' shape checks.
 pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
-    let Resolved { decls, rast } = resolve(fiducia, foreign)?;
-    let (tast, warnings) = build_tast(&decls, rast)?;
+    let Resolved { env, rast } = resolve(fiducia, foreign)?;
+    let (tast, warnings) = build_tast(&env, rast)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
@@ -156,13 +156,13 @@ pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
     check_recv_headed(&tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
-    Ok(Front { decls, tast })
+    Ok(Front { env, tast })
 }
 
 /// Every imported function's contract, lifted from its notation, with the
 /// call sites checked against them.
 pub fn contracts(front: &Front) -> Result<ContractTable> {
-    let contracts = extract_contracts(&front.decls, &front.tast)?;
+    let contracts = extract_contracts(&front.env, &front.tast)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

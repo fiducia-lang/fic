@@ -4,7 +4,7 @@
 //! Every reference names the node it denotes: a channel its endpoint PDs,
 //! a mapping its region, a call its foreign function, a variable its
 //! declaration. Duplicates are rejected and vaddrs allocated before a
-//! `Decls` exists. Types stay as written (`TypeRef`), and constants
+//! `Env` exists. Types stay as written (`TypeRef`), and constants
 //! unevaluated.
 //!
 //! `rast` defines a node only where resolution changes its content; a
@@ -33,4 +33,4 @@ pub use id::{
 };
 pub use program::{Entry, EventDecl, Global, Import, Mapping, ProcessDecl, Program};
 pub use system::{Buffer, Channel, ChannelEnd, Composition, Const, Endpoint, Field, Struct};
-pub use tree::{build, ArrayLen, Decls, StructRef, TypeRef};
+pub use tree::{build, ArrayLen, Env, StructRef, TypeRef};

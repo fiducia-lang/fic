@@ -1,7 +1,7 @@
 //! The root of the resolved AST, the types every family shares, and
 //! [`build`], which builds the tree from a checked AST.
 //!
-//! [`Decls`] holds the system's arenas, one [`Program`] per `.fi`, and the
+//! [`Env`] holds the system's arenas, one [`Program`] per `.fi`, and the
 //! imported files. It owns its data: names, spans and file names are
 //! copied, so it outlives the AST it was built from, and the loaded files
 //! are moved in.
@@ -28,7 +28,7 @@ use super::{Channel, Composition, Const, Program, Rast, Struct};
 
 /// A resolved project: every name a reference to the node it denotes.
 #[derive(Debug, Clone, Serialize)]
-pub struct Decls {
+pub struct Env {
     /// The `.fis` file, for diagnostics.
     pub file: String,
     /// Memory regions, in source order.
@@ -53,7 +53,7 @@ pub struct Decls {
     pub modules: IdVec<ModuleId, ForeignModule>,
 }
 
-impl Decls {
+impl Env {
     /// The program implementing `pd`, if it has one.
     #[must_use]
     pub fn program(&self, pd: PdId) -> Option<&Program> {
@@ -80,7 +80,7 @@ pub enum TypeRef {
 /// A struct a type names: the system's, or the enclosing program's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum StructRef {
-    /// In [`Decls::structs`].
+    /// In [`Env::structs`].
     System(StructId),
     /// In the enclosing [`Program::structs`].
     Local(LocalStructId),
@@ -110,34 +110,34 @@ pub enum ArrayLen {
 pub fn build<'s>(
     fiducia: &'s Fiducia,
     mut foreign: ForeignModules,
-) -> Result<(Decls, Rast, Diagnostics), Diagnostics> {
+) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
     let vaddrs = layout::layout(fiducia, &names, &mut errors);
     let ids = ids::allocate(fiducia, &names, &mut errors);
-    let mut decls = system::build(&fiducia.system, &names, &vaddrs, &ids, &mut errors);
+    let mut env = system::build(&fiducia.system, &names, &vaddrs, &ids, &mut errors);
     let mut rast = Rast::default();
     for pd_program in &fiducia.programs {
         if let Some((program, body)) = program::build(
             pd_program,
-            &mut decls,
+            &mut env,
             &names,
             &mut foreign,
             &vaddrs,
             &mut errors,
         ) {
-            decls.programs.push(program);
+            env.programs.push(program);
             rast.programs.push(body);
         }
     }
-    for module in decls.modules.iter() {
+    for module in env.modules.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
         let file = module.path.display().to_string();
         reject_duplicates("foreign function", functions, &file, &mut errors);
     }
     check::check(fiducia, &names, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
-    Diagnostics::finish(errors, (decls, rast, warnings))
+    Diagnostics::finish(errors, (env, rast, warnings))
 }
 
 /// The system's names, each to its id: a declaration's position in the
@@ -257,7 +257,7 @@ pub(super) fn type_ref(
 pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
-) -> Result<(Decls, Rast, Diagnostics), Diagnostics> {
+) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
     built_with(fis, programs, &[])
 }
 
@@ -269,7 +269,7 @@ pub(crate) fn built_with(
     fis: &str,
     programs: &[(&str, &str)],
     modules: &[(&str, &str)],
-) -> Result<(Decls, Rast, Diagnostics), Diagnostics> {
+) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
     use std::path::Path;
 
     use crate::ast::PdProgram;

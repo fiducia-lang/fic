@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::rast::{
-    self, ChanId, ConstId, Decls, EventId, IdVec, Idx, MrId, PdId, ProcId, ProgId, StructId,
+    self, ChanId, ConstId, Env, EventId, IdVec, Idx, MrId, PdId, ProcId, ProgId, StructId,
 };
 
 use super::scope::{Scope, Site};
@@ -60,37 +60,37 @@ impl Tast {
 /// A const that does not fold or fit its declared type, a struct with no
 /// fixed size, a declared type whose array length does not fold; then an
 /// expression or statement that does not type.
-pub fn build(decls: &Decls, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
+pub fn build(env: &Env, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
-    let layouts = Layouts::system(decls);
-    let consts = system::consts(decls, &layouts, &mut errors);
+    let layouts = Layouts::system(env);
+    let consts = system::consts(env, &layouts, &mut errors);
     let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
-    let structs = layouts.finish(&decls.structs, &values, &decls.file, &mut errors);
-    let chans = system::channels(decls, &values, &mut errors);
-    let programs: Vec<Option<Program>> = decls
+    let structs = layouts.finish(&env.structs, &values, &env.file, &mut errors);
+    let chans = system::channels(env, &values, &mut errors);
+    let programs: Vec<Option<Program>> = env
         .programs
         .iter()
         .zip(rast.programs.iter_mut())
-        .map(|(p, b)| program::build(decls, p, b, &values, &structs, &chans, &mut errors))
+        .map(|(p, b)| program::build(env, p, b, &values, &structs, &chans, &mut errors))
         .collect();
     let warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
         return Err(failed(errors));
     }
     let mut tast = Tast {
-        file: decls.file.clone(),
-        mrs: decls.mrs.clone(),
-        pds: decls.pds.clone(),
+        file: env.file.clone(),
+        mrs: env.mrs.clone(),
+        pds: env.pds.clone(),
         chans: complete(&chans),
         structs: complete(&structs),
         consts: complete(&consts),
-        composition: decls.composition.clone(),
+        composition: env.composition.clone(),
         programs: programs.into_iter().map(|p| p.expect("built")).collect(),
     };
     let values: Values = tast.consts.iter().map(|c| Some(c.value)).collect();
-    let (events, processes) = typed(&tast, decls, &rast, &values, &mut errors);
+    let (events, processes) = typed(&tast, env, &rast, &values, &mut errors);
     for (id, _) in tast.programs.iter_enumerated() {
-        body::binders(id, &tast, decls, &mut errors);
+        body::binders(id, &tast, env, &mut errors);
     }
     if !errors.is_empty() {
         return Err(failed(errors));
@@ -113,7 +113,7 @@ type Typed = (
 /// Type every body, over the typed declarations.
 fn typed(
     tast: &Tast,
-    decls: &Decls,
+    env: &Env,
     rast: &rast::Rast,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
@@ -125,7 +125,7 @@ fn typed(
         for (id, decl) in program.processes.iter_enumerated() {
             let context = format!("process '{}': ", decl.name);
             let cx = Scope {
-                decls,
+                env,
                 values,
                 site: Site::Body {
                     tast,
@@ -141,7 +141,7 @@ fn typed(
         }
         for (eid, event) in program.events.iter_enumerated() {
             let cx = Scope {
-                decls,
+                env,
                 values,
                 site: Site::Body {
                     tast,
@@ -177,8 +177,8 @@ pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    let (decls, rast, _) = crate::rast::tree::built(fis, programs)?;
-    build(&decls, rast)
+    let (env, rast, _) = crate::rast::tree::built(fis, programs)?;
+    build(&env, rast)
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -190,8 +190,8 @@ pub(crate) fn built_with(
     path: &str,
     source: &str,
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    let (decls, rast, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
-    build(&decls, rast)
+    let (env, rast, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
+    build(&env, rast)
 }
 
 #[cfg(test)]

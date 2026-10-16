@@ -26,7 +26,8 @@ use super::id::{
 use super::{check, ids, layout, program, system};
 use super::{Channel, Composition, Const, Program, Rast, Struct};
 
-/// A resolved project: every name a reference to the node it denotes.
+/// The environment: every declaration of a resolved project, each name a
+/// reference to the node it denotes.
 #[derive(Debug, Clone, Serialize)]
 pub struct Env {
     /// The `.fis` file, for diagnostics.

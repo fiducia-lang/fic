@@ -338,11 +338,7 @@ mod tests {
     }
 
     fn shapes(tenv: &TyEnv, tast: &Tast, g: &Ccfg) -> Vec<Shape> {
-        let view = ProgramView {
-            tenv,
-            pd: PdId::new(0),
-            program: &tast.programs[PdId::new(0)],
-        };
+        let view = ProgramView::new(tenv, tast, PdId::new(0));
         g.edges
             .iter()
             .map(|e| {

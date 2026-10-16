@@ -80,7 +80,7 @@ pub(super) fn c_call<'a>(
 
 /// An expression on an edge written in `process`, as C.
 fn edge_expr<'a>(names: CView<'a>, process: ProcId, e: &'a tast::Expr) -> String {
-    c_expr(names, &names.program.processes[process].locals, e)
+    c_expr(names, &names.program().processes[process].locals, e)
 }
 
 /// Which entry-point graph a location belongs to; the tag keeps the two
@@ -114,7 +114,7 @@ pub(super) fn binders<'a>(names: CView<'a>, ccfg: &Ccfg) -> Vec<(&'a str, &'a Lo
         .filter_map(|e| match &e.label {
             Some(Label::Event(Event::Comm(Comm::Recv { chan, binder, .. }))) => Some((
                 names.view.chan(*chan).name.as_str(),
-                &names.view.program.processes[e.process].locals[*binder],
+                &names.view.program().processes[e.process].locals[*binder],
             )),
             _ => None,
         })
@@ -284,8 +284,8 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
             let (test, bind) = match edge.label.as_ref().expect("a blocking edge has a label") {
                 Label::Event(Event::Comm(Comm::Recv { chan, binder, .. })) => {
                     let channel = names.c_chan(*chan);
-                    let var =
-                        names.c_local(&names.view.program.processes[edge.process].locals[*binder]);
+                    let var = names
+                        .c_local(&names.view.program().processes[edge.process].locals[*binder]);
                     let bind = if is_scalar(&names.view.chan(*chan).payload) {
                         format!(
                             "{var} = 0; /* unbuffered channel: no payload */\n\

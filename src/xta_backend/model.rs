@@ -69,11 +69,7 @@ pub fn transpile(tenv: &TyEnv, tast: &Tast, ccfg: &System, contracts: &ContractT
 
     // Pass 2: PDs → templates.
     for (id, pd) in tenv.pds.iter_enumerated() {
-        let names = ProgramView {
-            tenv,
-            pd: id,
-            program: &tast.programs[id],
-        };
+        let names = ProgramView::new(tenv, tast, id);
         let template = transpile_pd(pd, names, &ccfg.programs[id], contracts);
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
@@ -190,7 +186,7 @@ fn transpile_pd(
 
     // Globals, then process `x: T;` locals hoisted for the guards to read;
     // the first declaration of a name wins.
-    let program = names.program;
+    let program = names.program();
     let mut seen_vars: HashSet<&str> = HashSet::new();
     let hoisted = program.processes.iter().flat_map(|p| {
         p.locals
@@ -228,7 +224,7 @@ fn transpile_pd(
 
     // Computation events as template-local functions, called from the
     // update labels `transpile_event` writes.
-    for (id, _) in names.program.events.iter_enumerated() {
+    for (id, _) in names.program().events.iter_enumerated() {
         declarations.push(ProcLocalDecl::Fn(render.event_function(names, id)));
     }
 
@@ -598,11 +594,7 @@ mod tests {
     /// The `pd` template's automaton for one program.
     fn automaton(fi: &str) -> Automaton {
         let (tenv, tast, _) = built(FIS, &[("pd", fi)]).expect("builds");
-        let names = ProgramView {
-            tenv: &tenv,
-            pd: PdId::new(0),
-            program: &tast.programs[PdId::new(0)],
-        };
+        let names = ProgramView::new(&tenv, &tast, PdId::new(0));
         let ccfg = build_ccfg(&tenv, &tast).expect("builds the ccfg");
         let orchestration = &ccfg.programs[PdId::new(0)];
         let no_contracts = ContractTable::default();
@@ -812,11 +804,7 @@ mod tests {
                   x: Address;\n\
                   evt a: x = m.vaddr;";
         let (tenv, tast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let names = ProgramView {
-            tenv: &tenv,
-            pd: PdId::new(0),
-            program: &tast.programs[PdId::new(0)],
-        };
+        let names = ProgramView::new(&tenv, &tast, PdId::new(0));
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             contracts: &no_contracts,
@@ -834,11 +822,7 @@ mod tests {
                   x: Address;\n\
                   evt a: x = m.paddr;";
         let (tenv, tast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let names = ProgramView {
-            tenv: &tenv,
-            pd: PdId::new(0),
-            program: &tast.programs[PdId::new(0)],
-        };
+        let names = ProgramView::new(&tenv, &tast, PdId::new(0));
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             contracts: &no_contracts,

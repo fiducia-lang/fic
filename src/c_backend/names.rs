@@ -221,7 +221,7 @@ impl<'a> CView<'a> {
 
     /// A variable of a body written in `process`, as C.
     pub(super) fn c_proc_var(&self, process: ProcId, var: VarRef) -> Cow<'a, str> {
-        self.c_var(&self.view.program.processes[process].locals, var)
+        self.c_var(&self.view.program().processes[process].locals, var)
     }
 
     /// A local, as C.
@@ -281,11 +281,7 @@ mod tests {
     }
 
     fn spelling((tenv, tast): &(TyEnv, Tast)) -> Spelling {
-        Spelling::new(ProgramView {
-            tenv,
-            pd: PdId::new(0),
-            program: &tast.programs[PdId::new(0)],
-        })
+        Spelling::new(ProgramView::new(tenv, tast, PdId::new(0)))
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::rast::{
     StructRef, VarRef,
 };
 
-use super::{Channel, Field, Local, Program, ProgramBodies, Struct, Ty, TyEnv};
+use super::{Channel, Field, Local, Program, ProgramBodies, Struct, Tast, Ty, TyEnv};
 
 /// One program: its declarations in the typed environment, and its bodies.
 #[derive(Debug, Clone, Copy)]
@@ -15,11 +15,26 @@ pub struct ProgramView<'a> {
     pub tenv: &'a TyEnv,
     /// The program's protection domain, its id in the project.
     pub pd: PdId,
-    /// The program's bodies.
-    pub program: &'a ProgramBodies,
+    program: &'a ProgramBodies,
 }
 
 impl<'a> ProgramView<'a> {
+    /// Program `id`: its declarations in `tenv`, its bodies in `tast`.
+    #[must_use]
+    pub fn new(tenv: &'a TyEnv, tast: &'a Tast, pd: PdId) -> Self {
+        Self {
+            tenv,
+            pd,
+            program: &tast.programs[pd],
+        }
+    }
+
+    /// The program's bodies.
+    #[must_use]
+    pub fn program(&self) -> &'a ProgramBodies {
+        self.program
+    }
+
     /// The program's declarations, typed.
     #[must_use]
     pub fn decls(&self) -> &'a Program {

@@ -113,7 +113,7 @@ pub(super) struct Contracts<'a> {
 impl Contracts<'_> {
     /// One `evt` declaration as a template-local UPPAAL function.
     pub(super) fn event_function(&self, names: ProgramView<'_>, id: EventId) -> FnDecl {
-        let evt = &names.program.events[id];
+        let evt = &names.program().events[id];
         FnDecl {
             ret: TypeExpr::plain(Type::Void),
             name: names.decls().events[id].name.clone(),
@@ -161,7 +161,7 @@ impl Contracts<'_> {
 
     /// A guard written in `process`, as label text.
     pub(super) fn guard(&self, names: ProgramView<'_>, process: ProcId, e: &tast::Expr) -> String {
-        let locals = &names.program.processes[process].locals;
+        let locals = &names.program().processes[process].locals;
         self.expr(names, locals, e, Cx::Bool).to_string()
     }
 

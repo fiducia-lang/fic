@@ -451,11 +451,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let view = ProgramView {
-            tenv: &tenv,
-            pd: PdId::new(1),
-            program: &tast.programs[PdId::new(1)],
-        };
+        let view = ProgramView::new(&tenv, &tast, PdId::new(1));
         // `ab`'s buffer at b's end (`bc` has none); then `m`, its `.paddr`
         // read.
         let mappings: Vec<(MappingId, &rast::Mapping)> = view.mappings().collect();

@@ -87,11 +87,7 @@ pub fn generate(tenv: &TyEnv, tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> 
     let data_header = has_data.then(|| DATA_HEADER.to_string());
 
     for (id, pd) in tenv.pds.iter_enumerated() {
-        let names = ProgramView {
-            tenv,
-            pd: id,
-            program: &tast.programs[id],
-        };
+        let names = ProgramView::new(tenv, tast, id);
         let content = pd_unit(names, &ccfg.programs[id], data_header.as_deref())?;
         files.push(CFile {
             name: format!("{}.c", pd.name),
@@ -116,7 +112,7 @@ fn pd_unit(
         view,
         spelling: &spelling,
     };
-    let program = view.program;
+    let program = view.program();
     let decls = view.decls();
     let pd = &view.tenv.pds[view.pd];
     let imports = &decls.imports;
@@ -256,7 +252,7 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
             let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
         }
     }
-    for decl in names.program.processes.iter() {
+    for decl in names.program().processes.iter() {
         for v in decl.locals.iter().filter(|v| v.kind == LocalKind::Decl) {
             let c = names.c_local(v);
             if seen.insert(c.to_string()) {
@@ -345,7 +341,7 @@ fn prototypes(names: CView<'_>) -> String {
 /// Render a computation event as a C function. Carriers become
 /// parameters; the body's assignments and calls translate directly.
 fn evt_fn(names: CView<'_>, id: EventId) -> String {
-    let evt = &names.program.events[id];
+    let evt = &names.program().events[id];
     let mut body = String::new();
     for stmt in &evt.body {
         let line = match stmt {
@@ -387,7 +383,7 @@ fn params(names: CView<'_>, id: EventId) -> String {
     if carriers == 0 {
         return "void".to_string();
     }
-    names.program.events[id]
+    names.program().events[id]
         .locals
         .iter()
         .take(carriers)
@@ -412,7 +408,7 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// program calls (a `.pnk` has no header to include), and the runtime
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(names: ProgramView<'_>) -> Result<String> {
-    let program = names.program;
+    let program = names.program();
     let decls = names.decls();
     let pd = names.tenv.pds[names.pd].name.as_str();
     // Over every export, called or not: cake compiles the whole file.

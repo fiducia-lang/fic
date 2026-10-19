@@ -45,9 +45,9 @@ impl<'a> ProgramView<'a> {
         (&import.alias, &function.name)
     }
 
-    /// Every mapping in this program's protection domain, with its id:
-    /// its own, then the buffer at each of its channel ends, in channel
-    /// order.
+    /// Every mapping in this program's protection domain, with its id, in
+    /// declaration order: the buffer at each of its channel ends, in
+    /// channel order, then its own.
     pub fn mappings(&self) -> impl Iterator<Item = (MappingId, &'a Mapping)> {
         let pd = self.program.pd;
         self.tast

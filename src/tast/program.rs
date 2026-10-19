@@ -512,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_maps_its_own_mappings_then_its_buffers() {
+    fn a_program_maps_its_buffers_then_its_own_mappings() {
         let (tast, _) = built(
             FIS,
             &[(
@@ -526,19 +526,20 @@ mod tests {
             tast: &tast,
             program,
         };
-        // `m`, its `.paddr` read; then `ab`'s buffer at b's end. `bc` has
-        // none.
+        // `ab`'s buffer at b's end (`bc` has none); then `m`, its `.paddr`
+        // read.
         let mappings: Vec<(MappingId, &rast::Mapping)> = view.mappings().collect();
         assert_eq!(mappings.len(), 2);
         let ab = tast.chans[ChanId::new(0)]
             .buffer
             .as_ref()
             .expect("buffered");
-        assert_eq!(mappings[1].0, ab.mapping(Endpoint::Receiver));
-        assert_eq!(mappings[1].1.name, "ring");
+        assert_eq!(mappings[0].0, ab.mapping(Endpoint::Receiver));
+        assert_eq!(mappings[0].1.name, "ring");
+        assert_eq!(mappings[1].1.name, "m");
         let paddrs = tast.paddr_reads();
-        assert!(paddrs.contains(&mappings[0].0));
-        assert!(!paddrs.contains(&mappings[1].0));
+        assert!(!paddrs.contains(&mappings[0].0));
+        assert!(paddrs.contains(&mappings[1].0));
     }
 
     #[test]

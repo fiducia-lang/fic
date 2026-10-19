@@ -12,12 +12,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use fic::ast::Fiducia;
+use fic::base::{ForeignFnRef, Idx, ModuleId};
 use fic::foreign::contract::Term;
 use fic::foreign::extract;
 use fic::foreign::{ForeignLang, ForeignModules};
 use fic::frontend::{front_end, parse_sources};
 use fic::parser::parse_foreign;
-use fic::rast::{ForeignFnRef, Idx, ModuleId};
 use fic::tast::TyEnv;
 
 use common::manifest_dir;

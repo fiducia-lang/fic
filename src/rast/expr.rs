@@ -11,10 +11,8 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{self, BinaryOp, Lit, Type, UnaryOp};
+use crate::base::{Callee, MappingId, TypeRef, VarRef};
 use crate::error::Diagnostic;
-
-use super::id::{ConstId, GlobalId, ImportId, LocalId, MappingId, ModuleId};
-use super::TypeRef;
 
 /// An expression.
 #[derive(Debug, Clone, Serialize)]
@@ -76,38 +74,6 @@ pub enum ExprKind {
         /// The field, by name.
         name: String,
     },
-}
-
-/// What a variable name denotes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum VarRef {
-    /// A variable of the enclosing process or event body.
-    Local(LocalId),
-    /// A global of the enclosing program.
-    Global(GlobalId),
-    /// A system const.
-    Const(ConstId),
-}
-
-/// What a call reaches: a function fic has read. Every call resolves to
-/// one, or the build fails.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Callee {
-    /// The import the call is written through: its alias names the
-    /// function in contracts and in the model.
-    pub import: ImportId,
-    /// The function.
-    pub function: ForeignFnRef,
-}
-
-/// A foreign function: its file, and its position in that file's
-/// [`ForeignModule::ffi`](crate::foreign::ForeignModule::ffi).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-pub struct ForeignFnRef {
-    /// The imported file.
-    pub module: ModuleId,
-    /// Index into the file's functions.
-    pub index: u32,
 }
 
 /// What an expression's names can denote where it is written, and where

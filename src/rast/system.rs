@@ -6,8 +6,8 @@
 //! endpoint carries its channel id in that PD, which `ids.rs` allocated. A
 //! buffer is declared with its channel, and so are its mappings, one at
 //! each end, built into [`Env::mappings`] as the channel is, at the vaddrs
-//! `layout.rs` allocated. A mapping is one node whether a channel's buffer
-//! implies it or a program writes it, so [`Mapping`] is declared here, and
+//! `layout.rs` allocated. A mapping is one node (`base`'s [`Mapping`])
+//! whether a channel's buffer implies it or a program writes it;
 //! `program.rs` adds the written ones to the same arena after.
 
 use std::collections::HashMap;
@@ -15,16 +15,19 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{self, ChannelKind, Permission, SecurityLabel, Type};
+use crate::ast::{self, ChannelKind, Type};
+use crate::base::{
+    Buffer, Callee, ChannelEnd, Composition, IdVec, Idx, LocalStructId, Mapping, MappingId, PdId,
+    TypeRef, VarRef,
+};
+#[cfg(test)]
+use crate::base::{ChanId, ConstId, Endpoint, MrId, StructId};
 use crate::error::Diagnostic;
 
 use super::expr::{lower, Scope};
-#[cfg(test)]
-use super::id::{ChanId, ConstId, StructId};
-use super::id::{IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
 use super::ids::Ids;
 use super::tree::{type_ref, Names};
-use super::{Callee, Env, Expr, TypeRef, VarRef};
+use super::{Env, Expr};
 
 /// A channel between two protection domains.
 #[derive(Debug, Clone, Serialize)]
@@ -42,84 +45,6 @@ pub struct Channel {
     /// The shared buffer, if the channel has one.
     pub buffer: Option<Buffer>,
     /// Byte span in the `.fis`.
-    pub span: Range<usize>,
-}
-
-/// One end of a channel.
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct ChannelEnd {
-    /// The protection domain at this end.
-    pub pd: PdId,
-    /// This end's channel id in that PD: what its `notified(ch)` receives.
-    /// Deprecated, with `ids.rs`: Microkit's, not the language's.
-    pub id: u32,
-}
-
-/// Which endpoint of a channel a protection domain holds (Microkit's
-/// word). On a bidirectional channel both endpoints send and receive; the
-/// endpoint records which was written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum Endpoint {
-    /// The channel's sending end.
-    Sender,
-    /// The channel's receiving end.
-    Receiver,
-}
-
-/// A channel's shared buffer, and its mapping at each end, in
-/// [`Env::mappings`](super::Env::mappings).
-#[derive(Debug, Clone, Serialize)]
-pub struct Buffer {
-    /// The memory region backing it.
-    pub region: MrId,
-    /// Its mapping in the sender's protection domain.
-    pub sender: MappingId,
-    /// Its mapping in the receiver's protection domain.
-    pub receiver: MappingId,
-}
-
-impl Buffer {
-    /// The permissions of the buffer's mapping at either end: `rw` at both,
-    /// the sender writing slots and the receiver clearing each slot's flag
-    /// as it reads it. An `r` receiver needs a ring the receive side never
-    /// writes.
-    pub const PERMS: Permission = Permission::RW;
-
-    /// Its mapping at `end`.
-    #[must_use]
-    pub fn mapping(&self, end: Endpoint) -> MappingId {
-        match end {
-            Endpoint::Sender => self.sender,
-            Endpoint::Receiver => self.receiver,
-        }
-    }
-}
-
-/// A memory mapping: a region in one protection domain's address space.
-#[derive(Debug, Clone, Serialize)]
-pub struct Mapping {
-    /// The protection domain whose address space it is in.
-    pub pd: PdId,
-    /// Its name.
-    pub name: String,
-    /// The region it maps.
-    pub region: MrId,
-    /// Its virtual address, written or allocated (`layout.rs`).
-    pub vaddr: u64,
-    /// Whether the vaddr was written, and so is checked, not allocated.
-    pub pinned: bool,
-    /// Access permissions.
-    pub perms: Permission,
-    /// Whether the mapping is cached.
-    pub cached: bool,
-    /// Security label.
-    pub label: SecurityLabel,
-    /// Whether a body reads `m.paddr`: the loader then patches the region's
-    /// physical address into the PD, under `<m>_paddr`. What the C unit
-    /// defines and the SDF patches; deprecated with them.
-    pub paddr_read: bool,
-    /// Byte span: the mapping's in the `.fi`, a channel buffer's channel's
-    /// in the `.fis`.
     pub span: Range<usize>,
 }
 
@@ -154,15 +79,6 @@ pub struct Const {
     pub ty: TypeRef,
     /// Its value as written, references resolved.
     pub value: Expr,
-    /// Byte span in the `.fis`.
-    pub span: Range<usize>,
-}
-
-/// `System = pd1 ||| pd2 ...`.
-#[derive(Debug, Clone, Serialize)]
-pub struct Composition {
-    /// The members, in order.
-    pub pds: Vec<PdId>,
     /// Byte span in the `.fis`.
     pub span: Range<usize>,
 }
@@ -403,8 +319,9 @@ impl Scope for ConstScope<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::{ArrayLen, Idx, StructRef};
     use crate::rast::tree::built;
-    use crate::rast::{ArrayLen, ExprKind, Idx, StructRef};
+    use crate::rast::ExprKind;
 
     const FIS: &str = "struct Slot { seq: uint16; data: byte[N]; }
         const N: int = 4;

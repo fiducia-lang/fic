@@ -1,7 +1,7 @@
 //! What one program's ids name: the accessors a backend reads the typed
 //! environment and the typed bodies through, beside the Ccfg's graphs.
 
-use crate::rast::{
+use crate::base::{
     Callee, ChanId, ChannelEnd, Endpoint, IdVec, LocalId, Mapping, MappingId, PdId, ProcId,
     StructRef, VarRef,
 };

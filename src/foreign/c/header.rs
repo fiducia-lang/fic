@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 
 use super::C;
 use crate::ast::{Fiducia, PrimitiveType};
+use crate::base::StructRef;
 use crate::foreign::Header;
-use crate::rast::StructRef;
 use crate::tast::{Const, Program, Struct, Ty, TyEnv};
 
 impl Header for C {

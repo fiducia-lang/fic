@@ -33,10 +33,11 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
+use crate::base::ForeignFnRef;
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::contract::ContractTable;
-use crate::rast::{ForeignFnRef, LocalKind};
+use crate::rast::LocalKind;
 use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty, TyEnv};
 use crate::ty::value::ConstValue;
 
@@ -575,10 +576,10 @@ mod tests {
     use std::collections::HashSet;
 
     use super::{handler, upper_camel, Automaton, Contracts};
+    use crate::base::{EventId, Idx, PdId};
 
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
-    use crate::rast::{EventId, Idx, PdId};
     use crate::tast::tree::built;
     use crate::tast::ProgramView;
     use crate::xta_backend::xta::{LocationKind, Transition};

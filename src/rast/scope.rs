@@ -7,14 +7,15 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use crate::ast::Type;
+use crate::base::{
+    Callee, EventId, ForeignFnRef, GlobalId, IdVec, ImportId, LocalId, LocalStructId, MappingId,
+    ModuleId, ProcId, TypeRef, VarRef,
+};
 use crate::foreign::ForeignModule;
 
 use super::expr::Scope;
-use super::id::{
-    EventId, GlobalId, IdVec, ImportId, LocalId, LocalStructId, MappingId, ModuleId, ProcId,
-};
 use super::tree::{type_ref, Names};
-use super::{Callee, ForeignFnRef, Import, TypeRef, VarRef};
+use super::Import;
 
 /// What a body's names can denote beyond its own frames: the program's
 /// declarations and the system's.

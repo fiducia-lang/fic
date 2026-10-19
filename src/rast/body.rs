@@ -33,12 +33,12 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{self, CommKind, IrqKind, Statement, Type};
+use crate::base::{ChanId, EventId, IdVec, LocalId, PdId, ProcId, TypeRef, VarRef};
 use crate::error::Diagnostic;
 
 use super::expr::{call, fail, lower, Scope};
-use super::id::{ChanId, EventId, IdVec, LocalId, PdId, ProcId};
 use super::scope::{BodyScope, Outer};
-use super::{Expr, TypeRef, VarRef};
+use super::Expr;
 
 /// Every body of a project: one [`ProgramBodies`] per program, by the
 /// program's id.
@@ -523,9 +523,10 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::{GlobalId, Idx, MappingId, PdId};
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{Env, ExprKind, GlobalId, Idx, MappingId, PdId};
+    use crate::rast::{Env, ExprKind};
 
     const FIS: &str = "const K: int = 1;
         MemoryRegion mr(0x1000);

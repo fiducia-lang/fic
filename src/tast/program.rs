@@ -14,12 +14,13 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use crate::base::{
+    ChanId, Entry, EventDecl, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId,
+    ModuleId, PdId, ProcId, ProcessDecl, StructId, StructRef, TypeRef,
+};
 use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
-use crate::rast::{
-    self, ChanId, Env, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalKind, LocalStructId,
-    ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
-};
+use crate::rast::{self, Env, LocalKind};
 
 use super::body::{Local, Proc, Stmt};
 use super::system::{Channel, Layouts, Struct};
@@ -36,11 +37,11 @@ pub struct Program {
     /// Global variables, typed.
     pub globals: IdVec<GlobalId, Global>,
     /// Events' signatures, as written; their bodies are [`EventBody`]s.
-    pub events: IdVec<EventId, rast::EventDecl>,
+    pub events: IdVec<EventId, EventDecl>,
     /// Processes' signatures, as written; their bodies are [`ProcBody`]s.
-    pub processes: IdVec<ProcId, rast::ProcessDecl>,
+    pub processes: IdVec<ProcId, ProcessDecl>,
     /// Platform entry points, each bound to its process.
-    pub entries: Vec<rast::Entry>,
+    pub entries: Vec<Entry>,
 }
 
 /// `import "file" as alias;`, with the signatures of the file's functions.
@@ -346,7 +347,7 @@ fn role(kind: LocalKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::rast::{ChanId, Endpoint, Idx, MappingId, PdId, StructId};
+    use crate::base::{ChanId, ConstId, Endpoint, Idx, Mapping, MappingId, PdId, StructId};
     use crate::tast::tree::{built, built_with};
     use crate::tast::{ProgramView, Tast, TyEnv};
 
@@ -400,10 +401,7 @@ mod tests {
         let Ty::Array { len, .. } = &p.globals[GlobalId::new(2)].ty else {
             panic!("an array");
         };
-        assert_eq!(
-            (len.len, len.written),
-            (4, Some(crate::rast::ConstId::new(0)))
-        );
+        assert_eq!((len.len, len.written), (4, Some(ConstId::new(0))));
         let helper = &bodies.processes[ProcId::new(2)];
         assert_eq!(
             helper.locals[LocalId::new(0)].ty,
@@ -454,7 +452,7 @@ mod tests {
         let view = ProgramView::new(&tenv, &tast, PdId::new(1));
         // `ab`'s buffer at b's end (`bc` has none); then `m`, its `.paddr`
         // read.
-        let mappings: Vec<(MappingId, &rast::Mapping)> = view.mappings().collect();
+        let mappings: Vec<(MappingId, &Mapping)> = view.mappings().collect();
         assert_eq!(mappings.len(), 2);
         let ab = tenv.chans[ChanId::new(0)]
             .buffer

@@ -2,10 +2,10 @@
 //! functions it calls, as XTA. The one place a foreign call becomes XTA.
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
+use crate::base::{Callee, EventId, IdVec, LocalId, ProcId};
 use crate::foreign::contract::{
     BinOp as TermBinOp, ContractTable, FnContract, Term, UnaryOp as TermUnOp,
 };
-use crate::rast::{Callee, EventId, IdVec, LocalId, ProcId};
 use crate::tast::{self, EventBody, Local, ProgramView};
 
 use super::model::var_decl;

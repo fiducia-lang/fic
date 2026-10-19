@@ -15,8 +15,8 @@ use microkit_tool::sdf::{parse, SdfAttribute, SdfLocation, SdfNode, SystemDescri
 use microkit_tool::sel4::Config;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
+use crate::base::{Entry, Mapping, ProcId};
 use crate::error::Diagnostics;
-use crate::rast::{Entry, Mapping, ProcId};
 use crate::tast::{Channel, TyEnv};
 
 /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
@@ -408,6 +408,7 @@ fn sdf_paddr_setvar(root: &mut FiduciaNode, pd_name: &str, region: &str, decl: &
 
 #[cfg(test)]
 mod tests {
+    use crate::base::{ChanId, Idx, PdId};
     use crate::foreign::ForeignModules;
     use std::path::PathBuf;
 
@@ -416,8 +417,8 @@ mod tests {
 
     use super::*;
     use crate::ast::Fiducia;
+    use crate::rast::build;
     use crate::rast::tree::ast_of;
-    use crate::rast::{build, ChanId, Idx, PdId};
     use crate::tast::tree::built;
 
     fn config() -> Config {

@@ -33,12 +33,13 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 
+use crate::base::EventId;
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::c::header::struct_decl;
 use crate::foreign::calls::call_sites;
 use crate::foreign::ForeignLang;
-use crate::rast::{EventId, LocalKind};
+use crate::rast::LocalKind;
 use crate::tast::{ProgramView, Stmt, Tast, Ty, TyEnv};
 
 use super::machine::{

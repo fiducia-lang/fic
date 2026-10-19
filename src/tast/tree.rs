@@ -11,11 +11,12 @@
 use serde::Serialize;
 
 use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
+use crate::base::{
+    ChanId, Composition, ConstId, IdVec, Idx, Mapping, MappingId, ModuleId, MrId, PdId, StructId,
+};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModule;
-use crate::rast::{
-    self, ChanId, ConstId, Env, IdVec, Idx, Mapping, MappingId, ModuleId, MrId, PdId, StructId,
-};
+use crate::rast::{self, Env};
 
 use super::program::{EventBody, ProcBody, ProgramBodies, Variables};
 use super::scope::{Scope, Site};
@@ -41,7 +42,7 @@ pub struct TyEnv {
     /// System consts, typed and folded.
     pub consts: IdVec<ConstId, Const>,
     /// The `System =` composition, if written.
-    pub composition: Option<rast::Composition>,
+    pub composition: Option<Composition>,
     /// Each PD's IRQ channel id, for a PD with an IRQ. Deprecated, with
     /// `rast/ids.rs`: Microkit's, not the language's.
     pub irq_ids: IdVec<PdId, Option<u32>>,

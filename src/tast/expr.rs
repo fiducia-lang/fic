@@ -13,8 +13,9 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{BinaryOp, Lit, UnaryOp};
+use crate::base::{Callee, MappingId, VarRef};
 use crate::error::Diagnostic;
-use crate::rast::{self, Callee, MappingId, VarRef};
+use crate::rast::{self};
 
 use super::ops::{binary, unary};
 use super::scope::Scope;
@@ -420,7 +421,7 @@ pub(super) fn call(
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::rast::{EventId, GlobalId, Idx, MrId, PdId};
+    use crate::base::{EventId, GlobalId, Idx, MrId, PdId};
     use crate::tast::tree::{built, built_with};
     use crate::tast::Stmt;
 

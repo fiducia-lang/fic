@@ -14,9 +14,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use crate::ast::{ChannelKind, Fiducia, StructDecl, Type};
+use crate::base::{ChanId, Idx, LocalStructId, MappingId, MrId, StructId};
 use crate::error::Diagnostic;
 
-use super::id::{ChanId, Idx, MappingId, MrId};
 use super::tree::{index, Env, Names};
 
 /// Run every rule over `fiducia` and its environment `env`.
@@ -109,14 +109,14 @@ fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
         names
             .structs
             .get(name)
-            .map(|&id: &super::StructId| &system.structs[id.index()])
+            .map(|&id: &StructId| &system.structs[id.index()])
     };
     for s in &system.structs {
         structure(s, &in_system, Path::new(&system.filename), errors);
     }
     let pds = fiducia.system.protection_domains.iter();
     for (pd, program) in pds.zip(&fiducia.programs) {
-        let local = index::<super::LocalStructId>(program.structs.iter().map(|s| s.name.as_str()));
+        let local = index::<LocalStructId>(program.structs.iter().map(|s| s.name.as_str()));
         let in_program = |name: &str| {
             local
                 .get(name)

@@ -23,8 +23,9 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Deref;
 
+use crate::base::{ChanId, IdVec, LocalId, Mapping, ProcId, VarRef};
 use crate::foreign::c::header;
-use crate::rast::{ChanId, IdVec, LocalId, LocalKind, Mapping, ProcId, VarRef};
+use crate::rast::LocalKind;
 use crate::tast::{Local, ProgramView, Ty};
 
 /// C11's keywords and what the unit's headers and Microkit's entry points
@@ -259,7 +260,7 @@ pub(super) fn c_decl(names: ProgramView<'_>, t: &Ty, name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{Idx, PdId};
+    use crate::base::{Idx, PdId};
     use crate::tast::tree::built;
     use crate::tast::{Tast, TyEnv};
 

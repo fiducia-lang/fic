@@ -12,9 +12,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 
+use crate::base::{ChanId, Idx, MappingId, PdId};
 use crate::error::Diagnostic;
 
-use super::id::{ChanId, Idx, MappingId, PdId};
 use super::Env;
 
 /// Allocate every unpinned mapping's vaddr, in PD order, and check the
@@ -312,8 +312,9 @@ mod allocate_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::{ChanId, Idx, MappingId};
     use crate::rast::tree::built;
-    use crate::rast::{ChanId, Env, Idx, MappingId};
+    use crate::rast::Env;
 
     fn vaddr(env: &Env, mapping: usize) -> u64 {
         env.mappings[MappingId::new(mapping)].vaddr

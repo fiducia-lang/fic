@@ -16,17 +16,18 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::ast::{self, Type};
+use crate::base::{
+    Entry, EventDecl, EventId, GlobalId, IdVec, Idx, ImportId, LocalStructId, Mapping, MappingId,
+    ModuleId, PdId, ProcId, ProcessDecl, TypeRef,
+};
 use crate::error::Diagnostic;
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
-use super::id::{
-    EventId, GlobalId, IdVec, Idx, ImportId, LocalStructId, MappingId, ModuleId, PdId, ProcId,
-};
 use super::scope::Outer;
-use super::system::{report, structure, Mapping};
+use super::system::{report, structure};
 use super::tree::{index, reject_duplicates, type_ref, Names};
-use super::{Env, ProcBody, ProgramBodies, Struct, TypeRef};
+use super::{Env, ProcBody, ProgramBodies, Struct};
 
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
@@ -72,42 +73,6 @@ pub struct Global {
     pub ty: TypeRef,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
-}
-
-/// An event's signature, `evt name(carriers)`; its body is an
-/// [`EventBody`](super::EventBody).
-#[derive(Debug, Clone, Serialize)]
-pub struct EventDecl {
-    /// Its name.
-    pub name: String,
-    /// The carriers' types, in order; the carriers are the body's first
-    /// locals.
-    pub carriers: Vec<TypeRef>,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// A process's signature, `proc Name(params)`; its body is a [`ProcBody`].
-#[derive(Debug, Clone, Serialize)]
-pub struct ProcessDecl {
-    /// Its name.
-    pub name: String,
-    /// The parameters' types, in order; the parameters are the body's
-    /// first locals.
-    pub params: Vec<TypeRef>,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// `@bind(platform.entry)` on a process.
-#[derive(Debug, Clone, Serialize)]
-pub struct Entry {
-    /// Platform namespace, e.g. `microkit`.
-    pub platform: String,
-    /// Entry point within it, e.g. `notified`.
-    pub entry: String,
-    /// The bound process.
-    pub process: ProcId,
 }
 
 /// Build `pd`'s program and its bodies from its `.fi`, moving its
@@ -397,9 +362,10 @@ fn mapping(m: &ast::MappingDecl, pd: PdId, cx: &mut Cx<'_, '_>) -> Option<Mappin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::{LocalId, MrId, PdId, StructId, StructRef};
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{ExprKind, LocalId, LocalKind, MrId, PdId, Rast, Stmt, StructId, StructRef};
+    use crate::rast::{ExprKind, LocalKind, Rast, Stmt};
 
     const FIS: &str = "struct Slot { seq: uint16; }
         MemoryRegion mr(0x1000);

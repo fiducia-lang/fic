@@ -114,6 +114,7 @@
 #![warn(missing_docs)]
 
 pub mod ast;
+pub mod base;
 pub mod c_backend;
 pub mod ccfg;
 pub mod emit;

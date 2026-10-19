@@ -6,8 +6,9 @@
 use std::ops::Range;
 use std::path::Path;
 
+use crate::base::{Callee, ConstId, IdVec, LocalId, PdId, StructRef, VarRef};
 use crate::error::Diagnostic;
-use crate::rast::{Callee, ConstId, Env, IdVec, LocalId, PdId, StructRef, VarRef};
+use crate::rast::Env;
 use crate::ty::value::ConstValue;
 
 use super::body::Local;

@@ -4,9 +4,9 @@
 
 use serde::Serialize;
 
-use crate::rast::{IdVec, PdId};
-
 use super::graph::Ccfg;
+use crate::base::IdVec;
+use crate::base::PdId;
 
 /// Every program's graphs.
 #[derive(Debug, Clone, Serialize)]

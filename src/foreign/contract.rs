@@ -11,8 +11,8 @@ use std::collections::HashMap;
 
 use anyhow::{bail, Result};
 
+use crate::base::ForeignFnRef;
 use crate::foreign::ForeignLang;
-use crate::rast::ForeignFnRef;
 
 /// Unary operators of the contract subset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,6 +307,7 @@ impl ContractTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::{Idx, ModuleId};
 
     fn retval_eq(e: Term) -> Term {
         Term::binary("==", Term::RetVal, e)
@@ -380,8 +381,6 @@ mod tests {
 
     #[test]
     fn a_contract_is_found_by_its_function() {
-        use crate::rast::{Idx, ModuleId};
-
         let contract = |lang, name: &str| FnContract {
             lang,
             name: name.into(),

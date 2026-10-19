@@ -19,15 +19,16 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, Type};
+use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type};
+use crate::base::{
+    ArrayLen, ChanId, Composition, ConstId, IdVec, Idx, LocalStructId, Mapping, MappingId,
+    ModuleId, MrId, PdId, StructId, StructRef, TypeRef,
+};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignModule, ForeignModules};
 
-use super::id::{
-    ChanId, ConstId, IdVec, Idx, LocalStructId, MappingId, ModuleId, MrId, PdId, StructId,
-};
 use super::{check, ids, layout, program, system};
-use super::{Channel, Composition, Const, Mapping, Program, Rast, Struct};
+use super::{Channel, Const, Program, Rast, Struct};
 
 /// The environment: every declaration of a resolved project, each name a
 /// reference to the node it denotes.
@@ -59,40 +60,6 @@ pub struct Env {
     pub mappings: IdVec<MappingId, Mapping>,
     /// Every imported file, read, in the order the programs import them.
     pub modules: IdVec<ModuleId, ForeignModule>,
-}
-
-/// A type as written, its names resolved.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub enum TypeRef {
-    /// `int32`, `bool`, `Address`, ...
-    Prim(PrimitiveType),
-    /// A struct.
-    Struct(StructRef),
-    /// `T[N]`.
-    Array {
-        /// Element type.
-        elem: Box<TypeRef>,
-        /// Element count.
-        len: ArrayLen,
-    },
-}
-
-/// A struct a type names: the system's, or the enclosing program's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum StructRef {
-    /// In [`Env::structs`].
-    System(StructId),
-    /// In the enclosing [`Program::structs`].
-    Local(LocalStructId),
-}
-
-/// An array's element count.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum ArrayLen {
-    /// A literal count.
-    Lit(u64),
-    /// A system const.
-    Const(ConstId),
 }
 
 /// Build the resolved AST of a project the front end has checked, taking

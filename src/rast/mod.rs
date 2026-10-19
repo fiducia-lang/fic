@@ -31,6 +31,8 @@ pub use id::{
     ChanId, ConstId, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId, MappingId,
     ModuleId, MrId, PdId, ProcId, ProgId, StructId,
 };
-pub use program::{Entry, EventDecl, Global, Import, Mapping, ProcessDecl, Program};
-pub use system::{Buffer, Channel, ChannelEnd, Composition, Const, Endpoint, Field, Struct};
+pub use program::{Entry, EventDecl, Global, Import, ProcessDecl, Program};
+pub use system::{
+    Buffer, Channel, ChannelEnd, Composition, Const, Endpoint, Field, Mapping, Struct,
+};
 pub use tree::{build, ArrayLen, Env, StructRef, TypeRef};

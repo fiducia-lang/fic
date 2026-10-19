@@ -6,24 +6,25 @@
 //!
 //! The checks read the AST, for the positions they report at, and look
 //! names up through the tree's `Names`; a name that resolves to nothing is
-//! skipped here and reported where it is resolved.
+//! skipped here and reported where it is resolved. The region rule reads
+//! the environment's mappings instead, each with its region and its PD.
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
-use crate::ast::{ChannelDecl, ChannelKind, Fiducia, MappingDecl, StructDecl, Type};
-use crate::base::{Idx, StructId};
+use crate::ast::{ChannelKind, Fiducia, StructDecl, Type};
+use crate::base::{ChanId, Idx, MappingId, MrId, StructId};
 use crate::error::Diagnostic;
 
-use super::env::Names;
+use super::env::{Env, Names};
 
-/// Run every rule over `fiducia`.
-pub(super) fn check(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
+/// Run every rule over `fiducia` and its environment `env`.
+pub(super) fn check(fiducia: &Fiducia, names: &Names<'_>, env: &Env, errors: &mut Vec<Diagnostic>) {
     irqs(fiducia, errors);
     channels(fiducia, names, errors);
     structs(fiducia, names, errors);
-    regions(fiducia, names, errors);
+    regions(env, errors);
 }
 
 /// A hardware interrupt is claimed by at most one protection domain;
@@ -172,58 +173,56 @@ fn cycle<'s>(
 }
 
 /// Who uses a memory region.
-enum Claim<'s> {
+enum Claim {
     /// The buffer of a channel.
-    Buffer(&'s ChannelDecl, &'s Path),
+    Buffer(ChanId),
     /// A PD's explicit mapping.
-    Mapping(&'s str, &'s MappingDecl, &'s Path),
+    Mapping(MappingId),
 }
 
 /// A channel's buffer region backs that channel alone and is not also
-/// mapped explicitly; reported at the region's last claim. A region only
-/// mapped may be mapped by several PDs.
-fn regions(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
-    let system = &fiducia.system;
-    let mut claims: HashMap<&str, Vec<Claim<'_>>> = HashMap::new();
-    for ch in &system.channels {
+/// mapped explicitly; reported at the region's last claim, channels and
+/// PDs named in order. A region only mapped may be mapped by several PDs.
+fn regions(env: &Env, errors: &mut Vec<Diagnostic>) {
+    let mut claims: BTreeMap<MrId, Vec<Claim>> = BTreeMap::new();
+    let mut buffers = HashSet::new();
+    for (id, ch) in env.chans.iter_enumerated() {
         let Some(buffer) = &ch.buffer else { continue };
-        if names.mrs.contains_key(buffer.region.as_str()) {
-            claims
-                .entry(buffer.region.as_str())
-                .or_default()
-                .push(Claim::Buffer(ch, Path::new(&system.filename)));
-        }
+        buffers.extend([buffer.sender, buffer.receiver]);
+        claims
+            .entry(buffer.region)
+            .or_default()
+            .push(Claim::Buffer(id));
     }
-    let pds = fiducia.system.protection_domains.iter();
-    for (pd, program) in pds.zip(&fiducia.programs) {
-        for m in &program.mappings {
-            if names.mrs.contains_key(m.mem_region.as_str()) {
-                claims
-                    .entry(m.mem_region.as_str())
-                    .or_default()
-                    .push(Claim::Mapping(&pd.name, m, &pd.fi));
-            }
+    for (id, m) in env.mappings.iter_enumerated() {
+        if !buffers.contains(&id) {
+            claims.entry(m.region).or_default().push(Claim::Mapping(id));
         }
     }
     for (region, claims) in claims {
-        let channels: HashSet<&str> = claims
+        let channels: BTreeSet<&str> = claims
             .iter()
             .filter_map(|c| match c {
-                Claim::Buffer(ch, _) => Some(ch.name.as_str()),
-                Claim::Mapping(..) => None,
+                Claim::Buffer(ch) => Some(env.chans[*ch].name.as_str()),
+                Claim::Mapping(_) => None,
             })
             .collect();
-        let mapping_pds: HashSet<&str> = claims
+        let mapping_pds: BTreeSet<&str> = claims
             .iter()
             .filter_map(|c| match c {
-                Claim::Mapping(pd, ..) => Some(*pd),
-                Claim::Buffer(..) => None,
+                Claim::Mapping(m) => Some(env.pds[env.mappings[*m].pd].name.as_str()),
+                Claim::Buffer(_) => None,
             })
             .collect();
-        let (span, file) = match claims.last().expect("a region with no claim is not listed") {
-            Claim::Buffer(ch, file) => (ch.span.clone(), *file),
-            Claim::Mapping(_, m, file) => (m.span.clone(), *file),
-        };
+        let (span, file): (_, &Path) =
+            match claims.last().expect("a region with no claim is not listed") {
+                Claim::Buffer(ch) => (env.chans[*ch].span.clone(), Path::new(&env.file)),
+                Claim::Mapping(m) => {
+                    let m = &env.mappings[*m];
+                    (m.span.clone(), &env.pds[m.pd].fi)
+                }
+            };
+        let region = &env.mrs[region].name;
         if !channels.is_empty() && !mapping_pds.is_empty() {
             errors.push(Diagnostic::at(
                 format!(

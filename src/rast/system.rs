@@ -5,14 +5,17 @@
 //! A channel names its endpoint PDs and its buffer's region by id, and each
 //! endpoint carries its channel id in that PD, which `ids.rs` allocated. A
 //! buffer is declared with its channel, and so are its mappings, one at
-//! each end, at the vaddrs `layout.rs` allocated.
+//! each end, at the vaddrs `layout.rs` allocated. A mapping is one node
+//! whether a program wrote it or a channel's buffer implies it, so
+//! [`Mapping`] is declared here, beside the buffer, and `program.rs`
+//! builds the written ones into the same arena.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{self, ChannelKind, Permission, Type};
+use crate::ast::{self, ChannelKind, Permission, SecurityLabel, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{lower, Scope};
@@ -22,7 +25,7 @@ use super::id::{ConstId, StructId};
 use super::ids::Ids;
 use super::layout::Vaddrs;
 use super::tree::{type_ref, Names};
-use super::{Callee, Env, Expr, Mapping, TypeRef, VarRef};
+use super::{Callee, Env, Expr, TypeRef, VarRef};
 
 /// A channel between two protection domains.
 #[derive(Debug, Clone, Serialize)]
@@ -91,6 +94,28 @@ impl Buffer {
             Endpoint::Receiver => self.receiver,
         }
     }
+}
+
+/// A memory mapping: a region in one protection domain's address space.
+#[derive(Debug, Clone, Serialize)]
+pub struct Mapping {
+    /// The protection domain whose address space it is in.
+    pub pd: PdId,
+    /// Its name.
+    pub name: String,
+    /// The region it maps.
+    pub region: MrId,
+    /// Its virtual address, written or allocated.
+    pub vaddr: u64,
+    /// Access permissions.
+    pub perms: Permission,
+    /// Whether the mapping is cached.
+    pub cached: bool,
+    /// Security label.
+    pub label: SecurityLabel,
+    /// Byte span: the mapping's in the `.fi`, a channel buffer's channel's
+    /// in the `.fis`.
+    pub span: Range<usize>,
 }
 
 /// A struct, system or program-local.

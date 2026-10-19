@@ -14,17 +14,17 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::ast::{self, PdProgram, Permission, SecurityLabel, Type};
+use crate::ast::{self, PdProgram, Type};
 use crate::error::Diagnostic;
 use crate::foreign::{ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
 use super::id::{
-    EventId, GlobalId, IdVec, Idx, ImportId, LocalStructId, MappingId, ModuleId, MrId, PdId, ProcId,
+    EventId, GlobalId, IdVec, Idx, ImportId, LocalStructId, MappingId, ModuleId, PdId, ProcId,
 };
 use super::layout::Vaddrs;
 use super::scope::Outer;
-use super::system::{report, structure};
+use super::system::{report, structure, Mapping};
 use super::tree::{index, reject_duplicates, type_ref, Names};
 use super::{Env, ProcBody, ProgramBodies, Struct, TypeRef};
 
@@ -64,28 +64,6 @@ pub struct Import {
     /// The file it loaded.
     pub module: ModuleId,
     /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// A memory mapping: a region in one protection domain's address space.
-#[derive(Debug, Clone, Serialize)]
-pub struct Mapping {
-    /// The protection domain whose address space it is in.
-    pub pd: PdId,
-    /// Its name.
-    pub name: String,
-    /// The region it maps.
-    pub region: MrId,
-    /// Its virtual address, written or allocated.
-    pub vaddr: u64,
-    /// Access permissions.
-    pub perms: Permission,
-    /// Whether the mapping is cached.
-    pub cached: bool,
-    /// Security label.
-    pub label: SecurityLabel,
-    /// Byte span: the mapping's in the `.fi`, a channel buffer's channel's
-    /// in the `.fis`.
     pub span: Range<usize>,
 }
 
@@ -431,7 +409,9 @@ mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{ExprKind, LocalId, LocalKind, ProgId, Rast, Stmt, StructId, StructRef};
+    use crate::rast::{
+        ExprKind, LocalId, LocalKind, MrId, ProgId, Rast, Stmt, StructId, StructRef,
+    };
 
     const FIS: &str = "struct Slot { seq: uint16; }
         MemoryRegion mr(0x1000);

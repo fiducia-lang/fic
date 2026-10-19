@@ -159,7 +159,7 @@ pub fn build<'s>(
         let file = module.file.display().to_string();
         reject_duplicates("foreign function", functions, &file, &mut errors);
     }
-    check::check(fiducia, &names, &mut errors);
+    check::check(fiducia, &names, &env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (env, rast, warnings))
 }

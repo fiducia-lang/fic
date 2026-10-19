@@ -222,7 +222,7 @@ pub fn build<'s>(
         bodies.push(body);
     }
     vaddr::allocate(&mut env, &mut errors);
-    check::check(fiducia, &names, &mut errors);
+    check::check(fiducia, &names, &env, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
 }

@@ -382,7 +382,7 @@ fn recv_headed(term: &Proc, program: &ProgramBodies, visiting: &mut Vec<ProcId>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
 
     fn wf2(src: &str) -> Result<(), Diagnostics> {
         let (tenv, _, _) = built(src, &[]).expect("builds");

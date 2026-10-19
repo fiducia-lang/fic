@@ -261,7 +261,7 @@ pub(super) fn c_decl(names: ProgramView<'_>, t: &Ty, name: &str) -> String {
 mod tests {
     use super::*;
     use crate::base::{Idx, PdId};
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
     use crate::tast::{Tast, TyEnv};
 
     const FIS: &str = "const LIMIT: int = 1;

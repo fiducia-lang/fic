@@ -1,6 +1,7 @@
-//! The `.fis` declarations, typed: each channel's payload type, each
-//! struct's packed layout, each const's folded value. Memory regions and
-//! protection domains carry no type, so `TyEnv` holds `rast`'s own nodes.
+//! Typing of the `.fis` declarations, into what `env.rs` declares: each
+//! channel's payload type, each struct's packed layout, each const's
+//! folded value. Memory regions and protection domains carry no type, so
+//! `TyEnv` holds `rast`'s own nodes.
 //!
 //! Consts are typed and folded in declaration order, each in its types
 //! (`fold.rs`), a forward reference being an error, with `sizeof` laying
@@ -9,95 +10,17 @@
 //! acyclic by `rast`'s check.
 
 use std::cell::RefCell;
-use std::ops::Range;
 
-use serde::Serialize;
-
-use crate::ast::{ChannelKind, PrimitiveType};
-use crate::base::{
-    Buffer, ChanId, ChannelEnd, ConstId, Endpoint, IdVec, Idx, PdId, StructId, StructRef, TypeRef,
-};
+use crate::ast::PrimitiveType;
+use crate::base::{ChanId, ConstId, IdVec, Idx, StructId, StructRef, TypeRef};
 use crate::error::Diagnostic;
 use crate::rast::{self, Env};
-use crate::ty::value::ConstValue;
 
 use super::expr::expr;
 use super::fold::fold;
 use super::scope::{Scope, Site};
-use super::ty::{lower, prim, size_of, Ty, TyNames, Values};
-
-/// A channel between two protection domains.
-#[derive(Debug, Clone, Serialize)]
-pub struct Channel {
-    /// Its name.
-    pub name: String,
-    /// Synchrony and direction.
-    pub kind: ChannelKind,
-    /// The sending end.
-    pub sender: ChannelEnd,
-    /// The receiving end.
-    pub receiver: ChannelEnd,
-    /// `Σ(c)`: what is sent and received; a `byte` (`uint8`) when no
-    /// payload is declared.
-    pub payload: Ty,
-    /// The shared buffer: its region and its two mappings.
-    pub buffer: Option<Buffer>,
-    /// Byte span in the `.fis`.
-    pub span: Range<usize>,
-}
-
-impl Channel {
-    /// The end protection domain `pd` holds, if it holds one.
-    #[must_use]
-    pub fn end(&self, pd: PdId) -> Option<(Endpoint, ChannelEnd)> {
-        if self.sender.pd == pd {
-            Some((Endpoint::Sender, self.sender))
-        } else if self.receiver.pd == pd {
-            Some((Endpoint::Receiver, self.receiver))
-        } else {
-            None
-        }
-    }
-}
-
-/// A struct, system or program-local, laid out.
-#[derive(Debug, Clone, Serialize)]
-pub struct Struct {
-    /// Its name.
-    pub name: String,
-    /// Fields, in source order.
-    pub fields: Vec<Field>,
-    /// Packed size in bytes.
-    pub size: u64,
-    /// Byte span in its file.
-    pub span: Range<usize>,
-}
-
-/// A struct field.
-#[derive(Debug, Clone, Serialize)]
-pub struct Field {
-    /// Its name.
-    pub name: String,
-    /// Its type.
-    pub ty: Ty,
-    /// Byte offset in the struct.
-    pub offset: u64,
-    /// Byte span in its file.
-    pub span: Range<usize>,
-}
-
-/// A system const, folded.
-#[derive(Debug, Clone, Serialize)]
-pub struct Const {
-    /// Its name.
-    pub name: String,
-    /// Its declared type.
-    pub ty: Ty,
-    /// Its value.
-    pub value: ConstValue,
-    /// Byte span in the `.fis`.
-    pub span: Range<usize>,
-}
+use super::ty::{lower, prim, size_of, TyNames, Values};
+use super::{Channel, Const, Field, Struct};
 
 /// Type and fold every const, in declaration order; `None` for one that
 /// fails. A const's value is typed against its declared type, then folded
@@ -304,8 +227,10 @@ pub(super) fn channels(
 mod tests {
     use super::*;
     use crate::base::{LocalStructId, MrId, PdId, StructRef};
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
+    use crate::tast::Ty;
     use crate::tast::TyEnv;
+    use crate::ty::value::ConstValue;
 
     fn system(fis: &str) -> TyEnv {
         built(fis, &[]).expect("builds").0

@@ -300,7 +300,7 @@ mod tests {
     use crate::base::{Idx, PdId, VarRef};
     use crate::ccfg::build;
     use crate::frontend::{front_end, parse};
-    use crate::rast::tree::built;
+    use crate::rast::env::built;
     use crate::tast::{self, Comm, Event, ProgramView, Tast, TyEnv};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\

@@ -44,7 +44,7 @@ impl Header for Pancake {
 mod tests {
     use super::*;
     use crate::foreign::export::render;
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
 
     #[test]
     fn types_pnk_declares_the_microkit_ffis() {

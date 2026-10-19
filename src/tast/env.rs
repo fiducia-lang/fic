@@ -1,29 +1,38 @@
-//! The typed project and [`build`], which types it: [`TyEnv`], the typed
-//! environment (every declaration with its type), and [`Tast`], the typed
-//! bodies.
+//! The environment, typed: [`TyEnv`], the declarations typing changes
+//! ([`Const`], [`Struct`], [`Channel`], [`Program`] with its [`Import`]s
+//! and [`Global`]s), and [`build`], which types the project. The typed
+//! bodies are [`Tast`] (`body.rs`).
 //!
-//! `build` takes the environment over: it types the declarations against
-//! it, then each program's variables, then the bodies, and assembles the
+//! `build` takes `rast`'s environment over: it types the declarations
+//! against it (`system.rs` the `.fis`'s, `program.rs` each program's),
+//! then each program's variables, then the bodies, and assembles the
 //! `TyEnv` from the environment and the declarations' types, moving what
 //! typing leaves as it is. A declaration's id is its `rast` id; any error
 //! fails the build, so on success every declaration and body was typed.
 
+use std::ops::Range;
+use std::path::PathBuf;
+
 use serde::Serialize;
 
-use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
+use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
 use crate::base::{
-    ChanId, Composition, ConstId, IdVec, Idx, Mapping, MappingId, ModuleId, MrId, PdId, StructId,
+    Buffer, ChanId, ChannelEnd, Composition, ConstId, Endpoint, Entry, EventDecl, EventId,
+    GlobalId, IdVec, Idx, ImportId, LocalStructId, Mapping, MappingId, ModuleId, MrId, PdId,
+    ProcId, ProcessDecl, StructId,
 };
 use crate::error::{Diagnostic, Diagnostics};
-use crate::foreign::ForeignModule;
+use crate::foreign::{ForeignLang, ForeignModule};
 use crate::rast::{self, Env};
+use crate::ty::value::ConstValue;
 
-use super::program::{EventBody, ProcBody, ProgramBodies, Variables};
+use super::body::{EventBody, ProcBody, ProgramBodies};
+use super::program::Variables;
 use super::scope::{Scope, Site};
 use super::system::Layouts;
-use super::ty::Values;
+use super::ty::{FnSig, Ty, Values};
 use super::{body, program, system};
-use super::{Channel, Const, Proc, Program, Stmt, Struct};
+use super::{Proc, Stmt, Tast};
 
 /// The typed environment: every declaration of the project, typed where
 /// typing has something to say, the rest as `rast` resolved it.
@@ -56,12 +65,127 @@ pub struct TyEnv {
     pub modules: IdVec<ModuleId, ForeignModule>,
 }
 
-/// The typed bodies: one [`ProgramBodies`] per program, by the program's
-/// id.
+/// A channel between two protection domains.
 #[derive(Debug, Clone, Serialize)]
-pub struct Tast {
-    /// Each program's bodies.
-    pub programs: IdVec<PdId, ProgramBodies>,
+pub struct Channel {
+    /// Its name.
+    pub name: String,
+    /// Synchrony and direction.
+    pub kind: ChannelKind,
+    /// The sending end.
+    pub sender: ChannelEnd,
+    /// The receiving end.
+    pub receiver: ChannelEnd,
+    /// `Σ(c)`: what is sent and received; a `byte` (`uint8`) when no
+    /// payload is declared.
+    pub payload: Ty,
+    /// The shared buffer: its region and its two mappings.
+    pub buffer: Option<Buffer>,
+    /// Byte span in the `.fis`.
+    pub span: Range<usize>,
+}
+
+impl Channel {
+    /// The end protection domain `pd` holds, if it holds one.
+    #[must_use]
+    pub fn end(&self, pd: PdId) -> Option<(Endpoint, ChannelEnd)> {
+        if self.sender.pd == pd {
+            Some((Endpoint::Sender, self.sender))
+        } else if self.receiver.pd == pd {
+            Some((Endpoint::Receiver, self.receiver))
+        } else {
+            None
+        }
+    }
+}
+
+/// A struct, system or program-local, laid out.
+#[derive(Debug, Clone, Serialize)]
+pub struct Struct {
+    /// Its name.
+    pub name: String,
+    /// Fields, in source order.
+    pub fields: Vec<Field>,
+    /// Packed size in bytes.
+    pub size: u64,
+    /// Byte span in its file.
+    pub span: Range<usize>,
+}
+
+/// A struct field.
+#[derive(Debug, Clone, Serialize)]
+pub struct Field {
+    /// Its name.
+    pub name: String,
+    /// Its type.
+    pub ty: Ty,
+    /// Byte offset in the struct.
+    pub offset: u64,
+    /// Byte span in its file.
+    pub span: Range<usize>,
+}
+
+/// A system const, folded.
+#[derive(Debug, Clone, Serialize)]
+pub struct Const {
+    /// Its name.
+    pub name: String,
+    /// Its declared type.
+    pub ty: Ty,
+    /// Its value.
+    pub value: ConstValue,
+    /// Byte span in the `.fis`.
+    pub span: Range<usize>,
+}
+
+/// A `.fi` program's declarations, typed: the implementation of one
+/// protection domain.
+#[derive(Debug, Clone, Serialize)]
+pub struct Program {
+    /// Imports, in source order, each with Φ.
+    pub imports: IdVec<ImportId, Import>,
+    /// Program-local structs, laid out.
+    pub structs: IdVec<LocalStructId, Struct>,
+    /// Global variables, typed.
+    pub globals: IdVec<GlobalId, Global>,
+    /// Events' signatures, as written; their bodies are [`EventBody`]s.
+    pub events: IdVec<EventId, EventDecl>,
+    /// Processes' signatures, as written; their bodies are [`ProcBody`]s.
+    pub processes: IdVec<ProcId, ProcessDecl>,
+    /// Platform entry points, each bound to its process.
+    pub entries: Vec<Entry>,
+}
+
+/// `import "file" as alias;`, with the signatures of the file's functions.
+#[derive(Debug, Clone, Serialize)]
+pub struct Import {
+    /// The alias calls are written through.
+    pub alias: String,
+    /// The language, from the extension.
+    pub lang: ForeignLang,
+    /// Whether a C import is a header (separate driver) rather than a file
+    /// inlined into the unit.
+    pub header: bool,
+    /// The path as written, relative to the project.
+    pub path: PathBuf,
+    /// The file it loaded.
+    pub module: ModuleId,
+    /// Φ: one entry per function of the file, in its order: its
+    /// signature, or why fic cannot express it.
+    pub phi: Vec<Result<FnSig, String>>,
+    /// Byte span in the `.fi`.
+    pub span: Range<usize>,
+}
+
+/// A global variable.
+#[derive(Debug, Clone, Serialize)]
+pub struct Global {
+    /// Its name.
+    pub name: String,
+    /// Its type.
+    pub ty: Ty,
+    /// Byte span in the `.fi`.
+    pub span: Range<usize>,
 }
 
 /// The declarations' types, while the bodies are typed against them.
@@ -233,7 +357,7 @@ pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
 ) -> Result<(TyEnv, Tast, Diagnostics), Diagnostics> {
-    let (env, rast, _) = crate::rast::tree::built(fis, programs)?;
+    let (env, rast, _) = crate::rast::env::built(fis, programs)?;
     build(env, rast)
 }
 
@@ -246,7 +370,7 @@ pub(crate) fn built_with(
     path: &str,
     source: &str,
 ) -> Result<(TyEnv, Tast, Diagnostics), Diagnostics> {
-    let (env, rast, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
+    let (env, rast, _) = crate::rast::env::built_with(fis, programs, &[(path, source)])?;
     build(env, rast)
 }
 

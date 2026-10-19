@@ -17,18 +17,16 @@
 
 pub mod body;
 mod check;
+pub mod env;
 pub mod expr;
 mod ids;
 mod layout;
 pub mod program;
 pub mod scope;
 pub mod system;
-pub mod tree;
 
 pub use body::{
     Comm, Event, EventBody, Local, LocalKind, Proc, ProcBody, ProgramBodies, Rast, Stmt,
 };
+pub use env::{build, Channel, Const, Env, Field, Global, Import, Program, Struct};
 pub use expr::{Expr, ExprKind};
-pub use program::{Global, Import, Program};
-pub use system::{Channel, Const, Field, Struct};
-pub use tree::{build, Env};

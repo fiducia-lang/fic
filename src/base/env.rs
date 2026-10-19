@@ -1,7 +1,8 @@
-//! The `.fis` declarations resolution fixes and typing never changes: a
-//! channel's ends, its buffer and the buffer's mappings, a program's
-//! mappings, and the `System =` composition. Memory regions and protection
-//! domains are the AST's own nodes.
+//! The declarations resolution fixes and typing never changes, in every
+//! layer's environment: a channel's ends, its buffer and the buffer's
+//! mappings, a program's mappings, the `System =` composition, event and
+//! process signatures, and the platform entry points. Memory regions and
+//! protection domains are the AST's own nodes.
 
 use std::ops::Range;
 
@@ -9,7 +10,8 @@ use serde::Serialize;
 
 use crate::ast::{Permission, SecurityLabel};
 
-use super::id::{MappingId, MrId, PdId};
+use super::id::{MappingId, MrId, PdId, ProcId};
+use super::types::TypeRef;
 
 /// One end of a channel.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -96,4 +98,41 @@ pub struct Composition {
     pub pds: Vec<PdId>,
     /// Byte span in the `.fis`.
     pub span: Range<usize>,
+}
+
+/// An event's signature, `evt name(carriers)`; its body is the layer's
+/// event body.
+#[derive(Debug, Clone, Serialize)]
+pub struct EventDecl {
+    /// Its name.
+    pub name: String,
+    /// The carriers' types, in order; the carriers are the body's first
+    /// locals.
+    pub carriers: Vec<TypeRef>,
+    /// Byte span in the `.fi`.
+    pub span: Range<usize>,
+}
+
+/// A process's signature, `proc Name(params)`; its body is the layer's
+/// process body.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProcessDecl {
+    /// Its name.
+    pub name: String,
+    /// The parameters' types, in order; the parameters are the body's
+    /// first locals.
+    pub params: Vec<TypeRef>,
+    /// Byte span in the `.fi`.
+    pub span: Range<usize>,
+}
+
+/// `@bind(platform.entry)` on a process.
+#[derive(Debug, Clone, Serialize)]
+pub struct Entry {
+    /// Platform namespace, e.g. `microkit`.
+    pub platform: String,
+    /// Entry point within it, e.g. `notified`.
+    pub entry: String,
+    /// The bound process.
+    pub process: ProcId,
 }

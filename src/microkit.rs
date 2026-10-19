@@ -418,8 +418,8 @@ mod tests {
     use super::*;
     use crate::ast::Fiducia;
     use crate::rast::build;
-    use crate::rast::tree::ast_of;
-    use crate::tast::tree::built;
+    use crate::rast::env::ast_of;
+    use crate::tast::env::built;
 
     fn config() -> Config {
         let sdk = Sdk::discover().unwrap();

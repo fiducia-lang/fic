@@ -19,7 +19,7 @@ use crate::ast::Fiducia;
 use crate::base::{IdVec, Idx, PdId};
 use crate::error::Diagnostic;
 
-use super::tree::Names;
+use super::env::Names;
 
 /// The highest id Microkit gives a PD's channel or IRQ.
 const MAX_ID: u32 = 62;
@@ -94,7 +94,7 @@ mod tests {
     use std::fmt::Write as _;
 
     use crate::base::{ChanId, Idx, PdId};
-    use crate::rast::tree::built;
+    use crate::rast::env::built;
 
     /// Each channel's `(sender, receiver)` ids.
     fn ends(fis: &str) -> Vec<(u32, u32)> {

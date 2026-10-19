@@ -13,8 +13,8 @@ use crate::base::{
 };
 use crate::foreign::ForeignModule;
 
+use super::env::{type_ref, Names};
 use super::expr::Scope;
-use super::tree::{type_ref, Names};
 use super::Import;
 
 /// What a body's names can denote beyond its own frames: the program's

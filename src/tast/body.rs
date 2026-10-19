@@ -1,4 +1,5 @@
-//! Process and event bodies, typed, and their variables. The shapes are
+//! The typed bodies: [`Tast`], one [`ProgramBodies`] per program, and the
+//! typing of process and event bodies and their variables. The shapes are
 //! `rast`'s: a body's scope rules were settled there.
 
 use std::collections::HashMap;
@@ -7,7 +8,7 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{ChannelKind, IrqKind};
-use crate::base::{ChanId, Endpoint, EventId, LocalId, PdId, ProcId, VarRef};
+use crate::base::{ChanId, Endpoint, EventId, IdVec, LocalId, PdId, ProcId, VarRef};
 use crate::error::Diagnostic;
 use crate::rast::{self, LocalKind};
 
@@ -16,6 +17,43 @@ use super::fold::{all_constants, constants};
 use super::program::Variables;
 use super::scope::Scope;
 use super::ty::{Ty, TyNames};
+
+/// The typed bodies: one [`ProgramBodies`] per program, by the program's
+/// id.
+#[derive(Debug, Clone, Serialize)]
+pub struct Tast {
+    /// Each program's bodies.
+    pub programs: IdVec<PdId, ProgramBodies>,
+}
+
+/// One program's bodies, typed, by the ids of the events and processes
+/// that define them.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProgramBodies {
+    /// Each event's body.
+    pub events: IdVec<EventId, EventBody>,
+    /// Each process's body.
+    pub processes: IdVec<ProcId, ProcBody>,
+}
+
+/// An event's variables and statements.
+#[derive(Debug, Clone, Serialize)]
+pub struct EventBody {
+    /// Every variable: the carriers, in order, then locals in source order.
+    pub locals: IdVec<LocalId, Local>,
+    /// The statements.
+    pub body: Vec<Stmt>,
+}
+
+/// A process's variables and term.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProcBody {
+    /// Every variable: the parameters, in order, then `x: T;` locals and
+    /// receive binders in source order.
+    pub locals: IdVec<LocalId, Local>,
+    /// The process term.
+    pub body: Proc,
+}
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
@@ -390,7 +428,7 @@ pub(super) fn binders(id: PdId, vars: &Variables, env: &rast::Env, errors: &mut 
 
 #[cfg(test)]
 mod tests {
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
 
     const FIS: &str = "struct Slot { len: uint16; }
         MemoryRegion ring(0x1000);

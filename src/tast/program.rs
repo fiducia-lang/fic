@@ -1,8 +1,8 @@
-//! One `.fi` program, typed. Its declarations ([`Program`], in the
+//! Typing of one `.fi` program. Its declarations ([`Program`], in the
 //! [`TyEnv`](super::TyEnv)): its imports with their signatures (Φ), its
-//! local structs laid out, its globals typed. Its bodies
-//! ([`ProgramBodies`], in [`Tast`](super::Tast)): each event's and
-//! process's variables and term, typed.
+//! local structs laid out, its globals typed. Its variables, typed before
+//! its bodies ([`ProgramBodies`](super::ProgramBodies), in
+//! [`Tast`](super::Tast)) are.
 //!
 //! A parameter or carrier takes its signature's type, a receive binder
 //! its channel's payload type, every other variable its declared type.
@@ -10,100 +10,18 @@
 
 use std::mem::take;
 use std::ops::Range;
-use std::path::PathBuf;
-
-use serde::Serialize;
 
 use crate::base::{
-    ChanId, Entry, EventDecl, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId,
-    ModuleId, PdId, ProcId, ProcessDecl, StructId, StructRef, TypeRef,
+    ChanId, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId, PdId, ProcId,
+    StructId, StructRef, TypeRef,
 };
 use crate::error::Diagnostic;
-use crate::foreign::ForeignLang;
 use crate::rast::{self, Env, LocalKind};
 
-use super::body::{Local, Proc, Stmt};
-use super::system::{Channel, Layouts, Struct};
+use super::body::Local;
+use super::system::Layouts;
 use super::ty::{fn_sig, lower, FnSig, Ty, TyNames, Values};
-
-/// A `.fi` program's declarations, typed: the implementation of one
-/// protection domain.
-#[derive(Debug, Clone, Serialize)]
-pub struct Program {
-    /// Imports, in source order, each with Φ.
-    pub imports: IdVec<ImportId, Import>,
-    /// Program-local structs, laid out.
-    pub structs: IdVec<LocalStructId, Struct>,
-    /// Global variables, typed.
-    pub globals: IdVec<GlobalId, Global>,
-    /// Events' signatures, as written; their bodies are [`EventBody`]s.
-    pub events: IdVec<EventId, EventDecl>,
-    /// Processes' signatures, as written; their bodies are [`ProcBody`]s.
-    pub processes: IdVec<ProcId, ProcessDecl>,
-    /// Platform entry points, each bound to its process.
-    pub entries: Vec<Entry>,
-}
-
-/// `import "file" as alias;`, with the signatures of the file's functions.
-#[derive(Debug, Clone, Serialize)]
-pub struct Import {
-    /// The alias calls are written through.
-    pub alias: String,
-    /// The language, from the extension.
-    pub lang: ForeignLang,
-    /// Whether a C import is a header (separate driver) rather than a file
-    /// inlined into the unit.
-    pub header: bool,
-    /// The path as written, relative to the project.
-    pub path: PathBuf,
-    /// The file it loaded.
-    pub module: ModuleId,
-    /// Φ: one entry per function of the file, in its order: its
-    /// signature, or why fic cannot express it.
-    pub phi: Vec<Result<FnSig, String>>,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// A global variable.
-#[derive(Debug, Clone, Serialize)]
-pub struct Global {
-    /// Its name.
-    pub name: String,
-    /// Its type.
-    pub ty: Ty,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// One program's bodies, typed, by the ids of the events and processes
-/// that define them.
-#[derive(Debug, Clone, Serialize)]
-pub struct ProgramBodies {
-    /// Each event's body.
-    pub events: IdVec<EventId, EventBody>,
-    /// Each process's body.
-    pub processes: IdVec<ProcId, ProcBody>,
-}
-
-/// An event's variables and statements.
-#[derive(Debug, Clone, Serialize)]
-pub struct EventBody {
-    /// Every variable: the carriers, in order, then locals in source order.
-    pub locals: IdVec<LocalId, Local>,
-    /// The statements.
-    pub body: Vec<Stmt>,
-}
-
-/// A process's variables and term.
-#[derive(Debug, Clone, Serialize)]
-pub struct ProcBody {
-    /// Every variable: the parameters, in order, then `x: T;` locals and
-    /// receive binders in source order.
-    pub locals: IdVec<LocalId, Local>,
-    /// The process term.
-    pub body: Proc,
-}
+use super::{Channel, Global, Import, Program, Struct};
 
 /// One program's variables, typed before any term: each event's and each
 /// process's.
@@ -348,7 +266,7 @@ mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
     use crate::base::{ChanId, ConstId, Endpoint, Idx, Mapping, MappingId, PdId, StructId};
-    use crate::tast::tree::{built, built_with};
+    use crate::tast::env::{built, built_with};
     use crate::tast::{ProgramView, Tast, TyEnv};
 
     const FIS: &str = "struct Slot { seq: uint16; }

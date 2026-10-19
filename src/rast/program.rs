@@ -1,6 +1,7 @@
-//! One `.fi` program, resolved: its imports, local structs, mappings (into
-//! [`Env::mappings`](super::Env::mappings)),
-//! globals, events, processes and entry points, each in its own arena.
+//! Resolution of one `.fi`: its imports, local structs, mappings (into
+//! [`Env::mappings`](super::Env::mappings)), globals, events, processes
+//! and entry points, into the [`Program`] `env.rs` declares, each in its
+//! own arena.
 //!
 //! A program's items are reachable only from that program, so their ids
 //! index the program's arenas and need no PD beside them; a mapping, which
@@ -11,69 +12,21 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use std::ops::Range;
-use std::path::{Path, PathBuf};
-
-use serde::Serialize;
+use std::path::Path;
 
 use crate::ast::{self, Type};
 use crate::base::{
-    Entry, EventDecl, EventId, GlobalId, IdVec, Idx, ImportId, LocalStructId, Mapping, MappingId,
-    ModuleId, PdId, ProcId, ProcessDecl, TypeRef,
+    Entry, EventDecl, IdVec, Idx, LocalStructId, Mapping, MappingId, ModuleId, PdId, ProcId,
+    ProcessDecl, TypeRef,
 };
 use crate::error::Diagnostic;
-use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
+use crate::foreign::{ForeignKind, ForeignModule, ForeignModules};
 
 use super::body;
+use super::env::{index, reject_duplicates, type_ref, Names};
 use super::scope::Outer;
 use super::system::{report, structure};
-use super::tree::{index, reject_duplicates, type_ref, Names};
-use super::{Env, ProcBody, ProgramBodies, Struct};
-
-/// A `.fi` program: the implementation of one protection domain.
-#[derive(Debug, Clone, Serialize)]
-pub struct Program {
-    /// Imports, in source order.
-    pub imports: IdVec<ImportId, Import>,
-    /// Program-local structs, in source order.
-    pub structs: IdVec<LocalStructId, Struct>,
-    /// Global variables, in source order.
-    pub globals: IdVec<GlobalId, Global>,
-    /// Events, in source order.
-    pub events: IdVec<EventId, EventDecl>,
-    /// Processes, in source order.
-    pub processes: IdVec<ProcId, ProcessDecl>,
-    /// Platform entry points, each bound to its process.
-    pub entries: Vec<Entry>,
-}
-
-/// `import "file" as alias;`.
-#[derive(Debug, Clone, Serialize)]
-pub struct Import {
-    /// The alias calls are written through.
-    pub alias: String,
-    /// The language, from the extension.
-    pub lang: ForeignLang,
-    /// Whether a C import is a header (separate driver) rather than a file
-    /// inlined into the unit.
-    pub header: bool,
-    /// The path as written, relative to the project.
-    pub path: PathBuf,
-    /// The file it loaded.
-    pub module: ModuleId,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// A global variable.
-#[derive(Debug, Clone, Serialize)]
-pub struct Global {
-    /// Its name.
-    pub name: String,
-    /// Its declared type.
-    pub ty: TypeRef,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
+use super::{Env, Global, Import, ProcBody, Program, ProgramBodies};
 
 /// Build `pd`'s program and its bodies from its `.fi`, moving its
 /// imports' files into `env.modules`: the declarations, then the bodies
@@ -362,10 +315,11 @@ fn mapping(m: &ast::MappingDecl, pd: PdId, cx: &mut Cx<'_, '_>) -> Option<Mappin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::{LocalId, MrId, PdId, StructId, StructRef};
+    use crate::base::{EventId, GlobalId, ImportId, LocalId, MrId, PdId, StructId, StructRef};
     use crate::error::Diagnostics;
-    use crate::rast::tree::{built, built_with};
+    use crate::rast::env::{built, built_with};
     use crate::rast::{ExprKind, LocalKind, Rast, Stmt};
+    use std::path::PathBuf;
 
     const FIS: &str = "struct Slot { seq: uint16; }
         MemoryRegion mr(0x1000);

@@ -331,7 +331,7 @@ mod tests {
     use super::*;
     use crate::base::{Idx, LocalStructId, StructId};
     use crate::foreign::ForeignParam;
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
 
     const FIS: &str = "struct Slot { tag: byte; }
         const N: uint32 = 4;
@@ -341,7 +341,7 @@ mod tests {
         ProtectionDomain a(10);";
 
     fn env() -> Env {
-        crate::rast::tree::built(FIS, &[]).expect("resolves").0
+        crate::rast::env::built(FIS, &[]).expect("resolves").0
     }
 
     fn values() -> Values {

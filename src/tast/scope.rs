@@ -12,11 +12,12 @@ use crate::rast::Env;
 use crate::ty::value::ConstValue;
 
 use super::body::Local;
+use super::env::Typed;
 use super::program::Variables;
-use super::system::{Const, Layouts, Struct};
-use super::tree::Typed;
+use super::system::Layouts;
 use super::ty::{FnSig, Ty, TyNames, Values};
 use super::Program;
+use super::{Const, Struct};
 
 /// Where an expression is typed: the site, the project, and what every
 /// diagnostic is prefixed with.

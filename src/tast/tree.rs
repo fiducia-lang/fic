@@ -41,8 +41,8 @@ pub struct Tast {
     pub composition: Option<rast::Composition>,
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
-    /// Every mapping, `rast`'s: each program's own, then each channel
-    /// buffer at its two ends.
+    /// Every mapping, `rast`'s: each channel buffer at its two ends, then
+    /// each program's own.
     pub mappings: IdVec<MappingId, rast::Mapping>,
 }
 

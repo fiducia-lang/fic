@@ -50,9 +50,9 @@ pub struct Env {
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// One program per `.fi`, in file-discovery order.
     pub programs: IdVec<ProgId, Program>,
-    /// Every mapping, each in its protection domain: the programs' own, in
-    /// program order, then each channel buffer at its two ends, in channel
-    /// order.
+    /// Every mapping, each in its protection domain, in declaration order:
+    /// each channel buffer at its two ends, in channel order, then the
+    /// programs' own, in program order.
     pub mappings: IdVec<MappingId, Mapping>,
     /// Every imported file, read, in the order the programs import them.
     pub modules: IdVec<ModuleId, ForeignModule>,
@@ -120,7 +120,7 @@ pub fn build<'s>(
     let names = Names::new(fiducia, &mut errors);
     let vaddrs = layout::layout(fiducia, &names, &mut errors);
     let ids = ids::allocate(fiducia, &names, &mut errors);
-    let (mut env, buffers) = system::build(&fiducia.system, &names, &ids, &mut errors);
+    let mut env = system::build(&fiducia.system, &names, &ids, &vaddrs, &mut errors);
     let mut rast = Rast::default();
     for pd_program in &fiducia.programs {
         if let Some((program, body)) = program::build(
@@ -135,7 +135,6 @@ pub fn build<'s>(
             rast.programs.push(body);
         }
     }
-    system::buffers(&mut env, buffers, &vaddrs);
     for module in env.modules.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
         let file = module.path.display().to_string();

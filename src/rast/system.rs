@@ -5,10 +5,10 @@
 //! A channel names its endpoint PDs and its buffer's region by id, and each
 //! endpoint carries its channel id in that PD, which `ids.rs` allocated. A
 //! buffer is declared with its channel, and so are its mappings, one at
-//! each end, at the vaddrs `layout.rs` allocated. A mapping is one node
-//! whether a program wrote it or a channel's buffer implies it, so
-//! [`Mapping`] is declared here, beside the buffer, and `program.rs`
-//! builds the written ones into the same arena.
+//! each end, built into [`Env::mappings`] as the channel is, at the vaddrs
+//! `layout.rs` allocated. A mapping is one node whether a channel's buffer
+//! implies it or a program writes it, so [`Mapping`] is declared here, and
+//! `program.rs` adds the written ones to the same arena after.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -163,12 +163,13 @@ pub struct Composition {
 }
 
 /// Build the system half of the tree; `programs` is left empty.
-pub(super) fn build<'s>(
-    system: &'s ast::System,
-    names: &Names<'s>,
+pub(super) fn build(
+    system: &ast::System,
+    names: &Names<'_>,
     ids: &Ids,
+    vaddrs: &Vaddrs<'_>,
     errors: &mut Vec<Diagnostic>,
-) -> (Env, Pending<'s>) {
+) -> Env {
     let file = system.filename.as_str();
     let mut env = Env {
         file: file.to_owned(),
@@ -217,15 +218,15 @@ pub(super) fn build<'s>(
             (Ok(_), None) => {}
         }
     }
-    let mut buffers = Vec::new();
     for (index, ch) in system.channels.iter().enumerate() {
         // An end with no id overflowed its PD, which `ids.rs` reported.
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
         match channel(ch, names, ends) {
-            Ok((chan, buffer)) => {
+            Ok((chan, unmapped)) => {
                 let id = env.chans.push(chan);
-                if let Some(buffer) = buffer {
-                    buffers.push((id, ch, buffer));
+                if let Some(unmapped) = unmapped {
+                    let mapped = buffer(&mut env, id, ch, unmapped, vaddrs);
+                    env.chans[id].buffer = Some(mapped);
                 }
             }
             Err(faults) => report(faults, file, errors),
@@ -250,7 +251,7 @@ pub(super) fn build<'s>(
             );
         }
     }
-    (env, buffers)
+    env
 }
 
 /// A message and the span it is reported at.
@@ -293,12 +294,9 @@ pub(super) fn structure(
     })
 }
 
-/// A channel's buffer, resolved: its region and payload type.
+/// A channel's buffer, resolved but not yet mapped: its region and payload
+/// type.
 type Unmapped = (MrId, Option<TypeRef>);
-
-/// The channels' buffers, resolved; their mappings join [`Env::mappings`]
-/// once every program's own mappings have (see [`buffers`]).
-pub(super) type Pending<'s> = Vec<(ChanId, &'s ast::ChannelDecl, Unmapped)>;
 
 /// A channel, its buffer resolved but not yet mapped.
 fn channel(
@@ -347,39 +345,42 @@ fn channel(
     Ok((channel, buffer))
 }
 
-/// Map each channel's buffer at its two ends, after every program's own
-/// mappings, so a protection domain's mappings list its own first.
-pub(super) fn buffers(env: &mut Env, pending: Pending<'_>, vaddrs: &Vaddrs<'_>) {
-    for (id, ch, (region, payload)) in pending {
-        let decl = &env.mrs[region];
-        let mapping = |end: ChannelEnd, pd: &str| Mapping {
-            pd: end.pd,
-            name: decl.name.clone(),
-            region,
-            // A buffer with no vaddr failed its layout, which `layout.rs`
-            // reported.
-            vaddr: vaddrs
-                .buffers
-                .get(&(pd, decl.name.as_str()))
-                .copied()
-                .unwrap_or_default(),
-            perms: Buffer::PERMS,
-            cached: true,
-            label: decl.security_label,
-            span: ch.span.clone(),
-        };
-        let chan = &env.chans[id];
-        let (sender, receiver) = (
-            mapping(chan.sender, &ch.sender),
-            mapping(chan.receiver, &ch.receiver),
-        );
-        let buffer = Buffer {
-            region,
-            payload,
-            sender: env.mappings.push(sender),
-            receiver: env.mappings.push(receiver),
-        };
-        env.chans[id].buffer = Some(buffer);
+/// Channel `id`'s buffer, its region mapped at both ends into
+/// [`Env::mappings`].
+fn buffer(
+    env: &mut Env,
+    id: ChanId,
+    ch: &ast::ChannelDecl,
+    (region, payload): Unmapped,
+    vaddrs: &Vaddrs<'_>,
+) -> Buffer {
+    let decl = &env.mrs[region];
+    let mapping = |end: ChannelEnd, pd: &str| Mapping {
+        pd: end.pd,
+        name: decl.name.clone(),
+        region,
+        // A buffer with no vaddr failed its layout, which `layout.rs`
+        // reported.
+        vaddr: vaddrs
+            .buffers
+            .get(&(pd, decl.name.as_str()))
+            .copied()
+            .unwrap_or_default(),
+        perms: Buffer::PERMS,
+        cached: true,
+        label: decl.security_label,
+        span: ch.span.clone(),
+    };
+    let chan = &env.chans[id];
+    let (sender, receiver) = (
+        mapping(chan.sender, &ch.sender),
+        mapping(chan.receiver, &ch.receiver),
+    );
+    Buffer {
+        region,
+        payload,
+        sender: env.mappings.push(sender),
+        receiver: env.mappings.push(receiver),
     }
 }
 

@@ -604,10 +604,12 @@ mod tests {
     }
 
     #[test]
-    fn pds_without_a_program_have_no_graphs() {
+    fn a_pd_whose_program_runs_nothing_has_no_graphs() {
         let (env, rast, _) = built("ProtectionDomain mapping_only(50);", &[]).expect("builds");
         let (tast, _) = tast::build(&env, rast).expect("types");
-        assert!(build(&tast).unwrap().programs.is_empty());
+        let ccfg = build(&tast).unwrap();
+        assert_eq!(ccfg.programs.len(), 1);
+        assert!(ccfg.programs.iter().all(Option::is_none));
     }
 
     /// Every location an edge targets is a source, the exit, or a `hang`.

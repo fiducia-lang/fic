@@ -129,6 +129,23 @@ pub struct Program {
 }
 
 impl Program {
+    /// An empty program, `filename`'s: what a protection domain with
+    /// nothing to run implements, and what stands in for a program before
+    /// its imports are read (the data layer is typed first).
+    #[must_use]
+    pub fn empty(filename: String) -> Self {
+        Self {
+            imports: Vec::new(),
+            mappings: Vec::new(),
+            vars: Vec::new(),
+            structs: Vec::new(),
+            events: Vec::new(),
+            processes: Vec::new(),
+            entry_bindings: Vec::new(),
+            filename,
+        }
+    }
+
     /// Test support: mark every import as loaded under exactly the path it
     /// was written with — what the driver records after normalisation when
     /// the written path is already normal.

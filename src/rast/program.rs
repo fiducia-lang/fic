@@ -444,7 +444,7 @@ mod tests {
         let p = &env.programs[ProgId::new(0)];
         assert_eq!(p.pd, PdId::new(0));
         assert_eq!(env.pds[p.pd].name, "a");
-        assert_eq!(env.programs.len(), 1, "b has no program");
+        assert_eq!(env.programs.len(), 2, "b's program is empty");
         let names: Vec<_> = p.processes.iter().map(|q| q.name.as_str()).collect();
         assert_eq!(names, ["Init", "Notified", "Helper"]);
         let entries: Vec<_> = p

@@ -331,7 +331,7 @@ pub(crate) fn built_with(
 /// Test support: the least program that is a Microkit PD, for a PD a test
 /// gives no source: both entry points bound, the handler receive-headed
 /// on `pd`'s IRQ or a channel it receives on, `Skip` when it has neither
-/// (the front end then rejects it, rightly).
+/// (the front end then rejects it).
 #[cfg(test)]
 fn least_program(system: &crate::ast::System, pd: &ProtectionDomainDecl) -> String {
     let head = if let Some(irq) = pd.irq {
@@ -554,7 +554,7 @@ mod tests {
     #[test]
     fn a_project_out_of_step_with_its_pds_is_rejected() {
         // The front end binds one program per PD; a hand-built project
-        // with fewer is an error, never a silent misalignment.
+        // with fewer is an error.
         let mut fiducia = ast_of(
             "ProtectionDomain a(1);\nProtectionDomain b(2);",
             &[("a", ""), ("b", "")],

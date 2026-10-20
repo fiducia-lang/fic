@@ -30,19 +30,16 @@ pub struct Program {
     pub mappings: Vec<MappingDecl>,
     /// Global variable declarations.
     pub vars: Vec<VarDecl>,
-    /// Program-local struct declarations (#239) — PD-internal types (e.g.
-    /// device-ring descriptors) that never cross a channel. Fields may
-    /// reference system (`.fis`) structs; the C backend declares these at
-    /// the top of the PD's unit.
+    /// Program-local struct declarations: PD-internal types that never
+    /// cross a channel. Fields may name system (`.fis`) structs.
     pub structs: Vec<StructDecl>,
     /// Computation event declarations from one or more `Events:` sections.
     pub events: Vec<EvtDecl>,
     /// Sub-process declarations from one or more `Process:` sections.
     pub processes: Vec<ProcessDecl>,
     /// Platform entry-point bindings, resolved to the owning process as each
-    /// `@bind`-annotated process is parsed (a `(platform, entry)` is bound by
-    /// at most one process — the parser rejects the second). Targets look
-    /// entry points up here instead of re-scanning [`Self::processes`].
+    /// `@bind`-annotated process is parsed; a `(platform, entry)` is bound by
+    /// at most one process, the parser rejecting the second.
     pub entry_bindings: Vec<EntryBinding>,
 }
 

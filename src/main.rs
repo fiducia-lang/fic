@@ -259,7 +259,7 @@ fn main() -> Result<()> {
             run_infoflow(&front.tast)?;
             maybe_check_wf2(&front.tast, cli.allow_wf2_cycles)?;
 
-            let mut system = to_sdf(&image.config, &front.env, &front.tast.paddr_reads())?;
+            let mut system = to_sdf(&image.config, &front.env)?;
             let ccfg = build_ccfg(&front.tast)?;
             image.build(input, &front.env, &front.tast, &ccfg, &mut system)?;
         }

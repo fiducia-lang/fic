@@ -7,7 +7,8 @@
 //! a channel's buffer has too, is the environment's and names its PD. Events and
 //! processes each own the table of their body's variables (`body.rs`).
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -206,7 +207,10 @@ pub(super) fn build<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
-    let rast = rast(p, &program, base, &env.modules, &mut cx);
+    let (rast, paddr_reads) = rast(p, &program, base, &env.modules, &mut cx);
+    for m in paddr_reads {
+        env.mappings[m].paddr_read = true;
+    }
     Some((program, rast))
 }
 
@@ -217,7 +221,7 @@ fn rast(
     mappings: usize,
     modules: &IdVec<ModuleId, ForeignModule>,
     cx: &mut Cx<'_, '_>,
-) -> ProgramBodies {
+) -> (ProgramBodies, BTreeSet<MappingId>) {
     let mut outer = Outer {
         names: cx.names,
         local_structs: &cx.local,
@@ -236,6 +240,7 @@ fn rast(
         imports: &program.imports,
         modules,
         process_vars: HashMap::new(),
+        paddr_reads: RefCell::new(BTreeSet::new()),
     };
     let processes: IdVec<ProcId, ProcBody> = p
         .processes
@@ -259,7 +264,10 @@ fn rast(
         .iter()
         .map(|ast| body::event(ast, &outer, cx.errors))
         .collect();
-    ProgramBodies { events, processes }
+    (
+        ProgramBodies { events, processes },
+        outer.paddr_reads.into_inner(),
+    )
 }
 
 /// What building one program's declarations reads and reports to.
@@ -399,6 +407,7 @@ fn mapping(
         perms: m.perms,
         cached: m.cached,
         label: m.security_label,
+        paddr_read: false,
         span: m.span.clone(),
     })
 }

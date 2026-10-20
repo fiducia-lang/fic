@@ -537,9 +537,8 @@ mod tests {
         assert_eq!(mappings[0].0, ab.mapping(Endpoint::Receiver));
         assert_eq!(mappings[0].1.name, "ring");
         assert_eq!(mappings[1].1.name, "m");
-        let paddrs = tast.paddr_reads();
-        assert!(!paddrs.contains(&mappings[0].0));
-        assert!(paddrs.contains(&mappings[1].0));
+        assert!(!mappings[0].1.paddr_read);
+        assert!(mappings[1].1.paddr_read);
     }
 
     #[test]

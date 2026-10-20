@@ -26,7 +26,7 @@
 //! `-DFIC_TRACE` enables a ring log of `(kind, channel, value)` events — the
 //! shared alphabet for execution-vs-UPPAAL differential testing.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -39,7 +39,7 @@ use crate::foreign::c::header::struct_decl;
 use crate::foreign::calls::call_sites;
 use crate::foreign::ForeignLang;
 use crate::microkit::EntryPoints;
-use crate::rast::{Callee, LocalKind, MappingId};
+use crate::rast::{Callee, LocalKind};
 use crate::tast::{EventDecl, ProgramView, Stmt, Tast, Ty};
 
 use super::machine::{
@@ -86,7 +86,6 @@ pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
     let mut files = Vec::new();
     let has_data = !tast.structs.is_empty() || !tast.consts.is_empty();
     let data_header = has_data.then(|| DATA_HEADER.to_string());
-    let paddrs = tast.paddr_reads();
 
     for (id, pd) in tast.pds.iter_enumerated() {
         let program = tast.programs.iter_enumerated().find(|(_, p)| p.pd == id);
@@ -94,7 +93,7 @@ pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
             Some((prog, program)) => {
                 let names = ProgramView { tast, program };
                 let orchestration = ccfg.programs[prog].as_ref();
-                pd_unit(names, orchestration, data_header.as_deref(), &paddrs)?
+                pd_unit(names, orchestration, data_header.as_deref())?
             }
             None => stub_unit(&pd.name, data_header.as_deref()),
         };
@@ -130,7 +129,6 @@ fn pd_unit(
     view: ProgramView<'_>,
     orchestration: Option<&Orchestration>,
     data_header: Option<&str>,
-    paddrs: &BTreeSet<MappingId>,
 ) -> Result<String> {
     let spelling = Spelling::new(view);
     let names = CView {
@@ -171,7 +169,7 @@ fn pd_unit(
         }
     }
 
-    out.push_str(&loader_symbols(names, paddrs));
+    out.push_str(&loader_symbols(names));
     out.push_str(&machine_state(names, orchestration));
     out.push_str(&runtime(&pd.name));
     out.push_str(&prototypes(names));
@@ -224,7 +222,7 @@ fn pd_unit(
 /// with the values fic allocated; and the one only the loader knows,
 /// patched in: `m_paddr` for each mapping the program reads `m.paddr` of.
 /// A symbol whose name C or the unit already has is `var_<name>`.
-fn loader_symbols(names: CView<'_>, paddrs: &BTreeSet<MappingId>) -> String {
+fn loader_symbols(names: CView<'_>) -> String {
     let program = names.program;
     let mut out = String::from("/* ── Platform symbols ── */\n");
     for (chan, end) in program.chans.iter_enumerated() {
@@ -240,7 +238,7 @@ fn loader_symbols(names: CView<'_>, paddrs: &BTreeSet<MappingId>) -> String {
     if let Some(irq) = program.irq_id {
         let _ = writeln!(out, "uint64_t irq = {irq}; /* IRQ channel id */");
     }
-    for (id, m) in names.mappings() {
+    for (_, m) in names.mappings() {
         let _ = writeln!(
             out,
             "uintptr_t {} = {:#x}; /* mapping `{}` */\nuint64_t {} = {:#x};",
@@ -250,7 +248,7 @@ fn loader_symbols(names: CView<'_>, paddrs: &BTreeSet<MappingId>) -> String {
             names.c_mapping(m, "size"),
             names.tast.mrs[m.region].size.value()
         );
-        if paddrs.contains(&id) {
+        if m.paddr_read {
             let _ = writeln!(
                 out,
                 "uintptr_t {}; /* its region's physical address */",

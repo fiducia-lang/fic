@@ -743,6 +743,7 @@ mod tests {
         };
         assert!(matches!(rhs.kind, ExprKind::Paddr(m) if m == MappingId::new(0)));
         assert_eq!(env.mappings[MappingId::new(0)].pd, program.pd);
+        assert!(env.mappings[MappingId::new(0)].paddr_read);
         let e = errors("evt e: g = m.size;");
         assert!(
             e.contains("'size' is not a field of a mapping; only 'vaddr' and 'paddr' are"),

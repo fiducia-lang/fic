@@ -87,7 +87,7 @@
 //!let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
 //!let config = microkit_tool::sel4::Config::build_kernel_config(&args, &sdk).unwrap();
 //!
-//! let sdf = fic::microkit::to_sdf(&config, &front.env, &front.tast.paddr_reads()).unwrap();
+//! let sdf = fic::microkit::to_sdf(&config, &front.env).unwrap();
 //! assert_eq!(sdf.memory_regions.len(), 1);
 //! assert_eq!(sdf.memory_regions[0].name, "buf");
 //! ```

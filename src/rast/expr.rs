@@ -117,6 +117,8 @@ pub(super) trait Scope {
     fn var(&self, name: &str) -> Option<VarRef>;
     /// The mapping `name`.
     fn mapping(&self, name: &str) -> Option<MappingId>;
+    /// A read of mapping `m`'s `.paddr`; a constant cannot read one.
+    fn paddr_read(&self, _m: MappingId) {}
     /// The function `alias.name`; `Err` says why it does not resolve.
     fn callee(&self, alias: &str, name: &str) -> Result<Callee, String>;
     /// `ty` with its names resolved; `Err` says which does not.
@@ -152,7 +154,10 @@ pub(super) fn lower(
         },
         ast::ExprKind::Field { expr, field } => match mapping_base(expr, scope) {
             Some(m) if field == "vaddr" => ExprKind::Vaddr(m),
-            Some(m) if field == "paddr" => ExprKind::Paddr(m),
+            Some(m) if field == "paddr" => {
+                scope.paddr_read(m);
+                ExprKind::Paddr(m)
+            }
             Some(_) => {
                 let message =
                     format!("'{field}' is not a field of a mapping; only 'vaddr' and 'paddr' are");

@@ -125,9 +125,15 @@ mod tests {
 
     #[test]
     fn a_pd_has_at_most_63_ids() {
+        // Two channels per partner: 64 ends on `a` from 33 PDs, within
+        // `PdId::MAX`.
         let mut fis = String::from("ProtectionDomain a(10);\n");
-        for i in 0..=63 {
-            let _ = writeln!(fis, "ProtectionDomain b{i}(20);\nChan ch{i} = a <-> b{i};");
+        for i in 0..32 {
+            let (x, y) = (2 * i, 2 * i + 1);
+            let _ = writeln!(
+                fis,
+                "ProtectionDomain b{i}(20);\nChan ch{x} = a <-> b{i};\nChan ch{y} = a <-> b{i};"
+            );
         }
         let e = built(&fis, &[]).expect_err("64 ends on a").to_string();
         assert!(

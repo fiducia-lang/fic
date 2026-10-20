@@ -106,9 +106,10 @@ pub enum ArrayLen {
 ///
 /// # Errors
 ///
-/// - a protection domain without a `.fi`, once there are programs;
-/// - a `.fi` that names no protection domain, or a second one for the
-///   same protection domain;
+/// - a declaration of a name already declared, of the same kind;
+/// - more protection domains than [`PdId::MAX`] allows;
+/// - a hand-built project whose programs and protection domains differ in
+///   number;
 /// - an import whose file was not read;
 /// - a name that does not resolve;
 /// - a body variable redeclared in scope;
@@ -187,6 +188,18 @@ impl<'s> Names<'s> {
             .iter()
             .map(|p| (p.name.as_str(), &p.span));
         reject_duplicates("protection domain", pds, file, errors);
+        // A PD's id is its position, and there are only `PdId::MAX + 1`.
+        if let Some(decl) = system.protection_domains.get(PdId::MAX.index() + 1) {
+            errors.push(Diagnostic::at(
+                format!(
+                    "protection domain '{}' is one too many: at most {} protection domains",
+                    decl.name,
+                    PdId::MAX.index() + 1
+                ),
+                decl.span.clone(),
+                file.to_owned(),
+            ));
+        }
         let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
         reject_duplicates("channel", chans, file, errors);
         let structs = system.structs.iter().map(|s| (s.name.as_str(), &s.span));
@@ -413,6 +426,26 @@ mod tests {
                 "span start {start} does not sit on a second declaration"
             );
         }
+    }
+
+    #[test]
+    fn the_sixty_fourth_protection_domain_is_one_too_many() {
+        let max = PdId::MAX.index() + 1;
+        let pds = |n: usize| {
+            (0..n).fold(String::new(), |fis, i| {
+                fis + &format!("ProtectionDomain pd{i}({});", 100 + i)
+            })
+        };
+        built(&pds(max), &[]).expect("63 protection domains fit");
+        let err = built(&pds(max + 1), &[]).expect_err("the 64th does not");
+        let text = err.to_string();
+        assert!(
+            text.contains(
+                "protection domain 'pd63' is one too many: at most 63 protection domains"
+            ),
+            "{text}"
+        );
+        assert_eq!(err.0.len(), 1, "{text}");
     }
 
     #[test]

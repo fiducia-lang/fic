@@ -14,6 +14,13 @@ use std::ops::{Index, IndexMut};
 
 use serde::{Serialize, Serializer};
 
+impl PdId {
+    /// The highest id a protection domain can have: a system holds at most
+    /// 63 protection domains, Microkit's limit (`MAX_PDS` in its tool, which
+    /// the front end does not depend on). The 64th declaration gets no id.
+    pub const MAX: PdId = PdId(62);
+}
+
 /// An arena index.
 pub trait Idx: Copy {
     /// The id of the `index`-th node.
@@ -45,7 +52,8 @@ macro_rules! id {
 id! {
     /// A memory region, in [`Env::mrs`](super::Env::mrs).
     MrId,
-    /// A protection domain, in [`Env::pds`](super::Env::pds).
+    /// A protection domain, in [`Env::pds`](super::Env::pds); at most
+    /// [`PdId::MAX`].
     PdId,
     /// A channel, in [`Env::chans`](super::Env::chans).
     ChanId,

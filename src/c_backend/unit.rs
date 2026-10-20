@@ -839,7 +839,8 @@ mod tests {
 
     #[test]
     fn a_program_that_runs_nothing_gets_the_stub_unit() {
-        let files = emit(&project(FORWARDER_FIS, &[])).unwrap();
+        // `a` has a program that declares no process; the other PDs too.
+        let files = emit(&project(FORWARDER_FIS, &[("a", "")])).unwrap();
         let c = unit(&files, "a.c");
         assert!(c.contains("runs nothing"));
         assert!(c.contains("void notified(microkit_channel ch)"));
@@ -1138,7 +1139,7 @@ mod tests {
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
              const RBD_COUNT: uint = 64;\n\
              ProtectionDomain a(10);",
-            &[],
+            &[("a", "")],
         );
         let files = emit(&fiducia).unwrap();
         // Units include the data layer; it is not one of their files.

@@ -605,7 +605,11 @@ mod tests {
 
     #[test]
     fn a_pd_whose_program_runs_nothing_has_no_graphs() {
-        let (env, rast, _) = built("ProtectionDomain mapping_only(50);", &[]).expect("builds");
+        let (env, rast, _) = built(
+            "ProtectionDomain mapping_only(50);",
+            &[("mapping_only", "")],
+        )
+        .expect("builds");
         let (tast, _) = tast::build(&env, rast).expect("types");
         let ccfg = build(&tast).unwrap();
         assert_eq!(ccfg.programs.len(), 1);

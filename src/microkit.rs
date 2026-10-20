@@ -15,10 +15,10 @@
 //!     Chan ch = pd1 <-> pd2;
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
-//! // Every protection domain has a program; these run nothing.
+//! // Every protection domain has a program; these are empty `.fi`s.
 //! let programs = system.protection_domains.iter().map(|pd| fic::ast::PdProgram {
 //!     pd_name: pd.name.clone(),
-//!     program: fic::ast::Program::empty(format!("{}.fi", pd.name)),
+//!     program: fic::parser::parse_program("").unwrap(),
 //! }).collect();
 //! let fiducia = fic::ast::Fiducia { system, programs };
 //! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::new()).unwrap();

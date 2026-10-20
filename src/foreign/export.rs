@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{bail, Context, Result};
 
 use super::{c, pnk, ForeignModules};
-use crate::ast::{Fiducia, PdProgram, Program};
+use crate::ast::Fiducia;
 use crate::error::Diagnostics;
 use crate::rast;
 use crate::tast::{self, Const, Struct, Tast};
@@ -78,21 +78,12 @@ pub fn export(project: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 }
 
 /// The `.fis` typed on its own: `rast` and `tast` over `fiducia` with its
-/// programs set aside, each protection domain implemented by an empty one
-/// (the written programs import the headers this writes, so they cannot
-/// be built yet).
+/// programs set aside (the written programs import the headers this
+/// writes, so they cannot be built yet).
 fn data_layer(fiducia: &Fiducia) -> Result<Tast, Diagnostics> {
     let system = Fiducia {
         system: fiducia.system.clone(),
-        programs: fiducia
-            .system
-            .protection_domains
-            .iter()
-            .map(|pd| PdProgram {
-                pd_name: pd.name.clone(),
-                program: Program::empty(format!("{}.fi", pd.name)),
-            })
-            .collect(),
+        programs: Vec::new(),
     };
     let (env, rast, _) = rast::build(&system, ForeignModules::new())?;
     let (tast, _) = tast::build(&env, rast)?;

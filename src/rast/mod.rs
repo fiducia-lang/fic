@@ -20,10 +20,10 @@ mod check;
 pub mod env;
 pub mod expr;
 mod ids;
-mod layout;
 pub mod program;
 pub mod scope;
 pub mod system;
+mod vaddr;
 
 pub use body::{
     Comm, Event, EventBody, Local, LocalKind, Proc, ProcBody, ProgramBodies, Rast, Stmt,

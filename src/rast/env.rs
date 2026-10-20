@@ -10,7 +10,7 @@
 //!
 //! `build` resolves every name (`system.rs` the `.fis`, `program.rs` each
 //! `.fi`), rejecting duplicates and checking the system's rules
-//! (`check.rs`), and lays out the vaddrs (`layout.rs`). A declaration's id
+//! (`check.rs`), and lays out the vaddrs (`vaddr.rs`). A declaration's id
 //! is its position in the AST: any error fails the build, so on success
 //! every declaration was built. A program's id is its protection domain's.
 
@@ -29,7 +29,7 @@ use crate::base::{
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignLang, ForeignModule, ForeignModules};
 
-use super::{check, ids, layout, program, system};
+use super::{check, ids, program, system, vaddr};
 use super::{Expr, Rast};
 
 /// The environment: every declaration of a resolved project, each name a
@@ -220,7 +220,7 @@ pub fn build<'s>(
         env.programs.push(program);
         rast.programs.push(body);
     }
-    layout::allocate(&mut env, &mut errors);
+    vaddr::allocate(&mut env, &mut errors);
     for module in env.modules.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
         // By its on-disk path: the snippet is read from there, wherever

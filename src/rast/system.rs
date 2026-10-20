@@ -7,7 +7,7 @@
 //! endpoint carries its channel id in that PD, which `ids.rs` allocated. A
 //! buffer is declared with its channel, and so are its mappings, one at
 //! each end, built into [`Env::mappings`] as the channel is, at the vaddrs
-//! `layout.rs` allocated. A mapping is one node (`base`'s [`Mapping`])
+//! `vaddr.rs` allocated. A mapping is one node (`base`'s [`Mapping`])
 //! whether a channel's buffer implies it or a program writes it;
 //! `program.rs` adds the written ones to the same arena after.
 
@@ -202,7 +202,7 @@ fn channel(
             pd: end.pd,
             name: decl.name.clone(),
             region,
-            // Allocated once every program is resolved (`layout.rs`).
+            // Allocated once every program is resolved (`vaddr.rs`).
             vaddr: 0,
             pinned: false,
             perms: Buffer::PERMS,

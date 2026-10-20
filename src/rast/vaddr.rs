@@ -1,5 +1,5 @@
-//! Layout: each mapping's virtual address, allocated per protection domain
-//! over the environment's mappings once every program is resolved.
+//! Virtual addresses: each mapping's, allocated per protection domain over
+//! the environment's mappings once every program is resolved.
 //!
 //! A pinned vaddr must be aligned to its region's page size; every other
 //! mapping of the program, then every buffer of a channel the PD ends,

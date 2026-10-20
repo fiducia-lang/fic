@@ -113,6 +113,10 @@ pub struct Mapping {
     pub cached: bool,
     /// Security label.
     pub label: SecurityLabel,
+    /// Whether a body reads `m.paddr`: the loader then patches the region's
+    /// physical address into the PD, under `<m>_paddr`. What the C unit
+    /// defines and the SDF patches; deprecated with them.
+    pub paddr_read: bool,
     /// Byte span: the mapping's in the `.fi`, a channel buffer's channel's
     /// in the `.fis`.
     pub span: Range<usize>,
@@ -347,6 +351,7 @@ fn channel(
             perms: Buffer::PERMS,
             cached: true,
             label: decl.security_label,
+            paddr_read: false,
             span: ch.span.clone(),
         };
         let (at_sender, at_receiver) = (mapping(sender), mapping(receiver));

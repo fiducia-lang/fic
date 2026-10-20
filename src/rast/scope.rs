@@ -3,7 +3,8 @@
 //! and the program's and system's declarations a body can name
 //! (`Outer`). The scope rules themselves are `body.rs`'s walk.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::ast::Type;
 use crate::foreign::ForeignModule;
@@ -32,6 +33,8 @@ pub(super) struct Outer<'a, 's> {
     /// Each process variable's name, to the process declaring it: the hint
     /// when an event names one.
     pub process_vars: HashMap<String, String>,
+    /// The mappings whose `.paddr` a body of the program reads.
+    pub paddr_reads: RefCell<BTreeSet<MappingId>>,
 }
 
 /// A body's names at one point of the walk: the frames in scope, inside
@@ -58,6 +61,10 @@ impl Scope for BodyScope<'_, '_, '_> {
 
     fn mapping(&self, name: &str) -> Option<MappingId> {
         self.outer.mappings.get(name).copied()
+    }
+
+    fn paddr_read(&self, m: MappingId) {
+        self.outer.paddr_reads.borrow_mut().insert(m);
     }
 
     fn callee(&self, alias: &str, name: &str) -> Result<Callee, String> {

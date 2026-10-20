@@ -79,13 +79,7 @@ fn import_decl(input: &mut Input<'_>) -> PResult<Import> {
     .with_span()
     .parse_next(input)?;
     let _ = ws.parse_next(input);
-    Ok(Import {
-        path,
-        alias,
-        span,
-        kind: None,
-        resolved: None,
-    })
+    Ok(Import { path, alias, span })
 }
 
 // ============================================================================
@@ -262,8 +256,6 @@ mod tests {
         assert_eq!(result.path.to_str(), Some("uart.pnk"));
         assert_eq!(result.alias, "uart");
         assert_eq!(result.span, 0..src.len());
-        assert_eq!(result.alias(), "uart");
-        assert_eq!(result.path().to_str(), Some("uart.pnk"));
     }
 
     #[test]
@@ -273,7 +265,6 @@ mod tests {
         let mut input = winnow::stream::LocatingSlice::new(input);
         let result = import_decl(&mut input).unwrap();
         assert_eq!(result.path.to_str(), Some("drivers/driver.rs"));
-        assert_eq!((result.kind, result.resolved), (None, None));
     }
 
     #[test]

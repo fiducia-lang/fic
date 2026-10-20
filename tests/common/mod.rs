@@ -9,7 +9,7 @@ use std::process::{self, Command};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fic::ast::{ChannelKind, Fiducia, ProtectionDomainDecl, System};
-use fic::frontend::classify_imports;
+use fic::frontend::check_imports;
 use fic::parser::{parse_program, parse_system};
 use fic::xta_backend::xta::ProcLocalDecl;
 
@@ -43,23 +43,17 @@ pub fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
                 .iter()
                 .find(|(name, _)| *name == pd.name)
                 .map_or_else(|| least_program(&system, pd), |(_, src)| (*src).to_owned());
-            let mut program = parse_program(&src).expect("fi parses");
-            classify_imports(&mut program, &src).expect("imports fic can read");
+            let program = parse_program(&src).expect("fi parses");
+            check_imports(&program, &src).expect("imports fic can read");
             program
         })
         .collect();
     Fiducia { system, programs }
 }
 
-/// [`project`] with one program, `pd`'s, its imports resolved as written.
+/// [`project`] with one program, `pd`'s.
 pub fn single(fis: &str, pd: &str, fi: &str) -> Fiducia {
-    let mut fiducia = project(fis, &[(pd, fi)]);
-    for program in &mut fiducia.programs {
-        for import in &mut program.imports {
-            import.set_resolved(import.path().to_path_buf());
-        }
-    }
-    fiducia
+    project(fis, &[(pd, fi)])
 }
 
 /// A template's declarations as one block of text.

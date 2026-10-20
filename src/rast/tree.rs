@@ -368,9 +368,7 @@ pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
                 .iter()
                 .find(|(name, _)| *name == pd.name)
                 .map_or_else(|| least_program(&system, pd), |(_, src)| (*src).to_owned());
-            let mut program = parse_program(&src).expect("fi parses");
-            program.resolve_imports_as_written();
-            program
+            parse_program(&src).expect("fi parses")
         })
         .collect();
     Fiducia { system, programs }

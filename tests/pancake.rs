@@ -37,11 +37,11 @@ fn temp(name: &str) -> PathBuf {
 /// written with.
 fn project() -> (Fiducia, ForeignModules) {
     let dir = demo_dir();
-    let mut fiducia = parse_sources(&dir).expect("parses");
+    let fiducia = parse_sources(&dir).expect("parses");
     let mut foreign = ForeignModules::new();
-    for program in &mut fiducia.programs {
-        for import in &mut program.imports {
-            let written = import.path().to_path_buf();
+    for program in &fiducia.programs {
+        for import in &program.imports {
+            let written = import.path.clone();
             if !foreign.contains(&written) {
                 let file = dir.join(&written);
                 let src = fs::read_to_string(&file).expect("read the import");
@@ -50,7 +50,6 @@ fn project() -> (Fiducia, ForeignModules) {
                         .expect("read the import"),
                 );
             }
-            import.set_resolved(written);
         }
     }
     (fiducia, foreign)

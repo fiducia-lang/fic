@@ -130,11 +130,12 @@ fn cycles_from(
 /// One diagnostic per such reference, at the reference.
 pub fn check_tail_rec(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in tast.programs.iter() {
+    for (pd, program) in tast.programs.iter_enumerated() {
         for (id, entry) in program.processes.iter_enumerated() {
             if program.entries.iter().any(|e| e.process == id) {
                 let mut open = vec![(id, false)];
-                tail_rec(&entry.body, &mut open, program, &mut errors);
+                let file = tast.pds[pd].file();
+                tail_rec(&entry.body, &mut open, program, &file, &mut errors);
             }
         }
     }
@@ -147,6 +148,7 @@ fn tail_rec(
     term: &Proc,
     open: &mut Vec<(ProcId, bool)>,
     program: &Program,
+    file: &str,
     errors: &mut Vec<Diagnostic>,
 ) {
     match term {
@@ -163,32 +165,38 @@ fn tail_rec(
                             "process `{name}` is referenced in non-tail position inside `{inside}` — its continuation would need a return stack"
                         ),
                         span.clone(),
-                        program.file.clone(),
+                        file.to_owned(),
                     ));
                 }
             } else {
                 open.push((*process, false));
-                tail_rec(&program.processes[*process].body, open, program, errors);
+                tail_rec(
+                    &program.processes[*process].body,
+                    open,
+                    program,
+                    file,
+                    errors,
+                );
                 open.pop();
             }
         }
         Proc::Prefix(_, rest) | Proc::Guard(_, rest) => {
-            tail_rec(rest, open, program, errors);
+            tail_rec(rest, open, program, file, errors);
         }
         Proc::Seq(parts) => {
             let last = parts.len().saturating_sub(1);
             for (i, part) in parts.iter().enumerate() {
                 if i == last {
-                    tail_rec(part, open, program, errors);
+                    tail_rec(part, open, program, file, errors);
                 } else {
                     let mut closed: Vec<_> = open.iter().map(|(p, _)| (*p, true)).collect();
-                    tail_rec(part, &mut closed, program, errors);
+                    tail_rec(part, &mut closed, program, file, errors);
                 }
             }
         }
         Proc::Choice { branches, default } => {
             for branch in branches.iter().chain(default.as_deref()) {
-                tail_rec(branch, open, program, errors);
+                tail_rec(branch, open, program, file, errors);
             }
         }
     }
@@ -203,13 +211,14 @@ fn tail_rec(
 /// One diagnostic per such branch, at its receive.
 pub fn check_default_recv_free(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in tast.programs.iter() {
+    for (pd, program) in tast.programs.iter_enumerated() {
+        let file = tast.pds[pd].file();
         for decl in program.processes.iter() {
             let inside = Inside {
                 tast,
                 name: &decl.name,
                 span: &decl.span,
-                file: &program.file,
+                file: &file,
             };
             default_recv_free(&decl.body, &inside, &mut errors);
         }
@@ -294,7 +303,7 @@ fn branch_leaves(branch: &Proc) -> Vec<&Proc> {
 /// One diagnostic per such entry point, at its declaration.
 pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for program in tast.programs.iter() {
+    for (pd, program) in tast.programs.iter_enumerated() {
         let bound = |entry: &str| {
             program
                 .entries
@@ -315,7 +324,7 @@ pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
                     decl.name
                 ),
                 decl.span.clone(),
-                program.file.clone(),
+                tast.pds[pd].file(),
             ));
         }
     }

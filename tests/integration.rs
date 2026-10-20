@@ -88,8 +88,7 @@ fn test_emit_rast_json() {
         .enumerate()
     {
         assert_eq!(env["pds"][id]["name"], pd);
-        let file = p["file"].as_str().expect("a file");
-        assert!(file.ends_with(&format!("{pd}.fi")), "{file}");
+        assert!(p["imports"].is_array(), "{pd}: {p}");
     }
 }
 

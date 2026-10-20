@@ -31,8 +31,6 @@ use super::{Env, ProcBody, ProgramBodies, Struct, TypeRef};
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
 pub struct Program {
-    /// The `.fi` file, for diagnostics.
-    pub file: String,
     /// Imports, in source order.
     pub imports: IdVec<ImportId, Import>,
     /// Program-local structs, in source order.
@@ -124,15 +122,15 @@ pub(super) fn build<'s>(
     foreign: &mut ForeignModules,
     errors: &mut Vec<Diagnostic>,
 ) -> (Program, ProgramBodies) {
+    let file = env.pds[pd].file();
     let mut cx = Cx {
         names,
         local: index(p.structs.iter().map(|s| s.name.as_str())),
-        file: &p.filename,
+        file: &file,
         errors,
     };
     declarations(p, &mut cx);
     let mut program = Program {
-        file: p.filename.clone(),
         imports: IdVec::new(),
         structs: IdVec::new(),
         globals: IdVec::new(),

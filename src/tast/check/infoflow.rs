@@ -34,7 +34,6 @@ use crate::tast::Tast;
 /// let flows = |label: &str| {
 ///     let system = parse_system("High MemoryRegion secret(0x1000); ProtectionDomain pd1(1);").unwrap();
 ///     let mut program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
-///     program.filename = "test.fi".into();
 ///     // One program per protection domain, by position.
 ///     let fiducia = Fiducia { system, programs: vec![program] };
 ///     infoflow(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
@@ -49,7 +48,7 @@ pub fn infoflow(tast: &Tast) -> Result<(), Diagnostics> {
     for mapping in tast.mappings.iter() {
         let mr = &tast.mrs[mapping.region];
         if !mr.security_label.flows_to(&mapping.label) {
-            let file = &tast.programs[mapping.pd].file;
+            let file = tast.pds[mapping.pd].file();
             errors.push(Diagnostic::at(
                 format!(
                     "information flow violation: {} memory region '{}' is accessed through {} mapping '{}'",

@@ -96,7 +96,6 @@ pub fn parse_sources(dir: &Path) -> Result<Fiducia> {
             read_to_string(&pd.fi).with_context(|| format!("failed to read {fi_filename}"))?;
         let mut program = parse_program(&text)
             .map_err(|errors| anyhow!("{}", format_errors(&errors, &fi_filename)))?;
-        program.filename.clone_from(&fi_filename);
         classify_imports(&mut program, &text)
             .map_err(|errors| anyhow!("{}", format_errors(&errors, &fi_filename)))?;
         programs.push(program);
@@ -296,10 +295,6 @@ mod tests {
         assert_eq!(pds[1].fi, dir.join("b.fi"));
         assert!(fiducia.programs[0].vars.is_empty());
         assert_eq!(fiducia.programs[1].vars.len(), 1);
-        assert_eq!(
-            fiducia.programs[1].filename,
-            dir.join("b.fi").display().to_string()
-        );
     }
 
     #[test]

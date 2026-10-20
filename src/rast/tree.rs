@@ -334,7 +334,6 @@ pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
                 .find(|(name, _)| *name == pd.name)
                 .map_or("", |(_, src)| src);
             let mut program = parse_program(src).expect("fi parses");
-            program.filename = pd.fi.display().to_string();
             program.resolve_imports_as_written();
             program
         })
@@ -494,7 +493,7 @@ mod tests {
         assert_eq!((env.programs.len(), rast.programs.len()), (2, 2));
         assert!(env.programs[PdId::new(0)].globals.is_empty());
         assert_eq!(env.programs[PdId::new(1)].globals.len(), 1);
-        assert_eq!(env.programs[PdId::new(1)].file, "b.fi");
+        assert_eq!(env.pds[PdId::new(1)].file(), "b.fi");
     }
 
     #[test]

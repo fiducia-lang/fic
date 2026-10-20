@@ -253,7 +253,7 @@ pub(super) fn fail<T>(
     errors.push(Diagnostic::at(
         format!("{}{message}", scope.context()),
         span.clone(),
-        scope.file().to_owned(),
+        scope.file(),
     ));
     None
 }

@@ -322,7 +322,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     self.scope.context
                 ),
                 span.clone(),
-                self.scope.outer.file.to_owned(),
+                self.scope.outer.file,
             ));
         }
         self.scope.frames.push((name, id));

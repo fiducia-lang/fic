@@ -375,7 +375,7 @@ pub(super) fn binders(id: PdId, tast: &Tast, env: &rast::Env, errors: &mut Vec<D
                         l.ty.display(names)
                     ),
                     l.span.clone(),
-                    tast.pds[id].file(),
+                    &tast.pds[id].fi,
                 )),
                 Some(_) => {}
                 None => {

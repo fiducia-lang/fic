@@ -197,7 +197,7 @@ impl<'s> Names<'s> {
                     PdId::MAX.index() + 1
                 ),
                 decl.span.clone(),
-                file.to_owned(),
+                file,
             ));
         }
         let chans = system.channels.iter().map(|c| (c.name.as_str(), &c.span));
@@ -215,7 +215,7 @@ impl<'s> Names<'s> {
                         c.name.to_ascii_uppercase()
                     ),
                     c.span.clone(),
-                    file.to_owned(),
+                    file,
                 ));
             }
         }
@@ -243,7 +243,7 @@ pub(super) fn reject_duplicates<'s>(
             errors.push(Diagnostic::at(
                 format!("{kind} '{name}' declared more than once"),
                 span.clone(),
-                file.to_owned(),
+                file,
             ));
         }
     }
@@ -376,6 +376,8 @@ pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     const FIS: &str = "
@@ -546,7 +548,7 @@ mod tests {
         assert_eq!((env.programs.len(), rast.programs.len()), (2, 2));
         assert!(env.programs[PdId::new(0)].globals.is_empty());
         assert_eq!(env.programs[PdId::new(1)].globals.len(), 1);
-        assert_eq!(env.pds[PdId::new(1)].file(), "b.fi");
+        assert_eq!(env.pds[PdId::new(1)].fi, Path::new("b.fi"));
     }
 
     #[test]

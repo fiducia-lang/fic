@@ -213,7 +213,7 @@ impl<'a> Layouts<'a> {
                 Err(m) => errors.push(Diagnostic::at(
                     format!("struct '{}': {m}", s.name),
                     s.span.clone(),
-                    file.to_owned(),
+                    file,
                 )),
             }
         }

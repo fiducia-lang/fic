@@ -14,6 +14,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::fs;
 use std::ops::Range;
+use std::path::Path;
 
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 use winnow::error::{ContextError, ParseError};
@@ -72,18 +73,18 @@ impl Diagnostic {
     ///
     /// Call [`resolve_source`](Self::resolve_source) later to load source
     /// from the file for rich rendering.
-    pub fn at(message: String, span: Range<usize>, filename: String) -> Self {
+    pub fn at(message: String, span: Range<usize>, filename: impl AsRef<Path>) -> Self {
         Self {
             severity: Severity::Error,
             message,
             span,
             input: None,
-            filename: Some(filename),
+            filename: Some(filename.as_ref().display().to_string()),
         }
     }
 
     /// Create a warning without source text.
-    pub fn warn_at(message: String, span: Range<usize>, filename: String) -> Self {
+    pub fn warn_at(message: String, span: Range<usize>, filename: impl AsRef<Path>) -> Self {
         Self {
             severity: Severity::Warning,
             ..Self::at(message, span, filename)
@@ -259,11 +260,11 @@ mod tests {
 
     #[test]
     fn a_warning_renders_with_its_own_label() {
-        let warning = Diagnostic::warn_at("x shadows y".to_owned(), 0..1, "p.fi".to_owned());
+        let warning = Diagnostic::warn_at("x shadows y".to_owned(), 0..1, "p.fi");
         assert_eq!(warning.severity(), Severity::Warning);
         assert_eq!(warning.to_string(), "warning: x shadows y\n --> p.fi");
 
-        let error = Diagnostic::at("x shadows y".to_owned(), 0..1, "p.fi".to_owned());
+        let error = Diagnostic::at("x shadows y".to_owned(), 0..1, "p.fi");
         assert_eq!(error.severity(), Severity::Error);
         assert_eq!(error.to_string(), "error: x shadows y\n --> p.fi");
 
@@ -282,17 +283,17 @@ mod tests {
             ds.iter().map(Diagnostic::message).collect()
         }
         let mut found = vec![
-            Diagnostic::warn_at("w1".to_owned(), 0..1, "p.fi".to_owned()),
-            Diagnostic::at("e1".to_owned(), 1..2, "p.fi".to_owned()),
-            Diagnostic::warn_at("w2".to_owned(), 2..3, "p.fi".to_owned()),
-            Diagnostic::at("e2".to_owned(), 3..4, "p.fi".to_owned()),
+            Diagnostic::warn_at("w1".to_owned(), 0..1, "p.fi"),
+            Diagnostic::at("e1".to_owned(), 1..2, "p.fi"),
+            Diagnostic::warn_at("w2".to_owned(), 2..3, "p.fi"),
+            Diagnostic::at("e2".to_owned(), 3..4, "p.fi"),
         ];
         let warnings = Diagnostics::warnings(&mut found);
         assert_eq!(texts(&warnings.0), ["w1", "w2"]);
         assert_eq!(texts(&found), ["e1", "e2"]);
         assert!(Diagnostics::finish(found, ()).is_err());
 
-        let mut only = vec![Diagnostic::warn_at("w".to_owned(), 0..1, "p.fi".to_owned())];
+        let mut only = vec![Diagnostic::warn_at("w".to_owned(), 0..1, "p.fi")];
         let warnings = Diagnostics::warnings(&mut only);
         assert_eq!(warnings.0.len(), 1);
         assert!(Diagnostics::finish(only, ()).is_ok());

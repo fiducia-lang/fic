@@ -43,14 +43,6 @@ pub struct Tast {
     pub mappings: IdVec<MappingId, rast::Mapping>,
 }
 
-impl Tast {
-    /// The program implementing `pd`, if it has one.
-    #[must_use]
-    pub fn program(&self, pd: PdId) -> Option<&Program> {
-        self.programs.iter().find(|p| p.pd == pd)
-    }
-}
-
 /// Type the resolved AST of a project.
 ///
 /// Returns the tree and its warnings.
@@ -72,9 +64,9 @@ pub fn build(env: &Env, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Dia
     let chans = system::channels(env, &values, &mut errors);
     let programs: Vec<Option<Program>> = env
         .programs
-        .iter()
+        .iter_enumerated()
         .zip(rast.programs.iter_mut())
-        .map(|(p, b)| program::build(env, p, b, &values, &structs, &chans, &mut errors))
+        .map(|((pd, _), b)| program::build(env, pd, b, &values, &structs, &chans, &mut errors))
         .collect();
     let warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
@@ -217,10 +209,7 @@ mod tests {
         assert_eq!(tast.consts.len(), 1);
         assert_eq!(tast.composition.as_ref().map(|c| c.pds.len()), Some(2));
         assert_eq!(tast.programs.len(), 2);
-        assert_eq!(
-            tast.program(PdId::new(1)).map(|p| p.file.as_str()),
-            Some("b.fi")
-        );
+        assert_eq!(tast.programs[PdId::new(1)].file, "b.fi");
         // Serialises, as `--emit=tast` needs.
         let json = serde_json::to_value(&tast).expect("serialises");
         assert_eq!(

@@ -26,8 +26,6 @@ use super::ty::{fn_sig, lower, FnSig, Ty, TyNames, Values};
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
 pub struct Program {
-    /// The protection domain it implements.
-    pub pd: PdId,
     /// The `.fi` file, for diagnostics.
     pub file: String,
     /// Imports, in source order.
@@ -134,13 +132,14 @@ pub struct ProcessDecl {
 /// the body typing.
 pub(super) fn build(
     env: &Env,
-    p: &rast::Program,
+    pd: PdId,
     rast: &mut rast::ProgramBodies,
     values: &Values,
     system: &IdVec<StructId, Option<Struct>>,
     chans: &IdVec<ChanId, Option<Channel>>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Program> {
+    let p = &env.programs[pd];
     let names = TyNames {
         env,
         program: Some(p),
@@ -213,7 +212,7 @@ pub(super) fn build(
         }
     }
 
-    let chans = ends(env, p);
+    let chans = ends(env, pd);
 
     let structs: Option<IdVec<LocalStructId, Struct>> = structs
         .iter()
@@ -222,7 +221,6 @@ pub(super) fn build(
         .map(IdVec::from_iter);
     let (structs, globals) = (structs?, globals?);
     ok.then_some(Program {
-        pd: p.pd,
         file: p.file.clone(),
         imports,
         structs,
@@ -231,7 +229,7 @@ pub(super) fn build(
         processes,
         entries: p.entries.clone(),
         chans,
-        irq_id: env.irq_ids[p.pd],
+        irq_id: env.irq_ids[pd],
     })
 }
 
@@ -292,13 +290,13 @@ fn separately_compiled(i: &rast::Import, p: &rast::Program, sig: FnSig) -> Resul
 }
 
 /// The program's end of each channel.
-fn ends(env: &Env, p: &rast::Program) -> IdVec<ChanId, Option<ChanEnd>> {
+fn ends(env: &Env, pd: PdId) -> IdVec<ChanId, Option<ChanEnd>> {
     env.chans
         .iter()
         .map(|c| {
-            let (endpoint, end) = if c.sender.pd == p.pd {
+            let (endpoint, end) = if c.sender.pd == pd {
                 (Endpoint::Sender, c.sender)
-            } else if c.receiver.pd == p.pd {
+            } else if c.receiver.pd == pd {
                 (Endpoint::Receiver, c.receiver)
             } else {
                 return None;
@@ -521,11 +519,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let program = &tast.programs[PdId::new(1)];
-        let view = ProgramView {
-            tast: &tast,
-            program,
-        };
+        let view = ProgramView::new(&tast, PdId::new(1));
         // `ab`'s buffer at b's end (`bc` has none); then `m`, its `.paddr`
         // read.
         let mappings: Vec<(MappingId, &rast::Mapping)> = view.mappings().collect();

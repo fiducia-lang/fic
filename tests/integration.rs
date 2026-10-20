@@ -186,17 +186,15 @@ fn test_emit_tast_json() {
         json["chans"][0]["payload"],
         serde_json::json!({ "Struct": { "System": 1 } })
     );
+    // A program is at its PD's id.
     let program_of = |pd: &str| {
-        json["programs"]
+        let id = json["pds"]
             .as_array()
-            .expect("programs")
+            .expect("pds")
             .iter()
-            .find(|p| {
-                let id = usize::try_from(p["pd"].as_u64().expect("pd")).unwrap();
-                json["pds"][id]["name"] == pd
-            })
-            .unwrap_or_else(|| panic!("program of {pd}"))
-            .clone()
+            .position(|p| p["name"] == pd)
+            .unwrap_or_else(|| panic!("PD {pd}"));
+        json["programs"][id].clone()
     };
     // `o2d`'s ends, each with its Microkit id; the buffer maps itself at
     // each end.

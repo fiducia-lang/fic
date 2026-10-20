@@ -18,12 +18,12 @@ use super::system::{Orchestration, System};
 pub fn build(tast: &Tast) -> Result<System> {
     let programs = tast
         .programs
-        .iter()
-        .map(|program| {
+        .iter_enumerated()
+        .map(|(pd, program)| {
             if program.processes.is_empty() {
                 return Ok(None);
             }
-            let entries = EntryPoints::resolve(&tast.pds[program.pd].name, &program.entries)?;
+            let entries = EntryPoints::resolve(&tast.pds[pd].name, &program.entries)?;
             Ok(Some(Orchestration {
                 init: to_ccfg(program, entries.init),
                 notified: to_ccfg(program, entries.notified),

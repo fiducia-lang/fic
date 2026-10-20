@@ -69,12 +69,8 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
 
     // Pass 2: PDs → templates.
     for (id, pd) in tast.pds.iter_enumerated() {
-        let program = tast.programs.iter_enumerated().find(|(_, p)| p.pd == id);
-        let program = program.map(|(prog, program)| {
-            let names = ProgramView { tast, program };
-            (names, ccfg.programs[prog].as_ref())
-        });
-        let template = transpile_pd(pd, program, contracts);
+        let names = ProgramView::new(tast, id);
+        let template = transpile_pd(pd, names, ccfg.programs[id].as_ref(), contracts);
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances.push(Instantiation {
@@ -180,17 +176,17 @@ fn chan_decl(name: &str) -> GlobalDecl {
 /// is its program and that program's graphs, if it has processes.
 fn transpile_pd(
     pd: &ProtectionDomainDecl,
-    program: Option<(ProgramView<'_>, Option<&Orchestration>)>,
+    names: ProgramView<'_>,
+    orchestration: Option<&Orchestration>,
     contracts: &ContractTable,
 ) -> Template {
-    let names = program.map(|(names, _)| names);
     let name = upper_camel(&pd.name);
     let mut declarations = Vec::new();
     let render = Contracts { contracts };
 
     // Globals, then process `x: T;` locals hoisted for the guards to read;
     // the first declaration of a name wins.
-    if let Some(names) = names {
+    {
         let program = names.program;
         let mut seen_vars: HashSet<&str> = HashSet::new();
         let hoisted = program.processes.iter().flat_map(|p| {
@@ -211,7 +207,7 @@ fn transpile_pd(
     // One declared function per contracted function this PD imports,
     // before the event functions that call them: `requires` become
     // `assert`s, the deterministic `ensures` becomes the `return`.
-    if let Some(names) = names {
+    {
         let mut declared = Vec::new();
         for import in names.program.imports.iter() {
             for index in (0u32..).take(import.phi.len()) {
@@ -232,15 +228,13 @@ fn transpile_pd(
 
     // Computation events as template-local functions, called from the
     // update labels `transpile_event` writes.
-    if let Some(names) = names {
-        for evt in names.program.events.iter() {
-            declarations.push(ProcLocalDecl::Fn(render.event_function(names, evt)));
-        }
+    for evt in names.program.events.iter() {
+        declarations.push(ProcLocalDecl::Fn(render.event_function(names, evt)));
     }
 
     // No processes, no entry points: a stub `Init` location keeps the
     // template loadable.
-    let Some((names, Some(orchestration))) = program else {
+    let Some(orchestration) = orchestration else {
         return one_location(name, format!("{}_init", pd.name), declarations);
     };
     let automaton = handler(&pd.name, orchestration, names, &render);
@@ -591,20 +585,12 @@ mod tests {
 
     use super::{handler, transpile_pd, upper_camel, Automaton, Contracts};
 
-    use crate::ast::Fiducia;
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
-    use crate::rast::tree::ast_of;
     use crate::rast::{Idx, PdId};
     use crate::tast::tree::built;
     use crate::tast::ProgramView;
     use crate::xta_backend::xta::{LocationKind, Transition};
-
-    /// A system with one written program, that of `pd`; the other
-    /// protection domains run nothing.
-    fn project(fis: &str, pd: &str, fi: &str) -> Fiducia {
-        ast_of(fis, &[(pd, fi)])
-    }
 
     const FIS: &str = "
         const ROUNDS: int = 5;
@@ -617,10 +603,7 @@ mod tests {
     /// The `pd` template's automaton for one program.
     fn automaton(fi: &str) -> Automaton {
         let (tast, _) = built(FIS, &[("pd", fi)]).expect("builds");
-        let names = ProgramView {
-            tast: &tast,
-            program: &tast.programs[PdId::new(0)],
-        };
+        let names = ProgramView::new(&tast, PdId::new(0));
         let ccfg = build_ccfg(&tast).expect("builds the ccfg");
         let orchestration = ccfg.programs[PdId::new(0)].as_ref().expect("processes");
         let no_contracts = ContractTable::default();
@@ -808,10 +791,15 @@ mod tests {
     }
 
     #[test]
-    fn pd_without_program_keeps_the_stub() {
-        let fiducia = project(FIS, "pd", LOOP);
-        let peer = &fiducia.system.protection_domains[1];
-        let template = transpile_pd(peer, None, &ContractTable::default());
+    fn a_program_that_runs_nothing_keeps_the_stub() {
+        let (tast, _) = built(FIS, &[("pd", LOOP)]).expect("builds");
+        let peer = PdId::new(1);
+        let template = transpile_pd(
+            &tast.pds[peer],
+            ProgramView::new(&tast, peer),
+            None,
+            &ContractTable::default(),
+        );
         assert_eq!(template.locations.len(), 1);
         assert_eq!(template.locations[0].id, "peer_init");
         assert_eq!(template.locations[0].name, "Init");
@@ -843,17 +831,16 @@ mod tests {
                   x: Address;\n\
                   evt a: x = m.vaddr;";
         let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let program = &tast.programs[PdId::new(0)];
-        let names = ProgramView {
-            tast: &tast,
-            program,
-        };
+        let names = ProgramView::new(&tast, PdId::new(0));
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             contracts: &no_contracts,
         };
         let body = contracts
-            .event_function(names, program.events.iter().next().expect("one event"))
+            .event_function(
+                names,
+                names.program.events.iter().next().expect("one event"),
+            )
             .to_string();
         let vaddr = tast.mappings.iter().next().expect("one mapping").vaddr;
         assert!(body.contains(&format!("x = {vaddr};")), "{body}");
@@ -867,17 +854,16 @@ mod tests {
                   x: Address;\n\
                   evt a: x = m.paddr;";
         let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let program = &tast.programs[PdId::new(0)];
-        let names = ProgramView {
-            tast: &tast,
-            program,
-        };
+        let names = ProgramView::new(&tast, PdId::new(0));
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             contracts: &no_contracts,
         };
         let body = contracts
-            .event_function(names, program.events.iter().next().expect("one event"))
+            .event_function(
+                names,
+                names.program.events.iter().next().expect("one event"),
+            )
             .to_string();
         assert!(body.contains("x = /* m.paddr */ 0;"), "{body}");
     }

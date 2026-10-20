@@ -281,10 +281,7 @@ mod tests {
     }
 
     fn spelling(tast: &Tast) -> Spelling {
-        Spelling::new(ProgramView {
-            tast,
-            program: &tast.programs[PdId::new(0)],
-        })
+        Spelling::new(ProgramView::new(tast, PdId::new(0)))
     }
 
     #[test]

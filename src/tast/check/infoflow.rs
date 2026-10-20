@@ -48,7 +48,7 @@ pub fn infoflow(tast: &Tast) -> Result<(), Diagnostics> {
     for mapping in tast.mappings.iter() {
         let mr = &tast.mrs[mapping.region];
         if !mr.security_label.flows_to(&mapping.label) {
-            let file = tast.program(mapping.pd).map_or(&tast.file, |p| &p.file);
+            let file = &tast.programs[mapping.pd].file;
             errors.push(Diagnostic::at(
                 format!(
                     "information flow violation: {} memory region '{}' is accessed through {} mapping '{}'",

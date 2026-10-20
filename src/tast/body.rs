@@ -317,7 +317,7 @@ fn endpoint<'a>(
     errors: &mut Vec<Diagnostic>,
 ) -> Option<&'a str> {
     let ch = &cx.tast().chans[chan];
-    let pd = &cx.tast().pds[cx.program().pd].name;
+    let pd = &cx.tast().pds[cx.pd()].name;
     let (role, other) = match want {
         Endpoint::Sender => ("receiver", "send"),
         Endpoint::Receiver => ("sender", "receive"),

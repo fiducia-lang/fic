@@ -38,7 +38,6 @@ use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::c::header::struct_decl;
 use crate::foreign::calls::call_sites;
 use crate::foreign::ForeignLang;
-use crate::microkit::EntryPoints;
 use crate::rast::{Callee, LocalKind};
 use crate::tast::{EventDecl, ProgramView, Stmt, Tast, Ty};
 
@@ -87,11 +86,10 @@ pub fn generate(tast: &Tast, ccfg: &System) -> Result<Vec<CFile>> {
     let has_data = !tast.structs.is_empty() || !tast.consts.is_empty();
     let data_header = has_data.then(|| DATA_HEADER.to_string());
 
-    for (id, program) in tast.programs.iter_enumerated() {
-        let pd = &tast.pds[id];
+    for (id, pd) in tast.pds.iter_enumerated() {
         let content = match ccfg.programs[id].as_ref() {
             Some(orchestration) => {
-                let names = ProgramView { tast, program };
+                let names = ProgramView::new(tast, id);
                 pd_unit(names, orchestration, data_header.as_deref())?
             }
             None => stub_unit(&pd.name, data_header.as_deref()),
@@ -135,7 +133,7 @@ fn pd_unit(
         spelling: &spelling,
     };
     let program = view.program;
-    let pd = &view.tast.pds[program.pd];
+    let pd = &view.tast.pds[view.pd];
     let imports = &program.imports;
     if orchestration.init.edges.iter().any(Edge::blocks) {
         bail!(
@@ -432,7 +430,7 @@ const MICROKIT_ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
 /// contract `cml_main` expects — its memory, and `cml_exit`/`cml_err`.
 fn pancake_section(names: ProgramView<'_>) -> Result<String> {
     let program = names.program;
-    let pd = names.tast.pds[program.pd].name.as_str();
+    let pd = names.tast.pds[names.pd].name.as_str();
     // Over every export, called or not: cake compiles the whole file.
     for import in program.imports.iter() {
         if import.lang != ForeignLang::Pancake {

@@ -74,6 +74,14 @@ impl<'a> Scope<'a> {
         }
     }
 
+    /// The protection domain of a body site's program.
+    pub(super) fn pd(&self) -> PdId {
+        match self.site {
+            Site::Body { program, .. } => program,
+            Site::System { .. } => panic!("a constant is in no program"),
+        }
+    }
+
     /// The project of a body site.
     ///
     /// # Panics

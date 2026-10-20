@@ -250,14 +250,20 @@ fn test_emit_ast_json() {
 
     // The virtio fixture (data-diode#4) is the reference's 3-PD topology
     // — eth_outer, dd, eth_inner — each driving its driver through events.
+    // A program is at its PD's position.
     assert_eq!(programs.len(), 3, "datadiode declares three PDs");
+    let pds = json["system"]["protection_domains"].as_array().unwrap();
+    let programs: Vec<(&str, &serde_json::Value)> = pds
+        .iter()
+        .zip(programs)
+        .map(|(pd, program)| (pd["name"].as_str().expect("a PD name"), program))
+        .collect();
     let mut events_by_pd = std::collections::HashMap::<String, usize>::new();
-    for entry in programs {
-        let pd_name = entry["pd_name"].as_str().expect("pd_name must be a string");
-        let events = entry["program"]["events"]
+    for (pd_name, entry) in &programs {
+        let events = entry["events"]
             .as_array()
             .unwrap_or_else(|| panic!("program[{pd_name}].events must be an array"));
-        events_by_pd.insert(pd_name.to_string(), events.len());
+        events_by_pd.insert((*pd_name).to_string(), events.len());
     }
     let total_events: usize = events_by_pd.values().sum();
     assert!(
@@ -275,11 +281,14 @@ fn test_emit_ast_json() {
         "expected dd to declare at least one Event, got {dd_events}"
     );
 
-    let dd_program = programs
-        .iter()
-        .find(|p| p["pd_name"].as_str() == Some("dd"))
-        .expect("dd PD missing from programs");
-    let dd_event_names: Vec<&str> = dd_program["program"]["events"]
+    let program_of = |name: &str| {
+        programs
+            .iter()
+            .find(|(pd, _)| *pd == name)
+            .unwrap_or_else(|| panic!("{name} PD missing from programs"))
+            .1
+    };
+    let dd_event_names: Vec<&str> = program_of("dd")["events"]
         .as_array()
         .unwrap()
         .iter()
@@ -290,11 +299,7 @@ fn test_emit_ast_json() {
         "expected dd to declare `forward` event; got {dd_event_names:?}"
     );
 
-    let eth_outer = programs
-        .iter()
-        .find(|p| p["pd_name"].as_str() == Some("eth_outer"))
-        .expect("eth_outer PD missing from programs");
-    let send_frame = eth_outer["program"]["events"]
+    let send_frame = program_of("eth_outer")["events"]
         .as_array()
         .unwrap()
         .iter()

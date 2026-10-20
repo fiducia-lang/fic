@@ -26,6 +26,8 @@
 //! assert_eq!(system.consts.len(), 1);
 //! ```
 
+use std::path::PathBuf;
+
 use winnow::combinator::{alt, cut_err, delimited, opt, preceded, separated, seq};
 use winnow::error::{AddContext, ContextError, ErrMode, StrContext, StrContextValue};
 
@@ -125,6 +127,8 @@ fn protection_domain_decl(input: &mut Input<'_>) -> PResult<ProtectionDomainDecl
 
             _: cut_err((ws, ")", ws, ";", ws))
                 .context(StrContext::Expected(StrContextValue::Description("closing ')' and ';'"))),
+            // The front end binds the `.fi`.
+            fi: "".value(PathBuf::new()),
             span: "".value(0..0usize),
         }
     }

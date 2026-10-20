@@ -25,7 +25,7 @@ use crate::tast::Tast;
 /// # Examples
 ///
 /// ```
-/// use fic::ast::{Fiducia, PdProgram};
+/// use fic::ast::Fiducia;
 /// use fic::foreign::ForeignModules;
 /// use fic::frontend::front_end;
 /// use fic::parser::{parse_program, parse_system};
@@ -35,7 +35,8 @@ use crate::tast::Tast;
 ///     let system = parse_system("High MemoryRegion secret(0x1000); ProtectionDomain pd1(1);").unwrap();
 ///     let mut program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
 ///     program.filename = "test.fi".into();
-///     let fiducia = Fiducia { system, programs: vec![PdProgram { pd_name: "pd1".into(), program }] };
+///     // One program per protection domain, by position.
+///     let fiducia = Fiducia { system, programs: vec![program] };
 ///     infoflow(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
 /// };
 /// assert!(flows("High").is_ok());

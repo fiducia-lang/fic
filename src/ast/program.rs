@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::foreign::ForeignLang;
+use crate::foreign::ForeignKind;
 
 use super::infoflow::SecurityLabel;
 use super::types::{Address, Permission};
@@ -43,108 +43,60 @@ use super::types::{Address, Permission};
 /// The alias is the name a program uses at call sites (`eth.send(..)`),
 /// so an import is a declaration like any other: it has a name (the
 /// alias), a span, and an arena of its own in `rast`.
+///
+/// The parser records the path as written and decides nothing about the
+/// file: the front end classifies it ([`kind`](Self::kind)) as it binds the
+/// program, and the driver records where it was loaded from
+/// ([`resolved`](Self::resolved)).
 #[derive(Debug, Clone, Serialize)]
-pub enum Import {
-    /// Import a C file (inlined): `import "eth.c" as eth`
-    CFile {
-        /// Path to the C source file.
-        path: PathBuf,
-        /// Local alias for the import.
-        alias: String,
-        /// Byte span of the whole `import ... ;` declaration.
-        span: Range<usize>,
-        /// The file this import resolved to — its normalised path, the key
-        /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
-        /// the driver when it loads the file. `None` until then (the parser
-        /// does no I/O), which `rast` reads as "not loaded".
-        resolved: Option<PathBuf>,
-    },
-    /// Import a C header (separate driver): `import "eth.h" as eth`.
-    /// The generated unit includes this header; the sibling `.c` is
-    /// compiled and linked alongside.
-    CHeader {
-        /// Path to the C header file.
-        path: PathBuf,
-        /// Local alias for the import.
-        alias: String,
-        /// Byte span of the whole `import ... ;` declaration.
-        span: Range<usize>,
-        /// The file this import resolved to — its normalised path, the key
-        /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
-        /// the driver when it loads the file. `None` until then (the parser
-        /// does no I/O), which `rast` reads as "not loaded".
-        resolved: Option<PathBuf>,
-    },
-    /// Import a Pancake file: `import "uart.pnk" as uart`
-    PancakeFile {
-        /// Path to the Pancake source file.
-        path: PathBuf,
-        /// Local alias for the import.
-        alias: String,
-        /// Byte span of the whole `import ... ;` declaration.
-        span: Range<usize>,
-        /// The file this import resolved to — its normalised path, the key
-        /// in [`ForeignModules`](crate::foreign::ForeignModules) — recorded by
-        /// the driver when it loads the file. `None` until then (the parser
-        /// does no I/O), which `rast` reads as "not loaded".
-        resolved: Option<PathBuf>,
-    },
+pub struct Import {
+    /// The imported file, as written (relative to the project directory).
+    pub path: PathBuf,
+    /// The alias call sites use: `alias.fn(..)`.
+    pub alias: String,
+    /// Byte span of the whole `import ... ;` declaration.
+    pub span: Range<usize>,
+    /// What the file is, by its extension: set by the front end, `None`
+    /// straight from the parser.
+    pub kind: Option<ForeignKind>,
+    /// The file this import resolved to — its normalised path, the key in
+    /// [`ForeignModules`](crate::foreign::ForeignModules) — recorded by the
+    /// driver when it loads the file. `None` until then (the parser does no
+    /// I/O), which `rast` reads as "not loaded".
+    pub resolved: Option<PathBuf>,
 }
 
 impl Import {
     /// The imported file, as written (relative to the project directory).
     pub fn path(&self) -> &Path {
-        match self {
-            Import::CFile { path, .. }
-            | Import::CHeader { path, .. }
-            | Import::PancakeFile { path, .. } => path,
-        }
+        &self.path
     }
 
     /// The alias call sites use: `alias.fn(..)`.
     pub fn alias(&self) -> &str {
-        match self {
-            Import::CFile { alias, .. }
-            | Import::CHeader { alias, .. }
-            | Import::PancakeFile { alias, .. } => alias,
-        }
+        &self.alias
     }
 
-    /// The imported file's language, from the import kind.
-    pub fn lang(&self) -> ForeignLang {
-        match self {
-            Import::CFile { .. } | Import::CHeader { .. } => ForeignLang::C,
-            Import::PancakeFile { .. } => ForeignLang::Pancake,
-        }
+    /// What the file is, once the front end has classified it.
+    pub fn kind(&self) -> Option<ForeignKind> {
+        self.kind
     }
 
     /// Byte span of the whole `import ... ;` declaration.
     pub fn span(&self) -> &Range<usize> {
-        match self {
-            Import::CFile { span, .. }
-            | Import::CHeader { span, .. }
-            | Import::PancakeFile { span, .. } => span,
-        }
+        &self.span
     }
 
     /// The normalised path of the loaded file — the key it is stored under
     /// in [`ForeignModules`](crate::foreign::ForeignModules) — or `None` if the
     /// driver has not loaded it.
     pub fn resolved(&self) -> Option<&Path> {
-        match self {
-            Import::CFile { resolved, .. }
-            | Import::CHeader { resolved, .. }
-            | Import::PancakeFile { resolved, .. } => resolved.as_deref(),
-        }
+        self.resolved.as_deref()
     }
 
     /// Record the normalised path the driver loaded this import from.
     pub fn set_resolved(&mut self, path: PathBuf) {
-        match self {
-            Import::CFile { resolved, .. }
-            | Import::CHeader { resolved, .. }
-            | Import::PancakeFile { resolved, .. } => *resolved = Some(path),
-        }
+        self.resolved = Some(path);
     }
 }
 

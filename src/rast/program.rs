@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::ast::{self, PdProgram, Type};
+use crate::ast::{self, Type};
 use crate::error::Diagnostic;
 use crate::foreign::{ForeignLang, ForeignModule, ForeignModules};
 
@@ -118,13 +118,12 @@ pub struct Entry {
 /// variable gets a hint.
 pub(super) fn build<'s>(
     pd: PdId,
-    pd_program: &'s PdProgram,
+    p: &'s ast::Program,
     env: &mut Env,
     names: &Names<'s>,
     foreign: &mut ForeignModules,
     errors: &mut Vec<Diagnostic>,
 ) -> (Program, ProgramBodies) {
-    let p = &pd_program.program;
     let mut cx = Cx {
         names,
         local: index(p.structs.iter().map(|s| s.name.as_str())),
@@ -299,7 +298,7 @@ fn imports(
     program: &mut Program,
 ) {
     for import in &p.imports {
-        let Some(path) = import.resolved() else {
+        let (Some(path), Some(kind)) = (import.resolved(), import.kind()) else {
             cx.error(
                 format!("import '{}' was not loaded", import.alias()),
                 import.span(),
@@ -327,8 +326,8 @@ fn imports(
         };
         program.imports.push(Import {
             alias: import.alias().to_owned(),
-            lang: import.lang(),
-            header: matches!(import, ast::Import::CHeader { .. }),
+            lang: kind.lang(),
+            header: kind.header(),
             path: import.path().to_path_buf(),
             module,
             span: import.span().clone(),
@@ -548,11 +547,5 @@ mod tests {
         // fails in `load` first.
         let e = built(FIS, &[("a", A)]).expect_err("rejected").to_string();
         assert!(e.contains("import 'x': \"x.pnk\" was not read"), "{e}");
-    }
-
-    #[test]
-    fn a_file_naming_no_pd_is_reported() {
-        let err = built(FIS, &[("ghost", "")]).expect_err("no PD 'ghost'");
-        assert!(err.to_string().contains("no protection domain 'ghost'"));
     }
 }

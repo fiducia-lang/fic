@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, Result};
 
 use super::{c, pnk, ForeignLang, ForeignModule, ForeignModules};
-use crate::ast::PdProgram;
+use crate::ast::Fiducia;
 use crate::error::{format_errors, Diagnostic};
 
 /// One foreign language's reader.
@@ -66,19 +66,26 @@ pub fn parse(
 ///
 /// A missing or unreadable file, or one its reader rejects, reported at the
 /// `import` that names it.
-pub fn load(dir: &Path, include: &Path, programs: &mut [PdProgram]) -> Result<ForeignModules> {
+pub fn load(dir: &Path, include: &Path, fiducia: &mut Fiducia) -> Result<ForeignModules> {
     let includes = [dir.to_path_buf(), include.to_path_buf()];
     let c = c::Libclang::default();
     let mut modules = ForeignModules::new();
-    for pd in programs {
-        let file = pd.program.filename.clone();
-        for import in &mut pd.program.imports {
+    let pds = fiducia.system.protection_domains.iter();
+    for (pd, program) in pds.zip(fiducia.programs.iter_mut()) {
+        let file = pd.fi.display().to_string();
+        for import in &mut program.imports {
             let written = import.path().to_path_buf();
             let span = import.span().clone();
             let report = |msg: String| {
                 let mut diag = Diagnostic::at(msg, span.clone(), file.clone());
                 diag.resolve_source();
                 anyhow!("{}", format_errors(&[diag], &file))
+            };
+            let Some(kind) = import.kind() else {
+                return Err(report(format!(
+                    "import \"{}\": not a C or Pancake file",
+                    written.display()
+                )));
             };
             let source = read_to_string(dir.join(&written)).map_err(|err| {
                 report(format!(
@@ -93,7 +100,7 @@ pub fn load(dir: &Path, include: &Path, programs: &mut [PdProgram]) -> Result<Fo
                 ))
             })?;
             if !modules.contains(&path) {
-                let module = reader(import.lang(), &c)
+                let module = reader(kind.lang(), &c)
                     .read(&source, &on_disk, path.clone(), &includes)
                     .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
                 modules.insert(module);

@@ -70,11 +70,8 @@
 //!
 //! ```
 //! let system = fic::parser::parse_system("ProtectionDomain test(100); MemoryRegion buf(0x1000);").unwrap();
-//! // Every protection domain has a program; this one is an empty `.fi`.
-//! let programs = vec![fic::ast::PdProgram {
-//!     pd_name: "test".to_string(),
-//!     program: fic::parser::parse_program("").unwrap(),
-//! }];
+//! // One program per protection domain, by position; this one is an empty `.fi`.
+//! let programs = vec![fic::parser::parse_program("").unwrap()];
 //! let fiducia = fic::ast::Fiducia { system, programs };
 //! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::new()).unwrap();
 //! let args = microkit_tool::argparse::Args {

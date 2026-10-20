@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fic::ast::{Fiducia, PdProgram};
+use fic::ast::Fiducia;
+use fic::frontend::classify_imports;
 use fic::parser::{parse_program, parse_system};
 use fic::xta_backend::xta::ProcLocalDecl;
 
@@ -22,36 +23,40 @@ pub fn fic_bin() -> &'static str {
     env!("CARGO_BIN_EXE_fic")
 }
 
-/// A Fiducia project from inline sources, one program per PD the `.fis`
-/// declares; a PD given no source has an empty `.fi`, as a fixture
-/// directory would.
+/// A Fiducia project from inline sources, bound as the front end binds
+/// it: one program per protection domain, `<name>.fi`, an empty `.fi` where
+/// no source is given, imports classified. With no source at all the
+/// project is the `.fis` alone.
 pub fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
-    let system = parse_system(fis).expect("fis parses");
+    let mut system = parse_system(fis).expect("fis parses");
+    system.filename = String::from("test.fis");
+    let given = programs;
+    for pd in &mut system.protection_domains {
+        pd.fi = format!("{}.fi", pd.name).into();
+    }
     let programs = system
         .protection_domains
         .iter()
-        .map(|pd| PdProgram {
-            pd_name: pd.name.clone(),
-            program: parse_program(
-                programs
-                    .iter()
-                    .find(|(name, _)| *name == pd.name)
-                    .map_or("", |(_, src)| src),
-            )
-            .expect("fi parses"),
+        .filter(|_| !given.is_empty())
+        .map(|pd| {
+            let src = given
+                .iter()
+                .find(|(name, _)| *name == pd.name)
+                .map_or("", |(_, src)| src);
+            let mut program = parse_program(src).expect("fi parses");
+            program.filename = pd.fi.display().to_string();
+            classify_imports(&mut program, src).expect("imports fic can read");
+            program
         })
         .collect();
     Fiducia { system, programs }
 }
 
-/// [`project`] with one program, `pd`'s, its files named and its imports
-/// resolved as written.
+/// [`project`] with one program, `pd`'s, its imports resolved as written.
 pub fn single(fis: &str, pd: &str, fi: &str) -> Fiducia {
     let mut fiducia = project(fis, &[(pd, fi)]);
-    fiducia.system.filename = String::from("test.fis");
     for program in &mut fiducia.programs {
-        program.program.filename = format!("{pd}.fi");
-        for import in &mut program.program.imports {
+        for import in &mut program.imports {
             import.set_resolved(import.path().to_path_buf());
         }
     }

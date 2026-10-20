@@ -67,26 +67,18 @@ pub struct System {
 // Project AST Types (unified multi-file)
 // ============================================================================
 
-/// A parsed project — one `.fis` system description plus per-PD `.fi` programs.
+/// A parsed project: the `.fis` system description and its programs, one
+/// per protection domain.
 ///
-/// Produced by the project compilation pipeline in `main.rs`.
+/// Produced by [`crate::frontend::parse_sources`], which binds each PD to
+/// its `.fi` (`eth_outer.fi` implements the PD `eth_outer`).
 #[derive(Debug, Clone, Serialize)]
 pub struct Fiducia {
     /// The system description AST.
     pub system: System,
-    /// Per-PD program implementations (one per `.fi` file).
-    pub programs: Vec<PdProgram>,
-}
-
-/// A `.fi` program bound to its protection domain by filename convention.
-///
-/// The filename `eth_outer.fi` implements the PD named `eth_outer`.
-#[derive(Debug, Clone, Serialize)]
-pub struct PdProgram {
-    /// Protection domain name (derived from `.fi` filename stem).
-    pub pd_name: String,
-    /// The parsed program AST.
-    pub program: Program,
+    /// Each protection domain's program, `programs[i]` implementing
+    /// `system.protection_domains[i]`.
+    pub programs: Vec<Program>,
 }
 
 // ============================================================================
@@ -129,12 +121,13 @@ pub struct Program {
 }
 
 impl Program {
-    /// Test support: mark every import as loaded under exactly the path it
-    /// was written with — what the driver records after normalisation when
-    /// the written path is already normal.
+    /// Test support: classify every import and mark it loaded under exactly
+    /// the path it was written with — what the driver records after
+    /// normalisation when the written path is already normal.
     #[cfg(test)]
     pub(crate) fn resolve_imports_as_written(&mut self) {
         for import in &mut self.imports {
+            import.kind = crate::foreign::ForeignKind::of(&import.path);
             let path = import.path().to_path_buf();
             import.set_resolved(path);
         }

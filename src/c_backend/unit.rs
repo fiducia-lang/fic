@@ -557,8 +557,8 @@ mod tests {
     /// The C files, every import resolved to its written path.
     fn emit(fiducia: &Fiducia) -> Result<Vec<CFile>> {
         let mut fiducia = fiducia.clone();
-        for pd in &mut fiducia.programs {
-            pd.program.resolve_imports_as_written();
+        for program in &mut fiducia.programs {
+            program.resolve_imports_as_written();
         }
         generated(&fiducia, ForeignModules::new())
     }
@@ -584,10 +584,8 @@ mod tests {
             parse_foreign(source, &written, written.clone(), lang, &[])
                 .unwrap_or_else(|e| panic!("failed to read {path} (a .c needs libclang): {e}")),
         );
-        for pd in &mut fiducia.programs {
-            for import in &mut pd.program.imports {
-                import.set_resolved(import.path().to_path_buf());
-            }
+        for program in &mut fiducia.programs {
+            program.resolve_imports_as_written();
         }
         generated(fiducia, store)
     }

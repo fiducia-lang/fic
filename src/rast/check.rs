@@ -112,8 +112,7 @@ fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
     for s in &system.structs {
         structure(s, &in_system, &system.filename, errors);
     }
-    for pd_program in &fiducia.programs {
-        let program = &pd_program.program;
+    for program in &fiducia.programs {
         let local = index::<super::LocalStructId>(program.structs.iter().map(|s| s.name.as_str()));
         let in_program = |name: &str| {
             local
@@ -208,14 +207,14 @@ fn regions(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
                 .push(Claim::Buffer(ch, &system.filename));
         }
     }
-    for pd_program in &fiducia.programs {
-        let program = &pd_program.program;
+    let pds = fiducia.system.protection_domains.iter();
+    for (pd, program) in pds.zip(&fiducia.programs) {
         for m in &program.mappings {
             if names.mrs.contains_key(m.mem_region.as_str()) {
                 claims
                     .entry(m.mem_region.as_str())
                     .or_default()
-                    .push(Claim::Mapping(&pd_program.pd_name, m, &program.filename));
+                    .push(Claim::Mapping(&pd.name, m, &program.filename));
             }
         }
     }

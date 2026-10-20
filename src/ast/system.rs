@@ -4,6 +4,7 @@
 use serde::Serialize;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
+use std::path::PathBuf;
 
 use super::infoflow::SecurityLabel;
 use super::types::{Address, PageSize};
@@ -85,6 +86,12 @@ pub struct ProtectionDomainDecl {
     pub budget: u32,
     /// Scheduling period in microseconds.
     pub period: u32,
+    /// The `.fi` implementing it, `<name>.fi` beside the `.fis`: set by the
+    /// front end as it binds the system to its programs, empty straight
+    /// from the parser. (An explicit binding in the declaration would fill
+    /// the same field.)
+    #[serde(skip)]
+    pub fi: PathBuf,
     /// Byte span of the entire declaration in the source.
     pub span: Range<usize>,
 }

@@ -37,7 +37,7 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 /// # Examples
 ///
 /// ```
-/// use fic::ast::{Fiducia, PdProgram};
+/// use fic::ast::Fiducia;
 /// use fic::foreign::ForeignModules;
 /// use fic::frontend::front_end;
 /// use fic::parser::parse_system;
@@ -45,11 +45,10 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 ///
 /// let wf2 = |src: &str| {
 ///     let system = parse_system(src).unwrap();
-///     // Every protection domain has a program; these are empty `.fi`s.
-///     let programs = system.protection_domains.iter().map(|pd| PdProgram {
-///         pd_name: pd.name.clone(),
-///         program: fic::parser::parse_program("").unwrap(),
-///     }).collect();
+///     // One program per protection domain, by position; these are empty `.fi`s.
+///     let programs = system.protection_domains.iter()
+///         .map(|_| fic::parser::parse_program("").unwrap())
+///         .collect();
 ///     let fiducia = Fiducia { system, programs };
 ///     check_wf2(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
 /// };

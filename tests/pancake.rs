@@ -11,12 +11,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use fic::ast::{Fiducia, PdProgram};
+use fic::ast::Fiducia;
 use fic::foreign::contract::Term;
 use fic::foreign::extract;
 use fic::foreign::{ForeignLang, ForeignModules};
-use fic::frontend::front_end;
-use fic::parser::{parse_foreign, parse_program, parse_system};
+use fic::frontend::{front_end, parse_sources};
+use fic::parser::parse_foreign;
 use fic::rast::{Env, ForeignFnRef, Idx, ModuleId};
 
 use common::manifest_dir;
@@ -32,23 +32,14 @@ fn temp(name: &str) -> PathBuf {
     env::temp_dir().join(format!("fic-{DEMO}-{name}"))
 }
 
-/// Parse the demo the way the CLI does: one `.fis` plus one `.fi` per PD,
-/// the PD name coming from the file stem, each import read into the store
-/// under the path it is written with.
+/// Parse the demo the way the CLI does (`parse_sources`: the `.fis`, then
+/// each PD's `.fi`), each import read into the store under the path it is
+/// written with.
 fn project() -> (Fiducia, ForeignModules) {
     let dir = demo_dir();
-    let fis = dir.join(format!("{DEMO}.fis"));
-    let mut system =
-        parse_system(&fs::read_to_string(&fis).expect("read .fis")).expect("parse .fis");
-    system.filename = fis.display().to_string();
-
-    let mut programs = Vec::new();
+    let mut fiducia = parse_sources(&dir).expect("parses");
     let mut foreign = ForeignModules::new();
-    for pd in ["ping", "pong"] {
-        let path = dir.join(format!("{pd}.fi"));
-        let mut program =
-            parse_program(&fs::read_to_string(&path).expect("read .fi")).expect("parse .fi");
-        program.filename = path.display().to_string();
+    for program in &mut fiducia.programs {
         for import in &mut program.imports {
             let written = import.path().to_path_buf();
             if !foreign.contains(&written) {
@@ -61,12 +52,8 @@ fn project() -> (Fiducia, ForeignModules) {
             }
             import.set_resolved(written);
         }
-        programs.push(PdProgram {
-            pd_name: pd.to_string(),
-            program,
-        });
     }
-    (Fiducia { system, programs }, foreign)
+    (fiducia, foreign)
 }
 
 /// The front end accepts a project with Pancake imports and checks its call

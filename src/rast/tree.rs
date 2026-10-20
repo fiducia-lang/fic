@@ -19,9 +19,7 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{
-    ArraySize, Fiducia, MemoryRegionDecl, PdProgram, PrimitiveType, ProtectionDomainDecl, Type,
-};
+use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, Type};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignModule, ForeignModules};
 
@@ -125,32 +123,30 @@ pub fn build<'s>(
     let ids = ids::allocate(fiducia, &names, &mut errors);
     let mut env = system::build(&fiducia.system, &names, &ids, &mut errors);
     let mut rast = Rast::default();
-    let files = files(fiducia, &names, &mut errors);
-    for (index, decl) in fiducia.system.protection_domains.iter().enumerate() {
+    let pds = &fiducia.system.protection_domains;
+    // A project with no program at all is the `.fis` alone, what the data
+    // layer is typed from; with programs, the front end binds one per PD,
+    // and only a hand-built project can be out of step.
+    if !fiducia.programs.is_empty() && fiducia.programs.len() != pds.len() {
+        errors.push(Diagnostic::at(
+            format!(
+                "{} programs for {} protection domains",
+                fiducia.programs.len(),
+                pds.len()
+            ),
+            0..0,
+            fiducia.system.filename.clone(),
+        ));
+    }
+    for (index, (decl, program)) in pds.iter().zip(&fiducia.programs).enumerate() {
         let pd = PdId::new(index);
         if names.pds.get(decl.name.as_str()) != Some(&pd) {
             // A duplicate declaration, which `Names::new` reported: the
             // name's first declaration has the program.
             continue;
         }
-        let Some(pd_program) = files.get(decl.name.as_str()) else {
-            if fiducia.programs.is_empty() {
-                // The `.fis` alone: what the data layer is typed from,
-                // before any import is read.
-                continue;
-            }
-            errors.push(Diagnostic::at(
-                format!(
-                    "protection domain '{}' has no program: no {}.fi",
-                    decl.name, decl.name
-                ),
-                decl.span.clone(),
-                fiducia.system.filename.clone(),
-            ));
-            continue;
-        };
         let (program, body) =
-            program::build(pd, pd_program, &mut env, &names, &mut foreign, &mut errors);
+            program::build(pd, program, &mut env, &names, &mut foreign, &mut errors);
         env.programs.push(program);
         rast.programs.push(body);
     }
@@ -163,39 +159,6 @@ pub fn build<'s>(
     check::check(fiducia, &names, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (env, rast, warnings))
-}
-
-/// Each protection domain's `.fi`, by the PD's name. A file naming no PD
-/// and a second file for one PD are reported and left out: a file
-/// implements one PD, and a PD is implemented by one file.
-fn files<'s>(
-    fiducia: &'s Fiducia,
-    names: &Names<'_>,
-    errors: &mut Vec<Diagnostic>,
-) -> HashMap<&'s str, &'s PdProgram> {
-    let mut files: HashMap<&str, &PdProgram> = HashMap::new();
-    for pd_program in &fiducia.programs {
-        let name = pd_program.pd_name.as_str();
-        let file = pd_program.program.filename.clone();
-        if !names.pds.contains_key(name) {
-            errors.push(Diagnostic::at(
-                format!(
-                    "the system declares no protection domain '{name}' for this file to implement"
-                ),
-                0..0,
-                file,
-            ));
-        } else if files.contains_key(name) {
-            errors.push(Diagnostic::at(
-                format!("protection domain '{name}' is implemented by more than one program"),
-                0..0,
-                file,
-            ));
-        } else {
-            files.insert(name, pd_program);
-        }
-    }
-    files
 }
 
 /// The system's names, each to its id: a declaration's position in the
@@ -353,12 +316,14 @@ pub(crate) fn built_with(
 /// PD is a program too, for `build` to reject.
 #[cfg(test)]
 pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
-    use crate::ast::PdProgram;
     use crate::parser::{parse_program, parse_system};
 
     let mut system = parse_system(fis).expect("fis parses");
     system.filename = "test.fis".to_owned();
     let given = programs;
+    for pd in &mut system.protection_domains {
+        pd.fi = format!("{}.fi", pd.name).into();
+    }
     let programs = system
         .protection_domains
         .iter()
@@ -369,26 +334,10 @@ pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
                 .find(|(name, _)| *name == pd.name)
                 .map_or("", |(_, src)| src);
             let mut program = parse_program(src).expect("fi parses");
-            program.filename = format!("{}.fi", pd.name);
+            program.filename = pd.fi.display().to_string();
             program.resolve_imports_as_written();
-            PdProgram {
-                pd_name: pd.name.clone(),
-                program,
-            }
+            program
         })
-        .chain(
-            given
-                .iter()
-                .filter(|(name, _)| system.protection_domains.iter().all(|pd| pd.name != *name))
-                .map(|(name, src)| {
-                    let mut program = parse_program(src).expect("fi parses");
-                    program.filename = format!("{name}.fi");
-                    PdProgram {
-                        pd_name: (*name).to_owned(),
-                        program,
-                    }
-                }),
-        )
         .collect();
     Fiducia { system, programs }
 }
@@ -549,32 +498,20 @@ mod tests {
     }
 
     #[test]
-    fn a_pd_without_a_program_is_reported_at_its_declaration() {
-        let fis = "ProtectionDomain a(1);\nProtectionDomain b(2);";
-        let mut fiducia = ast_of(fis, &[("a", "")]);
-        fiducia.programs.retain(|p| p.pd_name != "b");
-        let err = build(&fiducia, ForeignModules::new()).expect_err("b has no program");
-        assert_eq!(err.0.len(), 1, "{err}");
-        let d = &err.0[0];
-        assert_eq!(d.message(), "protection domain 'b' has no program: no b.fi");
-        assert_eq!(d.filename(), Some("test.fis"));
-        assert_eq!(d.span().start, fis.find("ProtectionDomain b").unwrap());
-    }
-
-    #[test]
-    fn a_second_program_for_one_pd_is_reported_in_that_file() {
-        let mut fiducia = ast_of("ProtectionDomain a(1);", &[("a", "")]);
-        let mut again = fiducia.programs[0].clone();
-        again.program.filename = "a-again.fi".to_owned();
-        fiducia.programs.push(again);
-        let err = build(&fiducia, ForeignModules::new()).expect_err("two programs for a");
-        assert_eq!(err.0.len(), 1, "{err}");
-        let d = &err.0[0];
-        assert_eq!(
-            d.message(),
-            "protection domain 'a' is implemented by more than one program"
+    fn a_project_out_of_step_with_its_pds_is_rejected() {
+        // The front end binds one program per PD; a hand-built project
+        // with fewer is an error, never a silent misalignment.
+        let mut fiducia = ast_of(
+            "ProtectionDomain a(1);\nProtectionDomain b(2);",
+            &[("a", ""), ("b", "")],
         );
-        assert_eq!(d.filename(), Some("a-again.fi"));
+        fiducia.programs.pop();
+        let err = build(&fiducia, ForeignModules::new()).expect_err("one program short");
+        assert!(
+            err.to_string()
+                .contains("1 programs for 2 protection domains"),
+            "{err}"
+        );
     }
 
     #[test]

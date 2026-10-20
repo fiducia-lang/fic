@@ -3,45 +3,8 @@
 //! tree from `rast` that Microkit's parser checks and builds into its
 //! `SystemDescription` for the image.
 //!
-//! The channel/IRQ ids are `rast`'s, as are the vaddrs.
-//!
-//! # Example
-//!
-//! ```
-//! let system = fic::parser::parse_system(r#"
-//!     MemoryRegion buf(0x1000);
-//!     ProtectionDomain pd1(100);
-//!     ProtectionDomain pd2(200);
-//!     Chan ch = pd1 <-> pd2;
-//!     System = pd1 ||| pd2;
-//! "#).unwrap();
-//! // Every protection domain has a program; these are empty `.fi`s.
-//! let programs = system.protection_domains.iter().map(|pd| fic::ast::PdProgram {
-//!     pd_name: pd.name.clone(),
-//!     program: fic::parser::parse_program("").unwrap(),
-//! }).collect();
-//! let fiducia = fic::ast::Fiducia { system, programs };
-//! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::new()).unwrap();
-//!
-//! let args = microkit_tool::argparse::Args {
-//!   sdf_path: std::path::Path::new("").to_path_buf(),
-//!   board: "qemu_virt_aarch64".to_string(),
-//!   config: "debug".to_string(),
-//!   report_path: std::path::Path::new("report.txt").to_path_buf(),
-//!   capdl_json_path: None,
-//!   viper_output_dir: None,
-//!   output_path: std::path::Path::new("test.img").to_path_buf(),
-//!   search_paths: vec![],
-//!   requested_image_type: microkit_tool::argparse::RequestedImageType::Unspecified,
-//!   override_kernel: None,
-//! };
-//!let sdk = microkit_tool::sdk::Sdk::discover().unwrap();
-//!let config = microkit_tool::sel4::Config::build_kernel_config(&args, &sdk).unwrap();
-//! let sdf = fic::microkit::to_sdf(&config, &front.env).unwrap();
-//! assert_eq!(sdf.memory_regions.len(), 1);
-//! assert_eq!(sdf.protection_domains.len(), 2);
-//! assert_eq!(sdf.channels.len(), 1);
-//! ```
+//! The channel/IRQ ids are `rast`'s, as are the vaddrs. The crate
+//! documentation ([`crate`]) shows a project lowered to SDF.
 
 use std::ops::Range;
 use std::path::Path;

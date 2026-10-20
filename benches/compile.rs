@@ -1,7 +1,8 @@
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
-use fic::ast::{Fiducia, PdProgram};
+use fic::ast::Fiducia;
 use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
 use fic::foreign::{export, extract, load, ForeignModules};
+use fic::frontend::parse_sources;
 use fic::parser::{parse_program, parse_system};
 use fic::rast::{build as build_rast, Env};
 use fic::tast::build as build_tast;
@@ -92,55 +93,31 @@ fn demo_dir(demo: &str) -> PathBuf {
         .join(demo)
 }
 
-fn parse_project(demo: &str) -> (fic::ast::System, Vec<PdProgram>) {
-    let dir = demo_dir(demo);
-    let fis_path = dir.join(format!("{demo}.fis"));
-    let fis_input = fs::read_to_string(&fis_path).unwrap();
-    let mut system = parse_system(&fis_input).unwrap();
-    system.filename = fis_path.display().to_string();
-
-    let mut fi_files: Vec<_> = fs::read_dir(&dir)
-        .unwrap()
-        .filter_map(|e| {
-            let p = e.ok()?.path();
-            if p.extension()? == "fi" {
-                Some(p)
-            } else {
-                None
-            }
-        })
-        .collect();
-    fi_files.sort();
-
-    let mut programs = Vec::new();
-    for fi_path in &fi_files {
-        let content = fs::read_to_string(fi_path).unwrap();
-        let pd_name = fi_path.file_stem().unwrap().to_str().unwrap().to_string();
-        let mut program = parse_program(&content).unwrap();
-        program.filename = fi_path.display().to_string();
+/// The demo parsed as the front end parses it, every import resolved to
+/// its written path.
+fn parse_project(demo: &str) -> Fiducia {
+    let mut fiducia = parse_sources(&demo_dir(demo)).expect("parses");
+    for program in &mut fiducia.programs {
         for import in &mut program.imports {
             let path = import.path().to_path_buf();
             import.set_resolved(path);
         }
-        programs.push(PdProgram { pd_name, program });
     }
-
-    (system, programs)
+    fiducia
 }
 
 /// The demo's include directory, its data-layer headers (`include/gen/`)
 /// written first, as the front end writes them before reading the imports.
 fn include_dir(demo: &str) -> PathBuf {
-    let (system, programs) = parse_project(demo);
-    export(&demo_dir(demo), &Fiducia { system, programs }).expect("exports")
+    export(&demo_dir(demo), &parse_project(demo)).expect("exports")
 }
 
 /// The loaded-modules store, built outside the timed loops: the checkpoints
 /// after `load` exercise the foreign paths without libclang's time.
 fn load_foreign(demo: &str) -> ForeignModules {
     let include = include_dir(demo);
-    let (_, mut programs) = parse_project(demo);
-    load(&demo_dir(demo), &include, &mut programs).expect("libclang")
+    let mut fiducia = parse_project(demo);
+    load(&demo_dir(demo), &include, &mut fiducia).expect("libclang")
 }
 
 /// Checkpoint `load`: `foreign::load` over the parsed programs, as the
@@ -150,15 +127,15 @@ fn load_foreign(demo: &str) -> ForeignModules {
 fn bench_checkpoint_load(c: &mut Criterion) {
     let dir = demo_dir(DEMO);
     let include = include_dir(DEMO);
-    let (_, programs) = parse_project(DEMO);
+    let fiducia = parse_project(DEMO);
     let (_, peak) =
-        measure_memory(|| load(&dir, &include, &mut programs.clone()).expect("libclang"));
+        measure_memory(|| load(&dir, &include, &mut fiducia.clone()).expect("libclang"));
     print_peak("load", peak);
 
     c.bench_function(&format!("checkpoint: load ({DEMO})"), |b| {
         b.iter_batched(
-            || programs.clone(),
-            |mut programs| load(&dir, &include, black_box(&mut programs)).expect("libclang"),
+            || fiducia.clone(),
+            |mut fiducia| load(&dir, &include, black_box(&mut fiducia)).expect("libclang"),
             BatchSize::SmallInput,
         );
     });
@@ -211,8 +188,7 @@ fn bench_checkpoint_rast(c: &mut Criterion) {
     let foreign = load_foreign(DEMO);
     let store = foreign.clone();
     let ((), peak) = measure_memory(|| {
-        let (system, programs) = parse_project(DEMO);
-        let fiducia = Fiducia { system, programs };
+        let fiducia = parse_project(DEMO);
         build_rast(&fiducia, store).unwrap();
     });
     print_peak("rast", peak);
@@ -221,8 +197,7 @@ fn bench_checkpoint_rast(c: &mut Criterion) {
         b.iter_batched(
             || foreign.clone(),
             |foreign| {
-                let (system, programs) = parse_project(DEMO);
-                let fiducia = Fiducia { system, programs };
+                let fiducia = parse_project(DEMO);
                 black_box(build_rast(&fiducia, foreign).unwrap());
             },
             BatchSize::SmallInput,
@@ -236,8 +211,7 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
     let foreign = load_foreign(DEMO);
     let store = foreign.clone();
     let ((), peak) = measure_memory(|| {
-        let (system, programs) = parse_project(DEMO);
-        let fiducia = Fiducia { system, programs };
+        let fiducia = parse_project(DEMO);
         let (env, rast, _) = build_rast(&fiducia, store).unwrap();
         build_tast(&env, rast).unwrap();
     });
@@ -247,8 +221,7 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
         b.iter_batched(
             || foreign.clone(),
             |foreign| {
-                let (system, programs) = parse_project(DEMO);
-                let fiducia = Fiducia { system, programs };
+                let fiducia = parse_project(DEMO);
                 let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
                 black_box(build_tast(&env, rast).unwrap());
             },
@@ -260,8 +233,7 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
 /// The front end, then the Ccfg built from the typed AST, with no
 /// backend after it.
 fn front_end_and_ccfg(foreign: ForeignModules) -> CcfgSystem {
-    let (system, programs) = parse_project(DEMO);
-    let fiducia = Fiducia { system, programs };
+    let fiducia = parse_project(DEMO);
     let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
     let (tast, _) = build_tast(&env, rast).unwrap();
     infoflow(&tast).unwrap();
@@ -301,8 +273,7 @@ fn frama_c_available() -> bool {
 /// The resolved and typed project, built once for the checkpoints that
 /// time a step after it.
 fn typed(demo: &str, foreign: ForeignModules) -> (Env, Tast) {
-    let (system, programs) = parse_project(demo);
-    let fiducia = Fiducia { system, programs };
+    let fiducia = parse_project(demo);
     let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
     let (tast, _) = build_tast(&env, rast).unwrap();
     (env, tast)

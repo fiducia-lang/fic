@@ -86,6 +86,49 @@ impl fmt::Display for ForeignLang {
     }
 }
 
+/// What an imported file is, decided from its extension in one place
+/// (the front end, as it binds a program's imports): its language, and for
+/// C whether it is a header (a separately compiled driver, its `.c` linked
+/// beside the unit) or a source (inlined into the unit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ForeignKind {
+    /// `.h`
+    CHeader,
+    /// `.c`
+    CSource,
+    /// `.pnk`
+    Pancake,
+}
+
+impl ForeignKind {
+    /// The kind of the file at `path`, by its extension; `None` for a file
+    /// fic cannot read.
+    #[must_use]
+    pub fn of(path: &Path) -> Option<Self> {
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("h") => Some(Self::CHeader),
+            Some("c") => Some(Self::CSource),
+            Some("pnk") => Some(Self::Pancake),
+            _ => None,
+        }
+    }
+
+    /// The file's language.
+    #[must_use]
+    pub fn lang(self) -> ForeignLang {
+        match self {
+            Self::CHeader | Self::CSource => ForeignLang::C,
+            Self::Pancake => ForeignLang::Pancake,
+        }
+    }
+
+    /// Whether the file is a C header.
+    #[must_use]
+    pub fn header(self) -> bool {
+        self == Self::CHeader
+    }
+}
+
 /// One imported file and the functions it exports. Shared by every program
 /// that imports the same file: it is read and parsed once, into
 /// [`ForeignModules`], then held by `rast`.

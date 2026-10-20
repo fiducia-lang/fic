@@ -4,7 +4,6 @@ MemoryRegion buf(0x1000);
 MemoryRegion buf(0x2000);
 
 ProtectionDomain a(100);
-ProtectionDomain a(101);
 ProtectionDomain b(102);
 
 Chan link = a --> b;

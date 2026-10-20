@@ -16,17 +16,16 @@ mod pnk;
 
 pub(crate) use pnk::Pancake;
 
-use crate::ast::{Fiducia, Import, Program};
+use crate::ast::{Fiducia, Program};
+use crate::foreign::ForeignKind;
 
 /// The `.pnk` imports of a program, in import order: `(alias, path)`.
 pub fn pancake_imports(program: &Program) -> Vec<(&str, &std::path::Path)> {
     program
         .imports
         .iter()
-        .filter_map(|i| match i {
-            Import::PancakeFile { path, alias, .. } => Some((alias.as_str(), path.as_path())),
-            _ => None,
-        })
+        .filter(|i| i.kind() == Some(ForeignKind::Pancake))
+        .map(|i| (i.alias(), i.path()))
         .collect()
 }
 
@@ -35,7 +34,7 @@ pub fn has_pancake_imports(fiducia: &Fiducia) -> bool {
     fiducia
         .programs
         .iter()
-        .any(|p| !pancake_imports(&p.program).is_empty())
+        .any(|p| !pancake_imports(p).is_empty())
 }
 
 /// The Microkit calls `filib` provides to Pancake. `@name(0, 0, 0, x)` calls the

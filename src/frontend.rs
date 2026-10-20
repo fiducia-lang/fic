@@ -2,39 +2,51 @@
 //! typed ([`front_end`]), printing the progress lines. Contracts
 //! ([`contracts`]), information flow and WF2 run only for the targets that
 //! need them.
+//!
+//! The `.fis` is the project. [`parse_sources`] finds it (the one read of
+//! the directory), parses it, binds each protection domain to its `.fi`
+//! (`<name>.fi` beside the `.fis`), and parses those in PD order; a `.fi`
+//! no PD names is never opened. The parser decides nothing about an
+//! imported file: [`classify_imports`] does, by its extension, as the
+//! program is bound.
 
+use std::collections::HashSet;
 use std::fs::{read_dir, read_to_string};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Serialize;
 
-use crate::ast::{Fiducia, PdProgram};
+use crate::ast::{Fiducia, Program, System};
+use crate::error::Diagnostic;
 use crate::foreign::contract::ContractTable;
-use crate::foreign::{export, extract as extract_contracts, load as load_foreign, ForeignModules};
+use crate::foreign::{
+    export, extract as extract_contracts, load as load_foreign, ForeignKind, ForeignModules,
+};
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{build as build_rast, Env, Rast};
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
 use crate::tast::{build as build_tast, Tast};
 
-/// Discover the single `.fis` and all `.fi` files in a Fiducia directory.
-fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
+/// The one `.fis` of `dir`, and the stems of the `.fi` files beside it
+/// (seen in the same listing, kept for the stray warning).
+fn discover(dir: &Path) -> Result<(PathBuf, Vec<String>)> {
     let entries =
         read_dir(dir).with_context(|| format!("failed to read directory {}", dir.display()))?;
-
     let mut fis_files = Vec::new();
-    let mut fi_files = Vec::new();
-
+    let mut stems = Vec::new();
     for entry in entries {
-        let entry = entry.context("failed to read directory entry")?;
-        let path = entry.path();
+        let path = entry.context("failed to read directory entry")?.path();
         match path.extension().and_then(|e| e.to_str()) {
             Some("fis") => fis_files.push(path),
-            Some("fi") => fi_files.push(path),
+            Some("fi") => {
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    stems.push(stem.to_owned());
+                }
+            }
             _ => {}
         }
     }
-
     if fis_files.is_empty() {
         bail!("no .fis file found in Fiducia directory");
     }
@@ -42,50 +54,133 @@ fn discover_files(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
         let names: Vec<_> = fis_files.iter().map(|p| p.display().to_string()).collect();
         bail!("multiple .fis files found: {}", names.join(", "));
     }
-
-    fi_files.sort();
-    Ok((fis_files.remove(0), fi_files))
+    stems.sort();
+    Ok((fis_files.remove(0), stems))
 }
 
-/// Parse a Fiducia directory: discover files → parse .fis → parse .fi files.
-pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
-    let (fis_path, fi_files) = discover_files(dir)?;
-
-    let fis_content = read_to_string(&fis_path)
+/// Parse a project: the `.fis`, then each protection domain's `.fi`, in
+/// PD order, each file read once.
+///
+/// # Errors
+///
+/// In this order, the first stopping the stage: the `.fis` does not
+/// parse; a protection domain has no `<name>.fi` or is declared more than
+/// once (all reported together); a `.fi` does not parse or imports a file
+/// fic cannot read.
+pub fn parse_sources(dir: &Path) -> Result<Fiducia> {
+    let (fis_path, stems) = discover(dir)?;
+    let fis_text = read_to_string(&fis_path)
         .with_context(|| format!("failed to read {}", fis_path.display()))?;
     let fis_filename = fis_path.display().to_string();
-    let mut system = parse_system(&fis_content)
+    let mut system = parse_system(&fis_text)
         .map_err(|errors| anyhow!("{}", format_errors(&errors, &fis_filename)))?;
     system.filename = fis_filename;
-
-    let mut programs = Vec::new();
-
-    for fi_path in &fi_files {
-        let content = read_to_string(fi_path)
-            .with_context(|| format!("failed to read {}", fi_path.display()))?;
-
-        let pd_name = fi_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("unknown")
-            .to_string();
-
-        let fi_filename = fi_path.display().to_string();
-
-        let mut program = parse_program(&content)
-            .map_err(|errors| anyhow!("{}", format_errors(&errors, &fi_filename)))?;
-
-        program.filename = fi_filename;
-        programs.push(PdProgram { pd_name, program });
+    bind(dir, &mut system, &fis_text)?;
+    for stem in stems {
+        if system.protection_domains.iter().all(|pd| pd.name != stem) {
+            let file = dir.join(format!("{stem}.fi"));
+            eprintln!(
+                "{}",
+                Diagnostic::warn_at(
+                    format!("{stem}.fi implements no protection domain: not parsed"),
+                    0..0,
+                    file.display().to_string(),
+                )
+            );
+        }
     }
+    let mut programs = Vec::with_capacity(system.protection_domains.len());
+    for pd in &system.protection_domains {
+        let fi_filename = pd.fi.display().to_string();
+        let text =
+            read_to_string(&pd.fi).with_context(|| format!("failed to read {fi_filename}"))?;
+        let mut program = parse_program(&text)
+            .map_err(|errors| anyhow!("{}", format_errors(&errors, &fi_filename)))?;
+        program.filename.clone_from(&fi_filename);
+        classify_imports(&mut program, &text)
+            .map_err(|errors| anyhow!("{}", format_errors(&errors, &fi_filename)))?;
+        programs.push(program);
+    }
+    Ok(Fiducia { system, programs })
+}
 
-    let mut fiducia = Fiducia { system, programs };
+/// Bind each protection domain to `<name>.fi` beside the `.fis`. A PD
+/// declared again is dropped from the list, so programs and PDs stay
+/// one-to-one; it and a PD whose file does not exist are reported
+/// together, at their declarations.
+fn bind(dir: &Path, system: &mut System, fis_text: &str) -> Result<()> {
+    let mut errors = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pds = Vec::with_capacity(system.protection_domains.len());
+    for mut pd in system.protection_domains.drain(..) {
+        if !seen.insert(pd.name.clone()) {
+            errors.push(Diagnostic::new(
+                format!("protection domain '{}' declared more than once", pd.name),
+                pd.span.clone(),
+                fis_text.to_owned(),
+            ));
+            continue;
+        }
+        pd.fi = dir.join(format!("{}.fi", pd.name));
+        if !pd.fi.is_file() {
+            errors.push(Diagnostic::new(
+                format!(
+                    "protection domain '{}' has no program: no {}.fi",
+                    pd.name, pd.name
+                ),
+                pd.span.clone(),
+                fis_text.to_owned(),
+            ));
+        }
+        pds.push(pd);
+    }
+    system.protection_domains = pds;
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(anyhow!("{}", format_errors(&errors, &system.filename)))
+    }
+}
+
+/// Classify a program's imports by their extension: the one place that
+/// decides what an imported file is. `text` is the program's source, for
+/// the diagnostics.
+///
+/// # Errors
+///
+/// An import of a file fic cannot read, at the import.
+pub fn classify_imports(program: &mut Program, text: &str) -> Result<(), Vec<Diagnostic>> {
+    let mut errors = Vec::new();
+    for import in &mut program.imports {
+        match ForeignKind::of(&import.path) {
+            Some(kind) => import.kind = Some(kind),
+            None => errors.push(Diagnostic::new(
+                format!(
+                    "import \"{}\": not a C or Pancake file",
+                    import.path.display()
+                ),
+                import.span.clone(),
+                text.to_owned(),
+            )),
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Parse a Fiducia directory and load what its programs import:
+/// [`parse_sources`], the data-layer headers written, then the imports read.
+pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
+    let mut fiducia = parse_sources(dir)?;
     let include = write_include(dir, &fiducia)?;
-    let foreign = load_foreign(dir, &include, &mut fiducia.programs)?;
+    let foreign = load_foreign(dir, &include, &mut fiducia)?;
 
     eprintln!(
         "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",
-        fi_files.len(),
+        fiducia.programs.len(),
         foreign.len()
     );
 
@@ -167,4 +262,134 @@ pub fn contracts(front: &Front) -> Result<ContractTable> {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }
     Ok(contracts)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    /// A project directory holding `files`, in a temp dir of its own.
+    fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fic-frontend-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for (file, text) in files {
+            fs::write(dir.join(file), text).unwrap();
+        }
+        dir
+    }
+
+    const FIS: &str = "ProtectionDomain a(1);\nProtectionDomain b(2);\n";
+
+    #[test]
+    fn programs_are_bound_in_pd_order_whatever_the_files_order() {
+        let dir = project(
+            "order",
+            &[("sys.fis", FIS), ("b.fi", "x: int;"), ("a.fi", "")],
+        );
+        let fiducia = parse_sources(&dir).expect("parses");
+        let pds = &fiducia.system.protection_domains;
+        assert_eq!(fiducia.programs.len(), 2);
+        assert_eq!(pds[0].fi, dir.join("a.fi"));
+        assert_eq!(pds[1].fi, dir.join("b.fi"));
+        assert!(fiducia.programs[0].vars.is_empty());
+        assert_eq!(fiducia.programs[1].vars.len(), 1);
+        assert_eq!(
+            fiducia.programs[1].filename,
+            dir.join("b.fi").display().to_string()
+        );
+    }
+
+    #[test]
+    fn a_pd_without_a_fi_and_a_duplicate_pd_are_reported_together() {
+        let dir = project(
+            "missing",
+            &[
+                (
+                    "sys.fis",
+                    "ProtectionDomain a(1);\nProtectionDomain b(2);\nProtectionDomain a(3);\n",
+                ),
+                ("a.fi", ""),
+            ],
+        );
+        let err = parse_sources(&dir)
+            .expect_err("b has no file, a twice")
+            .to_string();
+        assert!(
+            err.contains("protection domain 'b' has no program: no b.fi"),
+            "{err}"
+        );
+        assert!(
+            err.contains("protection domain 'a' declared more than once"),
+            "{err}"
+        );
+        // Both point into the .fis: the missing one at `b`, the duplicate
+        // at the second `a`.
+        assert!(err.contains("sys.fis:2:"), "{err}");
+        assert!(err.contains("sys.fis:3:"), "{err}");
+    }
+
+    #[test]
+    fn a_stray_fi_is_neither_parsed_nor_fatal() {
+        let dir = project(
+            "stray",
+            &[
+                ("sys.fis", FIS),
+                ("a.fi", ""),
+                ("b.fi", ""),
+                ("scratch.fi", "this is not a program {{{"),
+            ],
+        );
+        let fiducia = parse_sources(&dir).expect("the stray is not parsed");
+        assert_eq!(fiducia.programs.len(), 2);
+    }
+
+    #[test]
+    fn an_import_of_a_file_fic_cannot_read_is_rejected_at_the_import() {
+        let dir = project(
+            "rs",
+            &[
+                ("sys.fis", "ProtectionDomain a(1);\n"),
+                ("a.fi", "import \"driver.rs\" as driver;\n"),
+            ],
+        );
+        let err = parse_sources(&dir)
+            .expect_err("no reader for .rs")
+            .to_string();
+        assert!(
+            err.contains("import \"driver.rs\": not a C or Pancake file"),
+            "{err}"
+        );
+        assert!(err.contains("a.fi:1:"), "{err}");
+    }
+
+    #[test]
+    fn imports_are_classified_as_the_program_is_bound() {
+        let dir = project(
+            "kinds",
+            &[
+                ("sys.fis", "ProtectionDomain a(1);\n"),
+                (
+                    "a.fi",
+                    "import \"x.h\" as h;\nimport \"y.c\" as c;\nimport \"z.pnk\" as p;\n",
+                ),
+            ],
+        );
+        let fiducia = parse_sources(&dir).expect("parses");
+        let kinds: Vec<_> = fiducia.programs[0]
+            .imports
+            .iter()
+            .map(crate::ast::Import::kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                Some(ForeignKind::CHeader),
+                Some(ForeignKind::CSource),
+                Some(ForeignKind::Pancake)
+            ]
+        );
+    }
 }

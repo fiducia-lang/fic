@@ -264,10 +264,10 @@ pub fn bool_literal(input: &mut Input<'_>) -> PResult<bool> {
     .parse_next(input)
 }
 
-/// Parse a file path: `name.ext` where ext is `c`, `h`, or `pnk`.
+/// Parse a file path, as written up to the closing quote: what it names is
+/// the front end's to decide, not the grammar's.
 pub fn file_path(input: &mut Input<'_>) -> PResult<PathBuf> {
-    (take_till(1.., '.'), ".", alt(("c", "h", "pnk")))
-        .take()
+    take_till(1.., ['"', '\n'])
         .map(PathBuf::from)
         .parse_next(input)
 }
@@ -466,11 +466,18 @@ mod tests {
     }
 
     #[test]
-    fn test_file_path_rejects_other_ext() {
-        for path in ["foo.py", "driver.rs"] {
+    fn test_file_path_takes_any_path_up_to_the_quote() {
+        // What the file is, the front end decides; the grammar takes the path.
+        for path in ["foo.py", "drivers/driver.rs", "c/util.h"] {
             let mut input = LocatingSlice::new(path);
-            assert!(file_path(&mut input).is_err(), "{path}");
+            assert_eq!(
+                file_path(&mut input).unwrap(),
+                PathBuf::from(path),
+                "{path}"
+            );
         }
+        let mut input = LocatingSlice::new("\"eth.c\"");
+        assert!(file_path(&mut input).is_err(), "a quote is not a path");
     }
 
     // --- Reserved ---

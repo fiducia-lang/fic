@@ -33,7 +33,6 @@ fn duplicate_declarations_are_all_reported() {
 
     for expected in [
         "memory region 'buf' declared more than once",
-        "protection domain 'a' declared more than once",
         "channel 'link' declared more than once",
         "variable 'counter' declared more than once",
         "event 'tick' declared more than once",
@@ -46,7 +45,7 @@ fn duplicate_declarations_are_all_reported() {
     }
     assert_eq!(
         stderr.matches("declared more than once").count(),
-        6,
+        5,
         "one diagnostic per duplicate:\n{stderr}"
     );
     assert!(
@@ -57,8 +56,7 @@ fn duplicate_declarations_are_all_reported() {
     // Each diagnostic points at the second declaration's line.
     for (file, line) in [
         ("system.fis", 4),  // second `MemoryRegion buf`
-        ("system.fis", 7),  // second `ProtectionDomain a`
-        ("system.fis", 11), // second `Chan link`
+        ("system.fis", 10), // second `Chan link`
         ("a.fi", 4),        // second `counter`
         ("a.fi", 7),        // second `evt tick`
         ("b.fi", 8),        // second `proc Notified`

@@ -153,7 +153,9 @@ pub fn build<'s>(
     layout::allocate(&mut env, &mut errors);
     for module in env.modules.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
-        let file = module.path.display().to_string();
+        // By its on-disk path: the snippet is read from there, wherever
+        // the compiler runs.
+        let file = module.file.display().to_string();
         reject_duplicates("foreign function", functions, &file, &mut errors);
     }
     check::check(fiducia, &names, &mut errors);

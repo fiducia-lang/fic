@@ -1,13 +1,47 @@
-//! `.fis` system description AST nodes: memory regions, protection
-//! domains, and system composition.
+//! `.fis` system description AST nodes: the [`System`] and its memory
+//! regions, protection domains, and system composition.
 
 use serde::Serialize;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 use std::path::PathBuf;
 
+use super::channel::ChannelDecl;
+use super::data::{ConstDecl, StructDecl};
 use super::infoflow::SecurityLabel;
 use super::types::{Address, PageSize};
+
+/// A parsed `.fis` system description.
+///
+/// Produced by [`crate::parser::parse_system`].
+///
+/// ```
+/// let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
+/// assert_eq!(system.protection_domains.len(), 1);
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct System {
+    /// Struct type declarations (the data layer, #69), in source order.
+    pub structs: Vec<StructDecl>,
+    /// Constant declarations (the data layer, #69), in source order.
+    pub consts: Vec<ConstDecl>,
+    /// Shared memory region declarations, in source order.
+    pub memory_regions: Vec<MemoryRegionDecl>,
+    /// Protection domain declarations, in source order.
+    pub protection_domains: Vec<ProtectionDomainDecl>,
+    /// Channel declarations, in source order.
+    pub channels: Vec<ChannelDecl>,
+    /// System composition declaration, if present.
+    ///
+    /// `None` means the default composition: all declared PDs run in parallel.
+    ///
+    /// TODO: treat an absent `System =` as `System = pd1 ||| pd2 ||| ...` over all
+    /// declared PDs (interleaving semantics for Microkit).
+    pub system: Option<SystemDecl>,
+    /// Source filename (set after parsing, used for diagnostics).
+    #[serde(skip)]
+    pub filename: String,
+}
 
 /// Memory region declaration.
 ///

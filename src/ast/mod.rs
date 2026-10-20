@@ -1,9 +1,7 @@
-//! Abstract Syntax Tree type definitions for the Fiducia language.
-//!
-//! This module defines the AST nodes produced by the parsers for both
-//! `.fis` (system description) and `.fi` (program implementation) files.
-
-use serde::Serialize;
+//! The AST: the nodes the parsers produce for a `.fis` (the system
+//! description) and a `.fi` (a protection domain's program), one file per
+//! node family, flat-re-exported here. `parser/` depends on this module,
+//! never the reverse.
 
 pub mod channel;
 pub mod data;
@@ -12,6 +10,7 @@ pub mod expr;
 pub mod infoflow;
 pub mod process;
 pub mod program;
+pub mod project;
 pub mod statement;
 pub mod system;
 pub mod types;
@@ -22,123 +21,8 @@ pub use event::{CommKind, Event, EvtDecl, IrqKind};
 pub use expr::{BinaryOp, CExpr, Expr, ExprKind, Lit, UnaryOp};
 pub use infoflow::SecurityLabel;
 pub use process::{BindAnnotation, Process, ProcessDecl};
-pub use program::{Import, MappingDecl};
+pub use program::{EntryBinding, Import, MappingDecl, Program};
+pub use project::Fiducia;
 pub use statement::{Assign, Statement, VarDecl};
-pub use system::{MemoryRegionDecl, ProtectionDomainDecl, SystemDecl};
+pub use system::{MemoryRegionDecl, ProtectionDomainDecl, System, SystemDecl};
 pub use types::{Address, ArraySize, InvalidPageSize, PageSize, Permission, PrimitiveType, Type};
-
-// ============================================================================
-// FIS AST Types (System Description)
-// ============================================================================
-
-/// A parsed `.fis` system description.
-///
-/// Produced by [`super::system::parse`].
-///
-/// ```
-/// let system = fic::parser::parse_system("ProtectionDomain pd1(100);").unwrap();
-/// assert_eq!(system.protection_domains.len(), 1);
-/// ```
-#[derive(Debug, Clone, Serialize)]
-pub struct System {
-    /// Struct type declarations (the data layer, #69), in source order.
-    pub structs: Vec<StructDecl>,
-    /// Constant declarations (the data layer, #69), in source order.
-    pub consts: Vec<ConstDecl>,
-    /// Shared memory region declarations, in source order.
-    pub memory_regions: Vec<MemoryRegionDecl>,
-    /// Protection domain declarations, in source order.
-    pub protection_domains: Vec<ProtectionDomainDecl>,
-    /// Channel declarations, in source order.
-    pub channels: Vec<ChannelDecl>,
-    /// System composition declaration, if present.
-    ///
-    /// `None` means the default composition: all declared PDs run in parallel.
-    ///
-    /// TODO: treat an absent `System =` as `System = pd1 ||| pd2 ||| ...` over all
-    /// declared PDs (interleaving semantics for Microkit).
-    pub system: Option<SystemDecl>,
-    /// Source filename (set after parsing, used for diagnostics).
-    #[serde(skip)]
-    pub filename: String,
-}
-
-// ============================================================================
-// Project AST Types (unified multi-file)
-// ============================================================================
-
-/// A parsed project: the `.fis` system description and its programs, one
-/// per protection domain.
-///
-/// Produced by [`crate::frontend::parse_sources`], which binds each PD to
-/// its `.fi` (`eth_outer.fi` implements the PD `eth_outer`).
-#[derive(Debug, Clone, Serialize)]
-pub struct Fiducia {
-    /// The system description AST.
-    pub system: System,
-    /// Each protection domain's program, `programs[i]` implementing
-    /// `system.protection_domains[i]`.
-    pub programs: Vec<Program>,
-}
-
-// ============================================================================
-// FI AST Types (Protection Domain Implementation)
-// ============================================================================
-
-/// A parsed `.fi` program — a protection domain implementation.
-///
-/// Contains imports (external C/Pancake files), memory mappings, and variable declarations.
-///
-/// ```
-/// let prog = fic::parser::parse_program(r#"import "eth.c" as eth;"#).unwrap();
-/// assert_eq!(prog.imports.len(), 1);
-/// ```
-#[derive(Debug, Clone, Serialize)]
-pub struct Program {
-    /// External file imports.
-    pub imports: Vec<Import>,
-    /// Memory mapping declarations.
-    pub mappings: Vec<MappingDecl>,
-    /// Global variable declarations.
-    pub vars: Vec<VarDecl>,
-    /// Program-local struct declarations (#239) — PD-internal types (e.g.
-    /// device-ring descriptors) that never cross a channel. Fields may
-    /// reference system (`.fis`) structs; the C backend declares these at
-    /// the top of the PD's unit.
-    pub structs: Vec<StructDecl>,
-    /// Computation event declarations from one or more `Events:` sections.
-    pub events: Vec<EvtDecl>,
-    /// Sub-process declarations from one or more `Process:` sections.
-    pub processes: Vec<ProcessDecl>,
-    /// Platform entry-point bindings, resolved to the owning process as each
-    /// `@bind`-annotated process is parsed (a `(platform, entry)` is bound by
-    /// at most one process — the parser rejects the second). Targets look
-    /// entry points up here instead of re-scanning [`Self::processes`].
-    pub entry_bindings: Vec<EntryBinding>,
-}
-
-impl Program {
-    /// Test support: classify every import and mark it loaded under exactly
-    /// the path it was written with — what the driver records after
-    /// normalisation when the written path is already normal.
-    #[cfg(test)]
-    pub(crate) fn resolve_imports_as_written(&mut self) {
-        for import in &mut self.imports {
-            import.kind = crate::foreign::ForeignKind::of(&import.path);
-            let path = import.path().to_path_buf();
-            import.set_resolved(path);
-        }
-    }
-}
-
-/// One resolved platform entry-point binding: `@bind(<platform>.<entry>)` on
-/// the process at [`Self::process`] (an index into [`Program::processes`]).
-#[derive(Debug, Clone, Serialize)]
-pub struct EntryBinding {
-    /// Platform namespace, e.g. `microkit`.
-    pub platform: String,
-    /// Entry point within the platform, e.g. `init` / `notified`.
-    pub entry: String,
-    /// Index into [`Program::processes`] of the bound process.
-    pub process: usize,
-}

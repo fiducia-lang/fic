@@ -1,4 +1,5 @@
-//! `.fi` program AST nodes: imports and memory mappings.
+//! `.fi` program AST nodes: the [`Program`], its imports, memory mappings
+//! and entry-point bindings.
 
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
@@ -8,8 +9,70 @@ use serde::Serialize;
 
 use crate::foreign::ForeignKind;
 
+use super::data::StructDecl;
+use super::event::EvtDecl;
 use super::infoflow::SecurityLabel;
+use super::process::ProcessDecl;
+use super::statement::VarDecl;
 use super::types::{Address, Permission};
+
+/// A parsed `.fi` program — a protection domain implementation.
+///
+/// Contains imports (external C/Pancake files), memory mappings, and variable declarations.
+///
+/// ```
+/// let prog = fic::parser::parse_program(r#"import "eth.c" as eth;"#).unwrap();
+/// assert_eq!(prog.imports.len(), 1);
+/// ```
+#[derive(Debug, Clone, Serialize)]
+pub struct Program {
+    /// External file imports.
+    pub imports: Vec<Import>,
+    /// Memory mapping declarations.
+    pub mappings: Vec<MappingDecl>,
+    /// Global variable declarations.
+    pub vars: Vec<VarDecl>,
+    /// Program-local struct declarations (#239) — PD-internal types (e.g.
+    /// device-ring descriptors) that never cross a channel. Fields may
+    /// reference system (`.fis`) structs; the C backend declares these at
+    /// the top of the PD's unit.
+    pub structs: Vec<StructDecl>,
+    /// Computation event declarations from one or more `Events:` sections.
+    pub events: Vec<EvtDecl>,
+    /// Sub-process declarations from one or more `Process:` sections.
+    pub processes: Vec<ProcessDecl>,
+    /// Platform entry-point bindings, resolved to the owning process as each
+    /// `@bind`-annotated process is parsed (a `(platform, entry)` is bound by
+    /// at most one process — the parser rejects the second). Targets look
+    /// entry points up here instead of re-scanning [`Self::processes`].
+    pub entry_bindings: Vec<EntryBinding>,
+}
+
+impl Program {
+    /// Test support: classify every import and mark it loaded under exactly
+    /// the path it was written with — what the driver records after
+    /// normalisation when the written path is already normal.
+    #[cfg(test)]
+    pub(crate) fn resolve_imports_as_written(&mut self) {
+        for import in &mut self.imports {
+            import.kind = crate::foreign::ForeignKind::of(&import.path);
+            let path = import.path().to_path_buf();
+            import.set_resolved(path);
+        }
+    }
+}
+
+/// One resolved platform entry-point binding: `@bind(<platform>.<entry>)` on
+/// the process at [`Self::process`] (an index into [`Program::processes`]).
+#[derive(Debug, Clone, Serialize)]
+pub struct EntryBinding {
+    /// Platform namespace, e.g. `microkit`.
+    pub platform: String,
+    /// Entry point within the platform, e.g. `init` / `notified`.
+    pub entry: String,
+    /// Index into [`Program::processes`] of the bound process.
+    pub process: usize,
+}
 
 /// An import declaration referencing an external implementation file.
 ///

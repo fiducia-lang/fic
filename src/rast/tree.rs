@@ -108,12 +108,14 @@ pub enum ArrayLen {
 ///
 /// # Errors
 ///
-/// A protection domain without a `.fi` (when there are programs), a `.fi`
-/// that names no protection domain or a second one for the same, an
-/// import whose file was not
-/// read, any name that does not resolve, a body variable redeclared in
-/// scope, an assignment to a carrier or a const, an entry point with
-/// parameters.
+/// - a protection domain without a `.fi`, once there are programs;
+/// - a `.fi` that names no protection domain, or a second one for the
+///   same protection domain;
+/// - an import whose file was not read;
+/// - a name that does not resolve;
+/// - a body variable redeclared in scope;
+/// - an assignment to a carrier or a const;
+/// - an entry point with parameters.
 pub fn build<'s>(
     fiducia: &'s Fiducia,
     mut foreign: ForeignModules,

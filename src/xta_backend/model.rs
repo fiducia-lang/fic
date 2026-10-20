@@ -186,49 +186,45 @@ fn transpile_pd(
 
     // Globals, then process `x: T;` locals hoisted for the guards to read;
     // the first declaration of a name wins.
-    {
-        let program = names.program;
-        let mut seen_vars: HashSet<&str> = HashSet::new();
-        let hoisted = program.processes.iter().flat_map(|p| {
-            p.locals
-                .iter()
-                .filter(|v| v.kind == LocalKind::Decl)
-                .map(|v| (&v.name, &v.ty))
-        });
-        let globals = program.globals.iter().map(|v| (&v.name, &v.ty));
-        for (var, ty) in globals.chain(hoisted) {
-            if seen_vars.insert(var) {
-                let decl = var_decl(names, ty, var, true);
-                declarations.push(ProcLocalDecl::Var(decl));
-            }
+    let program = names.program;
+    let mut seen_vars: HashSet<&str> = HashSet::new();
+    let hoisted = program.processes.iter().flat_map(|p| {
+        p.locals
+            .iter()
+            .filter(|v| v.kind == LocalKind::Decl)
+            .map(|v| (&v.name, &v.ty))
+    });
+    let globals = program.globals.iter().map(|v| (&v.name, &v.ty));
+    for (var, ty) in globals.chain(hoisted) {
+        if seen_vars.insert(var) {
+            let decl = var_decl(names, ty, var, true);
+            declarations.push(ProcLocalDecl::Var(decl));
         }
     }
 
     // One declared function per contracted function this PD imports,
     // before the event functions that call them: `requires` become
     // `assert`s, the deterministic `ensures` becomes the `return`.
-    {
-        let mut declared = Vec::new();
-        for import in names.program.imports.iter() {
-            for index in (0u32..).take(import.phi.len()) {
-                let f = ForeignFnRef {
-                    module: import.module,
-                    index,
-                };
-                if let Some(contract) = contracts.contract(f) {
-                    declared.push((import.alias.as_str(), contract));
-                }
+    let mut declared = Vec::new();
+    for import in program.imports.iter() {
+        for index in (0u32..).take(import.phi.len()) {
+            let f = ForeignFnRef {
+                module: import.module,
+                index,
+            };
+            if let Some(contract) = contracts.contract(f) {
+                declared.push((import.alias.as_str(), contract));
             }
         }
-        declared.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
-        for (alias, contract) in declared {
-            declarations.push(ProcLocalDecl::Fn(pancake_function(alias, contract)));
-        }
+    }
+    declared.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
+    for (alias, contract) in declared {
+        declarations.push(ProcLocalDecl::Fn(pancake_function(alias, contract)));
     }
 
     // Computation events as template-local functions, called from the
     // update labels `transpile_event` writes.
-    for evt in names.program.events.iter() {
+    for evt in program.events.iter() {
         declarations.push(ProcLocalDecl::Fn(render.event_function(names, evt)));
     }
 

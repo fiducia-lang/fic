@@ -191,7 +191,7 @@ pub fn build<'s>(
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
     let ids = mkids::allocate(fiducia, &names, &mut errors);
-    let mut env = system::build(&fiducia.system, &names, &ids, &mut errors);
+    let mut env = system::resolve_system(&fiducia.system, &names, &ids, &mut errors);
     let mut rast = Rast::default();
     let pds = &fiducia.system.protection_domains;
     // A project with no program at all is the `.fis` alone, what the data
@@ -216,7 +216,7 @@ pub fn build<'s>(
             continue;
         }
         let (program, body) =
-            program::build(pd, program, &mut env, &names, &mut foreign, &mut errors);
+            program::resolve_program(pd, program, &mut env, &names, &mut foreign, &mut errors);
         env.programs.push(program);
         rast.programs.push(body);
     }

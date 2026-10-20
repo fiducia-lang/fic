@@ -214,14 +214,14 @@ pub(super) struct Typed {
 pub fn build(env: Env, mut rast: rast::Rast) -> Result<(TyEnv, Tast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let layouts = Layouts::system(&env);
-    let consts = system::consts(&env, &layouts, &mut errors);
+    let consts = system::type_consts(&env, &layouts, &mut errors);
     let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
-    let structs = layouts.finish(&env.structs, &values, &env.file, &mut errors);
-    let chans = system::channels(&env, &values, &mut errors);
+    let structs = layouts.lay_out(&env.structs, &values, &env.file, &mut errors);
+    let chans = system::type_channels(&env, &values, &mut errors);
     let programs: Vec<Option<Program>> = env
         .programs
         .iter_enumerated()
-        .map(|(pd, p)| program::build(&env, pd, p, &values, &structs, &mut errors))
+        .map(|(pd, p)| program::type_program(&env, pd, p, &values, &structs, &mut errors))
         .collect();
     let mut warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {

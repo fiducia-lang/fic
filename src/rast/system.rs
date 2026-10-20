@@ -28,8 +28,8 @@ use super::expr::{lower, Scope};
 use super::mkids::Ids;
 use super::{Channel, Const, Env, Field, Struct};
 
-/// Build the system half of the tree; `programs` is left empty.
-pub(super) fn build(
+/// Resolve the `.fis` into the environment; `programs` is left empty.
+pub(super) fn resolve_system(
     system: &ast::System,
     names: &Names<'_>,
     ids: &Ids,

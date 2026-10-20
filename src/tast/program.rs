@@ -31,7 +31,7 @@ pub(super) struct Variables {
 }
 
 /// Type one program's declarations. `None` when one does not type.
-pub(super) fn build(
+pub(super) fn type_program(
     env: &Env,
     pd: PdId,
     p: &rast::Program,
@@ -45,7 +45,7 @@ pub(super) fn build(
     };
     let file = env.pds[pd].fi.display().to_string();
     let file = file.as_str();
-    let structs = Layouts::local(env, p, system).finish(&p.structs, values, file, errors);
+    let structs = Layouts::local(env, p, system).lay_out(&p.structs, values, file, errors);
     let globals = globals(p, file, values, names, errors);
     let structs: Option<IdVec<LocalStructId, Struct>> = structs
         .iter()

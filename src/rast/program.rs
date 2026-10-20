@@ -28,11 +28,11 @@ use super::scope::Outer;
 use super::system::{report, structure};
 use super::{Env, Global, Import, ProcBody, Program, ProgramBodies};
 
-/// Build `pd`'s program and its bodies from its `.fi`, moving its
+/// Resolve `pd`'s program and its bodies from its `.fi`, moving its
 /// imports' files into `env.modules`: the declarations, then the bodies
 /// (`body.rs`), processes before events so an event naming a process
 /// variable gets a hint.
-pub(super) fn build<'s>(
+pub(super) fn resolve_program<'s>(
     pd: PdId,
     p: &'s ast::Program,
     env: &mut Env,

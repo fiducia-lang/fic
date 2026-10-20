@@ -25,7 +25,7 @@ use super::{Channel, Const, Field, Struct};
 /// Type and fold every const, in declaration order; `None` for one that
 /// fails. A const's value is typed against its declared type, then folded
 /// in its types.
-pub(super) fn consts(
+pub(super) fn type_consts(
     env: &Env,
     layouts: &Layouts<'_>,
     errors: &mut Vec<Diagnostic>,
@@ -136,7 +136,7 @@ impl<'a> Layouts<'a> {
 
     /// Lay out the rest of the arena with the complete const table; a
     /// struct with no fixed size is reported at its declaration and `None`.
-    pub(super) fn finish<I: Idx>(
+    pub(super) fn lay_out<I: Idx>(
         self,
         decls: &IdVec<I, rast::Struct>,
         values: &Values,
@@ -187,7 +187,7 @@ fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<St
 }
 
 /// Type every channel's payload; `None` for one whose type does not lower.
-pub(super) fn channels(
+pub(super) fn type_channels(
     env: &Env,
     values: &Values,
     errors: &mut Vec<Diagnostic>,

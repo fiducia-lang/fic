@@ -11,9 +11,9 @@ use super::graph::Ccfg;
 /// Every program's graphs.
 #[derive(Debug, Clone, Serialize)]
 pub struct System {
-    /// One per program, as `tast`'s `programs`; `None` for a program with
-    /// no processes, which binds no entry point.
-    pub programs: IdVec<PdId, Option<Orchestration>>,
+    /// One per program, as `tast`'s `programs`: every program binds both
+    /// entry points.
+    pub programs: IdVec<PdId, Orchestration>,
 }
 
 /// One protection domain's behaviour: one graph per bound Microkit entry

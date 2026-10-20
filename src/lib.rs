@@ -69,9 +69,13 @@
 //! Lower to SDF IR and inspect:
 //!
 //! ```
-//! let system = fic::parser::parse_system("ProtectionDomain test(100); MemoryRegion buf(0x1000);").unwrap();
-//! // One program per protection domain, by position; this one is an empty `.fi`.
-//! let programs = vec![fic::parser::parse_program("").unwrap()];
+//! let system = fic::parser::parse_system("ProtectionDomain test(100, 7); MemoryRegion buf(0x1000);").unwrap();
+//! // One program per protection domain, by position; every program binds
+//! // both kernel entry points, its handler here awaiting the PD's IRQ.
+//! let programs = vec![fic::parser::parse_program(
+//!     "@bind(microkit.init) proc Init() { Skip; }\n\
+//!      @bind(microkit.notified) proc Notified() { irq?7 -> Notified(); }",
+//! ).unwrap()];
 //! let fiducia = fic::ast::Fiducia { system, programs };
 //! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::new()).unwrap();
 //! let args = microkit_tool::argparse::Args {

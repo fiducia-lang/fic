@@ -1,6 +1,6 @@
 // Acyclic WF2 fixture: data-diode-style linear chain A → B → C.
 // All three channels go in one direction; no cycle exists.
-ProtectionDomain A(10);
+ProtectionDomain A(10, 5);  // A only sends: its handler awaits an IRQ
 ProtectionDomain B(20);
 ProtectionDomain C(30);
 

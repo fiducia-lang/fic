@@ -27,16 +27,18 @@ use crate::tast::Tast;
 /// ```
 /// use fic::ast::Fiducia;
 /// use fic::foreign::ForeignModules;
-/// use fic::frontend::front_end;
 /// use fic::parser::{parse_program, parse_system};
 /// use fic::tast::check::infoflow::infoflow;
 ///
+/// // The check reads the typed tree; the declarations alone type it.
 /// let flows = |label: &str| {
 ///     let system = parse_system("High MemoryRegion secret(0x1000); ProtectionDomain pd1(1);").unwrap();
-///     let mut program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
+///     let program = parse_program(&format!(r#"{label} Mapping m(secret, "rw");"#)).unwrap();
 ///     // One program per protection domain, by position.
 ///     let fiducia = Fiducia { system, programs: vec![program] };
-///     infoflow(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
+///     let (env, rast, _) = fic::rast::build(&fiducia, ForeignModules::new()).unwrap();
+///     let (tast, _) = fic::tast::build(&env, rast).unwrap();
+///     infoflow(&tast)
 /// };
 /// assert!(flows("High").is_ok());
 /// assert!(flows("Low").is_err());

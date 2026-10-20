@@ -23,6 +23,7 @@ use crate::foreign::contract::ContractTable;
 use crate::foreign::{
     export, extract as extract_contracts, load as load_foreign, ForeignKind, ForeignModules,
 };
+use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
 use crate::rast::{build as build_rast, Env, Rast};
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
@@ -249,6 +250,13 @@ pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
     check_default_recv_free(&tast)?;
     check_recv_headed(&tast)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
+
+    // Every PD is a Microkit PD: its program binds both kernel entry
+    // points, whatever else it does.
+    for (pd, program) in tast.programs.iter_enumerated() {
+        EntryPoints::resolve(&tast.pds[pd].name, &program.entries)?;
+    }
+    eprintln!("  \u{2713} Bound the kernel entry points of every protection domain");
 
     Ok(Front { env, tast })
 }

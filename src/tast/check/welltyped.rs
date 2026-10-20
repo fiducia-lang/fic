@@ -39,18 +39,21 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 /// ```
 /// use fic::ast::Fiducia;
 /// use fic::foreign::ForeignModules;
-/// use fic::frontend::front_end;
 /// use fic::parser::parse_system;
 /// use fic::tast::check::welltyped::check_wf2;
 ///
+/// // The check reads the typed tree; the system's declarations type it,
+/// // whatever the programs do.
 /// let wf2 = |src: &str| {
 ///     let system = parse_system(src).unwrap();
-///     // One program per protection domain, by position; these are empty `.fi`s.
+///     // One program per protection domain, by position; empty `.fi`s here.
 ///     let programs = system.protection_domains.iter()
 ///         .map(|_| fic::parser::parse_program("").unwrap())
 ///         .collect();
 ///     let fiducia = Fiducia { system, programs };
-///     check_wf2(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
+///     let (env, rast, _) = fic::rast::build(&fiducia, ForeignModules::new()).unwrap();
+///     let (tast, _) = fic::tast::build(&env, rast).unwrap();
+///     check_wf2(&tast)
 /// };
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A --> B;").is_ok());
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A <-> B;").is_err());
@@ -475,7 +478,9 @@ mod tests {
 
     /// The receive-headed check over one program `p`.
     fn heads(fi: &str) -> Result<(), Diagnostics> {
-        let (tast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}"))]).expect("builds");
+        // `q` only sends, so no handler of its own could be receive-headed:
+        // it binds nothing, and the check has only `p` to look at.
+        let (tast, _) = built(PD, &[("p", &format!("{fi}\n{DECLS}")), ("q", "")]).expect("builds");
         check_recv_headed(&tast)
     }
 

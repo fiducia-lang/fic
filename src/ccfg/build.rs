@@ -13,21 +13,18 @@ use super::system::{Orchestration, System};
 ///
 /// # Errors
 ///
-/// A program with processes that does not bind both Microkit entry
-/// points.
+/// A program that does not bind both Microkit entry points (the front
+/// end rejects it first).
 pub fn build(tast: &Tast) -> Result<System> {
     let programs = tast
         .programs
         .iter_enumerated()
         .map(|(pd, program)| {
-            if program.processes.is_empty() {
-                return Ok(None);
-            }
             let entries = EntryPoints::resolve(&tast.pds[pd].name, &program.entries)?;
-            Ok(Some(Orchestration {
+            Ok(Orchestration {
                 init: to_ccfg(program, entries.init),
                 notified: to_ccfg(program, entries.notified),
-            }))
+            })
         })
         .collect::<Result<_>>()?;
     Ok(System { programs })

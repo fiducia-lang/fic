@@ -70,7 +70,7 @@ pub fn transpile(tast: &Tast, ccfg: &System, contracts: &ContractTable) -> Nta {
     // Pass 2: PDs → templates.
     for (id, pd) in tast.pds.iter_enumerated() {
         let names = ProgramView::new(tast, id);
-        let template = transpile_pd(pd, names, ccfg.programs[id].as_ref(), contracts);
+        let template = transpile_pd(pd, names, &ccfg.programs[id], contracts);
         // Sanitize: avoid UPPAAL 5 reserved words as instance names.
         let instance = uppaal_safe_name(&pd.name);
         nta.instances.push(Instantiation {
@@ -177,7 +177,7 @@ fn chan_decl(name: &str) -> GlobalDecl {
 fn transpile_pd(
     pd: &ProtectionDomainDecl,
     names: ProgramView<'_>,
-    orchestration: Option<&Orchestration>,
+    orchestration: &Orchestration,
     contracts: &ContractTable,
 ) -> Template {
     let name = upper_camel(&pd.name);
@@ -228,11 +228,6 @@ fn transpile_pd(
         declarations.push(ProcLocalDecl::Fn(render.event_function(names, evt)));
     }
 
-    // No processes, no entry points: a stub `Init` location keeps the
-    // template loadable.
-    let Some(orchestration) = orchestration else {
-        return one_location(name, format!("{}_init", pd.name), declarations);
-    };
     let automaton = handler(&pd.name, orchestration, names, &render);
 
     Template {
@@ -579,7 +574,7 @@ fn upper_camel(snake: &str) -> String {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{handler, transpile_pd, upper_camel, Automaton, Contracts};
+    use super::{handler, upper_camel, Automaton, Contracts};
 
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
@@ -601,7 +596,7 @@ mod tests {
         let (tast, _) = built(FIS, &[("pd", fi)]).expect("builds");
         let names = ProgramView::new(&tast, PdId::new(0));
         let ccfg = build_ccfg(&tast).expect("builds the ccfg");
-        let orchestration = ccfg.programs[PdId::new(0)].as_ref().expect("processes");
+        let orchestration = &ccfg.programs[PdId::new(0)];
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             contracts: &no_contracts,
@@ -784,24 +779,6 @@ mod tests {
             1,
             "{names:?}"
         );
-    }
-
-    #[test]
-    fn a_program_that_runs_nothing_keeps_the_stub() {
-        let (tast, _) = built(FIS, &[("pd", LOOP)]).expect("builds");
-        let peer = PdId::new(1);
-        let template = transpile_pd(
-            &tast.pds[peer],
-            ProgramView::new(&tast, peer),
-            None,
-            &ContractTable::default(),
-        );
-        assert_eq!(template.locations.len(), 1);
-        assert_eq!(template.locations[0].id, "peer_init");
-        assert_eq!(template.locations[0].name, "Init");
-        assert_eq!(template.locations[0].kind, LocationKind::Normal);
-        assert_eq!(template.init, "peer_init");
-        assert!(template.transitions.is_empty());
     }
 
     #[test]

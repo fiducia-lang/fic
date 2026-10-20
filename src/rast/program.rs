@@ -167,7 +167,7 @@ pub(super) fn build<'s>(
     // source order.
     let base = env.mappings.len();
     for m in &p.mappings {
-        if let Some(m) = mapping(m, pd, pd_name, vaddrs, &mut cx) {
+        if let Some(m) = mapping(m, pd, vaddrs, &mut cx) {
             env.mappings.push(m);
         }
     }
@@ -376,7 +376,6 @@ fn declarations(p: &ast::Program, cx: &mut Cx<'_, '_>) {
 fn mapping(
     m: &ast::MappingDecl,
     pd: PdId,
-    pd_name: &str,
     vaddrs: &Vaddrs<'_>,
     cx: &mut Cx<'_, '_>,
 ) -> Option<Mapping> {
@@ -388,7 +387,7 @@ fn mapping(
         );
         return None;
     };
-    let Some(&vaddr) = vaddrs.mappings.get(&(pd_name, m.name.as_str())) else {
+    let Some(&vaddr) = vaddrs.mappings.get(&(pd, m.name.as_str())) else {
         cx.error(format!("mapping '{}' has no vaddr", m.name), &m.span);
         return None;
     };

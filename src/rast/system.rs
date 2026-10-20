@@ -355,7 +355,7 @@ fn buffer(
     vaddrs: &Vaddrs<'_>,
 ) -> Buffer {
     let decl = &env.mrs[region];
-    let mapping = |end: ChannelEnd, pd: &str| Mapping {
+    let mapping = |end: ChannelEnd| Mapping {
         pd: end.pd,
         name: decl.name.clone(),
         region,
@@ -363,7 +363,7 @@ fn buffer(
         // reported.
         vaddr: vaddrs
             .buffers
-            .get(&(pd, decl.name.as_str()))
+            .get(&(end.pd, decl.name.as_str()))
             .copied()
             .unwrap_or_default(),
         perms: Buffer::PERMS,
@@ -372,10 +372,7 @@ fn buffer(
         span: ch.span.clone(),
     };
     let chan = &env.chans[id];
-    let (sender, receiver) = (
-        mapping(chan.sender, &ch.sender),
-        mapping(chan.receiver, &ch.receiver),
-    );
+    let (sender, receiver) = (mapping(chan.sender), mapping(chan.receiver));
     Buffer {
         region,
         payload,

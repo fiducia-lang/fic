@@ -272,9 +272,7 @@ pub(crate) fn built_with(
 ) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
     use std::path::Path;
 
-    use crate::ast::PdProgram;
     use crate::foreign::{parse as parse_foreign, ForeignLang};
-    use crate::parser::{parse_program, parse_system};
 
     let mut foreign = ForeignModules::new();
     for (path, source) in modules {
@@ -287,9 +285,20 @@ pub(crate) fn built_with(
             .unwrap_or_else(|e| panic!("failed to read {path} (a .h needs libclang): {e}"));
         foreign.insert(module);
     }
+    build(&ast_of(fis, programs), foreign)
+}
+
+/// Test support: the project of inline sources, its files named
+/// `test.fis` and `<pd>.fi`, imports resolved as written, and every
+/// protection domain given no program implemented by an empty one.
+#[cfg(test)]
+pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
+    use crate::ast::{PdProgram, Program};
+    use crate::parser::{parse_program, parse_system};
+
     let mut system = parse_system(fis).expect("fis parses");
     system.filename = "test.fis".to_owned();
-    let programs = programs
+    let mut programs: Vec<PdProgram> = programs
         .iter()
         .map(|(pd, src)| {
             let mut program = parse_program(src).expect("fi parses");
@@ -301,8 +310,15 @@ pub(crate) fn built_with(
             }
         })
         .collect();
-    let fiducia = Fiducia { system, programs };
-    build(&fiducia, foreign)
+    for pd in &system.protection_domains {
+        if programs.iter().all(|p| p.pd_name != pd.name) {
+            programs.push(PdProgram {
+                pd_name: pd.name.clone(),
+                program: Program::empty(format!("{}.fi", pd.name)),
+            });
+        }
+    }
+    Fiducia { system, programs }
 }
 
 #[cfg(test)]

@@ -37,14 +37,20 @@ type Cycle = (Vec<usize>, Vec<ChanId>);
 /// # Examples
 ///
 /// ```
-/// use fic::ast::Fiducia;
+/// use fic::ast::{Fiducia, PdProgram, Program};
 /// use fic::foreign::ForeignModules;
 /// use fic::frontend::front_end;
 /// use fic::parser::parse_system;
 /// use fic::tast::check::welltyped::check_wf2;
 ///
 /// let wf2 = |src: &str| {
-///     let fiducia = Fiducia { system: parse_system(src).unwrap(), programs: Vec::new() };
+///     let system = parse_system(src).unwrap();
+///     // Every protection domain has a program; these run nothing.
+///     let programs = system.protection_domains.iter().map(|pd| PdProgram {
+///         pd_name: pd.name.clone(),
+///         program: Program::empty(format!("{}.fi", pd.name)),
+///     }).collect();
+///     let fiducia = Fiducia { system, programs };
 ///     check_wf2(&front_end(&fiducia, ForeignModules::new()).unwrap().tast)
 /// };
 /// assert!(wf2("ProtectionDomain A(10); ProtectionDomain B(20); Chan ab = A --> B;").is_ok());

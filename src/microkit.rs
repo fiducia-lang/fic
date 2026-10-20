@@ -15,7 +15,12 @@
 //!     Chan ch = pd1 <-> pd2;
 //!     System = pd1 ||| pd2;
 //! "#).unwrap();
-//! let fiducia = fic::ast::Fiducia { system, programs: Vec::new() };
+//! // Every protection domain has a program; these run nothing.
+//! let programs = system.protection_domains.iter().map(|pd| fic::ast::PdProgram {
+//!     pd_name: pd.name.clone(),
+//!     program: fic::ast::Program::empty(format!("{}.fi", pd.name)),
+//! }).collect();
+//! let fiducia = fic::ast::Fiducia { system, programs };
 //! let front = fic::frontend::front_end(&fiducia, fic::foreign::ForeignModules::new()).unwrap();
 //!
 //! let args = microkit_tool::argparse::Args {
@@ -447,8 +452,7 @@ mod tests {
 
     use super::*;
     use crate::ast::Fiducia;
-    use crate::parser::{parse_program, parse_system};
-    use crate::rast::tree::built;
+    use crate::rast::tree::{ast_of, built};
     use crate::rast::{build, ChanId, Idx, ProgId};
 
     fn config() -> Config {
@@ -476,14 +480,10 @@ mod tests {
     #[test]
     fn test_sdf_memory_region() {
         let config = config();
-        let system = parse_system(
+        let fiducia = ast_of(
             "ProtectionDomain pd1(100, 32, 1000, 100000);Low MemoryRegion mr1(0x1000);",
-        )
-        .unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
+            &[],
+        );
         let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.memory_regions.len(), 1);
@@ -494,11 +494,7 @@ mod tests {
     #[test]
     fn test_sdf_protection_domain() {
         let config = config();
-        let system = parse_system("ProtectionDomain pd1(100, 32, 1000, 100000);").unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
+        let fiducia = ast_of("ProtectionDomain pd1(100, 32, 1000, 100000);", &[]);
         let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 1);
@@ -511,14 +507,10 @@ mod tests {
     #[test]
     fn test_sdf_channel() {
         let config = config();
-        let system = parse_system(
+        let fiducia = ast_of(
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nChan ch1 = pd1 <-> pd2;",
-        )
-        .unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
+            &[],
+        );
         let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.protection_domains.len(), 2);
@@ -530,14 +522,10 @@ mod tests {
     #[test]
     fn test_sdf_sync_channel() {
         let config = config();
-        let system = parse_system(
+        let fiducia = ast_of(
             "ProtectionDomain pd1(100);\nProtectionDomain pd2(200);\nSync Chan ch1 = pd1 --> pd2;",
-        )
-        .unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
+            &[],
+        );
         let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.channels.len(), 1);
@@ -554,16 +542,10 @@ mod tests {
     #[test]
     fn test_sdf_memory_mapping() {
         let config = config();
-        let system = parse_system(
+        let fiducia = ast_of(
             "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
-        )
-        .unwrap();
-        let pd_program = parse_program(r#"Low Mapping buffer(mr1, "rw", false);"#).unwrap();
-        let programs = vec![crate::ast::PdProgram {
-            pd_name: "pd1".to_string(),
-            program: pd_program,
-        }];
-        let fiducia = Fiducia { system, programs };
+            &[("pd1", r#"Low Mapping buffer(mr1, "rw", false);"#)],
+        );
         let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         assert_eq!(sdf.protection_domains[0].maps.len(), 1);
@@ -576,17 +558,11 @@ mod tests {
     fn test_sdf_paddr_setvar_only_when_read() {
         let config = config();
         let sdf_of = |fi: &str| {
-            let system = parse_system(
+            let fiducia = ast_of(
                 "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
-            )
-            .unwrap();
-            let programs = vec![crate::ast::PdProgram {
-                pd_name: "pd1".to_string(),
-                program: parse_program(fi).unwrap(),
-            }];
-            let front =
-                crate::frontend::front_end(&Fiducia { system, programs }, ForeignModules::new())
-                    .unwrap();
+                &[("pd1", fi)],
+            );
+            let front = crate::frontend::front_end(&fiducia, ForeignModules::new()).unwrap();
             to_sdf(&config, &front.env).unwrap()
         };
         // Microkit keeps `SysSetVarKind` private: read the kind's Debug form.
@@ -614,14 +590,10 @@ mod tests {
     #[test]
     fn test_sdf_mapping_has_no_address_setvars() {
         let config = config();
-        let system =
-            parse_system("ProtectionDomain pd1(100);\nLow MemoryRegion mr1(0x1000);").unwrap();
-        let pd_program = parse_program(r#"Low Mapping buffer(mr1, 0x2_000_000, "rw");"#).unwrap();
-        let programs = vec![crate::ast::PdProgram {
-            pd_name: "pd1".to_string(),
-            program: pd_program,
-        }];
-        let fiducia = Fiducia { system, programs };
+        let fiducia = ast_of(
+            "ProtectionDomain pd1(100);\nLow MemoryRegion mr1(0x1000);",
+            &[("pd1", r#"Low Mapping buffer(mr1, 0x2_000_000, "rw");"#)],
+        );
         let sdf = to_sdf(&config, &rast_of(&fiducia)).unwrap();
 
         // The C unit defines `buffer_vaddr`/`buffer_size`: nothing to patch.
@@ -631,17 +603,13 @@ mod tests {
     #[test]
     fn buffer_region_mapped_into_both_endpoints() {
         let config = config();
-        let system = parse_system(
+        let fiducia = ast_of(
             "MemoryRegion ring(0x1000);\n\
              ProtectionDomain a(10);\n\
              ProtectionDomain b(20);\n\
              Chan c = a --> b via ring;",
-        )
-        .unwrap();
-        let fiducia = Fiducia {
-            system,
-            programs: Vec::new(),
-        };
+            &[],
+        );
         let env = rast_of(&fiducia);
         let sdf = to_sdf(&config, &env).unwrap();
         let ch = &env.chans[ChanId::new(0)];

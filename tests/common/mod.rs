@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fic::ast::{Fiducia, PdProgram};
+use fic::ast::{Fiducia, PdProgram, Program};
 use fic::parser::{parse_program, parse_system};
 use fic::xta_backend::xta::ProcLocalDecl;
 
@@ -22,16 +22,25 @@ pub fn fic_bin() -> &'static str {
     env!("CARGO_BIN_EXE_fic")
 }
 
-/// A Fiducia project from inline sources.
+/// A Fiducia project from inline sources; every protection domain given
+/// no program is implemented by an empty one.
 pub fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
     let system = parse_system(fis).expect("fis parses");
-    let programs = programs
+    let mut programs: Vec<PdProgram> = programs
         .iter()
         .map(|(pd, src)| PdProgram {
             pd_name: (*pd).to_string(),
             program: parse_program(src).expect("fi parses"),
         })
         .collect();
+    for pd in &system.protection_domains {
+        if programs.iter().all(|p| p.pd_name != pd.name) {
+            programs.push(PdProgram {
+                pd_name: pd.name.clone(),
+                program: Program::empty(format!("{}.fi", pd.name)),
+            });
+        }
+    }
     Fiducia { system, programs }
 }
 

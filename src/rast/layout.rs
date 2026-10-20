@@ -49,11 +49,7 @@ fn allocate_pd(
     errors: &mut Vec<Diagnostic>,
 ) {
     let pd_name = env.pds[pd].name.clone();
-    let file = env
-        .programs
-        .iter()
-        .find(|p| p.pd == pd)
-        .map(|p| p.file.clone());
+    let file = env.programs.get(pd).map(|p| p.file.clone());
     let region_size = |env: &Env, m: MappingId| env.mrs[env.mappings[m].region].size.value();
 
     let mut needs_allocation = !bufs.is_empty();

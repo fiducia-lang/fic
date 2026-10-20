@@ -736,13 +736,12 @@ mod tests {
         };
         assert!(matches!(rhs.kind, ExprKind::Vaddr(m) if m == MappingId::new(0)));
         let (env, rast, _) = program("evt e: g = m.paddr;").expect("builds");
-        let program = &env.programs[PdId::new(0)];
         let body = &rast.programs[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &body.body[0] else {
             panic!("g = m.paddr");
         };
         assert!(matches!(rhs.kind, ExprKind::Paddr(m) if m == MappingId::new(0)));
-        assert_eq!(env.mappings[MappingId::new(0)].pd, program.pd);
+        assert_eq!(env.mappings[MappingId::new(0)].pd, PdId::new(0));
         assert!(env.mappings[MappingId::new(0)].paddr_read);
         let e = errors("evt e: g = m.size;");
         assert!(

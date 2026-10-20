@@ -31,8 +31,6 @@ use super::{Env, ProcBody, ProgramBodies, Struct, TypeRef};
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
 pub struct Program {
-    /// The protection domain it implements.
-    pub pd: PdId,
     /// The `.fi` file, for diagnostics.
     pub file: String,
     /// Imports, in source order.
@@ -127,7 +125,6 @@ pub(super) fn build<'s>(
     errors: &mut Vec<Diagnostic>,
 ) -> (Program, ProgramBodies) {
     let p = &pd_program.program;
-    let pd_name = pd_program.pd_name.as_str();
     let mut cx = Cx {
         names,
         local: index(p.structs.iter().map(|s| s.name.as_str())),
@@ -136,7 +133,6 @@ pub(super) fn build<'s>(
     };
     declarations(p, &mut cx);
     let mut program = Program {
-        pd,
         file: p.filename.clone(),
         imports: IdVec::new(),
         structs: IdVec::new(),
@@ -432,8 +428,7 @@ mod tests {
     fn declarations_are_built_in_source_order() {
         let env = resolved(&[("a", A)]).expect("builds").0;
         let p = &env.programs[PdId::new(0)];
-        assert_eq!(p.pd, PdId::new(0));
-        assert_eq!(env.pds[p.pd].name, "a");
+        assert_eq!(env.pds[PdId::new(0)].name, "a");
         assert_eq!(env.programs.len(), 2, "b's program is empty");
         let names: Vec<_> = p.processes.iter().map(|q| q.name.as_str()).collect();
         assert_eq!(names, ["Init", "Notified", "Helper"]);
@@ -492,10 +487,7 @@ mod tests {
     fn mapping_has_its_region_and_allocated_vaddr() {
         let env = resolved(&[("a", A)]).expect("builds").0;
         let m = &env.mappings[MappingId::new(0)];
-        assert_eq!(
-            (m.pd, m.region),
-            (env.programs[PdId::new(0)].pd, MrId::new(0))
-        );
+        assert_eq!((m.pd, m.region), (PdId::new(0), MrId::new(0)));
         assert!(m.vaddr > 0);
     }
 

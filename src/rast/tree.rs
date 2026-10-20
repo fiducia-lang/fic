@@ -138,14 +138,8 @@ pub fn build<'s>(
             ));
             continue;
         };
-        let (program, body) = program::build(
-            pd,
-            pd_program,
-            &mut env,
-            &names,
-            &mut foreign,
-            &mut errors,
-        );
+        let (program, body) =
+            program::build(pd, pd_program, &mut env, &names, &mut foreign, &mut errors);
         env.programs.push(program);
         rast.programs.push(body);
     }

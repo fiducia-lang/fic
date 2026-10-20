@@ -36,7 +36,7 @@ pub struct Tast {
     pub consts: IdVec<ConstId, Const>,
     /// The `System =` composition, if written.
     pub composition: Option<rast::Composition>,
-    /// One program per `.fi`, in file-discovery order.
+    /// One program per protection domain, by its id.
     pub programs: IdVec<PdId, Program>,
     /// Every mapping, `rast`'s: each channel buffer at its two ends, then
     /// each program's own.

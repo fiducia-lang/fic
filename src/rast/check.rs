@@ -11,7 +11,9 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{ChannelDecl, ChannelKind, Fiducia, MappingDecl, StructDecl, Type};
+use crate::ast::{
+    ChannelDecl, ChannelKind, Fiducia, MappingDecl, ProtectionDomainDecl, StructDecl, Type,
+};
 use crate::error::Diagnostic;
 
 use super::id::Idx;
@@ -112,7 +114,8 @@ fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
     for s in &system.structs {
         structure(s, &in_system, &system.filename, errors);
     }
-    for program in &fiducia.programs {
+    let pds = fiducia.system.protection_domains.iter();
+    for (pd, program) in pds.zip(&fiducia.programs) {
         let local = index::<super::LocalStructId>(program.structs.iter().map(|s| s.name.as_str()));
         let in_program = |name: &str| {
             local
@@ -121,7 +124,7 @@ fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
                 .or_else(|| in_system(name))
         };
         for s in &program.structs {
-            structure(s, &in_program, &program.filename, errors);
+            structure(s, &in_program, &pd.file(), errors);
         }
     }
 }
@@ -207,14 +210,20 @@ fn regions(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
                 .push(Claim::Buffer(ch, &system.filename));
         }
     }
+    let files: Vec<String> = fiducia
+        .system
+        .protection_domains
+        .iter()
+        .map(ProtectionDomainDecl::file)
+        .collect();
     let pds = fiducia.system.protection_domains.iter();
-    for (pd, program) in pds.zip(&fiducia.programs) {
+    for ((pd, file), program) in pds.zip(&files).zip(&fiducia.programs) {
         for m in &program.mappings {
             if names.mrs.contains_key(m.mem_region.as_str()) {
                 claims
                     .entry(m.mem_region.as_str())
                     .or_default()
-                    .push(Claim::Mapping(&pd.name, m, &program.filename));
+                    .push(Claim::Mapping(&pd.name, m, file));
             }
         }
     }

@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(tast.consts.len(), 1);
         assert_eq!(tast.composition.as_ref().map(|c| c.pds.len()), Some(2));
         assert_eq!(tast.programs.len(), 2);
-        assert_eq!(tast.programs[PdId::new(1)].file, "b.fi");
+        assert_eq!(tast.pds[PdId::new(1)].file(), "b.fi");
         // Serialises, as `--emit=tast` needs.
         let json = serde_json::to_value(&tast).expect("serialises");
         assert_eq!(

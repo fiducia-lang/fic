@@ -115,9 +115,6 @@ pub struct Program {
     /// at most one process — the parser rejects the second). Targets look
     /// entry points up here instead of re-scanning [`Self::processes`].
     pub entry_bindings: Vec<EntryBinding>,
-    /// Source filename (set after parsing, used for diagnostics).
-    #[serde(skip)]
-    pub filename: String,
 }
 
 impl Program {

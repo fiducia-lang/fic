@@ -205,7 +205,6 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         events: Vec::new(),
         processes: Vec::new(),
         entry_bindings: Vec::new(),
-        filename: String::new(),
     };
 
     let errors = parse_with_recovery(

@@ -49,7 +49,8 @@ pub fn extract(env: &Env, tast: &Tast) -> Result<ContractTable> {
     let consts: Vec<&str> = tast.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
-    for program in tast.programs.iter() {
+    for (pd, program) in tast.programs.iter_enumerated() {
+        let file = tast.pds[pd].file();
         for import in program.imports.iter() {
             if !lifted.insert(import.module) {
                 continue;
@@ -59,7 +60,7 @@ pub fn extract(env: &Env, tast: &Tast) -> Result<ContractTable> {
             let contracts = lift.lift(module, &consts).map_err(|e| {
                 anyhow!(
                     "{}: {} contract error in \"{}\": {e}",
-                    program.file,
+                    file,
                     lift.notation(),
                     module.path.display()
                 )
@@ -74,15 +75,14 @@ pub fn extract(env: &Env, tast: &Tast) -> Result<ContractTable> {
                 }
             }
         }
-        check_calls(program, &out)?;
+        check_calls(program, &file, &out)?;
     }
     Ok(out)
 }
 
 /// A deterministic retval where a call's value is used, purity where the
 /// call guards; Pancake contracts only.
-fn check_calls(program: &Program, contracts: &ContractTable) -> Result<()> {
-    let file = &program.file;
+fn check_calls(program: &Program, file: &str, contracts: &ContractTable) -> Result<()> {
     for site in call_sites(program) {
         let Callee { import, function } = *site.callee;
         let Some(contract) = contracts.contract(function) else {

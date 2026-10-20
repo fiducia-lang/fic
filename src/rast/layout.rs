@@ -49,7 +49,7 @@ fn allocate_pd(
     errors: &mut Vec<Diagnostic>,
 ) {
     let pd_name = env.pds[pd].name.clone();
-    let file = env.programs.get(pd).map(|p| p.file.clone());
+    let file = env.pds[pd].file();
     let region_size = |env: &Env, m: MappingId| env.mrs[env.mappings[m].region].size.value();
 
     let mut needs_allocation = !bufs.is_empty();
@@ -67,7 +67,7 @@ fn allocate_pd(
                     m.name, m.vaddr
                 ),
                 m.span.clone(),
-                file.clone().expect("a written mapping is its program's"),
+                file.clone(),
             ));
         }
     }
@@ -96,7 +96,7 @@ fn allocate_pd(
                         env.mappings[id].name
                     ),
                     env.mappings[id].span.clone(),
-                    file.clone().expect("a written mapping is its program's"),
+                    file.clone(),
                 )),
             }
         }
@@ -120,7 +120,6 @@ fn allocate_pd(
         }
     }
 
-    let Some(file) = file else { return };
     let ranges: Vec<(u64, u64, &str, Range<usize>)> = own
         .iter()
         .map(|&id| {

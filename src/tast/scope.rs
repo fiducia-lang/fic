@@ -110,13 +110,13 @@ impl<'a> Scope<'a> {
 
     pub(super) fn fail(&self, errors: &mut Vec<Diagnostic>, message: &str, span: &Range<usize>) {
         let file = match self.site {
-            Site::Body { .. } => &self.program().file,
-            Site::System { .. } => &self.env.file,
+            Site::Body { .. } => self.tast().pds[self.pd()].file(),
+            Site::System { .. } => self.env.file.clone(),
         };
         errors.push(Diagnostic::at(
             format!("{}{message}", self.context),
             span.clone(),
-            file.clone(),
+            file,
         ));
     }
 

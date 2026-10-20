@@ -26,8 +26,6 @@ use super::ty::{fn_sig, lower, FnSig, Ty, TyNames, Values};
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
 pub struct Program {
-    /// The `.fi` file, for diagnostics.
-    pub file: String,
     /// Imports, in source order.
     pub imports: IdVec<ImportId, Import>,
     /// Program-local structs, in source order.
@@ -144,12 +142,13 @@ pub(super) fn build(
         env,
         program: Some(p),
     };
-    let file = p.file.as_str();
+    let file_name = env.pds[pd].file();
+    let file = file_name.as_str();
     let structs = Layouts::local(env, p, system).finish(&p.structs, values, file, errors);
 
     let imports = imports(env, p);
 
-    let globals = globals(p, values, names, errors);
+    let globals = globals(p, file, values, names, errors);
     let mut ok = true;
 
     let mut events = IdVec::new();
@@ -221,7 +220,6 @@ pub(super) fn build(
         .map(IdVec::from_iter);
     let (structs, globals) = (structs?, globals?);
     ok.then_some(Program {
-        file: p.file.clone(),
         imports,
         structs,
         globals,
@@ -312,6 +310,7 @@ fn ends(env: &Env, pd: PdId) -> IdVec<ChanId, Option<ChanEnd>> {
 /// Type the program's globals; `None` when one does not type.
 fn globals(
     p: &rast::Program,
+    file: &str,
     values: &Values,
     names: TyNames<'_>,
     errors: &mut Vec<Diagnostic>,
@@ -331,7 +330,7 @@ fn globals(
                 errors.push(Diagnostic::at(
                     format!("variable '{}': {m}", g.name),
                     g.span.clone(),
-                    p.file.clone(),
+                    file.to_owned(),
                 ));
                 ok = false;
             }

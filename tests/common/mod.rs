@@ -44,7 +44,6 @@ pub fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
                 .find(|(name, _)| *name == pd.name)
                 .map_or("", |(_, src)| src);
             let mut program = parse_program(src).expect("fi parses");
-            program.filename = pd.fi.display().to_string();
             classify_imports(&mut program, src).expect("imports fic can read");
             program
         })

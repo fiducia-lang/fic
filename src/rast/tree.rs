@@ -103,10 +103,14 @@ pub enum ArrayLen {
 /// Returns the declarations, the bodies, and the warnings (a body variable
 /// shadowing a global, a mapping or a const).
 ///
+/// A project with no program at all is the `.fis` alone: what the data
+/// layer is typed from (`foreign::export`), before any import is read.
+///
 /// # Errors
 ///
-/// A protection domain without a `.fi`, a `.fi` that names no protection
-/// domain or a second one for the same, an import whose file was not
+/// A protection domain without a `.fi` (when there are programs), a `.fi`
+/// that names no protection domain or a second one for the same, an
+/// import whose file was not
 /// read, any name that does not resolve, a body variable redeclared in
 /// scope, an assignment to a carrier or a const, an entry point with
 /// parameters.
@@ -128,6 +132,11 @@ pub fn build<'s>(
             continue;
         }
         let Some(pd_program) = files.get(decl.name.as_str()) else {
+            if fiducia.programs.is_empty() {
+                // The `.fis` alone: what the data layer is typed from,
+                // before any import is read.
+                continue;
+            }
             errors.push(Diagnostic::at(
                 format!(
                     "protection domain '{}' has no program: no {}.fi",
@@ -336,35 +345,49 @@ pub(crate) fn built_with(
 }
 
 /// Test support: the project of inline sources, its files named
-/// `test.fis` and `<pd>.fi`, imports resolved as written, and every
-/// protection domain given no program implemented by an empty one.
+/// `test.fis` and `<pd>.fi`, imports resolved as written. With no source
+/// at all the project is the `.fis` alone; with some, a PD given none has
+/// an empty `.fi`, as a fixture directory would, and a source naming no
+/// PD is a program too, for `build` to reject.
 #[cfg(test)]
 pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
-    use crate::ast::{PdProgram, Program};
+    use crate::ast::PdProgram;
     use crate::parser::{parse_program, parse_system};
 
     let mut system = parse_system(fis).expect("fis parses");
     system.filename = "test.fis".to_owned();
-    let mut programs: Vec<PdProgram> = programs
+    let given = programs;
+    let programs = system
+        .protection_domains
         .iter()
-        .map(|(pd, src)| {
+        .filter(|_| !given.is_empty())
+        .map(|pd| {
+            let src = given
+                .iter()
+                .find(|(name, _)| *name == pd.name)
+                .map_or("", |(_, src)| src);
             let mut program = parse_program(src).expect("fi parses");
-            program.filename = format!("{pd}.fi");
+            program.filename = format!("{}.fi", pd.name);
             program.resolve_imports_as_written();
             PdProgram {
-                pd_name: (*pd).to_owned(),
+                pd_name: pd.name.clone(),
                 program,
             }
         })
+        .chain(
+            given
+                .iter()
+                .filter(|(name, _)| system.protection_domains.iter().all(|pd| pd.name != *name))
+                .map(|(name, src)| {
+                    let mut program = parse_program(src).expect("fi parses");
+                    program.filename = format!("{name}.fi");
+                    PdProgram {
+                        pd_name: (*name).to_owned(),
+                        program,
+                    }
+                }),
+        )
         .collect();
-    for pd in &system.protection_domains {
-        if programs.iter().all(|p| p.pd_name != pd.name) {
-            programs.push(PdProgram {
-                pd_name: pd.name.clone(),
-                program: Program::empty(format!("{}.fi", pd.name)),
-            });
-        }
-    }
     Fiducia { system, programs }
 }
 
@@ -526,7 +549,7 @@ mod tests {
     #[test]
     fn a_pd_without_a_program_is_reported_at_its_declaration() {
         let fis = "ProtectionDomain a(1);\nProtectionDomain b(2);";
-        let mut fiducia = ast_of(fis, &[]);
+        let mut fiducia = ast_of(fis, &[("a", "")]);
         fiducia.programs.retain(|p| p.pd_name != "b");
         let err = build(&fiducia, ForeignModules::new()).expect_err("b has no program");
         assert_eq!(err.0.len(), 1, "{err}");

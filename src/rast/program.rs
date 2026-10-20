@@ -114,17 +114,18 @@ pub struct Entry {
     pub process: ProcId,
 }
 
-/// Build one program and its bodies, moving its imports' files into
-/// `env.modules`: the declarations, then the bodies (`body.rs`),
-/// processes before events so an event naming a process variable gets a
-/// hint. `None` when the `.fi` names no protection domain.
+/// Build `pd`'s program and its bodies from its `.fi`, moving its
+/// imports' files into `env.modules`: the declarations, then the bodies
+/// (`body.rs`), processes before events so an event naming a process
+/// variable gets a hint.
 pub(super) fn build<'s>(
+    pd: PdId,
     pd_program: &'s PdProgram,
     env: &mut Env,
     names: &Names<'s>,
     foreign: &mut ForeignModules,
     errors: &mut Vec<Diagnostic>,
-) -> Option<(Program, ProgramBodies)> {
+) -> (Program, ProgramBodies) {
     let p = &pd_program.program;
     let pd_name = pd_program.pd_name.as_str();
     let mut cx = Cx {
@@ -134,15 +135,6 @@ pub(super) fn build<'s>(
         errors,
     };
     declarations(p, &mut cx);
-    let Some(&pd) = names.pds.get(pd_name) else {
-        cx.error(
-            format!(
-                "the system declares no protection domain '{pd_name}' for this file to implement"
-            ),
-            &(0..0),
-        );
-        return None;
-    };
     let mut program = Program {
         pd,
         file: p.filename.clone(),
@@ -209,7 +201,7 @@ pub(super) fn build<'s>(
     for m in paddr_reads {
         env.mappings[m].paddr_read = true;
     }
-    Some((program, rast))
+    (program, rast)
 }
 
 /// Lower every process and event body of `program`.
@@ -409,9 +401,7 @@ mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{
-        ExprKind, LocalId, LocalKind, MrId, ProgId, Rast, Stmt, StructId, StructRef,
-    };
+    use crate::rast::{ExprKind, LocalId, LocalKind, MrId, PdId, Rast, Stmt, StructId, StructRef};
 
     const FIS: &str = "struct Slot { seq: uint16; }
         MemoryRegion mr(0x1000);
@@ -441,7 +431,7 @@ mod tests {
     #[test]
     fn declarations_are_built_in_source_order() {
         let env = resolved(&[("a", A)]).expect("builds").0;
-        let p = &env.programs[ProgId::new(0)];
+        let p = &env.programs[PdId::new(0)];
         assert_eq!(p.pd, PdId::new(0));
         assert_eq!(env.pds[p.pd].name, "a");
         assert_eq!(env.programs.len(), 2, "b's program is empty");
@@ -461,7 +451,7 @@ mod tests {
     #[test]
     fn struct_types_name_the_local_or_the_system_struct() {
         let env = resolved(&[("a", A)]).expect("builds").0;
-        let p = &env.programs[ProgId::new(0)];
+        let p = &env.programs[PdId::new(0)];
         assert_eq!(
             p.globals[GlobalId::new(0)].ty,
             TypeRef::Struct(StructRef::Local(LocalStructId::new(0)))
@@ -504,7 +494,7 @@ mod tests {
         let m = &env.mappings[MappingId::new(0)];
         assert_eq!(
             (m.pd, m.region),
-            (env.programs[ProgId::new(0)].pd, MrId::new(0))
+            (env.programs[PdId::new(0)].pd, MrId::new(0))
         );
         assert!(m.vaddr > 0);
     }
@@ -512,8 +502,8 @@ mod tests {
     #[test]
     fn parameters_and_carriers_open_their_bodys_locals() {
         let (env, rast, _) = resolved(&[("a", A)]).expect("builds");
-        let p = &env.programs[ProgId::new(0)];
-        let b = &rast.programs[ProgId::new(0)];
+        let p = &env.programs[PdId::new(0)];
+        let b = &rast.programs[PdId::new(0)];
         // The signature has the types; the body's first locals the names.
         assert_eq!(p.processes[ProcId::new(2)].params.len(), 1);
         let helper = &b.processes[ProcId::new(2)];
@@ -534,14 +524,14 @@ mod tests {
             proc Notified() { Skip; }"#;
         let env = resolved(&[("a", A), ("b", b)]).expect("builds").0;
         assert_eq!(env.modules.len(), 1);
-        let module = |p: usize| env.programs[ProgId::new(p)].imports[ImportId::new(0)].module;
+        let module = |p: usize| env.programs[PdId::new(p)].imports[ImportId::new(0)].module;
         assert_eq!(module(0), module(1));
     }
 
     #[test]
     fn a_call_resolves_to_the_read_function_or_is_reported() {
         let (env, rast, _) = resolved(&[("a", A)]).expect("builds");
-        let b = &rast.programs[ProgId::new(0)];
+        let b = &rast.programs[PdId::new(0)];
         let Stmt::Call(call) = &b.events[EventId::new(0)].body[0] else {
             panic!("x.f(p)");
         };

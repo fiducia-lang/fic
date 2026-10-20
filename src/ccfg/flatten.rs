@@ -298,7 +298,7 @@ mod tests {
     use crate::ccfg::build;
     use crate::frontend::{front_end, parse};
     use crate::rast::tree::built;
-    use crate::rast::{Idx, ProgId, VarRef};
+    use crate::rast::{Idx, PdId, VarRef};
     use crate::tast::{self, Comm, Event, Tast};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\
@@ -327,7 +327,7 @@ mod tests {
         let tast = typed(&format!(
             "@bind(microkit.notified)\n{fi}\n{DECLS}@bind(microkit.init)\nproc Init() {{ Skip; }}\n"
         ));
-        let g = build(&tast).expect("builds the ccfg").programs[ProgId::new(0)]
+        let g = build(&tast).expect("builds the ccfg").programs[PdId::new(0)]
             .clone()
             .expect("processes")
             .notified;
@@ -336,7 +336,7 @@ mod tests {
     }
 
     fn shapes(tast: &Tast, g: &Ccfg) -> Vec<Shape> {
-        let program = &tast.programs[ProgId::new(0)];
+        let program = &tast.programs[PdId::new(0)];
         g.edges
             .iter()
             .map(|e| {
@@ -499,11 +499,11 @@ mod tests {
              @bind(microkit.init)\nproc Init() { Skip; }\n",
         );
         let ccfg = build(&tast).unwrap();
-        let g = &ccfg.programs[ProgId::new(0)]
+        let g = &ccfg.programs[PdId::new(0)]
             .as_ref()
             .expect("processes")
             .notified;
-        let program = &tast.programs[ProgId::new(0)];
+        let program = &tast.programs[PdId::new(0)];
         let written_in: Vec<&str> = g
             .edges
             .iter()
@@ -591,7 +591,7 @@ mod tests {
              @bind(microkit.init)\nproc Start() {{ ball!0 -> Skip; }}\n{DECLS}"
         ));
         let ccfg = build(&tast).unwrap();
-        let orch = ccfg.programs[ProgId::new(0)].as_ref().expect("processes");
+        let orch = ccfg.programs[PdId::new(0)].as_ref().expect("processes");
         assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!0", 1)]);
         assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?x", 1)]);
         assert_eq!(orch.init.names[&Location(0)], "Start");
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn a_program_without_processes_has_no_graphs() {
         let tast = typed("x: int;\nevt a: x = 1;");
-        assert!(build(&tast).unwrap().programs[ProgId::new(0)].is_none());
+        assert!(build(&tast).unwrap().programs[PdId::new(0)].is_none());
     }
 
     #[test]

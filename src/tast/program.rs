@@ -418,7 +418,7 @@ fn role(kind: LocalKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::rast::{ChanId, Idx, MappingId, ProgId, StructId};
+    use crate::rast::{ChanId, Idx, MappingId, PdId, StructId};
     use crate::tast::tree::{built, built_with};
     use crate::tast::ProgramView;
 
@@ -453,7 +453,7 @@ mod tests {
             "export fun 1 f(1 x) { return x; }\nexport fun 1 g() { return 0; }\n",
         )
         .expect("builds");
-        tast.programs[ProgId::new(0)].clone()
+        tast.programs[PdId::new(0)].clone()
     }
 
     #[test]
@@ -500,7 +500,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let notified = &tast.programs[ProgId::new(0)].processes[ProcId::new(1)];
+        let notified = &tast.programs[PdId::new(1)].processes[ProcId::new(1)];
         assert_eq!(
             notified.locals[LocalId::new(0)].ty,
             Ty::Struct(StructRef::System(StructId::new(0)))
@@ -521,7 +521,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let program = &tast.programs[ProgId::new(0)];
+        let program = &tast.programs[PdId::new(1)];
         let view = ProgramView {
             tast: &tast,
             program,
@@ -544,7 +544,7 @@ mod tests {
     #[test]
     fn each_program_sees_its_end_of_every_channel() {
         let (tast, _) = built(FIS, &[("b", "proc Init() { Skip; }")]).expect("builds");
-        let chans: Vec<Option<Endpoint>> = tast.programs[ProgId::new(0)]
+        let chans: Vec<Option<Endpoint>> = tast.programs[PdId::new(1)]
             .chans
             .iter()
             .map(|end| end.map(|end| end.endpoint))
@@ -554,7 +554,7 @@ mod tests {
             vec![Some(Endpoint::Receiver), Some(Endpoint::Sender)]
         );
         let (tast, _) = built(FIS, &[("c", "proc Init() { Skip; }")]).expect("builds");
-        let chans: Vec<Option<Endpoint>> = tast.programs[ProgId::new(0)]
+        let chans: Vec<Option<Endpoint>> = tast.programs[PdId::new(2)]
             .chans
             .iter()
             .map(|end| end.map(|end| end.endpoint))
@@ -578,7 +578,7 @@ mod tests {
              void send(struct Packet p);\n",
         )
         .expect("builds");
-        let phi = &tast.programs[ProgId::new(0)].imports[ImportId::new(0)].phi;
+        let phi = &tast.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
         let err = phi[0].sig.as_ref().expect_err("a local struct");
         assert!(err.contains("local struct 'Rbd'"), "{err}");
         // A data-layer struct is the driver's to name.

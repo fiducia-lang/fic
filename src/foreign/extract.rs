@@ -123,11 +123,11 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
-    use crate::ast::{Fiducia, PdProgram};
     use crate::foreign::contract::Term;
     use crate::foreign::{ForeignLang, ForeignModules};
-    use crate::parser::{parse_foreign, parse_program, parse_system};
+    use crate::parser::parse_foreign;
     use crate::rast::build;
+    use crate::rast::tree::ast_of;
     use crate::rast::{Idx, ModuleId};
     use crate::tast::build as build_tast;
 
@@ -158,21 +158,11 @@ fun 1 hidden(1 r) { return r; }
     /// A project with one program and one Pancake module, `pingpong.pnk`:
     /// its contracts, and the resolved AST naming its functions.
     fn table_for(fi: &str, pnk: &str) -> Result<(ContractTable, Env)> {
-        let system = parse_system(
+        let fiducia = ast_of(
             "const ROUNDS: int = 5;\nProtectionDomain ping(100);\nProtectionDomain pong(101);\n\
              Chan ball = ping <-> pong;\nChan c = pong --> ping;",
-        )
-        .unwrap();
-        let mut program = parse_program(fi).unwrap();
-        program.filename = "ping.fi".to_owned();
-        program.resolve_imports_as_written();
-        let fiducia = Fiducia {
-            system,
-            programs: vec![PdProgram {
-                pd_name: "ping".to_owned(),
-                program,
-            }],
-        };
+            &[("ping", fi)],
+        );
         let mut foreign = ForeignModules::new();
         foreign.insert(
             parse_foreign(

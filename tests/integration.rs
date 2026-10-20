@@ -78,12 +78,18 @@ fn test_emit_rast_json() {
         );
         assert!(m["vaddr"].is_u64());
     }
-    // Each program, in file order, names its PD by id.
+    // One program per PD, at the PD's id: `eth_outer`, `dd`, `eth_inner`
+    // as the `.fis` declares them, whatever order the files sort in.
     let programs = env["programs"].as_array().expect("programs");
     assert_eq!(programs.len(), 3);
-    for (p, pd) in programs.iter().zip(["dd", "eth_inner", "eth_outer"]) {
-        let id = usize::try_from(p["pd"].as_u64().expect("pd id")).unwrap();
+    for (id, (p, pd)) in programs
+        .iter()
+        .zip(["eth_outer", "dd", "eth_inner"])
+        .enumerate()
+    {
         assert_eq!(env["pds"][id]["name"], pd);
+        let file = p["file"].as_str().expect("a file");
+        assert!(file.ends_with(&format!("{pd}.fi")), "{file}");
     }
 }
 
@@ -103,8 +109,8 @@ fn test_emit_ccfg_json() {
     );
     let json: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("Output is not valid JSON");
-    // `dd`, the first program: `Init`, `Notified`, `Drain`.
-    let edges = json["programs"][0]["notified"]["edges"]
+    // `dd`, the second PD's program: `Init`, `Notified`, `Drain`.
+    let edges = json["programs"][1]["notified"]["edges"]
         .as_array()
         .expect("edges");
 

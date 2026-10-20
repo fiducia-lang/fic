@@ -10,8 +10,7 @@ use serde::Serialize;
 use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::rast::{
-    self, ChanId, ConstId, Env, EventId, IdVec, Idx, MappingId, MrId, PdId, ProcId, ProgId,
-    StructId,
+    self, ChanId, ConstId, Env, EventId, IdVec, Idx, MappingId, MrId, PdId, ProcId, StructId,
 };
 
 use super::scope::{Scope, Site};
@@ -38,7 +37,7 @@ pub struct Tast {
     /// The `System =` composition, if written.
     pub composition: Option<rast::Composition>,
     /// One program per `.fi`, in file-discovery order.
-    pub programs: IdVec<ProgId, Program>,
+    pub programs: IdVec<PdId, Program>,
     /// Every mapping, `rast`'s: each channel buffer at its two ends, then
     /// each program's own.
     pub mappings: IdVec<MappingId, rast::Mapping>,
@@ -110,10 +109,7 @@ pub fn build(env: &Env, mut rast: rast::Rast) -> Result<(Tast, Diagnostics), Dia
 }
 
 /// The typed bodies: each event's statements, each process's term.
-type Typed = (
-    Vec<(ProgId, EventId, Vec<Stmt>)>,
-    Vec<(ProgId, ProcId, Proc)>,
-);
+type Typed = (Vec<(PdId, EventId, Vec<Stmt>)>, Vec<(PdId, ProcId, Proc)>);
 
 /// Type every body, over the typed declarations.
 fn typed(

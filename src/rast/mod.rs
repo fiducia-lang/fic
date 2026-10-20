@@ -29,7 +29,7 @@ pub use body::{
 pub use expr::{Callee, Expr, ExprKind, ForeignFnRef, VarRef};
 pub use id::{
     ChanId, ConstId, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalStructId, MappingId,
-    ModuleId, MrId, PdId, ProcId, ProgId, StructId,
+    ModuleId, MrId, PdId, ProcId, StructId,
 };
 pub use program::{Entry, EventDecl, Global, Import, ProcessDecl, Program};
 pub use system::{

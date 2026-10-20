@@ -260,7 +260,7 @@ pub(super) fn c_decl(names: ProgramView<'_>, t: &Ty, name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{Idx, ProgId};
+    use crate::rast::{Idx, PdId};
     use crate::tast::tree::built;
     use crate::tast::Tast;
 
@@ -283,7 +283,7 @@ mod tests {
     fn spelling(tast: &Tast) -> Spelling {
         Spelling::new(ProgramView {
             tast,
-            program: &tast.programs[ProgId::new(0)],
+            program: &tast.programs[PdId::new(0)],
         })
     }
 

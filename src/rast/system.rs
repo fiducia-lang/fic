@@ -19,9 +19,9 @@ use crate::ast::{self, ChannelKind, Permission, SecurityLabel, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{lower, Scope};
-use super::id::{ChanId, IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
 #[cfg(test)]
-use super::id::{ConstId, StructId};
+use super::id::{ChanId, ConstId, StructId};
+use super::id::{IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
 use super::ids::Ids;
 use super::layout::Vaddrs;
 use super::tree::{type_ref, Names};
@@ -221,13 +221,9 @@ pub(super) fn build(
     for (index, ch) in system.channels.iter().enumerate() {
         // An end with no id overflowed its PD, which `ids.rs` reported.
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
-        match channel(ch, names, ends) {
-            Ok((chan, unmapped)) => {
-                let id = env.chans.push(chan);
-                if let Some(unmapped) = unmapped {
-                    let mapped = buffer(&mut env, id, ch, unmapped, vaddrs);
-                    env.chans[id].buffer = Some(mapped);
-                }
+        match channel(ch, names, ends, &mut env, vaddrs) {
+            Ok(chan) => {
+                env.chans.push(chan);
             }
             Err(faults) => report(faults, file, errors),
         }
@@ -294,16 +290,15 @@ pub(super) fn structure(
     })
 }
 
-/// A channel's buffer, resolved but not yet mapped: its region and payload
-/// type.
-type Unmapped = (MrId, Option<TypeRef>);
-
-/// A channel, its buffer resolved but not yet mapped.
+/// A channel, its ends resolved and its buffer, if it has one, mapped at
+/// both ends into `env.mappings`.
 fn channel(
     ch: &ast::ChannelDecl,
     names: &Names<'_>,
     (sender_id, receiver_id): (u32, u32),
-) -> Result<(Channel, Option<Unmapped>), Vec<Fault>> {
+    env: &mut Env,
+    vaddrs: &Vaddrs<'_>,
+) -> Result<Channel, Vec<Fault>> {
     let end =
         |name: &str, offset: usize| pd(name, names).map_err(|m| (m, offset..offset + name.len()));
     let sender = end(&ch.sender, ch.sender_offset);
@@ -328,57 +323,48 @@ fn channel(
         (Ok(s), Ok(r), Ok(b)) => (s, r, b),
         (s, r, b) => return Err([s.err(), r.err(), b.err()].into_iter().flatten().collect()),
     };
-    let channel = Channel {
+    let sender = ChannelEnd {
+        pd: sender,
+        id: sender_id,
+    };
+    let receiver = ChannelEnd {
+        pd: receiver,
+        id: receiver_id,
+    };
+    let buffer = buffer.map(|(region, payload)| {
+        let decl = &env.mrs[region];
+        let mapping = |end: ChannelEnd| Mapping {
+            pd: end.pd,
+            name: decl.name.clone(),
+            region,
+            // A buffer with no vaddr failed its layout, which `layout.rs`
+            // reported.
+            vaddr: vaddrs
+                .buffers
+                .get(&(end.pd, decl.name.as_str()))
+                .copied()
+                .unwrap_or_default(),
+            perms: Buffer::PERMS,
+            cached: true,
+            label: decl.security_label,
+            span: ch.span.clone(),
+        };
+        let (at_sender, at_receiver) = (mapping(sender), mapping(receiver));
+        Buffer {
+            region,
+            payload,
+            sender: env.mappings.push(at_sender),
+            receiver: env.mappings.push(at_receiver),
+        }
+    });
+    Ok(Channel {
         name: ch.name.clone(),
         kind: ch.kind,
-        sender: ChannelEnd {
-            pd: sender,
-            id: sender_id,
-        },
-        receiver: ChannelEnd {
-            pd: receiver,
-            id: receiver_id,
-        },
-        buffer: None,
+        sender,
+        receiver,
+        buffer,
         span: ch.span.clone(),
-    };
-    Ok((channel, buffer))
-}
-
-/// Channel `id`'s buffer, its region mapped at both ends into
-/// [`Env::mappings`].
-fn buffer(
-    env: &mut Env,
-    id: ChanId,
-    ch: &ast::ChannelDecl,
-    (region, payload): Unmapped,
-    vaddrs: &Vaddrs<'_>,
-) -> Buffer {
-    let decl = &env.mrs[region];
-    let mapping = |end: ChannelEnd| Mapping {
-        pd: end.pd,
-        name: decl.name.clone(),
-        region,
-        // A buffer with no vaddr failed its layout, which `layout.rs`
-        // reported.
-        vaddr: vaddrs
-            .buffers
-            .get(&(end.pd, decl.name.as_str()))
-            .copied()
-            .unwrap_or_default(),
-        perms: Buffer::PERMS,
-        cached: true,
-        label: decl.security_label,
-        span: ch.span.clone(),
-    };
-    let chan = &env.chans[id];
-    let (sender, receiver) = (mapping(chan.sender), mapping(chan.receiver));
-    Buffer {
-        region,
-        payload,
-        sender: env.mappings.push(sender),
-        receiver: env.mappings.push(receiver),
-    }
+    })
 }
 
 fn pd(name: &str, names: &Names<'_>) -> Result<PdId, String> {

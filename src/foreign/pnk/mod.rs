@@ -24,8 +24,8 @@ pub fn pancake_imports(program: &Program) -> Vec<(&str, &std::path::Path)> {
     program
         .imports
         .iter()
-        .filter(|i| i.kind() == Some(ForeignKind::Pancake))
-        .map(|i| (i.alias(), i.path()))
+        .filter(|i| ForeignKind::of(&i.path) == Some(ForeignKind::Pancake))
+        .map(|i| (i.alias.as_str(), i.path.as_path()))
         .collect()
 }
 

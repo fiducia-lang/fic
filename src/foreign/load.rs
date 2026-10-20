@@ -1,7 +1,6 @@
 //! Loading imports: every file the programs import is read once, by its
-//! language's [`Reader`], into the [`ForeignModules`] store, and each
-//! `Import` records the normalised path it resolved to — the one write the
-//! front end makes to the AST.
+//! language's [`Reader`], into the [`ForeignModules`] store, which records
+//! the file each written path names. The AST is read, never written.
 //!
 //! A reader turns a file into its exported functions with their surface
 //! signatures and each function's contract as written: the FFI spec. Each
@@ -12,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 
-use super::{c, pnk, ForeignLang, ForeignModule, ForeignModules};
+use super::{c, pnk, ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 use crate::ast::Fiducia;
 use crate::error::{format_errors, Diagnostic};
 
@@ -66,22 +65,22 @@ pub fn parse(
 ///
 /// A missing or unreadable file, or one its reader rejects, reported at the
 /// `import` that names it.
-pub fn load(dir: &Path, include: &Path, fiducia: &mut Fiducia) -> Result<ForeignModules> {
+pub fn load(dir: &Path, include: &Path, fiducia: &Fiducia) -> Result<ForeignModules> {
     let includes = [dir.to_path_buf(), include.to_path_buf()];
     let c = c::Libclang::default();
     let mut modules = ForeignModules::new();
     let pds = fiducia.system.protection_domains.iter();
-    for (pd, program) in pds.zip(fiducia.programs.iter_mut()) {
+    for (pd, program) in pds.zip(&fiducia.programs) {
         let file = pd.fi.display().to_string();
-        for import in &mut program.imports {
-            let written = import.path().to_path_buf();
-            let span = import.span().clone();
+        for import in &program.imports {
+            let written = import.path.clone();
+            let span = import.span.clone();
             let report = |msg: String| {
                 let mut diag = Diagnostic::at(msg, span.clone(), file.clone());
                 diag.resolve_source();
                 anyhow!("{}", format_errors(&[diag], &file))
             };
-            let Some(kind) = import.kind() else {
+            let Some(kind) = ForeignKind::of(&written) else {
                 return Err(report(format!(
                     "import \"{}\": not a C or Pancake file",
                     written.display()
@@ -105,7 +104,7 @@ pub fn load(dir: &Path, include: &Path, fiducia: &mut Fiducia) -> Result<Foreign
                     .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
                 modules.insert(module);
             }
-            import.set_resolved(path);
+            modules.record(written, path);
         }
     }
     Ok(modules)

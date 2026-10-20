@@ -534,24 +534,20 @@ mod tests {
         generate(&tast, &ccfg)
     }
 
-    /// The C files, every import resolved to its written path.
+    /// The C files of a project that imports nothing.
     fn emit(fiducia: &Fiducia) -> Result<Vec<CFile>> {
-        let mut fiducia = fiducia.clone();
-        for program in &mut fiducia.programs {
-            program.resolve_imports_as_written();
-        }
-        generated(&fiducia, ForeignModules::new())
+        generated(fiducia, ForeignModules::new())
     }
 
-    /// As [`emit`], with `io.pnk` read as a Pancake module and every
-    /// import resolved to its written path, as the driver would.
+    /// As [`emit`], with `io.pnk` read as a Pancake module, as the driver
+    /// would.
     fn emit_with_pancake(fiducia: &mut Fiducia, pnk: &str) -> Result<Vec<CFile>> {
         emit_with(fiducia, "io.pnk", pnk)
     }
 
     /// As [`emit`], with `source` read as the imported file `path` (a
-    /// `.pnk` by the Pancake reader, a `.c` or `.h` through libclang) and
-    /// every import resolved to its written path, as the driver would.
+    /// `.pnk` by the Pancake reader, a `.c` or `.h` through libclang), as
+    /// the driver would.
     fn emit_with(fiducia: &mut Fiducia, path: &str, source: &str) -> Result<Vec<CFile>> {
         let written = PathBuf::from(path);
         let lang = if written.extension().is_some_and(|x| x == "pnk") {
@@ -564,9 +560,6 @@ mod tests {
             parse_foreign(source, &written, written.clone(), lang, &[])
                 .unwrap_or_else(|e| panic!("failed to read {path} (a .c needs libclang): {e}")),
         );
-        for program in &mut fiducia.programs {
-            program.resolve_imports_as_written();
-        }
         generated(fiducia, store)
     }
 

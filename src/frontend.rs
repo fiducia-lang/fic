@@ -7,8 +7,8 @@
 //! the directory), parses it, binds each protection domain to its `.fi`
 //! (`<name>.fi` beside the `.fis`), and parses those in PD order; a `.fi`
 //! no PD names is never opened. The parser decides nothing about an
-//! imported file: [`classify_imports`] does, by its extension, as the
-//! program is bound.
+//! imported file: its kind follows from its extension, which
+//! [`check_imports`] rejects or accepts as the program is bound.
 
 use std::collections::HashSet;
 use std::fs::{read_dir, read_to_string};
@@ -95,9 +95,9 @@ pub fn parse_sources(dir: &Path) -> Result<Fiducia> {
         let fi_filename = pd.fi.display().to_string();
         let text =
             read_to_string(&pd.fi).with_context(|| format!("failed to read {fi_filename}"))?;
-        let mut program = parse_program(&text)
+        let program = parse_program(&text)
             .map_err(|errors| anyhow!("{}", format_errors(&errors, &fi_filename)))?;
-        classify_imports(&mut program, &text)
+        check_imports(&program, &text)
             .map_err(|errors| anyhow!("{}", format_errors(&errors, &fi_filename)))?;
         programs.push(program);
     }
@@ -142,26 +142,25 @@ fn bind(dir: &Path, system: &mut System, fis_text: &str) -> Result<()> {
     }
 }
 
-/// Classify a program's imports by their extension: the one place that
-/// decides what an imported file is. `text` is the program's source, for
-/// the diagnostics.
+/// Check a program's imports are of files fic can read, by their
+/// extension ([`ForeignKind::of`]): the one place that rejects one. `text`
+/// is the program's source, for the diagnostics.
 ///
 /// # Errors
 ///
 /// An import of a file fic cannot read, at the import.
-pub fn classify_imports(program: &mut Program, text: &str) -> Result<(), Vec<Diagnostic>> {
+pub fn check_imports(program: &Program, text: &str) -> Result<(), Vec<Diagnostic>> {
     let mut errors = Vec::new();
-    for import in &mut program.imports {
-        match ForeignKind::of(&import.path) {
-            Some(kind) => import.kind = Some(kind),
-            None => errors.push(Diagnostic::new(
+    for import in &program.imports {
+        if ForeignKind::of(&import.path).is_none() {
+            errors.push(Diagnostic::new(
                 format!(
                     "import \"{}\": not a C or Pancake file",
                     import.path.display()
                 ),
                 import.span.clone(),
                 text.to_owned(),
-            )),
+            ));
         }
     }
     if errors.is_empty() {
@@ -174,9 +173,9 @@ pub fn classify_imports(program: &mut Program, text: &str) -> Result<(), Vec<Dia
 /// Parse a Fiducia directory and load what its programs import:
 /// [`parse_sources`], the data-layer headers written, then the imports read.
 pub fn parse(dir: &Path) -> Result<(Fiducia, ForeignModules)> {
-    let mut fiducia = parse_sources(dir)?;
+    let fiducia = parse_sources(dir)?;
     let include = write_include(dir, &fiducia)?;
-    let foreign = load_foreign(dir, &include, &mut fiducia)?;
+    let foreign = load_foreign(dir, &include, &fiducia)?;
 
     eprintln!(
         "  \u{2713} Parsed 1 system + {} program files + {} foreign module(s)",
@@ -369,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn imports_are_classified_as_the_program_is_bound() {
+    fn imports_of_every_readable_kind_are_bound() {
         let dir = project(
             "kinds",
             &[
@@ -384,7 +383,7 @@ mod tests {
         let kinds: Vec<_> = fiducia.programs[0]
             .imports
             .iter()
-            .map(crate::ast::Import::kind)
+            .map(|i| ForeignKind::of(&i.path))
             .collect();
         assert_eq!(
             kinds,

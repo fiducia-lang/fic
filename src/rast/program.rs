@@ -11,13 +11,13 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::ast::{self, Type};
 use crate::error::Diagnostic;
-use crate::foreign::{ForeignLang, ForeignModule, ForeignModules};
+use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
 use super::id::{
@@ -296,10 +296,24 @@ fn imports(
     program: &mut Program,
 ) {
     for import in &p.imports {
-        let (Some(path), Some(kind)) = (import.resolved(), import.kind()) else {
+        let Some(kind) = ForeignKind::of(&import.path) else {
             cx.error(
-                format!("import '{}' was not loaded", import.alias()),
-                import.span(),
+                format!(
+                    "import \"{}\": not a C or Pancake file",
+                    import.path.display()
+                ),
+                &import.span,
+            );
+            continue;
+        };
+        let Some(path) = foreign.identity(&import.path).map(Path::to_path_buf) else {
+            cx.error(
+                format!(
+                    "import '{}': \"{}\" was not read",
+                    import.alias,
+                    import.path.display()
+                ),
+                &import.span,
             );
             continue;
         };
@@ -307,28 +321,19 @@ fn imports(
             .modules
             .iter_enumerated()
             .find_map(|(id, m)| (m.path == path).then_some(id));
-        let module = if let Some(id) = found {
-            id
-        } else if let Some(module) = foreign.take(path) {
+        let module = found.unwrap_or_else(|| {
+            let module = foreign
+                .take(&path)
+                .expect("a file the store names is in it until taken");
             env.modules.push(module)
-        } else {
-            cx.error(
-                format!(
-                    "import '{}': \"{}\" was not read",
-                    import.alias(),
-                    path.display()
-                ),
-                import.span(),
-            );
-            continue;
-        };
+        });
         program.imports.push(Import {
-            alias: import.alias().to_owned(),
+            alias: import.alias.clone(),
             lang: kind.lang(),
             header: kind.header(),
-            path: import.path().to_path_buf(),
+            path: import.path.clone(),
             module,
-            span: import.span().clone(),
+            span: import.span.clone(),
         });
     }
 }
@@ -338,7 +343,7 @@ fn imports(
 fn declarations(p: &ast::Program, cx: &mut Cx<'_, '_>) {
     let file = cx.file;
     let errors = &mut *cx.errors;
-    let imports = p.imports.iter().map(|i| (i.alias(), i.span()));
+    let imports = p.imports.iter().map(|i| (i.alias.as_str(), &i.span));
     reject_duplicates("import alias", imports, file, errors);
     let structs = p.structs.iter().map(|s| (s.name.as_str(), &s.span));
     reject_duplicates("struct", structs, file, errors);

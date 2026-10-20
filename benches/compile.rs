@@ -93,17 +93,9 @@ fn demo_dir(demo: &str) -> PathBuf {
         .join(demo)
 }
 
-/// The demo parsed as the front end parses it, every import resolved to
-/// its written path.
+/// The demo parsed as the front end parses it.
 fn parse_project(demo: &str) -> Fiducia {
-    let mut fiducia = parse_sources(&demo_dir(demo)).expect("parses");
-    for program in &mut fiducia.programs {
-        for import in &mut program.imports {
-            let path = import.path().to_path_buf();
-            import.set_resolved(path);
-        }
-    }
-    fiducia
+    parse_sources(&demo_dir(demo)).expect("parses")
 }
 
 /// The demo's include directory, its data-layer headers (`include/gen/`)
@@ -116,8 +108,8 @@ fn include_dir(demo: &str) -> PathBuf {
 /// after `load` exercise the foreign paths without libclang's time.
 fn load_foreign(demo: &str) -> ForeignModules {
     let include = include_dir(demo);
-    let mut fiducia = parse_project(demo);
-    load(&demo_dir(demo), &include, &mut fiducia).expect("libclang")
+    let fiducia = parse_project(demo);
+    load(&demo_dir(demo), &include, &fiducia).expect("libclang")
 }
 
 /// Checkpoint `load`: `foreign::load` over the parsed programs, as the
@@ -128,16 +120,11 @@ fn bench_checkpoint_load(c: &mut Criterion) {
     let dir = demo_dir(DEMO);
     let include = include_dir(DEMO);
     let fiducia = parse_project(DEMO);
-    let (_, peak) =
-        measure_memory(|| load(&dir, &include, &mut fiducia.clone()).expect("libclang"));
+    let (_, peak) = measure_memory(|| load(&dir, &include, &fiducia).expect("libclang"));
     print_peak("load", peak);
 
     c.bench_function(&format!("checkpoint: load ({DEMO})"), |b| {
-        b.iter_batched(
-            || fiducia.clone(),
-            |mut fiducia| load(&dir, &include, black_box(&mut fiducia)).expect("libclang"),
-            BatchSize::SmallInput,
-        );
+        b.iter(|| load(&dir, &include, black_box(&fiducia)).expect("libclang"));
     });
 }
 

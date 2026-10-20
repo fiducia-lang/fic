@@ -31,6 +31,9 @@ use serde::Serialize;
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ForeignModules {
     modules: BTreeMap<PathBuf, ForeignModule>,
+    /// Each path an `import` is written with, to the identity of the file it
+    /// names; a module's own identity names it too.
+    written: BTreeMap<PathBuf, PathBuf>,
 }
 
 impl ForeignModules {
@@ -39,11 +42,27 @@ impl ForeignModules {
         Self::default()
     }
 
-    /// Add a loaded module under its (normalised) path. A second module for
-    /// the same path is ignored: the file was read once and this is that
-    /// reading.
+    /// Add a loaded module under its (normalised) path, which also names it
+    /// as written. A second module for the same path is ignored: the file
+    /// was read once and this is that reading.
     pub fn insert(&mut self, module: ForeignModule) {
-        self.modules.entry(module.path.clone()).or_insert(module);
+        let path = module.path.clone();
+        self.written
+            .entry(path.clone())
+            .or_insert_with(|| path.clone());
+        self.modules.entry(path).or_insert(module);
+    }
+
+    /// Record that an import written as `written` names the file `identity`
+    /// (normalised): what [`identity`](Self::identity) answers.
+    pub fn record(&mut self, written: PathBuf, identity: PathBuf) {
+        self.written.insert(written, identity);
+    }
+
+    /// The identity of the file an import written as `written` names, once
+    /// the driver has loaded it; `None` if it has not.
+    pub fn identity(&self, written: &Path) -> Option<&Path> {
+        self.written.get(written).map(PathBuf::as_path)
     }
 
     /// The module loaded from `path` (normalised), if any, taken out of

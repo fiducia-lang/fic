@@ -3,11 +3,9 @@
 
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::Serialize;
-
-use crate::foreign::ForeignKind;
 
 use super::data::StructDecl;
 use super::event::EvtDecl;
@@ -46,20 +44,6 @@ pub struct Program {
     /// at most one process — the parser rejects the second). Targets look
     /// entry points up here instead of re-scanning [`Self::processes`].
     pub entry_bindings: Vec<EntryBinding>,
-}
-
-impl Program {
-    /// Test support: classify every import and mark it loaded under exactly
-    /// the path it was written with — what the driver records after
-    /// normalisation when the written path is already normal.
-    #[cfg(test)]
-    pub(crate) fn resolve_imports_as_written(&mut self) {
-        for import in &mut self.imports {
-            import.kind = crate::foreign::ForeignKind::of(&import.path);
-            let path = import.path().to_path_buf();
-            import.set_resolved(path);
-        }
-    }
 }
 
 /// One resolved platform entry-point binding: `@bind(<platform>.<entry>)` on
@@ -108,9 +92,11 @@ pub struct EntryBinding {
 /// alias), a span, and an arena of its own in `rast`.
 ///
 /// The parser records the path as written and decides nothing about the
-/// file: the front end classifies it ([`kind`](Self::kind)) as it binds the
-/// program, and the driver records where it was loaded from
-/// ([`resolved`](Self::resolved)).
+/// file: what it is follows from its extension
+/// ([`ForeignKind::of`](crate::foreign::ForeignKind::of)), which the front
+/// end checks as it binds the program, and the file it names is the
+/// loaded-modules store's to say
+/// ([`ForeignModules::identity`](crate::foreign::ForeignModules::identity)).
 #[derive(Debug, Clone, Serialize)]
 pub struct Import {
     /// The imported file, as written (relative to the project directory).
@@ -119,48 +105,6 @@ pub struct Import {
     pub alias: String,
     /// Byte span of the whole `import ... ;` declaration.
     pub span: Range<usize>,
-    /// What the file is, by its extension: set by the front end, `None`
-    /// straight from the parser.
-    pub kind: Option<ForeignKind>,
-    /// The file this import resolved to — its normalised path, the key in
-    /// [`ForeignModules`](crate::foreign::ForeignModules) — recorded by the
-    /// driver when it loads the file. `None` until then (the parser does no
-    /// I/O), which `rast` reads as "not loaded".
-    pub resolved: Option<PathBuf>,
-}
-
-impl Import {
-    /// The imported file, as written (relative to the project directory).
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// The alias call sites use: `alias.fn(..)`.
-    pub fn alias(&self) -> &str {
-        &self.alias
-    }
-
-    /// What the file is, once the front end has classified it.
-    pub fn kind(&self) -> Option<ForeignKind> {
-        self.kind
-    }
-
-    /// Byte span of the whole `import ... ;` declaration.
-    pub fn span(&self) -> &Range<usize> {
-        &self.span
-    }
-
-    /// The normalised path of the loaded file — the key it is stored under
-    /// in [`ForeignModules`](crate::foreign::ForeignModules) — or `None` if the
-    /// driver has not loaded it.
-    pub fn resolved(&self) -> Option<&Path> {
-        self.resolved.as_deref()
-    }
-
-    /// Record the normalised path the driver loaded this import from.
-    pub fn set_resolved(&mut self, path: PathBuf) {
-        self.resolved = Some(path);
-    }
 }
 
 /// Memory mapping declaration.

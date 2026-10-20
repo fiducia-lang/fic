@@ -23,7 +23,6 @@ use super::body;
 use super::id::{
     EventId, GlobalId, IdVec, Idx, ImportId, LocalStructId, MappingId, ModuleId, PdId, ProcId,
 };
-use super::layout::Vaddrs;
 use super::scope::Outer;
 use super::system::{report, structure, Mapping};
 use super::tree::{index, reject_duplicates, type_ref, Names};
@@ -124,7 +123,6 @@ pub(super) fn build<'s>(
     env: &mut Env,
     names: &Names<'s>,
     foreign: &mut ForeignModules,
-    vaddrs: &Vaddrs<'s>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<(Program, ProgramBodies)> {
     let p = &pd_program.program;
@@ -168,7 +166,7 @@ pub(super) fn build<'s>(
     // source order.
     let base = env.mappings.len();
     for m in &p.mappings {
-        if let Some(m) = mapping(m, pd, vaddrs, &mut cx) {
+        if let Some(m) = mapping(m, pd, &mut cx) {
             env.mappings.push(m);
         }
     }
@@ -381,12 +379,7 @@ fn declarations(p: &ast::Program, cx: &mut Cx<'_, '_>) {
 }
 
 /// A mapping, its region resolved and its vaddr read from the layout.
-fn mapping(
-    m: &ast::MappingDecl,
-    pd: PdId,
-    vaddrs: &Vaddrs<'_>,
-    cx: &mut Cx<'_, '_>,
-) -> Option<Mapping> {
+fn mapping(m: &ast::MappingDecl, pd: PdId, cx: &mut Cx<'_, '_>) -> Option<Mapping> {
     let Some(&region) = cx.names.mrs.get(m.mem_region.as_str()) else {
         let at = m.mem_region_offset..m.mem_region_offset + m.mem_region.len();
         cx.error(
@@ -395,15 +388,14 @@ fn mapping(
         );
         return None;
     };
-    let Some(&vaddr) = vaddrs.mappings.get(&(pd, m.name.as_str())) else {
-        cx.error(format!("mapping '{}' has no vaddr", m.name), &m.span);
-        return None;
-    };
     Some(Mapping {
         pd,
         name: m.name.clone(),
         region,
-        vaddr,
+        // A written vaddr; the rest are allocated once every program is
+        // resolved (`layout.rs`).
+        vaddr: m.vaddr.map_or(0, |a| a.value()),
+        pinned: m.vaddr.is_some(),
         perms: m.perms,
         cached: m.cached,
         label: m.security_label,

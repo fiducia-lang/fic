@@ -1,138 +1,78 @@
-//! Layout: each mapping's and channel buffer's virtual address, allocated
-//! per protection domain before the tree is built.
+//! Layout: each mapping's virtual address, allocated per protection domain
+//! over the environment's mappings once every program is resolved.
 //!
 //! A pinned vaddr must be aligned to its region's page size; every other
-//! mapping, then every buffer of a channel the PD ends, gets the next free,
-//! aligned range from a bump allocator that skips the pinned ones. Mapping
-//! ranges may not overlap. A missing, misaligned or overlapping vaddr is an
-//! ordinary diagnostic, not a backend failure. Names that resolve to
-//! nothing are skipped here and reported where they are resolved.
+//! mapping of the program, then every buffer of a channel the PD ends,
+//! gets the next free, aligned range from a bump allocator that skips the
+//! pinned ones. Mapping ranges may not overlap. A misaligned or
+//! overlapping vaddr, or an address space run out, is an ordinary
+//! diagnostic, not a backend failure.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
-use crate::ast::{ChannelDecl, Fiducia, MemoryRegionDecl, Program};
 use crate::error::Diagnostic;
 
-use super::id::{Idx, PdId};
-use super::tree::Names;
+use super::id::{ChanId, Idx, MappingId, PdId};
+use super::Env;
 
-/// The vaddrs [`layout`] allocated, keyed by name.
-#[derive(Debug, Default)]
-pub(super) struct Vaddrs<'s> {
-    /// `(pd, mapping)` → its vaddr.
-    pub mappings: HashMap<(PdId, &'s str), u64>,
-    /// `(pd, region)` → the vaddr of a channel buffer the PD ends; a region
-    /// backs at most one channel and is not also mapped explicitly.
-    pub buffers: HashMap<(PdId, &'s str), u64>,
-}
-
-/// Allocate every PD's vaddrs, in PD declaration order.
-pub(super) fn layout<'s>(
-    fiducia: &'s Fiducia,
-    names: &Names<'s>,
-    errors: &mut Vec<Diagnostic>,
-) -> Vaddrs<'s> {
-    let system = &fiducia.system;
-    let region = |name: &str| {
-        names
-            .mrs
-            .get(name)
-            .map(|&id| &system.memory_regions[id.index()])
-    };
-
-    // Each PD's channel buffers, in channel order, so allocation is
-    // deterministic.
-    let mut pd_buffers: HashMap<&str, Vec<(&ChannelDecl, &MemoryRegionDecl)>> = HashMap::new();
-    for ch in &system.channels {
-        let Some(mr) = ch.buffer.as_ref().and_then(|b| region(&b.region)) else {
-            continue;
-        };
-        pd_buffers
-            .entry(ch.sender.as_str())
-            .or_default()
-            .push((ch, mr));
-        // A self-loop lists the same PD twice; map its buffer once.
-        if ch.receiver != ch.sender {
-            pd_buffers
-                .entry(ch.receiver.as_str())
-                .or_default()
-                .push((ch, mr));
-        }
+/// Allocate every unpinned mapping's vaddr, in PD order, and check the
+/// pinned ones.
+pub(super) fn allocate(env: &mut Env, errors: &mut Vec<Diagnostic>) {
+    // A buffer's mappings, to the channel they belong to.
+    let buffers: HashMap<MappingId, ChanId> = env
+        .chans
+        .iter_enumerated()
+        .filter_map(|(id, ch)| ch.buffer.as_ref().map(|b| (id, b)))
+        .flat_map(|(id, b)| [(b.sender, id), (b.receiver, id)])
+        .collect();
+    for pd in (0..env.pds.len()).map(PdId::new) {
+        let (own, bufs): (Vec<MappingId>, Vec<MappingId>) = env
+            .mappings
+            .iter_enumerated()
+            .filter(|(_, m)| m.pd == pd)
+            .map(|(id, _)| id)
+            .partition(|id| !buffers.contains_key(id));
+        allocate_pd(env, pd, &own, &bufs, &buffers, errors);
     }
-
-    let mut vaddrs = Vaddrs::default();
-    let mut seen = Vec::new();
-    for (index, pd) in system.protection_domains.iter().enumerate() {
-        let pd_name = pd.name.as_str();
-        if seen.contains(&pd_name) {
-            continue;
-        }
-        seen.push(pd_name);
-        let program = fiducia
-            .programs
-            .iter()
-            .find(|p| p.pd_name == pd_name)
-            .map(|p| &p.program);
-        let buffers = pd_buffers.get(pd_name).map_or(&[] as &[_], Vec::as_slice);
-        if program.is_none() && buffers.is_empty() {
-            continue;
-        }
-        let pd = Pd {
-            id: PdId::new(index),
-            name: pd_name,
-            program,
-            buffers,
-        };
-        layout_pd(&pd, &system.filename, &region, &mut vaddrs, errors);
-    }
-    vaddrs
 }
 
-/// One protection domain's share of the layout: its program, if it has
-/// one, and the buffers of the channels it ends.
-struct Pd<'s, 'a> {
-    id: PdId,
-    name: &'s str,
-    /// `None` for a PD without a `.fi`, which can still end a buffered
-    /// channel.
-    program: Option<&'s Program>,
-    buffers: &'a [(&'s ChannelDecl, &'s MemoryRegionDecl)],
-}
-
-/// One PD's vaddrs: check the pinned ones' alignment, allocate the rest and
-/// the PD's channel buffers, and detect overlapping mappings.
-fn layout_pd<'s>(
-    pd: &Pd<'s, '_>,
-    fis_filename: &str,
-    region: &dyn Fn(&str) -> Option<&'s MemoryRegionDecl>,
-    vaddrs: &mut Vaddrs<'s>,
+/// One PD's vaddrs: check the pinned ones' alignment, allocate the rest of
+/// its `own` mappings, then its channel `buffers`, and detect overlapping
+/// mappings.
+fn allocate_pd(
+    env: &mut Env,
+    pd: PdId,
+    own: &[MappingId],
+    bufs: &[MappingId],
+    buffers: &HashMap<MappingId, ChanId>,
     errors: &mut Vec<Diagnostic>,
 ) {
-    let program = pd.program;
-    let mappings = program.map_or(&[] as &[_], |p| p.mappings.as_slice());
+    let pd_name = env.pds[pd].name.clone();
+    let file = env
+        .programs
+        .iter()
+        .find(|p| p.pd == pd)
+        .map(|p| p.file.clone());
+    let region_size = |env: &Env, m: MappingId| env.mrs[env.mappings[m].region].size.value();
 
-    let mut needs_allocation = !pd.buffers.is_empty();
-    for mapping in mappings {
-        let Some(mr) = region(&mapping.mem_region) else {
-            continue;
-        };
-        if let Some(vaddr) = mapping.vaddr {
-            if !vaddr.is_aligned(mr.page_size) {
-                errors.push(Diagnostic::at(
-                    format!(
-                        "mapping '{}' in PD '{}': vaddr {} is not aligned to page size {}",
-                        mapping.name, pd.name, vaddr, mr.page_size
-                    ),
-                    mapping.vaddr_offset..mapping.vaddr_offset + format!("{vaddr}").len(),
-                    program.expect("mapping implies program").filename.clone(),
-                ));
-            }
-            vaddrs
-                .mappings
-                .insert((pd.id, mapping.name.as_str()), vaddr.value());
-        } else {
+    let mut needs_allocation = !bufs.is_empty();
+    for &id in own {
+        let m = &env.mappings[id];
+        if !m.pinned {
             needs_allocation = true;
+            continue;
+        }
+        let page_size = env.mrs[m.region].page_size;
+        if !m.vaddr.is_multiple_of(page_size.value()) {
+            errors.push(Diagnostic::at(
+                format!(
+                    "mapping '{}' in PD '{pd_name}': vaddr {:#x} is not aligned to page size {page_size}",
+                    m.name, m.vaddr
+                ),
+                m.span.clone(),
+                file.clone().expect("a written mapping is its program's"),
+            ));
         }
     }
 
@@ -142,71 +82,68 @@ fn layout_pd<'s>(
             VAddrAllocator::DEFAULT_USER_TOP,
             VAddrAllocator::DEFAULT_STACK_SIZE,
         );
-        for mapping in mappings {
-            if let (Some(vaddr), Some(mr)) = (mapping.vaddr, region(&mapping.mem_region)) {
-                allocator.register(vaddr.value(), mr.size.value());
+        for &id in own {
+            if env.mappings[id].pinned {
+                allocator.register(env.mappings[id].vaddr, region_size(env, id));
             }
         }
-        for mapping in mappings {
-            if mapping.vaddr.is_some() {
+        for &id in own {
+            if env.mappings[id].pinned {
                 continue;
             }
-            let Some(mr) = region(&mapping.mem_region) else {
-                continue;
-            };
-            match allocator.allocate(mr.size.value(), mr.page_size.value()) {
-                Some(addr) => {
-                    vaddrs.mappings.insert((pd.id, mapping.name.as_str()), addr);
-                }
+            let page_size = env.mrs[env.mappings[id].region].page_size.value();
+            match allocator.allocate(region_size(env, id), page_size) {
+                Some(addr) => env.mappings[id].vaddr = addr,
                 None => errors.push(Diagnostic::at(
                     format!(
-                        "mapping '{}' in PD '{}': failed to allocate vaddr (out of address space)",
-                        mapping.name, pd.name
+                        "mapping '{}' in PD '{pd_name}': failed to allocate vaddr (out of address space)",
+                        env.mappings[id].name
                     ),
-                    mapping.span.clone(),
-                    program.expect("mapping implies program").filename.clone(),
+                    env.mappings[id].span.clone(),
+                    file.clone().expect("a written mapping is its program's"),
                 )),
             }
         }
         // Buffers after the mappings, so they never collide with them.
         // Errors point at the channel in the `.fis`: there is no mapping.
-        for (ch, mr) in pd.buffers {
-            match allocator.allocate(mr.size.value(), mr.page_size.value()) {
-                Some(addr) => {
-                    vaddrs.buffers.insert((pd.id, mr.name.as_str()), addr);
-                }
-                None => errors.push(Diagnostic::at(
+        for &id in bufs {
+            let page_size = env.mrs[env.mappings[id].region].page_size.value();
+            if let Some(addr) = allocator.allocate(region_size(env, id), page_size) {
+                env.mappings[id].vaddr = addr;
+            } else {
+                let ch = &env.chans[buffers[&id]];
+                errors.push(Diagnostic::at(
                     format!(
-                        "channel '{}': failed to allocate vaddr for buffer region '{}' in PD '{}' (out of address space)",
-                        ch.name, mr.name, pd.name
+                        "channel '{}': failed to allocate vaddr for buffer region '{}' in PD '{pd_name}' (out of address space)",
+                        ch.name, env.mappings[id].name
                     ),
                     ch.span.clone(),
-                    fis_filename.to_owned(),
-                )),
+                    env.file.clone(),
+                ));
             }
         }
     }
 
-    let Some(program) = program else { return };
-    let mut ranges: Vec<(u64, u64, &str, Range<usize>)> = Vec::new();
-    for mapping in &program.mappings {
-        let addr = vaddrs.mappings.get(&(pd.id, mapping.name.as_str()));
-        if let (Some(&addr), Some(mr)) = (addr, region(&mapping.mem_region)) {
-            ranges.push((
-                addr,
-                addr + mr.size.value(),
-                mapping.name.as_str(),
-                mapping.span.clone(),
-            ));
-        }
-    }
-    check_overlaps(pd.name, program, &ranges, errors);
+    let Some(file) = file else { return };
+    let ranges: Vec<(u64, u64, &str, Range<usize>)> = own
+        .iter()
+        .map(|&id| {
+            let m = &env.mappings[id];
+            (
+                m.vaddr,
+                m.vaddr + region_size(env, id),
+                m.name.as_str(),
+                m.span.clone(),
+            )
+        })
+        .collect();
+    check_overlaps(&pd_name, &file, &ranges, errors);
 }
 
 /// Report an error for each mapping whose vaddr range overlaps an earlier one.
 fn check_overlaps(
     pd_name: &str,
-    program: &Program,
+    file: &str,
     ranges: &[(u64, u64, &str, Range<usize>)],
     errors: &mut Vec<Diagnostic>,
 ) {
@@ -224,7 +161,7 @@ fn check_overlaps(
                         "PD '{pd_name}': mapping '{b_name}' [{b_start:#x}..{b_end:#x}) overlaps with mapping '{a_name}' [{a_start:#x}..{a_end:#x})"
                     ),
                     b_span.clone(),
-                    program.filename.clone(),
+                    file.to_owned(),
                 ));
                 reported[j] = true;
             }

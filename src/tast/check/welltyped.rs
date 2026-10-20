@@ -137,7 +137,7 @@ pub fn check_tail_rec(tast: &Tast) -> Result<(), Diagnostics> {
         for (id, entry) in program.processes.iter_enumerated() {
             if program.entries.iter().any(|e| e.process == id) {
                 let mut open = vec![(id, false)];
-                let file = tast.pds[pd].file();
+                let file = tast.pds[pd].fi.display().to_string();
                 tail_rec(&entry.body, &mut open, program, &file, &mut errors);
             }
         }
@@ -168,7 +168,7 @@ fn tail_rec(
                             "process `{name}` is referenced in non-tail position inside `{inside}` — its continuation would need a return stack"
                         ),
                         span.clone(),
-                        file.to_owned(),
+                        file,
                     ));
                 }
             } else {
@@ -215,7 +215,7 @@ fn tail_rec(
 pub fn check_default_recv_free(tast: &Tast) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
     for (pd, program) in tast.programs.iter_enumerated() {
-        let file = tast.pds[pd].file();
+        let file = tast.pds[pd].fi.display().to_string();
         for decl in program.processes.iter() {
             let inside = Inside {
                 tast,
@@ -270,7 +270,7 @@ fn default_recv_free(term: &Proc, inside: &Inside<'_>, errors: &mut Vec<Diagnost
                             inside.name
                         ),
                         span,
-                        inside.file.to_owned(),
+                        inside.file,
                     ));
                 }
             }
@@ -327,7 +327,7 @@ pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
                     decl.name
                 ),
                 decl.span.clone(),
-                tast.pds[pd].file(),
+                &tast.pds[pd].fi,
             ));
         }
     }

@@ -81,14 +81,6 @@ pub struct MemoryRegionDecl {
     pub span: Range<usize>,
 }
 
-impl ProtectionDomainDecl {
-    /// The `.fi`'s name, as a diagnostic gives it.
-    #[must_use]
-    pub fn file(&self) -> String {
-        self.fi.display().to_string()
-    }
-}
-
 /// Protection domain declaration.
 ///
 /// ## `ProtectionDomain` Declaration (`.fis`)

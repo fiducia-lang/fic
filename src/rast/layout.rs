@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::Path;
 
 use crate::error::Diagnostic;
 
@@ -49,7 +50,7 @@ fn allocate_pd(
     errors: &mut Vec<Diagnostic>,
 ) {
     let pd_name = env.pds[pd].name.clone();
-    let file = env.pds[pd].file();
+    let file = &env.pds[pd].fi;
     let region_size = |env: &Env, m: MappingId| env.mrs[env.mappings[m].region].size.value();
 
     let mut needs_allocation = !bufs.is_empty();
@@ -67,7 +68,7 @@ fn allocate_pd(
                     m.name, m.vaddr
                 ),
                 m.span.clone(),
-                file.clone(),
+                file,
             ));
         }
     }
@@ -96,7 +97,7 @@ fn allocate_pd(
                         env.mappings[id].name
                     ),
                     env.mappings[id].span.clone(),
-                    file.clone(),
+                    file,
                 )),
             }
         }
@@ -132,13 +133,13 @@ fn allocate_pd(
             )
         })
         .collect();
-    check_overlaps(&pd_name, &file, &ranges, errors);
+    check_overlaps(&pd_name, file, &ranges, errors);
 }
 
 /// Report an error for each mapping whose vaddr range overlaps an earlier one.
 fn check_overlaps(
     pd_name: &str,
-    file: &str,
+    file: &Path,
     ranges: &[(u64, u64, &str, Range<usize>)],
     errors: &mut Vec<Diagnostic>,
 ) {
@@ -156,7 +157,7 @@ fn check_overlaps(
                         "PD '{pd_name}': mapping '{b_name}' [{b_start:#x}..{b_end:#x}) overlaps with mapping '{a_name}' [{a_start:#x}..{a_end:#x})"
                     ),
                     b_span.clone(),
-                    file.to_owned(),
+                    file,
                 ));
                 reported[j] = true;
             }

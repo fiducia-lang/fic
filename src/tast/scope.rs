@@ -4,6 +4,7 @@
 //! body at a [`Site::Body`], over the typed declarations.
 
 use std::ops::Range;
+use std::path::Path;
 
 use crate::error::Diagnostic;
 use crate::rast::{Callee, ConstId, Env, IdVec, LocalId, PdId, StructRef, VarRef};
@@ -109,9 +110,9 @@ impl<'a> Scope<'a> {
     }
 
     pub(super) fn fail(&self, errors: &mut Vec<Diagnostic>, message: &str, span: &Range<usize>) {
-        let file = match self.site {
-            Site::Body { .. } => self.tast().pds[self.pd()].file(),
-            Site::System { .. } => self.env.file.clone(),
+        let file: &Path = match self.site {
+            Site::Body { .. } => &self.tast().pds[self.pd()].fi,
+            Site::System { .. } => Path::new(&self.env.file),
         };
         errors.push(Diagnostic::at(
             format!("{}{message}", self.context),

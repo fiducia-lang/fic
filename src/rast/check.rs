@@ -10,10 +10,9 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
-use crate::ast::{
-    ChannelDecl, ChannelKind, Fiducia, MappingDecl, ProtectionDomainDecl, StructDecl, Type,
-};
+use crate::ast::{ChannelDecl, ChannelKind, Fiducia, MappingDecl, StructDecl, Type};
 use crate::error::Diagnostic;
 
 use super::id::Idx;
@@ -112,7 +111,7 @@ fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
             .map(|&id: &super::StructId| &system.structs[id.index()])
     };
     for s in &system.structs {
-        structure(s, &in_system, &system.filename, errors);
+        structure(s, &in_system, Path::new(&system.filename), errors);
     }
     let pds = fiducia.system.protection_domains.iter();
     for (pd, program) in pds.zip(&fiducia.programs) {
@@ -124,7 +123,7 @@ fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
                 .or_else(|| in_system(name))
         };
         for s in &program.structs {
-            structure(s, &in_program, &pd.file(), errors);
+            structure(s, &in_program, &pd.fi, errors);
         }
     }
 }
@@ -134,7 +133,7 @@ fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
 fn structure<'s>(
     s: &'s StructDecl,
     lookup: &dyn Fn(&str) -> Option<&'s StructDecl>,
-    file: &str,
+    file: &Path,
     errors: &mut Vec<Diagnostic>,
 ) {
     let mut seen = HashSet::new();
@@ -143,7 +142,7 @@ fn structure<'s>(
             errors.push(Diagnostic::at(
                 format!("struct '{}': duplicate field '{}'", s.name, f.name),
                 f.span.clone(),
-                file.to_owned(),
+                file,
             ));
         }
     }
@@ -154,7 +153,7 @@ fn structure<'s>(
                 path.join(" → ")
             ),
             s.span.clone(),
-            file.to_owned(),
+            file,
         ));
     }
 }
@@ -190,9 +189,9 @@ fn cycle<'s>(
 /// Who uses a memory region.
 enum Claim<'s> {
     /// The buffer of a channel.
-    Buffer(&'s ChannelDecl, &'s str),
+    Buffer(&'s ChannelDecl, &'s Path),
     /// A PD's explicit mapping.
-    Mapping(&'s str, &'s MappingDecl, &'s str),
+    Mapping(&'s str, &'s MappingDecl, &'s Path),
 }
 
 /// A channel's buffer region backs that channel alone and is not also
@@ -207,23 +206,17 @@ fn regions(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
             claims
                 .entry(buffer.region.as_str())
                 .or_default()
-                .push(Claim::Buffer(ch, &system.filename));
+                .push(Claim::Buffer(ch, Path::new(&system.filename)));
         }
     }
-    let files: Vec<String> = fiducia
-        .system
-        .protection_domains
-        .iter()
-        .map(ProtectionDomainDecl::file)
-        .collect();
     let pds = fiducia.system.protection_domains.iter();
-    for ((pd, file), program) in pds.zip(&files).zip(&fiducia.programs) {
+    for (pd, program) in pds.zip(&fiducia.programs) {
         for m in &program.mappings {
             if names.mrs.contains_key(m.mem_region.as_str()) {
                 claims
                     .entry(m.mem_region.as_str())
                     .or_default()
-                    .push(Claim::Mapping(&pd.name, m, file));
+                    .push(Claim::Mapping(&pd.name, m, &pd.fi));
             }
         }
     }
@@ -252,13 +245,13 @@ fn regions(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
                     "memory region '{region}' backs channel(s) {channels:?} and is also explicitly mapped by PD(s) {mapping_pds:?}: a channel buffer region cannot also be explicitly mapped"
                 ),
                 span,
-                file.to_owned(),
+                file,
             ));
         } else if channels.len() > 1 {
             errors.push(Diagnostic::at(
                 format!("memory region '{region}' backs more than one channel: {channels:?}"),
                 span,
-                file.to_owned(),
+                file,
             ));
         }
     }

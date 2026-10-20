@@ -142,7 +142,7 @@ pub(super) fn build(
         env,
         program: Some(p),
     };
-    let file_name = env.pds[pd].file();
+    let file_name = env.pds[pd].fi.display().to_string();
     let file = file_name.as_str();
     let structs = Layouts::local(env, p, system).finish(&p.structs, values, file, errors);
 
@@ -330,7 +330,7 @@ fn globals(
                 errors.push(Diagnostic::at(
                     format!("variable '{}': {m}", g.name),
                     g.span.clone(),
-                    file.to_owned(),
+                    file,
                 ));
                 ok = false;
             }
@@ -391,7 +391,7 @@ fn locals(
                     errors.push(Diagnostic::at(
                         format!("{who}, {} '{}': {m}", role(l.kind), l.name),
                         span.clone(),
-                        file.to_owned(),
+                        file,
                     ));
                 }
                 ok = false;

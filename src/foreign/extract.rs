@@ -50,7 +50,7 @@ pub fn extract(env: &Env, tast: &Tast) -> Result<ContractTable> {
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
     for (pd, program) in tast.programs.iter_enumerated() {
-        let file = tast.pds[pd].file();
+        let file = tast.pds[pd].fi.display().to_string();
         for import in program.imports.iter() {
             if !lifted.insert(import.module) {
                 continue;

@@ -122,7 +122,7 @@ pub(super) fn build<'s>(
     foreign: &mut ForeignModules,
     errors: &mut Vec<Diagnostic>,
 ) -> (Program, ProgramBodies) {
-    let file = env.pds[pd].file();
+    let file = env.pds[pd].fi.display().to_string();
     let mut cx = Cx {
         names,
         local: index(p.structs.iter().map(|s| s.name.as_str())),
@@ -265,7 +265,7 @@ struct Cx<'a, 's> {
 impl Cx<'_, '_> {
     fn error(&mut self, message: String, span: &Range<usize>) {
         self.errors
-            .push(Diagnostic::at(message, span.clone(), self.file.to_owned()));
+            .push(Diagnostic::at(message, span.clone(), self.file));
     }
 
     fn ty(&self, ty: &Type) -> Result<TypeRef, String> {

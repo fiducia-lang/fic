@@ -217,7 +217,7 @@ pub(super) fn build(
                 });
             }
             (Err(message), _) => {
-                errors.push(Diagnostic::at(message, c.span.clone(), file.to_owned()));
+                errors.push(Diagnostic::at(message, c.span.clone(), file));
             }
             (Ok(_), None) => {}
         }
@@ -260,7 +260,7 @@ pub(super) type Fault = (String, Range<usize>);
 /// Report each fault in `file`.
 pub(super) fn report(faults: Vec<Fault>, file: &str, errors: &mut Vec<Diagnostic>) {
     for (message, span) in faults {
-        errors.push(Diagnostic::at(message, span, file.to_owned()));
+        errors.push(Diagnostic::at(message, span, file));
     }
 }
 

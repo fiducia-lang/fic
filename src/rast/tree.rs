@@ -1,27 +1,32 @@
 //! The root of the resolved AST, the types every family shares, and
 //! [`build`], which builds the tree from a checked AST.
 //!
-//! [`Env`] holds the system's arenas, one [`Program`] per `.fi`, and the
-//! imported files. It owns its data: names, spans and file names are
-//! copied, so it outlives the AST it was built from, and the loaded files
-//! are moved in.
+//! [`Env`] holds the system's arenas, one [`Program`] per protection
+//! domain, and the imported files. It owns its data: names, spans and
+//! file names are copied, so it outlives the AST it was built from, and
+//! the loaded files are moved in.
 //!
 //! `build` resolves every name, rejecting duplicates and checking the
 //! system's rules (`check.rs`), and lays out the vaddrs (`layout.rs`). A
 //! declaration's id is its position in the AST: any error fails the build,
-//! so on success every declaration was built.
+//! so on success every declaration was built. A program's id is its
+//! protection domain's: `build` walks the PDs and takes each one's `.fi`
+//! by name, so a PD without a program, a file naming no PD, and a second
+//! file for one PD are each an error.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, Type};
+use crate::ast::{
+    ArraySize, Fiducia, MemoryRegionDecl, PdProgram, PrimitiveType, ProtectionDomainDecl, Type,
+};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignModule, ForeignModules};
 
 use super::id::{
-    ChanId, ConstId, IdVec, Idx, LocalStructId, MappingId, ModuleId, MrId, PdId, ProgId, StructId,
+    ChanId, ConstId, IdVec, Idx, LocalStructId, MappingId, ModuleId, MrId, PdId, StructId,
 };
 use super::{check, ids, layout, program, system};
 use super::{Channel, Composition, Const, Mapping, Program, Rast, Struct};
@@ -48,22 +53,14 @@ pub struct Env {
     /// `notified(ch)` receives for the interrupt. Deprecated, with
     /// `ids.rs`: Microkit's, not the language's.
     pub irq_ids: IdVec<PdId, Option<u32>>,
-    /// One program per `.fi`, in file-discovery order.
-    pub programs: IdVec<ProgId, Program>,
+    /// One program per protection domain, by its id.
+    pub programs: IdVec<PdId, Program>,
     /// Every mapping, each in its protection domain, in declaration order:
     /// each channel buffer at its two ends, in channel order, then the
-    /// programs' own, in program order.
+    /// programs' own, in PD order.
     pub mappings: IdVec<MappingId, Mapping>,
     /// Every imported file, read, in the order the programs import them.
     pub modules: IdVec<ModuleId, ForeignModule>,
-}
-
-impl Env {
-    /// The program implementing `pd`, if it has one.
-    #[must_use]
-    pub fn program(&self, pd: PdId) -> Option<&Program> {
-        self.programs.iter().find(|p| p.pd == pd)
-    }
 }
 
 /// A type as written, its names resolved.
@@ -108,7 +105,8 @@ pub enum ArrayLen {
 ///
 /// # Errors
 ///
-/// A `.fi` that names no protection domain, an import whose file was not
+/// A protection domain without a `.fi`, a `.fi` that names no protection
+/// domain or a second one for the same, an import whose file was not
 /// read, any name that does not resolve, a body variable redeclared in
 /// scope, an assignment to a carrier or a const, an entry point with
 /// parameters.
@@ -121,13 +119,35 @@ pub fn build<'s>(
     let ids = ids::allocate(fiducia, &names, &mut errors);
     let mut env = system::build(&fiducia.system, &names, &ids, &mut errors);
     let mut rast = Rast::default();
-    for pd_program in &fiducia.programs {
-        if let Some((program, body)) =
-            program::build(pd_program, &mut env, &names, &mut foreign, &mut errors)
-        {
-            env.programs.push(program);
-            rast.programs.push(body);
+    let files = files(fiducia, &names, &mut errors);
+    for (index, decl) in fiducia.system.protection_domains.iter().enumerate() {
+        let pd = PdId::new(index);
+        if names.pds.get(decl.name.as_str()) != Some(&pd) {
+            // A duplicate declaration, which `Names::new` reported: the
+            // name's first declaration has the program.
+            continue;
         }
+        let Some(pd_program) = files.get(decl.name.as_str()) else {
+            errors.push(Diagnostic::at(
+                format!(
+                    "protection domain '{}' has no program: no {}.fi",
+                    decl.name, decl.name
+                ),
+                decl.span.clone(),
+                fiducia.system.filename.clone(),
+            ));
+            continue;
+        };
+        let (program, body) = program::build(
+            pd,
+            pd_program,
+            &mut env,
+            &names,
+            &mut foreign,
+            &mut errors,
+        );
+        env.programs.push(program);
+        rast.programs.push(body);
     }
     layout::allocate(&mut env, &mut errors);
     for module in env.modules.iter() {
@@ -138,6 +158,39 @@ pub fn build<'s>(
     check::check(fiducia, &names, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (env, rast, warnings))
+}
+
+/// Each protection domain's `.fi`, by the PD's name. A file naming no PD
+/// and a second file for one PD are reported and left out: a file
+/// implements one PD, and a PD is implemented by one file.
+fn files<'s>(
+    fiducia: &'s Fiducia,
+    names: &Names<'_>,
+    errors: &mut Vec<Diagnostic>,
+) -> HashMap<&'s str, &'s PdProgram> {
+    let mut files: HashMap<&str, &PdProgram> = HashMap::new();
+    for pd_program in &fiducia.programs {
+        let name = pd_program.pd_name.as_str();
+        let file = pd_program.program.filename.clone();
+        if !names.pds.contains_key(name) {
+            errors.push(Diagnostic::at(
+                format!(
+                    "the system declares no protection domain '{name}' for this file to implement"
+                ),
+                0..0,
+                file,
+            ));
+        } else if files.contains_key(name) {
+            errors.push(Diagnostic::at(
+                format!("protection domain '{name}' is implemented by more than one program"),
+                0..0,
+                file,
+            ));
+        } else {
+            files.insert(name, pd_program);
+        }
+    }
+    files
 }
 
 /// The system's names, each to its id: a declaration's position in the
@@ -460,6 +513,49 @@ mod tests {
             d.message()
         );
         assert_eq!(d.filename(), Some("p.fi"));
+    }
+
+    #[test]
+    fn programs_are_indexed_by_their_pd() {
+        // `b`'s file given first: each program lands at its PD's id.
+        let (env, rast, _) = built(
+            "ProtectionDomain a(1);\nProtectionDomain b(2);",
+            &[("b", "x: int;"), ("a", "")],
+        )
+        .expect("builds");
+        assert_eq!((env.programs.len(), rast.programs.len()), (2, 2));
+        assert!(env.programs[PdId::new(0)].globals.is_empty());
+        assert_eq!(env.programs[PdId::new(1)].globals.len(), 1);
+        assert_eq!(env.programs[PdId::new(1)].file, "b.fi");
+    }
+
+    #[test]
+    fn a_pd_without_a_program_is_reported_at_its_declaration() {
+        let fis = "ProtectionDomain a(1);\nProtectionDomain b(2);";
+        let mut fiducia = ast_of(fis, &[]);
+        fiducia.programs.retain(|p| p.pd_name != "b");
+        let err = build(&fiducia, ForeignModules::new()).expect_err("b has no program");
+        assert_eq!(err.0.len(), 1, "{err}");
+        let d = &err.0[0];
+        assert_eq!(d.message(), "protection domain 'b' has no program: no b.fi");
+        assert_eq!(d.filename(), Some("test.fis"));
+        assert_eq!(d.span().start, fis.find("ProtectionDomain b").unwrap());
+    }
+
+    #[test]
+    fn a_second_program_for_one_pd_is_reported_in_that_file() {
+        let mut fiducia = ast_of("ProtectionDomain a(1);", &[("a", "")]);
+        let mut again = fiducia.programs[0].clone();
+        again.program.filename = "a-again.fi".to_owned();
+        fiducia.programs.push(again);
+        let err = build(&fiducia, ForeignModules::new()).expect_err("two programs for a");
+        assert_eq!(err.0.len(), 1, "{err}");
+        let d = &err.0[0];
+        assert_eq!(
+            d.message(),
+            "protection domain 'a' is implemented by more than one program"
+        );
+        assert_eq!(d.filename(), Some("a-again.fi"));
     }
 
     #[test]

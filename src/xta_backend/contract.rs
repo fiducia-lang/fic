@@ -283,32 +283,22 @@ impl From<BinaryOp> for BinOp {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use crate::ast::{Fiducia, PdProgram};
+    use crate::ast::Fiducia;
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
     use crate::foreign::extract;
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::frontend::front_end;
     use crate::parser::parse_foreign;
-    use crate::parser::{parse_program, parse_system};
+    use crate::rast::tree::ast_of;
     use crate::xta_backend::model::transpile;
     use crate::xta_backend::xta::ProcLocalDecl;
     use crate::xta_backend::xta::Template;
 
-    /// A system with one program, that of `pd`.
+    /// A system with one written program, that of `pd`; the other
+    /// protection domains run nothing.
     fn project(fis: &str, pd: &str, fi: &str) -> Fiducia {
-        let mut system = parse_system(fis).expect("fis parses");
-        system.filename = "test.fis".to_owned();
-        let mut program = parse_program(fi).expect("fi parses");
-        program.filename = format!("{pd}.fi");
-        program.resolve_imports_as_written();
-        Fiducia {
-            system,
-            programs: vec![PdProgram {
-                pd_name: pd.to_owned(),
-                program,
-            }],
-        }
+        ast_of(fis, &[(pd, fi)])
     }
 
     /// A template's declarations as one block of text, for assertions to match

@@ -36,7 +36,7 @@ use crate::ast::{self, CommKind, IrqKind, Statement, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{call, fail, lower, Scope};
-use super::id::{ChanId, EventId, IdVec, LocalId, ProcId, ProgId};
+use super::id::{ChanId, EventId, IdVec, LocalId, PdId, ProcId};
 use super::scope::{BodyScope, Outer};
 use super::{Expr, TypeRef, VarRef};
 
@@ -45,7 +45,7 @@ use super::{Expr, TypeRef, VarRef};
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Rast {
     /// Each program's bodies.
-    pub programs: IdVec<ProgId, ProgramBodies>,
+    pub programs: IdVec<PdId, ProgramBodies>,
 }
 
 /// One program's bodies, by the ids of the events and processes they
@@ -525,7 +525,7 @@ mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{Env, ExprKind, GlobalId, Idx, MappingId, ProgId};
+    use crate::rast::{Env, ExprKind, GlobalId, Idx, MappingId, PdId};
 
     const FIS: &str = "const K: int = 1;
         MemoryRegion mr(0x1000);
@@ -559,13 +559,13 @@ mod tests {
 
     /// The body of process `name`, and its signature's parameter count.
     fn proc<'r>(env: &Env, rast: &'r Rast, name: &str) -> &'r ProcBody {
-        let p = &env.programs[ProgId::new(0)];
+        let p = &env.programs[PdId::new(0)];
         let (id, _) = p
             .processes
             .iter_enumerated()
             .find(|(_, q)| q.name == name)
             .expect("declared");
-        &rast.programs[ProgId::new(0)].processes[id]
+        &rast.programs[PdId::new(0)].processes[id]
     }
 
     #[test]
@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn an_event_assigns_its_locals_and_the_globals() {
         let (_, rast, _) = program("evt e: { t: int; t = g; g = t; }").expect("builds");
-        let e = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
+        let e = &rast.programs[PdId::new(0)].events[EventId::new(0)];
         let targets: Vec<_> = e
             .body
             .iter()
@@ -730,14 +730,14 @@ mod tests {
     #[test]
     fn a_mapping_is_a_value_only_as_its_vaddr_or_paddr() {
         let (_, rast, _) = program("evt e: g = m.vaddr;").expect("builds");
-        let e = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
+        let e = &rast.programs[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &e.body[0] else {
             panic!("g = m.vaddr");
         };
         assert!(matches!(rhs.kind, ExprKind::Vaddr(m) if m == MappingId::new(0)));
         let (env, rast, _) = program("evt e: g = m.paddr;").expect("builds");
-        let program = &env.programs[ProgId::new(0)];
-        let body = &rast.programs[ProgId::new(0)].events[EventId::new(0)];
+        let program = &env.programs[PdId::new(0)];
+        let body = &rast.programs[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &body.body[0] else {
             panic!("g = m.paddr");
         };

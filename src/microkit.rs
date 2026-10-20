@@ -453,7 +453,7 @@ mod tests {
     use super::*;
     use crate::ast::Fiducia;
     use crate::rast::tree::{ast_of, built};
-    use crate::rast::{build, ChanId, Idx, ProgId};
+    use crate::rast::{build, ChanId, Idx, PdId};
 
     fn config() -> Config {
         let sdk = Sdk::discover().unwrap();
@@ -640,7 +640,7 @@ mod tests {
     }
 
     fn resolve(env: &Env) -> Result<EntryPoints> {
-        EntryPoints::resolve("dd", &env.programs[ProgId::new(0)].entries)
+        EntryPoints::resolve("dd", &env.programs[PdId::new(1)].entries)
     }
 
     const FIS: &str = "ProtectionDomain a(10);\n\
@@ -660,7 +660,7 @@ mod tests {
     fn resolves_both_entry_points_by_bind_not_name_or_order() {
         let env = project(BOTH);
         let entries = resolve(&env).unwrap();
-        let processes = &env.programs[ProgId::new(0)].processes;
+        let processes = &env.programs[PdId::new(1)].processes;
         assert_eq!(processes[entries.init].name, "Boot");
         assert_eq!(processes[entries.notified].name, "Handler");
     }

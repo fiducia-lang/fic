@@ -100,7 +100,7 @@ impl Image {
         // reported before a missing Rust target.
         let mut filib = None;
         for (id, pd) in env.pds.iter_enumerated() {
-            let program = env.program(id);
+            let program = &env.programs[id];
             let driver_sources = paired_driver_sources(program, project);
             let pancake = pancake_sources(program, project);
             let pancake_objects = if pancake.is_empty() {
@@ -204,10 +204,7 @@ fn source_for_header(input: &Path, header_path: &Path) -> PathBuf {
 /// The `.c` sources linked beside a PD's unit: each `.h` import's pair (see
 /// [`source_for_header`]) and each `.pnk` import's FFI shims. A `.c` import
 /// is inlined into the unit instead.
-fn paired_driver_sources(program: Option<&Program>, input: &Path) -> Vec<PathBuf> {
-    let Some(program) = program else {
-        return Vec::new();
-    };
+fn paired_driver_sources(program: &Program, input: &Path) -> Vec<PathBuf> {
     let mut sources = Vec::new();
     for import in program.imports.iter() {
         let path = &import.path;
@@ -232,10 +229,7 @@ fn paired_driver_sources(program: Option<&Program>, input: &Path) -> Vec<PathBuf
 }
 
 /// The `.pnk` files a PD imports, on disk, in import order.
-fn pancake_sources(program: Option<&Program>, input: &Path) -> Vec<PathBuf> {
-    let Some(program) = program else {
-        return Vec::new();
-    };
+fn pancake_sources(program: &Program, input: &Path) -> Vec<PathBuf> {
     let mut sources = Vec::new();
     for import in program.imports.iter() {
         if import.lang == ForeignLang::Pancake {

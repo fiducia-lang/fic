@@ -591,29 +591,19 @@ mod tests {
 
     use super::{handler, transpile_pd, upper_camel, Automaton, Contracts};
 
-    use crate::ast::{Fiducia, PdProgram};
+    use crate::ast::Fiducia;
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
-    use crate::parser::{parse_program, parse_system};
-    use crate::rast::{Idx, ProgId};
+    use crate::rast::tree::ast_of;
+    use crate::rast::{Idx, PdId};
     use crate::tast::tree::built;
     use crate::tast::ProgramView;
     use crate::xta_backend::xta::{LocationKind, Transition};
 
-    /// A system with one program, that of `pd`.
+    /// A system with one written program, that of `pd`; the other
+    /// protection domains run nothing.
     fn project(fis: &str, pd: &str, fi: &str) -> Fiducia {
-        let mut system = parse_system(fis).expect("fis parses");
-        system.filename = "test.fis".to_owned();
-        let mut program = parse_program(fi).expect("fi parses");
-        program.filename = format!("{pd}.fi");
-        program.resolve_imports_as_written();
-        Fiducia {
-            system,
-            programs: vec![PdProgram {
-                pd_name: pd.to_owned(),
-                program,
-            }],
-        }
+        ast_of(fis, &[(pd, fi)])
     }
 
     const FIS: &str = "
@@ -629,10 +619,10 @@ mod tests {
         let (tast, _) = built(FIS, &[("pd", fi)]).expect("builds");
         let names = ProgramView {
             tast: &tast,
-            program: &tast.programs[ProgId::new(0)],
+            program: &tast.programs[PdId::new(0)],
         };
         let ccfg = build_ccfg(&tast).expect("builds the ccfg");
-        let orchestration = ccfg.programs[ProgId::new(0)].as_ref().expect("processes");
+        let orchestration = ccfg.programs[PdId::new(0)].as_ref().expect("processes");
         let no_contracts = ContractTable::default();
         let contracts = Contracts {
             contracts: &no_contracts,
@@ -853,7 +843,7 @@ mod tests {
                   x: Address;\n\
                   evt a: x = m.vaddr;";
         let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let program = &tast.programs[ProgId::new(0)];
+        let program = &tast.programs[PdId::new(0)];
         let names = ProgramView {
             tast: &tast,
             program,
@@ -877,7 +867,7 @@ mod tests {
                   x: Address;\n\
                   evt a: x = m.paddr;";
         let (tast, _) = built(fis, &[("pd", fi)]).expect("builds");
-        let program = &tast.programs[ProgId::new(0)];
+        let program = &tast.programs[PdId::new(0)];
         let names = ProgramView {
             tast: &tast,
             program,

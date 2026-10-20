@@ -109,7 +109,7 @@ fn sites_in_proc<'a>(p: &'a Proc, out: &mut Vec<Site<'a>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{Idx, ProgId};
+    use crate::rast::{Idx, PdId};
     use crate::tast::tree::built_with;
 
     /// `pingpong.pnk`: the exports in the order `EXPECTED` indexes them.
@@ -156,7 +156,7 @@ proc Notified() {
         let fis = "ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
                    Chan ball = ping <-> pong;";
         let (tast, _) = built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
-        let program = &tast.programs[ProgId::new(0)];
+        let program = &tast.programs[PdId::new(0)];
         let summary: Vec<(u32, Usage)> = call_sites(program)
             .iter()
             .map(|s| {

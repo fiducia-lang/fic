@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::Diagnostic;
-use crate::rast::{self, ChanId, Endpoint, EventId, LocalId, LocalKind, ProcId, ProgId, VarRef};
+use crate::rast::{self, ChanId, Endpoint, EventId, LocalId, LocalKind, PdId, ProcId, VarRef};
 
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
@@ -351,7 +351,7 @@ fn endpoint<'a>(
 
 /// The receive binders of one name, across a program's processes, share
 /// one type.
-pub(super) fn binders(id: ProgId, tast: &Tast, env: &rast::Env, errors: &mut Vec<Diagnostic>) {
+pub(super) fn binders(id: PdId, tast: &Tast, env: &rast::Env, errors: &mut Vec<Diagnostic>) {
     let program = &tast.programs[id];
     let names = TyNames {
         env,

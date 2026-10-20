@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use crate::rast::{IdVec, ProgId};
+use crate::rast::{IdVec, PdId};
 
 use super::graph::Ccfg;
 
@@ -13,7 +13,7 @@ use super::graph::Ccfg;
 pub struct System {
     /// One per program, as `tast`'s `programs`; `None` for a program with
     /// no processes, which binds no entry point.
-    pub programs: IdVec<ProgId, Option<Orchestration>>,
+    pub programs: IdVec<PdId, Option<Orchestration>>,
 }
 
 /// One protection domain's behaviour: one graph per bound Microkit entry

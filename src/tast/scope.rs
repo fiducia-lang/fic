@@ -6,7 +6,7 @@
 use std::ops::Range;
 
 use crate::error::Diagnostic;
-use crate::rast::{Callee, ConstId, Env, IdVec, LocalId, ProgId, StructRef, VarRef};
+use crate::rast::{Callee, ConstId, Env, IdVec, LocalId, PdId, StructRef, VarRef};
 use crate::ty::value::ConstValue;
 
 use super::body::Local;
@@ -47,7 +47,7 @@ pub(super) enum Site<'a> {
         /// The project.
         tast: &'a Tast,
         /// The program the body is in.
-        program: ProgId,
+        program: PdId,
         /// The body's variables.
         locals: &'a IdVec<LocalId, Local>,
     },

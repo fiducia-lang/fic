@@ -287,7 +287,7 @@ pub(super) fn channels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{LocalStructId, MrId, ProgId, StructRef};
+    use crate::rast::{LocalStructId, MrId, PdId, StructRef};
     use crate::tast::tree::built;
     use crate::tast::Tast;
 
@@ -491,7 +491,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let program = &tast.programs[ProgId::new(0)];
+        let program = &tast.programs[PdId::new(0)];
         let rbd = &program.structs[LocalStructId::new(0)];
         assert_eq!(rbd.size, 2 + 4);
         assert_eq!(

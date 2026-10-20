@@ -53,8 +53,6 @@ id! {
     StructId,
     /// A system const, in [`Env::consts`](super::Env::consts).
     ConstId,
-    /// A program, in [`Env::programs`](super::Env::programs).
-    ProgId,
     /// An imported file, in [`Env::modules`](super::Env::modules).
     ModuleId,
     /// An import, in its program's `imports`.

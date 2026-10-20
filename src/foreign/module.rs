@@ -43,8 +43,7 @@ impl ForeignModules {
     }
 
     /// Add a loaded module under its (normalised) path, which also names it
-    /// as written. A second module for the same path is ignored: the file
-    /// was read once and this is that reading.
+    /// as written. A second module for the same path is ignored.
     pub fn insert(&mut self, module: ForeignModule) {
         let path = module.path.clone();
         self.written

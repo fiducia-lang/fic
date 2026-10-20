@@ -21,9 +21,9 @@ use super::types::{Address, PageSize};
 /// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct System {
-    /// Struct type declarations (the data layer, #69), in source order.
+    /// Struct type declarations (the data layer), in source order.
     pub structs: Vec<StructDecl>,
-    /// Constant declarations (the data layer, #69), in source order.
+    /// Constant declarations (the data layer), in source order.
     pub consts: Vec<ConstDecl>,
     /// Shared memory region declarations, in source order.
     pub memory_regions: Vec<MemoryRegionDecl>,
@@ -34,9 +34,6 @@ pub struct System {
     /// System composition declaration, if present.
     ///
     /// `None` means the default composition: all declared PDs run in parallel.
-    ///
-    /// TODO: treat an absent `System =` as `System = pd1 ||| pd2 ||| ...` over all
-    /// declared PDs (interleaving semantics for Microkit).
     pub system: Option<SystemDecl>,
     /// Source filename (set after parsing, used for diagnostics).
     #[serde(skip)]
@@ -122,8 +119,7 @@ pub struct ProtectionDomainDecl {
     pub period: u32,
     /// The `.fi` implementing it, `<name>.fi` beside the `.fis`: set by the
     /// front end as it binds the system to its programs, empty straight
-    /// from the parser. (An explicit binding in the declaration would fill
-    /// the same field.)
+    /// from the parser.
     #[serde(skip)]
     pub fi: PathBuf,
     /// Byte span of the entire declaration in the source.

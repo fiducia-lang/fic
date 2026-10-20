@@ -16,8 +16,8 @@ use serde::{Serialize, Serializer};
 
 impl PdId {
     /// The highest id a protection domain can have: a system holds at most
-    /// 63 protection domains, Microkit's limit (`MAX_PDS` in its tool, which
-    /// the front end does not depend on). The 64th declaration gets no id.
+    /// 63 protection domains, Microkit's limit. The 64th declaration gets
+    /// no id.
     pub const MAX: PdId = PdId(62);
 }
 

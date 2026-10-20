@@ -117,7 +117,7 @@ pub fn accepted(report: &str) -> bool {
 /// Test support: the least program that is a Microkit PD, for a PD a test
 /// gives no source: both entry points bound, the handler receive-headed
 /// on `pd`'s IRQ or a channel it receives on, `Skip` when it has neither
-/// (the front end then rejects it, rightly).
+/// (the front end then rejects it).
 fn least_program(system: &System, pd: &ProtectionDomainDecl) -> String {
     let head =
         if let Some(irq) = pd.irq {

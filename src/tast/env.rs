@@ -53,7 +53,7 @@ pub struct TyEnv {
     /// The `System =` composition, if written.
     pub composition: Option<Composition>,
     /// Each PD's IRQ channel id, for a PD with an IRQ. Deprecated, with
-    /// `rast/ids.rs`: Microkit's, not the language's.
+    /// `rast/mkids.rs`: Microkit's, not the language's.
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// One program per protection domain, by its id, its declarations
     /// typed.

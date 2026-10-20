@@ -19,7 +19,7 @@ pub mod body;
 mod check;
 pub mod env;
 pub mod expr;
-mod ids;
+mod mkids;
 pub mod program;
 pub mod scope;
 pub mod system;

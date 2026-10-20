@@ -29,7 +29,7 @@ use crate::base::{
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignLang, ForeignModule, ForeignModules};
 
-use super::{check, ids, program, system, vaddr};
+use super::{check, mkids, program, system, vaddr};
 use super::{Expr, Rast};
 
 /// The environment: every declaration of a resolved project, each name a
@@ -52,7 +52,7 @@ pub struct Env {
     pub composition: Option<Composition>,
     /// Each PD's IRQ channel id, for a PD with an IRQ: what its
     /// `notified(ch)` receives for the interrupt. Deprecated, with
-    /// `ids.rs`: Microkit's, not the language's.
+    /// `mkids.rs`: Microkit's, not the language's.
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// One program per protection domain, by its id.
     pub programs: IdVec<PdId, Program>,
@@ -190,7 +190,7 @@ pub fn build<'s>(
 ) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
-    let ids = ids::allocate(fiducia, &names, &mut errors);
+    let ids = mkids::allocate(fiducia, &names, &mut errors);
     let mut env = system::build(&fiducia.system, &names, &ids, &mut errors);
     let mut rast = Rast::default();
     let pds = &fiducia.system.protection_domains;

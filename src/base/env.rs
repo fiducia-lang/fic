@@ -19,7 +19,7 @@ pub struct ChannelEnd {
     /// The protection domain at this end.
     pub pd: PdId,
     /// This end's channel id in that PD: what its `notified(ch)` receives.
-    /// Deprecated, with `ids.rs`: Microkit's, not the language's.
+    /// Deprecated, with `mkids.rs`: Microkit's, not the language's.
     pub id: u32,
 }
 

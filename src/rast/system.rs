@@ -4,7 +4,7 @@
 //! them.
 //!
 //! A channel names its endpoint PDs and its buffer's region by id, and each
-//! endpoint carries its channel id in that PD, which `ids.rs` allocated. A
+//! endpoint carries its channel id in that PD, which `mkids.rs` allocated. A
 //! buffer is declared with its channel, and so are its mappings, one at
 //! each end, built into [`Env::mappings`] as the channel is, at the vaddrs
 //! `vaddr.rs` allocated. A mapping is one node (`base`'s [`Mapping`])
@@ -25,7 +25,7 @@ use crate::error::Diagnostic;
 
 use super::env::{type_ref, Names};
 use super::expr::{lower, Scope};
-use super::ids::Ids;
+use super::mkids::Ids;
 use super::{Channel, Const, Env, Field, Struct};
 
 /// Build the system half of the tree; `programs` is left empty.
@@ -84,7 +84,7 @@ pub(super) fn build(
         }
     }
     for (index, ch) in system.channels.iter().enumerate() {
-        // An end with no id overflowed its PD, which `ids.rs` reported.
+        // An end with no id overflowed its PD, which `mkids.rs` reported.
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
         match channel(ch, names, ends, &mut env) {
             Ok(chan) => {

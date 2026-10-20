@@ -23,7 +23,6 @@ use super::expr::{lower, Scope};
 use super::id::{ChanId, ConstId, StructId};
 use super::id::{IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
 use super::ids::Ids;
-use super::layout::Vaddrs;
 use super::tree::{type_ref, Names};
 use super::{Callee, Env, Expr, TypeRef, VarRef};
 
@@ -105,8 +104,10 @@ pub struct Mapping {
     pub name: String,
     /// The region it maps.
     pub region: MrId,
-    /// Its virtual address, written or allocated.
+    /// Its virtual address, written or allocated (`layout.rs`).
     pub vaddr: u64,
+    /// Whether the vaddr was written, and so is checked, not allocated.
+    pub pinned: bool,
     /// Access permissions.
     pub perms: Permission,
     /// Whether the mapping is cached.
@@ -171,7 +172,6 @@ pub(super) fn build(
     system: &ast::System,
     names: &Names<'_>,
     ids: &Ids,
-    vaddrs: &Vaddrs<'_>,
     errors: &mut Vec<Diagnostic>,
 ) -> Env {
     let file = system.filename.as_str();
@@ -225,7 +225,7 @@ pub(super) fn build(
     for (index, ch) in system.channels.iter().enumerate() {
         // An end with no id overflowed its PD, which `ids.rs` reported.
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
-        match channel(ch, names, ends, &mut env, vaddrs) {
+        match channel(ch, names, ends, &mut env) {
             Ok(chan) => {
                 env.chans.push(chan);
             }
@@ -301,7 +301,6 @@ fn channel(
     names: &Names<'_>,
     (sender_id, receiver_id): (u32, u32),
     env: &mut Env,
-    vaddrs: &Vaddrs<'_>,
 ) -> Result<Channel, Vec<Fault>> {
     let end =
         |name: &str, offset: usize| pd(name, names).map_err(|m| (m, offset..offset + name.len()));
@@ -341,13 +340,9 @@ fn channel(
             pd: end.pd,
             name: decl.name.clone(),
             region,
-            // A buffer with no vaddr failed its layout, which `layout.rs`
-            // reported.
-            vaddr: vaddrs
-                .buffers
-                .get(&(end.pd, decl.name.as_str()))
-                .copied()
-                .unwrap_or_default(),
+            // Allocated once every program is resolved (`layout.rs`).
+            vaddr: 0,
+            pinned: false,
             perms: Buffer::PERMS,
             cached: true,
             label: decl.security_label,

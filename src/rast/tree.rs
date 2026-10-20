@@ -118,23 +118,18 @@ pub fn build<'s>(
 ) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
-    let vaddrs = layout::layout(fiducia, &names, &mut errors);
     let ids = ids::allocate(fiducia, &names, &mut errors);
-    let mut env = system::build(&fiducia.system, &names, &ids, &vaddrs, &mut errors);
+    let mut env = system::build(&fiducia.system, &names, &ids, &mut errors);
     let mut rast = Rast::default();
     for pd_program in &fiducia.programs {
-        if let Some((program, body)) = program::build(
-            pd_program,
-            &mut env,
-            &names,
-            &mut foreign,
-            &vaddrs,
-            &mut errors,
-        ) {
+        if let Some((program, body)) =
+            program::build(pd_program, &mut env, &names, &mut foreign, &mut errors)
+        {
             env.programs.push(program);
             rast.programs.push(body);
         }
     }
+    layout::allocate(&mut env, &mut errors);
     for module in env.modules.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
         let file = module.path.display().to_string();

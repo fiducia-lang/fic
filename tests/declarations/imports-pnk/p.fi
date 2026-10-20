@@ -10,4 +10,4 @@ evt bad_fn: v = io.nope(v);
 proc Init() { Skip; }
 
 @bind(microkit.notified)
-proc Notified() { c?x -> Notified(); }
+proc Notified() { Skip; }

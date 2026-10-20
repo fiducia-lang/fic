@@ -1,7 +1,8 @@
 //! Integration tests for name resolution in `rast`.
 //!
-//! Each test runs the `fic` CLI with `--check` on a fixture and inspects
-//! the exit status and stderr, like `tests/declarations.rs`.
+//! Each test runs the `fic` CLI with `--check` on the one fixture,
+//! `tests/resolve/faults`, which breaks every rule once, and inspects the
+//! exit status and stderr for its rule, like `tests/declarations.rs`.
 
 mod common;
 
@@ -21,17 +22,17 @@ fn check(fixture: &str) -> std::process::Output {
 /// A sync channel running high-to-low priority is rejected at the sender.
 #[test]
 fn sync_channel_high_to_low_is_rejected() {
-    let out = check("tests/resolve/sync-priority");
+    let out = check("tests/resolve/faults");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
         stderr.contains(
-            "sync channel 'call': sender 'hi' (priority 200) must have strictly lower priority than receiver 'lo' (priority 10)"
+            "sync channel 'call': sender 'p' (priority 200) must have strictly lower priority than receiver 'q' (priority 10)"
         ),
         "{stderr}"
     );
     assert!(
-        stderr.contains("system.fis:6:"),
+        stderr.contains("system.fis:8:"),
         "points at the channel declaration:\n{stderr}"
     );
     assert!(
@@ -43,17 +44,17 @@ fn sync_channel_high_to_low_is_rejected() {
 /// A channel from a PD to itself is rejected at the receiver.
 #[test]
 fn self_loop_channel_is_rejected() {
-    let out = check("tests/resolve/self-loop");
+    let out = check("tests/resolve/faults");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
         stderr.contains(
-            "channel 'loop': sender and receiver are both 'a' — a channel connects two distinct protection domains"
+            "channel 'loop': sender and receiver are both 'p' — a channel connects two distinct protection domains"
         ),
         "{stderr}"
     );
     assert!(
-        stderr.contains("system.fis:5:"),
+        stderr.contains("system.fis:7:"),
         "points at the channel declaration:\n{stderr}"
     );
 }
@@ -62,7 +63,7 @@ fn self_loop_channel_is_rejected() {
 /// check stops before the later passes.
 #[test]
 fn process_body_faults_are_all_reported() {
-    let out = check("tests/resolve/body-refs");
+    let out = check("tests/resolve/faults");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
 
@@ -92,17 +93,16 @@ fn process_body_faults_are_all_reported() {
 /// the later claim.
 #[test]
 fn duplicate_irq_is_rejected() {
-    let out = check("tests/resolve/irq-dup");
+    let out = check("tests/resolve/faults");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
     assert!(
-        stderr.contains(
-            "protection domain 'eth_dup': IRQ 33 is already claimed by protection domain 'eth'"
-        ),
+        stderr
+            .contains("protection domain 'q': IRQ 33 is already claimed by protection domain 'p'"),
         "{stderr}"
     );
     assert!(
-        stderr.contains("system.fis:4:"),
+        stderr.contains("system.fis:5:"),
         "points at the later declaration:\n{stderr}"
     );
 }

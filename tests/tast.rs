@@ -112,7 +112,8 @@ fn expression_faults_are_all_reported() {
 
 /// Every process fault is reported, each at its own line: a guard that is
 /// not a bool, a send of the wrong payload, a channel used against its
-/// direction, and a channel the program is not an endpoint of.
+/// direction (from both ends: a.fi receives on its send end, b.fi sends on
+/// its receive end), and a channel the program is not an endpoint of.
 #[test]
 fn process_faults_are_all_reported() {
     let out = check("tests/tast/body-bad");
@@ -142,4 +143,10 @@ fn process_faults_are_all_reported() {
             "{expected:?} not at line {line}:\n{stderr}"
         );
     }
+    let other_end = "process 'Wrong': channel 'uni': 'b' is its receiver and may not send";
+    assert!(
+        stderr.contains(other_end),
+        "missing {other_end:?} in:\n{stderr}"
+    );
+    assert!(stderr.contains("b.fi:3:"), "not at b.fi:3:\n{stderr}");
 }

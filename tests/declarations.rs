@@ -61,7 +61,7 @@ fn duplicate_declarations_are_all_reported() {
         ("system.fis", 11), // second `Chan link`
         ("a.fi", 4),        // second `counter`
         ("a.fi", 7),        // second `evt tick`
-        ("a.fi", 14),       // second `proc Notified`
+        ("b.fi", 8),        // second `proc Notified`
     ] {
         let needle = format!("{file}:{line}:");
         assert!(stderr.contains(&needle), "missing `{needle}` in:\n{stderr}");

@@ -1,6 +1,0 @@
-// Two protection domains claim hardware interrupt 33.
-ProtectionDomain eth(200, 33);
-ProtectionDomain serial(150, 34);
-ProtectionDomain eth_dup(100, 33);
-
-System = eth ||| serial ||| eth_dup;

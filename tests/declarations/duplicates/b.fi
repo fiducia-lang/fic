@@ -1,0 +1,8 @@
+// The third program kind `rast` checks for duplicates: a process declared
+// twice. b's bindings are otherwise fine.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { Skip; }
+proc Notified() { Skip; }

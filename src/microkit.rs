@@ -521,9 +521,15 @@ mod tests {
     fn test_sdf_paddr_setvar_only_when_read() {
         let config = config();
         let sdf_of = |fi: &str| {
+            // The declarations under test, in a program that binds both
+            // entry points (its handler awaits its IRQ).
+            let program = format!(
+                "{fi}\n@bind(microkit.init) proc Init() {{ Skip; }}\n\
+                 @bind(microkit.notified) proc Notified() {{ irq?32 -> Notified(); }}"
+            );
             let fiducia = ast_of(
                 "ProtectionDomain pd1(100, 32, 1000, 100000);\nLow MemoryRegion mr1(0x1000);",
-                &[("pd1", fi)],
+                &[("pd1", &program)],
             );
             let front = crate::frontend::front_end(&fiducia, ForeignModules::new()).unwrap();
             to_sdf(&config, &front.env).unwrap()

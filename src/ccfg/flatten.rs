@@ -329,7 +329,6 @@ mod tests {
         ));
         let g = build(&tast).expect("builds the ccfg").programs[PdId::new(0)]
             .clone()
-            .expect("processes")
             .notified;
         let shapes = shapes(&tast, &g);
         (g, shapes)
@@ -499,10 +498,7 @@ mod tests {
              @bind(microkit.init)\nproc Init() { Skip; }\n",
         );
         let ccfg = build(&tast).unwrap();
-        let g = &ccfg.programs[PdId::new(0)]
-            .as_ref()
-            .expect("processes")
-            .notified;
+        let g = &ccfg.programs[PdId::new(0)].notified;
         let program = &tast.programs[PdId::new(0)];
         let written_in: Vec<&str> = g
             .edges
@@ -591,29 +587,36 @@ mod tests {
              @bind(microkit.init)\nproc Start() {{ ball!0 -> Skip; }}\n{DECLS}"
         ));
         let ccfg = build(&tast).unwrap();
-        let orch = ccfg.programs[PdId::new(0)].as_ref().expect("processes");
+        let orch = &ccfg.programs[PdId::new(0)];
         assert_eq!(shapes(&tast, &orch.init), [e(0, "", "ball!0", 1)]);
         assert_eq!(shapes(&tast, &orch.notified), [e(0, "", "ball?x", 1)]);
         assert_eq!(orch.init.names[&Location(0)], "Start");
     }
 
     #[test]
-    fn a_program_without_processes_has_no_graphs() {
+    fn a_program_without_both_entry_points_is_rejected() {
         let tast = typed("x: int;\nevt a: x = 1;");
-        assert!(build(&tast).unwrap().programs[PdId::new(0)].is_none());
+        let err = build(&tast).expect_err("no entry point bound").to_string();
+        assert!(
+            err.contains("missing mandatory kernel entry point(s)"),
+            "{err}"
+        );
     }
 
     #[test]
-    fn a_pd_whose_program_runs_nothing_has_no_graphs() {
+    fn an_empty_program_is_rejected() {
+        // A PD with nothing to run is still a Microkit PD: it binds both.
         let (env, rast, _) = built(
             "ProtectionDomain mapping_only(50);",
             &[("mapping_only", "")],
         )
         .expect("builds");
         let (tast, _) = tast::build(&env, rast).expect("types");
-        let ccfg = build(&tast).unwrap();
-        assert_eq!(ccfg.programs.len(), 1);
-        assert!(ccfg.programs.iter().all(Option::is_none));
+        let err = build(&tast).expect_err("binds nothing").to_string();
+        assert!(
+            err.contains("`mapping_only` is missing mandatory kernel entry point(s)"),
+            "{err}"
+        );
     }
 
     /// Every location an edge targets is a source, the exit, or a `hang`.
@@ -641,7 +644,6 @@ mod tests {
             let ccfg = build(&front.tast).expect("demo builds");
             assert!(!ccfg.programs.is_empty(), "{demo}");
             for (id, pd) in ccfg.programs.iter_enumerated() {
-                let pd = pd.as_ref().expect("every demo program has processes");
                 assert_closed(&pd.init);
                 assert_closed(&pd.notified);
                 assert!(

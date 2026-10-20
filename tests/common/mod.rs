@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fic::ast::Fiducia;
+use fic::ast::{ChannelKind, Fiducia, ProtectionDomainDecl, System};
 use fic::frontend::classify_imports;
 use fic::parser::{parse_program, parse_system};
 use fic::xta_backend::xta::ProcLocalDecl;
@@ -24,9 +24,9 @@ pub fn fic_bin() -> &'static str {
 }
 
 /// A Fiducia project from inline sources, bound as the front end binds
-/// it: one program per protection domain, `<name>.fi`, an empty `.fi` where
-/// no source is given, imports classified. With no source at all the
-/// project is the `.fis` alone.
+/// it: one program per protection domain, `<name>.fi`, imports classified;
+/// a PD given no source has the least program that is a Microkit PD. With
+/// no source at all the project is the `.fis` alone.
 pub fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
     let mut system = parse_system(fis).expect("fis parses");
     system.filename = String::from("test.fis");
@@ -42,9 +42,9 @@ pub fn project(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
             let src = given
                 .iter()
                 .find(|(name, _)| *name == pd.name)
-                .map_or("", |(_, src)| src);
-            let mut program = parse_program(src).expect("fi parses");
-            classify_imports(&mut program, src).expect("imports fic can read");
+                .map_or_else(|| least_program(&system, pd), |(_, src)| (*src).to_owned());
+            let mut program = parse_program(&src).expect("fi parses");
+            classify_imports(&mut program, &src).expect("imports fic can read");
             program
         })
         .collect();
@@ -118,4 +118,25 @@ pub fn load_in_verifyta(verifyta: &Path, model: &str) -> String {
 /// was reported as an error.
 pub fn accepted(report: &str) -> bool {
     report.contains("Formula is satisfied") && !report.contains("error")
+}
+
+/// Test support: the least program that is a Microkit PD, for a PD a test
+/// gives no source: both entry points bound, the handler receive-headed
+/// on `pd`'s IRQ or a channel it receives on, `Skip` when it has neither
+/// (the front end then rejects it, rightly).
+fn least_program(system: &System, pd: &ProtectionDomainDecl) -> String {
+    let head =
+        if let Some(irq) = pd.irq {
+            format!("irq?{irq} -> Notified()")
+        } else if let Some(ch) = system.channels.iter().find(|c| {
+            c.receiver == pd.name || (c.kind == ChannelKind::AsyncBi && c.sender == pd.name)
+        }) {
+            format!("{}?x -> Notified()", ch.name)
+        } else {
+            "Skip".to_owned()
+        };
+    format!(
+        "@bind(microkit.init)\nproc Init() {{ Skip; }}\n\
+         @bind(microkit.notified)\nproc Notified() {{ {head}; }}\n"
+    )
 }

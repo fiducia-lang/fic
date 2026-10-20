@@ -314,8 +314,28 @@ pub(crate) fn built_with(
 /// Test support: the project of inline sources, its files named
 /// `test.fis` and `<pd>.fi`, imports resolved as written. With no source
 /// at all the project is the `.fis` alone; with some, a PD given none has
-/// an empty `.fi`, as a fixture directory would, and a source naming no
-/// PD is a program too, for `build` to reject.
+/// the least program that is a Microkit PD ([`least_program`]).
+/// Test support: the least program that is a Microkit PD, for a PD a test
+/// gives no source: both entry points bound, the handler receive-headed
+/// on `pd`'s IRQ or a channel it receives on, `Skip` when it has neither
+/// (the front end then rejects it, rightly).
+#[cfg(test)]
+fn least_program(system: &crate::ast::System, pd: &ProtectionDomainDecl) -> String {
+    let head = if let Some(irq) = pd.irq {
+        format!("irq?{irq} -> Notified()")
+    } else if let Some(ch) = system.channels.iter().find(|c| {
+        c.receiver == pd.name || (c.kind == crate::ast::ChannelKind::AsyncBi && c.sender == pd.name)
+    }) {
+        format!("{}?x -> Notified()", ch.name)
+    } else {
+        "Skip".to_owned()
+    };
+    format!(
+        "@bind(microkit.init)\nproc Init() {{ Skip; }}\n\
+         @bind(microkit.notified)\nproc Notified() {{ {head}; }}\n"
+    )
+}
+
 #[cfg(test)]
 pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
     use crate::parser::{parse_program, parse_system};
@@ -334,8 +354,8 @@ pub(crate) fn ast_of(fis: &str, programs: &[(&str, &str)]) -> Fiducia {
             let src = given
                 .iter()
                 .find(|(name, _)| *name == pd.name)
-                .map_or("", |(_, src)| src);
-            let mut program = parse_program(src).expect("fi parses");
+                .map_or_else(|| least_program(&system, pd), |(_, src)| (*src).to_owned());
+            let mut program = parse_program(&src).expect("fi parses");
             program.resolve_imports_as_written();
             program
         })

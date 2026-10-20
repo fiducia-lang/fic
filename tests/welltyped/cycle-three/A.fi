@@ -1,1 +1,7 @@
-// Minimal PD implementation — nothing needed for the WF2 test.
+// The least program that is a Microkit PD: both entry points bound,
+// the handler receive-headed. Nothing here matters to the WF2 test.
+@bind(microkit.init)
+proc Init() { Skip; }
+
+@bind(microkit.notified)
+proc Notified() { ca?x -> Notified(); }

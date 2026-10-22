@@ -225,7 +225,7 @@ impl<'a> CView<'a> {
 
     /// A variable of a body written in `process`, as C.
     pub(super) fn c_proc_var(&self, process: ProcId, var: VarRef) -> Cow<'a, str> {
-        self.c_var(&self.view.program().processes[process].body_vars, var)
+        self.c_var(&self.view.bodies().processes[process].body_vars, var)
     }
 
     /// A body variable, as C.

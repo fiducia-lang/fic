@@ -35,10 +35,10 @@ const HEAD: Location = Location(0);
 const EXIT: Location = Location(1);
 
 /// The graph of one invocation of `entry` (`Proc.toCcfg`).
-pub(super) fn to_ccfg(decls: &Program, program: &ProgramBodies, entry: ProcId) -> Ccfg {
+pub(super) fn to_ccfg(decls: &Program, bodies: &ProgramBodies, entry: ProcId) -> Ccfg {
     let mut flattening = Flattening {
         decls,
-        program,
+        bodies,
         env: vec![(entry, EXIT)],
         edges: Vec::new(),
         names: BTreeMap::new(),
@@ -48,7 +48,7 @@ pub(super) fn to_ccfg(decls: &Program, program: &ProgramBodies, entry: ProcId) -
         .names
         .insert(HEAD, decls.processes[entry].name.clone());
     flattening.names.insert(EXIT, "exit".to_string());
-    flattening.flatten(&program.processes[entry].body, HEAD, EXIT, None);
+    flattening.flatten(&bodies.processes[entry].body, HEAD, EXIT, None);
     Ccfg {
         init: HEAD,
         exits: [EXIT].into_iter().collect(),
@@ -61,7 +61,7 @@ pub(super) fn to_ccfg(decls: &Program, program: &ProgramBodies, entry: ProcId) -
 /// process bound to the exit) and its fresh-location counter.
 struct Flattening<'p> {
     decls: &'p Program,
-    program: &'p ProgramBodies,
+    bodies: &'p ProgramBodies,
     env: Vec<(ProcId, Location)>,
     edges: Vec<Edge>,
     names: BTreeMap<Location, String>,
@@ -187,7 +187,7 @@ impl<'p> Flattening<'p> {
             }
         };
         self.env.push((process, head));
-        self.flatten(&self.program.processes[process].body, head, lo, None);
+        self.flatten(&self.bodies.processes[process].body, head, lo, None);
         self.env.pop();
     }
 }

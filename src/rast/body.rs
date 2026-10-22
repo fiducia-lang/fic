@@ -3,9 +3,10 @@
 //! consumes.
 //!
 //! Each body owns one table of its variables, [`BodyVar`]s indexed by
-//! `BodyVarId`: a process's parameters, `x: T;` declarations and receive binders
-//! (its proc vars); an event's carriers and declarations (its evt vars). A use refers to its entry, so a backend
-//! allocates one slot per entry, and two variables of one name in
+//! `BodyVarId`: a process's parameters, `x: T;` declarations and receive
+//! binders (its proc vars); an event's carriers and declarations (its evt
+//! vars). A use refers to its entry, so a backend allocates one slot per
+//! entry, and two variables of one name in
 //! different scopes are two entries.
 //!
 //! # Scopes

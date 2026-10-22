@@ -59,45 +59,15 @@ const RING_BYTES: int = 64 * sizeof(Packet);
 - The folded value must match the declared type (`bool` constants take
   boolean values; integer-family types take integers).
 
-## Program-local structs
+## Structs are the `.fis`'s
 
-A `.fi` program may declare structs of its own, with the same grammar and
-rules as system structs. These are **PD-internal types** — device-ring
-descriptors, driver bookkeeping — that never cross a channel:
+Every struct is declared in the `.fis`. A program names them as any
+other type, for its locals and body variables, and so do the C and
+Pancake files it imports.
 
-```text
-// eth_outer.fi
-struct Rbd {
-    data_length: uint16;
-    flags:       uint16;
-    addr:        uint32;
-}
-
-ring: Rbd;
-```
-
-Scoping:
-
-- A local struct is visible **only within its own program** — other PDs
-  and the `.fis` cannot reference it. Channel buffer payload types must
-  be system structs: system structs are the project's *communication
-  types* (what may cross a [channel](channels.md)), local structs are
-  *program types* (PD-internal state) — the two tiers of the data model.
-- A local struct may contain system structs in its fields; the reverse
-  is impossible.
-- A local struct may **not** reuse the name of a system struct
-  (shadowing is an error), so every type name means one thing across
-  the project.
-- Array lengths in local fields may reference system constants.
-
-`fic` writes system structs and constants to `include/gen/types.h`
-(and, for Pancake, `include/gen/types.pnk`), included as `"gen/types.h"`
-with `<project>/include` on the include path. Each PD's local structs are
-declared at the top of its generated unit, before the C files it imports
-(`import "drv.c"`), which may name them. A separately compiled driver
-(`import "drv.h"`) is built apart from that unit, so its functions may name
-data-layer structs only: a function whose signature names a local struct
-cannot be called.
+`fic` writes the structs and constants to `include/gen/types.h` (and, for
+Pancake, `include/gen/types.pnk`), included as `"gen/types.h"` with
+`<project>/include` on the include path.
 
 ## Global state
 

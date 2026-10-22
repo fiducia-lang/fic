@@ -2,11 +2,11 @@
 //! environment and the typed bodies through, beside the Ccfg's graphs.
 
 use crate::rast::{
-    BodyVarId, Callee, ChanId, ChannelEnd, Endpoint, IdVec, Mapping, MappingId, PdId, ProcId,
-    StructRef, VarRef,
+    BodyVarId, Callee, ChanId, ChannelEnd, Endpoint, IdVec, LocalVarId, Mapping, MappingId, PdId,
+    ProcId, StructId, VarRef,
 };
 
-use super::{Body, BodyVar, Channel, Field, Program, Struct, Tast, Ty, TyEnv};
+use super::{Body, BodyVar, Channel, Field, LocalVar, Struct, Tast, Ty, TyEnv};
 
 /// One program: its declarations in the typed environment, and its bodies.
 #[derive(Debug, Clone, Copy)]
@@ -35,10 +35,10 @@ impl<'a> ProgramView<'a> {
         self.body
     }
 
-    /// The program's data, typed: its local structs and locals.
+    /// The program's locals, typed.
     #[must_use]
-    pub fn decls(&self) -> &'a Program {
-        &self.tenv.programs[self.pd]
+    pub fn locals(&self) -> &'a IdVec<LocalVarId, LocalVar> {
+        &self.tenv.locals[self.pd]
     }
 
     /// The name `var` denotes in the body of `process`.
@@ -52,7 +52,7 @@ impl<'a> ProgramView<'a> {
     pub fn var_in(&self, body_vars: &'a IdVec<BodyVarId, BodyVar>, var: VarRef) -> &'a str {
         match var {
             VarRef::Body(id) => &body_vars[id].name,
-            VarRef::Local(id) => &self.decls().locals[id].name,
+            VarRef::Local(id) => &self.locals()[id].name,
             VarRef::Const(id) => &self.tenv.consts[id].name,
         }
     }
@@ -99,13 +99,10 @@ impl<'a> ProgramView<'a> {
             .filter(move |(_, m)| m.pd == pd)
     }
 
-    /// A struct, system or this program's.
+    /// A struct.
     #[must_use]
-    pub fn struct_of(&self, s: StructRef) -> &'a Struct {
-        match s {
-            StructRef::System(id) => &self.tenv.structs[id],
-            StructRef::Local(id) => &self.decls().structs[id],
-        }
+    pub fn struct_of(&self, id: StructId) -> &'a Struct {
+        &self.tenv.structs[id]
     }
 
     /// Field `index` of a value of struct type `base`.

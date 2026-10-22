@@ -7,7 +7,6 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use super::data::StructDecl;
 use super::event::EvtDecl;
 use super::infoflow::SecurityLabel;
 use super::process::ProcessDecl;
@@ -30,9 +29,6 @@ pub struct Program {
     pub mappings: Vec<MappingDecl>,
     /// Local variable declarations: the program's, its PD's state.
     pub vars: Vec<VarDecl>,
-    /// Program-local struct declarations: PD-internal types that never
-    /// cross a channel. Fields may name system (`.fis`) structs.
-    pub structs: Vec<StructDecl>,
     /// Computation event declarations from one or more `Events:` sections.
     pub events: Vec<EvtDecl>,
     /// Sub-process declarations from one or more `Process:` sections.

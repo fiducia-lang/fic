@@ -28,8 +28,8 @@ pub mod view;
 
 pub use body::{BodyVar, Comm, Event, Proc, Stmt};
 pub use expr::{Call, Expr, ExprKind};
-pub use program::{Body, EventBody, Import, LocalVar, ProcBody, Program};
+pub use program::{Body, EventBody, Import, LocalVar, ProcBody};
 pub use system::{Channel, Const, Field, Struct};
 pub use tree::{build, Bodies, Tast, TyEnv};
-pub use ty::{ArrayLen, FnSig, Ty, TyNames};
+pub use ty::{ArrayLen, FnSig, Ty};
 pub use view::ProgramView;

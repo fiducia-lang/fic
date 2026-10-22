@@ -65,8 +65,6 @@ id! {
     ModuleId,
     /// An import, in its program's `imports`.
     ImportId,
-    /// A program-local struct, in its program's `structs`.
-    LocalStructId,
     /// A mapping, in its program's `mappings`.
     MappingId,
     /// A local variable, in its program's `locals`.

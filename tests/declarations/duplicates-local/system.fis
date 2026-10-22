@@ -1,5 +1,4 @@
-// A clean data layer: the program's duplicate and shadowing are reported.
-struct Packet { id: uint32; }
+// A clean data layer: the program's duplicate mapping is reported.
 
 MemoryRegion buf(0x1000);
 ProtectionDomain p(100);

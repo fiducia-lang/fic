@@ -6,14 +6,14 @@
 //! is `Addr(Some(m))`, a subtype of `Addr(None)`. An array length is
 //! folded and keeps the const it was written as, which the C backend
 //! spells. A foreign signature lowers through `ty::foreign::lowering`, its
-//! struct names resolved in the importing program's scope; one fic cannot
-//! represent is an `Err` in Φ saying why.
+//! struct names resolved against the `.fis`'s; one fic cannot represent is
+//! an `Err` in Φ saying why.
 
 use serde::Serialize;
 
 use crate::ast::PrimitiveType;
 use crate::foreign::{ForeignFn, ForeignLang, ForeignType};
-use crate::rast::{self, ConstId, Env, IdVec, MrId, StructRef, TypeRef};
+use crate::rast::{self, ConstId, Env, IdVec, MrId, StructId, TypeRef};
 use crate::ty::foreign::lowering;
 use crate::ty::value::ConstValue;
 use crate::ty::width::{width, Width};
@@ -26,7 +26,7 @@ pub enum Ty {
     /// An address; `Some(m)` when known to point into region `m`.
     Addr(Option<MrId>),
     /// A struct.
-    Struct(StructRef),
+    Struct(StructId),
     /// `T[N]`.
     Array {
         /// Element type.
@@ -54,33 +54,6 @@ pub struct FnSig {
     pub ret: Option<Ty>,
     /// Trailing `...` (C only): extra arguments are untyped.
     pub variadic: bool,
-}
-
-/// The names a type's ids denote, for diagnostics.
-#[derive(Clone, Copy)]
-pub struct TyNames<'a> {
-    /// The project.
-    pub env: &'a Env,
-    /// The program a local struct is named in.
-    pub program: Option<&'a rast::Program>,
-}
-
-impl<'a> TyNames<'a> {
-    /// The declaration `r` names.
-    ///
-    /// # Panics
-    ///
-    /// If `r` is a local struct and there is no program.
-    #[must_use]
-    pub fn struct_decl(&self, r: StructRef) -> &'a rast::Struct {
-        match r {
-            StructRef::System(id) => &self.env.structs[id],
-            StructRef::Local(id) => {
-                let program = self.program.expect("a local struct is named in a program");
-                &program.structs[id]
-            }
-        }
-    }
 }
 
 /// The consts folded so far, by id; `None` for one that did not fold.
@@ -126,9 +99,9 @@ impl Ty {
     /// # Errors
     ///
     /// `v` is out of the type's range.
-    pub(super) fn fits_i64(&self, v: i64, names: TyNames<'_>) -> Result<(), String> {
+    pub(super) fn fits_i64(&self, v: i64, env: &Env) -> Result<(), String> {
         match self.width() {
-            Some(w) if w.signed(v).is_none() => Err(self.out_of_range(&v, w, names)),
+            Some(w) if w.signed(v).is_none() => Err(self.out_of_range(&v, w, env)),
             _ => Ok(()),
         }
     }
@@ -138,30 +111,30 @@ impl Ty {
     /// # Errors
     ///
     /// `v` is out of the type's range.
-    pub(super) fn fits_u64(&self, v: u64, names: TyNames<'_>) -> Result<(), String> {
+    pub(super) fn fits_u64(&self, v: u64, env: &Env) -> Result<(), String> {
         match self.width() {
-            Some(w) if w.unsigned(v).is_none() => Err(self.out_of_range(&v, w, names)),
+            Some(w) if w.unsigned(v).is_none() => Err(self.out_of_range(&v, w, env)),
             _ => Ok(()),
         }
     }
 
-    fn out_of_range(&self, v: &dyn std::fmt::Display, w: &dyn Width, names: TyNames<'_>) -> String {
+    fn out_of_range(&self, v: &dyn std::fmt::Display, w: &dyn Width, env: &Env) -> String {
         let (lo, hi) = w.bounds();
         format!(
             "value {v} is out of range for {} ({lo}..={hi})",
-            self.display(names)
+            self.display(env)
         )
     }
 
     /// The type as a diagnostic names it.
     #[must_use]
-    pub fn display(&self, names: TyNames<'_>) -> String {
+    pub fn display(&self, env: &Env) -> String {
         match self {
             Ty::Prim(p) => p.to_string(),
             Ty::Addr(None) => "Address".to_owned(),
-            Ty::Addr(Some(m)) => format!("Addr({})", names.env.mrs[*m].name),
-            Ty::Struct(r) => names.struct_decl(*r).name.clone(),
-            Ty::Array { elem, len } => format!("{}[{}]", elem.display(names), len.len),
+            Ty::Addr(Some(m)) => format!("Addr({})", env.mrs[*m].name),
+            Ty::Struct(r) => env.structs[*r].name.clone(),
+            Ty::Array { elem, len } => format!("{}[{}]", elem.display(env), len.len),
         }
     }
 }
@@ -182,13 +155,13 @@ pub(super) fn prim(p: PrimitiveType) -> Ty {
 /// # Errors
 ///
 /// An array length that is not a folded, non-negative integer const.
-pub(super) fn lower(t: &TypeRef, consts: &Values, names: TyNames<'_>) -> Result<Ty, String> {
+pub(super) fn lower(t: &TypeRef, consts: &Values, env: &Env) -> Result<Ty, String> {
     Ok(match t {
         TypeRef::Prim(p) => prim(*p),
         TypeRef::Struct(r) => Ty::Struct(*r),
         TypeRef::Array { elem, len } => Ty::Array {
-            elem: Box::new(lower(elem, consts, names)?),
-            len: array_len(len, consts, names.env)?,
+            elem: Box::new(lower(elem, consts, env)?),
+            len: array_len(len, consts, env)?,
         },
     })
 }
@@ -241,7 +214,7 @@ pub(super) fn size_of(
     t: &TypeRef,
     consts: &Values,
     env: &Env,
-    structs: &dyn Fn(StructRef) -> Result<u64, String>,
+    structs: &dyn Fn(StructId) -> Result<u64, String>,
 ) -> Result<u64, String> {
     match t {
         TypeRef::Prim(p) => p.size_bytes().map(|n| n as u64).ok_or_else(|| {
@@ -259,7 +232,7 @@ pub(super) fn size_of(
 
 /// Φ's entry for `f`: its signature, or why fic cannot express it (a
 /// parameter or a non-`void` return with no fic type). `structs` resolves
-/// a struct name in the importing program's scope.
+/// a struct name against the `.fis`'s.
 ///
 /// # Errors
 ///
@@ -267,7 +240,7 @@ pub(super) fn size_of(
 pub(super) fn fn_sig(
     f: &ForeignFn,
     lang: ForeignLang,
-    structs: &dyn Fn(&str) -> Option<StructRef>,
+    structs: &dyn Fn(&str) -> Option<StructId>,
 ) -> Result<FnSig, String> {
     let mut params = Vec::with_capacity(f.params.len());
     for (i, p) in f.params.iter().enumerate() {
@@ -313,7 +286,7 @@ fn spell(t: &ForeignType) -> String {
 fn foreign(
     t: &ForeignType,
     lang: ForeignLang,
-    structs: &dyn Fn(&str) -> Option<StructRef>,
+    structs: &dyn Fn(&str) -> Option<StructId>,
 ) -> Option<Ty> {
     match t {
         ForeignType::Void => None,
@@ -328,8 +301,7 @@ fn foreign(
 mod tests {
     use super::*;
     use crate::foreign::ForeignParam;
-    use crate::rast::{Idx, LocalStructId, StructId};
-    use crate::tast::tree::built;
+    use crate::rast::Idx;
 
     const FIS: &str = "struct Slot { tag: byte; }
         const N: uint32 = 4;
@@ -355,10 +327,6 @@ mod tests {
     #[test]
     fn the_int_aliases_are_sized_and_address_is_addr() {
         let env = env();
-        let names = TyNames {
-            env: &env,
-            program: None,
-        };
         for (written, ty) in [
             (PrimitiveType::Int, Ty::Prim(PrimitiveType::Int64)),
             (PrimitiveType::UInt, Ty::Prim(PrimitiveType::UInt64)),
@@ -366,17 +334,13 @@ mod tests {
             (PrimitiveType::Int32, Ty::Prim(PrimitiveType::Int32)),
             (PrimitiveType::Address, Ty::Addr(None)),
         ] {
-            assert_eq!(lower(&TypeRef::Prim(written), &values(), names), Ok(ty));
+            assert_eq!(lower(&TypeRef::Prim(written), &values(), &env), Ok(ty));
         }
     }
 
     #[test]
     fn an_array_length_is_folded_and_keeps_its_const() {
         let env = env();
-        let names = TyNames {
-            env: &env,
-            program: None,
-        };
         let array = |len| TypeRef::Array {
             elem: Box::new(TypeRef::Prim(PrimitiveType::Byte)),
             len,
@@ -385,7 +349,7 @@ mod tests {
             lower(
                 &array(rast::ArrayLen::Const(ConstId::new(0))),
                 &values(),
-                names
+                &env
             ),
             Ok(Ty::Array {
                 elem: Box::new(Ty::Prim(PrimitiveType::UInt8)),
@@ -399,7 +363,7 @@ mod tests {
             let err = lower(
                 &array(rast::ArrayLen::Const(ConstId::new(id))),
                 &values(),
-                names,
+                &env,
             )
             .unwrap_err();
             assert!(err.contains(needle), "{err}");
@@ -408,7 +372,7 @@ mod tests {
         let err = lower(
             &array(rast::ArrayLen::Const(ConstId::new(0))),
             &Values::new(),
-            names,
+            &env,
         )
         .unwrap_err();
         assert!(err.contains("declare it before the array"), "{err}");
@@ -417,15 +381,11 @@ mod tests {
     #[test]
     fn display_names_every_form() {
         let env = env();
-        let names = TyNames {
-            env: &env,
-            program: None,
-        };
         let cases = [
             (Ty::Prim(PrimitiveType::Int64), "int64"),
             (Ty::Addr(None), "Address"),
             (Ty::Addr(Some(MrId::new(0))), "Addr(ring)"),
-            (Ty::Struct(StructRef::System(StructId::new(0))), "Slot"),
+            (Ty::Struct(StructId::new(0)), "Slot"),
             (
                 Ty::Array {
                     elem: Box::new(Ty::Prim(PrimitiveType::UInt8)),
@@ -438,7 +398,7 @@ mod tests {
             ),
         ];
         for (ty, text) in cases {
-            assert_eq!(ty.display(names), text);
+            assert_eq!(ty.display(&env), text);
         }
     }
 
@@ -458,11 +418,9 @@ mod tests {
     }
 
     #[test]
-    fn a_foreign_signature_lowers_in_the_programs_struct_scope() {
-        built(FIS, &[("a", "struct Rbd { n: byte; }")]).expect("builds");
+    fn a_foreign_signature_lowers_its_structs() {
         let structs = |name: &str| match name {
-            "Rbd" => Some(StructRef::Local(LocalStructId::new(0))),
-            "Slot" => Some(StructRef::System(StructId::new(0))),
+            "Slot" => Some(StructId::new(0)),
             _ => None,
         };
         let f = |ret: ForeignType, params: Vec<ForeignType>| ForeignFn {
@@ -481,7 +439,6 @@ mod tests {
                 ForeignType::Void,
                 vec![
                     scalar("int"),
-                    ForeignType::Struct("Rbd".to_owned()),
                     ForeignType::Struct("Slot".to_owned()),
                     ForeignType::Pointer(Box::new(scalar("uint8_t"))),
                 ],
@@ -494,8 +451,7 @@ mod tests {
             sig.params,
             vec![
                 Ty::Prim(PrimitiveType::Int32),
-                Ty::Struct(StructRef::Local(LocalStructId::new(0))),
-                Ty::Struct(StructRef::System(StructId::new(0))),
+                Ty::Struct(StructId::new(0)),
                 Ty::Addr(None),
             ]
         );

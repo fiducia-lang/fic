@@ -1,14 +1,12 @@
-//! C's `gen/types.h`, and the C spelling of a scalar and of a struct
-//! declaration, shared with the C backend, which declares the same types
-//! in its units.
+//! C's `gen/types.h`, and the C spelling of a `tast` type (`c_ty`,
+//! `c_decl`), shared with the C backend.
 
 use std::fmt::Write as _;
 
 use super::C;
 use crate::ast::{Fiducia, PrimitiveType};
 use crate::foreign::Header;
-use crate::rast::StructRef;
-use crate::tast::{Const, Program, Struct, Ty, TyEnv};
+use crate::tast::{Const, Struct, Ty, TyEnv};
 
 impl Header for C {
     fn file(&self) -> &'static str {
@@ -28,7 +26,7 @@ impl Header for C {
     }
 
     fn structure(&self, out: &mut String, tenv: &TyEnv, s: &Struct) {
-        let fields = s.fields.iter().map(|f| c_decl(tenv, None, &f.ty, &f.name));
+        let fields = s.fields.iter().map(|f| c_decl(tenv, &f.ty, &f.name));
         struct_decl(out, &s.name, fields, Some(s.size));
     }
 
@@ -40,7 +38,7 @@ impl Header for C {
         }
         out.push_str("#ifdef __FRAMAC__\n");
         for c in consts {
-            let decl = c_decl(tenv, None, &c.ty, &c.name);
+            let decl = c_decl(tenv, &c.ty, &c.name);
             let _ = writeln!(out, "static const {decl} = {};", c.value);
         }
         out.push_str("#else\n");
@@ -53,7 +51,7 @@ impl Header for C {
 
 /// `struct <name> { <field declarators>; };`, then, with its size, the
 /// layout `_Static_assert`.
-pub(crate) fn struct_decl(
+fn struct_decl(
     out: &mut String,
     name: &str,
     fields: impl IntoIterator<Item = String>,
@@ -90,33 +88,25 @@ pub(crate) fn c_prim(p: PrimitiveType) -> &'static str {
 }
 
 /// A type in C: an address is `uintptr_t`, an array's length its const
-/// when written as one; `program`'s local structs by their names.
-///
-/// # Panics
-///
-/// A local struct and no `program`.
-pub(crate) fn c_ty(tenv: &TyEnv, program: Option<&Program>, t: &Ty) -> String {
+/// when written as one.
+pub(crate) fn c_ty(tenv: &TyEnv, t: &Ty) -> String {
     match t {
         Ty::Prim(p) => c_prim(*p).to_owned(),
         Ty::Addr(_) => "uintptr_t".to_owned(),
-        Ty::Struct(StructRef::System(id)) => format!("struct {}", tenv.structs[*id].name),
-        Ty::Struct(StructRef::Local(id)) => {
-            let program = program.expect("a local struct is a program's");
-            format!("struct {}", program.structs[*id].name)
-        }
+        Ty::Struct(id) => format!("struct {}", tenv.structs[*id].name),
         // For `sizeof` and casts; a declaration uses `c_decl`.
-        Ty::Array { elem, .. } => format!("{}[{}]", c_ty(tenv, program, elem), c_len(tenv, t)),
+        Ty::Array { elem, .. } => format!("{}[{}]", c_ty(tenv, elem), c_len(tenv, t)),
     }
 }
 
 /// A declarator `<type> <name>`, an array's length after the name:
 /// `uint8_t buf[N]`.
-pub(crate) fn c_decl(tenv: &TyEnv, program: Option<&Program>, t: &Ty, name: &str) -> String {
+pub(crate) fn c_decl(tenv: &TyEnv, t: &Ty, name: &str) -> String {
     match t {
         Ty::Array { elem, .. } => {
-            format!("{}[{}]", c_decl(tenv, program, elem, name), c_len(tenv, t))
+            format!("{}[{}]", c_decl(tenv, elem, name), c_len(tenv, t))
         }
-        _ => format!("{} {name}", c_ty(tenv, program, t)),
+        _ => format!("{} {name}", c_ty(tenv, t)),
     }
 }
 

@@ -10,7 +10,6 @@
 //! implies it or a program writes it, so [`Mapping`] is declared here, and
 //! `program.rs` adds the written ones to the same arena after.
 
-use std::collections::HashMap;
 use std::ops::Range;
 
 use serde::Serialize;
@@ -21,7 +20,7 @@ use crate::error::Diagnostic;
 use super::expr::{lower, Scope};
 #[cfg(test)]
 use super::id::{ChanId, ConstId, StructId};
-use super::id::{IdVec, Idx, LocalStructId, MappingId, MrId, PdId};
+use super::id::{IdVec, Idx, MappingId, MrId, PdId};
 use super::ids::Ids;
 use super::tree::{type_ref, Names};
 use super::{Callee, Env, Expr, TypeRef, VarRef};
@@ -123,7 +122,7 @@ pub struct Mapping {
     pub span: Range<usize>,
 }
 
-/// A struct, system or program-local.
+/// A struct.
 #[derive(Debug, Clone, Serialize)]
 pub struct Struct {
     /// Its name.
@@ -167,7 +166,7 @@ pub struct Composition {
     pub span: Range<usize>,
 }
 
-/// Build the system half of the tree; `programs` is left empty.
+/// Build the system half of the tree; `locals` is left empty.
 pub(super) fn build(
     system: &ast::System,
     names: &Names<'_>,
@@ -186,7 +185,7 @@ pub(super) fn build(
         irq_ids: (0..system.protection_domains.len())
             .map(|pd| ids.irqs.get(&PdId::new(pd)).copied())
             .collect(),
-        programs: IdVec::new(),
+        locals: IdVec::new(),
         mappings: IdVec::new(),
         modules: IdVec::new(),
     };
@@ -197,7 +196,7 @@ pub(super) fn build(
         env.pds.push(pd.clone());
     }
     for s in &system.structs {
-        match structure(s, names, None) {
+        match structure(s, names) {
             Ok(s) => {
                 env.structs.push(s);
             }
@@ -205,7 +204,7 @@ pub(super) fn build(
         }
     }
     for c in &system.consts {
-        let ty = type_ref(&c.ty, names, None);
+        let ty = type_ref(&c.ty, names);
         let value = lower(&c.value, &ConstScope(names, file), errors);
         match (ty, value) {
             (Ok(ty), Some(value)) => {
@@ -258,24 +257,20 @@ pub(super) fn build(
 pub(super) type Fault = (String, Range<usize>);
 
 /// Report each fault in `file`.
-pub(super) fn report(faults: Vec<Fault>, file: &str, errors: &mut Vec<Diagnostic>) {
+fn report(faults: Vec<Fault>, file: &str, errors: &mut Vec<Diagnostic>) {
     for (message, span) in faults {
         errors.push(Diagnostic::at(message, span, file));
     }
 }
 
-/// A struct, system (`local` is `None`) or program-local; each field
-/// whose type does not resolve is reported at the field.
-pub(super) fn structure(
-    s: &ast::StructDecl,
-    names: &Names<'_>,
-    local: Option<&HashMap<&str, LocalStructId>>,
-) -> Result<Struct, Vec<Fault>> {
+/// A struct; each field whose type does not resolve is reported at the
+/// field.
+fn structure(s: &ast::StructDecl, names: &Names<'_>) -> Result<Struct, Vec<Fault>> {
     let fields: Vec<_> = s
         .fields
         .iter()
         .map(|f| {
-            let ty = type_ref(&f.ty, names, local).map_err(|m| (m, f.span.clone()))?;
+            let ty = type_ref(&f.ty, names).map_err(|m| (m, f.span.clone()))?;
             Ok(Field {
                 name: f.name.clone(),
                 ty,
@@ -313,11 +308,7 @@ fn channel(
                 .mrs
                 .get(b.region.as_str())
                 .ok_or_else(|| format!("memory region '{}' is not declared", b.region))?;
-            let payload = b
-                .payload
-                .as_ref()
-                .map(|t| type_ref(t, names, None))
-                .transpose()?;
+            let payload = b.payload.as_ref().map(|t| type_ref(t, names)).transpose()?;
             Ok(Some((region, payload)))
         })()
         .map_err(|m: String| (m, ch.span.clone())),
@@ -389,7 +380,7 @@ impl Scope for ConstScope<'_, '_> {
         Err(format!("a constant cannot call '{alias}.{name}'"))
     }
     fn type_ref(&self, ty: &Type) -> Result<TypeRef, String> {
-        type_ref(ty, self.0, None)
+        type_ref(ty, self.0)
     }
     fn file(&self) -> &str {
         self.1
@@ -403,7 +394,7 @@ impl Scope for ConstScope<'_, '_> {
 mod tests {
     use super::*;
     use crate::rast::tree::built;
-    use crate::rast::{ArrayLen, ExprKind, Idx, StructRef};
+    use crate::rast::{ArrayLen, ExprKind, Idx};
 
     const FIS: &str = "struct Slot { seq: uint16; data: byte[N]; }
         const N: int = 4;
@@ -430,10 +421,7 @@ mod tests {
             );
             assert_ne!(m.vaddr, 0);
         }
-        assert_eq!(
-            buffer.payload,
-            Some(TypeRef::Struct(StructRef::System(StructId::new(0))))
-        );
+        assert_eq!(buffer.payload, Some(TypeRef::Struct(StructId::new(0))));
     }
 
     #[test]

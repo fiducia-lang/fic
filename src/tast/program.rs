@@ -1,8 +1,8 @@
-//! One `.fi` program, typed. Its data ([`Program`], in the
-//! [`TyEnv`](super::TyEnv)): its local structs laid out, its locals
-//! typed. Its code ([`Body`], in [`Bodies`](super::Bodies)): its imports
-//! with their signatures (Φ), each event's and process's signature beside
-//! its variables and term, typed, and its entry points.
+//! One `.fi` program, typed. Its data, its locals, in the
+//! [`TyEnv`](super::TyEnv). Its code, its [`Body`] in
+//! [`Bodies`](super::Bodies): its imports with their signatures (Φ), each
+//! event's and process's signature beside its variables and term, typed,
+//! and its entry points.
 //!
 //! A parameter or carrier takes its signature's type, a receive binder
 //! its channel's payload type, every other variable its declared type.
@@ -17,23 +17,13 @@ use serde::Serialize;
 use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
 use crate::rast::{
-    self, BodyVarId, BodyVarKind, ChanId, Env, EventId, IdVec, Idx, ImportId, LocalStructId,
-    LocalVarId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
+    self, BodyVarId, BodyVarKind, ChanId, Env, EventId, IdVec, Idx, ImportId, LocalVarId, ModuleId,
+    PdId, ProcId, TypeRef,
 };
 
 use super::body::{BodyVar, Proc, Stmt};
-use super::system::{Channel, Layouts, Struct};
-use super::ty::{fn_sig, lower, FnSig, Ty, TyNames, Values};
-
-/// A `.fi` program's data, typed: what its PD holds beside its code, the
-/// [`Body`].
-#[derive(Debug, Clone, Serialize)]
-pub struct Program {
-    /// Program-local structs, laid out.
-    pub structs: IdVec<LocalStructId, Struct>,
-    /// Local variables, typed: the PD's state.
-    pub locals: IdVec<LocalVarId, LocalVar>,
-}
+use super::system::Channel;
+use super::ty::{fn_sig, lower, FnSig, Ty, Values};
 
 /// `import "file" as alias;`, with the signatures of the file's functions.
 #[derive(Debug, Clone, Serialize)]
@@ -111,33 +101,36 @@ pub(super) struct VarTables {
     pub processes: IdVec<ProcId, IdVec<BodyVarId, BodyVar>>,
 }
 
-/// Type one program's data: its local structs and locals. `None` when one
-/// does not type.
-pub(super) fn build(
+/// Type program `pd`'s locals; `None` when one does not type.
+pub(super) fn locals(
     env: &Env,
     pd: PdId,
-    p: &rast::Program,
     values: &Values,
-    system: &IdVec<StructId, Option<Struct>>,
     errors: &mut Vec<Diagnostic>,
-) -> Option<Program> {
-    let names = TyNames {
-        env,
-        program: Some(p),
-    };
+) -> Option<IdVec<LocalVarId, LocalVar>> {
     let file = env.pds[pd].fi.display().to_string();
-    let file = file.as_str();
-    let structs = Layouts::local(env, p, system).finish(&p.structs, values, file, errors);
-    let locals = locals(p, file, values, names, errors);
-    let structs: Option<IdVec<LocalStructId, Struct>> = structs
-        .iter()
-        .map(Option::clone)
-        .collect::<Option<Vec<_>>>()
-        .map(IdVec::from_iter);
-    Some(Program {
-        structs: structs?,
-        locals: locals?,
-    })
+    let mut out = IdVec::new();
+    let mut ok = true;
+    for g in env.locals[pd].iter() {
+        match lower(&g.ty, values, env) {
+            Ok(ty) => {
+                out.push(LocalVar {
+                    name: g.name.clone(),
+                    ty,
+                    span: g.span.clone(),
+                });
+            }
+            Err(m) => {
+                errors.push(Diagnostic::at(
+                    format!("variable '{}': {m}", g.name),
+                    g.span.clone(),
+                    &file,
+                ));
+                ok = false;
+            }
+        }
+    }
+    ok.then_some(out)
 }
 
 /// Type one program's variables, taking them out of its bodies. `None`
@@ -145,19 +138,14 @@ pub(super) fn build(
 pub(super) fn variables(
     env: &Env,
     pd: PdId,
-    p: &rast::Program,
     rast: &mut rast::Body,
     values: &Values,
     chans: &IdVec<ChanId, Channel>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<VarTables> {
-    let names = TyNames {
-        env,
-        program: Some(p),
-    };
     let file = env.pds[pd].fi.display().to_string();
     let mut typed = |who: String, sig: Sig<'_>, table| {
-        vars(table, &who, sig, values, chans, names, &file, errors)
+        vars(table, &who, sig, values, chans, env, &file, errors)
     };
     let events: Vec<Option<IdVec<BodyVarId, BodyVar>>> = rast
         .events
@@ -189,17 +177,13 @@ pub(super) fn variables(
     })
 }
 
-/// The imports of `body` with Φ: each read file's signatures, lowered in
-/// its program `p`'s struct scope.
-pub(super) fn imports(env: &Env, p: &rast::Program, body: &rast::Body) -> IdVec<ImportId, Import> {
-    let struct_ref = |name: &str| {
-        let local = p.structs.iter_enumerated().find(|(_, s)| s.name == name);
-        let system = env.structs.iter_enumerated().find(|(_, s)| s.name == name);
-        match (local, system) {
-            (Some((id, _)), _) => Some(StructRef::Local(id)),
-            (None, Some((id, _))) => Some(StructRef::System(id)),
-            (None, None) => None,
-        }
+/// The imports of `body` with Φ: each read file's signatures, lowered
+/// against the `.fis`'s structs.
+pub(super) fn imports(env: &Env, body: &rast::Body) -> IdVec<ImportId, Import> {
+    let struct_id = |name: &str| {
+        env.structs
+            .iter_enumerated()
+            .find_map(|(id, s)| (s.name == name).then_some(id))
     };
     body.imports
         .iter()
@@ -212,64 +196,11 @@ pub(super) fn imports(env: &Env, p: &rast::Program, body: &rast::Body) -> IdVec<
             phi: env.modules[i.module]
                 .ffi
                 .iter()
-                .map(|f| {
-                    fn_sig(f, i.lang, &struct_ref).and_then(|sig| separately_compiled(i, p, sig))
-                })
+                .map(|f| fn_sig(f, i.lang, &struct_id))
                 .collect(),
             span: i.span.clone(),
         })
         .collect()
-}
-
-/// A separately compiled driver's (a `.h` import's) signature, which may
-/// name data-layer structs only.
-fn separately_compiled(i: &rast::Import, p: &rast::Program, sig: FnSig) -> Result<FnSig, String> {
-    if !i.header {
-        return Ok(sig);
-    }
-    let local = sig.params.iter().chain(&sig.ret).find_map(|t| match t {
-        Ty::Struct(StructRef::Local(id)) => Some(&p.structs[*id].name),
-        _ => None,
-    });
-    match local {
-        Some(name) => Err(format!(
-            "it names the program's local struct '{name}', which a separately compiled \
-             driver cannot see; declare the struct in the .fis"
-        )),
-        None => Ok(sig),
-    }
-}
-
-/// Type the program's locals; `None` when one does not type.
-fn locals(
-    p: &rast::Program,
-    file: &str,
-    values: &Values,
-    names: TyNames<'_>,
-    errors: &mut Vec<Diagnostic>,
-) -> Option<IdVec<LocalVarId, LocalVar>> {
-    let mut out = IdVec::new();
-    let mut ok = true;
-    for g in p.locals.iter() {
-        match lower(&g.ty, values, names) {
-            Ok(ty) => {
-                out.push(LocalVar {
-                    name: g.name.clone(),
-                    ty,
-                    span: g.span.clone(),
-                });
-            }
-            Err(m) => {
-                errors.push(Diagnostic::at(
-                    format!("variable '{}': {m}", g.name),
-                    g.span.clone(),
-                    file,
-                ));
-                ok = false;
-            }
-        }
-    }
-    ok.then_some(out)
 }
 
 /// A body's signature: its parameters' or carriers' types, the body's
@@ -291,7 +222,7 @@ fn vars(
     sig: Sig<'_>,
     values: &Values,
     chans: &IdVec<ChanId, Channel>,
-    names: TyNames<'_>,
+    env: &Env,
     file: &str,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<IdVec<BodyVarId, BodyVar>> {
@@ -299,9 +230,9 @@ fn vars(
     let mut ok = true;
     for (id, l) in table.into_iter_enumerated() {
         let ty = match (&l.ty, l.kind) {
-            (Some(t), _) => lower(t, values, names),
+            (Some(t), _) => lower(t, values, env),
             (None, BodyVarKind::Param | BodyVarKind::Carrier) => {
-                lower(&sig.types[id.index()], values, names)
+                lower(&sig.types[id.index()], values, env)
             }
             (None, BodyVarKind::Binder { chan }) => Ok(chans[chan].payload.clone()),
             (None, _) => unreachable!("rast types every declared variable"),
@@ -358,9 +289,8 @@ mod tests {
         Chan bc = b <-> c;";
 
     const A: &str = r#"import "io.pnk" as io;
-        struct Desc { flags: uint8; }
         Mapping m(mr, "rw");
-        d: Desc;
+        d: Slot;
         n: int;
         buf: byte[N];
         @bind(microkit.init)
@@ -384,17 +314,14 @@ mod tests {
     #[test]
     fn declarations_are_typed_by_id() {
         let tast = program();
-        let p = &tast.tenv.programs[PdId::new(0)];
+        let locals = &tast.tenv.locals[PdId::new(0)];
         let bodies = &tast.bodies[PdId::new(0)];
+        assert_eq!(locals[LocalVarId::new(0)].ty, Ty::Struct(StructId::new(0)));
         assert_eq!(
-            p.locals[LocalVarId::new(0)].ty,
-            Ty::Struct(StructRef::Local(LocalStructId::new(0)))
-        );
-        assert_eq!(
-            p.locals[LocalVarId::new(1)].ty,
+            locals[LocalVarId::new(1)].ty,
             Ty::Prim(PrimitiveType::Int64)
         );
-        let Ty::Array { len, .. } = &p.locals[LocalVarId::new(2)].ty else {
+        let Ty::Array { len, .. } = &locals[LocalVarId::new(2)].ty else {
             panic!("an array");
         };
         assert_eq!(
@@ -410,7 +337,7 @@ mod tests {
         let e = &bodies.events[EventId::new(0)];
         assert_eq!(
             e.body_vars[BodyVarId::new(0)].ty,
-            Ty::Struct(StructRef::System(StructId::new(0)))
+            Ty::Struct(StructId::new(0))
         );
         assert_eq!(
             e.body_vars[BodyVarId::new(1)].ty,
@@ -433,7 +360,7 @@ mod tests {
         let notified = &tast.bodies[PdId::new(1)].processes[ProcId::new(1)];
         assert_eq!(
             notified.body_vars[BodyVarId::new(0)].ty,
-            Ty::Struct(StructRef::System(StructId::new(0)))
+            Ty::Struct(StructId::new(0))
         );
         assert_eq!(
             notified.body_vars[BodyVarId::new(1)].ty,
@@ -488,29 +415,6 @@ mod tests {
             vec![Some(Endpoint::Receiver), Some(Endpoint::Sender)]
         );
         assert_eq!(ends("c"), vec![None, Some(Endpoint::Receiver)]);
-    }
-
-    #[test]
-    fn a_separate_driver_cannot_name_a_local_struct() {
-        let (tast, _) = built_with(
-            "struct Packet { id: uint32; }\nProtectionDomain a(1);",
-            &[(
-                "a",
-                "import \"drv.h\" as drv;\nstruct Rbd { flags: uint16; }",
-            )],
-            "drv.h",
-            "#include <stdint.h>\n\
-             struct Rbd { uint16_t flags; };\n\
-             struct Packet { uint32_t id; };\n\
-             void take(struct Rbd r);\n\
-             void send(struct Packet p);\n",
-        )
-        .expect("builds");
-        let phi = &tast.bodies[PdId::new(0)].imports[ImportId::new(0)].phi;
-        let err = phi[0].as_ref().expect_err("a local struct");
-        assert!(err.contains("local struct 'Rbd'"), "{err}");
-        // A data-layer struct is the driver's to name.
-        assert!(phi[1].is_ok());
     }
 
     #[test]

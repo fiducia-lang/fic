@@ -16,7 +16,7 @@ use crate::ast::{ChannelDecl, ChannelKind, Fiducia, MappingDecl, StructDecl, Typ
 use crate::error::Diagnostic;
 
 use super::id::Idx;
-use super::tree::{index, Names};
+use super::tree::Names;
 
 /// Run every rule over `fiducia`.
 pub(super) fn check(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
@@ -99,9 +99,7 @@ fn channels(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) 
     }
 }
 
-/// Every struct's fields are distinct, and no struct contains itself. A
-/// system struct's field types look in the system only; a program's in its
-/// own structs first.
+/// Every struct's fields are distinct, and no struct contains itself.
 fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
     let system = &fiducia.system;
     let in_system = |name: &str| {
@@ -112,19 +110,6 @@ fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
     };
     for s in &system.structs {
         structure(s, &in_system, Path::new(&system.filename), errors);
-    }
-    let pds = fiducia.system.protection_domains.iter();
-    for (pd, program) in pds.zip(&fiducia.programs) {
-        let local = index::<super::LocalStructId>(program.structs.iter().map(|s| s.name.as_str()));
-        let in_program = |name: &str| {
-            local
-                .get(name)
-                .map(|&id| &program.structs[id.index()])
-                .or_else(|| in_system(name))
-        };
-        for s in &program.structs {
-            structure(s, &in_program, &pd.fi, errors);
-        }
     }
 }
 
@@ -328,11 +313,6 @@ mod tests {
         assert!(e.contains("recursive struct: A → B → A"), "{e}");
         let e = errors("struct S { s: S; }", &[]);
         assert!(e.contains("recursive struct: S → S"), "{e}");
-        let e = errors(
-            "ProtectionDomain p(100);",
-            &[("p", "struct L { m: M; }\nstruct M { l: L; }")],
-        );
-        assert!(e.contains("recursive struct: L → M → L"), "{e}");
     }
 
     #[test]

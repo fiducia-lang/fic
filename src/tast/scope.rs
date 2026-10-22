@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::error::Diagnostic;
 use crate::rast::{
-    self, BodyVarId, Callee, ConstId, Env, IdVec, ImportId, PdId, StructRef, VarRef,
+    self, BodyVarId, Callee, ConstId, Env, IdVec, ImportId, LocalVarId, PdId, StructId, VarRef,
 };
 use crate::ty::value::ConstValue;
 
@@ -16,8 +16,8 @@ use super::body::BodyVar;
 use super::program::VarTables;
 use super::system::{Const, Layouts, Struct};
 use super::tree::Typed;
-use super::ty::{FnSig, Ty, TyNames, Values};
-use super::{Import, Program};
+use super::ty::{FnSig, Ty, Values};
+use super::{Import, LocalVar};
 
 /// Where an expression is typed: the site, the project, and what every
 /// diagnostic is prefixed with.
@@ -74,14 +74,14 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// The program of a body site.
+    /// The locals of a body site's program.
     ///
     /// # Panics
     ///
     /// At a system site: a constant is in no program.
-    pub(super) fn program(&self) -> &'a Program {
+    pub(super) fn locals(&self) -> &'a IdVec<LocalVarId, LocalVar> {
         match self.site {
-            Site::Body { typed, pd, .. } => &typed.programs[pd],
+            Site::Body { typed, pd, .. } => &typed.locals[pd],
             Site::System { .. } => panic!("a constant is in no program"),
         }
     }
@@ -114,7 +114,6 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// The project of a body site.
     /// The variables of a body site's program.
     ///
     /// # Panics
@@ -139,18 +138,8 @@ impl<'a> Scope<'a> {
         }
     }
 
-    pub(super) fn names(&self) -> TyNames<'a> {
-        TyNames {
-            env: self.env,
-            program: match self.site {
-                Site::Body { pd, .. } => Some(&self.env.programs[pd]),
-                Site::System { .. } => None,
-            },
-        }
-    }
-
     pub(super) fn show(&self, ty: &Ty) -> String {
-        ty.display(self.names())
+        ty.display(self.env)
     }
 
     pub(super) fn fail(&self, errors: &mut Vec<Diagnostic>, message: &str, span: &Range<usize>) {
@@ -183,7 +172,7 @@ impl<'a> Scope<'a> {
     pub(super) fn var(&self, var: VarRef) -> Result<&'a Ty, String> {
         match (self.site, var) {
             (Site::Body { body_vars, .. }, VarRef::Body(id)) => Ok(&body_vars[id].ty),
-            (Site::Body { .. }, VarRef::Local(id)) => Ok(&self.program().locals[id].ty),
+            (Site::Body { .. }, VarRef::Local(id)) => Ok(&self.locals()[id].ty),
             (Site::Body { typed, .. }, VarRef::Const(id)) => Ok(&typed.consts[id].ty),
             (Site::System { consts, .. }, VarRef::Const(id)) => consts
                 .get(id)
@@ -204,7 +193,7 @@ impl<'a> Scope<'a> {
     pub(super) fn var_name(&self, var: VarRef) -> &'a str {
         match (self.site, var) {
             (Site::Body { body_vars, .. }, VarRef::Body(id)) => &body_vars[id].name,
-            (Site::Body { .. }, VarRef::Local(id)) => &self.program().locals[id].name,
+            (Site::Body { .. }, VarRef::Local(id)) => &self.locals()[id].name,
             (_, VarRef::Const(id)) => &self.env.consts[id].name,
             (Site::System { .. }, _) => "a variable",
         }
@@ -218,28 +207,27 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// The struct `r` names, laid out.
+    /// Struct `id`, laid out.
     ///
     /// # Errors
     ///
     /// At a system site: a constant has no struct value.
-    pub(super) fn struct_of(&self, r: StructRef) -> Result<&'a Struct, String> {
-        match (self.site, r) {
-            (Site::Body { typed, .. }, StructRef::System(id)) => Ok(&typed.structs[id]),
-            (Site::Body { .. }, StructRef::Local(id)) => Ok(&self.program().structs[id]),
-            (Site::System { .. }, _) => Err("a constant has no struct value".to_owned()),
+    pub(super) fn struct_of(&self, id: StructId) -> Result<&'a Struct, String> {
+        match self.site {
+            Site::Body { typed, .. } => Ok(&typed.structs[id]),
+            Site::System { .. } => Err("a constant has no struct value".to_owned()),
         }
     }
 
-    /// The size of struct `r`, for `sizeof`.
+    /// The size of struct `id`, for `sizeof`.
     ///
     /// # Errors
     ///
     /// A struct with no fixed size.
-    pub(super) fn struct_size(&self, r: StructRef) -> Result<u64, String> {
+    pub(super) fn struct_size(&self, id: StructId) -> Result<u64, String> {
         match self.site {
-            Site::Body { .. } => self.struct_of(r).map(|s| s.size),
-            Site::System { layouts, .. } => layouts.size(r, self.values),
+            Site::Body { .. } => self.struct_of(id).map(|s| s.size),
+            Site::System { layouts, .. } => layouts.size(id, self.values),
         }
     }
 

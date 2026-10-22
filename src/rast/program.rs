@@ -1,4 +1,4 @@
-//! One `.fi` program, resolved: its imports, local structs, mappings (into
+//! One `.fi` program, resolved: its imports, mappings (into
 //! [`Env::mappings`](super::Env::mappings)),
 //! locals, events, processes and entry points, each in its own arena.
 //!
@@ -20,23 +20,11 @@ use crate::error::Diagnostic;
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
-use super::id::{
-    IdVec, Idx, ImportId, LocalStructId, LocalVarId, MappingId, ModuleId, PdId, ProcId,
-};
+use super::id::{IdVec, Idx, ImportId, MappingId, ModuleId, PdId, ProcId};
 use super::scope::Outer;
-use super::system::{report, structure, Mapping};
+use super::system::Mapping;
 use super::tree::{index, reject_duplicates, type_ref, Names};
-use super::{Body, Env, ProcBody, Struct, TypeRef};
-
-/// A `.fi` program's data: what its PD holds beside its code, the
-/// [`Body`].
-#[derive(Debug, Clone, Serialize)]
-pub struct Program {
-    /// Program-local structs, in source order.
-    pub structs: IdVec<LocalStructId, Struct>,
-    /// Local variables, in source order: the PD's state.
-    pub locals: IdVec<LocalVarId, LocalVar>,
-}
+use super::{Body, Env, ProcBody, TypeRef};
 
 /// `import "file" as alias;`.
 #[derive(Debug, Clone, Serialize)]
@@ -103,10 +91,11 @@ pub struct Entry {
     pub process: ProcId,
 }
 
-/// Build `pd`'s program and its bodies from its `.fi`, moving its
-/// imports' files into `env.modules`: the declarations, then the bodies
-/// (`body.rs`), processes before events so an event naming a process
-/// variable gets a hint.
+/// Build `pd`'s body from its `.fi`, pushing its locals into `env.locals`
+/// and its mappings into `env.mappings`, and moving its imports' files
+/// into `env.modules`: the declarations, then the bodies (`body.rs`),
+/// processes before events so an event naming a process variable gets a
+/// hint.
 pub(super) fn build<'s>(
     pd: PdId,
     p: &'s ast::Program,
@@ -114,28 +103,16 @@ pub(super) fn build<'s>(
     names: &Names<'s>,
     foreign: &mut ForeignModules,
     errors: &mut Vec<Diagnostic>,
-) -> (Program, Body) {
+) -> Body {
     let file = env.pds[pd].fi.display().to_string();
     let mut cx = Cx {
         names,
-        local: index(p.structs.iter().map(|s| s.name.as_str())),
         file: &file,
         errors,
     };
     declarations(p, &mut cx);
-    let mut program = Program {
-        structs: IdVec::new(),
-        locals: IdVec::new(),
-    };
+    let mut locals = IdVec::new();
     let imports = imports(p, env, foreign, &mut cx);
-    for s in &p.structs {
-        match structure(s, names, Some(&cx.local)) {
-            Ok(s) => {
-                program.structs.push(s);
-            }
-            Err(faults) => report(faults, cx.file, cx.errors),
-        }
-    }
     // The program's mappings take the next ids of `env.mappings`, in
     // source order.
     let base = env.mappings.len();
@@ -147,7 +124,7 @@ pub(super) fn build<'s>(
     for v in &p.vars {
         match cx.ty(&v.type_name) {
             Ok(ty) => {
-                program.locals.push(LocalVar {
+                locals.push(LocalVar {
                     name: v.var_name.clone(),
                     ty,
                     span: v.span.clone(),
@@ -169,7 +146,8 @@ pub(super) fn build<'s>(
     for m in paddr_reads {
         env.mappings[m].paddr_read = true;
     }
-    (program, body)
+    env.locals.push(locals);
+    body
 }
 
 /// Lower every process and event of `p`, each its signature beside its
@@ -184,7 +162,6 @@ fn rast(
 ) -> (Body, BTreeSet<MappingId>) {
     let mut outer = Outer {
         names: cx.names,
-        local_structs: &cx.local,
         file: cx.file,
         locals: index(p.vars.iter().map(|v| v.var_name.as_str())),
         mappings: index::<MappingId>(p.mappings.iter().map(|m| m.name.as_str()))
@@ -237,8 +214,6 @@ fn rast(
 /// What building one program reads and reports to.
 struct Cx<'a, 's> {
     names: &'a Names<'s>,
-    /// The program's own structs, which a type looks in first.
-    local: HashMap<&'s str, LocalStructId>,
     file: &'a str,
     errors: &'a mut Vec<Diagnostic>,
 }
@@ -250,7 +225,7 @@ impl Cx<'_, '_> {
     }
 
     fn ty(&self, ty: &Type) -> Result<TypeRef, String> {
-        type_ref(ty, self.names, Some(&self.local))
+        type_ref(ty, self.names)
     }
 }
 
@@ -307,15 +282,12 @@ fn imports(
     out
 }
 
-/// Reject a program's duplicate declarations, each kind its own namespace,
-/// and a struct named like a system struct.
+/// Reject a program's duplicate declarations, each kind its own namespace.
 fn declarations(p: &ast::Program, cx: &mut Cx<'_, '_>) {
     let file = cx.file;
     let errors = &mut *cx.errors;
     let imports = p.imports.iter().map(|i| (i.alias.as_str(), &i.span));
     reject_duplicates("import alias", imports, file, errors);
-    let structs = p.structs.iter().map(|s| (s.name.as_str(), &s.span));
-    reject_duplicates("struct", structs, file, errors);
     let mappings = p.mappings.iter().map(|m| (m.name.as_str(), &m.span));
     reject_duplicates("mapping", mappings, file, errors);
     let locals = p.vars.iter().map(|v| (v.var_name.as_str(), &v.span));
@@ -324,17 +296,6 @@ fn declarations(p: &ast::Program, cx: &mut Cx<'_, '_>) {
     reject_duplicates("event", events, file, errors);
     let processes = p.processes.iter().map(|q| (q.name.as_str(), &q.span));
     reject_duplicates("process", processes, file, errors);
-    for s in &p.structs {
-        if cx.names.structs.contains_key(s.name.as_str()) {
-            cx.error(
-                format!(
-                    "struct '{}' shadows the system struct of the same name (declared in the .fis)",
-                    s.name
-                ),
-                &s.span,
-            );
-        }
-    }
 }
 
 /// A mapping, its region resolved and its vaddr read from the layout.
@@ -369,7 +330,7 @@ mod tests {
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
     use crate::rast::{
-        BodyVarId, BodyVarKind, EventId, ExprKind, MrId, PdId, Rast, Stmt, StructId, StructRef,
+        BodyVarId, BodyVarKind, EventId, ExprKind, LocalVarId, MrId, PdId, Rast, Stmt, StructId,
     };
 
     const FIS: &str = "struct Slot { seq: uint16; }
@@ -386,9 +347,8 @@ mod tests {
     }
 
     const A: &str = r#"import "x.pnk" as x;
-        struct Desc { flags: uint8; }
         Mapping m(mr, "rw");
-        d: Desc;
+        d: uint8;
         s: Slot;
         @bind(microkit.init)
         proc Init() { Skip; }
@@ -402,7 +362,7 @@ mod tests {
         let (Rast { env, bodies }, _) = resolved(&[("a", A)]).expect("builds");
         let p = &bodies[PdId::new(0)];
         assert_eq!(env.pds[PdId::new(0)].name, "a");
-        assert_eq!(env.programs.len(), 2, "b's program is empty");
+        assert_eq!(env.locals.len(), 2, "one per PD, b's empty");
         let names: Vec<_> = p.processes.iter().map(|q| q.sig.name.as_str()).collect();
         assert_eq!(names, ["Init", "Notified", "Helper"]);
         let entries: Vec<_> = p
@@ -417,16 +377,11 @@ mod tests {
     }
 
     #[test]
-    fn struct_types_name_the_local_or_the_system_struct() {
+    fn a_struct_type_names_the_system_struct() {
         let env = resolved(&[("a", A)]).expect("builds").0.env;
-        let p = &env.programs[PdId::new(0)];
         assert_eq!(
-            p.locals[LocalVarId::new(0)].ty,
-            TypeRef::Struct(StructRef::Local(LocalStructId::new(0)))
-        );
-        assert_eq!(
-            p.locals[LocalVarId::new(1)].ty,
-            TypeRef::Struct(StructRef::System(StructId::new(0)))
+            env.locals[PdId::new(0)][LocalVarId::new(1)].ty,
+            TypeRef::Struct(StructId::new(0))
         );
     }
 

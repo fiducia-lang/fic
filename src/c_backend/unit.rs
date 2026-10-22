@@ -35,7 +35,7 @@ use anyhow::{anyhow, bail, Context, Result};
 
 use crate::ccfg::graph::Edge;
 use crate::ccfg::system::{Orchestration, System};
-use crate::foreign::c::header::struct_decl;
+use crate::foreign::c::header::{c_decl, c_ty};
 use crate::foreign::calls::call_sites;
 use crate::foreign::ForeignLang;
 use crate::rast::{BodyVarKind, EventId};
@@ -44,7 +44,7 @@ use crate::tast::{ProgramView, Stmt, Tast, Ty};
 use super::machine::{
     binders, c_call, c_expr, graphs, indent, init_entry, member, notified_entry, run_fn,
 };
-use super::names::{c_decl, c_ty, CView, Spelling};
+use super::names::{CView, Spelling};
 
 /// One generated output file.
 #[derive(Debug)]
@@ -66,8 +66,8 @@ impl CFile {
 }
 
 /// Generate the C sources for a validated Fiducia project: one `.c`
-/// translation unit per protection domain, its program's local structs
-/// declared at its top. The units include [`DATA_HEADER`].
+/// translation unit per protection domain. The units include
+/// [`DATA_HEADER`].
 ///
 /// Kernel entry points are selected by `@bind` (see
 /// [`crate::microkit`]): the process bound to `microkit.init`
@@ -114,7 +114,6 @@ fn pd_unit(
         spelling: &spelling,
     };
     let body = view.body();
-    let decls = view.decls();
     let pd = &view.tenv.pds[view.pd];
     let imports = &body.imports;
     if orchestration.init.edges.iter().any(Edge::blocks) {
@@ -136,14 +135,6 @@ fn pd_unit(
         let _ = writeln!(out, "#include \"{h}\"");
     }
     out.push('\n');
-    if !decls.structs.is_empty() {
-        out.push_str("/* ── BodyVar types ── */\n");
-        for s in decls.structs.iter() {
-            let fields = s.fields.iter().map(|f| c_decl(names.view, &f.ty, &f.name));
-            struct_decl(&mut out, &s.name, fields, Some(s.size));
-        }
-    }
-
     out.push_str(&loader_symbols(names));
     out.push_str(&machine_state(names, orchestration));
     out.push_str(&runtime(&pd.name));
@@ -247,10 +238,10 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
     // declarations (hoisted — they survive across activations), then
     // receive binders, each typed as its channel's payload.
     let mut seen: HashSet<String> = HashSet::new();
-    for v in names.decls().locals.iter() {
+    for v in names.view.locals().iter() {
         let c = names.spelling.var(&v.name);
         if seen.insert(c.to_string()) {
-            let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
+            let _ = writeln!(out, "static {};", c_decl(names.view.tenv, &v.ty, &c));
         }
     }
     for decl in names.body().processes.iter() {
@@ -261,7 +252,7 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
         {
             let c = names.c_body_var(v);
             if seen.insert(c.to_string()) {
-                let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
+                let _ = writeln!(out, "static {};", c_decl(names.view.tenv, &v.ty, &c));
             }
         }
     }
@@ -271,7 +262,7 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
             let _ = writeln!(
                 out,
                 "static {}; /* receive binder on {chan} */",
-                c_decl(names.view, &binder.ty, &c)
+                c_decl(names.view.tenv, &binder.ty, &c)
             );
         }
     }
@@ -358,7 +349,7 @@ fn evt_fn(names: CView<'_>, id: EventId) -> String {
                 } else {
                     "{0}"
                 };
-                let decl = c_decl(names.view, &local.ty, &names.c_body_var(local));
+                let decl = c_decl(names.view.tenv, &local.ty, &names.c_body_var(local));
                 format!("{decl} = {init};")
             }
             Stmt::Assign { target, rhs, .. } => format!(
@@ -392,7 +383,7 @@ fn params(names: CView<'_>, id: EventId) -> String {
         .body_vars
         .iter()
         .take(carriers)
-        .map(|carrier| c_decl(names.view, &carrier.ty, &names.c_body_var(carrier)))
+        .map(|carrier| c_decl(names.view.tenv, &carrier.ty, &names.c_body_var(carrier)))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -462,13 +453,13 @@ fn pancake_section(names: ProgramView<'_>) -> Result<String> {
         let ret = sig
             .ret
             .as_ref()
-            .map_or_else(|| "void".to_string(), |t| c_ty(names, t));
+            .map_or_else(|| "void".to_string(), |t| c_ty(names.tenv, t));
         let params = if sig.params.is_empty() {
             "void".to_string()
         } else {
             sig.params
                 .iter()
-                .map(|t| c_ty(names, t))
+                .map(|t| c_ty(names.tenv, t))
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -1128,61 +1119,6 @@ mod tests {
     }
 
     #[test]
-    fn pd_local_structs_open_their_unit() {
-        let mut fiducia = project(
-            "struct Packet { id: uint32; }\n\
-             ProtectionDomain a(10);\n\
-             ProtectionDomain dd(30);\n\
-             Chan o2d = a <-> dd;",
-            &[(
-                "dd",
-                "import \"ext.c\" as ext;\n\
-                 struct Rbd { flags: uint16; pkt: Packet; }\n\
-                 @bind(microkit.init)\n\
-                 proc Init() { Skip; }\n\
-                 @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> Notified(); }",
-            )],
-        );
-        let files = emit_with(&mut fiducia, "ext.c", "int ready(void);\n").unwrap();
-        let c = unit(&files, "dd.c");
-        assert!(c.contains("struct Rbd {"), "{c}");
-        assert!(c.contains("    struct Packet pkt;"));
-        assert!(c.contains("_Static_assert(sizeof(struct Rbd) == 6"));
-        // After the data layer they may name, before the state and the
-        // inlined import that may name them.
-        let at = |needle: &str| c.find(needle).unwrap_or_else(|| panic!("{needle}: {c}"));
-        assert!(at("#include \"gen/types.h\"") < at("struct Rbd {"));
-        assert!(at("struct Rbd {") < at("/* ── Platform symbols"));
-        assert!(at("struct Rbd {") < at("#include <ext.c>"));
-        // No header of a PD's own.
-        assert!(files
-            .iter()
-            .all(|f| Path::new(&f.name).extension().is_some_and(|x| x == "c")));
-    }
-
-    #[test]
-    fn pd_local_structs_without_a_data_layer() {
-        let files = emit(&project(
-            "ProtectionDomain a(10);\n\
-             ProtectionDomain dd(30);\n\
-             Chan o2d = a <-> dd;",
-            &[(
-                "dd",
-                "struct Rbd { flags: uint16; }\n\
-                 @bind(microkit.init)\n\
-                 proc Init() { Skip; }\n\
-                 @bind(microkit.notified)\n\
-                 proc Notified() { o2d?x -> Notified(); }",
-            )],
-        ))
-        .unwrap();
-        let c = unit(&files, "dd.c");
-        assert!(c.contains("_Static_assert(sizeof(struct Rbd) == 2"));
-        assert!(!c.contains("gen/types.h"));
-    }
-
-    #[test]
     fn system_header_is_gen_types_h_whatever_the_fis_is_named() {
         let mut fiducia = project(
             "struct Packet { id: uint32; }\n\
@@ -1191,8 +1127,7 @@ mod tests {
              Chan o2d = a <-> dd;",
             &[(
                 "dd",
-                "struct Rbd { flags: uint16; }\n\
-                 @bind(microkit.init)\n\
+                "@bind(microkit.init)\n\
                  proc Init() { Skip; }\n\
                  @bind(microkit.notified)\n\
                  proc Notified() { o2d?x -> Notified(); }",

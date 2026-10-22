@@ -80,9 +80,9 @@ fn test_emit_rast_json() {
     }
     // One program per PD, at the PD's id: `eth_outer`, `dd`, `eth_inner`
     // as the `.fis` declares them, whatever order the files sort in.
-    let programs = env["programs"].as_array().expect("programs");
+    let locals = env["locals"].as_array().expect("locals");
     let bodies = json["bodies"].as_array().expect("bodies");
-    assert_eq!((programs.len(), bodies.len()), (3, 3));
+    assert_eq!((locals.len(), bodies.len()), (3, 3));
     for (id, (body, pd)) in bodies
         .iter()
         .zip(["eth_outer", "dd", "eth_inner"])
@@ -168,10 +168,7 @@ fn test_emit_tast_json() {
         .map(|f| f["offset"].as_u64().expect("offset"))
         .collect();
     assert_eq!(offsets, vec![0, 2, 4]);
-    assert_eq!(
-        slot["fields"][2]["ty"],
-        serde_json::json!({ "Struct": { "System": 0 } })
-    );
+    assert_eq!(slot["fields"][2]["ty"], serde_json::json!({ "Struct": 0 }));
     // `const SLOT_SIZE: uint = 2 * 1024;`, folded, typed `uint64`.
     assert_eq!(
         tenv["consts"][0]["value"],
@@ -184,10 +181,7 @@ fn test_emit_tast_json() {
     // `Chan o2d = eth_outer --> dd via eth_outer_output<Slot>`: Σ(o2d) = Slot,
     // eth_outer sending and dd receiving.
     let o2d = &tenv["chans"][0];
-    assert_eq!(
-        o2d["payload"],
-        serde_json::json!({ "Struct": { "System": 1 } })
-    );
+    assert_eq!(o2d["payload"], serde_json::json!({ "Struct": 1 }));
     // `o2d`'s ends, each with its Microkit id; the buffer maps itself at
     // each end.
     for (pd, end) in [("dd", "receiver"), ("eth_outer", "sender")] {
@@ -201,7 +195,7 @@ fn test_emit_tast_json() {
     }
     // A program is at its PD's id, in both halves.
     let pds = tenv["pds"].as_array().expect("pds").len();
-    assert_eq!(tenv["programs"].as_array().expect("programs").len(), pds);
+    assert_eq!(tenv["locals"].as_array().expect("locals").len(), pds);
     assert_eq!(json["bodies"].as_array().expect("bodies").len(), pds);
 }
 

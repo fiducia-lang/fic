@@ -195,7 +195,7 @@ fn transpile_pd(
             .filter(|v| v.kind == BodyVarKind::Decl)
             .map(|v| (&v.name, &v.ty))
     });
-    let locals = names.decls().locals.iter().map(|v| (&v.name, &v.ty));
+    let locals = names.locals().iter().map(|v| (&v.name, &v.ty));
     for (var, ty) in locals.chain(hoisted) {
         if seen_vars.insert(var) {
             let decl = var_decl(names, ty, var, true);

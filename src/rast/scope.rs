@@ -10,9 +10,7 @@ use crate::ast::Type;
 use crate::foreign::ForeignModule;
 
 use super::expr::Scope;
-use super::id::{
-    BodyVarId, EventId, IdVec, ImportId, LocalStructId, LocalVarId, MappingId, ModuleId, ProcId,
-};
+use super::id::{BodyVarId, EventId, IdVec, ImportId, LocalVarId, MappingId, ModuleId, ProcId};
 use super::tree::{type_ref, Names};
 use super::{Callee, ForeignFnRef, Import, TypeRef, VarRef};
 
@@ -20,7 +18,6 @@ use super::{Callee, ForeignFnRef, Import, TypeRef, VarRef};
 /// declarations and the system's.
 pub(super) struct Outer<'a, 's> {
     pub names: &'a Names<'s>,
-    pub local_structs: &'a HashMap<&'s str, LocalStructId>,
     pub file: &'a str,
     pub locals: HashMap<&'s str, LocalVarId>,
     pub mappings: HashMap<&'s str, MappingId>,
@@ -93,7 +90,7 @@ impl Scope for BodyScope<'_, '_, '_> {
     }
 
     fn type_ref(&self, ty: &Type) -> Result<TypeRef, String> {
-        type_ref(ty, self.outer.names, Some(self.outer.local_structs))
+        type_ref(ty, self.outer.names)
     }
 
     fn undeclared(&self, name: &str) -> String {

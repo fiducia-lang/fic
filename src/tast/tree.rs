@@ -278,8 +278,7 @@ pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    let (env, bodies, _) = crate::rast::tree::built(fis, programs)?;
-    build(Rast { env, bodies })
+    build(crate::rast::tree::built(fis, programs)?.0)
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -291,8 +290,7 @@ pub(crate) fn built_with(
     path: &str,
     source: &str,
 ) -> Result<(Tast, Diagnostics), Diagnostics> {
-    let (env, bodies, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
-    build(Rast { env, bodies })
+    build(crate::rast::tree::built_with(fis, programs, &[(path, source)])?.0)
 }
 
 #[cfg(test)]

@@ -339,7 +339,7 @@ mod tests {
         ProtectionDomain a(10);";
 
     fn env() -> Env {
-        crate::rast::tree::built(FIS, &[]).expect("resolves").0
+        crate::rast::tree::built(FIS, &[]).expect("resolves").0.env
     }
 
     fn values() -> Values {

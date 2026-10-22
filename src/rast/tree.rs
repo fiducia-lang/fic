@@ -302,7 +302,7 @@ pub(super) fn type_ref(
 pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
-) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
+) -> Result<(Rast, Diagnostics), Diagnostics> {
     built_with(fis, programs, &[])
 }
 
@@ -314,7 +314,7 @@ pub(crate) fn built_with(
     fis: &str,
     programs: &[(&str, &str)],
     modules: &[(&str, &str)],
-) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
+) -> Result<(Rast, Diagnostics), Diagnostics> {
     use std::path::Path;
 
     use crate::foreign::{parse as parse_foreign, ForeignLang};
@@ -330,7 +330,7 @@ pub(crate) fn built_with(
             .unwrap_or_else(|e| panic!("failed to read {path} (a .h needs libclang): {e}"));
         foreign.insert(module);
     }
-    build(&ast_of(fis, programs), foreign).map(|(rast, warnings)| (rast.env, rast.bodies, warnings))
+    build(&ast_of(fis, programs), foreign)
 }
 
 /// Test support: the project of inline sources, its files named
@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn a_constant_without_an_upper_case_name_is_warned_about() {
-        let (_, _, warnings) = built(
+        let (Rast { .. }, warnings) = built(
             "const rounds: int = 5;\nconst Limit: int = 1;\nconst SLOT_2: int = 2;\n\
              ProtectionDomain a(1);",
             &[],
@@ -549,7 +549,7 @@ mod tests {
     #[test]
     fn programs_are_indexed_by_their_pd() {
         // `b`'s file given first: each program lands at its PD's id.
-        let (env, bodies, _) = built(
+        let (Rast { env, bodies }, _) = built(
             "ProtectionDomain a(1);\nProtectionDomain b(2);",
             &[("b", "x: int;"), ("a", "")],
         )

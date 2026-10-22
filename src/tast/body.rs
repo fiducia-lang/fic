@@ -210,7 +210,7 @@ pub(super) fn process(
             args,
             span,
         } => {
-            let target = &cx.program().processes[*id];
+            let target = &cx.written().processes[*id].sig;
             let params = cx.tables().processes[*id].iter().take(target.params.len());
             let ok = arguments("argument", &target.name, args, params, span, cx, errors);
             ok.then(|| Proc::Ref {
@@ -271,7 +271,7 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             carriers,
             span,
         } => {
-            let decl = &cx.program().events[*event];
+            let decl = &cx.written().events[*event].sig;
             let declared = cx.tables().events[*event].iter().take(decl.carriers.len());
             let ok = arguments("carrier", &decl.name, carriers, declared, span, cx, errors);
             ok.then(|| Event::Comp {
@@ -352,7 +352,13 @@ fn endpoint<'a>(
 
 /// The receive binders of one name, across a program's processes, share
 /// one type.
-pub(super) fn binders(id: PdId, tables: &VarTables, env: &rast::Env, errors: &mut Vec<Diagnostic>) {
+pub(super) fn binders(
+    id: PdId,
+    tables: &VarTables,
+    written: &rast::Body,
+    env: &rast::Env,
+    errors: &mut Vec<Diagnostic>,
+) {
     let p = &env.programs[id];
     let names = TyNames {
         env,
@@ -368,7 +374,7 @@ pub(super) fn binders(id: PdId, tables: &VarTables, env: &rast::Env, errors: &mu
                 Some((on, ty)) if **ty != l.ty => errors.push(Diagnostic::at(
                     format!(
                         "process '{}': receive binder '{}' is bound on '{}' as '{}' but on '{}' as '{}'",
-                        p.processes[q].name,
+                        written.processes[q].sig.name,
                         l.name,
                         env.chans[*on].name,
                         ty.display(names),

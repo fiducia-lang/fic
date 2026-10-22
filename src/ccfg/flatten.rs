@@ -26,7 +26,7 @@ use std::ops::Range;
 
 use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
 use crate::rast::ProcId;
-use crate::tast::{Body, Expr, ExprKind, Proc, Program, Ty};
+use crate::tast::{Body, Expr, ExprKind, Proc, Ty};
 
 use super::graph::{Ccfg, Edge, Label, Location};
 
@@ -35,9 +35,8 @@ const HEAD: Location = Location(0);
 const EXIT: Location = Location(1);
 
 /// The graph of one invocation of `entry` (`Proc.toCcfg`).
-pub(super) fn to_ccfg(decls: &Program, body: &Body, entry: ProcId) -> Ccfg {
+pub(super) fn to_ccfg(body: &Body, entry: ProcId) -> Ccfg {
     let mut flattening = Flattening {
-        decls,
         body,
         env: vec![(entry, EXIT)],
         edges: Vec::new(),
@@ -46,7 +45,7 @@ pub(super) fn to_ccfg(decls: &Program, body: &Body, entry: ProcId) -> Ccfg {
     };
     flattening
         .names
-        .insert(HEAD, decls.processes[entry].name.clone());
+        .insert(HEAD, body.processes[entry].sig.name.clone());
     flattening.names.insert(EXIT, "exit".to_string());
     flattening.flatten(&body.processes[entry].body, HEAD, EXIT, None);
     Ccfg {
@@ -60,7 +59,6 @@ pub(super) fn to_ccfg(decls: &Program, body: &Body, entry: ProcId) -> Ccfg {
 /// The state of one `toCcfg`: Lean's `env` (process → loop head, the entry
 /// process bound to the exit) and its fresh-location counter.
 struct Flattening<'p> {
-    decls: &'p Program,
     body: &'p Body,
     env: Vec<(ProcId, Location)>,
     edges: Vec<Edge>,
@@ -172,7 +170,7 @@ impl<'p> Flattening<'p> {
     /// Unguarded, its body starts at `li`; under a guard, a silent guarded
     /// edge to a fresh head first, so the guard is checked once.
     fn flatten_ref(&mut self, process: ProcId, li: Location, lo: Location, g: Option<Expr>) {
-        let name = &self.decls.processes[process].name;
+        let name = &self.body.processes[process].sig.name;
         let head = match g {
             None => {
                 if li != HEAD {
@@ -405,7 +403,7 @@ mod tests {
                 Event::Comp {
                     event, carriers, ..
                 } => {
-                    let name = &self.view.decls().events[*event].name;
+                    let name = &self.view.body().events[*event].sig.name;
                     if carriers.is_empty() {
                         name.clone()
                     } else {
@@ -495,11 +493,11 @@ mod tests {
         );
         let ccfg = build(&tast).unwrap();
         let g = &ccfg.programs[PdId::new(0)].notified;
-        let program = &tast.tenv.programs[PdId::new(0)];
+        let body = &tast.bodies[PdId::new(0)];
         let written_in: Vec<&str> = g
             .edges
             .iter()
-            .map(|e| program.processes[e.process].name.as_str())
+            .map(|e| body.processes[e.process].sig.name.as_str())
             .collect();
         assert_eq!(written_in, ["Notified", "Drain"]);
     }

@@ -116,7 +116,7 @@ impl Contracts<'_> {
         let evt = &names.body().events[id];
         FnDecl {
             ret: TypeExpr::plain(Type::Void),
-            name: names.decls().events[id].name.clone(),
+            name: names.body().events[id].sig.name.clone(),
             params: Vec::new(),
             body_vars: Vec::new(),
             body: evt.body.iter().map(|s| self.stmt(names, evt, s)).collect(),

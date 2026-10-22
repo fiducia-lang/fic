@@ -419,6 +419,7 @@ mod tests {
     use crate::rast::tree::ast_of;
     use crate::rast::{build, ChanId, Idx, PdId};
     use crate::tast::tree::built;
+    use crate::tast::Tast;
 
     fn config() -> Config {
         let sdk = Sdk::discover().unwrap();
@@ -607,12 +608,12 @@ mod tests {
     }
 
     /// The resolved project of `dd`'s program `fi`.
-    fn project(fi: &str) -> TyEnv {
-        built(FIS, &[("dd", fi)]).expect("builds").0.tenv
+    fn project(fi: &str) -> Tast {
+        built(FIS, &[("dd", fi)]).expect("builds").0
     }
 
-    fn resolve(tenv: &TyEnv) -> Result<EntryPoints> {
-        EntryPoints::resolve("dd", &tenv.programs[PdId::new(1)].entries)
+    fn resolve(tast: &Tast) -> Result<EntryPoints> {
+        EntryPoints::resolve("dd", &tast.bodies[PdId::new(1)].entries)
     }
 
     const FIS: &str = "ProtectionDomain a(10);\n\
@@ -632,9 +633,9 @@ mod tests {
     fn resolves_both_entry_points_by_bind_not_name_or_order() {
         let env = project(BOTH);
         let entries = resolve(&env).unwrap();
-        let processes = &env.programs[PdId::new(1)].processes;
-        assert_eq!(processes[entries.init].name, "Boot");
-        assert_eq!(processes[entries.notified].name, "Handler");
+        let processes = &env.bodies[PdId::new(1)].processes;
+        assert_eq!(processes[entries.init].sig.name, "Boot");
+        assert_eq!(processes[entries.notified].sig.name, "Handler");
     }
 
     #[test]

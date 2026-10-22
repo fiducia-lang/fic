@@ -22,8 +22,7 @@ use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 use crate::c_backend::generate;
 use crate::ccfg::System;
 use crate::foreign::{ForeignLang, INCLUDE_DIR};
-use crate::tast::Program;
-use crate::tast::Tast;
+use crate::tast::{Body, Tast};
 
 /// A Microkit image to build: the board, the build profile, and the kernel
 /// configuration they give.
@@ -100,9 +99,9 @@ impl Image {
         // reported before a missing Rust target.
         let mut filib = None;
         for (id, pd) in tenv.pds.iter_enumerated() {
-            let program = &tenv.programs[id];
-            let driver_sources = paired_driver_sources(program, project);
-            let pancake = pancake_sources(program, project);
+            let body = &tast.bodies[id];
+            let driver_sources = paired_driver_sources(body, project);
+            let pancake = pancake_sources(body, project);
             let pancake_objects = if pancake.is_empty() {
                 Vec::new()
             } else {
@@ -204,9 +203,9 @@ fn source_for_header(input: &Path, header_path: &Path) -> PathBuf {
 /// The `.c` sources linked beside a PD's unit: each `.h` import's pair (see
 /// [`source_for_header`]) and each `.pnk` import's FFI shims. A `.c` import
 /// is inlined into the unit instead.
-fn paired_driver_sources(program: &Program, input: &Path) -> Vec<PathBuf> {
+fn paired_driver_sources(body: &Body, input: &Path) -> Vec<PathBuf> {
     let mut sources = Vec::new();
-    for import in program.imports.iter() {
+    for import in body.imports.iter() {
         let path = &import.path;
         let c = match import.lang {
             ForeignLang::C if import.header => input.join(source_for_header(input, path)),
@@ -229,9 +228,9 @@ fn paired_driver_sources(program: &Program, input: &Path) -> Vec<PathBuf> {
 }
 
 /// The `.pnk` files a PD imports, on disk, in import order.
-fn pancake_sources(program: &Program, input: &Path) -> Vec<PathBuf> {
+fn pancake_sources(body: &Body, input: &Path) -> Vec<PathBuf> {
     let mut sources = Vec::new();
-    for import in program.imports.iter() {
+    for import in body.imports.iter() {
         if import.lang == ForeignLang::Pancake {
             let pnk = input.join(&import.path);
             if !sources.contains(&pnk) {

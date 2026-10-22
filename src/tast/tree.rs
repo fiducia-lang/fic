@@ -14,11 +14,11 @@ use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModule;
 use crate::rast::{
-    self, ChanId, ConstId, Env, IdVec, Idx, Mapping, MappingId, ModuleId, MrId, PdId, Rast,
-    StructId,
+    self, ChanId, ConstId, Env, IdVec, Idx, ImportId, Mapping, MappingId, ModuleId, MrId, PdId,
+    Rast, StructId,
 };
 
-use super::program::{Body, EventBody, ProcBody, VarTables};
+use super::program::{Body, EventBody, Import, ProcBody, VarTables};
 use super::scope::{Scope, Site};
 use super::system::Layouts;
 use super::ty::Values;
@@ -130,11 +130,16 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         return Err(failed(errors));
     }
     let mut bodies = IdVec::new();
-    for ((i, tables), written) in tables.into_iter().enumerate().zip(rast.iter()) {
-        let id = PdId::new(i);
+    for ((id, written), tables) in rast.into_iter_enumerated().zip(tables) {
         let tables = tables.expect("typed");
-        body::binders(id, &tables, &env, &mut errors);
-        if let Some(p) = typed_bodies(&env, &typed, id, tables, written, &values, &mut errors) {
+        let imports = program::imports(&env, &env.programs[id], &written);
+        body::binders(id, &tables, &written, &env, &mut errors);
+        let code = Code {
+            tables,
+            written,
+            imports,
+        };
+        if let Some(p) = typed_body(&env, &typed, id, code, &values, &mut errors) {
             bodies.push(p);
         }
     }
@@ -157,18 +162,29 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     Ok((Tast { tenv, bodies }, warnings))
 }
 
-/// Type one program's body over its variables, moving them in; `None`
-/// when one does not type.
-fn typed_bodies(
+/// One program's code while it is typed: its variables, typed; its code
+/// as resolved; its imports, with Φ.
+struct Code {
+    tables: VarTables,
+    written: rast::Body,
+    imports: IdVec<ImportId, Import>,
+}
+
+/// Type one program's body, moving its variables, signatures, imports and
+/// entries in; `None` when one does not type.
+fn typed_body(
     env: &Env,
     typed: &Typed,
     id: PdId,
-    tables: VarTables,
-    written: &rast::Body,
+    code: Code,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Body> {
-    let p = &env.programs[id];
+    let Code {
+        tables,
+        written,
+        imports,
+    } = code;
     let scope = |context: String, body_vars| Scope {
         env,
         values,
@@ -176,6 +192,8 @@ fn typed_bodies(
             typed,
             tables: &tables,
             pd: id,
+            written: &written,
+            imports: &imports,
             body_vars,
         },
         context: context.clone(),
@@ -185,24 +203,35 @@ fn typed_bodies(
         .processes
         .iter_enumerated()
         .map(|(q, body_vars)| {
-            let cx = scope(format!("process '{}': ", p.processes[q].name), body_vars);
-            body::process(&written.processes[q].body, &cx, errors)
+            let w = &written.processes[q];
+            let cx = scope(format!("process '{}': ", w.sig.name), body_vars);
+            body::process(&w.body, &cx, errors)
         })
         .collect();
     let statements: Vec<Option<Vec<Stmt>>> = tables
         .events
         .iter_enumerated()
         .map(|(e, body_vars)| {
-            let cx = scope(format!("event '{}': ", p.events[e].name), body_vars);
-            body::statements(&written.events[e].body, &cx, errors)
+            let w = &written.events[e];
+            let cx = scope(format!("event '{}': ", w.sig.name), body_vars);
+            body::statements(&w.body, &cx, errors)
         })
         .collect();
+    let rast::Body {
+        events: written_events,
+        processes: written_processes,
+        entries,
+        ..
+    } = written;
     let processes = tables
         .processes
         .into_iter_enumerated()
+        .map(|(_, t)| t)
+        .zip(written_processes.into_iter_enumerated().map(|(_, w)| w))
         .zip(terms)
-        .map(|((_, body_vars), body)| {
+        .map(|((body_vars, w), body)| {
             Some(ProcBody {
+                sig: w.sig,
                 body_vars,
                 body: body?,
             })
@@ -211,15 +240,23 @@ fn typed_bodies(
     let events = tables
         .events
         .into_iter_enumerated()
+        .map(|(_, t)| t)
+        .zip(written_events.into_iter_enumerated().map(|(_, w)| w))
         .zip(statements)
-        .map(|((_, body_vars), body)| {
+        .map(|((body_vars, w), body)| {
             Some(EventBody {
+                sig: w.sig,
                 body_vars,
                 body: body?,
             })
         })
         .collect::<Option<_>>()?;
-    Some(Body { events, processes })
+    Some(Body {
+        imports,
+        events,
+        processes,
+        entries,
+    })
 }
 
 /// The build's errors, with their sources loaded for rendering.

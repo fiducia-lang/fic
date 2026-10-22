@@ -207,7 +207,7 @@ fn transpile_pd(
     // before the event functions that call them: `requires` become
     // `assert`s, the deterministic `ensures` becomes the `return`.
     let mut declared = Vec::new();
-    for import in names.decls().imports.iter() {
+    for import in names.body().imports.iter() {
         for index in (0u32..).take(import.phi.len()) {
             let f = ForeignFnRef {
                 module: import.module,
@@ -469,7 +469,7 @@ fn transpile_event(names: ProgramView<'_>, event: &Event) -> (Option<String>, Op
             // expression, so no `;`.
             (
                 None,
-                Some(format!("{}()", names.decls().events[*event].name)),
+                Some(format!("{}()", names.body().events[*event].sig.name)),
             )
         }
         Event::Irq { .. } => {

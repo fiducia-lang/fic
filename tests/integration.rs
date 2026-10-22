@@ -81,14 +81,15 @@ fn test_emit_rast_json() {
     // One program per PD, at the PD's id: `eth_outer`, `dd`, `eth_inner`
     // as the `.fis` declares them, whatever order the files sort in.
     let programs = env["programs"].as_array().expect("programs");
-    assert_eq!(programs.len(), 3);
-    for (id, (p, pd)) in programs
+    let bodies = json["bodies"].as_array().expect("bodies");
+    assert_eq!((programs.len(), bodies.len()), (3, 3));
+    for (id, (body, pd)) in bodies
         .iter()
         .zip(["eth_outer", "dd", "eth_inner"])
         .enumerate()
     {
         assert_eq!(env["pds"][id]["name"], pd);
-        assert!(p["imports"].is_array(), "{pd}: {p}");
+        assert!(body["imports"].is_array(), "{pd}: {body}");
     }
 }
 

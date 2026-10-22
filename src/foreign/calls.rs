@@ -156,11 +156,11 @@ proc Notified() {
         let fis = "ProtectionDomain ping(100); ProtectionDomain pong(101);\n\
                    Chan ball = ping <-> pong;";
         let (tast, _) = built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
-        let decls = &tast.tenv.programs[PdId::new(0)];
-        let summary: Vec<(u32, Usage)> = call_sites(&tast.bodies[PdId::new(0)])
+        let body = &tast.bodies[PdId::new(0)];
+        let summary: Vec<(u32, Usage)> = call_sites(body)
             .iter()
             .map(|s| {
-                assert_eq!(decls.imports[s.callee.import].alias, "io");
+                assert_eq!(body.imports[s.callee.import].alias, "io");
                 (s.callee.function.index, s.usage)
             })
             .collect();

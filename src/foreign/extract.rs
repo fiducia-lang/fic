@@ -15,7 +15,7 @@ use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
 use crate::rast::{Callee, ForeignFnRef};
-use crate::tast::{Body, Program, Tast, TyEnv};
+use crate::tast::{Body, Tast, TyEnv};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
@@ -51,9 +51,8 @@ pub fn extract(tast: &Tast) -> Result<ContractTable> {
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
     for (pd, body) in bodies.iter_enumerated() {
-        let decls = &tenv.programs[pd];
         let file = tenv.pds[pd].fi.display().to_string();
-        for import in decls.imports.iter() {
+        for import in body.imports.iter() {
             if !lifted.insert(import.module) {
                 continue;
             }
@@ -77,20 +76,14 @@ pub fn extract(tast: &Tast) -> Result<ContractTable> {
                 }
             }
         }
-        check_calls(tenv, decls, body, &file, &out)?;
+        check_calls(tenv, body, &file, &out)?;
     }
     Ok(out)
 }
 
 /// A deterministic retval where a call's value is used, purity where the
 /// call guards; Pancake contracts only.
-fn check_calls(
-    tenv: &TyEnv,
-    decls: &Program,
-    body: &Body,
-    file: &str,
-    contracts: &ContractTable,
-) -> Result<()> {
+fn check_calls(tenv: &TyEnv, body: &Body, file: &str, contracts: &ContractTable) -> Result<()> {
     for site in call_sites(body) {
         let Callee { import, function } = *site.callee;
         let Some(contract) = contracts.contract(function) else {
@@ -99,7 +92,7 @@ fn check_calls(
         if contract.lang != ForeignLang::Pancake {
             continue;
         }
-        let alias = &decls.imports[import].alias;
+        let alias = &body.imports[import].alias;
         let name = &tenv.modules[function.module].ffi[function.index as usize].name;
         match site.usage {
             Usage::Statement => {}

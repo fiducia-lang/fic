@@ -6,19 +6,17 @@
 use std::ops::Range;
 use std::path::Path;
 
-use crate::base::{
-    BodyVarId, Callee, ConstId, IdVec, ImportId, LocalVarId, PdId, StructId, VarRef,
-};
+use crate::base::{BodyVarId, Callee, ConstId, IdVec, ImportId, PdId, StructId, VarRef};
 use crate::error::Diagnostic;
 use crate::rast::{self, Env};
 use crate::ty::value::ConstValue;
 
 use super::body::BodyVar;
+use super::env::{Const, Struct, Typed};
 use super::program::VarTables;
-use super::system::{Const, Layouts, Struct};
-use super::tree::Typed;
+use super::system::Layouts;
 use super::ty::{FnSig, Ty, Values};
-use super::{Import, LocalVar};
+use super::{Import, LocalVars};
 
 /// Where an expression is typed: the site, the project, and what every
 /// diagnostic is prefixed with.
@@ -80,7 +78,7 @@ impl<'a> Scope<'a> {
     /// # Panics
     ///
     /// At a system site: a constant is in no program.
-    pub(super) fn locals(&self) -> &'a IdVec<LocalVarId, LocalVar> {
+    pub(super) fn locals(&self) -> &'a LocalVars {
         match self.site {
             Site::Body { typed, pd, .. } => &typed.locals[pd],
             Site::System { .. } => panic!("a constant is in no program"),

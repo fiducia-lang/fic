@@ -580,7 +580,7 @@ mod tests {
     use crate::base::{EventId, Idx, PdId};
     use crate::ccfg::build as build_ccfg;
     use crate::foreign::contract::ContractTable;
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
     use crate::tast::ProgramView;
     use crate::xta_backend::xta::{LocationKind, Transition};
 

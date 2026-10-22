@@ -16,7 +16,7 @@ use crate::ast::{ChannelDecl, ChannelKind, Fiducia, MappingDecl, StructDecl, Typ
 use crate::base::{Idx, StructId};
 use crate::error::Diagnostic;
 
-use super::tree::Names;
+use super::env::Names;
 
 /// Run every rule over `fiducia`.
 pub(super) fn check(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
@@ -244,7 +244,7 @@ fn regions(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
 
 #[cfg(test)]
 mod tests {
-    use crate::rast::tree::built;
+    use crate::rast::env::built;
 
     fn errors(fis: &str, programs: &[(&str, &str)]) -> String {
         built(fis, programs).expect_err("rejected").to_string()

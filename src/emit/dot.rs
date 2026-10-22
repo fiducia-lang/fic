@@ -256,7 +256,7 @@ fn fmt_bytes(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
 
     fn dot(fis: &str) -> String {
         let (tast, _) = built(fis, &[]).expect("builds");

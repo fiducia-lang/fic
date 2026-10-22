@@ -1,5 +1,5 @@
-//! The `.fis` declarations, resolved: channels, structs, consts and the
-//! `System =` composition. Memory regions and protection domains name
+//! Resolving the `.fis` declarations: channels, structs, consts and the
+//! `System =` composition, into the [`Env`]. Memory regions and protection domains name
 //! nothing, so `Env` holds the AST's own nodes for them.
 //!
 //! A channel names its endpoint PDs and its buffer's region by id, and each
@@ -12,9 +12,7 @@
 
 use std::ops::Range;
 
-use serde::Serialize;
-
-use crate::ast::{self, ChannelKind, Type};
+use crate::ast::{self, Type};
 use crate::base::{
     Buffer, Callee, ChannelEnd, Composition, IdVec, Idx, Mapping, MappingId, PdId, TypeRef, VarRef,
 };
@@ -22,62 +20,10 @@ use crate::base::{
 use crate::base::{ChanId, ConstId, Endpoint, MrId, StructId};
 use crate::error::Diagnostic;
 
+use super::env::{type_ref, Names};
 use super::expr::{lower, Scope};
 use super::ids::Ids;
-use super::tree::{type_ref, Names};
-use super::{Env, Expr};
-
-/// A channel between two protection domains.
-#[derive(Debug, Clone, Serialize)]
-pub struct Channel {
-    /// Its name.
-    pub name: String,
-    /// Synchrony and direction.
-    pub kind: ChannelKind,
-    /// The sending end.
-    pub sender: ChannelEnd,
-    /// The receiving end.
-    pub receiver: ChannelEnd,
-    /// The shared buffer, if the channel has one.
-    pub buffer: Option<Buffer>,
-    /// Byte span in the `.fis`.
-    pub span: Range<usize>,
-}
-
-/// A struct.
-#[derive(Debug, Clone, Serialize)]
-pub struct Struct {
-    /// Its name.
-    pub name: String,
-    /// Fields, in source order.
-    pub fields: Vec<Field>,
-    /// Byte span in its file.
-    pub span: Range<usize>,
-}
-
-/// A struct field.
-#[derive(Debug, Clone, Serialize)]
-pub struct Field {
-    /// Its name.
-    pub name: String,
-    /// Its type.
-    pub ty: TypeRef,
-    /// Byte span in its file.
-    pub span: Range<usize>,
-}
-
-/// A system const.
-#[derive(Debug, Clone, Serialize)]
-pub struct Const {
-    /// Its name.
-    pub name: String,
-    /// Its declared type.
-    pub ty: TypeRef,
-    /// Its value as written, references resolved.
-    pub value: Expr,
-    /// Byte span in the `.fis`.
-    pub span: Range<usize>,
-}
+use super::{Channel, Const, Env, Field, Struct};
 
 /// Build the system half of the tree; `locals` is left empty.
 pub(super) fn build(
@@ -307,7 +253,7 @@ impl Scope for ConstScope<'_, '_> {
 mod tests {
     use super::*;
     use crate::base::{ArrayLen, Idx};
-    use crate::rast::tree::built;
+    use crate::rast::env::built;
     use crate::rast::ExprKind;
 
     const FIS: &str = "struct Slot { seq: uint16; data: byte[N]; }

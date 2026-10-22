@@ -313,7 +313,7 @@ mod allocate_tests {
 mod tests {
     use super::*;
     use crate::base::{ChanId, Idx, MappingId};
-    use crate::rast::tree::built;
+    use crate::rast::env::built;
     use crate::rast::{Env, Rast};
 
     fn vaddr(env: &Env, mapping: usize) -> u64 {

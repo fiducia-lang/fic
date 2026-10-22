@@ -291,7 +291,7 @@ mod tests {
     use crate::foreign::{ForeignLang, ForeignModules};
     use crate::frontend::front_end;
     use crate::parser::parse_foreign;
-    use crate::rast::tree::ast_of;
+    use crate::rast::env::ast_of;
     use crate::xta_backend::model::transpile;
     use crate::xta_backend::xta::ProcLocalDecl;
     use crate::xta_backend::xta::Template;

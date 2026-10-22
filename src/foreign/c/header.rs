@@ -125,7 +125,7 @@ fn c_len(tenv: &TyEnv, t: &Ty) -> String {
 mod tests {
     use super::*;
     use crate::foreign::export::{render, MARKER};
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
 
     #[test]
     fn types_h_declares_structs_and_constants() {

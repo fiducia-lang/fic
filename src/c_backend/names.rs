@@ -248,7 +248,7 @@ impl<'a> CView<'a> {
 mod tests {
     use super::*;
     use crate::base::{Idx, PdId};
-    use crate::tast::tree::built;
+    use crate::tast::env::built;
     use crate::tast::Tast;
 
     const FIS: &str = "const LIMIT: int = 1;

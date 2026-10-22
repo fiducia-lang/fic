@@ -388,7 +388,7 @@ mod tests {
     fn declarations_are_typed_by_id() {
         let (tenv, bodies) = program();
         let p = &tenv.programs[PdId::new(0)];
-        let bodies = &bodies.programs[PdId::new(0)];
+        let bodies = &bodies[PdId::new(0)];
         assert_eq!(
             p.locals[LocalVarId::new(0)].ty,
             Ty::Struct(StructRef::Local(LocalStructId::new(0)))
@@ -430,7 +430,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let notified = &bodies.programs[PdId::new(1)].processes[ProcId::new(1)];
+        let notified = &bodies[PdId::new(1)].processes[ProcId::new(1)];
         assert_eq!(
             notified.vars[BodyVarId::new(0)].ty,
             Ty::Struct(StructRef::System(StructId::new(0)))

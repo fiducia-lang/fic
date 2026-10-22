@@ -67,11 +67,7 @@ pub struct TyEnv {
 
 /// The typed bodies: one [`ProgramBodies`] per program, by the program's
 /// id.
-#[derive(Debug, Clone, Serialize)]
-pub struct Bodies {
-    /// Each program's bodies.
-    pub programs: IdVec<PdId, ProgramBodies>,
-}
+pub type Bodies = IdVec<PdId, ProgramBodies>;
 
 /// The declarations' types, while the bodies are typed against them.
 pub(super) struct Typed {
@@ -126,7 +122,7 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     let body_vars: Vec<Option<BodyVars>> = env
         .programs
         .iter_enumerated()
-        .zip(rast.programs.iter_mut())
+        .zip(rast.iter_mut())
         .map(|((pd, p), b)| program::variables(&env, pd, p, b, &values, &typed.chans, &mut errors))
         .collect();
     warnings.0.extend(Diagnostics::warnings(&mut errors).0);
@@ -134,7 +130,7 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         return Err(failed(errors));
     }
     let mut bodies = IdVec::new();
-    for ((i, body_vars), written) in body_vars.into_iter().enumerate().zip(rast.programs.iter()) {
+    for ((i, body_vars), written) in body_vars.into_iter().enumerate().zip(rast.iter()) {
         let id = PdId::new(i);
         let body_vars = body_vars.expect("typed");
         body::binders(id, &body_vars, &env, &mut errors);
@@ -158,13 +154,7 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         mappings: env.mappings,
         modules: env.modules,
     };
-    Ok((
-        Tast {
-            tenv,
-            bodies: Bodies { programs: bodies },
-        },
-        warnings,
-    ))
+    Ok((Tast { tenv, bodies }, warnings))
 }
 
 /// Type one program's bodies over its variables, moving them in; `None`
@@ -282,7 +272,7 @@ mod tests {
         assert_eq!(tenv.consts.len(), 1);
         assert_eq!(tenv.composition.as_ref().map(|c| c.pds.len()), Some(2));
         assert_eq!(tenv.programs.len(), 2);
-        assert_eq!(bodies.programs.len(), 2);
+        assert_eq!(bodies.len(), 2);
         assert_eq!(tenv.pds[PdId::new(1)].fi, Path::new("b.fi"));
         // Serialises, as `--emit=tast` needs.
         let json = serde_json::to_value(&tenv).expect("serialises");

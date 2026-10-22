@@ -49,7 +49,7 @@ pub fn extract(tenv: &TyEnv, bodies: &Bodies) -> Result<ContractTable> {
     let consts: Vec<&str> = tenv.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
-    for (pd, program) in bodies.programs.iter_enumerated() {
+    for (pd, program) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
         let file = tenv.pds[pd].fi.display().to_string();
         for import in decls.imports.iter() {

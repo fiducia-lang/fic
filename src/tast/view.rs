@@ -25,7 +25,7 @@ impl<'a> ProgramView<'a> {
         Self {
             tenv,
             pd,
-            program: &bodies.programs[pd],
+            program: &bodies[pd],
         }
     }
 

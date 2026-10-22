@@ -134,7 +134,7 @@ fn cycles_from(
 /// One diagnostic per such reference, at the reference.
 pub fn check_tail_rec(tenv: &TyEnv, bodies: &Bodies) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (pd, program) in bodies.programs.iter_enumerated() {
+    for (pd, program) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
         for (id, entry) in program.processes.iter_enumerated() {
             if decls.entries.iter().any(|e| e.process == id) {
@@ -218,7 +218,7 @@ fn tail_rec(
 /// One diagnostic per such branch, at its receive.
 pub fn check_default_recv_free(tenv: &TyEnv, bodies: &Bodies) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (pd, program) in bodies.programs.iter_enumerated() {
+    for (pd, program) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
         let file = tenv.pds[pd].fi.display().to_string();
         for (body, decl) in program.processes.iter().zip(decls.processes.iter()) {
@@ -311,7 +311,7 @@ fn branch_leaves(branch: &Proc) -> Vec<&Proc> {
 /// One diagnostic per such entry point, at its declaration.
 pub fn check_recv_headed(tenv: &TyEnv, bodies: &Bodies) -> Result<(), Diagnostics> {
     let mut errors = Vec::new();
-    for (pd, program) in bodies.programs.iter_enumerated() {
+    for (pd, program) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
         let bound = |entry: &str| {
             decls

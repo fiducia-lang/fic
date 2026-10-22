@@ -17,7 +17,6 @@ use super::system::{Orchestration, System};
 /// end rejects it first).
 pub fn build(tenv: &TyEnv, bodies: &Bodies) -> Result<System> {
     let programs = bodies
-        .programs
         .iter_enumerated()
         .map(|(pd, program)| {
             let decls = &tenv.programs[pd];

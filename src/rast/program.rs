@@ -499,7 +499,7 @@ mod tests {
     fn parameters_and_carriers_open_their_bodys_locals() {
         let (env, bodies, _) = resolved(&[("a", A)]).expect("builds");
         let p = &env.programs[PdId::new(0)];
-        let b = &bodies.programs[PdId::new(0)];
+        let b = &bodies[PdId::new(0)];
         // The signature has the types; the body's first vars the names.
         assert_eq!(p.processes[ProcId::new(2)].params.len(), 1);
         let helper = &b.processes[ProcId::new(2)];
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn a_call_resolves_to_the_read_function_or_is_reported() {
         let (env, bodies, _) = resolved(&[("a", A)]).expect("builds");
-        let b = &bodies.programs[PdId::new(0)];
+        let b = &bodies[PdId::new(0)];
         let Stmt::Call(call) = &b.events[EventId::new(0)].body[0] else {
             panic!("x.f(p)");
         };

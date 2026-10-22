@@ -28,7 +28,7 @@ pub struct Program {
     pub imports: Vec<Import>,
     /// Memory mapping declarations.
     pub mappings: Vec<MappingDecl>,
-    /// Global variable declarations.
+    /// Local variable declarations: the program's, its PD's state.
     pub vars: Vec<VarDecl>,
     /// Program-local struct declarations: PD-internal types that never
     /// cross a channel. Fields may name system (`.fis`) structs.

@@ -356,7 +356,7 @@ mod tests {
             .collect()
     }
 
-    /// What an edge's ids name: the locals are its process's.
+    /// What an edge's ids name: the body vars are its process's.
     struct Names<'a> {
         view: ProgramView<'a>,
         process: ProcId,
@@ -487,7 +487,7 @@ mod tests {
             "proc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\
              proc Drain(pkt: uint8) { d2i!pkt -> Skip; }",
         );
-        // Each `pkt` is its own process's local: the binder, the parameter.
+        // Each `pkt` is its own process's var: the binder, the parameter.
         assert_eq!(shapes, [e(0, "", "o2d?pkt", 2), e(2, "", "d2i!pkt", 1)]);
         let (tenv, bodies) = typed(
             "@bind(microkit.notified)\nproc Notified() { o2d?pkt -> Drain(pkt); Notified(); }\n\

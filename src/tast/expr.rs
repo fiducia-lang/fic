@@ -420,7 +420,7 @@ pub(super) fn call(
 mod tests {
     use super::*;
     use crate::ast::PrimitiveType;
-    use crate::rast::{EventId, GlobalId, Idx, MrId, PdId};
+    use crate::rast::{EventId, Idx, LocalVarId, MrId, PdId};
     use crate::tast::tree::{built, built_with};
     use crate::tast::Stmt;
 
@@ -429,7 +429,7 @@ mod tests {
         MemoryRegion ring(0x1000);
         ProtectionDomain a(1);";
 
-    /// Program `a` with globals of every kind and `rest` after them.
+    /// Program `a` with locals of every kind and `rest` after them.
     fn src(rest: &str) -> String {
         format!(
             "Mapping m(ring, \"rw\");
@@ -677,7 +677,7 @@ mod tests {
             "{e:?}"
         );
         assert_eq!(
-            tenv.programs[PdId::new(0)].globals[GlobalId::new(7)].name,
+            tenv.programs[PdId::new(0)].locals[LocalVarId::new(7)].name,
             "g"
         );
     }

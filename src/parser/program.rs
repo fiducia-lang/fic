@@ -8,11 +8,11 @@
 //!
 //! ```text
 //! program      ::= item*
-//! item         ::= import_decl | mapping_decl | gvar | struct_decl | evt_decl | proc_decl
+//! item         ::= import_decl | mapping_decl | local_var | struct_decl | evt_decl | proc_decl
 //!
 //! import_decl  ::= 'import' '"' path '"' 'as' ident ';'
 //! mapping_decl ::= label? 'Mapping' ident '(' ident (',' hex)? ',' string (',' bool)? ')' ';'
-//! gvar         ::= ident ':' Type ';'            -- top-level global variable declaration
+//! local_var    ::= ident ':' Type ';'            -- a local variable: the program's, its PD's state
 //! struct_decl  ::= 'struct' UIdent '{' (ident ':' Type ';')* '}'   -- program-local struct (#239)
 //! evt_decl     ::= 'evt' ident carriers? ':' stmt*
 //! proc_decl    ::= bind? 'proc' UIdent '(' params? ')' '{' process_body '}'
@@ -130,7 +130,7 @@ fn mapping_decl(input: &mut Input<'_>) -> PResult<MappingDecl> {
 enum ProgramItem {
     Import(Import),
     Mapping(MappingDecl),
-    Gvar(VarDecl),
+    LocalVar(VarDecl),
     Struct(StructDecl),
     Event(EvtDecl),
     Process(ProcessDecl),
@@ -207,7 +207,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         alt((
             import_decl.map(ProgramItem::Import),
             mapping_decl.map(ProgramItem::Mapping),
-            var_decl.map(ProgramItem::Gvar),
+            var_decl.map(ProgramItem::LocalVar),
             struct_decl.map(ProgramItem::Struct),
             parse_evt_decl.map(ProgramItem::Event),
             parse_process.map(ProgramItem::Process),
@@ -216,7 +216,7 @@ pub fn parse(input: &str) -> Result<Program, Vec<Diagnostic>> {
         |item, errors| match item {
             ProgramItem::Import(i) => prog.imports.push(i),
             ProgramItem::Mapping(m) => prog.mappings.push(m),
-            ProgramItem::Gvar(v) => prog.vars.push(v),
+            ProgramItem::LocalVar(v) => prog.vars.push(v),
             ProgramItem::Struct(s) => prog.structs.push(s),
             ProgramItem::Event(decl) => prog.events.push(decl),
             ProgramItem::Process(decl) => record_process(&mut prog, decl, input, errors),

@@ -10,7 +10,7 @@
 //! label; the label is what the transition system observes: one of
 //! `tast`'s events (a function's run, a send, a receive into its binder,
 //! an IRQ) or `Div`'s hang. Guard and label are `tast`'s nodes, their
-//! variables the locals of the process the edge was written in. An
+//! variables the proc vars of the process the edge was written in. An
 //! event-less edge is a guarded edge to an exit. A graph is one
 //! invocation of its entry point; re-invocation is the scheduler's.
 
@@ -58,7 +58,7 @@ impl Label {
 pub struct Edge {
     /// Source location.
     pub src: Location,
-    /// The process the guard and label were written in: their locals are
+    /// The process the guard and label were written in: their body vars are
     /// its.
     pub process: ProcId,
     /// Pending guard. `None` is "no guard", distinct from `[⊤]`.

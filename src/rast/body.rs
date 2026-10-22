@@ -3,15 +3,15 @@
 //! consumes.
 //!
 //! Each body owns one table of its variables, [`BodyVar`]s indexed by
-//! `BodyVarId`: a process's parameters, `x: T;` locals and receive binders;
-//! an event's carriers and locals. A use refers to its entry, so a backend
+//! `BodyVarId`: a process's parameters, `x: T;` declarations and receive binders
+//! (its proc vars); an event's carriers and declarations (its evt vars). A use refers to its entry, so a backend
 //! allocates one slot per entry, and two variables of one name in
 //! different scopes are two entries.
 //!
 //! # Scopes
 //!
 //! A body's names are looked up in its frames, innermost first, then the
-//! program's globals, then the system's consts. Event and process scopes
+//! program's locals, then the system's consts. Event and process scopes
 //! are disjoint: a process value reaches an event only through a carrier.
 //!
 //! - A process's parameters are in scope for its whole body; a `x: T;`
@@ -25,7 +25,7 @@
 //!   its `x: T;` from there to the end.
 //!
 //! Redeclaring a name of the same body that is still in scope is an
-//! error; shadowing a global, a mapping or a system const is a warning.
+//! error; shadowing a local, a mapping or a system const is a warning.
 
 use std::mem::take;
 use std::ops::Range;
@@ -61,7 +61,7 @@ pub struct ProgramBodies {
 /// An event's variables and statements.
 #[derive(Debug, Clone, Serialize)]
 pub struct EventBody {
-    /// Every variable: the carriers, in order, then locals in source order.
+    /// Every variable: the carriers, in order, then the declarations in source order.
     pub vars: IdVec<BodyVarId, BodyVar>,
     /// The statements.
     pub body: Vec<Stmt>,
@@ -70,7 +70,7 @@ pub struct EventBody {
 /// A process's variables and term.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProcBody {
-    /// Every variable: the parameters, in order, then `x: T;` locals and
+    /// Every variable: the parameters, in order, then `x: T;` declarations and
     /// receive binders in source order.
     pub vars: IdVec<BodyVarId, BodyVar>,
     /// The process term.
@@ -139,7 +139,7 @@ pub enum Proc {
         /// Byte span of the reference.
         span: Range<usize>,
     },
-    /// `x: T;`: declares the local.
+    /// `x: T;`: declares the body var.
     Decl(BodyVarId),
 }
 
@@ -192,7 +192,7 @@ pub enum Comm {
 /// An event statement.
 #[derive(Debug, Clone, Serialize)]
 pub enum Stmt {
-    /// `x: T;`: declares the local.
+    /// `x: T;`: declares the body var.
     Decl(BodyVarId),
     /// `x = e;`.
     Assign {
@@ -207,7 +207,7 @@ pub enum Stmt {
     Call(Expr),
 }
 
-/// Lower `ast`'s body, its parameters its first locals.
+/// Lower `ast`'s body, its parameters its first body vars.
 pub(super) fn process(
     ast: &ast::ProcessDecl,
     entry: bool,
@@ -227,7 +227,7 @@ pub(super) fn process(
     }
 }
 
-/// Lower `ast`'s statements, its carriers its first locals.
+/// Lower `ast`'s statements, its carriers its first body vars.
 pub(super) fn event(
     ast: &ast::EvtDecl,
     outer: &Outer<'_, '_>,
@@ -286,7 +286,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
         var
     }
 
-    /// A signature's variables, the body's first locals in order, each in
+    /// A signature's variables, the body's first vars in order, each in
     /// scope for the whole body, typed by the signature.
     fn signature(
         &mut self,
@@ -352,7 +352,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
         let what = if matches!(kind, BodyVarKind::Binder { .. }) {
             "receive binder"
         } else {
-            "local"
+            "variable"
         };
         self.open(id, what);
         id
@@ -528,7 +528,7 @@ mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{Env, ExprKind, GlobalId, Idx, MappingId, PdId};
+    use crate::rast::{Env, ExprKind, Idx, LocalVarId, MappingId, PdId};
 
     const FIS: &str = "const K: int = 1;
         MemoryRegion mr(0x1000);
@@ -596,7 +596,7 @@ mod tests {
         let Proc::Prefix(Event::Comp { carriers, .. }, _) = &helper.body else {
             panic!("e.w -> Skip");
         };
-        // The parameter is the body's first local.
+        // The parameter is the body's first var.
         assert_eq!(carriers, &[VarRef::Body(BodyVarId::new(0))]);
         assert_eq!(helper.vars[BodyVarId::new(0)].kind, BodyVarKind::Param);
     }
@@ -725,7 +725,7 @@ mod tests {
             targets,
             [
                 VarRef::Body(BodyVarId::new(0)),
-                VarRef::Global(GlobalId::new(0))
+                VarRef::Local(LocalVarId::new(0))
             ]
         );
     }
@@ -764,11 +764,11 @@ mod tests {
             .expect("builds: shadowing is not an error");
         let w = warnings.to_string();
         assert!(
-            w.contains("process 'P': parameter 'g' shadows program variable 'g'"),
+            w.contains("process 'P': parameter 'g' shadows local variable 'g'"),
             "{w}"
         );
         assert!(
-            w.contains("process 'P': local 'm' shadows mapping 'm'"),
+            w.contains("process 'P': variable 'm' shadows mapping 'm'"),
             "{w}"
         );
         assert!(

@@ -1,6 +1,6 @@
 //! One `.fi` program, resolved: its imports, local structs, mappings (into
 //! [`Env::mappings`](super::Env::mappings)),
-//! globals, events, processes and entry points, each in its own arena.
+//! locals, events, processes and entry points, each in its own arena.
 //!
 //! A program's items are reachable only from that program, so their ids
 //! index the program's arenas and need no PD beside them; a mapping, which
@@ -21,7 +21,7 @@ use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
 use super::id::{
-    EventId, GlobalId, IdVec, Idx, ImportId, LocalStructId, MappingId, ModuleId, PdId, ProcId,
+    EventId, IdVec, Idx, ImportId, LocalStructId, LocalVarId, MappingId, ModuleId, PdId, ProcId,
 };
 use super::scope::Outer;
 use super::system::{report, structure, Mapping};
@@ -36,7 +36,7 @@ pub struct Program {
     /// Program-local structs, in source order.
     pub structs: IdVec<LocalStructId, Struct>,
     /// Global variables, in source order.
-    pub globals: IdVec<GlobalId, Global>,
+    pub locals: IdVec<LocalVarId, LocalVar>,
     /// Events, in source order.
     pub events: IdVec<EventId, EventDecl>,
     /// Processes, in source order.
@@ -63,9 +63,9 @@ pub struct Import {
     pub span: Range<usize>,
 }
 
-/// A global variable.
+/// A local variable: the program's, its PD's state.
 #[derive(Debug, Clone, Serialize)]
-pub struct Global {
+pub struct LocalVar {
     /// Its name.
     pub name: String,
     /// Its declared type.
@@ -81,7 +81,7 @@ pub struct EventDecl {
     /// Its name.
     pub name: String,
     /// The carriers' types, in order; the carriers are the body's first
-    /// locals.
+    /// vars.
     pub carriers: Vec<TypeRef>,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
@@ -93,7 +93,7 @@ pub struct ProcessDecl {
     /// Its name.
     pub name: String,
     /// The parameters' types, in order; the parameters are the body's
-    /// first locals.
+    /// first vars.
     pub params: Vec<TypeRef>,
     /// Byte span in the `.fi`.
     pub span: Range<usize>,
@@ -133,7 +133,7 @@ pub(super) fn build<'s>(
     let mut program = Program {
         imports: IdVec::new(),
         structs: IdVec::new(),
-        globals: IdVec::new(),
+        locals: IdVec::new(),
         events: IdVec::new(),
         processes: IdVec::new(),
         entries: Vec::new(),
@@ -158,7 +158,7 @@ pub(super) fn build<'s>(
     for v in &p.vars {
         match cx.ty(&v.type_name) {
             Ok(ty) => {
-                program.globals.push(Global {
+                program.locals.push(LocalVar {
                     name: v.var_name.clone(),
                     ty,
                     span: v.span.clone(),
@@ -209,7 +209,7 @@ fn rast(
         names: cx.names,
         local_structs: &cx.local,
         file: cx.file,
-        globals: index(p.vars.iter().map(|v| v.var_name.as_str())),
+        locals: index(p.vars.iter().map(|v| v.var_name.as_str())),
         mappings: index::<MappingId>(p.mappings.iter().map(|m| m.name.as_str()))
             .into_iter()
             .map(|(name, m)| (name, MappingId::new(mappings + m.index())))
@@ -349,8 +349,8 @@ fn declarations(p: &ast::Program, cx: &mut Cx<'_, '_>) {
     reject_duplicates("struct", structs, file, errors);
     let mappings = p.mappings.iter().map(|m| (m.name.as_str(), &m.span));
     reject_duplicates("mapping", mappings, file, errors);
-    let globals = p.vars.iter().map(|v| (v.var_name.as_str(), &v.span));
-    reject_duplicates("variable", globals, file, errors);
+    let locals = p.vars.iter().map(|v| (v.var_name.as_str(), &v.span));
+    reject_duplicates("variable", locals, file, errors);
     let events = p.events.iter().map(|e| (e.name.as_str(), &e.span));
     reject_duplicates("event", events, file, errors);
     let processes = p.processes.iter().map(|q| (q.name.as_str(), &q.span));
@@ -452,11 +452,11 @@ mod tests {
         let env = resolved(&[("a", A)]).expect("builds").0;
         let p = &env.programs[PdId::new(0)];
         assert_eq!(
-            p.globals[GlobalId::new(0)].ty,
+            p.locals[LocalVarId::new(0)].ty,
             TypeRef::Struct(StructRef::Local(LocalStructId::new(0)))
         );
         assert_eq!(
-            p.globals[GlobalId::new(1)].ty,
+            p.locals[LocalVarId::new(1)].ty,
             TypeRef::Struct(StructRef::System(StructId::new(0)))
         );
     }
@@ -500,7 +500,7 @@ mod tests {
         let (env, bodies, _) = resolved(&[("a", A)]).expect("builds");
         let p = &env.programs[PdId::new(0)];
         let b = &bodies.programs[PdId::new(0)];
-        // The signature has the types; the body's first locals the names.
+        // The signature has the types; the body's first vars the names.
         assert_eq!(p.processes[ProcId::new(2)].params.len(), 1);
         let helper = &b.processes[ProcId::new(2)];
         assert_eq!(helper.vars[BodyVarId::new(0)].kind, BodyVarKind::Param);

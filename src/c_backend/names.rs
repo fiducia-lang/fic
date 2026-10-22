@@ -8,15 +8,15 @@
 //!
 //! - `evt_` for an event's function, always;
 //! - `var_` for a platform symbol or a variable whose name is taken;
-//! - `loc_` for a process-scope local named like a global, which would
-//!   otherwise be that global's `static`.
+//! - `loc_` for a proc var named like a local, which would otherwise be
+//!   that local's `static`.
 //!
 //! The prefixes are taken too, so a name written `var_x` is spelled
 //! `var_var_x` and never meets the spelling of `x`.
 //!
-//! Process-scope locals (parameters, declarations, receive binders) are one
+//! Proc vars (parameters, declarations, receive binders) are one
 //! file-scope `static` per name, shared across processes: a parameter reads
-//! the `static` of the binder it was passed. So a local is spelled by its
+//! the `static` of the binder it was passed. So a proc var is spelled by its
 //! name alone, never by its process.
 
 use std::borrow::Cow;
@@ -99,15 +99,15 @@ const C_RESERVED: &[&str] = &[
 /// Prefixes the unit's runtime, Microkit's API and the renaming use.
 const RESERVED_PREFIXES: &[&str] = &["fic_", "FIC_", "microkit_", "seL4_", "evt_", "var_", "loc_"];
 
-/// The names one PD's unit has taken, and the program's globals.
+/// The names one PD's unit has taken, and the program's locals.
 pub(super) struct Spelling {
     /// Names no fic name may be spelled as: [`C_RESERVED`], the constants,
     /// the imported functions.
     reserved: HashSet<String>,
     /// The platform symbols, as spelled.
     platform: HashSet<String>,
-    /// The program's globals, as written.
-    globals: HashSet<String>,
+    /// The program's locals, as written.
+    locals: HashSet<String>,
 }
 
 impl Spelling {
@@ -122,9 +122,9 @@ impl Spelling {
         let mut spelling = Self {
             reserved,
             platform: HashSet::new(),
-            globals: names
+            locals: names
                 .decls()
-                .globals
+                .locals
                 .iter()
                 .map(|g| g.name.clone())
                 .collect(),
@@ -174,7 +174,7 @@ impl Spelling {
         }
     }
 
-    /// A global, an event carrier or an event-body local.
+    /// A local, an event carrier or an event declaration.
     pub(super) fn var<'n>(&self, name: &'n str) -> Cow<'n, str> {
         if self.is_reserved(name) || self.platform.contains(name) {
             Cow::Owned(format!("var_{name}"))
@@ -184,8 +184,8 @@ impl Spelling {
     }
 
     /// A process parameter, declaration or receive binder.
-    pub(super) fn local<'n>(&self, name: &'n str) -> Cow<'n, str> {
-        if self.globals.contains(name) {
+    pub(super) fn proc_var<'n>(&self, name: &'n str) -> Cow<'n, str> {
+        if self.locals.contains(name) {
             Cow::Owned(format!("loc_{name}"))
         } else {
             self.var(name)
@@ -213,8 +213,8 @@ impl<'a> CView<'a> {
     /// A variable of a body whose variables are `vars`, as C.
     pub(super) fn c_var(&self, vars: &'a IdVec<BodyVarId, BodyVar>, var: VarRef) -> Cow<'a, str> {
         match var {
-            VarRef::Body(id) => self.c_local(&vars[id]),
-            VarRef::Global(id) => self.spelling.var(&self.view.decls().globals[id].name),
+            VarRef::Body(id) => self.c_body_var(&vars[id]),
+            VarRef::Local(id) => self.spelling.var(&self.view.decls().locals[id].name),
             VarRef::Const(id) => Cow::Borrowed(&self.view.tenv.consts[id].name),
         }
     }
@@ -224,13 +224,13 @@ impl<'a> CView<'a> {
         self.c_var(&self.view.program().processes[process].vars, var)
     }
 
-    /// A local, as C.
-    pub(super) fn c_local(&self, local: &'a BodyVar) -> Cow<'a, str> {
-        match local.kind {
+    /// A body variable, as C.
+    pub(super) fn c_body_var(&self, var: &'a BodyVar) -> Cow<'a, str> {
+        match var.kind {
             BodyVarKind::Param | BodyVarKind::Decl | BodyVarKind::Binder { .. } => {
-                self.spelling.local(&local.name)
+                self.spelling.proc_var(&var.name)
             }
-            BodyVarKind::Carrier | BodyVarKind::EventDecl => self.spelling.var(&local.name),
+            BodyVarKind::Carrier | BodyVarKind::EventDecl => self.spelling.var(&var.name),
         }
     }
 
@@ -322,10 +322,10 @@ mod tests {
     fn a_process_local_named_like_a_global_is_its_own() {
         let typed = typed("count: int; n: int;");
         let s = spelling(&typed);
-        assert_eq!(s.local("count"), "loc_count");
+        assert_eq!(s.proc_var("count"), "loc_count");
         assert_eq!(s.var("count"), "count");
-        assert_eq!(s.local("k"), "k");
-        assert_eq!(s.local("return"), "var_return");
+        assert_eq!(s.proc_var("k"), "k");
+        assert_eq!(s.proc_var("return"), "var_return");
     }
 
     #[test]
@@ -337,6 +337,6 @@ mod tests {
         assert_eq!(s.var("var_return"), "var_var_return");
         assert_eq!(s.var("loc_count"), "var_loc_count");
         assert_ne!(s.var("return"), s.var("var_return"));
-        assert_ne!(s.local("count"), s.var("loc_count"));
+        assert_ne!(s.proc_var("count"), s.var("loc_count"));
     }
 }

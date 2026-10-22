@@ -23,7 +23,7 @@
 //! `!((g₁ && true) || …)`, so a guard calling driver code may run more than
 //! once per step.
 //!
-//! Types are `tast`'s: each variable's on its local, a receive binder's its
+//! Types are `tast`'s: each variable's on its declaration, a receive binder's its
 //! channel's payload.
 
 use std::fmt::Write as _;
@@ -284,8 +284,8 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
             let (test, bind) = match edge.label.as_ref().expect("a blocking edge has a label") {
                 Label::Event(Event::Comm(Comm::Recv { chan, binder, .. })) => {
                     let channel = names.c_chan(*chan);
-                    let var =
-                        names.c_local(&names.view.program().processes[edge.process].vars[*binder]);
+                    let var = names
+                        .c_body_var(&names.view.program().processes[edge.process].vars[*binder]);
                     let bind = if is_scalar(&names.view.chan(*chan).payload) {
                         format!(
                             "{var} = 0; /* unbuffered channel: no payload */\n\

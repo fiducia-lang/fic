@@ -1,6 +1,6 @@
 //! One `.fi` program, typed. Its declarations ([`Program`], in the
 //! [`TyEnv`](super::TyEnv)): its imports with their signatures (Φ), its
-//! local structs laid out, its globals typed. Its bodies
+//! local structs laid out, its locals typed. Its bodies
 //! ([`ProgramBodies`], in [`Bodies`](super::Bodies)): each event's and
 //! process's variables and term, typed.
 //!
@@ -17,8 +17,8 @@ use serde::Serialize;
 use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
 use crate::rast::{
-    self, BodyVarId, BodyVarKind, ChanId, Env, EventId, GlobalId, IdVec, Idx, ImportId,
-    LocalStructId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
+    self, BodyVarId, BodyVarKind, ChanId, Env, EventId, IdVec, Idx, ImportId, LocalStructId,
+    LocalVarId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
 };
 
 use super::body::{BodyVar, Proc, Stmt};
@@ -34,7 +34,7 @@ pub struct Program {
     /// Program-local structs, laid out.
     pub structs: IdVec<LocalStructId, Struct>,
     /// Global variables, typed.
-    pub globals: IdVec<GlobalId, Global>,
+    pub locals: IdVec<LocalVarId, LocalVar>,
     /// Events' signatures, as written; their bodies are [`EventBody`]s.
     pub events: IdVec<EventId, rast::EventDecl>,
     /// Processes' signatures, as written; their bodies are [`ProcBody`]s.
@@ -64,9 +64,9 @@ pub struct Import {
     pub span: Range<usize>,
 }
 
-/// A global variable.
+/// A local variable: the program's, its PD's state.
 #[derive(Debug, Clone, Serialize)]
-pub struct Global {
+pub struct LocalVar {
     /// Its name.
     pub name: String,
     /// Its type.
@@ -88,7 +88,7 @@ pub struct ProgramBodies {
 /// An event's variables and statements.
 #[derive(Debug, Clone, Serialize)]
 pub struct EventBody {
-    /// Every variable: the carriers, in order, then locals in source order.
+    /// Every variable: the carriers, in order, then the declarations in source order.
     pub vars: IdVec<BodyVarId, BodyVar>,
     /// The statements.
     pub body: Vec<Stmt>,
@@ -97,7 +97,7 @@ pub struct EventBody {
 /// A process's variables and term.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProcBody {
-    /// Every variable: the parameters, in order, then `x: T;` locals and
+    /// Every variable: the parameters, in order, then `x: T;` declarations and
     /// receive binders in source order.
     pub vars: IdVec<BodyVarId, BodyVar>,
     /// The process term.
@@ -127,7 +127,7 @@ pub(super) fn build(
     let file = env.pds[pd].fi.display().to_string();
     let file = file.as_str();
     let structs = Layouts::local(env, p, system).finish(&p.structs, values, file, errors);
-    let globals = globals(p, file, values, names, errors);
+    let locals = locals(p, file, values, names, errors);
     let structs: Option<IdVec<LocalStructId, Struct>> = structs
         .iter()
         .map(Option::clone)
@@ -136,7 +136,7 @@ pub(super) fn build(
     Some(Program {
         imports: imports(env, p),
         structs: structs?,
-        globals: globals?,
+        locals: locals?,
         events: p.events.clone(),
         processes: p.processes.clone(),
         entries: p.entries.clone(),
@@ -243,20 +243,20 @@ fn separately_compiled(i: &rast::Import, p: &rast::Program, sig: FnSig) -> Resul
     }
 }
 
-/// Type the program's globals; `None` when one does not type.
-fn globals(
+/// Type the program's locals; `None` when one does not type.
+fn locals(
     p: &rast::Program,
     file: &str,
     values: &Values,
     names: TyNames<'_>,
     errors: &mut Vec<Diagnostic>,
-) -> Option<IdVec<GlobalId, Global>> {
+) -> Option<IdVec<LocalVarId, LocalVar>> {
     let mut out = IdVec::new();
     let mut ok = true;
-    for g in p.globals.iter() {
+    for g in p.locals.iter() {
         match lower(&g.ty, values, names) {
             Ok(ty) => {
-                out.push(Global {
+                out.push(LocalVar {
                     name: g.name.clone(),
                     ty,
                     span: g.span.clone(),
@@ -276,7 +276,7 @@ fn globals(
 }
 
 /// A body's signature: its parameters' or carriers' types, the body's
-/// first locals, and the span a variable with no span of its own is
+/// first vars, and the span a variable with no span of its own is
 /// reported at.
 #[derive(Clone, Copy)]
 struct Sig<'a> {
@@ -390,14 +390,14 @@ mod tests {
         let p = &tenv.programs[PdId::new(0)];
         let bodies = &bodies.programs[PdId::new(0)];
         assert_eq!(
-            p.globals[GlobalId::new(0)].ty,
+            p.locals[LocalVarId::new(0)].ty,
             Ty::Struct(StructRef::Local(LocalStructId::new(0)))
         );
         assert_eq!(
-            p.globals[GlobalId::new(1)].ty,
+            p.locals[LocalVarId::new(1)].ty,
             Ty::Prim(PrimitiveType::Int64)
         );
-        let Ty::Array { len, .. } = &p.globals[GlobalId::new(2)].ty else {
+        let Ty::Array { len, .. } = &p.locals[LocalVarId::new(2)].ty else {
             panic!("an array");
         };
         assert_eq!(

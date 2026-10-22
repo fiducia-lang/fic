@@ -15,7 +15,7 @@ use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
 use crate::rast::{Callee, ForeignFnRef};
-use crate::tast::{Bodies, Program, ProgramBodies, TyEnv};
+use crate::tast::{Program, ProgramBodies, Tast, TyEnv};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
@@ -45,7 +45,8 @@ fn lifting(lang: ForeignLang) -> &'static dyn Lift {
 /// # Errors
 ///
 /// A contract outside fic's subset, or a call site that fails a check.
-pub fn extract(tenv: &TyEnv, bodies: &Bodies) -> Result<ContractTable> {
+pub fn extract(tast: &Tast) -> Result<ContractTable> {
+    let Tast { tenv, bodies } = tast;
     let consts: Vec<&str> = tenv.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
@@ -182,7 +183,7 @@ fun 1 hidden(1 r) { return r; }
         );
         let (rast, _) = build(&fiducia, foreign).expect("builds");
         let (tast, _) = build_tast(rast).expect("types");
-        Ok((extract(&tast.tenv, &tast.bodies)?, tast.tenv))
+        Ok((extract(&tast)?, tast.tenv))
     }
 
     fn load(fi: &str) -> Result<(ContractTable, TyEnv)> {

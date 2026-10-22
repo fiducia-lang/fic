@@ -71,8 +71,8 @@ mod tests {
     /// The flows of one program `pd1` over the regions in `fis`.
     fn run(fis: &str, fi: &str) -> Result<(), Diagnostics> {
         let fis = format!("{fis}\nProtectionDomain pd1(1);");
-        let (tenv, _, _) = built(&fis, &[("pd1", fi)]).expect("builds");
-        infoflow(&tenv)
+        let (tast, _) = built(&fis, &[("pd1", fi)]).expect("builds");
+        infoflow(&tast.tenv)
     }
 
     #[test]
@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn no_programs_no_errors() {
-        let (tenv, _, _) = built("High MemoryRegion secret(0x1000);", &[]).expect("builds");
-        assert!(infoflow(&tenv).is_ok());
+        let (tast, _) = built("High MemoryRegion secret(0x1000);", &[]).expect("builds");
+        assert!(infoflow(&tast.tenv).is_ok());
     }
 }

@@ -348,7 +348,7 @@ mod tests {
     use crate::ast::PrimitiveType;
     use crate::rast::{ChanId, Endpoint, Idx, MappingId, PdId, StructId};
     use crate::tast::tree::{built, built_with};
-    use crate::tast::{Bodies, ProgramView, TyEnv};
+    use crate::tast::{ProgramView, Tast};
 
     const FIS: &str = "struct Slot { seq: uint16; }
         const N: int = 4;
@@ -373,22 +373,22 @@ mod tests {
         proc Helper(k: uint8) { t: Address; Skip; }
         evt e.|p: Slot|: { q: int; io.g(); }"#;
 
-    fn program() -> (TyEnv, Bodies) {
-        let (tenv, bodies, _) = built_with(
+    fn program() -> Tast {
+        built_with(
             FIS,
             &[("a", A)],
             "io.pnk",
             "export fun 1 f(1 x) { return x; }\nexport fun 1 g() { return 0; }\n",
         )
-        .expect("builds");
-        (tenv, bodies)
+        .expect("builds")
+        .0
     }
 
     #[test]
     fn declarations_are_typed_by_id() {
-        let (tenv, bodies) = program();
-        let p = &tenv.programs[PdId::new(0)];
-        let bodies = &bodies[PdId::new(0)];
+        let tast = program();
+        let p = &tast.tenv.programs[PdId::new(0)];
+        let bodies = &tast.bodies[PdId::new(0)];
         assert_eq!(
             p.locals[LocalVarId::new(0)].ty,
             Ty::Struct(StructRef::Local(LocalStructId::new(0)))
@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn a_receive_binder_takes_its_channels_payload() {
-        let (_, bodies, _) = built(
+        let (tast, _) = built(
             FIS,
             &[(
                 "b",
@@ -430,7 +430,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let notified = &bodies[PdId::new(1)].processes[ProcId::new(1)];
+        let notified = &tast.bodies[PdId::new(1)].processes[ProcId::new(1)];
         assert_eq!(
             notified.vars[BodyVarId::new(0)].ty,
             Ty::Struct(StructRef::System(StructId::new(0)))
@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_program_maps_its_buffers_then_its_own_mappings() {
-        let (tenv, bodies, _) = built(
+        let (tast, _) = built(
             FIS,
             &[(
                 "b",
@@ -451,12 +451,12 @@ mod tests {
             )],
         )
         .expect("builds");
-        let view = ProgramView::new(&tenv, &bodies, PdId::new(1));
+        let view = ProgramView::new(&tast, PdId::new(1));
         // `ab`'s buffer at b's end (`bc` has none); then `m`, its `.paddr`
         // read.
         let mappings: Vec<(MappingId, &rast::Mapping)> = view.mappings().collect();
         assert_eq!(mappings.len(), 2);
-        let ab = tenv.chans[ChanId::new(0)]
+        let ab = tast.tenv.chans[ChanId::new(0)]
             .buffer
             .as_ref()
             .expect("buffered");
@@ -470,13 +470,15 @@ mod tests {
     #[test]
     fn each_program_sees_its_end_of_every_channel() {
         let ends = |pd: &str| -> Vec<Option<Endpoint>> {
-            let (tenv, _, _) = built(FIS, &[(pd, "proc Init() { Skip; }")]).expect("builds");
-            let (at, _) = tenv
+            let (tast, _) = built(FIS, &[(pd, "proc Init() { Skip; }")]).expect("builds");
+            let (at, _) = tast
+                .tenv
                 .pds
                 .iter_enumerated()
                 .find(|(_, d)| d.name == pd)
                 .expect("a PD");
-            tenv.chans
+            tast.tenv
+                .chans
                 .iter()
                 .map(|ch| ch.end(at).map(|(endpoint, _)| endpoint))
                 .collect()
@@ -490,7 +492,7 @@ mod tests {
 
     #[test]
     fn a_separate_driver_cannot_name_a_local_struct() {
-        let (tenv, _, _) = built_with(
+        let (tast, _) = built_with(
             "struct Packet { id: uint32; }\nProtectionDomain a(1);",
             &[(
                 "a",
@@ -504,7 +506,7 @@ mod tests {
              void send(struct Packet p);\n",
         )
         .expect("builds");
-        let phi = &tenv.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
+        let phi = &tast.tenv.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
         let err = phi[0].as_ref().expect_err("a local struct");
         assert!(err.contains("local struct 'Rbd'"), "{err}");
         // A data-layer struct is the driver's to name.
@@ -513,8 +515,8 @@ mod tests {
 
     #[test]
     fn phi_holds_each_imported_functions_signature() {
-        let (tenv, _) = program();
-        let phi = &tenv.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
+        let tast = program();
+        let phi = &tast.tenv.programs[PdId::new(0)].imports[ImportId::new(0)].phi;
         assert_eq!(phi.len(), 2);
         let f = phi[0].as_ref().expect("lowers");
         assert_eq!(f.params, vec![Ty::Prim(PrimitiveType::UInt64)]);

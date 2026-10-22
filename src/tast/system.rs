@@ -308,7 +308,7 @@ mod tests {
     use crate::tast::TyEnv;
 
     fn system(fis: &str) -> TyEnv {
-        built(fis, &[]).expect("builds").0
+        built(fis, &[]).expect("builds").0.tenv
     }
 
     fn rejected(fis: &str) -> String {
@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn a_local_struct_is_laid_out_over_local_and_system_structs() {
-        let (tenv, _, _) = built(
+        let (tast, _) = built(
             "struct Packet { id: uint32; }\nconst RBD_COUNT: uint = 4;\nProtectionDomain pd1(1);",
             &[(
                 "pd1",
@@ -507,7 +507,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let program = &tenv.programs[PdId::new(0)];
+        let program = &tast.tenv.programs[PdId::new(0)];
         let rbd = &program.structs[LocalStructId::new(0)];
         assert_eq!(rbd.size, 2 + 4);
         assert_eq!(
@@ -515,7 +515,7 @@ mod tests {
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
         assert_eq!(program.structs[LocalStructId::new(1)].size, 4 * 4);
-        assert_eq!(tenv.structs.len(), 1);
+        assert_eq!(tast.tenv.structs.len(), 1);
     }
 
     #[test]

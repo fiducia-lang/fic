@@ -6,7 +6,7 @@ use fic::ccfg::build as build_ccfg;
 use fic::foreign::contract::ContractTable;
 use fic::foreign::ForeignModules;
 use fic::rast::build as build_rast;
-use fic::tast::{build as build_tast, Tast};
+use fic::tast::build as build_tast;
 use fic::xta_backend::model::transpile;
 
 use common::{accepted, decl_text, load_in_verifyta, single as project, verifyta};
@@ -34,9 +34,9 @@ const HEX_AND_COMPLEMENT: &str = "
 fn hex_and_complement_transpile_to_what_uppaal_reads() {
     let fiducia = project(FIS, "pd", HEX_AND_COMPLEMENT);
     let (rast, _) = build_rast(&fiducia, ForeignModules::new()).expect("rast builds");
-    let (Tast { tenv, bodies }, _) = build_tast(rast).expect("tast builds");
-    let ccfg = build_ccfg(&tenv, &bodies).expect("builds the ccfg");
-    let nta = transpile(&tenv, &bodies, &ccfg, &ContractTable::default());
+    let (tast, _) = build_tast(rast).expect("tast builds");
+    let ccfg = build_ccfg(&tast).expect("builds the ccfg");
+    let nta = transpile(&tast, &ccfg, &ContractTable::default());
     let pd = nta.templates.iter().find(|t| t.name == "Pd").unwrap();
     let decls = decl_text(&pd.declarations);
     assert!(

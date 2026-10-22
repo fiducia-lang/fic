@@ -608,7 +608,7 @@ mod tests {
 
     /// The resolved project of `dd`'s program `fi`.
     fn project(fi: &str) -> TyEnv {
-        built(FIS, &[("dd", fi)]).expect("builds").0
+        built(FIS, &[("dd", fi)]).expect("builds").0.tenv
     }
 
     fn resolve(tenv: &TyEnv) -> Result<EntryPoints> {

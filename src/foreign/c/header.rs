@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn types_h_declares_structs_and_constants() {
-        let (tenv, _, _) = built(
+        let (tast, _) = built(
             "struct Rbd { flags: uint16; length: uint16; addr: uint32; }\n\
              const RBD_COUNT: uint = 64;\n\
              const RING_BYTES: uint = RBD_COUNT * sizeof(Rbd);\n\
@@ -147,7 +147,7 @@ mod tests {
             &[],
         )
         .expect("types");
-        let h = render(&C, &tenv);
+        let h = render(&C, &tast.tenv);
         assert!(h.starts_with(MARKER));
         assert!(h.contains("#ifndef FIC_GEN_TYPES_H"));
         assert!(h.contains("struct Rbd {"));

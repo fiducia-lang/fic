@@ -23,9 +23,7 @@ pub mod scope;
 pub mod system;
 pub mod tree;
 
-pub use body::{
-    Bodies, BodyVar, BodyVarKind, Comm, Event, EventBody, Proc, ProcBody, ProgramBodies, Stmt,
-};
+pub use body::{Bodies, Body, BodyVar, BodyVarKind, Comm, Event, EventBody, Proc, ProcBody, Stmt};
 pub use expr::{Callee, Expr, ExprKind, ForeignFnRef, VarRef};
 pub use id::{
     BodyVarId, ChanId, ConstId, EventId, IdVec, Idx, ImportId, LocalStructId, LocalVarId,

@@ -26,7 +26,7 @@ use super::id::{
 use super::scope::Outer;
 use super::system::{report, structure, Mapping};
 use super::tree::{index, reject_duplicates, type_ref, Names};
-use super::{Env, ProcBody, ProgramBodies, Struct, TypeRef};
+use super::{Body, Env, ProcBody, Struct, TypeRef};
 
 /// A `.fi` program: the implementation of one protection domain.
 #[derive(Debug, Clone, Serialize)]
@@ -121,7 +121,7 @@ pub(super) fn build<'s>(
     names: &Names<'s>,
     foreign: &mut ForeignModules,
     errors: &mut Vec<Diagnostic>,
-) -> (Program, ProgramBodies) {
+) -> (Program, Body) {
     let file = env.pds[pd].fi.display().to_string();
     let mut cx = Cx {
         names,
@@ -204,7 +204,7 @@ fn rast(
     mappings: usize,
     modules: &IdVec<ModuleId, ForeignModule>,
     cx: &mut Cx<'_, '_>,
-) -> (ProgramBodies, BTreeSet<MappingId>) {
+) -> (Body, BTreeSet<MappingId>) {
     let mut outer = Outer {
         names: cx.names,
         local_structs: &cx.local,
@@ -247,10 +247,7 @@ fn rast(
         .iter()
         .map(|ast| body::event(ast, &outer, cx.errors))
         .collect();
-    (
-        ProgramBodies { events, processes },
-        outer.paddr_reads.into_inner(),
-    )
+    (Body { events, processes }, outer.paddr_reads.into_inner())
 }
 
 /// What building one program's declarations reads and reports to.

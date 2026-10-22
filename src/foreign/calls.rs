@@ -3,7 +3,7 @@
 //! and the contract checks need.
 
 use crate::rast::Callee;
-use crate::tast::{Call, Comm, Event, Expr, ExprKind, Proc, ProgramBodies, Stmt};
+use crate::tast::{Body, Call, Comm, Event, Expr, ExprKind, Proc, Stmt};
 
 /// How a call's return value is consumed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,9 +28,9 @@ pub struct Site<'a> {
 
 /// Every call site in a program: event bodies (statements, assignments,
 /// nested arguments), then send payloads and process guards.
-pub fn call_sites(bodies: &ProgramBodies) -> Vec<Site<'_>> {
+pub fn call_sites(body: &Body) -> Vec<Site<'_>> {
     let mut out = Vec::new();
-    for evt in bodies.events.iter() {
+    for evt in body.events.iter() {
         for stmt in &evt.body {
             match stmt {
                 Stmt::Call(call) => sites_in_call(call, Usage::Statement, &mut out),
@@ -39,7 +39,7 @@ pub fn call_sites(bodies: &ProgramBodies) -> Vec<Site<'_>> {
             }
         }
     }
-    for decl in bodies.processes.iter() {
+    for decl in body.processes.iter() {
         sites_in_proc(&decl.body, &mut out);
     }
     out

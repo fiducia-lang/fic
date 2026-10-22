@@ -1,7 +1,7 @@
 //! One `.fi` program, typed. Its declarations ([`Program`], in the
 //! [`TyEnv`](super::TyEnv)): its imports with their signatures (Φ), its
 //! local structs laid out, its locals typed. Its bodies
-//! ([`ProgramBodies`], in [`Bodies`](super::Bodies)): each event's and
+//! ([`Body`], in [`Bodies`](super::Bodies)): each event's and
 //! process's variables and term, typed.
 //!
 //! A parameter or carrier takes its signature's type, a receive binder
@@ -75,10 +75,10 @@ pub struct LocalVar {
     pub span: Range<usize>,
 }
 
-/// One program's bodies, typed, by the ids of the events and processes
-/// that define them.
+/// A program's body, typed: its events' and processes' bodies, by their
+/// ids.
 #[derive(Debug, Clone, Serialize)]
-pub struct ProgramBodies {
+pub struct Body {
     /// Each event's body.
     pub events: IdVec<EventId, EventBody>,
     /// Each process's body.
@@ -149,7 +149,7 @@ pub(super) fn variables(
     env: &Env,
     pd: PdId,
     p: &rast::Program,
-    rast: &mut rast::ProgramBodies,
+    rast: &mut rast::Body,
     values: &Values,
     chans: &IdVec<ChanId, Channel>,
     errors: &mut Vec<Diagnostic>,

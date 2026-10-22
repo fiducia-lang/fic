@@ -24,7 +24,7 @@ use std::path::Path;
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::rast::{ChanId, Idx, ProcId};
-use crate::tast::{Comm, Event, Proc, Program, ProgramBodies, Tast, TyEnv};
+use crate::tast::{Body, Comm, Event, Proc, Program, Tast, TyEnv};
 
 /// A dependency cycle: its PDs from the least, and the channel of each edge.
 type Cycle = (Vec<usize>, Vec<ChanId>);
@@ -153,7 +153,7 @@ pub fn check_tail_rec(tast: &Tast) -> Result<(), Diagnostics> {
 fn tail_rec(
     term: &Proc,
     open: &mut Vec<(ProcId, bool)>,
-    bodies: &ProgramBodies,
+    body: &Body,
     decls: &Program,
     file: &Path,
     errors: &mut Vec<Diagnostic>,
@@ -178,9 +178,9 @@ fn tail_rec(
             } else {
                 open.push((*process, false));
                 tail_rec(
-                    &bodies.processes[*process].body,
+                    &body.processes[*process].body,
                     open,
-                    bodies,
+                    body,
                     decls,
                     file,
                     errors,
@@ -189,22 +189,22 @@ fn tail_rec(
             }
         }
         Proc::Prefix(_, rest) | Proc::Guard(_, rest) => {
-            tail_rec(rest, open, bodies, decls, file, errors);
+            tail_rec(rest, open, body, decls, file, errors);
         }
         Proc::Seq(parts) => {
             let last = parts.len().saturating_sub(1);
             for (i, part) in parts.iter().enumerate() {
                 if i == last {
-                    tail_rec(part, open, bodies, decls, file, errors);
+                    tail_rec(part, open, body, decls, file, errors);
                 } else {
                     let mut closed: Vec<_> = open.iter().map(|(p, _)| (*p, true)).collect();
-                    tail_rec(part, &mut closed, bodies, decls, file, errors);
+                    tail_rec(part, &mut closed, body, decls, file, errors);
                 }
             }
         }
         Proc::Choice { branches, default } => {
             for branch in branches.iter().chain(default.as_deref()) {
-                tail_rec(branch, open, bodies, decls, file, errors);
+                tail_rec(branch, open, body, decls, file, errors);
             }
         }
     }
@@ -345,7 +345,7 @@ pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
 
 /// `visiting`: the processes whose bodies are being unfolded, so a
 /// reference back to one of them is not unfolded again.
-fn recv_headed(term: &Proc, bodies: &ProgramBodies, visiting: &mut Vec<ProcId>) -> bool {
+fn recv_headed(term: &Proc, body: &Body, visiting: &mut Vec<ProcId>) -> bool {
     match term {
         Proc::Prefix(
             Event::Comm(Comm::Recv { .. })
@@ -358,18 +358,18 @@ fn recv_headed(term: &Proc, bodies: &ProgramBodies, visiting: &mut Vec<ProcId>) 
         Proc::Choice {
             branches,
             default: None,
-        } => branches.iter().all(|b| recv_headed(b, bodies, visiting)),
+        } => branches.iter().all(|b| recv_headed(b, body, visiting)),
         // Declarations are not steps: the head is the first step after them.
         Proc::Seq(parts) => parts
             .iter()
             .find(|p| !matches!(p, Proc::Decl(_)))
-            .is_some_and(|first| recv_headed(first, bodies, visiting)),
+            .is_some_and(|first| recv_headed(first, body, visiting)),
         Proc::Ref { process, .. } => {
             if visiting.contains(process) {
                 return false;
             }
             visiting.push(*process);
-            let headed = recv_headed(&bodies.processes[*process].body, bodies, visiting);
+            let headed = recv_headed(&body.processes[*process].body, body, visiting);
             visiting.pop();
             headed
         }

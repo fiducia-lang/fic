@@ -231,7 +231,7 @@ fn loader_symbols(names: CView<'_>) -> String {
     out
 }
 
-/// The location enum, the resume point, and all static state: globals (Γ),
+/// The location enum, the resume point, and all static state: locals (Γ),
 /// hoisted process-body declarations, and receive binders (Σ(c)).
 fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
     let mut out = String::from("/* ── Machine state ── */\nenum fic_loc_t {\n");
@@ -242,11 +242,11 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
     }
     out.push_str("};\nstatic enum fic_loc_t fic_loc; /* the resume point */\n");
 
-    // Variables: globals in declaration order, then process-body
+    // Variables: locals in declaration order, then process-body
     // declarations (hoisted — they survive across activations), then
     // receive binders, each typed as its channel's payload.
     let mut seen: HashSet<String> = HashSet::new();
-    for v in names.decls().globals.iter() {
+    for v in names.decls().locals.iter() {
         let c = names.spelling.var(&v.name);
         if seen.insert(c.to_string()) {
             let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
@@ -254,14 +254,14 @@ fn machine_state(names: CView<'_>, orchestration: &Orchestration) -> String {
     }
     for decl in names.program().processes.iter() {
         for v in decl.vars.iter().filter(|v| v.kind == BodyVarKind::Decl) {
-            let c = names.c_local(v);
+            let c = names.c_body_var(v);
             if seen.insert(c.to_string()) {
                 let _ = writeln!(out, "static {};", c_decl(names.view, &v.ty, &c));
             }
         }
     }
     for (chan, binder) in binders(names, &orchestration.notified) {
-        let c = names.c_local(binder);
+        let c = names.c_body_var(binder);
         if seen.insert(c.to_string()) {
             let _ = writeln!(
                 out,
@@ -353,7 +353,7 @@ fn evt_fn(names: CView<'_>, id: EventId) -> String {
                 } else {
                     "{0}"
                 };
-                let decl = c_decl(names.view, &local.ty, &names.c_local(local));
+                let decl = c_decl(names.view, &local.ty, &names.c_body_var(local));
                 format!("{decl} = {init};")
             }
             Stmt::Assign { target, rhs, .. } => format!(
@@ -387,7 +387,7 @@ fn params(names: CView<'_>, id: EventId) -> String {
         .vars
         .iter()
         .take(carriers)
-        .map(|carrier| c_decl(names.view, &carrier.ty, &names.c_local(carrier)))
+        .map(|carrier| c_decl(names.view, &carrier.ty, &names.c_body_var(carrier)))
         .collect::<Vec<_>>()
         .join(", ")
 }

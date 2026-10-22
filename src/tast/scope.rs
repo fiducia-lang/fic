@@ -156,7 +156,7 @@ impl<'a> Scope<'a> {
     pub(super) fn var(&self, var: VarRef) -> Result<&'a Ty, String> {
         match (self.site, var) {
             (Site::Body { vars, .. }, VarRef::Body(id)) => Ok(&vars[id].ty),
-            (Site::Body { .. }, VarRef::Global(id)) => Ok(&self.program().globals[id].ty),
+            (Site::Body { .. }, VarRef::Local(id)) => Ok(&self.program().locals[id].ty),
             (Site::Body { typed, .. }, VarRef::Const(id)) => Ok(&typed.consts[id].ty),
             (Site::System { consts, .. }, VarRef::Const(id)) => consts
                 .get(id)
@@ -177,7 +177,7 @@ impl<'a> Scope<'a> {
     pub(super) fn var_name(&self, var: VarRef) -> &'a str {
         match (self.site, var) {
             (Site::Body { vars, .. }, VarRef::Body(id)) => &vars[id].name,
-            (Site::Body { .. }, VarRef::Global(id)) => &self.program().globals[id].name,
+            (Site::Body { .. }, VarRef::Local(id)) => &self.program().locals[id].name,
             (_, VarRef::Const(id)) => &self.env.consts[id].name,
             (Site::System { .. }, _) => "a variable",
         }

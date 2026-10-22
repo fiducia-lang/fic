@@ -28,7 +28,7 @@ pub mod view;
 
 pub use body::{BodyVar, Comm, Event, Proc, Stmt};
 pub use expr::{Call, Expr, ExprKind};
-pub use program::{EventBody, Global, Import, ProcBody, Program, ProgramBodies};
+pub use program::{EventBody, Import, LocalVar, ProcBody, Program, ProgramBodies};
 pub use system::{Channel, Const, Field, Struct};
 pub use tree::{build, Bodies, Tast, TyEnv};
 pub use ty::{ArrayLen, FnSig, Ty, TyNames};

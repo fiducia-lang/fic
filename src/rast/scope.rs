@@ -1,5 +1,5 @@
 //! What a name in a body denotes: the body's frames, innermost first,
-//! then the program's globals, then the system's consts (`BodyScope`);
+//! then the program's locals, then the system's consts (`BodyScope`);
 //! and the program's and system's declarations a body can name
 //! (`Outer`). The scope rules themselves are `body.rs`'s walk.
 
@@ -11,7 +11,7 @@ use crate::foreign::ForeignModule;
 
 use super::expr::Scope;
 use super::id::{
-    BodyVarId, EventId, GlobalId, IdVec, ImportId, LocalStructId, MappingId, ModuleId, ProcId,
+    BodyVarId, EventId, IdVec, ImportId, LocalStructId, LocalVarId, MappingId, ModuleId, ProcId,
 };
 use super::tree::{type_ref, Names};
 use super::{Callee, ForeignFnRef, Import, TypeRef, VarRef};
@@ -22,7 +22,7 @@ pub(super) struct Outer<'a, 's> {
     pub names: &'a Names<'s>,
     pub local_structs: &'a HashMap<&'s str, LocalStructId>,
     pub file: &'a str,
-    pub globals: HashMap<&'s str, GlobalId>,
+    pub locals: HashMap<&'s str, LocalVarId>,
     pub mappings: HashMap<&'s str, MappingId>,
     pub events: HashMap<&'s str, EventId>,
     pub processes: HashMap<&'s str, ProcId>,
@@ -53,8 +53,8 @@ impl Scope for BodyScope<'_, '_, '_> {
         if let Some((_, id)) = self.frames.iter().rev().find(|(n, _)| n == name) {
             return Some(VarRef::Body(*id));
         }
-        if let Some(&g) = self.outer.globals.get(name) {
-            return Some(VarRef::Global(g));
+        if let Some(&g) = self.outer.locals.get(name) {
+            return Some(VarRef::Local(g));
         }
         self.outer.names.consts.get(name).map(|&c| VarRef::Const(c))
     }
@@ -118,8 +118,8 @@ impl Scope for BodyScope<'_, '_, '_> {
 impl Outer<'_, '_> {
     /// What a body variable called `name` would shadow, if anything.
     pub(super) fn shadowed(&self, name: &str) -> Option<&'static str> {
-        if self.globals.contains_key(name) {
-            Some("program variable")
+        if self.locals.contains_key(name) {
+            Some("local variable")
         } else if self.mappings.contains_key(name) {
             Some("mapping")
         } else if self.names.consts.contains_key(name) {

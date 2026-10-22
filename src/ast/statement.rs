@@ -12,7 +12,7 @@ use super::types::Type;
 /// A statement in the Fiducia language.
 #[derive(Debug, Clone, Serialize)]
 pub enum Statement {
-    /// Global variable declaration.
+    /// A variable declaration.
     /// Syntax: `varname: Type (= expr);`
     Decl(VarDecl),
     /// Assignment to an existing variable. Parser TBD.

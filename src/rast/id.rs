@@ -69,8 +69,8 @@ id! {
     LocalStructId,
     /// A mapping, in its program's `mappings`.
     MappingId,
-    /// A global variable, in its program's `globals`.
-    GlobalId,
+    /// A local variable, in its program's `locals`.
+    LocalVarId,
     /// An event, in its program's `events`.
     EventId,
     /// A process, in its program's `processes`.

@@ -108,7 +108,7 @@ pub enum ArrayLen {
 /// in the files its imports loaded.
 ///
 /// Returns the declarations, the bodies, and the warnings (a body variable
-/// shadowing a global, a mapping or a const).
+/// shadowing a local, a mapping or a const).
 ///
 /// A project with no program at all is the `.fis` alone: what the data
 /// layer is typed from (`foreign::export`), before any import is read.
@@ -555,8 +555,8 @@ mod tests {
         )
         .expect("builds");
         assert_eq!((env.programs.len(), bodies.programs.len()), (2, 2));
-        assert!(env.programs[PdId::new(0)].globals.is_empty());
-        assert_eq!(env.programs[PdId::new(1)].globals.len(), 1);
+        assert!(env.programs[PdId::new(0)].locals.is_empty());
+        assert_eq!(env.programs[PdId::new(1)].locals.len(), 1);
         assert_eq!(env.pds[PdId::new(1)].fi, Path::new("b.fi"));
     }
 

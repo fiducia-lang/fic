@@ -52,7 +52,7 @@ impl<'a> ProgramView<'a> {
     pub fn var_in(&self, vars: &'a IdVec<BodyVarId, BodyVar>, var: VarRef) -> &'a str {
         match var {
             VarRef::Body(id) => &vars[id].name,
-            VarRef::Global(id) => &self.decls().globals[id].name,
+            VarRef::Local(id) => &self.decls().locals[id].name,
             VarRef::Const(id) => &self.tenv.consts[id].name,
         }
     }

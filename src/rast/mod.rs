@@ -28,10 +28,10 @@ pub use body::{
 };
 pub use expr::{Callee, Expr, ExprKind, ForeignFnRef, VarRef};
 pub use id::{
-    BodyVarId, ChanId, ConstId, EventId, GlobalId, IdVec, Idx, ImportId, LocalStructId, MappingId,
-    ModuleId, MrId, PdId, ProcId, StructId,
+    BodyVarId, ChanId, ConstId, EventId, IdVec, Idx, ImportId, LocalStructId, LocalVarId,
+    MappingId, ModuleId, MrId, PdId, ProcId, StructId,
 };
-pub use program::{Entry, EventDecl, Global, Import, ProcessDecl, Program};
+pub use program::{Entry, EventDecl, Import, LocalVar, ProcessDecl, Program};
 pub use system::{
     Buffer, Channel, ChannelEnd, Composition, Const, Endpoint, Field, Mapping, Struct,
 };

@@ -184,7 +184,7 @@ fn transpile_pd(
     let mut declarations = Vec::new();
     let render = Contracts { contracts };
 
-    // Globals, then process `x: T;` locals hoisted for the guards to read;
+    // Locals, then process `x: T;` declarations hoisted for the guards to read;
     // the first declaration of a name wins.
     let program = names.program();
     let mut seen_vars: HashSet<&str> = HashSet::new();
@@ -194,8 +194,8 @@ fn transpile_pd(
             .filter(|v| v.kind == BodyVarKind::Decl)
             .map(|v| (&v.name, &v.ty))
     });
-    let globals = names.decls().globals.iter().map(|v| (&v.name, &v.ty));
-    for (var, ty) in globals.chain(hoisted) {
+    let locals = names.decls().locals.iter().map(|v| (&v.name, &v.ty));
+    for (var, ty) in locals.chain(hoisted) {
         if seen_vars.insert(var) {
             let decl = var_decl(names, ty, var, true);
             declarations.push(ProcLocalDecl::Var(decl));

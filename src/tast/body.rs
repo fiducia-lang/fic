@@ -60,7 +60,7 @@ pub enum Proc {
         /// Byte span of the reference.
         span: Range<usize>,
     },
-    /// `x: T;`: declares the local.
+    /// `x: T;`: declares the body var.
     Decl(BodyVarId),
 }
 
@@ -114,7 +114,7 @@ pub enum Comm {
 /// An event statement.
 #[derive(Debug, Clone, Serialize)]
 pub enum Stmt {
-    /// `x: T;`: declares the local.
+    /// `x: T;`: declares the body var.
     Decl(BodyVarId),
     /// `x = e;`, the value of the variable's type.
     Assign {
@@ -225,7 +225,7 @@ pub(super) fn process(
 }
 
 /// Each of `args`, the variables a process reference or a computation
-/// event passes, against the `declared` local it binds (`what` names the
+/// event passes, against the `declared` body var it binds (`what` names the
 /// position: `argument`, `carrier`); whether every one is a subtype.
 fn arguments<'a>(
     what: &str,

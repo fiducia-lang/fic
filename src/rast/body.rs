@@ -42,11 +42,7 @@ use super::{Expr, TypeRef, VarRef};
 
 /// Every body of a project: one [`ProgramBodies`] per program, by the
 /// program's id.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct Bodies {
-    /// Each program's bodies.
-    pub programs: IdVec<PdId, ProgramBodies>,
-}
+pub type Bodies = IdVec<PdId, ProgramBodies>;
 
 /// One program's bodies, by the ids of the events and processes they
 /// define.
@@ -568,7 +564,7 @@ mod tests {
             .iter_enumerated()
             .find(|(_, q)| q.name == name)
             .expect("declared");
-        &bodies.programs[PdId::new(0)].processes[id]
+        &bodies[PdId::new(0)].processes[id]
     }
 
     #[test]
@@ -712,7 +708,7 @@ mod tests {
     #[test]
     fn an_event_assigns_its_locals_and_the_globals() {
         let (_, bodies, _) = program("evt e: { t: int; t = g; g = t; }").expect("builds");
-        let e = &bodies.programs[PdId::new(0)].events[EventId::new(0)];
+        let e = &bodies[PdId::new(0)].events[EventId::new(0)];
         let targets: Vec<_> = e
             .body
             .iter()
@@ -733,13 +729,13 @@ mod tests {
     #[test]
     fn a_mapping_is_a_value_only_as_its_vaddr_or_paddr() {
         let (_, bodies, _) = program("evt e: g = m.vaddr;").expect("builds");
-        let e = &bodies.programs[PdId::new(0)].events[EventId::new(0)];
+        let e = &bodies[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &e.body[0] else {
             panic!("g = m.vaddr");
         };
         assert!(matches!(rhs.kind, ExprKind::Vaddr(m) if m == MappingId::new(0)));
         let (env, bodies, _) = program("evt e: g = m.paddr;").expect("builds");
-        let body = &bodies.programs[PdId::new(0)].events[EventId::new(0)];
+        let body = &bodies[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &body.body[0] else {
             panic!("g = m.paddr");
         };

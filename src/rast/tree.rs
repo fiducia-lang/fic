@@ -158,7 +158,7 @@ pub fn build<'s>(
         let (program, body) =
             program::build(pd, program, &mut env, &names, &mut foreign, &mut errors);
         env.programs.push(program);
-        bodies.programs.push(body);
+        bodies.push(body);
     }
     layout::allocate(&mut env, &mut errors);
     for module in env.modules.iter() {
@@ -554,7 +554,7 @@ mod tests {
             &[("b", "x: int;"), ("a", "")],
         )
         .expect("builds");
-        assert_eq!((env.programs.len(), bodies.programs.len()), (2, 2));
+        assert_eq!((env.programs.len(), bodies.len()), (2, 2));
         assert!(env.programs[PdId::new(0)].locals.is_empty());
         assert_eq!(env.programs[PdId::new(1)].locals.len(), 1);
         assert_eq!(env.pds[PdId::new(1)].fi, Path::new("b.fi"));

@@ -158,7 +158,7 @@ proc Notified() {
         let (tenv, tast, _) =
             built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
         let decls = &tenv.programs[PdId::new(0)];
-        let summary: Vec<(u32, Usage)> = call_sites(&tast.programs[PdId::new(0)])
+        let summary: Vec<(u32, Usage)> = call_sites(&tast[PdId::new(0)])
             .iter()
             .map(|s| {
                 assert_eq!(decls.imports[s.callee.import].alias, "io");

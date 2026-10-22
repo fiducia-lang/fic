@@ -59,7 +59,7 @@ pub struct TyEnv {
     /// The `System =` composition, if written.
     pub composition: Option<Composition>,
     /// Each PD's IRQ channel id, for a PD with an IRQ. Deprecated, with
-    /// `rast/ids.rs`: Microkit's, not the language's.
+    /// `rast/mkids.rs`: Microkit's, not the language's.
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// Each program's local variables, typed, by its protection domain:
     /// its PD's state.
@@ -187,14 +187,14 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     } = rast;
     let mut errors = Vec::new();
     let layouts = Layouts::new(&env);
-    let consts = system::consts(&env, &layouts, &mut errors);
+    let consts = system::type_consts(&env, &layouts, &mut errors);
     let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
-    let structs = layouts.finish(&values, &mut errors);
-    let chans = system::channels(&env, &values, &mut errors);
+    let structs = layouts.lay_out(&values, &mut errors);
+    let chans = system::type_channels(&env, &values, &mut errors);
     let locals: Vec<Option<LocalVars>> = env
         .locals
         .iter_enumerated()
-        .map(|(pd, _)| program::locals(&env, pd, &values, &mut errors))
+        .map(|(pd, _)| program::type_locals(&env, pd, &values, &mut errors))
         .collect();
     let mut warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {

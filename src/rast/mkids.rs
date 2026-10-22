@@ -1,5 +1,5 @@
-//! Channel ids: each PD's notification slots, allocated right after the
-//! vaddrs and before the tree is built.
+//! Channel ids: each PD's notification slots, allocated first, before the
+//! tree is built.
 //!
 //! A PD's IRQ and the channel ends it holds share one id space, Microkit's
 //! per-PD 0..=62 (what `notified(ch)` receives), so they come from one

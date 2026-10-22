@@ -3,10 +3,10 @@
 //! nothing, so `Env` holds the AST's own nodes for them.
 //!
 //! A channel names its endpoint PDs and its buffer's region by id, and each
-//! endpoint carries its channel id in that PD, which `ids.rs` allocated. A
+//! endpoint carries its channel id in that PD, which `mkids.rs` allocated. A
 //! buffer is declared with its channel, and so are its mappings, one at
-//! each end, built into [`Env::mappings`] as the channel is, at the vaddrs
-//! `layout.rs` allocated. A mapping is one node whether a channel's buffer
+//! each end, built into [`Env::mappings`] as the channel is; `vaddr.rs`
+//! gives them their vaddrs once every program is resolved. A mapping is one node whether a channel's buffer
 //! implies it or a program writes it ([`Mapping`], `base`'s), and
 //! `program.rs` adds the written ones to the same arena after.
 
@@ -22,11 +22,11 @@ use crate::error::Diagnostic;
 
 use super::env::{type_ref, Names};
 use super::expr::{lower, Scope};
-use super::ids::Ids;
+use super::mkids::Ids;
 use super::{Channel, Const, Env, Field, Struct};
 
 /// Build the system half of the tree; `locals` is left empty.
-pub(super) fn build(
+pub(super) fn resolve_system(
     system: &ast::System,
     names: &Names<'_>,
     ids: &Ids,
@@ -81,7 +81,7 @@ pub(super) fn build(
         }
     }
     for (index, ch) in system.channels.iter().enumerate() {
-        // An end with no id overflowed its PD, which `ids.rs` reported.
+        // An end with no id overflowed its PD, which `mkids.rs` reported.
         let ends = ids.ends.get(&index).copied().unwrap_or_default();
         match channel(ch, names, ends, &mut env) {
             Ok(chan) => {
@@ -190,7 +190,7 @@ fn channel(
             pd: end.pd,
             name: decl.name.clone(),
             region,
-            // Allocated once every program is resolved (`layout.rs`).
+            // Allocated once every program is resolved (`vaddr.rs`).
             vaddr: 0,
             pinned: false,
             perms: Buffer::PERMS,

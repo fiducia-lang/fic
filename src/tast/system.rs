@@ -25,7 +25,7 @@ use super::{Channel, Const, Field, Struct};
 /// Type and fold every const, in declaration order; `None` for one that
 /// fails. A const's value is typed against its declared type, then folded
 /// in its types.
-pub(super) fn consts(
+pub(super) fn type_consts(
     env: &Env,
     layouts: &Layouts<'_>,
     errors: &mut Vec<Diagnostic>,
@@ -72,7 +72,7 @@ pub(super) fn consts(
 
 /// The system's structs, laid out on demand: a struct is laid out once,
 /// when first sized (by a `sizeof` in a const, by a field of that type,
-/// or on its own turn in [`Layouts::finish`]), and kept.
+/// or on its own turn in [`Layouts::lay_out`]), and kept.
 pub(super) struct Layouts<'a> {
     env: &'a Env,
     /// The structs laid out so far.
@@ -107,7 +107,7 @@ impl<'a> Layouts<'a> {
 
     /// Lay out the rest with the complete const table; a struct with no
     /// fixed size is reported at its declaration and `None`.
-    pub(super) fn finish(
+    pub(super) fn lay_out(
         self,
         values: &Values,
         errors: &mut Vec<Diagnostic>,
@@ -156,7 +156,7 @@ fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<St
 }
 
 /// Type every channel's payload; `None` for one whose type does not lower.
-pub(super) fn channels(
+pub(super) fn type_channels(
     env: &Env,
     values: &Values,
     errors: &mut Vec<Diagnostic>,

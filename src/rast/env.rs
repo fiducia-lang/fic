@@ -10,7 +10,7 @@
 //! from, and the loaded files are moved in.
 //!
 //! `build` resolves every name (`system.rs` the `.fis`, `program.rs` each
-//! `.fi`), rejecting duplicates and checking the system's rules (`check.rs`), and lays out the vaddrs (`layout.rs`). A
+//! `.fi`), rejecting duplicates and checking the system's rules (`check.rs`), and lays out the vaddrs (`vaddr.rs`). A
 //! declaration's id is its position in the AST: any error fails the build,
 //! so on success every declaration was built. A program's id is its
 //! protection domain's: `build` walks the PDs and takes each one's `.fi`
@@ -30,7 +30,7 @@ use crate::base::{
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignModule, ForeignModules};
 
-use super::{check, ids, layout, program, system};
+use super::{check, mkids, program, system, vaddr};
 use super::{Bodies, Expr};
 
 /// The resolved AST: the environment and the bodies.
@@ -62,7 +62,7 @@ pub struct Env {
     pub composition: Option<Composition>,
     /// Each PD's IRQ channel id, for a PD with an IRQ: what its
     /// `notified(ch)` receives for the interrupt. Deprecated, with
-    /// `ids.rs`: Microkit's, not the language's.
+    /// `mkids.rs`: Microkit's, not the language's.
     pub irq_ids: IdVec<PdId, Option<u32>>,
     /// Each program's local variables, by its protection domain: its
     /// PD's state.
@@ -167,8 +167,8 @@ pub fn build<'s>(
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
-    let ids = ids::allocate(fiducia, &names, &mut errors);
-    let mut env = system::build(&fiducia.system, &names, &ids, &mut errors);
+    let ids = mkids::allocate(fiducia, &names, &mut errors);
+    let mut env = system::resolve_system(&fiducia.system, &names, &ids, &mut errors);
     let mut bodies = Bodies::default();
     let pds = &fiducia.system.protection_domains;
     // A project with no program at all is the `.fis` alone, what the data
@@ -192,10 +192,11 @@ pub fn build<'s>(
             // name's first declaration has the program.
             continue;
         }
-        let body = program::build(pd, program, &mut env, &names, &mut foreign, &mut errors);
+        let body =
+            program::resolve_program(pd, program, &mut env, &names, &mut foreign, &mut errors);
         bodies.push(body);
     }
-    layout::allocate(&mut env, &mut errors);
+    vaddr::allocate(&mut env, &mut errors);
     for module in env.modules.iter() {
         let functions = module.ffi.iter().map(|f| (f.name.as_str(), &f.span));
         // By its on-disk path: the snippet is read from there, wherever

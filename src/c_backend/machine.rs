@@ -34,7 +34,8 @@ use crate::ccfg::system::Orchestration;
 use crate::rast::{BodyVarId, IdVec, ProcId};
 use crate::tast::{self, BodyVar, Comm, Event, Ty};
 
-use super::names::{c_ty, CView};
+use super::names::CView;
+use crate::foreign::c::header::c_ty;
 
 /// An expression in a body whose variables are `body_vars`, as C. Every binary
 /// node is parenthesised, so C precedence cannot disagree with the parse; a
@@ -55,8 +56,10 @@ pub(super) fn c_expr<'a>(
         // Known only at load time: the patched `m_paddr`.
         tast::ExprKind::Paddr(m) => names.c_mapping(&names.tenv.mappings[*m], "paddr"),
         tast::ExprKind::Call(call) => c_call(names, body_vars, call),
-        tast::ExprKind::Sizeof { ty, .. } => format!("sizeof({})", c_ty(names.view, ty)),
-        tast::ExprKind::Cast { expr, ty } => format!("(({})({}))", c_ty(names.view, ty), sub(expr)),
+        tast::ExprKind::Sizeof { ty, .. } => format!("sizeof({})", c_ty(names.view.tenv, ty)),
+        tast::ExprKind::Cast { expr, ty } => {
+            format!("(({})({}))", c_ty(names.view.tenv, ty), sub(expr))
+        }
         tast::ExprKind::Unary { op, operand } => format!("{}({})", op.symbol(), sub(operand)),
         tast::ExprKind::Field { base, field, .. } => {
             format!("({}).{}", sub(base), names.field(&base.ty, *field).name)

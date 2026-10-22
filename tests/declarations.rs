@@ -93,22 +93,16 @@ fn struct_and_const_duplicates_fail_the_data_layer() {
     );
 }
 
-/// A duplicate mapping, and a local struct shadowing a system struct, are
-/// each reported, and the resolved AST is not built.
+/// A duplicate mapping is reported, and the resolved AST is not built.
 #[test]
-fn mapping_duplicates_and_shadowing_are_reported() {
+fn mapping_duplicates_are_reported() {
     let out = check("tests/declarations/duplicates-local");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "expected the check to fail");
-    for expected in [
-        "mapping 'm' declared more than once",
-        "struct 'Packet' shadows the system struct of the same name",
-    ] {
-        assert!(
-            stderr.contains(expected),
-            "missing `{expected}` in:\n{stderr}"
-        );
-    }
+    assert!(
+        stderr.contains("mapping 'm' declared more than once"),
+        "{stderr}"
+    );
     assert!(
         !stderr.contains("Built the resolved AST"),
         "duplicates must stop the resolved AST:\n{stderr}"

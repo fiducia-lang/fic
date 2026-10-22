@@ -134,9 +134,8 @@ pub(super) fn expr(
         }
         K::Paddr(m) => (ExprKind::Paddr(*m), Ty::Addr(None)),
         K::Sizeof(t) => {
-            let names = cx.names();
-            let size = size_of(t, cx.values, cx.env, &|r| cx.struct_size(r));
-            let (size, ty) = match (size, lower(t, cx.values, names)) {
+            let size = size_of(t, cx.values, cx.env, &|id| cx.struct_size(id));
+            let (size, ty) = match (size, lower(t, cx.values, cx.env)) {
                 (Ok(size), Ok(ty)) => (size, ty),
                 (Err(m), _) | (_, Err(m)) => {
                     cx.fail(errors, &m, &e.span);
@@ -149,7 +148,7 @@ pub(super) fn expr(
             )
         }
         K::Cast { expr: inner, ty } => {
-            let target = match lower(ty, cx.values, cx.names()) {
+            let target = match lower(ty, cx.values, cx.env) {
                 Ok(t) => t,
                 Err(m) => {
                     cx.fail(errors, &m, &e.span);
@@ -235,7 +234,7 @@ fn unsigned(
         Some(t) if t.integer().is_some_and(|p| !p.is_signed()) => t.clone(),
         _ => Ty::UINT,
     };
-    match ty.fits_u64(v, cx.names()) {
+    match ty.fits_u64(v, cx.env) {
         Ok(()) => Some(ty),
         Err(m) => {
             cx.fail(errors, &m, span);
@@ -274,7 +273,7 @@ pub(super) fn integer(
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Ty> {
     let ty = literal_type(expect);
-    match ty.fits_i64(v, cx.names()) {
+    match ty.fits_i64(v, cx.env) {
         Ok(()) => Some(ty),
         Err(m) => {
             cx.fail(errors, &m, span);
@@ -292,7 +291,7 @@ fn hex(
     errors: &mut Vec<Diagnostic>,
 ) -> Option<Ty> {
     let ty = literal_type(expect);
-    match ty.fits_u64(v, cx.names()) {
+    match ty.fits_u64(v, cx.env) {
         Ok(()) => Some(ty),
         Err(m) => {
             cx.fail(errors, &m, span);
@@ -676,10 +675,7 @@ mod tests {
                 .any(|m| m.contains("'io.inc' takes 1 argument(s), found 2")),
             "{e:?}"
         );
-        assert_eq!(
-            tast.tenv.programs[PdId::new(0)].locals[LocalVarId::new(7)].name,
-            "g"
-        );
+        assert_eq!(tast.tenv.locals[PdId::new(0)][LocalVarId::new(7)].name, "g");
     }
 
     #[test]

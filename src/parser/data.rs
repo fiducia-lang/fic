@@ -1,9 +1,5 @@
-//! Data-layer grammar (#69): struct and const declarations.
-//!
-//! These items are shared grammar fragments — the same surface appears at the
-//! top level of both `.fis` files (system-wide data layer, [`super::system`])
-//! and `.fi` files (program-local structs, #239, [`super::program`]), so the
-//! parsers live here rather than in either file's module.
+//! Data-layer grammar: the `.fis`'s struct and const declarations, items
+//! of [`super::system`].
 
 use winnow::combinator::{alt, cut_err, repeat, seq};
 use winnow::error::{StrContext, StrContextValue};
@@ -36,7 +32,7 @@ fn struct_field(input: &mut Input<'_>) -> PResult<StructField> {
 }
 
 /// Parse a struct declaration: `'struct' Name '{' field* '}'`.
-pub(crate) fn struct_decl(input: &mut Input<'_>) -> PResult<StructDecl> {
+fn struct_decl(input: &mut Input<'_>) -> PResult<StructDecl> {
     let (mut decl, span) = seq! {
         StructDecl {
             // The `struct` keyword disambiguates; everything after commits.

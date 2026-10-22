@@ -14,8 +14,8 @@ use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModule;
 use crate::rast::{
-    self, ChanId, ConstId, Env, IdVec, Idx, ImportId, Mapping, MappingId, ModuleId, MrId, PdId,
-    Rast, StructId,
+    self, ChanId, ConstId, Env, IdVec, Idx, ImportId, LocalVarId, Mapping, MappingId, ModuleId,
+    MrId, PdId, Rast, StructId,
 };
 
 use super::program::{Body, EventBody, Import, ProcBody, VarTables};
@@ -23,7 +23,7 @@ use super::scope::{Scope, Site};
 use super::system::Layouts;
 use super::ty::Values;
 use super::{body, program, system};
-use super::{Channel, Const, Proc, Program, Stmt, Struct};
+use super::{Channel, Const, LocalVar, Proc, Stmt, Struct};
 
 /// The typed AST: the typed environment and the typed bodies.
 #[derive(Debug, Clone, Serialize)]
@@ -55,9 +55,9 @@ pub struct TyEnv {
     /// Each PD's IRQ channel id, for a PD with an IRQ. Deprecated, with
     /// `rast/ids.rs`: Microkit's, not the language's.
     pub irq_ids: IdVec<PdId, Option<u32>>,
-    /// One program per protection domain, by its id, its declarations
-    /// typed.
-    pub programs: IdVec<PdId, Program>,
+    /// Each program's local variables, typed, by its protection domain:
+    /// its PD's state.
+    pub locals: IdVec<PdId, IdVec<LocalVarId, LocalVar>>,
     /// Every mapping: each channel buffer at its two ends, then each
     /// program's own.
     pub mappings: IdVec<MappingId, Mapping>,
@@ -74,7 +74,7 @@ pub(super) struct Typed {
     pub consts: IdVec<ConstId, Const>,
     pub structs: IdVec<StructId, Struct>,
     pub chans: IdVec<ChanId, Channel>,
-    pub programs: IdVec<PdId, Program>,
+    pub locals: IdVec<PdId, IdVec<LocalVarId, LocalVar>>,
 }
 
 /// Type the resolved AST `rast`, taking it over.
@@ -97,15 +97,15 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         bodies: mut rast,
     } = rast;
     let mut errors = Vec::new();
-    let layouts = Layouts::system(&env);
+    let layouts = Layouts::new(&env);
     let consts = system::consts(&env, &layouts, &mut errors);
     let values: Values = consts.iter().map(|c| c.as_ref().map(|c| c.value)).collect();
-    let structs = layouts.finish(&env.structs, &values, &env.file, &mut errors);
+    let structs = layouts.finish(&values, &mut errors);
     let chans = system::channels(&env, &values, &mut errors);
-    let programs: Vec<Option<Program>> = env
-        .programs
+    let locals: Vec<Option<IdVec<LocalVarId, LocalVar>>> = env
+        .locals
         .iter_enumerated()
-        .map(|(pd, p)| program::build(&env, pd, p, &values, &structs, &mut errors))
+        .map(|(pd, _)| program::locals(&env, pd, &values, &mut errors))
         .collect();
     let mut warnings = Diagnostics::warnings(&mut errors);
     if !errors.is_empty() {
@@ -115,15 +115,13 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         consts: complete(&consts),
         structs: complete(&structs),
         chans: complete(&chans),
-        programs: programs.into_iter().map(|p| p.expect("built")).collect(),
+        locals: locals.into_iter().map(|l| l.expect("typed")).collect(),
     };
     let values: Values = typed.consts.iter().map(|c| Some(c.value)).collect();
 
-    let tables: Vec<Option<VarTables>> = env
-        .programs
-        .iter_enumerated()
-        .zip(rast.iter_mut())
-        .map(|((pd, p), b)| program::variables(&env, pd, p, b, &values, &typed.chans, &mut errors))
+    let tables: Vec<Option<VarTables>> = rast
+        .iter_enumerated_mut()
+        .map(|(pd, b)| program::variables(&env, pd, b, &values, &typed.chans, &mut errors))
         .collect();
     warnings.0.extend(Diagnostics::warnings(&mut errors).0);
     if !errors.is_empty() {
@@ -132,7 +130,7 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     let mut bodies = IdVec::new();
     for ((id, written), tables) in rast.into_iter_enumerated().zip(tables) {
         let tables = tables.expect("typed");
-        let imports = program::imports(&env, &env.programs[id], &written);
+        let imports = program::imports(&env, &written);
         body::binders(id, &tables, &written, &env, &mut errors);
         let code = Code {
             tables,
@@ -155,7 +153,7 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         consts: typed.consts,
         composition: env.composition,
         irq_ids: env.irq_ids,
-        programs: typed.programs,
+        locals: typed.locals,
         mappings: env.mappings,
         modules: env.modules,
     };
@@ -316,7 +314,7 @@ mod tests {
         assert_eq!(tast.tenv.structs.len(), 1);
         assert_eq!(tast.tenv.consts.len(), 1);
         assert_eq!(tast.tenv.composition.as_ref().map(|c| c.pds.len()), Some(2));
-        assert_eq!(tast.tenv.programs.len(), 2);
+        assert_eq!(tast.tenv.locals.len(), 2);
         assert_eq!(tast.bodies.len(), 2);
         assert_eq!(tast.tenv.pds[PdId::new(1)].fi, Path::new("b.fi"));
         // Serialises, as `--emit=tast` needs.

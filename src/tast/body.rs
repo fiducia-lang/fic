@@ -14,7 +14,7 @@ use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
 use super::program::VarTables;
 use super::scope::Scope;
-use super::ty::{Ty, TyNames};
+use super::ty::Ty;
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
@@ -359,11 +359,6 @@ pub(super) fn binders(
     env: &rast::Env,
     errors: &mut Vec<Diagnostic>,
 ) {
-    let p = &env.programs[id];
-    let names = TyNames {
-        env,
-        program: Some(p),
-    };
     let mut first: HashMap<&str, (ChanId, &Ty)> = HashMap::new();
     for (q, body_vars) in tables.processes.iter_enumerated() {
         for l in body_vars.iter() {
@@ -377,9 +372,9 @@ pub(super) fn binders(
                         written.processes[q].sig.name,
                         l.name,
                         env.chans[*on].name,
-                        ty.display(names),
+                        ty.display(env),
                         env.chans[chan].name,
-                        l.ty.display(names)
+                        l.ty.display(env)
                     ),
                     l.span.clone(),
                     &env.pds[id].fi,

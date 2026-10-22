@@ -1,8 +1,6 @@
-// A duplicate mapping name and a local struct shadowing the system's Packet.
+// A duplicate mapping name.
 Mapping m(buf, "rw");
 Mapping m(buf, "r");
-
-struct Packet { id: uint64; }
 
 @bind(microkit.init)
 proc Init() { Skip; }

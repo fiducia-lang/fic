@@ -23,9 +23,8 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Deref;
 
-use crate::foreign::c::header;
 use crate::rast::{BodyVarId, BodyVarKind, ChanId, IdVec, Mapping, ProcId, VarRef};
-use crate::tast::{BodyVar, ProgramView, Ty};
+use crate::tast::{BodyVar, ProgramView};
 
 /// C11's keywords and what the unit's headers and Microkit's entry points
 /// define.
@@ -122,12 +121,7 @@ impl Spelling {
         let mut spelling = Self {
             reserved,
             platform: HashSet::new(),
-            locals: names
-                .decls()
-                .locals
-                .iter()
-                .map(|g| g.name.clone())
-                .collect(),
+            locals: names.locals().iter().map(|g| g.name.clone()).collect(),
         };
         let mut platform = HashSet::new();
         for (chan, _, _) in names.ends() {
@@ -218,7 +212,7 @@ impl<'a> CView<'a> {
     ) -> Cow<'a, str> {
         match var {
             VarRef::Body(id) => self.c_body_var(&body_vars[id]),
-            VarRef::Local(id) => self.spelling.var(&self.view.decls().locals[id].name),
+            VarRef::Local(id) => self.spelling.var(&self.view.locals()[id].name),
             VarRef::Const(id) => Cow::Borrowed(&self.view.tenv.consts[id].name),
         }
     }
@@ -248,16 +242,6 @@ impl<'a> CView<'a> {
         let name = format!("{}_{suffix}", m.name);
         self.spelling.symbol(&name).into_owned()
     }
-}
-
-/// A type of this program in C.
-pub(super) fn c_ty(names: ProgramView<'_>, t: &Ty) -> String {
-    header::c_ty(names.tenv, Some(names.decls()), t)
-}
-
-/// A declarator `<type> <name>` of this program's type.
-pub(super) fn c_decl(names: ProgramView<'_>, t: &Ty, name: &str) -> String {
-    header::c_decl(names.tenv, Some(names.decls()), t, name)
 }
 
 #[cfg(test)]

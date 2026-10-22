@@ -26,11 +26,11 @@ pub mod tree;
 pub use body::{Bodies, Body, BodyVar, BodyVarKind, Comm, Event, EventBody, Proc, ProcBody, Stmt};
 pub use expr::{Callee, Expr, ExprKind, ForeignFnRef, VarRef};
 pub use id::{
-    BodyVarId, ChanId, ConstId, EventId, IdVec, Idx, ImportId, LocalStructId, LocalVarId,
-    MappingId, ModuleId, MrId, PdId, ProcId, StructId,
+    BodyVarId, ChanId, ConstId, EventId, IdVec, Idx, ImportId, LocalVarId, MappingId, ModuleId,
+    MrId, PdId, ProcId, StructId,
 };
-pub use program::{Entry, EventDecl, Import, LocalVar, ProcessDecl, Program};
+pub use program::{Entry, EventDecl, Import, LocalVar, ProcessDecl};
 pub use system::{
     Buffer, Channel, ChannelEnd, Composition, Const, Endpoint, Field, Mapping, Struct,
 };
-pub use tree::{build, ArrayLen, Env, Rast, StructRef, TypeRef};
+pub use tree::{build, ArrayLen, Env, Rast, TypeRef};

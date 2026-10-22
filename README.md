@@ -99,8 +99,8 @@ fic path/to/project/ --emit=ccfg
 fic path/to/project/ --emit=dot
 dot -Tpng path/to/project/project.dot -o topology.png
 
-# Emit the generated C state machines (one per PD, its program-local
-# structs at the top) without building an image — written to
+# Emit the generated C state machines (one per PD) without building
+# an image — written to
 # <project>/build/gen/; the data layer is <project>/include/gen/types.h
 fic path/to/project/ --emit=c
 

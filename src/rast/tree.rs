@@ -1,10 +1,10 @@
 //! The root of the resolved AST, the types every family shares, and
 //! [`build`], which builds the tree from a checked AST.
 //!
-//! [`Env`] holds the system's arenas, one [`Program`] per protection
-//! domain, and the imported files. It owns its data: names, spans and
-//! file names are copied, so it outlives the AST it was built from, and
-//! the loaded files are moved in.
+//! [`Env`] holds the system's arenas, each program's locals by its
+//! protection domain, and the imported files. It owns its data: names,
+//! spans and file names are copied, so it outlives the AST it was built
+//! from, and the loaded files are moved in.
 //!
 //! `build` resolves every name, rejecting duplicates and checking the
 //! system's rules (`check.rs`), and lays out the vaddrs (`layout.rs`). A
@@ -24,10 +24,10 @@ use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignModule, ForeignModules};
 
 use super::id::{
-    ChanId, ConstId, IdVec, Idx, LocalStructId, MappingId, ModuleId, MrId, PdId, StructId,
+    ChanId, ConstId, IdVec, Idx, LocalVarId, MappingId, ModuleId, MrId, PdId, StructId,
 };
 use super::{check, ids, layout, program, system};
-use super::{Bodies, Channel, Composition, Const, Mapping, Program, Struct};
+use super::{Bodies, Channel, Composition, Const, LocalVar, Mapping, Struct};
 
 /// The resolved AST: the environment and the bodies.
 #[derive(Debug, Clone, Serialize)]
@@ -60,8 +60,9 @@ pub struct Env {
     /// `notified(ch)` receives for the interrupt. Deprecated, with
     /// `ids.rs`: Microkit's, not the language's.
     pub irq_ids: IdVec<PdId, Option<u32>>,
-    /// One program per protection domain, by its id.
-    pub programs: IdVec<PdId, Program>,
+    /// Each program's local variables, by its protection domain: its
+    /// PD's state.
+    pub locals: IdVec<PdId, IdVec<LocalVarId, LocalVar>>,
     /// Every mapping, each in its protection domain, in declaration order:
     /// each channel buffer at its two ends, in channel order, then the
     /// programs' own, in PD order.
@@ -76,7 +77,7 @@ pub enum TypeRef {
     /// `int32`, `bool`, `Address`, ...
     Prim(PrimitiveType),
     /// A struct.
-    Struct(StructRef),
+    Struct(StructId),
     /// `T[N]`.
     Array {
         /// Element type.
@@ -84,15 +85,6 @@ pub enum TypeRef {
         /// Element count.
         len: ArrayLen,
     },
-}
-
-/// A struct a type names: the system's, or the enclosing program's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum StructRef {
-    /// In [`Env::structs`].
-    System(StructId),
-    /// In the enclosing [`Program::structs`].
-    Local(LocalStructId),
 }
 
 /// An array's element count.
@@ -155,9 +147,7 @@ pub fn build<'s>(
             // name's first declaration has the program.
             continue;
         }
-        let (program, body) =
-            program::build(pd, program, &mut env, &names, &mut foreign, &mut errors);
-        env.programs.push(program);
+        let body = program::build(pd, program, &mut env, &names, &mut foreign, &mut errors);
         bodies.push(body);
     }
     layout::allocate(&mut env, &mut errors);
@@ -267,25 +257,17 @@ pub(super) fn index<'s, I: Idx>(names: impl Iterator<Item = &'s str>) -> HashMap
     map
 }
 
-/// Resolve the names in a type: structs program-local first (`local`),
-/// then the system's; array lengths against the system consts.
-pub(super) fn type_ref(
-    ty: &Type,
-    names: &Names<'_>,
-    local: Option<&HashMap<&str, LocalStructId>>,
-) -> Result<TypeRef, String> {
+/// Resolve the names in a type: structs and array lengths against the
+/// system's.
+pub(super) fn type_ref(ty: &Type, names: &Names<'_>) -> Result<TypeRef, String> {
     Ok(match ty {
         Type::Primitive(p) => TypeRef::Prim(*p),
-        Type::Struct(name) => {
-            let local = local.and_then(|l| l.get(name.as_str())).copied();
-            TypeRef::Struct(match (local, names.structs.get(name.as_str())) {
-                (Some(id), _) => StructRef::Local(id),
-                (None, Some(&id)) => StructRef::System(id),
-                (None, None) => return Err(format!("struct '{name}' is not declared")),
-            })
-        }
+        Type::Struct(name) => match names.structs.get(name.as_str()) {
+            Some(&id) => TypeRef::Struct(id),
+            None => return Err(format!("struct '{name}' is not declared")),
+        },
         Type::Array { elem, size } => TypeRef::Array {
-            elem: Box::new(type_ref(elem, names, local)?),
+            elem: Box::new(type_ref(elem, names)?),
             len: match size {
                 ArraySize::Lit(n) => ArrayLen::Lit(*n),
                 ArraySize::Named(c) => match names.consts.get(c.as_str()) {
@@ -482,8 +464,6 @@ mod tests {
                     import "c/b.h" as dbg;
                     Mapping m(buf, "rw");
                     Mapping m(buf, "r");
-                    struct L { a: byte; }
-                    struct L { b: byte; }
                     counter: uint32;
                     counter: uint32;
                     evt tick: counter = 1;
@@ -500,14 +480,13 @@ mod tests {
         for expected in [
             "import alias 'dbg' declared more than once",
             "mapping 'm' declared more than once",
-            "struct 'L' declared more than once",
             "variable 'counter' declared more than once",
             "event 'tick' declared more than once",
             "process 'Init' declared more than once",
         ] {
             assert!(text.contains(&expected), "missing `{expected}` in {text:?}");
         }
-        assert_eq!(duplicates.len(), 6, "{text:?}");
+        assert_eq!(duplicates.len(), 5, "{text:?}");
         assert!(duplicates.iter().all(|d| d.filename() == Some("client.fi")));
     }
 
@@ -529,24 +508,6 @@ mod tests {
     }
 
     #[test]
-    fn a_local_struct_may_not_shadow_a_system_struct() {
-        let err = built(
-            "struct Packet { id: uint32; }\nProtectionDomain p(100);",
-            &[("p", "struct Packet { id: uint64; }")],
-        )
-        .expect_err("shadowing");
-        assert_eq!(err.0.len(), 1, "{err}");
-        let d = &err.0[0];
-        assert!(
-            d.message()
-                .contains("struct 'Packet' shadows the system struct of the same name"),
-            "{}",
-            d.message()
-        );
-        assert_eq!(d.filename(), Some("p.fi"));
-    }
-
-    #[test]
     fn programs_are_indexed_by_their_pd() {
         // `b`'s file given first: each program lands at its PD's id.
         let (Rast { env, bodies }, _) = built(
@@ -554,9 +515,9 @@ mod tests {
             &[("b", "x: int;"), ("a", "")],
         )
         .expect("builds");
-        assert_eq!((env.programs.len(), bodies.len()), (2, 2));
-        assert!(env.programs[PdId::new(0)].locals.is_empty());
-        assert_eq!(env.programs[PdId::new(1)].locals.len(), 1);
+        assert_eq!((env.locals.len(), bodies.len()), (2, 2));
+        assert!(env.locals[PdId::new(0)].is_empty());
+        assert_eq!(env.locals[PdId::new(1)].len(), 1);
         assert_eq!(env.pds[PdId::new(1)].fi, Path::new("b.fi"));
     }
 

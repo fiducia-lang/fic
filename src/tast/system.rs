@@ -16,15 +16,14 @@ use serde::Serialize;
 use crate::ast::{ChannelKind, PrimitiveType};
 use crate::error::Diagnostic;
 use crate::rast::{
-    self, ChanId, ChannelEnd, ConstId, Endpoint, Env, IdVec, Idx, PdId, StructId, StructRef,
-    TypeRef,
+    self, ChanId, ChannelEnd, ConstId, Endpoint, Env, IdVec, PdId, StructId, TypeRef,
 };
 use crate::ty::value::ConstValue;
 
 use super::expr::expr;
 use super::fold::fold;
 use super::scope::{Scope, Site};
-use super::ty::{lower, prim, size_of, Ty, TyNames, Values};
+use super::ty::{lower, prim, size_of, Ty, Values};
 
 /// A channel between two protection domains.
 #[derive(Debug, Clone, Serialize)]
@@ -60,7 +59,7 @@ impl Channel {
     }
 }
 
-/// A struct, system or program-local, laid out.
+/// A struct, laid out.
 #[derive(Debug, Clone, Serialize)]
 pub struct Struct {
     /// Its name.
@@ -107,7 +106,6 @@ pub(super) fn consts(
     layouts: &Layouts<'_>,
     errors: &mut Vec<Diagnostic>,
 ) -> IdVec<ConstId, Option<Const>> {
-    let names = layouts.names;
     let mut values = Values::new();
     let mut out: IdVec<ConstId, Option<Const>> = IdVec::new();
     for c in env.consts.iter() {
@@ -122,7 +120,7 @@ pub(super) fn consts(
                 context: format!("constant '{}': ", c.name),
                 base: format!("constant '{}': ", c.name),
             };
-            let typed = match lower(&c.ty, &values, names) {
+            let typed = match lower(&c.ty, &values, env) {
                 Ok(ty) => expr(&c.value, Some(&ty), &cx, errors).map(|e| (ty, e)),
                 Err(m) => {
                     cx.fail(errors, &m, &c.span);
@@ -148,92 +146,62 @@ pub(super) fn consts(
     out
 }
 
-/// One arena's structs, laid out on demand: a struct is laid out once,
+/// The system's structs, laid out on demand: a struct is laid out once,
 /// when first sized (by a `sizeof` in a const, by a field of that type,
-/// or on its own turn in [`Layouts::finish`]), and kept. A system struct
-/// named from a program's arena is read from the system's finished table.
+/// or on its own turn in [`Layouts::finish`]), and kept.
 pub(super) struct Layouts<'a> {
-    names: TyNames<'a>,
-    /// The system structs, laid out, when this is a program's arena.
-    system: Option<&'a IdVec<StructId, Option<Struct>>>,
-    /// The arena's structs laid out so far, by index.
-    done: RefCell<Vec<Option<Struct>>>,
+    env: &'a Env,
+    /// The structs laid out so far.
+    done: RefCell<IdVec<StructId, Option<Struct>>>,
 }
 
 impl<'a> Layouts<'a> {
-    /// The system's arena.
-    pub(super) fn system(env: &'a Env) -> Self {
+    pub(super) fn new(env: &'a Env) -> Self {
         Self {
-            names: TyNames { env, program: None },
-            system: None,
-            done: RefCell::new(vec![None; env.structs.len()]),
-        }
-    }
-
-    /// A program's arena, over the system's finished table.
-    pub(super) fn local(
-        env: &'a Env,
-        program: &'a rast::Program,
-        system: &'a IdVec<StructId, Option<Struct>>,
-    ) -> Self {
-        Self {
-            names: TyNames {
-                env,
-                program: Some(program),
-            },
-            system: Some(system),
-            done: RefCell::new(vec![None; program.structs.len()]),
+            env,
+            done: RefCell::new(env.structs.iter().map(|_| None).collect()),
         }
     }
 
     /// `sizeof(t)` against the consts folded so far.
     pub(super) fn sizeof(&self, t: &TypeRef, values: &Values) -> Result<u64, String> {
-        size_of(t, values, self.names.env, &|r| self.size(r, values))
+        size_of(t, values, self.env, &|id| self.size(id, values))
     }
 
-    /// The size of struct `r`, laid out now if it has not been.
-    pub(super) fn size(&self, r: StructRef, values: &Values) -> Result<u64, String> {
-        let decl = self.names.struct_decl(r);
-        let no_size = || format!("'{}' has no fixed size", decl.name);
-        let index = match (r, self.system) {
-            (StructRef::System(id), Some(system)) => {
-                return system[id].as_ref().map(|s| s.size).ok_or_else(no_size);
-            }
-            (StructRef::System(id), None) => id.index(),
-            (StructRef::Local(id), _) => id.index(),
-        };
-        if let Some(s) = &self.done.borrow()[index] {
+    /// The size of struct `id`, laid out now if it has not been.
+    pub(super) fn size(&self, id: StructId, values: &Values) -> Result<u64, String> {
+        if let Some(s) = &self.done.borrow()[id] {
             return Ok(s.size);
         }
-        let s = layout(decl, values, self).map_err(|_| no_size())?;
+        let decl = &self.env.structs[id];
+        let s =
+            layout(decl, values, self).map_err(|_| format!("'{}' has no fixed size", decl.name))?;
         let size = s.size;
-        self.done.borrow_mut()[index] = Some(s);
+        self.done.borrow_mut()[id] = Some(s);
         Ok(size)
     }
 
-    /// Lay out the rest of the arena with the complete const table; a
-    /// struct with no fixed size is reported at its declaration and `None`.
-    pub(super) fn finish<I: Idx>(
+    /// Lay out the rest with the complete const table; a struct with no
+    /// fixed size is reported at its declaration and `None`.
+    pub(super) fn finish(
         self,
-        decls: &IdVec<I, rast::Struct>,
         values: &Values,
-        file: &str,
         errors: &mut Vec<Diagnostic>,
-    ) -> IdVec<I, Option<Struct>> {
-        for (index, s) in decls.iter().enumerate() {
-            if self.done.borrow()[index].is_some() {
+    ) -> IdVec<StructId, Option<Struct>> {
+        for (id, s) in self.env.structs.iter_enumerated() {
+            if self.done.borrow()[id].is_some() {
                 continue;
             }
             match layout(s, values, &self) {
-                Ok(l) => self.done.borrow_mut()[index] = Some(l),
+                Ok(l) => self.done.borrow_mut()[id] = Some(l),
                 Err(m) => errors.push(Diagnostic::at(
                     format!("struct '{}': {m}", s.name),
                     s.span.clone(),
-                    file,
+                    self.env.file.clone(),
                 )),
             }
         }
-        self.done.into_inner().into_iter().collect()
+        self.done.into_inner()
     }
 }
 
@@ -244,7 +212,7 @@ fn layout(s: &rast::Struct, values: &Values, layouts: &Layouts<'_>) -> Result<St
     for f in &s.fields {
         let field = |m: String| format!("field '{}': {m}", f.name);
         let bytes = layouts.sizeof(&f.ty, values).map_err(field)?;
-        let ty = lower(&f.ty, values, layouts.names).map_err(field)?;
+        let ty = lower(&f.ty, values, layouts.env).map_err(field)?;
         fields.push(Field {
             name: f.name.clone(),
             ty,
@@ -269,12 +237,11 @@ pub(super) fn channels(
     values: &Values,
     errors: &mut Vec<Diagnostic>,
 ) -> IdVec<ChanId, Option<Channel>> {
-    let names = TyNames { env, program: None };
     env.chans
         .iter()
         .map(|ch| {
             let payload = match ch.buffer.as_ref().and_then(|b| b.payload.as_ref()) {
-                Some(t) => lower(t, values, names),
+                Some(t) => lower(t, values, env),
                 None => Ok(prim(PrimitiveType::Byte)),
             };
             match payload {
@@ -303,7 +270,7 @@ pub(super) fn channels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{LocalStructId, MrId, PdId, StructRef};
+    use crate::rast::{Idx, MrId, PdId};
     use crate::tast::tree::built;
     use crate::tast::TyEnv;
 
@@ -498,27 +465,6 @@ mod tests {
     }
 
     #[test]
-    fn a_local_struct_is_laid_out_over_local_and_system_structs() {
-        let (tast, _) = built(
-            "struct Packet { id: uint32; }\nconst RBD_COUNT: uint = 4;\nProtectionDomain pd1(1);",
-            &[(
-                "pd1",
-                "struct Rbd { flags: uint16; pkt: Packet; }\nstruct Ring { slots: uint32[RBD_COUNT]; }",
-            )],
-        )
-        .expect("builds");
-        let program = &tast.tenv.programs[PdId::new(0)];
-        let rbd = &program.structs[LocalStructId::new(0)];
-        assert_eq!(rbd.size, 2 + 4);
-        assert_eq!(
-            rbd.fields[1].ty,
-            Ty::Struct(StructRef::System(StructId::new(0)))
-        );
-        assert_eq!(program.structs[LocalStructId::new(1)].size, 4 * 4);
-        assert_eq!(tast.tenv.structs.len(), 1);
-    }
-
-    #[test]
     fn a_channel_payload_is_typed_or_a_byte() {
         let tenv = system(
             "struct Slot { len: uint32; }\nMemoryRegion ring(0x1000);
@@ -531,10 +477,7 @@ mod tests {
         );
         assert!(tenv.chans[ChanId::new(0)].buffer.is_none());
         let typed = &tenv.chans[ChanId::new(1)];
-        assert_eq!(
-            typed.payload,
-            Ty::Struct(StructRef::System(StructId::new(0)))
-        );
+        assert_eq!(typed.payload, Ty::Struct(StructId::new(0)));
         assert_eq!(typed.buffer.as_ref().map(|b| b.region), Some(MrId::new(0)));
         assert_eq!(
             (typed.sender.pd, typed.receiver.pd),

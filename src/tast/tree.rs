@@ -175,7 +175,7 @@ fn typed_bodies(
         site: Site::Body {
             typed,
             tables: &tables,
-            program: id,
+            pd: id,
             body_vars,
         },
         context: context.clone(),

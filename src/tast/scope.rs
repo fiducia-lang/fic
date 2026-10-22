@@ -52,7 +52,7 @@ pub(super) enum Site<'a> {
         /// Every body's variables, typed.
         tables: &'a VarTables,
         /// The program the body is in.
-        program: PdId,
+        pd: PdId,
         /// The body's variables.
         body_vars: &'a IdVec<BodyVarId, BodyVar>,
     },
@@ -74,7 +74,7 @@ impl<'a> Scope<'a> {
     /// At a system site: a constant is in no program.
     pub(super) fn program(&self) -> &'a Program {
         match self.site {
-            Site::Body { typed, program, .. } => &typed.programs[program],
+            Site::Body { typed, pd, .. } => &typed.programs[pd],
             Site::System { .. } => panic!("a constant is in no program"),
         }
     }
@@ -82,7 +82,7 @@ impl<'a> Scope<'a> {
     /// The protection domain of a body site's program.
     pub(super) fn pd(&self) -> PdId {
         match self.site {
-            Site::Body { program, .. } => program,
+            Site::Body { pd, .. } => pd,
             Site::System { .. } => panic!("a constant is in no program"),
         }
     }
@@ -116,7 +116,7 @@ impl<'a> Scope<'a> {
         TyNames {
             env: self.env,
             program: match self.site {
-                Site::Body { program, .. } => Some(&self.env.programs[program]),
+                Site::Body { pd, .. } => Some(&self.env.programs[pd]),
                 Site::System { .. } => None,
             },
         }

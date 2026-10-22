@@ -135,13 +135,13 @@ fn cycles_from(
 pub fn check_tail_rec(tast: &Tast) -> Result<(), Diagnostics> {
     let Tast { tenv, bodies } = tast;
     let mut errors = Vec::new();
-    for (pd, program) in bodies.iter_enumerated() {
+    for (pd, body) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
-        for (id, entry) in program.processes.iter_enumerated() {
+        for (id, entry) in body.processes.iter_enumerated() {
             if decls.entries.iter().any(|e| e.process == id) {
                 let mut open = vec![(id, false)];
                 let file = &tenv.pds[pd].fi;
-                tail_rec(&entry.body, &mut open, program, decls, file, &mut errors);
+                tail_rec(&entry.body, &mut open, body, decls, file, &mut errors);
             }
         }
     }
@@ -220,17 +220,17 @@ fn tail_rec(
 pub fn check_default_recv_free(tast: &Tast) -> Result<(), Diagnostics> {
     let Tast { tenv, bodies } = tast;
     let mut errors = Vec::new();
-    for (pd, program) in bodies.iter_enumerated() {
+    for (pd, body) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
         let file = tenv.pds[pd].fi.display().to_string();
-        for (body, decl) in program.processes.iter().zip(decls.processes.iter()) {
+        for (process, decl) in body.processes.iter().zip(decls.processes.iter()) {
             let inside = Inside {
                 tenv,
                 name: &decl.name,
                 span: &decl.span,
                 file: &file,
             };
-            default_recv_free(&body.body, &inside, &mut errors);
+            default_recv_free(&process.body, &inside, &mut errors);
         }
     }
     Diagnostics::finish(errors, ())
@@ -314,7 +314,7 @@ fn branch_leaves(branch: &Proc) -> Vec<&Proc> {
 pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
     let Tast { tenv, bodies } = tast;
     let mut errors = Vec::new();
-    for (pd, program) in bodies.iter_enumerated() {
+    for (pd, body) in bodies.iter_enumerated() {
         let decls = &tenv.programs[pd];
         let bound = |entry: &str| {
             decls
@@ -329,7 +329,7 @@ pub fn check_recv_headed(tast: &Tast) -> Result<(), Diagnostics> {
         };
         let decl = &decls.processes[notified];
         let mut visiting = vec![notified];
-        if !recv_headed(&program.processes[notified].body, program, &mut visiting) {
+        if !recv_headed(&body.processes[notified].body, body, &mut visiting) {
             errors.push(Diagnostic::at(
                 format!(
                     "process `{}` bound to `microkit.notified` is not receive-headed: each path at its head must begin with a receive (`c?x`) or an IRQ await (`irq?N`) — the kernel invokes it for a message",

@@ -345,7 +345,9 @@ fn test_emit_img_pingpongpan() {
 #[test]
 fn test_emit_img_pancake_without_cake_ml_says_so() {
     if std::env::var("GCC").is_err() || std::env::var("LD").is_err() {
-        eprintln!("test_emit_img (no CAKE_ML): SKIPPED — GCC/LD cross-compiler env vars not set");
+        eprintln!(
+            "test_emit_img (no CAKE_ML): SKIPPED — GCC/LD cross-compiler env body_vars not set"
+        );
         return;
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo/pingpongpan");
@@ -383,7 +385,9 @@ fn test_emit_img_c_names() {
 /// the cross toolchain, or skip loudly when `GCC`/`LD` are unset.
 fn build_image(project: &str, extra_args: &[&str]) {
     if std::env::var("GCC").is_err() || std::env::var("LD").is_err() {
-        eprintln!("test_emit_img ({project}): SKIPPED — GCC/LD cross-compiler env vars not set");
+        eprintln!(
+            "test_emit_img ({project}): SKIPPED — GCC/LD cross-compiler env body_vars not set"
+        );
         return;
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(project);

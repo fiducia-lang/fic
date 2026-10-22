@@ -18,7 +18,7 @@ use crate::rast::{
     StructId,
 };
 
-use super::program::{BodyVars, EventBody, ProcBody, ProgramBodies};
+use super::program::{EventBody, ProcBody, ProgramBodies, VarTables};
 use super::scope::{Scope, Site};
 use super::system::Layouts;
 use super::ty::Values;
@@ -119,7 +119,7 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
     };
     let values: Values = typed.consts.iter().map(|c| Some(c.value)).collect();
 
-    let body_vars: Vec<Option<BodyVars>> = env
+    let tables: Vec<Option<VarTables>> = env
         .programs
         .iter_enumerated()
         .zip(rast.iter_mut())
@@ -130,11 +130,11 @@ pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
         return Err(failed(errors));
     }
     let mut bodies = IdVec::new();
-    for ((i, body_vars), written) in body_vars.into_iter().enumerate().zip(rast.iter()) {
+    for ((i, tables), written) in tables.into_iter().enumerate().zip(rast.iter()) {
         let id = PdId::new(i);
-        let body_vars = body_vars.expect("typed");
-        body::binders(id, &body_vars, &env, &mut errors);
-        if let Some(p) = typed_bodies(&env, &typed, id, body_vars, written, &values, &mut errors) {
+        let tables = tables.expect("typed");
+        body::binders(id, &tables, &env, &mut errors);
+        if let Some(p) = typed_bodies(&env, &typed, id, tables, written, &values, &mut errors) {
             bodies.push(p);
         }
     }
@@ -163,51 +163,61 @@ fn typed_bodies(
     env: &Env,
     typed: &Typed,
     id: PdId,
-    body_vars: BodyVars,
+    tables: VarTables,
     written: &rast::ProgramBodies,
     values: &Values,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<ProgramBodies> {
     let p = &env.programs[id];
-    let scope = |context: String, vars| Scope {
+    let scope = |context: String, body_vars| Scope {
         env,
         values,
         site: Site::Body {
             typed,
-            body_vars: &body_vars,
+            tables: &tables,
             program: id,
-            vars,
+            body_vars,
         },
         context: context.clone(),
         base: context,
     };
-    let terms: Vec<Option<Proc>> = body_vars
+    let terms: Vec<Option<Proc>> = tables
         .processes
         .iter_enumerated()
-        .map(|(q, vars)| {
-            let cx = scope(format!("process '{}': ", p.processes[q].name), vars);
+        .map(|(q, body_vars)| {
+            let cx = scope(format!("process '{}': ", p.processes[q].name), body_vars);
             body::process(&written.processes[q].body, &cx, errors)
         })
         .collect();
-    let statements: Vec<Option<Vec<Stmt>>> = body_vars
+    let statements: Vec<Option<Vec<Stmt>>> = tables
         .events
         .iter_enumerated()
-        .map(|(e, vars)| {
-            let cx = scope(format!("event '{}': ", p.events[e].name), vars);
+        .map(|(e, body_vars)| {
+            let cx = scope(format!("event '{}': ", p.events[e].name), body_vars);
             body::statements(&written.events[e].body, &cx, errors)
         })
         .collect();
-    let processes = body_vars
+    let processes = tables
         .processes
         .into_iter_enumerated()
         .zip(terms)
-        .map(|((_, vars), body)| Some(ProcBody { vars, body: body? }))
+        .map(|((_, body_vars), body)| {
+            Some(ProcBody {
+                body_vars,
+                body: body?,
+            })
+        })
         .collect::<Option<_>>()?;
-    let events = body_vars
+    let events = tables
         .events
         .into_iter_enumerated()
         .zip(statements)
-        .map(|((_, vars), body)| Some(EventBody { vars, body: body? }))
+        .map(|((_, body_vars), body)| {
+            Some(EventBody {
+                body_vars,
+                body: body?,
+            })
+        })
         .collect::<Option<_>>()?;
     Some(ProgramBodies { events, processes })
 }

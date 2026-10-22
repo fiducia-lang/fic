@@ -36,25 +36,25 @@ use crate::tast::{self, BodyVar, Comm, Event, Ty};
 
 use super::names::{c_ty, CView};
 
-/// An expression in a body whose variables are `vars`, as C. Every binary
+/// An expression in a body whose variables are `body_vars`, as C. Every binary
 /// node is parenthesised, so C precedence cannot disagree with the parse; a
 /// call is the bare function name.
 pub(super) fn c_expr<'a>(
     names: CView<'a>,
-    vars: &'a IdVec<BodyVarId, BodyVar>,
+    body_vars: &'a IdVec<BodyVarId, BodyVar>,
     e: &'a tast::Expr,
 ) -> String {
-    let sub = |e| c_expr(names, vars, e);
+    let sub = |e| c_expr(names, body_vars, e);
     match &e.kind {
         tast::ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
         tast::ExprKind::Lit(Lit::Int(n)) => n.to_string(),
         tast::ExprKind::Lit(Lit::Hex(n)) => format!("{n:#x}"),
-        tast::ExprKind::Var(v) => names.c_var(vars, *v).into_owned(),
+        tast::ExprKind::Var(v) => names.c_var(body_vars, *v).into_owned(),
         // The unit defines `m_vaddr` with the address the layout chose.
         tast::ExprKind::Vaddr(m) => names.c_mapping(&names.tenv.mappings[*m], "vaddr"),
         // Known only at load time: the patched `m_paddr`.
         tast::ExprKind::Paddr(m) => names.c_mapping(&names.tenv.mappings[*m], "paddr"),
-        tast::ExprKind::Call(call) => c_call(names, vars, call),
+        tast::ExprKind::Call(call) => c_call(names, body_vars, call),
         tast::ExprKind::Sizeof { ty, .. } => format!("sizeof({})", c_ty(names.view, ty)),
         tast::ExprKind::Cast { expr, ty } => format!("(({})({}))", c_ty(names.view, ty), sub(expr)),
         tast::ExprKind::Unary { op, operand } => format!("{}({})", op.symbol(), sub(operand)),
@@ -70,17 +70,21 @@ pub(super) fn c_expr<'a>(
 /// `alias.f(args)` as C: the bare function name.
 pub(super) fn c_call<'a>(
     names: CView<'a>,
-    vars: &'a IdVec<BodyVarId, BodyVar>,
+    body_vars: &'a IdVec<BodyVarId, BodyVar>,
     call: &'a tast::Call,
 ) -> String {
     let (_, name) = names.callee(&call.callee);
-    let args: Vec<String> = call.args.iter().map(|a| c_expr(names, vars, a)).collect();
+    let args: Vec<String> = call
+        .args
+        .iter()
+        .map(|a| c_expr(names, body_vars, a))
+        .collect();
     format!("{name}({})", args.join(", "))
 }
 
 /// An expression on an edge written in `process`, as C.
 fn edge_expr<'a>(names: CView<'a>, process: ProcId, e: &'a tast::Expr) -> String {
-    c_expr(names, &names.program().processes[process].vars, e)
+    c_expr(names, &names.program().processes[process].body_vars, e)
 }
 
 /// Which entry-point graph a location belongs to; the tag keeps the two
@@ -114,7 +118,7 @@ pub(super) fn binders<'a>(names: CView<'a>, ccfg: &Ccfg) -> Vec<(&'a str, &'a Bo
         .filter_map(|e| match &e.label {
             Some(Label::Event(Event::Comm(Comm::Recv { chan, binder, .. }))) => Some((
                 names.view.chan(*chan).name.as_str(),
-                &names.view.program().processes[e.process].vars[*binder],
+                &names.view.program().processes[e.process].body_vars[*binder],
             )),
             _ => None,
         })
@@ -284,8 +288,9 @@ pub(super) fn notified_entry(names: CView<'_>, ccfg: &Ccfg) -> String {
             let (test, bind) = match edge.label.as_ref().expect("a blocking edge has a label") {
                 Label::Event(Event::Comm(Comm::Recv { chan, binder, .. })) => {
                     let channel = names.c_chan(*chan);
-                    let var = names
-                        .c_body_var(&names.view.program().processes[edge.process].vars[*binder]);
+                    let var = names.c_body_var(
+                        &names.view.program().processes[edge.process].body_vars[*binder],
+                    );
                     let bind = if is_scalar(&names.view.chan(*chan).payload) {
                         format!(
                             "{var} = 0; /* unbuffered channel: no payload */\n\

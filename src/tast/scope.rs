@@ -11,7 +11,7 @@ use crate::rast::{BodyVarId, Callee, ConstId, Env, IdVec, PdId, StructRef, VarRe
 use crate::ty::value::ConstValue;
 
 use super::body::BodyVar;
-use super::program::BodyVars;
+use super::program::VarTables;
 use super::system::{Const, Layouts, Struct};
 use super::tree::Typed;
 use super::ty::{FnSig, Ty, TyNames, Values};
@@ -50,11 +50,11 @@ pub(super) enum Site<'a> {
         /// The declarations' types.
         typed: &'a Typed,
         /// Every body's variables, typed.
-        body_vars: &'a BodyVars,
+        tables: &'a VarTables,
         /// The program the body is in.
         program: PdId,
         /// The body's variables.
-        vars: &'a IdVec<BodyVarId, BodyVar>,
+        body_vars: &'a IdVec<BodyVarId, BodyVar>,
     },
 }
 
@@ -93,9 +93,9 @@ impl<'a> Scope<'a> {
     /// # Panics
     ///
     /// At a system site: a constant is in no program.
-    pub(super) fn body_vars(&self) -> &'a BodyVars {
+    pub(super) fn tables(&self) -> &'a VarTables {
         match self.site {
-            Site::Body { body_vars, .. } => body_vars,
+            Site::Body { tables, .. } => tables,
             Site::System { .. } => panic!("a constant is in no program"),
         }
     }
@@ -155,7 +155,7 @@ impl<'a> Scope<'a> {
     /// one, or failed), or a variable, which has no value at compile time.
     pub(super) fn var(&self, var: VarRef) -> Result<&'a Ty, String> {
         match (self.site, var) {
-            (Site::Body { vars, .. }, VarRef::Body(id)) => Ok(&vars[id].ty),
+            (Site::Body { body_vars, .. }, VarRef::Body(id)) => Ok(&body_vars[id].ty),
             (Site::Body { .. }, VarRef::Local(id)) => Ok(&self.program().locals[id].ty),
             (Site::Body { typed, .. }, VarRef::Const(id)) => Ok(&typed.consts[id].ty),
             (Site::System { consts, .. }, VarRef::Const(id)) => consts
@@ -176,7 +176,7 @@ impl<'a> Scope<'a> {
     /// The name of a variable.
     pub(super) fn var_name(&self, var: VarRef) -> &'a str {
         match (self.site, var) {
-            (Site::Body { vars, .. }, VarRef::Body(id)) => &vars[id].name,
+            (Site::Body { body_vars, .. }, VarRef::Body(id)) => &body_vars[id].name,
             (Site::Body { .. }, VarRef::Local(id)) => &self.program().locals[id].name,
             (_, VarRef::Const(id)) => &self.env.consts[id].name,
             (Site::System { .. }, _) => "a variable",

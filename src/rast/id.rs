@@ -5,7 +5,7 @@
 //!
 //! System items are indexed in [`Env`](super::Env)'s arenas, a
 //! program's items in its [`Program`](super::Program)'s, and a body's
-//! variables in its own `vars`: an id is meaningful only beside the
+//! variables in its own `body_vars`: an id is meaningful only beside the
 //! arena it came from, which is always the enclosing node.
 
 use std::fmt;
@@ -75,7 +75,7 @@ id! {
     EventId,
     /// A process, in its program's `processes`.
     ProcId,
-    /// A variable of one process or event body, in that body's `vars`.
+    /// A variable of one process or event body, in that body's `body_vars`.
     BodyVarId,
 }
 

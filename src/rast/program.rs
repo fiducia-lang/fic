@@ -235,7 +235,7 @@ fn rast(
         })
         .collect();
     for (body, ast) in processes.iter().zip(&p.processes) {
-        for local in body.vars.iter() {
+        for local in body.body_vars.iter() {
             outer
                 .process_vars
                 .entry(local.name.clone())
@@ -503,12 +503,12 @@ mod tests {
         // The signature has the types; the body's first vars the names.
         assert_eq!(p.processes[ProcId::new(2)].params.len(), 1);
         let helper = &b.processes[ProcId::new(2)];
-        assert_eq!(helper.vars[BodyVarId::new(0)].kind, BodyVarKind::Param);
-        assert!(helper.vars[BodyVarId::new(0)].ty.is_none());
+        assert_eq!(helper.body_vars[BodyVarId::new(0)].kind, BodyVarKind::Param);
+        assert!(helper.body_vars[BodyVarId::new(0)].ty.is_none());
         assert_eq!(p.events[EventId::new(0)].carriers.len(), 1);
         let e = &b.events[EventId::new(0)];
-        assert_eq!(e.vars[BodyVarId::new(0)].name, "p");
-        assert_eq!(e.vars[BodyVarId::new(0)].kind, BodyVarKind::Carrier);
+        assert_eq!(e.body_vars[BodyVarId::new(0)].name, "p");
+        assert_eq!(e.body_vars[BodyVarId::new(0)].kind, BodyVarKind::Carrier);
     }
 
     #[test]

@@ -190,7 +190,7 @@ fn transpile_pd(
     let program = names.program();
     let mut seen_vars: HashSet<&str> = HashSet::new();
     let hoisted = program.processes.iter().flat_map(|p| {
-        p.vars
+        p.body_vars
             .iter()
             .filter(|v| v.kind == BodyVarKind::Decl)
             .map(|v| (&v.name, &v.ty))

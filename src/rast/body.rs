@@ -1,4 +1,4 @@
-//! Process and event bodies, resolved, and their variables: [`Rast`],
+//! Process and event bodies, resolved, and their variables: [`Bodies`],
 //! which `rast::build` returns beside the declarations and typing
 //! consumes.
 //!
@@ -43,7 +43,7 @@ use super::{Expr, TypeRef, VarRef};
 /// Every body of a project: one [`ProgramBodies`] per program, by the
 /// program's id.
 #[derive(Debug, Clone, Default, Serialize)]
-pub struct Rast {
+pub struct Bodies {
     /// Each program's bodies.
     pub programs: IdVec<PdId, ProgramBodies>,
 }
@@ -535,7 +535,7 @@ mod tests {
 
     /// Program `a` with the entry points around `rest`, its import `x.pnk`
     /// exporting `f`.
-    fn program(rest: &str) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
+    fn program(rest: &str) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
         let src = format!(
             r#"import "x.pnk" as x;
             Mapping m(mr, "rw");
@@ -558,25 +558,25 @@ mod tests {
     }
 
     /// The body of process `name`, and its signature's parameter count.
-    fn proc<'r>(env: &Env, rast: &'r Rast, name: &str) -> &'r ProcBody {
+    fn proc<'r>(env: &Env, bodies: &'r Bodies, name: &str) -> &'r ProcBody {
         let p = &env.programs[PdId::new(0)];
         let (id, _) = p
             .processes
             .iter_enumerated()
             .find(|(_, q)| q.name == name)
             .expect("declared");
-        &rast.programs[PdId::new(0)].processes[id]
+        &bodies.programs[PdId::new(0)].processes[id]
     }
 
     #[test]
     fn a_binder_passed_to_a_helper_is_its_argument() {
-        let (env, rast, _) = program(
+        let (env, bodies, _) = program(
             "proc P() { c?v -> Helper(v); }
              proc Helper(w: byte) { e.w -> Skip; }
              evt e.|p: byte|: x.f(p);",
         )
         .expect("builds");
-        let p = proc(&env, &rast, "P");
+        let p = proc(&env, &bodies, "P");
         let v = LocalId::new(0);
         assert_eq!(
             p.locals[v].kind,
@@ -589,7 +589,7 @@ mod tests {
         };
         assert_eq!(*binder, v);
         assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Local(v)]));
-        let helper = proc(&env, &rast, "Helper");
+        let helper = proc(&env, &bodies, "Helper");
         let Proc::Prefix(Event::Comp { carriers, .. }, _) = &helper.body else {
             panic!("e.w -> Skip");
         };
@@ -619,19 +619,19 @@ mod tests {
 
     #[test]
     fn sibling_branches_bind_the_same_name_twice() {
-        let (env, rast, warnings) = program(
+        let (env, bodies, warnings) = program(
             "proc P() { [g > 0] c?v -> e.v -> Skip [] [g == 0] c?v -> e.v -> Skip; }
              evt e.|p: byte|: x.f(p);",
         )
         .expect("builds");
         assert!(warnings.is_empty());
-        assert_eq!(proc(&env, &rast, "P").locals.len(), 2);
+        assert_eq!(proc(&env, &bodies, "P").locals.len(), 2);
     }
 
     #[test]
     fn a_local_is_in_scope_for_the_rest_of_its_sequence() {
-        let (env, rast, _) = program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
-        let p = proc(&env, &rast, "P");
+        let (env, bodies, _) = program("proc P() { t: int; [t > 0] Skip; }").expect("builds");
+        let p = proc(&env, &bodies, "P");
         let Proc::Seq(items) = &p.body else {
             panic!("a sequence");
         };
@@ -708,8 +708,8 @@ mod tests {
 
     #[test]
     fn an_event_assigns_its_locals_and_the_globals() {
-        let (_, rast, _) = program("evt e: { t: int; t = g; g = t; }").expect("builds");
-        let e = &rast.programs[PdId::new(0)].events[EventId::new(0)];
+        let (_, bodies, _) = program("evt e: { t: int; t = g; g = t; }").expect("builds");
+        let e = &bodies.programs[PdId::new(0)].events[EventId::new(0)];
         let targets: Vec<_> = e
             .body
             .iter()
@@ -729,14 +729,14 @@ mod tests {
 
     #[test]
     fn a_mapping_is_a_value_only_as_its_vaddr_or_paddr() {
-        let (_, rast, _) = program("evt e: g = m.vaddr;").expect("builds");
-        let e = &rast.programs[PdId::new(0)].events[EventId::new(0)];
+        let (_, bodies, _) = program("evt e: g = m.vaddr;").expect("builds");
+        let e = &bodies.programs[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &e.body[0] else {
             panic!("g = m.vaddr");
         };
         assert!(matches!(rhs.kind, ExprKind::Vaddr(m) if m == MappingId::new(0)));
-        let (env, rast, _) = program("evt e: g = m.paddr;").expect("builds");
-        let body = &rast.programs[PdId::new(0)].events[EventId::new(0)];
+        let (env, bodies, _) = program("evt e: g = m.paddr;").expect("builds");
+        let body = &bodies.programs[PdId::new(0)].events[EventId::new(0)];
         let Stmt::Assign { rhs, .. } = &body.body[0] else {
             panic!("g = m.paddr");
         };

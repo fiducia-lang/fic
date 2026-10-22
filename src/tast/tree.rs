@@ -1,5 +1,5 @@
 //! The typed project and [`build`], which types it: [`TyEnv`], the typed
-//! environment (every declaration with its type), and [`Tast`], the typed
+//! environment (every declaration with its type), and [`Bodies`], the typed
 //! bodies.
 //!
 //! `build` takes the environment over: it types the declarations against
@@ -58,7 +58,7 @@ pub struct TyEnv {
 /// The typed bodies: one [`ProgramBodies`] per program, by the program's
 /// id.
 #[derive(Debug, Clone, Serialize)]
-pub struct Tast {
+pub struct Bodies {
     /// Each program's bodies.
     pub programs: IdVec<PdId, ProgramBodies>,
 }
@@ -86,7 +86,10 @@ pub(super) struct Typed {
 /// fixed size, a declared type whose array length does not fold; then a
 /// variable whose type does not lower; then an expression or statement
 /// that does not type.
-pub fn build(env: Env, mut rast: rast::Rast) -> Result<(TyEnv, Tast, Diagnostics), Diagnostics> {
+pub fn build(
+    env: Env,
+    mut rast: rast::Bodies,
+) -> Result<(TyEnv, Bodies, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let layouts = Layouts::system(&env);
     let consts = system::consts(&env, &layouts, &mut errors);
@@ -145,7 +148,7 @@ pub fn build(env: Env, mut rast: rast::Rast) -> Result<(TyEnv, Tast, Diagnostics
         mappings: env.mappings,
         modules: env.modules,
     };
-    Ok((tenv, Tast { programs: bodies }, warnings))
+    Ok((tenv, Bodies { programs: bodies }, warnings))
 }
 
 /// Type one program's bodies over its variables, moving them in; `None`
@@ -231,7 +234,7 @@ fn complete<I: Idx, T: Clone>(arena: &IdVec<I, Option<T>>) -> IdVec<I, T> {
 pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
-) -> Result<(TyEnv, Tast, Diagnostics), Diagnostics> {
+) -> Result<(TyEnv, Bodies, Diagnostics), Diagnostics> {
     let (env, rast, _) = crate::rast::tree::built(fis, programs)?;
     build(env, rast)
 }
@@ -244,7 +247,7 @@ pub(crate) fn built_with(
     programs: &[(&str, &str)],
     path: &str,
     source: &str,
-) -> Result<(TyEnv, Tast, Diagnostics), Diagnostics> {
+) -> Result<(TyEnv, Bodies, Diagnostics), Diagnostics> {
     let (env, rast, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
     build(env, rast)
 }
@@ -258,7 +261,7 @@ mod tests {
 
     #[test]
     fn the_typed_environment_takes_the_declarations_over() {
-        let (tenv, tast, warnings) = built(
+        let (tenv, bodies, warnings) = built(
             "struct S { a: byte; }\nconst N: int = 1;\nMemoryRegion mr(0x1000);
              ProtectionDomain a(1);\nProtectionDomain b(2);\nChan c = a --> b;\nSystem = a ||| b;",
             &[("a", "proc Init() { Skip; }"), ("b", "")],
@@ -273,7 +276,7 @@ mod tests {
         assert_eq!(tenv.consts.len(), 1);
         assert_eq!(tenv.composition.as_ref().map(|c| c.pds.len()), Some(2));
         assert_eq!(tenv.programs.len(), 2);
-        assert_eq!(tast.programs.len(), 2);
+        assert_eq!(bodies.programs.len(), 2);
         assert_eq!(tenv.pds[PdId::new(1)].fi, Path::new("b.fi"));
         // Serialises, as `--emit=tast` needs.
         let json = serde_json::to_value(&tenv).expect("serialises");

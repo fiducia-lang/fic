@@ -399,7 +399,9 @@ mod tests {
     use super::*;
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{ExprKind, LocalId, LocalKind, MrId, PdId, Rast, Stmt, StructId, StructRef};
+    use crate::rast::{
+        Bodies, ExprKind, LocalId, LocalKind, MrId, PdId, Stmt, StructId, StructRef,
+    };
 
     const FIS: &str = "struct Slot { seq: uint16; }
         MemoryRegion mr(0x1000);
@@ -410,7 +412,7 @@ mod tests {
     const X_PNK: &str = "export fun 1 f(1 x) { return x; }";
 
     /// The programs resolved against `x.pnk`.
-    fn resolved(programs: &[(&str, &str)]) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
+    fn resolved(programs: &[(&str, &str)]) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
         built_with(FIS, programs, &[("x.pnk", X_PNK)])
     }
 
@@ -495,9 +497,9 @@ mod tests {
 
     #[test]
     fn parameters_and_carriers_open_their_bodys_locals() {
-        let (env, rast, _) = resolved(&[("a", A)]).expect("builds");
+        let (env, bodies, _) = resolved(&[("a", A)]).expect("builds");
         let p = &env.programs[PdId::new(0)];
-        let b = &rast.programs[PdId::new(0)];
+        let b = &bodies.programs[PdId::new(0)];
         // The signature has the types; the body's first locals the names.
         assert_eq!(p.processes[ProcId::new(2)].params.len(), 1);
         let helper = &b.processes[ProcId::new(2)];
@@ -524,8 +526,8 @@ mod tests {
 
     #[test]
     fn a_call_resolves_to_the_read_function_or_is_reported() {
-        let (env, rast, _) = resolved(&[("a", A)]).expect("builds");
-        let b = &rast.programs[PdId::new(0)];
+        let (env, bodies, _) = resolved(&[("a", A)]).expect("builds");
+        let b = &bodies.programs[PdId::new(0)];
         let Stmt::Call(call) = &b.events[EventId::new(0)].body[0] else {
             panic!("x.f(p)");
         };

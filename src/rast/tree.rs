@@ -27,7 +27,7 @@ use super::id::{
     ChanId, ConstId, IdVec, Idx, LocalStructId, MappingId, ModuleId, MrId, PdId, StructId,
 };
 use super::{check, ids, layout, program, system};
-use super::{Channel, Composition, Const, Mapping, Program, Rast, Struct};
+use super::{Bodies, Channel, Composition, Const, Mapping, Program, Struct};
 
 /// The environment: every declaration of a resolved project, each name a
 /// reference to the node it denotes.
@@ -118,12 +118,12 @@ pub enum ArrayLen {
 pub fn build<'s>(
     fiducia: &'s Fiducia,
     mut foreign: ForeignModules,
-) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
+) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
     let ids = ids::allocate(fiducia, &names, &mut errors);
     let mut env = system::build(&fiducia.system, &names, &ids, &mut errors);
-    let mut rast = Rast::default();
+    let mut bodies = Bodies::default();
     let pds = &fiducia.system.protection_domains;
     // A project with no program at all is the `.fis` alone, what the data
     // layer is typed from; with programs, the front end binds one per PD,
@@ -149,7 +149,7 @@ pub fn build<'s>(
         let (program, body) =
             program::build(pd, program, &mut env, &names, &mut foreign, &mut errors);
         env.programs.push(program);
-        rast.programs.push(body);
+        bodies.programs.push(body);
     }
     layout::allocate(&mut env, &mut errors);
     for module in env.modules.iter() {
@@ -161,7 +161,7 @@ pub fn build<'s>(
     }
     check::check(fiducia, &names, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
-    Diagnostics::finish(errors, (env, rast, warnings))
+    Diagnostics::finish(errors, (env, bodies, warnings))
 }
 
 /// The system's names, each to its id: a declaration's position in the
@@ -293,7 +293,7 @@ pub(super) fn type_ref(
 pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
-) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
+) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
     built_with(fis, programs, &[])
 }
 
@@ -305,7 +305,7 @@ pub(crate) fn built_with(
     fis: &str,
     programs: &[(&str, &str)],
     modules: &[(&str, &str)],
-) -> Result<(Env, Rast, Diagnostics), Diagnostics> {
+) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
     use std::path::Path;
 
     use crate::foreign::{parse as parse_foreign, ForeignLang};
@@ -540,12 +540,12 @@ mod tests {
     #[test]
     fn programs_are_indexed_by_their_pd() {
         // `b`'s file given first: each program lands at its PD's id.
-        let (env, rast, _) = built(
+        let (env, bodies, _) = built(
             "ProtectionDomain a(1);\nProtectionDomain b(2);",
             &[("b", "x: int;"), ("a", "")],
         )
         .expect("builds");
-        assert_eq!((env.programs.len(), rast.programs.len()), (2, 2));
+        assert_eq!((env.programs.len(), bodies.programs.len()), (2, 2));
         assert!(env.programs[PdId::new(0)].globals.is_empty());
         assert_eq!(env.programs[PdId::new(1)].globals.len(), 1);
         assert_eq!(env.pds[PdId::new(1)].fi, Path::new("b.fi"));

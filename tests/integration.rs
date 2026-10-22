@@ -202,7 +202,7 @@ fn test_emit_tast_json() {
     let pds = tenv["pds"].as_array().expect("pds").len();
     assert_eq!(tenv["programs"].as_array().expect("programs").len(), pds);
     assert_eq!(
-        json["tast"]["programs"].as_array().expect("bodies").len(),
+        json["bodies"]["programs"].as_array().expect("bodies").len(),
         pds
     );
 }

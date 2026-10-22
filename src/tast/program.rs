@@ -1,7 +1,7 @@
 //! One `.fi` program, typed. Its declarations ([`Program`], in the
 //! [`TyEnv`](super::TyEnv)): its imports with their signatures (Φ), its
 //! local structs laid out, its globals typed. Its bodies
-//! ([`ProgramBodies`], in [`Tast`](super::Tast)): each event's and
+//! ([`ProgramBodies`], in [`Bodies`](super::Bodies)): each event's and
 //! process's variables and term, typed.
 //!
 //! A parameter or carrier takes its signature's type, a receive binder
@@ -348,7 +348,7 @@ mod tests {
     use crate::ast::PrimitiveType;
     use crate::rast::{ChanId, Endpoint, Idx, MappingId, PdId, StructId};
     use crate::tast::tree::{built, built_with};
-    use crate::tast::{ProgramView, Tast, TyEnv};
+    use crate::tast::{Bodies, ProgramView, TyEnv};
 
     const FIS: &str = "struct Slot { seq: uint16; }
         const N: int = 4;
@@ -373,22 +373,22 @@ mod tests {
         proc Helper(k: uint8) { t: Address; Skip; }
         evt e.|p: Slot|: { q: int; io.g(); }"#;
 
-    fn program() -> (TyEnv, Tast) {
-        let (tenv, tast, _) = built_with(
+    fn program() -> (TyEnv, Bodies) {
+        let (tenv, bodies, _) = built_with(
             FIS,
             &[("a", A)],
             "io.pnk",
             "export fun 1 f(1 x) { return x; }\nexport fun 1 g() { return 0; }\n",
         )
         .expect("builds");
-        (tenv, tast)
+        (tenv, bodies)
     }
 
     #[test]
     fn declarations_are_typed_by_id() {
-        let (tenv, tast) = program();
+        let (tenv, bodies) = program();
         let p = &tenv.programs[PdId::new(0)];
-        let bodies = &tast.programs[PdId::new(0)];
+        let bodies = &bodies.programs[PdId::new(0)];
         assert_eq!(
             p.globals[GlobalId::new(0)].ty,
             Ty::Struct(StructRef::Local(LocalStructId::new(0)))
@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn a_receive_binder_takes_its_channels_payload() {
-        let (_, tast, _) = built(
+        let (_, bodies, _) = built(
             FIS,
             &[(
                 "b",
@@ -430,7 +430,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let notified = &tast.programs[PdId::new(1)].processes[ProcId::new(1)];
+        let notified = &bodies.programs[PdId::new(1)].processes[ProcId::new(1)];
         assert_eq!(
             notified.locals[LocalId::new(0)].ty,
             Ty::Struct(StructRef::System(StructId::new(0)))
@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_program_maps_its_buffers_then_its_own_mappings() {
-        let (tenv, tast, _) = built(
+        let (tenv, bodies, _) = built(
             FIS,
             &[(
                 "b",
@@ -451,7 +451,7 @@ mod tests {
             )],
         )
         .expect("builds");
-        let view = ProgramView::new(&tenv, &tast, PdId::new(1));
+        let view = ProgramView::new(&tenv, &bodies, PdId::new(1));
         // `ab`'s buffer at b's end (`bc` has none); then `m`, its `.paddr`
         // read.
         let mappings: Vec<(MappingId, &rast::Mapping)> = view.mappings().collect();

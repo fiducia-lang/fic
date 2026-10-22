@@ -261,7 +261,7 @@ mod tests {
     use super::*;
     use crate::rast::{Idx, PdId};
     use crate::tast::tree::built;
-    use crate::tast::{Tast, TyEnv};
+    use crate::tast::{Bodies, TyEnv};
 
     const FIS: &str = "const LIMIT: int = 1;
         MemoryRegion mr(0x1000);
@@ -270,24 +270,24 @@ mod tests {
         Chan ball = a <-> b;";
 
     /// Program `a` with the entry points around `rest`.
-    fn tast(rest: &str) -> (TyEnv, Tast) {
+    fn typed(rest: &str) -> (TyEnv, Bodies) {
         let src = format!(
             "@bind(microkit.init) proc Init() {{ Skip; }}
              @bind(microkit.notified) proc Notified() {{ Skip; }}
              {rest}"
         );
-        let (tenv, tast, _) = built(FIS, &[("a", &src)]).expect("builds");
-        (tenv, tast)
+        let (tenv, bodies, _) = built(FIS, &[("a", &src)]).expect("builds");
+        (tenv, bodies)
     }
 
-    fn spelling((tenv, tast): &(TyEnv, Tast)) -> Spelling {
-        Spelling::new(ProgramView::new(tenv, tast, PdId::new(0)))
+    fn spelling((tenv, bodies): &(TyEnv, Bodies)) -> Spelling {
+        Spelling::new(ProgramView::new(tenv, bodies, PdId::new(0)))
     }
 
     #[test]
     fn a_free_name_is_spelled_as_written() {
-        let tast = tast("x: int;");
-        let s = spelling(&tast);
+        let typed = typed("x: int;");
+        let s = spelling(&typed);
         assert_eq!(s.var("x"), "x");
         assert_eq!(s.symbol("ball"), "ball");
         assert_eq!(s.event("tally"), "evt_tally");
@@ -297,8 +297,8 @@ mod tests {
 
     #[test]
     fn a_name_c_or_the_unit_has_is_prefixed() {
-        let tast = tast("Mapping m(mr, \"rw\");");
-        let s = spelling(&tast);
+        let typed = typed("Mapping m(mr, \"rw\");");
+        let s = spelling(&typed);
         for taken in [
             "return",
             "init",
@@ -320,8 +320,8 @@ mod tests {
 
     #[test]
     fn a_process_local_named_like_a_global_is_its_own() {
-        let tast = tast("count: int; n: int;");
-        let s = spelling(&tast);
+        let typed = typed("count: int; n: int;");
+        let s = spelling(&typed);
         assert_eq!(s.local("count"), "loc_count");
         assert_eq!(s.var("count"), "count");
         assert_eq!(s.local("k"), "k");
@@ -332,8 +332,8 @@ mod tests {
     fn spellings_never_meet() {
         // A kept name never starts with `var_` or `loc_`, so no renamed
         // name is one.
-        let tast = tast("count: int;");
-        let s = spelling(&tast);
+        let typed = typed("count: int;");
+        let s = spelling(&typed);
         assert_eq!(s.var("var_return"), "var_var_return");
         assert_eq!(s.var("loc_count"), "var_loc_count");
         assert_ne!(s.var("return"), s.var("var_return"));

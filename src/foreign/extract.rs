@@ -15,7 +15,7 @@ use super::calls::{call_sites, Usage};
 use super::contract::{ContractTable, FnContract};
 use super::{c, pnk, ForeignLang, ForeignModule};
 use crate::rast::{Callee, ForeignFnRef};
-use crate::tast::{Program, ProgramBodies, Tast, TyEnv};
+use crate::tast::{Bodies, Program, ProgramBodies, TyEnv};
 
 /// One foreign language's contract lifting.
 pub trait Lift {
@@ -45,11 +45,11 @@ fn lifting(lang: ForeignLang) -> &'static dyn Lift {
 /// # Errors
 ///
 /// A contract outside fic's subset, or a call site that fails a check.
-pub fn extract(tenv: &TyEnv, tast: &Tast) -> Result<ContractTable> {
+pub fn extract(tenv: &TyEnv, bodies: &Bodies) -> Result<ContractTable> {
     let consts: Vec<&str> = tenv.consts.iter().map(|c| c.name.as_str()).collect();
     let mut out = ContractTable::default();
     let mut lifted = HashSet::new();
-    for (pd, program) in tast.programs.iter_enumerated() {
+    for (pd, program) in bodies.programs.iter_enumerated() {
         let decls = &tenv.programs[pd];
         let file = tenv.pds[pd].fi.display().to_string();
         for import in decls.imports.iter() {
@@ -181,8 +181,8 @@ fun 1 hidden(1 r) { return r; }
             .unwrap(),
         );
         let (env, rast, _) = build(&fiducia, foreign).expect("builds");
-        let (tenv, tast, _) = build_tast(env, rast).expect("types");
-        Ok((extract(&tenv, &tast)?, tenv))
+        let (tenv, bodies, _) = build_tast(env, rast).expect("types");
+        Ok((extract(&tenv, &bodies)?, tenv))
     }
 
     fn load(fi: &str) -> Result<(ContractTable, TyEnv)> {

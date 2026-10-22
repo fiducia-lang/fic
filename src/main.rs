@@ -206,15 +206,21 @@ fn main() -> Result<()> {
         Some("ccfg") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, foreign)?;
-            let ccfg = build_ccfg(&front.tenv, &front.tast)?;
+            let ccfg = build_ccfg(&front.tenv, &front.bodies)?;
             emit_ast_json(&ccfg, cli.output.as_ref())?;
         }
         Some("c") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, foreign)?;
             run_infoflow(&front.tenv)?;
-            let ccfg = build_ccfg(&front.tenv, &front.tast)?;
-            write_c(input, &front.tenv, &front.tast, &ccfg, cli.output.as_ref())?;
+            let ccfg = build_ccfg(&front.tenv, &front.bodies)?;
+            write_c(
+                input,
+                &front.tenv,
+                &front.bodies,
+                &ccfg,
+                cli.output.as_ref(),
+            )?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
@@ -230,8 +236,8 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, foreign)?;
             let contracts = contracts(&front)?;
             run_infoflow(&front.tenv)?;
-            let ccfg = build_ccfg(&front.tenv, &front.tast)?;
-            let nta = transpile(&front.tenv, &front.tast, &ccfg, &contracts);
+            let ccfg = build_ccfg(&front.tenv, &front.bodies)?;
+            let nta = transpile(&front.tenv, &front.bodies, &ccfg, &contracts);
             let ext = if cli.layout { "xml" } else { "xta" };
             let out = output_path(input, ext, cli.output.as_ref());
             emit_xta::write(&nta, &out, cli.layout)?;
@@ -260,8 +266,8 @@ fn main() -> Result<()> {
             maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
 
             let mut system = to_sdf(&image.config, &front.tenv)?;
-            let ccfg = build_ccfg(&front.tenv, &front.tast)?;
-            image.build(input, &front.tenv, &front.tast, &ccfg, &mut system)?;
+            let ccfg = build_ccfg(&front.tenv, &front.bodies)?;
+            image.build(input, &front.tenv, &front.bodies, &ccfg, &mut system)?;
         }
         Some(other) => {
             bail!("Unknown emit type '{other}' (expected: rawast, ast, rast, tast, ccfg, c, dot, xta)")

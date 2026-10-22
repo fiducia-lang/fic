@@ -7,7 +7,7 @@ use fic::parser::{parse_program, parse_system};
 use fic::rast::build as build_rast;
 use fic::tast::build as build_tast;
 use fic::tast::check::infoflow::infoflow;
-use fic::tast::{Tast, TyEnv};
+use fic::tast::{Bodies, TyEnv};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::env;
 use std::fs;
@@ -222,9 +222,9 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
 fn front_end_and_ccfg(foreign: ForeignModules) -> CcfgSystem {
     let fiducia = parse_project(DEMO);
     let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (tenv, tast, _) = build_tast(env, rast).unwrap();
+    let (tenv, bodies, _) = build_tast(env, rast).unwrap();
     infoflow(&tenv).unwrap();
-    build_ccfg(&tenv, &tast).unwrap()
+    build_ccfg(&tenv, &bodies).unwrap()
 }
 
 /// Checkpoint `ccfg`: the front end + building the Ccfg.
@@ -259,11 +259,11 @@ fn frama_c_available() -> bool {
 
 /// The resolved and typed project, built once for the checkpoints that
 /// time a step after it.
-fn typed(demo: &str, foreign: ForeignModules) -> (TyEnv, Tast) {
+fn typed(demo: &str, foreign: ForeignModules) -> (TyEnv, Bodies) {
     let fiducia = parse_project(demo);
     let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (tenv, tast, _) = build_tast(env, rast).unwrap();
-    (tenv, tast)
+    let (tenv, bodies, _) = build_tast(env, rast).unwrap();
+    (tenv, bodies)
 }
 
 /// Checkpoint `contract`: every import's contracts lifted
@@ -277,12 +277,12 @@ fn bench_checkpoint_contract(c: &mut Criterion) {
         println!("checkpoint contract  skipped: frama-c not found");
         return;
     }
-    let (tenv, tast) = typed("pingpong", load_foreign("pingpong"));
-    let (_, peak) = measure_memory(|| extract(&tenv, &tast).unwrap());
+    let (tenv, bodies) = typed("pingpong", load_foreign("pingpong"));
+    let (_, peak) = measure_memory(|| extract(&tenv, &bodies).unwrap());
     print_peak("contract", peak);
 
     c.bench_function("checkpoint: contract (pingpong)", |b| {
-        b.iter(|| black_box(extract(&tenv, &tast).unwrap()));
+        b.iter(|| black_box(extract(&tenv, &bodies).unwrap()));
     });
 }
 

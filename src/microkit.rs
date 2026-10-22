@@ -439,8 +439,8 @@ mod tests {
 
     /// The typed environment of `fiducia`.
     fn rast_of(fiducia: &Fiducia) -> TyEnv {
-        let (env, rast, _) = build(fiducia, ForeignModules::new()).unwrap();
-        crate::tast::build(env, rast).unwrap().0
+        let (rast, _) = build(fiducia, ForeignModules::new()).unwrap();
+        crate::tast::build(rast).unwrap().0.tenv
     }
 
     #[test]

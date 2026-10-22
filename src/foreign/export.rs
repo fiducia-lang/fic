@@ -85,9 +85,9 @@ fn data_layer(fiducia: &Fiducia) -> Result<TyEnv, Diagnostics> {
         system: fiducia.system.clone(),
         programs: Vec::new(),
     };
-    let (env, rast, _) = rast::build(&system, ForeignModules::new())?;
-    let (tenv, _, _) = tast::build(env, rast)?;
-    Ok(tenv)
+    let (rast, _) = rast::build(&system, ForeignModules::new())?;
+    let (tast, _) = tast::build(rast)?;
+    Ok(tast.tenv)
 }
 
 /// `header`'s file for the typed `.fis`.

@@ -300,7 +300,7 @@ mod tests {
     use crate::ccfg::build;
     use crate::frontend::{front_end, parse};
     use crate::rast::tree::built;
-    use crate::rast::{Idx, PdId, VarRef};
+    use crate::rast::{Idx, PdId, Rast, VarRef};
     use crate::tast::{self, Bodies, Comm, Event, ProgramView, TyEnv};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\
@@ -319,9 +319,9 @@ mod tests {
 
     /// The typed project of `pd`'s program `src`.
     fn typed(src: &str) -> (TyEnv, Bodies) {
-        let (env, rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        let (tenv, bodies, _) = tast::build(env, rast).expect("types");
-        (tenv, bodies)
+        let (env, bodies, _) = built(FIS, &[("pd", src)]).expect("builds");
+        let (tast, _) = tast::build(Rast { env, bodies }).expect("types");
+        (tast.tenv, tast.bodies)
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
@@ -608,13 +608,13 @@ mod tests {
     #[test]
     fn an_empty_program_is_rejected() {
         // A PD with nothing to run is still a Microkit PD: it binds both.
-        let (env, rast, _) = built(
+        let (env, bodies, _) = built(
             "ProtectionDomain mapping_only(50);",
             &[("mapping_only", "")],
         )
         .expect("builds");
-        let (tenv, bodies, _) = tast::build(env, rast).expect("types");
-        let err = build(&tenv, &bodies)
+        let (tast, _) = tast::build(Rast { env, bodies }).expect("types");
+        let err = build(&tast.tenv, &tast.bodies)
             .expect_err("binds nothing")
             .to_string();
         assert!(

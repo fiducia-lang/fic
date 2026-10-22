@@ -7,7 +7,7 @@ use fic::parser::{parse_program, parse_system};
 use fic::rast::build as build_rast;
 use fic::tast::build as build_tast;
 use fic::tast::check::infoflow::infoflow;
-use fic::tast::{Bodies, TyEnv};
+use fic::tast::{Bodies, Tast, TyEnv};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::env;
 use std::fs;
@@ -199,8 +199,8 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
     let store = foreign.clone();
     let ((), peak) = measure_memory(|| {
         let fiducia = parse_project(DEMO);
-        let (env, rast, _) = build_rast(&fiducia, store).unwrap();
-        build_tast(env, rast).unwrap();
+        let (rast, _) = build_rast(&fiducia, store).unwrap();
+        build_tast(rast).unwrap();
     });
     print_peak("tast", peak);
 
@@ -209,8 +209,8 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
             || foreign.clone(),
             |foreign| {
                 let fiducia = parse_project(DEMO);
-                let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
-                black_box(build_tast(env, rast).unwrap());
+                let (rast, _) = build_rast(&fiducia, foreign).unwrap();
+                black_box(build_tast(rast).unwrap());
             },
             BatchSize::SmallInput,
         );
@@ -221,8 +221,8 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
 /// backend after it.
 fn front_end_and_ccfg(foreign: ForeignModules) -> CcfgSystem {
     let fiducia = parse_project(DEMO);
-    let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (tenv, bodies, _) = build_tast(env, rast).unwrap();
+    let (rast, _) = build_rast(&fiducia, foreign).unwrap();
+    let (Tast { tenv, bodies }, _) = build_tast(rast).unwrap();
     infoflow(&tenv).unwrap();
     build_ccfg(&tenv, &bodies).unwrap()
 }
@@ -261,8 +261,8 @@ fn frama_c_available() -> bool {
 /// time a step after it.
 fn typed(demo: &str, foreign: ForeignModules) -> (TyEnv, Bodies) {
     let fiducia = parse_project(demo);
-    let (env, rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (tenv, bodies, _) = build_tast(env, rast).unwrap();
+    let (rast, _) = build_rast(&fiducia, foreign).unwrap();
+    let (Tast { tenv, bodies }, _) = build_tast(rast).unwrap();
     (tenv, bodies)
 }
 

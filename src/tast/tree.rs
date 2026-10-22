@@ -14,7 +14,8 @@ use crate::ast::{MemoryRegionDecl, ProtectionDomainDecl};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::ForeignModule;
 use crate::rast::{
-    self, ChanId, ConstId, Env, IdVec, Idx, Mapping, MappingId, ModuleId, MrId, PdId, StructId,
+    self, ChanId, ConstId, Env, IdVec, Idx, Mapping, MappingId, ModuleId, MrId, PdId, Rast,
+    StructId,
 };
 
 use super::program::{EventBody, ProcBody, ProgramBodies, Variables};
@@ -23,6 +24,15 @@ use super::system::Layouts;
 use super::ty::Values;
 use super::{body, program, system};
 use super::{Channel, Const, Proc, Program, Stmt, Struct};
+
+/// The typed AST: the typed environment and the typed bodies.
+#[derive(Debug, Clone, Serialize)]
+pub struct Tast {
+    /// Every declaration, typed.
+    pub tenv: TyEnv,
+    /// Every program's bodies, typed.
+    pub bodies: Bodies,
+}
 
 /// The typed environment: every declaration of the project, typed where
 /// typing has something to say, the rest as `rast` resolved it.
@@ -71,10 +81,9 @@ pub(super) struct Typed {
     pub programs: IdVec<PdId, Program>,
 }
 
-/// Type the project `env` declares and the bodies `rast` holds, taking
-/// both over.
+/// Type the resolved AST `rast`, taking it over.
 ///
-/// Returns the typed environment, the typed bodies and the warnings.
+/// Returns the typed AST and the warnings.
 ///
 /// The declarations are typed first, then every program's variables, then
 /// the bodies: a body's diagnostics follow the declarations' fixes, and a
@@ -86,10 +95,11 @@ pub(super) struct Typed {
 /// fixed size, a declared type whose array length does not fold; then a
 /// variable whose type does not lower; then an expression or statement
 /// that does not type.
-pub fn build(
-    env: Env,
-    mut rast: rast::Bodies,
-) -> Result<(TyEnv, Bodies, Diagnostics), Diagnostics> {
+pub fn build(rast: Rast) -> Result<(Tast, Diagnostics), Diagnostics> {
+    let Rast {
+        env,
+        bodies: mut rast,
+    } = rast;
     let mut errors = Vec::new();
     let layouts = Layouts::system(&env);
     let consts = system::consts(&env, &layouts, &mut errors);
@@ -148,7 +158,13 @@ pub fn build(
         mappings: env.mappings,
         modules: env.modules,
     };
-    Ok((tenv, Bodies { programs: bodies }, warnings))
+    Ok((
+        Tast {
+            tenv,
+            bodies: Bodies { programs: bodies },
+        },
+        warnings,
+    ))
 }
 
 /// Type one program's bodies over its variables, moving them in; `None`
@@ -235,8 +251,8 @@ pub(crate) fn built(
     fis: &str,
     programs: &[(&str, &str)],
 ) -> Result<(TyEnv, Bodies, Diagnostics), Diagnostics> {
-    let (env, rast, _) = crate::rast::tree::built(fis, programs)?;
-    build(env, rast)
+    let (env, bodies, _) = crate::rast::tree::built(fis, programs)?;
+    build(Rast { env, bodies }).map(|(tast, warnings)| (tast.tenv, tast.bodies, warnings))
 }
 
 /// Test support: as [`built`], with `source` read as the imported file
@@ -248,8 +264,8 @@ pub(crate) fn built_with(
     path: &str,
     source: &str,
 ) -> Result<(TyEnv, Bodies, Diagnostics), Diagnostics> {
-    let (env, rast, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
-    build(env, rast)
+    let (env, bodies, _) = crate::rast::tree::built_with(fis, programs, &[(path, source)])?;
+    build(Rast { env, bodies }).map(|(tast, warnings)| (tast.tenv, tast.bodies, warnings))
 }
 
 #[cfg(test)]

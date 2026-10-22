@@ -524,10 +524,10 @@ mod tests {
 
     /// The front end over `foreign`, then the C files.
     fn generated(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Vec<CFile>> {
-        let (env, rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
-        let (tenv, bodies, _) = build_tast(env, rast).map_err(|e| anyhow!("{e}"))?;
-        let ccfg = build_ccfg(&tenv, &bodies)?;
-        generate(&tenv, &bodies, &ccfg)
+        let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
+        let (tast, _) = build_tast(rast).map_err(|e| anyhow!("{e}"))?;
+        let ccfg = build_ccfg(&tast.tenv, &tast.bodies)?;
+        generate(&tast.tenv, &tast.bodies, &ccfg)
     }
 
     /// The C files of a project that imports nothing.

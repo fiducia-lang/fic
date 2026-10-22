@@ -15,7 +15,6 @@ use std::fs::{read_dir, read_to_string};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
-use serde::Serialize;
 
 use crate::ast::{Fiducia, Program, System};
 use crate::error::Diagnostic;
@@ -25,9 +24,9 @@ use crate::foreign::{
 };
 use crate::microkit::EntryPoints;
 use crate::parser::{format_errors, parse_program, parse_system};
-use crate::rast::{self, build as build_rast, Env};
+use crate::rast::{build as build_rast, Rast};
 use crate::tast::check::welltyped::{check_default_recv_free, check_recv_headed, check_tail_rec};
-use crate::tast::{build as build_tast, Bodies, TyEnv};
+use crate::tast::{build as build_tast, Tast};
 
 /// The one `.fis` of `dir`, and the stems of the `.fi` files beside it
 /// (seen in the same listing, kept for the stray warning).
@@ -198,57 +197,33 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
     Ok(include)
 }
 
-/// Everything the front end knows about a project once it has passed the
-/// declaration-level passes, computed right after [`parse`]:
-///
-/// ```ignore
-/// let (fiducia, foreign) = fic::frontend::parse(input)?;
-/// let front = fic::frontend::front_end(&fiducia, foreign)?;
-/// ```
-#[derive(Serialize)]
-pub struct Front {
-    /// The typed environment: every declaration, typed.
-    pub tenv: TyEnv,
-    /// The typed bodies.
-    pub bodies: Bodies,
-}
-
-/// The resolved AST (`--emit=rast`): the declarations, and the bodies.
-#[derive(Serialize)]
-pub struct Resolved {
-    /// The declarations.
-    pub env: Env,
-    /// The bodies.
-    pub bodies: rast::Bodies,
-}
-
 /// Build the resolved AST: declare, resolve, lay out vaddrs, check the
 /// system rules.
-pub fn resolve(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Resolved> {
-    let (env, rast, warnings) = build_rast(fiducia, foreign)?;
+pub fn resolve(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Rast> {
+    let (rast, warnings) = build_rast(fiducia, foreign)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Resolved names");
     eprintln!("  \u{2713} Resolved mapping vaddrs");
     eprintln!("  \u{2713} Built the resolved AST");
-    Ok(Resolved { env, bodies: rast })
+    Ok(rast)
 }
 
 /// Run the passes in order: [`resolve`], typing (the environment taken
 /// over: constants folded, structs laid out, every declaration and body
 /// typed), then the process bodies' shape checks.
-pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
-    let Resolved { env, bodies: rast } = resolve(fiducia, foreign)?;
-    let (tenv, bodies, warnings) = build_tast(env, rast)?;
+pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Tast> {
+    let (tast, warnings) = build_tast(resolve(fiducia, foreign)?)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
     eprintln!("  \u{2713} Built the typed AST");
+    let Tast { tenv, bodies } = &tast;
 
-    check_tail_rec(&tenv, &bodies)?;
-    check_default_recv_free(&tenv, &bodies)?;
-    check_recv_headed(&tenv, &bodies)?;
+    check_tail_rec(tenv, bodies)?;
+    check_default_recv_free(tenv, bodies)?;
+    check_recv_headed(tenv, bodies)?;
     eprintln!("  \u{2713} Checked process bodies (tail references, default heads, receive-headed handlers)");
 
     // Every PD is a Microkit PD: its program binds both kernel entry
@@ -258,13 +233,13 @@ pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Front> {
     }
     eprintln!("  \u{2713} Bound the kernel entry points of every protection domain");
 
-    Ok(Front { tenv, bodies })
+    Ok(tast)
 }
 
 /// Every imported function's contract, lifted from its notation, with the
 /// call sites checked against them.
-pub fn contracts(front: &Front) -> Result<ContractTable> {
-    let contracts = extract_contracts(&front.tenv, &front.bodies)?;
+pub fn contracts(tast: &Tast) -> Result<ContractTable> {
+    let contracts = extract_contracts(&tast.tenv, &tast.bodies)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

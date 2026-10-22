@@ -29,6 +29,15 @@ use super::id::{
 use super::{check, ids, layout, program, system};
 use super::{Bodies, Channel, Composition, Const, Mapping, Program, Struct};
 
+/// The resolved AST: the environment and the bodies.
+#[derive(Debug, Clone, Serialize)]
+pub struct Rast {
+    /// Every declaration.
+    pub env: Env,
+    /// Every program's bodies.
+    pub bodies: Bodies,
+}
+
 /// The environment: every declaration of a resolved project, each name a
 /// reference to the node it denotes.
 #[derive(Debug, Clone, Serialize)]
@@ -118,7 +127,7 @@ pub enum ArrayLen {
 pub fn build<'s>(
     fiducia: &'s Fiducia,
     mut foreign: ForeignModules,
-) -> Result<(Env, Bodies, Diagnostics), Diagnostics> {
+) -> Result<(Rast, Diagnostics), Diagnostics> {
     let mut errors = Vec::new();
     let names = Names::new(fiducia, &mut errors);
     let ids = ids::allocate(fiducia, &names, &mut errors);
@@ -161,7 +170,7 @@ pub fn build<'s>(
     }
     check::check(fiducia, &names, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
-    Diagnostics::finish(errors, (env, bodies, warnings))
+    Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
 }
 
 /// The system's names, each to its id: a declaration's position in the
@@ -321,7 +330,7 @@ pub(crate) fn built_with(
             .unwrap_or_else(|e| panic!("failed to read {path} (a .h needs libclang): {e}"));
         foreign.insert(module);
     }
-    build(&ast_of(fis, programs), foreign)
+    build(&ast_of(fis, programs), foreign).map(|(rast, warnings)| (rast.env, rast.bodies, warnings))
 }
 
 /// Test support: the project of inline sources, its files named

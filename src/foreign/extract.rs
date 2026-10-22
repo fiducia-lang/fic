@@ -180,9 +180,9 @@ fun 1 hidden(1 r) { return r; }
             )
             .unwrap(),
         );
-        let (env, rast, _) = build(&fiducia, foreign).expect("builds");
-        let (tenv, bodies, _) = build_tast(env, rast).expect("types");
-        Ok((extract(&tenv, &bodies)?, tenv))
+        let (rast, _) = build(&fiducia, foreign).expect("builds");
+        let (tast, _) = build_tast(rast).expect("types");
+        Ok((extract(&tast.tenv, &tast.bodies)?, tast.tenv))
     }
 
     fn load(fi: &str) -> Result<(ContractTable, TyEnv)> {

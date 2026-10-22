@@ -30,6 +30,6 @@ pub use body::{Comm, Event, Local, Proc, Stmt};
 pub use expr::{Call, Expr, ExprKind};
 pub use program::{EventBody, Global, Import, ProcBody, Program, ProgramBodies};
 pub use system::{Channel, Const, Field, Struct};
-pub use tree::{build, Bodies, TyEnv};
+pub use tree::{build, Bodies, Tast, TyEnv};
 pub use ty::{ArrayLen, FnSig, Ty, TyNames};
 pub use view::ProgramView;

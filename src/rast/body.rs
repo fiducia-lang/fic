@@ -2,8 +2,8 @@
 //! which `rast::build` returns beside the declarations and typing
 //! consumes.
 //!
-//! Each body owns one table of its variables, [`Local`]s indexed by
-//! `LocalId`: a process's parameters, `x: T;` locals and receive binders;
+//! Each body owns one table of its variables, [`BodyVar`]s indexed by
+//! `BodyVarId`: a process's parameters, `x: T;` locals and receive binders;
 //! an event's carriers and locals. A use refers to its entry, so a backend
 //! allocates one slot per entry, and two variables of one name in
 //! different scopes are two entries.
@@ -36,7 +36,7 @@ use crate::ast::{self, CommKind, IrqKind, Statement, Type};
 use crate::error::Diagnostic;
 
 use super::expr::{call, fail, lower, Scope};
-use super::id::{ChanId, EventId, IdVec, LocalId, PdId, ProcId};
+use super::id::{BodyVarId, ChanId, EventId, IdVec, PdId, ProcId};
 use super::scope::{BodyScope, Outer};
 use super::{Expr, TypeRef, VarRef};
 
@@ -62,7 +62,7 @@ pub struct ProgramBodies {
 #[derive(Debug, Clone, Serialize)]
 pub struct EventBody {
     /// Every variable: the carriers, in order, then locals in source order.
-    pub locals: IdVec<LocalId, Local>,
+    pub vars: IdVec<BodyVarId, BodyVar>,
     /// The statements.
     pub body: Vec<Stmt>,
 }
@@ -72,14 +72,14 @@ pub struct EventBody {
 pub struct ProcBody {
     /// Every variable: the parameters, in order, then `x: T;` locals and
     /// receive binders in source order.
-    pub locals: IdVec<LocalId, Local>,
+    pub vars: IdVec<BodyVarId, BodyVar>,
     /// The process term.
     pub body: Proc,
 }
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
-pub struct Local {
+pub struct BodyVar {
     /// Its name.
     pub name: String,
     /// Its declared type; `None` for a parameter or carrier, whose type is
@@ -87,14 +87,14 @@ pub struct Local {
     /// channel's payload.
     pub ty: Option<TypeRef>,
     /// What declared it.
-    pub kind: LocalKind,
+    pub kind: BodyVarKind,
     /// Byte span of the declaration.
     pub span: Range<usize>,
 }
 
-/// What declared a [`Local`].
+/// What declared a [`BodyVar`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum LocalKind {
+pub enum BodyVarKind {
     /// A process parameter, in scope for the whole body; read-only.
     Param,
     /// A process `x: T;`, in scope from there to the end of its sequence.
@@ -140,7 +140,7 @@ pub enum Proc {
         span: Range<usize>,
     },
     /// `x: T;`: declares the local.
-    Decl(LocalId),
+    Decl(BodyVarId),
 }
 
 /// The event a prefix fires.
@@ -182,8 +182,8 @@ pub enum Comm {
     Recv {
         /// The channel.
         chan: ChanId,
-        /// The binder, an entry of the process's `locals`.
-        binder: LocalId,
+        /// The binder, an entry of the process's `vars`.
+        binder: BodyVarId,
         /// Byte span of the use.
         span: Range<usize>,
     },
@@ -193,7 +193,7 @@ pub enum Comm {
 #[derive(Debug, Clone, Serialize)]
 pub enum Stmt {
     /// `x: T;`: declares the local.
-    Decl(LocalId),
+    Decl(BodyVarId),
     /// `x = e;`.
     Assign {
         /// The variable written.
@@ -219,10 +219,10 @@ pub(super) fn process(
     if entry && !ast.params.is_empty() {
         w.error("an entry point takes no parameters", &ast.span);
     }
-    w.signature(&ast.params, LocalKind::Param, &ast.span, "parameter");
+    w.signature(&ast.params, BodyVarKind::Param, &ast.span, "parameter");
     let body = w.proc(&ast.body).unwrap_or(Proc::Skip);
     ProcBody {
-        locals: take(&mut w.locals),
+        vars: take(&mut w.vars),
         body,
     }
 }
@@ -234,10 +234,10 @@ pub(super) fn event(
     errors: &mut Vec<Diagnostic>,
 ) -> EventBody {
     let mut w = Walker::new(outer, format!("event '{}': ", ast.name), true, errors);
-    w.signature(&ast.carriers, LocalKind::Carrier, &ast.span, "carrier");
+    w.signature(&ast.carriers, BodyVarKind::Carrier, &ast.span, "carrier");
     let body = ast.body.iter().filter_map(|s| w.stmt(s)).collect();
     EventBody {
-        locals: take(&mut w.locals),
+        vars: take(&mut w.vars),
         body,
     }
 }
@@ -245,7 +245,7 @@ pub(super) fn event(
 /// One body's walk: its variable table, and the frames in scope.
 struct Walker<'w, 'a, 's> {
     scope: BodyScope<'w, 'a, 's>,
-    locals: IdVec<LocalId, Local>,
+    vars: IdVec<BodyVarId, BodyVar>,
     errors: &'w mut Vec<Diagnostic>,
 }
 
@@ -263,7 +263,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 event,
                 frames: Vec::new(),
             },
-            locals: IdVec::new(),
+            vars: IdVec::new(),
             errors,
         }
     }
@@ -291,12 +291,12 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
     fn signature(
         &mut self,
         decls: &[(Type, String)],
-        kind: LocalKind,
+        kind: BodyVarKind,
         span: &Range<usize>,
         what: &str,
     ) {
         for (_, name) in decls {
-            let id = self.locals.push(Local {
+            let id = self.vars.push(BodyVar {
                 name: name.clone(),
                 ty: None,
                 kind,
@@ -306,9 +306,9 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
         }
     }
 
-    /// Bring `locals[id]` into scope; `what` names it in diagnostics.
-    fn open(&mut self, id: LocalId, what: &str) {
-        let (name, span) = (self.locals[id].name.clone(), self.locals[id].span.clone());
+    /// Bring `vars[id]` into scope; `what` names it in diagnostics.
+    fn open(&mut self, id: BodyVarId, what: &str) {
+        let (name, span) = (self.vars[id].name.clone(), self.vars[id].span.clone());
         if self.scope.frames.iter().any(|(n, _)| *n == name) {
             let body = if self.scope.event { "event" } else { "process" };
             self.error(
@@ -333,9 +333,9 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
         &mut self,
         name: &str,
         ty: Option<&Type>,
-        kind: LocalKind,
+        kind: BodyVarKind,
         span: &Range<usize>,
-    ) -> LocalId {
+    ) -> BodyVarId {
         let ty = ty.and_then(|t| match self.scope.type_ref(t) {
             Ok(t) => Some(t),
             Err(message) => {
@@ -343,13 +343,13 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 None
             }
         });
-        let id = self.locals.push(Local {
+        let id = self.vars.push(BodyVar {
             name: name.to_owned(),
             ty,
             kind,
             span: span.clone(),
         });
-        let what = if matches!(kind, LocalKind::Binder { .. }) {
+        let what = if matches!(kind, BodyVarKind::Binder { .. }) {
             "receive binder"
         } else {
             "local"
@@ -418,9 +418,12 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     span: span.clone(),
                 }
             }
-            ast::Process::Decl(v) => {
-                Proc::Decl(self.declare(&v.var_name, Some(&v.type_name), LocalKind::Decl, &v.span))
-            }
+            ast::Process::Decl(v) => Proc::Decl(self.declare(
+                &v.var_name,
+                Some(&v.type_name),
+                BodyVarKind::Decl,
+                &v.span,
+            )),
         })
     }
 
@@ -470,7 +473,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                     },
                     CommKind::Recv { var } => Comm::Recv {
                         chan,
-                        binder: self.declare(var, None, LocalKind::Binder { chan }, span),
+                        binder: self.declare(var, None, BodyVarKind::Binder { chan }, span),
                         span: span.clone(),
                     },
                 })
@@ -487,7 +490,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
             Statement::Decl(v) => Stmt::Decl(self.declare(
                 &v.var_name,
                 Some(&v.type_name),
-                LocalKind::EventDecl,
+                BodyVarKind::EventDecl,
                 &v.span,
             )),
             Statement::Assign(a) => {
@@ -495,7 +498,7 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
                 let rhs = self.expr(&a.rhs);
                 let target = target?;
                 let read_only = match target {
-                    VarRef::Local(id) if self.locals[id].kind == LocalKind::Carrier => {
+                    VarRef::Body(id) if self.vars[id].kind == BodyVarKind::Carrier => {
                         Some(format!(
                             "cannot assign to carrier '{}' (carriers are read-only)",
                             a.var_name
@@ -577,10 +580,10 @@ mod tests {
         )
         .expect("builds");
         let p = proc(&env, &bodies, "P");
-        let v = LocalId::new(0);
+        let v = BodyVarId::new(0);
         assert_eq!(
-            p.locals[v].kind,
-            LocalKind::Binder {
+            p.vars[v].kind,
+            BodyVarKind::Binder {
                 chan: ChanId::new(0)
             }
         );
@@ -588,14 +591,14 @@ mod tests {
             panic!("c?v -> ...: {:?}", p.body);
         };
         assert_eq!(*binder, v);
-        assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Local(v)]));
+        assert!(matches!(&**rest, Proc::Ref { args, .. } if args == &[VarRef::Body(v)]));
         let helper = proc(&env, &bodies, "Helper");
         let Proc::Prefix(Event::Comp { carriers, .. }, _) = &helper.body else {
             panic!("e.w -> Skip");
         };
         // The parameter is the body's first local.
-        assert_eq!(carriers, &[VarRef::Local(LocalId::new(0))]);
-        assert_eq!(helper.locals[LocalId::new(0)].kind, LocalKind::Param);
+        assert_eq!(carriers, &[VarRef::Body(BodyVarId::new(0))]);
+        assert_eq!(helper.vars[BodyVarId::new(0)].kind, BodyVarKind::Param);
     }
 
     #[test]
@@ -625,7 +628,7 @@ mod tests {
         )
         .expect("builds");
         assert!(warnings.is_empty());
-        assert_eq!(proc(&env, &bodies, "P").locals.len(), 2);
+        assert_eq!(proc(&env, &bodies, "P").vars.len(), 2);
     }
 
     #[test]
@@ -641,7 +644,7 @@ mod tests {
         let ExprKind::Binary { lhs, .. } = &g.kind else {
             panic!("t > 0");
         };
-        assert!(matches!(lhs.kind, ExprKind::Var(VarRef::Local(t)) if t == LocalId::new(0)));
+        assert!(matches!(lhs.kind, ExprKind::Var(VarRef::Body(t)) if t == BodyVarId::new(0)));
     }
 
     #[test]
@@ -721,7 +724,7 @@ mod tests {
         assert_eq!(
             targets,
             [
-                VarRef::Local(LocalId::new(0)),
+                VarRef::Body(BodyVarId::new(0)),
                 VarRef::Global(GlobalId::new(0))
             ]
         );

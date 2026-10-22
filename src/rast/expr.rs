@@ -13,7 +13,7 @@ use serde::Serialize;
 use crate::ast::{self, BinaryOp, Lit, Type, UnaryOp};
 use crate::error::Diagnostic;
 
-use super::id::{ConstId, GlobalId, ImportId, LocalId, MappingId, ModuleId};
+use super::id::{BodyVarId, ConstId, GlobalId, ImportId, MappingId, ModuleId};
 use super::TypeRef;
 
 /// An expression.
@@ -82,7 +82,7 @@ pub enum ExprKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum VarRef {
     /// A variable of the enclosing process or event body.
-    Local(LocalId),
+    Body(BodyVarId),
     /// A global of the enclosing program.
     Global(GlobalId),
     /// A system const.

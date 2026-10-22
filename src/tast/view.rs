@@ -2,11 +2,11 @@
 //! environment and the typed bodies through, beside the Ccfg's graphs.
 
 use crate::rast::{
-    Callee, ChanId, ChannelEnd, Endpoint, IdVec, LocalId, Mapping, MappingId, PdId, ProcId,
+    BodyVarId, Callee, ChanId, ChannelEnd, Endpoint, IdVec, Mapping, MappingId, PdId, ProcId,
     StructRef, VarRef,
 };
 
-use super::{Bodies, Channel, Field, Local, Program, ProgramBodies, Struct, Ty, TyEnv};
+use super::{Bodies, BodyVar, Channel, Field, Program, ProgramBodies, Struct, Ty, TyEnv};
 
 /// One program: its declarations in the typed environment, and its bodies.
 #[derive(Debug, Clone, Copy)]
@@ -44,14 +44,14 @@ impl<'a> ProgramView<'a> {
     /// The name `var` denotes in the body of `process`.
     #[must_use]
     pub fn var(&self, process: ProcId, var: VarRef) -> &'a str {
-        self.var_in(&self.program.processes[process].locals, var)
+        self.var_in(&self.program.processes[process].vars, var)
     }
 
-    /// The name `var` denotes in a body whose locals are `locals`.
+    /// The name `var` denotes in a body whose variables are `vars`.
     #[must_use]
-    pub fn var_in(&self, locals: &'a IdVec<LocalId, Local>, var: VarRef) -> &'a str {
+    pub fn var_in(&self, vars: &'a IdVec<BodyVarId, BodyVar>, var: VarRef) -> &'a str {
         match var {
-            VarRef::Local(id) => &locals[id].name,
+            VarRef::Body(id) => &vars[id].name,
             VarRef::Global(id) => &self.decls().globals[id].name,
             VarRef::Const(id) => &self.tenv.consts[id].name,
         }

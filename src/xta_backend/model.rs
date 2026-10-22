@@ -36,7 +36,7 @@ use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
 use crate::foreign::contract::ContractTable;
-use crate::rast::{ForeignFnRef, LocalKind};
+use crate::rast::{BodyVarKind, ForeignFnRef};
 use crate::tast::{Bodies, Channel, Comm, Event, ProgramView, Ty, TyEnv};
 use crate::ty::value::ConstValue;
 
@@ -189,9 +189,9 @@ fn transpile_pd(
     let program = names.program();
     let mut seen_vars: HashSet<&str> = HashSet::new();
     let hoisted = program.processes.iter().flat_map(|p| {
-        p.locals
+        p.vars
             .iter()
-            .filter(|v| v.kind == LocalKind::Decl)
+            .filter(|v| v.kind == BodyVarKind::Decl)
             .map(|v| (&v.name, &v.ty))
     });
     let globals = names.decls().globals.iter().map(|v| (&v.name, &v.ty));

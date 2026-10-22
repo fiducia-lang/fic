@@ -8,24 +8,24 @@ use serde::Serialize;
 
 use crate::ast::{ChannelKind, IrqKind};
 use crate::error::Diagnostic;
-use crate::rast::{self, ChanId, Endpoint, EventId, LocalId, LocalKind, PdId, ProcId, VarRef};
+use crate::rast::{self, BodyVarId, BodyVarKind, ChanId, Endpoint, EventId, PdId, ProcId, VarRef};
 
 use super::expr::{call, expr, Call, Expr};
 use super::fold::{all_constants, constants};
-use super::program::Variables;
+use super::program::BodyVars;
 use super::scope::Scope;
 use super::ty::{Ty, TyNames};
 
 /// A variable of one body.
 #[derive(Debug, Clone, Serialize)]
-pub struct Local {
+pub struct BodyVar {
     /// Its name.
     pub name: String,
     /// Its type: as declared, or for a receive binder its channel's
     /// payload.
     pub ty: Ty,
     /// What declared it.
-    pub kind: LocalKind,
+    pub kind: BodyVarKind,
     /// Byte span of the declaration.
     pub span: Range<usize>,
 }
@@ -61,7 +61,7 @@ pub enum Proc {
         span: Range<usize>,
     },
     /// `x: T;`: declares the local.
-    Decl(LocalId),
+    Decl(BodyVarId),
 }
 
 /// The event a prefix fires.
@@ -104,8 +104,8 @@ pub enum Comm {
     Recv {
         /// The channel.
         chan: ChanId,
-        /// The binder, an entry of the process's `locals`.
-        binder: LocalId,
+        /// The binder, an entry of the process's `vars`.
+        binder: BodyVarId,
         /// Byte span of the use.
         span: Range<usize>,
     },
@@ -115,7 +115,7 @@ pub enum Comm {
 #[derive(Debug, Clone, Serialize)]
 pub enum Stmt {
     /// `x: T;`: declares the local.
-    Decl(LocalId),
+    Decl(BodyVarId),
     /// `x = e;`, the value of the variable's type.
     Assign {
         /// The variable written.
@@ -211,7 +211,9 @@ pub(super) fn process(
             span,
         } => {
             let target = &cx.program().processes[*id];
-            let params = cx.vars().processes[*id].iter().take(target.params.len());
+            let params = cx.body_vars().processes[*id]
+                .iter()
+                .take(target.params.len());
             let ok = arguments("argument", &target.name, args, params, span, cx, errors);
             ok.then(|| Proc::Ref {
                 process: *id,
@@ -229,7 +231,7 @@ fn arguments<'a>(
     what: &str,
     callee: &str,
     args: &[VarRef],
-    declared: impl Iterator<Item = &'a Local>,
+    declared: impl Iterator<Item = &'a BodyVar>,
     span: &Range<usize>,
     cx: &Scope<'_>,
     errors: &mut Vec<Diagnostic>,
@@ -272,7 +274,9 @@ fn event(evt: &rast::Event, cx: &Scope<'_>, errors: &mut Vec<Diagnostic>) -> Opt
             span,
         } => {
             let decl = &cx.program().events[*event];
-            let declared = cx.vars().events[*event].iter().take(decl.carriers.len());
+            let declared = cx.body_vars().events[*event]
+                .iter()
+                .take(decl.carriers.len());
             let ok = arguments("carrier", &decl.name, carriers, declared, span, cx, errors);
             ok.then(|| Event::Comp {
                 event: *event,
@@ -352,16 +356,21 @@ fn endpoint<'a>(
 
 /// The receive binders of one name, across a program's processes, share
 /// one type.
-pub(super) fn binders(id: PdId, vars: &Variables, env: &rast::Env, errors: &mut Vec<Diagnostic>) {
+pub(super) fn binders(
+    id: PdId,
+    body_vars: &BodyVars,
+    env: &rast::Env,
+    errors: &mut Vec<Diagnostic>,
+) {
     let p = &env.programs[id];
     let names = TyNames {
         env,
         program: Some(p),
     };
     let mut first: HashMap<&str, (ChanId, &Ty)> = HashMap::new();
-    for (q, locals) in vars.processes.iter_enumerated() {
-        for l in locals.iter() {
-            let LocalKind::Binder { chan } = l.kind else {
+    for (q, vars) in body_vars.processes.iter_enumerated() {
+        for l in vars.iter() {
+            let BodyVarKind::Binder { chan } = l.kind else {
                 continue;
             };
             match first.get(l.name.as_str()) {

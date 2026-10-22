@@ -133,7 +133,7 @@ fn test_emit_ccfg_json() {
     assert_eq!(comp["process"], 2);
     assert_eq!(
         comp["label"]["Event"]["Comp"]["carriers"][0],
-        serde_json::json!({ "Local": 0 })
+        serde_json::json!({ "Body": 0 })
     );
 }
 

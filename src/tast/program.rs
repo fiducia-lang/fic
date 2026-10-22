@@ -17,11 +17,11 @@ use serde::Serialize;
 use crate::error::Diagnostic;
 use crate::foreign::ForeignLang;
 use crate::rast::{
-    self, ChanId, Env, EventId, GlobalId, IdVec, Idx, ImportId, LocalId, LocalKind, LocalStructId,
-    ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
+    self, BodyVarId, BodyVarKind, ChanId, Env, EventId, GlobalId, IdVec, Idx, ImportId,
+    LocalStructId, ModuleId, PdId, ProcId, StructId, StructRef, TypeRef,
 };
 
-use super::body::{Local, Proc, Stmt};
+use super::body::{BodyVar, Proc, Stmt};
 use super::system::{Channel, Layouts, Struct};
 use super::ty::{fn_sig, lower, FnSig, Ty, TyNames, Values};
 
@@ -89,7 +89,7 @@ pub struct ProgramBodies {
 #[derive(Debug, Clone, Serialize)]
 pub struct EventBody {
     /// Every variable: the carriers, in order, then locals in source order.
-    pub locals: IdVec<LocalId, Local>,
+    pub vars: IdVec<BodyVarId, BodyVar>,
     /// The statements.
     pub body: Vec<Stmt>,
 }
@@ -99,16 +99,16 @@ pub struct EventBody {
 pub struct ProcBody {
     /// Every variable: the parameters, in order, then `x: T;` locals and
     /// receive binders in source order.
-    pub locals: IdVec<LocalId, Local>,
+    pub vars: IdVec<BodyVarId, BodyVar>,
     /// The process term.
     pub body: Proc,
 }
 
 /// One program's variables, typed before any term: each event's and each
 /// process's.
-pub(super) struct Variables {
-    pub events: IdVec<EventId, IdVec<LocalId, Local>>,
-    pub processes: IdVec<ProcId, IdVec<LocalId, Local>>,
+pub(super) struct BodyVars {
+    pub events: IdVec<EventId, IdVec<BodyVarId, BodyVar>>,
+    pub processes: IdVec<ProcId, IdVec<BodyVarId, BodyVar>>,
 }
 
 /// Type one program's declarations. `None` when one does not type.
@@ -153,16 +153,16 @@ pub(super) fn variables(
     values: &Values,
     chans: &IdVec<ChanId, Channel>,
     errors: &mut Vec<Diagnostic>,
-) -> Option<Variables> {
+) -> Option<BodyVars> {
     let names = TyNames {
         env,
         program: Some(p),
     };
     let file = env.pds[pd].fi.display().to_string();
     let mut typed = |who: String, sig: Sig<'_>, table| {
-        locals(table, &who, sig, values, chans, names, &file, errors)
+        vars(table, &who, sig, values, chans, names, &file, errors)
     };
-    let events: Vec<Option<IdVec<LocalId, Local>>> = p
+    let events: Vec<Option<IdVec<BodyVarId, BodyVar>>> = p
         .events
         .iter()
         .zip(rast.events.iter_mut())
@@ -171,10 +171,10 @@ pub(super) fn variables(
                 types: &e.carriers,
                 span: &e.span,
             };
-            typed(format!("event '{}'", e.name), sig, take(&mut body.locals))
+            typed(format!("event '{}'", e.name), sig, take(&mut body.vars))
         })
         .collect();
-    let processes: Vec<Option<IdVec<LocalId, Local>>> = p
+    let processes: Vec<Option<IdVec<BodyVarId, BodyVar>>> = p
         .processes
         .iter()
         .zip(rast.processes.iter_mut())
@@ -183,10 +183,10 @@ pub(super) fn variables(
                 types: &q.params,
                 span: &q.span,
             };
-            typed(format!("process '{}'", q.name), sig, take(&mut body.locals))
+            typed(format!("process '{}'", q.name), sig, take(&mut body.vars))
         })
         .collect();
-    Some(Variables {
+    Some(BodyVars {
         events: events.into_iter().collect::<Option<_>>()?,
         processes: processes.into_iter().collect::<Option<_>>()?,
     })
@@ -288,8 +288,8 @@ struct Sig<'a> {
 /// says, a receive binder as its channel's payload, every other as
 /// declared. `None` when one does not type.
 #[allow(clippy::too_many_arguments)]
-fn locals(
-    table: IdVec<LocalId, rast::Local>,
+fn vars(
+    table: IdVec<BodyVarId, rast::BodyVar>,
     who: &str,
     sig: Sig<'_>,
     values: &Values,
@@ -297,21 +297,21 @@ fn locals(
     names: TyNames<'_>,
     file: &str,
     errors: &mut Vec<Diagnostic>,
-) -> Option<IdVec<LocalId, Local>> {
+) -> Option<IdVec<BodyVarId, BodyVar>> {
     let mut out = IdVec::new();
     let mut ok = true;
     for (id, l) in table.into_iter_enumerated() {
         let ty = match (&l.ty, l.kind) {
             (Some(t), _) => lower(t, values, names),
-            (None, LocalKind::Param | LocalKind::Carrier) => {
+            (None, BodyVarKind::Param | BodyVarKind::Carrier) => {
                 lower(&sig.types[id.index()], values, names)
             }
-            (None, LocalKind::Binder { chan }) => Ok(chans[chan].payload.clone()),
+            (None, BodyVarKind::Binder { chan }) => Ok(chans[chan].payload.clone()),
             (None, _) => unreachable!("rast types every declared variable"),
         };
         match ty {
             Ok(ty) => {
-                out.push(Local {
+                out.push(BodyVar {
                     name: l.name,
                     ty,
                     kind: l.kind,
@@ -333,12 +333,12 @@ fn locals(
 }
 
 /// What a diagnostic calls a variable of `kind`.
-fn role(kind: LocalKind) -> &'static str {
+fn role(kind: BodyVarKind) -> &'static str {
     match kind {
-        LocalKind::Param => "parameter",
-        LocalKind::Carrier => "carrier",
-        LocalKind::Binder { .. } => "receive binder",
-        LocalKind::Decl | LocalKind::EventDecl => "variable",
+        BodyVarKind::Param => "parameter",
+        BodyVarKind::Carrier => "carrier",
+        BodyVarKind::Binder { .. } => "receive binder",
+        BodyVarKind::Decl | BodyVarKind::EventDecl => "variable",
     }
 }
 
@@ -406,16 +406,16 @@ mod tests {
         );
         let helper = &bodies.processes[ProcId::new(2)];
         assert_eq!(
-            helper.locals[LocalId::new(0)].ty,
+            helper.vars[BodyVarId::new(0)].ty,
             Ty::Prim(PrimitiveType::UInt8)
         );
-        assert_eq!(helper.locals[LocalId::new(1)].ty, Ty::Addr(None));
+        assert_eq!(helper.vars[BodyVarId::new(1)].ty, Ty::Addr(None));
         let e = &bodies.events[EventId::new(0)];
         assert_eq!(
-            e.locals[LocalId::new(0)].ty,
+            e.vars[BodyVarId::new(0)].ty,
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
-        assert_eq!(e.locals[LocalId::new(1)].ty, Ty::Prim(PrimitiveType::Int64));
+        assert_eq!(e.vars[BodyVarId::new(1)].ty, Ty::Prim(PrimitiveType::Int64));
         assert_eq!(p.entries.len(), 2);
     }
 
@@ -432,11 +432,11 @@ mod tests {
         .expect("builds");
         let notified = &bodies.programs[PdId::new(1)].processes[ProcId::new(1)];
         assert_eq!(
-            notified.locals[LocalId::new(0)].ty,
+            notified.vars[BodyVarId::new(0)].ty,
             Ty::Struct(StructRef::System(StructId::new(0)))
         );
         assert_eq!(
-            notified.locals[LocalId::new(1)].ty,
+            notified.vars[BodyVarId::new(1)].ty,
             Ty::Prim(PrimitiveType::UInt8)
         );
     }

@@ -11,7 +11,7 @@ use crate::foreign::ForeignModule;
 
 use super::expr::Scope;
 use super::id::{
-    EventId, GlobalId, IdVec, ImportId, LocalId, LocalStructId, MappingId, ModuleId, ProcId,
+    BodyVarId, EventId, GlobalId, IdVec, ImportId, LocalStructId, MappingId, ModuleId, ProcId,
 };
 use super::tree::{type_ref, Names};
 use super::{Callee, ForeignFnRef, Import, TypeRef, VarRef};
@@ -45,13 +45,13 @@ pub(super) struct BodyScope<'w, 'a, 's> {
     pub context: String,
     pub event: bool,
     /// Each variable in scope, innermost last.
-    pub frames: Vec<(String, LocalId)>,
+    pub frames: Vec<(String, BodyVarId)>,
 }
 
 impl Scope for BodyScope<'_, '_, '_> {
     fn var(&self, name: &str) -> Option<VarRef> {
         if let Some((_, id)) = self.frames.iter().rev().find(|(n, _)| n == name) {
-            return Some(VarRef::Local(*id));
+            return Some(VarRef::Body(*id));
         }
         if let Some(&g) = self.outer.globals.get(name) {
             return Some(VarRef::Global(g));

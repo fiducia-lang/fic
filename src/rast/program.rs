@@ -235,7 +235,7 @@ fn rast(
         })
         .collect();
     for (body, ast) in processes.iter().zip(&p.processes) {
-        for local in body.locals.iter() {
+        for local in body.vars.iter() {
             outer
                 .process_vars
                 .entry(local.name.clone())
@@ -400,7 +400,7 @@ mod tests {
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
     use crate::rast::{
-        Bodies, ExprKind, LocalId, LocalKind, MrId, PdId, Stmt, StructId, StructRef,
+        Bodies, BodyVarId, BodyVarKind, ExprKind, MrId, PdId, Stmt, StructId, StructRef,
     };
 
     const FIS: &str = "struct Slot { seq: uint16; }
@@ -503,12 +503,12 @@ mod tests {
         // The signature has the types; the body's first locals the names.
         assert_eq!(p.processes[ProcId::new(2)].params.len(), 1);
         let helper = &b.processes[ProcId::new(2)];
-        assert_eq!(helper.locals[LocalId::new(0)].kind, LocalKind::Param);
-        assert!(helper.locals[LocalId::new(0)].ty.is_none());
+        assert_eq!(helper.vars[BodyVarId::new(0)].kind, BodyVarKind::Param);
+        assert!(helper.vars[BodyVarId::new(0)].ty.is_none());
         assert_eq!(p.events[EventId::new(0)].carriers.len(), 1);
         let e = &b.events[EventId::new(0)];
-        assert_eq!(e.locals[LocalId::new(0)].name, "p");
-        assert_eq!(e.locals[LocalId::new(0)].kind, LocalKind::Carrier);
+        assert_eq!(e.vars[BodyVarId::new(0)].name, "p");
+        assert_eq!(e.vars[BodyVarId::new(0)].kind, BodyVarKind::Carrier);
     }
 
     #[test]

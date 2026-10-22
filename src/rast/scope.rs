@@ -8,14 +8,13 @@ use std::collections::{BTreeSet, HashMap};
 
 use crate::ast::Type;
 use crate::base::{
-    BodyVarId, Callee, EventId, ForeignFnRef, IdVec, ImportId, LocalVarId, MappingId, ModuleId,
-    ProcId, TypeRef, VarRef,
+    BodyVarId, EventId, FfnId, IdVec, LocalVarId, MappingId, ModuleId, ProcId, TypeRef, VarRef,
 };
-use crate::foreign::ForeignModule;
+use crate::foreign::ForeignModules;
 
 use super::env::{type_ref, Names};
 use super::expr::Scope;
-use super::Import;
+use super::ForeignFn;
 
 /// What a body's names can denote beyond its own frames: the program's
 /// declarations and the system's.
@@ -28,8 +27,11 @@ pub(super) struct Outer<'a, 's> {
     pub processes: HashMap<&'s str, ProcId>,
     /// Each process's parameter count, and each event's carrier count.
     pub arity: (IdVec<ProcId, usize>, IdVec<EventId, usize>),
-    pub imports: &'a IdVec<ImportId, Import>,
-    pub modules: &'a IdVec<ModuleId, ForeignModule>,
+    /// Each import alias, to the file it names.
+    pub aliases: HashMap<&'s str, ModuleId>,
+    pub foreign: &'a ForeignModules,
+    /// The foreign functions called so far, each once.
+    pub ffis: &'a RefCell<IdVec<FfnId, ForeignFn>>,
     /// Each process variable's name, to the process declaring it: the hint
     /// when an event names one.
     pub process_vars: HashMap<String, String>,
@@ -67,29 +69,22 @@ impl Scope for BodyScope<'_, '_, '_> {
         self.outer.paddr_reads.borrow_mut().insert(m);
     }
 
-    fn callee(&self, alias: &str, name: &str) -> Result<Callee, String> {
-        let Some((id, import)) = self
-            .outer
-            .imports
-            .iter_enumerated()
-            .find(|(_, i)| i.alias == alias)
-        else {
+    fn callee(&self, alias: &str, name: &str) -> Result<FfnId, String> {
+        let Some(&module) = self.outer.aliases.get(alias) else {
             return Err(format!("import alias '{alias}' is not declared"));
         };
-        match self.outer.modules[import.module]
+        let Some(f) = self.outer.foreign.modules[module]
             .exports
             .iter()
-            .position(|f| f.name == name)
-        {
-            Some(index) => Ok(Callee {
-                import: id,
-                function: ForeignFnRef {
-                    module: import.module,
-                    index: u32::try_from(index).expect("fewer than 2^32 functions"),
-                },
-            }),
-            None => Err(format!("foreign function '{alias}.{name}' is not declared")),
-        }
+            .find(|f| f.name == name)
+        else {
+            return Err(format!("foreign function '{alias}.{name}' is not declared"));
+        };
+        let mut ffis = self.outer.ffis.borrow_mut();
+        let called = ffis
+            .iter_enumerated()
+            .find_map(|(id, g)| (g.module == module && g.name == name).then_some(id));
+        Ok(called.unwrap_or_else(|| ffis.push(ForeignFn::new(module, f))))
     }
 
     fn type_ref(&self, ty: &Type) -> Result<TypeRef, String> {

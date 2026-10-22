@@ -194,7 +194,7 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
     let ((), peak) = measure_memory(|| {
         let fiducia = parse_project(DEMO);
         let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
-        build_tast(rast).unwrap();
+        build_tast(rast, &foreign).unwrap();
     });
     print_peak("tast", peak);
 
@@ -202,7 +202,7 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
         b.iter(|| {
             let fiducia = parse_project(DEMO);
             let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
-            black_box(build_tast(rast).unwrap());
+            black_box(build_tast(rast, &foreign).unwrap());
         });
     });
 }
@@ -212,7 +212,7 @@ fn bench_checkpoint_tast(c: &mut Criterion) {
 fn front_end_and_ccfg(foreign: &ForeignModules) -> CcfgSystem {
     let fiducia = parse_project(DEMO);
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
-    let (tast, _) = build_tast(rast).unwrap();
+    let (tast, _) = build_tast(rast, foreign).unwrap();
     infoflow(&tast.tenv).unwrap();
     build_ccfg(&tast).unwrap()
 }
@@ -247,7 +247,7 @@ fn frama_c_available() -> bool {
 fn typed(demo: &str, foreign: &ForeignModules) -> Tast {
     let fiducia = parse_project(demo);
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
-    build_tast(rast).unwrap().0
+    build_tast(rast, foreign).unwrap().0
 }
 
 /// Checkpoint `contract`: every import's contracts lifted
@@ -261,12 +261,13 @@ fn bench_checkpoint_contract(c: &mut Criterion) {
         println!("checkpoint contract  skipped: frama-c not found");
         return;
     }
-    let tast = typed("pingpong", &load_foreign("pingpong"));
-    let (_, peak) = measure_memory(|| extract(&tast).unwrap());
+    let foreign = load_foreign("pingpong");
+    let tast = typed("pingpong", &foreign);
+    let (_, peak) = measure_memory(|| extract(&tast, &foreign).unwrap());
     print_peak("contract", peak);
 
     c.bench_function("checkpoint: contract (pingpong)", |b| {
-        b.iter(|| black_box(extract(&tast).unwrap()));
+        b.iter(|| black_box(extract(&tast, &foreign).unwrap()));
     });
 }
 

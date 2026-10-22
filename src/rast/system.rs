@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use crate::ast::{self, Type};
 use crate::base::{
-    Buffer, Callee, ChannelEnd, Composition, IdVec, Idx, Mapping, MappingId, PdId, TypeRef, VarRef,
+    Buffer, ChannelEnd, Composition, FfnId, IdVec, Idx, Mapping, MappingId, PdId, TypeRef, VarRef,
 };
 #[cfg(test)]
 use crate::base::{ChanId, ConstId, Endpoint, MrId, StructId};
@@ -46,7 +46,7 @@ pub(super) fn resolve_system(
             .collect(),
         locals: IdVec::new(),
         mappings: IdVec::new(),
-        modules: IdVec::new(),
+        ffis: IdVec::new(),
     };
     for mr in &system.memory_regions {
         env.mrs.push(mr.clone());
@@ -235,7 +235,7 @@ impl Scope for ConstScope<'_, '_> {
     fn mapping(&self, _: &str) -> Option<MappingId> {
         None
     }
-    fn callee(&self, alias: &str, name: &str) -> Result<Callee, String> {
+    fn callee(&self, alias: &str, name: &str) -> Result<FfnId, String> {
         Err(format!("a constant cannot call '{alias}.{name}'"))
     }
     fn type_ref(&self, ty: &Type) -> Result<TypeRef, String> {

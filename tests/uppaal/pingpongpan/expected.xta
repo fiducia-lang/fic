@@ -4,23 +4,21 @@ chan c_ball;
 
 process Ping() {
 int rounds = 0;
-int io_keep_playing(int r) {
+int ffi_keep_playing(int r) {
     assert((0) <= (r));
     return ((r) < (ROUNDS)) ? (1) : (0);
 }
-void io_say_ping() {
+void ffi_say_ping() {
 }
-void io_say_pong() {
-}
-int io_tally(int r) {
+int ffi_tally(int r) {
     assert(((0) <= (r)) && ((r) < (ROUNDS)));
     return (r) + (1);
 }
 void say_ping() {
-    io_say_ping();
+    ffi_say_ping();
 }
 void tally() {
-    rounds = io_tally(rounds);
+    rounds = ffi_tally(rounds);
 }
 state Init, init_exit, Notified, Exit, L2, L3, L4;
 commit Init, init_exit;
@@ -31,26 +29,16 @@ trans
     Notified -> L3 { sync c_ball?; },
     L3 -> L4 { assign say_ping(); },
     L4 -> L2 { assign tally(); },
-    L2 -> Exit { guard (io_keep_playing(rounds)) != (0); sync ball_c!; },
-    L2 -> Exit { guard !((((io_keep_playing(rounds)) != (0)) && (true)) || (false)); },
+    L2 -> Exit { guard (ffi_keep_playing(rounds)) != (0); sync ball_c!; },
+    L2 -> Exit { guard !((((ffi_keep_playing(rounds)) != (0)) && (true)) || (false)); },
     Exit -> Notified { };
 }
 
 process Pong() {
-int io_keep_playing(int r) {
-    assert((0) <= (r));
-    return ((r) < (ROUNDS)) ? (1) : (0);
-}
-void io_say_ping() {
-}
-void io_say_pong() {
-}
-int io_tally(int r) {
-    assert(((0) <= (r)) && ((r) < (ROUNDS)));
-    return (r) + (1);
+void ffi_say_pong() {
 }
 void say_pong() {
-    io_say_pong();
+    ffi_say_pong();
 }
 state Init, init_exit, Notified, Exit, L2, L3;
 commit Init, init_exit;

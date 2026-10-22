@@ -11,7 +11,7 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{self, BinaryOp, Lit, Type, UnaryOp};
-use crate::base::{Callee, MappingId, TypeRef, VarRef};
+use crate::base::{FfnId, MappingId, TypeRef, VarRef};
 use crate::error::Diagnostic;
 
 /// An expression.
@@ -38,7 +38,7 @@ pub enum ExprKind {
     /// `alias.f(args)`.
     Call {
         /// What is called.
-        callee: Callee,
+        callee: FfnId,
         /// Arguments, in order.
         args: Vec<Expr>,
     },
@@ -86,7 +86,7 @@ pub(super) trait Scope {
     /// A read of mapping `m`'s `.paddr`; a constant cannot read one.
     fn paddr_read(&self, _m: MappingId) {}
     /// The function `alias.name`; `Err` says why it does not resolve.
-    fn callee(&self, alias: &str, name: &str) -> Result<Callee, String>;
+    fn callee(&self, alias: &str, name: &str) -> Result<FfnId, String>;
     /// `ty` with its names resolved; `Err` says which does not.
     fn type_ref(&self, ty: &Type) -> Result<TypeRef, String>;
     /// Why `name` denotes no variable.

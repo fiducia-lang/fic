@@ -166,7 +166,7 @@ fn main() -> Result<()> {
     if cli.check {
         let (fiducia, foreign) = parse(input)?;
         let front = front_end(&fiducia, &foreign)?;
-        contracts(&front)?;
+        contracts(&front, &foreign)?;
         run_infoflow(&front.tenv)?;
         maybe_check_wf2(&front.tenv, cli.allow_wf2_cycles)?;
         return Ok(());
@@ -214,7 +214,7 @@ fn main() -> Result<()> {
             let front = front_end(&fiducia, &foreign)?;
             run_infoflow(&front.tenv)?;
             let ccfg = build_ccfg(&front)?;
-            write_c(input, &front, &ccfg, cli.output.as_ref())?;
+            write_c(input, &front, &ccfg, &foreign, cli.output.as_ref())?;
         }
         Some("dot") => {
             // Inspection path — WF2 is intentionally skipped (no deployment target).
@@ -228,7 +228,7 @@ fn main() -> Result<()> {
         Some("xta") => {
             let (fiducia, foreign) = parse(input)?;
             let front = front_end(&fiducia, &foreign)?;
-            let contracts = contracts(&front)?;
+            let contracts = contracts(&front, &foreign)?;
             run_infoflow(&front.tenv)?;
             let ccfg = build_ccfg(&front)?;
             let nta = transpile(&front, &ccfg, &contracts);
@@ -261,7 +261,7 @@ fn main() -> Result<()> {
 
             let mut system = to_sdf(&image.config, &front.tenv)?;
             let ccfg = build_ccfg(&front)?;
-            image.build(input, &front, &ccfg, &mut system)?;
+            image.build(input, &front, &ccfg, &foreign, &mut system)?;
         }
         Some(other) => {
             bail!("Unknown emit type '{other}' (expected: rawast, ast, rast, tast, ccfg, c, dot, xta)")

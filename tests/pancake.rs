@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use fic::ast::Fiducia;
-use fic::base::{ForeignFnRef, Idx, ModuleId};
+use fic::base::FfnId;
 use fic::foreign::contract::Term;
 use fic::foreign::extract;
 use fic::foreign::{ForeignLang, ForeignModules};
@@ -83,11 +83,12 @@ fn test_pingpongpan_front_end_needs_no_toolchain() {
 fn test_pingpongpan_contracts() {
     let (fiducia, foreign) = project();
     let front = front_end(&fiducia, &foreign).expect("front end");
-    let contracts = extract(&front).expect("contracts build");
+    let contracts = extract(&front, &foreign).expect("contracts build");
 
-    // Both PDs import `pingpong.pnk`: one file, four contracts.
-    assert_eq!(front.tenv.modules.len(), 1);
-    assert_eq!(contracts.function_count(), 4, "four exports");
+    // Both PDs import `pingpong.pnk`: one file, four called functions,
+    // four contracts.
+    assert_eq!(foreign.len(), 1);
+    assert_eq!(contracts.function_count(), 4, "four called functions");
     let named = |name| named(&front.tenv, name);
 
     // `ensures retval == r + 1`, over the function's own parameter `r` — the
@@ -131,16 +132,13 @@ fn test_pingpongpan_contracts() {
 }
 
 /// `pingpong.pnk`'s function `name`.
-fn named(tenv: &TyEnv, name: &str) -> ForeignFnRef {
-    let module = ModuleId::new(0);
-    let index = tenv.modules[module]
-        .exports
-        .iter()
-        .position(|f| f.name == name);
-    ForeignFnRef {
-        module,
-        index: u32::try_from(index.expect("exported")).unwrap(),
-    }
+fn named(tenv: &TyEnv, name: &str) -> FfnId {
+    let (id, _) = tenv
+        .ffis
+        .iter_enumerated()
+        .find(|(_, f)| f.name == name)
+        .expect("called");
+    id
 }
 
 /// `--emit=xta` builds the contract table, reports it, and prints the model

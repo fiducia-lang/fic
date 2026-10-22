@@ -38,7 +38,7 @@ pub struct ForeignModules {
     pub modules: IdVec<ModuleId, ForeignModule>,
     /// Each program's imported files, by its protection domain, in import
     /// order: what its image links.
-    pub links: IdVec<PdId, Vec<ModuleId>>,
+    pub links: IdVec<PdId, Vec<Link>>,
     /// Each file's identity, and each path an `import` is written with, to
     /// the file it names.
     ids: BTreeMap<PathBuf, ModuleId>,
@@ -75,22 +75,39 @@ impl ForeignModules {
     }
 
     /// Record each program's imported files, by its position among
-    /// `fiducia`'s programs (its protection domain's id once bound); an
-    /// import whose file was not loaded is left out.
+    /// `fiducia`'s programs (its protection domain's id once bound), each
+    /// as its first import of the file writes it; an import whose file was
+    /// not loaded is left out.
     pub fn bind(&mut self, fiducia: &Fiducia) {
         self.links = fiducia
             .programs
             .iter()
             .map(|p| {
-                let mut files = Vec::new();
-                for id in p.imports.iter().filter_map(|i| self.module(&i.path)) {
-                    if !files.contains(&id) {
-                        files.push(id);
+                let mut files: Vec<Link> = Vec::new();
+                for i in &p.imports {
+                    let (Some(module), Some(kind)) =
+                        (self.module(&i.path), ForeignKind::of(&i.path))
+                    else {
+                        continue;
+                    };
+                    if !files.iter().any(|l| l.module == module) {
+                        files.push(Link {
+                            module,
+                            path: i.path.clone(),
+                            kind,
+                        });
                     }
                 }
                 files
             })
             .collect();
+    }
+
+    /// The files program `pd` imports; none for a program the store did not
+    /// link.
+    #[must_use]
+    pub fn linked(&self, pd: PdId) -> &[Link] {
+        self.links.get(pd).map_or(&[], Vec::as_slice)
     }
 
     /// Number of loaded modules.
@@ -102,6 +119,17 @@ impl ForeignModules {
     pub fn is_empty(&self) -> bool {
         self.modules.is_empty()
     }
+}
+
+/// A file a program imports, as its first import of it writes it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Link {
+    /// The file.
+    pub module: ModuleId,
+    /// Its path as written, relative to the project.
+    pub path: PathBuf,
+    /// What it is, from the written path's extension.
+    pub kind: ForeignKind,
 }
 
 /// The language an imported file is written in — decided by its extension.
@@ -194,6 +222,12 @@ impl ForeignModule {
     pub fn lang(&self) -> ForeignLang {
         self.kind.lang()
     }
+
+    /// The export named `name`, if the file has one.
+    #[must_use]
+    pub fn export(&self, name: &str) -> Option<&ForeignFn> {
+        self.exports.iter().find(|f| f.name == name)
+    }
 }
 
 /// A foreign function as the imported file declares it.
@@ -268,9 +302,47 @@ pub enum ForeignType {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::Idx;
 
     #[test]
     fn lang_display() {
         assert_eq!(ForeignLang::Pancake.to_string(), "Pancake");
+    }
+
+    #[test]
+    fn each_program_links_every_file_it_imports_once() {
+        use crate::foreign::parse;
+        use crate::rast::env::ast_of;
+
+        let fiducia = ast_of(
+            "ProtectionDomain a(1);\nProtectionDomain b(2);",
+            &[
+                (
+                    "a",
+                    "import \"x.pnk\" as x;\nimport \"y.pnk\" as y;\nimport \"x.pnk\" as z;",
+                ),
+                ("b", "import \"y.pnk\" as y;\nimport \"gone.pnk\" as g;"),
+            ],
+        );
+        let mut foreign = ForeignModules::new();
+        for path in ["x.pnk", "y.pnk"] {
+            let src = "export fun 1 f() { return 0; }";
+            let m = parse(src, Path::new(path), path.into(), ForeignLang::Pancake, &[]);
+            foreign.insert(m.expect("reads"));
+        }
+        foreign.bind(&fiducia);
+        let (x, y) = (ModuleId::new(0), ModuleId::new(1));
+        // Nothing is called: each import still links its file, once.
+        let modules = |pd| -> Vec<ModuleId> {
+            foreign
+                .linked(PdId::new(pd))
+                .iter()
+                .map(|l| l.module)
+                .collect()
+        };
+        assert_eq!(modules(0), [x, y]);
+        // A file never read is left out.
+        assert_eq!(modules(1), [y]);
+        assert!(foreign.linked(PdId::new(2)).is_empty());
     }
 }

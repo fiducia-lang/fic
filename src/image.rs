@@ -21,8 +21,8 @@ use microkit_tool::{build::build_system, sdf::SystemDescription, sel4::Config};
 
 use crate::c_backend::generate;
 use crate::ccfg::System;
-use crate::foreign::{ForeignLang, INCLUDE_DIR};
-use crate::tast::{Body, Tast};
+use crate::foreign::{ForeignKind, ForeignModules, Link, INCLUDE_DIR};
+use crate::tast::Tast;
 
 /// A Microkit image to build: the board, the build profile, and the kernel
 /// configuration they give.
@@ -71,6 +71,7 @@ impl Image {
         project: &Path,
         tast: &Tast,
         ccfg: &System,
+        foreign: &ForeignModules,
         system: &mut SystemDescription,
     ) -> Result<()> {
         let tenv = &tast.tenv;
@@ -78,7 +79,7 @@ impl Image {
         let gen_dir = build.join("gen");
         fs::create_dir_all(&gen_dir)
             .with_context(|| format!("failed to create {}", gen_dir.display()))?;
-        let files = generate(tast, ccfg)?;
+        let files = generate(tast, ccfg, foreign)?;
         for f in &files {
             f.write(&gen_dir)?;
         }
@@ -99,9 +100,9 @@ impl Image {
         // reported before a missing Rust target.
         let mut filib = None;
         for (id, pd) in tenv.pds.iter_enumerated() {
-            let body = &tast.bodies[id];
-            let driver_sources = paired_driver_sources(body, project);
-            let pancake = pancake_sources(body, project);
+            let files = foreign.linked(id);
+            let driver_sources = paired_driver_sources(files, project);
+            let pancake = pancake_sources(files, project);
             let pancake_objects = if pancake.is_empty() {
                 Vec::new()
             } else {
@@ -203,14 +204,14 @@ fn source_for_header(input: &Path, header_path: &Path) -> PathBuf {
 /// The `.c` sources linked beside a PD's unit: each `.h` import's pair (see
 /// [`source_for_header`]) and each `.pnk` import's FFI shims. A `.c` import
 /// is inlined into the unit instead.
-fn paired_driver_sources(body: &Body, input: &Path) -> Vec<PathBuf> {
+fn paired_driver_sources(files: &[Link], input: &Path) -> Vec<PathBuf> {
     let mut sources = Vec::new();
-    for import in body.imports.iter() {
-        let path = &import.path;
-        let c = match import.lang {
-            ForeignLang::C if import.header => input.join(source_for_header(input, path)),
+    for file in files {
+        let path = &file.path;
+        let c = match file.kind {
+            ForeignKind::CHeader => input.join(source_for_header(input, path)),
             // Its shims, one `ffi<name>` per `@<name>`, in a sibling `.c`.
-            ForeignLang::Pancake => {
+            ForeignKind::Pancake => {
                 let c = input.join(path.with_extension("c"));
                 if !c.exists() {
                     continue;
@@ -218,7 +219,7 @@ fn paired_driver_sources(body: &Body, input: &Path) -> Vec<PathBuf> {
                 c
             }
             // An inlined `.c` is `#include`d by the unit, not compiled apart.
-            ForeignLang::C => continue,
+            ForeignKind::CSource => continue,
         };
         if !sources.contains(&c) {
             sources.push(c);
@@ -228,11 +229,11 @@ fn paired_driver_sources(body: &Body, input: &Path) -> Vec<PathBuf> {
 }
 
 /// The `.pnk` files a PD imports, on disk, in import order.
-fn pancake_sources(body: &Body, input: &Path) -> Vec<PathBuf> {
+fn pancake_sources(files: &[Link], input: &Path) -> Vec<PathBuf> {
     let mut sources = Vec::new();
-    for import in body.imports.iter() {
-        if import.lang == ForeignLang::Pancake {
-            let pnk = input.join(&import.path);
+    for file in files {
+        if file.kind == ForeignKind::Pancake {
+            let pnk = input.join(&file.path);
             if !sources.contains(&pnk) {
                 sources.push(pnk);
             }

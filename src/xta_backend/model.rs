@@ -20,12 +20,13 @@
 //! - Unbuffered `Chan` → native UPPAAL `chan c;`
 //! - Computation events → template-local functions; an edge firing the
 //!   event carries update label `name()`
-//! - Calls to contracted imports (Viper or ACSL) → a declared UPPAAL
-//!   function per export: `requires` as `assert`s, never a guard, so the
-//!   enabled edges are the Ccfg's; `ensures retval == E` as its `return`.
-//!   `x = io.f(a)` becomes `x = io_f(a);`, a guard `[io.p(a)]` becomes
-//!   `(io_p(a)) != (0)`, a discarded value is still a call. An uncontracted
-//!   call stays opaque (a comment, or `0` in a guard).
+//! - Calls to contracted foreign functions (Viper or ACSL) → a declared
+//!   UPPAAL function per function a PD calls, `ffi_<name>`: `requires` as
+//!   `assert`s, never a guard, so the enabled edges are the Ccfg's;
+//!   `ensures retval == E` as its `return`. `x = io.f(a)` becomes
+//!   `x = ffi_f(a);`, a guard `[io.p(a)]` becomes `(ffi_p(a)) != (0)`, a
+//!   discarded value is still a call. An uncontracted call stays opaque (a
+//!   comment, or `0` in a guard).
 //! - Ccfg edge → transition: the guard printed as is, the event as
 //!   `(synchronisation, update)`; a silent edge is unlabelled and `hang`
 //!   is an unlabelled self-loop
@@ -33,9 +34,10 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::ast::{ChannelKind, PrimitiveType, ProtectionDomainDecl};
-use crate::base::{BodyVarKind, ForeignFnRef};
+use crate::base::BodyVarKind;
 use crate::ccfg::graph::{Ccfg, Edge, Label, Location as LocationId};
 use crate::ccfg::system::{Orchestration, System};
+use crate::foreign::calls::call_sites;
 use crate::foreign::contract::ContractTable;
 use crate::tast::{Channel, Comm, Event, ProgramView, Tast, Ty};
 use crate::ty::value::ConstValue;
@@ -203,24 +205,20 @@ fn transpile_pd(
         }
     }
 
-    // One declared function per contracted function this PD imports,
-    // before the event functions that call them: `requires` become
-    // `assert`s, the deterministic `ensures` becomes the `return`.
-    let mut declared = Vec::new();
-    for import in names.body().imports.iter() {
-        for index in (0u32..).take(import.phi.len()) {
-            let f = ForeignFnRef {
-                module: import.module,
-                index,
-            };
-            if let Some(contract) = contracts.contract(f) {
-                declared.push((import.alias.as_str(), contract));
-            }
-        }
+    // One declared function per contracted function this PD calls, before
+    // the event functions that call them: `requires` become `assert`s, the
+    // deterministic `ensures` becomes the `return`.
+    let mut called = BTreeSet::new();
+    for site in call_sites(names.body()) {
+        called.insert(site.callee);
     }
-    declared.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
-    for (alias, contract) in declared {
-        declarations.push(ProcLocalDecl::Fn(pancake_function(alias, contract)));
+    let mut declared: Vec<_> = called
+        .into_iter()
+        .filter_map(|f| contracts.contract(f))
+        .collect();
+    declared.sort_by(|a, b| a.name.cmp(&b.name));
+    for contract in declared {
+        declarations.push(ProcLocalDecl::Fn(pancake_function(contract)));
     }
 
     // Computation events as template-local functions, called from the

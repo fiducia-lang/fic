@@ -37,6 +37,13 @@ pub fn has_pancake_imports(fiducia: &Fiducia) -> bool {
         .any(|p| !pancake_imports(p).is_empty())
 }
 
+/// The most parameters `CakeML` lets an exported function take from C.
+pub const MAX_EXPORT_ARGS: usize = 4;
+
+/// Microkit entry points the generated C defines: a Pancake export of the
+/// same name would be a second global definition in the PD's ELF.
+pub const ENTRY_POINTS: [&str; 3] = ["init", "notified", "protected"];
+
 /// The Microkit calls `filib` provides to Pancake. `@name(0, 0, 0, x)` calls the
 /// C symbol `ffi<name>`, which is also the verifier method pancake2viper
 /// expects. Channel operations are absent on purpose: an event performed from

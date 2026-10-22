@@ -297,6 +297,7 @@ mod tests {
     use crate::ast::IrqKind;
     use crate::base::{Idx, PdId, VarRef};
     use crate::ccfg::build;
+    use crate::foreign::ForeignModules;
     use crate::frontend::{front_end, parse};
     use crate::rast::env::built;
     use crate::tast::{self, Comm, Event, ProgramView, Tast};
@@ -318,7 +319,7 @@ mod tests {
     /// The typed project of `pd`'s program `src`.
     fn typed(src: &str) -> Tast {
         let (rast, _) = built(FIS, &[("pd", src)]).expect("builds");
-        tast::build(rast).expect("types").0
+        tast::build(rast, &ForeignModules::new()).expect("types").0
     }
 
     /// `notified`'s graph of `fi`, its first process bound as `notified`
@@ -605,7 +606,7 @@ mod tests {
             &[("mapping_only", "")],
         )
         .expect("builds");
-        let (tast, _) = tast::build(rast).expect("types");
+        let (tast, _) = tast::build(rast, &ForeignModules::new()).expect("types");
         let err = build(&tast).expect_err("binds nothing").to_string();
         assert!(
             err.contains("`mapping_only` is missing mandatory kernel entry point(s)"),

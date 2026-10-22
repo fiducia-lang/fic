@@ -214,7 +214,7 @@ pub fn resolve(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Rast> {
 /// over: constants folded, structs laid out, every declaration and body
 /// typed), then the process bodies' shape checks.
 pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Tast> {
-    let (tast, warnings) = build_tast(resolve(fiducia, foreign)?)?;
+    let (tast, warnings) = build_tast(resolve(fiducia, foreign)?, foreign)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
     }
@@ -235,10 +235,10 @@ pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Tast> {
     Ok(tast)
 }
 
-/// Every imported function's contract, lifted from its notation, with the
-/// call sites checked against them.
-pub fn contracts(tast: &Tast) -> Result<ContractTable> {
-    let contracts = extract_contracts(tast)?;
+/// Every called foreign function's contract, lifted from its notation,
+/// with the call sites checked against them.
+pub fn contracts(tast: &Tast, foreign: &ForeignModules) -> Result<ContractTable> {
+    let contracts = extract_contracts(tast, foreign)?;
     for (lang, n) in contracts.function_counts() {
         eprintln!("  \u{2713} Read {n} {lang} contract(s)");
     }

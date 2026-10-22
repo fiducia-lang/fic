@@ -83,13 +83,19 @@ fn test_emit_rast_json() {
     let locals = env["locals"].as_array().expect("locals");
     let bodies = json["bodies"].as_array().expect("bodies");
     assert_eq!((locals.len(), bodies.len()), (3, 3));
+    // The foreign functions the programs call, each once, naming its file.
+    let ffis = env["ffis"].as_array().expect("ffis");
+    assert!(!ffis.is_empty());
+    assert!(ffis
+        .iter()
+        .all(|f| f["module"].is_u64() && f["name"].is_string()));
     for (id, (body, pd)) in bodies
         .iter()
         .zip(["eth_outer", "dd", "eth_inner"])
         .enumerate()
     {
         assert_eq!(env["pds"][id]["name"], pd);
-        assert!(body["imports"].is_array(), "{pd}: {body}");
+        assert!(body["events"].is_array(), "{pd}: {body}");
     }
 }
 

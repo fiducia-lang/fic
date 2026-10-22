@@ -86,7 +86,7 @@ fn data_layer(fiducia: &Fiducia) -> Result<TyEnv, Diagnostics> {
         programs: Vec::new(),
     };
     let (rast, _) = rast::build(&system, &ForeignModules::new())?;
-    let (tast, _) = tast::build(rast)?;
+    let (tast, _) = tast::build(rast, &ForeignModules::new())?;
     Ok(tast.tenv)
 }
 

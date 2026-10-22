@@ -6,7 +6,7 @@
 use std::ops::Range;
 use std::path::Path;
 
-use crate::base::{BodyVarId, Callee, ConstId, IdVec, ImportId, PdId, StructId, VarRef};
+use crate::base::{BodyVarId, ConstId, FfnId, IdVec, PdId, StructId, VarRef};
 use crate::error::Diagnostic;
 use crate::rast::{self, Env};
 use crate::ty::value::ConstValue;
@@ -15,8 +15,8 @@ use super::body::BodyVar;
 use super::env::{Const, Struct, Typed};
 use super::program::VarTables;
 use super::system::Layouts;
-use super::ty::{FnSig, Ty, Values};
-use super::{Import, LocalVars};
+use super::ty::{FfnSig, Ty, Values};
+use super::LocalVars;
 
 /// Where an expression is typed: the site, the project, and what every
 /// diagnostic is prefixed with.
@@ -57,8 +57,6 @@ pub(super) enum Site<'a> {
         /// The program's code as resolved: its signatures, read while
         /// its bodies are typed.
         written: &'a rast::Body,
-        /// The program's imports, with Φ.
-        imports: &'a IdVec<ImportId, Import>,
         /// The body's variables.
         body_vars: &'a IdVec<BodyVarId, BodyVar>,
     },
@@ -93,14 +91,6 @@ impl<'a> Scope<'a> {
     pub(super) fn written(&self) -> &'a rast::Body {
         match self.site {
             Site::Body { written, .. } => written,
-            Site::System { .. } => panic!("a constant is in no program"),
-        }
-    }
-
-    /// The imports of a body site's program, with Φ.
-    fn imports(&self) -> &'a IdVec<ImportId, Import> {
-        match self.site {
-            Site::Body { imports, .. } => imports,
             Site::System { .. } => panic!("a constant is in no program"),
         }
     }
@@ -230,24 +220,14 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// Φ's entry for a call: its signature, or why fic cannot express it.
-    /// Every call resolves to a read function (`rast`), and a constant
-    /// cannot call, so this is a body's.
-    pub(super) fn signature(&self, callee: &Callee) -> &'a Result<FnSig, String> {
-        &self.imports()[callee.import].phi[callee.function.index as usize]
+    /// A called foreign function's signature. A constant cannot call
+    /// (`rast` resolves no callee for one), so this is a body's.
+    pub(super) fn signature(&self, f: FfnId) -> &'a FfnSig {
+        &self.typed().ffis[f].sig
     }
 
-    /// `alias.f`, as a diagnostic names a call.
-    pub(super) fn callee_name(&self, callee: &Callee) -> String {
-        match self.site {
-            Site::Body { .. } => {
-                let alias = &self.imports()[callee.import].alias;
-                let function = &self.env.modules[callee.function.module].exports
-                    [callee.function.index as usize];
-                format!("{alias}.{}", function.name)
-            }
-            // A constant cannot call: `rast` resolves no callee for one.
-            Site::System { .. } => "a call".to_owned(),
-        }
+    /// A called foreign function's name, as a diagnostic names a call.
+    pub(super) fn callee_name(&self, f: FfnId) -> &'a str {
+        &self.typed().ffis[f].name
     }
 }

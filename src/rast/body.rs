@@ -35,25 +35,23 @@ use serde::Serialize;
 
 use crate::ast::{self, CommKind, IrqKind, Statement, Type};
 use crate::base::{
-    BodyVarId, BodyVarKind, ChanId, Entry, EventDecl, EventId, IdVec, ImportId, PdId, ProcId,
-    ProcessDecl, TypeRef, VarRef,
+    BodyVarId, BodyVarKind, ChanId, Entry, EventDecl, EventId, IdVec, PdId, ProcId, ProcessDecl,
+    TypeRef, VarRef,
 };
 use crate::error::Diagnostic;
 
 use super::expr::{call, fail, lower, Scope};
 use super::scope::{BodyScope, Outer};
-use super::{Expr, Import};
+use super::Expr;
 
 /// Every body of a project: one [`Body`] per program, by the
 /// program's id.
 pub type Bodies = IdVec<PdId, Body>;
 
-/// A program's code: its imports, its events and processes, each its
-/// signature beside its body, and its entry points.
+/// A program's code: its events and processes, each its signature beside
+/// its body, and its entry points.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Body {
-    /// Imports, in source order.
-    pub imports: IdVec<ImportId, Import>,
     /// Each event, in source order.
     pub events: IdVec<EventId, EventBody>,
     /// Each process, in source order.

@@ -2,7 +2,7 @@
 //! call's value is used — the information both the C backend (prototypes)
 //! and the contract checks need.
 
-use crate::base::Callee;
+use crate::base::FfnId;
 use crate::tast::{Body, Call, Comm, Event, Expr, ExprKind, Proc, Stmt};
 
 /// How a call's return value is consumed.
@@ -18,17 +18,17 @@ pub enum Usage {
 }
 
 /// One call site.
-#[derive(Debug, Clone)]
-pub struct Site<'a> {
+#[derive(Debug, Clone, Copy)]
+pub struct Site {
     /// What is called.
-    pub callee: &'a Callee,
+    pub callee: FfnId,
     /// How the result is used.
     pub usage: Usage,
 }
 
 /// Every call site in a program: event bodies (statements, assignments,
 /// nested arguments), then send payloads and process guards.
-pub fn call_sites(body: &Body) -> Vec<Site<'_>> {
+pub fn call_sites(body: &Body) -> Vec<Site> {
     let mut out = Vec::new();
     for evt in body.events.iter() {
         for stmt in &evt.body {
@@ -46,9 +46,9 @@ pub fn call_sites(body: &Body) -> Vec<Site<'_>> {
 }
 
 /// The call, then the calls in its arguments, whose values it uses.
-fn sites_in_call<'a>(call: &'a Call, usage: Usage, out: &mut Vec<Site<'a>>) {
+fn sites_in_call(call: &Call, usage: Usage, out: &mut Vec<Site>) {
     out.push(Site {
-        callee: &call.callee,
+        callee: call.callee,
         usage,
     });
     let inner = if usage == Usage::Guard {
@@ -61,7 +61,7 @@ fn sites_in_call<'a>(call: &'a Call, usage: Usage, out: &mut Vec<Site<'a>>) {
     }
 }
 
-fn sites_in_expr<'a>(e: &'a Expr, usage: Usage, out: &mut Vec<Site<'a>>) {
+fn sites_in_expr(e: &Expr, usage: Usage, out: &mut Vec<Site>) {
     match &e.kind {
         ExprKind::Call(call) => sites_in_call(call, usage, out),
         ExprKind::Unary { operand, .. } | ExprKind::Cast { expr: operand, .. } => {
@@ -80,7 +80,7 @@ fn sites_in_expr<'a>(e: &'a Expr, usage: Usage, out: &mut Vec<Site<'a>>) {
     }
 }
 
-fn sites_in_proc<'a>(p: &'a Proc, out: &mut Vec<Site<'a>>) {
+fn sites_in_proc(p: &Proc, out: &mut Vec<Site>) {
     match p {
         Proc::Prefix(event, rest) => {
             if let Event::Comm(Comm::Send { expr, .. }) = event {
@@ -139,16 +139,15 @@ proc Notified() {
 }
 "#;
 
-    /// Each call's function, as its index among `PNK`'s exports, and how
-    /// its value is used.
-    const EXPECTED: [(u32, Usage); 7] = [
-        (0, Usage::Statement), // io.say_ping
-        (1, Usage::Value),     // io.tally
-        (2, Usage::Statement), // io.log
-        (3, Usage::Value),     // io.peek
-        (4, Usage::Value),     // io.first
-        (5, Usage::Guard),     // io.keep_playing
-        (6, Usage::Guard),     // io.done
+    /// Each call's function, by name, and how its value is used.
+    const EXPECTED: [(&str, Usage); 7] = [
+        ("say_ping", Usage::Statement),
+        ("tally", Usage::Value),
+        ("log", Usage::Statement),
+        ("peek", Usage::Value),
+        ("first", Usage::Value),
+        ("keep_playing", Usage::Guard),
+        ("done", Usage::Guard),
     ];
 
     #[test]
@@ -157,12 +156,9 @@ proc Notified() {
                    Chan ball = ping <-> pong;";
         let (tast, _) = built_with(fis, &[("ping", PROGRAM)], "pingpong.pnk", PNK).expect("builds");
         let body = &tast.bodies[PdId::new(0)];
-        let summary: Vec<(u32, Usage)> = call_sites(body)
+        let summary: Vec<(&str, Usage)> = call_sites(body)
             .iter()
-            .map(|s| {
-                assert_eq!(body.imports[s.callee.import].alias, "io");
-                (s.callee.function.index, s.usage)
-            })
+            .map(|s| (tast.tenv.ffis[s.callee].name.as_str(), s.usage))
             .collect();
         assert_eq!(summary, EXPECTED);
     }

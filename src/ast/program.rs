@@ -89,7 +89,7 @@ pub struct EntryBinding {
 /// ([`ForeignKind::of`](crate::foreign::ForeignKind::of)), which the front
 /// end checks as it binds the program, and the file it names is the
 /// loaded-modules store's to say
-/// ([`ForeignModules::identity`](crate::foreign::ForeignModules::identity)).
+/// ([`ForeignModules::module`](crate::foreign::ForeignModules::module)).
 #[derive(Debug, Clone, Serialize)]
 pub struct Import {
     /// The imported file, as written (relative to the project directory).

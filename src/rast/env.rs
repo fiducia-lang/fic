@@ -5,12 +5,14 @@
 //! `base`'s.
 //!
 //! [`Env`] holds the system's arenas, each program's locals by its
-//! protection domain, and the imported files. It owns its data: names,
-//! spans and file names are copied, so it outlives the AST it was built
-//! from, and the loaded files are moved in.
+//! protection domain, and the foreign functions the programs call
+//! ([`ForeignFn`], each once). It owns its data: names, spans and
+//! signatures are copied, so it outlives the AST and the store of loaded
+//! files it was built from.
 //!
 //! `build` resolves every name (`system.rs` the `.fis`, `program.rs` each
-//! `.fi`), rejecting duplicates and checking the system's rules (`check.rs`), and lays out the vaddrs (`vaddr.rs`). A
+//! `.fi`), rejecting duplicates and checking the system's rules
+//! (`check.rs`), and lays out the vaddrs (`vaddr.rs`). A
 //! declaration's id is its position in the AST: any error fails the build,
 //! so on success every declaration was built. A program's id is its
 //! protection domain's: `build` walks the PDs and takes each one's `.fi`
@@ -24,11 +26,11 @@ use serde::Serialize;
 
 use crate::ast::{ArraySize, ChannelKind, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type};
 use crate::base::{
-    ArrayLen, Buffer, ChanId, ChannelEnd, Composition, ConstId, IdVec, Idx, LocalVarId, Mapping,
-    MappingId, ModuleId, MrId, PdId, StructId, TypeRef,
+    ArrayLen, Buffer, ChanId, ChannelEnd, Composition, ConstId, FfnId, IdVec, Idx, LocalVarId,
+    Mapping, MappingId, ModuleId, MrId, PdId, StructId, TypeRef,
 };
 use crate::error::{Diagnostic, Diagnostics};
-use crate::foreign::{ForeignModule, ForeignModules};
+use crate::foreign::{self, ForeignModules, ForeignParam, ForeignType};
 
 use super::{check, mkids, program, system, vaddr};
 use super::{Bodies, Expr};
@@ -71,8 +73,41 @@ pub struct Env {
     /// each channel buffer at its two ends, in channel order, then the
     /// programs' own, in PD order.
     pub mappings: IdVec<MappingId, Mapping>,
-    /// Every imported file, read, in the order the programs import them.
-    pub modules: IdVec<ModuleId, ForeignModule>,
+    /// Every foreign function some program calls, each once, in the order
+    /// its first call resolves.
+    pub ffis: IdVec<FfnId, ForeignFn>,
+}
+
+/// A foreign function a program calls: its signature as its file declares
+/// it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ForeignFn {
+    /// The symbol name.
+    pub name: String,
+    /// The file it is in, in the foreign store.
+    pub module: ModuleId,
+    /// Parameters, in order.
+    pub params: Vec<ForeignParam>,
+    /// Return type (`ForeignType::Void` for a procedure).
+    pub ret: ForeignType,
+    /// Trailing `...` (C only).
+    pub variadic: bool,
+    /// Byte span of the declaration in its file.
+    pub span: Range<usize>,
+}
+
+impl ForeignFn {
+    /// `f`, declared in `module`.
+    pub(super) fn new(module: ModuleId, f: &foreign::ForeignFn) -> Self {
+        Self {
+            name: f.name.clone(),
+            module,
+            params: f.params.clone(),
+            ret: f.ret.clone(),
+            variadic: f.variadic,
+            span: f.span.clone(),
+        }
+    }
 }
 
 /// A channel between two protection domains.
@@ -142,7 +177,7 @@ pub struct LocalVar {
 pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 
 /// Build the resolved AST of a project the front end has checked, over
-/// the files its imports loaded.
+/// the store of the files its imports loaded.
 ///
 /// Returns the declarations, the bodies, and the warnings (a body variable
 /// shadowing a local, a mapping or a const).
@@ -157,6 +192,8 @@ pub type LocalVars = IdVec<LocalVarId, LocalVar>;
 /// - a hand-built project whose programs and protection domains differ in
 ///   number;
 /// - an import whose file was not read;
+/// - a Pancake export C cannot call (more than four arguments) or named
+///   like a Microkit entry point;
 /// - a name that does not resolve;
 /// - a body variable redeclared in scope;
 /// - an assignment to a carrier or a const;
@@ -169,7 +206,6 @@ pub fn build<'s>(
     let names = Names::new(fiducia, &mut errors);
     let ids = mkids::allocate(fiducia, &names, &mut errors);
     let mut env = system::resolve_system(&fiducia.system, &names, &ids, &mut errors);
-    env.modules = foreign.modules.clone();
     let mut bodies = Bodies::default();
     let pds = &fiducia.system.protection_domains;
     // A project with no program at all is the `.fis` alone, what the data
@@ -197,13 +233,6 @@ pub fn build<'s>(
         bodies.push(body);
     }
     vaddr::allocate(&mut env, &mut errors);
-    for module in env.modules.iter() {
-        let functions = module.exports.iter().map(|f| (f.name.as_str(), &f.span));
-        // By its on-disk path: the snippet is read from there, wherever
-        // the compiler runs.
-        let file = module.file.display().to_string();
-        reject_duplicates("foreign function", functions, &file, &mut errors);
-    }
     check::check(fiducia, &names, &mut errors);
     let warnings = Diagnostics::warnings(&mut errors);
     Diagnostics::finish(errors, (Rast { env, bodies }, warnings))
@@ -343,6 +372,15 @@ pub(crate) fn built_with(
     programs: &[(&str, &str)],
     modules: &[(&str, &str)],
 ) -> Result<(Rast, Diagnostics), Diagnostics> {
+    let fiducia = ast_of(fis, programs);
+    build(&fiducia, &store(&fiducia, modules))
+}
+
+/// Test support: each of `modules` read as the imported file `path` from
+/// `source`, as [`built_with`] reads them, `fiducia`'s programs linked to
+/// them.
+#[cfg(test)]
+pub(crate) fn store(fiducia: &Fiducia, modules: &[(&str, &str)]) -> ForeignModules {
     use std::path::Path;
 
     use crate::foreign::{parse as parse_foreign, ForeignLang};
@@ -358,9 +396,8 @@ pub(crate) fn built_with(
             .unwrap_or_else(|e| panic!("failed to read {path} (a .h needs libclang): {e}"));
         foreign.insert(module);
     }
-    let fiducia = ast_of(fis, programs);
-    foreign.bind(&fiducia);
-    build(&fiducia, &foreign)
+    foreign.bind(fiducia);
+    foreign
 }
 
 /// Test support: the project of inline sources, its files named

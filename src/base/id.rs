@@ -4,8 +4,8 @@
 //! process.
 //!
 //! System items and every mapping are indexed in the environment's arenas,
-//! a program's locals in its PD's `locals` there, its imports, events and
-//! processes in its body's, and a body's variables in its own `body_vars`:
+//! a program's locals in its PD's `locals` there, its events and processes
+//! in its body's, and a body's variables in its own `body_vars`:
 //! an id is meaningful only beside the arena it came from.
 
 use std::fmt;
@@ -61,10 +61,10 @@ id! {
     StructId,
     /// A system const, in the environment's `consts`.
     ConstId,
-    /// An imported file, in the environment's `modules`.
+    /// An imported file, in the foreign store's `modules`.
     ModuleId,
-    /// An import, in its program's body's `imports`.
-    ImportId,
+    /// A called foreign function, in the environment's `ffis`.
+    FfnId,
     /// A mapping, in the environment's `mappings`, project-wide.
     MappingId,
     /// A local variable, in its program's `locals` in the environment.

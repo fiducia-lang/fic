@@ -1,6 +1,8 @@
-//! Resolving one `.fi` program: its imports, mappings (into
+//! Resolving one `.fi` program: its imports (each alias to the file the
+//! store read, in scope while its bodies are resolved), mappings (into
 //! [`Env::mappings`](super::Env::mappings)), locals, events, processes and
-//! entry points, each in its own arena.
+//! entry points, each in its own arena. A called foreign function joins
+//! [`Env::ffis`](super::Env::ffis) at its first call.
 //!
 //! A program's items are reachable only from that program, so their ids
 //! index the program's arenas and need no PD beside them; a mapping, which
@@ -9,47 +11,26 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use std::mem::take;
 
 use std::ops::Range;
-use std::path::PathBuf;
-
-use serde::Serialize;
 
 use crate::ast::{self, Type};
-use crate::base::{
-    Entry, IdVec, Idx, ImportId, Mapping, MappingId, ModuleId, PdId, ProcId, TypeRef,
-};
+use crate::base::{Entry, FfnId, IdVec, Idx, Mapping, MappingId, ModuleId, PdId, ProcId, TypeRef};
 use crate::error::Diagnostic;
+use crate::foreign::pnk::{ENTRY_POINTS, MAX_EXPORT_ARGS};
 use crate::foreign::{ForeignKind, ForeignLang, ForeignModule, ForeignModules};
 
 use super::body;
 use super::env::{index, reject_duplicates, type_ref, Names};
 use super::scope::Outer;
-use super::{Body, Env, LocalVar, ProcBody};
+use super::{Body, Env, ForeignFn, LocalVar, ProcBody};
 
-/// `import "file" as alias;`.
-#[derive(Debug, Clone, Serialize)]
-pub struct Import {
-    /// The alias calls are written through.
-    pub alias: String,
-    /// The language, from the extension.
-    pub lang: ForeignLang,
-    /// Whether a C import is a header (separate driver) rather than a file
-    /// inlined into the unit.
-    pub header: bool,
-    /// The path as written, relative to the project.
-    pub path: PathBuf,
-    /// The file it loaded.
-    pub module: ModuleId,
-    /// Byte span in the `.fi`.
-    pub span: Range<usize>,
-}
-
-/// Build `pd`'s body from its `.fi`, pushing its locals into `env.locals`
-/// and its mappings into `env.mappings`, and moving its imports' files
-/// into `env.modules`: the declarations, then the bodies (`body.rs`),
-/// processes before events so an event naming a process variable gets a
-/// hint.
+/// Build `pd`'s body from its `.fi`, pushing its locals into `env.locals`,
+/// its mappings into `env.mappings` and each foreign function it is the
+/// first to call into `env.ffis`: the declarations, then the bodies
+/// (`body.rs`), processes before events so an event naming a process
+/// variable gets a hint.
 pub(super) fn resolve_program<'s>(
     pd: PdId,
     p: &'s ast::Program,
@@ -66,7 +47,7 @@ pub(super) fn resolve_program<'s>(
     };
     declarations(p, &mut cx);
     let mut locals = IdVec::new();
-    let imports = imports(p, foreign, &mut cx);
+    let aliases = imports(pd, p, foreign, &mut cx);
     // The program's mappings take the next ids of `env.mappings`, in
     // source order.
     let base = env.mappings.len();
@@ -96,7 +77,16 @@ pub(super) fn resolve_program<'s>(
             process: ProcId::new(b.process),
         })
         .collect();
-    let (body, paddr_reads) = rast(p, imports, entries, base, &env.modules, &mut cx);
+    let ffis = RefCell::new(take(&mut env.ffis));
+    let resolved = Resolved {
+        aliases,
+        entries,
+        mappings: base,
+        foreign,
+        ffis: &ffis,
+    };
+    let (body, paddr_reads) = rast(p, resolved, &mut cx);
+    env.ffis = ffis.into_inner();
     for m in paddr_reads {
         env.mappings[m].paddr_read = true;
     }
@@ -104,16 +94,32 @@ pub(super) fn resolve_program<'s>(
     body
 }
 
-/// Lower every process and event of `p`, each its signature beside its
-/// body, into the program's [`Body`] with its imports and entries.
-fn rast(
-    p: &ast::Program,
-    imports: IdVec<ImportId, Import>,
+/// What a program's bodies are resolved against beyond its declarations:
+/// its import aliases, its entries, where its mappings start in
+/// `env.mappings`, the loaded files, and the foreign functions called so
+/// far.
+struct Resolved<'s, 'a> {
+    aliases: HashMap<&'s str, ModuleId>,
     entries: Vec<Entry>,
     mappings: usize,
-    modules: &IdVec<ModuleId, ForeignModule>,
-    cx: &mut Cx<'_, '_>,
+    foreign: &'a ForeignModules,
+    ffis: &'a RefCell<IdVec<FfnId, ForeignFn>>,
+}
+
+/// Lower every process and event of `p`, each its signature beside its
+/// body, into the program's [`Body`] with its entries.
+fn rast<'s>(
+    p: &'s ast::Program,
+    resolved: Resolved<'s, '_>,
+    cx: &mut Cx<'_, 's>,
 ) -> (Body, BTreeSet<MappingId>) {
+    let Resolved {
+        aliases,
+        entries,
+        mappings,
+        foreign,
+        ffis,
+    } = resolved;
     let mut outer = Outer {
         names: cx.names,
         file: cx.file,
@@ -128,8 +134,9 @@ fn rast(
             p.processes.iter().map(|q| q.params.len()).collect(),
             p.events.iter().map(|e| e.carriers.len()).collect(),
         ),
-        imports: &imports,
-        modules,
+        aliases,
+        foreign,
+        ffis,
         process_vars: HashMap::new(),
         paddr_reads: RefCell::new(BTreeSet::new()),
     };
@@ -157,7 +164,6 @@ fn rast(
         .collect();
     let paddr_reads = outer.paddr_reads.into_inner();
     let body = Body {
-        imports,
         events,
         processes,
         entries,
@@ -183,15 +189,18 @@ impl Cx<'_, '_> {
     }
 }
 
-/// Each import, resolved to the file the store read for it.
-fn imports(
-    p: &ast::Program,
+/// Each import's alias, to the file the store read for it, the first
+/// import of an alias winning; each Pancake file's exports checked at the
+/// project's first import of it.
+fn imports<'s>(
+    pd: PdId,
+    p: &'s ast::Program,
     foreign: &ForeignModules,
     cx: &mut Cx<'_, '_>,
-) -> IdVec<ImportId, Import> {
-    let mut out = IdVec::new();
+) -> HashMap<&'s str, ModuleId> {
+    let mut out = HashMap::new();
     for import in &p.imports {
-        let Some(kind) = ForeignKind::of(&import.path) else {
+        if ForeignKind::of(&import.path).is_none() {
             cx.error(
                 format!(
                     "import \"{}\": not a C or Pancake file",
@@ -200,7 +209,7 @@ fn imports(
                 &import.span,
             );
             continue;
-        };
+        }
         let Some(module) = foreign.module(&import.path) else {
             cx.error(
                 format!(
@@ -212,16 +221,57 @@ fn imports(
             );
             continue;
         };
-        out.push(Import {
-            alias: import.alias.clone(),
-            lang: kind.lang(),
-            header: kind.header(),
-            path: import.path.clone(),
-            module,
-            span: import.span.clone(),
-        });
+        let in_earlier_pd = foreign
+            .links
+            .iter()
+            .take(pd.index())
+            .flatten()
+            .any(|l| l.module == module);
+        let in_this_one = out.values().any(|&m| m == module);
+        if !in_earlier_pd && !in_this_one {
+            exports(&import.alias, &foreign.modules[module], cx);
+        }
+        out.entry(import.alias.as_str()).or_insert(module);
     }
     out
+}
+
+/// Every export of a Pancake file, called or not (cake compiles the whole
+/// file): within the arguments C can pass one, and not named like a
+/// Microkit entry point the generated C defines. Each is reported at the
+/// export, in its file.
+fn exports(alias: &str, module: &ForeignModule, cx: &mut Cx<'_, '_>) {
+    if module.lang() != ForeignLang::Pancake {
+        return;
+    }
+    let file = module.file.display().to_string();
+    for f in &module.exports {
+        let arity = f.params.len();
+        if arity > MAX_EXPORT_ARGS {
+            cx.errors.push(Diagnostic::at(
+                format!(
+                    "Pancake export `{}` (imported as `{alias}`) takes {arity} arguments; \
+                     C can call an exported Pancake function with at most \
+                     {MAX_EXPORT_ARGS} (a CakeML limit)",
+                    f.name
+                ),
+                f.span.clone(),
+                file.clone(),
+            ));
+        }
+        if ENTRY_POINTS.contains(&f.name.as_str()) {
+            cx.errors.push(Diagnostic::at(
+                format!(
+                    "Pancake export `{}` (imported as `{alias}`) clashes with the \
+                     Microkit entry point the generated C defines under that name — \
+                     rename the export",
+                    f.name
+                ),
+                f.span.clone(),
+                file.clone(),
+            ));
+        }
+    }
 }
 
 /// Reject a program's duplicate declarations, each kind its own namespace.
@@ -269,7 +319,9 @@ fn mapping(m: &ast::MappingDecl, pd: PdId, cx: &mut Cx<'_, '_>) -> Option<Mappin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::{BodyVarId, BodyVarKind, EventId, LocalVarId, MrId, PdId, StructId};
+    use crate::base::{
+        BodyVarId, BodyVarKind, EventId, FfnId, LocalVarId, ModuleId, MrId, PdId, StructId,
+    };
     use crate::error::Diagnostics;
     use crate::rast::env::{built, built_with};
     use crate::rast::{ExprKind, Rast, Stmt};
@@ -279,8 +331,8 @@ mod tests {
         ProtectionDomain a(1);
         ProtectionDomain b(2);";
 
-    /// The one import, `x.pnk`, exporting `f`.
-    const X_PNK: &str = "export fun 1 f(1 x) { return x; }";
+    /// The one import, `x.pnk`, exporting `f` and `h`.
+    const X_PNK: &str = "export fun 1 f(1 x) { return x; }\nexport fun 1 h(1 x) { return x; }";
 
     /// The programs resolved against `x.pnk`.
     fn resolved(programs: &[(&str, &str)]) -> Result<(Rast, Diagnostics), Diagnostics> {
@@ -376,16 +428,59 @@ mod tests {
     }
 
     #[test]
-    fn imports_of_one_file_share_its_module() {
-        let b = r#"import "x.pnk" as y;
+    fn every_pancake_export_is_checked_at_its_declaration() {
+        // Neither is called: cake compiles the whole file.
+        let pnk = "export fun 1 five(1 a, 1 b, 1 c, 1 d, 1 e) { return a; }\n\
+                   export fun 1 notified(1 ch) { return ch; }\n";
+        let fi = r#"import "x.pnk" as x;
+            import "x.pnk" as y;
             @bind(microkit.init)
             proc Init() { Skip; }
             @bind(microkit.notified)
             proc Notified() { Skip; }"#;
+        // Imported three times, reported once.
+        let b = fi.replace("import \"x.pnk\" as y;", "");
+        let err =
+            built_with(FIS, &[("a", fi), ("b", &b)], &[("x.pnk", pnk)]).expect_err("rejected");
+        assert_eq!(err.0.len(), 2, "{err}");
+        let at = |needle: &str| {
+            let d = err
+                .0
+                .iter()
+                .find(|d| d.message().contains(needle))
+                .unwrap_or_else(|| panic!("`{needle}` not in {err}"));
+            assert_eq!(d.filename(), Some("x.pnk"));
+            &pnk[d.span().start..]
+        };
+        assert!(at("`five` (imported as `x`) takes 5 arguments").starts_with("export fun 1 five"));
+        assert!(at("at most 4").starts_with("export fun 1 five"));
+        assert!(
+            at("`notified` (imported as `x`) clashes with the Microkit entry point")
+                .starts_with("export fun 1 notified")
+        );
+    }
+
+    #[test]
+    fn a_function_called_under_two_aliases_is_one_ffi() {
+        let b = r#"import "x.pnk" as y;
+            @bind(microkit.init)
+            proc Init() { Skip; }
+            @bind(microkit.notified)
+            proc Notified() { Skip; }
+            evt g: y.f(1);"#;
         let (Rast { env, bodies }, _) = resolved(&[("a", A), ("b", b)]).expect("builds");
-        assert_eq!(env.modules.len(), 1);
-        let module = |p: usize| bodies[PdId::new(p)].imports[ImportId::new(0)].module;
-        assert_eq!(module(0), module(1));
+        // `h` is never called.
+        assert_eq!(env.ffis.len(), 1);
+        let callee = |p: usize| {
+            let Stmt::Call(call) = &bodies[PdId::new(p)].events[EventId::new(0)].body[0] else {
+                panic!("a call");
+            };
+            let ExprKind::Call { callee, .. } = call.kind else {
+                panic!("a call");
+            };
+            callee
+        };
+        assert_eq!(callee(0), callee(1));
     }
 
     #[test]
@@ -398,11 +493,10 @@ mod tests {
         let ExprKind::Call { callee, .. } = &call.kind else {
             panic!("a call");
         };
-        assert_eq!(callee.import, ImportId::new(0));
-        assert_eq!(callee.function.index, 0);
+        assert_eq!(*callee, FfnId::new(0));
         assert_eq!(
-            env.modules[callee.function.module].path,
-            PathBuf::from("x.pnk")
+            (env.ffis[*callee].name.as_str(), env.ffis[*callee].module),
+            ("f", ModuleId::new(0))
         );
         // The module is loaded but declares no `g`.
         let e = resolved(&[("a", &A.replace("x.f(p)", "x.g(p)"))])

@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use crate::rast::{IdVec, PdId};
+use crate::base::{IdVec, PdId};
 
 use super::graph::Ccfg;
 

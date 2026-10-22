@@ -23,7 +23,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Deref;
 
-use crate::rast::{BodyVarId, BodyVarKind, ChanId, IdVec, Mapping, ProcId, VarRef};
+use crate::base::{BodyVarId, BodyVarKind, ChanId, IdVec, Mapping, ProcId, VarRef};
 use crate::tast::{BodyVar, ProgramView};
 
 /// C11's keywords and what the unit's headers and Microkit's entry points
@@ -247,7 +247,7 @@ impl<'a> CView<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{Idx, PdId};
+    use crate::base::{Idx, PdId};
     use crate::tast::tree::built;
     use crate::tast::Tast;
 

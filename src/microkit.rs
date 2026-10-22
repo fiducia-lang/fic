@@ -15,8 +15,8 @@ use microkit_tool::sdf::{parse, SdfAttribute, SdfLocation, SdfNode, SystemDescri
 use microkit_tool::sel4::Config;
 
 use crate::ast::{ChannelKind, MemoryRegionDecl, ProtectionDomainDecl};
+use crate::base::{Entry, Mapping, ProcId};
 use crate::error::Diagnostics;
-use crate::rast::{Entry, Mapping, ProcId};
 use crate::tast::{Channel, TyEnv};
 
 /// The `platform` namespace in `@bind(<platform>.<entry>)` for Microkit.
@@ -416,8 +416,9 @@ mod tests {
 
     use super::*;
     use crate::ast::Fiducia;
+    use crate::base::{ChanId, Idx, PdId};
+    use crate::rast::build;
     use crate::rast::tree::ast_of;
-    use crate::rast::{build, ChanId, Idx, PdId};
     use crate::tast::tree::built;
     use crate::tast::Tast;
 

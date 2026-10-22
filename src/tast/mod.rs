@@ -11,8 +11,8 @@
 //!
 //! [`build`] consumes `rast`'s environment and bodies. `tast` defines a
 //! node only where typing changes its content; a declaration with no type
-//! (a memory region, a protection domain, a mapping, an entry point) is
-//! `rast`'s node, moved.
+//! is moved in as it was: a memory region and a protection domain are the
+//! AST's nodes, a mapping and an entry point `base`'s.
 
 pub mod body;
 pub mod check;

@@ -14,10 +14,9 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{ChannelKind, PrimitiveType};
+use crate::base::{Buffer, ChanId, ChannelEnd, ConstId, Endpoint, IdVec, PdId, StructId, TypeRef};
 use crate::error::Diagnostic;
-use crate::rast::{
-    self, ChanId, ChannelEnd, ConstId, Endpoint, Env, IdVec, PdId, StructId, TypeRef,
-};
+use crate::rast::{self, Env};
 use crate::ty::value::ConstValue;
 
 use super::expr::expr;
@@ -40,7 +39,7 @@ pub struct Channel {
     /// payload is declared.
     pub payload: Ty,
     /// The shared buffer: its region and its two mappings.
-    pub buffer: Option<rast::Buffer>,
+    pub buffer: Option<Buffer>,
     /// Byte span in the `.fis`.
     pub span: Range<usize>,
 }
@@ -270,7 +269,7 @@ pub(super) fn channels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rast::{Idx, MrId, PdId};
+    use crate::base::{Idx, MrId, PdId};
     use crate::tast::tree::built;
     use crate::tast::TyEnv;
 

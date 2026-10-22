@@ -22,8 +22,8 @@ use std::ops::Range;
 use std::path::Path;
 
 use crate::ast::{ChannelKind, IrqKind};
+use crate::base::{ChanId, Idx, ProcId};
 use crate::error::{Diagnostic, Diagnostics};
-use crate::rast::{ChanId, Idx, ProcId};
 use crate::tast::{Body, Comm, Event, Proc, Tast, TyEnv};
 
 /// A dependency cycle: its PDs from the least, and the channel of each edge.

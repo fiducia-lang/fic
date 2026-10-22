@@ -34,12 +34,15 @@ use std::ops::Range;
 use serde::Serialize;
 
 use crate::ast::{self, CommKind, IrqKind, Statement, Type};
+use crate::base::{
+    BodyVarId, BodyVarKind, ChanId, Entry, EventDecl, EventId, IdVec, ImportId, PdId, ProcId,
+    ProcessDecl, TypeRef, VarRef,
+};
 use crate::error::Diagnostic;
 
 use super::expr::{call, fail, lower, Scope};
-use super::id::{BodyVarId, ChanId, EventId, IdVec, ImportId, PdId, ProcId};
 use super::scope::{BodyScope, Outer};
-use super::{Entry, EventDecl, Expr, Import, ProcessDecl, TypeRef, VarRef};
+use super::{Expr, Import};
 
 /// Every body of a project: one [`Body`] per program, by the
 /// program's id.
@@ -95,24 +98,6 @@ pub struct BodyVar {
     pub kind: BodyVarKind,
     /// Byte span of the declaration.
     pub span: Range<usize>,
-}
-
-/// What declared a [`BodyVar`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum BodyVarKind {
-    /// A process parameter, in scope for the whole body; read-only.
-    Param,
-    /// A process `x: T;`, in scope from there to the end of its sequence.
-    Decl,
-    /// A receive binder `c?x`, in scope for the prefix's continuation.
-    Binder {
-        /// The channel received on.
-        chan: ChanId,
-    },
-    /// An event carrier, in scope for the whole event; read-only.
-    Carrier,
-    /// An event `x: T;`, in scope from there to the end of the event.
-    EventDecl,
 }
 
 /// A process term.
@@ -550,9 +535,10 @@ impl<'w, 'a, 's> Walker<'w, 'a, 's> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::{Idx, LocalVarId, MappingId, PdId};
     use crate::error::Diagnostics;
     use crate::rast::tree::{built, built_with};
-    use crate::rast::{ExprKind, Idx, LocalVarId, MappingId, PdId, Rast};
+    use crate::rast::{ExprKind, Rast};
 
     const FIS: &str = "const K: int = 1;
         MemoryRegion mr(0x1000);

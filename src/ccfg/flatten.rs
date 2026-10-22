@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::ast::{BinaryOp, Lit, PrimitiveType, UnaryOp};
-use crate::rast::ProcId;
+use crate::base::ProcId;
 use crate::tast::{Body, Expr, ExprKind, Proc, Ty};
 
 use super::graph::{Ccfg, Edge, Label, Location};
@@ -295,10 +295,10 @@ mod tests {
 
     use super::*;
     use crate::ast::IrqKind;
+    use crate::base::{Idx, PdId, VarRef};
     use crate::ccfg::build;
     use crate::frontend::{front_end, parse};
     use crate::rast::tree::built;
-    use crate::rast::{Idx, PdId, VarRef};
     use crate::tast::{self, Comm, Event, ProgramView, Tast};
 
     const FIS: &str = "ProtectionDomain pd(100);\n\

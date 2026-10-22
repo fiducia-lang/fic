@@ -13,9 +13,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::ast::{ChannelDecl, ChannelKind, Fiducia, MappingDecl, StructDecl, Type};
+use crate::base::{Idx, StructId};
 use crate::error::Diagnostic;
 
-use super::id::Idx;
 use super::tree::Names;
 
 /// Run every rule over `fiducia`.
@@ -106,7 +106,7 @@ fn structs(fiducia: &Fiducia, names: &Names<'_>, errors: &mut Vec<Diagnostic>) {
         names
             .structs
             .get(name)
-            .map(|&id: &super::StructId| &system.structs[id.index()])
+            .map(|&id: &StructId| &system.structs[id.index()])
     };
     for s in &system.structs {
         structure(s, &in_system, Path::new(&system.filename), errors);

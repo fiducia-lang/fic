@@ -1,5 +1,5 @@
-//! The root of the resolved AST, the types every family shares, and
-//! [`build`], which builds the tree from a checked AST.
+//! The root of the resolved AST and [`build`], which builds the tree from
+//! a checked AST.
 //!
 //! [`Env`] holds the system's arenas, each program's locals by its
 //! protection domain, and the imported files. It owns its data: names,
@@ -19,15 +19,16 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, PrimitiveType, ProtectionDomainDecl, Type};
+use crate::ast::{ArraySize, Fiducia, MemoryRegionDecl, ProtectionDomainDecl, Type};
+use crate::base::{
+    ArrayLen, ChanId, Composition, ConstId, IdVec, Idx, LocalVarId, Mapping, MappingId, ModuleId,
+    MrId, PdId, StructId, TypeRef,
+};
 use crate::error::{Diagnostic, Diagnostics};
 use crate::foreign::{ForeignModule, ForeignModules};
 
-use super::id::{
-    ChanId, ConstId, IdVec, Idx, LocalVarId, MappingId, ModuleId, MrId, PdId, StructId,
-};
 use super::{check, ids, layout, program, system};
-use super::{Bodies, Channel, Composition, Const, LocalVar, Mapping, Struct};
+use super::{Bodies, Channel, Const, LocalVar, Struct};
 
 /// The resolved AST: the environment and the bodies.
 #[derive(Debug, Clone, Serialize)]
@@ -69,31 +70,6 @@ pub struct Env {
     pub mappings: IdVec<MappingId, Mapping>,
     /// Every imported file, read, in the order the programs import them.
     pub modules: IdVec<ModuleId, ForeignModule>,
-}
-
-/// A type as written, its names resolved.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub enum TypeRef {
-    /// `int32`, `bool`, `Address`, ...
-    Prim(PrimitiveType),
-    /// A struct.
-    Struct(StructId),
-    /// `T[N]`.
-    Array {
-        /// Element type.
-        elem: Box<TypeRef>,
-        /// Element count.
-        len: ArrayLen,
-    },
-}
-
-/// An array's element count.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum ArrayLen {
-    /// A literal count.
-    Lit(u64),
-    /// A system const.
-    Const(ConstId),
 }
 
 /// Build the resolved AST of a project the front end has checked, taking

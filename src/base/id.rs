@@ -3,10 +3,10 @@
 //! id indexes only its own arena, so a `ChanId` can never look up a
 //! process.
 //!
-//! System items are indexed in [`Env`](super::Env)'s arenas, a
-//! program's items in its [`Program`](super::Program)'s, and a body's
-//! variables in its own `body_vars`: an id is meaningful only beside the
-//! arena it came from, which is always the enclosing node.
+//! System items and every mapping are indexed in the environment's arenas,
+//! a program's locals in its PD's `locals` there, its imports, events and
+//! processes in its body's, and a body's variables in its own `body_vars`:
+//! an id is meaningful only beside the arena it came from.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -50,28 +50,28 @@ macro_rules! id {
 }
 
 id! {
-    /// A memory region, in [`Env::mrs`](super::Env::mrs).
+    /// A memory region, in the environment's `mrs`.
     MrId,
-    /// A protection domain, in [`Env::pds`](super::Env::pds); at most
+    /// A protection domain, in the environment's `pds`; at most
     /// [`PdId::MAX`].
     PdId,
-    /// A channel, in [`Env::chans`](super::Env::chans).
+    /// A channel, in the environment's `chans`.
     ChanId,
-    /// A system struct, in [`Env::structs`](super::Env::structs).
+    /// A system struct, in the environment's `structs`.
     StructId,
-    /// A system const, in [`Env::consts`](super::Env::consts).
+    /// A system const, in the environment's `consts`.
     ConstId,
-    /// An imported file, in [`Env::modules`](super::Env::modules).
+    /// An imported file, in the environment's `modules`.
     ModuleId,
-    /// An import, in its program's `imports`.
+    /// An import, in its program's body's `imports`.
     ImportId,
-    /// A mapping, in its program's `mappings`.
+    /// A mapping, in the environment's `mappings`, project-wide.
     MappingId,
-    /// A local variable, in its program's `locals`.
+    /// A local variable, in its program's `locals` in the environment.
     LocalVarId,
-    /// An event, in its program's `events`.
+    /// An event, in its program's body's `events`.
     EventId,
-    /// A process, in its program's `processes`.
+    /// A process, in its program's body's `processes`.
     ProcId,
     /// A variable of one process or event body, in that body's `body_vars`.
     BodyVarId,

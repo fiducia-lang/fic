@@ -84,7 +84,7 @@ impl<'a> ProgramView<'a> {
     pub fn callee(&self, callee: &Callee) -> (&'a str, &'a str) {
         let alias = &self.body.imports[callee.import].alias;
         let function =
-            &self.tenv.modules[callee.function.module].ffi[callee.function.index as usize];
+            &self.tenv.modules[callee.function.module].exports[callee.function.index as usize];
         (alias, &function.name)
     }
 

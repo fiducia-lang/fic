@@ -188,7 +188,7 @@ pub(super) fn imports(env: &Env, body: &rast::Body) -> IdVec<ImportId, Import> {
             path: i.path.clone(),
             module: i.module,
             phi: env.modules[i.module]
-                .ffi
+                .exports
                 .iter()
                 .map(|f| fn_sig(f, i.lang, &struct_id))
                 .collect(),

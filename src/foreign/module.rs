@@ -9,20 +9,24 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::ast::Fiducia;
+use crate::base::{IdVec, ModuleId, PdId};
+
 /// The foreign files a project has loaded, one [`ForeignModule`] per
 /// distinct file — the *loaded-modules store*, not part of the AST.
 ///
 /// An `import` is an AST item of the program that writes it
 /// ([`Import`](crate::ast::Import)); what the imported file *contains* is
 /// shared by every program that imports it, so it lives here, beside the
-/// [`Fiducia`](crate::ast::Fiducia) AST rather than inside it — the split
+/// [`Fiducia`] AST rather than inside it — the split
 /// every compiler that reads foreign declarations makes (rustc's `CStore`
 /// beside `ast::Crate`, Swift's `ASTContext` loaded modules beside the
 /// `SourceFile`s, GHC's `HscEnv`). Built by the driver after all programs
-/// are parsed, and taken over by `rast`, which keys each file by its
-/// `ModuleId`.
+/// are parsed, each file numbered by its `ModuleId`; `rast` resolves an
+/// import to that id, and the backends read the files and each program's
+/// links here.
 ///
-/// Keyed by the file's **normalised** project-relative path — canonicalised
+/// A file's identity is its **normalised** project-relative path — canonicalised
 /// (so `c/util.h`, `./c/util.h`, `c/../c/util.h` and, on a
 /// case-insensitive filesystem, `C/Util.h` are one file) and then made
 /// relative to the project directory again, so keys carry no machine-
@@ -30,10 +34,14 @@ use serde::Serialize;
 /// path.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ForeignModules {
-    modules: BTreeMap<PathBuf, ForeignModule>,
-    /// Each path an `import` is written with, to the identity of the file it
-    /// names; a module's own identity names it too.
-    written: BTreeMap<PathBuf, PathBuf>,
+    /// Each file, once, numbered in the order it was first read.
+    pub modules: IdVec<ModuleId, ForeignModule>,
+    /// Each program's imported files, by its protection domain, in import
+    /// order: what its image links.
+    pub links: IdVec<PdId, Vec<ModuleId>>,
+    /// Each file's identity, and each path an `import` is written with, to
+    /// the file it names.
+    ids: BTreeMap<PathBuf, ModuleId>,
 }
 
 impl ForeignModules {
@@ -43,36 +51,46 @@ impl ForeignModules {
     }
 
     /// Add a loaded module under its (normalised) path, which also names it
-    /// as written. A second module for the same path is ignored.
-    pub fn insert(&mut self, module: ForeignModule) {
+    /// as written; returns its id. A second module for the same path is
+    /// ignored, and the first one's id returned.
+    pub fn insert(&mut self, module: ForeignModule) -> ModuleId {
+        if let Some(&id) = self.ids.get(&module.path) {
+            return id;
+        }
         let path = module.path.clone();
-        self.written
-            .entry(path.clone())
-            .or_insert_with(|| path.clone());
-        self.modules.entry(path).or_insert(module);
+        let id = self.modules.push(module);
+        self.ids.insert(path, id);
+        id
     }
 
-    /// Record that an import written as `written` names the file `identity`
-    /// (normalised): what [`identity`](Self::identity) answers.
-    pub fn record(&mut self, written: PathBuf, identity: PathBuf) {
-        self.written.insert(written, identity);
+    /// Record that an import written as `written` names the file `id`.
+    pub fn record(&mut self, written: PathBuf, id: ModuleId) {
+        self.ids.insert(written, id);
     }
 
-    /// The identity of the file an import written as `written` names, once
-    /// the driver has loaded it; `None` if it has not.
-    pub fn identity(&self, written: &Path) -> Option<&Path> {
-        self.written.get(written).map(PathBuf::as_path)
+    /// The file an import written as `written`, or a file's identity, names,
+    /// once it has been loaded.
+    pub fn module(&self, written: &Path) -> Option<ModuleId> {
+        self.ids.get(written).copied()
     }
 
-    /// The module loaded from `path` (normalised), if any, taken out of
-    /// the store.
-    pub fn take(&mut self, path: &Path) -> Option<ForeignModule> {
-        self.modules.remove(path)
-    }
-
-    /// Whether a module has been loaded from `path` (normalised).
-    pub fn contains(&self, path: &Path) -> bool {
-        self.modules.contains_key(path)
+    /// Record each program's imported files, by its position among
+    /// `fiducia`'s programs (its protection domain's id once bound); an
+    /// import whose file was not loaded is left out.
+    pub fn bind(&mut self, fiducia: &Fiducia) {
+        self.links = fiducia
+            .programs
+            .iter()
+            .map(|p| {
+                let mut files = Vec::new();
+                for id in p.imports.iter().filter_map(|i| self.module(&i.path)) {
+                    if !files.contains(&id) {
+                        files.push(id);
+                    }
+                }
+                files
+            })
+            .collect();
     }
 
     /// Number of loaded modules.
@@ -153,20 +171,29 @@ impl ForeignKind {
 #[derive(Debug, Clone, Serialize)]
 pub struct ForeignModule {
     /// The file's identity: its normalised project-relative path (see
-    /// [`ForeignModules`]) — the key it is stored under, and what an
-    /// [`Import`](crate::ast::Import) resolves to.
+    /// [`ForeignModules`]), what an [`Import`](crate::ast::Import) resolves
+    /// to.
     pub path: PathBuf,
     /// Where the file was read from on disk.
     pub file: PathBuf,
     /// The include path it was read with; a verifier reads it the same way.
     pub includes: Vec<PathBuf>,
-    /// Source language, from the extension.
-    pub lang: ForeignLang,
-    /// The exported functions, in source order; the first declaration of a
-    /// name wins. What `alias.f` resolves to, and what the backends call.
-    pub ffi: Vec<ForeignFn>,
+    /// What the file is, from its extension: its language, and for C
+    /// whether it is a header.
+    pub kind: ForeignKind,
+    /// Every function the file exports, in source order; the first
+    /// declaration of a name wins.
+    pub exports: Vec<ForeignFn>,
     /// Each function's contract as written, by name.
     pub contracts: BTreeMap<String, ForeignContract>,
+}
+
+impl ForeignModule {
+    /// The file's language.
+    #[must_use]
+    pub fn lang(&self) -> ForeignLang {
+        self.kind.lang()
+    }
 }
 
 /// A foreign function as the imported file declares it.

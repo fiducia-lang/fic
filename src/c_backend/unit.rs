@@ -412,7 +412,7 @@ fn pancake_section(names: ProgramView<'_>) -> Result<String> {
             continue;
         }
         let alias = &import.alias;
-        let ffi = &names.tenv.modules[import.module].ffi;
+        let ffi = &names.tenv.modules[import.module].exports;
         for (f, sig) in ffi.iter().zip(&import.phi) {
             // Every Pancake argument is a word: each export's signature lowers.
             let arity = sig.as_ref().map_or(0, |sig| sig.params.len());
@@ -518,8 +518,9 @@ mod tests {
     }
 
     /// The front end over `foreign`, then the C files.
-    fn generated(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Vec<CFile>> {
-        let (rast, _) = build_rast(fiducia, foreign).expect("resolved AST");
+    fn generated(fiducia: &Fiducia, mut foreign: ForeignModules) -> Result<Vec<CFile>> {
+        foreign.bind(fiducia);
+        let (rast, _) = build_rast(fiducia, &foreign).expect("resolved AST");
         let (tast, _) = build_tast(rast).map_err(|e| anyhow!("{e}"))?;
         let ccfg = build_ccfg(&tast)?;
         generate(&tast, &ccfg)

@@ -30,7 +30,7 @@ impl Lift for Pancake {
 
     fn lift(&self, module: &ForeignModule, consts: &[&str]) -> Result<HashMap<String, FnContract>> {
         let mut out = HashMap::new();
-        for f in &module.ffi {
+        for f in &module.exports {
             if let Some(found) = module.contracts.get(&f.name) {
                 let contract = from_foreign(f, found, consts)?;
                 out.entry(f.name.clone()).or_insert(contract);

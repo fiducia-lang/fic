@@ -1,4 +1,4 @@
-use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion};
 use fic::ast::Fiducia;
 use fic::ccfg::{build as build_ccfg, System as CcfgSystem};
 use fic::foreign::{export, extract, load, ForeignModules};
@@ -173,22 +173,17 @@ fn bench_checkpoint_ast(c: &mut Criterion) {
 /// Checkpoint `rast`: `ast` + resolution, layout, ids, the system rules.
 fn bench_checkpoint_rast(c: &mut Criterion) {
     let foreign = load_foreign(DEMO);
-    let store = foreign.clone();
     let ((), peak) = measure_memory(|| {
         let fiducia = parse_project(DEMO);
-        build_rast(&fiducia, store).unwrap();
+        build_rast(&fiducia, &foreign).unwrap();
     });
     print_peak("rast", peak);
 
     c.bench_function(&format!("checkpoint: rast ({DEMO})"), |b| {
-        b.iter_batched(
-            || foreign.clone(),
-            |foreign| {
-                let fiducia = parse_project(DEMO);
-                black_box(build_rast(&fiducia, foreign).unwrap());
-            },
-            BatchSize::SmallInput,
-        );
+        b.iter(|| {
+            let fiducia = parse_project(DEMO);
+            black_box(build_rast(&fiducia, &foreign).unwrap());
+        });
     });
 }
 
@@ -196,30 +191,25 @@ fn bench_checkpoint_rast(c: &mut Criterion) {
 /// typed, constants folded, structs laid out).
 fn bench_checkpoint_tast(c: &mut Criterion) {
     let foreign = load_foreign(DEMO);
-    let store = foreign.clone();
     let ((), peak) = measure_memory(|| {
         let fiducia = parse_project(DEMO);
-        let (rast, _) = build_rast(&fiducia, store).unwrap();
+        let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
         build_tast(rast).unwrap();
     });
     print_peak("tast", peak);
 
     c.bench_function(&format!("checkpoint: tast ({DEMO})"), |b| {
-        b.iter_batched(
-            || foreign.clone(),
-            |foreign| {
-                let fiducia = parse_project(DEMO);
-                let (rast, _) = build_rast(&fiducia, foreign).unwrap();
-                black_box(build_tast(rast).unwrap());
-            },
-            BatchSize::SmallInput,
-        );
+        b.iter(|| {
+            let fiducia = parse_project(DEMO);
+            let (rast, _) = build_rast(&fiducia, &foreign).unwrap();
+            black_box(build_tast(rast).unwrap());
+        });
     });
 }
 
 /// The front end, then the Ccfg built from the typed AST, with no
 /// backend after it.
-fn front_end_and_ccfg(foreign: ForeignModules) -> CcfgSystem {
+fn front_end_and_ccfg(foreign: &ForeignModules) -> CcfgSystem {
     let fiducia = parse_project(DEMO);
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
     let (tast, _) = build_tast(rast).unwrap();
@@ -230,16 +220,11 @@ fn front_end_and_ccfg(foreign: ForeignModules) -> CcfgSystem {
 /// Checkpoint `ccfg`: the front end + building the Ccfg.
 fn bench_checkpoint_ccfg(c: &mut Criterion) {
     let foreign = load_foreign(DEMO);
-    let store = foreign.clone();
-    let (_, peak) = measure_memory(|| front_end_and_ccfg(store));
+    let (_, peak) = measure_memory(|| front_end_and_ccfg(&foreign));
     print_peak("ccfg", peak);
 
     c.bench_function(&format!("checkpoint: ccfg ({DEMO})"), |b| {
-        b.iter_batched(
-            || foreign.clone(),
-            |foreign| black_box(front_end_and_ccfg(foreign)),
-            BatchSize::SmallInput,
-        );
+        b.iter(|| black_box(front_end_and_ccfg(&foreign)));
     });
 }
 
@@ -259,7 +244,7 @@ fn frama_c_available() -> bool {
 
 /// The resolved and typed project, built once for the checkpoints that
 /// time a step after it.
-fn typed(demo: &str, foreign: ForeignModules) -> Tast {
+fn typed(demo: &str, foreign: &ForeignModules) -> Tast {
     let fiducia = parse_project(demo);
     let (rast, _) = build_rast(&fiducia, foreign).unwrap();
     build_tast(rast).unwrap().0
@@ -276,7 +261,7 @@ fn bench_checkpoint_contract(c: &mut Criterion) {
         println!("checkpoint contract  skipped: frama-c not found");
         return;
     }
-    let tast = typed("pingpong", load_foreign("pingpong"));
+    let tast = typed("pingpong", &load_foreign("pingpong"));
     let (_, peak) = measure_memory(|| extract(&tast).unwrap());
     print_peak("contract", peak);
 

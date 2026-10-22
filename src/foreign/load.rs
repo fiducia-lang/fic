@@ -57,7 +57,8 @@ pub fn parse(
     reader(lang, &c::Libclang::default()).read(src, file, path, includes)
 }
 
-/// Load every import of `programs`, one libclang for all its C files. A C
+/// Load every import of `fiducia`'s programs, one libclang for all its C
+/// files, then record each program's files ([`ForeignModules::bind`]). A C
 /// file is read with the include path the image build compiles it with: the
 /// project directory `dir`, then `include`.
 ///
@@ -98,15 +99,18 @@ pub fn load(dir: &Path, include: &Path, fiducia: &Fiducia) -> Result<ForeignModu
                     written.display()
                 ))
             })?;
-            if !modules.contains(&path) {
+            let id = if let Some(id) = modules.module(&path) {
+                id
+            } else {
                 let module = reader(kind.lang(), &c)
                     .read(&source, &on_disk, path.clone(), &includes)
                     .map_err(|err| report(format!("import \"{}\": {err}", written.display())))?;
-                modules.insert(module);
-            }
-            modules.record(written, path);
+                modules.insert(module)
+            };
+            modules.record(written, id);
         }
     }
+    modules.bind(fiducia);
     Ok(modules)
 }
 
@@ -136,7 +140,7 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert_eq!(m.ffi.len(), 1);
-        assert_eq!(m.lang, ForeignLang::Pancake);
+        assert_eq!(m.exports.len(), 1);
+        assert_eq!(m.lang(), ForeignLang::Pancake);
     }
 }

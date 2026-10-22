@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::Serialize;
 
@@ -55,7 +55,7 @@ pub(super) fn resolve_program<'s>(
     p: &'s ast::Program,
     env: &mut Env,
     names: &Names<'s>,
-    foreign: &mut ForeignModules,
+    foreign: &ForeignModules,
     errors: &mut Vec<Diagnostic>,
 ) -> Body {
     let file = env.pds[pd].fi.display().to_string();
@@ -66,7 +66,7 @@ pub(super) fn resolve_program<'s>(
     };
     declarations(p, &mut cx);
     let mut locals = IdVec::new();
-    let imports = imports(p, env, foreign, &mut cx);
+    let imports = imports(p, foreign, &mut cx);
     // The program's mappings take the next ids of `env.mappings`, in
     // source order.
     let base = env.mappings.len();
@@ -183,12 +183,10 @@ impl Cx<'_, '_> {
     }
 }
 
-/// Each import, its file moved into `env.modules` by the first import
-/// of it.
+/// Each import, resolved to the file the store read for it.
 fn imports(
     p: &ast::Program,
-    env: &mut Env,
-    foreign: &mut ForeignModules,
+    foreign: &ForeignModules,
     cx: &mut Cx<'_, '_>,
 ) -> IdVec<ImportId, Import> {
     let mut out = IdVec::new();
@@ -203,7 +201,7 @@ fn imports(
             );
             continue;
         };
-        let Some(path) = foreign.identity(&import.path).map(Path::to_path_buf) else {
+        let Some(module) = foreign.module(&import.path) else {
             cx.error(
                 format!(
                     "import '{}': \"{}\" was not read",
@@ -214,16 +212,6 @@ fn imports(
             );
             continue;
         };
-        let found = env
-            .modules
-            .iter_enumerated()
-            .find_map(|(id, m)| (m.path == path).then_some(id));
-        let module = found.unwrap_or_else(|| {
-            let module = foreign
-                .take(&path)
-                .expect("a file the store names is in it until taken");
-            env.modules.push(module)
-        });
         out.push(Import {
             alias: import.alias.clone(),
             lang: kind.lang(),

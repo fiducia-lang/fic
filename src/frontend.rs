@@ -199,7 +199,7 @@ fn write_include(dir: &Path, fiducia: &Fiducia) -> Result<PathBuf> {
 
 /// Build the resolved AST: declare, resolve, lay out vaddrs, check the
 /// system rules.
-pub fn resolve(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Rast> {
+pub fn resolve(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Rast> {
     let (rast, warnings) = build_rast(fiducia, foreign)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");
@@ -213,7 +213,7 @@ pub fn resolve(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Rast> {
 /// Run the passes in order: [`resolve`], typing (the environment taken
 /// over: constants folded, structs laid out, every declaration and body
 /// typed), then the process bodies' shape checks.
-pub fn front_end(fiducia: &Fiducia, foreign: ForeignModules) -> Result<Tast> {
+pub fn front_end(fiducia: &Fiducia, foreign: &ForeignModules) -> Result<Tast> {
     let (tast, warnings) = build_tast(resolve(fiducia, foreign)?)?;
     if !warnings.is_empty() {
         eprintln!("{warnings}");

@@ -45,7 +45,7 @@ use clang::{Clang, Entity, EntityKind, Index, StorageClass, Type, TypeKind, Unsa
 use anyhow::Result;
 
 use crate::foreign::{
-    Annotation, ForeignContract, ForeignFn, ForeignLang, ForeignModule, ForeignParam, ForeignType,
+    Annotation, ForeignContract, ForeignFn, ForeignKind, ForeignModule, ForeignParam, ForeignType,
     Reader,
 };
 
@@ -272,12 +272,16 @@ fn read(
         });
     }
 
+    let kind = match ForeignKind::of(&path) {
+        Some(ForeignKind::CHeader) => ForeignKind::CHeader,
+        _ => ForeignKind::CSource,
+    };
     Ok(ForeignModule {
         path,
         file: file.to_path_buf(),
         includes: includes.to_vec(),
-        lang: ForeignLang::C,
-        ffi,
+        kind,
+        exports: ffi,
         contracts,
     })
 }
@@ -435,7 +439,7 @@ mod tests {
     }
 
     fn names(m: &ForeignModule) -> Vec<&str> {
-        m.ffi.iter().map(|f| f.name.as_str()).collect()
+        m.exports.iter().map(|f| f.name.as_str()).collect()
     }
 
     #[test]
@@ -495,7 +499,7 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
                 "virtio_net_up",
             ]
         );
-        let push = &m.ffi[2];
+        let push = &m.exports[2];
         assert_eq!(push.ret, ForeignType::Void);
         assert_eq!(push.params.len(), 2);
         assert_eq!(
@@ -508,20 +512,20 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
         // `struct Slot` resolves even though its defining header
         // (`gen/types.h`) is unresolved: Clang forward-declares the
         // tag when it's first referenced.
-        let forward = &m.ffi[3];
+        let forward = &m.exports[3];
         assert_eq!(forward.params[0].ty, ForeignType::Struct("Slot".into()));
 
-        let payload = &m.ffi[4];
+        let payload = &m.exports[4];
         assert_eq!(
             payload.ret,
             ForeignType::Pointer(Box::new(ForeignType::Void))
         );
 
-        let two = &m.ffi[6];
+        let two = &m.exports[6];
         assert_eq!(two.params[0].name, None);
         assert_eq!(two.params[0].ty, ForeignType::Scalar("int".into()));
 
-        let up = &m.ffi[7];
+        let up = &m.exports[7];
         // libclang normalises the user's `unsigned` to its full spelling.
         assert_eq!(up.params[1].ty, ForeignType::Scalar("unsigned int".into()));
         assert_eq!(up.ret, ForeignType::Scalar("int".into()));
@@ -531,15 +535,15 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
     fn spans_cover_the_declarator_only() {
         let src = "int a(void);\n\nvoid b(int x) {\n  return;\n}\n";
         let m = read(src);
-        assert_eq!(&src[m.ffi[0].span.clone()], "int a(void)");
-        assert_eq!(&src[m.ffi[1].span.clone()], "void b(int x)");
+        assert_eq!(&src[m.exports[0].span.clone()], "int a(void)");
+        assert_eq!(&src[m.exports[1].span.clone()], "void b(int x)");
 
         // A declaration that *starts* with a macro: the span must use the
         // expansion location (in `src`), not the spelling location (in
         // `<stdbool.h>`).
         let src = "#include <stdbool.h>\nbool ready(void);\n";
         let m = read(src);
-        assert_eq!(&src[m.ffi[0].span.clone()], "bool ready(void)");
+        assert_eq!(&src[m.exports[0].span.clone()], "bool ready(void)");
     }
 
     /// A quoted include resolves against the file's real directory, not the
@@ -561,8 +565,11 @@ int virtio_net_up(uintptr_t window_vaddr, unsigned nth, uintptr_t dma_vaddr, uin
             PathBuf::from("c/a.h"),
             "identity is the normalised path"
         );
-        assert_eq!(m.ffi[0].params[0].ty, ForeignType::Scalar("my_t".into()));
-        assert_eq!(m.ffi[0].ret, ForeignType::Scalar("my_t".into()));
+        assert_eq!(
+            m.exports[0].params[0].ty,
+            ForeignType::Scalar("my_t".into())
+        );
+        assert_eq!(m.exports[0].ret, ForeignType::Scalar("my_t".into()));
     }
 
     #[test]
@@ -584,7 +591,7 @@ int bar_three_c(int a) { return a; }
 "#,
         );
         assert_eq!(names(&m), ["puthex16", "bar_lookup", "bar_three_c"]);
-        assert!(m.ffi[1].params.is_empty());
+        assert!(m.exports[1].params.is_empty());
     }
 
     #[test]
@@ -597,21 +604,21 @@ int bar_three_c(int a) { return a; }
              char *const *names(void);\n",
         );
         assert_eq!(names(&m), ["eth_log", "set_mac", "fill", "names"]);
-        assert!(m.ffi[0].variadic);
+        assert!(m.exports[0].variadic);
         assert_eq!(
-            m.ffi[0].params[0].ty,
+            m.exports[0].params[0].ty,
             ForeignType::Pointer(Box::new(ForeignType::Scalar("char".into())))
         );
         assert_eq!(
-            m.ffi[2].params[0].ty,
+            m.exports[2].params[0].ty,
             ForeignType::Pointer(Box::new(ForeignType::Scalar("uint8_t".into())))
         );
         assert_eq!(
-            m.ffi[2].params[1].ty,
+            m.exports[2].params[1].ty,
             ForeignType::Scalar("unsigned long long".into())
         );
         assert_eq!(
-            m.ffi[3].ret,
+            m.exports[3].ret,
             ForeignType::Pointer(Box::new(ForeignType::Pointer(Box::new(
                 ForeignType::Scalar("char".into())
             ))))
@@ -647,15 +654,18 @@ enum Status take_status(enum Status s);
             ]
         );
         // A typedef'd pointer stays an opaque scalar under its typedef name.
-        assert_eq!(m.ffi[0].params[0].ty, ForeignType::Scalar("cb_t".into()));
+        assert_eq!(
+            m.exports[0].params[0].ty,
+            ForeignType::Scalar("cb_t".into())
+        );
         // An inline (non-typedef'd) function-pointer parameter is now
         // representable too, opaquely.
-        assert!(matches!(m.ffi[1].params[0].ty, ForeignType::Pointer(_)));
+        assert!(matches!(m.exports[1].params[0].ty, ForeignType::Pointer(_)));
         assert_eq!(
-            m.ffi[3].params[0].ty,
+            m.exports[3].params[0].ty,
             ForeignType::Scalar("packet_t".into())
         );
         // An enum lowers to its (default) underlying integer type.
-        assert_eq!(m.ffi[4].ret, ForeignType::Scalar("int".into()));
+        assert_eq!(m.exports[4].ret, ForeignType::Scalar("int".into()));
     }
 }
